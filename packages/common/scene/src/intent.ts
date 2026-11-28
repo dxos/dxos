@@ -73,6 +73,8 @@ export type LayoutIntent =
       readonly target: string;
       readonly face: Vec3;
       readonly distance: number;
+      /** The region of the face that is pushed or pulled, as a ring of points on it; the whole face when absent. */
+      readonly profile?: readonly Vec3[];
     }
   | { readonly kind: 'join'; readonly id: string; readonly operands: readonly string[] }
   | {
@@ -109,6 +111,7 @@ export const LayoutIntent: Schema.Codec<LayoutIntent> = Schema.Union([
     target: Schema.String,
     face: Vec3,
     distance: Schema.Number,
+    profile: Schema.optional(Schema.Array(Vec3)),
   }),
   Schema.Struct({ kind: Schema.Literal('join'), id: Schema.String, operands: ids }),
   Schema.Struct({
@@ -155,6 +158,9 @@ const fitsDimension = (intent: LayoutIntent, dim: Dimension): boolean => {
 
 const round = (value: number): number => Math.round(value * 1000) / 1000 + 0;
 
+/** Finer than `round`: a point of a face's region, which a coarser place would leave a sliver beside. */
+const precise = (value: number): number => Math.round(value * 1e6) / 1e6 + 0;
+
 /** Sets (or, with no value, unsets) `path` inside `value`, copying each record on the way. */
 const setPath = (value: unknown, path: readonly string[], next: unknown): unknown => {
   const record: Record<string, unknown> = typeof value === 'object' && value !== null ? { ...value } : {};
@@ -198,6 +204,12 @@ const solidInputs = (element: Element | undefined): string[] => {
   }
   const target = element.props?.target;
   return [...solidOperands(element.props?.operands), ...(typeof target === 'string' ? [target] : [])];
+};
+
+/** Whether `element` is a line scored across a face of one of `targets`, which has no meaning without it. */
+const scoredOn = (element: Element, targets: ReadonlySet<string>): boolean => {
+  const target = element.kind === 'score' ? element.props?.target : undefined;
+  return typeof target === 'string' && targets.has(target);
 };
 
 /** A box as a 2D element places one: what a 2D solid measures its operands by. */
@@ -269,7 +281,7 @@ const reduce = <E extends Element>(
       );
       return Object.fromEntries(
         Object.entries(elements).flatMap(([id, element]): [string, E][] => {
-          if (gone.has(id) || boundTo(element)) {
+          if (gone.has(id) || boundTo(element) || scoredOn(element, gone)) {
             return [];
           }
           const unhidden = shown.has(id) ? setPath(element, ['hidden'], undefined) : element;
@@ -375,12 +387,24 @@ const solid3D = (intent: SolidIntent): Element3D => {
         kind: 'solid',
         props: { op: 'difference', operands: solidIntentInputs(intent).join(' ') },
       };
-    case 'extrude':
+    case 'extrude': {
+      // A ring needs three points to bound a region; props are printed to `.dx` text, so it is a string as `operands` is.
+      const profile =
+        intent.profile && intent.profile.length >= 3
+          ? intent.profile.map(({ x, y, z }) => [x, y, z].map(precise).join(',')).join(' ')
+          : undefined;
       return {
         id: intent.id,
         kind: 'solid',
-        props: { op: 'extrude', target: intent.target, face: intent.face, distance: round(intent.distance) },
+        props: {
+          op: 'extrude',
+          target: intent.target,
+          face: intent.face,
+          distance: round(intent.distance),
+          ...(profile !== undefined ? { profile } : {}),
+        },
       };
+    }
   }
 };
 

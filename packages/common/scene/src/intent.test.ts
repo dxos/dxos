@@ -187,6 +187,43 @@ describe('solid intents', () => {
     expect(after.elements.box.hidden).toBe(true);
   });
 
+  test('an extrusion of a region of the face stores its profile, and one of fewer than three points stores none', () => {
+    const extrude = { kind: 'extrude', id: 'e', target: 'box', face: { x: 0, y: 1, z: 0 }, distance: -0.5 } as const;
+    const plain = { op: 'extrude', target: 'box', face: { x: 0, y: 1, z: 0 }, distance: -0.5 };
+    const corner = [
+      { x: 0.5, y: 0.5, z: 0 },
+      { x: 0.5, y: 0.5, z: 0.1 + 0.2 },
+      { x: -0, y: 0.5, z: 0.5 },
+    ];
+    const intent = { ...extrude, profile: corner };
+    expect(isLayoutIntent(intent, '3d')).toBe(true);
+    expect(applyIntent(parts(), intent).elements.e).toEqual({
+      id: 'e',
+      kind: 'solid',
+      props: { ...plain, profile: '0.5,0.5,0 0.5,0.5,0.3 0,0.5,0.5' },
+    });
+    expect(applyIntent(parts(), { ...extrude, profile: corner.slice(0, 2) }).elements.e.props).toEqual(plain);
+    expect(applyIntent(parts(), { ...extrude, profile: [] }).elements.e.props).toEqual(plain);
+    expect(applyIntent(parts(), extrude).elements.e.props).toEqual(plain);
+    expect(isLayoutIntent({ ...extrude, profile: [{ x: 0, y: 0 }] }, '3d')).toBe(false);
+  });
+
+  test('deleting an element takes the lines scored across its faces, and leaves those across another', () => {
+    const score = (id: string, target: string): Scene.Element3D => ({
+      id,
+      kind: 'score',
+      props: { target, face: { x: 0, y: 1, z: 0 }, along: '0,0.5,0.5 0.5,0.5,0' },
+    });
+    const scored = [score('s1', 'box'), score('s2', 'other')].reduce(
+      (layout, element) => applyIntent(layout, { kind: 'create', element }),
+      parts(),
+    );
+    expect(Object.keys(scored.elements)).toEqual(expect.arrayContaining(['s1', 's2']));
+    const after = applyIntent(scored, { kind: 'delete', ids: ['box'] });
+    expect(after.elements.s1).toBeUndefined();
+    expect(after.elements.s2).toEqual(score('s2', 'other'));
+  });
+
   test('deleting a solid shows its operands again, unless another solid still uses them', () => {
     const joined = applyIntent(parts(), { kind: 'join', id: 'u', operands: ['box', 'other'] });
     const both = applyIntent(joined, {

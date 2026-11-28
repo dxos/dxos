@@ -148,6 +148,34 @@ describe('extrudeIntent', () => {
     expect(push(-3, 0.25, 0.25, true)).toBeUndefined();
   });
 
+  test('a region of a side may be pushed the whole way through, where the whole side stops a grid unit short', () => {
+    const push = (through: boolean) => {
+      const intent = extrudeIntent({
+        ...{ id: 'e', target: 'box', normal: up, camera, viewport, point, thickness: 2, through },
+        dragPixels: pixelsFor(-5),
+      });
+      return intent?.kind === 'extrude' ? intent.distance : undefined;
+    };
+    expect(push(false)).toBe(-1.75);
+    expect(push(true)).toBe(-2);
+  });
+
+  test('a face no axis is normal to, as a cut leaves, is extruded along its own normal and held on no side', () => {
+    const slant = { x: Math.SQRT1_2, y: 0, z: Math.SQRT1_2 };
+    const pixels = (units: number) => {
+      const from = project(camera, viewport, point);
+      const to = project(camera, viewport, { x: point.x + slant.x * units, y: point.y, z: point.z + slant.z * units });
+      return from && to ? Math.sign(units) * Math.hypot(to.x - from.x, to.y - from.y) : Number.NaN;
+    };
+    // A body whose side the face would be held on, were it along an axis.
+    const boxes = { near: { min: { x: 0.4, y: -1, z: -1 }, max: { x: 2, y: 1, z: 1 } } };
+    const intent = extrudeIntent({
+      ...{ id: 'e', target: 'box', normal: slant, camera, viewport, point, step: 0.25, landing: true, boxes, side: 0 },
+      dragPixels: pixels(0.55),
+    });
+    expect(intent).toMatchObject({ kind: 'extrude', face: { x: 0.707107, y: 0, z: 0.707107 }, distance: 0.5 });
+  });
+
   test('dragging against the normal gives a negative distance; a tilted normal snaps to its axis', () => {
     const intent = extrudeIntent({
       id: 'e',

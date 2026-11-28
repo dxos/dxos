@@ -2,13 +2,23 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type GizmoMode } from '@dxos/react-ui-canvas/3d';
+import { type FaceSelection } from '@dxos/react-ui-canvas';
+import { type GizmoMode, sameRing } from '@dxos/react-ui-canvas/3d';
 import { type Scene } from '@dxos/scene';
 
+import { faceNormal } from './face.ts';
 import { axisOf } from './gizmo.ts';
 
 /** What a left-button press does in the editor. */
-export type Tool3D = 'select' | 'orbit' | GizmoMode | 'link' | 'extrude' | { create: string } | { place: string };
+export type Tool3D =
+  | 'select'
+  | 'orbit'
+  | GizmoMode
+  | 'link'
+  | 'line'
+  | 'extrude'
+  | { create: string }
+  | { place: string };
 
 /** The orbit tool takes the left button, so a trackpad can orbit; other tools leave it to themselves. */
 export const orbitButtons = (tool: Tool3D): 'all' | 'secondary' => (tool === 'orbit' ? 'all' : 'secondary');
@@ -44,9 +54,6 @@ export const groundSnap = (
 export const menuSelection = (selection: readonly string[], element: string | undefined): string[] =>
   element === undefined || selection.includes(element) ? [...selection] : [element];
 
-/** A selected face: the element and the axis its face points out along. */
-export type FaceSelection = { element: string; normal: Scene.Vec3 };
-
 /**
  * What a double-click does: on a composite (`parts`), drill into its parts; on a plain element, select the face its
  * picked normal points out of; elsewhere, nothing, unless a composite's parts are being edited (`drilled`), which a
@@ -69,31 +76,30 @@ export const doubleClickTarget = (
         : undefined;
 
 /**
- * Whether the pointer is over a face the extrude tool would drag: the selected face once one is selected (a double-click
- * picks it), else any face of an element.
+ * Whether `over`, the face under the pointer, is one the extrude tool would drag: the selected face once one is
+ * selected (a double-click picks it), else any face of an element.
  */
 export const extrudesFace = (
   tool: Tool3D,
-  element: string | undefined,
-  normal: Scene.Vec3 | undefined,
+  over: FaceSelection | undefined,
   face: FaceSelection | undefined,
-): boolean => {
-  if (tool !== 'extrude' || element === undefined || !normal) {
-    return false;
-  }
-  return !face || sameFace({ element, normal: axisOf(normal) }, face);
-};
+): over is FaceSelection => tool === 'extrude' && over !== undefined && (!face || sameFace(over, face));
 
-/** Whether two faces (or none) are the same: one element's side along one axis. */
+/** Whether two faces (or none) are the same: one element's face along one direction, and the same region of it. */
 export const sameFace = (first: FaceSelection | undefined, second: FaceSelection | undefined): boolean =>
   first?.element === second?.element &&
   first?.normal.x === second?.normal.x &&
   first?.normal.y === second?.normal.y &&
-  first?.normal.z === second?.normal.z;
+  first?.normal.z === second?.normal.z &&
+  sameRing(first?.region, second?.region);
 
-/** A face's name: the sign and axis its normal points along, e.g. `+Y` for the top. */
+/**
+ * A face's name: the sign and axis its normal points along, e.g. `+Y` for the top; a face no axis is normal to is named
+ * by every axis it leans along, e.g. `+X+Z` for a chamfer between those two sides.
+ */
 export const faceName = (normal: Scene.Vec3): string => {
-  const { x, y, z } = axisOf(normal);
-  const [axis, sign] = x !== 0 ? ['X', x] : y !== 0 ? ['Y', y] : ['Z', z];
-  return `${sign > 0 ? '+' : '−'}${axis}`;
+  const unit = faceNormal(normal);
+  return (['x', 'y', 'z'] as const)
+    .flatMap((axis) => (Math.abs(unit[axis]) < 0.05 ? [] : [`${unit[axis] > 0 ? '+' : '−'}${axis.toUpperCase()}`]))
+    .join('');
 };

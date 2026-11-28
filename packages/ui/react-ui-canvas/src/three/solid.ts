@@ -12,7 +12,9 @@ import type { Manifold, ManifoldToplevel, Vec3 as ManifoldVec3 } from 'manifold-
 
 import { type Resolved3D, type Scene } from '@dxos/scene';
 
+import { type PlaneBasis, planeBasis, ringArea, toPlane } from './regions.ts';
 import { type MeshData } from './renderer.ts';
+import { parsePoints } from './score.ts';
 import { isRounded } from './style.ts';
 
 /** A layout's elements by id, resolved against its model, which a solid's operands are named among. */
@@ -24,6 +26,9 @@ const SEGMENTS = 48;
 
 /** The radius of a rounded cube's corners as a share of its smallest side. */
 const ROUNDING = 0.15;
+
+/** How far a region's prism reaches past the face it stands on, as a share of the solid's size (of 1 at the least). */
+const OVERLAP = 1e-4;
 
 class SolidError extends Error {}
 
@@ -49,6 +54,12 @@ const vecProp = (element: Scene.Element3D, name: string): Scene.Vec3 | undefined
     typeof value.z === 'number'
     ? { x: value.x, y: value.y, z: value.z }
     : undefined;
+};
+
+/** A ring of points written `x,y,z x,y,z ...`; undefined unless every entry is a point and there are three or more. */
+const ringProp = (element: Scene.Element3D, name: string): Scene.Vec3[] | undefined => {
+  const points = parsePoints(element.props?.[name]);
+  return points && points.length >= 3 ? points : undefined;
 };
 
 /** Applies `step` to `solid` and frees the input, since every Manifold operation returns a new WASM object. */
@@ -123,8 +134,110 @@ const extrude = (solid: Manifold, normal: Scene.Vec3, distance: number): Manifol
   );
 };
 
-/** Builds an element as a solid in its scene's coordinates; `path` guards against a solid that names itself. */
+/**
+ * A prism over `profile`, a ring on the plane through its first point whose axes are `basis`, between the heights
+ * `from` and `to` off that plane along its normal.
+ */
+const prism = (
+  wasm: ManifoldToplevel,
+  profile: readonly Scene.Vec3[],
+  basis: PlaneBasis,
+  from: number,
+  to: number,
+): Manifold => {
+  const [origin] = profile;
+  // Manifold fills a contour that runs counter-clockwise, and a clockwise one alone is empty.
+  const ring = ringArea(profile, basis.normal) < 0 ? [...profile].reverse() : profile;
+  const section = new wasm.CrossSection(
+    [
+      ring.map((point): [number, number] => {
+        const flat = toPlane(basis, point, origin);
+        return [flat.x, flat.y];
+      }),
+    ],
+    'Positive',
+  );
+  try {
+    const { first, second, normal } = basis;
+    // Column-major: the section's x, y and z become the plane's two axes and its normal, from the lower height.
+    return then(section.extrude(to - from), (solid) =>
+      solid.transform([
+        first.x,
+        first.y,
+        first.z,
+        0,
+        second.x,
+        second.y,
+        second.z,
+        0,
+        normal.x,
+        normal.y,
+        normal.z,
+        0,
+        origin.x + normal.x * from,
+        origin.y + normal.y * from,
+        origin.z + normal.z * from,
+        1,
+      ]),
+    );
+  } finally {
+    section.delete();
+  }
+};
+
+/**
+ * Pushes the region of a face that `profile` bounds into the solid (`distance < 0`: the solid less a prism that deep)
+ * or pulls it out (the solid with a prism that tall), freeing the input. The prism also reaches a little past the face
+ * the other way, so a push leaves no sliver of it and a pull is joined through it.
+ */
+const extrudeRegion = (
+  wasm: ManifoldToplevel,
+  solid: Manifold,
+  profile: readonly Scene.Vec3[],
+  basis: PlaneBasis,
+  distance: number,
+): Manifold => {
+  if (!Number.isFinite(distance) || distance === 0) {
+    return solid;
+  }
+  let tool: Manifold | undefined;
+  try {
+    const box = solid.boundingBox();
+    const overlap = OVERLAP * Math.max(1, ...box.max.map((high, axis) => high - box.min[axis]));
+    tool =
+      distance < 0 ? prism(wasm, profile, basis, distance, overlap) : prism(wasm, profile, basis, -overlap, distance);
+    return distance < 0 ? solid.subtract(tool) : solid.add(tool);
+  } finally {
+    tool?.delete();
+    solid.delete();
+  }
+};
+
+/**
+ * A solid as its own element stands: resized, turned, then moved about its layout's origin, which is how its item draws
+ * it. Frees the input.
+ */
+const placed = (solid: Manifold, element: Resolved3D): Manifold => {
+  const { scale, rotation, center } = element;
+  const steps: ((solid: Manifold) => Manifold)[] = [
+    ...(scale ? [(input: Manifold) => input.scale([scale.x, scale.y, scale.z])] : []),
+    ...(rotation ? [(input: Manifold) => input.rotate([rotation.x, rotation.y, rotation.z])] : []),
+    ...(center ? [(input: Manifold) => input.translate([center.x, center.y, center.z])] : []),
+  ];
+  return steps.reduce(then, solid);
+};
+
+/**
+ * Builds an element as a solid in its scene's coordinates; `path` guards against a solid that names itself. A solid
+ * another builds from is built where it stands; the one asked for is left unplaced, since its item places it.
+ */
 const build = (elements: Elements3D, id: string, wasm: ManifoldToplevel, path: readonly string[]): Manifold => {
+  const solid = operate(elements, id, wasm, path);
+  return path.length > 0 && elements[id]?.kind === 'solid' ? placed(solid, elements[id]) : solid;
+};
+
+/** An element's solid before its own placing: a primitive where it stands, or a solid's operation over its operands. */
+const operate = (elements: Elements3D, id: string, wasm: ManifoldToplevel, path: readonly string[]): Manifold => {
   const element = elements[id];
   if (!element) {
     throw new SolidError(`Operand "${id}" is missing.`);
@@ -174,7 +287,11 @@ const build = (elements: Elements3D, id: string, wasm: ManifoldToplevel, path: r
       if (!target || !face) {
         throw new SolidError(`Solid "${id}" needs a target and a face to extrude.`);
       }
-      return extrude(build(elements, target, wasm, next), face, numberProp(element, 'distance') ?? 0);
+      const distance = numberProp(element, 'distance') ?? 0;
+      const profile = ringProp(element, 'profile');
+      const basis = profile && planeBasis(face);
+      const solid = build(elements, target, wasm, next);
+      return profile && basis ? extrudeRegion(wasm, solid, profile, basis, distance) : extrude(solid, face, distance);
     }
     default:
       throw new SolidError(`Solid "${id}" has no operation "${op ?? ''}".`);

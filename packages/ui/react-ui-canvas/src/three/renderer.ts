@@ -68,6 +68,7 @@ import {
 } from './materials.ts';
 import { creasedNormals } from './normals.ts';
 import { GROUND_PLANE, type WorkPlane } from './plane.ts';
+import { ringCenter, sameRing, triangulate } from './regions.ts';
 import { type RenderItem, type RenderList } from './render-list.ts';
 import { type MaterialSpec, type Theme3D, isNeuTheme, materialSpec, themeMode3D } from './style.ts';
 
@@ -80,6 +81,9 @@ const DEFAULT_SNAP = '#f59e0b';
 
 /** The screen size of the marker on a point a drag is held on, in CSS pixels. */
 const SNAP_POINT_PX = 10;
+
+/** How far a line or a pane on a face stands off it, so the face's own triangles do not stripe it. */
+const FACE_LIFT = 0.002;
 
 /** How far an axis guide runs each way: past anything in view. */
 const GUIDE_REACH = 1000;
@@ -311,12 +315,19 @@ export class SceneRenderer3D {
   readonly #watched = new WeakSet<Mesh>();
   #selection: string;
   readonly #boxes = new Map<string, SelectionBox>();
-  /** The selected face: the item's key and the face's axis-aligned outward normal, drawn as a pane over that side. */
-  #faceSelection?: { key: string; normal: Model.Vec3 };
+  /**
+   * The selected face: the item's key and the face's outward normal, drawn as a pane over that side of the item's
+   * bounds, or over `ring` (the face's own outline, in the world) when it is not the whole side.
+   */
+  #faceSelection?: { key: string; normal: Model.Vec3; ring?: readonly Model.Vec3[] };
   #faceMesh?: { mesh: Mesh; center: Vector3 };
-  /** The face under the pointer, tinted faintly and outlined round that side of its item's bounds. */
-  #faceHover?: { key: string; normal: Model.Vec3 };
+  /** The face under the pointer, tinted faintly and outlined: that side of its item's bounds, or its `ring`. */
+  #faceHover?: { key: string; normal: Model.Vec3; ring?: readonly Model.Vec3[] };
   #faceHoverMesh?: { fill: Mesh; line: LinesMesh; outline: Vector3[] };
+  /** The lines scored across items' faces, each a child of its item's surface so it moves, turns and resizes with it. */
+  readonly #scores = new Map<string, { line: LinesMesh; surface: Mesh; signature: string }>();
+  /** A line being drawn, in the snap colour. */
+  #guideLine?: { points: Model.Vec3[]; mesh: LinesMesh };
   #snapColor: string;
   /** The faces of other items a move or extrusion is flush with, drawn in the snap colour. */
   #snapFaces: { face: FaceRef; fill: Mesh; line: LinesMesh }[] = [];
@@ -463,9 +474,12 @@ export class SceneRenderer3D {
       : undefined;
   }
 
-  /** Marks the face of item `key` that `normal` (an axis) points out of; none when `key` is undefined. */
-  selectFace(key: string | undefined, normal?: Model.Vec3): void {
-    this.#faceSelection = key === undefined || !normal ? undefined : { key, normal };
+  /**
+   * Marks the face of item `key` that `normal` points out of: the side of its bounds along that axis, or the face
+   * whose outline is `ring` (in the world); none when `key` is undefined.
+   */
+  selectFace(key: string | undefined, normal?: Model.Vec3, ring?: readonly Model.Vec3[]): void {
+    this.#faceSelection = key === undefined || !normal ? undefined : { key, normal, ...(ring ? { ring } : {}) };
     this.#drawFace();
     this.#view && this.#scene.render();
   }
@@ -477,15 +491,19 @@ export class SceneRenderer3D {
       : undefined;
   }
 
-  /** Outlines the face of item `key` that `normal` (an axis) points out of; none when `key` is undefined. */
-  hoverFace(key: string | undefined, normal?: Model.Vec3): void {
-    const next = key === undefined || !normal ? undefined : { key, normal };
+  /**
+   * Outlines the face of item `key` that `normal` points out of: the side of its bounds along that axis, or the face
+   * whose outline is `ring` (in the world); none when `key` is undefined.
+   */
+  hoverFace(key: string | undefined, normal?: Model.Vec3, ring?: readonly Model.Vec3[]): void {
+    const next = key === undefined || !normal ? undefined : { key, normal, ...(ring ? { ring } : {}) };
     const current = this.#faceHover;
     if (
       current?.key === next?.key &&
       current?.normal.x === next?.normal.x &&
       current?.normal.y === next?.normal.y &&
-      current?.normal.z === next?.normal.z
+      current?.normal.z === next?.normal.z &&
+      sameRing(current?.ring, next?.ring)
     ) {
       return;
     }
@@ -564,6 +582,7 @@ export class SceneRenderer3D {
     { geometry, effects = [] }: { geometry?: GeometrySource; effects?: readonly Instance3D[] } = {},
   ): void {
     this.#updateItems(list.items, geometry);
+    this.#updateScores(list);
     this.#placeGround();
     this.#outline();
     this.#drawFace();
@@ -804,6 +823,124 @@ export class SceneRenderer3D {
   }
 
   /**
+   * Item `key`'s triangles in world coordinates, as it is drawn: what a face's outline is read from. Undefined when it
+   * is not drawn.
+   */
+  worldMesh(key: string): MeshData | undefined {
+    const surface = this.#items.get(key)?.surface;
+    const positions = surface?.getVerticesData('position');
+    const indices = surface?.getIndices();
+    if (!surface || !positions || !indices) {
+      return undefined;
+    }
+    const world = surface.computeWorldMatrix(true);
+    const placed = new Float32Array(positions.length);
+    const point = new Vector3();
+    for (let offset = 0; offset + 2 < positions.length; offset += 3) {
+      Vector3.TransformCoordinatesFromFloatsToRef(
+        positions[offset],
+        positions[offset + 1],
+        positions[offset + 2],
+        world,
+        point,
+      );
+      placed.set([point.x, point.y, point.z], offset);
+    }
+    return { positions: placed, indices: Uint32Array.from(indices) };
+  }
+
+  /**
+   * A world point (or, as `'normal'`, a face's outward direction) in item `key`'s own coordinates, those its surface's
+   * triangles are in and a score across its face is stored in. Undefined when the item is not drawn.
+   */
+  toOwn(key: string, value: Model.Vec3, as: 'point' | 'normal' = 'point'): Model.Vec3 | undefined {
+    const surface = this.#items.get(key)?.surface;
+    if (!surface) {
+      return undefined;
+    }
+    const world = surface.computeWorldMatrix(true);
+    const given = new Vector3(value.x, value.y, value.z);
+    // A normal goes by the transpose of the matrix that takes points the other way, so a resized face keeps its own.
+    return vec3(
+      as === 'point'
+        ? Vector3.TransformCoordinates(given, Matrix.Invert(world))
+        : Vector3.TransformNormal(given, Matrix.Transpose(world)).normalize(),
+    );
+  }
+
+  /** The inverse of {@link toOwn}: a point or a face's direction of item `key`'s own, in the world. */
+  toWorld(key: string, value: Model.Vec3, as: 'point' | 'normal' = 'point'): Model.Vec3 | undefined {
+    const surface = this.#items.get(key)?.surface;
+    if (!surface) {
+      return undefined;
+    }
+    const world = surface.computeWorldMatrix(true);
+    const given = new Vector3(value.x, value.y, value.z);
+    return vec3(
+      as === 'point'
+        ? Vector3.TransformCoordinates(given, world)
+        : Vector3.TransformNormal(given, Matrix.Transpose(Matrix.Invert(world))).normalize(),
+    );
+  }
+
+  /** The lines scored across items' faces as drawn, by key: each one's points in the world. */
+  get scores(): Record<string, Model.Vec3[]> {
+    return Object.fromEntries(
+      [...this.#scores].map(([key, { line, surface }]) => {
+        const world = surface.computeWorldMatrix(true);
+        const positions = line.getVerticesData('position') ?? [];
+        const points: Model.Vec3[] = [];
+        for (let offset = 0; offset + 2 < positions.length; offset += 3) {
+          points.push(
+            vec3(
+              Vector3.TransformCoordinatesFromFloatsToRef(
+                positions[offset],
+                positions[offset + 1],
+                positions[offset + 2],
+                world,
+                new Vector3(),
+              ),
+            ),
+          );
+        }
+        return [key, points];
+      }),
+    );
+  }
+
+  /** Draws a line being drawn through `points` (in the world) in the snap colour, over the bodies; none clears it. */
+  showLine(points: readonly Model.Vec3[] | undefined): void {
+    const shown = this.#guideLine;
+    if (
+      shown?.points.length === (points?.length ?? 0) &&
+      (shown?.points ?? []).every((point, index) => points !== undefined && sameVec(point, points[index]))
+    ) {
+      return;
+    }
+    // A line of as many points is moved rather than made anew: a new mesh draws nothing until its shader is ready.
+    const instance = shown && points && shown.points.length === points.length ? shown.mesh : undefined;
+    instance || shown?.mesh.dispose();
+    this.#guideLine = undefined;
+    if (points && points.length >= 2) {
+      const mesh = CreateLines(
+        'guide-line',
+        { points: points.map(({ x, y, z }) => new Vector3(x, y, z)), updatable: true, instance },
+        this.#scene,
+      );
+      mesh.color = Color3.FromHexString(this.#snapColor);
+      mesh.isPickable = false;
+      mesh.renderingGroupId = OVERLAY_GROUP;
+      this.#guideLine = { points: points.map((point) => ({ ...point })), mesh };
+    }
+    this.#redrawWhenReady();
+  }
+
+  /** The line being drawn, if any: its points in the world and its colour. */
+  get guideLine(): { points: Model.Vec3[]; color: string } | undefined {
+    return this.#guideLine && { points: this.#guideLine.points.map((point) => ({ ...point })), color: this.#snapColor };
+  }
+
+  /**
    * The world bounds of every item drawn but those in `exclude` and the parts and frames nested with them, which move
    * with them or wrap them: what a moving item's sides are held flush against.
    */
@@ -869,7 +1006,15 @@ export class SceneRenderer3D {
       mesh.renderingGroupId = OVERLAY_GROUP;
       this.#snapPoint = { point: { ...point }, mesh };
     }
-    this.#view && this.#scene.render();
+    this.#redrawWhenReady();
+  }
+
+  /** Draws a frame now and another once the scene's shaders are ready, which a mesh made for this frame waits on. */
+  #redrawWhenReady(): void {
+    if (this.#view) {
+      this.#scene.render();
+      this.#scene.executeWhenReady(() => this.#scene.render());
+    }
   }
 
   /** The point marked as held, if any. */
@@ -1015,6 +1160,10 @@ export class SceneRenderer3D {
     this.#snapPoint = undefined;
     this.#axisGuide?.mesh.dispose();
     this.#axisGuide = undefined;
+    this.#guideLine?.mesh.dispose();
+    this.#guideLine = undefined;
+    this.#scores.forEach(({ line }) => line.dispose());
+    this.#scores.clear();
     this.#faceSelection = undefined;
     this.#faceHover = undefined;
     this.#drawFace();
@@ -1361,6 +1510,44 @@ export class SceneRenderer3D {
     return mesh;
   }
 
+  /**
+   * A pane over the flat ring `ring` (in the world), a little proud of it, in the selection colour at `alpha`: its
+   * mesh, the corners of an outline round it and its middle. Undefined for a ring that bounds nothing.
+   */
+  #ringPane(
+    name: string,
+    ring: readonly Model.Vec3[],
+    normal: Model.Vec3,
+    alpha: number,
+  ): { mesh: Mesh; corners: Vector3[]; center: Vector3 } | undefined {
+    const triangles = triangulate(ring, normal);
+    const middle = ringCenter(ring, normal);
+    if (triangles.length === 0 || !middle) {
+      return undefined;
+    }
+    const lift = new Vector3(normal.x, normal.y, normal.z).normalize().scale(FACE_LIFT);
+    const corners = ring.map(({ x, y, z }) => new Vector3(x, y, z).addInPlace(lift));
+    const mesh = new Mesh(name, this.#scene);
+    const vertices = new VertexData();
+    vertices.positions = corners.flatMap(({ x, y, z }) => [x, y, z]);
+    vertices.indices = triangles;
+    vertices.applyToMesh(mesh);
+    const material = new StandardMaterial(name, this.#scene);
+    material.emissiveColor = Color3.FromHexString(this.#selection);
+    material.disableLighting = true;
+    material.alpha = alpha;
+    // Seen from either side, as a pane over a side of the bounds is.
+    material.backFaceCulling = false;
+    mesh.material = material;
+    mesh.isPickable = false;
+    return {
+      mesh,
+      // The outline stands off the pane it goes round, which would stripe it where the two lie together.
+      corners: corners.map((corner) => corner.add(lift)),
+      center: new Vector3(middle.x, middle.y, middle.z).addInPlace(lift),
+    };
+  }
+
   /** The selected face as a translucent pane; the hovered one tinted faintly and outlined; both in the selection colour. */
   #drawFace(): void {
     this.#faceMesh?.mesh.dispose();
@@ -1369,15 +1556,28 @@ export class SceneRenderer3D {
     this.#faceHoverMesh?.line.dispose();
     this.#faceHoverMesh = undefined;
     const selection = this.#faceSelection;
-    const bounds = selection && this.#faceBounds(selection.key, selection.normal);
+    const drawn = selection && this.#items.has(selection.key);
+    const bounds = selection && !selection.ring ? this.#faceBounds(selection.key, selection.normal) : undefined;
     if (selection && bounds) {
       const mesh = this.#facePane(`face-${selection.key}`, bounds, selection.normal, 0.35);
       this.#faceMesh = { mesh, center: bounds.center.clone() };
+    } else if (selection?.ring && drawn) {
+      const pane = this.#ringPane(`face-${selection.key}`, selection.ring, selection.normal, 0.35);
+      this.#faceMesh = pane && { mesh: pane.mesh, center: pane.center };
     }
     const hover = this.#faceHover;
-    const outlined = hover && this.#faceBounds(hover.key, hover.normal);
+    const ringed =
+      hover?.ring && this.#items.has(hover.key)
+        ? this.#ringPane(`face-hover-fill-${hover.key}`, hover.ring, hover.normal, 0.15)
+        : undefined;
+    const sided = hover && !hover.ring ? this.#faceBounds(hover.key, hover.normal) : undefined;
+    const outlined = ringed
+      ? { fill: ringed.mesh, corners: ringed.corners }
+      : hover && sided
+        ? { fill: this.#facePane(`face-hover-fill-${hover.key}`, sided, hover.normal, 0.15), corners: sided.corners }
+        : undefined;
     if (hover && outlined) {
-      const fill = this.#facePane(`face-hover-fill-${hover.key}`, outlined, hover.normal, 0.15);
+      const { fill } = outlined;
       const outline = [...outlined.corners, outlined.corners[0]];
       const line = CreateLines(`face-hover-${hover.key}`, { points: outline }, this.#scene);
       line.color = Color3.FromHexString(this.#selection);
@@ -1684,6 +1884,51 @@ export class SceneRenderer3D {
       }
       rim && setRim(rim.material, color, RIM_STRENGTH * Math.min(1, spec.alpha / 0.4));
       lattice && setLattice(lattice.material, color, LATTICE_OPACITY * Math.min(1, spec.alpha / 0.4));
+    }
+  }
+
+  /**
+   * Draws each score as a line on its item's face, a child of the item's surface in the surface's own coordinates, so
+   * it follows a gizmo drag before the document has the move.
+   */
+  #updateScores(list: RenderList): void {
+    const present = new Set<string>();
+    for (const score of list.scores ?? []) {
+      const surface = this.#items.get(score.target)?.surface;
+      if (!surface || !surface.isEnabled() || score.points.length < 2) {
+        continue;
+      }
+      present.add(score.key);
+      const signature = JSON.stringify([score.face, score.points]);
+      const existing = this.#scores.get(score.key);
+      const edge = surface.edgesColor;
+      if (existing && existing.surface === surface && !existing.line.isDisposed() && existing.signature === signature) {
+        existing.line.color = new Color3(edge.r, edge.g, edge.b);
+        continue;
+      }
+      existing?.line.dispose();
+      surface.computeWorldMatrix(true);
+      // The lift is a world length, and the line is in the surface's units, which its scale stretches.
+      const out = new Vector3(score.face.x, score.face.y, score.face.z).normalize();
+      const stretch = Vector3.TransformNormal(out, surface.getWorldMatrix()).length() || 1;
+      // Half a pane's lift, so a pane or an outline over the face covers the score rather than stripes with it.
+      const lift = out.scale(FACE_LIFT / 2 / stretch);
+      const line = CreateLines(
+        `score-${score.key}`,
+        { points: score.points.map(({ x, y, z }) => new Vector3(x, y, z).addInPlace(lift)) },
+        this.#scene,
+      );
+      line.parent = surface;
+      // As dark as the item's own edges, so a score reads as an edge of it.
+      line.color = new Color3(edge.r, edge.g, edge.b);
+      line.isPickable = false;
+      this.#scores.set(score.key, { line, surface, signature });
+    }
+    for (const [key, { line }] of this.#scores) {
+      if (!present.has(key)) {
+        line.dispose();
+        this.#scores.delete(key);
+      }
     }
   }
 

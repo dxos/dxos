@@ -9,6 +9,7 @@ import { type Scene, applyModelIntent } from '@dxos/scene';
 
 import { NEU_PALETTE } from '../model/index.ts';
 import { GROUND_PLANE, planeThrough } from './plane.ts';
+import { faceOutline, ringArea } from './regions.ts';
 import { renderList } from './render-list.ts';
 import { SceneRenderer3D, castsNeuShadow, itemSignature } from './renderer.ts';
 
@@ -395,6 +396,104 @@ describe('SceneRenderer3D.pick', () => {
     view.hoverFace('a', { x: 0, y: 1, z: 0 });
     view.dispose();
     expect(view.hoveredFace).toBeUndefined();
+  });
+
+  const rounded = (points: readonly { x: number; y: number; z: number }[] | undefined) =>
+    points?.map(({ x, y, z }) => [x, y, z].map((value) => Math.round(value * 100) / 100 + 0));
+
+  test('a face that is not a whole side of the bounds is marked and outlined by its own ring', () => {
+    const view = renderer(doc([{ id: 'a', kind: 'cube', center: { x: 0, y: 0, z: 0 }, scale: { x: 2, y: 2, z: 2 } }]));
+    // The corner triangle of the top, between the middles of two of its edges.
+    const up = { x: 0, y: 1, z: 0 };
+    const ring = [
+      { x: 1, y: 1, z: 0 },
+      { x: 1, y: 1, z: 1 },
+      { x: 0, y: 1, z: 1 },
+    ];
+    view.hoverFace('a', up, ring);
+    const outline = rounded(view.hoveredFace?.outline);
+    expect(outline).toEqual([
+      [1, 1, 0],
+      [1, 1, 1],
+      [0, 1, 1],
+      [1, 1, 0],
+    ]);
+    view.selectFace('a', up, ring);
+    expect(view.face?.center.x).toBeCloseTo(2 / 3);
+    expect(view.face?.center.z).toBeCloseTo(2 / 3);
+    expect(view.face?.center.y).toBeCloseTo(1, 2);
+    // The same face again changes nothing; the whole side again is the side of the bounds.
+    view.hoverFace('a', up, [...ring]);
+    expect(rounded(view.hoveredFace?.outline)).toEqual(outline);
+    view.hoverFace('a', up);
+    expect(view.hoveredFace?.outline).toHaveLength(5);
+    view.selectFace('a', up);
+    expect(view.face?.center.x).toBeCloseTo(0);
+    view.dispose();
+  });
+
+  test("an item's triangles in the world give its face's outline, and a point goes to its own coordinates and back", () => {
+    const view = renderer(doc([{ id: 'a', kind: 'cube', center: { x: 1, y: 2, z: 3 }, scale: { x: 2, y: 4, z: 6 } }]));
+    const mesh = view.worldMesh('a');
+    const up = { x: 0, y: 1, z: 0 };
+    const top = mesh && faceOutline(mesh, up, { x: 1, y: 4, z: 3 });
+    expect(top).toHaveLength(4);
+    expect(ringArea(top ?? [], up)).toBeCloseTo(12);
+    // A cube's own coordinates are a unit cube's, whatever its size: the middle of its top's +z edge.
+    const one = (point: Scene.Vec3 | undefined) => rounded(point && [point])?.[0];
+    expect(one(view.toOwn('a', { x: 1, y: 4, z: 6 }))).toEqual([0, 0.5, 0.5]);
+    expect(one(view.toWorld('a', { x: 0, y: 0.5, z: 0.5 }))).toEqual([1, 4, 6]);
+    // A face's direction is kept through an uneven resize.
+    expect(one(view.toOwn('a', up, 'normal'))).toEqual([0, 1, 0]);
+    expect(one(view.toWorld('a', up, 'normal'))).toEqual([0, 1, 0]);
+    expect(view.worldMesh('missing')).toBeUndefined();
+    expect(view.toOwn('missing', up)).toBeUndefined();
+    view.dispose();
+  });
+
+  test('a score is drawn on the face of its item, moves and resizes with it, and goes when it does', () => {
+    const cube = (center: Scene.Vec3, size: number): Scene.Element3D => ({
+      id: 'a',
+      kind: 'cube',
+      center,
+      scale: { x: size, y: size, z: size },
+    });
+    const score: Scene.Element3D = {
+      id: 's',
+      kind: 'score',
+      props: { target: 'a', face: { x: 0, y: 1, z: 0 }, along: '0.5,0.5,0 0,0.5,0.5' },
+    };
+    const view = renderer(doc([cube({ x: 0, y: 0, z: 0 }, 2), score]));
+    expect(rounded(view.scores.s)).toEqual([
+      [1, 1, 0],
+      [0, 1, 1],
+    ]);
+    view.render(renderList(doc([cube({ x: 3, y: 0, z: 0 }, 4), score])), CAMERA);
+    expect(rounded(view.scores.s)).toEqual([
+      [5, 2, 0],
+      [3, 2, 2],
+    ]);
+    // A score is no body: nothing picks it, and it has no bounds of its own.
+    expect(view.bounds('s')).toBeUndefined();
+    view.render(renderList(doc([{ ...cube({ x: 3, y: 0, z: 0 }, 4), hidden: true }, score])), CAMERA);
+    expect(view.scores).toEqual({});
+    view.dispose();
+  });
+
+  test('a line being drawn is shown in the snap colour, and cleared', () => {
+    const view = renderer(doc([{ id: 'a', kind: 'cube', center: { x: 0, y: 0, z: 0 } }]));
+    const points = [
+      { x: 0.5, y: 0.5, z: 0 },
+      { x: 0, y: 0.5, z: 0.5 },
+    ];
+    view.showLine(points);
+    expect(view.guideLine?.points).toEqual(points);
+    expect(view.guideLine?.color).toBe('#f59e0b');
+    view.showLine(undefined);
+    expect(view.guideLine).toBeUndefined();
+    view.showLine(points);
+    view.dispose();
+    expect(view.guideLine).toBeUndefined();
   });
 
   test('with snapping on, a gizmo moves by the minor grid unit, turns by 15 degrees and scales by a tenth; off, freely', () => {

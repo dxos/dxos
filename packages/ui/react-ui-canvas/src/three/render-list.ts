@@ -17,6 +17,8 @@ import {
   rootScene,
 } from '@dxos/scene';
 
+import { scoreOf } from './score.ts';
+
 type Vec3 = Scene.Vec3;
 
 /** Something to draw, in world space: an element of the scene's layout or of a composite's parts inside its frame. */
@@ -38,7 +40,10 @@ export type RenderItem = {
 
 export type RenderLink = { key: string; from: Vec3; to: Vec3; style?: Style3D };
 
-export type RenderList = { items: RenderItem[]; links: RenderLink[] };
+/** A line scored across a face of a drawn item, in that item's own coordinates, so it is drawn on the item as it stands. */
+export type RenderScore = { key: string; target: string; face: Vec3; points: Vec3[] };
+
+export type RenderList = { items: RenderItem[]; links: RenderLink[]; scores?: RenderScore[] };
 
 /** `world = offset + local * scale`. */
 type Transform = { offset: Vec3; scale: number };
@@ -89,7 +94,8 @@ const drawnElements = (
 
 /**
  * Everything a document's 3D scene draws, in world space: its layout's elements and links, with each composite's parts
- * layout placed inside its frame (design call 23). Hidden elements, groups and unplaced elements draw nothing; a link
+ * layout placed inside its frame (design call 23), and the lines scored across a drawn element's faces. Hidden elements,
+ * groups and unplaced elements draw nothing; a link
  * whose end is missing is skipped (Review Focus 1); a layout already on the path is not entered again (Review Focus 2).
  */
 export const renderList = (
@@ -99,6 +105,7 @@ export const renderList = (
 ): RenderList => {
   const items: RenderItem[] = [];
   const links: RenderLink[] = [];
+  const scores: RenderScore[] = [];
 
   /** Draws a layout's elements; returns where each was placed, so links to a group's ports find its members. */
   const visit = (
@@ -161,6 +168,13 @@ export const renderList = (
       }
     }
     for (const element of Object.values(elements)) {
+      const score = element.hidden ? undefined : scoreOf(element);
+      // A score lies on its target's face, so it is drawn only where its target is: not on one a solid stands in for.
+      if (score && placed.has(score.target)) {
+        scores.push({ key: keyOf(element.id), target: keyOf(score.target), face: score.face, points: score.points });
+      }
+    }
+    for (const element of Object.values(elements)) {
       if (element.kind !== 'link' || element.hidden || !element.source || !element.target) {
         continue;
       }
@@ -183,5 +197,5 @@ export const renderList = (
   if (scene?.dim === '3d' && layout?.dim === '3d') {
     visit(layout, IDENTITY, '', [layout.id]);
   }
-  return { items, links };
+  return { items, links, scores };
 };

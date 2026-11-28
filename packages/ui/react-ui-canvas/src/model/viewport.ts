@@ -16,8 +16,16 @@ type Point = { x: number; y: number };
 /** The tool in hand: its id, and for `place` the model object it places. */
 export type ActiveTool = { id: string; object?: string };
 
-/** A selected face: the element and the outward normal of the side picked (3D; 2D never sets one). */
-export type FaceSelection = { element: string; normal: { x: number; y: number; z: number } };
+/**
+ * A selected face: the element and the outward normal of the face picked (3D; 2D never sets one). `region` is the
+ * face's outline in the element's own coordinates, where the face is not the whole of that side of the element: a
+ * part a line across the side cut off, or a face a cut left.
+ */
+export type FaceSelection = {
+  element: string;
+  normal: { x: number; y: number; z: number };
+  region?: readonly { x: number; y: number; z: number }[];
+};
 
 /**
  * What the dimension's viewport draws and how it reports gestures: every edit is an intent (a drag's in-flight state a

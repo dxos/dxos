@@ -7,7 +7,8 @@ import { beforeAll, describe, expect, test } from 'vitest';
 
 import { type Resolved3D, type Scene, applyIntent, resolveLayout3D } from '@dxos/scene';
 
-import { type Elements3D, evaluateSolid, solidVolume } from './solid.ts';
+import { faceOutline, ringArea } from './regions.ts';
+import { type Elements3D, evaluateSolid, solidKey, solidVolume } from './solid.ts';
 
 const scene = (elements: Resolved3D[]): Elements3D =>
   Object.fromEntries(elements.map((element) => [element.id, element]));
@@ -62,6 +63,125 @@ describe('evaluateSolid', () => {
       { id: 'top', kind: 'solid', props: { op: 'extrude', target: 'box', face: { x: 0, y: 1, z: 0 }, distance: 0.5 } },
     ]);
     expect(solidVolume(record, 'top', wasm)).toBeCloseTo(8 + 2 * 2 * 0.5, 3);
+  });
+
+  const UP = { x: 0, y: 1, z: 0 };
+
+  /** The box with a region of its top face, bounded by `profile`, pushed or pulled by `distance`. */
+  const region = (profile: string, distance: number) =>
+    scene([box, { id: 'cut', kind: 'solid', props: { op: 'extrude', target: 'box', face: UP, distance, profile } }]);
+
+  test('a region of a face pushed in is cut from the solid, and pulled out is added to it', () => {
+    // The corner triangle between the middles of two adjacent edges of the top face: half a unit square.
+    const corner = '1,1,0 1,1,1 0,1,1';
+    expect(solidVolume(region(corner, -2), 'cut', wasm)).toBeCloseTo(8 - 0.5 * 2, 3);
+    expect(solidVolume(region(corner, -0.5), 'cut', wasm)).toBeCloseTo(8 - 0.5 * 0.5, 3);
+    expect(solidVolume(region(corner, 1), 'cut', wasm)).toBeCloseTo(8 + 0.5 * 1, 3);
+    expect(solidVolume(region(corner, 0), 'cut', wasm)).toBeCloseTo(8, 3);
+  });
+
+  test('a profile given clockwise builds the same solid', () => {
+    const corner = '0,1,1 1,1,1 1,1,0';
+    expect(solidVolume(region(corner, -2), 'cut', wasm)).toBeCloseTo(7, 3);
+    expect(solidVolume(region(corner, -0.5), 'cut', wasm)).toBeCloseTo(7.75, 3);
+    expect(solidVolume(region(corner, 1), 'cut', wasm)).toBeCloseTo(8.5, 3);
+  });
+
+  test('a region on a face that no world axis is normal to is cut along that face', () => {
+    // The box turned 45° about z: its +x face now faces along (1,1,0), and the profile is that face's corner triangle.
+    const turned: Resolved3D = { ...box, rotation: { x: 0, y: 0, z: 45 } };
+    const side = Math.SQRT1_2;
+    const record = (distance: number) =>
+      scene([
+        turned,
+        {
+          id: 'cut',
+          kind: 'solid',
+          props: {
+            op: 'extrude',
+            target: 'box',
+            face: { x: 1, y: 1, z: 0 },
+            distance,
+            profile: `${side},${side},1 0,${2 * side},1 0,${2 * side},0`,
+          },
+        },
+      ]);
+    expect(solidVolume(record(-2), 'cut', wasm)).toBeCloseTo(7, 3);
+    expect(solidVolume(record(1), 'cut', wasm)).toBeCloseTo(8.5, 3);
+  });
+
+  test('a profile of fewer than three points, or one that is not all points, extrudes the whole face', () => {
+    expect(solidVolume(region('1,1,0 1,1,1', 0.5), 'cut', wasm)).toBeCloseTo(8 + 2 * 2 * 0.5, 3);
+    expect(solidVolume(region('1,1,0 1,1,1 0,1', 0.5), 'cut', wasm)).toBeCloseTo(8 + 2 * 2 * 0.5, 3);
+    expect(solidVolume(region('1,1,0 1,1,1 0,,1', 0.5), 'cut', wasm)).toBeCloseTo(8 + 2 * 2 * 0.5, 3);
+  });
+
+  test("a solid's key follows its profile, so a reshaped region is rebuilt", () => {
+    expect(solidKey(region('1,1,0 1,1,1 0,1,1', -2), 'cut')).not.toBe(
+      solidKey(region('1,1,0 1,1,1 0.5,1,1', -2), 'cut'),
+    );
+  });
+
+  test("a built solid's face has an outline, which a pushed region is cut out of", () => {
+    const whole = evaluateSolid(
+      scene([box, { id: 'cut', kind: 'solid', props: { op: 'union', operands: 'box' } }]),
+      'cut',
+      wasm,
+    );
+    const outline = 'mesh' in whole ? faceOutline(whole.mesh, UP, UP) : undefined;
+    expect(outline).toHaveLength(4);
+    expect(ringArea(outline ?? [], UP)).toBeCloseTo(4, 3);
+
+    const cut = evaluateSolid(region('1,1,0 1,1,1 0,1,1', -0.5), 'cut', wasm);
+    const rest = 'mesh' in cut ? faceOutline(cut.mesh, UP, UP) : undefined;
+    expect(rest).toHaveLength(5);
+    expect(ringArea(rest ?? [], UP)).toBeCloseTo(3.5, 3);
+    // The floor of the cut is the triangle, half a unit down.
+    const floor = 'mesh' in cut ? faceOutline(cut.mesh, UP, { x: 0.8, y: 0.5, z: 0.8 }) : undefined;
+    expect(floor).toHaveLength(3);
+    expect(ringArea(floor ?? [], UP)).toBeCloseTo(0.5, 3);
+  });
+
+  test('a solid that was moved, turned or resized is built as it stands when another solid builds from it', () => {
+    const top = { op: 'extrude', target: 'box', face: UP, distance: 0.5 };
+    const record = (placed: Partial<Resolved3D>) =>
+      scene([
+        box,
+        { id: 'top', kind: 'solid', hidden: true, props: top, ...placed },
+        {
+          id: 'again',
+          kind: 'solid',
+          props: { op: 'extrude', target: 'top', face: { x: 1, y: 0, z: 0 }, distance: 1 },
+        },
+      ]);
+    const extent = (placed: Partial<Resolved3D>) => {
+      const built = evaluateSolid(record(placed), 'again', wasm);
+      const xs = 'mesh' in built ? [...built.mesh.positions].filter((_, index) => index % 3 === 0) : [];
+      const ys = 'mesh' in built ? [...built.mesh.positions].filter((_, index) => index % 3 === 1) : [];
+      return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    };
+    expect(extent({})).toEqual([-1, 2, -1, 1.5]);
+    expect(extent({ center: { x: 5, y: 0, z: 0 } })).toEqual([4, 7, -1, 1.5]);
+    expect(extent({ scale: { x: 1, y: 2, z: 1 } })).toEqual([-1, 2, -2, 3]);
+    // Turned a quarter about z, its top faces -x and its +x side is what was its bottom.
+    const turned = extent({ rotation: { x: 0, y: 0, z: 90 } }).map((value) => Math.round(value * 1000) / 1000 + 0);
+    expect(turned).toEqual([-1.5, 2, -1, 1]);
+    // The solid drawn is placed by its own item, so its own place is not built into it.
+    const moved = evaluateSolid(record({ center: { x: 5, y: 0, z: 0 } }), 'top', wasm);
+    expect('mesh' in moved && Math.max(...moved.mesh.positions)).toBe(1.5);
+  });
+
+  test('a region pushed as deep as the solid goes cuts through it, leaving no skin on the far side', () => {
+    const cut = evaluateSolid(region('1,1,0 1,1,1 0,1,1', -2), 'cut', wasm);
+    // The bottom face has lost the corner too: a pentagon, as the top is.
+    const bottom = 'mesh' in cut ? faceOutline(cut.mesh, { x: 0, y: -1, z: 0 }, { x: 0, y: -1, z: 0 }) : undefined;
+    expect(bottom).toHaveLength(5);
+    expect(ringArea(bottom ?? [], { x: 0, y: -1, z: 0 })).toBeCloseTo(3.5, 3);
+    // The cut left a flat face of its own, facing along the diagonal: the chamfer, 2 tall and √2 wide.
+    const diagonal = { x: 1, y: 0, z: 1 };
+    const chamfer = 'mesh' in cut ? faceOutline(cut.mesh, diagonal, { x: 0.5, y: 0, z: 0.5 }) : undefined;
+    expect(chamfer).toHaveLength(4);
+    expect(ringArea(chamfer ?? [], diagonal)).toBeCloseTo(2 * Math.SQRT2, 3);
   });
 
   test('a missing operand returns an error', () => {

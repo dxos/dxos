@@ -4,13 +4,16 @@
 
 import React, { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { DETENT_PX, isHandDrag, keyAction, useCommandHeld } from '@dxos/react-ui-canvas';
+import { DETENT_PX, type FaceSelection, isHandDrag, keyAction, useCommandHeld } from '@dxos/react-ui-canvas';
 import {
   type Box,
+  type Chord,
   DEFAULT_CAMERA,
   type GeometrySource,
   type GizmoMode,
   GROUND_PLANE,
+  type MeshData,
+  type PickResult,
   type RenderItem,
   SceneLabels,
   SNAP,
@@ -26,6 +29,9 @@ import {
   planeThrough,
   project,
   renderList,
+  ringCenter,
+  scoreElement,
+  scoreOf,
   toTheme3D,
   useManifoldGeometry,
   useOrbit,
@@ -53,12 +59,12 @@ import {
   placedOnBase,
   sizesInOneStep,
 } from './create.ts';
+import { cutsRegion, faceAxis, faceDepth, faceNormal, lineStop, pickFace, regionFor } from './face.ts';
 import { frameTransform, scaleToLocal, toLocal } from './frame.ts';
 import { axisOf, extrudeIntent, gizmoIntent, screenLength } from './gizmo.ts';
 import { nearestOnScreen, planeMove } from './move.ts';
 import { targetOf } from './target.ts';
 import {
-  type FaceSelection,
   type Tool3D,
   clickCreates,
   clickSelects,
@@ -73,8 +79,8 @@ import {
 } from './tools.ts';
 
 /**
- * What a left click does: select, transform the selection with a gizmo, link two elements, place one, or (extrude)
- * drag a face along its normal.
+ * What a left click does: select, transform the selection with a gizmo, link two elements, place one, (line) draw a
+ * line across a face, or (extrude) drag a face along its normal.
  */
 
 export type Scene3DEditorProps = Util.ThemedClassName<{
@@ -158,7 +164,10 @@ const isGizmoMode = (tool: Tool3D): tool is GizmoMode => tool === 'move' || tool
 /**
  * Arranges a 3D layout: click selects (shift toggles, empty space clears), a gizmo moves, rotates or scales the one
  * selected element, the link tool binds two clicked elements, and a create or place tool puts an element where the
- * pointer meets the ground. A double-click on a composite edits its parts, with the rest of the scene faded. Escape
+ * pointer meets the ground. The line tool draws a line across a face between two points of its boundary, which splits
+ * the face in two; the extrude tool pulls or pushes the face under the pointer, which is the flat patch of the element's
+ * surface there: a whole side, a part a line cut off, or a face a cut left. A double-click on a composite edits its
+ * parts, with the rest of the scene faded. Escape
  * backs out of the innermost of a drag, a selected face, the selection and the composite. The middle button orbits (Shift pans) while a tool owns the left; the right button opens the menu.
  */
 export const Scene3DEditor = ({
@@ -294,6 +303,73 @@ export const Scene3DEditor = ({
       renderer.render(shown, view, { geometry });
     }
   }, [renderer, shown, view, geometry, size]);
+  // Each item's triangles in the world, read once for a drawn list: what the face under the pointer is read from.
+  const meshes = useMemo(() => new Map<string, MeshData | undefined>(), [renderer, shown, geometry, size]);
+  const meshOf = useCallback(
+    (key: string) => {
+      meshes.has(key) || meshes.set(key, renderer?.worldMesh(key));
+      return meshes.get(key);
+    },
+    [meshes, renderer],
+  );
+  /** The lines scored across `element`'s faces, in the world. */
+  const chordsOf = useCallback(
+    (element: string, key: string): Chord[] =>
+      Object.values(layout?.dim === '3d' ? layout.elements : {}).flatMap((other) => {
+        const score = scoreOf(other);
+        const points =
+          score?.target === element ? score.points.flatMap((point) => renderer?.toWorld(key, point) ?? []) : [];
+        return points.slice(1).map((to, index) => ({ from: points[index], to }));
+      }),
+    [layout, renderer],
+  );
+  /**
+   * The face of `element` a pick is on: the flat patch of its surface there, with its outline and the regions the
+   * lines across it split it into, in the world. Where the surface is not flat it is that side of the element's bounds.
+   */
+  const faceAt = useCallback(
+    (element: string, hit: PickResult | undefined) => {
+      const key = keys.get(element)?.key;
+      if (key === undefined || !hit?.normal || !hit.point) {
+        return undefined;
+      }
+      const normal = faceNormal(hit.normal);
+      const mesh = meshOf(key);
+      const picked = mesh && pickFace(mesh, normal, hit.point, chordsOf(element, key));
+      if (!picked) {
+        return { key, face: { element, normal: axisOf(hit.normal) }, regions: [] };
+      }
+      // A face that is not a whole side is named by its outline, in the element's own coordinates so it moves with it.
+      const region = picked.plain ? undefined : picked.ring.flatMap((point) => renderer?.toOwn(key, point) ?? []);
+      const face: FaceSelection = { element, normal, ...(region ? { region } : {}) };
+      return { key, face, ring: picked.ring, regions: picked.regions };
+    },
+    [keys, meshOf, chordsOf, renderer],
+  );
+  /** A face's outline in the world, where it is not a whole side of its element's bounds. */
+  const ringOf = useCallback(
+    (face: FaceSelection | undefined) => {
+      const key = face === undefined ? undefined : keys.get(face.element)?.key;
+      const ring =
+        key === undefined ? [] : (face?.region ?? []).flatMap((point) => renderer?.toWorld(key, point) ?? []);
+      return ring.length >= 3 ? ring : undefined;
+    },
+    [keys, renderer],
+  );
+  /** The middle of a face in the world: of its outline, or of that side of its element's bounds. */
+  const centerOf = useCallback(
+    (face: FaceSelection) => {
+      const key = keys.get(face.element)?.key;
+      const ring = ringOf(face);
+      return ring
+        ? ringCenter(ring, face.normal)
+        : key === undefined
+          ? undefined
+          : renderer?.faceCenter(key, face.normal);
+    },
+    [keys, ringOf, renderer],
+  );
+
   useLayoutEffect(() => renderer?.setGrid(grid), [renderer, grid]);
   useLayoutEffect(() => renderer?.setAxes(axes), [renderer, axes]);
   useLayoutEffect(() => renderer?.setPlane(plane), [renderer, plane]);
@@ -351,8 +427,8 @@ export const Scene3DEditor = ({
 
   useLayoutEffect(() => {
     const key = face === undefined ? undefined : keys.get(face.element)?.key;
-    renderer?.selectFace(key, face?.normal);
-  }, [renderer, face, keys, shown]);
+    renderer?.selectFace(key, face?.normal, ringOf(face));
+  }, [renderer, face, keys, ringOf, shown]);
 
   // The gizmo sits on the first selected element and a drag carries the rest along; its end becomes one intent per
   // element, in the edited layout's coordinates.
@@ -411,8 +487,8 @@ export const Scene3DEditor = ({
   const hoveredKey = hoveredFace === undefined ? undefined : keys.get(hoveredFace.element)?.key;
   useEffect(() => {
     // The face moves as the drag extrudes it, so its outline is not drawn meanwhile.
-    renderer?.hoverFace(extrusion === undefined ? hoveredKey : undefined, hoveredFace?.normal);
-  }, [renderer, hoveredKey, hoveredFace, extrusion, shown]);
+    renderer?.hoverFace(extrusion === undefined ? hoveredKey : undefined, hoveredFace?.normal, ringOf(hoveredFace));
+  }, [renderer, hoveredKey, hoveredFace, ringOf, extrusion, shown]);
   // The face an extrusion is pulling, from the middle of where it began; its arrow goes out with it.
   const [pulling, setPulling] = useState<{ center: Scene.Vec3; normal: Scene.Vec3 }>();
   // Extrude shows a single-axis arrow on the face it would pull: the selected face, else the one under the pointer.
@@ -435,11 +511,9 @@ export const Scene3DEditor = ({
       return;
     }
     const target = face ?? hoveredFace;
-    const key = target === undefined ? undefined : keys.get(target.element)?.key;
-    const normal = target && axisOf(target.normal);
-    const center = key === undefined || !normal ? undefined : renderer.faceCenter(key, normal);
-    renderer.showFaceArrow(center && normal ? { point: center, normal } : undefined);
-  }, [renderer, tool, pulling, extrusion, transform, face, hoveredFace, keys, shown]);
+    const center = target && centerOf(target);
+    renderer.showFaceArrow(center && target ? { point: center, normal: target.normal } : undefined);
+  }, [renderer, tool, pulling, extrusion, transform, face, hoveredFace, centerOf, shown]);
 
   const elementAt = useCallback(
     (point: { x: number; y: number }) => {
@@ -548,10 +622,11 @@ export const Scene3DEditor = ({
         onEdit(target.drill);
       } else if (target) {
         onSelect([target.face.element]);
-        onFaceChange?.(target.face);
+        // The face under the pointer as it is drawn, which a side of the bounds stands in for where it is not flat.
+        onFaceChange?.(faceAt(target.face.element, hit)?.face ?? target.face);
       }
     },
-    [elementAt, resolved, drilled, scene, onEdit, onSelect, onFaceChange],
+    [elementAt, faceAt, resolved, drilled, scene, onEdit, onSelect, onFaceChange],
   );
 
   // A face drag with the extrude tool: where it started, and the face it started on.
@@ -560,6 +635,8 @@ export const Scene3DEditor = ({
     element: string;
     normal: Scene.Vec3;
     point: Scene.Vec3;
+    // The face's outline in the world, where it is a region of its side rather than the whole of it.
+    profile?: Scene.Vec3[];
     // Read on the press: the preview that follows replaces the solid's mesh.
     thickness?: number;
     // Where the face is along its axis, and the other bodies' bounds it is held flush against.
@@ -578,7 +655,7 @@ export const Scene3DEditor = ({
       if (!start) {
         return undefined;
       }
-      const face = axisOf(start.normal);
+      const face = start.normal;
       const from = project(view, size, start.point);
       const to = project(view, size, {
         x: start.point.x + face.x,
@@ -603,12 +680,17 @@ export const Scene3DEditor = ({
         step,
         landing,
         thickness: start.thickness,
+        through: start.profile !== undefined,
         boxes: start.boxes,
         side: start.side,
       });
       // The distance was measured in the world; the layout may be a composite's parts drawn at another scale.
       return intent?.kind === 'extrude'
-        ? { ...intent, distance: Math.round((intent.distance / transform.scale) * 1000) / 1000 }
+        ? {
+            ...intent,
+            distance: Math.round((intent.distance / transform.scale) * 1000) / 1000,
+            ...(start.profile ? { profile: start.profile.map((point) => toLocal(transform, point)) } : {}),
+          }
         : undefined;
     },
     [view, size, layout, transform, step],
@@ -621,7 +703,11 @@ export const Scene3DEditor = ({
         renderer?.snapFaces([]);
         return;
       }
-      const axis = intent.face.x !== 0 ? 'x' : intent.face.y !== 0 ? 'y' : 'z';
+      const axis = faceAxis(intent.face);
+      if (!axis) {
+        renderer?.snapFaces([]);
+        return;
+      }
       const at = start.side + intent.face[axis] * intent.distance * transform.scale;
       renderer?.snapFaces(step > 0 ? flushWith([at], start.boxes, axis) : []);
     },
@@ -644,6 +730,80 @@ export const Scene3DEditor = ({
     },
     [extrusionAt, renderer, editing, onIntent, onSelect, onFaceChange],
   );
+
+  // A line being drawn across a face with the line tool: the face, the regions it is split into and where the line
+  // starts, all in the world. A drag ends it on release; a click leaves it `armed`, and the next click ends it.
+  const lining = useRef<{
+    element: string;
+    key: string;
+    normal: Scene.Vec3;
+    regions: Scene.Vec3[][];
+    start: Scene.Vec3;
+    armed: boolean;
+  }>(undefined);
+  // The press that ended an armed line, whose release is no click.
+  const lined = useRef(false);
+  const endLine = useCallback(() => {
+    lining.current = undefined;
+    renderer?.showLine(undefined);
+    renderer?.snapPoint(undefined);
+  }, [renderer]);
+  useEffect(() => endLine(), [tool, editing, endLine]);
+  const toScreen = (point: Scene.Vec3) => project(view, size, point);
+  /** Where a line would start with the pointer at `screen`: a point of the boundary of the face under it. */
+  const lineStart = (screen: { x: number; y: number }) => {
+    const { hit, element } = elementAt(screen);
+    const over = element === undefined ? undefined : faceAt(element, hit);
+    const start =
+      over?.ring && hit?.point
+        ? lineStop({
+            ring: over.ring,
+            point: hit.point,
+            pointer: screen,
+            toScreen,
+            detent: DETENT_PX,
+            step: step * transform.scale,
+          })
+        : undefined;
+    return element !== undefined && over && start
+      ? { element, key: over.key, normal: over.face.normal, regions: over.regions, start }
+      : undefined;
+  };
+  /** Where the line being drawn would end with the pointer at `screen`; undefined where it would cut nothing in two. */
+  const lineEnd = (line: NonNullable<typeof lining.current>, screen: { x: number; y: number }) => {
+    const point = planePoint(view, size, screen, { origin: line.start, normal: line.normal });
+    const ring = point && regionFor(line.regions, line.start, point, line.normal);
+    const end =
+      point && ring
+        ? lineStop({
+            ring,
+            point,
+            pointer: screen,
+            toScreen,
+            detent: DETENT_PX,
+            step: step * transform.scale,
+            anywhere: true,
+          })
+        : undefined;
+    return ring && end && cutsRegion(ring, line.start, end) ? end : undefined;
+  };
+  /** Stores the line from its start to `end` as a score across the face, in the element's own coordinates. */
+  const commitLine = (line: NonNullable<typeof lining.current>, end: Scene.Vec3) => {
+    const points = [line.start, end].flatMap((point) => renderer?.toOwn(line.key, point) ?? []);
+    const face = renderer?.toOwn(line.key, line.normal, 'normal');
+    if (points.length === 2 && face) {
+      onIntent(editing, {
+        kind: 'create',
+        element: scoreElement(freeId(layout, 'score'), { target: line.element, face, points }),
+      });
+    }
+  };
+  /** Draws the line being drawn to where it would end with the pointer at `screen`. */
+  const showLine = (line: NonNullable<typeof lining.current>, screen: { x: number; y: number }) => {
+    const end = lineEnd(line, screen);
+    renderer?.showLine(end ? [line.start, end] : undefined);
+    renderer?.snapPoint(end ?? line.start);
+  };
 
   const press = useRef<{ x: number; y: number }>(undefined);
   // Drag to create or place: the base is swept on the ground, then (but for a sphere or a locked aspect) the pointer
@@ -800,6 +960,7 @@ export const Scene3DEditor = ({
         'relative dx-fill overflow-hidden bg-(--surface-bg) touch-none outline-none',
         (tool === 'orbit' || commandHeld) && 'cursor-grab',
         !commandHeld && hoveredFace !== undefined && 'cursor-move',
+        !commandHeld && tool === 'line' && 'cursor-crosshair',
         classNames,
       )}
       data-testid='scene.3d.editor'
@@ -879,6 +1040,21 @@ export const Scene3DEditor = ({
             event.currentTarget.setPointerCapture(event.pointerId);
           }
         }
+        // With Line, a press on the boundary of a face starts a line there, and a press ends one a click started.
+        if (tool === 'line' && event.button === 0 && !isHandDrag(event)) {
+          const screen = local(event);
+          const line = lining.current;
+          if (line?.armed) {
+            const end = lineEnd(line, screen);
+            end && commitLine(line, end);
+            endLine();
+            lined.current = true;
+          } else {
+            const start = lineStart(screen);
+            lining.current = start && { ...start, armed: false };
+            start && event.currentTarget.setPointerCapture(event.pointerId);
+          }
+        }
         // With the command key held a left drag moves the camera, whatever the tool, so it starts no tool gesture.
         if (tool === 'extrude' && event.button === 0 && !isHandDrag(event)) {
           const screen = local(event);
@@ -886,24 +1062,27 @@ export const Scene3DEditor = ({
           // A selected face is the one extruded, wherever the drag starts; then the face whose arrow is pressed; otherwise
           // the face pressed on.
           const onArrow = !face && hoveredFace !== undefined && renderer?.overGizmo(screen) === true;
-          const pressed =
-            element !== undefined && hit?.normal && hit.point ? { element, normal: hit.normal } : undefined;
+          const pressed = element === undefined ? undefined : faceAt(element, hit)?.face;
           const pulled = face ?? (onArrow ? hoveredFace : pressed);
           const key = pulled === undefined ? undefined : keys.get(pulled.element)?.key;
-          const normal = pulled && axisOf(pulled.normal);
-          const center = key === undefined || !normal ? undefined : renderer?.faceCenter(key, normal);
+          const normal = pulled?.normal;
+          const center = pulled && centerOf(pulled);
           if (pulled && key !== undefined && normal && center) {
-            const axis = normal.x !== 0 ? 'x' : normal.y !== 0 ? 'y' : 'z';
+            const axis = faceAxis(normal);
+            const profile = ringOf(pulled);
+            const mesh = profile && meshOf(key);
             // A face pressed on is pulled from where it was pressed, so the drag reads at that depth; else from its middle.
             const point = pulled === pressed && hit?.point ? hit.point : center;
             extruding.current = {
               screen,
               element: pulled.element,
-              normal: pulled.normal,
+              normal,
               point,
-              thickness: renderer?.extent(key, pulled.normal),
-              side: center[axis],
-              boxes: renderer?.itemBounds([key]) ?? {},
+              ...(profile ? { profile } : {}),
+              // A region goes as deep as the solid does behind it; a whole side, as far as the solid is thick.
+              thickness: mesh ? faceDepth(mesh, normal, center) : renderer?.extent(key, normal),
+              ...(axis ? { side: center[axis] } : {}),
+              boxes: axis ? (renderer?.itemBounds([key]) ?? {}) : {},
             };
             setPulling({ center, normal });
           } else {
@@ -913,13 +1092,22 @@ export const Scene3DEditor = ({
         }
       }}
       onPointerMove={(event) => {
+        if (tool === 'line') {
+          const line = lining.current;
+          if (line) {
+            // Within the click slop a press is still a click, which leaves the line to be ended by the next.
+            (line.armed || pastSlop(event)) && showLine(line, local(event));
+          } else if (event.buttons === 0) {
+            // The point a line would start from is marked, so where it can start reads before the press.
+            renderer?.snapPoint(lineStart(local(event))?.start);
+          }
+          return;
+        }
         // The arrow stands off its face, so the pointer on it keeps that face.
         if (tool === 'extrude' && event.buttons === 0 && !renderer?.overGizmo(local(event))) {
           const { hit, element } = elementAt(local(event));
-          const next =
-            element !== undefined && hit?.normal && extrudesFace(tool, element, hit.normal, face)
-              ? { element, normal: axisOf(hit.normal) }
-              : undefined;
+          const over = element === undefined ? undefined : faceAt(element, hit)?.face;
+          const next = extrudesFace(tool, over, face) ? over : undefined;
           setHoveredFace((current) => (sameFace(current, next) ? current : next));
         }
         if (extruding.current) {
@@ -967,6 +1155,23 @@ export const Scene3DEditor = ({
       onPointerUp={(event) => {
         if (committed.current) {
           committed.current = false;
+          press.current = undefined;
+          return;
+        }
+        if (lined.current) {
+          lined.current = false;
+          press.current = undefined;
+          return;
+        }
+        const line = lining.current;
+        if (line && !line.armed) {
+          if (pastSlop(event)) {
+            const end = lineEnd(line, local(event));
+            end && commitLine(line, end);
+            endLine();
+          } else {
+            line.armed = true;
+          }
           press.current = undefined;
           return;
         }
@@ -1034,7 +1239,10 @@ export const Scene3DEditor = ({
       onDoubleClick={(event) =>
         (onScene(event.nativeEvent) || event.target === event.currentTarget) && onDoubleClick(local(event))
       }
-      onPointerLeave={() => setHoveredFace(undefined)}
+      onPointerLeave={() => {
+        setHoveredFace(undefined);
+        tool === 'line' && !lining.current && renderer?.snapPoint(undefined);
+      }}
       onContextMenu={(event) => {
         if (!onScene(event.nativeEvent) || !onContextMenu) {
           return;
@@ -1060,6 +1268,9 @@ export const Scene3DEditor = ({
         // Escape backs out of whatever is innermost, as in 2D: a gesture, then a selected face, the selection, the composite.
         if (event.key === 'Escape' && sizing.current) {
           cancelSizing();
+        } else if (event.key === 'Escape' && lining.current) {
+          press.current = undefined;
+          endLine();
         } else if (event.key === 'Escape' && moving.current) {
           moving.current = undefined;
           press.current = undefined;

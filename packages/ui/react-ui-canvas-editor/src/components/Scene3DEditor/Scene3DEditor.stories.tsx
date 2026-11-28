@@ -9,7 +9,7 @@ import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
-import { HAND_ICON, SELECT_ICON } from '@dxos/react-ui-canvas';
+import { type FaceSelection, HAND_ICON, SELECT_ICON } from '@dxos/react-ui-canvas';
 import { type WorkPlane } from '@dxos/react-ui-canvas/3d';
 import * as Button from '@dxos/react-ui/Button';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -18,7 +18,7 @@ import { type LayoutIntent, type Scene, applyIntent, findLayout } from '@dxos/sc
 
 import { withoutRemoved } from '../../editor/index.ts';
 import { Scene3DEditor } from './Scene3DEditor.tsx';
-import { type FaceSelection, type Tool3D } from './tools.ts';
+import { type Tool3D } from './tools.ts';
 
 const EXEMPLARS_3D = ['cube', 'cluster', 'encapsulated', 'hierarchy', 'solid'] as const;
 
@@ -95,8 +95,52 @@ const FLUSH: Scene.SceneDocument = {
   models: [],
 };
 
+/**
+ * A cube with the corner of its top face pushed through it: the triangle a line between the middles of two adjacent
+ * edges cuts off, as an extrusion's profile.
+ */
+const CHAMFER: Scene.SceneDocument = {
+  scenes: [{ ...OVERLAP.scenes[0], id: 'chamfer', layout: 'chamfer' }],
+  layouts: [
+    {
+      id: 'chamfer',
+      dim: '3d',
+      elements: {
+        // Hidden, as the extrude intent leaves the element a solid is built from.
+        c: { id: 'c', kind: 'cube', center: { x: 0, y: 1, z: 0 }, scale: { x: 2, y: 2, z: 2 }, hidden: true },
+        chamfer: {
+          id: 'chamfer',
+          kind: 'solid',
+          props: { op: 'extrude', target: 'c', face: { x: 0, y: 1, z: 0 }, distance: -2, profile: '1,2,0 1,2,1 0,2,1' },
+        },
+      },
+    },
+  ],
+  models: [],
+};
+
+/** One cube two units a side, standing on the ground: a block to draw lines across and cut. */
+const BLOCK: Scene.SceneDocument = {
+  scenes: [
+    {
+      id: 'block',
+      dim: '3d',
+      layout: 'block',
+      camera: { target: { x: 0, y: 1, z: 0 }, yaw: 30, pitch: 30, distance: 8, fov: 0.8, projection: 'perspective' },
+    },
+  ],
+  layouts: [
+    {
+      id: 'block',
+      dim: '3d',
+      elements: { c: { id: 'c', kind: 'cube', center: { x: 0, y: 1, z: 0 }, scale: { x: 2, y: 2, z: 2 } } },
+    },
+  ],
+  models: [],
+};
+
 type StoryProps = {
-  exemplar: (typeof EXEMPLARS_3D)[number] | 'overlap' | 'kit' | 'flush';
+  exemplar: (typeof EXEMPLARS_3D)[number] | 'overlap' | 'kit' | 'flush' | 'chamfer' | 'block';
   /** Milliseconds before an intent reaches the document, as a host that stores it (ECHO) takes. */
   commitDelay?: number;
   /** The tool picked when the story opens. */
@@ -116,6 +160,7 @@ const TOOLS: { tool: Tool3D; icon: string; label: string }[] = [
   { tool: 'rotate', icon: 'ph--arrow-clockwise--regular', label: 'Rotate' },
   { tool: 'scale', icon: 'ph--arrows-out--regular', label: 'Scale' },
   { tool: 'link', icon: 'ph--line-segment--regular', label: 'Link' },
+  { tool: 'line', icon: 'ph--pencil-simple-line--regular', label: 'Line' },
   { tool: 'extrude', icon: 'ph--arrow-fat-line-up--regular', label: 'Extrude' },
   { tool: { create: 'cube' }, icon: 'ph--cube--regular', label: 'Cube' },
   { tool: { create: 'sphere' }, icon: 'ph--circle--regular', label: 'Sphere' },
@@ -143,7 +188,11 @@ const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', grid, sna
           ? KIT
           : exemplar === 'flush'
             ? FLUSH
-            : DSL.readScenes(EXEMPLARS[exemplar]).document,
+            : exemplar === 'chamfer'
+              ? CHAMFER
+              : exemplar === 'block'
+                ? BLOCK
+                : DSL.readScenes(EXEMPLARS[exemplar]).document,
     [exemplar],
   );
   // The document with what undo and redo step back and forward to, as the full editor's history does.
@@ -282,6 +331,151 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 
 export const Overlapping: Story = { args: { exemplar: 'overlap' } };
+
+/**
+ * Chamfer: Line picked, over one block.
+ *
+ * Test:
+ * 1. With Line, move over the block near an edge: a point on the edge is marked, held on a corner or the middle of the
+ *    edge when the pointer is near one.
+ * 2. Drag from the middle of one edge of the top to the middle of the next: a line follows the pointer, and the release
+ *    leaves it scored across the top. (A click, then a second click, draws it the same.)
+ * 3. With Extrude, hover the top: the corner triangle and the rest of the top are outlined apart, each a face.
+ * 4. Drag the triangle down through the block: the corner is cut away down to the base.
+ * 5. Hover the slanted face the cut left: it is outlined, and a drag pulls or pushes it along its own slant.
+ * 6. Undo (⌘Z) steps back through the cut and the line.
+ */
+export const Chamfer: Story = { args: { exemplar: 'block', initialTool: 'line', grid: true, snap: true } };
+
+/** A block already chamfered: the corner of its top pushed through it, which leaves a slanted face to extrude. */
+export const Chamfered: Story = { args: { exemplar: 'chamfer', initialTool: 'extrude', grid: true, snap: true } };
+
+/**
+ * Chamfer, driven: a line across the top of a block cuts off its corner, the corner is pushed through, and the slanted
+ * face that leaves is pulled out.
+ *
+ * Test:
+ * 1. With Line, a drag from the middle of one edge of the top to the middle of the next scores a line across it.
+ * 2. With Extrude, the corner the line cut off is outlined as a triangle, and the rest of the top as a pentagon.
+ * 3. A drag on the triangle down through the block makes a solid with that corner cut away, selected.
+ * 4. The slanted face the cut left is outlined by its own four corners.
+ * 5. A drag on it along its slant pulls it out, past the block's side.
+ * 6. Undo, three times, takes the pull, the cut and the line away.
+ */
+export const ChamferTest: Story = {
+  args: { exemplar: 'block', initialTool: 'line', grid: true, snap: true },
+  play: async ({ canvasElement }) => {
+    const probe = await harness(canvasElement, 'item-c');
+    const { canvas, editor, view, scene, bounds, frame, toScreen, at, along } = probe;
+    const camera = scene()?.activeCamera?.position ?? Vector3.Zero();
+    // The corner of the top nearest the camera, whose two sides face it.
+    const [sx, sz] = [
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
+    ].reduce((near, corner) =>
+      Vector3.Distance(camera, new Vector3(corner[0], 2, corner[1])) <
+      Vector3.Distance(camera, new Vector3(near[0], 2, near[1]))
+        ? corner
+        : near,
+    );
+    /** The points of a drawn line mesh, in the world, rounded. */
+    const points = (name: string) => {
+      const mesh = scene()?.getMeshByName(name);
+      const positions = mesh?.getVerticesData('position');
+      if (!mesh || !positions) {
+        return undefined;
+      }
+      const world = mesh.computeWorldMatrix(true);
+      const found: number[][] = [];
+      for (let offset = 0; offset + 2 < positions.length; offset += 3) {
+        const point = Vector3.TransformCoordinates(Vector3.FromArray(positions, offset), world);
+        found.push(point.asArray().map((value) => Number(value.toFixed(2)) + 0));
+      }
+      return found;
+    };
+
+    // 1. Each end is pressed a little in from its edge, so the pointer is over the top and held on the edge's middle.
+    const from = toScreen(new Vector3(sx * 0.95, 2, 0));
+    const to = toScreen(new Vector3(0, 2, sz * 0.95));
+    await fireEvent.pointerMove(view, { ...at(from), buttons: 0 });
+    await fireEvent.pointerDown(view, { ...at(from), buttons: 1 });
+    await fireEvent.pointerMove(editor, { ...at(to), buttons: 1 });
+    await waitFor(() =>
+      expect(points('guide-line')).toEqual([
+        [sx, 2, 0],
+        [0, 2, sz],
+      ]),
+    );
+    await fireEvent.pointerUp(editor, { ...at(to), buttons: 0 });
+    await waitFor(() =>
+      expect(points('score-score-1')).toEqual([
+        [sx, 2, 0],
+        [0, 2, sz],
+      ]),
+    );
+    await expect(points('guide-line')).toBeUndefined();
+
+    // 2.
+    await userEvent.click(canvas.getByTestId('tool-extrude'));
+    const corner = toScreen(new Vector3(sx * 0.7, 2, sz * 0.7));
+    await fireEvent.pointerMove(view, { ...at(corner), buttons: 0 });
+    await waitFor(() => expect(points('face-hover-c')).toHaveLength(4));
+    await fireEvent.pointerMove(view, { ...at(toScreen(new Vector3(-sx * 0.5, 2, -sz * 0.5))), buttons: 0 });
+    await waitFor(() => expect(points('face-hover-c')).toHaveLength(6));
+
+    // 3. The press captures the pointer, so its moves and release target the editor.
+    await fireEvent.pointerMove(view, { ...at(corner), buttons: 0 });
+    await waitFor(() => expect(points('face-hover-c')).toHaveLength(4));
+    const down = along(corner, new Vector3(sx * 0.7, 2, sz * 0.7), new Vector3(0, -2.5, 0));
+    await fireEvent.pointerDown(view, { ...at(corner), buttons: 1 });
+    await fireEvent.pointerMove(editor, { ...down, buttons: 1 });
+    await fireEvent.pointerUp(editor, { ...down, buttons: 0 });
+    await waitFor(() => expect(editor.dataset.selection).toBe('extrude-1'));
+    await waitFor(() => expect(bounds('item-extrude-1')).toEqual([-1, 0, -1, 1, 2, 1]));
+    // No corner of the solid is left where the block's was, at any height.
+    const solid = points('item-extrude-1') ?? [];
+    await expect(solid.length).toBeGreaterThan(0);
+    await expect(solid.filter(([x, , z]) => x === sx && z === sz)).toEqual([]);
+    // The line went with the block it was scored across, which the solid now stands in for.
+    await expect(points('score-score-1')).toBeUndefined();
+
+    // 4. The middle of the slanted face, half way up the block.
+    await frame();
+    const slant = toScreen(new Vector3(sx * 0.5, 1, sz * 0.5));
+    await fireEvent.pointerMove(view, { ...at(slant), buttons: 0 });
+    await waitFor(() => expect(points('face-hover-extrude-1')).toHaveLength(5));
+
+    // 5. Half a unit along the slant puts its far edges 0.35 past the block's two sides.
+    const out = new Vector3(sx, 0, sz).normalize().scale(0.5);
+    const pulled = along(slant, new Vector3(sx * 0.5, 1, sz * 0.5), out);
+    await fireEvent.pointerDown(view, { ...at(slant), buttons: 1 });
+    await fireEvent.pointerMove(editor, { ...pulled, buttons: 1 });
+    await fireEvent.pointerUp(editor, { ...pulled, buttons: 0 });
+    await waitFor(() => expect(editor.dataset.selection).toBe('extrude-2'));
+    const reach = (low: number, high: number) => {
+      const box = bounds('item-extrude-2') ?? [];
+      return Math.max(Math.abs(box[low]), Math.abs(box[high]));
+    };
+    await waitFor(() => expect([reach(0, 3), reach(2, 5)]).toEqual([1.35, 1.35]));
+
+    // 6.
+    const undo = canvas.getByTestId('action-undo');
+    await userEvent.click(undo);
+    await waitFor(() => expect(bounds('item-extrude-2')).toBeUndefined());
+    await userEvent.click(undo);
+    await waitFor(() =>
+      expect(points('score-score-1')).toEqual([
+        [sx, 2, 0],
+        [0, 2, sz],
+      ]),
+    );
+    await userEvent.click(undo);
+    await waitFor(() => expect(points('score-score-1')).toBeUndefined());
+    await expect(bounds('item-c')).toEqual([-1, 0, -1, 1, 2, 1]);
+  },
+};
 
 /**
  * Extrude: Extrude picked, over plain cubes.

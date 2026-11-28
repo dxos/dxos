@@ -100,8 +100,9 @@ feat F-2: Selection, gizmos and faces
   req F-2.3: Snapping moves a gizmo by the grid unit, turns it by 15 degrees and scales by a tenth, and places a new
     element on a grid point ([org.dxos.scene#D-64]).
   req F-2.4: Double-clicking a plain element selects the face it lands on, drawn as a translucent pane in the
-    selection colour over that side of its bounds; the Properties section names it. Double-clicking a composite drills
-    into its parts instead ([org.dxos.scene#D-86], [org.dxos.scene#D-87]).
+    selection colour over that side of its bounds, or over the face's own outline where it is not a whole side
+    ([F-4.5]); the Properties section names it. Double-clicking a composite drills into its parts instead
+    ([org.dxos.scene#D-86], [org.dxos.scene#D-87]).
   req F-2.5: Escape cancels a shape being sized, then clears a selected face, then drills out of a composite.
   req F-2.6: The select-all chord selects every element of the open layout, as in 2D. The editor takes the chord, so
     the browser does not select the page's text.
@@ -130,7 +131,21 @@ feat F-4: Solids
     where the pointer is along the normal as the screen shows it, at any depth ([D-28], [D-29]); a selected face is
     the one extruded, wherever the drag starts.
   req F-4.3: A solid is recomputed with Manifold when drawn, the WASM module loaded on first use; a solid that cannot
-    be built draws the operands that exist, each as itself.
+    be built draws the operands that exist, each as itself. A solid that another solid is built from is built as it
+    stands, moved, turned and resized ([D-35]).
+  req F-4.4: Line draws a line across a flat face, between two points of the face's boundary, by a drag or by two
+    clicks. An end is held on a corner or the middle of an edge the pointer is near, else on the place of the edge
+    nearest the pointer, a whole number of grid steps along it when snapping. The line is stored as a `score` element
+    that names the element it lies on, in that element's own coordinates, so it moves, turns and resizes with the
+    element; it is deleted with it, and it is not drawn while a solid stands in for it ([D-30], [D-31], [D-34]).
+  req F-4.5: A face is the flat patch of an element's surface under the pointer, read from the triangles the element
+    is drawn with: a whole side, each part a line cut a side into, or a face a cut left, whatever way it faces. With
+    Extrude each is outlined on its own under the pointer, a double-click selects it ([F-2.4]), and a drag extrudes it
+    alone, along its own normal ([D-32], [D-33], [D-34]).
+  req F-4.6: A face that is not the whole of a side is extruded as a region: pushed in, the solid loses the prism under
+    it, as deep as the drag goes and no deeper than the solid goes behind the face, which cuts right through; pulled
+    out, the solid gains the prism over it. The `extrude` solid stores the region's outline as its `profile`
+    ([D-30], [D-34]).
 ```
 
 ```mdl
@@ -433,6 +448,53 @@ decision D-29: An extrusion's distance is where the pointer's ray meets the face
   for: user:richburdon
   affects: [F-4.2]
   why: A perspective view shows a world unit larger the nearer it is, so a distance scaled at the press ran ahead of the pointer as the face came at the camera and fell behind as it went away.
+```
+
+```mdl
+decision D-30: Lines can be drawn across the surface of a face to cut it out, as in SketchUp: given a cube, a line from the middle of one side of a face to the middle of the adjacent side makes a triangle, and pushing the triangle chamfers the corner.
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-4.4, F-4.6]
+```
+
+```mdl
+decision D-31: The lines drawn across a face are stored.
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-4.4]
+```
+
+```mdl
+decision D-32: Once lines bisect a surface, both parts of the surface are selectable and extrudable.
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-4.5]
+```
+
+```mdl
+decision D-33: The face a chamfer leaves is selectable and extrudable: the solid is no longer a cube.
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-4.5]
+```
+
+```mdl
+decision D-34: A cut line is a `score` element beside the element it lies on (`target`, the face's normal `face`, and its points `along`), in that element's own coordinates; it cuts nothing by itself. A face is read from the drawn triangles: the loop of the flat patch under the pointer, split by the scores whose ends lie on its boundary. A face that is the only one on its side of the bounds is extruded as before, by moving that side; any other is extruded as a region, an `extrude` solid with the region's outline as `profile`, built as the target less (pushed) or plus (pulled) a prism over it. The rail gains Line, before Extrude. The model's part is [org.dxos.scene#D-129]. Fills in [D-30], [D-31], [D-32] and [D-33].
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.4, F-4.5, F-4.6, F-2.4]
+  why: Solids are closed operation trees, so a region pushed or pulled is one more operation over the solid it stands on, and a line that is stored apart from the geometry leaves that solid as it was until a region is extruded. Reading faces from the triangles makes a face a cut left the same thing as a side of a box.
+  rejected: Splitting the stored solid's faces when a line is drawn (there is no stored mesh to split; a solid is rebuilt from its operations each time it is drawn). Storing a line in layout coordinates (it would stay behind when its element moved).
+```
+
+```mdl
+decision D-35: A solid that another solid is built from is built where its own element puts it: resized, turned, then moved about the layout's origin, as its item draws it. The solid asked for is still left unplaced, since its item places it.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.3]
+  why: A solid that had been moved was built at its unmoved place when it was extruded or joined again, so the result jumped back; a region's outline is also given in the layout's coordinates, which only agree with the target where the target is built as it stands.
 ```
 
 ---

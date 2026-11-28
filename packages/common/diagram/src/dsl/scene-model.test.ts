@@ -456,4 +456,63 @@ describe('printScenes', () => {
     expect(read.problems).toEqual([]);
     expect(read.document.layouts[0]).toEqual(after);
   });
+
+  test("an extrusion's profile prints as a quoted string and reads back unchanged", () => {
+    const { document } = readScenes(EXEMPLARS.solid);
+    const [layout] = document.layouts;
+    expect(layout.dim).toBe('3d');
+    if (layout.dim !== '3d') {
+      return;
+    }
+    // The solid as an `extrude` intent with a profile stores it: the ring is one string, as `operands` is.
+    const after = {
+      ...layout,
+      elements: {
+        box: { ...layout.elements.box, hidden: true },
+        chamfer: {
+          id: 'chamfer',
+          kind: 'solid',
+          props: {
+            op: 'extrude',
+            target: 'box',
+            face: { x: 0, y: 1, z: 0 },
+            distance: -0.5,
+            profile: '1,1,0 1,1,1 -0.25,1,1',
+          },
+        },
+      },
+    };
+    const printed = printScenes({ ...document, layouts: [after] });
+    expect(printed).toContain('profile="1,1,0 1,1,1 -0.25,1,1"');
+    const read = readScenes(printed);
+    expect(read.problems).toEqual([]);
+    expect(read.document.layouts[0]).toEqual(after);
+  });
+
+  test('a line scored across a face prints as a score statement and reads back unchanged', () => {
+    const { document } = readScenes(EXEMPLARS.solid);
+    const [layout] = document.layouts;
+    expect(layout.dim).toBe('3d');
+    if (layout.dim !== '3d') {
+      return;
+    }
+    // A score has no place of its own: it names the element whose face it lies on, in that element's coordinates.
+    const after = {
+      ...layout,
+      elements: {
+        box: layout.elements.box,
+        cut: {
+          id: 'cut',
+          kind: 'score',
+          props: { target: 'box', face: { x: 0, y: 1, z: 0 }, along: '0.5,0.5,0 0,0.5,0.5' },
+        },
+      },
+    };
+    const printed = printScenes({ ...document, layouts: [after] });
+    expect(printed).toContain('cut score');
+    expect(printed).toContain('along="0.5,0.5,0 0,0.5,0.5"');
+    const read = readScenes(printed);
+    expect(read.problems).toEqual([]);
+    expect(read.document.layouts[0]).toEqual(after);
+  });
 });
