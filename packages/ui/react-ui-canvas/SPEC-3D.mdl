@@ -108,6 +108,12 @@ feat F-2: Selection, gizmos and faces
     the browser does not select the page's text.
   req F-2.7: A selected group, which draws no mesh of its own, is drawn selected through its members: each is
     outlined, and one box goes round them all.
+  req F-2.8: With Select, a drag that starts on empty space sweeps a marquee, a box drawn as 2D draws its own. On
+    release the elements of the open layout whose bounds the box overlaps on screen become the selection; with Shift
+    held at the press they join it, and with Alt they leave it. The outline tested is the hull of the bounds' corners
+    as the camera shows them, so a sweep past the empty corner of an element's screen rectangle misses it. Within a
+    click's slop the press is still a click, which clears; Escape drops the sweep and leaves the selection as it
+    was. A drag that starts on an element, or with any other tool, sweeps nothing ([D-36], [D-37]).
 ```
 
 ```mdl
@@ -495,6 +501,22 @@ decision D-35: A solid that another solid is built from is built where its own e
   for: user:richburdon
   affects: [F-4.3]
   why: A solid that had been moved was built at its unmoved place when it was extruded or joined again, so the result jumped back; a region's outline is also given in the layout's coordinates, which only agree with the target where the target is built as it stands.
+```
+
+```mdl
+decision D-36: Dragging the background with the Select tool adds objects, faces, edges and points to the selection.
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-2.8]
+```
+
+```mdl
+decision D-37: The marquee selects whole elements for now: a plain sweep replaces the selection, Shift adds its hits and Alt takes them away, on release, as the 2D marquee does and through the same rule (`marqueeSelection`) and the same drawn box (`Marquee`). An element is under the box where the hull of its world bounds' corners on screen overlaps it. Faces, edges and points join the sweep once a selection can hold them: today it holds element ids and one face. Fills in [D-36].
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.8]
+  why: A face, an edge and a point have no place in the selection yet, so sweeping them waits on the parts model; whole elements need none, and 2D already settles what the keys do.
 ```
 
 ---

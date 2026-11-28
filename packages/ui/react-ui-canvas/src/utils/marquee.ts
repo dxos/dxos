@@ -1,0 +1,61 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+//
+// The marquee both dimensions sweep with Select: how its hits change the selection, and whether an outline on screen
+// (a body's, in 3D) lies under it.
+//
+
+import { type Bounds, type Point } from '@dxos/scene';
+
+/** How a marquee's hits change the selection: they replace it, are added to it (Shift) or taken from it (Alt). */
+export type MarqueeMode = 'replace' | 'add' | 'subtract';
+
+/** The mode the keys held at a marquee's press pick. */
+export const marqueeMode = (event: { altKey: boolean; shiftKey: boolean }): MarqueeMode =>
+  event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace';
+
+/** The selection a marquee leaves: `hits` in place of `previous`, added to it or taken from it, each id once. */
+export const marqueeSelection = <T>(previous: Iterable<T>, hits: Iterable<T>, mode: MarqueeMode): T[] => {
+  const before = [...new Set(previous)];
+  const found = new Set(hits);
+  switch (mode) {
+    case 'add':
+      return [...before, ...[...found].filter((id) => !before.includes(id))];
+    case 'subtract':
+      return before.filter((id) => !found.has(id));
+    case 'replace':
+      return [...found];
+  }
+};
+
+/**
+ * Whether a convex `polygon` (its corners in order; one point or two is a point or a segment) and `bounds` overlap:
+ * no axis of either separates them. Touching edges do not overlap, as two bounds' do not.
+ */
+export const polygonIntersects = (polygon: readonly Point[], bounds: Bounds): boolean => {
+  if (polygon.length === 0) {
+    return false;
+  }
+  const corners: Point[] = [
+    { x: bounds.x, y: bounds.y },
+    { x: bounds.x + bounds.width, y: bounds.y },
+    { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
+    { x: bounds.x, y: bounds.y + bounds.height },
+  ];
+  const edges = polygon.map((from, index) => {
+    const to = polygon[(index + 1) % polygon.length];
+    return { x: from.y - to.y, y: to.x - from.x };
+  });
+  const axes: Point[] = [{ x: 1, y: 0 }, { x: 0, y: 1 }, ...edges.filter((axis) => axis.x !== 0 || axis.y !== 0)];
+  const span = (points: readonly Point[], axis: Point) => {
+    const along = points.map((point) => point.x * axis.x + point.y * axis.y);
+    return { min: Math.min(...along), max: Math.max(...along) };
+  };
+  return axes.every((axis) => {
+    const left = span(polygon, axis);
+    const right = span(corners, axis);
+    return left.min < right.max && left.max > right.min;
+  });
+};

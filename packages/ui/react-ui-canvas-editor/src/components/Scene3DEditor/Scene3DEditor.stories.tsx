@@ -1270,6 +1270,124 @@ export const SelectAllTest: Story = {
 };
 
 /**
+ * Marquee: Select picked, over two pairs of cubes.
+ *
+ * Test:
+ * 1. Drag from empty space across the left pair: a box follows the pointer, and the release selects both cubes.
+ * 2. Hold Shift and drag across the right pair: they join the selection.
+ * 3. Hold Alt and drag across the left pair: they leave it.
+ * 4. Press Escape part way through a drag: the box goes and the selection is as it was.
+ * 5. Click empty space: the selection clears. A drag that starts on a cube sweeps nothing.
+ * 6. With any other tool, a drag over empty space sweeps nothing (Orbit turns the view).
+ */
+export const Marquee: Story = { args: { exemplar: 'overlap', grid: true } };
+
+/**
+ * Marquee, driven: a drag over empty space with Select sweeps a box that selects the bodies under it.
+ *
+ * Test:
+ * 1. A drag from empty space over the left pair of cubes draws the box, and its release selects that pair alone.
+ * 2. With Shift held, a drag over the right pair adds it to the selection.
+ * 3. With Alt held, a drag over the left pair takes it out of the selection.
+ * 4. Escape part way through a drag takes the box away and leaves the selection; the release then changes nothing.
+ * 5. A click on empty space clears the selection.
+ * 6. With Move picked, a drag over empty space sweeps no box and selects nothing.
+ */
+export const MarqueeTest: Story = {
+  args: { exemplar: 'overlap' },
+  play: async ({ canvasElement }) => {
+    const { canvas, editor, view, bounds, frame, pickAt, toScreen, at } = await harness(canvasElement, 'item-d');
+    /** The rectangle on screen that holds the cubes named. */
+    const screenRect = (...ids: string[]) => {
+      const corners = ids.flatMap((id) => {
+        const [minX, minY, minZ, maxX, maxY, maxZ] = bounds(`item-${id}`) ?? [];
+        return [minX, maxX].flatMap((x) =>
+          [minY, maxY].flatMap((y) => [minZ, maxZ].map((z) => toScreen(new Vector3(x, y, z)))),
+        );
+      });
+      const xs = corners.map(({ x }) => x);
+      const ys = corners.map(({ y }) => y);
+      return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+    };
+    const left = screenRect('a', 'b');
+    const right = screenRect('c', 'd');
+    // Each sweep starts on empty space outside its pair, away from the other, and ends in the pair's middle.
+    const sweeps = {
+      left: {
+        from: { x: left.left - 24, y: left.top - 24 },
+        to: { x: (left.left + left.right) / 2, y: (left.top + left.bottom) / 2 },
+      },
+      right: {
+        from: { x: right.right + 24, y: right.top - 24 },
+        to: { x: (right.left + right.right) / 2, y: (right.top + right.bottom) / 2 },
+      },
+    };
+    for (const { from } of Object.values(sweeps)) {
+      await expect(pickAt(from.x, from.y).name?.startsWith('item-') ?? false).toBe(false);
+    }
+    await expect(left.right).toBeLessThan(right.left);
+    const marquee = () => canvas.queryByTestId('scene.marquee');
+    /** Presses at `from` and drags to `to`, with the keys given held. */
+    const drag = async (
+      { from, to }: { from: { x: number; y: number }; to: { x: number; y: number } },
+      keys: { shiftKey?: boolean; altKey?: boolean } = {},
+    ) => {
+      await fireEvent.pointerDown(view, { ...at(from), buttons: 1, ...keys });
+      await fireEvent.pointerMove(editor, { ...at({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }), buttons: 1 });
+      await fireEvent.pointerMove(editor, { ...at(to), buttons: 1, ...keys });
+    };
+    const release = (to: { x: number; y: number }) => fireEvent.pointerUp(editor, { ...at(to), buttons: 0 });
+
+    // 1.
+    await drag(sweeps.left);
+    await waitFor(() => expect(marquee()).not.toBeNull());
+    const box = marquee()?.getBoundingClientRect();
+    const frameRect = view.getBoundingClientRect();
+    await expect(Math.round((box?.left ?? 0) - frameRect.left)).toBe(Math.round(sweeps.left.from.x));
+    await expect(Math.round((box?.right ?? 0) - frameRect.left)).toBe(Math.round(sweeps.left.to.x));
+    // Nothing is selected until the release.
+    await expect(editor.dataset.selection).toBe('');
+    await release(sweeps.left.to);
+    await waitFor(() => expect(editor.dataset.selection).toBe('a b'));
+    await waitFor(() => expect(marquee()).toBeNull());
+
+    // 2.
+    await drag(sweeps.right, { shiftKey: true });
+    await release(sweeps.right.to);
+    await waitFor(() => expect(editor.dataset.selection).toBe('a b c d'));
+
+    // 3.
+    await drag(sweeps.left, { altKey: true });
+    await release(sweeps.left.to);
+    await waitFor(() => expect(editor.dataset.selection).toBe('c d'));
+
+    // 4.
+    await drag(sweeps.left);
+    await waitFor(() => expect(marquee()).not.toBeNull());
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+    await waitFor(() => expect(marquee()).toBeNull());
+    await expect(editor.dataset.selection).toBe('c d');
+    await release(sweeps.left.to);
+    await frame();
+    await expect(editor.dataset.selection).toBe('c d');
+
+    // 5.
+    await fireEvent.pointerDown(view, { ...at(sweeps.left.from), buttons: 1 });
+    await fireEvent.pointerUp(view, { ...at(sweeps.left.from), buttons: 0 });
+    await waitFor(() => expect(editor.dataset.selection).toBe(''));
+
+    // 6.
+    await userEvent.click(canvas.getByTestId('tool-move'));
+    await drag(sweeps.left);
+    await frame();
+    await expect(marquee()).toBeNull();
+    await release(sweeps.left.to);
+    await frame();
+    await expect(editor.dataset.selection).toBe('');
+  },
+};
+
+/**
  * Snapping against other bodies: Move picked, over a cube with one to its side and one above, each a little off the grid.
  *
  * Test:

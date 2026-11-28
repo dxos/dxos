@@ -26,6 +26,9 @@ export const orbitButtons = (tool: Tool3D): 'all' | 'secondary' => (tool === 'or
 /** A click picks with every tool but orbit, whose drags only move the camera. */
 export const clickSelects = (tool: Tool3D): boolean => tool !== 'orbit';
 
+/** A drag over empty space sweeps a marquee with Select alone; every other tool's drag there is its own or nothing. */
+export const dragSelects = (tool: Tool3D): boolean => tool === 'select';
+
 /** Whether a click makes an element: a create or place tool on empty space; on an element it selects, as Select does. */
 export const clickCreates = (tool: Tool3D, element: string | undefined): boolean =>
   typeof tool === 'object' && element === undefined;

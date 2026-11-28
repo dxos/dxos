@@ -4,7 +4,18 @@
 
 import React, { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { DETENT_PX, type FaceSelection, isHandDrag, keyAction, useCommandHeld } from '@dxos/react-ui-canvas';
+import {
+  DETENT_PX,
+  type FaceSelection,
+  Marquee,
+  type MarqueeMode,
+  boundsFromPoints,
+  isHandDrag,
+  keyAction,
+  marqueeMode,
+  marqueeSelection,
+  useCommandHeld,
+} from '@dxos/react-ui-canvas';
 import {
   type Box,
   type Chord,
@@ -39,6 +50,7 @@ import {
 } from '@dxos/react-ui-canvas/3d';
 import type * as Util from '@dxos/react-ui/Util';
 import {
+  type Bounds,
   type LayoutIntent,
   type Scene,
   applyIntent,
@@ -62,6 +74,7 @@ import {
 import { cutsRegion, faceAxis, faceDepth, faceNormal, lineStop, pickFace, regionFor } from './face.ts';
 import { frameTransform, scaleToLocal, toLocal } from './frame.ts';
 import { axisOf, extrudeIntent, gizmoIntent, screenLength } from './gizmo.ts';
+import { marqueeHits } from './marquee.ts';
 import { nearestOnScreen, planeMove } from './move.ts';
 import { targetOf } from './target.ts';
 import {
@@ -69,6 +82,7 @@ import {
   clickCreates,
   clickSelects,
   doubleClickTarget,
+  dragSelects,
   editableTool,
   extrudesFace,
   groundSnap,
@@ -162,7 +176,8 @@ const modelObject = (
 const isGizmoMode = (tool: Tool3D): tool is GizmoMode => tool === 'move' || tool === 'rotate' || tool === 'scale';
 
 /**
- * Arranges a 3D layout: click selects (shift toggles, empty space clears), a gizmo moves, rotates or scales the one
+ * Arranges a 3D layout: click selects (shift toggles, empty space clears), a drag over empty space with Select sweeps a
+ * marquee that selects the bodies under it (shift adds them, alt takes them away), a gizmo moves, rotates or scales the one
  * selected element, the link tool binds two clicked elements, and a create or place tool puts an element where the
  * pointer meets the ground. The line tool draws a line across a face between two points of its boundary, which splits
  * the face in two; the extrude tool pulls or pushes the face under the pointer, which is the flat patch of the element's
@@ -806,6 +821,42 @@ export const Scene3DEditor = ({
   };
 
   const press = useRef<{ x: number; y: number }>(undefined);
+  // A press on empty space with Select: where it was and how its hits change the selection. Past the click slop it is
+  // `sweeping` a marquee, whose box on screen is `band`.
+  const marquee = useRef<{ from: { x: number; y: number }; mode: MarqueeMode; sweeping: boolean }>(undefined);
+  const [band, setBand] = useState<Bounds>();
+  const endMarquee = useCallback(() => {
+    marquee.current = undefined;
+    setBand(undefined);
+  }, []);
+  useEffect(() => endMarquee(), [tool, editing, endMarquee]);
+  /**
+   * The elements under a marquee: those of the frame being edited through, else of the first other frame that draws
+   * any under it, which becomes the frame edited through, as a click on one of its elements makes it.
+   */
+  const sweptBy = (box: Bounds): string[] => {
+    const under = (items: ReadonlyMap<string, RenderItem>) =>
+      marqueeHits(
+        [...items].flatMap(([id, item]) => {
+          const bounds = renderer?.bounds(item.key);
+          return bounds ? [{ id, box: bounds }] : [];
+        }),
+        box,
+        toScreen,
+      );
+    const own = under(keys);
+    if (own.length > 0) {
+      return own;
+    }
+    for (const [frame, items] of frames) {
+      const hits = frame === prefix ? [] : under(items);
+      if (hits.length > 0) {
+        setFrameHint(frame);
+        return hits;
+      }
+    }
+    return [];
+  };
   // Drag to create or place: the base is swept on the ground, then (but for a sphere or a locked aspect) the pointer
   // sets the height until a click fixes it; a plain click places the default size instead.
   const sizing = useRef<
@@ -1007,6 +1058,11 @@ export const Scene3DEditor = ({
             event.currentTarget.setPointerCapture(event.pointerId);
           }
         }
+        // With Select, a press on empty space may sweep a marquee; within a click's slop it is still a click, which clears.
+        marquee.current =
+          dragSelects(tool) && event.button === 0 && !isHandDrag(event) && elementAt(local(event)).element === undefined
+            ? { from: local(event), mode: marqueeMode(event), sweeping: false }
+            : undefined;
         // With Move, a press on a body (not on the gizmo, which takes its own press) slides it on its plane; within a
         // click's slop it is still a click, which selects.
         if (tool === 'move' && event.button === 0 && !isHandDrag(event)) {
@@ -1092,6 +1148,21 @@ export const Scene3DEditor = ({
         }
       }}
       onPointerMove={(event) => {
+        const sweep = marquee.current;
+        if (sweep) {
+          // A button let go where its release was never reported (off the window) ends the sweep.
+          if (!(event.buttons & 1)) {
+            endMarquee();
+          } else if (sweep.sweeping || pastSlop(event)) {
+            if (!sweep.sweeping) {
+              sweep.sweeping = true;
+              // Captured, so the sweep goes on over the panels and its release reaches the editor.
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }
+            setBand(boundsFromPoints(sweep.from, local(event)));
+          }
+          return;
+        }
         if (tool === 'line') {
           const line = lining.current;
           if (line) {
@@ -1162,6 +1233,18 @@ export const Scene3DEditor = ({
           lined.current = false;
           press.current = undefined;
           return;
+        }
+        const sweep = marquee.current;
+        if (sweep) {
+          endMarquee();
+          // A sweep is not a click: the bodies under it become, join or leave the selection.
+          if (sweep.sweeping) {
+            press.current = undefined;
+            const next = marqueeSelection(selection, sweptBy(boundsFromPoints(sweep.from, local(event))), sweep.mode);
+            face && !next.includes(face.element) && onFaceChange?.(undefined);
+            onSelect(next);
+            return;
+          }
         }
         const line = lining.current;
         if (line && !line.armed) {
@@ -1268,6 +1351,10 @@ export const Scene3DEditor = ({
         // Escape backs out of whatever is innermost, as in 2D: a gesture, then a selected face, the selection, the composite.
         if (event.key === 'Escape' && sizing.current) {
           cancelSizing();
+        } else if (event.key === 'Escape' && marquee.current?.sweeping) {
+          // The selection is as it was: a sweep changes it only on release.
+          press.current = undefined;
+          endMarquee();
         } else if (event.key === 'Escape' && lining.current) {
           press.current = undefined;
           endLine();
@@ -1300,6 +1387,11 @@ export const Scene3DEditor = ({
       }}
     >
       <canvas ref={canvasRef} className='dx-cover dx-fill block outline-none' />
+      {band && (
+        <svg className='dx-cover dx-fill pointer-events-none'>
+          <Marquee bounds={band} />
+        </svg>
+      )}
       {size.width > 0 && <SceneLabels items={shown.items} camera={view} viewport={size} theme={look} mode={mode} />}
       {children}
     </div>

@@ -8,6 +8,7 @@ import {
   clickCreates,
   clickSelects,
   doubleClickTarget,
+  dragSelects,
   editableTool,
   extrudesFace,
   faceName,
@@ -29,6 +30,15 @@ describe('tools', () => {
   test('a click with the orbit tool selects nothing', () => {
     expect(clickSelects('orbit')).toBe(false);
     expect(clickSelects('select')).toBe(true);
+  });
+
+  test('a drag over empty space sweeps a marquee with Select alone', () => {
+    expect(dragSelects('select')).toBe(true);
+    for (const tool of ['orbit', 'move', 'rotate', 'scale', 'link', 'line', 'extrude'] as const) {
+      expect(dragSelects(tool)).toBe(false);
+    }
+    expect(dragSelects({ create: 'cube' })).toBe(false);
+    expect(dragSelects({ place: 'crate' })).toBe(false);
   });
 
   test('a new shape rests on the ground: its unit body sits above the point clicked, not through it', () => {
