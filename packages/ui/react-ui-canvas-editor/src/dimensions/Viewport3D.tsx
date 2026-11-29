@@ -29,6 +29,7 @@ export const Viewport3D = ({
   grid,
   snap,
   axes,
+  debug,
   theme,
   parts,
   camera,
@@ -69,6 +70,7 @@ export const Viewport3D = ({
       grid={grid}
       snap={snap}
       axes={axes}
+      debug={debug}
       parts={parts}
       camera={camera}
       onSelect={onSelect}

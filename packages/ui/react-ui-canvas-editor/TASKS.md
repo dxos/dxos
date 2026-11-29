@@ -88,6 +88,8 @@ The Line tool scores a face between two points of its boundary, which splits the
 
 ### Tasks
 
+- [x] **Debug toggle for hidden geometry** — every triangle's edges, over the bodies.
+- [ ] **Show a solid's hidden operands** under Debug — only the drawn solid's triangles show today.
 - [ ] **Try all of it in Composer**, in a drilled composite, and on a rotated, scaled or imported solid.
 - [ ] **Run the Playwright suite** (`scene.spec.ts`), which covers the 2D marquee the Shift change touched.
 - [ ] **Measure the per-move cost** of the face outline, the parts and the self-intersection test (`pnpm perf`).

@@ -294,6 +294,10 @@ type ScaleHandle = 'x' | 'y' | 'z' | 'even';
 /** The rendering group selection boxes draw in, after the scene with its depth cleared. */
 const OVERLAY_GROUP = 1;
 
+/** The colour and strength of the lines hidden geometry is drawn in: apart from the selection's and the axes'. */
+const HIDDEN_COLOR = '#22d3ee';
+const HIDDEN_ALPHA = 0.7;
+
 /** What the gizmos snap to with snapping on: the ground grid's minor spacing, 15 degrees and a tenth of the size. */
 export const SNAP = { move: GRID_MINOR, rotate: 15, scale: 0.1 } as const;
 
@@ -358,6 +362,9 @@ export class SceneRenderer3D {
   readonly #instances: Record<Instance3D['primitive'], Mesh>;
   #grid?: LinesMesh;
   #axes?: LinesMesh;
+  /** Whether hidden geometry is drawn, and the lines drawn for each item with what they were made from. */
+  #hidden = false;
+  readonly #wires = new Map<string, { mesh: LinesMesh; signature: string }>();
   readonly #highlight: HighlightLayer;
   /** The meshes kept out of the outline's mask and stencil: every mesh but the selected items'. */
   readonly #excluded = new Set<Mesh>();
@@ -659,6 +666,30 @@ export class SceneRenderer3D {
     this.#redraw();
   }
 
+  /** Whether hidden geometry is drawn. */
+  get hiddenGeometry(): boolean {
+    return this.#hidden;
+  }
+
+  /** How many triangle edges are drawn over item `key` as its hidden geometry; undefined when none are. */
+  hiddenEdges(key: string): number | undefined {
+    const wire = this.#wires.get(key);
+    return wire && wire.mesh.getTotalVertices() / 2;
+  }
+
+  /**
+   * Shows or hides the hidden geometry, a debugging aid: every edge of every triangle each item is made of, drawn over
+   * the bodies, so the far side, the diagonals inside a flat face, the slivers a join left and an erased face all show.
+   */
+  setHiddenGeometry(visible: boolean): void {
+    if (visible === this.#hidden) {
+      return;
+    }
+    this.#hidden = visible;
+    this.#drawWires();
+    this.#redraw();
+  }
+
   /** Matches the drawing buffer to the canvas's size. */
   resize(): void {
     this.#engine.resize();
@@ -673,6 +704,7 @@ export class SceneRenderer3D {
     { geometry, effects = [] }: { geometry?: GeometrySource; effects?: readonly Instance3D[] } = {},
   ): void {
     this.#updateItems(list.items, geometry);
+    this.#drawWires();
     this.#updateScores(list);
     this.#placeGround();
     this.#outline();
@@ -1953,6 +1985,54 @@ export class SceneRenderer3D {
     // A guide, not content: clicks land on what is above it, or on the ground point beneath.
     grid.isPickable = false;
     return grid;
+  }
+
+  /** Draws each item's triangle edges where hidden geometry shows, anew only for an item whose triangles changed. */
+  #drawWires(): void {
+    for (const [key, wire] of this.#wires) {
+      if (!this.#hidden || this.#items.get(key)?.signature !== wire.signature) {
+        wire.mesh.dispose();
+        this.#wires.delete(key);
+      }
+    }
+    if (!this.#hidden) {
+      return;
+    }
+    for (const [key, { surface, data, signature }] of this.#items) {
+      // A solid's are the closed solid's, so a face that is erased from what is drawn shows here.
+      const positions = data?.positions ?? surface.getVerticesData('position');
+      const indices = data?.indices ?? surface.getIndices();
+      if (this.#wires.has(key) || !positions || !indices) {
+        continue;
+      }
+      const corner = (index: number) => Vector3.FromArray(positions, index * 3);
+      const seen = new Set<string>();
+      const lines: Vector3[][] = [];
+      for (let offset = 0; offset + 2 < indices.length; offset += 3) {
+        const points = [0, 1, 2].map((step) => corner(indices[offset + step]));
+        points.forEach((from, step) => {
+          const to = points[(step + 1) % 3];
+          // An edge two triangles share is drawn once, whichever way each runs it.
+          const ends = [from, to].map(({ x, y, z }) => `${x},${y},${z}`).sort();
+          const name = ends.join('|');
+          if (!seen.has(name)) {
+            seen.add(name);
+            lines.push([from, to]);
+          }
+        });
+      }
+      if (lines.length === 0) {
+        continue;
+      }
+      const mesh = CreateLineSystem(`wire-${key}`, { lines }, this.#scene);
+      // In the item's own frame, so it stands and turns with it.
+      mesh.parent = surface;
+      mesh.color = Color3.FromHexString(HIDDEN_COLOR);
+      mesh.alpha = HIDDEN_ALPHA;
+      mesh.isPickable = false;
+      mesh.renderingGroupId = OVERLAY_GROUP;
+      this.#wires.set(key, { mesh, signature });
+    }
   }
 
   #createAxes(): LinesMesh {

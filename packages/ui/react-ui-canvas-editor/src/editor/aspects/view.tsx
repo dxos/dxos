@@ -133,6 +133,7 @@ export const createViewDimension =
           grid={editing && display.grid}
           snap={editing && display.snap}
           axes={editing && (display.axes ?? false)}
+          debug={editing && (display.debug ?? false)}
           guides={editing && (display.guides ?? false)}
           theme={display.theme}
           parts={parts}

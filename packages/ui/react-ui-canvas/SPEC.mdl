@@ -107,6 +107,7 @@ type ViewportProps
     picture?: boolean                 # the authored view only: no gestures, grid, axes, guides or chrome
     grid, snap: boolean
     axes?, guides?: boolean
+    debug?: boolean                   # a debugging aid: hidden geometry drawn (3D)
     theme: string                     # the look: a default style catalog
     parts?: PartSelection             # 3D only: the element opened to its parts, and those selected
     camera?: C                        # this viewer's camera
@@ -164,6 +165,7 @@ type EditorDisplay
     snap: boolean
     guides: boolean
     axes?: boolean
+    debug?: boolean
 ```
 
 ```mdl
@@ -460,6 +462,9 @@ feat F-15: Display, snapping and axes
     draws none.
   req F-15.4: A picture draws no grid, snapping, axes or guides ([org.dxos.scene#D-55]).
   req F-15.5: A picture draws the authored view framed to fit, never the viewer's own camera.
+  req F-15.6: In 3D the display panel has a Debug toggle that shows the hidden geometry, a viewing aid as the axes
+    are and so offered read-only too; a picture draws none. 2D has no such toggle: its engine offers a debug overlay
+    of its own as a command ([D-62]).
   req F-15.6: The Timeline is hidden until the viewer shows it from the display panel.
 ```
 
@@ -1085,6 +1090,15 @@ decision D-61: The viewport contract's `face` and `onFaceChange`, and the store'
   for: user:richburdon
   affects: [F-10.3, F-12.1]
   why: The 3D editor now selects edges and points as well as faces, and several at once, which one face could not hold; one name for all of them keeps the contract a single optional field.
+```
+
+```mdl
+decision D-62: The display's view state gains `debug`, which the viewport contract carries as `debug`: a debugging aid a dimension draws as it sees fit. The display panel offers its toggle in 3D only, where it shows hidden geometry; 2D's engine already offers a debug overlay as a command of its own, which this does not replace.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.6]
+  why: A toggle beside the axes' reaches every host of the editor through one optional field, as the axes' did; wiring 2D's existing overlay to it would give one switch two unrelated meanings.
 ```
 
 ---

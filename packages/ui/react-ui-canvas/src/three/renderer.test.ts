@@ -536,6 +536,23 @@ describe('SceneRenderer3D.pick', () => {
     view.dispose();
   });
 
+  test('hidden geometry draws every edge of every triangle of each item, once, and goes when switched off', () => {
+    const cube = [{ id: 'a', kind: 'cube', center: { x: 0, y: 0, z: 0 }, scale: { x: 2, y: 2, z: 2 } }];
+    const view = renderer(doc(cube));
+    expect(view.hiddenGeometry).toBe(false);
+    expect(view.hiddenEdges('a')).toBeUndefined();
+    view.setHiddenGeometry(true);
+    // A box's twelve edges and the diagonal across each of its six sides.
+    expect(view.hiddenEdges('a')).toBe(18);
+    // An item drawn later is given its own.
+    view.render(renderList(doc([...cube, { id: 'b', kind: 'cube', center: { x: 4, y: 0, z: 0 } }])), CAMERA);
+    expect(view.hiddenEdges('b')).toBe(18);
+    view.setHiddenGeometry(false);
+    expect(view.hiddenEdges('a')).toBeUndefined();
+    expect(view.hiddenEdges('b')).toBeUndefined();
+    view.dispose();
+  });
+
   test("a hovered face is outlined round that side of the item's bounds, a closed loop, and cleared", () => {
     const view = renderer(doc([{ id: 'a', kind: 'cube', center: { x: 1, y: 2, z: 3 }, scale: { x: 2, y: 4, z: 6 } }]));
     view.hoverFace('a', { x: 1, y: 0, z: 0 });

@@ -60,7 +60,7 @@ component Scene3DEditor
     Arranges a 3D layout: picking, gizmos, linking, creating and placing on the ground, face selection and extrusion,
     and drilling into a composite's parts with the rest of the scene faded. Locked, only select and orbit work.
   props:
-    document, scene, editing, selection, tool: Tool3D, readonly, theme, grid, snap, axes, parts, camera
+    document, scene, editing, selection, tool: Tool3D, readonly, theme, grid, snap, axes, debug, parts, camera
   emits:
     onSelect, onIntent, onEdit, onContextMenu, onPartsChange, onCameraChange, onResize
 ```
@@ -237,6 +237,10 @@ feat F-7: Display
     centre; the display panel offers the lines grid and no guides.
   req F-7.2: The axes are drawn in red, green and blue: x and z across the ground grid, lifted off it, and y rising
     from its centre.
+  req F-7.3: With Debug on, the hidden geometry is drawn: every edge of every triangle each drawn element is made
+    of, once, in thin lines over the bodies, so the far side, the diagonals inside a flat face, the slivers a join
+    left and the triangles of an erased face all show. The lines stand and turn with their element, are made anew
+    when its triangles change, and take no part in picking ([D-61], [D-62]).
 ```
 
 ```mdl
@@ -763,6 +767,22 @@ decision D-60: A sliver, a triangle whose least height is under the tolerance fa
   for: user:richburdon
   affects: [F-2.9, F-4.2, F-4.8]
   why: A cube with a top edge lowered and its tilted top pulled out offered 5 of its 8 faces: the prism's wall leans out of line with the side beside it, the join left a lip 5e-5 wide there, and the lip's triangles, lying within the tolerance of both faces' planes, were counted into each and broke its outline, so a pick there fell back to a side of the bounds. A rounded outline of a slanted face stands up to 5e-4 off the face, more than the prism's reach, which leaves a gap instead of a join.
+```
+
+```mdl
+decision D-61: A debug toggle shows all hidden geometry.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-7.3]
+```
+
+```mdl
+decision D-62: Hidden geometry is the triangles: the edges of every triangle of each drawn element's whole solid, an erased face's included, drawn over the bodies in a colour of their own. The elements a solid is built from, which are hidden, are not drawn. Fills in [D-61].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.3]
+  why: A face that will not pick is a question about the triangles it is read from, which nothing showed; the operands of a solid lie where the solid does, so drawn with it they would hide what the aid is for.
 ```
 
 ---

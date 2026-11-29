@@ -132,6 +132,9 @@ export type DisplayPanelProps = PanelProps & {
   /** Whether the axes are drawn (3D's in red, green and blue, 2D's in a stronger grid colour); with `onAxesToggle`, a toggle. */
   axes?: boolean;
   onAxesToggle?: () => void;
+  /** Whether the hidden geometry is drawn, a debugging aid (3D: every triangle's edges); with `onDebugToggle`, a toggle. */
+  debug?: boolean;
+  onDebugToggle?: () => void;
   /** Whether collaborators' pointers are drawn; with `onCursorsToggle`, a toggle in its own group after the grid's. */
   cursors?: boolean;
   onCursorsToggle?: () => void;
@@ -227,6 +230,8 @@ export const displayItems = ({
   onGuidesToggle,
   axes,
   onAxesToggle,
+  debug,
+  onDebugToggle,
   cursors,
   onCursorsToggle,
   dim = '2d',
@@ -283,6 +288,20 @@ export const displayItems = ({
         placement: { collapse: 3 },
       },
       onAxesToggle,
+    );
+  // A viewing aid too, for whoever is finding out why a face will not pick.
+  onDebugToggle &&
+    builder.action(
+      'debug',
+      {
+        label: 'Debug: show hidden geometry',
+        icon: 'ph--bug--regular',
+        variant: 'toggle',
+        checked: debug === true,
+        testId: 'toolbar-debug',
+        placement: { collapse: 3 },
+      },
+      onDebugToggle,
     );
   if (lattice === true) {
     // A lattice scene snaps to its cells or to the grid, so at most one of the two is drawn.

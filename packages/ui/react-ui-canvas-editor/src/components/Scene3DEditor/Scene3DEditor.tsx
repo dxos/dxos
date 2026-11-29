@@ -139,6 +139,8 @@ export type Scene3DEditorProps = Util.ThemedClassName<{
   grid?: boolean;
   /** Draws the x, y and z axes, in red, green and blue. */
   axes?: boolean;
+  /** A debugging aid: draws the hidden geometry, every edge of every triangle, over the bodies. */
+  debug?: boolean;
   /** Gizmos and placing snap to the grid; holding Alt frees one gesture. */
   snap?: boolean;
   /**
@@ -229,6 +231,7 @@ export const Scene3DEditor = ({
   theme,
   grid = false,
   axes = false,
+  debug = false,
   snap = false,
   plane = GROUND_PLANE,
   children,
@@ -423,6 +426,7 @@ export const Scene3DEditor = ({
 
   useLayoutEffect(() => renderer?.setGrid(grid), [renderer, grid]);
   useLayoutEffect(() => renderer?.setAxes(axes), [renderer, axes]);
+  useLayoutEffect(() => renderer?.setHiddenGeometry(debug), [renderer, debug]);
   useLayoutEffect(() => renderer?.setPlane(plane), [renderer, plane]);
   // Holding Alt frees the gesture under way from the grid.
   const [alt, setAlt] = useState(false);
@@ -1266,6 +1270,7 @@ export const Scene3DEditor = ({
       data-selection={selection.join(' ')}
       data-opened={parts?.element ?? ''}
       data-solids={geometry ? 'ready' : ''}
+      data-debug={debug ? 'on' : ''}
       data-hover={hoveredPart ? partKey(hoveredPart) : ''}
       data-parts={(parts?.parts ?? []).map(partKey).join(' ')}
       data-editing={editing}

@@ -16,7 +16,10 @@ import { type Dimension, type DimensionConfig, type DisplayOptions } from '../co
 import { type MenuAnchor } from '../store.ts';
 import { type EditorShot } from '../timeline.ts';
 
-/** What the display panel shows and sets: this viewer's look, grid, snapping, guides, axes and collaborators' cursors. */
+/**
+ * What the display panel shows and sets: this viewer's look, grid, snapping, guides, axes, the debugging aid and
+ * collaborators' cursors.
+ */
 export type EditorDisplay = {
   /** The look's id: the viewer's pick over the scene's own. */
   theme: string;
@@ -29,6 +32,8 @@ export type EditorDisplay = {
   guides?: boolean;
   /** The axes through the origin drawn. */
   axes?: boolean;
+  /** The hidden geometry drawn, a debugging aid; 3D's alone, since 2D's engine has a debug overlay of its own. */
+  debug?: boolean;
   /** Collaborators' pointers drawn; unset where the host draws none, and then the panel offers no toggle. */
   cursors?: boolean;
 };

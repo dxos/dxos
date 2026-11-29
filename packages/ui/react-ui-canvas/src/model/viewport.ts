@@ -53,6 +53,8 @@ export type ViewportProps<C = unknown> = {
   snap: boolean;
   /** The axes through the origin drawn. */
   axes?: boolean;
+  /** A debugging aid: the hidden geometry drawn (3D: every edge of every triangle, over the bodies). */
+  debug?: boolean;
   /** 2D's guides: on a lattice, its cells. */
   guides?: boolean;
   /** The look's id (a default style catalog). */
