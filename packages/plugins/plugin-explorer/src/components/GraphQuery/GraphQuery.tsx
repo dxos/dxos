@@ -5,7 +5,6 @@
 import React, { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { type Database, Filter, Obj } from '@dxos/echo';
-import { useQuery } from '@dxos/echo-react';
 import { Listbox } from '@dxos/react-ui-list';
 import { QueryEditor, type QueryEditorProps } from '@dxos/react-ui-query';
 import * as Popover from '@dxos/react-ui/Popover';
@@ -29,6 +28,37 @@ export type GraphQueryProps = {
 };
 
 /**
+ * Ids of the objects matching `filter`, or `undefined` without one. A new filter keeps the previous matches until its
+ * query resolves, since a fresh live query reads empty until the index answers and the list would flash closed.
+ */
+const useSettledMatches = (db: Database.Database, filter: Filter.Any | undefined): ReadonlySet<string> | undefined => {
+  const [matches, setMatches] = useState<ReadonlySet<string>>();
+  useEffect(() => {
+    if (!filter) {
+      setMatches(undefined);
+      return;
+    }
+
+    let active = true;
+    let settled = false;
+    const query = db.query(filter);
+    const update = (objects: readonly Obj.Unknown[]) =>
+      active && setMatches(new Set(objects.map((object) => object.id)));
+    const unsubscribe = query.subscribe(() => settled && update(query.results));
+    void query.run().then((objects) => {
+      settled = true;
+      update(objects);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [db, filter]);
+
+  return matches;
+};
+
+/**
  * The explorer's one search field: a query (free text, `#tag`, `type:`) that greys out non-matching objects in place,
  * with the matching objects suggested underneath so one can be opened directly.
  */
@@ -39,11 +69,7 @@ export const GraphQuery = ({ db, model, value, onMatchesChange, onSelect }: Grap
   const [text, setText] = useState(value ?? '');
   const [filter, setFilter] = useState<Filter.Any>();
   const searching = text.trim().length > 0 && text !== (value ?? '') && filter !== undefined;
-  const results = useQuery(db, searching ? filter : Filter.nothing());
-  const matches = useMemo(
-    () => (searching ? new Set(results.map((object) => object.id)) : undefined),
-    [searching, results],
-  );
+  const matches = useSettledMatches(db, searching ? filter : undefined);
   useEffect(() => onMatchesChange(matches), [matches, onMatchesChange]);
 
   const items = useMemo(
