@@ -13060,9 +13060,15 @@ importers:
       '@dxos/react-ui-graph':
         specifier: workspace:*
         version: link:../../ui/react-ui-graph
+      '@dxos/react-ui-hypercube':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-hypercube
       '@dxos/react-ui-query':
         specifier: workspace:*
         version: link:../../ui/react-ui-query
+      '@dxos/scene':
+        specifier: workspace:*
+        version: link:../../common/scene
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema

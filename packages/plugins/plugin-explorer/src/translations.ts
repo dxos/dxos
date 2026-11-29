@@ -3,6 +3,7 @@
 //
 
 import { Type } from '@dxos/echo';
+import { translations as hypercubeTranslations } from '@dxos/react-ui-hypercube';
 import { translations as queryTranslations } from '@dxos/react-ui-query/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 
@@ -30,8 +31,10 @@ export const translations = [
         'neighborhood-companion.label': 'Graph',
         'depth.label_one': '{{count}} hop',
         'depth.label_other': '{{count}} hops',
+        'search.placeholder': 'Find an object',
       },
     },
   },
+  ...hypercubeTranslations,
   ...queryTranslations,
 ] as const satisfies Theme.Resource[];
