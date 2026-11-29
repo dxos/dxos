@@ -27,8 +27,9 @@ Each extension is defined in the Appendix or resolved via its URI.
 ## Types
 
 ```mdl
-type AutocueBundle
-  desc: A link to an autocue bundle (`org.dxos.type.autocueBundle@0.1.0`).
+type Demo
+  desc: The root object for a demo (`org.dxos.type.autocue.demo@0.1.0`); today a link to an autocue bundle, later also
+    the flow that records one.
   fields:
     name?: string
     url?: string    # the bundle folder, its index.html, or its autocue.json
@@ -50,16 +51,16 @@ component BundlePlayer
     status: loading | ready | error
 
 component AutocueArticle
-  desc: The article surface for an AutocueBundle; a Panel around BundlePlayer.
+  desc: The article surface for a Demo; a Panel around BundlePlayer.
   props:
-    subject: AutocueBundle
+    subject: Demo
 ```
 
 ## Features
 
 ```mdl
 feat F-1: Link a bundle
-  req F-1.1: The create-object menu offers a Demo (AutocueBundle) with a name and URL.
+  req F-1.1: The create-object menu offers a Demo with a name and URL.
 
 feat F-2: Play a bundle
   req F-2.1: The article fetches `<url>/autocue.json` and plays the bundle's demos, chapters, spec, recording and prompt.
@@ -72,11 +73,11 @@ feat F-2: Play a bundle
 
 ```mdl
 scenario T-1: Play a hosted bundle
-  given: an AutocueBundle whose url is a dx.pub bundle
+  given: a Demo whose url is a dx.pub bundle
   then: the article shows the first demo's video with its chapters in the side panel
 
 scenario T-2: Bad URL
-  given: an AutocueBundle whose url answers 404
+  given: a Demo whose url answers 404
   then: the article says the bundle could not be loaded and names the URL
 ```
 

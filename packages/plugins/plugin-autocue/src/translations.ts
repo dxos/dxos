@@ -5,14 +5,14 @@
 import { Type } from '@dxos/echo';
 import type * as Theme from '@dxos/react-ui/Theme';
 
-import { AutocueBundle } from '#types';
+import { Demo } from '#types';
 
 import { AutocueNamespace } from './namespace.ts';
 
 export const translations = [
   {
     'en-US': {
-      [Type.getTypename(AutocueBundle.AutocueBundle)]: {
+      [Type.getTypename(Demo.Demo)]: {
         'typename.label': 'Demo',
         'typename.label_zero': 'Demos',
         'typename.label_one': 'Demo',

@@ -10,16 +10,16 @@ import { Type } from '@dxos/echo';
 import * as SpaceCapabilities from '@dxos/plugin-space/SpaceCapabilities';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 
-import { AutocueBundle } from '#types';
+import { Demo } from '#types';
 
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
     return Capability.contribute(SpaceCapabilities.CreateObjectEntry, {
-      id: Type.getTypename(AutocueBundle.AutocueBundle),
-      inputSchema: AutocueBundle.CreateSchema,
+      id: Type.getTypename(Demo.Demo),
+      inputSchema: Demo.CreateSchema,
       createObject: (props, options) =>
         Effect.gen(function* () {
-          const object = AutocueBundle.make(props);
+          const object = Demo.make(props);
           return yield* Operation.invoke(
             SpaceOperation.AddObject,
             {

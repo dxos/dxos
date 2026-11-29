@@ -17,19 +17,19 @@ import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import * as AutocuePlugin from '#meta';
 import { translations } from '#translations';
-import { AutocueBundle } from '#types';
+import { Demo } from '#types';
 
 import { FIXTURE_BUNDLE_URL } from '../../testing/index.ts';
 import { AutocueArticle } from './AutocueArticle.tsx';
 
 const DefaultStory = () => {
   const [space] = useSpaces();
-  const [bundle] = useQuery(space?.db, Filter.type(AutocueBundle.AutocueBundle));
-  if (!bundle) {
+  const [demo] = useQuery(space?.db, Filter.type(Demo.Demo));
+  if (!demo) {
     return <Loading />;
   }
 
-  return <AutocueArticle role='article' subject={bundle} attendableId='story' />;
+  return <AutocueArticle role='article' subject={demo} attendableId='story' />;
 };
 
 const meta = {
@@ -44,13 +44,13 @@ const meta = {
       plugins: [
         ...CorePlugins.make(),
         ClientPlugin.make({
-          types: [AutocueBundle.AutocueBundle],
+          types: [Demo.Demo],
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
               yield* initializeIdentity(client);
               const [space] = client.spaces.get();
               yield* Effect.promise(() => space.waitUntilReady());
-              space.db.add(AutocueBundle.make({ name: 'Chess', url: FIXTURE_BUNDLE_URL }));
+              space.db.add(Demo.make({ name: 'Chess', url: FIXTURE_BUNDLE_URL }));
               yield* Effect.promise(() => space.db.flush({ indexes: true }));
             }),
         }),

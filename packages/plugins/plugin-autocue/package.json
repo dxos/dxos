@@ -53,10 +53,10 @@
       "types": "./dist/types/src/translations.d.ts",
       "import": "./dist/lib/translations.mjs"
     },
-    "./AutocueBundle": {
-      "source": "./src/types/AutocueBundle.ts",
-      "types": "./dist/types/src/types/AutocueBundle.d.ts",
-      "import": "./dist/lib/AutocueBundle.mjs"
+    "./Demo": {
+      "source": "./src/types/Demo.ts",
+      "types": "./dist/types/src/types/Demo.d.ts",
+      "import": "./dist/lib/Demo.mjs"
     },
     "./AutocuePlugin": {
       "source": "./dx.config.ts",
@@ -69,8 +69,8 @@
   "types": "dist/types/src/index.d.ts",
   "typesVersions": {
     "*": {
-      "AutocueBundle": [
-        "dist/types/src/types/AutocueBundle.d.ts"
+      "Demo": [
+        "dist/types/src/types/Demo.d.ts"
       ]
     }
   },

@@ -10,7 +10,7 @@ export default defineConfig({
     components: 'src/components/index.ts',
     containers: 'src/containers/index.ts',
     translations: 'src/translations.ts',
-    AutocueBundle: 'src/types/AutocueBundle.ts',
+    Demo: 'src/types/Demo.ts',
     types: 'src/types/index.ts',
   },
   jsx: 'react',

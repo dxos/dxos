@@ -1,6 +1,6 @@
 # @dxos/plugin-autocue
 
-Plays autocue demo bundles in Composer. An `AutocueBundle` object links a bundle (for example
+Plays autocue demo bundles in Composer. A `Demo` object links a bundle (for example
 `https://dx.pub/demo/<slug>/`); its article fetches the bundle's `autocue.json` and plays it with the
 `@dxos/autocue/player` Player.
 

@@ -9,17 +9,17 @@ import { useObject } from '@dxos/echo-react';
 import * as Panel from '@dxos/react-ui/Panel';
 
 import { BundlePlayer } from '#components';
-import { type AutocueBundle } from '#types';
+import { type Demo } from '#types';
 
-export type AutocueArticleProps = AppSurface.ObjectArticleProps<AutocueBundle.AutocueBundle>;
+export type AutocueArticleProps = AppSurface.ObjectArticleProps<Demo.Demo>;
 
 /** Plays the linked autocue bundle; the player brings its own toolbar and companion panel. */
 export const AutocueArticle = ({ role, subject, attendableId }: AutocueArticleProps) => {
-  const [bundle] = useObject(subject);
+  const [demo] = useObject(subject);
   return (
     <Panel.Root role={role}>
       <Panel.Body>
-        <BundlePlayer url={bundle.url} attendableId={attendableId} />
+        <BundlePlayer url={demo.url} attendableId={attendableId} />
       </Panel.Body>
     </Panel.Root>
   );

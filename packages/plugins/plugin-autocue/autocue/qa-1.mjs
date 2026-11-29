@@ -86,7 +86,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.click({ selector: '[data-testid="spacePlugin.createObject"] >> nth=0', label: 'Add to space' });
       await demo.click({
-        selector: '[data-testid="create-object-form.type.org.dxos.type.autocueBundle"]',
+        selector: '[data-testid="create-object-form.type.org.dxos.type.autocue.demo"]',
         label: 'Demo',
       });
       await demo.type({ selector: '[role="dialog"] input[data-testid="name"]', value: 'QA Demo', label: 'Name' });
