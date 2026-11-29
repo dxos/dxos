@@ -17,10 +17,12 @@ type BundleState = { status: 'loading' } | { status: 'ready'; manifest: Manifest
 export type BundlePlayerProps = {
   /** The bundle folder, its `index.html`, or its `autocue.json`. */
   url?: string;
+  /** The host plank's attendable id, so the player's tabs read as current with it (see `Player`). */
+  attendableId?: string;
 };
 
 /** Fetches the autocue bundle at `url` and plays it, filling its container. */
-export const BundlePlayer = ({ url }: BundlePlayerProps) => {
+export const BundlePlayer = ({ url, attendableId }: BundlePlayerProps) => {
   const { t } = useTranslation(AutocueNamespace.key);
   const [state, setState] = useState<BundleState>({ status: 'loading' });
 
@@ -56,7 +58,7 @@ export const BundlePlayer = ({ url }: BundlePlayerProps) => {
     case 'error':
       return <Message>{t('load-error.message', { error: state.error })}</Message>;
     case 'ready':
-      return <Player manifest={state.manifest} layout='embedded' />;
+      return <Player manifest={state.manifest} layout='embedded' attendableId={attendableId} />;
   }
 };
 

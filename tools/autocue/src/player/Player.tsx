@@ -3,7 +3,15 @@
 //
 
 import * as Registry from 'effect/reactivity/AtomRegistry';
-import React, { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  type CSSProperties,
+  type PropsWithChildren,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import * as Pane from '@dxos/plugin-deck/Pane';
 import { Attention, RootAttentionProvider } from '@dxos/react-ui-attention';
@@ -49,6 +57,11 @@ export type PlayerProps = {
   /** The side panel's width in rem; the viewer can drag it. */
   initialPanelSize?: number;
   onPanelSizeChange?: (size: number) => void;
+  /**
+   * The host's attendable id (e.g. the Composer plank the player is embedded in): the player's sigil, title and tabs
+   * then read as current while the host is attended, as a companion's do. Without it the player owns its attention.
+   */
+  attendableId?: string;
 };
 
 /** The player is one plank that always has the reader's attention, so its sigil, title and tabs read as current. */
@@ -89,6 +102,7 @@ export const Player = ({
   onViewChange,
   initialPanelSize,
   onPanelSizeChange,
+  attendableId: hostAttendableId,
 }: PlayerProps) => {
   const demos = manifest.demos;
   const [index, setIndex] = useState(() =>
@@ -105,6 +119,7 @@ export const Player = ({
   const view = tabs.some((tab) => tab.id === chosenView) ? chosenView : 'chapters';
   const [panelSize, setPanelSize] = useState(initialPanelSize ?? PANEL_SIZE.default);
   const [help, setHelp] = useState(false);
+  const attendableId = hostAttendableId ?? ATTENDABLE_ID;
   const attention = useMemo(() => new Attention.AttentionManager(Registry.make(), [ATTENDABLE_ID]), []);
   const { copied, copy } = useCopy();
   const screenRef = useRef<HTMLDivElement>(null);
@@ -198,7 +213,7 @@ export const Player = ({
   }
 
   return (
-    <RootAttentionProvider attention={attention}>
+    <AttentionScope attention={hostAttendableId ? undefined : attention}>
       <div
         ref={rootRef}
         tabIndex={embedded ? -1 : undefined}
@@ -214,13 +229,13 @@ export const Player = ({
         >
           <Pane.Root classNames='min-w-0'>
             <Pane.Toolbar>
-              <Pane.Sigil attendableId={ATTENDABLE_ID} isMenu={false} aria-hidden>
+              <Pane.Sigil attendableId={attendableId} isMenu={false} aria-hidden>
                 <Icon.Icon icon='ph--film-strip--regular' />
               </Pane.Sigil>
-              <Pane.Title attendableId={ATTENDABLE_ID}>{manifest.title}</Pane.Title>
+              <Pane.Title attendableId={attendableId}>{manifest.title}</Pane.Title>
               {demos.length > 1 && (
                 <Pane.Tabs
-                  attendableId={ATTENDABLE_ID}
+                  attendableId={attendableId}
                   tabs={demos.map((item, position) => ({
                     id: item.id,
                     icon: 'ph--video--regular',
@@ -326,7 +341,7 @@ export const Player = ({
             />
             <Pane.Toolbar>
               <Pane.Tabs
-                attendableId={ATTENDABLE_ID}
+                attendableId={attendableId}
                 tabs={tabs}
                 // Past three, inactive tabs show their icon only, as Composer's companion does, so all stay in view.
                 maxTabs={3}
@@ -366,6 +381,10 @@ export const Player = ({
 
         <Shortcuts open={help} onOpenChange={setHelp} />
       </div>
-    </RootAttentionProvider>
+    </AttentionScope>
   );
 };
+
+/** The player's own attention on its page; inside a host's (Composer) it reads as current with its plank instead. */
+const AttentionScope = ({ attention, children }: PropsWithChildren<{ attention?: Attention.AttentionManager }>) =>
+  attention ? <RootAttentionProvider attention={attention}>{children}</RootAttentionProvider> : <>{children}</>;

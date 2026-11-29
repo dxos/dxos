@@ -12,6 +12,7 @@ import { useQuery } from '@dxos/echo-react';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { useSpaces } from '@dxos/react-client/echo';
+import { withAttention } from '@dxos/react-ui-attention/testing';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import * as AutocuePlugin from '#meta';
@@ -35,6 +36,8 @@ const meta = {
   title: 'plugins/plugin-autocue/containers/AutocueArticle',
   render: DefaultStory,
   decorators: [
+    // The plank the article sits in, attended, as Composer's would be: the player's tabs follow it.
+    withAttention('story'),
     withTheme(),
     withLayout({ layout: 'fullscreen' }),
     withPluginManager({
