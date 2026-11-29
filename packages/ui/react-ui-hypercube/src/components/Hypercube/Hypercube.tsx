@@ -102,7 +102,7 @@ const HypercubeRoot = ({
     }
   }, [source, mode]);
 
-  const focusKey = focus?.join(',');
+  const focusKey = focus && JSON.stringify(focus);
   const focusMounted = useRef(false);
   useEffect(() => {
     if (!focusMounted.current) {
