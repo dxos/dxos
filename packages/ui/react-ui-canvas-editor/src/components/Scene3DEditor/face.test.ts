@@ -70,7 +70,11 @@ const CUT = { from: at(1, 0), to: at(0, 1) };
 
 describe('faceNormal', () => {
   test('a direction a hair off a world axis is that axis, and any other is itself at unit length', () => {
-    expect(faceNormal({ x: 0.02, y: 0.999, z: -0.01 })).toEqual(UP);
+    expect(faceNormal({ x: 0.0002, y: 0.999, z: -0.0001 })).toEqual(UP);
+    // A face that leans a degree is not the axis's: taken as it, it would be looked for on a plane it is not on.
+    const leaning = faceNormal({ x: Math.sin(Math.PI / 180), y: Math.cos(Math.PI / 180), z: 0 });
+    expect(leaning.x).toBeCloseTo(0.017452, 6);
+    expect(faceAxis(leaning)).toBeUndefined();
     expect(faceNormal({ x: 0, y: 0, z: -3 })).toEqual({ x: 0, y: 0, z: -1 });
     expect(faceNormal({ x: 1, y: 0, z: 1 })).toEqual({ x: 0.707107, y: 0, z: 0.707107 });
     expect(faceAxis(UP)).toBe('y');
@@ -120,6 +124,18 @@ describe('pickFace', () => {
     expect(ringArea(left?.ring ?? [], UP)).toBeCloseTo(1, 6);
     // No face of the block faces along its diagonal.
     expect(pickFace(BLOCK, faceNormal({ x: 1, y: 0, z: 1 }), { x: 1, y: 0, z: 1 }, [])).toBeUndefined();
+  });
+
+  test('given the faces a solid offers, a flat patch that is none of them is no face: a facet of a curve', () => {
+    const top = { normal: UP, ring: [at(-1, -1), at(-1, 1), at(1, 1), at(1, -1)], plane: 0 };
+    expect(pickFace(BLOCK, UP, at(0, 0), [], [top])?.plain).toBe(true);
+    // Offered only its bottom, or nothing, the block's top is not picked, though its triangles lie flat there.
+    const bottom = { normal: { x: 0, y: -1, z: 0 }, ring: [{ x: 0, y: -1, z: 0 }], plane: 0 };
+    expect(pickFace(BLOCK, UP, at(0, 0), [], [bottom])).toBeUndefined();
+    expect(pickFace(BLOCK, UP, at(0, 0), [], [])).toBeUndefined();
+    // A face on a plane beside the one picked on is not it.
+    const above = { ...top, ring: top.ring.map((point) => ({ ...point, y: point.y + 0.5 })) };
+    expect(pickFace(BLOCK, UP, at(0, 0), [], [above])).toBeUndefined();
   });
 
   test('a push can take as much as the solid has behind the face', () => {

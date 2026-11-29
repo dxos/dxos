@@ -737,7 +737,9 @@ export class SceneRenderer3D {
     });
     const tag = hit?.hit && hit.pickedMesh ? pickTag(hit.pickedMesh) : undefined;
     if (tag && hit?.pickedPoint) {
-      const normal = hit.getNormal(true, true);
+      // The triangle's own normal: the vertices' are blended across faces that meet at less than the shading's crease,
+      // which is no face's, so a face leaning a little out of line with its neighbour would be found by neither.
+      const normal = hit.getNormal(true, false);
       return { item: tag.key, point: vec3(hit.pickedPoint), ...(normal ? { normal: vec3(normal) } : {}) };
     }
     const scaling = this.#engine.getHardwareScalingLevel();

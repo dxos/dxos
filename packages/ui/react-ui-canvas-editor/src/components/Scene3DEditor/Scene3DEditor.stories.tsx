@@ -10,7 +10,7 @@ import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
 import { HAND_ICON, type PartSelection, SELECT_ICON } from '@dxos/react-ui-canvas';
-import { type WorkPlane } from '@dxos/react-ui-canvas/3d';
+import { type WorkPlane, meshParts } from '@dxos/react-ui-canvas/3d';
 import * as Button from '@dxos/react-ui/Button';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
@@ -1074,7 +1074,36 @@ const harness = async (canvasElement: HTMLElement, ready: string) => {
     const end = toScreen(from.add(world));
     return at({ x: pixel.x + end.x - start.x, y: pixel.y + end.y - start.y });
   };
-  return { canvas, editor, view, scene, bounds, frame, find, pickAt, onGizmo, toScreen, at, along };
+  /** Drags the gizmo's up arrow, which stands at the world point `from`, `height` units up. */
+  const raise = async (from: Vector3, height: number) => {
+    const foot = toScreen(from);
+    const tip = toScreen(from.add(new Vector3(0, 1, 0)));
+    const length = Math.hypot(tip.x - foot.x, tip.y - foot.y);
+    // The arrow runs up the screen from where the gizmo stands; clear of its middle, where the three arrows meet.
+    const reach = [...Array(20).keys()].map((step) => 16 + step * 4);
+    await waitFor(() =>
+      expect(
+        reach.some((pixels) =>
+          onGizmo(foot.x + ((tip.x - foot.x) / length) * pixels, foot.y + ((tip.y - foot.y) / length) * pixels),
+        ),
+      ).toBe(true),
+    );
+    const pixels = reach.find((pixels) =>
+      onGizmo(foot.x + ((tip.x - foot.x) / length) * pixels, foot.y + ((tip.y - foot.y) / length) * pixels),
+    );
+    const grab = {
+      x: foot.x + ((tip.x - foot.x) / length) * (pixels ?? 0),
+      y: foot.y + ((tip.y - foot.y) / length) * (pixels ?? 0),
+    };
+    const to = along(grab, from, new Vector3(0, height, 0));
+    // Babylon focuses its canvas on the press, and takes only the first move of a synthetic drag.
+    await fireEvent.pointerMove(view, { ...at(grab), buttons: 0 });
+    await fireEvent.pointerDown(view, { ...at(grab), buttons: 1 });
+    await fireEvent.pointerMove(view, { ...to, buttons: 1 });
+    await frame();
+    await fireEvent.pointerUp(view, { ...to, buttons: 0 });
+  };
+  return { canvas, editor, view, scene, bounds, frame, find, pickAt, onGizmo, toScreen, at, along, raise };
 };
 
 const onGrid = (value: number) => Math.abs(value * 4 - Math.round(value * 4)) < 0.02;
@@ -1463,7 +1492,7 @@ export const MoveParts: Story = { args: { exemplar: 'block', grid: true, snap: t
 export const MovePartsTest: Story = {
   args: { exemplar: 'block', grid: true, snap: true },
   play: async ({ canvasElement }) => {
-    const { canvas, editor, view, scene, bounds, frame, pickAt, onGizmo, toScreen, at, along } = await harness(
+    const { canvas, editor, view, scene, bounds, frame, pickAt, toScreen, at, along, raise } = await harness(
       canvasElement,
       'item-c',
     );
@@ -1494,35 +1523,6 @@ export const MovePartsTest: Story = {
         );
       }
       return [...found].map((corner) => corner.split(',').map(Number));
-    };
-    /** Drags the gizmo's up arrow, which stands at the world point `from`, `height` units up. */
-    const raise = async (from: Vector3, height: number) => {
-      const foot = toScreen(from);
-      const tip = toScreen(from.add(new Vector3(0, 1, 0)));
-      const length = Math.hypot(tip.x - foot.x, tip.y - foot.y);
-      // The arrow runs up the screen from where the gizmo stands; clear of its middle, where the three arrows meet.
-      const reach = [...Array(20).keys()].map((step) => 16 + step * 4);
-      await waitFor(() =>
-        expect(
-          reach.some((pixels) =>
-            onGizmo(foot.x + ((tip.x - foot.x) / length) * pixels, foot.y + ((tip.y - foot.y) / length) * pixels),
-          ),
-        ).toBe(true),
-      );
-      const pixels = reach.find((pixels) =>
-        onGizmo(foot.x + ((tip.x - foot.x) / length) * pixels, foot.y + ((tip.y - foot.y) / length) * pixels),
-      );
-      const grab = {
-        x: foot.x + ((tip.x - foot.x) / length) * (pixels ?? 0),
-        y: foot.y + ((tip.y - foot.y) / length) * (pixels ?? 0),
-      };
-      const to = along(grab, from, new Vector3(0, height, 0));
-      // Babylon focuses its canvas on the press, and takes only the first move of a synthetic drag.
-      await fireEvent.pointerMove(view, { ...at(grab), buttons: 0 });
-      await fireEvent.pointerDown(view, { ...at(grab), buttons: 1 });
-      await fireEvent.pointerMove(view, { ...to, buttons: 1 });
-      await frame();
-      await fireEvent.pointerUp(view, { ...to, buttons: 0 });
     };
     const start = bounds('item-c');
     await expect(start).toEqual([-1, 0, -1, 1, 2, 1]);
@@ -1711,6 +1711,104 @@ export const EraseFaceTest: Story = {
     await fireEvent.keyDown(editor, { key: 'Delete' });
     await waitFor(() => expect(bounds('item-erase-2')).toBeUndefined());
     await expect(editor.dataset.selection).toBe('');
+  },
+};
+
+/**
+ * A tilted top extruded, driven: a cube with one top edge moved down and its top then extruded has eight faces, and
+ * the two the extrusion added beside the tilted top can each be selected.
+ *
+ * Test:
+ * 1. With the near top edge lowered half a unit and the top pulled out, the solid has eight faces. A double-click on
+ *    the new face above the near side, which leans out over it, selects that face by its own outline, and a click on
+ *    the side under it selects the side, a different face.
+ * 2. Undone back to the cube and done again with the far top edge lowered, the solid has eight faces again, and the
+ *    new face above the near side, which now leans in, is selected the same way.
+ */
+export const TiltedExtrudeTest: Story = {
+  args: { exemplar: 'block', grid: true, snap: true },
+  play: async ({ canvasElement }) => {
+    const { canvas, editor, view, scene, bounds, frame, toScreen, at, along, raise } = await harness(
+      canvasElement,
+      'item-c',
+    );
+    const camera = scene()?.activeCamera?.position ?? Vector3.Zero();
+    // The side of the block in x that faces the camera.
+    const sx =
+      Vector3.Distance(camera, new Vector3(1, 2, 0)) < Vector3.Distance(camera, new Vector3(-1, 2, 0)) ? 1 : -1;
+    const click = async (pixel: { x: number; y: number }) => {
+      await fireEvent.pointerDown(view, { ...at(pixel), buttons: 1 });
+      await fireEvent.pointerUp(view, { ...at(pixel), buttons: 0 });
+    };
+    /** The flat faces of a drawn item, read from its triangles as the editor reads them. */
+    const faces = (name: string) => {
+      const mesh = scene()?.getMeshByName(name);
+      const positions = mesh?.getVerticesData('position');
+      const indices = mesh?.getIndices();
+      return positions && indices
+        ? meshParts({ positions: Float32Array.from(positions), indices: Uint32Array.from(indices) }).faces
+        : [];
+    };
+    const start = bounds('item-c');
+    const DROP = 0.5;
+    const slant = Math.hypot(2, DROP);
+
+    /** Lowers the top edge on the `side` of the block in x, pulls the tilted top out, and tries the new near face. */
+    const tilted = async (side: number) => {
+      const top = toScreen(new Vector3(0, 2, 0));
+      await click(top);
+      await fireEvent.dblClick(view, at(top));
+      await waitFor(() => expect(editor.dataset.opened).toBe('c'));
+      await click(toScreen(new Vector3(side, 2, 0)));
+      await waitFor(() => expect(editor.dataset.parts).toMatch(/^edge:\S+$/));
+      await userEvent.click(canvas.getByTestId('tool-move'));
+      await waitFor(() => expect(editor.dataset.solids).toBe('ready'));
+      await raise(new Vector3(side, 2, 0), -DROP);
+      await waitFor(() => expect(editor.dataset.selection).toMatch(/^move-/));
+      const moved = `item-${editor.dataset.selection}`;
+      await waitFor(() => expect(faces(moved)).toHaveLength(6));
+
+      // The top now leans towards the lowered edge; Extrude pulls it out along its own normal.
+      const normal = new Vector3((side * DROP) / slant, 2 / slant, 0);
+      const middle = new Vector3(0, 2 - DROP / 2, 0);
+      await userEvent.click(canvas.getByTestId('tool-extrude'));
+      const from = toScreen(middle);
+      const to = along(from, middle, normal.scale(0.75));
+      await fireEvent.pointerMove(view, { ...at(from), buttons: 0 });
+      await fireEvent.pointerDown(view, { ...at(from), buttons: 1 });
+      await fireEvent.pointerMove(editor, { ...to, buttons: 1 });
+      await frame();
+      await fireEvent.pointerUp(editor, { ...to, buttons: 0 });
+      await waitFor(() => expect(editor.dataset.selection).toMatch(/^extrude-/));
+      const solid = `item-${editor.dataset.selection}`;
+      // The bottom, four sides and the top, and the two new faces beside the top; the prism's other two walls lie in
+      // the sides the lowered edge ended on.
+      await waitFor(() => expect(faces(solid)).toHaveLength(8));
+
+      // The new face above the near side stands on that side's top edge and runs out along the top's normal.
+      const height = side === sx ? 2 - DROP : 2;
+      const wall = new Vector3(sx, height, 0).add(normal.scale(0.3));
+      await userEvent.click(canvas.getByTestId('tool-select'));
+      await fireEvent.dblClick(view, at(toScreen(wall)));
+      await waitFor(() => expect(editor.dataset.opened).toBe(editor.dataset.selection));
+      // Its own outline of four corners, not the whole side of the bounds.
+      await waitFor(() => expect(editor.dataset.parts).toMatch(/^face:[^| ]+(\|[^| ]+){3}$/));
+      const picked = editor.dataset.parts;
+      await click(toScreen(new Vector3(sx, height / 2, 0)));
+      await waitFor(() => expect(editor.dataset.parts).not.toBe(picked));
+      await expect(editor.dataset.parts).toMatch(/^face:\S+$/);
+    };
+
+    // 1.
+    await tilted(sx);
+
+    // 2.
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true });
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true });
+    await waitFor(() => expect(bounds('item-c')).toEqual(start));
+    await tilted(-sx);
   },
 };
 

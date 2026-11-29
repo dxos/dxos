@@ -377,6 +377,20 @@ export const Scene3DEditor = ({
       }),
     [layout, renderer],
   );
+  // An item's flat faces, edges and points in the world, read once for a drawn list, as its triangles are.
+  const shapes = useMemo(() => new Map<string, { shape: MeshParts; faces: OfferedFace[] } | undefined>(), [meshes]);
+  /** The flat faces, edges and points of `element`, drawn as item `key`, with its faces as a pick names them. */
+  const shapeOf = useCallback(
+    (element: string, key: string) => {
+      if (!shapes.has(key)) {
+        const mesh = meshOf(key);
+        const shape = mesh && meshParts(mesh);
+        shapes.set(key, mesh && shape && { shape, faces: offeredFaces(mesh, shape, chordsOf(element, key)) });
+      }
+      return shapes.get(key);
+    },
+    [shapes, meshOf, chordsOf],
+  );
   /**
    * The face of `element` a pick is on: the flat patch of its surface there, with its outline and the regions the
    * lines across it split it into, in the world. Where the surface is not flat it is that side of the element's bounds.
@@ -389,7 +403,9 @@ export const Scene3DEditor = ({
       }
       const normal = faceNormal(hit.normal);
       const mesh = meshOf(key);
-      const picked = mesh && pickFace(mesh, normal, hit.point, chordsOf(element, key));
+      // Among the element's flat faces: a facet of a sphere is flat by itself, and is no face.
+      const picked =
+        mesh && pickFace(mesh, normal, hit.point, chordsOf(element, key), shapeOf(element, key)?.shape.faces);
       if (!picked) {
         return { key, face: { element, normal: axisOf(hit.normal) }, regions: [] };
       }
@@ -398,7 +414,7 @@ export const Scene3DEditor = ({
       const face: ElementFace = { element, normal, ...(region ? { region } : {}) };
       return { key, face, ring: picked.ring, regions: picked.regions };
     },
-    [keys, meshOf, chordsOf, renderer],
+    [keys, meshOf, chordsOf, shapeOf, renderer],
   );
   /** A face's outline in the world, where it is not a whole side of its element's bounds. */
   const ringOf = useCallback(
@@ -485,8 +501,6 @@ export const Scene3DEditor = ({
   // The element opened to its parts, and the item it is drawn as.
   const opened = parts?.element;
   const openKey = opened === undefined ? undefined : keys.get(opened)?.key;
-  // An item's flat faces, edges and points in the world, read once for a drawn list, as its triangles are.
-  const shapes = useMemo(() => new Map<string, { shape: MeshParts; faces: OfferedFace[] } | undefined>(), [meshes]);
   /** The parts the opened element offers as the camera shows it: none while nothing is opened. */
   // The part of the opened element the pointer is over with Select: what a click there would pick, shown before it.
   const [hoveredPart, setHoveredPart] = useState<Part>();
@@ -495,14 +509,9 @@ export const Scene3DEditor = ({
     if (opened === undefined || openKey === undefined) {
       return [];
     }
-    if (!shapes.has(openKey)) {
-      const mesh = meshOf(openKey);
-      const shape = mesh && meshParts(mesh);
-      shapes.set(openKey, mesh && shape && { shape, faces: offeredFaces(mesh, shape, chordsOf(opened, openKey)) });
-    }
-    const found = shapes.get(openKey);
+    const found = shapeOf(opened, openKey);
     return found ? offeredParts({ ...found, toScreen, toOwn: (point) => renderer?.toOwn(openKey, point) }) : [];
-  }, [opened, openKey, shapes, meshOf, chordsOf, toScreen, renderer]);
+  }, [opened, openKey, shapeOf, toScreen, renderer]);
 
   useLayoutEffect(() => {
     if (!renderer) {

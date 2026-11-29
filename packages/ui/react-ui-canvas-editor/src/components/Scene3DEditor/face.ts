@@ -27,8 +27,14 @@ import { type Scene } from '@dxos/scene';
 import { nearestOnScreen } from './move.ts';
 import { type OfferedFace } from './parts.ts';
 
-/** How near a world axis a face's direction must be to be taken as that axis: within about 2.5 degrees. */
-const AXIAL = 0.999;
+/**
+ * How near a world axis a face's direction must be to be taken as that axis: within about a twentieth of a degree,
+ * which a pick's rounding stays inside and a face that leans does not.
+ */
+const AXIAL = 0.9999995;
+
+/** How nearly two directions agree for a picked face to be one a solid offers: within about 2.5 degrees. */
+const SAME_WAY = 0.999;
 
 /** How far off a face's plane or boundary a point may be and still be on it, in world units. */
 const ON = 1e-4;
@@ -86,16 +92,26 @@ export type PickedFace = {
 
 /**
  * The face of `mesh` under `point`, which faces along `normal` (a unit vector), split by the `chords` scored across it.
- * Undefined where the surface there is not flat (a sphere, a cylinder's side).
+ * Undefined where the surface there is not flat (a sphere, a cylinder's side): where no triangle lies on that plane,
+ * or, given the mesh's `flat` faces, where none of them does, since a facet of a curve is flat by itself.
  */
 export const pickFace = (
   mesh: MeshData,
   normal: Scene.Vec3,
   point: Scene.Vec3,
   chords: readonly Chord[],
+  flat?: MeshParts['faces'],
 ): PickedFace | undefined => {
   const outline = faceOutline(mesh, normal, point, ON);
-  if (!outline) {
+  const offered =
+    flat === undefined ||
+    flat.some(
+      (face) =>
+        dot(face.normal, normal) >= SAME_WAY &&
+        face.ring.length > 0 &&
+        Math.abs(dot(face.normal, face.ring[0]) - dot(face.normal, point)) <= 10 * ON,
+    );
+  if (!outline || !offered) {
     return undefined;
   }
   const regions = faceRegions(outline, chords, ON);

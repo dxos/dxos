@@ -785,6 +785,15 @@ decision D-62: Hidden geometry is the triangles: the edges of every triangle of 
   why: A face that will not pick is a question about the triangles it is read from, which nothing showed; the operands of a solid lie where the solid does, so drawn with it they would hide what the aid is for.
 ```
 
+```mdl
+decision D-63: A pick reports the normal of the triangle it hit, not the vertices' normals, which shading blends across faces that meet at less than 30 degrees. A face's direction is taken as a world axis only within a twentieth of a degree of it, where it was 2.5. A flat patch is a face only where the element's flat faces hold one on its plane, so a facet of a sphere, which a triangle's normal now finds, is still none.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9, F-4.2]
+  why: A cube with a top edge lowered and its top pulled out has a new face that leans 14 degrees out over the side under it; the two share their corners, so a pick on either got a normal blended between them, which is on neither's plane, and fell back to the side of the bounds. The wide snap to an axis would do the same to any face within 2.5 degrees of one.
+```
+
 ---
 
 ## Appendix: Extension Definitions

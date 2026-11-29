@@ -176,11 +176,11 @@ describe('extrudeIntent', () => {
     expect(intent).toMatchObject({ kind: 'extrude', face: { x: 0.707107, y: 0, z: 0.707107 }, distance: 0.5 });
   });
 
-  test('dragging against the normal gives a negative distance; a tilted normal snaps to its axis', () => {
+  test('dragging against the normal gives a negative distance; a normal a hair off its axis is the axis', () => {
     const intent = extrudeIntent({
       id: 'e',
       target: 'box',
-      normal: { x: 0.02, y: 0.999, z: -0.01 },
+      normal: { x: 0.0002, y: 0.999, z: -0.0001 },
       dragPixels: -50,
       camera,
       viewport,

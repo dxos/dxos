@@ -48,6 +48,9 @@ Move is the `move` solid op written by the `reshape` intent; remove is the `eras
 - [x] **Remove a point** — Delete erases the faces round it.
 - [ ] **Move by dragging the part itself**, not only the gizmo's arrows.
 - [ ] **Keep the parts marked during a drag** — they are hidden until release.
+- [x] **Pick a face that leans a little from its neighbour** — a pick takes the triangle's normal, not the blended one.
+- [ ] **Shade an edge where two flat faces meet** — faces under 30 degrees apart are shaded as one surface, so the
+      edge between a new face and the side under it does not show.
 - [ ] **Choose the fold line** — a face with a corner moved out of its plane folds along the triangulation's diagonal, a
       ridge on some faces and a valley on others.
 - [ ] **Look at the wedge a drag to the limit leaves** — one side has no area and two pairs of corners share a place.
