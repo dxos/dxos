@@ -892,6 +892,9 @@
       "path": "packages/ui/react-ui-html/tsconfig.json"
     },
     {
+      "path": "packages/ui/react-ui-hypercube/tsconfig.json"
+    },
+    {
       "path": "packages/ui/react-ui-introspect/tsconfig.json"
     },
     {
