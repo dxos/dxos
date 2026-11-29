@@ -7,6 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { type Part } from '@dxos/react-ui-canvas';
 
 import { deleteAction, eraseIntent, freeIds } from './erase.ts';
+import { type OfferedPart } from './parts.ts';
 
 describe('erasing faces', () => {
   const top: Part = { part: 'face', normal: { x: 0, y: 1, z: 0 } };
@@ -40,9 +41,59 @@ describe('erasing faces', () => {
     });
   });
 
-  test('Delete does nothing to an opened element with no face selected: the element is not removed', () => {
-    expect(deleteAction({ element: 'box', parts: [edge, point] })).toEqual({ kind: 'nothing' });
+  test('Delete does nothing to an opened element with nothing selected: the element is not removed', () => {
     expect(deleteAction({ element: 'box', parts: [] })).toEqual({ kind: 'nothing' });
+    // An edge or a point the element does not offer meets no face.
+    expect(deleteAction({ element: 'box', parts: [edge, point] })).toEqual({ kind: 'nothing' });
+  });
+
+  // A unit cube's parts as it offers them, in a world twice its size: the three faces at its +x +y +z corner.
+  const corner = (x: number, y: number, z: number) => ({ x, y, z });
+  const face = (normal: 'x' | 'y' | 'z', ring: [number, number, number][]): OfferedPart => ({
+    part: { part: 'face', normal: { x: 0, y: 0, z: 0, [normal]: 1 } },
+    corners: ring.map(([x, y, z]) => corner(x, y, z)),
+    front: true,
+  });
+  const offered: OfferedPart[] = [
+    face('y', [
+      [1, 1, 1],
+      [1, 1, -1],
+      [-1, 1, -1],
+      [-1, 1, 1],
+    ]),
+    face('x', [
+      [1, 1, 1],
+      [1, -1, 1],
+      [1, -1, -1],
+      [1, 1, -1],
+    ]),
+    face('z', [
+      [1, 1, 1],
+      [-1, 1, 1],
+      [-1, -1, 1],
+      [1, -1, 1],
+    ]),
+    { part: edge, corners: [corner(1, 1, -1), corner(1, 1, 1)], front: true },
+    { part: point, corners: [corner(1, 1, 1)], front: true },
+  ];
+  const [upward, sideways, forward] = offered.map(({ part }) => part);
+
+  test('Delete on an edge erases the two faces it lies between, and on a point the faces round it', () => {
+    expect(deleteAction({ element: 'box', parts: [edge] }, offered)).toEqual({
+      kind: 'erase',
+      faces: [upward, sideways],
+    });
+    expect(deleteAction({ element: 'box', parts: [point] }, offered)).toEqual({
+      kind: 'erase',
+      faces: [upward, sideways, forward],
+    });
+  });
+
+  test('a face selected with an edge of it is erased once', () => {
+    expect(deleteAction({ element: 'box', parts: [upward, edge] }, offered)).toEqual({
+      kind: 'erase',
+      faces: [upward, sideways],
+    });
   });
 
   // A composite's parts drawn at twice their size, three units along x.

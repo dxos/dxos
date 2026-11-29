@@ -274,10 +274,9 @@ export const Scene3DEditor = ({
   const [moved, setMoved] = useState<{ intent: LayoutIntent; doc: Scene.SceneDocument }>();
   // Dropped once the document moves on, or an undo back to the document it was drawn over would draw it again.
   useEffect(() => setMoved(undefined), [doc]);
-  // Loaded once Extrude is picked, or Move with parts to move, so the first drag draws its solid rather than a stand-in.
-  const geometry = useManifoldGeometry(doc, givenGeometry, {
-    preload: tool === 'extrude' || (tool === 'move' && (parts?.parts.length ?? 0) > 0),
-  });
+  // Loaded once Extrude is picked or an element is opened, so the first drag draws its solid rather than a stand-in,
+  // and a move of parts, which is written only once its solid is known to build, is not held up.
+  const geometry = useManifoldGeometry(doc, givenGeometry, { preload: tool === 'extrude' || parts !== undefined });
   // A released preview is held until the document has what it committed, which a stored document takes a moment to.
   const previewId = draft?.id ?? (extrusion?.kind === 'extrude' ? extrusion.id : undefined);
   const landed = previewId !== undefined && layout?.elements[previewId] !== undefined;
@@ -466,10 +465,11 @@ export const Scene3DEditor = ({
   }, []);
 
   // A shape being dragged out is boxed as the selection is, so its extent reads while it is sized.
-  const drawnSelection = useMemo(
-    () => (draft && !selection.includes(draft.id) ? [...selection, draft.id] : selection),
-    [selection, draft],
-  );
+  const drawnSelection = useMemo(() => {
+    const boxed = draft && !selection.includes(draft.id) ? [...selection, draft.id] : selection;
+    // Only what is selected is marked: an element with parts of it selected is not outlined, they are.
+    return parts && parts.parts.length > 0 ? boxed.filter((id) => id !== parts.element) : boxed;
+  }, [selection, draft, parts]);
   useLayoutEffect(() => {
     // A group draws no item of its own: its key is the one its members are drawn under, which the renderer boxes.
     renderer?.select(drawnSelection.map((id) => keys.get(id)?.key ?? (prefix ? `${prefix}/${id}` : id)));
@@ -524,8 +524,6 @@ export const Scene3DEditor = ({
         return ends ? [ends] : [];
       }),
       points: parts.parts.flatMap((part) => (part.part === 'point' ? (world(part.at) ?? []) : [])),
-      // The corners that face the camera are marked, so there is something to aim a click or a sweep at.
-      corners: offered.flatMap(({ part, corners, front }) => (part.part === 'point' && front ? corners : [])),
     });
   }, [renderer, parts, openKey, ringOf, offer, shown]);
 
@@ -555,7 +553,8 @@ export const Scene3DEditor = ({
     const asked = reshapeIntent({ id: freeId(layout, 'move'), target, corners, delta, transform: frame });
     if (!asked) {
       reached.current = undefined;
-    } else if (!layout || reshapeProblem(doc, layout, asked, geometry?.problem) === undefined) {
+    } else if (layout && geometry && reshapeProblem(doc, layout, asked, geometry.problem) === undefined) {
+      // Until the solids can be built nothing says the move is sound, so none is drawn or written.
       reached.current = { intent: asked, delta };
     }
     const held = reached.current;
@@ -1230,6 +1229,7 @@ export const Scene3DEditor = ({
       data-testid='scene.3d.editor'
       data-selection={selection.join(' ')}
       data-opened={parts?.element ?? ''}
+      data-solids={geometry ? 'ready' : ''}
       data-parts={(parts?.parts ?? []).map(partKey).join(' ')}
       data-editing={editing}
       onPointerDown={(event) => {
@@ -1609,12 +1609,13 @@ export const Scene3DEditor = ({
           onSelect([]);
           onEdit(scene.layout);
         } else if ((event.key === 'Delete' || event.key === 'Backspace') && selection.length > 0) {
-          const action = deleteAction(parts);
+          const action = deleteAction(parts, parts ? offer() : []);
           if (action.kind === 'elements') {
             onIntent(editing, { kind: 'delete', ids: selection });
             onSelect([]);
           } else if (action.kind === 'erase' && parts) {
-            // The faces selected of the opened element are erased, not the element: it stays, open there.
+            // The faces selected of the opened element, and those at its selected edges and points, are erased, not
+            // the element: it stays, open there.
             const ids = freeIds(layout?.elements ?? {}, 'erase', action.faces.length);
             const intent = eraseIntent({
               ids,

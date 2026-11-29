@@ -3,7 +3,8 @@
 //
 
 //
-// Erasing faces of an opened element: what Delete acts on at each level, and the `erase` intents it writes.
+// Erasing faces of an opened element: what Delete acts on at each level, and the `erase` intents it writes. Removing
+// an edge or a point erases the faces that meet at it, since a solid has no edge or point apart from its faces.
 //
 
 import { type Part, type PartSelection } from '@dxos/react-ui-canvas';
@@ -11,22 +12,32 @@ import { type LayoutIntent, type Scene } from '@dxos/scene';
 
 import { faceNormal } from './face.ts';
 import { type FrameTransform, toLocal } from './frame.ts';
+import { type OfferedPart, facesMeeting, partKey } from './parts.ts';
 
 type FacePart = Extract<Part, { part: 'face' }>;
 
-/** What Delete acts on: the selected elements, the faces selected of the opened element, or nothing. */
+/** What Delete acts on: the selected elements, faces of the opened element, or nothing. */
 export type DeleteAction = { kind: 'elements' } | { kind: 'erase'; faces: FacePart[] } | { kind: 'nothing' };
 
 /**
  * What Delete does: with no element opened it removes the selected elements; with one opened it acts on the parts
- * selected of it, so it erases the faces among them and otherwise does nothing, the element itself being out of reach
- * until it is closed.
+ * selected of it, the element itself being out of reach until it is closed. It erases the faces among them and, of
+ * those the element `offered`, the faces an edge among them lies between and the faces round a point among them;
+ * with no part selected, or none that meets a face, it does nothing.
  */
-export const deleteAction = (parts: PartSelection | undefined): DeleteAction => {
+export const deleteAction = (parts: PartSelection | undefined, offered: readonly OfferedPart[] = []): DeleteAction => {
   if (!parts) {
     return { kind: 'elements' };
   }
-  const faces = parts.parts.flatMap((part) => (part.part === 'face' ? [part] : []));
+  const faces: FacePart[] = [];
+  const add = (part: Part) => {
+    part.part === 'face' && !faces.some((known) => partKey(known) === partKey(part)) && faces.push(part);
+  };
+  parts.parts.forEach(add);
+  facesMeeting(
+    offered,
+    parts.parts.filter((part) => part.part !== 'face'),
+  ).forEach(add);
   return faces.length > 0 ? { kind: 'erase', faces } : { kind: 'nothing' };
 };
 

@@ -231,6 +231,32 @@ export const offeredParts = ({
 };
 
 /**
+ * The faces an element offers that meet `parts`: a face itself, the faces an edge lies between, and the faces round a
+ * point, each once in the order offered. They are what removing the parts erases; a part the element does not offer
+ * meets none.
+ */
+export const facesMeeting = (offered: readonly OfferedPart[], parts: readonly Part[], reach = NEAR): Part[] => {
+  const held = parts.flatMap((part) => {
+    const name = partKey(part);
+    const found =
+      offered.find((other) => partKey(other.part) === name) ??
+      offered.find((other) => nearPart(other.part, part, reach));
+    return found ? [found] : [];
+  });
+  return offered.flatMap(({ part, corners }) =>
+    part.part === 'face' &&
+    held.some(
+      (other) =>
+        other.part === part ||
+        (other.part.part !== 'face' &&
+          other.corners.every((corner) => corners.some((known) => apart(known, corner) <= reach))),
+    )
+      ? [part]
+      : [],
+  );
+};
+
+/**
  * The corners of `parts` in the world, each once, as the element offers them: a point's one, an edge's two and a
  * face's ring. They are what a move of the parts moves; a part the element does not offer has none.
  */

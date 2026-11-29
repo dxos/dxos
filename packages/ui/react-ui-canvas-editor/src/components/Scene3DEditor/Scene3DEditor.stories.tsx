@@ -1528,6 +1528,8 @@ export const MovePartsTest: Story = {
 
     // 2.
     await userEvent.click(canvas.getByTestId('tool-move'));
+    // A move is written only once the solids can be built, which says whether it is sound.
+    await waitFor(() => expect(editor.dataset.solids).toBe('ready'));
     await raise(new Vector3(sx, 2, 0), -3);
     await frame();
     await expect(bounds('item-c')).toEqual(start);
@@ -1604,7 +1606,8 @@ export const MovePartsTest: Story = {
  * 2. Press Delete: the top is no longer drawn. The block is open there, with no thickness to its walls, its inside is
  *    lit, and the pointer over the opening finds what is behind it. The block is still selected and open.
  * 3. Click a side and press Delete: that face goes too. Shift-click two faces and press Delete: both go in one undo.
- * 4. Select only an edge or a point and press Delete: nothing happens.
+ * 4. Select only an edge and press Delete: the two faces it lies between go. A point takes the three faces round it.
+ *    With the block open and nothing selected, Delete does nothing.
  * 5. Undo brings a face back. Escape closes the block; Delete then removes the block itself.
  * 6. With Extrude, pull a side of the open block: it grows, and the opening stays open.
  */
@@ -1618,8 +1621,9 @@ export const EraseFace: Story = { args: { exemplar: 'block', grid: true } };
  *    selected and open with nothing selected of it. Fewer triangles are drawn than the block has, both sides of
  *    those that are, and its bounds are the block's. The pointer over the opening finds the inside of the bottom.
  * 2. Undo brings the block back whole.
- * 3. With only an edge selected of the opened block, Delete changes nothing.
- * 4. With the block closed, Delete removes it.
+ * 3. With only an edge selected of the opened block, Delete erases the two faces the edge lies between, as one edit;
+ *    a second Delete, with nothing selected of the open solid, changes nothing.
+ * 4. With the solid closed, Delete removes it.
  */
 export const EraseFaceTest: Story = {
   args: { exemplar: 'block' },
@@ -1677,18 +1681,24 @@ export const EraseFaceTest: Story = {
     await click(toScreen(new Vector3(sx, 2, 0)));
     await waitFor(() => expect(editor.dataset.parts).toMatch(/^edge:\S+$/));
     await fireEvent.keyDown(editor, { key: 'Delete' });
+    // The top and the side the edge lies between: one solid a face, the second drawn.
+    await waitFor(() => expect(editor.dataset.selection).toBe('erase-2'));
+    await expect(editor.dataset.opened).toBe('erase-2');
+    await expect(editor.dataset.parts).toBe('');
+    await waitFor(() => expect(scene()?.getMeshByName('item-erase-2')?.getTotalIndices()).toBe(24));
+    await expect(bounds('item-erase-2')).toEqual(start);
+    await expect(bounds('item-c')).toBeUndefined();
+    await fireEvent.keyDown(editor, { key: 'Delete' });
     await frame();
-    await expect(bounds('item-c')).toEqual(start);
-    await expect(bounds('item-erase-1')).toBeUndefined();
-    await expect(editor.dataset.selection).toBe('c');
-    await expect(editor.dataset.parts).toMatch(/^edge:\S+$/);
+    await expect(bounds('item-erase-2')).toEqual(start);
+    await expect(editor.dataset.selection).toBe('erase-2');
 
     // 4.
     await fireEvent.keyDown(editor, { key: 'Escape' });
     await waitFor(() => expect(editor.dataset.opened).toBe(''));
-    await expect(editor.dataset.selection).toBe('c');
+    await expect(editor.dataset.selection).toBe('erase-2');
     await fireEvent.keyDown(editor, { key: 'Delete' });
-    await waitFor(() => expect(bounds('item-c')).toBeUndefined());
+    await waitFor(() => expect(bounds('item-erase-2')).toBeUndefined());
     await expect(editor.dataset.selection).toBe('');
   },
 };
@@ -1698,7 +1708,7 @@ export const EraseFaceTest: Story = {
  *
  * Test:
  * 1. A drag over the block from empty space selects the block; nothing is opened.
- * 2. A double-click on its top opens it with that face selected, and marks the corners that face the camera.
+ * 2. A double-click on its top opens it with that face selected.
  * 3. A box round the corner nearest the camera selects that point alone.
  * 4. A box round the upright edge under that corner selects the edge and its two ends.
  * 5. With Shift held, a box round the corner takes the point out, and again puts it back; with Alt, a box round the edge
@@ -1774,9 +1784,8 @@ export const PartsTest: Story = {
     await expect(kinds()).toEqual(['face']);
     await expect(editor.dataset.selection).toBe('c');
     await waitFor(() => expect(scene()?.getMeshByName('face-c')).toBeTruthy());
-    // The seven corners that face the camera, of the cube's eight.
-    await waitFor(() => expect(scene()?.getMeshByName('part-corner-6')).toBeTruthy());
-    await expect(scene()?.getMeshByName('part-corner-7')).toBeFalsy();
+    // Only the face is marked: no corner carries a dot.
+    await expect(scene()?.getMeshByName('part-corner-0')).toBeFalsy();
 
     // 3.
     await sweep(round(12, corner));

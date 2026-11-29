@@ -86,7 +86,6 @@ const SNAP_POINT_PX = 10;
 /** The screen sizes of what marks an opened item's parts, in CSS pixels: a selected edge, a selected point, a corner. */
 const PART_EDGE_PX = 4;
 const PART_POINT_PX = 11;
-const PART_CORNER_PX = 7;
 
 /** How far a line or a pane on a face stands off it, so the face's own triangles do not stripe it. */
 const FACE_LIFT = 0.002;
@@ -130,13 +129,13 @@ export type MeshData = {
 
 /**
  * What is drawn of an item opened to its parts, in the world: its selected faces (each the side of its bounds its
- * normal points out of, or the face whose outline is `ring`), its selected edges and points, and the corners it offers.
+ * normal points out of, or the face whose outline is `ring`) and its selected edges and points. Nothing else of it is
+ * marked, so what is selected is all that stands out.
  */
 export type PartMarks = {
   faces?: readonly { normal: Model.Vec3; ring?: readonly Model.Vec3[] }[];
   edges?: readonly (readonly [Model.Vec3, Model.Vec3])[];
   points?: readonly Model.Vec3[];
-  corners?: readonly Model.Vec3[];
 };
 
 /**
@@ -524,8 +523,8 @@ export class SceneRenderer3D {
   }
 
   /**
-   * The opened item's parts as drawn: how many faces are tinted, the selected edges and points and the corners
-   * offered (in the world), their colour, and each bar's or dot's width on screen in CSS pixels.
+   * The opened item's parts as drawn: how many faces are tinted, the selected edges and points (in the world), their
+   * colour, and each bar's or dot's width on screen in CSS pixels.
    */
   get parts():
     | {
@@ -533,7 +532,6 @@ export class SceneRenderer3D {
         faces: number;
         edges: (readonly [Model.Vec3, Model.Vec3])[];
         points: Model.Vec3[];
-        corners: Model.Vec3[];
         widths: number[];
         color: string;
       }
@@ -545,7 +543,6 @@ export class SceneRenderer3D {
         faces: this.#faceMeshes.length,
         edges: [...selection.marks.edges],
         points: [...selection.marks.points],
-        corners: [...selection.marks.corners],
         widths: this.#partMeshes.map(({ mesh, at }) => mesh.scaling.x * this.#pixelsAt(at)),
         color: this.#selection,
       }
@@ -554,15 +551,15 @@ export class SceneRenderer3D {
 
   /**
    * Marks the parts of item `key`, which is opened to them: its selected faces tinted, its selected edges and points
-   * drawn over it, and the corners it offers as small dots; nothing when `key` is undefined.
+   * drawn over it; nothing when `key` is undefined.
    */
   selectParts(key: string | undefined, marks: PartMarks = {}): void {
-    const { faces = [], edges = [], points = [], corners = [] } = marks;
-    const signature = JSON.stringify([key, faces, edges, points, corners]);
-    if (signature === (this.#partSelection?.signature ?? JSON.stringify([undefined, [], [], [], []]))) {
+    const { faces = [], edges = [], points = [] } = marks;
+    const signature = JSON.stringify([key, faces, edges, points]);
+    if (signature === (this.#partSelection?.signature ?? JSON.stringify([undefined, [], [], []]))) {
       return;
     }
-    this.#partSelection = key === undefined ? undefined : { key, marks: { faces, edges, points, corners }, signature };
+    this.#partSelection = key === undefined ? undefined : { key, marks: { faces, edges, points }, signature };
     this.#drawFace();
     this.#drawParts();
     this.#redrawWhenReady();
@@ -1811,8 +1808,7 @@ export class SceneRenderer3D {
   }
 
   /**
-   * The opened item's selected edges as bars, its selected points as dots and the corners it offers as smaller ones, in
-   * the selection colour and over the bodies, so a part on the far side still shows. Made anew only when the marks
+   * The opened item's selected edges as bars and its selected points as dots, in the selection colour and over the bodies, so a part on the far side still shows. Made anew only when the marks
    * change: a camera move resizes them (`#sizeParts`).
    */
   #drawParts(): void {
@@ -1846,7 +1842,6 @@ export class SceneRenderer3D {
     });
     const dot = (name: string, at: Model.Vec3, pixels: number) =>
       marked(CreateSphere(name, { diameter: 1, segments: 8 }, this.#scene), at, pixels);
-    selection.marks.corners.forEach((at, index) => dot(`part-corner-${index}`, at, PART_CORNER_PX));
     selection.marks.points.forEach((at, index) => dot(`part-point-${index}`, at, PART_POINT_PX));
     this.#sizeParts();
   }

@@ -70,7 +70,7 @@ component SceneRenderer3D
   desc: >
     The Babylon renderer under both: draws the render list (each element of the layout and of every composite's parts
     inside its frame, keyed by its path), outlines the selection, draws its bounding boxes, an opened element's selected
-    faces, edges and points and the corners it offers, the ground grid, the axes and the gizmos, and picks.
+    faces, edges and points, the ground grid, the axes and the gizmos, and picks.
 ```
 
 ## Features
@@ -126,7 +126,8 @@ feat F-2: Selection, gizmos and faces
     keys change the selection as they do for elements, and a sweep that finds nothing leaves the element open. Only
     parts that face the camera are picked: a face whose outline turns towards it, an edge of such a face, a point of
     such an edge. Each selected face is tinted, each selected edge is drawn as a bar and each selected point as a dot,
-    over the element and at a fixed size on screen; a smaller dot stands on each corner that faces the camera. The
+    over the element and at a fixed size on screen. Only what is selected is marked: while parts of an element are
+    selected the element itself is not outlined, and no corner that is not selected carries a mark ([D-57]). The
     Properties section counts what is selected. A click anywhere else, or Escape, closes the element; Extrude acts on
     the selected face while one face alone is selected ([F-4.2]) ([D-39], [D-40], [D-41], [D-42], [D-43], [D-44]). A
     part the element's solid no longer has, after an undo or an edit under it, leaves the selection, and an element
@@ -193,9 +194,10 @@ feat F-4: Solids
     face's among them. An erased whole side is the faces as far along its normal as the solid reaches; an erased
     region is cut out of the face along its outline. An erased face carries through an extrusion, a move and a
     further erasure built over its solid, named by where it is: one that such an edit moves out of its place is
-    drawn again, and a union or a difference of the solid is drawn whole. With an element opened and no face
-    selected, Delete does nothing; with none opened it removes the selected elements ([D-52], [D-53], [D-54],
-    [D-55], [D-56], [org.dxos.scene#D-131]).
+    drawn again, and a union or a difference of the solid is drawn whole. A selected edge erases the two faces it
+    lies between, and a selected point the faces round it, with the faces selected, each once. With an element
+    opened and nothing selected, Delete does nothing; with none opened it removes the selected elements ([D-52],
+    [D-53], [D-54], [D-55], [D-56], [D-57], [org.dxos.scene#D-131]).
 ```
 
 ```mdl
@@ -605,7 +607,7 @@ decision D-42: A marquee picks a part that lies wholly inside the box, where it 
 ```
 
 ```mdl
-decision D-43: A marquee and a click pick only the parts that face the camera: a face whose outline, as projected, turns towards it, an edge of such a face and a point of such an edge. The corners marked on an opened element are those points.
+decision D-43: A marquee and a click pick only the parts that face the camera: a face whose outline, as projected, turns towards it, an edge of such a face and a point of such an edge.
   date: 2026-11-28
   by: agent:claude-code
   for: user:richburdon
@@ -724,6 +726,13 @@ decision D-56: Delete acts at the level that is open. With no element opened it 
   for: user:richburdon
   affects: [F-4.8]
   why: Inside an opened element the keys act on its parts, as a click and a marquee do, so a Delete that removed the whole element there would take away more than was selected; an edge or a point has no surface to stop drawing, and a second press after an erasure must not remove the object.
+```
+
+```mdl
+decision D-57: Only the selected object, face, edge or points are highlighted: if a face or an edge is selected then the containing object is not, and corners that are not selected carry no mark. An element opened with nothing selected of it is itself the selection, so it is outlined. Removing an edge erases the faces it lies between and removing a point the faces round it, as one edit, since a solid has no edge or point apart from its faces. Changes [D-56] (Delete on an edge or a point did nothing) and drops the corner dots of [D-43].
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-2.9, F-4.8]
 ```
 
 ---
