@@ -57,7 +57,8 @@ Move is the `move` solid op written by the `reshape` intent; remove is the `eras
       the hidden edges, so an erased face looks closed.
 - [ ] **Erase from the menu's Delete** — only the Delete and Backspace keys in the viewport erase faces.
 - [ ] **Rotate and scale parts** — only Move acts on parts.
-- [ ] **Find the sliver region extrude leaves** — extruding a tilted face gave 14 points where 12 were expected.
+- [x] **Find the sliver region extrude leaves** — the prism's reach past its face left a lip that broke the faces beside
+      it (a moved-then-extruded cube offered 5 of 8 faces); slivers are now no part of a face, and it gives 12 points.
 
 ## Phase 3: Add and restore a surface
 

@@ -17,6 +17,7 @@ import {
   ringStops,
   sameRing,
   splitOutline,
+  triangleNormal,
   triangulate,
 } from './regions.ts';
 import { type MeshData } from './renderer.ts';
@@ -203,5 +204,45 @@ describe('filling and reading a ring', () => {
     expect(sameRing(square, square.slice(0, 3))).toBe(false);
     expect(sameRing(undefined, undefined)).toBe(true);
     expect(sameRing(square, undefined)).toBe(false);
+  });
+});
+
+describe('slivers', () => {
+  test('a triangle thinner than the tolerance has no normal, and one that is not has its outward one', () => {
+    // Wound as Babylon winds a face that looks up.
+    const wide = [
+      { x: 0, y: 0, z: 0 },
+      { x: 1, y: 0, z: 0 },
+      { x: 0, y: 0, z: 1 },
+    ];
+    expect(triangleNormal(wide, 1e-4)).toEqual({ x: 0, y: 1, z: 0 });
+    // Two units long and a fiftieth of the tolerance high: what a join leaves along an edge.
+    const sliver = [
+      { x: 0, y: 0, z: 0 },
+      { x: 1, y: 0, z: 2e-6 },
+      { x: 2, y: 0, z: 0 },
+    ];
+    expect(triangleNormal(sliver, 1e-4)).toBeUndefined();
+    expect(triangleNormal([wide[0], wide[0], wide[1]], 1e-4)).toBeUndefined();
+  });
+
+  test('a lip along the top of a side, facing another way, is no part of that side', () => {
+    const box = boxMesh();
+    // A strip standing a hair off the +x side along its top edge, facing down and out: all of it lies within the
+    // tolerance of the side's plane, as the underside of a prism that overhangs the side does.
+    const strip = [
+      [1, 1, -1],
+      [1, 1, 1],
+      [1.00005, 1.00001, 1],
+      [1, 1, -1],
+      [1.00005, 1.00001, 1],
+      [1.00005, 1.00001, -1],
+    ];
+    const positions = new Float32Array([...box.positions, ...strip.flat()]);
+    const count = box.positions.length / 3;
+    const indices = new Uint32Array([...box.indices, ...strip.map((_, index) => count + index)]);
+    const side = faceOutline({ positions, indices }, { x: 1, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });
+    expect(side).toHaveLength(4);
+    expect(ringArea(side ?? [], { x: 1, y: 0, z: 0 })).toBeCloseTo(4, 5);
   });
 });

@@ -29,8 +29,12 @@ const SEGMENTS = 48;
 /** The radius of a rounded cube's corners as a share of its smallest side. */
 const ROUNDING = 0.15;
 
-/** How far a region's prism reaches past the face it stands on, as a share of the solid's size (of 1 at the least). */
-const OVERLAP = 1e-4;
+/**
+ * How far a region's prism reaches past the face it stands on, as a share of the solid's size (of 1 at the least):
+ * enough to join the two through the rounding of a face read back from drawn triangles, and little enough that the
+ * lip it leaves where the face's neighbour leans is a sliver, which no face is read from.
+ */
+const OVERLAP = 1e-5;
 
 /** How near a vertex is to a corner a move names to be that corner, as a share of the solid's size (of 1 at the least). */
 const AT_CORNER = 5e-4;

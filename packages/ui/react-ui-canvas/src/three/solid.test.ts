@@ -487,11 +487,45 @@ describe('evaluateSolid', () => {
     expect(solidVolume(record, 'pulled', wasm)).toBeCloseTo(10 + 2 * Math.sqrt(5) * 0.5, 2);
     expect(counts(tilted, 'm').points).toBe(8);
     const pulled = shapeOf(record, 'pulled');
-    expect(pulled.points.length).toBeGreaterThanOrEqual(12);
+    // The box's eight corners and the prism's four, with no corner of the lip the join leaves counted among them.
+    expect(pulled.points).toHaveLength(12);
     // The far end of the prism, half a unit out along the tilted face's normal from each of its corners.
     for (const corner of top?.ring ?? []) {
       const far = { x: corner.x - 0.5 / Math.sqrt(5), y: corner.y + 1 / Math.sqrt(5), z: corner.z };
       expect(pulled.points.some(({ at }) => Math.hypot(at.x - far.x, at.y - far.y, at.z - far.z) < 1e-3)).toBe(true);
+    }
+  });
+
+  test('a solid moved and then extruded offers every face, the walls the prism stands beside included', () => {
+    // An edge lowered, then the tilted top pulled out: the prism's wall on the far side leans out of line with the
+    // side under it, and the join leaves a lip there as thin as the prism reaches into the solid.
+    for (const drop of [-0.5, -1]) {
+      const length = Math.hypot(1, drop / 2);
+      const record = moved(EDGE, { x: 0, y: drop, z: 0 }, [
+        {
+          id: 'pulled',
+          kind: 'solid',
+          props: {
+            op: 'extrude',
+            target: 'm',
+            face: { x: -drop / 2 / length, y: 1 / length, z: 0 },
+            distance: 1,
+            profile: `1,${1 + drop},-1 1,${1 + drop},1 -1,1,1 -1,1,-1`,
+          },
+        },
+      ]);
+      // The bottom, the two sides the edge ran between and the two it ended on, the top, and the prism's two walls
+      // that lean; its other two lie in the sides the edge ended on.
+      expect(counts(record, 'pulled')).toEqual({ faces: 8, edges: 18, points: 12 });
+      const result = evaluateSolid(record, 'pulled', wasm);
+      const mesh = 'mesh' in result ? result.mesh : undefined;
+      expect(mesh).toBeDefined();
+      // The side under the far wall, and that wall, are each found from a point on them.
+      const side = mesh && faceOutline(mesh, { x: -1, y: 0, z: 0 }, { x: -1, y: 0, z: 0 });
+      expect(side).toHaveLength(4);
+      const lean = { x: -1 / length, y: -drop / 2 / length, z: 0 };
+      const wall = mesh && faceOutline(mesh, lean, { x: -1 + lean.y * 0.5, y: 1 - lean.x * 0.5, z: 0 });
+      expect(wall).toHaveLength(4);
     }
   });
 

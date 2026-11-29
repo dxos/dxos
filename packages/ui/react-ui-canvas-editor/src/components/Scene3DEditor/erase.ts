@@ -11,7 +11,7 @@ import { type Part, type PartSelection } from '@dxos/react-ui-canvas';
 import { type LayoutIntent, type Scene } from '@dxos/scene';
 
 import { faceNormal } from './face.ts';
-import { type FrameTransform, toLocal } from './frame.ts';
+import { type FrameTransform, toLayout } from './frame.ts';
 import { type OfferedPart, facesMeeting, partKey } from './parts.ts';
 
 type FacePart = Extract<Part, { part: 'face' }>;
@@ -70,7 +70,7 @@ export const eraseIntent = ({
             id,
             target: index === 0 ? target : ids[index - 1],
             face: faceNormal(normal),
-            ...(ring && ring.length >= 3 ? { profile: ring.map((point) => toLocal(transform, point)) } : {}),
+            ...(ring && ring.length >= 3 ? { profile: ring.map((point) => toLayout(transform, point)) } : {}),
           },
         ];
   });

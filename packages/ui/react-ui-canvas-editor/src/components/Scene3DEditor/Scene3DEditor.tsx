@@ -77,7 +77,7 @@ import {
 } from './create.ts';
 import { deleteAction, eraseIntent, freeIds } from './erase.ts';
 import { cutsRegion, faceAxis, faceDepth, faceNormal, lineStop, offeredFaces, pickFace, regionFor } from './face.ts';
-import { type FrameTransform, frameTransform, scaleToLocal, toLocal } from './frame.ts';
+import { type FrameTransform, frameTransform, scaleToLocal, toLayout, toLocal } from './frame.ts';
 import { axisOf, extrudeIntent, gizmoIntent, screenLength } from './gizmo.ts';
 import { marqueeHits } from './marquee.ts';
 import { nearestOnScreen, planeMove } from './move.ts';
@@ -945,7 +945,9 @@ export const Scene3DEditor = ({
         ? {
             ...intent,
             distance: Math.round((intent.distance / transform.scale) * 1000) / 1000,
-            ...(start.profile ? { profile: start.profile.map((point) => toLocal(transform, point)) } : {}),
+            // Unrounded: the prism stands on the face as the solid has it, which a slanted face's corners rounded to
+            // the layout's thousandths are off.
+            ...(start.profile ? { profile: start.profile.map((point) => toLayout(transform, point)) } : {}),
           }
         : undefined;
     },

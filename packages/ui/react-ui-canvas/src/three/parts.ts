@@ -10,7 +10,7 @@
 
 import { type Scene } from '@dxos/scene';
 
-import { faceLoops, ringArea } from './regions.ts';
+import { faceLoops, ringArea, triangleNormal } from './regions.ts';
 import { type MeshData } from './renderer.ts';
 
 /**
@@ -52,7 +52,8 @@ const length = (vector: Scene.Vec3): number => Math.hypot(vector.x, vector.y, ve
  * a crease of 20 degrees) into two neighbours or more: the facets of a sphere, or of a cylinder's side, run on into
  * the next on either hand and are no faces, so a sphere gives nothing and a cylinder its two ends alone. A face that
  * a moved corner folded turns gently into its other half alone, so both halves are faces and the fold an edge. An
- * edge is where two flat faces meet, so a cylinder's rim is none; a point is where an edge ends.
+ * edge is where two flat faces meet, so a cylinder's rim is none; a point is where an edge ends. A sliver along a
+ * seam is no triangle of any face, so it neither is one nor makes the faces beside it part of a curve.
  */
 export const meshParts = (mesh: MeshData, tolerance = 1e-4): MeshParts => {
   const keyOf = ({ x, y, z }: Scene.Vec3): string =>
@@ -79,15 +80,13 @@ export const meshParts = (mesh: MeshData, tolerance = 1e-4): MeshParts => {
   const sides = new Map<string, number[]>();
   for (let offset = 0; offset + 2 < mesh.indices.length; offset += 3) {
     const points = [0, 1, 2].map((step) => corner(mesh.indices[offset + step]));
-    // Babylon's winding runs clockwise seen from outside, so the outward normal is the right-hand one reversed.
-    const outward = cross(subtract(points[2], points[0]), subtract(points[1], points[0]));
-    const size = length(outward);
-    if (!(size > 0)) {
+    const normal = triangleNormal(points, tolerance);
+    const ids = points.map(weld);
+    if (!normal || new Set(ids).size < 3) {
       continue;
     }
     const index = triangles.length;
-    triangles.push({ normal: { x: outward.x / size, y: outward.y / size, z: outward.z / size }, at: points[0] });
-    const ids = points.map(weld);
+    triangles.push({ normal, at: points[0] });
     ids.forEach((from, step) => {
       const to = ids[(step + 1) % 3];
       if (from !== to) {

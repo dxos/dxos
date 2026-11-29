@@ -106,6 +106,30 @@ const distanceToSegment = (point: Scene.Vec3, start: Scene.Vec3, end: Scene.Vec3
   );
 };
 
+/** How nearly a triangle must face along a plane's normal to lie on it: within about 2.5 degrees. */
+const FACING = 0.999;
+
+/**
+ * A triangle's outward unit normal, by Babylon's winding (clockwise seen from outside), or undefined for a sliver: one
+ * whose least height is under `tolerance`. A boolean leaves such triangles along the seam where two solids are joined,
+ * as wide as the two were out of line; they bound no face, and counted as one they break the faces beside them.
+ */
+export const triangleNormal = (
+  [first, second, third]: readonly Scene.Vec3[],
+  tolerance: number,
+): Scene.Vec3 | undefined => {
+  const outward = cross(subtract(third, first), subtract(second, first));
+  const doubled = length(outward);
+  const longest = Math.max(
+    length(subtract(second, first)),
+    length(subtract(third, second)),
+    length(subtract(first, third)),
+  );
+  return longest > 0 && doubled / longest >= tolerance
+    ? { x: outward.x / doubled, y: outward.y / doubled, z: outward.z / doubled }
+    : undefined;
+};
+
 /** The ring without the vertices that lie on a straight run between their neighbours, so a box's face has 4 corners. */
 const withoutStraights = (ring: readonly Scene.Vec3[], tolerance: number): Scene.Vec3[] => {
   const kept: Scene.Vec3[] = [];
@@ -127,7 +151,8 @@ const withoutStraights = (ring: readonly Scene.Vec3[], tolerance: number): Scene
  * its corners in order: counter-clockwise seen from the normal's tip round a face, clockwise round a hole in one. The
  * faces are the mesh's triangles on that plane that face that way; their vertices are welded by position (a mesh may
  * repeat a corner once per triangle), the edges only one of them uses are chained into loops, and vertices on a
- * straight run are dropped, so a box's face gives one loop of 4 corners.
+ * straight run are dropped, so a box's face gives one loop of 4 corners. A sliver is no part of a face, nor is a
+ * triangle that only lies near the plane while facing another way, as the lip a join leaves does.
  */
 export const faceLoops = (mesh: MeshData, normal: Scene.Vec3, at: Scene.Vec3, tolerance = 1e-4): Scene.Vec3[][] => {
   const basis = planeBasis(normal);
@@ -157,12 +182,14 @@ export const faceLoops = (mesh: MeshData, normal: Scene.Vec3, at: Scene.Vec3, to
     if (points.some((point) => Math.abs(dot(basis.normal, point) - level) > tolerance)) {
       continue;
     }
-    // Babylon's winding runs clockwise seen from outside, so the outward normal is the right-hand one reversed.
-    const outward = cross(subtract(points[2], points[0]), subtract(points[1], points[0]));
-    if (dot(outward, basis.normal) <= 0) {
+    const outward = triangleNormal(points, tolerance);
+    if (!outward || dot(outward, basis.normal) < FACING) {
       continue;
     }
     const [first, second, third] = points.map(weld);
+    if (first === second || second === third || third === first) {
+      continue;
+    }
     // The triangle's corners counter-clockwise seen from the normal's tip, so a face's loop runs that way too.
     for (const [from, to] of [
       [first, third],

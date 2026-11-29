@@ -756,6 +756,15 @@ decision D-59: With Select, the part of an opened element under the pointer is s
   why: With no mark on an unselected corner there is nothing to aim a click at, and a point is picked within 8px and an edge within 6px, which is too fine to find blind; a hover mark shows the target without marking what is not selected.
 ```
 
+```mdl
+decision D-60: A sliver, a triangle whose least height is under the tolerance faces are read with (1e-4), is no part of any face: the outline of a face, and the faces, edges and points an element offers, are read without it, and a triangle counts towards a face only where it faces within 2.5 degrees of the face's normal. A region's prism reaches 1e-5 of the solid's size past its face, a tenth of what it did, so the lip it leaves is such a sliver; and the outline an extrusion or an erasure stores is the face's as the solid has it, not rounded to the layout's thousandths.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9, F-4.2, F-4.8]
+  why: A cube with a top edge lowered and its tilted top pulled out offered 5 of its 8 faces: the prism's wall leans out of line with the side beside it, the join left a lip 5e-5 wide there, and the lip's triangles, lying within the tolerance of both faces' planes, were counted into each and broke its outline, so a pick there fell back to a side of the bounds. A rounded outline of a slanted face stands up to 5e-4 off the face, more than the prism's reach, which leaves a gap instead of a join.
+```
+
 ---
 
 ## Appendix: Extension Definitions
