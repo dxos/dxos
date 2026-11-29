@@ -114,15 +114,16 @@ export const useFlip = ({ contentRef, trigger, enabled, onTransition }: UseFlipO
     }
 
     onTransitionRef.current?.(true);
-    let cancelled = false;
-    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
-      if (!cancelled) {
+    let running = true;
+    const end = () => {
+      if (running) {
+        running = false;
         onTransitionRef.current?.(false);
       }
-    });
-
-    return () => {
-      cancelled = true;
     };
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(end);
+
+    // Every start is matched by an end, even when a re-render supersedes the run with one that animates nothing.
+    return end;
   }, [trigger, enabled]);
 };

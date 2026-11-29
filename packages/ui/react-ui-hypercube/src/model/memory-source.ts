@@ -69,11 +69,14 @@ export const createMemorySource = ({
     groups: Map<string, GroupBuilder>,
     key: string,
     init: Omit<GroupBuilder, 'nodes' | 'key'>,
-    nodeId: string,
+    nodeIds: readonly string[],
   ) => {
+    // Created before any target is added, so an empty array reference still yields its group (and its `0` field).
     const group = groups.get(key) ?? { key, ...init, nodes: [] };
-    if (!group.nodes.includes(nodeId)) {
-      group.nodes.push(nodeId);
+    for (const nodeId of nodeIds) {
+      if (!group.nodes.includes(nodeId)) {
+        group.nodes.push(nodeId);
+      }
     }
     groups.set(key, group);
   };
@@ -83,14 +86,12 @@ export const createMemorySource = ({
     if (direction === 'outgoing') {
       for (const ref of references) {
         if (ref.source === id) {
-          for (const target of ref.targets) {
-            add(
-              groups,
-              referencePort(ref.property),
-              { label: ref.property, kind: 'reference', port: referencePort(ref.property), array: !!ref.array },
-              target,
-            );
-          }
+          add(
+            groups,
+            referencePort(ref.property),
+            { label: ref.property, kind: 'reference', port: referencePort(ref.property), array: !!ref.array },
+            ref.targets,
+          );
         }
       }
       for (const rel of relations) {
@@ -99,7 +100,7 @@ export const createMemorySource = ({
             groups,
             relationPort(rel.typename),
             { label: rel.typename, kind: 'relation', port: relationPort(rel.typename), array: false },
-            rel.target,
+            [rel.target],
           );
         }
       }
@@ -113,7 +114,7 @@ export const createMemorySource = ({
             groups,
             key,
             { label: ref.property, kind: 'reference', port: referencePort(ref.property), array: false },
-            ref.source,
+            [ref.source],
           );
         }
       }
@@ -123,7 +124,7 @@ export const createMemorySource = ({
             groups,
             relationPort(rel.typename),
             { label: rel.typename, kind: 'relation', port: relationPort(rel.typename), array: false },
-            rel.source,
+            [rel.source],
           );
         }
       }

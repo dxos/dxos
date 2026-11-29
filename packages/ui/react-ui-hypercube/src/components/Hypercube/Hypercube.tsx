@@ -65,6 +65,8 @@ type HypercubeRootProps = PropsWithChildren<{
   source: HypercubeSource;
   /** Ids focused when the viewer mounts. */
   defaultFocus: readonly string[];
+  /** Re-centers on these ids whenever they change (e.g. an object picked from a search). */
+  focus?: readonly string[];
   mode?: HypercubeViewMode;
   /** How cards in the focus column render; side columns are always compact. */
   cardMode?: HypercubeCardMode;
@@ -79,6 +81,7 @@ const HypercubeRoot = ({
   children,
   source,
   defaultFocus,
+  focus,
   mode = 'center',
   cardMode = 'compact',
   fieldMode = 'all',
@@ -87,17 +90,31 @@ const HypercubeRoot = ({
   const [columns, setColumns] = useState<readonly HypercubeColumn[]>(() => centerColumns(source, defaultFocus));
   const lastSelected = useRef<readonly string[]>(defaultFocus);
 
-  // Switching to `center` (or to another source) re-centers on the last chosen nodes, so the trail's end stays in view.
-  const mounted = useRef(false);
+  // A new source re-centers in either mode, since the old columns hold its predecessor's neighbors; switching to
+  // `center` re-centers on the last chosen nodes, and switching to `expand` keeps the columns as they are.
+  const previous = useRef({ source, mode });
   useEffect(() => {
-    if (!mounted.current) {
-      mounted.current = true;
-      return;
-    }
-    if (mode === 'center') {
+    const sourceChanged = previous.current.source !== source;
+    const modeChanged = previous.current.mode !== mode;
+    previous.current = { source, mode };
+    if (sourceChanged || (modeChanged && mode === 'center')) {
       setColumns(centerColumns(source, lastSelected.current));
     }
   }, [source, mode]);
+
+  const focusKey = focus?.join(',');
+  const focusMounted = useRef(false);
+  useEffect(() => {
+    if (!focusMounted.current) {
+      focusMounted.current = true;
+      return;
+    }
+    if (focus && focus.length > 0) {
+      lastSelected.current = focus;
+      setColumns(centerColumns(source, focus));
+    }
+    // Keyed on the ids, not the array, so a caller need not memoize it.
+  }, [focusKey]);
 
   const handleSelect = useCallback(
     (event: HypercubeSelectEvent) => {

@@ -138,6 +138,10 @@ export const neighborColumn = (
   const nodeItems = new Map<string, { item: HypercubeNodeItem; anchors: HypercubeAnchor[] }>();
   for (const id of ids) {
     for (const group of orderedEdges(source, id, direction)) {
+      // An empty reference is a field on its card, not a neighbor.
+      if (group.nodes.length === 0) {
+        continue;
+      }
       const anchor: HypercubeAnchor = { nodeId: id, label: group.label, kind: group.kind, port: group.port };
       if (group.many) {
         items.push({ type: 'list', key: `list:${id}:${group.key}`, group, anchor });

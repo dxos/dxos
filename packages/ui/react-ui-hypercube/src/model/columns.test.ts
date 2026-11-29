@@ -107,6 +107,18 @@ describe('nodePorts', () => {
   });
 });
 
+describe('empty array references', () => {
+  const empty = createMemorySource({
+    nodes: [{ id: 'team', label: 'team' }],
+    references: [{ source: 'team', property: 'members', array: true, targets: [] }],
+  });
+
+  test('keep their field and add no neighbor', ({ expect }) => {
+    expect(nodePorts(empty, 'team').fields).toEqual([{ port: 'ref:members', label: 'members', value: '0', nodes: [] }]);
+    expect(centerColumns(empty, ['team'])[2].items).toEqual([]);
+  });
+});
+
 describe('columnLinks', () => {
   test('links ports left to right, falling back to the header port', ({ expect }) => {
     const columns = centerColumns(source, ['ada']);
