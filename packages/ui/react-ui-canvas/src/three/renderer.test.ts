@@ -519,6 +519,14 @@ describe('SceneRenderer3D.pick', () => {
       },
     );
     expect(view.parts?.widths.map((width) => Math.round(width))).toEqual([4, 11]);
+    // The edge or the point under the pointer is drawn slighter than a selected one, after those that are selected.
+    view.selectParts('a', { edges: [[corner, next]], hover: { point: next } });
+    expect(view.parts?.hover).toEqual({ point: next });
+    expect(view.parts?.widths.map((width) => Math.round(width))).toEqual([4, 7]);
+    view.selectParts('a', { hover: { edge: [corner, next] } });
+    expect(view.parts?.widths.map((width) => Math.round(width))).toEqual([2]);
+    view.selectParts('a', {});
+    expect(view.parts?.widths).toEqual([]);
     // An item that is not drawn has nothing marked, and none clears the marks.
     view.selectParts('missing', { points: [corner] });
     expect(view.parts?.widths).toEqual([]);

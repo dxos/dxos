@@ -127,7 +127,9 @@ feat F-2: Selection, gizmos and faces
     parts that face the camera are picked: a face whose outline turns towards it, an edge of such a face, a point of
     such an edge. Each selected face is tinted, each selected edge is drawn as a bar and each selected point as a dot,
     over the element and at a fixed size on screen. Only what is selected is marked: while parts of an element are
-    selected the element itself is not outlined, and no corner that is not selected carries a mark ([D-57]). The
+    selected the element itself is not outlined, and no corner that is not selected carries a mark ([D-57]). With
+    Select, the part the pointer is over, which a click there would pick, is shown slighter: a small dot on a point,
+    a thin bar on an edge, an outline round a face ([D-59]). The
     Properties section counts what is selected. A click anywhere else, or Escape, closes the element; Extrude acts on
     the selected face while one face alone is selected ([F-4.2]) ([D-39], [D-40], [D-41], [D-42], [D-43], [D-44]). A
     part the element's solid no longer has, after an undo or an edit under it, leaves the selection, and an element
@@ -743,6 +745,15 @@ decision D-58: When a face is selected, the axis it is moved along is perpendicu
   date: 2026-11-29
   by: user:richburdon
   affects: [F-4.7]
+```
+
+```mdl
+decision D-59: With Select, the part of an opened element under the pointer is shown before it is clicked, slighter than a selected one: a 7px dot on a point, a 2px bar on an edge, the outline Extrude already draws round a face. It is the part a click there would pick, by the same rule, and it is not a selection: nothing acts on it. Asked for once the corner dots went ([D-57]).
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9]
+  why: With no mark on an unselected corner there is nothing to aim a click at, and a point is picked within 8px and an edge within 6px, which is too fine to find blind; a hover mark shows the target without marking what is not selected.
 ```
 
 ---

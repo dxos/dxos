@@ -83,9 +83,14 @@ const DEFAULT_SNAP = '#f59e0b';
 /** The screen size of the marker on a point a drag is held on, in CSS pixels. */
 const SNAP_POINT_PX = 10;
 
-/** The screen sizes of what marks an opened item's parts, in CSS pixels: a selected edge, a selected point, a corner. */
+/**
+ * The screen sizes of what marks an opened item's parts, in CSS pixels: a selected edge and point, and the slighter
+ * ones of the edge or point under the pointer, which is not selected yet.
+ */
 const PART_EDGE_PX = 4;
 const PART_POINT_PX = 11;
+const HOVER_EDGE_PX = 2;
+const HOVER_POINT_PX = 7;
 
 /** How far a line or a pane on a face stands off it, so the face's own triangles do not stripe it. */
 const FACE_LIFT = 0.002;
@@ -129,13 +134,15 @@ export type MeshData = {
 
 /**
  * What is drawn of an item opened to its parts, in the world: its selected faces (each the side of its bounds its
- * normal points out of, or the face whose outline is `ring`) and its selected edges and points. Nothing else of it is
+ * normal points out of, or the face whose outline is `ring`) and its selected edges and points, and the edge or point
+ * the pointer is over (`hover`), drawn slighter, so what a click would pick shows before it. Nothing else of it is
  * marked, so what is selected is all that stands out.
  */
 export type PartMarks = {
   faces?: readonly { normal: Model.Vec3; ring?: readonly Model.Vec3[] }[];
   edges?: readonly (readonly [Model.Vec3, Model.Vec3])[];
   points?: readonly Model.Vec3[];
+  hover?: { edge?: readonly [Model.Vec3, Model.Vec3]; point?: Model.Vec3 };
 };
 
 /**
@@ -532,6 +539,7 @@ export class SceneRenderer3D {
         faces: number;
         edges: (readonly [Model.Vec3, Model.Vec3])[];
         points: Model.Vec3[];
+        hover: NonNullable<PartMarks['hover']>;
         widths: number[];
         color: string;
       }
@@ -543,6 +551,7 @@ export class SceneRenderer3D {
         faces: this.#faceMeshes.length,
         edges: [...selection.marks.edges],
         points: [...selection.marks.points],
+        hover: selection.marks.hover,
         widths: this.#partMeshes.map(({ mesh, at }) => mesh.scaling.x * this.#pixelsAt(at)),
         color: this.#selection,
       }
@@ -554,12 +563,12 @@ export class SceneRenderer3D {
    * drawn over it; nothing when `key` is undefined.
    */
   selectParts(key: string | undefined, marks: PartMarks = {}): void {
-    const { faces = [], edges = [], points = [] } = marks;
-    const signature = JSON.stringify([key, faces, edges, points]);
-    if (signature === (this.#partSelection?.signature ?? JSON.stringify([undefined, [], [], []]))) {
+    const { faces = [], edges = [], points = [], hover = {} } = marks;
+    const signature = JSON.stringify([key, faces, edges, points, hover]);
+    if (signature === (this.#partSelection?.signature ?? JSON.stringify([undefined, [], [], [], {}]))) {
       return;
     }
-    this.#partSelection = key === undefined ? undefined : { key, marks: { faces, edges, points }, signature };
+    this.#partSelection = key === undefined ? undefined : { key, marks: { faces, edges, points, hover }, signature };
     this.#drawFace();
     this.#drawParts();
     this.#redrawWhenReady();
@@ -1844,20 +1853,24 @@ export class SceneRenderer3D {
       mesh.renderingGroupId = OVERLAY_GROUP;
       this.#partMeshes.push({ mesh, at, pixels, ...(length === undefined ? {} : { length }) });
     };
-    selection.marks.edges.forEach(([from, to], index) => {
+    const bar = (name: string, [from, to]: readonly [Model.Vec3, Model.Vec3], pixels: number) => {
       const along = new Vector3(to.x - from.x, to.y - from.y, to.z - from.z);
       const length = along.length();
       if (!(length > 0)) {
         return;
       }
       // A unit bar along y, turned to lie along the edge; its length and width are set as it is sized.
-      const mesh = CreateCylinder(`part-edge-${index}`, { height: 1, diameter: 1, tessellation: 8 }, this.#scene);
+      const mesh = CreateCylinder(name, { height: 1, diameter: 1, tessellation: 8 }, this.#scene);
       mesh.rotationQuaternion = Quaternion.FromUnitVectorsToRef(Vector3.Up(), along.normalize(), new Quaternion());
-      marked(mesh, { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: (from.z + to.z) / 2 }, PART_EDGE_PX, length);
-    });
+      marked(mesh, { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: (from.z + to.z) / 2 }, pixels, length);
+    };
     const dot = (name: string, at: Model.Vec3, pixels: number) =>
       marked(CreateSphere(name, { diameter: 1, segments: 8 }, this.#scene), at, pixels);
+    selection.marks.edges.forEach((ends, index) => bar(`part-edge-${index}`, ends, PART_EDGE_PX));
     selection.marks.points.forEach((at, index) => dot(`part-point-${index}`, at, PART_POINT_PX));
+    const { hover } = selection.marks;
+    hover.edge && bar('part-hover-edge', hover.edge, HOVER_EDGE_PX);
+    hover.point && dot('part-hover-point', hover.point, HOVER_POINT_PX);
     this.#sizeParts();
   }
 

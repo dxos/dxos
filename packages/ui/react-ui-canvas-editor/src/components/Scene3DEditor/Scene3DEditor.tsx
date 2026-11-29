@@ -95,6 +95,7 @@ import {
   partCorners,
   partKey,
   placedParts,
+  samePart,
   sameParts,
   selectedFace,
   sweptParts,
@@ -483,6 +484,9 @@ export const Scene3DEditor = ({
   // An item's flat faces, edges and points in the world, read once for a drawn list, as its triangles are.
   const shapes = useMemo(() => new Map<string, { shape: MeshParts; faces: OfferedFace[] } | undefined>(), [meshes]);
   /** The parts the opened element offers as the camera shows it: none while nothing is opened. */
+  // The part of the opened element the pointer is over with Select: what a click there would pick, shown before it.
+  const [hoveredPart, setHoveredPart] = useState<Part>();
+  useEffect(() => setHoveredPart(undefined), [tool, editing, parts?.element]);
   const offer = useCallback((): OfferedPart[] => {
     if (opened === undefined || openKey === undefined) {
       return [];
@@ -511,6 +515,9 @@ export const Scene3DEditor = ({
     const outlines = new Map(
       offered.flatMap(({ part, corners }) => (part.part === 'face' ? [[partKey(part), corners] as const] : [])),
     );
+    const [from, to] = hoveredPart?.part === 'edge' ? hoveredPart.ends.map(world) : [];
+    const at = hoveredPart?.part === 'point' ? world(hoveredPart.at) : undefined;
+    const hover = from && to ? { edge: [from, to] as const } : at ? { point: at } : undefined;
     renderer.selectParts(openKey, {
       faces: parts.parts.flatMap((part) => {
         if (part.part !== 'face') {
@@ -525,8 +532,9 @@ export const Scene3DEditor = ({
         return ends ? [ends] : [];
       }),
       points: parts.parts.flatMap((part) => (part.part === 'point' ? (world(part.at) ?? []) : [])),
+      ...(hover ? { hover } : {}),
     });
-  }, [renderer, parts, openKey, ringOf, offer, shown]);
+  }, [renderer, parts, hoveredPart, openKey, ringOf, offer, shown]);
 
   // The gizmo sits on the first selected element and a drag carries the rest along; its end becomes one intent per
   // element, in the edited layout's coordinates.
@@ -696,11 +704,24 @@ export const Scene3DEditor = ({
   // started with.
   const [hoveredFace, setHoveredFace] = useState<ElementFace>();
   useEffect(() => setHoveredFace(undefined), [tool, editing]);
-  const hoveredKey = hoveredFace === undefined ? undefined : keys.get(hoveredFace.element)?.key;
+  // Outlined: that face, or with Select the face of the opened element the pointer is over.
+  const outlinedFace = useMemo(
+    (): ElementFace | undefined =>
+      hoveredFace ??
+      (parts && hoveredPart?.part === 'face'
+        ? {
+            element: parts.element,
+            normal: hoveredPart.normal,
+            ...(hoveredPart.region ? { region: hoveredPart.region } : {}),
+          }
+        : undefined),
+    [hoveredFace, hoveredPart, parts],
+  );
+  const hoveredKey = outlinedFace === undefined ? undefined : keys.get(outlinedFace.element)?.key;
   useEffect(() => {
     // The face moves as the drag extrudes it, so its outline is not drawn meanwhile.
-    renderer?.hoverFace(extrusion === undefined ? hoveredKey : undefined, hoveredFace?.normal, ringOf(hoveredFace));
-  }, [renderer, hoveredKey, hoveredFace, ringOf, extrusion, shown]);
+    renderer?.hoverFace(extrusion === undefined ? hoveredKey : undefined, outlinedFace?.normal, ringOf(outlinedFace));
+  }, [renderer, hoveredKey, outlinedFace, ringOf, extrusion, shown]);
   // The face an extrusion is pulling, from the middle of where it began; its arrow goes out with it.
   const [pulling, setPulling] = useState<{ center: Scene.Vec3; normal: Scene.Vec3 }>();
   // Extrude shows a single-axis arrow on the face it would pull: the selected face, else the one under the pointer.
@@ -739,14 +760,23 @@ export const Scene3DEditor = ({
     [renderer, drilled, doc, sceneId, editing],
   );
 
+  /** The part of the opened element at `point` on screen: a corner near it, else an edge, else the face under it. */
+  const partUnder = (point: { x: number; y: number }): Part | undefined => {
+    if (!parts) {
+      return undefined;
+    }
+    const { hit, element } = elementAt(point);
+    const under = element === parts.element ? faceAt(element, hit)?.face : undefined;
+    return partAt(offer(), point, toScreen) ?? (under && facePart(under));
+  };
+
   const onClick = useCallback(
     (point: { x: number; y: number }, shift: boolean, free = false) => {
       const { hit, element, frame } = elementAt(point);
       frame !== undefined && setFrameHint(frame);
       // In an opened element, Select picks the part under the pointer: a corner near it, else an edge, else the face.
       if (parts && tool === 'select') {
-        const under = element === parts.element ? faceAt(element, hit)?.face : undefined;
-        const picked = partAt(offer(), point, toScreen) ?? (under && facePart(under));
+        const picked = partUnder(point);
         if (picked) {
           onPartsChange?.({ element: parts.element, parts: shift ? toggleParts(parts.parts, picked) : [picked] });
           return;
@@ -1234,6 +1264,7 @@ export const Scene3DEditor = ({
       data-selection={selection.join(' ')}
       data-opened={parts?.element ?? ''}
       data-solids={geometry ? 'ready' : ''}
+      data-hover={hoveredPart ? partKey(hoveredPart) : ''}
       data-parts={(parts?.parts ?? []).map(partKey).join(' ')}
       data-editing={editing}
       onPointerDown={(event) => {
@@ -1374,6 +1405,11 @@ export const Scene3DEditor = ({
         }
       }}
       onPointerMove={(event) => {
+        if (tool === 'select' && parts) {
+          // Nothing is under the pointer to pick while a button is held: a sweep or a press is under way.
+          const next = event.buttons === 0 && onScene(event.nativeEvent) ? partUnder(local(event)) : undefined;
+          setHoveredPart((current) => (current && next && samePart(current, next) ? current : next));
+        }
         const sweep = marquee.current;
         if (sweep) {
           // A button let go where its release was never reported (off the window) ends the sweep.
@@ -1560,6 +1596,7 @@ export const Scene3DEditor = ({
       }
       onPointerLeave={() => {
         setHoveredFace(undefined);
+        setHoveredPart(undefined);
         tool === 'line' && !lining.current && renderer?.snapPoint(undefined);
       }}
       onContextMenu={(event) => {

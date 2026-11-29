@@ -1404,8 +1404,8 @@ export const MarqueeTest: Story = {
  *
  * Test:
  * 1. Drag from empty space across the block: the block is selected, as a body is anywhere else.
- * 2. Double-click the block: it opens with the face under the pointer tinted, and a dot stands on each corner that faces
- *    the camera.
+ * 2. Double-click the block: it opens with the face under the pointer tinted, and nothing else of it marked. Move the
+ *    pointer over it: a small dot shows on the corner it is near, a thin bar on the edge, an outline round the face.
  * 3. Drag a small box round one corner (the drag may start on the block): that point alone is selected, a larger dot.
  * 4. Drag a box round a whole edge: the edge is drawn thick, and its two ends are selected with it. A box that covers
  *    only part of an edge or a face leaves it out.
@@ -1714,7 +1714,8 @@ export const EraseFaceTest: Story = {
  * 5. With Shift held, a box round the corner takes the point out, and again puts it back; with Alt, a box round the edge
  *    takes all three out, and the block stays open.
  * 6. A box round the whole block selects every part that faces the camera: 3 faces, 9 edges and 7 points.
- * 7. A click on the top selects that face alone; one on the corner, the point; a Shift click on the edge adds it.
+ * 7. The pointer over the corner, the edge and the top shows the part a click would pick, and selects nothing; a
+ *    click on the top selects that face alone; one on the corner, the point; a Shift click on the edge adds it.
  * 8. Escape closes the block and leaves it selected; a double-click opens it again, and a click on empty space closes
  *    it and clears the selection.
  */
@@ -1818,6 +1819,21 @@ export const PartsTest: Story = {
     await expect(count('point')).toBe(7);
 
     // 7.
+    // What a click would pick shows first: a dot on the corner, a bar on the edge, an outline round the face.
+    await fireEvent.pointerMove(view, { ...at(corner), buttons: 0 });
+    await waitFor(() => expect(editor.dataset.hover).toBe(point));
+    await waitFor(() => expect(scene()?.getMeshByName('part-hover-point')).toBeTruthy());
+    await fireEvent.pointerMove(view, { ...at(edge), buttons: 0 });
+    await waitFor(() => expect(editor.dataset.hover).toMatch(/^edge:/));
+    await waitFor(() => expect(scene()?.getMeshByName('part-hover-edge')).toBeTruthy());
+    await expect(scene()?.getMeshByName('part-hover-point')).toBeFalsy();
+    await fireEvent.pointerMove(view, { ...at(top), buttons: 0 });
+    await waitFor(() => expect(editor.dataset.hover).toMatch(/^face:/));
+    await waitFor(() => expect(scene()?.getMeshByName('part-hover-edge')).toBeFalsy());
+    // Hovering selects nothing, and a held button shows nothing.
+    await expect(editor.dataset.parts).not.toMatch(/^face:\S+$/);
+    await fireEvent.pointerMove(view, { ...at(corner), buttons: 1 });
+    await waitFor(() => expect(editor.dataset.hover).toBe(''));
     await click(top);
     await waitFor(() => expect(kinds()).toEqual(['face']));
     await click(corner);

@@ -30,7 +30,7 @@ A double-click opens an element; a click or a marquee then picks its points, edg
 - [x] **Drop parts the solid no longer has** after an undo or a peer's edit.
 - [x] **Highlight only what is selected** — an element with parts selected is not outlined, and unselected corners
       carry no mark.
-- [ ] **Show the part under the pointer** — with no corner dots there is nothing to aim at before a click.
+- [x] **Show the part under the pointer** — a dot, a bar or an outline on what a click would pick.
 - [ ] **Leave out parts hidden behind another body** — a part that faces the camera is picked even when covered.
 - [ ] **Highlight what a sweep would pick** while the box is drawn (2D has none either).
 
