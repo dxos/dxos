@@ -178,9 +178,11 @@ feat F-4: Solids
     `vertices`, and `by`) or, where the element is already a move of those corners, goes on with it. The solid is
     then selected and open with the same parts selected where they now are, so the next drag needs no new selection.
     With no part selected, and with Rotate and Scale, the gizmo is the element's as before; while it stands on parts
-    a drag on the body slides nothing. A move that names a corner the solid under it no longer has, or that turns
-    the solid inside out, cannot be built ([F-4.3]) ([D-45], [D-46], [D-47], [D-48], [D-49], [D-50],
-    [org.dxos.scene#D-130]).
+    a drag on the body slides nothing. A move that names a corner the solid under it no longer has, that turns
+    the solid inside out, or that pushes a part of it through another, cannot be built ([F-4.3]). A drag never writes
+    one: the shape drawn, and the move written on release, is the furthest of the drag whose solid can be built, and
+    the gizmo is stood back on the parts where the drag went further ([D-45], [D-46], [D-47], [D-48], [D-49], [D-50],
+    [D-51], [org.dxos.scene#D-130]).
 ```
 
 ```mdl
@@ -657,6 +659,15 @@ decision D-50: After a move the new solid is selected and open with the same par
   for: user:richburdon
   affects: [F-2.9, F-4.7]
   why: A part is named by where it is, so a move must carry the names along or the next drag would need the parts picked again; and marks left at corners the solid no longer has show a selection that nothing acts on.
+```
+
+```mdl
+decision D-51: A `move` whose solid passes through itself cannot be built: after the corners move, an edge of one triangle through the inside of another it shares no corner with fails the build, as a volume that is not positive already did. The editor asks the geometry source (`GeometrySource.problem`) about the solid a `reshape` would write before it draws or writes it, and holds a drag at the furthest move that can be built. Meshes of more than 1000 triangles are not tested. Fills in [D-45].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.7]
+  why: A top edge lowered past the bottom keeps a positive volume, so the volume check let it through, and the editor wrote a solid that drew as the element it was meant to change; every pair of triangles is tested, which is affordable only for the small meshes that offer corners to move.
 ```
 
 ---

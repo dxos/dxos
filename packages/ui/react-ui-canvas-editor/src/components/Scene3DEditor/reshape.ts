@@ -3,12 +3,13 @@
 //
 
 //
-// A move of an opened element's selected parts: the `reshape` intent a drag of their handle makes, and where the parts
-// are once the solid it writes is drawn.
+// A move of an opened element's selected parts: the `reshape` intent a drag of their handle makes, whether the solid it
+// writes can be built, and where the parts are once that solid is drawn.
 //
 
 import { type Part } from '@dxos/react-ui-canvas';
-import { type LayoutIntent, type Scene } from '@dxos/scene';
+import { type GeometrySource } from '@dxos/react-ui-canvas/3d';
+import { type LayoutIntent, type Scene, applyIntent, reshapedId, resolveLayout3D } from '@dxos/scene';
 
 import { type FrameTransform, toLayout } from './frame.ts';
 import { placedParts } from './parts.ts';
@@ -41,6 +42,24 @@ export const reshapeIntent = ({
     return undefined;
   }
   return { kind: 'reshape', id, target, vertices: corners.map((corner) => toLayout(transform, corner)), by };
+};
+
+/**
+ * Why the solid that `intent` writes into `layout` cannot be built, as `problem` builds it: its corners pushed through
+ * the solid, say. Undefined when it can be built, or when nothing here builds solids to ask.
+ */
+export const reshapeProblem = (
+  doc: Scene.SceneDocument,
+  layout: Scene.LayoutRecord,
+  intent: ReshapeIntent,
+  problem: GeometrySource['problem'],
+): string | undefined => {
+  const written = applyIntent(layout, intent);
+  if (!problem || written.dim !== '3d') {
+    return undefined;
+  }
+  const drawn = { ...doc, layouts: doc.layouts.map((record) => (record.id === layout.id ? written : record)) };
+  return problem(resolveLayout3D(drawn, written), reshapedId(layout, intent));
 };
 
 /**

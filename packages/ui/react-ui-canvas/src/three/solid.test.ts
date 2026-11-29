@@ -282,6 +282,19 @@ describe('evaluateSolid', () => {
     });
   });
 
+  test('a move that pushes a part of the solid through another is refused, though its volume stays positive', () => {
+    // The top edge lowered past the bottom: the top crosses the bottom, and the section is a bow tie of area 1.
+    expect(evaluateSolid(moved(EDGE, { x: 0, y: -3, z: 0 }), 'm', wasm)).toMatchObject({
+      error: expect.stringContaining('through'),
+    });
+    // Lowered to just above the bottom it is a thin wedge, which is sound.
+    expect(solidVolume(moved(EDGE, { x: 0, y: -1.9, z: 0 }), 'm', wasm)).toBeCloseTo(4.2, 3);
+    // A corner pushed out through the far side of the box.
+    expect(evaluateSolid(moved('1,1,1', { x: -2.5, y: 0, z: 0 }), 'm', wasm)).toMatchObject({
+      error: expect.stringContaining('through'),
+    });
+  });
+
   test('extruding the face a moved edge tilted adds a prism, so the solid has more points than before', () => {
     const tilted = moved(EDGE, { x: 0, y: 1, z: 0 });
     const top = shapeOf(tilted, 'm').faces.find(({ normal }) => normal.y > 0.5);

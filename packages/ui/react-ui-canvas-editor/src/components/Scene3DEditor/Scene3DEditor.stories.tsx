@@ -1429,6 +1429,8 @@ export const Parts: Story = { args: { exemplar: 'block', grid: true } };
  *    folds the faces at it in two.
  * 5. Undo puts the corners back, and what was selected of the moved shape is no longer selected.
  * 6. With Extrude, pull a tilted face: it goes out along its own slant.
+ * 7. Drag an edge down through the block's bottom: the shape stops at the last one that can be built, and the gizmo
+ *    comes back to the edge on release.
  */
 export const MoveParts: Story = { args: { exemplar: 'block', grid: true, snap: true } };
 
@@ -1437,8 +1439,9 @@ export const MoveParts: Story = { args: { exemplar: 'block', grid: true, snap: t
  *
  * Test:
  * 1. A double-click opens the block, and a click on the top edge along z selects that edge.
- * 2. With Move, the gizmo stands on the edge's middle; dragging its up arrow raises the edge's two corners on to the
- *    grid as a new solid, which is selected and open with the edge still selected where it now is.
+ * 2. With Move, the gizmo stands on the edge's middle. Dragging its up arrow down past the block's bottom, which would
+ *    push the top through it, writes nothing; dragging it up raises the edge's two corners on to the grid as a new
+ *    solid, which is selected and open with the edge still selected where it now is.
  * 3. A second drag raises the same edge further, and the solid is still the one solid.
  * 4. Undo lowers the edge to where the first drag left it, and the edge, which is no longer where it was selected,
  *    leaves the selection; the solid stays open.
@@ -1525,6 +1528,12 @@ export const MovePartsTest: Story = {
 
     // 2.
     await userEvent.click(canvas.getByTestId('tool-move'));
+    await raise(new Vector3(sx, 2, 0), -3);
+    await frame();
+    await expect(bounds('item-c')).toEqual(start);
+    await expect(bounds('item-move-1')).toBeUndefined();
+    await expect(editor.dataset.selection).toBe('c');
+    await expect(editor.dataset.parts).toBe(edge);
     await raise(new Vector3(sx, 2, 0), 0.8);
     await waitFor(() => expect(editor.dataset.selection).toBe('move-1'));
     await waitFor(() => expect(bounds('item-move-1')?.[4]).toBeGreaterThan(2.2));

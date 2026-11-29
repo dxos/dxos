@@ -134,7 +134,13 @@ export type PartMarks = {
  * Supplies the geometry of items drawn from data rather than a builder, in units the item's scale multiplies: a solid's
  * in its scene's coordinates (its scale is the frame's), a rounded cube at unit size.
  */
-export type GeometrySource = (item: RenderItem) => MeshData | undefined;
+export type GeometrySource = ((item: RenderItem) => MeshData | undefined) & {
+  /**
+   * Why the solid `id` cannot be built from `elements`, its layout's resolved elements, where the source builds solids;
+   * undefined when it can. An editor asks before it writes an operation, which would otherwise draw as its operands.
+   */
+  problem?: (elements: RenderItem['elements'], id: string) => string | undefined;
+};
 
 type ItemMeshes = {
   /** What the meshes were built for; a change of kind or look rebuilds them, and one of geometry alone refills them. */

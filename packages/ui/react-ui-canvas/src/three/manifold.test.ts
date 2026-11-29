@@ -34,4 +34,12 @@ describe('manifoldGeometry', () => {
     const changed = renderList(DSL.readScenes(EXEMPLARS.solid.replace('distance=0.5', 'distance=1')).document).items[0];
     expect(geometry(changed)).not.toBe(geometry(first));
   });
+
+  test('a solid that cannot be built is said to be, before it is drawn, and one that can is not', () => {
+    const geometry = manifoldGeometry(wasm);
+    const { elements, id } = renderList(DSL.readScenes(EXEMPLARS.solid).document).items[0];
+    expect(geometry.problem?.(elements, id)).toBeUndefined();
+    const broken = { ...elements, [id]: { ...elements[id], props: { op: 'union', operands: 'nothing' } } };
+    expect(geometry.problem?.(broken, id)).toContain('nothing');
+  });
 });

@@ -98,7 +98,7 @@ import {
   sweptParts,
   toggleParts,
 } from './parts.ts';
-import { reshapedParts, reshapeIntent } from './reshape.ts';
+import { reshapedParts, reshapeIntent, reshapeProblem } from './reshape.ts';
 import { targetOf } from './target.ts';
 import {
   type Tool3D,
@@ -538,6 +538,10 @@ export const Scene3DEditor = ({
   );
   // The same while the handle is being dragged.
   const reshaping = useRef<typeof handled.current>(undefined);
+  // The furthest move of the drag whose solid could be built, which is what a move past it draws and writes.
+  const reached = useRef<{ intent: Extract<LayoutIntent, { kind: 'reshape' }>; delta: Scene.Vec3 }>(undefined);
+  // Counts the drags that ended past what was written, after which the handle is stood back on the parts.
+  const [overran, setOverran] = useState(0);
   /** Draws the move of the handled parts by `delta` (in the world), or writes it when `landing`. */
   const reshape = useRef<(delta: Scene.Vec3, landing: boolean) => void>(undefined);
   reshape.current = (delta, landing) => {
@@ -546,22 +550,30 @@ export const Scene3DEditor = ({
       return;
     }
     const { target, corners, transform: frame } = current;
-    const intent = reshapeIntent({ id: freeId(layout, 'move'), target, corners, delta, transform: frame });
+    const asked = reshapeIntent({ id: freeId(layout, 'move'), target, corners, delta, transform: frame });
+    if (!asked) {
+      reached.current = undefined;
+    } else if (!layout || reshapeProblem(doc, layout, asked, geometry?.problem) === undefined) {
+      reached.current = { intent: asked, delta };
+    }
+    const held = reached.current;
     if (!landing) {
-      setMoved(intent ? { intent, doc } : undefined);
+      setMoved(held ? { intent: held.intent, doc } : undefined);
       return;
     }
     reshaping.current = undefined;
-    if (!intent) {
+    reached.current = undefined;
+    held?.delta === delta || setOverran((count) => count + 1);
+    if (!held) {
       setMoved(undefined);
       return;
     }
     // The moved solid stays drawn until the document has it, and stays open with the same parts where they now are.
-    setMoved({ intent, doc });
-    onIntent(editing, intent);
-    const id = layout ? reshapedId(layout, intent) : intent.id;
+    setMoved({ intent: held.intent, doc });
+    onIntent(editing, held.intent);
+    const id = layout ? reshapedId(layout, held.intent) : held.intent.id;
     onSelect([id]);
-    onPartsChange?.({ element: id, parts: reshapedParts(current.parts, delta, frame) });
+    onPartsChange?.({ element: id, parts: reshapedParts(current.parts, held.delta, frame) });
   };
   useLayoutEffect(() => {
     if (!renderer) {
@@ -630,6 +642,7 @@ export const Scene3DEditor = ({
       { uniform, group: members.flatMap((id) => (id === lead ? [] : (keys.get(id)?.key ?? []))) },
     );
   }, [
+    overran,
     renderer,
     tool,
     lead,

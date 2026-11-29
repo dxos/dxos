@@ -12,6 +12,7 @@ import type { Manifold, ManifoldToplevel, Vec3 as ManifoldVec3 } from 'manifold-
 
 import { type Resolved3D, type Scene } from '@dxos/scene';
 
+import { selfPierces } from './pierce.ts';
 import { type PlaneBasis, planeBasis, ringArea, toPlane } from './regions.ts';
 import { type MeshData } from './renderer.ts';
 import { parsePoints } from './score.ts';
@@ -220,7 +221,8 @@ const extrudeRegion = (
  * Moves the vertices of `solid` that stand at `corners` by `by`, freeing the input: a point is one corner, an edge two
  * and a face its ring, and the faces about them follow. A face one of whose corners leaves its plane folds along
  * whichever of its diagonals the solid's triangles already run. Throws where a corner is no vertex of the solid, which
- * a change to what the move is built over leaves behind, and where the move turns the solid inside out.
+ * a change to what the move is built over leaves behind, and where the move turns the solid inside out or pushes a
+ * part of it through another.
  */
 const moveCorners = (solid: Manifold, corners: readonly Scene.Vec3[], by: Scene.Vec3, id: string): Manifold => {
   let moved: Manifold | undefined;
@@ -247,7 +249,7 @@ const moveCorners = (solid: Manifold, corners: readonly Scene.Vec3[], by: Scene.
         `Solid "${id}" moves a corner its target has none at: ${missing.x},${missing.y},${missing.z}.`,
       );
     }
-    if (moved.isEmpty() || !(volume > 0)) {
+    if (moved.isEmpty() || !(volume > 0) || selfPierces(toMeshData(moved))) {
       throw new SolidError(`Solid "${id}" moves its corners through the solid.`);
     }
     const result = moved;
