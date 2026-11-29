@@ -44,6 +44,8 @@ Move is the `move` solid op written by the `reshape` intent; remove is the `eras
 - [x] **Stop a drag at the last shape that can be built** — a solid that passes through itself fails to build.
 - [x] **Move a face along its own normal** — with one face selected the gizmo is turned square to it.
 - [x] **Remove a face** — Delete erases the selected faces; the solid stays closed and is drawn open there.
+- [x] **Remove an object with every step it was built from** — Delete on an extruded, moved or erased solid used to
+      remove the last step alone and draw the one before, as an undo would.
 - [x] **Remove an edge** — Delete erases the two faces it lies between.
 - [x] **Remove a point** — Delete erases the faces round it.
 - [ ] **Move by dragging the part itself**, not only the gizmo's arrows.

@@ -1634,7 +1634,7 @@ export const EraseFace: Story = { args: { exemplar: 'block', grid: true } };
  * 2. Undo brings the block back whole.
  * 3. With only an edge selected of the opened block, Delete erases the two faces the edge lies between, as one edit;
  *    a second Delete, with nothing selected of the open solid, changes nothing.
- * 4. With the solid closed, Delete removes it.
+ * 4. With the solid closed, Delete removes it, and nothing it was built from is drawn in its place.
  */
 export const EraseFaceTest: Story = {
   args: { exemplar: 'block' },
@@ -1711,6 +1711,10 @@ export const EraseFaceTest: Story = {
     await fireEvent.keyDown(editor, { key: 'Delete' });
     await waitFor(() => expect(bounds('item-erase-2')).toBeUndefined());
     await expect(editor.dataset.selection).toBe('');
+    // The whole body goes, not its last step alone: neither the solid before it nor the block is drawn in its place.
+    await frame();
+    await expect(bounds('item-erase-1')).toBeUndefined();
+    await expect(bounds('item-c')).toBeUndefined();
   },
 };
 
@@ -1724,6 +1728,8 @@ export const EraseFaceTest: Story = {
  *    the side under it selects the side, a different face.
  * 2. Undone back to the cube and done again with the far top edge lowered, the solid has eight faces again, and the
  *    new face above the near side, which now leans in, is selected the same way.
+ * 3. With everything selected (Cmd-A), Delete removes the solid and every step it was built from: nothing is drawn,
+ *    where the cube with its edge lowered would be if only the extrusion went.
  */
 export const TiltedExtrudeTest: Story = {
   args: { exemplar: 'block', grid: true, snap: true },
@@ -1809,6 +1815,17 @@ export const TiltedExtrudeTest: Story = {
     await fireEvent.keyDown(editor, { key: 'z', metaKey: true });
     await waitFor(() => expect(bounds('item-c')).toEqual(start));
     await tilted(-sx);
+
+    // 3.
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+    await waitFor(() => expect(editor.dataset.opened).toBe(''));
+    await fireEvent.keyDown(editor, { key: 'a', metaKey: true });
+    await waitFor(() => expect(editor.dataset.selection).toMatch(/^extrude-/));
+    const drawn = () => (scene()?.meshes ?? []).filter((mesh) => mesh.name.startsWith('item-') && mesh.isEnabled());
+    await expect(drawn()).toHaveLength(1);
+    await fireEvent.keyDown(editor, { key: 'Delete' });
+    await waitFor(() => expect(drawn()).toHaveLength(0));
+    await expect(editor.dataset.selection).toBe('');
   },
 };
 

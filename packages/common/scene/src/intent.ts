@@ -241,6 +241,15 @@ const solidInputs = (element: Element | undefined): string[] => {
   return [...solidOperands(element.props?.operands), ...(typeof target === 'string' ? [target] : [])];
 };
 
+/**
+ * The element a solid is the next step of: the one its extrusion, move or erasure is built over. A join and a cut
+ * have none: their operands are other bodies.
+ */
+const solidTarget = (element: Element | undefined): string | undefined => {
+  const target = element?.kind === 'solid' ? element.props?.target : undefined;
+  return typeof target === 'string' ? target : undefined;
+};
+
 /** Whether `element` is a line scored across a face of one of `targets`, which has no meaning without it. */
 const scoredOn = (element: Element, targets: ReadonlySet<string>): boolean => {
   const target = element.kind === 'score' ? element.props?.target : undefined;
@@ -403,9 +412,26 @@ const reduce = <E extends Element>(
       if (gone.size === 0) {
         return undefined;
       }
+      // A solid built over one element is that body a step on, so the steps under it go with it, down to one a solid
+      // that stays still builds from: left behind, the step before would be drawn again, as if the delete were an undo.
+      for (let grown = true; grown;) {
+        grown = false;
+        const used = new Set(
+          Object.values(elements)
+            .filter((element) => !gone.has(element.id))
+            .flatMap(solidInputs),
+        );
+        for (const id of [...gone]) {
+          const target = solidTarget(elements[id]);
+          if (target !== undefined && elements[target] !== undefined && !gone.has(target) && !used.has(target)) {
+            gone.add(target);
+            grown = true;
+          }
+        }
+      }
       const boundTo = (element: E) =>
         [element.source, element.target].some((end) => end && gone.has(endpointNode(end) ?? ''));
-      // A deleted solid's operands are drawn again, unless a solid that stays still builds from them.
+      // A deleted join's or cut's operands are other bodies, drawn again unless a solid that stays builds from them.
       const kept = Object.values(elements).filter((element) => !gone.has(element.id));
       const stillUsed = new Set(kept.flatMap(solidInputs));
       const shown = new Set(

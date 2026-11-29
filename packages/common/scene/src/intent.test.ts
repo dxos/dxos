@@ -224,8 +224,8 @@ describe('solid intents', () => {
       props: { op: 'move', target: 'box', vertices: '0.5,0.5,-0.5 0.5,0.5,0.3', by: { x: 0, y: 0.25, z: 0 } },
     });
     expect(after.elements.box.hidden).toBe(true);
-    // Deleting it shows the target again, as deleting any solid does.
-    expect(applyIntent(after, { kind: 'delete', ids: ['m'] }).elements.box.hidden).toBeUndefined();
+    // Deleting it takes the element it moved the corners of too: the two are one body.
+    expect(Object.keys(applyIntent(after, { kind: 'delete', ids: ['m'] }).elements)).toEqual(['hole', 'other']);
     const layout = parts();
     expect(applyIntent(layout, { ...reshape, target: 'missing' })).toBe(layout);
     expect(applyIntent(layout, { ...reshape, id: 'box' })).toBe(layout);
@@ -296,8 +296,8 @@ describe('solid intents', () => {
     expect(applyIntent(parts(), { ...erase, profile: corner.slice(0, 2) }).elements.o.props).toEqual(
       after.elements.o.props,
     );
-    // Deleting it shows the target again, as deleting any solid does.
-    expect(applyIntent(after, { kind: 'delete', ids: ['o'] }).elements.box.hidden).toBeUndefined();
+    // Deleting it takes the element it erased the face of too: the two are one body.
+    expect(Object.keys(applyIntent(after, { kind: 'delete', ids: ['o'] }).elements)).toEqual(['hole', 'other']);
     // A second face erased stacks over the first, which is then the one hidden.
     const twice = applyIntent(after, { ...erase, id: 'p', target: 'o', face: { x: 1, y: 0, z: 0 } });
     expect(twice.elements.o.hidden).toBe(true);
@@ -328,6 +328,41 @@ describe('solid intents', () => {
     const after = applyIntent(scored, { kind: 'delete', ids: ['box'] });
     expect(after.elements.s1).toBeUndefined();
     expect(after.elements.s2).toEqual(score('s2', 'other'));
+  });
+
+  test('deleting a solid built step by step over one element takes every step, down to one another solid uses', () => {
+    // A box with an edge moved, its top then extruded and a face of that erased: three solids, each over the last.
+    const moved = applyIntent(parts(), {
+      kind: 'reshape',
+      id: 'm',
+      target: 'box',
+      vertices: [{ x: 0.5, y: 0.5, z: -0.5 }],
+      by: { x: 0, y: 0.25, z: 0 },
+    });
+    const pulled = applyIntent(moved, {
+      kind: 'extrude',
+      id: 'e',
+      target: 'm',
+      face: { x: 0, y: 1, z: 0 },
+      distance: 1,
+    });
+    const opened = applyIntent(pulled, { kind: 'erase', id: 'o', target: 'e', face: { x: 1, y: 0, z: 0 } });
+    expect(Object.keys(opened.elements).sort()).toEqual(['box', 'e', 'hole', 'm', 'o', 'other']);
+    // Deleted, nothing of the body is left to be drawn in its place: not the step before, as an undo would leave.
+    expect(Object.keys(applyIntent(opened, { kind: 'delete', ids: ['o'] }).elements)).toEqual(['hole', 'other']);
+    // A join of the first step with another element still builds from it, so the delete stops there.
+    const joined = applyIntent(opened, { kind: 'join', id: 'u', operands: ['m', 'other'] });
+    const after = applyIntent(joined, { kind: 'delete', ids: ['o'] });
+    expect(Object.keys(after.elements).sort()).toEqual(['box', 'hole', 'm', 'other', 'u']);
+    expect(after.elements.m.hidden).toBe(true);
+    // A join's operands are other bodies: deleting the join draws them again, and takes none of them.
+    const apart = applyIntent(after, { kind: 'delete', ids: ['u'] });
+    expect(Object.keys(apart.elements).sort()).toEqual(['box', 'hole', 'm', 'other']);
+    expect([apart.elements.m.hidden, apart.elements.other.hidden, apart.elements.box.hidden]).toEqual([
+      undefined,
+      undefined,
+      true,
+    ]);
   });
 
   test('deleting a solid shows its operands again, unless another solid still uses them', () => {
