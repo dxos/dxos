@@ -13,6 +13,7 @@ import {
   type OfferedPart,
   facePart,
   facesCamera,
+  handleUp,
   keptParts,
   middleOf,
   nearPart,
@@ -348,5 +349,37 @@ describe('the parts an element offers', () => {
       point(1, 0, 0),
     ]);
     expect(placedParts([{ part: 'face', normal, region: ring }], (at) => (at.z === 1 ? undefined : at))).toEqual([]);
+  });
+});
+
+describe('the handle of one selected face', () => {
+  // The top of a block whose +x edge was raised a unit: it leans back towards -x.
+  const tilted: Part = { part: 'face', normal: { x: 0, y: 1, z: 0 } };
+  const ring = [
+    { x: 1, y: 3, z: 1 },
+    { x: 1, y: 3, z: -1 },
+    { x: -1, y: 2, z: -1 },
+    { x: -1, y: 2, z: 1 },
+  ];
+  const offered: OfferedPart[] = [
+    { part: tilted, corners: ring, front: true },
+    { part: { part: 'point', at: ring[0] }, corners: [ring[0]], front: true },
+  ];
+
+  test('it stands up square to the face, out of the element, whichever way the ring turns', () => {
+    const up = handleUp(offered, [tilted]);
+    expect(up?.x).toBeCloseTo(-1 / Math.sqrt(5), 6);
+    expect(up?.y).toBeCloseTo(2 / Math.sqrt(5), 6);
+    expect(up?.z).toBeCloseTo(0, 6);
+    const reversed: OfferedPart[] = [{ part: tilted, corners: [...ring].reverse(), front: true }];
+    expect(handleUp(reversed, [tilted])?.y).toBeCloseTo(2 / Math.sqrt(5), 6);
+  });
+
+  test("anything but one face keeps the world's up", () => {
+    expect(handleUp(offered, [])).toBeUndefined();
+    expect(handleUp(offered, [{ part: 'point', at: ring[0] }])).toBeUndefined();
+    expect(handleUp(offered, [tilted, { part: 'point', at: ring[0] }])).toBeUndefined();
+    // A face the element does not offer has no outline to stand square to.
+    expect(handleUp([], [tilted])).toBeUndefined();
   });
 });

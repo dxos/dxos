@@ -231,6 +231,41 @@ export const offeredParts = ({
 };
 
 /**
+ * The direction the handle that moves `parts` stands up along: square to the one face selected, out of the element, so
+ * that face is moved along its own normal however it is tilted. Undefined, which is the world's up, for anything else.
+ */
+export const handleUp = (
+  offered: readonly OfferedPart[],
+  parts: readonly Part[],
+  reach = NEAR,
+): Scene.Vec3 | undefined => {
+  const [only] = parts;
+  if (parts.length !== 1 || only.part !== 'face') {
+    return undefined;
+  }
+  const ring = partCorners(offered, parts, reach);
+  // Newell's sum, which gives a normal for a ring that is not quite flat too.
+  const sum = ring.reduce(
+    (total, from, index) => {
+      const to = ring[(index + 1) % ring.length];
+      return {
+        x: total.x + (from.y - to.y) * (from.z + to.z),
+        y: total.y + (from.z - to.z) * (from.x + to.x),
+        z: total.z + (from.x - to.x) * (from.y + to.y),
+      };
+    },
+    { x: 0, y: 0, z: 0 },
+  );
+  const length = Math.hypot(sum.x, sum.y, sum.z);
+  if (ring.length < 3 || !(length > 0)) {
+    return undefined;
+  }
+  // The ring's turn does not say which side is out; the face's own normal does.
+  const out = sum.x * only.normal.x + sum.y * only.normal.y + sum.z * only.normal.z < 0 ? -1 : 1;
+  return { x: (sum.x / length) * out, y: (sum.y / length) * out, z: (sum.z / length) * out };
+};
+
+/**
  * The faces an element offers that meet `parts`: a face itself, the faces an edge lies between, and the faces round a
  * point, each once in the order offered. They are what removing the parts erases; a part the element does not offer
  * meets none.

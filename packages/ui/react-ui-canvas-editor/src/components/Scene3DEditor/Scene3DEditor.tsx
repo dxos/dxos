@@ -86,6 +86,7 @@ import {
   type OfferedFace,
   type OfferedPart,
   facePart,
+  handleUp,
   keptParts,
   middleOf,
   offeredParts,
@@ -585,10 +586,8 @@ export const Scene3DEditor = ({
       return;
     }
     // Move, with parts of an opened element selected, moves their corners; with none it moves the element.
-    const corners =
-      tool === 'move' && parts && parts.parts.length > 0 && openKey !== undefined
-        ? partCorners(offer(), parts.parts)
-        : [];
+    const offered = tool === 'move' && parts && parts.parts.length > 0 && openKey !== undefined ? offer() : [];
+    const corners = parts ? partCorners(offered, parts.parts) : [];
     const middle = middleOf(corners);
     if (parts && openKey !== undefined && middle) {
       handled.current = {
@@ -597,10 +596,15 @@ export const Scene3DEditor = ({
         corners,
         transform,
       };
-      renderer.attachHandle(middle, {
-        move: (delta) => reshape.current?.(delta, false),
-        end: (delta) => reshape.current?.(delta, true),
-      });
+      renderer.attachHandle(
+        middle,
+        {
+          move: (delta) => reshape.current?.(delta, false),
+          end: (delta) => reshape.current?.(delta, true),
+        },
+        // One face alone is moved along its own normal: the handle's up arrow is square to it.
+        handleUp(offered, parts.parts),
+      );
       return;
     }
     handled.current = undefined;

@@ -172,7 +172,10 @@ feat F-4: Solids
     ([D-30], [D-34]).
   req F-4.7: With Move, and parts of an opened element selected ([F-2.9]), the gizmo stands on the middle of the
     parts' corners (a point's one, an edge's two, a face's ring, each once) and a drag of an arrow moves those
-    corners along that axis: a whole number of grid steps when snapping, free with Alt. The faces about the corners
+    corners along that axis: a whole number of grid steps when snapping, free with Alt. With one face alone
+    selected the gizmo is turned so its up arrow is square to that face, out of the element, and the other two lie
+    in it, so the face is moved along its own normal however it is tilted; otherwise its arrows are the world's
+    ([D-58]). The faces about the corners
     follow: one whose corners all move, or move in its plane, stays flat, and one with a corner moved out of its
     plane folds in two along the diagonal its triangles already ran. The drag is drawn as it goes and written on
     release as one `reshape` intent, which adds a `move` solid over the element (`target`, the corners as
@@ -733,6 +736,13 @@ decision D-57: Only the selected object, face, edge or points are highlighted: i
   date: 2026-11-29
   by: user:richburdon
   affects: [F-2.9, F-4.8]
+```
+
+```mdl
+decision D-58: When a face is selected, the axis it is moved along is perpendicular to the face: the Move gizmo's up arrow is square to the one selected face, and a snapped drag lands on a whole step along that arrow. Several parts, an edge or a point keep the world's axes.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.7]
 ```
 
 ---

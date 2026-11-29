@@ -786,12 +786,14 @@ export class SceneRenderer3D {
   /**
    * Stands a move gizmo at the world point `at`, free of any item (none when `at` is undefined): the handle an opened
    * item's selected parts are moved by. `on.move` hears how far it has been dragged from where it stood, held near the
-   * grid as an item's move is, each time it moves; `on.end` hears where the drag landed. It takes the place of an
-   * item's gizmo, and a drag under way keeps its place whatever `at` says.
+   * grid as an item's move is, each time it moves; `on.end` hears where the drag landed. Its up arrow points along
+   * `up` (the world's up when undefined) with the other two square to it, so a face is moved along its own normal. It
+   * takes the place of an item's gizmo, and a drag under way keeps its place and its turn whatever is asked.
    */
   attachHandle(
     at: Model.Vec3 | undefined,
     on?: { move: (delta: Model.Vec3) => void; end: (delta: Model.Vec3) => void },
+    up?: Model.Vec3,
   ): void {
     if (!at || !on) {
       const handle = this.#handle;
@@ -823,6 +825,11 @@ export class SceneRenderer3D {
     handle.on = on;
     if (!handle.dragging) {
       handle.node.position.copyFrom(place);
+      const toward = up ? new Vector3(up.x, up.y, up.z) : Vector3.Up();
+      handle.node.rotationQuaternion =
+        toward.length() > 0
+          ? Quaternion.FromUnitVectorsToRef(Vector3.Up(), toward.normalize(), new Quaternion())
+          : Quaternion.Identity();
       handle.node.computeWorldMatrix(true);
     }
     this.#handle = handle;
@@ -838,6 +845,11 @@ export class SceneRenderer3D {
   /** Where the parts' handle stands, in the world; undefined when it is not shown. */
   get handle(): Model.Vec3 | undefined {
     return this.#handle && vec3(this.#handle.node.position);
+  }
+
+  /** The direction the parts' handle's up arrow points, in the world; undefined when it is not shown. */
+  get handleUp(): Model.Vec3 | undefined {
+    return this.#handle && vec3(Vector3.TransformNormal(Vector3.Up(), this.#handle.node.computeWorldMatrix(true)));
   }
 
   /** Hears each gizmo's drag once, however often it is put on an item or on the handle. */
@@ -1406,8 +1418,8 @@ export class SceneRenderer3D {
 
   /**
    * Puts the parts' handle where the pointer has taken it and gives how far that is from where its drag began: along
-   * each axis it moved on, held on a whole step of the grid that it passes within `DETENT_PX` of, or landed on the
-   * nearest when `landing`, so corners that stood on the grid stay on it.
+   * each of its own axes it moved on, held on a whole step of the grid that it passes within `DETENT_PX` of, or landed
+   * on the nearest when `landing`, so corners that stood on the grid stay on it where the handle stands upright.
    */
   #moveHandle(landing: boolean): Model.Vec3 {
     const handle = this.#handle;
@@ -1418,14 +1430,17 @@ export class SceneRenderer3D {
     handle.free.addInPlace(node.position.subtract(handle.last));
     const step = this.gizmoSnap.move;
     const target = handle.free.clone();
-    for (const axis of ['x', 'y', 'z'] as const) {
-      const travel = handle.free[axis] - handle.start[axis];
+    const turn = node.computeWorldMatrix(true);
+    const travelled = handle.free.subtract(handle.start);
+    for (const axis of [Vector3.Right(), Vector3.Up(), Vector3.Forward()]) {
+      // The handle's own axis in the world: its arrows are what the pointer drags along.
+      const direction = Vector3.TransformNormal(axis, turn).normalize();
+      const travel = Vector3.Dot(travelled, direction);
       if (step > 0 && Math.abs(travel) > 1e-6) {
-        const direction = new Vector3(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
         const pixels = this.#pixelsPerUnit(node.getAbsolutePosition(), direction);
         const held = snapTo(travel, step);
         if (landing || (pixels > 0 && Math.abs(held - travel) * pixels <= DETENT_PX)) {
-          target[axis] = handle.start[axis] + held;
+          target.addInPlace(direction.scale(held - travel));
         }
       }
     }

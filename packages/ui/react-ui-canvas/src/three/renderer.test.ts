@@ -418,6 +418,27 @@ describe('SceneRenderer3D.pick', () => {
     expect(ends[1].x).toBeCloseTo(Math.round(0.33 / view.gizmoSnap.move) * view.gizmoSnap.move);
     expect(view.handle?.x).toBeCloseTo(0.5 + ends[1].x);
 
+    // Turned to stand up along a slant: a drag along it lands a whole step along the slant, not along the world's axes.
+    const slant = { x: -1 / Math.sqrt(5), y: 2 / Math.sqrt(5), z: 0 };
+    view.attachHandle({ x: 0, y: 1, z: 0 }, on, slant);
+    expect(view.handleUp?.x).toBeCloseTo(slant.x);
+    expect(view.handleUp?.y).toBeCloseTo(slant.y);
+    handles[0].onDragStartObservable.notifyObservers(press);
+    handles[0].onDragObservable.notifyObservers({
+      ...press,
+      delta: new Vector3(slant.x, slant.y, slant.z).scale(0.33),
+      dragPlaneNormal: Vector3.Forward(),
+      dragDistance: 0.33,
+    });
+    handles[0].onDragEndObservable.notifyObservers(press);
+    const along = Math.round(0.33 / view.gizmoSnap.move) * view.gizmoSnap.move;
+    expect(ends[2].x).toBeCloseTo(slant.x * along);
+    expect(ends[2].y).toBeCloseTo(slant.y * along);
+    expect(ends[2].z).toBeCloseTo(0);
+    // Upright again when no direction is given.
+    view.attachHandle({ x: 0.5, y: 0.5, z: 0 }, on);
+    expect(view.handleUp?.y).toBeCloseTo(1);
+
     // An item's gizmo takes its place, and so does nothing at all.
     view.attachGizmo('a', 'move', () => {});
     expect(view.handle).toBeUndefined();
