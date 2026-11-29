@@ -18,7 +18,7 @@ const handler: Operation.WithHandler<typeof DiscordAgentOperation.DirectMessage>
   DiscordAgentOperation.DirectMessage.pipe(
     Operation.withHandler(
       Effect.fnUntraced(function* ({ agent, to, text, files }) {
-        const { bot, channel } = yield* agentDiscordChannel(agent);
+        const { agent: sender, bot, channel } = yield* agentDiscordChannel(agent);
         const userId = yield* resolveUser(bot, to);
         const attachments = yield* resolveAttachments(files);
         const service = yield* DiscordBot.DiscordBotService;
@@ -32,7 +32,7 @@ const handler: Operation.WithHandler<typeof DiscordAgentOperation.DirectMessage>
         // person's answer reads in context (EDGE's bot only carries the message). The DM is already out, so a failed record
         // is logged rather than failing the send, which the caller would retry as a second DM.
         yield* Operation.invoke(AgentOperation.RecordChannelSend, {
-          agent,
+          agent: Ref.make(sender),
           channel: Ref.make(channel),
           thread: posted.channelId,
           text: withAttachmentNote(text, attachments ?? []),

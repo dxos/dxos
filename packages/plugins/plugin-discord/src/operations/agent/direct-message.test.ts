@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 
 import * as Agent from '@dxos/compute/Agent';
@@ -38,17 +39,21 @@ const setup = Effect.fnUntraced(function* () {
   return { agent, discord };
 });
 
-const TestLayer = TestDatabaseLayer({
-  types: [
-    Agent.Agent,
-    Instructions.Instructions,
-    AgentChannels.AgentChannels,
-    Channel.Channel,
-    DiscordChannel.DiscordChannel,
-    AccessToken.AccessToken,
-    Person.Person,
-  ],
-});
+const TestLayer = Layer.merge(
+  TestDatabaseLayer({
+    types: [
+      Agent.Agent,
+      Instructions.Instructions,
+      AgentChannels.AgentChannels,
+      Channel.Channel,
+      DiscordChannel.DiscordChannel,
+      AccessToken.AccessToken,
+      Person.Person,
+    ],
+  }),
+  // The calls name their agent, so the handler reads nothing of the agent service.
+  Layer.mock(Agent.Service, {}),
+);
 
 describe('DirectMessage', () => {
   it.effect("posts through the bot, then records what it sent in the DM's chat", () =>
