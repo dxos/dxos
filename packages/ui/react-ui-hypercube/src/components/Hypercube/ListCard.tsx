@@ -40,16 +40,12 @@ export const ListCard = forwardRef<HTMLDivElement, ListCardProps>(
     const { t } = Hooks.useTranslation(translationKey);
     const [first] = nodes;
     const uniform = first !== undefined && nodes.every((node) => node.typename === first.typename);
+    const dimmed = !!highlight && !nodes.some((node) => highlight.has(node.id));
 
     return (
       <Card.Root
         {...props}
-        classNames={[
-          HOVER_BORDER,
-          DIM_TRANSITION,
-          highlight && !nodes.some((node) => highlight.has(node.id)) && DIMMED,
-          classNames,
-        ]}
+        classNames={[HOVER_BORDER, DIM_TRANSITION, dimmed && DIMMED, classNames]}
         grid
         data-testid='hypercube.list'
         ref={forwardedRef}
@@ -69,7 +65,8 @@ export const ListCard = forwardRef<HTMLDivElement, ListCardProps>(
               key={node.id}
               leading={uniform ? undefined : <Icon.Icon icon={node.icon ?? DEFAULT_NODE_ICON} hue={node.hue} />}
               current={selected?.includes(node.id)}
-              classNames={[DIM_TRANSITION, highlight && !highlight.has(node.id) && DIMMED]}
+              // A dimmed card already greys its rows; dimming them again would compound the opacity.
+              classNames={[DIM_TRANSITION, !dimmed && highlight && !highlight.has(node.id) && DIMMED]}
               onClick={
                 onSelect
                   ? (event: MouseEvent) => onSelect(node.id, { additive: event.shiftKey || event.metaKey })

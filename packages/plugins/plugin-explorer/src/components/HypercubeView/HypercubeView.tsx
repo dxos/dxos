@@ -46,9 +46,11 @@ export const HypercubeView = ({
   useEffect(() => model.subscribe((_, graph) => setGraph(graph), true), [model]);
   const source = useMemo(() => createGraphSource(graph), [graph]);
 
-  // A graph with no edges still opens on an object rather than an empty canvas.
+  // Only edges the source keeps count, so a schema node never becomes the hub; an edgeless graph still opens on an object.
   const hub = useMemo(
-    () => mostLinked(graph.edges) ?? graph.nodes.find((node) => source.getNode(node.id))?.id,
+    () =>
+      mostLinked(graph.edges.filter((edge) => source.getNode(edge.source) && source.getNode(edge.target))) ??
+      graph.nodes.find((node) => source.getNode(node.id))?.id,
     [graph, source],
   );
   const focusId = focus && source.getNode(focus) ? focus : hub;
