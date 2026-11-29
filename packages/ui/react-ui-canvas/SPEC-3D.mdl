@@ -60,17 +60,17 @@ component Scene3DEditor
     Arranges a 3D layout: picking, gizmos, linking, creating and placing on the ground, face selection and extrusion,
     and drilling into a composite's parts with the rest of the scene faded. Locked, only select and orbit work.
   props:
-    document, scene, editing, selection, tool: Tool3D, readonly, theme, grid, snap, axes, face, camera
+    document, scene, editing, selection, tool: Tool3D, readonly, theme, grid, snap, axes, parts, camera
   emits:
-    onSelect, onIntent, onEdit, onContextMenu, onFaceChange, onCameraChange, onResize
+    onSelect, onIntent, onEdit, onContextMenu, onPartsChange, onCameraChange, onResize
 ```
 
 ```mdl
 component SceneRenderer3D
   desc: >
     The Babylon renderer under both: draws the render list (each element of the layout and of every composite's parts
-    inside its frame, keyed by its path), outlines the selection, draws its bounding boxes, a selected face, the ground
-    grid, the axes and the gizmos, and picks.
+    inside its frame, keyed by its path), outlines the selection, draws its bounding boxes, an opened element's selected
+    faces, edges and points and the corners it offers, the ground grid, the axes and the gizmos, and picks.
 ```
 
 ## Features
@@ -99,11 +99,11 @@ feat F-2: Selection, gizmos and faces
     handle keeps the element's proportions.
   req F-2.3: Snapping moves a gizmo by the grid unit, turns it by 15 degrees and scales by a tenth, and places a new
     element on a grid point ([org.dxos.scene#D-64]).
-  req F-2.4: Double-clicking a plain element selects the face it lands on, drawn as a translucent pane in the
-    selection colour over that side of its bounds, or over the face's own outline where it is not a whole side
-    ([F-4.5]); the Properties section names it. Double-clicking a composite drills into its parts instead
-    ([org.dxos.scene#D-86], [org.dxos.scene#D-87]).
-  req F-2.5: Escape cancels a shape being sized, then clears a selected face, then drills out of a composite.
+  req F-2.4: Double-clicking a plain element opens it to its parts with the face it lands on selected, drawn as a
+    translucent pane in the selection colour over the face's own outline, or over that side of its bounds where its
+    surface there is not flat ([F-4.5]); the Properties section names it. Double-clicking a composite drills into its
+    parts instead ([org.dxos.scene#D-86], [org.dxos.scene#D-87], [F-2.9]).
+  req F-2.5: Escape cancels a shape being sized, then closes an opened element, then drills out of a composite.
   req F-2.6: The select-all chord selects every element of the open layout, as in 2D. The editor takes the chord, so
     the browser does not select the page's text.
   req F-2.7: A selected group, which draws no mesh of its own, is drawn selected through its members: each is
@@ -113,7 +113,21 @@ feat F-2: Selection, gizmos and faces
     held at the press each is toggled in it (one selected leaves, the rest join), and with Alt they leave it. The outline tested is the hull of the bounds' corners
     as the camera shows them, so a sweep past the empty corner of an element's screen rectangle misses it. Within a
     click's slop the press is still a click, which clears; Escape drops the sweep and leaves the selection as it
-    was. A drag that starts on an element, or with any other tool, sweeps nothing ([D-36], [D-37], [D-38]).
+    was. A drag that starts on an element, or with any other tool, sweeps nothing. While an element is opened the
+    sweep picks its parts instead ([F-2.9]) ([D-36], [D-37], [D-38], [D-39]).
+  req F-2.9: An opened element ([F-2.4]) gives its faces, edges and points to Select; one element is opened at a
+    time, and it stays the selection while it is. Its parts are read from the triangles it is drawn with and are not
+    stored: a face is a flat patch that meets every neighbour at a crease of 20 degrees or more ([F-4.5]), an edge is
+    where two such faces meet, and a point is where an edge ends, so a sphere offers none and a cylinder its two ends
+    alone. A click picks the part under it: a point within 8 pixels, else an edge within 6, else the face; Shift
+    toggles that part. A drag, which may start on the element, sweeps a marquee whose release picks the parts that lie
+    wholly inside the box (a point inside it, an edge with both ends inside, a face with every corner inside); the
+    keys change the selection as they do for elements, and a sweep that finds nothing leaves the element open. Only
+    parts that face the camera are picked: a face whose outline turns towards it, an edge of such a face, a point of
+    such an edge. Each selected face is tinted, each selected edge is drawn as a bar and each selected point as a dot,
+    over the element and at a fixed size on screen; a smaller dot stands on each corner that faces the camera. The
+    Properties section counts what is selected. A click anywhere else, or Escape, closes the element; Extrude acts on
+    the selected face while one face alone is selected ([F-4.2]) ([D-39], [D-40], [D-41], [D-42], [D-43], [D-44]).
 ```
 
 ```mdl
@@ -134,8 +148,8 @@ feat F-4: Solids
   req F-4.1: Join makes a union of the selection and Subtract a difference of two (the first is the base, the
     second the tool cut from it), each a new solid element selected after it is made ([org.dxos.scene#D-52]).
   req F-4.2: Extrude drags a face along its normal so that the face stays under the pointer: the point pressed goes
-    where the pointer is along the normal as the screen shows it, at any depth ([D-28], [D-29]); a selected face is
-    the one extruded, wherever the drag starts.
+    where the pointer is along the normal as the screen shows it, at any depth ([D-28], [D-29]); a face that is the
+    one part selected ([F-2.9]) is the one extruded, wherever the drag starts.
   req F-4.3: A solid is recomputed with Manifold when drawn, the WASM module loaded on first use; a solid that cannot
     be built draws the operands that exist, each as itself. A solid that another solid is built from is built as it
     stands, moved, turned and resized ([D-35]).
@@ -524,6 +538,58 @@ decision D-38: Holding Shift toggles the objects a marquee sweeps: one that is s
   date: 2026-11-28
   by: user:richburdon
   affects: [F-2.8]
+```
+
+```mdl
+decision D-39: A marquee picks whole objects, and the faces, edges and points of an object only inside an object that has been opened. Narrows [D-36].
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-2.8, F-2.9]
+```
+
+```mdl
+decision D-40: The selection of parts is `PartSelection`, the opened element and a list of `Part`s (`{ part: 'face', normal, region? }`, `{ part: 'edge', ends }`, `{ part: 'point', at }`), which takes the place of the one selected face (`FaceSelection`, `face`, `onFaceChange`) in the viewport contract as `parts` and `onPartsChange`. An element is opened exactly while it is set, with no parts or some. A part is named by its coordinates in the element's own space, as a face's `region` already was, and two parts are the same where those coordinates agree to a ten-thousandth of a unit: an edge from either end, a face's outline from any start. Nothing is stored. 2D has no parts, and its dimension never sets them. Fills in [D-39].
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.4, F-2.9]
+  why: One list holds a face, an edge and a point alike, so a marquee, a click and the drawing each read one thing, and the single face Extrude needs is the list with one face in it; the element's own coordinates keep a selected part on the element as it moves, turns and resizes.
+```
+
+```mdl
+decision D-41: Edges and points are read from the triangles the element is drawn with, as faces are ([D-32]): a flat face is one that meets every neighbour at a crease of 20 degrees or more, an edge is where two flat faces meet, and a point is where an edge ends. The facets of a sphere or of a cylinder's side run smoothly into each other and are no faces, so a sphere offers no parts and a cylinder its two ends, with no edge round a rim and no point on it. A face that runs smoothly into a neighbour on any side (the top of a block whose edges are rounded) is not offered either.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9]
+  why: A solid stores operations, not corners, so the corners can only come from what is drawn; without the crease every facet of a sphere would be a face with three edges and three points, which are an artefact of how finely it is drawn and nothing the user made.
+```
+
+```mdl
+decision D-42: A marquee picks a part that lies wholly inside the box, where it picks an element the box only touches ([D-37]).
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9]
+  why: Three edges and three faces meet at every corner of a box, so a box drawn round one corner to pick it would take all six with it if touching were enough; whole containment lets a small box pick a point, a longer one an edge and a wide one a face.
+```
+
+```mdl
+decision D-43: A marquee and a click pick only the parts that face the camera: a face whose outline, as projected, turns towards it, an edge of such a face and a point of such an edge. The corners marked on an opened element are those points.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9]
+  why: A box round the near side of a body also holds the far side on screen, and picking parts nobody can see would select what the user did not aim at; orbiting brings the far side round to be picked.
+```
+
+```mdl
+decision D-44: In an opened element a click with Select picks the part under the pointer, a point within 8 pixels before an edge within 6 before the face, and Shift toggles it; a marquee there may start on the element; a click anywhere else, or Escape, closes it. Other tools leave an opened element as they left a selected face.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.5, F-2.9]
+  why: A point is the smallest target and a face the largest, so the smaller wins where they overlap; a part in the middle of a body has no empty space beside it to start a sweep from, and with Select a drag on a body does nothing else.
 ```
 
 ---

@@ -9,7 +9,7 @@ import React from 'react';
 import { SNAP, exportSTL, fitCamera, importMesh, loadManifold, zoomBy, zoomPercent } from '@dxos/react-ui-canvas/3d';
 import { type NamedStyle3D, Scene, bounds3D, findLayout, resolveLayout3D } from '@dxos/scene';
 
-import { faceName } from '../components/index.ts';
+import { faceName, partsSummary, selectedFace } from '../components/index.ts';
 import {
   type CameraOps,
   type DimensionConfig,
@@ -171,11 +171,18 @@ export const config3d: DimensionConfig<Scene.Camera3D> = {
     guides: false,
   },
   propertyForm: PropertyForm3D,
-  propertyInfo: ({ face }) =>
-    face ? (
+  propertyInfo: ({ parts }) => {
+    const face = selectedFace(parts);
+    const summary = partsSummary(parts?.parts ?? []);
+    return face ? (
       <p className='px-2 pt-2 text-sm text-fg-muted' data-testid='properties-face'>
         Face: {faceName(face.normal)}
       </p>
-    ) : null,
+    ) : summary ? (
+      <p className='px-2 pt-2 text-sm text-fg-muted' data-testid='properties-parts'>
+        Selected: {summary}
+      </p>
+    ) : null;
+  },
   commands: COMMANDS_3D,
 };

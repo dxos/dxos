@@ -21,18 +21,27 @@ export const marqueeMode = (event: { altKey: boolean; shiftKey: boolean }): Marq
 
 /**
  * The selection a marquee leaves: `hits` in place of `previous`, toggled in it (those selected leave, the rest join)
- * or taken from it, each id once.
+ * or taken from it, each once. Two items are the same where `key` gives them the same value: themselves unless given,
+ * which an id is; a part of an element is known by its coordinates.
  */
-export const marqueeSelection = <T>(previous: Iterable<T>, hits: Iterable<T>, mode: MarqueeMode): T[] => {
-  const before = [...new Set(previous)];
-  const found = new Set(hits);
+export const marqueeSelection = <T>(
+  previous: Iterable<T>,
+  hits: Iterable<T>,
+  mode: MarqueeMode,
+  key: (item: T) => unknown = (item) => item,
+): T[] => {
+  const once = (items: Iterable<T>) => [...new Map([...items].map((item) => [key(item), item])).values()];
+  const before = once(previous);
+  const found = once(hits);
+  const held = new Set(before.map(key));
+  const swept = new Set(found.map(key));
   switch (mode) {
     case 'toggle':
-      return [...before.filter((id) => !found.has(id)), ...[...found].filter((id) => !before.includes(id))];
+      return [...before.filter((item) => !swept.has(key(item))), ...found.filter((item) => !held.has(key(item)))];
     case 'subtract':
-      return before.filter((id) => !found.has(id));
+      return before.filter((item) => !swept.has(key(item)));
     case 'replace':
-      return [...found];
+      return found;
   }
 };
 

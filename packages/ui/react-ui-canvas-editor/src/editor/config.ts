@@ -11,7 +11,7 @@ import {
   type BackgroundGrid,
   type CanvasShellProps,
   type ConstrainIntent,
-  type FaceSelection,
+  type PartSelection,
   type SceneMenuCommand,
   type ThemeMode,
   type ThemeRegistry,
@@ -280,8 +280,8 @@ export type DimensionConfig<C = unknown> = {
   propertyForm: ComponentType<PropertyFormProps>;
   /** The form edits a whole selection (values the elements share, mixed where they differ), not only one element. */
   propertyFormSelection?: boolean;
-  /** A line over the properties form (3D: the selected face). */
-  propertyInfo?: (state: { face?: FaceSelection }) => ReactNode;
+  /** A line over the properties form (3D: the selected face, or how many parts are selected). */
+  propertyInfo?: (state: { parts?: PartSelection }) => ReactNode;
   sections?: readonly SectionDef[];
   /** The element fields the Timeline panel keys (`placementFields` when unset). */
   animatable?: AnimatableFields;

@@ -26,6 +26,16 @@ describe('marquee', () => {
     expect(marqueeSelection(new Set(['a']), [], 'toggle')).toEqual(['a']);
   });
 
+  test('items a key names are told apart by it, so two copies of one are one', ({ expect }) => {
+    const key = ({ id }: { id: string }) => id;
+    const [first, second, third] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    expect(marqueeSelection([first, second], [{ id: 'b' }, third], 'toggle', key)).toEqual([first, third]);
+    expect(marqueeSelection([first, second], [{ id: 'b' }], 'subtract', key)).toEqual([first]);
+    expect(marqueeSelection([first], [third, { id: 'c' }], 'replace', key)).toEqual([third]);
+    // Without a key each copy is its own item.
+    expect(marqueeSelection([first], [{ id: 'a' }], 'toggle')).toHaveLength(2);
+  });
+
   test('a diamond overlaps a box over its middle but not one in the corner of its bounds', ({ expect }) => {
     const diamond = [
       { x: 50, y: 0 },

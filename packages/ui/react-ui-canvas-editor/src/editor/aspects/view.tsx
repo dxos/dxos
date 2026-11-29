@@ -114,7 +114,7 @@ export const createViewDimension =
       const path = useAtomValue(view.atoms.editing);
       const selection = useAtomValue(view.atoms.selection);
       const tool = useAtomValue(view.atoms.tool);
-      const face = useAtomValue(view.atoms.face);
+      const parts = useAtomValue(view.atoms.parts);
       const readonly = useAtomValue(atoms.readonly);
       const picture = useAtomValue(atoms.picture);
       const offers = useAtomValue(atoms.host);
@@ -135,7 +135,7 @@ export const createViewDimension =
           axes={editing && (display.axes ?? false)}
           guides={editing && (display.guides ?? false)}
           theme={display.theme}
-          face={face}
+          parts={parts}
           // A picture opens framed to fit, until its own zoom bar moves it.
           camera={camera}
           onSelect={view.select}
@@ -146,7 +146,7 @@ export const createViewDimension =
           onPreview={preview}
           onEdit={view.open}
           onContextMenu={openMenu}
-          onFaceChange={view.setFace}
+          onPartsChange={view.setParts}
           onCameraChange={editing && offers.camera ? host.report : undefined}
           onViewCamera={viewCamera}
           onResize={resize}
@@ -163,8 +163,8 @@ export const createViewDimension =
     return {
       navigation,
       selection: {
-        atoms: { selection: view.atoms.selection, face: view.atoms.face },
-        commands: { select: view.select, setFace: view.setFace },
+        atoms: { selection: view.atoms.selection, parts: view.atoms.parts },
+        commands: { select: view.select, setParts: view.setParts },
       },
       tools: { atoms: { tool: view.atoms.tool }, commands: { setTool: view.setTool } },
       Root,

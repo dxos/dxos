@@ -11,6 +11,7 @@
 import {
   type Chord,
   type MeshData,
+  type MeshParts,
   faceLoops,
   faceOutline,
   faceRegions,
@@ -19,10 +20,12 @@ import {
   ringArea,
   ringStops,
   splitOutline,
+  triangulate,
 } from '@dxos/react-ui-canvas/3d';
 import { type Scene } from '@dxos/scene';
 
 import { nearestOnScreen } from './move.ts';
+import { type OfferedFace } from './parts.ts';
 
 /** How near a world axis a face's direction must be to be taken as that axis: within about 2.5 degrees. */
 const AXIAL = 0.999;
@@ -112,6 +115,29 @@ export const pickFace = (
     regions.length === 1 && faceAxis(normal) !== undefined && faces.length === 1 && dot(normal, point) >= highest - ON;
   return { ring, regions, plain };
 };
+
+/**
+ * Every face `mesh` offers, as a pick on it would name it: each flat face of `shape` (the mesh's parts), cut into the
+ * regions the `chords` scored across it split it into, so a sweep and a click agree on what a face is.
+ */
+export const offeredFaces = (mesh: MeshData, shape: MeshParts, chords: readonly Chord[]): OfferedFace[] =>
+  shape.faces.flatMap(({ ring: outline, normal: raw, plane }) => {
+    const normal = faceNormal(raw);
+    return faceRegions(outline, chords, ON).flatMap((region) => {
+      // A point inside the region, which its middle is not where the region turns inwards: the middle of an ear of it.
+      const [first, second, third] = triangulate(region, normal).map((index) => region[index]);
+      if (!first || !second || !third) {
+        return [];
+      }
+      const inside = {
+        x: (first.x + second.x + third.x) / 3,
+        y: (first.y + second.y + third.y) / 3,
+        z: (first.z + second.z + third.z) / 3,
+      };
+      const picked = pickFace(mesh, normal, inside, chords);
+      return picked ? [{ normal, ring: picked.ring, plain: picked.plain, plane }] : [];
+    });
+  });
 
 /**
  * Where a line's end goes on the boundary of `ring` for the pointer: a corner or the middle of an edge the pointer is

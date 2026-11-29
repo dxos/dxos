@@ -9,7 +9,7 @@ import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
-import { type FaceSelection, HAND_ICON, SELECT_ICON } from '@dxos/react-ui-canvas';
+import { HAND_ICON, type PartSelection, SELECT_ICON } from '@dxos/react-ui-canvas';
 import { type WorkPlane } from '@dxos/react-ui-canvas/3d';
 import * as Button from '@dxos/react-ui/Button';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -176,7 +176,7 @@ const defines = (document: Scene.SceneDocument, object: string) =>
  * 1. Click selects (shift toggles); Move, Rotate or Scale puts a gizmo on the one selected element.
  * 2. Cube or Sphere places one where the pointer meets the ground; Link binds the next two clicked elements.
  * 3. Double-click a composite (the encapsulated cluster's shell) to edit its parts; Escape goes back out. Double-click a
- *    plain element to select the face under the pointer, which Extrude then drags; Escape clears it.
+ *    plain element to open it with the face under the pointer selected, which Extrude then drags; Escape closes it.
  * 4. Escape clears the selection; Delete removes it; Orbit (or the middle button) orbits, shift or the right button pans, the wheel zooms.
  */
 const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', grid, snap, plane }: StoryProps) => {
@@ -223,7 +223,12 @@ const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', grid, sna
   const [selection, setSelection] = useState<string[]>([]);
   const [tool, setTool] = useState<Tool3D>(initialTool);
   const [editing, setEditing] = useState<string>();
-  const [face, setFace] = useState<FaceSelection>();
+  const [parts, setParts] = useState<PartSelection>();
+  // As the full editor does: an element is open only while it is selected.
+  const select = useCallback((ids: string[]) => {
+    setSelection(ids);
+    setParts((current) => (current && ids.includes(current.element) ? current : undefined));
+  }, []);
   const scene = document.scenes[0];
   // As the full editor does: an element an undo takes away is no longer selected.
   const [drawn, setDrawn] = useState(document);
@@ -301,11 +306,11 @@ const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', grid, sna
         editing={editing}
         selection={selection}
         tool={tool}
-        onSelect={setSelection}
+        onSelect={select}
         onIntent={onIntent}
         onEdit={setEditing}
-        face={face}
-        onFaceChange={setFace}
+        parts={parts}
+        onPartsChange={setParts}
         grid={grid}
         snap={snap}
         plane={plane}
@@ -1391,6 +1396,163 @@ export const MarqueeTest: Story = {
     await release(sweeps.left.to);
     await frame();
     await expect(editor.dataset.selection).toBe('');
+  },
+};
+
+/**
+ * Parts: Select picked, over one block.
+ *
+ * Test:
+ * 1. Drag from empty space across the block: the block is selected, as a body is anywhere else.
+ * 2. Double-click the block: it opens with the face under the pointer tinted, and a dot stands on each corner that faces
+ *    the camera.
+ * 3. Drag a small box round one corner (the drag may start on the block): that point alone is selected, a larger dot.
+ * 4. Drag a box round a whole edge: the edge is drawn thick, and its two ends are selected with it. A box that covers
+ *    only part of an edge or a face leaves it out.
+ * 5. Hold Shift and drag over a selected part: it leaves the selection, and the next such drag puts it back. Hold Alt
+ *    and drag: what the box holds leaves it.
+ * 6. Click a corner, an edge or a face: that part alone is selected; Shift click toggles it.
+ * 7. Drag a box that holds nothing: the selection empties, and the block stays open.
+ * 8. Press Escape, or click empty space: the block closes.
+ */
+export const Parts: Story = { args: { exemplar: 'block', grid: true } };
+
+/**
+ * Parts, driven: a block opened by a double-click gives its faces, edges and points to a click and to a marquee.
+ *
+ * Test:
+ * 1. A drag over the block from empty space selects the block; nothing is opened.
+ * 2. A double-click on its top opens it with that face selected, and marks the corners that face the camera.
+ * 3. A box round the corner nearest the camera selects that point alone.
+ * 4. A box round the upright edge under that corner selects the edge and its two ends.
+ * 5. With Shift held, a box round the corner takes the point out, and again puts it back; with Alt, a box round the edge
+ *    takes all three out, and the block stays open.
+ * 6. A box round the whole block selects every part that faces the camera: 3 faces, 9 edges and 7 points.
+ * 7. A click on the top selects that face alone; one on the corner, the point; a Shift click on the edge adds it.
+ * 8. Escape closes the block and leaves it selected; a double-click opens it again, and a click on empty space closes
+ *    it and clears the selection.
+ */
+export const PartsTest: Story = {
+  args: { exemplar: 'block' },
+  play: async ({ canvasElement }) => {
+    const { editor, view, scene, frame, pickAt, toScreen, at } = await harness(canvasElement, 'item-c');
+    const camera = scene()?.activeCamera?.position ?? Vector3.Zero();
+    // The corner of the top nearest the camera: the three faces that meet there face it.
+    const [sx, sz] = [
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
+    ].reduce((near, corner) =>
+      Vector3.Distance(camera, new Vector3(corner[0], 2, corner[1])) <
+      Vector3.Distance(camera, new Vector3(near[0], 2, near[1]))
+        ? corner
+        : near,
+    );
+    const corner = toScreen(new Vector3(sx, 2, sz));
+    const foot = toScreen(new Vector3(sx, 0, sz));
+    const top = toScreen(new Vector3(0, 2, 0));
+    const edge = { x: (corner.x + foot.x) / 2, y: (corner.y + foot.y) / 2 };
+    /** A box on screen round the pixels given, `pad` pixels clear of them. */
+    const round = (pad: number, ...pixels: { x: number; y: number }[]) => ({
+      from: { x: Math.min(...pixels.map(({ x }) => x)) - pad, y: Math.min(...pixels.map(({ y }) => y)) - pad },
+      to: { x: Math.max(...pixels.map(({ x }) => x)) + pad, y: Math.max(...pixels.map(({ y }) => y)) + pad },
+    });
+    const all = round(
+      24,
+      ...[-1, 1].flatMap((x) => [0, 2].flatMap((y) => [-1, 1].map((z) => toScreen(new Vector3(x, y, z))))),
+    );
+    await expect(pickAt(all.from.x, all.from.y).name?.startsWith('item-') ?? false).toBe(false);
+    await expect(pickAt(top.x, top.y).name).toBe('item-c');
+    /** Presses at `from`, drags to `to` and lets go, with the keys given held. */
+    const sweep = async (
+      { from, to }: { from: { x: number; y: number }; to: { x: number; y: number } },
+      keys: { shiftKey?: boolean; altKey?: boolean } = {},
+    ) => {
+      await fireEvent.pointerDown(view, { ...at(from), buttons: 1, ...keys });
+      await fireEvent.pointerMove(editor, { ...at({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }), buttons: 1 });
+      await fireEvent.pointerMove(editor, { ...at(to), buttons: 1, ...keys });
+      await fireEvent.pointerUp(editor, { ...at(to), buttons: 0 });
+    };
+    const click = async (pixel: { x: number; y: number }, keys: { shiftKey?: boolean } = {}) => {
+      await fireEvent.pointerDown(view, { ...at(pixel), buttons: 1, ...keys });
+      await fireEvent.pointerUp(view, { ...at(pixel), buttons: 0, ...keys });
+    };
+    const doubleClick = async (pixel: { x: number; y: number }) => {
+      await click(pixel);
+      await click(pixel);
+      await fireEvent.dblClick(view, at(pixel));
+    };
+    /** The kinds of the selected parts, in order. */
+    const kinds = () => (editor.dataset.parts ?? '').split(' ').flatMap((name) => name.split(':')[0] || []);
+    const count = (kind: string) => kinds().filter((name) => name === kind).length;
+
+    // 1.
+    await sweep(all);
+    await waitFor(() => expect(editor.dataset.selection).toBe('c'));
+    await expect(editor.dataset.opened).toBe('');
+
+    // 2.
+    await doubleClick(top);
+    await waitFor(() => expect(editor.dataset.opened).toBe('c'));
+    await expect(kinds()).toEqual(['face']);
+    await expect(editor.dataset.selection).toBe('c');
+    await waitFor(() => expect(scene()?.getMeshByName('face-c')).toBeTruthy());
+    // The seven corners that face the camera, of the cube's eight.
+    await waitFor(() => expect(scene()?.getMeshByName('part-corner-6')).toBeTruthy());
+    await expect(scene()?.getMeshByName('part-corner-7')).toBeFalsy();
+
+    // 3.
+    await sweep(round(12, corner));
+    await waitFor(() => expect(kinds()).toEqual(['point']));
+    const point = editor.dataset.parts;
+    await waitFor(() => expect(scene()?.getMeshByName('part-point-0')).toBeTruthy());
+    await expect(scene()?.getMeshByName('face-c')).toBeFalsy();
+
+    // 4.
+    await sweep(round(12, corner, foot));
+    await waitFor(() => expect(kinds()).toEqual(['edge', 'point', 'point']));
+    await waitFor(() => expect(scene()?.getMeshByName('part-edge-0')).toBeTruthy());
+    await expect(editor.dataset.parts?.split(' ')).toContain(point);
+
+    // 5.
+    await sweep(round(12, corner), { shiftKey: true });
+    await waitFor(() => expect(kinds()).toEqual(['edge', 'point']));
+    await expect(editor.dataset.parts?.split(' ')).not.toContain(point);
+    await sweep(round(12, corner), { shiftKey: true });
+    await waitFor(() => expect(kinds()).toEqual(['edge', 'point', 'point']));
+    await sweep(round(12, corner, foot), { altKey: true });
+    await waitFor(() => expect(editor.dataset.parts).toBe(''));
+    await expect(editor.dataset.opened).toBe('c');
+    await waitFor(() => expect(scene()?.getMeshByName('part-edge-0')).toBeFalsy());
+
+    // 6.
+    await sweep(all);
+    await waitFor(() => expect(count('face')).toBe(3));
+    await expect(count('edge')).toBe(9);
+    await expect(count('point')).toBe(7);
+
+    // 7.
+    await click(top);
+    await waitFor(() => expect(kinds()).toEqual(['face']));
+    await click(corner);
+    await waitFor(() => expect(editor.dataset.parts).toBe(point));
+    await click(edge, { shiftKey: true });
+    await waitFor(() => expect(kinds()).toEqual(['point', 'edge']));
+    await click(edge, { shiftKey: true });
+    await waitFor(() => expect(kinds()).toEqual(['point']));
+
+    // 8.
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+    await waitFor(() => expect(editor.dataset.opened).toBe(''));
+    await expect(editor.dataset.selection).toBe('c');
+    await waitFor(() => expect(scene()?.getMeshByName('part-corner-0')).toBeFalsy());
+    await doubleClick(top);
+    await waitFor(() => expect(editor.dataset.opened).toBe('c'));
+    await click(all.from);
+    await waitFor(() => expect(editor.dataset.opened).toBe(''));
+    await expect(editor.dataset.selection).toBe('');
+    await frame();
   },
 };
 

@@ -2,12 +2,12 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type FaceSelection } from '@dxos/react-ui-canvas';
 import { type GizmoMode, sameRing } from '@dxos/react-ui-canvas/3d';
 import { type Scene } from '@dxos/scene';
 
 import { faceNormal } from './face.ts';
 import { axisOf } from './gizmo.ts';
+import { type ElementFace } from './parts.ts';
 
 /** What a left-button press does in the editor. */
 export type Tool3D =
@@ -58,8 +58,8 @@ export const menuSelection = (selection: readonly string[], element: string | un
   element === undefined || selection.includes(element) ? [...selection] : [element];
 
 /**
- * What a double-click does: on a composite (`parts`), drill into its parts; on a plain element, select the face its
- * picked normal points out of; elsewhere, nothing, unless a composite's parts are being edited (`drilled`), which a
+ * What a double-click does: on a composite (`parts`), drill into its parts; on a plain element, open it with the face
+ * its picked normal points out of selected; elsewhere, nothing, unless a composite's parts are being edited (`drilled`), which a
  * double-click off them leaves, as one on the composite entered them.
  */
 export const doubleClickTarget = (
@@ -67,7 +67,7 @@ export const doubleClickTarget = (
   parts: string | undefined,
   normal: Scene.Vec3 | undefined,
   drilled = false,
-): { drill: string } | { face: FaceSelection } | { leave: true } | undefined =>
+): { drill: string } | { face: ElementFace } | { leave: true } | undefined =>
   element === undefined
     ? drilled
       ? { leave: true }
@@ -84,12 +84,12 @@ export const doubleClickTarget = (
  */
 export const extrudesFace = (
   tool: Tool3D,
-  over: FaceSelection | undefined,
-  face: FaceSelection | undefined,
-): over is FaceSelection => tool === 'extrude' && over !== undefined && (!face || sameFace(over, face));
+  over: ElementFace | undefined,
+  face: ElementFace | undefined,
+): over is ElementFace => tool === 'extrude' && over !== undefined && (!face || sameFace(over, face));
 
 /** Whether two faces (or none) are the same: one element's face along one direction, and the same region of it. */
-export const sameFace = (first: FaceSelection | undefined, second: FaceSelection | undefined): boolean =>
+export const sameFace = (first: ElementFace | undefined, second: ElementFace | undefined): boolean =>
   first?.element === second?.element &&
   first?.normal.x === second?.normal.x &&
   first?.normal.y === second?.normal.y &&

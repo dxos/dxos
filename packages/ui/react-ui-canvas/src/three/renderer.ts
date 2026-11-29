@@ -50,7 +50,7 @@ import { type Scene as Model } from '@dxos/scene';
 
 import { NEU_PALETTE, type NeuPalette, type ThemeMode } from '../model/index.ts';
 import { DETENT_PX, snapTo } from '../utils/index.ts';
-import { orthoHalfHeight, planePoint, toOrbit } from './camera.ts';
+import { orthoHalfHeight, planePoint, project, toOrbit } from './camera.ts';
 import { type Box, type FaceRef, snapSides } from './faces.ts';
 import { AXIS_COLORS, GRID_MAJOR_EVERY, GRID_MINOR, groundAxes, groundGrid } from './grid.ts';
 import { meshData } from './io/index.ts';
@@ -81,6 +81,11 @@ const DEFAULT_SNAP = '#f59e0b';
 
 /** The screen size of the marker on a point a drag is held on, in CSS pixels. */
 const SNAP_POINT_PX = 10;
+
+/** The screen sizes of what marks an opened item's parts, in CSS pixels: a selected edge, a selected point, a corner. */
+const PART_EDGE_PX = 4;
+const PART_POINT_PX = 11;
+const PART_CORNER_PX = 7;
 
 /** How far a line or a pane on a face stands off it, so the face's own triangles do not stripe it. */
 const FACE_LIFT = 0.002;
@@ -113,6 +118,17 @@ const BACKDROP_RADIUS = 4000;
 
 /** Triangle geometry for an item Babylon has no builder for (a solid), in the item's local units. */
 export type MeshData = { positions: Float32Array; indices: Uint32Array };
+
+/**
+ * What is drawn of an item opened to its parts, in the world: its selected faces (each the side of its bounds its
+ * normal points out of, or the face whose outline is `ring`), its selected edges and points, and the corners it offers.
+ */
+export type PartMarks = {
+  faces?: readonly { normal: Model.Vec3; ring?: readonly Model.Vec3[] }[];
+  edges?: readonly (readonly [Model.Vec3, Model.Vec3])[];
+  points?: readonly Model.Vec3[];
+  corners?: readonly Model.Vec3[];
+};
 
 /**
  * Supplies the geometry of items drawn from data rather than a builder, in units the item's scale multiplies: a solid's
@@ -316,11 +332,16 @@ export class SceneRenderer3D {
   #selection: string;
   readonly #boxes = new Map<string, SelectionBox>();
   /**
-   * The selected face: the item's key and the face's outward normal, drawn as a pane over that side of the item's
-   * bounds, or over `ring` (the face's own outline, in the world) when it is not the whole side.
+   * The item opened to its parts and what is marked of it: each selected face a pane over that side of the item's
+   * bounds, or over its own outline; each selected edge a bar, each selected point and offered corner a dot.
    */
-  #faceSelection?: { key: string; normal: Model.Vec3; ring?: readonly Model.Vec3[] };
-  #faceMesh?: { mesh: Mesh; center: Vector3 };
+  #partSelection?: { key: string; marks: Required<PartMarks>; signature: string };
+  #faceMeshes: { mesh: Mesh; normal: Model.Vec3; center: Vector3 }[] = [];
+  /** The bars and dots, each kept a fixed size on screen: its mesh, where it is and how many pixels across. */
+  #partMeshes: { mesh: Mesh; at: Model.Vec3; pixels: number; length?: number }[] = [];
+  #partMaterial?: StandardMaterial;
+  /** Whether the bars and dots were made for an item that is drawn: one that comes or goes makes them anew. */
+  #partsDrawn = false;
   /** The face under the pointer, tinted faintly and outlined: that side of its item's bounds, or its `ring`. */
   #faceHover?: { key: string; normal: Model.Vec3; ring?: readonly Model.Vec3[] };
   #faceHoverMesh?: { fill: Mesh; line: LinesMesh; outline: Vector3[] };
@@ -467,21 +488,57 @@ export class SceneRenderer3D {
     return this.#snap ? { move: SNAP.move, rotate: SNAP.rotate, scale: SNAP.scale } : { move: 0, rotate: 0, scale: 0 };
   }
 
-  /** The selected face as drawn: the item, its normal, the pane's centre and colour. */
+  /** The first selected face as drawn: the item, its normal, the pane's centre and colour. */
   get face(): { key: string; normal: Model.Vec3; center: Vector3; color: string } | undefined {
-    return this.#faceSelection && this.#faceMesh
-      ? { ...this.#faceSelection, center: this.#faceMesh.center, color: this.#selection }
+    const [first] = this.#faceMeshes;
+    return this.#partSelection && first
+      ? { key: this.#partSelection.key, normal: first.normal, center: first.center, color: this.#selection }
       : undefined;
   }
 
   /**
-   * Marks the face of item `key` that `normal` points out of: the side of its bounds along that axis, or the face
-   * whose outline is `ring` (in the world); none when `key` is undefined.
+   * The opened item's parts as drawn: how many faces are tinted, the selected edges and points and the corners
+   * offered (in the world), their colour, and each bar's or dot's width on screen in CSS pixels.
    */
-  selectFace(key: string | undefined, normal?: Model.Vec3, ring?: readonly Model.Vec3[]): void {
-    this.#faceSelection = key === undefined || !normal ? undefined : { key, normal, ...(ring ? { ring } : {}) };
+  get parts():
+    | {
+        key: string;
+        faces: number;
+        edges: (readonly [Model.Vec3, Model.Vec3])[];
+        points: Model.Vec3[];
+        corners: Model.Vec3[];
+        widths: number[];
+        color: string;
+      }
+    | undefined {
+    const selection = this.#partSelection;
+    return (
+      selection && {
+        key: selection.key,
+        faces: this.#faceMeshes.length,
+        edges: [...selection.marks.edges],
+        points: [...selection.marks.points],
+        corners: [...selection.marks.corners],
+        widths: this.#partMeshes.map(({ mesh, at }) => mesh.scaling.x * this.#pixelsAt(at)),
+        color: this.#selection,
+      }
+    );
+  }
+
+  /**
+   * Marks the parts of item `key`, which is opened to them: its selected faces tinted, its selected edges and points
+   * drawn over it, and the corners it offers as small dots; nothing when `key` is undefined.
+   */
+  selectParts(key: string | undefined, marks: PartMarks = {}): void {
+    const { faces = [], edges = [], points = [], corners = [] } = marks;
+    const signature = JSON.stringify([key, faces, edges, points, corners]);
+    if (signature === (this.#partSelection?.signature ?? JSON.stringify([undefined, [], [], [], []]))) {
+      return;
+    }
+    this.#partSelection = key === undefined ? undefined : { key, marks: { faces, edges, points, corners }, signature };
     this.#drawFace();
-    this.#view && this.#scene.render();
+    this.#drawParts();
+    this.#redrawWhenReady();
   }
 
   /** The hovered face as drawn: the item, its normal and the closed loop round it. */
@@ -522,6 +579,7 @@ export class SceneRenderer3D {
       return;
     }
     this.#selection = color;
+    this.#partMaterial && (this.#partMaterial.emissiveColor = Color3.FromHexString(color));
     this.#highlight.removeAllMeshes();
     this.#clearBoxes();
     this.#outline();
@@ -586,10 +644,14 @@ export class SceneRenderer3D {
     this.#placeGround();
     this.#outline();
     this.#drawFace();
+    if ((this.#partSelection !== undefined && this.#items.has(this.#partSelection.key)) !== this.#partsDrawn) {
+      this.#drawParts();
+    }
     this.#updateLinks(list);
     this.#updateInstances(effects);
     this.#pose(camera);
     this.#view = camera;
+    this.#sizeParts();
     this.#scene.render();
     // Materials compile asynchronously: draw again once the scene's are ready, and until the outline's are.
     this.#scene.executeWhenReady(() => this.#scene.render());
@@ -1164,9 +1226,12 @@ export class SceneRenderer3D {
     this.#guideLine = undefined;
     this.#scores.forEach(({ line }) => line.dispose());
     this.#scores.clear();
-    this.#faceSelection = undefined;
+    this.#partSelection = undefined;
     this.#faceHover = undefined;
     this.#drawFace();
+    this.#drawParts();
+    this.#partMaterial?.dispose();
+    this.#partMaterial = undefined;
     this.#highlight.dispose();
     this.showFaceArrow(undefined);
     this.#gizmos?.dispose();
@@ -1548,23 +1613,29 @@ export class SceneRenderer3D {
     };
   }
 
-  /** The selected face as a translucent pane; the hovered one tinted faintly and outlined; both in the selection colour. */
+  /**
+   * Each selected face as a translucent pane; the hovered one tinted faintly and outlined; all in the selection colour.
+   * Drawn again with every list, since a pane over a side of the bounds follows the item as it moves and resizes.
+   */
   #drawFace(): void {
-    this.#faceMesh?.mesh.dispose();
-    this.#faceMesh = undefined;
+    this.#faceMeshes.forEach(({ mesh }) => mesh.dispose());
     this.#faceHoverMesh?.fill.dispose();
     this.#faceHoverMesh?.line.dispose();
     this.#faceHoverMesh = undefined;
-    const selection = this.#faceSelection;
-    const drawn = selection && this.#items.has(selection.key);
-    const bounds = selection && !selection.ring ? this.#faceBounds(selection.key, selection.normal) : undefined;
-    if (selection && bounds) {
-      const mesh = this.#facePane(`face-${selection.key}`, bounds, selection.normal, 0.35);
-      this.#faceMesh = { mesh, center: bounds.center.clone() };
-    } else if (selection?.ring && drawn) {
-      const pane = this.#ringPane(`face-${selection.key}`, selection.ring, selection.normal, 0.35);
-      this.#faceMesh = pane && { mesh: pane.mesh, center: pane.center };
-    }
+    const selection = this.#partSelection;
+    const drawn = selection !== undefined && this.#items.has(selection.key);
+    this.#faceMeshes = (drawn ? selection.marks.faces : []).flatMap(({ normal, ring }, index) => {
+      // The first keeps the name a single selected face had; the rest are numbered after it.
+      const name = index === 0 ? `face-${selection?.key}` : `face-${selection?.key}-${index}`;
+      if (ring) {
+        const pane = this.#ringPane(name, ring, normal, 0.35);
+        return pane ? [{ mesh: pane.mesh, normal, center: pane.center }] : [];
+      }
+      const bounds = selection && this.#faceBounds(selection.key, normal);
+      return bounds
+        ? [{ mesh: this.#facePane(name, bounds, normal, 0.35), normal, center: bounds.center.clone() }]
+        : [];
+    });
     const hover = this.#faceHover;
     const ringed =
       hover?.ring && this.#items.has(hover.key)
@@ -1585,6 +1656,66 @@ export class SceneRenderer3D {
       // Drawn over the item, as the selection's box is, so no edge of it hides the outline.
       line.renderingGroupId = OVERLAY_GROUP;
       this.#faceHoverMesh = { fill, line, outline };
+    }
+  }
+
+  /** The CSS pixels one world unit spans on screen at `point`, as the camera last posed shows it; 0 before any pose. */
+  #pixelsAt(point: Model.Vec3): number {
+    const scaling = this.#engine.getHardwareScalingLevel();
+    const viewport = {
+      width: this.#engine.getRenderWidth() * scaling,
+      height: this.#engine.getRenderHeight() * scaling,
+    };
+    return this.#view ? (project(this.#view, viewport, point, 1)?.radius ?? 0) : 0;
+  }
+
+  /**
+   * The opened item's selected edges as bars, its selected points as dots and the corners it offers as smaller ones, in
+   * the selection colour and over the bodies, so a part on the far side still shows. Made anew only when the marks
+   * change: a camera move resizes them (`#sizeParts`).
+   */
+  #drawParts(): void {
+    this.#partMeshes.forEach(({ mesh }) => mesh.dispose());
+    this.#partMeshes = [];
+    const selection = this.#partSelection;
+    this.#partsDrawn = selection !== undefined && this.#items.has(selection.key);
+    if (!selection || !this.#partsDrawn) {
+      return;
+    }
+    const material = (this.#partMaterial ??= new StandardMaterial('part', this.#scene));
+    material.emissiveColor = Color3.FromHexString(this.#selection);
+    material.disableLighting = true;
+    const marked = (mesh: Mesh, at: Model.Vec3, pixels: number, length?: number) => {
+      mesh.position.set(at.x, at.y, at.z);
+      mesh.material = material;
+      mesh.isPickable = false;
+      mesh.renderingGroupId = OVERLAY_GROUP;
+      this.#partMeshes.push({ mesh, at, pixels, ...(length === undefined ? {} : { length }) });
+    };
+    selection.marks.edges.forEach(([from, to], index) => {
+      const along = new Vector3(to.x - from.x, to.y - from.y, to.z - from.z);
+      const length = along.length();
+      if (!(length > 0)) {
+        return;
+      }
+      // A unit bar along y, turned to lie along the edge; its length and width are set as it is sized.
+      const mesh = CreateCylinder(`part-edge-${index}`, { height: 1, diameter: 1, tessellation: 8 }, this.#scene);
+      mesh.rotationQuaternion = Quaternion.FromUnitVectorsToRef(Vector3.Up(), along.normalize(), new Quaternion());
+      marked(mesh, { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: (from.z + to.z) / 2 }, PART_EDGE_PX, length);
+    });
+    const dot = (name: string, at: Model.Vec3, pixels: number) =>
+      marked(CreateSphere(name, { diameter: 1, segments: 8 }, this.#scene), at, pixels);
+    selection.marks.corners.forEach((at, index) => dot(`part-corner-${index}`, at, PART_CORNER_PX));
+    selection.marks.points.forEach((at, index) => dot(`part-point-${index}`, at, PART_POINT_PX));
+    this.#sizeParts();
+  }
+
+  /** Keeps each bar and dot its width on screen, however far it is; a tenth of a unit before the camera is posed. */
+  #sizeParts(): void {
+    for (const { mesh, at, pixels, length } of this.#partMeshes) {
+      const scale = this.#pixelsAt(at);
+      const width = scale > 0 ? pixels / scale : 0.1;
+      mesh.scaling.set(width, length ?? width, width);
     }
   }
 

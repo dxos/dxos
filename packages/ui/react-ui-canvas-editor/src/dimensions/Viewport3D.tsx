@@ -30,13 +30,13 @@ export const Viewport3D = ({
   snap,
   axes,
   theme,
-  face,
+  parts,
   camera,
   onSelect,
   onIntent,
   onEdit,
   onContextMenu,
-  onFaceChange,
+  onPartsChange,
   onCameraChange,
   onResize,
   children,
@@ -69,7 +69,7 @@ export const Viewport3D = ({
       grid={grid}
       snap={snap}
       axes={axes}
-      face={face}
+      parts={parts}
       camera={camera}
       onSelect={onSelect}
       onIntent={onIntent}
@@ -77,7 +77,7 @@ export const Viewport3D = ({
         onEdit(drillPath(path, document.scenes.find((record) => record.id === scene)?.layout ?? layout, layout))
       }
       onContextMenu={onContextMenu}
-      onFaceChange={onFaceChange}
+      onPartsChange={onPartsChange}
       onCameraChange={onCameraChange}
       onResize={onResize}
     >

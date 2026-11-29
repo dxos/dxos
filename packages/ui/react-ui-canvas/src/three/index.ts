@@ -9,6 +9,7 @@ export * from './grid.ts';
 export * from './io/index.ts';
 export * from './labels.tsx';
 export * from './manifold.ts';
+export * from './parts.ts';
 export * from './plane.ts';
 export * from './regions.ts';
 export * from './render-list.ts';

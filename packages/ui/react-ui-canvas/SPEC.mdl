@@ -70,7 +70,7 @@ type DimensionConfig
     display: DisplayOptions
     propertyForm: Component<PropertyFormProps>    # `createPropertyForm` builds one from a schema
     propertyFormSelection?: boolean   # the form edits a whole selection, not one element
-    propertyInfo?: (state: { face? }) => node     # a line over the form (3D: the selected face)
+    propertyInfo?: (state: { parts? }) => node    # a line over the form (3D: the selected face, or a count of parts)
     sections?: SectionDef[]           # the dimension's own inspector sections, after the shared ones
     animatable?: AnimatableFields     # the element fields the Timeline keys; `placementFields` when unset
     commands?: ExtraCommandDef[]      # commands only this dimension offers
@@ -108,7 +108,7 @@ type ViewportProps
     grid, snap: boolean
     axes?, guides?: boolean
     theme: string                     # the look: a default style catalog
-    face?: FaceSelection
+    parts?: PartSelection             # 3D only: the element opened to its parts, and those selected
     camera?: C                        # this viewer's camera
     onSelect: (ids) => void
     onToolChange?: (tool) => void     # the viewport changed the tool (a create tool giving way to select)
@@ -119,7 +119,7 @@ type ViewportProps
     path?: string[]                   # the drill path to the open layout from the scene's own; empty at the scene's own
     onEdit: (path) => void            # open a level of the drill path: deeper to drill in, shorter to drill out
     onContextMenu: (at, kind: 'element' | 'canvas') => void
-    onFaceChange?, onCameraChange?, onResize?
+    onPartsChange?, onCameraChange?, onResize?
     children?: node                   # the floating panels, drawn over the scene
 ```
 
@@ -175,7 +175,7 @@ type EditorStore
     selection: string[]               # element ids of the open layout, links included
     tool: ActiveTool                  # { id, object? }: `place` carries the model object it places
     editing: string[]                 # the drill path from the scene's own layout; empty at the scene's own
-    face?: FaceSelection              # 3D only: an element and the normal of the side picked
+    parts?: PartSelection             # 3D only: the opened element and its selected faces, edges and points
     preview?: EditorPreview           # an in-flight gesture's intent, drawn and not written
     menu?: MenuAnchor                 # where the context menu opened, over an element or empty space
     notice?: string                   # the last command's message (a refused paste, a failed import)
@@ -1076,6 +1076,15 @@ decision D-60: The editor's root drops from the selection every element the open
   for: user:richburdon
   affects: [F-12.8, SceneEditor.Root]
   why: The user asked for the fix (2026-11-28): after an undo the selection still named the removed solid, so the next extrusion, which takes the same id, was drawn selected while it was dragged, and Delete stayed enabled on nothing. The 2D engine cleared such an id only on its own undo, not on the host's or a peer's.
+```
+
+```mdl
+decision D-61: The viewport contract's `face` and `onFaceChange`, and the store's selected face, become `parts` and `onPartsChange` and the store's `parts`: a `PartSelection`, the element a dimension has opened to its parts and the `Part`s of it that are selected (a face, an edge or a point). `propertyInfo` is given it in place of the face. Only 3D sets it; selecting anything but the opened element clears it, as it cleared the face. Changes what [D-26] and [D-42] name.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-10.3, F-12.1]
+  why: The 3D editor now selects edges and points as well as faces, and several at once, which one face could not hold; one name for all of them keeps the contract a single optional field.
 ```
 
 ---

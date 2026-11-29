@@ -6,9 +6,10 @@ import React, { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo
 
 import {
   DETENT_PX,
-  type FaceSelection,
   Marquee,
   type MarqueeMode,
+  type Part,
+  type PartSelection,
   boundsFromPoints,
   isHandDrag,
   keyAction,
@@ -24,6 +25,7 @@ import {
   type GizmoMode,
   GROUND_PLANE,
   type MeshData,
+  type MeshParts,
   type PickResult,
   type RenderItem,
   SceneLabels,
@@ -34,6 +36,7 @@ import {
   axisPoint,
   facePoints,
   flushWith,
+  meshParts,
   onScene,
   planeAxes,
   planePoint,
@@ -71,11 +74,24 @@ import {
   placedOnBase,
   sizesInOneStep,
 } from './create.ts';
-import { cutsRegion, faceAxis, faceDepth, faceNormal, lineStop, pickFace, regionFor } from './face.ts';
+import { cutsRegion, faceAxis, faceDepth, faceNormal, lineStop, offeredFaces, pickFace, regionFor } from './face.ts';
 import { frameTransform, scaleToLocal, toLocal } from './frame.ts';
 import { axisOf, extrudeIntent, gizmoIntent, screenLength } from './gizmo.ts';
 import { marqueeHits } from './marquee.ts';
 import { nearestOnScreen, planeMove } from './move.ts';
+import {
+  type ElementFace,
+  type OfferedFace,
+  type OfferedPart,
+  facePart,
+  offeredParts,
+  openedTo,
+  partAt,
+  partKey,
+  selectedFace,
+  sweptParts,
+  toggleParts,
+} from './parts.ts';
 import { targetOf } from './target.ts';
 import {
   type Tool3D,
@@ -133,9 +149,12 @@ export type Scene3DEditorProps = Util.ThemedClassName<{
   onEdit: (layout: string) => void;
   /** The orbit camera, each time it moves. */
   onCameraChange?: (camera: Scene.Camera3D) => void;
-  /** The selected face, set by a double-click on a plain element; Extrude acts on it. */
-  face?: FaceSelection;
-  onFaceChange?: (face: FaceSelection | undefined) => void;
+  /**
+   * The element opened to its parts by a double-click, and the faces, edges and points of it that are selected; Extrude
+   * acts on the face when one face alone is.
+   */
+  parts?: PartSelection;
+  onPartsChange?: (parts: PartSelection | undefined) => void;
   /** A right-click, where it was and on what; an unselected element is selected first. */
   onContextMenu?: (at: { x: number; y: number }, kind: 'element' | 'canvas') => void;
 }>;
@@ -182,8 +201,10 @@ const isGizmoMode = (tool: Tool3D): tool is GizmoMode => tool === 'move' || tool
  * pointer meets the ground. The line tool draws a line across a face between two points of its boundary, which splits
  * the face in two; the extrude tool pulls or pushes the face under the pointer, which is the flat patch of the element's
  * surface there: a whole side, a part a line cut off, or a face a cut left. A double-click on a composite edits its
- * parts, with the rest of the scene faded. Escape
- * backs out of the innermost of a drag, a selected face, the selection and the composite. The middle button orbits (Shift pans) while a tool owns the left; the right button opens the menu.
+ * parts, with the rest of the scene faded; one on a plain element opens it, and then Select picks its faces, edges and
+ * points: a click the one under it, a drag those wholly inside the box. Escape backs out of the innermost of a drag, an
+ * opened element, the selection and the composite. The middle button orbits (Shift pans) while a tool owns the left; the
+ * right button opens the menu.
  */
 export const Scene3DEditor = ({
   classNames,
@@ -207,9 +228,11 @@ export const Scene3DEditor = ({
   onEdit,
   onCameraChange,
   onContextMenu,
-  face,
-  onFaceChange,
+  parts,
+  onPartsChange,
 }: Scene3DEditorProps) => {
+  // The one selected face, which Extrude drags wherever its drag starts.
+  const face = useMemo(() => selectedFace(parts), [parts]);
   const tool = editableTool(toolProp, readonly);
   // Locked, every edit stops here, whichever gesture or key would have made it.
   const onIntent = useCallback(
@@ -356,14 +379,14 @@ export const Scene3DEditor = ({
       }
       // A face that is not a whole side is named by its outline, in the element's own coordinates so it moves with it.
       const region = picked.plain ? undefined : picked.ring.flatMap((point) => renderer?.toOwn(key, point) ?? []);
-      const face: FaceSelection = { element, normal, ...(region ? { region } : {}) };
+      const face: ElementFace = { element, normal, ...(region ? { region } : {}) };
       return { key, face, ring: picked.ring, regions: picked.regions };
     },
     [keys, meshOf, chordsOf, renderer],
   );
   /** A face's outline in the world, where it is not a whole side of its element's bounds. */
   const ringOf = useCallback(
-    (face: FaceSelection | undefined) => {
+    (face: ElementFace | undefined) => {
       const key = face === undefined ? undefined : keys.get(face.element)?.key;
       const ring =
         key === undefined ? [] : (face?.region ?? []).flatMap((point) => renderer?.toWorld(key, point) ?? []);
@@ -373,7 +396,7 @@ export const Scene3DEditor = ({
   );
   /** The middle of a face in the world: of its outline, or of that side of its element's bounds. */
   const centerOf = useCallback(
-    (face: FaceSelection) => {
+    (face: ElementFace) => {
       const key = keys.get(face.element)?.key;
       const ring = ringOf(face);
       return ring
@@ -440,10 +463,59 @@ export const Scene3DEditor = ({
     renderer?.select(drawnSelection.map((id) => keys.get(id)?.key ?? (prefix ? `${prefix}/${id}` : id)));
   }, [renderer, drawnSelection, keys, prefix, shown]);
 
+  const toScreen = useCallback((point: Scene.Vec3) => project(view, size, point), [view, size]);
+  // The element opened to its parts, and the item it is drawn as.
+  const opened = parts?.element;
+  const openKey = opened === undefined ? undefined : keys.get(opened)?.key;
+  // An item's flat faces, edges and points in the world, read once for a drawn list, as its triangles are.
+  const shapes = useMemo(() => new Map<string, { shape: MeshParts; faces: OfferedFace[] } | undefined>(), [meshes]);
+  /** The parts the opened element offers as the camera shows it: none while nothing is opened. */
+  const offer = useCallback((): OfferedPart[] => {
+    if (opened === undefined || openKey === undefined) {
+      return [];
+    }
+    if (!shapes.has(openKey)) {
+      const mesh = meshOf(openKey);
+      const shape = mesh && meshParts(mesh);
+      shapes.set(openKey, mesh && shape && { shape, faces: offeredFaces(mesh, shape, chordsOf(opened, openKey)) });
+    }
+    const found = shapes.get(openKey);
+    return found ? offeredParts({ ...found, toScreen, toOwn: (point) => renderer?.toOwn(openKey, point) }) : [];
+  }, [opened, openKey, shapes, meshOf, chordsOf, toScreen, renderer]);
+
   useLayoutEffect(() => {
-    const key = face === undefined ? undefined : keys.get(face.element)?.key;
-    renderer?.selectFace(key, face?.normal, ringOf(face));
-  }, [renderer, face, keys, ringOf, shown]);
+    if (!renderer) {
+      return;
+    }
+    if (!parts || openKey === undefined) {
+      renderer.selectParts(undefined);
+      return;
+    }
+    const world = (point: Scene.Vec3) => renderer.toWorld(openKey, point);
+    const offered = offer();
+    // A whole side carries no outline, and is drawn by the one it is offered with: a side a cut shortened stops short
+    // of the bounds.
+    const outlines = new Map(
+      offered.flatMap(({ part, corners }) => (part.part === 'face' ? [[partKey(part), corners] as const] : [])),
+    );
+    renderer.selectParts(openKey, {
+      faces: parts.parts.flatMap((part) => {
+        if (part.part !== 'face') {
+          return [];
+        }
+        const ring = ringOf({ element: parts.element, ...part }) ?? outlines.get(partKey(part));
+        return [{ normal: part.normal, ...(ring ? { ring } : {}) }];
+      }),
+      edges: parts.parts.flatMap((part) => {
+        const [from, to] = part.part === 'edge' ? part.ends.map(world) : [];
+        const ends: readonly [Scene.Vec3, Scene.Vec3] | undefined = from && to ? [from, to] : undefined;
+        return ends ? [ends] : [];
+      }),
+      points: parts.parts.flatMap((part) => (part.part === 'point' ? (world(part.at) ?? []) : [])),
+      // The corners that face the camera are marked, so there is something to aim a click or a sweep at.
+      corners: offered.flatMap(({ part, corners, front }) => (part.part === 'point' && front ? corners : [])),
+    });
+  }, [renderer, parts, openKey, ringOf, offer, shown]);
 
   // The gizmo sits on the first selected element and a drag carries the rest along; its end becomes one intent per
   // element, in the edited layout's coordinates.
@@ -497,7 +569,7 @@ export const Scene3DEditor = ({
   useEffect(() => setLinkFrom(undefined), [tool, editing]);
   // The face a drag with the extrude tool would pull, outlined, with the cursor marking it; a drag keeps the one it
   // started with.
-  const [hoveredFace, setHoveredFace] = useState<FaceSelection>();
+  const [hoveredFace, setHoveredFace] = useState<ElementFace>();
   useEffect(() => setHoveredFace(undefined), [tool, editing]);
   const hoveredKey = hoveredFace === undefined ? undefined : keys.get(hoveredFace.element)?.key;
   useEffect(() => {
@@ -546,8 +618,18 @@ export const Scene3DEditor = ({
     (point: { x: number; y: number }, shift: boolean, free = false) => {
       const { hit, element, frame } = elementAt(point);
       frame !== undefined && setFrameHint(frame);
-      if (face && element !== face.element) {
-        onFaceChange?.(undefined);
+      // In an opened element, Select picks the part under the pointer: a corner near it, else an edge, else the face.
+      if (parts && tool === 'select') {
+        const under = element === parts.element ? faceAt(element, hit)?.face : undefined;
+        const picked = partAt(offer(), point, toScreen) ?? (under && facePart(under));
+        if (picked) {
+          onPartsChange?.({ element: parts.element, parts: shift ? toggleParts(parts.parts, picked) : [picked] });
+          return;
+        }
+      }
+      // A click anywhere else closes it.
+      if (parts && element !== parts.element) {
+        onPartsChange?.(undefined);
       }
       if (clickCreates(tool, element) && typeof tool === 'object') {
         // A layout that is not drawn has nowhere to put an element; an object may not be placed inside its own parts.
@@ -612,8 +694,11 @@ export const Scene3DEditor = ({
       onIntent,
       onSelect,
       snap,
-      face,
-      onFaceChange,
+      parts,
+      onPartsChange,
+      faceAt,
+      offer,
+      toScreen,
     ],
   );
 
@@ -628,20 +713,21 @@ export const Scene3DEditor = ({
       );
       if (target && 'leave' in target) {
         onSelect([]);
-        onFaceChange?.(undefined);
+        onPartsChange?.(undefined);
         scene && onEdit(scene.layout);
       } else if (target && 'drill' in target) {
         onSelect([]);
-        onFaceChange?.(undefined);
+        onPartsChange?.(undefined);
         hit?.item && setFrameHint(hit.item);
         onEdit(target.drill);
       } else if (target) {
         onSelect([target.face.element]);
-        // The face under the pointer as it is drawn, which a side of the bounds stands in for where it is not flat.
-        onFaceChange?.(faceAt(target.face.element, hit)?.face ?? target.face);
+        // Opened with the face under the pointer as it is drawn, which a side of the bounds stands in for where it is
+        // not flat.
+        onPartsChange?.(openedTo(faceAt(target.face.element, hit)?.face ?? target.face));
       }
     },
-    [elementAt, faceAt, resolved, drilled, scene, onEdit, onSelect, onFaceChange],
+    [elementAt, faceAt, resolved, drilled, scene, onEdit, onSelect, onPartsChange],
   );
 
   // A face drag with the extrude tool: where it started, and the face it started on.
@@ -739,11 +825,11 @@ export const Scene3DEditor = ({
         return false;
       }
       onIntent(editing, intent);
-      onFaceChange?.(undefined);
+      onPartsChange?.(undefined);
       onSelect([intent.id]);
       return true;
     },
-    [extrusionAt, renderer, editing, onIntent, onSelect, onFaceChange],
+    [extrusionAt, renderer, editing, onIntent, onSelect, onPartsChange],
   );
 
   // A line being drawn across a face with the line tool: the face, the regions it is split into and where the line
@@ -764,7 +850,6 @@ export const Scene3DEditor = ({
     renderer?.snapPoint(undefined);
   }, [renderer]);
   useEffect(() => endLine(), [tool, editing, endLine]);
-  const toScreen = (point: Scene.Vec3) => project(view, size, point);
   /** Where a line would start with the pointer at `screen`: a point of the boundary of the face under it. */
   const lineStart = (screen: { x: number; y: number }) => {
     const { hit, element } = elementAt(screen);
@@ -821,9 +906,15 @@ export const Scene3DEditor = ({
   };
 
   const press = useRef<{ x: number; y: number }>(undefined);
-  // A press on empty space with Select: where it was and how its hits change the selection. Past the click slop it is
-  // `sweeping` a marquee, whose box on screen is `band`.
-  const marquee = useRef<{ from: { x: number; y: number }; mode: MarqueeMode; sweeping: boolean }>(undefined);
+  // A press with Select on empty space, or anywhere while an element is opened: where it was, how its hits change the
+  // selection, and whether they are the opened element's parts or whole elements. Past the click slop it is `sweeping`
+  // a marquee, whose box on screen is `band`.
+  const marquee = useRef<{
+    from: { x: number; y: number };
+    mode: MarqueeMode;
+    sweeping: boolean;
+    level: 'elements' | 'parts';
+  }>(undefined);
   const [band, setBand] = useState<Bounds>();
   const endMarquee = useCallback(() => {
     marquee.current = undefined;
@@ -1016,6 +1107,8 @@ export const Scene3DEditor = ({
       )}
       data-testid='scene.3d.editor'
       data-selection={selection.join(' ')}
+      data-opened={parts?.element ?? ''}
+      data-parts={(parts?.parts ?? []).map(partKey).join(' ')}
       data-editing={editing}
       onPointerDown={(event) => {
         if (!onScene(event.nativeEvent)) {
@@ -1059,9 +1152,15 @@ export const Scene3DEditor = ({
           }
         }
         // With Select, a press on empty space may sweep a marquee; within a click's slop it is still a click, which clears.
+        // In an opened element the sweep picks its parts, and starts anywhere: a part in the middle of the body has no
+        // empty space beside it.
+        const level = openKey === undefined ? 'elements' : 'parts';
         marquee.current =
-          dragSelects(tool) && event.button === 0 && !isHandDrag(event) && elementAt(local(event)).element === undefined
-            ? { from: local(event), mode: marqueeMode(event), sweeping: false }
+          dragSelects(tool) &&
+          event.button === 0 &&
+          !isHandDrag(event) &&
+          (level === 'parts' || elementAt(local(event)).element === undefined)
+            ? { from: local(event), mode: marqueeMode(event), sweeping: false, level }
             : undefined;
         // With Move, a press on a body (not on the gizmo, which takes its own press) slides it on its plane; within a
         // click's slop it is still a click, which selects.
@@ -1237,11 +1336,21 @@ export const Scene3DEditor = ({
         const sweep = marquee.current;
         if (sweep) {
           endMarquee();
-          // A sweep is not a click: the bodies under it become, join or leave the selection.
+          // A sweep is not a click: what is under it becomes, joins or leaves the selection.
           if (sweep.sweeping) {
             press.current = undefined;
-            const next = marqueeSelection(selection, sweptBy(boundsFromPoints(sweep.from, local(event))), sweep.mode);
-            face && !next.includes(face.element) && onFaceChange?.(undefined);
+            const box = boundsFromPoints(sweep.from, local(event));
+            if (sweep.level === 'parts' && parts) {
+              // The element stays open whatever the sweep finds, so a miss does not throw the user out of it.
+              const hits: Part[] = sweptParts(offer(), box, toScreen);
+              onPartsChange?.({
+                element: parts.element,
+                parts: marqueeSelection(parts.parts, hits, sweep.mode, partKey),
+              });
+              return;
+            }
+            const next = marqueeSelection(selection, sweptBy(box), sweep.mode);
+            parts && !next.includes(parts.element) && onPartsChange?.(undefined);
             onSelect(next);
             return;
           }
@@ -1348,7 +1457,7 @@ export const Scene3DEditor = ({
         if (event.key === 'Escape' && renderer?.dragging) {
           return;
         }
-        // Escape backs out of whatever is innermost, as in 2D: a gesture, then a selected face, the selection, the composite.
+        // Escape backs out of whatever is innermost, as in 2D: a gesture, then an opened element, the selection, the composite.
         if (event.key === 'Escape' && sizing.current) {
           cancelSizing();
         } else if (event.key === 'Escape' && marquee.current?.sweeping) {
@@ -1369,8 +1478,8 @@ export const Scene3DEditor = ({
           setPulling(undefined);
           setExtrusion(undefined);
           renderer?.snapFaces([]);
-        } else if (event.key === 'Escape' && face) {
-          onFaceChange?.(undefined);
+        } else if (event.key === 'Escape' && parts) {
+          onPartsChange?.(undefined);
         } else if (event.key === 'Escape' && selection.length > 0) {
           onSelect([]);
         } else if (event.key === 'Escape' && drilled && scene) {

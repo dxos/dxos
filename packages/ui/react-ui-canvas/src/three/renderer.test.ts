@@ -366,18 +366,56 @@ describe('SceneRenderer3D.pick', () => {
 
   test("a selected face is drawn over that side of the item's bounds in the selection colour, and cleared", () => {
     const view = renderer(doc([{ id: 'a', kind: 'cube', center: { x: 1, y: 2, z: 3 }, scale: { x: 2, y: 4, z: 6 } }]));
-    view.selectFace('a', { x: 1, y: 0, z: 0 });
+    view.selectParts('a', { faces: [{ normal: { x: 1, y: 0, z: 0 } }] });
     expect(view.face?.key).toBe('a');
     expect(view.face?.center.x).toBeCloseTo(2);
     expect(view.face?.center.y).toBeCloseTo(2);
     expect(view.face?.center.z).toBeCloseTo(3);
     expect(view.face?.color).toBe('#ff8800');
-    view.selectFace(undefined);
+    view.selectParts(undefined);
     expect(view.face).toBeUndefined();
-    view.selectFace('a', { x: 0, y: -1, z: 0 });
+    view.selectParts('a', { faces: [{ normal: { x: 0, y: -1, z: 0 } }] });
     expect(view.face?.center.y).toBeCloseTo(0);
     view.dispose();
     expect(view.face).toBeUndefined();
+  });
+
+  test("an opened item's selected faces, edges and points and its corners are marked, at a fixed size on screen", () => {
+    const view = renderer(doc([{ id: 'a', kind: 'cube', center: { x: 0, y: 0, z: 0 }, scale: { x: 2, y: 2, z: 2 } }]));
+    const corner = { x: 1, y: 1, z: 1 };
+    const next = { x: -1, y: 1, z: 1 };
+    view.selectParts('a', {
+      faces: [{ normal: { x: 1, y: 0, z: 0 } }, { normal: { x: 0, y: 1, z: 0 } }],
+      edges: [[corner, next]],
+      points: [corner],
+      corners: [corner, next],
+    });
+    // The first face is the one the single-face reading reports.
+    expect(view.face?.normal).toEqual({ x: 1, y: 0, z: 0 });
+    expect(view.parts?.faces).toBe(2);
+    expect(view.parts?.edges).toEqual([[corner, next]]);
+    expect(view.parts?.points).toEqual([corner]);
+    expect(view.parts?.corners).toEqual([corner, next]);
+    expect(view.parts?.color).toBe('#ff8800');
+    // An edge's bar, then the corners' dots, then the selected point's: each as wide on screen as it is meant to be.
+    const widths = view.parts?.widths.map((width) => Math.round(width));
+    expect(widths).toEqual([4, 7, 7, 11]);
+    // A camera move keeps them that size.
+    view.render(
+      renderList(doc([{ id: 'a', kind: 'cube', center: { x: 0, y: 0, z: 0 }, scale: { x: 2, y: 2, z: 2 } }])),
+      {
+        ...CAMERA,
+        distance: CAMERA.distance * 3,
+      },
+    );
+    expect(view.parts?.widths.map((width) => Math.round(width))).toEqual([4, 7, 7, 11]);
+    // An item that is not drawn has nothing marked, and none clears the marks.
+    view.selectParts('missing', { points: [corner] });
+    expect(view.parts?.widths).toEqual([]);
+    view.selectParts(undefined);
+    expect(view.parts).toBeUndefined();
+    expect(view.face).toBeUndefined();
+    view.dispose();
   });
 
   test("a hovered face is outlined round that side of the item's bounds, a closed loop, and cleared", () => {
@@ -418,7 +456,7 @@ describe('SceneRenderer3D.pick', () => {
       [0, 1, 1],
       [1, 1, 0],
     ]);
-    view.selectFace('a', up, ring);
+    view.selectParts('a', { faces: [{ normal: up, ring }] });
     expect(view.face?.center.x).toBeCloseTo(2 / 3);
     expect(view.face?.center.z).toBeCloseTo(2 / 3);
     expect(view.face?.center.y).toBeCloseTo(1, 2);
@@ -427,7 +465,7 @@ describe('SceneRenderer3D.pick', () => {
     expect(rounded(view.hoveredFace?.outline)).toEqual(outline);
     view.hoverFace('a', up);
     expect(view.hoveredFace?.outline).toHaveLength(5);
-    view.selectFace('a', up);
+    view.selectParts('a', { faces: [{ normal: up }] });
     expect(view.face?.center.x).toBeCloseTo(0);
     view.dispose();
   });

@@ -7,7 +7,7 @@ import type * as Registry from 'effect/reactivity/AtomRegistry';
 
 import { type Timeline } from '@dxos/animation';
 import { createContext } from '@dxos/react-hooks';
-import { type ActiveTool, type BackgroundGrid, type FaceSelection, type ViewPlace } from '@dxos/react-ui-canvas';
+import { type ActiveTool, type BackgroundGrid, type PartSelection, type ViewPlace } from '@dxos/react-ui-canvas';
 import { type Layer, type LayoutIntent, type ModelIntent, type Scene } from '@dxos/scene';
 
 import { type SceneChoice } from '../../components/index.ts';
@@ -116,13 +116,13 @@ export type EditorNavigation = SceneAspect<NavigationAtoms, NavigationCommands>;
 
 export type SelectionAtoms = {
   selection: Atom.Atom<readonly string[]>;
-  /** Dimension-specific: only 3D selects a face. */
-  face: Atom.Atom<FaceSelection | undefined>;
+  /** Dimension-specific: only 3D opens an element to its faces, edges and points. */
+  parts: Atom.Atom<PartSelection | undefined>;
 };
 
 export type SelectionCommands = {
   select: (ids: readonly string[]) => void;
-  setFace: (face: FaceSelection | undefined) => void;
+  setParts: (parts: PartSelection | undefined) => void;
 };
 
 export type EditorSelection = SceneAspect<SelectionAtoms, SelectionCommands>;
