@@ -105,8 +105,10 @@ export const createGraphSource = (graph: GraphModel.Data<SpaceGraphNode, SpaceGr
       add('incoming', edge.target, { key: `in:${key}`, label: key, kind: 'reference', port }, true, edge.source);
     } else if (edge.type === 'relation') {
       const relation: unknown = edge.data?.object;
-      const name = Relation.isRelation(relation) ? shortName(Entity.getTypename(relation)) : 'Relation';
-      const port = `rel:${name}`;
+      const typename = Relation.isRelation(relation) ? Entity.getTypename(relation) : undefined;
+      const name = typename ? shortName(typename) : 'Relation';
+      // Keyed by the full typename so same-named relations from different schemas stay apart.
+      const port = `rel:${typename ?? name}`;
       add('outgoing', edge.source, { key: port, label: name, kind: 'relation', port }, true, edge.target);
       add('incoming', edge.target, { key: `in:${port}`, label: name, kind: 'relation', port }, true, edge.source);
     }

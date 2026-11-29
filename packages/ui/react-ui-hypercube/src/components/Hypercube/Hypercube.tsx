@@ -52,6 +52,7 @@ type HypercubeContextValue = {
   cardMode: HypercubeCardMode;
   fieldMode: HypercubeFieldMode;
   columns: readonly HypercubeColumn[];
+  highlight?: ReadonlySet<string>;
   onSelect: (event: HypercubeSelectEvent) => void;
 };
 
@@ -67,6 +68,8 @@ type HypercubeRootProps = PropsWithChildren<{
   defaultFocus: readonly string[];
   /** Re-centers on these ids whenever they change (e.g. an object picked from a search). */
   focus?: readonly string[];
+  /** Objects matching the current search; cards for the rest are greyed out. Unset when nothing is being searched. */
+  highlight?: ReadonlySet<string>;
   mode?: HypercubeViewMode;
   /** How cards in the focus column render; side columns are always compact. */
   cardMode?: HypercubeCardMode;
@@ -82,6 +85,7 @@ const HypercubeRoot = ({
   source,
   defaultFocus,
   focus,
+  highlight,
   mode = 'center',
   cardMode = 'compact',
   fieldMode = 'all',
@@ -138,6 +142,7 @@ const HypercubeRoot = ({
       cardMode={cardMode}
       fieldMode={fieldMode}
       columns={columns}
+      highlight={highlight}
       onSelect={handleSelect}
     >
       {children}
@@ -282,7 +287,7 @@ const HypercubeItemView = ({
   item: HypercubeItem;
   refFor: RefFor;
 }) => {
-  const { source, cardMode, fieldMode, columns, onSelect } = useHypercubeContext('Hypercube.Item');
+  const { source, cardMode, fieldMode, columns, highlight, onSelect } = useHypercubeContext('Hypercube.Item');
 
   if (item.type === 'list') {
     const nodes = item.group.nodes.flatMap((id) => source.getNode(id) ?? []);
@@ -292,6 +297,7 @@ const HypercubeItemView = ({
         group={item.group}
         nodes={nodes}
         selected={column.selected}
+        highlight={highlight}
         onSelect={(nodeId, { additive }) => onSelect({ columnKey: column.key, nodeId, additive })}
         headerRef={refFor(portElementId(column.key, owner, IN_PORT), portElementId(column.key, owner, OUT_PORT))}
         rowRef={(nodeId) =>
@@ -318,6 +324,7 @@ const HypercubeItemView = ({
       fields={fields}
       relations={relations}
       selected={column.selected.includes(node.id)}
+      dimmed={highlight !== undefined && !highlight.has(node.id)}
       portRef={(ports) => refFor(...ports.map((port) => portElementId(column.key, node.id, port)))}
       onSelect={({ additive }) => onSelect({ columnKey: column.key, nodeId: node.id, additive })}
       onSelectField={(field) => {

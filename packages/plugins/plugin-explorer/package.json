@@ -132,6 +132,7 @@
     "@dxos/react-hooks": "workspace:*",
     "@dxos/react-ui-graph": "workspace:*",
     "@dxos/react-ui-hypercube": "workspace:*",
+    "@dxos/react-ui-list": "workspace:*",
     "@dxos/react-ui-query": "workspace:*",
     "@dxos/scene": "workspace:*",
     "@dxos/schema": "workspace:*",

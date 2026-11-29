@@ -5,10 +5,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { type Filter, Obj } from '@dxos/echo';
+import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { type TreeNode } from '@dxos/react-ui-graph';
-import { QueryEditor, type QueryEditorProps, useQueryBuilder } from '@dxos/react-ui-query';
+import { useQueryBuilder } from '@dxos/react-ui-query';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
@@ -18,7 +18,7 @@ import '@dxos/react-ui-graph/styles/graph.css';
 
 import {
   type ExplorerArticleVariant,
-  GraphSearch,
+  GraphQuery,
   HypercubeView,
   VARIANTS,
   Visualization,
@@ -43,17 +43,11 @@ export type ExplorerArticleProps = AppSurface.ObjectArticleProps<Graph.Graph>;
 export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps) => {
   const { t } = Hooks.useTranslation(ExplorerNamespace.key);
   const [graph] = useObject(subject);
-  // The graph opens on its saved query until the toolbar's query is edited.
+  // The saved query decides which objects are in the graph; a typed query only greys out the rest.
   const saved = useQueryBuilder(graph?.query.raw);
-  const [edited, setEdited] = useState<{ filter?: Filter.Any }>();
-
   const db = graph && Obj.getDatabase(graph);
-  const model = useGraphModel(db, edited ? edited.filter : saved);
-
-  const handleFilterChange = useCallback<NonNullable<QueryEditorProps['onFilterChange']>>(
-    ({ filter }) => setEdited({ filter }),
-    [],
-  );
+  const model = useGraphModel(db, saved);
+  const [matches, setMatches] = useState<ReadonlySet<string>>();
 
   const [selected, setSelected] = useState<ExplorerArticleView>(isView(variant) ? variant : 'force');
   useEffect(() => {
@@ -120,16 +114,22 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
       {showToolbar && (
         <Panel.Header>
           <Toolbar.Root>
-            <QueryEditor db={db} value={graph?.query.raw} onFilterChange={handleFilterChange} />
-            <GraphSearch
-              classNames='w-48 shrink-0'
+            <GraphQuery
+              db={db}
               model={model}
-              placeholder={t('search.placeholder')}
+              value={graph?.query.raw}
+              onMatchesChange={setMatches}
               onSelect={handleSearchSelect}
             />
             <Toolbar.ToggleGroup type='single' value={selected} onValueChange={handleVariantChange}>
               {VIEWS.map(({ value, icon, label }) => (
-                <ToggleGroup.Item key={value} value={value} icon={icon} iconOnly label={label} />
+                <ToggleGroup.Item
+                  key={value}
+                  value={value}
+                  icon={icon}
+                  iconOnly
+                  label={t(`view.${value}.label`, { defaultValue: label })}
+                />
               ))}
             </Toolbar.ToggleGroup>
           </Toolbar.Root>
@@ -137,7 +137,13 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
       )}
       {selected === 'hypercube' ? (
         <Panel.Body>
-          <HypercubeView classNames='dx-base-surface h-full' model={model} focus={focus} onFocusChange={setFocus} />
+          <HypercubeView
+            classNames='dx-base-surface h-full'
+            model={model}
+            focus={focus}
+            highlight={matches}
+            onFocusChange={setFocus}
+          />
         </Panel.Body>
       ) : (
         <Panel.Body asChild>
@@ -145,6 +151,7 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
             classNames='dx-base-surface'
             variant={selected}
             model={model}
+            highlight={matches}
             onSurfaceClick={handleDismiss}
           >
             <Visualization.Graph onNodeHover={handleHover} />

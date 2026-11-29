@@ -30,6 +30,8 @@ export type NodeCardProps = ThemedClassName<{
   /** Relation ports; a full card puts them on its header. */
   relations?: readonly string[];
   selected?: boolean;
+  /** Greyed out because it does not match the current search. */
+  dimmed?: boolean;
   portRef?: PortRef;
   onSelect?: (event: { additive: boolean }) => void;
   /** Called when a reference field is clicked, to select what it points at. */
@@ -40,6 +42,12 @@ export const DEFAULT_NODE_ICON = 'ph--cube--regular';
 
 /** Hovering a card draws its border in the links' highlight colour and keeps its surface. */
 export const HOVER_BORDER = 'hover:[background:var(--surface-bg)] hover:border-accent-text';
+
+/** Greys out an object that does not match the current search, keeping it in place. */
+export const DIMMED = 'opacity-40';
+
+/** Fades between dimmed and normal as the search changes. */
+export const DIM_TRANSITION = 'transition-opacity duration-200 motion-reduce:transition-none';
 
 /** A field's label as a static form row draws it; the smallest size keeps a card's fields dense. */
 const FieldLabel = ({ label }: { label: string }) => (
@@ -108,6 +116,7 @@ export const NodeCard = forwardRef<HTMLDivElement, NodeCardProps>(
       fields = [],
       relations = [],
       selected,
+      dimmed,
       portRef,
       onSelect,
       onSelectField,
@@ -124,7 +133,7 @@ export const NodeCard = forwardRef<HTMLDivElement, NodeCardProps>(
     return (
       <Card.Root
         {...props}
-        classNames={[HOVER_BORDER, classNames]}
+        classNames={[HOVER_BORDER, DIM_TRANSITION, dimmed && DIMMED, classNames]}
         grid
         selected={selected}
         onClick={onSelect ? handleClick : undefined}

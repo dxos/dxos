@@ -13,7 +13,7 @@ import { type ThemedClassName } from '@dxos/ui-types';
 import { translationKey } from '#translations';
 
 import { type HypercubeEdgeGroup, type HypercubeNode } from '../../model/index.ts';
-import { DEFAULT_NODE_ICON, HOVER_BORDER } from './NodeCard.tsx';
+import { DEFAULT_NODE_ICON, DIM_TRANSITION, DIMMED, HOVER_BORDER } from './NodeCard.tsx';
 
 export type ListCardProps = ThemedClassName<{
   group: HypercubeEdgeGroup;
@@ -21,6 +21,8 @@ export type ListCardProps = ThemedClassName<{
   nodes: readonly HypercubeNode[];
   /** Rows chosen in this column. */
   selected?: readonly string[];
+  /** Objects matching the current search; the rest are greyed out. Unset when nothing is being searched. */
+  highlight?: ReadonlySet<string>;
   onSelect?: (nodeId: string, event: { additive: boolean }) => void;
   /** Receives the header, where the card's own inbound and outbound ports sit. */
   headerRef?: RefCallback<HTMLElement>;
@@ -34,7 +36,7 @@ export type ListCardProps = ThemedClassName<{
  * Rows repeat the type's icon only when the set mixes types.
  */
 export const ListCard = forwardRef<HTMLDivElement, ListCardProps>(
-  ({ classNames, group, nodes, selected, onSelect, headerRef, rowRef, ...props }, forwardedRef) => {
+  ({ classNames, group, nodes, selected, highlight, onSelect, headerRef, rowRef, ...props }, forwardedRef) => {
     const { t } = Hooks.useTranslation(translationKey);
     const [first] = nodes;
     const uniform = first !== undefined && nodes.every((node) => node.typename === first.typename);
@@ -42,7 +44,12 @@ export const ListCard = forwardRef<HTMLDivElement, ListCardProps>(
     return (
       <Card.Root
         {...props}
-        classNames={[HOVER_BORDER, classNames]}
+        classNames={[
+          HOVER_BORDER,
+          DIM_TRANSITION,
+          highlight && !nodes.some((node) => highlight.has(node.id)) && DIMMED,
+          classNames,
+        ]}
         grid
         data-testid='hypercube.list'
         ref={forwardedRef}
@@ -62,6 +69,7 @@ export const ListCard = forwardRef<HTMLDivElement, ListCardProps>(
               key={node.id}
               leading={uniform ? undefined : <Icon.Icon icon={node.icon ?? DEFAULT_NODE_ICON} hue={node.hue} />}
               current={selected?.includes(node.id)}
+              classNames={[DIM_TRANSITION, highlight && !highlight.has(node.id) && DIMMED]}
               onClick={
                 onSelect
                   ? (event: MouseEvent) => onSelect(node.id, { additive: event.shiftKey || event.metaKey })

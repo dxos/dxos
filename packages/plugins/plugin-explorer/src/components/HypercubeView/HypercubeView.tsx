@@ -15,6 +15,8 @@ export type HypercubeViewProps = ThemedClassName<{
   /** The object to center on; the most-linked object in the graph when unset. */
   focus?: string;
   cardMode?: HypercubeCardMode;
+  /** Objects matching the current search; cards for the rest are greyed out. */
+  highlight?: ReadonlySet<string>;
   onFocusChange?: (id: string) => void;
 }>;
 
@@ -32,12 +34,23 @@ const mostLinked = (edges: readonly { source: string; target: string }[]): strin
 };
 
 /** The explorer's graph as columns of linked cards: what points at the focus, the focus, and what it points at. */
-export const HypercubeView = ({ classNames, model, focus, cardMode = 'full', onFocusChange }: HypercubeViewProps) => {
+export const HypercubeView = ({
+  classNames,
+  model,
+  focus,
+  cardMode = 'full',
+  highlight,
+  onFocusChange,
+}: HypercubeViewProps) => {
   const [graph, setGraph] = useState(model.graph);
   useEffect(() => model.subscribe((_, graph) => setGraph(graph), true), [model]);
   const source = useMemo(() => createGraphSource(graph), [graph]);
 
-  const hub = useMemo(() => mostLinked(graph.edges), [graph]);
+  // A graph with no edges still opens on an object rather than an empty canvas.
+  const hub = useMemo(
+    () => mostLinked(graph.edges) ?? graph.nodes.find((node) => source.getNode(node.id))?.id,
+    [graph, source],
+  );
   const focusId = focus && source.getNode(focus) ? focus : hub;
   const focusIds = useMemo(() => (focusId ? [focusId] : []), [focusId]);
 
@@ -47,6 +60,7 @@ export const HypercubeView = ({ classNames, model, focus, cardMode = 'full', onF
       defaultFocus={focusIds}
       focus={focusIds}
       cardMode={cardMode}
+      highlight={highlight}
       onFocusChange={([id]) => id && onFocusChange?.(id)}
     >
       <Hypercube.Viewport classNames={classNames} />
