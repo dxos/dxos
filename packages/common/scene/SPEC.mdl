@@ -305,7 +305,7 @@ feat F-1: One model for 2D and 3D
   req F-1.3: Element ids are never positional, and the id `camera` is reserved for the animator's camera target.
   req F-1.4: A composite object's parts are a nested layout in its own local units; the element that places it carries the transform (centre, scale, rotation, and `fit`: its parts scaled to fit inside its frame, to fill it, or drawn at true size), and parts draw through it with strokes and text scaled too.
   req F-1.5: A group is a composite placed by an instance: its members live in an anonymous composite layout placed with fit `none`, so they keep their places; a layout's arrangement places its unplaced elements and can be re-run, and a pinned element is not moved.
-  req F-1.6: A solid is an operation tree (union, difference, extrude) over operand elements, recomputed when drawn. An extrusion takes the whole of a face, or the region of it that its `profile` bounds. A `score` element is a line across a face of the element it names, which splits the face into regions; it is deleted with that element ([D-129]).
+  req F-1.6: A solid is an operation tree (union, difference, extrude, move) over operand elements, recomputed when drawn. An extrusion takes the whole of a face, or the region of it that its `profile` bounds. A move takes the corners its `vertices` name, where they are in the solid it is built over, and moves them `by` a vector ([D-130]). A `score` element is a line across a face of the element it names, which splits the face into regions; it is deleted with that element ([D-129]).
   req F-1.7: A layout (its elements and its own fields) changes only through `LayoutIntent`s, applied by one pure reducer, and a model only through `ModelIntent`s, which refuse an intent with its problems and leave the document unchanged. A `layout` intent writes a 2D layout's `lattice` and `constraints` in the same batch as the elements they place.
   req F-1.8: An element that places an object with parts is one of four containers, which the object's kind names: `group`, `hull` and `view`, and any other kind is a reusable Object. One reader answers it (`containerOf`); Ungroup takes a group or a hull apart, leaving its members where and as large as it drew them.
 ```
@@ -1383,4 +1383,13 @@ decision D-129: The `extrude` intent takes an optional `profile`, a ring of poin
   for: user:richburdon
   affects: [F-1.6]
   why: A region pushed or pulled is one more operation over a solid, so it needs only the region on the operation that exists; a line kept as an element is stored, printed and undone as every other element is, with no new intent.
+```
+
+```mdl
+decision D-130: A fourth solid operation, `move`, moves corners of the solid it is built over: its `props` are `target`, `vertices` (the corners, one string of `x,y,z` points as a `profile` is) and `by` (a vector, as `face` is). The intent that writes it is `reshape` (`id`, `target`, `vertices`, `by`), a solid intent beside `extrude`, `join` and `subtract`: it hides its target, the solid takes the target's look, and deleting it shows the target again. A reshape of exactly the corners a `move` solid left (its `vertices` after its `by`), where that solid has no place of its own, is not hidden and nothing else is built from it, adds to that solid's `by` instead of adding a solid; `reshapedId` tells which element a reshape writes. 3D only: a 2D layout refuses it, as it does `extrude`. It is the model for moving the points, edges and faces of a solid in the 3D editor.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.6]
+  why: A solid's corners are not stored, so a move of them is one more operation over the solid, written and undone as the others are; `move` is already the intent that moves whole elements, so this one is named for what it does to the shape.
 ```

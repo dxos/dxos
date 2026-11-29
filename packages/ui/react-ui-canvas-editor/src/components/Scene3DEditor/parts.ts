@@ -47,6 +47,96 @@ export const samePart = (first: Part, second: Part): boolean => partKey(first) =
 export const toggleParts = (parts: readonly Part[], part: Part): Part[] =>
   marqueeSelection(parts, [part], 'toggle', partKey);
 
+/** How near two parts' coordinates are when one part was read twice: a move's arithmetic and a mesh's rounding differ by less. */
+const NEAR = 1e-3;
+
+const apart = (first: Scene.Vec3, second: Scene.Vec3): number =>
+  Math.hypot(first.x - second.x, first.y - second.y, first.z - second.z);
+
+/**
+ * Whether two parts are one part within `reach`, where their names may differ in a last digit: a point where it is, an
+ * edge by its ends in either order, and a face by its normal and the corners of its outline, or by its normal alone
+ * where both are whole sides.
+ */
+export const nearPart = (first: Part, second: Part, reach = NEAR): boolean => {
+  if (first.part === 'point' && second.part === 'point') {
+    return apart(first.at, second.at) <= reach;
+  }
+  if (first.part === 'edge' && second.part === 'edge') {
+    const [from, to] = first.ends;
+    return second.ends.some(
+      (end, index) => apart(from, end) <= reach && apart(to, second.ends[index === 0 ? 1 : 0]) <= reach,
+    );
+  }
+  if (first.part === 'face' && second.part === 'face') {
+    // A normal is a unit direction, so it is told apart more coarsely than a place is.
+    if (apart(first.normal, second.normal) > 1e-2) {
+      return false;
+    }
+    if (!first.region || !second.region) {
+      return !first.region && !second.region;
+    }
+    const others = second.region;
+    return (
+      first.region.length === others.length &&
+      first.region.every((corner) => others.some((other) => apart(corner, other) <= reach))
+    );
+  }
+  return false;
+};
+
+/**
+ * The parts of `parts` an element still offers, each as it is offered now: a part the element's solid no longer has,
+ * after an undo or an edit under it, is left out. A whole side stays, since it names a side of the element's bounds,
+ * which every element has.
+ */
+export const keptParts = (parts: readonly Part[], offered: readonly Part[], reach = NEAR): Part[] =>
+  parts.flatMap((part) => {
+    if (part.part === 'face' && !part.region) {
+      return [part];
+    }
+    const found = offered.find((other) => nearPart(part, other, reach));
+    return found ? [found] : [];
+  });
+
+/** Whether two lists name the same parts in the same order. */
+export const sameParts = (first: readonly Part[], second: readonly Part[]): boolean =>
+  first.length === second.length && first.every((part, index) => partKey(part) === partKey(second[index]));
+
+/**
+ * `parts` with every coordinate put through `place`: where they are once their element is drawn anew, or moved. A
+ * face keeps its normal, which a move does not turn; a part with a coordinate `place` has nowhere for is left out.
+ */
+export const placedParts = (parts: readonly Part[], place: (point: Scene.Vec3) => Scene.Vec3 | undefined): Part[] =>
+  parts.flatMap((part): Part[] => {
+    switch (part.part) {
+      case 'point': {
+        const at = place(part.at);
+        return at ? [{ part: 'point', at }] : [];
+      }
+      case 'edge': {
+        const [from, to] = [place(part.ends[0]), place(part.ends[1])];
+        return from && to ? [{ part: 'edge', ends: [from, to] }] : [];
+      }
+      case 'face': {
+        const region = part.region?.flatMap((point) => place(point) ?? []);
+        return region && region.length !== part.region?.length
+          ? []
+          : [{ part: 'face', normal: part.normal, ...(region ? { region } : {}) }];
+      }
+    }
+  });
+
+/** The middle of `points`: where the handle that moves them stands; undefined for none. */
+export const middleOf = (points: readonly Scene.Vec3[]): Scene.Vec3 | undefined =>
+  points.length === 0
+    ? undefined
+    : {
+        x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+        y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
+        z: points.reduce((sum, point) => sum + point.z, 0) / points.length,
+      };
+
 /** A face as a part. */
 export const facePart = ({ normal, region }: ElementFace): Part => ({
   part: 'face',
@@ -138,6 +228,24 @@ export const offeredParts = ({
         : [];
     }),
   ];
+};
+
+/**
+ * The corners of `parts` in the world, each once, as the element offers them: a point's one, an edge's two and a
+ * face's ring. They are what a move of the parts moves; a part the element does not offer has none.
+ */
+export const partCorners = (offered: readonly OfferedPart[], parts: readonly Part[], reach = NEAR): Scene.Vec3[] => {
+  const corners: Scene.Vec3[] = [];
+  for (const part of parts) {
+    const name = partKey(part);
+    const found =
+      offered.find((other) => partKey(other.part) === name) ??
+      offered.find((other) => nearPart(other.part, part, reach));
+    for (const corner of found?.corners ?? []) {
+      corners.some((known) => apart(known, corner) <= reach) || corners.push(corner);
+    }
+  }
+  return corners;
 };
 
 /**

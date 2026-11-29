@@ -308,6 +308,18 @@ export class SceneRenderer3D {
     pull?: { handle: ScaleHandle; distance: number };
   };
   readonly #observed = new WeakSet<object>();
+  /**
+   * The move gizmo standing free of any item, which moves an opened item's selected parts: the node it is on, where
+   * that stood when a drag began and where the pointer alone would have put it since, and who hears of the drag.
+   */
+  #handle?: {
+    node: TransformNode;
+    start: Vector3;
+    free: Vector3;
+    last: Vector3;
+    dragging: boolean;
+    on: { move: (delta: Model.Vec3) => void; end: (delta: Model.Vec3) => void };
+  };
   // Whether a gizmo is on an item; it, or the face arrow, keeps the view drawing every frame so a drag shows.
   #gizmoOn = false;
   // The single-axis arrow on the face an extrusion pulls: a handle the host drags, so Babylon's drag on it is off.
@@ -707,6 +719,7 @@ export class SceneRenderer3D {
     { uniform = false, group = [] }: { uniform?: boolean; group?: string[] } = {},
   ): void {
     const mesh = key === undefined ? undefined : this.#items.get(key)?.surface;
+    this.attachHandle(undefined);
     if (!mesh || !mode) {
       this.#gizmos?.attachToMesh(null);
       this.#gizmoEnd = undefined;
@@ -753,12 +766,83 @@ export class SceneRenderer3D {
         true,
       );
     }
+    this.#observeGizmos(gizmos);
+    this.#gizmoOn = true;
+    this.#updateLoop();
+  }
+
+  /**
+   * Stands a move gizmo at the world point `at`, free of any item (none when `at` is undefined): the handle an opened
+   * item's selected parts are moved by. `on.move` hears how far it has been dragged from where it stood, held near the
+   * grid as an item's move is, each time it moves; `on.end` hears where the drag landed. It takes the place of an
+   * item's gizmo, and a drag under way keeps its place whatever `at` says.
+   */
+  attachHandle(
+    at: Model.Vec3 | undefined,
+    on?: { move: (delta: Model.Vec3) => void; end: (delta: Model.Vec3) => void },
+  ): void {
+    if (!at || !on) {
+      const handle = this.#handle;
+      if (handle) {
+        this.#gizmos?.gizmos.positionGizmo?.attachedNode === handle.node && this.#gizmos.attachToNode(null);
+        handle.node.dispose();
+        this.#handle = undefined;
+        this.#gizmoOn = false;
+        this.#updateLoop();
+      }
+      return;
+    }
+    const layers = this.#utilityLayers();
+    const gizmos = this.#gizmos ?? new GizmoManager(this.#scene, undefined, layers.normal, layers.depth);
+    this.#gizmos = gizmos;
+    gizmos.usePointerToAttachGizmos = false;
+    gizmos.positionGizmoEnabled = true;
+    gizmos.rotationGizmoEnabled = false;
+    gizmos.scaleGizmoEnabled = false;
+    const place = new Vector3(at.x, at.y, at.z);
+    const handle = this.#handle ?? {
+      node: new TransformNode('part-handle', this.#scene),
+      start: place.clone(),
+      free: place.clone(),
+      last: place.clone(),
+      dragging: false,
+      on,
+    };
+    handle.on = on;
+    if (!handle.dragging) {
+      handle.node.position.copyFrom(place);
+      handle.node.computeWorldMatrix(true);
+    }
+    this.#handle = handle;
+    gizmos.gizmos.positionGizmo?.attachedNode === handle.node || gizmos.attachToNode(handle.node);
+    this.#applySnap();
+    this.#gizmoEnd = undefined;
+    this.#group = [];
+    this.#observeGizmos(gizmos);
+    this.#gizmoOn = true;
+    this.#updateLoop();
+  }
+
+  /** Where the parts' handle stands, in the world; undefined when it is not shown. */
+  get handle(): Model.Vec3 | undefined {
+    return this.#handle && vec3(this.#handle.node.position);
+  }
+
+  /** Hears each gizmo's drag once, however often it is put on an item or on the handle. */
+  #observeGizmos(gizmos: GizmoManager): void {
     for (const gizmo of [gizmos.gizmos.positionGizmo, gizmos.gizmos.rotationGizmo, gizmos.gizmos.scaleGizmo]) {
       if (gizmo && !this.#observed.has(gizmo)) {
         this.#observed.add(gizmo);
         gizmo.onDragStartObservable.add(() => {
           this.#dragged = true;
           const attached = gizmo.attachedMesh;
+          const handle = this.#handle;
+          if (handle && gizmo.attachedNode === handle.node) {
+            handle.dragging = true;
+            handle.start = handle.node.position.clone();
+            handle.free = handle.start.clone();
+            handle.last = handle.start.clone();
+          }
           if (attached) {
             attached.computeWorldMatrix(true);
             const position = attached.position.clone();
@@ -786,6 +870,10 @@ export class SceneRenderer3D {
         });
         gizmo.onDragObservable.add(() => {
           const attached = gizmo.attachedMesh;
+          const handle = this.#handle;
+          if (handle?.dragging && gizmo.attachedNode === handle.node) {
+            handle.on.move(this.#moveHandle(false));
+          }
           if (attached && this.#drag) {
             gizmo === gizmos.gizmos.positionGizmo && this.#moveTo(attached, false);
             gizmo === gizmos.gizmos.scaleGizmo && this.#scaleTo(attached);
@@ -794,6 +882,12 @@ export class SceneRenderer3D {
         });
         gizmo.onDragEndObservable.add(() => {
           const attached = gizmo.attachedMesh;
+          const handle = this.#handle;
+          if (handle?.dragging && gizmo.attachedNode === handle.node) {
+            const delta = this.#moveHandle(true);
+            handle.dragging = false;
+            handle.on.end(delta);
+          }
           const group: Record<string, WorldTransform> = {};
           if (attached && this.#drag) {
             gizmo === gizmos.gizmos.positionGizmo ? this.#moveTo(attached, true) : this.#land(attached);
@@ -809,8 +903,6 @@ export class SceneRenderer3D {
         });
       }
     }
-    this.#gizmoOn = true;
-    this.#updateLoop();
   }
 
   /**
@@ -1234,6 +1326,7 @@ export class SceneRenderer3D {
     this.#partMaterial = undefined;
     this.#highlight.dispose();
     this.showFaceArrow(undefined);
+    this.attachHandle(undefined);
     this.#gizmos?.dispose();
     this.#layers?.normal.dispose();
     this.#layers?.depth.dispose();
@@ -1296,6 +1389,38 @@ export class SceneRenderer3D {
     mesh.computeWorldMatrix(true);
     drag.last = target;
     this.snapFaces(flush);
+  }
+
+  /**
+   * Puts the parts' handle where the pointer has taken it and gives how far that is from where its drag began: along
+   * each axis it moved on, held on a whole step of the grid that it passes within `DETENT_PX` of, or landed on the
+   * nearest when `landing`, so corners that stood on the grid stay on it.
+   */
+  #moveHandle(landing: boolean): Model.Vec3 {
+    const handle = this.#handle;
+    if (!handle) {
+      return { x: 0, y: 0, z: 0 };
+    }
+    const { node } = handle;
+    handle.free.addInPlace(node.position.subtract(handle.last));
+    const step = this.gizmoSnap.move;
+    const target = handle.free.clone();
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const travel = handle.free[axis] - handle.start[axis];
+      if (step > 0 && Math.abs(travel) > 1e-6) {
+        const direction = new Vector3(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
+        const pixels = this.#pixelsPerUnit(node.getAbsolutePosition(), direction);
+        const held = snapTo(travel, step);
+        if (landing || (pixels > 0 && Math.abs(held - travel) * pixels <= DETENT_PX)) {
+          target[axis] = handle.start[axis] + held;
+        }
+      }
+    }
+    node.position.copyFrom(target);
+    // The gizmo adds its next step to the world matrix, which would otherwise still hold the unheld position.
+    node.computeWorldMatrix(true);
+    handle.last = target;
+    return vec3(target.subtract(handle.start));
   }
 
   /**

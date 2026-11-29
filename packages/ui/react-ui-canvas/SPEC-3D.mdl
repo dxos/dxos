@@ -117,9 +117,10 @@ feat F-2: Selection, gizmos and faces
     sweep picks its parts instead ([F-2.9]) ([D-36], [D-37], [D-38], [D-39]).
   req F-2.9: An opened element ([F-2.4]) gives its faces, edges and points to Select; one element is opened at a
     time, and it stays the selection while it is. Its parts are read from the triangles it is drawn with and are not
-    stored: a face is a flat patch that meets every neighbour at a crease of 20 degrees or more ([F-4.5]), an edge is
-    where two such faces meet, and a point is where an edge ends, so a sphere offers none and a cylinder its two ends
-    alone. A click picks the part under it: a point within 8 pixels, else an edge within 6, else the face; Shift
+    stored: a face is a flat patch ([F-4.5]) unless it turns by less than a crease of 20 degrees into two neighbours
+    or more, as the facets of a curve do; an edge is where two such faces meet, and a point is where an edge ends, so
+    a sphere offers none and a cylinder its two ends alone, and a face a moved corner folded in two is two faces with
+    the fold an edge ([D-47]). A click picks the part under it: a point within 8 pixels, else an edge within 6, else the face; Shift
     toggles that part. A drag, which may start on the element, sweeps a marquee whose release picks the parts that lie
     wholly inside the box (a point inside it, an edge with both ends inside, a face with every corner inside); the
     keys change the selection as they do for elements, and a sweep that finds nothing leaves the element open. Only
@@ -127,7 +128,9 @@ feat F-2: Selection, gizmos and faces
     such an edge. Each selected face is tinted, each selected edge is drawn as a bar and each selected point as a dot,
     over the element and at a fixed size on screen; a smaller dot stands on each corner that faces the camera. The
     Properties section counts what is selected. A click anywhere else, or Escape, closes the element; Extrude acts on
-    the selected face while one face alone is selected ([F-4.2]) ([D-39], [D-40], [D-41], [D-42], [D-43], [D-44]).
+    the selected face while one face alone is selected ([F-4.2]) ([D-39], [D-40], [D-41], [D-42], [D-43], [D-44]). A
+    part the element's solid no longer has, after an undo or an edit under it, leaves the selection, and an element
+    that is gone is closed; a whole side stays selected, since every element has it ([D-50]).
 ```
 
 ```mdl
@@ -166,6 +169,18 @@ feat F-4: Solids
     it, as deep as the drag goes and no deeper than the solid goes behind the face, which cuts right through; pulled
     out, the solid gains the prism over it. The `extrude` solid stores the region's outline as its `profile`
     ([D-30], [D-34]).
+  req F-4.7: With Move, and parts of an opened element selected ([F-2.9]), the gizmo stands on the middle of the
+    parts' corners (a point's one, an edge's two, a face's ring, each once) and a drag of an arrow moves those
+    corners along that axis: a whole number of grid steps when snapping, free with Alt. The faces about the corners
+    follow: one whose corners all move, or move in its plane, stays flat, and one with a corner moved out of its
+    plane folds in two along the diagonal its triangles already ran. The drag is drawn as it goes and written on
+    release as one `reshape` intent, which adds a `move` solid over the element (`target`, the corners as
+    `vertices`, and `by`) or, where the element is already a move of those corners, goes on with it. The solid is
+    then selected and open with the same parts selected where they now are, so the next drag needs no new selection.
+    With no part selected, and with Rotate and Scale, the gizmo is the element's as before; while it stands on parts
+    a drag on the body slides nothing. A move that names a corner the solid under it no longer has, or that turns
+    the solid inside out, cannot be built ([F-4.3]) ([D-45], [D-46], [D-47], [D-48], [D-49], [D-50],
+    [org.dxos.scene#D-130]).
 ```
 
 ```mdl
@@ -590,6 +605,58 @@ decision D-44: In an opened element a click with Select picks the part under the
   for: user:richburdon
   affects: [F-2.5, F-2.9]
   why: A point is the smallest target and a face the largest, so the smaller wins where they overlap; a part in the middle of a body has no empty space beside it to start a sweep from, and with Select a drag on a body does nothing else.
+```
+
+```mdl
+decision D-45: Moving points, edges and faces is stored as a move op on the solid's op tree, not as a stored mesh.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.7]
+```
+
+```mdl
+decision D-46: A `move` solid names the corners it moves by where they are in the solid it is built over (`vertices`, one string of `x,y,z` points as a `profile` is, and `by`, a vector as `face` is), since a solid's corners have no ids: they are read from its triangles each time it is built. The prop is `vertices` because `.dx` already has a `corners` attribute. A change to an earlier step of the tree can leave a later move naming a corner that is no longer there; the build then fails and names the corner, so the solid draws its operand ([F-4.3]) rather than a shape the move was silently left out of. A vertex within 0.0005 of the solid's size of a named corner is that corner. Solids are 3D only, so the op and its intent are too. Fills in [D-45].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.7]
+  why: While edits only add steps on top, as the editor's do, no step under a move changes, so naming by place cannot go stale; ids for corners would need the mesh stored, which [D-45] decided against.
+```
+
+```mdl
+decision D-47: A face with a corner moved out of its plane folds along whichever diagonal the solid's triangles already ran; the build does not choose one. On a cube the two halves of one side may fold as a ridge and those of the next as a valley, for the same corner. So that the halves can still be selected, a flat patch is a face unless it turns gently (by less than 20 degrees) into two neighbours or more: a facet of a curve does so on either hand, a half of a fold on one. Changes the rule of [D-41], under which a face that turned gently into any neighbour was no face.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9, F-4.7]
+  why: Choosing the fold needs the faces known before the triangles, which the solids do not keep; and under the old rule a corner moved a little took the faces at it, and with them the corner itself, out of what can be selected, so it could not be moved again.
+```
+
+```mdl
+decision D-48: The intent that moves a solid's corners is `reshape`, since `move` is the intent that moves whole elements; it is handled wherever `extrude` is, and 2D refuses it ([org.dxos.scene#D-130]).
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.7]
+  why: One intent name cannot mean two edits, and the stored op keeps the word the decision used ([D-45]).
+```
+
+```mdl
+decision D-49: A `reshape` of exactly the corners a `move` solid left, where that solid stands unmoved and nothing else is built from it, adds its `by` to that solid's instead of making another: dragging the same corners again is one step of the tree. Any other reshape stacks a new solid.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.7]
+  why: A drag in several goes would otherwise leave a solid per go, each hiding the last; the sum is the same shape, and an undo still takes back one drag.
+```
+
+```mdl
+decision D-50: After a move the new solid is selected and open with the same parts selected at their moved places, and the gizmo stands on them again. A selected part the open element's solid does not have (an undo took the move back, or a peer changed the solid) leaves the selection, matched by place within a thousandth; a whole side, which is named by its normal alone, stays; an element that is no longer in the layout is closed. Only Move acts on parts: Rotate and Scale keep the element's gizmo. The drag is of the gizmo's arrows alone, and a body is not slid while the gizmo stands on parts.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9, F-4.7]
+  why: A part is named by where it is, so a move must carry the names along or the next drag would need the parts picked again; and marks left at corners the solid no longer has show a selection that nothing acts on.
 ```
 
 ---

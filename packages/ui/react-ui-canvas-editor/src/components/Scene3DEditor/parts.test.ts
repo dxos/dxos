@@ -13,12 +13,18 @@ import {
   type OfferedPart,
   facePart,
   facesCamera,
+  keptParts,
+  middleOf,
+  nearPart,
   offeredParts,
   openedTo,
   partAt,
+  partCorners,
   partKey,
   partsSummary,
+  placedParts,
   samePart,
+  sameParts,
   selectedFace,
   sweptParts,
   toggleParts,
@@ -262,5 +268,85 @@ describe('the parts an element offers', () => {
     // The hidden corner is not picked through the body.
     const hidden = toScreen({ x: 1, y: 0, z: 1 });
     expect(partAt(offered, hidden, toScreen)?.part).not.toBe('point');
+  });
+
+  test('the corners of the selected parts are a point, the two ends of an edge and the ring of a face, each once', () => {
+    const upright = edge({ x: 2, y: 0, z: 0 }, { x: 2, y: 2, z: 0 });
+    // The parts are in the element's own coordinates (the world's doubled); their corners are where they are drawn.
+    expect(partCorners(offered, [point(2, 2, 0)])).toEqual([{ x: 1, y: 1, z: 0 }]);
+    expect(partCorners(offered, [upright])).toHaveLength(2);
+    // The edge's top end is the point: three parts, four corners of the front face, none twice.
+    const front: Part = { part: 'face', normal: { x: 0, y: 0, z: -1 } };
+    const corners = partCorners(offered, [point(2, 2, 0), upright, front]);
+    expect(corners).toHaveLength(4);
+    expect(corners.every((corner) => corner.z === 0)).toBe(true);
+    expect(middleOf(corners)).toEqual({ x: 0.5, y: 0.5, z: 0 });
+    expect(middleOf([])).toBeUndefined();
+    // A part read back a last digit out is still found; one the element does not offer has no corners.
+    expect(partCorners(offered, [point(2.0004, 2, 0)])).toEqual([{ x: 1, y: 1, z: 0 }]);
+    expect(partCorners(offered, [point(5, 5, 5)])).toEqual([]);
+  });
+
+  test('parts the element no longer offers leave the selection, and the rest are named as they are offered now', () => {
+    const parts = offered.map(({ part }) => part);
+    const corner = point(2.0004, 2, 0);
+    const gone = point(3, 2, 0);
+    const side: Part = { part: 'face', normal: { x: 1, y: 0, z: 0 } };
+    const kept = keptParts([corner, gone, edge({ x: 2, y: 2, z: 0 }, { x: 2, y: 0, z: 0 }), side], parts);
+    // The corner comes back where the element has it; a whole side stays whatever is offered.
+    expect(kept).toHaveLength(3);
+    expect(kept[0]).toEqual(point(2, 2, 0));
+    expect(kept[2]).toEqual(side);
+    expect(keptParts([side], [])).toEqual([side]);
+    expect(sameParts(kept, [point(2, 2, 0), kept[1], side])).toBe(true);
+    expect(sameParts(kept, [corner, kept[1], side])).toBe(false);
+    expect(sameParts(kept, kept.slice(1))).toBe(false);
+  });
+
+  test('two parts are one within reach: an edge from either end, a face by its corners from any start', () => {
+    expect(nearPart(point(1, 1, 1), point(1.0005, 1, 1))).toBe(true);
+    expect(nearPart(point(1, 1, 1), point(1.01, 1, 1))).toBe(false);
+    const [from, to] = [
+      { x: 0, y: 0, z: 0 },
+      { x: 1, y: 0, z: 0 },
+    ];
+    expect(nearPart(edge(from, to), edge(to, from))).toBe(true);
+    expect(nearPart(edge(from, to), edge(from, from))).toBe(false);
+    expect(nearPart(edge(from, to), point(0, 0, 0))).toBe(false);
+    const ring = [from, to, { x: 1, y: 1, z: 0 }];
+    const normal = { x: 0, y: 0, z: 1 };
+    const region: Part = { part: 'face', normal, region: ring };
+    expect(nearPart(region, { part: 'face', normal, region: [...ring.slice(1), ring[0]] })).toBe(true);
+    expect(nearPart(region, { part: 'face', normal, region: ring.slice(0, 2) })).toBe(false);
+    expect(nearPart(region, { part: 'face', normal })).toBe(false);
+    expect(nearPart({ part: 'face', normal }, { part: 'face', normal })).toBe(true);
+    expect(nearPart({ part: 'face', normal }, { part: 'face', normal: { x: 0, y: 1, z: 0 } })).toBe(false);
+  });
+
+  test('parts shifted by a vector keep their kind, and a face its normal', () => {
+    const shift = ({ x, y, z }: Scene.Vec3) => ({ x: x + 1, y, z: z - 2 });
+    const normal = { x: 0, y: 1, z: 0 };
+    const ring = [
+      { x: 0, y: 1, z: 0 },
+      { x: 1, y: 1, z: 0 },
+      { x: 1, y: 1, z: 1 },
+    ];
+    expect(
+      placedParts(
+        [point(0, 0, 0), edge({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }), { part: 'face', normal, region: ring }],
+        shift,
+      ),
+    ).toEqual([
+      point(1, 0, -2),
+      edge({ x: 1, y: 0, z: -2 }, { x: 1, y: 1, z: -2 }),
+      { part: 'face', normal, region: ring.map(shift) },
+    ]);
+    // A whole side has no coordinate to shift.
+    expect(placedParts([{ part: 'face', normal }], shift)).toEqual([{ part: 'face', normal }]);
+    // A part with a coordinate that has nowhere to go is left out.
+    expect(placedParts([point(0, 0, 0), point(1, 0, 0)], (at) => (at.x === 0 ? undefined : at))).toEqual([
+      point(1, 0, 0),
+    ]);
+    expect(placedParts([{ part: 'face', normal, region: ring }], (at) => (at.z === 1 ? undefined : at))).toEqual([]);
   });
 });

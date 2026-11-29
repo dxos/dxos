@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { type Scene as Model, applyIntent } from '@dxos/scene';
+import { type LayoutIntent, type Scene as Model, applyIntent } from '@dxos/scene';
 
 import { EXEMPLAR_NAMES, EXEMPLARS } from '../testing.ts';
 import { parse } from './parse.ts';
@@ -484,6 +484,45 @@ describe('printScenes', () => {
     };
     const printed = printScenes({ ...document, layouts: [after] });
     expect(printed).toContain('profile="1,1,0 1,1,1 -0.25,1,1"');
+    const read = readScenes(printed);
+    expect(read.problems).toEqual([]);
+    expect(read.document.layouts[0]).toEqual(after);
+  });
+
+  test("a move of a solid's corners prints its vertices and how far they go, and reads back unchanged", () => {
+    const { document } = readScenes(EXEMPLARS.solid);
+    const [layout] = document.layouts;
+    expect(layout.dim).toBe('3d');
+    if (layout.dim !== '3d') {
+      return;
+    }
+    const base = {
+      ...layout,
+      elements: Object.fromEntries(Object.entries(layout.elements).filter(([id]) => id === 'box')),
+    };
+    // One point, then the edge it ends: `vertices` is one string however many it names, and `by` a vector as `face` is.
+    const moves: LayoutIntent[] = [
+      { kind: 'reshape', id: 'pulled', target: 'box', vertices: [{ x: 1, y: 1, z: 1 }], by: { x: 0, y: 0.5, z: 0 } },
+      {
+        kind: 'reshape',
+        id: 'tilted',
+        target: 'pulled',
+        vertices: [
+          { x: 1, y: 1.5, z: 1 },
+          { x: 1, y: 1, z: -1 },
+        ],
+        by: { x: -0.25, y: 0, z: 0 },
+      },
+    ];
+    const after = moves.reduce((record, intent) => applyIntent(record, intent), base);
+    expect(after.elements.tilted.props).toEqual({
+      op: 'move',
+      target: 'pulled',
+      vertices: '1,1.5,1 1,1,-1',
+      by: { x: -0.25, y: 0, z: 0 },
+    });
+    const printed = printScenes({ ...document, layouts: [after] });
+    expect(printed).toContain('vertices="1,1.5,1 1,1,-1"');
     const read = readScenes(printed);
     expect(read.problems).toEqual([]);
     expect(read.document.layouts[0]).toEqual(after);

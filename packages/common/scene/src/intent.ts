@@ -76,6 +76,14 @@ export type LayoutIntent =
       /** The region of the face that is pushed or pulled, as a ring of points on it; the whole face when absent. */
       readonly profile?: readonly Vec3[];
     }
+  | {
+      readonly kind: 'reshape';
+      readonly id: string;
+      readonly target: string;
+      /** The corners of the target that move, where the target stands in the layout. */
+      readonly vertices: readonly Vec3[];
+      readonly by: Vec3;
+    }
   | { readonly kind: 'join'; readonly id: string; readonly operands: readonly string[] }
   | {
       readonly kind: 'subtract';
@@ -113,6 +121,13 @@ export const LayoutIntent: Schema.Codec<LayoutIntent> = Schema.Union([
     distance: Schema.Number,
     profile: Schema.optional(Schema.Array(Vec3)),
   }),
+  Schema.Struct({
+    kind: Schema.Literal('reshape'),
+    id: Schema.String,
+    target: Schema.String,
+    vertices: Schema.Array(Vec3),
+    by: Vec3,
+  }),
   Schema.Struct({ kind: Schema.Literal('join'), id: Schema.String, operands: ids }),
   Schema.Struct({
     kind: Schema.Literal('subtract'),
@@ -146,6 +161,7 @@ const fitsDimension = (intent: LayoutIntent, dim: Dimension): boolean => {
     case 'scale':
       return isVec3(intent.factor) === (dim === '3d');
     case 'extrude':
+    case 'reshape':
       return dim === '3d';
     case 'layout':
       return dim === '2d';
@@ -179,12 +195,13 @@ const setPath = (value: unknown, path: readonly string[], next: unknown): unknow
 
 type Elements<E> = Readonly<Record<string, E>>;
 
-type SolidIntent = Extract<LayoutIntent, { kind: 'extrude' | 'join' | 'subtract' }>;
+type SolidIntent = Extract<LayoutIntent, { kind: 'extrude' | 'reshape' | 'join' | 'subtract' }>;
 
 /** The elements a solid intent builds from, in operation order. */
 const solidIntentInputs = (intent: SolidIntent): string[] => {
   switch (intent.kind) {
     case 'extrude':
+    case 'reshape':
       return [intent.target];
     case 'join':
       return [...intent.operands];
@@ -246,6 +263,103 @@ export const solidBounds2D = (op: unknown, operands: readonly (Placed2D | undefi
   return { x: round(left), y: round(top), width: round(Math.max(...xs) - left), height: round(Math.max(...ys) - top) };
 };
 
+/** The elements with the solid `intent` makes over its operands, which it hides; undefined when it is refused. */
+const reduceSolid = <E extends Element>(
+  elements: Elements<E>,
+  intent: SolidIntent,
+  solid: (intent: SolidIntent, elements: Elements<E>) => E | undefined,
+): Elements<E> | undefined => {
+  const inputs = solidIntentInputs(intent);
+  const valid =
+    elements[intent.id] === undefined &&
+    inputs.length > 0 &&
+    inputs.every((id) => id !== intent.id && elements[id] !== undefined);
+  const made = valid ? solid(intent, elements) : undefined;
+  if (!made) {
+    return undefined;
+  }
+  // A solid stands for its base operand (the first), so it keeps that operand's look.
+  const base = elements[inputs[0]];
+  const element = {
+    ...made,
+    ...(base?.style !== undefined ? { style: base.style } : {}),
+    ...(base?.overrides !== undefined ? { overrides: base.overrides } : {}),
+  };
+  // A solid draws in place of its operands, so they are hidden (and shown again when it is deleted).
+  return {
+    ...elements,
+    ...Object.fromEntries(inputs.map((id) => [id, { ...elements[id], hidden: true }])),
+    [intent.id]: element,
+  };
+};
+
+/** The points a solid's prop lists as `x,y,z` triples apart by spaces, as `profile` and `vertices` are stored. */
+const pointsOf = (value: unknown): Vec3[] =>
+  typeof value === 'string'
+    ? value
+        .split(/\s+/)
+        .filter(Boolean)
+        .flatMap((triple) => {
+          const [x, y, z, ...rest] = triple.split(',').map(Number);
+          return rest.length === 0 && [x, y, z].every((part) => Number.isFinite(part)) ? [{ x, y, z }] : [];
+        })
+    : [];
+
+const pointsText = (points: readonly Vec3[]): string =>
+  points.map(({ x, y, z }) => [x, y, z].map(precise).join(',')).join(' ');
+
+/** How near two corners are to be the same one: finer than any two corners of a solid stand apart. */
+const SAME_CORNER = 1e-4;
+
+/**
+ * The move a `reshape` goes on with rather than adds to: its target where that is itself a move of exactly these
+ * corners (where its own move left them) that stands unmoved and nothing else builds from. The target then takes
+ * both moves as one, so dragging the same corners again does not stack a solid per drag.
+ */
+const mergedReshape = <E extends Element>(
+  elements: Elements<E>,
+  intent: Extract<LayoutIntent, { kind: 'reshape' }>,
+): Element | undefined => {
+  const target = elements[intent.target];
+  const props = target?.kind === 'solid' ? target.props : undefined;
+  const moved = props?.by;
+  const before = isVec3(moved) ? moved : undefined;
+  if (!target || !props || props.op !== 'move' || !before || target.hidden) {
+    return undefined;
+  }
+  const placed = 'center' in target || 'rotation' in target || 'scale' in target;
+  const used = Object.values(elements).some(
+    (other) => other.id !== target.id && solidInputs(other).includes(target.id),
+  );
+  const landed = pointsOf(props.vertices).map((corner) => ({
+    x: corner.x + before.x,
+    y: corner.y + before.y,
+    z: corner.z + before.z,
+  }));
+  const near = (left: Vec3, right: Vec3) =>
+    Math.hypot(left.x - right.x, left.y - right.y, left.z - right.z) <= SAME_CORNER;
+  const same =
+    landed.length > 0 &&
+    landed.length === intent.vertices.length &&
+    landed.every((corner) => intent.vertices.some((other) => near(corner, other)));
+  if (placed || used || !same) {
+    return undefined;
+  }
+  const by = {
+    x: precise(before.x + intent.by.x),
+    y: precise(before.y + intent.by.y),
+    z: precise(before.z + intent.by.z),
+  };
+  return { ...target, props: { ...props, by } };
+};
+
+/**
+ * The element a `reshape` writes: its target where the move goes on with the one the target already is (see
+ * `mergedReshape`), else the new solid's `id`. What a host selects once the intent is applied.
+ */
+export const reshapedId = (layout: LayoutRecord, intent: Extract<LayoutIntent, { kind: 'reshape' }>): string =>
+  layout.dim === '3d' && mergedReshape(layout.elements, intent) ? intent.target : intent.id;
+
 /** The structure of intents shared by both dimensions; geometry goes to `geometry`. Undefined when nothing changed. */
 const reduce = <E extends Element>(
   elements: Elements<E>,
@@ -289,32 +403,17 @@ const reduce = <E extends Element>(
         }),
       );
     }
+    case 'reshape': {
+      const merged = mergedReshape(elements, intent);
+      if (merged) {
+        return isElement(merged) ? { ...elements, [merged.id]: merged } : undefined;
+      }
+      return reduceSolid(elements, intent, solid);
+    }
     case 'extrude':
     case 'join':
-    case 'subtract': {
-      const inputs = solidIntentInputs(intent);
-      const valid =
-        elements[intent.id] === undefined &&
-        inputs.length > 0 &&
-        inputs.every((id) => id !== intent.id && elements[id] !== undefined);
-      const made = valid ? solid(intent, elements) : undefined;
-      if (!made) {
-        return undefined;
-      }
-      // A solid stands for its base operand (the first), so it keeps that operand's look.
-      const base = elements[inputs[0]];
-      const element = {
-        ...made,
-        ...(base?.style !== undefined ? { style: base.style } : {}),
-        ...(base?.overrides !== undefined ? { overrides: base.overrides } : {}),
-      };
-      // A solid draws in place of its operands, so they are hidden (and shown again when it is deleted).
-      return {
-        ...elements,
-        ...Object.fromEntries(inputs.map((id) => [id, { ...elements[id], hidden: true }])),
-        [intent.id]: element,
-      };
-    }
+    case 'subtract':
+      return reduceSolid(elements, intent, solid);
     case 'update': {
       const element = elements[intent.id];
       const next = element && setPath(element, intent.path, intent.value);
@@ -387,12 +486,21 @@ const solid3D = (intent: SolidIntent): Element3D => {
         kind: 'solid',
         props: { op: 'difference', operands: solidIntentInputs(intent).join(' ') },
       };
+    case 'reshape':
+      // The corners are one string, as a profile's ring is; the move is as fine as they are, so both land together.
+      return {
+        id: intent.id,
+        kind: 'solid',
+        props: {
+          op: 'move',
+          target: intent.target,
+          vertices: pointsText(intent.vertices),
+          by: { x: precise(intent.by.x), y: precise(intent.by.y), z: precise(intent.by.z) },
+        },
+      };
     case 'extrude': {
       // A ring needs three points to bound a region; props are printed to `.dx` text, so it is a string as `operands` is.
-      const profile =
-        intent.profile && intent.profile.length >= 3
-          ? intent.profile.map(({ x, y, z }) => [x, y, z].map(precise).join(',')).join(' ')
-          : undefined;
+      const profile = intent.profile && intent.profile.length >= 3 ? pointsText(intent.profile) : undefined;
       return {
         id: intent.id,
         kind: 'solid',
@@ -416,7 +524,7 @@ const solid3D = (intent: SolidIntent): Element3D => {
  * of all it joins.
  */
 const solid2D = (intent: SolidIntent, elements: Elements<Element2D>): Element2D | undefined => {
-  if (intent.kind === 'extrude') {
+  if (intent.kind === 'extrude' || intent.kind === 'reshape') {
     return undefined;
   }
   const inputs = solidIntentInputs(intent);

@@ -41,6 +41,16 @@ export const toLocal = ({ offset, scale }: FrameTransform, point: Scene.Vec3): S
   z: round((point.z - offset.z) / scale),
 });
 
+/**
+ * A world point in the layout's coordinates, unrounded: a corner a solid's move names is found by where the solid has
+ * it, which a point rounded to the layout's thousandths may no longer be.
+ */
+export const toLayout = ({ offset, scale }: FrameTransform, point: Scene.Vec3): Scene.Vec3 => ({
+  x: (point.x - offset.x) / scale,
+  y: (point.y - offset.y) / scale,
+  z: (point.z - offset.z) / scale,
+});
+
 /** A world scale in the layout's coordinates. */
 export const scaleToLocal = ({ scale }: FrameTransform, value: Scene.Vec3): Scene.Vec3 => ({
   x: round(value.x / scale),

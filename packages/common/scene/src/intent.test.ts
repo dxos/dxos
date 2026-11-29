@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { applyIntent, isLayoutIntent, layoutChanges, solidBounds2D, solidOperands } from './intent.ts';
+import { applyIntent, isLayoutIntent, layoutChanges, reshapedId, solidBounds2D, solidOperands } from './intent.ts';
 import type * as Scene from './Scene.ts';
 import { layout2D, layout3D } from './testing.ts';
 
@@ -206,6 +206,68 @@ describe('solid intents', () => {
     expect(applyIntent(parts(), { ...extrude, profile: [] }).elements.e.props).toEqual(plain);
     expect(applyIntent(parts(), extrude).elements.e.props).toEqual(plain);
     expect(isLayoutIntent({ ...extrude, profile: [{ x: 0, y: 0 }] }, '3d')).toBe(false);
+  });
+
+  const edge = [
+    { x: 0.5, y: 0.5, z: -0.5 },
+    { x: 0.5, y: 0.5, z: 0.1 + 0.2 },
+  ];
+  const reshape = { kind: 'reshape', id: 'm', target: 'box', vertices: edge, by: { x: 0, y: 0.25, z: 0 } } as const;
+
+  test('reshape adds a move solid over its target with the corners and how far they go, and hides the target', () => {
+    expect(isLayoutIntent(reshape, '3d')).toBe(true);
+    expect(reshapedId(parts(), reshape)).toBe('m');
+    const after = applyIntent(parts(), reshape);
+    expect(after.elements.m).toEqual({
+      id: 'm',
+      kind: 'solid',
+      props: { op: 'move', target: 'box', vertices: '0.5,0.5,-0.5 0.5,0.5,0.3', by: { x: 0, y: 0.25, z: 0 } },
+    });
+    expect(after.elements.box.hidden).toBe(true);
+    // Deleting it shows the target again, as deleting any solid does.
+    expect(applyIntent(after, { kind: 'delete', ids: ['m'] }).elements.box.hidden).toBeUndefined();
+    const layout = parts();
+    expect(applyIntent(layout, { ...reshape, target: 'missing' })).toBe(layout);
+    expect(applyIntent(layout, { ...reshape, id: 'box' })).toBe(layout);
+  });
+
+  test('a reshape of the corners a move left goes on with that move, unless the move was placed or built from', () => {
+    const once = applyIntent(parts(), reshape);
+    const landed = edge.map((corner) => ({ ...corner, y: corner.y + 0.25 }));
+    const again = {
+      kind: 'reshape',
+      id: 'n',
+      target: 'm',
+      vertices: [...landed].reverse(),
+      by: { x: 0.5, y: 0.25, z: 0 },
+    } as const;
+    expect(reshapedId(once, again)).toBe('m');
+    const twice = applyIntent(once, again);
+    expect(twice.elements.n).toBeUndefined();
+    expect(twice.elements.m.props).toEqual({ ...once.elements.m.props, by: { x: 0.5, y: 0.5, z: 0 } });
+    expect(twice.elements.m.hidden).toBeUndefined();
+
+    // Other corners, or one fewer, are a move of their own over the first.
+    const other = { ...again, vertices: landed.slice(0, 1) };
+    expect(reshapedId(once, other)).toBe('n');
+    const stacked = applyIntent(once, other);
+    expect(stacked.elements.n.props?.target).toBe('m');
+    expect(stacked.elements.m.hidden).toBe(true);
+    expect(stacked.elements.m.props).toEqual(once.elements.m.props);
+
+    // A move that was itself moved as an element keeps its corners where it was built, so the next stacks.
+    const placed = applyIntent(once, { kind: 'move', ids: ['m'], delta: { x: 1, y: 0, z: 0 } });
+    expect(reshapedId(placed, again)).toBe('n');
+    // One another solid builds from stays as that solid reads it.
+    const used = applyIntent(once, { kind: 'join', id: 'u', operands: ['m', 'other'] });
+    expect(reshapedId(used, again)).toBe('n');
+  });
+
+  test('nothing is reshaped in 2D', () => {
+    expect(isLayoutIntent(reshape, '2d')).toBe(false);
+    const layout = flat();
+    expect(applyIntent(layout, { ...reshape, target: 'a' })).toBe(layout);
+    expect(isLayoutIntent({ ...reshape, by: { x: 0, y: 1 } }, '3d')).toBe(false);
   });
 
   test('deleting an element takes the lines scored across its faces, and leaves those across another', () => {

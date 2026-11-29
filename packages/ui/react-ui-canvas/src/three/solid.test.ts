@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, test } from 'vitest';
 
 import { type Resolved3D, type Scene, applyIntent, resolveLayout3D } from '@dxos/scene';
 
+import { meshParts } from './parts.ts';
 import { faceOutline, ringArea } from './regions.ts';
 import { type Elements3D, evaluateSolid, solidKey, solidVolume } from './solid.ts';
 
@@ -182,6 +183,127 @@ describe('evaluateSolid', () => {
     const chamfer = 'mesh' in cut ? faceOutline(cut.mesh, diagonal, { x: 0.5, y: 0, z: 0.5 }) : undefined;
     expect(chamfer).toHaveLength(4);
     expect(ringArea(chamfer ?? [], diagonal)).toBeCloseTo(2 * Math.SQRT2, 3);
+  });
+
+  /** The box with the corners named moved by `by`, and what `then` builds over that. */
+  const moved = (corners: string, by: Scene.Vec3, then: Resolved3D[] = []) =>
+    scene([
+      box,
+      { id: 'm', kind: 'solid', hidden: then.length > 0, props: { op: 'move', target: 'box', vertices: corners, by } },
+      ...then,
+    ]);
+
+  /** The flat faces, edges and points a built solid offers. */
+  const shapeOf = (record: Elements3D, id: string) => {
+    const result = evaluateSolid(record, id, wasm);
+    expect(result).toHaveProperty('mesh');
+    return 'mesh' in result ? meshParts(result.mesh) : { faces: [], edges: [], points: [] };
+  };
+
+  const counts = (record: Elements3D, id: string) => {
+    const { faces, edges, points } = shapeOf(record, id);
+    return { faces: faces.length, edges: edges.length, points: points.length };
+  };
+
+  // The box's edge where its top meets its +x side, which runs along z.
+  const EDGE = '1,1,-1 1,1,1';
+
+  test('an edge moved square to its length tilts the two faces on it, and every face stays flat', () => {
+    const record = moved(EDGE, { x: 0, y: 1, z: 0 });
+    // The section across the edge is the square with a triangle a unit tall on top.
+    expect(solidVolume(record, 'm', wasm)).toBeCloseTo(10, 3);
+    expect(counts(record, 'm')).toEqual({ faces: 6, edges: 12, points: 8 });
+    const top = shapeOf(record, 'm').faces.find(({ normal }) => normal.y > 0.5);
+    expect(top?.normal.x).toBeCloseTo(-1 / Math.sqrt(5), 4);
+    expect(top?.ring).toHaveLength(4);
+  });
+
+  test('an edge moved along its length folds the face at each end of it in two', () => {
+    const record = moved(EDGE, { x: 0, y: 1, z: 0.5 });
+    expect(solidVolume(record, 'm', wasm)).toBeCloseTo(10, 3);
+    // Each end face has one corner out of its plane, so it is two triangles and the fold between them an edge.
+    expect(counts(record, 'm')).toEqual({ faces: 8, edges: 14, points: 8 });
+    const ends = shapeOf(record, 'm').faces.filter(({ normal }) => Math.abs(normal.z) > 0.5);
+    expect(ends.map(({ ring }) => ring.length)).toEqual([3, 3, 3, 3]);
+  });
+
+  test('a moved point folds the three faces at it, each along the diagonal its triangles already ran', () => {
+    const record = moved('1,1,1', { x: -0.5, y: -0.5, z: -0.5 });
+    expect(solidVolume(record, 'm', wasm)).toBeCloseTo(8 - 4 / 3, 3);
+    expect(counts(record, 'm')).toEqual({ faces: 9, edges: 15, points: 8 });
+    const { faces, points } = shapeOf(record, 'm');
+    expect(points.some(({ at }) => Math.hypot(at.x - 0.5, at.y - 0.5, at.z - 0.5) < 1e-4)).toBe(true);
+    // The fold is the solid's own triangulation, not a choice: the +x and +z sides keep a triangle in their plane
+    // (the fold runs across the corner, a ridge for a corner pushed in), and the +y side keeps none (the fold runs
+    // through the corner, a valley).
+    const inPlane = (axis: 'x' | 'y' | 'z') => faces.filter(({ normal }) => normal[axis] > 1 - 1e-6).length;
+    expect([inPlane('x'), inPlane('y'), inPlane('z')]).toEqual([1, 0, 1]);
+  });
+
+  test('a face moved along its normal carries its four corners, as its extrusion would', () => {
+    const record = moved('1,1,-1 1,1,1 -1,1,1 -1,1,-1', { x: 0, y: 1, z: 0 });
+    expect(solidVolume(record, 'm', wasm)).toBeCloseTo(12, 3);
+    expect(counts(record, 'm')).toEqual({ faces: 6, edges: 12, points: 8 });
+  });
+
+  test('the corners of a face a cut left move as a box corner does', () => {
+    // The corner the top's triangle is pushed through, then the chamfer it leaves moved out along its own normal.
+    const record = scene([
+      box,
+      {
+        id: 'cut',
+        kind: 'solid',
+        hidden: true,
+        props: { op: 'extrude', target: 'box', face: { x: 0, y: 1, z: 0 }, distance: -2, profile: '1,1,0 1,1,1 0,1,1' },
+      },
+      {
+        id: 'm',
+        kind: 'solid',
+        props: { op: 'move', target: 'cut', vertices: '1,1,0 0,1,1 0,-1,1 1,-1,0', by: { x: 0.25, y: 0, z: 0.25 } },
+      },
+    ]);
+    expect(solidVolume(record, 'cut', wasm)).toBeCloseTo(7, 3);
+    expect(solidVolume(record, 'm', wasm)).toBeCloseTo(8.5, 3);
+    const { points } = shapeOf(record, 'm');
+    expect(points.some(({ at }) => Math.hypot(at.x - 1.25, at.y - 1, at.z - 0.25) < 1e-4)).toBe(true);
+  });
+
+  test('a corner the target has no vertex at fails the build and names the corner', () => {
+    // The corner an earlier step no longer leaves there: the move is not silently skipped.
+    expect(evaluateSolid(moved('1,1,-1 1,1,0.9', { x: 0, y: 1, z: 0 }), 'm', wasm)).toMatchObject({
+      error: expect.stringContaining('1,1,0.9'),
+    });
+    expect(evaluateSolid(moved('', { x: 0, y: 1, z: 0 }), 'm', wasm)).toHaveProperty('error');
+  });
+
+  test('a move that turns the solid inside out is refused', () => {
+    expect(evaluateSolid(moved(EDGE, { x: -3, y: -3, z: 0 }), 'm', wasm)).toMatchObject({
+      error: expect.stringContaining('through'),
+    });
+  });
+
+  test('extruding the face a moved edge tilted adds a prism, so the solid has more points than before', () => {
+    const tilted = moved(EDGE, { x: 0, y: 1, z: 0 });
+    const top = shapeOf(tilted, 'm').faces.find(({ normal }) => normal.y > 0.5);
+    expect(top).toBeDefined();
+    const profile = (top?.ring ?? []).map(({ x, y, z }) => `${x},${y},${z}`).join(' ');
+    const record = moved(EDGE, { x: 0, y: 1, z: 0 }, [
+      {
+        id: 'pulled',
+        kind: 'solid',
+        props: { op: 'extrude', target: 'm', face: top?.normal ?? { x: 0, y: 1, z: 0 }, distance: 0.5, profile },
+      },
+    ]);
+    // The prism over the tilted face: its four far corners are new, and its walls at the two ends lie in the end faces.
+    expect(solidVolume(record, 'pulled', wasm)).toBeCloseTo(10 + 2 * Math.sqrt(5) * 0.5, 2);
+    expect(counts(tilted, 'm').points).toBe(8);
+    const pulled = shapeOf(record, 'pulled');
+    expect(pulled.points.length).toBeGreaterThanOrEqual(12);
+    // The far end of the prism, half a unit out along the tilted face's normal from each of its corners.
+    for (const corner of top?.ring ?? []) {
+      const far = { x: corner.x - 0.5 / Math.sqrt(5), y: corner.y + 1 / Math.sqrt(5), z: corner.z };
+      expect(pulled.points.some(({ at }) => Math.hypot(at.x - far.x, at.y - far.y, at.z - far.z) < 1e-3)).toBe(true);
+    }
   });
 
   test('a missing operand returns an error', () => {

@@ -30,6 +30,9 @@ const ROUNDING = 0.15;
 /** How far a region's prism reaches past the face it stands on, as a share of the solid's size (of 1 at the least). */
 const OVERLAP = 1e-4;
 
+/** How near a vertex is to a corner a move names to be that corner, as a share of the solid's size (of 1 at the least). */
+const AT_CORNER = 5e-4;
+
 class SolidError extends Error {}
 
 const stringProp = (element: Scene.Element3D, name: string): string | undefined => {
@@ -214,6 +217,49 @@ const extrudeRegion = (
 };
 
 /**
+ * Moves the vertices of `solid` that stand at `corners` by `by`, freeing the input: a point is one corner, an edge two
+ * and a face its ring, and the faces about them follow. A face one of whose corners leaves its plane folds along
+ * whichever of its diagonals the solid's triangles already run. Throws where a corner is no vertex of the solid, which
+ * a change to what the move is built over leaves behind, and where the move turns the solid inside out.
+ */
+const moveCorners = (solid: Manifold, corners: readonly Scene.Vec3[], by: Scene.Vec3, id: string): Manifold => {
+  let moved: Manifold | undefined;
+  try {
+    const box = solid.boundingBox();
+    const reach = AT_CORNER * Math.max(1, ...box.max.map((high, axis) => high - box.min[axis]));
+    const found = corners.map(() => false);
+    moved = solid.warp((vertex) => {
+      const index = corners.findIndex(
+        (corner) => Math.hypot(vertex[0] - corner.x, vertex[1] - corner.y, vertex[2] - corner.z) <= reach,
+      );
+      if (index >= 0) {
+        found[index] = true;
+        vertex[0] += by.x;
+        vertex[1] += by.y;
+        vertex[2] += by.z;
+      }
+    });
+    // Read first, so the vertices have been walked whether or not the warp waits to be asked.
+    const volume = moved.volume();
+    const missing = corners[found.indexOf(false)];
+    if (missing) {
+      throw new SolidError(
+        `Solid "${id}" moves a corner its target has none at: ${missing.x},${missing.y},${missing.z}.`,
+      );
+    }
+    if (moved.isEmpty() || !(volume > 0)) {
+      throw new SolidError(`Solid "${id}" moves its corners through the solid.`);
+    }
+    const result = moved;
+    moved = undefined;
+    return result;
+  } finally {
+    moved?.delete();
+    solid.delete();
+  }
+};
+
+/**
  * A solid as its own element stands: resized, turned, then moved about its layout's origin, which is how its item draws
  * it. Frees the input.
  */
@@ -292,6 +338,15 @@ const operate = (elements: Elements3D, id: string, wasm: ManifoldToplevel, path:
       const basis = profile && planeBasis(face);
       const solid = build(elements, target, wasm, next);
       return profile && basis ? extrudeRegion(wasm, solid, profile, basis, distance) : extrude(solid, face, distance);
+    }
+    case 'move': {
+      const target = stringProp(element, 'target');
+      const corners = parsePoints(element.props?.vertices);
+      const by = vecProp(element, 'by');
+      if (!target || !corners || corners.length === 0 || !by) {
+        throw new SolidError(`Solid "${id}" needs a target, vertices and how far they move.`);
+      }
+      return moveCorners(build(elements, target, wasm, next), corners, by, id);
     }
     default:
       throw new SolidError(`Solid "${id}" has no operation "${op ?? ''}".`);

@@ -48,10 +48,11 @@ const cross = (left: Scene.Vec3, right: Scene.Vec3): Scene.Vec3 => ({
 const length = (vector: Scene.Vec3): number => Math.hypot(vector.x, vector.y, vector.z);
 
 /**
- * The flat faces of `mesh`, with the edges and points they give. A face is flat where every face it meets turns away
- * by a crease (20 degrees or more): the facets of a sphere, or of a cylinder's side, run smoothly into their
- * neighbours and are no faces, so a sphere gives nothing and a cylinder its two ends alone. An edge is where two flat
- * faces meet, so a cylinder's rim is none; a point is where an edge ends.
+ * The flat faces of `mesh`, with the edges and points they give. A face is flat unless it turns gently (by less than
+ * a crease of 20 degrees) into two neighbours or more: the facets of a sphere, or of a cylinder's side, run on into
+ * the next on either hand and are no faces, so a sphere gives nothing and a cylinder its two ends alone. A face that
+ * a moved corner folded turns gently into its other half alone, so both halves are faces and the fold an edge. An
+ * edge is where two flat faces meet, so a cylinder's rim is none; a point is where an edge ends.
  */
 export const meshParts = (mesh: MeshData, tolerance = 1e-4): MeshParts => {
   const keyOf = ({ x, y, z }: Scene.Vec3): string =>
@@ -106,7 +107,7 @@ export const meshParts = (mesh: MeshData, tolerance = 1e-4): MeshParts => {
     parent[index] = top;
     return top;
   };
-  const curved = new Set<number>();
+  const gentle: [number, number][] = [];
   for (const sharing of sides.values()) {
     sharing.forEach((first, at) => {
       for (const second of sharing.slice(at + 1)) {
@@ -114,13 +115,19 @@ export const meshParts = (mesh: MeshData, tolerance = 1e-4): MeshParts => {
         if (agreement >= COPLANAR) {
           parent[root(first)] = root(second);
         } else if (agreement > CREASE) {
-          curved.add(first);
-          curved.add(second);
+          gentle.push([first, second]);
         }
       }
     });
   }
-  const smooth = new Set([...curved].map(root));
+  // A facet of a curve turns gently into the next on two sides or more; a face folded once does so on one, and is flat.
+  const turns = new Map<number, Set<number>>();
+  for (const [first, second] of gentle) {
+    const [left, right] = [root(first), root(second)];
+    turns.set(left, (turns.get(left) ?? new Set()).add(right));
+    turns.set(right, (turns.get(right) ?? new Set()).add(left));
+  }
+  const smooth = new Set([...turns].flatMap(([face, others]) => (others.size >= 2 ? [face] : [])));
 
   // Each plane a flat face lies on, once: two posts of one height share theirs.
   const planes: { normal: Scene.Vec3; at: Scene.Vec3 }[] = [];

@@ -1418,6 +1418,176 @@ export const MarqueeTest: Story = {
 export const Parts: Story = { args: { exemplar: 'block', grid: true } };
 
 /**
+ * Moving parts: a block, to open and reshape by its points, edges and faces.
+ *
+ * Test:
+ * 1. Double-click the block, then with Select click a corner, an edge or a face (Shift adds more).
+ * 2. Pick Move: the gizmo stands on the middle of what is selected. Drag an arrow: those corners move, and the faces
+ *    round them follow.
+ * 3. Drag again: the same parts are still selected where they now are, and the block is still one solid.
+ * 4. An edge moved across its length tilts the two faces on it. Moved along its length, or a single point moved, it
+ *    folds the faces at it in two.
+ * 5. Undo puts the corners back, and what was selected of the moved shape is no longer selected.
+ * 6. With Extrude, pull a tilted face: it goes out along its own slant.
+ */
+export const MoveParts: Story = { args: { exemplar: 'block', grid: true, snap: true } };
+
+/**
+ * Moving parts, driven: Move stands its gizmo on an opened block's selected edge and moves the edge's two corners.
+ *
+ * Test:
+ * 1. A double-click opens the block, and a click on the top edge along z selects that edge.
+ * 2. With Move, the gizmo stands on the edge's middle; dragging its up arrow raises the edge's two corners on to the
+ *    grid as a new solid, which is selected and open with the edge still selected where it now is.
+ * 3. A second drag raises the same edge further, and the solid is still the one solid.
+ * 4. Undo lowers the edge to where the first drag left it, and the edge, which is no longer where it was selected,
+ *    leaves the selection; the solid stays open.
+ * 5. A second undo takes the solid away: the block is back, and nothing is selected or open.
+ * 6. Redone twice, the solid's top is the face the edge tilted; with Extrude, pulling it adds a prism, so the solid
+ *    has more corners than the eight it had.
+ */
+export const MovePartsTest: Story = {
+  args: { exemplar: 'block', grid: true, snap: true },
+  play: async ({ canvasElement }) => {
+    const { canvas, editor, view, scene, bounds, frame, pickAt, onGizmo, toScreen, at, along } = await harness(
+      canvasElement,
+      'item-c',
+    );
+    const camera = scene()?.activeCamera?.position ?? Vector3.Zero();
+    // The side of the block in x that faces the camera, whose top edge runs along z.
+    const sx =
+      Vector3.Distance(camera, new Vector3(1, 2, 0)) < Vector3.Distance(camera, new Vector3(-1, 2, 0)) ? 1 : -1;
+    const click = async (pixel: { x: number; y: number }) => {
+      await fireEvent.pointerDown(view, { ...at(pixel), buttons: 1 });
+      await fireEvent.pointerUp(view, { ...at(pixel), buttons: 0 });
+    };
+    /** A drawn item's corners in the world, each once, to a hundredth. */
+    const corners = (name: string) => {
+      const mesh = scene()?.getMeshByName(name);
+      const positions = mesh?.getVerticesData('position');
+      if (!mesh || !positions) {
+        return undefined;
+      }
+      const world = mesh.computeWorldMatrix(true);
+      const found = new Set<string>();
+      for (let offset = 0; offset + 2 < positions.length; offset += 3) {
+        const point = Vector3.TransformCoordinates(Vector3.FromArray(positions, offset), world);
+        found.add(
+          point
+            .asArray()
+            .map((value) => Number(value.toFixed(2)) + 0)
+            .join(),
+        );
+      }
+      return [...found].map((corner) => corner.split(',').map(Number));
+    };
+    /** Drags the gizmo's up arrow, which stands at the world point `from`, `height` units up. */
+    const raise = async (from: Vector3, height: number) => {
+      const foot = toScreen(from);
+      const tip = toScreen(from.add(new Vector3(0, 1, 0)));
+      const length = Math.hypot(tip.x - foot.x, tip.y - foot.y);
+      // The arrow runs up the screen from where the gizmo stands; clear of its middle, where the three arrows meet.
+      const reach = [...Array(20).keys()].map((step) => 16 + step * 4);
+      await waitFor(() =>
+        expect(
+          reach.some((pixels) =>
+            onGizmo(foot.x + ((tip.x - foot.x) / length) * pixels, foot.y + ((tip.y - foot.y) / length) * pixels),
+          ),
+        ).toBe(true),
+      );
+      const pixels = reach.find((pixels) =>
+        onGizmo(foot.x + ((tip.x - foot.x) / length) * pixels, foot.y + ((tip.y - foot.y) / length) * pixels),
+      );
+      const grab = {
+        x: foot.x + ((tip.x - foot.x) / length) * (pixels ?? 0),
+        y: foot.y + ((tip.y - foot.y) / length) * (pixels ?? 0),
+      };
+      const to = along(grab, from, new Vector3(0, height, 0));
+      // Babylon focuses its canvas on the press, and takes only the first move of a synthetic drag.
+      await fireEvent.pointerMove(view, { ...at(grab), buttons: 0 });
+      await fireEvent.pointerDown(view, { ...at(grab), buttons: 1 });
+      await fireEvent.pointerMove(view, { ...to, buttons: 1 });
+      await frame();
+      await fireEvent.pointerUp(view, { ...to, buttons: 0 });
+    };
+    const start = bounds('item-c');
+    await expect(start).toEqual([-1, 0, -1, 1, 2, 1]);
+
+    // 1.
+    const top = toScreen(new Vector3(0, 2, 0));
+    await click(top);
+    await click(top);
+    await fireEvent.dblClick(view, at(top));
+    await waitFor(() => expect(editor.dataset.opened).toBe('c'));
+    await click(toScreen(new Vector3(sx, 2, 0)));
+    await waitFor(() => expect(editor.dataset.parts).toMatch(/^edge:\S+$/));
+    const edge = editor.dataset.parts;
+
+    // 2.
+    await userEvent.click(canvas.getByTestId('tool-move'));
+    await raise(new Vector3(sx, 2, 0), 0.8);
+    await waitFor(() => expect(editor.dataset.selection).toBe('move-1'));
+    await waitFor(() => expect(bounds('item-move-1')?.[4]).toBeGreaterThan(2.2));
+    const once = bounds('item-move-1') ?? [];
+    await expect(onGrid(once[4])).toBe(true);
+    await expect([once[0], once[1], once[2], once[3], once[5]]).toEqual([-1, 0, -1, 1, 1]);
+    // The block's eight corners, with the two of the edge raised and no other moved.
+    const raised = corners('item-move-1') ?? [];
+    await expect(raised).toHaveLength(8);
+    await expect(raised.filter(([, y]) => y > 2).map(([x, y]) => [x, y])).toEqual([
+      [sx, once[4]],
+      [sx, once[4]],
+    ]);
+    await expect(bounds('item-c')).toBeUndefined();
+    await expect(editor.dataset.opened).toBe('move-1');
+    await waitFor(() => expect(editor.dataset.parts).toMatch(/^edge:\S+$/));
+    await expect(editor.dataset.parts).not.toBe(edge);
+
+    // 3.
+    await frame();
+    await raise(new Vector3(sx, once[4], 0), 0.5);
+    await waitFor(() => expect(bounds('item-move-1')?.[4]).toBeGreaterThan(once[4] + 0.2));
+    const twice = bounds('item-move-1') ?? [];
+    await expect(onGrid(twice[4])).toBe(true);
+    await expect(editor.dataset.selection).toBe('move-1');
+    await expect(bounds('item-move-2')).toBeUndefined();
+    await waitFor(() => expect(editor.dataset.parts).toMatch(/^edge:\S+$/));
+    await expect(corners('item-move-1')).toHaveLength(8);
+
+    // 4.
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true });
+    await waitFor(() => expect(bounds('item-move-1')).toEqual(once));
+    await waitFor(() => expect(editor.dataset.parts).toBe(''));
+    await expect(editor.dataset.opened).toBe('move-1');
+
+    // 5.
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true });
+    await waitFor(() => expect(bounds('item-c')).toEqual(start));
+    await expect(bounds('item-move-1')).toBeUndefined();
+    await waitFor(() => expect(editor.dataset.opened).toBe(''));
+    await expect(editor.dataset.selection).toBe('');
+
+    // 6.
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true, shiftKey: true });
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true, shiftKey: true });
+    await waitFor(() => expect(bounds('item-move-1')).toEqual(twice));
+    await userEvent.click(canvas.getByTestId('tool-extrude'));
+    const height = twice[4] - 2;
+    const middle = new Vector3(0, 2 + height / 2, 0);
+    const slant = toScreen(middle);
+    await expect(pickAt(slant.x, slant.y).name).toBe('item-move-1');
+    const out = new Vector3(-sx * height, 2, 0).normalize().scale(0.5);
+    const pulled = along(slant, middle, out);
+    await fireEvent.pointerMove(view, { ...at(slant), buttons: 0 });
+    await fireEvent.pointerDown(view, { ...at(slant), buttons: 1 });
+    await fireEvent.pointerMove(editor, { ...pulled, buttons: 1 });
+    await fireEvent.pointerUp(editor, { ...pulled, buttons: 0 });
+    await waitFor(() => expect(editor.dataset.selection).toBe('extrude-1'));
+    await waitFor(() => expect(corners('item-extrude-1')?.length ?? 0).toBeGreaterThan(8));
+  },
+};
+
+/**
  * Parts, driven: a block opened by a double-click gives its faces, edges and points to a click and to a marquee.
  *
  * Test:

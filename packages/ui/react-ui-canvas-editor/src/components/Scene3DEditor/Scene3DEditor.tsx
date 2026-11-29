@@ -61,6 +61,7 @@ import {
   findModel,
   findScene,
   placesCycle,
+  reshapedId,
   resolveLayout3D,
 } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
@@ -75,7 +76,7 @@ import {
   sizesInOneStep,
 } from './create.ts';
 import { cutsRegion, faceAxis, faceDepth, faceNormal, lineStop, offeredFaces, pickFace, regionFor } from './face.ts';
-import { frameTransform, scaleToLocal, toLocal } from './frame.ts';
+import { type FrameTransform, frameTransform, scaleToLocal, toLocal } from './frame.ts';
 import { axisOf, extrudeIntent, gizmoIntent, screenLength } from './gizmo.ts';
 import { marqueeHits } from './marquee.ts';
 import { nearestOnScreen, planeMove } from './move.ts';
@@ -84,14 +85,20 @@ import {
   type OfferedFace,
   type OfferedPart,
   facePart,
+  keptParts,
+  middleOf,
   offeredParts,
   openedTo,
   partAt,
+  partCorners,
   partKey,
+  placedParts,
+  sameParts,
   selectedFace,
   sweptParts,
   toggleParts,
 } from './parts.ts';
+import { reshapedParts, reshapeIntent } from './reshape.ts';
 import { targetOf } from './target.ts';
 import {
   type Tool3D,
@@ -202,8 +209,9 @@ const isGizmoMode = (tool: Tool3D): tool is GizmoMode => tool === 'move' || tool
  * the face in two; the extrude tool pulls or pushes the face under the pointer, which is the flat patch of the element's
  * surface there: a whole side, a part a line cut off, or a face a cut left. A double-click on a composite edits its
  * parts, with the rest of the scene faded; one on a plain element opens it, and then Select picks its faces, edges and
- * points: a click the one under it, a drag those wholly inside the box. Escape backs out of the innermost of a drag, an
- * opened element, the selection and the composite. The middle button orbits (Shift pans) while a tool owns the left; the
+ * points: a click the one under it, a drag those wholly inside the box. Move then stands its gizmo on the selected parts
+ * and moves their corners, which reshapes the element. Escape backs out of the innermost of a drag, an opened element,
+ * the selection and the composite. The middle button orbits (Shift pans) while a tool owns the left; the
  * right button opens the menu.
  */
 export const Scene3DEditor = ({
@@ -264,8 +272,10 @@ export const Scene3DEditor = ({
   const [moved, setMoved] = useState<{ intent: LayoutIntent; doc: Scene.SceneDocument }>();
   // Dropped once the document moves on, or an undo back to the document it was drawn over would draw it again.
   useEffect(() => setMoved(undefined), [doc]);
-  // Loaded once Extrude is picked, so the first drag draws its solid rather than a stand-in.
-  const geometry = useManifoldGeometry(doc, givenGeometry, { preload: tool === 'extrude' });
+  // Loaded once Extrude is picked, or Move with parts to move, so the first drag draws its solid rather than a stand-in.
+  const geometry = useManifoldGeometry(doc, givenGeometry, {
+    preload: tool === 'extrude' || (tool === 'move' && (parts?.parts.length ?? 0) > 0),
+  });
   // A released preview is held until the document has what it committed, which a stored document takes a moment to.
   const previewId = draft?.id ?? (extrusion?.kind === 'extrude' ? extrusion.id : undefined);
   const landed = previewId !== undefined && layout?.elements[previewId] !== undefined;
@@ -278,7 +288,7 @@ export const Scene3DEditor = ({
   const drawnDoc = useMemo(() => {
     // Until the solid can be built, the face keeps its place rather than a stand-in's.
     const preview: LayoutIntent | undefined =
-      moved?.doc === doc
+      moved?.doc === doc && (moved.intent.kind !== 'reshape' || geometry)
         ? moved.intent
         : landed
           ? undefined
@@ -521,10 +531,66 @@ export const Scene3DEditor = ({
   // element, in the edited layout's coordinates.
   const lead = selection[0];
   const leadKey = lead === undefined ? undefined : keys.get(lead)?.key;
+  // What the parts' handle moves: the opened element, and its selected parts and their corners in the world, with the
+  // frame they are drawn in, as they stood when the handle was put on them; a drag's preview hides the element.
+  const handled = useRef<{ target: string; parts: Part[]; corners: Scene.Vec3[]; transform: FrameTransform }>(
+    undefined,
+  );
+  // The same while the handle is being dragged.
+  const reshaping = useRef<typeof handled.current>(undefined);
+  /** Draws the move of the handled parts by `delta` (in the world), or writes it when `landing`. */
+  const reshape = useRef<(delta: Scene.Vec3, landing: boolean) => void>(undefined);
+  reshape.current = (delta, landing) => {
+    const current = (reshaping.current ??= handled.current);
+    if (!current) {
+      return;
+    }
+    const { target, corners, transform: frame } = current;
+    const intent = reshapeIntent({ id: freeId(layout, 'move'), target, corners, delta, transform: frame });
+    if (!landing) {
+      setMoved(intent ? { intent, doc } : undefined);
+      return;
+    }
+    reshaping.current = undefined;
+    if (!intent) {
+      setMoved(undefined);
+      return;
+    }
+    // The moved solid stays drawn until the document has it, and stays open with the same parts where they now are.
+    setMoved({ intent, doc });
+    onIntent(editing, intent);
+    const id = layout ? reshapedId(layout, intent) : intent.id;
+    onSelect([id]);
+    onPartsChange?.({ element: id, parts: reshapedParts(current.parts, delta, frame) });
+  };
   useLayoutEffect(() => {
     if (!renderer) {
       return;
     }
+    // A drag of the parts' handle keeps it: the preview it draws hides the element its corners were read from.
+    if (reshaping.current) {
+      return;
+    }
+    // Move, with parts of an opened element selected, moves their corners; with none it moves the element.
+    const corners =
+      tool === 'move' && parts && parts.parts.length > 0 && openKey !== undefined
+        ? partCorners(offer(), parts.parts)
+        : [];
+    const middle = middleOf(corners);
+    if (parts && openKey !== undefined && middle) {
+      handled.current = {
+        target: parts.element,
+        parts: placedParts(parts.parts, (point) => renderer.toWorld(openKey, point)),
+        corners,
+        transform,
+      };
+      renderer.attachHandle(middle, {
+        move: (delta) => reshape.current?.(delta, false),
+        end: (delta) => reshape.current?.(delta, true),
+      });
+      return;
+    }
+    handled.current = undefined;
     const members = selection.filter((id) => resolved[id] !== undefined && keys.get(id) !== undefined);
     const before = lead === undefined ? undefined : resolved[lead];
     const item = lead === undefined ? undefined : keys.get(lead);
@@ -563,7 +629,48 @@ export const Scene3DEditor = ({
       },
       { uniform, group: members.flatMap((id) => (id === lead ? [] : (keys.get(id)?.key ?? []))) },
     );
-  }, [renderer, tool, lead, leadKey, selection, resolved, keys, transform, editing, onIntent, shown, doc, layout]);
+  }, [
+    renderer,
+    tool,
+    lead,
+    leadKey,
+    selection,
+    resolved,
+    keys,
+    transform,
+    editing,
+    onIntent,
+    shown,
+    doc,
+    layout,
+    parts,
+    openKey,
+    offer,
+  ]);
+
+  // Parts the opened element's solid no longer has, after an undo or an edit under it, leave the selection; a move
+  // under way is not such an edit, since the document does not have it yet.
+  useEffect(() => {
+    if (!parts || reshaping.current || moved?.doc === doc) {
+      return;
+    }
+    // An element an undo or a peer took away is no longer open, whatever the host does with the selection.
+    if (layout && layout.elements[parts.element] === undefined) {
+      onPartsChange?.(undefined);
+      return;
+    }
+    // An element that is not drawn yet offers nothing, and a solid drawn before it can be built is a stand-in: neither
+    // says anything of the element's parts.
+    const standIn = layout?.elements[parts.element]?.kind === 'solid' && !geometry;
+    if (parts.parts.length === 0 || openKey === undefined || standIn || !meshOf(openKey)) {
+      return;
+    }
+    const kept = keptParts(
+      parts.parts,
+      offer().map(({ part }) => part),
+    );
+    sameParts(kept, parts.parts) || onPartsChange?.({ element: parts.element, parts: kept });
+  }, [parts, openKey, offer, meshOf, moved, doc, layout, geometry, onPartsChange]);
 
   const [linkFrom, setLinkFrom] = useState<string>();
   useEffect(() => setLinkFrom(undefined), [tool, editing]);
@@ -1164,7 +1271,8 @@ export const Scene3DEditor = ({
             : undefined;
         // With Move, a press on a body (not on the gizmo, which takes its own press) slides it on its plane; within a
         // click's slop it is still a click, which selects.
-        if (tool === 'move' && event.button === 0 && !isHandDrag(event)) {
+        // While the gizmo stands on an opened element's parts it is they that move, so a body is not slid from under them.
+        if (tool === 'move' && event.button === 0 && !isHandDrag(event) && !handled.current) {
           const screen = local(event);
           const { hit, element } = renderer?.overGizmo(screen)
             ? { hit: undefined, element: undefined }

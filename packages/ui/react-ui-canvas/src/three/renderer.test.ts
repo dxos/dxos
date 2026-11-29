@@ -337,6 +337,62 @@ describe('SceneRenderer3D.pick', () => {
     view.dispose();
   });
 
+  test("the parts' handle stands free of any item, tells how far it is dragged, and lands on the grid", () => {
+    const view = renderer(doc([{ id: 'a', kind: 'cube', center: { x: 0, y: 0, z: 0 } }]));
+    const moves: Scene.Vec3[] = [];
+    const ends: Scene.Vec3[] = [];
+    const on = { move: (delta: Scene.Vec3) => moves.push(delta), end: (delta: Scene.Vec3) => ends.push(delta) };
+    view.attachHandle({ x: 0.5, y: 0.5, z: 0 }, on);
+    expect(view.handle).toEqual({ x: 0.5, y: 0.5, z: 0 });
+    const mesh = view.gizmoLayer?.originalScene.getMeshByName('item-a');
+    const handles =
+      view.gizmoLayer?.utilityLayerScene.meshes.flatMap((handle) =>
+        handle.behaviors.flatMap((behavior) => (behavior instanceof PointerDragBehavior ? [behavior] : [])),
+      ) ?? [];
+    expect(handles.length).toBeGreaterThan(0);
+    const press = { dragPlanePoint: Vector3.Zero(), pointerId: 1, pointerInfo: null };
+    const pull = (distance: number) =>
+      handles[0].onDragObservable.notifyObservers({
+        ...press,
+        delta: Vector3.Right().scale(distance),
+        dragPlaneNormal: Vector3.Forward(),
+        dragDistance: distance,
+      });
+
+    // Free: the handle goes where it is taken, and the item it is over does not move.
+    handles[0].onDragStartObservable.notifyObservers(press);
+    pull(0.2);
+    pull(0.13);
+    expect(moves.at(-1)?.x).toBeCloseTo(0.33);
+    // Put back where it stood part way through (the host redraws on every move): the drag keeps its place.
+    view.attachHandle({ x: 0.5, y: 0.5, z: 0 }, on);
+    expect(view.handle?.x).toBeCloseTo(0.83);
+    handles[0].onDragEndObservable.notifyObservers(press);
+    expect(ends).toHaveLength(1);
+    expect(ends[0].x).toBeCloseTo(0.33);
+    expect([ends[0].y, ends[0].z]).toEqual([0, 0]);
+    expect(mesh?.position.x).toBeCloseTo(0);
+    expect(view.takeDrag()).toBe(true);
+
+    // Snapping: the release lands the travel on a whole step, so a corner that stood on the grid stays on it.
+    view.setSnap(true);
+    view.attachHandle({ x: 0.5, y: 0.5, z: 0 }, on);
+    handles[0].onDragStartObservable.notifyObservers(press);
+    pull(0.33);
+    handles[0].onDragEndObservable.notifyObservers(press);
+    expect(ends[1].x).toBeCloseTo(Math.round(0.33 / view.gizmoSnap.move) * view.gizmoSnap.move);
+    expect(view.handle?.x).toBeCloseTo(0.5 + ends[1].x);
+
+    // An item's gizmo takes its place, and so does nothing at all.
+    view.attachGizmo('a', 'move', () => {});
+    expect(view.handle).toBeUndefined();
+    view.attachHandle({ x: 1, y: 0, z: 0 }, on);
+    expect(view.handle).toEqual({ x: 1, y: 0, z: 0 });
+    view.attachHandle(undefined);
+    expect(view.handle).toBeUndefined();
+    view.dispose();
+  });
+
   test('intersecting or coplanar items never cut into the outline: only selected items reach its mask', () => {
     const view = renderer(
       doc([
