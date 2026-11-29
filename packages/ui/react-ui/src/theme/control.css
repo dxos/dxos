@@ -572,9 +572,10 @@
   /*
    * A field's label reads a step below its value, in ui-theme's subdued text; a Checkbox or Switch's own label is the
    * control's text, not a field label, so it keeps the base colour. A Select's root takes no box, so its label counts as
-   * the field's.
+   * the field's. Text directly in the field, outside its header, is a read-only value (a static form row), not a label.
    */
-  :is(.dx-field, .dx-field-header) > :is(.dx-label, .dx-typography),
+  .dx-field-header > :is(.dx-label, .dx-typography),
+  .dx-field > .dx-label,
   .dx-field > .dx-select > .dx-label {
     color: var(--color-fg-subtle);
   }
