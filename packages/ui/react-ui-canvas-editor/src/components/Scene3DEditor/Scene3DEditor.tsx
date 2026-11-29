@@ -177,7 +177,7 @@ const isGizmoMode = (tool: Tool3D): tool is GizmoMode => tool === 'move' || tool
 
 /**
  * Arranges a 3D layout: click selects (shift toggles, empty space clears), a drag over empty space with Select sweeps a
- * marquee that selects the bodies under it (shift adds them, alt takes them away), a gizmo moves, rotates or scales the one
+ * marquee that selects the bodies under it (shift toggles them, alt takes them away), a gizmo moves, rotates or scales the one
  * selected element, the link tool binds two clicked elements, and a create or place tool puts an element where the
  * pointer meets the ground. The line tool draws a line across a face between two points of its boundary, which splits
  * the face in two; the extrude tool pulls or pushes the face under the pointer, which is the flat patch of the element's

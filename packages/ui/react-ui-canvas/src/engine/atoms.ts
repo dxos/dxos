@@ -43,7 +43,7 @@ export type MenuLinkEnd = { link: LinkId; end: LinkEnd };
 export type Drag =
   /** Screen-space pan; `last` is the previous pointer position. */
   | { kind: 'pan'; last: Point }
-  /** Marquee in scene coordinates; shift adds the hits to the selection, alt subtracts them. */
+  /** Marquee in scene coordinates; shift toggles the hits in the selection, alt subtracts them. */
   | { kind: 'marquee'; from: Point; to: Point; mode: MarqueeMode }
   /**
    * Moving the selection; `anchor` is the pressed node's top-left, which is what snaps to the grid,

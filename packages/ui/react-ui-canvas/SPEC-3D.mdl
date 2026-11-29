@@ -110,10 +110,10 @@ feat F-2: Selection, gizmos and faces
     outlined, and one box goes round them all.
   req F-2.8: With Select, a drag that starts on empty space sweeps a marquee, a box drawn as 2D draws its own. On
     release the elements of the open layout whose bounds the box overlaps on screen become the selection; with Shift
-    held at the press they join it, and with Alt they leave it. The outline tested is the hull of the bounds' corners
+    held at the press each is toggled in it (one selected leaves, the rest join), and with Alt they leave it. The outline tested is the hull of the bounds' corners
     as the camera shows them, so a sweep past the empty corner of an element's screen rectangle misses it. Within a
     click's slop the press is still a click, which clears; Escape drops the sweep and leaves the selection as it
-    was. A drag that starts on an element, or with any other tool, sweeps nothing ([D-36], [D-37]).
+    was. A drag that starts on an element, or with any other tool, sweeps nothing ([D-36], [D-37], [D-38]).
 ```
 
 ```mdl
@@ -517,6 +517,13 @@ decision D-37: The marquee selects whole elements for now: a plain sweep replace
   for: user:richburdon
   affects: [F-2.8]
   why: A face, an edge and a point have no place in the selection yet, so sweeping them waits on the parts model; whole elements need none, and 2D already settles what the keys do.
+```
+
+```mdl
+decision D-38: Holding Shift toggles the objects a marquee sweeps: one that is selected leaves the selection and the rest join it, as a Shift click toggles the one under it. The rule is the one 2D shares, so a Shift marquee toggles there too. Changes what [D-37] says Shift does.
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-2.8]
 ```
 
 ---

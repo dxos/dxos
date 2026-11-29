@@ -1274,7 +1274,7 @@ export const SelectAllTest: Story = {
  *
  * Test:
  * 1. Drag from empty space across the left pair: a box follows the pointer, and the release selects both cubes.
- * 2. Hold Shift and drag across the right pair: they join the selection.
+ * 2. Hold Shift and drag across the right pair: they join the selection. Do it again: they leave it.
  * 3. Hold Alt and drag across the left pair: they leave it.
  * 4. Press Escape part way through a drag: the box goes and the selection is as it was.
  * 5. Click empty space: the selection clears. A drag that starts on a cube sweeps nothing.
@@ -1287,7 +1287,8 @@ export const Marquee: Story = { args: { exemplar: 'overlap', grid: true } };
  *
  * Test:
  * 1. A drag from empty space over the left pair of cubes draws the box, and its release selects that pair alone.
- * 2. With Shift held, a drag over the right pair adds it to the selection.
+ * 2. With Shift held, a drag over the right pair adds it to the selection; the same drag again takes it out, and a
+ *    third puts it back.
  * 3. With Alt held, a drag over the left pair takes it out of the selection.
  * 4. Escape part way through a drag takes the box away and leaves the selection; the release then changes nothing.
  * 5. A click on empty space clears the selection.
@@ -1352,6 +1353,12 @@ export const MarqueeTest: Story = {
     await waitFor(() => expect(marquee()).toBeNull());
 
     // 2.
+    await drag(sweeps.right, { shiftKey: true });
+    await release(sweeps.right.to);
+    await waitFor(() => expect(editor.dataset.selection).toBe('a b c d'));
+    await drag(sweeps.right, { shiftKey: true });
+    await release(sweeps.right.to);
+    await waitFor(() => expect(editor.dataset.selection).toBe('a b'));
     await drag(sweeps.right, { shiftKey: true });
     await release(sweeps.right.to);
     await waitFor(() => expect(editor.dataset.selection).toBe('a b c d'));

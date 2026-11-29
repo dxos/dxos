@@ -7,20 +7,23 @@ import { describe, test } from 'vitest';
 import { marqueeMode, marqueeSelection, polygonIntersects } from './marquee.ts';
 
 describe('marquee', () => {
-  test('a plain sweep replaces, Shift adds and Alt subtracts', ({ expect }) => {
+  test('a plain sweep replaces, Shift toggles and Alt subtracts', ({ expect }) => {
     expect(marqueeMode({ altKey: false, shiftKey: false })).toBe('replace');
-    expect(marqueeMode({ altKey: false, shiftKey: true })).toBe('add');
+    expect(marqueeMode({ altKey: false, shiftKey: true })).toBe('toggle');
     expect(marqueeMode({ altKey: true, shiftKey: false })).toBe('subtract');
     // Alt wins, as a held Alt does everywhere else it frees a gesture.
     expect(marqueeMode({ altKey: true, shiftKey: true })).toBe('subtract');
   });
 
-  test('the hits replace the selection, join it once each, or leave it', ({ expect }) => {
+  test('the hits replace the selection, toggle in it, or leave it', ({ expect }) => {
     expect(marqueeSelection(['a', 'b'], ['b', 'c'], 'replace')).toEqual(['b', 'c']);
-    expect(marqueeSelection(['a', 'b'], ['b', 'c'], 'add')).toEqual(['a', 'b', 'c']);
+    // A hit that was selected leaves; one that was not joins, after those that stay.
+    expect(marqueeSelection(['a', 'b'], ['b', 'c'], 'toggle')).toEqual(['a', 'c']);
+    expect(marqueeSelection(['a'], ['b', 'c'], 'toggle')).toEqual(['a', 'b', 'c']);
+    expect(marqueeSelection(['a', 'b'], ['a', 'b'], 'toggle')).toEqual([]);
     expect(marqueeSelection(['a', 'b'], ['b', 'c'], 'subtract')).toEqual(['a']);
     expect(marqueeSelection(new Set(['a']), [], 'replace')).toEqual([]);
-    expect(marqueeSelection(new Set(['a']), [], 'add')).toEqual(['a']);
+    expect(marqueeSelection(new Set(['a']), [], 'toggle')).toEqual(['a']);
   });
 
   test('a diamond overlaps a box over its middle but not one in the corner of its bounds', ({ expect }) => {

@@ -9,20 +9,26 @@
 
 import { type Bounds, type Point } from '@dxos/scene';
 
-/** How a marquee's hits change the selection: they replace it, are added to it (Shift) or taken from it (Alt). */
-export type MarqueeMode = 'replace' | 'add' | 'subtract';
+/**
+ * How a marquee's hits change the selection: they replace it, are toggled in it (Shift), as a Shift click toggles the
+ * one element under it, or are taken from it (Alt).
+ */
+export type MarqueeMode = 'replace' | 'toggle' | 'subtract';
 
 /** The mode the keys held at a marquee's press pick. */
 export const marqueeMode = (event: { altKey: boolean; shiftKey: boolean }): MarqueeMode =>
-  event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace';
+  event.altKey ? 'subtract' : event.shiftKey ? 'toggle' : 'replace';
 
-/** The selection a marquee leaves: `hits` in place of `previous`, added to it or taken from it, each id once. */
+/**
+ * The selection a marquee leaves: `hits` in place of `previous`, toggled in it (those selected leave, the rest join)
+ * or taken from it, each id once.
+ */
 export const marqueeSelection = <T>(previous: Iterable<T>, hits: Iterable<T>, mode: MarqueeMode): T[] => {
   const before = [...new Set(previous)];
   const found = new Set(hits);
   switch (mode) {
-    case 'add':
-      return [...before, ...[...found].filter((id) => !before.includes(id))];
+    case 'toggle':
+      return [...before.filter((id) => !found.has(id)), ...[...found].filter((id) => !before.includes(id))];
     case 'subtract':
       return before.filter((id) => !found.has(id));
     case 'replace':
