@@ -270,6 +270,50 @@ describe('solid intents', () => {
     expect(isLayoutIntent({ ...reshape, by: { x: 0, y: 1 } }, '3d')).toBe(false);
   });
 
+  const erase = { kind: 'erase', id: 'o', target: 'box', face: { x: 0, y: 1, z: 0 } } as const;
+
+  test('erase adds an erase solid over its target with the face, and its region where it has one, and hides the target', () => {
+    expect(isLayoutIntent(erase, '3d')).toBe(true);
+    const after = applyIntent(parts(), erase);
+    expect(after.elements.o).toEqual({
+      id: 'o',
+      kind: 'solid',
+      props: { op: 'erase', target: 'box', face: { x: 0, y: 1, z: 0 } },
+    });
+    expect(after.elements.box.hidden).toBe(true);
+    const corner = [
+      { x: 0.5, y: 0.5, z: 0 },
+      { x: 0.5, y: 0.5, z: 0.1 + 0.2 },
+      { x: 0, y: 0.5, z: 0.5 },
+    ];
+    expect(applyIntent(parts(), { ...erase, profile: corner }).elements.o.props).toEqual({
+      op: 'erase',
+      target: 'box',
+      face: { x: 0, y: 1, z: 0 },
+      profile: '0.5,0.5,0 0.5,0.5,0.3 0,0.5,0.5',
+    });
+    // A ring of fewer than three points bounds nothing, so the whole face is erased.
+    expect(applyIntent(parts(), { ...erase, profile: corner.slice(0, 2) }).elements.o.props).toEqual(
+      after.elements.o.props,
+    );
+    // Deleting it shows the target again, as deleting any solid does.
+    expect(applyIntent(after, { kind: 'delete', ids: ['o'] }).elements.box.hidden).toBeUndefined();
+    // A second face erased stacks over the first, which is then the one hidden.
+    const twice = applyIntent(after, { ...erase, id: 'p', target: 'o', face: { x: 1, y: 0, z: 0 } });
+    expect(twice.elements.o.hidden).toBe(true);
+    expect(twice.elements.p.props).toEqual({ op: 'erase', target: 'o', face: { x: 1, y: 0, z: 0 } });
+    const layout = parts();
+    expect(applyIntent(layout, { ...erase, target: 'missing' })).toBe(layout);
+    expect(applyIntent(layout, { ...erase, id: 'box' })).toBe(layout);
+  });
+
+  test('nothing is erased in 2D', () => {
+    expect(isLayoutIntent(erase, '2d')).toBe(false);
+    const layout = flat();
+    expect(applyIntent(layout, { ...erase, target: 'a' })).toBe(layout);
+    expect(isLayoutIntent({ ...erase, face: { x: 0, y: 1 } }, '3d')).toBe(false);
+  });
+
   test('deleting an element takes the lines scored across its faces, and leaves those across another', () => {
     const score = (id: string, target: string): Scene.Element3D => ({
       id,

@@ -12,6 +12,7 @@ import type { Manifold, ManifoldToplevel, Vec3 as ManifoldVec3 } from 'manifold-
 
 import { type Resolved3D, type Scene } from '@dxos/scene';
 
+import { type Erasure, drawnTriangles, placedErasure } from './erase.ts';
 import { selfPierces } from './pierce.ts';
 import { type PlaneBasis, planeBasis, ringArea, toPlane } from './regions.ts';
 import { type MeshData } from './renderer.ts';
@@ -350,9 +351,42 @@ const operate = (elements: Elements3D, id: string, wasm: ManifoldToplevel, path:
       }
       return moveCorners(build(elements, target, wasm, next), corners, by, id);
     }
+    case 'erase': {
+      const target = stringProp(element, 'target');
+      if (!target || !vecProp(element, 'face')) {
+        throw new SolidError(`Solid "${id}" needs a target and a face to erase.`);
+      }
+      // The face is only not drawn (see `erasuresOf`): what is built over this solid has it whole.
+      return build(elements, target, wasm, next);
+    }
     default:
       throw new SolidError(`Solid "${id}" has no operation "${op ?? ''}".`);
   }
+};
+
+/** The operations that build over one solid, through which that solid's erased faces carry. */
+const OVER_ONE: ReadonlySet<string> = new Set(['extrude', 'move', 'erase']);
+
+/**
+ * The faces erased from the solid `id`, in the coordinates `build` gives it: its own, where it is an `erase`, and those
+ * of the solid it is built over, each where that solid stands. A face is named by where it is, so one a later operation
+ * moved is still listed and matches nothing; a union or a difference lists none, since what they build is closed.
+ */
+const erasuresOf = (elements: Elements3D, id: string, path: readonly string[]): Erasure[] => {
+  const element = elements[id];
+  const op = element?.kind === 'solid' ? stringProp(element, 'op') : undefined;
+  const target = element && stringProp(element, 'target');
+  if (!element || !op || !target || !OVER_ONE.has(op) || path.includes(id)) {
+    return [];
+  }
+  const under = elements[target];
+  // A solid another builds from is built where it stands (see `build`), and so are the faces erased from it.
+  const carried = erasuresOf(elements, target, [...path, id]).map((erasure) =>
+    under?.kind === 'solid' ? placedErasure(erasure, under) : erasure,
+  );
+  const face = op === 'erase' ? vecProp(element, 'face') : undefined;
+  const profile = ringProp(element, 'profile');
+  return face ? [...carried, { face, ...(profile ? { profile } : {}) }] : carried;
 };
 
 /** An element as a Manifold solid in its layout's coordinates; the caller deletes it. Throws when it cannot be built. */
@@ -379,7 +413,10 @@ export const toMeshData = (solid: Manifold): MeshData => {
   return { positions, indices };
 };
 
-/** A solid element's triangles in its scene's coordinates, or why it cannot be built (Review Focus 4). */
+/**
+ * A solid element's triangles in its scene's coordinates, with those drawn where a face of it is erased
+ * (`MeshData.drawn`), or why it cannot be built (Review Focus 4).
+ */
 export const evaluateSolid = (
   elements: Elements3D,
   id: string,
@@ -392,7 +429,9 @@ export const evaluateSolid = (
       if (solid.isEmpty()) {
         return { error: `Solid "${id}" is empty.` };
       }
-      return { mesh: toMeshData(solid) };
+      const mesh = toMeshData(solid);
+      const drawn = drawnTriangles(wasm, mesh, erasuresOf(elements, id, []));
+      return { mesh: drawn ? { ...mesh, drawn } : mesh };
     } finally {
       solid.delete();
     }

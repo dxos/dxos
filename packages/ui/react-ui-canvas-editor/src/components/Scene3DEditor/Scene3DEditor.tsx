@@ -75,6 +75,7 @@ import {
   placedOnBase,
   sizesInOneStep,
 } from './create.ts';
+import { deleteAction, eraseIntent, freeIds } from './erase.ts';
 import { cutsRegion, faceAxis, faceDepth, faceNormal, lineStop, offeredFaces, pickFace, regionFor } from './face.ts';
 import { type FrameTransform, frameTransform, scaleToLocal, toLocal } from './frame.ts';
 import { axisOf, extrudeIntent, gizmoIntent, screenLength } from './gizmo.ts';
@@ -210,8 +211,9 @@ const isGizmoMode = (tool: Tool3D): tool is GizmoMode => tool === 'move' || tool
  * surface there: a whole side, a part a line cut off, or a face a cut left. A double-click on a composite edits its
  * parts, with the rest of the scene faded; one on a plain element opens it, and then Select picks its faces, edges and
  * points: a click the one under it, a drag those wholly inside the box. Move then stands its gizmo on the selected parts
- * and moves their corners, which reshapes the element. Escape backs out of the innermost of a drag, an opened element,
- * the selection and the composite. The middle button orbits (Shift pans) while a tool owns the left; the
+ * and moves their corners, which reshapes the element, and Delete erases its selected faces, which leaves it drawn
+ * open there. Escape backs out of the innermost of a drag, an opened element, the selection and the composite; Delete
+ * with no element opened removes the selection. The middle button orbits (Shift pans) while a tool owns the left; the
  * right button opens the menu.
  */
 export const Scene3DEditor = ({
@@ -1607,8 +1609,31 @@ export const Scene3DEditor = ({
           onSelect([]);
           onEdit(scene.layout);
         } else if ((event.key === 'Delete' || event.key === 'Backspace') && selection.length > 0) {
-          onIntent(editing, { kind: 'delete', ids: selection });
-          onSelect([]);
+          const action = deleteAction(parts);
+          if (action.kind === 'elements') {
+            onIntent(editing, { kind: 'delete', ids: selection });
+            onSelect([]);
+          } else if (action.kind === 'erase' && parts) {
+            // The faces selected of the opened element are erased, not the element: it stays, open there.
+            const ids = freeIds(layout?.elements ?? {}, 'erase', action.faces.length);
+            const intent = eraseIntent({
+              ids,
+              target: parts.element,
+              faces: action.faces.map((part) => {
+                const ring = ringOf({ element: parts.element, ...part });
+                return { normal: part.normal, ...(ring ? { ring } : {}) };
+              }),
+              transform,
+            });
+            const last = ids[ids.length - 1];
+            if (intent && last !== undefined) {
+              // Drawn until the document has it, so the solid it opens is there to stay open.
+              setMoved({ intent, doc });
+              onIntent(editing, intent);
+              onSelect([last]);
+              onPartsChange?.({ element: last, parts: [] });
+            }
+          }
         } else if (keyAction(event) === 'selectAll') {
           // Left to the browser, the chord selects the page's text, the panels' labels included.
           event.preventDefault();

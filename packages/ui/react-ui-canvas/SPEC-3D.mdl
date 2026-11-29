@@ -183,6 +183,19 @@ feat F-4: Solids
     one: the shape drawn, and the move written on release, is the furthest of the drag whose solid can be built, and
     the gizmo is stood back on the parts where the drag went further ([D-45], [D-46], [D-47], [D-48], [D-49], [D-50],
     [D-51], [org.dxos.scene#D-130]).
+  req F-4.8: Delete (or Backspace), with faces selected of an opened element ([F-2.9]), erases those faces and leaves
+    the element: each is no longer drawn, so the element shows open there, its walls with no thickness, both sides of
+    them drawn and lit, and the pointer over the opening finds what is behind it. The faces are written as `erase`
+    solids, one a face and each over the one before (`target`, the face's normal as `face`, and its outline as
+    `profile` where it is not a whole side), in one edit, so one undo brings them all back; the last is then selected
+    and open with nothing selected of it. The solid stays closed: its volume, what Extrude, Move, Join and Subtract
+    build over it, the mesh it exports and the faces, edges and points it offers are the whole solid's, the erased
+    face's among them. An erased whole side is the faces as far along its normal as the solid reaches; an erased
+    region is cut out of the face along its outline. An erased face carries through an extrusion, a move and a
+    further erasure built over its solid, named by where it is: one that such an edit moves out of its place is
+    drawn again, and a union or a difference of the solid is drawn whole. With an element opened and no face
+    selected, Delete does nothing; with none opened it removes the selected elements ([D-52], [D-53], [D-54],
+    [D-55], [D-56], [org.dxos.scene#D-131]).
 ```
 
 ```mdl
@@ -668,6 +681,49 @@ decision D-51: A `move` whose solid passes through itself cannot be built: after
   for: user:richburdon
   affects: [F-4.7]
   why: A top edge lowered past the bottom keeps a positive volume, so the volume check let it through, and the editor wrote a solid that drew as the element it was meant to change; every pair of triangles is tested, which is affordable only for the small meshes that offer corners to move.
+```
+
+```mdl
+decision D-52: A removed face leaves the object open there, drawn with no thickness to its walls, rather than turning the object into a shell with a wall thickness.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.8]
+```
+
+```mdl
+decision D-53: An erased face is a mark on a solid that is still closed: the `erase` operation builds its target unchanged, and the face is left out only of the triangles drawn (`MeshData.drawn`). Volume, the operations built over the solid and mesh export read the closed solid. 3D only, as `extrude` is: a 2D layout refuses the `erase` intent. Fills in [D-52].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.8]
+  why: Manifold builds only closed solids, so a solid with a face truly gone could not be extruded, moved, joined or cut again; a face that is only not drawn keeps every later operation working, and an open face with no thickness is what was asked for, which is a matter of what is drawn.
+```
+
+```mdl
+decision D-54: Erased faces follow the operations that build over one solid (`extrude`, `move`, `erase`), each carried to where its solid stands, and are named by where they are: a normal, and a ring for a region. A whole side is the triangles as far along the normal as the solid reaches; a region is cut out of the flat faces on its ring's plane, the rest of those faces drawn as new triangles. A face a later operation moved off its place is drawn again, with no error, and a union or a difference is drawn whole.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.8]
+  why: A solid's faces are not stored, so an erased one can only be named by position, as an extrusion's region and a move's corners are; a mesh's triangles do not follow a line scored across a face, so a region has to be cut out rather than picked out; and what a boolean builds is a new closed surface on which an operand's face may no longer exist.
+```
+
+```mdl
+decision D-55: The faces, edges and points of a solid with a face erased are the closed solid's: the erased face is still offered, the edges and points round the opening with it, and Extrude and Move act on them as before. Only a pointer over the opening passes through, since it finds what is drawn.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9, F-4.8]
+  why: Parts are read from the solid's triangles, and reading them from what is drawn would take the corners and edges of the opening's rim away from Move, and make every part depend on which faces happen to be erased.
+```
+
+```mdl
+decision D-56: Delete acts at the level that is open. With no element opened it removes the selected elements. With one opened it erases the faces selected of it, whatever edges and points are selected with them, and with no face selected it does nothing: the element is removed only once it is closed. The erased faces are one edit, and the solid it leaves is selected and open with nothing selected, so a second Delete does nothing.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.8]
+  why: Inside an opened element the keys act on its parts, as a click and a marquee do, so a Delete that removed the whole element there would take away more than was selected; an edge or a point has no surface to stop drawing, and a second press after an erasure must not remove the object.
 ```
 
 ---

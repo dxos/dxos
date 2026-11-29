@@ -84,6 +84,15 @@ export type LayoutIntent =
       readonly vertices: readonly Vec3[];
       readonly by: Vec3;
     }
+  | {
+      readonly kind: 'erase';
+      readonly id: string;
+      readonly target: string;
+      /** The outward normal of the face that is no longer drawn; the solid stays closed for what is built over it. */
+      readonly face: Vec3;
+      /** The region of the face that is erased, as a ring of points on it; the whole face when absent. */
+      readonly profile?: readonly Vec3[];
+    }
   | { readonly kind: 'join'; readonly id: string; readonly operands: readonly string[] }
   | {
       readonly kind: 'subtract';
@@ -128,6 +137,13 @@ export const LayoutIntent: Schema.Codec<LayoutIntent> = Schema.Union([
     vertices: Schema.Array(Vec3),
     by: Vec3,
   }),
+  Schema.Struct({
+    kind: Schema.Literal('erase'),
+    id: Schema.String,
+    target: Schema.String,
+    face: Vec3,
+    profile: Schema.optional(Schema.Array(Vec3)),
+  }),
   Schema.Struct({ kind: Schema.Literal('join'), id: Schema.String, operands: ids }),
   Schema.Struct({
     kind: Schema.Literal('subtract'),
@@ -162,6 +178,7 @@ const fitsDimension = (intent: LayoutIntent, dim: Dimension): boolean => {
       return isVec3(intent.factor) === (dim === '3d');
     case 'extrude':
     case 'reshape':
+    case 'erase':
       return dim === '3d';
     case 'layout':
       return dim === '2d';
@@ -195,13 +212,14 @@ const setPath = (value: unknown, path: readonly string[], next: unknown): unknow
 
 type Elements<E> = Readonly<Record<string, E>>;
 
-type SolidIntent = Extract<LayoutIntent, { kind: 'extrude' | 'reshape' | 'join' | 'subtract' }>;
+type SolidIntent = Extract<LayoutIntent, { kind: 'extrude' | 'reshape' | 'erase' | 'join' | 'subtract' }>;
 
 /** The elements a solid intent builds from, in operation order. */
 const solidIntentInputs = (intent: SolidIntent): string[] => {
   switch (intent.kind) {
     case 'extrude':
     case 'reshape':
+    case 'erase':
       return [intent.target];
     case 'join':
       return [...intent.operands];
@@ -411,6 +429,7 @@ const reduce = <E extends Element>(
       return reduceSolid(elements, intent, solid);
     }
     case 'extrude':
+    case 'erase':
     case 'join':
     case 'subtract':
       return reduceSolid(elements, intent, solid);
@@ -498,6 +517,14 @@ const solid3D = (intent: SolidIntent): Element3D => {
           by: { x: precise(intent.by.x), y: precise(intent.by.y), z: precise(intent.by.z) },
         },
       };
+    case 'erase': {
+      const profile = intent.profile && intent.profile.length >= 3 ? pointsText(intent.profile) : undefined;
+      return {
+        id: intent.id,
+        kind: 'solid',
+        props: { op: 'erase', target: intent.target, face: intent.face, ...(profile !== undefined ? { profile } : {}) },
+      };
+    }
     case 'extrude': {
       // A ring needs three points to bound a region; props are printed to `.dx` text, so it is a string as `operands` is.
       const profile = intent.profile && intent.profile.length >= 3 ? pointsText(intent.profile) : undefined;
@@ -524,7 +551,7 @@ const solid3D = (intent: SolidIntent): Element3D => {
  * of all it joins.
  */
 const solid2D = (intent: SolidIntent, elements: Elements<Element2D>): Element2D | undefined => {
-  if (intent.kind === 'extrude' || intent.kind === 'reshape') {
+  if (intent.kind === 'extrude' || intent.kind === 'reshape' || intent.kind === 'erase') {
     return undefined;
   }
   const inputs = solidIntentInputs(intent);

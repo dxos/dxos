@@ -276,6 +276,182 @@ describe('evaluateSolid', () => {
     expect(evaluateSolid(moved('', { x: 0, y: 1, z: 0 }), 'm', wasm)).toHaveProperty('error');
   });
 
+  /** The box with its top erased, then whatever `then` builds over that. */
+  const opened = (then: Resolved3D[] = [], placed: Partial<Resolved3D> = {}) =>
+    scene([
+      box,
+      {
+        id: 'o',
+        kind: 'solid',
+        hidden: then.length > 0,
+        props: { op: 'erase', target: 'box', face: { x: 0, y: 1, z: 0 } },
+        ...placed,
+      },
+      ...then,
+    ]);
+
+  /**
+   * The area of a built solid's surface that is not drawn, by the outward normal of the face it is missing from, each
+   * to a thousandth; empty for a solid drawn whole.
+   */
+  const missing = (record: Elements3D, id: string): Record<string, number> => {
+    const result = evaluateSolid(record, id, wasm);
+    expect(result).toHaveProperty('mesh');
+    if (!('mesh' in result)) {
+      return {};
+    }
+    const areas = ({ positions, indices }: { positions: Float32Array; indices: Uint32Array }) => {
+      const at = (vertex: number) => [0, 1, 2].map((axis) => positions[vertex * 3 + axis]);
+      const byNormal = new Map<string, number>();
+      for (let offset = 0; offset + 2 < indices.length; offset += 3) {
+        const [first, second, third] = [0, 1, 2].map((step) => at(indices[offset + step]));
+        const [one, two] = [second, third].map((point) => point.map((value, axis) => value - first[axis]));
+        // Babylon's winding: the outward normal is the right-hand one reversed.
+        const out = [
+          two[1] * one[2] - two[2] * one[1],
+          two[2] * one[0] - two[0] * one[2],
+          two[0] * one[1] - two[1] * one[0],
+        ];
+        const size = Math.hypot(...out);
+        if (size > 0) {
+          const normal = out.map((value) => Math.round((value / size) * 1000) / 1000 + 0).join();
+          byNormal.set(normal, (byNormal.get(normal) ?? 0) + size / 2);
+        }
+      }
+      return byNormal;
+    };
+    const closed = areas(result.mesh);
+    const drawn = areas(result.mesh.drawn ?? result.mesh);
+    return Object.fromEntries(
+      [...closed].flatMap(([normal, area]): [string, number][] => {
+        const gone = Math.round((area - (drawn.get(normal) ?? 0)) * 1000) / 1000;
+        return gone === 0 ? [] : [[normal, gone]];
+      }),
+    );
+  };
+
+  test('an erased whole side is still part of the solid, and is left out of what is drawn of it', () => {
+    const record = opened();
+    // The solid is closed: the box's volume, its twelve triangles, its six faces.
+    expect(solidVolume(record, 'o', wasm)).toBeCloseTo(8, 3);
+    const result = evaluateSolid(record, 'o', wasm);
+    expect('mesh' in result && result.mesh.indices.length / 3).toBe(12);
+    expect(counts(record, 'o')).toEqual({ faces: 6, edges: 12, points: 8 });
+    // The top's two triangles are not drawn, and every vertex is still there, so the bounds drawn are the box's.
+    expect('mesh' in result && (result.mesh.drawn?.indices.length ?? 0) / 3).toBe(10);
+    expect('mesh' in result && result.mesh.drawn?.positions).toEqual('mesh' in result && result.mesh.positions);
+    expect(missing(record, 'o')).toEqual({ '0,1,0': 4 });
+    // A box nothing is erased from is drawn as it is built.
+    const whole = evaluateSolid(
+      scene([box, { id: 'u', kind: 'solid', props: { op: 'union', operands: 'box' } }]),
+      'u',
+      wasm,
+    );
+    expect('mesh' in whole && whole.mesh.drawn).toBeUndefined();
+    expect(
+      evaluateSolid(scene([box, { id: 'o', kind: 'solid', props: { op: 'erase', target: 'box' } }]), 'o', wasm),
+    ).toHaveProperty('error');
+  });
+
+  test('an erased region is cut out of the face along its ring, and the rest of the face is drawn', () => {
+    // The top's corner triangle, as a line scored across the top cuts it off: the box's top is two triangles, neither
+    // of which is the corner, so the top is drawn as new triangles round the opening.
+    const record = scene([
+      box,
+      {
+        id: 'o',
+        kind: 'solid',
+        props: { op: 'erase', target: 'box', face: { x: 0, y: 1, z: 0 }, profile: '1,1,0 1,1,1 0,1,1' },
+      },
+    ]);
+    expect(missing(record, 'o')).toEqual({ '0,1,0': 0.5 });
+    expect(solidVolume(record, 'o', wasm)).toBeCloseTo(8, 3);
+    expect(counts(record, 'o')).toEqual({ faces: 6, edges: 12, points: 8 });
+    // A ring on another plane, or clear of the face, names nothing: the solid is drawn whole.
+    const off = (profile: string) =>
+      evaluateSolid(
+        scene([
+          box,
+          { id: 'o', kind: 'solid', props: { op: 'erase', target: 'box', face: { x: 0, y: 1, z: 0 }, profile } },
+        ]),
+        'o',
+        wasm,
+      );
+    const [below, beside] = [off('1,0.5,0 1,0.5,1 0,0.5,1'), off('3,1,0 3,1,1 2,1,1')];
+    expect('mesh' in below && below.mesh.drawn).toBeUndefined();
+    expect('mesh' in beside && beside.mesh.drawn).toBeUndefined();
+  });
+
+  test('a face erased under an extrusion or a move of other parts is still erased', () => {
+    const side = {
+      id: 'e',
+      kind: 'solid',
+      props: { op: 'extrude', target: 'o', face: { x: 1, y: 0, z: 0 }, distance: 1 },
+    };
+    // The top is a unit longer, and all of it is open.
+    expect(missing(opened([side]), 'e')).toEqual({ '0,1,0': 6 });
+    expect(solidVolume(opened([side]), 'e', wasm)).toBeCloseTo(12, 3);
+    // A second face erased over the first: both are.
+    const more = { id: 'p', kind: 'solid', props: { op: 'erase', target: 'o', face: { x: 1, y: 0, z: 0 } } };
+    expect(missing(opened([more]), 'p')).toEqual({ '0,1,0': 4, '1,0,0': 4 });
+    // The erased top itself extruded is the top still, further up.
+    const up = {
+      id: 'e',
+      kind: 'solid',
+      props: { op: 'extrude', target: 'o', face: { x: 0, y: 1, z: 0 }, distance: 1 },
+    };
+    expect(missing(opened([up]), 'e')).toEqual({ '0,1,0': 4 });
+  });
+
+  test('an erased face stands where its solid does when another solid builds from it', () => {
+    const back = {
+      id: 'e',
+      kind: 'solid',
+      props: { op: 'extrude', target: 'o', face: { x: 0, y: 0, z: -1 }, distance: 1 },
+    };
+    const record = (placed: Partial<Resolved3D>) => opened([back], placed);
+    // Moved: the top is the top still, a unit longer for the extrusion.
+    expect(missing(record({ center: { x: 5, y: 0, z: 0 } }), 'e')).toEqual({ '0,1,0': 6 });
+    // Turned a quarter about z, the top faces -x.
+    expect(missing(record({ rotation: { x: 0, y: 0, z: 90 } }), 'e')).toEqual({ '-1,0,0': 6 });
+    // Turned about x and then y, as the solid is built: the top faces +z, then +x.
+    expect(missing(record({ rotation: { x: 90, y: 90, z: 0 } }), 'e')).toEqual({ '1,0,0': 6 });
+    // Stretched along y, the top is the top still.
+    expect(missing(record({ scale: { x: 1, y: 3, z: 1 } }), 'e')).toEqual({ '0,1,0': 6 });
+    // An erased region is carried the same way: the corner of the top, with the solid moved and turned.
+    const corner = scene([
+      box,
+      {
+        id: 'o',
+        kind: 'solid',
+        hidden: true,
+        props: { op: 'erase', target: 'box', face: { x: 0, y: 1, z: 0 }, profile: '1,1,0 1,1,1 0,1,1' },
+        center: { x: 5, y: 0, z: 0 },
+        rotation: { x: 0, y: 0, z: 90 },
+      },
+      back,
+    ]);
+    expect(missing(corner, 'e')).toEqual({ '-1,0,0': 0.5 });
+  });
+
+  test('an erased face a later move took out of its plane is drawn again, with no error', () => {
+    const tilt = {
+      id: 'm',
+      kind: 'solid',
+      props: { op: 'move', target: 'o', vertices: EDGE, by: { x: 0, y: 1, z: 0 } },
+    };
+    const result = evaluateSolid(opened([tilt]), 'm', wasm);
+    expect('mesh' in result && result.mesh.indices.length / 3).toBe(12);
+    expect('mesh' in result && result.mesh.drawn).toBeUndefined();
+  });
+
+  test('a union or a difference of an erased solid is closed', () => {
+    const joined = { id: 'u', kind: 'solid', props: { op: 'union', operands: 'o' } };
+    expect(missing(opened([joined]), 'u')).toEqual({});
+    const less = { id: 'd', kind: 'solid', props: { op: 'difference', operands: 'o hole' } };
+    expect(missing(scene([...Object.values(opened([less])), hole]), 'd')).toEqual({});
+  });
+
   test('a move that turns the solid inside out is refused', () => {
     expect(evaluateSolid(moved(EDGE, { x: -3, y: -3, z: 0 }), 'm', wasm)).toMatchObject({
       error: expect.stringContaining('through'),

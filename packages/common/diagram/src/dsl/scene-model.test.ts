@@ -528,6 +528,42 @@ describe('printScenes', () => {
     expect(read.document.layouts[0]).toEqual(after);
   });
 
+  test('an erased face prints its normal, and its ring where it has one, and reads back unchanged', () => {
+    const { document } = readScenes(EXEMPLARS.solid);
+    const [layout] = document.layouts;
+    expect(layout.dim).toBe('3d');
+    if (layout.dim !== '3d') {
+      return;
+    }
+    const base = {
+      ...layout,
+      elements: Object.fromEntries(Object.entries(layout.elements).filter(([id]) => id === 'box')),
+    };
+    // A whole side, then a region of another face over it.
+    const erasures: LayoutIntent[] = [
+      { kind: 'erase', id: 'open', target: 'box', face: { x: 0, y: 1, z: 0 } },
+      {
+        kind: 'erase',
+        id: 'notched',
+        target: 'open',
+        face: { x: 1, y: 0, z: 0 },
+        profile: [
+          { x: 1, y: 1, z: 0 },
+          { x: 1, y: 1, z: 1 },
+          { x: 1, y: -0.25, z: 1 },
+        ],
+      },
+    ];
+    const after = erasures.reduce((record, intent) => applyIntent(record, intent), base);
+    expect(after.elements.open.props).toEqual({ op: 'erase', target: 'box', face: { x: 0, y: 1, z: 0 } });
+    const printed = printScenes({ ...document, layouts: [after] });
+    expect(printed).toContain('op=erase');
+    expect(printed).toContain('profile="1,1,0 1,1,1 1,-0.25,1"');
+    const read = readScenes(printed);
+    expect(read.problems).toEqual([]);
+    expect(read.document.layouts[0]).toEqual(after);
+  });
+
   test('a line scored across a face prints as a score statement and reads back unchanged', () => {
     const { document } = readScenes(EXEMPLARS.solid);
     const [layout] = document.layouts;

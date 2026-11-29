@@ -63,6 +63,7 @@ import {
   createSurfaceMaterial,
   setLattice,
   setNeuAccent,
+  setOpen,
   setRim,
   setSurface,
 } from './materials.ts';
@@ -116,8 +117,16 @@ const NEU_LIGHTS: Record<ThemeMode, { sky: number; key: number }> = {
 /** The radius of the faint lattice sphere the presentation theme draws behind everything. */
 const BACKDROP_RADIUS = 4000;
 
-/** Triangle geometry for an item Babylon has no builder for (a solid), in the item's local units. */
-export type MeshData = { positions: Float32Array; indices: Uint32Array };
+/**
+ * Triangle geometry for an item Babylon has no builder for (a solid), in the item's local units. `drawn` is the
+ * triangles drawn where they are not all of these: a solid with a face erased, which is still closed for everything
+ * that reads its triangles and is drawn open.
+ */
+export type MeshData = {
+  positions: Float32Array;
+  indices: Uint32Array;
+  drawn?: { positions: Float32Array; indices: Uint32Array };
+};
 
 /**
  * What is drawn of an item opened to its parts, in the world: its selected faces (each the side of its bounds its
@@ -254,9 +263,9 @@ export const itemSignature = (kind: string, spec: MaterialSpec, data: MeshData |
 /** A signature without its geometry: the kind and look, which the meshes and their materials are made for. */
 const builtFor = (signature: string): string => signature.slice(0, signature.lastIndexOf(':'));
 
-/** Gives a mesh `data`'s triangles, creased, in place of any it has. */
+/** Gives a mesh the triangles `data` draws, creased, in place of any it has. */
 const setTriangles = (mesh: Mesh, data: MeshData): void => {
-  const { positions, indices, normals } = creasedNormals(data);
+  const { positions, indices, normals } = creasedNormals(data.drawn ?? data);
   const vertices = new VertexData();
   vertices.positions = positions;
   vertices.indices = indices;
@@ -983,13 +992,14 @@ export class SceneRenderer3D {
   }
 
   /**
-   * Item `key`'s triangles in world coordinates, as it is drawn: what a face's outline is read from. Undefined when it
-   * is not drawn.
+   * Item `key`'s triangles in world coordinates, as it stands: what a face's outline is read from. A solid's are all of
+   * them, an erased face's included, since its parts are the closed solid's. Undefined when it is not drawn.
    */
   worldMesh(key: string): MeshData | undefined {
-    const surface = this.#items.get(key)?.surface;
-    const positions = surface?.getVerticesData('position');
-    const indices = surface?.getIndices();
+    const meshes = this.#items.get(key);
+    const surface = meshes?.surface;
+    const positions = meshes?.data?.positions ?? surface?.getVerticesData('position');
+    const indices = meshes?.data?.indices ?? surface?.getIndices();
     if (!surface || !positions || !indices) {
       return undefined;
     }
@@ -2139,6 +2149,8 @@ export class SceneRenderer3D {
       // A rim shell's surface is nearly clear; the rim and lattice carry its colour. A Neu body is the ground's tone.
       const body = this.#palette && spec.kind === 'neu' ? Color3.FromHexString(this.#palette.ground) : color;
       setSurface(material, body, spec.kind === 'rim' ? spec.alpha * 0.25 : spec.alpha);
+      // An item with a face erased shows its inside through the opening.
+      setOpen(material, meshes.data?.drawn !== undefined);
       if (spec.kind === 'neu') {
         // A solid sphere's rim carries its hue; any other body's edges do, a rim on its flat faces would wash them, and
         // one round a see-through shell tints everything seen through it.

@@ -162,6 +162,41 @@ describe('SceneRenderer3D.pick', () => {
     view.dispose();
   });
 
+  test('a solid with a face erased is drawn without it and from both sides, and is whole to what reads its triangles', () => {
+    const engine = new NullEngine({
+      renderWidth: 800,
+      renderHeight: 600,
+      textureSize: 256,
+      deterministicLockstep: false,
+      lockstepMaxSteps: 1,
+    });
+    const view = new SceneRenderer3D({ engine, theme: 'cad', background: '#ffffff', selection: '#ff8800' });
+    const list = renderList(doc([{ id: 'a', kind: 'solid', props: { op: 'union', operands: '' } }]));
+    const closed = cubeMesh(1);
+    // The first face's two triangles are left out of what is drawn.
+    const open = { ...cubeMesh(1), drawn: { positions: closed.positions, indices: closed.indices.slice(6) } };
+    view.render(list, CAMERA, { geometry: () => closed });
+    const mesh = engine.scenes[0].getMeshByName('item-a');
+    expect(mesh?.getTotalIndices()).toBe(36);
+    expect(mesh?.material?.backFaceCulling).toBe(true);
+    const bounds = view.itemBounds().a;
+
+    view.render(list, CAMERA, { geometry: () => open });
+    expect(engine.scenes[0].getMeshByName('item-a')).toBe(mesh);
+    expect(mesh?.getTotalIndices()).toBe(30);
+    // The inside shows through the opening, lit from its own side.
+    expect(mesh?.material?.backFaceCulling).toBe(false);
+    expect(mesh?.material && 'twoSidedLighting' in mesh.material && mesh.material.twoSidedLighting).toBe(true);
+    // Its bounds and its triangles, which faces, edges and points are read from, are the closed solid's.
+    expect(view.itemBounds().a).toEqual(bounds);
+    expect(view.worldMesh('a')?.indices).toHaveLength(36);
+
+    view.render(list, CAMERA, { geometry: () => closed });
+    expect(mesh?.getTotalIndices()).toBe(36);
+    expect(mesh?.material?.backFaceCulling).toBe(true);
+    view.dispose();
+  });
+
   test('an edged item given other triangles and another colour draws its edges in the new colour', () => {
     const engine = new NullEngine({
       renderWidth: 800,
