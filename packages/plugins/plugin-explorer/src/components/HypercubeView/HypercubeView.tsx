@@ -4,7 +4,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 
-import { Hypercube, type HypercubeCardMode } from '@dxos/react-ui-hypercube';
+import { Hypercube, type HypercubeCardMode } from '@dxos/react-ui-explorer';
 import { type SpaceGraphModel } from '@dxos/schema';
 import { type ThemedClassName } from '@dxos/ui-types';
 

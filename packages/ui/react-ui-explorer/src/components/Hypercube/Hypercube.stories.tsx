@@ -85,7 +85,7 @@ const DefaultStory = ({
 };
 
 const meta = {
-  title: 'ui/react-ui-hypercube/Hypercube',
+  title: 'ui/react-ui-explorer/Hypercube',
   render: DefaultStory,
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: {

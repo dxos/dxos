@@ -1,4 +1,4 @@
-# @dxos/react-ui-hypercube
+# @dxos/react-ui-explorer
 
 Navigates an object graph as three kinds of columns: the objects that point at the focus (ancestors), the
 focused objects, and the objects the focus points at (descendants). A set of references (an array property, or

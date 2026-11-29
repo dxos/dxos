@@ -3,7 +3,7 @@
 //
 
 import { Type } from '@dxos/echo';
-import { translations as hypercubeTranslations } from '@dxos/react-ui-hypercube';
+import { translations as hypercubeTranslations } from '@dxos/react-ui-explorer';
 import { translations as queryTranslations } from '@dxos/react-ui-query/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 

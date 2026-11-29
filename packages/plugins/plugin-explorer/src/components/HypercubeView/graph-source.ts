@@ -12,7 +12,7 @@ import {
   type HypercubeNode,
   type HypercubeProperty,
   type HypercubeSource,
-} from '@dxos/react-ui-hypercube';
+} from '@dxos/react-ui-explorer';
 import { sidePort } from '@dxos/scene';
 import { type SpaceGraphEdge, type SpaceGraphNode } from '@dxos/schema';
 import { getHashHue } from '@dxos/ui-theme';

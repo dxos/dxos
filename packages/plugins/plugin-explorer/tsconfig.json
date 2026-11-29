@@ -69,10 +69,10 @@
       "path": "../../ui/react-ui"
     },
     {
-      "path": "../../ui/react-ui-graph"
+      "path": "../../ui/react-ui-explorer"
     },
     {
-      "path": "../../ui/react-ui-hypercube"
+      "path": "../../ui/react-ui-graph"
     },
     {
       "path": "../../ui/react-ui-list"

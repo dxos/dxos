@@ -124,7 +124,7 @@ const CardsStory = () => {
 };
 
 const meta = {
-  title: 'ui/react-ui-hypercube/Cards',
+  title: 'ui/react-ui-explorer/Cards',
   render: CardsStory,
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: {
