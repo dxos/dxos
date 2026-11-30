@@ -89,19 +89,13 @@ type Tag
 ```
 
 ```mdl
-type Feature
-  desc: Something only a host has, such as local storage or an AI gateway. A branded string [F-6].
-```
-
-```mdl
 type Provider
   desc: Builds one tag for a lifecycle, from the tags it requires.
   fields:
     id: string                        # the provided tag's key unless overridden [F-4.2]
     provides: Contract | Tag          # exactly one [F-4.3]
     lifecycle: Lifecycle
-    requires: (Contract | Tag)[]
-    needs: Feature[]
+    requires: (Contract | Tag)[]      # services and host features alike [F-6]
     eager: boolean
     make: (context) => Layer
 ```
@@ -132,11 +126,11 @@ export const Summarizer = Service.make('org.dxos.plugin.summarizer.service.summa
   },
 });
 
-// The provider: builds the contract for one space, from another service and a host feature.
+// The provider: builds the contract for one space. It requires another service and a host feature,
+// which is a tag only a host with an AI gateway supplies.
 export const SummarizerProvider = Service.provide(Summarizer, {
   lifecycle: 'space',
-  requires: [AiService.AiService],
-  needs: [Host.aiGateway],
+  requires: [AiService.AiService, Host.AiGateway],
   make: () =>
     Layer.effect(
       Summarizer,
@@ -379,13 +373,14 @@ feat F-5: How a host treats a contract
 feat F-6: Host feature
 
   req F-6.1:
-    when: a provider needs something only a host has
-    then: it names the feature, and where the host lacks it the provider stays inactive with the
-          feature given as the reason
+    when: a host has something only it has, such as local storage or an AI gateway
+    then: it supplies it as a plain tag, and a provider that needs it lists that tag in `requires`;
+          there is no separate list of features
 
   req F-6.2:
-    when: a feature is named
-    then: its name is a branded type, not a string
+    when: a provider requires a host feature that its host does not supply
+    then: the provider is pruned as for any absent plain tag [F-3.2], and the host's catalog names
+          the tag
 ```
 
 ```mdl
@@ -434,9 +429,6 @@ Changes to the API that are agreed but not designed in full.
 
 1. **`Service.provideMultiple`.** Added only if a provider turns up that must build several tags in
    one step. Until then it is a comment in the API beside `Service.provide` [F-4.3].
-2. **The branded feature type [F-6.2].** The spike declares `needs` as a list of strings and reads a
-   feature by name, so a misspelt name compiles. The brand does not carry the feature's value type;
-   see [Q-7].
 
 ## Not covered yet
 
@@ -727,7 +719,7 @@ decision D-33: A host feature is an ambient tag in a provider's `requires`, and 
 decision D-34: A host feature is a branded type, not a string, at least for now.
   date: 2026-11-30
   by: user:dmaretskyi
-  affects: [Feature, F-6.2]
+  affects: [F-6.2]
 ```
 
 ```mdl
@@ -821,7 +813,7 @@ question Q-7: Does a host feature later become an ambient tag in `requires`?
   date: 2026-11-30
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [Feature, F-6.1]
+  affects: [F-6.1]
   context: A branded name stops a misspelling but does not carry the feature's value type; a typed key would.
 ```
 
@@ -866,4 +858,23 @@ decision D-39: The service model works on the client and on EDGE. It covers serv
   date: 2026-11-30
   by: user:dmaretskyi
   affects: [Provider, F-4.1, F-4.8, F-5.1]
+```
+
+```mdl
+decision D-40: What a provider needs from its host and what it requires are the same thing. Only `requires` remains, and the list of needed features is deleted. A flag of a host is represented by an Effect tag.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Provider, F-6.1]
+  supersedes: D-34
+  answers: Q-7
+```
+
+```mdl
+decision D-41: A host supplies each feature as a plain tag, and a provider that requires one its host lacks is pruned, with the tag named in the host's catalog. Fills in [D-40].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.1, F-6.2, F-3.2]
+  supersedes: D-35
+  why: It is the rule a plain tag already has, so a feature needs none of its own.
 ```
