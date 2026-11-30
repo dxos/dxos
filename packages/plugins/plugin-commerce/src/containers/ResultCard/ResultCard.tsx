@@ -49,6 +49,7 @@ export const ResultCard = Util.composable<HTMLDivElement, ResultCardProps>(
 
     return (
       <Card.Root
+        grid
         ref={forwardedRef}
         classNames={['dx-hover cursor-pointer', current && 'dx-current', classNames]}
         {...props}
