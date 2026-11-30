@@ -308,7 +308,7 @@ feat F-1: One model for 2D and 3D
   req F-1.6: A solid is an operation tree (union, difference, extrude, move, erase) over operand elements, recomputed when drawn. An extrusion takes the whole of a face, or the region of it that its `profile` bounds. A move takes the corners its `vertices` name, where they are in the solid it is built over, and moves them `by` a vector ([D-130]). An erasure names a `face` of the solid it is built over, or the region of it that its `profile` bounds, which is no longer drawn; the solid is otherwise its target's ([D-131]). A solid built over one element (an extrusion, a move, an erasure) is that body a step on: deleting it deletes the steps under it too, down to one another solid still builds from, while deleting a join or a cut draws its operands again ([D-132]). A `score` element is a line across a face of the element it names, which splits the face into regions; it is deleted with that element ([D-129]). An `edge` element is one straight line of its own, between the two points of its `along`, free of any other element. A `face` element is the flat surface that a closed loop of edges bounds: it names those `edges` in order and holds no points of its own. Deleting an edge deletes the faces that name it; deleting a face leaves its edges. A `move` that names a face moves its edges, and a `rotate` or a `scale` leaves a face as it is. No solid is built from a `score`, an `edge` or a `face` ([D-134], [D-135], [D-136]).
   req F-1.7: A layout (its elements and its own fields) changes only through `LayoutIntent`s, applied by one pure reducer, and a model only through `ModelIntent`s, which refuse an intent with its problems and leave the document unchanged. A `layout` intent writes a 2D layout's `lattice` and `constraints` in the same batch as the elements they place.
   req F-1.8: An element that places an object with parts is one of four containers, which the object's kind names: `group`, `hull` and `view`, and any other kind is a reusable Object. One reader answers it (`containerOf`); Ungroup takes a group or a hull apart, leaving its members where and as large as it drew them.
-  req F-1.9: A `shell` solid is made of drawn faces, its `operands`, that close, or that leave one flat rim open, which it caps; an edge more than two of them share, a rim of several loops or one off its plane is refused. It hides its faces and the edges no other face names, and deleting it draws them again, as deleting a join does ([D-137], [D-138], [D-139]).
+  req F-1.9: A `shell` solid is made of drawn faces, its `operands`, that close, or that leave one flat rim open, which it caps; a face whose edges no longer meet end to end round it, an edge more than two of them share, a rim of several loops or one off its plane is refused. It hides its faces and the edges no other face names, and deleting it draws them again, as deleting a join does ([D-137], [D-138], [D-139]).
 ```
 
 ```mdl
@@ -1486,4 +1486,25 @@ decision D-140: A copied `face` brings the edges it names, and a paste writes th
   why: A pasted face that named the original's edges went with them: deleting an original edge deleted the copy, and moving the copy moved the original. Rounding each moved centre on its own split corners apart, since 0.0005 rounds 0 up to 0.001 and leaves 0.5 where it was.
   rejected:
     - A face pasted without its edges, naming the originals: the copy would not be independent.
+```
+
+```mdl
+decision D-141: The reducer checks each face of a shell by its geometry as well as its names: the edges a face names must meet end to end, within the weld, in one loop round it. A face whose edge was moved off its corners is refused, even where every edge is still named by two faces. Fills in [D-139].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.9]
+  why: Counting names alone accepted a shell the solid builder then could not build, since a face whose loop no longer closes is not drawn.
+```
+
+```mdl
+decision D-142: Ungroup of a moved shell leaves an edge that a face outside the shell also names where it is, so that face keeps its outline. The shell's faces take a copy of the edge where the shell moved it, and their `props.edges` name the copy. Edges no other face names move as before. Fills in [D-139].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.9]
+  why: SketchUp explodes a group where it is drawn and changes nothing outside it; moving the shared edge changed the outside face.
+  rejected:
+    - Leaving the shared edge out of the move: the ungrouped faces would no longer close.
+    - Refusing Ungroup when an edge is shared: the shell could not be taken apart.
 ```

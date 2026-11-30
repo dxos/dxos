@@ -426,6 +426,13 @@ describe('solid intents', () => {
       expect(made.elements.p?.props?.operands).toBe('f0 f1 f2 f3 cap');
     });
 
+    test('faces whose edges each are named twice are refused where an edge was moved off its corners', () => {
+      const cap: Scene.Element3D = { id: 'cap', kind: 'face', props: { edges: 'r0 r1 r2 r3' } };
+      const layout = applyIntent(pyramid([cap]), { kind: 'move', ids: ['s0'], delta: { x: 3, y: 0, z: 0 } });
+      expect(closesShell(layout.elements, [...faces, 'cap'])).toBe(false);
+      expect(applyIntent(layout, { kind: 'shell', id: 'p', faces: [...faces, 'cap'] })).toBe(layout);
+    });
+
     test('deleting a shell draws its faces and their edges again', () => {
       const made = applyIntent(pyramid(), { kind: 'shell', id: 'p', faces });
       const after = applyIntent(made, { kind: 'delete', ids: ['p'] });

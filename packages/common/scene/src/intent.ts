@@ -345,31 +345,11 @@ const edgeEnds = (element: Element | undefined): [Vec3, Vec3] | undefined => {
 const near = (left: Vec3, right: Vec3): boolean =>
   Math.hypot(left.x - right.x, left.y - right.y, left.z - right.z) <= WELD;
 
-/**
- * The corners round the one rim `faces` leave open, in order, where they bound a solid with it capped; none where
- * they close. Undefined where they bound none: an edge more than two of them meet at, a rim of several loops or of one
- * that crosses itself, a rim that is not flat, or too few faces to hold any volume.
- */
-const shellRim = <E extends Element>(elements: Elements<E>, faces: readonly string[]): Vec3[] | undefined => {
-  const uses = new Map<string, number>();
-  for (const id of faces) {
-    const edges = faceEdges(elements[id]);
-    if (edges.length < 3) {
-      return undefined;
-    }
-    edges.forEach((edge) => uses.set(edge, (uses.get(edge) ?? 0) + 1));
-  }
-  const rim: [Vec3, Vec3][] = [];
-  for (const [edge, count] of uses) {
-    const ends = edgeEnds(elements[edge]);
-    if (!ends || count > 2) {
-      return undefined;
-    }
-    count === 1 && rim.push(ends);
-  }
-  const [first, ...rest] = rim;
+/** The corners round the one loop `segments` make end to end, in order; undefined where they make none or several. */
+const segmentLoop = (segments: readonly [Vec3, Vec3][]): Vec3[] | undefined => {
+  const [first, ...rest] = segments;
   if (!first) {
-    return faces.length >= 4 ? [] : undefined;
+    return undefined;
   }
   const ring = [first[0]];
   let end = first[1];
@@ -383,8 +363,44 @@ const shellRim = <E extends Element>(elements: Elements<E>, faces: readonly stri
     ring.push(end);
     end = near(next[0], end) ? next[1] : next[0];
   }
-  const crosses = ring.some((corner, index) => ring.slice(index + 1).some((other) => near(corner, other)));
-  if (!near(end, first[0]) || ring.length < 3 || crosses || faces.length < 3) {
+  return near(end, first[0]) && ring.length >= 3 ? ring : undefined;
+};
+
+/**
+ * The corners round the one rim `faces` leave open, in order, where they bound a solid with it capped; none where
+ * they close. Undefined where they bound none: a face whose edges no longer meet round it, an edge more than two of
+ * them meet at, a rim of several loops or of one that crosses itself, a rim that is not flat, or too few faces to hold
+ * any volume.
+ */
+const shellRim = <E extends Element>(elements: Elements<E>, faces: readonly string[]): Vec3[] | undefined => {
+  const uses = new Map<string, number>();
+  for (const id of faces) {
+    const edges = faceEdges(elements[id]);
+    // Edges named in pairs can still be moved apart, and a face they no longer close is not drawn to bound anything.
+    const ends = edges.flatMap((edge): [Vec3, Vec3][] => {
+      const placed = edgeEnds(elements[edge]);
+      return placed ? [placed] : [];
+    });
+    if (edges.length < 3 || ends.length < edges.length || !segmentLoop(ends)) {
+      return undefined;
+    }
+    edges.forEach((edge) => uses.set(edge, (uses.get(edge) ?? 0) + 1));
+  }
+  const rim: [Vec3, Vec3][] = [];
+  for (const [edge, count] of uses) {
+    const ends = edgeEnds(elements[edge]);
+    if (!ends || count > 2) {
+      return undefined;
+    }
+    count === 1 && rim.push(ends);
+  }
+  if (rim.length === 0) {
+    return faces.length >= 4 ? [] : undefined;
+  }
+  const ring = segmentLoop(rim);
+  const crosses = ring?.some((corner, index) => ring.slice(index + 1).some((other) => near(corner, other)));
+  const [first] = ring ?? [];
+  if (!ring || !first || crosses || faces.length < 3) {
     return undefined;
   }
   // Newell's sum is the normal of the plane the ring is nearest, whatever its corners' order.
@@ -402,8 +418,7 @@ const shellRim = <E extends Element>(elements: Elements<E>, faces: readonly stri
   const length = Math.hypot(normal.x, normal.y, normal.z);
   const off = (corner: Vec3) =>
     Math.abs(
-      ((corner.x - first[0].x) * normal.x + (corner.y - first[0].y) * normal.y + (corner.z - first[0].z) * normal.z) /
-        length,
+      ((corner.x - first.x) * normal.x + (corner.y - first.y) * normal.y + (corner.z - first.z) * normal.z) / length,
     );
   return length > 0 && ring.every((corner) => off(corner) <= FLAT) ? ring : undefined;
 };
