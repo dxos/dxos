@@ -27,6 +27,7 @@ Each decision names who made it. A proposal is not a decision.
 | S-4 | A contract may replace the default client with its own stub. The stub is a layer, and it may have requirements. | dmaretskyi, 2026-11-30  |
 | S-5 | A stub has a lifecycle of its own, declared apart from the provider's.                                          | dmaretskyi, 2026-11-30  |
 | S-6 | A stub's requirements resolve in the consumer's stack. They do not show in the consumer's Effect type.          | dmaretskyi, 2026-11-30  |
+| S-7 | A layer spec becomes a service provider. A spec that exists for its side effect provides an empty tag. Tentative. | dmaretskyi, 2026-11-30  |
 
 ## Lifecycle
 
@@ -89,10 +90,55 @@ working set, and uses RPC underneath.
   that is `application` in the worker and `call` on EDGE. A contract with a stub therefore
   declares a lifecycle twice: the stub's in the contract, the provider's in each provider.
 
+## Provider
+
+S-7 is tentative. The signature below is proposed.
+
+A provider is what a layer spec is today, plus the contract it serves. The stack has one input
+type, and "layer spec" is the name that goes away.
+
+```ts
+export const SummarizerProvider = Service.provide(Summarizer, {
+  lifecycle: 'call',
+  requires: [AiService.AiService],
+  make: (context) => Layer.effect(Service.wire(Summarizer), /* Effect of Client<S> */),
+});
+```
+
+| | Layer spec today | Service provider |
+| --- | --- | --- |
+| Provides | Any number of Effect tags | One contract |
+| Wire form | None | The contract's derived RPC group, registered on the stack's router |
+| Lifetime | `affinity`: three values | `lifecycle`: the same three and `call` |
+
+`requires`, `make(context)` returning a `Layer`, lazy build, pruning and `eager` carry over.
+
+The three kinds of spec that exist today map as follows:
+
+| Kind | Example | Becomes |
+| --- | --- | --- |
+| Provides a service others call | `DataServiceSpec`, `SqlLayerSpec` | A provider of a contract with a shape |
+| Provides an in-memory tag that stays in its host | `SpaceManagerSpec`, `KeyringSpec` | A provider of a local contract: a typed key with no schema |
+| Provides nothing; exists for its side effect | `StorageLifecycleSpec`, `MeshReplicatorRegistrationSpec` | A provider of an empty tag (S-7) |
+
+- **An empty tag is a local contract with nothing in it.** The side effect gets a key, so the
+  catalog lists it and another provider can require it to order itself after it.
+- **`eager` stays.** Nothing asks for an empty tag, so the stack still has to build it when its
+  slice starts.
+- **The 18 rpc registration specs are not this kind.** They disappear, because serving is part of
+  a provider.
+- **A provider serves one contract.** A spec that provides several tags today, as
+  `DevtoolsHostSpec` does, splits into one provider per tag.
+- **A host feature is an ambient tag in `requires`.** DESIGN.md's `needs` list is not carried
+  over. A provider whose ambient tag is absent is pruned, and the catalog reports the tag.
+
 ## Open
 
 1. Whether a stub may require other contracts' wires (`Database.Service` needs `DataService` and
    `QueryService`), or whether such a service is a separate local provider and not a stub.
-2. The provider's type and declaration. Not discussed yet.
-3. The `space` and `process` lifecycles on EDGE.
-4. The rpc tag change for the 18 client service groups.
+2. Whether a method's shape carries an error schema. The spike sends every failure as
+   `{ message }`.
+3. How a handler reads the caller's context (identity, plugin key): a yielded service, or an
+   argument.
+4. The `space` and `process` lifecycles on EDGE.
+5. The rpc tag change for the 18 client service groups.
