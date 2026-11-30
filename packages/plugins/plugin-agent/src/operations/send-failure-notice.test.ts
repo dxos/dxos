@@ -5,6 +5,7 @@
 import { beforeEach, describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
@@ -14,7 +15,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
-import { EntityId } from '@dxos/keys';
+import { DXN, EntityId } from '@dxos/keys';
 import * as ThreadOperationHandlerSet from '@dxos/plugin-thread/ThreadOperationHandlerSet';
 import { Channel, Message } from '@dxos/types';
 
@@ -52,6 +53,23 @@ describe('SendFailureNotice', () => {
     Effect.fnUntraced(
       function* ({ expect }) {
         const { channel, conversation } = yield* setupChat({ channel: true, messages: () => [prompt('Make a plan.')] });
+        yield* Operation.invoke(ConversationSkill.SendFailureNotice, {}).pipe(Effect.provide(conversation));
+
+        expect(backend.posts).toEqual([{ channel: channel.id, thread: 'thread', text: NOTICE }]);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'still tells the conversation after a call to an operation neither this bundle nor the registry knows',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const { channel, conversation } = yield* setupChat({
+          channel: true,
+          messages: () => [prompt('Make a plan.'), ...call(Unknown, 'unknown')],
+        });
         yield* Operation.invoke(ConversationSkill.SendFailureNotice, {}).pipe(Effect.provide(conversation));
 
         expect(backend.posts).toEqual([{ channel: channel.id, thread: 'thread', text: NOTICE }]);
@@ -115,6 +133,13 @@ const setupChat = Effect.fnUntraced(function* ({
   yield* Feed.append(feed, messages(chat));
   yield* Database.flush();
   return { channel, conversation: Operation.withInvocationOptions({ conversation: Obj.getURI(feed) }) };
+});
+
+/** An operation with no handler here and no registry record. */
+const Unknown = Operation.make({
+  meta: { key: DXN.make('com.example.operation.unknown'), name: 'Unknown' },
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
 });
 
 const prompt = (text: string) => Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'text', text }] });

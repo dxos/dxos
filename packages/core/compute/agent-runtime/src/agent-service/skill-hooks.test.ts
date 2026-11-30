@@ -25,6 +25,7 @@ import { Message } from '@dxos/types';
 
 import { AssistantTestLayer } from '../testing/index.ts';
 import * as AgentService from './AgentService.ts';
+import { type DelegationStrategy } from './delegation-strategy.ts';
 import { FAILED_REQUEST_HOOK_TIMEOUT, SESSION_PROCESS_KEY } from './session-process.ts';
 
 EntityId.dangerouslyDisableRandomness();
@@ -328,7 +329,7 @@ describe('end-request hooks', () => {
 });
 
 /** A layer whose model fails every call, so each turn fails. */
-const failingModelLayer = (skills: Skill.Skill[]) =>
+const failingModelLayer = (skills: Skill.Skill[], delegationStrategy?: DelegationStrategy) =>
   AssistantTestLayer({
     operationHandlers: handlers,
     types: [Skill.Skill, Feed.Feed, Message.Message, Instructions.Instructions, SpaceProperties],
@@ -340,7 +341,7 @@ const failingModelLayer = (skills: Skill.Skill[]) =>
         reason: new AiError.UnknownError({ description: 'The model is down.' }),
       }),
     })),
-    agent: { hooks: () => HOOKS },
+    agent: { hooks: () => HOOKS, delegationStrategy },
   });
 
 describe('failed-request hooks', () => {
@@ -366,6 +367,31 @@ describe('failed-request hooks', () => {
         expect(hookLog.events).toEqual(['stalled', 'failed-request']);
       },
       Effect.provide(failingModelLayer([StalledFailureSkill])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'a strategy that dies on the failed turn does not keep the failed-request hooks from running',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession({ skills: [FailedRequestSkill] });
+        yield* session.submitPrompt('Hello.');
+        yield* session.waitForCompletion().pipe(Effect.exit);
+
+        const handle = yield* agentProcess(session);
+        yield* Effect.promise(async () => {
+          await expect.poll(() => handle.status.state, { timeout: 5_000 }).toBe(Process.State.FAILED);
+        });
+        expect(hookLog.events).toEqual(['failed-request']);
+      },
+      Effect.provide(
+        failingModelLayer([FailedRequestSkill], {
+          reconcile: () => Effect.succeed([]),
+          onComplete: () => Effect.void,
+          onTurnFailed: () => Effect.die(new Error('The strategy failed.')),
+        }),
+      ),
       TestHelpers.provideTestContext,
     ),
   );

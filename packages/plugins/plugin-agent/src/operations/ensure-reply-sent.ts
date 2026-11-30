@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
@@ -42,7 +43,8 @@ const handler: Operation.WithHandler<typeof ConversationSkill.EnsureReplySent> =
       if (!wrote || reminded) {
         return {};
       }
-      return (yield* repliedIn(request, chat, conversation.thread)) ? {} : { followUp: REMINDER };
+      // An unknown answer still reminds: the model sees its own history and can say the reply went out.
+      return (yield* repliedIn(request, chat, conversation.thread)) === true ? {} : { followUp: REMINDER };
     }),
   ),
 );
@@ -54,7 +56,10 @@ export const currentRequest = TrajectoryStore.currentHistory.pipe(
   Effect.map((history) => history.slice(history.findLastIndex(isPrompt) + 1)),
 );
 
-/** Whether a {@link AgentChannels.ChannelSendAnnotation channel send} in `request` posted in the conversation. */
+/**
+ * Whether a {@link AgentChannels.ChannelSendAnnotation channel send} in `request` posted in the conversation:
+ * `undefined` when none did but a call could not be classified, because looking its operation up failed.
+ */
 export const repliedIn = Effect.fnUntraced(function* (
   request: readonly Message.Message[],
   chat: Agent.Session,
@@ -63,25 +68,32 @@ export const repliedIn = Effect.fnUntraced(function* (
   const handlers = OperationHandlerSet.merge(...(yield* Capability.getAll(Capabilities.OperationHandler)));
   const replies = yield* Effect.forEach(succeededCalls(request), ({ operationKey, output, evaluated }) =>
     OperationHandlerSet.getHandlerByKey(handlers, operationKey).pipe(
+      Effect.map((op): Option.Option<Operation.Definition.Any> => Option.some(op)),
       // On EDGE the hook runs in this plugin's own bundle, which holds none of plugin-discord's handlers; the
       // registry still describes the send, with the annotation that marks it.
       Effect.catch(() => fromRegistry(operationKey)),
-      Effect.map((op) => {
-        const field = AgentChannels.channelSendField(op);
-        // Code mode does not record where a send from an `eval` went, so any such send counts as the reply.
-        return field !== undefined && (evaluated || isConversation(output?.[field], chat, thread));
-      }),
-      Effect.orElseSucceed(() => false),
+      Effect.map(
+        Option.match({
+          // Neither here nor in the registry, so not a send this plugin knows of.
+          onNone: () => false,
+          onSome: (op) => {
+            const field = AgentChannels.channelSendField(op);
+            // Code mode does not record where a send from an `eval` went, so any such send counts as the reply.
+            return field !== undefined && (evaluated || isConversation(output?.[field], chat, thread));
+          },
+        }),
+      ),
+      Effect.orElseSucceed(() => undefined),
     ),
   );
-  return replies.some(Boolean);
+  return replies.some((replied) => replied === true) ? true : replies.includes(undefined) ? undefined : false;
 });
 
 /** The operation `key` as the registry records it, for one whose handler lives in another plugin's bundle. */
 const fromRegistry = (key: string) =>
   Database.query(
     Query.select(Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(key))).from(Scope.registry()),
-  ).first.pipe(Effect.flatMap(Effect.fromOption), Effect.map(Operation.deserialize));
+  ).first.pipe(Effect.map(Option.map(Operation.deserialize)));
 
 /** A prompt someone wrote, which starts a request; synthetic prompts (a hook's follow-up) continue one. */
 const isPrompt = (message: Message.Message): boolean => message.sender.role === 'user' && textOf(message).length > 0;

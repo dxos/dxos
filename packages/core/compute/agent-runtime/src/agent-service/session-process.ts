@@ -678,10 +678,11 @@ export const SessionProcess = (options: SessionProcessOptions) =>
                   // hears of it here or not at all. A stop the reader asked for is not a failure.
                   const onTurnFailed = Option.isSome(strategy) ? strategy.value.onTurnFailed : undefined;
                   if (Exit.isFailure(exit) && !Cause.hasInterrupts(exit.cause)) {
+                    // The hooks run first, since each is bounded and a strategy that stalls or dies would skip them.
+                    yield* runFailedRequestHooks(failedRequestHooks);
                     if (onTurnFailed) {
                       yield* onTurnFailed(chat, exit.cause);
                     }
-                    yield* runFailedRequestHooks(failedRequestHooks);
                   }
                 }),
               ),

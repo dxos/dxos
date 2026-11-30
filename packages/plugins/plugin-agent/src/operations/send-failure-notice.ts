@@ -36,7 +36,8 @@ const handler: Operation.WithHandler<typeof ConversationSkill.SendFailureNotice>
           log.warn('failure notice skipped: the request history is unreadable', { chat: chat.id });
           return {};
         }
-        if (yield* repliedIn(request.value, chat, conversation.thread)) {
+        // Posted only when the request surely did not reply: an unknown answer could be a reply already sent.
+        if ((yield* repliedIn(request.value, chat, conversation.thread)) !== false) {
           return {};
         }
 
