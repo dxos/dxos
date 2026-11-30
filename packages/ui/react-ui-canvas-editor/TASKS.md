@@ -1,6 +1,6 @@
 # react-ui-canvas-editor — Tasks
 
-_Resume: extrude a drawn surface into a solid (Phase 3), then decide the open questions under "Decisions needed". Uncommitted: none. Last: lines leave the ground (a pyramid drawn on a block with Line alone), after drawn lines took SketchUp's model (an edge per segment, surfaces from closed loops), PR [dxos/dxos#14712](https://github.com/dxos/dxos/pull/14712)._
+_Resume: extrude a drawn surface into a solid (Phase 3), then decide the open questions under "Decisions needed". Uncommitted: none. Last: the stories filed in folders by tool, after lines left the ground (a pyramid drawn on a block with Line alone), after drawn lines took SketchUp's model (an edge per segment, surfaces from closed loops), PR [dxos/dxos#14712](https://github.com/dxos/dxos/pull/14712)._
 
 Editing a 3D solid by its parts, as SketchUp does: points, edges and surfaces that can be selected, moved, removed, added and
 restored, and lines drawn to make new ones. The spec is `packages/ui/react-ui-canvas/SPEC-3D.mdl` (F-2.8, F-2.9, F-4.7 to
@@ -136,6 +136,7 @@ by click, each segment an `edge` element: on the ground, on a body's face, and o
 ### References
 
 - Spec: `packages/ui/react-ui-canvas/SPEC-3D.mdl`; intents: `packages/common/scene/SPEC.mdl` (D-130 to D-136).
-- Stories: `ui/react-ui-canvas-editor/components/Scene3DEditor` › Marquee, Parts, MoveParts, EraseFace, Chamfer, Lines.
+- Stories: `ui/react-ui-canvas-editor/components/Scene3DEditor`, filed in folders by tool: Select, Create, Move, Extrude,
+  Lines, Erase and Debug (`src/components/Scene3DEditor/stories/`).
 - Code: `src/components/Scene3DEditor/` (`parts.ts`, `reshape.ts`, `erase.ts`, `face.ts`, `chain.ts`) and
   `packages/ui/react-ui-canvas/src/three/` (`solid.ts`, `parts.ts`, `erase.ts`, `pierce.ts`, `loops.ts`, `sketch.ts`).
