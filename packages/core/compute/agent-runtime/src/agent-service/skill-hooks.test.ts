@@ -419,9 +419,8 @@ describe('failed-request hooks', () => {
         yield* session.waitForCompletion().pipe(Effect.exit);
 
         const handle = yield* agentProcess(session);
-        yield* Effect.promise(async () => {
-          await expect.poll(() => handle.status.state, { timeout: 5_000 }).toBe(Process.State.FAILED);
-        });
+        yield* Process.awaitOutput(handle).pipe(Effect.exit);
+        expect(handle.status.state).toBe(Process.State.FAILED);
         expect(hookLog.events).toEqual(['failed-request']);
       },
       Effect.provide(failingModelLayer([FailedRequestSkill])),
