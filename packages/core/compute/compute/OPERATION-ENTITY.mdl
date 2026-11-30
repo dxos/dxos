@@ -1,0 +1,505 @@
+---
+id: org.dxos.compute.operation-entity
+name: Operation as an ECHO entity
+version: 0.1.0
+---
+
+How an operation becomes one thing: an ECHO entity that is declared in code, held in the registry,
+stored in a space and referenced by a trigger, with no second type for any of those places.
+
+Compute has four shapes for what is one concept:
+
+| Shape                           | What it is                                                              | Where it lives          |
+| ------------------------------- | ----------------------------------------------------------------------- | ----------------------- |
+| `Operation.Definition`          | Input and output schemas, metadata, and optionally a handler.           | Code only               |
+| `Operation.PersistentOperation` | A record of a definition: JSON Schemas and metadata, no handler.        | Registry and spaces     |
+| `Operation.ScriptDefinition`    | A definition whose body is a script, which points at a `Script` object. | Code, never stored      |
+| `Routine` with `Instructions`   | Agent instructions run through the shared `RunInstructions` operation.  | Spaces                  |
+
+The cost is at the seams. A `Trigger` refs `Runnable`, an alias of the record, so it cannot ref a
+definition. The registry holds records, so every reader converts a record back to a definition and
+then looks the handler up again by key. A script that is stored loses its body on that conversion,
+because the trigger dispatcher rebuilds a plain definition. An instructions routine cannot be
+referenced as something that runs: each trigger refs `RunInstructions` and carries the instructions
+in its input.
+
+The target is one type, `Operation` [Operation]. It is an ECHO entity of its own kind, a sibling of
+object, relation and type. ECHO stores, indexes, queries and references it without knowing what an
+operation is: a kind is declared outside ECHO [F-1]. A declaration in code and a record in a space
+are the same type and answer the same query [F-3]; a ref to either resolves to an operation [F-4].
+
+A spike of this design is in the repository: the ECHO extension point with tests in `echo` and
+`echo-client`, and the operation kind beside the current `Operation` module in `compute`. The
+[Spike findings](#spike-findings) section says what it proved and what it left open.
+
+## Dependencies
+
+```mdl
+uses org.dxos.echo: The entity model, registry, refs and queries that an operation becomes part of.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `module`   | `org.dxos.mdl.module@1.0`   |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `scenario` | `org.dxos.mdl.scenario@1.0` |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Entity kinds in ECHO
+
+ECHO has three kinds, and the third is the precedent. A type is an entity that is either declared in
+code and addressed by its typename, or stored in a space and addressed by id; both are a
+`Type.Type`, and a stored one gets its live schema from a member the proxy derives from its
+`jsonSchema`. An operation needs the same three things: a stored form, members derived from it, and
+two ways to be addressed. The extension point gives those to any package.
+
+```mdl
+type KindSpec
+  desc: |
+    The declaration of an entity kind outside ECHO. It travels with the kind's meta-type, the type
+    that every entity of the kind is an instance of.
+  fields:
+    kind: string                          # stored as `system.kind`, beside object, relation and type
+    typename: string                      # typename of the meta-type; recovers the kind where only the type is known
+    members: Record<string, KindMember>   # accessors every entity of the kind carries
+```
+
+```mdl
+type KindMember
+  desc: |
+    A member derived from the entity's stored data. It is an accessor on the entity's behaviour
+    prototype: never written to the document, absent from the JSON form, the same on an in-memory
+    entity and a database-backed one, and recomputed after the entity changes.
+  fields:
+    get: (entity) => unknown
+```
+
+```mdl
+module Type
+  desc: The additions to the ECHO `Type` module (org.dxos.echo#Type).
+  api:
+    makeKind: <A>(dxn, { kind, members }) => (schema) => Kind<A>   # declare a kind and get its meta-type.
+    Kind: <A, K> => type                                           # meta-type of a custom kind; accepted by Ref.Ref, Filter.type, Query.type.
+    KindInstance: <K> => type                                      # the brand every entity of kind K carries.
+    AnyEntity: AnyObj | AnyRelation | AnyType | AnyKind            # widened by AnyKind.
+```
+
+```mdl
+module Entity
+  desc: The additions to the ECHO `Entity` module (org.dxos.echo#Entity).
+  api:
+    make: (Kind, props) => instance   # create an entity of a custom kind; sibling of Obj.make and Relation.make.
+    Unknown: type                     # any entity, of a built-in or a custom kind.
+```
+
+```mdl
+feat F-1: Extensible entity kinds
+  status: spike
+  uses: [KindSpec, KindMember, Type, Entity]
+
+  req F-1.1:
+    when: a package declares a kind with `Type.makeKind`
+    then: ECHO imports nothing from that package, and no ECHO module names the kind
+
+  req F-1.2:
+    when: an entity of a custom kind is created, added to a database, and loaded again
+    then: its kind is the declared one on every path, `Obj.isObject`, `Relation.isRelation` and
+          `Type.isType` are false for it, and its members are present
+
+  req F-1.3:
+    when: the stored data of an entity changes
+    then: the next read of a member is computed from the new data
+
+  req F-1.4:
+    when: an entity reaches a reader in a form that carries its type but not its kind (the JSON
+          form, an index row)
+    then: the kind is recovered from the type through the kind's `typename`
+
+  req F-1.5:
+    when: a query filters by a kind's meta-type over a space and the registry
+    then: stored and registry entities of the kind come back together, each exactly once
+
+  req F-1.6:
+    when: a ref targets an entity of a custom kind
+    then: a `dxn:` URI resolves through the registry by the entity's key and an `echo:` URI through
+          the database by its id, as for every other entity
+
+  req F-1.7:
+    when: a document holds a kind that the reading process has not declared
+    then: the entity loads with its stored data and its kind name, and without members [Q-5]
+```
+
+## The operation kind
+
+```mdl
+type Operation
+  desc: |
+    An ECHO entity of kind `operation`. The stored fields are data; the members below them are
+    derived. A declaration in code keeps the schemas and service tags it was written with and may
+    hold a handler; an operation loaded from a space derives the same members from its stored data
+    and holds no handler.
+  fields:
+    name?: string
+    description?: string
+    icon?: string
+    inputSchema?: JsonSchema
+    outputSchema?: JsonSchema
+    serviceKeys?: string[]             # keys of the services the handler requires
+    executionMode?: sync | async
+    body?: Body                        # absent for an operation whose code is a handler
+    input: Schema                      # member: the schema as written, or rebuilt from inputSchema
+    output: Schema                     # member: as input
+    services: ServiceTag[]             # member: the tags as written, or rebuilt from serviceKeys
+    meta: OperationMeta                # member: key, version, name, description, icon, deployedId, annotations
+    handler?: Handler                  # member: the code bound in this process, if any
+```
+
+```mdl
+type Body
+  desc: |
+    What runs when the operation is invoked, when that is data and not code. A handler operation has
+    no body: the runtime finds its code by the operation's key.
+  variants:
+    script: { dialect: ScriptDialect, code?: string, source?: Ref<Text>, timeout?: number }
+    instructions: { text: Ref<Text> }
+```
+
+The entity's `key` and `version` are in its ECHO meta, as for every registry entity. A deployed
+operation's EDGE function id stays a foreign key in that meta. `meta` on the operation is a view of
+those, so code that reads `operation.meta.key` does not change.
+
+```mdl
+module Operation
+  desc: |
+    The `@dxos/compute` Operation module after the refactor. Members not listed (invoke, schedule,
+    the annotations, durable operations) keep their signatures and take an `Operation`.
+  api:
+    Operation: Type.Kind<Operation>                 # the meta-type: what Ref.Ref, Filter.type and Query.type take.
+    make: (props) => Operation                      # declare a handler operation; the result is an entity.
+    makeScript: (props) => Operation                # create an operation whose body is a script.
+    makeInstructions: (props) => Operation          # create an operation whose body is agent instructions.
+    withHandler: (handler) => (op) => Operation     # bind code; returns a new entity with the same key, version and id.
+    annotate: (annotation, value) => (op) => Operation
+    isOperation: (x) => boolean                     # any operation entity.
+    hasHandler / isScript / isInstructions: (op) => boolean
+```
+
+```mdl
+feat F-2: One operation type
+  status: spike
+  uses: [Operation, Body]
+
+  req F-2.1:
+    when: an operation is declared in code with `Operation.make`
+    then: the result is an entity of kind `operation` that is also accepted wherever a definition is
+          today: by `Operation.invoke`, a handler set, the tool-name functions and the annotations
+
+  req F-2.2:
+    when: an operation is declared at module scope
+    then: its id is derived from its key and version, and no JSON Schema is computed until it is read
+          or the operation is stored
+
+  req F-2.3:
+    when: `Operation.withHandler` or `Operation.annotate` is applied to a declaration
+    then: the declaration is unchanged and a new entity with the same key, version and id is returned
+
+  req F-2.4:
+    when: a script is created
+    then: it is an operation with a `script` body, and there is no `Script` object and no separate
+          record that points at one
+
+  req F-2.5:
+    when: a user-authored script is edited
+    then: the editor writes the `Text` that the operation's body points at
+
+  req F-2.6:
+    when: agent instructions are made runnable
+    then: they are an operation with an `instructions` body [Q-2]
+```
+
+```mdl
+feat F-3: Queries return operations
+  status: spike
+  uses: [Operation]
+
+  req F-3.1:
+    when: operations are added to a registry
+    then: the registry holds the operations themselves, with their handlers, and no conversion
+          function exists between a stored form and a definition
+
+  req F-3.2:
+    when: a query filters by `Operation.Operation`, over a space, the registry, or both
+    then: every result is an `Operation`
+
+  req F-3.3:
+    when: an operation is found by a query of the registry
+    then: it can be invoked without a second lookup by key
+```
+
+```mdl
+feat F-4: Refs to operations
+  status: spike
+  uses: [Operation]
+
+  req F-4.1:
+    when: a type holds something that runs
+    then: the field is `Ref.Ref(Operation.Operation)`: `Trigger.operation`, `Routine.operation`, the
+          conductor function node, and the assistant service binding
+
+  req F-4.2:
+    when: a trigger refs an operation that is declared in code
+    then: the ref is the operation's key DXN and resolves through the registry, and nothing is
+          copied into the space
+
+  req F-4.3:
+    when: a trigger refs an operation that is stored in a space
+    then: the ref is the operation's id and resolves through the database
+
+  req F-4.4:
+    when: the trigger dispatcher fires a trigger
+    then: it loads the ref and runs the operation it gets: a handler found by key, a script through
+          the script runner, instructions through the agent
+```
+
+```mdl
+feat F-5: What is removed
+  status: planned
+
+  req F-5.1:
+    when: the refactor is complete
+    then: `Operation.PersistentOperation`, `Operation.serialize`, `serializable`, `deserialize` and
+          `setFrom`, `Runnable`, `OperationRegistry`, `Operation.ScriptDefinition`, `ScriptRef` and
+          the `Script` object type no longer exist
+
+  req F-5.2:
+    when: a space holds records of type `org.dxos.type.function` or `org.dxos.type.script`
+    then: a migration turns each into an operation, and each `Script` into the body of the operation
+          that pointed at it [Q-3]
+```
+
+## Acceptance
+
+```mdl
+scenario T-1: A declaration is the registry entry
+  given: an operation declared with a handler and added to a registry
+  when: the registry is queried by `Filter.type(Operation.Operation)`
+  then:
+    - the result is the declared value itself
+    - its handler runs
+```
+
+```mdl
+scenario T-2: A trigger refs either form
+  given: one operation in the registry and one script operation in the space
+  when: two triggers ref them, the first by key and the second by id
+  then:
+    - both refs load an operation
+    - neither needs a copy of the built-in operation in the space
+```
+
+```mdl
+scenario T-3: A stored script survives a reload
+  given: a script operation whose body points at a `Text`, stored and flushed
+  when: the peer reloads and queries by `Operation.Operation`
+  then:
+    - the result is an operation with the same id, key and version
+    - its output schema validates as the declared one
+    - its body loads the source text
+```
+
+## Spike findings
+
+The spike is 20 changed files in `echo`, `echo-protocol` and `echo-client` (225 lines added), one
+new ECHO module, and one new module in `compute`. The full test suites of the three ECHO packages
+pass with it, with the 14 new tests.
+
+What it proved:
+
+1. **The extension point is small.** ECHO's proxies already keep per-entity state on a prototype
+   chain, so a kind's members are one more prototype between that state and the shared behaviour.
+   The same code serves the in-memory proxy and the database-backed one.
+2. **Query, registry and ref resolution needed no change.** A registry already holds any keyed
+   entity and resolves a `dxn:` URI by key. Filtering by type matches a custom kind's meta-type as
+   it matches any type.
+3. **Three places recover a kind from a type**: the JSON deserializer, the index-backed snapshot of
+   an entity that a query returns before its document loads, and the behaviour prototype of that
+   entity once the document arrives. The index itself needs no change: it files a custom kind as an
+   object, as it does a stored type today.
+4. **An operation entity passes as a definition.** The current `Operation.Definition` interface is
+   satisfied structurally, so `OperationHandlerSet`, the tool-name functions and `Operation.invoke`
+   take it. The 132 files that name the record type change, but the far larger set that names a
+   definition does not have to.
+
+What the refactor must handle that the spike shows but does not solve:
+
+1. `Operation.withHandler` and `Operation.annotate` spread the definition, which drops an entity's
+   members. They must build a new entity [F-2.3].
+2. `isOperationWithHandler` tests `'handler' in value`, which is always true for an entity.
+3. The stored field for service keys cannot be named `services`: the member with the live tags has
+   that name.
+4. `Ref.make` on a declaration gives an `echo:` URI and, on assignment inside a database, tries to
+   add the declaration to that database. A ref to a declaration must be made from its key [F-4.2].
+5. Adding a declaration to a database would attach a module-level value to one space [Q-4].
+6. The plugin catalog sends operations to EDGE as the JSON form of the record type
+   (`Catalog.operations`), so the stored shape is a wire contract with the EDGE repository [Q-3].
+7. Two writers put a compute graph into `trigger.runnable` with a cast. A graph that a trigger runs
+   needs a body variant of its own, or stays out of triggers.
+
+## Changelog
+
+```mdl
+decision D-1: `Operation.PersistentOperation` is removed; the operation definition takes its place, including when it is stored in ECHO.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Operation, F-5.1]
+```
+
+```mdl
+decision D-2: The separate `Script` type is removed; a script is a script operation.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Operation, Body, F-2.4]
+```
+
+```mdl
+decision D-3: A trigger depends on an operation, through a ref to the operation, and not on a separate executable type.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-4.1]
+```
+
+```mdl
+decision D-4: An operation is an ECHO entity, beside type, object and relation. ECHO does not know about operations, so entity kinds are extensible.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Operation, F-1]
+```
+
+```mdl
+decision D-5: A query of ECHO or of the registry for operations returns operations, not records of them.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-3]
+```
+
+```mdl
+decision D-6: A kind is declared with its meta-type (`Type.makeKind`): a name, the stored schema, and members derived from the stored data. Fills in [D-4].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [KindSpec, KindMember, F-1]
+  why: This is what the type kind already is. A stored type is a `Type.Type` because the proxy derives its live schema from `jsonSchema`; an operation needs the same for its input and output schemas.
+  rejected:
+    - An object type with a conversion function: it keeps two shapes, which is the problem being removed.
+    - A codec that ECHO calls to build a separate live value: the entity and the value would have two identities, and a ref could resolve to either.
+```
+
+```mdl
+decision D-7: A kind's members are accessors on the entity's behaviour prototype, are never stored, and are recomputed after the entity changes. Fills in [D-6].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [KindMember, F-1.2, F-1.3]
+  why: ECHO's proxies already resolve system accessors off a prototype chain, so one mechanism serves the in-memory and the database-backed proxy and nothing kind-specific enters a handler.
+```
+
+```mdl
+decision D-8: The operation entity satisfies the current definition interface: `input`, `output`, `services`, `meta` and `handler` are members. Fills in [D-1].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Operation, F-2.1]
+  why: Code that takes a definition is several times larger than code that takes the record. Keeping the interface confines the change to the record's call sites.
+```
+
+```mdl
+decision D-9: What an operation runs is a `body` with a `script` and an `instructions` variant; a handler operation has none and its code is found by key. Fills in [D-2].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Body, F-2.4, F-2.6, F-4.4]
+  why: A script's code is data and must survive storage; a handler's code cannot be stored. One optional field separates the two without a type per variant.
+```
+
+```mdl
+decision D-10: A declaration's id is derived from its key and version; a declaration is addressed by its key DXN and a stored operation by its id. Fills in [D-4].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.2, F-4.2, F-4.3]
+  why: Declarations run at module scope, where workerd forbids random ids, and a registry already resolves a key DXN. Both are how a static type behaves.
+```
+
+```mdl
+decision D-11: `Runnable`, `OperationRegistry` and the conversion functions between a record and a definition are removed with the record. Fills in [D-1] and [D-3].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1]
+  why: `Runnable` is an alias of the record, nothing calls `OperationRegistry.resolve`, and a registry that holds operations has nothing to convert.
+```
+
+```mdl
+question Q-1: Is the type named `Operation.Operation`, with `Operation.Definition` removed, or does `Operation.Definition` stay as the name?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Operation]
+  context: The spike exports `Operation.Operation` as both the meta-type and the instance type, and leaves `Operation.Definition` as the interface it extends.
+  options:
+    - Operation.Operation: matches `Type.Type`, `Trigger.Trigger` and `Routine.Routine`; `Definition` is renamed everywhere in a mechanical change of its own.
+    - Operation.Definition: no rename, but a query for `Operation.Operation` returns values typed `Definition`.
+```
+
+```mdl
+question Q-2: Do agent instructions become an operation body, or does the `Instructions` object stay and `Routine` keep a two-way `spec`?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Body, F-2.6]
+  context: An instructions routine is run today by pointing each trigger at `RunInstructions` and putting the instructions in the trigger's input. `Instructions` also holds skills, context objects and chat commands, and a project or an agent holds one that no trigger runs.
+  options:
+    - Body: `Routine` holds one ref to an operation; the skills, objects and commands move onto the instructions body.
+    - Body that refs Instructions: the operation's body points at the existing `Instructions` object, which keeps its other holders.
+    - Keep as is: only handler and script operations are unified; `Routine.spec` stays a union.
+```
+
+```mdl
+question Q-3: Does the stored operation keep the typename `org.dxos.type.function`, or get a new one with a migration?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.2]
+  context: The spike uses `org.dxos.type.operation`. Existing spaces hold `org.dxos.type.function` records of kind object, and EDGE receives operations in that record's JSON form.
+  options:
+    - New typename: a migration rewrites the records and sets their kind; EDGE changes in step.
+    - Keep the typename: the kind's meta-type takes the old name at a new version; old records are read as kind object until migrated.
+```
+
+```mdl
+question Q-4: May a space hold a copy of an operation that is declared in code?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.2]
+  context: Six files copy a declaration into a space with `db.add(Operation.serialize(Def))` and ref the copy by id; ten others ref the declaration by key. The copy and the declaration have the same key, and a picker over the space and the registry lists both.
+  options:
+    - Never: every ref to a declaration is by key, and the copying call sites are converted.
+    - Explicit copy: `Operation.copy` makes a stored operation with the same key, for a space that must run without the declaring plugin.
+```
+
+```mdl
+question Q-5: How does a process that has not declared a kind treat an entity of that kind?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.7, KindSpec]
+  context: The spike keeps declared kinds in one table per process, filled when the module that calls `Type.makeKind` loads. A peer without `@dxos/compute`, or with an older one, can replicate a space that holds operations.
+  options:
+    - Opaque entity: it loads with its data and kind name, without members, and is excluded from object queries.
+    - As an object: it is indistinguishable from an object of the meta-type.
+```
