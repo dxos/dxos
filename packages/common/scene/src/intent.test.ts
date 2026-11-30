@@ -222,6 +222,11 @@ describe('solid intents', () => {
   ];
   const reshape = { kind: 'reshape', id: 'm', target: 'box', vertices: edge, by: { x: 0, y: 0.25, z: 0 } } as const;
 
+  test('a reshape of no corners is refused and leaves its target shown', () => {
+    const layout = parts();
+    expect(applyIntent(layout, { ...reshape, vertices: [] })).toBe(layout);
+  });
+
   test('reshape adds a move solid over its target with the corners and how far they go, and hides the target', () => {
     expect(isLayoutIntent(reshape, '3d')).toBe(true);
     expect(reshapedId(parts(), reshape)).toBe('m');

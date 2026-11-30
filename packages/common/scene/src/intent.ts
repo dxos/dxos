@@ -622,6 +622,10 @@ const reduce = <E extends Element>(
       );
     }
     case 'reshape': {
+      // A move of no corners builds no solid, so accepting one would hide its target behind nothing.
+      if (intent.vertices.length === 0) {
+        return undefined;
+      }
       const merged = mergedReshape(elements, intent);
       if (merged) {
         return isElement(merged) ? { ...elements, [merged.id]: merged } : undefined;
