@@ -23,8 +23,9 @@ const agent = Schema.optional(
   Ref.Ref(Agent.Agent).annotate({ description: 'The agent acting; by default the agent that is running.' }),
 );
 
-// `Agent.Service` names the running agent when `agent` is left out; EDGE serves it only to an operation that declares
-// it. Outside an agent's turn (a trigger, a direct call) no agent is running, so `agent` is required there.
+// `Agent.Service` names the running agent when `agent` is left out. Declaring it is what makes EDGE run these operations
+// in the caller's conversation, where the service knows the agent. Outside an agent's turn (a trigger, a direct call) no
+// agent is running, so `agent` is required there.
 const services = [Database.Service, DiscordBot.DiscordBotService, Agent.Service];
 
 const Posted = Schema.Struct({

@@ -3,6 +3,7 @@
 //
 
 import { describe, expect, it } from '@effect/vitest';
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
@@ -103,7 +104,10 @@ describe('Reply', () => {
       const exit = yield* reply
         .handler({ channel: 'thread-1', text: 'Done.' })
         .pipe(Effect.provide(Layer.merge(recordingBot(posters), runningAgent(undefined))), Effect.exit);
-      expect(Exit.isFailure(exit)).toBe(true);
+      // The handler dies on any failure, so the defect carries the bot error that asks for `agent`.
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({
+        message: 'No agent is running here: pass `agent`.',
+      });
       expect(posters).toEqual([]);
     }).pipe(Effect.provide(TestLayer)),
   );
