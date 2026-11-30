@@ -49,4 +49,31 @@ describe('viewWorld', () => {
   test('a picked link is drawn without its ends', ({ expect }) => {
     expect(ids(['c', 'bc'])).toEqual([linkKey('bc'), nodeKey('c')].sort());
   });
+
+  test('a shape drawn by its own outline is drawn as that outline, not as its box', ({ expect }) => {
+    const polyline = createNode({ kind: 'polyline', id: 'line', z: 'a0', center: { x: 0, y: 0 } });
+    const [object] = viewWorld({ id: 'root', nodes: { line: polyline }, links: {} });
+    expect(object.id).toBe(nodeKey('line'));
+    expect(object.elements.map(({ kind }) => kind)).toEqual(['line']);
+    expect(object.elements[0]).not.toHaveProperty('closed');
+  });
+
+  test('a group instance is drawn as its parts, and picking it picks them', ({ expect }) => {
+    const composite: RenderList2D = {
+      id: 'composite',
+      nodes: { p: rect('p', 0), q: rect('q', 200) },
+      links: { pq: link('pq', 'p', 'q') },
+    };
+    const group = {
+      ...createNode({ kind: 'instance', id: 'group', z: 'a0', center: { x: 1000, y: 0 }, scene: 'composite' }),
+      size: { width: 400, height: 100 },
+    };
+    const scene: RenderList2D = { id: 'root', nodes: { group, c: rect('c', -600) }, links: {} };
+    const world = (only?: readonly string[]) =>
+      viewWorld(scene, { lists: { composite }, only })
+        .map(({ id }) => id)
+        .sort();
+    expect(world()).toEqual([linkKey('group/pq'), nodeKey('c'), nodeKey('group/p'), nodeKey('group/q')].sort());
+    expect(world(['group'])).toEqual([linkKey('group/pq'), nodeKey('group/p'), nodeKey('group/q')].sort());
+  });
 });

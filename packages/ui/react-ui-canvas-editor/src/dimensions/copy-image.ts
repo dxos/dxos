@@ -28,7 +28,8 @@ export const layoutSvg = (
   layout: string,
   selection: readonly string[] = [],
 ): string | undefined => {
-  const view = drawnLists2D(document).lists.find((list) => list.id === layout);
+  const { lists } = drawnLists2D(document);
+  const view = lists.find((list) => list.id === layout);
   const stored = findLayout(document, layout);
   if (!view) {
     return undefined;
@@ -36,9 +37,11 @@ export const layoutSvg = (
 
   const objects = viewWorld(view, {
     ...(stored?.dim === '2d' ? { lattice: stored.lattice, grid: gridPitch(stored) } : {}),
+    lists: Object.fromEntries(lists.map((list) => [list.id, list])),
     only: selection,
   });
-  return objects.length > 0 ? SvgFile.toSvgFile(objects) : undefined;
+  // Framed round what is copied, wherever it is in the scene.
+  return objects.length > 0 ? SvgFile.toSvgFile(objects, { crop: true }) : undefined;
 };
 
 const loadImage = (src: string): Effect.Effect<HTMLImageElement, CopyImageError> =>

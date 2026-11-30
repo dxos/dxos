@@ -192,3 +192,22 @@ describe('strokes and fills', () => {
     ]);
   });
 });
+
+describe('framing', () => {
+  const far = [
+    {
+      id: 'node',
+      origin: { x: 1000, y: 1000 },
+      elements: [{ kind: 'rect' as const, id: 'box', x: 0, y: 0, w: 100, h: 100 }],
+    },
+  ];
+  const size = (svg: string) => /width="([^"]+)" height="([^"]+)"/.exec(svg)?.slice(1).map(Number);
+
+  test('a file reaches back to the scene origin; a cropped one frames the drawing alone', ({ expect }) => {
+    const [width] = size(toSvgFile(far)) ?? [];
+    const [cropped, croppedHeight] = size(toSvgFile(far, { crop: true })) ?? [];
+    expect(width).toBeGreaterThan(1100);
+    expect(cropped).toBeLessThan(400);
+    expect(croppedHeight).toBe(cropped);
+  });
+});

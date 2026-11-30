@@ -20,7 +20,8 @@ const openViewWorld = (canvas: Canvas.Canvas): Scene.WorldObject[] => {
   const scene = openScene(canvas);
   const content = readCanvasContent(canvas);
   const root = canvasRecordOf(content)?.root;
-  const view = root === undefined ? undefined : readViews(content)[root];
+  const views = readViews(content);
+  const view = root === undefined ? undefined : views[root];
   if (!scene || !view) {
     return [];
   }
@@ -33,6 +34,7 @@ const openViewWorld = (canvas: Canvas.Canvas): Scene.WorldObject[] => {
   );
   return viewWorld(view, {
     ...(layout?.dim === '2d' ? { lattice: layout.lattice, grid: gridPitch(layout) } : {}),
+    lists: views,
     dsl: (id) => dsl.get(id),
   });
 };

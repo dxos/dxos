@@ -93,6 +93,14 @@ describe('toolGroups', () => {
     expect(new Set(labels).size).toBe(labels.length);
   });
 
+  test('a kind that names a built-in group joins it, once, in its layout', () => {
+    const { rect, card } = defaultNodeRegistry;
+    const groups = toolGroups({ rect, card: { ...card, group: SHAPES_GROUP } }, defaultLinkRegistry, ALL);
+    expect(groups.filter((group) => group.name === SHAPES_GROUP)).toHaveLength(1);
+    expect(kinds(groups, SHAPES_GROUP)).toEqual(['rect', 'card']);
+    expect(named(groups, SHAPES_GROUP)?.layout).toBe('grid');
+  });
+
   test('a group with no tools is left out', () => {
     const { rect, ellipse } = defaultNodeRegistry;
     const groups = toolGroups({ rect, ellipse }, defaultLinkRegistry, ALL);

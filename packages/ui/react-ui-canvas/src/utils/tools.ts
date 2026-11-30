@@ -128,16 +128,18 @@ export const toolGroups = (nodes: NodeRegistry, links: LinkRegistry, capabilitie
     collapsible: entries.length > 1,
     ...(GROUP_LAYOUTS[name] ? { layout: GROUP_LAYOUTS[name] } : {}),
   });
+  const named = (name: string) => groups.find((next) => next.name === name)?.entries ?? [];
+  const builtin = [SHAPES_GROUP, LINKS_GROUP, DRAW_GROUP, CONTENT_GROUP];
+  // A kind that names one of these groups joins it, after the kinds the rail sorts into it.
   return [
     { name: TOOLS_GROUP, entries: BASE, collapsible: false },
-    group(
-      SHAPES_GROUP,
-      plain.filter((entry) => !isLine(entry)),
-    ),
-    group(LINKS_GROUP, linkEntries),
-    group(DRAW_GROUP, plain.filter(isLine)),
-    group(CONTENT_GROUP, groups.find(({ name }) => name === CONTENT_GROUP)?.entries ?? []),
-    ...groups.filter(({ name }) => name !== '' && name !== CONTENT_GROUP),
+    group(SHAPES_GROUP, [...plain.filter((entry) => !isLine(entry)), ...named(SHAPES_GROUP)]),
+    group(LINKS_GROUP, [...linkEntries, ...named(LINKS_GROUP)]),
+    group(DRAW_GROUP, [...plain.filter(isLine), ...named(DRAW_GROUP)]),
+    group(CONTENT_GROUP, named(CONTENT_GROUP)),
+    ...groups
+      .filter(({ name }) => name !== '' && !builtin.includes(name))
+      .map(({ name, entries }) => group(name, entries)),
   ].filter((next) => next.entries.length > 0);
 };
 

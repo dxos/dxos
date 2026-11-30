@@ -210,9 +210,13 @@ const tintFallback = (color?: Shape.Color): string => {
     .join('')}`;
 };
 
-/** The scene's bounds with a margin, and the absolute box rects arrows bind to. */
+/**
+ * The scene's bounds with a margin, and the absolute box rects arrows bind to. The bounds reach back to the scene's
+ * origin unless `crop`, which frames the drawing alone: a part of a scene far from the origin, copied on its own.
+ */
 export const resolveScene = (
   objects: readonly Scene.WorldObject[],
+  { crop = false }: { crop?: boolean } = {},
 ): { viewBox: string; registry: Map<string, Rect> } => {
   const registry = Diagnostics.bindTargets(objects);
   const points: Point[] = [...registry.values()].flatMap((rect) => [rect, { x: rect.x + rect.w, y: rect.y + rect.h }]);
@@ -230,10 +234,12 @@ export const resolveScene = (
 
   const xs = points.map((point) => point.x);
   const ys = points.map((point) => point.y);
-  const minX = Math.min(0, ...xs) - MARGIN;
-  const minY = Math.min(0, ...ys) - MARGIN;
-  const maxX = Math.max(MARGIN, ...xs) + MARGIN;
-  const maxY = Math.max(MARGIN, ...ys) + MARGIN;
+  const from = crop && points.length > 0 ? [] : [0];
+  const minX = Math.min(...from, ...xs) - MARGIN;
+  const minY = Math.min(...from, ...ys) - MARGIN;
+  const to = from.length > 0 ? [MARGIN] : [];
+  const maxX = Math.max(...to, ...xs) + MARGIN;
+  const maxY = Math.max(...to, ...ys) + MARGIN;
   return { registry, viewBox: `${minX} ${minY} ${maxX - minX} ${maxY - minY}` };
 };
 
@@ -558,6 +564,8 @@ export const markerDefs = (markers: MarkerIds): Markup[] => {
 export type SceneMarkupOptions = {
   /** Prefix for the document-global marker ids, so several scenes inlined in one page do not collide. */
   idPrefix?: string;
+  /** Frames the drawing alone rather than reaching back to the scene's origin. */
+  crop?: boolean;
 };
 
 /** What a connector draws with apart from its route: its relation (markers and dash), stroke and color. */
@@ -604,9 +612,9 @@ export const connectorElements = (
 /** The scene as a non-interactive `<svg>` element tree (no `xmlns`, size or stylesheet; see `toSvgFile`). */
 export const sceneTree = (
   objects: readonly Scene.WorldObject[],
-  { idPrefix = 'dx' }: SceneMarkupOptions = {},
+  { idPrefix = 'dx', crop }: SceneMarkupOptions = {},
 ): Markup => {
-  const { registry, viewBox } = resolveScene(objects);
+  const { registry, viewBox } = resolveScene(objects, { crop });
   const markers = markerIds(idPrefix);
   return el('svg', { viewBox, class: `dx-fill ${ROOT_CLASS}` }, [
     el('defs', {}, markerDefs(markers)),
@@ -632,6 +640,8 @@ export type SvgFileOptions = {
   theme?: SvgTheme;
   /** Leaves the ground unpainted, for a host that draws its own surface behind the picture. */
   transparent?: boolean;
+  /** Frames the drawing alone rather than reaching back to the scene's origin. */
+  crop?: boolean;
 };
 
 /** Each theme's ink and surface, and what its `dark:` utilities resolve to (Tailwind's neutral palette). */
@@ -680,7 +690,7 @@ ${variants}`;
  * Without the editor's background grid, which on a page is ink that carries no information.
  */
 export const toSvgFile = (objects: readonly Scene.WorldObject[], options: SvgFileOptions = {}): string => {
-  const markup = sceneMarkup(objects);
+  const markup = sceneMarkup(objects, { crop: options.crop });
   const viewBox = /viewBox="([^"]+)"/.exec(markup)?.[1].split(' ').map(Number) ?? [0, 0, 0, 0];
   return markup
     .replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="${viewBox[2]}" height="${viewBox[3]}" `)

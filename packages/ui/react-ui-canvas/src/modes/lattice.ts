@@ -92,7 +92,8 @@ const placeTogether = (
   ids: readonly string[],
   frame: (element: Framed) => Bounds,
 ): { placed: LayoutIntent[]; free: string[] } | undefined => {
-  const others = occupancy(layout, spec, new Set(ids));
+  // A locked shape is not placed here, so the cell its update gives it stays taken.
+  const others = occupancy(layout, spec, new Set(ids.filter((id) => !layout.elements[id]?.locked)));
   const taken: Occupancy = new Map();
   const placed: LayoutIntent[] = [];
   const free: string[] = [];
