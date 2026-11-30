@@ -7,16 +7,16 @@ export type Point = { x: number; y: number };
 
 /** The distances (px) the menu's gestures are measured against. */
 export type RadialMenuGeometry = {
-  /** Within this distance of the centre the pointer points at the centre (back, or close at the root). */
+  /**
+   * Within this distance of the centre the pointer points at the centre (back, or close at the root); also the radius
+   * of the centre disc, which names the pointed-at item.
+   */
   deadZone: number;
   /** A held stroke commits its slice (opening a submenu) once it travels this far beyond the dead zone. */
   strokeLength: number;
   /** A held pointer that moves less than this is still a click, not a stroke. */
   dragThreshold: number;
-  /**
-   * Where the inner ring's items sit, from the centre: far enough that the gap between the centre disc and the items
-   * equals the gap between rings (`ringGap` less an item's size), so the rings read as evenly spaced.
-   */
+  /** Where the inner ring's items sit, from the centre: just clear of the centre disc. */
   radius: number;
   /** How much further out each arc of a submenu sits than the ring it opened from. */
   ringGap: number;
@@ -26,27 +26,30 @@ export type RadialMenuGeometry = {
   band: number;
 };
 
+/** The compact (default) variant's distances: 32 px items round a 68 px centre disc. */
 export const DEFAULT_GEOMETRY: RadialMenuGeometry = {
-  deadZone: 40,
-  strokeLength: 60,
-  dragThreshold: 15,
-  // Gap 20 px: 40 (disc) + 20 + 20 (half a 40 px item).
-  radius: 80,
-  ringGap: 60,
-  arcSpacing: 55,
-  band: 30,
-};
-
-/** The compact variant's distances: a tighter ring with smaller items, the same gestures scaled down. */
-export const COMPACT_GEOMETRY: RadialMenuGeometry = {
-  deadZone: 28,
-  strokeLength: 48,
+  deadZone: 34,
+  // Commits at the ring's outer edge (76 px).
+  strokeLength: 42,
   dragThreshold: 12,
-  // Gap 12 px: 28 (disc) + 12 + 16 (half a 32 px item).
+  // A 6 px gap: 34 (disc) + 6 + 16 (half an item).
   radius: 56,
   ringGap: 44,
   arcSpacing: 38,
   band: 20,
+};
+
+/** The regular variant's distances: 40 px items round a 96 px centre disc. */
+export const REGULAR_GEOMETRY: RadialMenuGeometry = {
+  deadZone: 48,
+  // Commits at the ring's outer edge (106 px).
+  strokeLength: 58,
+  dragThreshold: 15,
+  // An 8 px gap: 48 (disc) + 8 + 20 (half an item).
+  radius: 76,
+  ringGap: 60,
+  arcSpacing: 55,
+  band: 30,
 };
 
 /** Wraps an angle into [0, 360). */

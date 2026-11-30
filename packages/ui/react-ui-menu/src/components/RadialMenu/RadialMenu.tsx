@@ -26,11 +26,11 @@ import { mx } from '@dxos/ui-theme';
 import { translationKey } from '#translations';
 
 import {
-  COMPACT_GEOMETRY,
   DEFAULT_GEOMETRY,
   type Point,
   type RadialMenuGeometry,
   type RadialTarget,
+  REGULAR_GEOMETRY,
   type Ring,
   STEP_KEYS,
   arcAngles,
@@ -70,8 +70,8 @@ type RadialMenuItemData = {
  */
 type RadialMenuSubmenuLayout = 'replace' | 'arc';
 
-/** How large the menu is drawn: `compact` is a tighter ring of smaller items. */
-type RadialMenuVariant = 'default' | 'compact';
+/** How large the menu is drawn: `compact` (the default) is a tighter ring of smaller items than `regular`. */
+type RadialMenuVariant = 'compact' | 'regular';
 
 /** One level of replacement: its items around `centre`; the centre leads back to the level it replaced. */
 type RadialLevel = {
@@ -217,7 +217,7 @@ type RadialMenuRootProps = PropsWithChildren<{
   geometry?: Partial<RadialMenuGeometry>;
   /** How submenus open; `replace` by default. */
   submenuLayout?: RadialMenuSubmenuLayout;
-  /** The size it is drawn at; `geometry` overrides the variant's distances. */
+  /** The size it is drawn at, `compact` by default; `geometry` overrides the variant's distances. */
   variant?: RadialMenuVariant;
 }>;
 
@@ -236,10 +236,10 @@ const RadialMenuRoot = ({
   onSelect,
   geometry: geometryProp,
   submenuLayout = 'replace',
-  variant = 'default',
+  variant = 'compact',
 }: RadialMenuRootProps) => {
   const geometry = useMemo(
-    () => ({ ...(variant === 'compact' ? COMPACT_GEOMETRY : DEFAULT_GEOMETRY), ...geometryProp }),
+    () => ({ ...(variant === 'regular' ? REGULAR_GEOMETRY : DEFAULT_GEOMETRY), ...geometryProp }),
     [variant, geometryProp],
   );
   const [open = false, setOpen] = Hooks.useControllableState({
@@ -749,7 +749,7 @@ const RadialMenuCenter = ({ classNames }: RadialMenuCenterProps) => {
       data-highlighted={hovered.kind === 'centre' ? '' : undefined}
       className={mx(
         'absolute grid place-items-center rounded-full text-center px-1 dx-popup',
-        variant === 'compact' ? 'text-[10px] leading-tight' : 'text-xs',
+        variant === 'compact' ? 'text-xs leading-tight' : 'text-sm leading-tight',
         'bg-popover-surface data-[highlighted]:text-[var(--color-fg-muted)]',
         classNames,
       )}

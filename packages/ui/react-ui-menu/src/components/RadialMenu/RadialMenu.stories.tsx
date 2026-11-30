@@ -11,7 +11,7 @@ import { withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
-import { pointAt } from './geometry.ts';
+import { DEFAULT_GEOMETRY, arcStep, pointAt, ringRadius } from './geometry.ts';
 import * as RadialMenu from './RadialMenu.tsx';
 
 /** Six entries, so the ring's slots sit every 60° from the top: Undo 0°, Redo 60°, Edit 120°, Delete 180°, … */
@@ -91,7 +91,7 @@ const meta = {
   decorators: [withTheme()],
   argTypes: {
     submenuLayout: { control: 'inline-radio', options: ['replace', 'arc'] },
-    variant: { control: 'inline-radio', options: ['default', 'compact'] },
+    variant: { control: 'inline-radio', options: ['compact', 'regular'] },
   },
   parameters: {
     layout: 'fullscreen',
@@ -104,7 +104,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
-  args: { items: ITEMS, submenuLayout: 'replace' },
+  args: { items: ITEMS, submenuLayout: 'replace', variant: 'compact' },
 };
 
 /** Submenus open on hover as arcs beyond their slice: Group › Align opens a second arc. */
@@ -112,9 +112,9 @@ export const Arc: Story = {
   args: { items: ITEMS, submenuLayout: 'arc' },
 };
 
-/** The compact variant: a tighter ring of smaller items, here with arcs. */
-export const Compact: Story = {
-  args: { items: ITEMS, submenuLayout: 'arc', variant: 'compact' },
+/** The regular variant: a larger ring of larger items, here with arcs. */
+export const Regular: Story = {
+  args: { items: ITEMS, submenuLayout: 'arc', variant: 'regular' },
 };
 
 /** The radius test strokes and clicks are made at: past the dead zone, short of the commit radius. */
@@ -226,10 +226,13 @@ export const Test: Story = {
   },
 };
 
-/** Arc layout positions: Group sits at 300°; its arc (Group, Ungroup, Make object, Align) is centred there at 140px, Align's (Left, Centre, Right) beyond it at 200px. */
+/** Arc layout positions (compact): Group sits at 300°; its arc (Group, Ungroup, Make object, Align) is centred there. */
 const GROUP = 300;
-const ALIGN = { angle: 333.75, reach: 145 };
-const RIGHT = { angle: 349.5, reach: 205 };
+const ARC1 = ringRadius(1, DEFAULT_GEOMETRY);
+const ARC2 = ringRadius(2, DEFAULT_GEOMETRY);
+const ALIGN = { angle: GROUP + 1.5 * arcStep(ARC1, DEFAULT_GEOMETRY.arcSpacing), reach: ARC1 };
+/** Align's arc (Left, Centre, Right) beyond it: Right is one step clockwise of Align. */
+const RIGHT = { angle: ALIGN.angle + arcStep(ARC2, DEFAULT_GEOMETRY.arcSpacing), reach: ARC2 };
 
 /** The label of the highlighted item, and the ring it sits on. */
 const lit = () => {
@@ -246,7 +249,7 @@ const lit = () => {
  * 4. Clicking a submenu slice still replaces the ring with the submenu.
  */
 export const ArcTest: Story = {
-  args: { items: ITEMS, submenuLayout: 'arc' },
+  args: { items: ITEMS, submenuLayout: 'arc', variant: 'compact' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(document.body);

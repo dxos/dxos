@@ -58,8 +58,8 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
 - **Link ends (user):** right-clicking a link end puts its markers first in the ring as a Start/End submenu, the current
   one checked. The dimension offers them as data (`Dimension.menuLead`), alongside the list menu's `MenuLead` component.
 - **plugin-canvas setting (user):** Context menu, Radial (default) or List.
-- **Compact variant (user):** `variant: 'compact'` swaps in `COMPACT_GEOMETRY` (ring 56 px, dead zone 28 px, arcs 44 px
-  apart, items 38 px apart) and smaller items; `geometry` still overrides it.
-- **Spacing and shape (user):** the gap between the centre disc and the inner ring's items equals the gap between rings
-  (ring 80 px, compact 56 px); arcs are round-capped bands, so their ends follow the contours of their end items, and
+- **Variants (user):** `compact` is the default (32 px items, ring 56 px, a 68 px centre disc, arcs 44 px apart, items
+  38 px apart); `regular` is larger (40 px items, ring 76 px, a 96 px centre disc). `geometry` still overrides either.
+- **Spacing and shape (user):** the centre disc is large enough for a two-line label, with only a small gap (6 px
+  compact, 8 px regular) to the inner ring's items; arcs are round-capped bands, so their ends follow the contours of their end items, and
   an arc item's highlight is a disc of the band's depth.

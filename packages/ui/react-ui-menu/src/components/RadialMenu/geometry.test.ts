@@ -64,8 +64,8 @@ describe('RadialMenu geometry', () => {
     expect(arcStep(144, 55)).toBeCloseTo(21.9, 1);
     // Twice as far out, half the angle: the same 55px between neighbours.
     expect(arcStep(288, 55)).toBeCloseTo(arcStep(144, 55) / 2);
-    expect(ringRadius(0)).toBe(80);
-    expect(ringRadius(2)).toBe(200);
+    expect(ringRadius(0)).toBe(56);
+    expect(ringRadius(2)).toBe(144);
   });
 
   test('nearestSlot: each slot owns the wedge to the midpoints', ({ expect }) => {
@@ -136,8 +136,8 @@ describe('RadialMenu geometry', () => {
   });
 
   test('isStrokeCommitted: past the dead zone plus the stroke length', ({ expect }) => {
-    expect(isStrokeCommitted(99)).toBe(false);
-    expect(isStrokeCommitted(100)).toBe(true);
+    expect(isStrokeCommitted(75)).toBe(false);
+    expect(isStrokeCommitted(76)).toBe(true);
     expect(isStrokeCommitted(30, { deadZone: 10, strokeLength: 20 })).toBe(true);
   });
 
