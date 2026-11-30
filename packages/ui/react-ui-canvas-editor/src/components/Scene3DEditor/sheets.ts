@@ -46,23 +46,71 @@ export const sheetsUngroup = (
   layout: Scene.LayoutRecord | undefined,
   id: string | undefined,
 ): SheetsEdit | undefined => {
-  const element = id === undefined || layout?.dim !== '3d' ? undefined : layout.elements[id];
-  if (!element || id === undefined || element.kind !== 'solid' || element.props?.op !== 'shell') {
+  if (id === undefined || layout?.dim !== '3d') {
+    return undefined;
+  }
+  const { elements } = layout;
+  const element = elements[id];
+  if (!element || element.kind !== 'solid' || element.props?.op !== 'shell') {
     return undefined;
   }
   if (element.rotation !== undefined || element.scale !== undefined) {
     return undefined;
   }
   const faces = solidOperands(element.props?.operands);
-  const edges = [...new Set(faces.flatMap((face) => faceEdges(layout?.elements[face])))];
+  const edges = [...new Set(faces.flatMap((face) => faceEdges(elements[face])))];
   const { x, y, z } = element.center ?? ZERO;
-  const moved = x !== 0 || y !== 0 || z !== 0;
+  if (x === 0 && y === 0 && z === 0) {
+    return { intent: { kind: 'delete', ids: [id] }, select: faces };
+  }
+  // As SketchUp explodes a group where it is drawn: an edge a face outside the shell also names stays for that face,
+  // and the sheets take a copy of it where the shell moved it.
+  const inside = new Set(faces);
+  const outside = new Set(
+    Object.values(elements)
+      .filter((other) => !inside.has(other.id))
+      .flatMap(faceEdges),
+  );
+  const shared = edges.filter((edge) => outside.has(edge));
+  const ids = freeIds(elements, 'edge', shared.length);
+  const copies = new Map(shared.flatMap((edge, index): [string, string][] => (ids[index] ? [[edge, ids[index]]] : [])));
+  const copied = shared.flatMap((edge): LayoutIntent[] => {
+    const original = elements[edge];
+    const copy = copies.get(edge);
+    if (!original || !copy) {
+      return [];
+    }
+    const { hidden: _hidden, ...drawn } = original;
+    const center = original.center ?? ZERO;
+    return [
+      {
+        kind: 'create',
+        element: { ...drawn, id: copy, center: { x: center.x + x, y: center.y + y, z: center.z + z } },
+      },
+    ];
+  });
+  const renamed = faces.flatMap((face): LayoutIntent[] => {
+    const named = faceEdges(elements[face]);
+    return named.some((edge) => copies.has(edge))
+      ? [
+          {
+            kind: 'update',
+            id: face,
+            path: ['props', 'edges'],
+            value: named.map((edge) => copies.get(edge) ?? edge).join(' '),
+          },
+        ]
+      : [];
+  });
+  const carried = edges.filter((edge) => !outside.has(edge));
   return {
     intent: {
       kind: 'batch',
       intents: [
         { kind: 'delete', ids: [id] },
-        ...(moved && edges.length > 0 ? [{ kind: 'move' as const, ids: edges, delta: { x, y, z } }] : []),
+        ...(carried.length > 0 ? [{ kind: 'move' as const, ids: carried, delta: { x, y, z } }] : []),
+        ...copied,
+        ...renamed,
       ],
     },
     select: faces,

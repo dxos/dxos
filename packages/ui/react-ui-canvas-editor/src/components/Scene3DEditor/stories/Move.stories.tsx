@@ -138,7 +138,7 @@ export const FlushTest: Story = {
     await waitFor(() => expect(shown('snap-r')).toBe(true));
     await fireEvent.pointerUp(editor, { ...up, buttons: 0 });
     await waitFor(() => expect(editor.dataset.selection).toBe('extrude-1'));
-    await expect(bounds('item-extrude-1')?.[4]).toBe(2.1);
+    await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBe(2.1), { timeout: 5_000 });
     await expect(shown('snap-r')).toBe(false);
   },
 };

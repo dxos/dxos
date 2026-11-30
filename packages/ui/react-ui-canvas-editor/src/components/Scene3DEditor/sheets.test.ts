@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { type Scene, applyIntent } from '@dxos/scene';
+import { type Scene, applyIntent, closesShell } from '@dxos/scene';
 
 import { sheetsGroup, sheetsUngroup } from './sheets.ts';
 
@@ -78,6 +78,31 @@ describe('sheetsUngroup', () => {
     const edit = sheetsUngroup(moved, 'shell-1');
     const after = edit && applyIntent(moved, edit.intent);
     expect(after?.elements.s0.center).toEqual({ x: 2.5, y: 2.75, z: -0.5 });
+  });
+
+  test('a moved shell leaves an edge a face outside it names where that face has it, and its sheets take a copy', () => {
+    const ground: Scene.Element3D[] = [
+      segment('g1', corners[0], { x: 0, y: 2, z: -3 }),
+      segment('g2', { x: 0, y: 2, z: -3 }, corners[1]),
+      { id: 'g', kind: 'face', props: { edges: 'r0 g2 g1' } },
+    ];
+    const beside = applyIntent(
+      {
+        ...layout,
+        elements: { ...layout.elements, ...Object.fromEntries(ground.map((element) => [element.id, element])) },
+      },
+      { kind: 'shell', id: 'shell-1', faces },
+    );
+    const moved = applyIntent(beside, { kind: 'move', ids: ['shell-1'], delta: { x: 3, y: 0, z: 0 } });
+    const edit = sheetsUngroup(moved, 'shell-1');
+    const after = edit && applyIntent(moved, edit.intent);
+    expect(['r0', 'g1', 'g2', 'g'].map((id) => after?.elements[id])).toEqual(
+      ['r0', 'g1', 'g2', 'g'].map((id) => moved.elements[id]),
+    );
+    expect(after?.elements.f0?.props?.edges).toBe('edge-1 s1 s0');
+    expect(after?.elements['edge-1']?.center).toEqual({ x: 3, y: 2, z: -1 });
+    expect(after?.elements.s0.center).toEqual({ x: 2.5, y: 2.75, z: -0.5 });
+    expect(after && closesShell(after.elements, faces)).toBe(true);
   });
 
   test('anything else, or a shell that was turned, is not ungrouped here', () => {

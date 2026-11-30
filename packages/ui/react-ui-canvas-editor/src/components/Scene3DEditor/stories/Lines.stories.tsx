@@ -233,7 +233,10 @@ export const LinesTest: Story = {
 export const PyramidTest: Story = {
   args: { exemplar: 'block', initialTool: 'line', grid: true, snap: true },
   play: async ({ canvasElement }) => {
-    const { canvas, editor, view, scene, bounds, frame, toScreen, at } = await harness(canvasElement, 'item-c');
+    const { canvas, editor, view, scene, bounds, frame, toScreen, at, trianglesOn } = await harness(
+      canvasElement,
+      'item-c',
+    );
     const camera = scene()?.activeCamera?.position ?? Vector3.Zero();
     const nearer = (first: Vector3, second: Vector3) =>
       Vector3.Distance(camera, first) < Vector3.Distance(camera, second) ? 1 : -1;
@@ -354,9 +357,12 @@ export const PyramidTest: Story = {
     await fireEvent.pointerDown(view, { ...at(side), buttons: 1, shiftKey: true });
     await fireEvent.pointerUp(view, { ...at(side), buttons: 0, shiftKey: true });
     await waitFor(() => expect(editor.dataset.selection?.split(' ')).not.toContain('c'));
+    await expect(canvas.getByTestId('action-join')).toBeDisabled();
     await fireEvent.keyDown(editor, { key: 'g', metaKey: true });
     await waitFor(() => expect(editor.dataset.selection).toBe('shell-1'));
     await waitFor(() => expect(bounds('item-shell-1')).toEqual([-1, 2, -1, 1, 3.5, 1]));
+    // The sheets drawn as they were would have the same bounds; only the solid is capped.
+    await waitFor(() => expect(trianglesOn('item-shell-1', 2)).toBeGreaterThan(0));
     await expect(counts()).toEqual([0, 0]);
     await expect(sheets.filter((sheet) => scene()?.getMeshByName(sheet)?.isEnabled())).toEqual([]);
 
@@ -378,6 +384,9 @@ export const PyramidTest: Story = {
     await userEvent.click(canvas.getByTestId('action-join'));
     await waitFor(() => expect(editor.dataset.selection).toBe('union-1'));
     await waitFor(() => expect(bounds('item-union-1')).toEqual([-1, 0, -1, 1, 3.5, 1]));
+    // The two meshes drawn together would have the same bounds; the union has no side where they meet.
+    await expect(trianglesOn('item-union-1', 2)).toBe(0);
+    await expect(trianglesOn('item-union-1', 0)).toBeGreaterThan(0);
     await fireEvent.keyDown(editor, { key: 'Escape' });
     await waitFor(() => expect(editor.dataset.selection).toBe(''));
   },

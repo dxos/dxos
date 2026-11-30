@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { EngineStore, Matrix, Vector3 } from '@babylonjs/core';
+import { EngineStore, Matrix, Vector3, VertexBuffer } from '@babylonjs/core';
 import { type Meta } from '@storybook/react-vite';
 import React, { useCallback, useMemo, useState } from 'react';
 import { expect, fireEvent, waitFor, within } from 'storybook/test';
@@ -358,6 +358,17 @@ export const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', gr
     open !== undefined &&
       setSelection((selection) => [...withoutRemoved(selection, findLayout(drawn, open), findLayout(document, open))]);
   }
+  // Offered only where the reducer makes the union, which it refuses over sheets and edges.
+  const join = useMemo(() => {
+    const open = editing ?? scene?.layout;
+    const record = open === undefined ? undefined : findLayout(document, open);
+    const [id] = freeIds(record?.elements ?? {}, 'union', 1);
+    if (open === undefined || !record || id === undefined || selection.length < 2) {
+      return undefined;
+    }
+    const intent: Extract<LayoutIntent, { kind: 'join' }> = { kind: 'join', id, operands: selection };
+    return applyIntent(record, intent) === record ? undefined : { layout: open, intent };
+  }, [document, editing, scene?.layout, selection]);
   const onIntent = useCallback(
     (layout: string, intent: LayoutIntent) => {
       const apply = () =>
@@ -439,14 +450,12 @@ export const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', gr
           icon='ph--unite--regular'
           label='Join'
           data-testid='action-join'
-          disabled={selection.length < 2}
+          disabled={!join}
           onClick={() => {
             // As the editor's Join command does: one union of the selection, selected once it is made.
-            const open = editing ?? scene.layout;
-            const [id] = freeIds(findLayout(document, open)?.elements ?? {}, 'union', 1);
-            if (id !== undefined) {
-              onIntent(open, { kind: 'join', id, operands: selection });
-              select([id]);
+            if (join) {
+              onIntent(join.layout, join.intent);
+              select([join.intent.id]);
             }
           }}
         />
@@ -712,7 +721,25 @@ export const harness = async (canvasElement: HTMLElement, ready: string) => {
     await frame();
     await fireEvent.pointerUp(view, { ...to, buttons: 0 });
   };
-  return { canvas, editor, view, scene, bounds, frame, find, pickAt, onGizmo, toScreen, at, along, raise };
+  /** How many of a drawn mesh's triangles lie wholly on the world plane `y = height`. */
+  const trianglesOn = (name: string, height: number) => {
+    const mesh = scene()?.getMeshByName(name);
+    mesh?.computeWorldMatrix(true);
+    const positions = mesh?.getVerticesData(VertexBuffer.PositionKind);
+    if (!mesh || !positions) {
+      return 0;
+    }
+    const world = mesh.getWorldMatrix();
+    const indices = mesh.getIndices() ?? [...Array(positions.length / 3).keys()];
+    const onPlane = (index: number) =>
+      Math.abs(Vector3.TransformCoordinates(Vector3.FromArray(positions, index * 3), world).y - height) < 1e-3;
+    let count = 0;
+    for (let corner = 0; corner + 2 < indices.length; corner += 3) {
+      [0, 1, 2].every((offset) => onPlane(indices[corner + offset])) && count++;
+    }
+    return count;
+  };
+  return { canvas, editor, view, scene, bounds, frame, find, pickAt, onGizmo, toScreen, at, along, raise, trianglesOn };
 };
 
 export const onGrid = (value: number) => Math.abs(value * 4 - Math.round(value * 4)) < 0.02;

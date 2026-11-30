@@ -1959,7 +1959,7 @@ export const Scene3DEditor = ({
           if (action.kind === 'elements') {
             onIntent(editing, { kind: 'delete', ids: selection });
             onSelect([]);
-          } else if (action.kind === 'erase' && parts) {
+          } else if (action.kind === 'erase' && parts && !readonly) {
             // The faces selected of the opened element, and those at its selected edges and points, are erased, not
             // the element: it stays, open there.
             const ids = freeIds(layout?.elements ?? {}, 'erase', action.faces.length);

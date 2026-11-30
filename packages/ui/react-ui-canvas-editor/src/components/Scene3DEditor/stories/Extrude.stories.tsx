@@ -454,7 +454,7 @@ export const InferenceTest: Story = {
 
     // 1.
     await pullToCorner();
-    await expect(bounds('item-extrude-1')?.[4]).toBe(3);
+    await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBe(3), { timeout: 5_000 });
     await fireEvent.pointerUp(editor, { ...at(corner), buttons: 0 });
     await waitFor(() => expect(editor.dataset.selection).toBe('extrude-1'));
     await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBe(3));
@@ -467,10 +467,13 @@ export const InferenceTest: Story = {
     const off = { x: corner.x + 40, y: corner.y };
     await fireEvent.pointerMove(editor, { ...at(off), buttons: 1 });
     await waitFor(() => expect(guide()).toBeFalsy());
+    // The preview follows the pointer, so the committed top is the height it shows here.
+    await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBeGreaterThan(1), { timeout: 5_000 });
+    const pulled = bounds('item-extrude-1')?.[4];
+    await expect(pulled).not.toBe(3);
     await fireEvent.pointerUp(editor, { ...at(off), buttons: 0 });
     await waitFor(() => expect(editor.dataset.selection).toBe('extrude-1'));
-    await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBeDefined(), { timeout: 5_000 });
-    await expect(bounds('item-extrude-1')?.[4]).not.toBe(3);
+    await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBe(pulled), { timeout: 5_000 });
 
     // 3.
     await fireEvent.keyDown(editor, { key: 'z', metaKey: true });
