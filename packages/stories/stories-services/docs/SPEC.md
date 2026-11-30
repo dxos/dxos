@@ -23,7 +23,7 @@ There are three things.
 | -------- | ----------------------------------------------------------------------- | ----------------------- |
 | Contract | A key, a version and a shape, made by `Service.make`. Also an Effect tag. | Yes, always by RPC      |
 | Tag      | A plain Effect service tag.                                             | No, never               |
-| Provider | A lifecycle, the tags it requires, the tag it provides, and a `Layer`.  | Not applicable          |
+| Provider | An id, a lifecycle, the tags it requires, the one tag it provides, and a `Layer`. | Not applicable |
 
 A rich service such as the database is a plain tag. The provider that builds it requires a
 contract. Nothing in the contract knows about the rich service.
@@ -42,15 +42,17 @@ Each decision names who made it. A proposal is not a decision.
 | S-10 | A contract is always reached by RPC. It has no stub override and no local variant.                        | dmaretskyi, 2026-11-30 |
 | S-11 | A plain Effect tag is always local to its host. A provider may require and provide plain tags.            | dmaretskyi, 2026-11-30 |
 | S-12 | A rich service is a plain tag. A client-side provider builds it from the contract it requires.            | dmaretskyi, 2026-11-30 |
+| S-13 | A provider has an id. One tag may have several providers, which are different implementations.            | dmaretskyi, 2026-11-30 |
+| S-14 | A provider provides exactly one tag. `Service.provide` takes that tag.                                    | dmaretskyi, 2026-11-30 |
+| S-8  | A provider that exists for its side effect provides an empty tag, which names it. Reinstated by S-14.     | dmaretskyi, 2026-11-30 |
 
-Withdrawn on 2026-11-30, all replaced by S-10 to S-12:
+Withdrawn on 2026-11-30, replaced by S-10 to S-12:
 
 | Id  | Was                                                                          | Why withdrawn                                                         |
 | --- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | S-4 | A contract may replace the default client with its own stub layer.           | A provider that supplied the rich service directly skipped the stub.  |
 | S-5 | A stub has a lifecycle of its own.                                           | There is no stub. The client-side provider has a lifecycle, as any does. |
 | S-6 | A stub's requirements resolve in the consumer's stack.                       | There is no stub. A provider's requirements resolve in its own stack. |
-| S-8 | A spec that exists for its side effect provides an empty tag.                | A provider may provide nothing, as an eager layer spec does today.    |
 
 ## Lifecycle
 
@@ -120,18 +122,18 @@ A provider is what a layer spec is today (S-7), with `lifecycle` in place of `af
 
 ```ts
 // Worker: implements the contract from the echo host.
-export const DataServiceProvider = Service.provide({
+export const DataServiceProvider = Service.provide(DataService, {
+  id: 'org.dxos.client-services.provider.data',
   lifecycle: 'application',
   requires: [EchoHostService],
-  provides: DataService,
   make: () => Layer.effect(DataService, /* subscribe, update, execQuery over echoHost */),
 });
 
 // Client side: builds the rich service from the contract (S-12).
-export const DatabaseProvider = Service.provide({
+export const DatabaseProvider = Service.provide(Database, {
+  id: 'org.dxos.echo.provider.database',
   lifecycle: 'space',
   requires: [DataService],
-  provides: Database,
   make: ({ space }) =>
     Layer.effect(
       Database,
@@ -144,10 +146,10 @@ export const DatabaseProvider = Service.provide({
 });
 
 // Test: the rich service with no contract behind it.
-export const InMemoryDatabaseProvider = Service.provide({
+export const InMemoryDatabaseProvider = Service.provide(Database, {
+  id: 'org.dxos.echo.provider.database-memory',
   lifecycle: 'space',
   requires: [],
-  provides: Database,
   make: () => Layer.sync(Database, () => /* a Map */),
 });
 ```
@@ -168,8 +170,11 @@ const handler = Effect.gen(function* () {
 - **A provider declares what it requires (S-9).** `requires` lists contracts and plain tags, and
   `make` returns a `Layer` whose requirements are exactly those. The spike's provider cannot do
   this: its `make` returns an `Effect` with no requirements.
-- **`eager`, lazy build and pruning carry over.** A provider that exists for its side effect
-  provides nothing and is `eager`, as `StorageLifecycleSpec` is today.
+- **`Service.provide` takes the tag (S-14).** The tag is a contract or a plain tag; a contract is
+  a tag, so one function covers both.
+- **A provider has an id (S-13).** The catalog, a pruning message and an error name a provider by
+  its id. `InMemoryDatabaseProvider` and `DatabaseProvider` are two implementations of one tag.
+- **`eager`, lazy build and pruning carry over.**
 - **A host feature is an ambient tag in `requires`.** `DESIGN.md`'s `needs` list is not carried
   over. A provider whose ambient tag is absent is pruned, and the catalog reports the tag.
 
@@ -193,26 +198,41 @@ Two rules hold all the behaviour that a layer stack does not have today.
 | EDGE   | `DatabaseProvider`, and a provider of `DataService` over `DATA_SERVICE` | In memory                                            |
 | Test   | `InMemoryDatabaseProvider`                                             | Directly; no contract is involved                    |
 
-### One tag per provider
+### Exactly one tag
 
-Proposed, not decided. A provider provides one tag, or none.
+A provider provides exactly one tag (S-14). Never none, never several.
 
-A layer spec may provide several tags today. Three do, out of 116 `LayerSpec.make` calls outside tests and stories:
+- **A side-effect provider provides an empty tag (S-8).** The tag carries no service; it names
+  what the provider does. It is `eager`, since nothing asks for it. Client-services has 7 of
+  these today, such as `StorageLifecycleSpec` and `MeshReplicatorRegistrationSpec`.
 
-| Spec                                    | Tags                                                              | How it splits                                                    |
-| --------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `EdgeClientsSpec` (client-services)     | `EdgeConnectionService`, `EdgeHttpClientService`                  | Two providers; each reads the endpoint from `ConfigService`.     |
-| `DevtoolsHostSpec` (client-services)    | `DevtoolsHost.Tag`, `DevtoolsHostService`                         | Two providers; the layer already builds the first from the second. |
-| The ambient spec (process manager)      | `Capability.Service`, `Plugin.Service`, `AtomRegistry`, `ProcessManagerService` | Not a provider; these become the host's ambient services.        |
+  ```ts
+  export class StorageLifecycle extends Context.Service<StorageLifecycle, void>()(
+    '@dxos/client-services/StorageLifecycle',
+  ) {}
+  ```
 
-None needs to provide several tags at once. With one tag per provider, the provided tag
-identifies the provider, and two providers of one tag in a host is an error the stack can name.
+- **A layer spec that provides several tags is split.** Three do, out of 116 `LayerSpec.make`
+  calls outside tests and stories:
+
+  | Spec                                 | Tags                                                                            | How it splits                                                      |
+  | ------------------------------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+  | `EdgeClientsSpec` (client-services)  | `EdgeConnectionService`, `EdgeHttpClientService`                                | Two providers; each reads the endpoint from `ConfigService`.       |
+  | `DevtoolsHostSpec` (client-services) | `DevtoolsHost.Tag`, `DevtoolsHostService`                                       | Two providers; the layer already builds the first from the second. |
+  | The ambient spec (process manager)   | `Capability.Service`, `Plugin.Service`, `AtomRegistry`, `ProcessManagerService` | Not a provider; these become the host's ambient services.          |
+
+- **`Service.provideMultiple` is a to-do.** It is added only if a provider turns up that must
+  build several tags in one step. Until then it is a comment in the API beside `Service.provide`:
+
+  ```ts
+  // TODO(dmaretskyi): Service.provideMultiple([TagA, TagB], { ... }) if one build must yield several tags.
+  ```
 
 ## Open
 
 1. Which hosts install `DatabaseProvider`, and how: a base set of providers per host kind, or a
    contribution from the package that defines the tag.
-2. Whether a provider provides at most one tag. See above.
+2. Which provider wins when a host has several providers of one tag.
 3. Whether a method's shape carries an error schema. The spike sends every failure as
    `{ message }`.
 4. How a handler reads the caller's context (identity, plugin key): a yielded service, or an
