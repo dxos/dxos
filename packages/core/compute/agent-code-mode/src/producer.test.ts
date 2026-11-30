@@ -128,10 +128,47 @@ describe('turn cap', () => {
     ),
     { timeout: 30_000 },
   );
+
+  it.effect(
+    'a model that still calls a tool after the cap is answered with an error and asked again',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Make this plan a project with a task for each thing to plan.');
+        yield* session.waitForCompletion();
+
+        expect(offeredAfterCap.slice(-2)).toEqual([[], []]);
+        const messages = yield* TrajectoryStore.history(session.feed);
+        const texts = messages.flatMap((message) =>
+          message.sender.role === 'assistant'
+            ? message.blocks.flatMap((block) => (block._tag === 'text' ? [block.text] : []))
+            : [],
+        );
+        expect(texts).toEqual(['I could not create the project.']);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          agent: { makeTurnProducer: makeCodeModeTurnProducer({ maxTurns: 2 }) },
+          aiService: scriptedAiService((request) => {
+            offeredAfterCap.push(request.tools);
+            const calls = offeredAfterCap.filter((tools) => tools.length === 0).length;
+            return request.tools.length > 0 || calls === 1
+              ? { parts: [toolCall(EVAL_TOOL_NAME, { code: "throw new Error('milestones: Missing key');" })] }
+              : { parts: [text('I could not create the project.')] };
+          }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
 });
 
 /** The tools the scripted model was offered on each call of the turn-cap test. */
 const offered: (readonly string[])[] = [];
+
+/** The tools the scripted model was offered on each call of the test that still calls a tool after the cap. */
+const offeredAfterCap: (readonly string[])[] = [];
 
 const { EnableSkills, QueryOperations, QuerySkills } = SkillManagerSkill.Operations;
 

@@ -180,6 +180,12 @@ const UNSEEN_WRITE_RETRY_MS = 250;
 const RESULT_PREVIEW_LENGTH = 200;
 
 /**
+ * How long a failed-request hook may run: the turn's failure waits on it, so a stalled hook (e.g. a channel that never
+ * answers a send) would otherwise keep the failed request open.
+ */
+export const FAILED_REQUEST_HOOK_TIMEOUT = Duration.seconds(30);
+
+/**
  * A short, safe rendering of a sub-agent's result for the trace.
  *
  * Guarded because this sits between removing the child from `delegations` and running the strategy's
@@ -412,12 +418,9 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           yield* AsyncHookKeysCell.set(asyncHookKeys);
         }, Effect.provide(childServices));
 
-        // The failed-request hooks of the request now running. In memory: a failed turn runs them in the same
-        // incarnation, which ends with it.
-        let failedRequestHooks: Hook.Definition[] = [];
-
         // Snapshots the end-request hooks for the request now beginning, and records why each runs and any plugin a
-        // setting turns on that this host lacks, so a hook that did not run is still on file.
+        // setting turns on that this host lacks, so a hook that did not run is still on file. Returns the request's
+        // failed-request hooks, kept by its own turn since another request's turn can begin before this one fails.
         const resolveRequestHooks = Effect.gen(function* () {
           const [properties] = yield* Database.query(Filter.type(DXN.make(SPACE_PROPERTIES_TYPENAME))).run;
           const resolve = (event: Hook.Definition['event']) =>
@@ -435,7 +438,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
             yield* Trace.write(Trace.AgentHooksResolved, { ...resolution, run });
           }
           yield* RequestHooksCell.set(run);
-          failedRequestHooks = resolve('failed-request').run;
+          return resolve('failed-request').run;
         });
 
         // Runs `hook` as a child operation with `conversation` set so it can read the conversation, and returns its
@@ -484,12 +487,14 @@ export const SessionProcess = (options: SessionProcessOptions) =>
         });
 
         // Fires the failed-request hooks, each awaited, even an async one: the process ends with the failure, so
-        // nothing would await it later. A failing hook is logged and skipped.
-        const runFailedRequestHooks = Effect.suspend(() =>
+        // nothing would await it later. A hook that fails or outlasts its deadline is logged and skipped, so the
+        // failure still ends the process.
+        const runFailedRequestHooks = (hooks: readonly Hook.Definition[]) =>
           Effect.forEach(
-            failedRequestHooks,
+            hooks,
             (hook) =>
               runHook(hook).pipe(
+                Effect.timeout(FAILED_REQUEST_HOOK_TIMEOUT),
                 Effect.provide(childServices),
                 Effect.catchCause((cause) =>
                   Effect.sync(() =>
@@ -498,8 +503,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
                 ),
               ),
             { discard: true },
-          ),
-        );
+          );
 
         // Whether this incarnation has actually run a turn. An empty queue means two different things:
         // after a turn it means the work drained and the process should finish, but on a fresh spawn
@@ -638,7 +642,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           log('begin request', { prompt });
           log('trace agent request begin');
           yield* Trace.write(Trace.AgentRequestBegin, {});
-          yield* resolveRequestHooks;
+          const failedRequestHooks = yield* resolveRequestHooks;
           const mcpContext = yield* Effect.context<
             Database.Service | Registry.Service | Credential.CredentialsService
           >();
@@ -677,7 +681,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
                     if (onTurnFailed) {
                       yield* onTurnFailed(chat, exit.cause);
                     }
-                    yield* runFailedRequestHooks;
+                    yield* runFailedRequestHooks(failedRequestHooks);
                   }
                 }),
               ),

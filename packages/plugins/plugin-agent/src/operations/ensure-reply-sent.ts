@@ -35,7 +35,8 @@ const handler: Operation.WithHandler<typeof ConversationSkill.EnsureReplySent> =
         return {};
       }
 
-      const request = yield* currentRequest;
+      // Unreadable history reads as nothing written, so no reminder.
+      const request = yield* currentRequest.pipe(Effect.orElseSucceed((): Message.Message[] => []));
       const wrote = request.some((message) => message.sender.role === 'assistant' && textOf(message).length > 0);
       const reminded = request.some((message) => textOf(message, true).includes(REMINDER));
       if (!wrote || reminded) {
@@ -50,7 +51,6 @@ export default handler;
 
 /** The messages of the request under way: everything since the last prompt someone wrote. */
 export const currentRequest = TrajectoryStore.currentHistory.pipe(
-  Effect.orElseSucceed((): Message.Message[] => []),
   Effect.map((history) => history.slice(history.findLastIndex(isPrompt) + 1)),
 );
 

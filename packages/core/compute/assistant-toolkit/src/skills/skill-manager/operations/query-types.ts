@@ -8,6 +8,7 @@ import { type TypeDescription, describeTypes, renderFields } from '@dxos/assista
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Filter, Query, Scope, Type } from '@dxos/echo';
+import { DXN } from '@dxos/keys';
 
 import { ranked } from './catalog.ts';
 import { QueryTypes } from './definitions.ts';
@@ -19,14 +20,18 @@ export default QueryTypes.pipe(
       // its own plugin's types are registered (a plugin bundle on EDGE).
       const types = yield* Database.query(Query.select(Filter.type(Type.Type)).from(Scope.registry())).run;
       // A type a skill manages (a project and its task set) is half-made when written by hand, so the listing names it.
+      // Keyed by the versioned DXN `describeTypes` gives, since each version of a type declares its own skills.
       const skills = new Map(
         types.flatMap((type) => {
           const keys = Type.isType(type) ? Skill.annotatedSkillKeys(type) : [];
-          return keys.length > 0 ? [[Type.getTypename(type), keys] as const] : [];
+          const typename = Type.isType(type) ? Type.getTypename(type) : undefined;
+          return keys.length > 0 && typename
+            ? [[String(DXN.make(typename, Type.getVersion(type))), keys] as const]
+            : [];
         }),
       );
       const listedType = ({ typename, dxn, kind }: TypeDescription) => {
-        const keys = skills.get(typename);
+        const keys = skills.get(dxn);
         return { typename, dxn, kind, ...(keys ? { skills: keys } : {}) };
       };
       if (typenames !== undefined) {

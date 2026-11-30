@@ -11,6 +11,7 @@ import * as Record from 'effect/Record';
 import { type MakeTurnProducer, type TurnProducer, type TurnRequest } from '@dxos/agent-runtime';
 import { OpaqueToolkit, type ToolExecutionService, type ToolResolverService, callTool } from '@dxos/ai';
 import {
+  AiAssistantError,
   AiRequest,
   AiSession,
   TrajectoryStore,
@@ -39,6 +40,12 @@ import * as Sandbox from './Sandbox.ts';
  * `eval` would otherwise call the model until the platform killed the request, without ever answering.
  */
 const DEFAULT_MAX_TURNS = 25;
+
+/**
+ * Calls without tools that a capped request makes for its answer: one ends unanswered when the model still calls a tool
+ * or the provider pauses, and a bound keeps a model that never stops calling from holding the request open.
+ */
+const FINAL_ANSWER_CALLS = 3;
 
 /** How a code-mode producer is configured; every field has a default, so `{}` is a working producer. */
 export type CodeModeOptions = {
@@ -295,8 +302,23 @@ const runCodeModeTurn = ({
                   `You have used all ${maxTurns} turns of this request, so you can no longer run code. ` +
                     'Write your answer now: what you did, what failed, and what is left.',
                 );
-                yield* request.runAgentTurn({ system: turnSystem.text, toolkit: OpaqueToolkit.empty });
-                return 'done' as const;
+                for (let call = 1; ; call++) {
+                  const final = yield* request.runAgentTurn({ system: turnSystem.text, toolkit: OpaqueToolkit.empty });
+                  if (final.done) {
+                    return 'done' as const;
+                  }
+                  if (call >= FINAL_ANSWER_CALLS) {
+                    return yield* Effect.fail(
+                      new AiAssistantError({
+                        message: `The model wrote no answer in ${FINAL_ANSWER_CALLS} calls after the turn cap.`,
+                      }),
+                    );
+                  }
+                  // A call to a tool it no longer has gets an error result, since the provider rejects a call left unanswered.
+                  if (final.finishReason !== 'pause') {
+                    yield* request.runTools({ toolkit: OpaqueToolkit.empty });
+                  }
+                }
               }
               // A paused server-tool turn resumes with another request and no local tool execution.
               if (finishReason === 'pause') {
