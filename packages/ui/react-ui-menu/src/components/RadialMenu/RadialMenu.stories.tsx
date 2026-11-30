@@ -6,12 +6,13 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useState } from 'react';
 import { expect, fireEvent, waitFor, within } from 'storybook/test';
 
+import * as Button from '@dxos/react-ui/Button';
 import '@dxos/react-ui/theme.css';
 import { withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
-import { DEFAULT_GEOMETRY, arcStep, pointAt, ringRadius } from './geometry.ts';
+import { DEFAULT_GEOMETRY, angleOf, arcStep, pointAt, ringRadius } from './geometry.ts';
 import * as RadialMenu from './RadialMenu.tsx';
 
 /** Six entries, so the ring's slots sit every 60° from the top: Undo 0°, Redo 60°, Edit 120°, Delete 180°, … */
@@ -117,6 +118,95 @@ export const Arc: Story = {
 /** The largest size, here with arcs. */
 export const Large: Story = {
   args: { items: ITEMS, submenuLayout: 'arc', size: 'lg' },
+};
+
+/** Commands at fixed angles, 40° apart from 40°, leaving the top for an optional lead (a canvas link end's Start/End). */
+const FIXED_ITEMS: RadialMenu.ItemData[] = ITEMS.map((item, index) => ({ ...item, angle: 40 * (index + 1) }));
+
+const LEAD_ITEM: RadialMenu.ItemData = {
+  id: 'ends',
+  label: 'Ends',
+  icon: 'ph--arrow-right--regular',
+  angle: 0,
+  items: [
+    { id: 'start', label: 'Start', icon: 'ph--arrow-left--regular' },
+    { id: 'end', label: 'End', icon: 'ph--arrow-right--regular' },
+  ],
+};
+
+const FixedAnglesStory = ({ submenuLayout, size, surface }: RadialMenu.RootProps) => {
+  const [lead, setLead] = useState(false);
+  const [selection, setSelection] = useState<string>();
+  return (
+    <RadialMenu.Root
+      items={lead ? [LEAD_ITEM, ...FIXED_ITEMS] : FIXED_ITEMS}
+      submenuLayout={submenuLayout}
+      size={size}
+      surface={surface}
+      onSelect={(item, path) => setSelection([...path.map((parent) => parent.label), item.label].join(' › '))}
+    >
+      <RadialMenu.Trigger classNames='dx-cover grid place-items-center'>
+        <div className='flex flex-col items-center gap-2 text-sm'>
+          <p className='text-[var(--color-fg-muted)]'>
+            Every command has a fixed angle; toggling the lead adds an item at the top and nothing else moves.
+          </p>
+          <Button.Root data-testid='toggle-lead' onClick={() => setLead((value) => !value)}>
+            {lead ? 'Remove lead' : 'Add lead'}
+          </Button.Root>
+          <p data-testid='selection'>{selection ?? '—'}</p>
+        </div>
+      </RadialMenu.Trigger>
+      <RadialMenu.Content />
+    </RadialMenu.Root>
+  );
+};
+
+/**
+ * Items name their own angles (`ItemData.angle`), so adding or removing one leaves the rest where they were.
+ * 1. Without the lead the top is empty and Undo sits at 40°.
+ * 2. With the lead, Ends takes the top and Undo is still at 40°.
+ */
+export const FixedAngles: Story = {
+  args: { items: FIXED_ITEMS, submenuLayout: 'arc' },
+  render: FixedAnglesStory,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    const trigger = canvasElement.querySelector<HTMLElement>('[data-part="trigger"]');
+    await expect(trigger).not.toBeNull();
+    if (!trigger) {
+      return;
+    }
+    const centre = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    const at = { clientX: centre.x, clientY: centre.y };
+    const angleOfItem = async (name: string) => {
+      const rect = (await body.findByRole('menuitem', { name })).getBoundingClientRect();
+      return Math.round(angleOf(centre, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }));
+    };
+    const open = async () => {
+      await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
+      await body.findByRole('menu', { name: 'Menu' });
+    };
+    const close = async () => {
+      await fireEvent.keyDown(body.getByRole('menu'), { key: 'Escape' });
+      await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    };
+
+    // 1. No lead.
+    await open();
+    await expect(await angleOfItem('Undo')).toBe(40);
+    await expect(await angleOfItem('Group')).toBe(240);
+    await expect(body.queryByRole('menuitem', { name: 'Ends' })).toBeNull();
+    await close();
+
+    // 2. With the lead.
+    await fireEvent.click(canvas.getByTestId('toggle-lead'));
+    await open();
+    await expect(await angleOfItem('Ends')).toBe(0);
+    await expect(await angleOfItem('Undo')).toBe(40);
+    await expect(await angleOfItem('Group')).toBe(240);
+    await close();
+  },
 };
 
 /** The radius test strokes and clicks are made at: past the dead zone, short of the commit radius. */

@@ -68,3 +68,7 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
   arcs as one shape and a drop shadow, so it reads over a busy canvas; `translucent` keeps the see-through backdrop.
 - **Ring gap (user):** consecutive rings leave an 8 px gap between their bands; a pointer in that gap belongs to the
   inner ring, unless an arc further out lies in that direction.
+- **Fixed angles (user):** `ItemData.angle` fixes an item's direction in the inner ring; items without one fill the
+  gaps between fixed ones in list order, and with none fixed the ring stays even. `react-ui-menu` sets no slot count.
+  The canvas gives its eight entries 40° steps from 40° and a link end's Start/End lead 0°, so no command moves when
+  the lead appears (story `FixedAngles`).

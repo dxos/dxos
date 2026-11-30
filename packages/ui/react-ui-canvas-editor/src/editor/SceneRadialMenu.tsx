@@ -16,8 +16,8 @@ import { type MenuLeadSection } from './config.ts';
 type RadialEntry = SceneMenuCommand | { id: string; label: string; icon: string; items: readonly SceneMenuCommand[] };
 
 /**
- * The ring's layout, clockwise from the top. A marking menu is learnt by direction, so each command keeps its slot
- * whatever else is enabled: Undo up, Delete down, Paste right.
+ * The ring's layout, clockwise from 40°; the top is the lead's (a link end's Start/End). A marking menu is learnt by
+ * direction, so each entry has a fixed angle (`LAYOUT_STEP` apart) and keeps it whether or not the lead is there.
  */
 const RADIAL_LAYOUT: readonly RadialEntry[] = [
   'undo',
@@ -29,6 +29,8 @@ const RADIAL_LAYOUT: readonly RadialEntry[] = [
   { id: 'group-menu', label: 'Group', icon: 'ph--selection-plus--regular', items: ['group', 'ungroup', 'make-object'] },
   { id: 'edit', label: 'Edit', icon: 'ph--pencil-simple--regular', items: ['cut', 'duplicate'] },
 ];
+
+const LAYOUT_STEP = 360 / (RADIAL_LAYOUT.length + 1);
 
 /**
  * The menu's items for where it opened: every layout entry, so each keeps its direction; one the table does not offer
@@ -44,14 +46,24 @@ export const radialMenuItems = (table: CommandTable, offered: readonly SceneMenu
       ? undefined
       : { id, label, icon: command?.icon, disabled: item?.disabled ?? true, testId: `radial-${id}` };
   };
-  return RADIAL_LAYOUT.flatMap((entry) => {
+  return RADIAL_LAYOUT.flatMap((entry, index) => {
+    const angle = LAYOUT_STEP * (index + 1);
     if (typeof entry === 'string') {
       const item = toItem(entry);
-      return item ? [item] : [];
+      return item ? [{ ...item, angle }] : [];
     }
     const items = entry.items.flatMap((id) => toItem(id) ?? []);
     return items.length > 0
-      ? [{ id: entry.id, label: entry.label, icon: entry.icon, items, disabled: items.every((item) => item.disabled) }]
+      ? [
+          {
+            id: entry.id,
+            label: entry.label,
+            icon: entry.icon,
+            items,
+            disabled: items.every((item) => item.disabled),
+            angle,
+          },
+        ]
       : [];
   });
 };
@@ -61,6 +73,7 @@ const leadItem = (lead: MenuLeadSection): RadialMenu.ItemData => ({
   id: 'lead',
   label: lead.label,
   icon: lead.icon,
+  angle: 0,
   items: lead.items.map(({ id, label, icon, checked, disabled }) => ({
     id,
     label,

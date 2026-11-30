@@ -73,6 +73,38 @@ export const pointAt = (centre: Point, angle: number, radius: number): Point => 
 export const slotAngles = (count: number): number[] =>
   count === 0 ? [] : Array.from({ length: count }, (_, index) => (index * 360) / count);
 
+/**
+ * The inner ring's angles when some items name their own (`fixed[i]`, degrees): those keep it, and the items listed
+ * between two fixed ones are spread evenly over the clockwise gap between them, so list order runs clockwise. With none
+ * fixed the ring is even (`slotAngles`); fixed angles are expected in clockwise list order.
+ */
+export const ringAngles = (fixed: readonly (number | undefined)[]): number[] => {
+  const anchors = fixed.flatMap((angle, index) => (angle === undefined ? [] : [index]));
+  if (anchors.length === 0) {
+    return slotAngles(fixed.length);
+  }
+  const angles = fixed.map((angle) => (angle === undefined ? 0 : normalizeAngle(angle)));
+  anchors.forEach((from, anchor) => {
+    const to = anchors[(anchor + 1) % anchors.length];
+    const gap = anchors.length === 1 ? 360 : normalizeAngle(angles[to] - angles[from]) || 360;
+    const count = (to - from - 1 + fixed.length) % fixed.length;
+    for (let offset = 1; offset <= count; offset++) {
+      angles[(from + offset) % fixed.length] = normalizeAngle(angles[from] + (gap * offset) / (count + 1));
+    }
+  });
+  return angles;
+};
+
+/** Half the angle a slot owns: up to the midpoint with its nearer neighbour, so uneven rings highlight without overlap. */
+export const slotHalfWidth = (angles: readonly number[], index: number): number => {
+  if (angles.length < 2) {
+    return 180;
+  }
+  const angle = angles[index] ?? 0;
+  const nearest = Math.min(...angles.filter((_, other) => other !== index).map((other) => angleBetween(angle, other)));
+  return nearest / 2;
+};
+
 /** The radius of ring `ring`: 0 is the inner ring, each arc one `ringGap` further out. */
 export const ringRadius = (ring: number, geometry: Pick<RadialMenuGeometry, 'radius' | 'ringGap'> = DEFAULT_GEOMETRY) =>
   geometry.radius + ring * geometry.ringGap;

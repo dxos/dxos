@@ -17,8 +17,10 @@ import {
   nearestSlot,
   normalizeAngle,
   pointAt,
+  ringAngles,
   ringRadius,
   slotAngles,
+  slotHalfWidth,
   stepSlot,
   wedgePath,
   withinArc,
@@ -53,6 +55,25 @@ describe('RadialMenu geometry', () => {
     expect(slotAngles(0)).toEqual([]);
     expect(slotAngles(4)).toEqual([0, 90, 180, 270]);
     expect(slotAngles(8)).toEqual([0, 45, 90, 135, 180, 225, 270, 315]);
+  });
+
+  test('ringAngles: even with none fixed; fixed items keep their angle, the rest fill the gaps clockwise', ({
+    expect,
+  }) => {
+    expect(ringAngles([undefined, undefined, undefined, undefined])).toEqual([0, 90, 180, 270]);
+    expect(ringAngles([0, 90, 180, 270])).toEqual([0, 90, 180, 270]);
+    // Dropping an item leaves the others where they were.
+    expect(ringAngles([0, 180, 270])).toEqual([0, 180, 270]);
+    expect(ringAngles([0, undefined, 180, undefined])).toEqual([0, 90, 180, 270]);
+    expect(ringAngles([90, undefined, undefined])).toEqual([90, 210, 330]);
+    // Free items before the first fixed one fill the gap that wraps through 0.
+    expect(ringAngles([undefined, 90, 180])).toEqual([315, 90, 180]);
+  });
+
+  test('slotHalfWidth reaches the midpoint with the nearer neighbour', ({ expect }) => {
+    expect(slotHalfWidth([0], 0)).toBe(180);
+    expect(slotHalfWidth([0, 90, 180, 270], 1)).toBe(45);
+    expect(slotHalfWidth([0, 40, 180], 0)).toBe(20);
   });
 
   test('arcAngles: items centred on the parent direction, clockwise, wrapping through 0', ({ expect }) => {

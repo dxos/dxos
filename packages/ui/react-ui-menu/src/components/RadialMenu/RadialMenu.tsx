@@ -41,8 +41,9 @@ import {
   hitTest,
   isStrokeCommitted,
   pointAt,
+  ringAngles,
   ringRadius,
-  slotAngles,
+  slotHalfWidth,
   stepSlot,
   wedgePath,
 } from './geometry.ts';
@@ -61,6 +62,11 @@ type RadialMenuItemData = {
   checked?: boolean;
   /** A submenu's entries. */
   items?: readonly RadialMenuItemData[];
+  /**
+   * A fixed direction in the inner ring (degrees, 0 up, clockwise), so the item keeps it whatever else the ring holds;
+   * items without one fill the gaps in list order. Ignored on an arc.
+   */
+  angle?: number;
   testId?: string;
 };
 
@@ -122,7 +128,7 @@ const arcParents = (rings: readonly RadialRing[], ring: number): RadialMenuItemD
 /** The inner ring plus one arc per expanded submenu: `expansion[k]` is the index, in ring k, of the item opened. */
 const ringsOf = (level: RadialLevel, expansion: readonly number[], geometry: RadialMenuGeometry): RadialRing[] => {
   const rings: RadialRing[] = [
-    { items: level.items, angles: slotAngles(level.items.length), radius: ringRadius(0, geometry) },
+    { items: level.items, angles: ringAngles(level.items.map((item) => item.angle)), radius: ringRadius(0, geometry) },
   ];
   expansion.forEach((index, ring) => {
     const inner = rings[ring];
@@ -725,7 +731,7 @@ const RadialMenuWedges = ({
   const litAt = hovered && hovered.ring > 0 ? pointAt({ x: 0, y: 0 }, hovered.angle, hovered.radius) : undefined;
   const litWedge =
     hovered && hoveredRing && hovered.ring === 0
-      ? wedgePath(hovered.angle, 180 / Math.max(1, hoveredRing.angles.length), inner, outer)
+      ? wedgePath(hovered.angle, slotHalfWidth(hoveredRing.angles, hovered.index), inner, outer)
       : undefined;
   return (
     <svg
