@@ -20,7 +20,12 @@ import { type LayoutIntent, type Scene, applyIntent, findLayout } from '@dxos/sc
 import { withoutRemoved } from '../../../editor/index.ts';
 import { Scene3DEditor } from '../Scene3DEditor.tsx';
 import { type Tool3D } from '../tools.ts';
-import spaceshipObj from './spaceship.obj?raw';
+import bobObj from './ship-bob.obj?raw';
+import challengerObj from './ship-challenger.obj?raw';
+import dispatcherObj from './ship-dispatcher.obj?raw';
+import omenObj from './ship-omen.obj?raw';
+import spitfireObj from './ship-spitfire.obj?raw';
+import zenithObj from './ship-zenith.obj?raw';
 
 const EXEMPLARS_3D = ['cube', 'cluster', 'encapsulated', 'hierarchy', 'solid'] as const;
 
@@ -56,17 +61,27 @@ const OVERLAP: Scene.SceneDocument = {
   models: [],
 };
 
-/** Kenney's spaceship (CC0), read as a unit-sized `mesh` object. */
-const SPACESHIP = parseOBJ(spaceshipObj);
+/** Six ships from Quaternius's Ultimate Spaceships pack (CC0), each read as a unit-sized `mesh` object. */
+const SHIPS = Object.entries({
+  bob: bobObj,
+  challenger: challengerObj,
+  dispatcher: dispatcherObj,
+  omen: omenObj,
+  spitfire: spitfireObj,
+  zenith: zenithObj,
+}).flatMap(([name, text]) => {
+  const triangles = parseOBJ(text);
+  return triangles ? [meshObject(name, triangles)] : [];
+});
 
-/** One spaceship over the ground, four units long: what the editor shows first. */
+/** The six ships in two rows of three over the ground, each three units long: what the editor shows first. */
 const SHIP: Scene.SceneDocument = {
   scenes: [
     {
       id: 'ship',
       dim: '3d',
       layout: 'ship',
-      camera: { target: { x: 0, y: 0.5, z: 0 }, yaw: 35, pitch: 25, distance: 9, fov: 0.8, projection: 'perspective' },
+      camera: { target: { x: 0, y: 0.5, z: 0 }, yaw: 35, pitch: 30, distance: 12, fov: 0.8, projection: 'perspective' },
     },
   ],
   layouts: [
@@ -74,14 +89,17 @@ const SHIP: Scene.SceneDocument = {
       id: 'ship',
       dim: '3d',
       model: 'ship',
-      elements: {
-        ship: {
-          id: 'ship',
-          object: 'spaceship',
-          center: { x: 0, y: 1, z: 0 },
-          scale: { x: 4, y: 4, z: 4 },
-        },
-      },
+      elements: Object.fromEntries(
+        SHIPS.map(({ id }, index) => [
+          id,
+          {
+            id,
+            object: id,
+            center: { x: (index % 3) * 4 - 4, y: 1, z: Math.floor(index / 3) * 4 - 2 },
+            scale: { x: 3, y: 3, z: 3 },
+          },
+        ]),
+      ),
     },
   ],
   models: [
@@ -89,7 +107,7 @@ const SHIP: Scene.SceneDocument = {
       id: 'ship',
       dim: '3d',
       // A ship stretched along one axis is no longer the ship, so it is only ever sized evenly.
-      objects: SPACESHIP ? { spaceship: { ...meshObject('spaceship', SPACESHIP), lockAspect: true } } : {},
+      objects: Object.fromEntries(SHIPS.map((ship) => [ship.id, { ...ship, lockAspect: true }])),
     },
   ],
 };
@@ -542,7 +560,10 @@ export const harness = async (canvasElement: HTMLElement, ready: string) => {
   const scene = () => engine()?.scenes[0];
   /** A drawn mesh's world bounds, rounded, as `[minX, minY, minZ, maxX, maxY, maxZ]`. */
   const bounds = (name: string) => {
-    const box = scene()?.getMeshByName(name)?.getBoundingInfo().boundingBox;
+    const mesh = scene()?.getMeshByName(name);
+    // Computed now, since the world bounds otherwise wait for the next render to take a new scale or position.
+    mesh?.computeWorldMatrix(true);
+    const box = mesh?.getBoundingInfo().boundingBox;
     return (
       box && [...box.minimumWorld.asArray(), ...box.maximumWorld.asArray()].map((value) => Number(value.toFixed(2)))
     );

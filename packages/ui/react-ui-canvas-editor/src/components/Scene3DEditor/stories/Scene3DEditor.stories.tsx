@@ -15,5 +15,5 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** One spaceship (Kenney's Space Kit, CC0), with every tool to try on it. */
+/** Six spaceships (Quaternius's Ultimate Spaceships pack, CC0), with every tool to try on them. */
 export const Default: Story = { args: { exemplar: 'ship', grid: true } };
