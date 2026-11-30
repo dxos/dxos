@@ -65,7 +65,7 @@ describe('RadialMenu geometry', () => {
     // Twice as far out, half the angle: the same 55px between neighbours.
     expect(arcStep(288, 55)).toBeCloseTo(arcStep(144, 55) / 2);
     expect(ringRadius(0)).toBe(56);
-    expect(ringRadius(2)).toBe(144);
+    expect(ringRadius(2)).toBe(152);
   });
 
   test('nearestSlot: each slot owns the wedge to the midpoints', ({ expect }) => {
@@ -123,6 +123,14 @@ describe('RadialMenu geometry', () => {
     expect(hitTest(centre, at(180, 120), rings, undefined, 30)).toEqual({ kind: 'outside' });
     expect(hitTest(centre, at(90, 170), rings, undefined, 30)).toMatchObject({ ring: 1, index: 1 });
     expect(hitTest(centre, at(90, 180), rings, undefined, 30)).toEqual({ kind: 'outside' });
+    // The gap between the ring and an arc beyond it belongs to the ring, not outside.
+    const spaced: Ring[] = [
+      { angles: slotAngles(4), radius: 84 },
+      { ...arc, radius: 152 },
+    ];
+    expect(hitTest(centre, at(90, 116), spaced, undefined, 30)).toMatchObject({ ring: 0, index: 1 });
+    expect(hitTest(centre, at(90, 120), spaced, undefined, 30)).toMatchObject({ ring: 1, index: 1 });
+    expect(hitTest(centre, at(180, 116), spaced, undefined, 30)).toEqual({ kind: 'outside' });
     // Unbounded, a stroke picks by direction however far out.
     expect(hitTest(centre, at(180, 400), rings)).toMatchObject({ ring: 0, index: 2 });
   });

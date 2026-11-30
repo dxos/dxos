@@ -18,7 +18,10 @@ export type RadialMenuGeometry = {
   dragThreshold: number;
   /** Where the inner ring's items sit, from the centre: just clear of the centre disc. */
   radius: number;
-  /** How much further out each arc of a submenu sits than the ring it opened from. */
+  /**
+   * How much further out each arc of a submenu sits than the ring it opened from: twice `band`, plus a small gap so each
+   * ring reads as its own shape.
+   */
   ringGap: number;
   /** The distance between neighbouring items along an arc, the same on every arc however far out. */
   arcSpacing: number;
@@ -34,7 +37,8 @@ export const DEFAULT_GEOMETRY: RadialMenuGeometry = {
   dragThreshold: 12,
   // A 6 px gap: 34 (disc) + 6 + 16 (half an item).
   radius: 56,
-  ringGap: 44,
+  // An 8 px gap between the bands: 4 px of background between their outlines.
+  ringGap: 48,
   arcSpacing: 38,
   band: 20,
 };
@@ -47,7 +51,7 @@ export const REGULAR_GEOMETRY: RadialMenuGeometry = {
   dragThreshold: 15,
   // An 8 px gap: 48 (disc) + 8 + 20 (half an item).
   radius: 76,
-  ringGap: 60,
+  ringGap: 68,
   arcSpacing: 55,
   band: 30,
 };
@@ -128,7 +132,8 @@ export type RadialTarget =
  * Resolves a pointer to its target. Inside the dead zone it is the centre. Otherwise it is the outermost arc whose band
  * the pointer has reached (from halfway between that arc and the ring inside it, outwards without limit) and whose span
  * holds its direction, or else the inner ring's slot in that direction. With a `bound`, a pointer further than that beyond
- * the ring that would answer points outside; without one (a stroke) every direction picks a slot however far out.
+ * the ring that would answer points outside, except short of an arc further out in that direction, where the gap
+ * between them still belongs to the inner ring; without one (a stroke) every direction picks a slot however far out.
  */
 export const hitTest = (
   centre: Point,
@@ -142,11 +147,15 @@ export const hitTest = (
     return { kind: 'centre' };
   }
   const angle = angleOf(centre, pointer);
+  const beyond = (ring: number) =>
+    bound !== undefined &&
+    reach > rings[ring].radius + bound &&
+    !(ring + 1 < rings.length && withinArc(angle, rings[ring + 1]));
   for (let ring = rings.length - 1; ring > 0; ring--) {
     const inner = (rings[ring - 1].radius + rings[ring].radius) / 2;
     if (reach >= inner && withinArc(angle, rings[ring])) {
       const index = nearestSlot(angle, rings[ring].angles);
-      if (bound !== undefined && reach > rings[ring].radius + bound) {
+      if (beyond(ring)) {
         return { kind: 'outside' };
       }
       if (index !== undefined) {
@@ -154,7 +163,7 @@ export const hitTest = (
       }
     }
   }
-  if (bound !== undefined && reach > rings[0].radius + bound) {
+  if (beyond(0)) {
     return { kind: 'outside' };
   }
   const index = nearestSlot(angle, rings[0].angles);
