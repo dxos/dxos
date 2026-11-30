@@ -4,10 +4,31 @@ name: Services
 version: 0.1.0
 ---
 
-One service model for three places that each have their own today: the client services stack that
-the worker builds from layer specs, the app stack that the process manager builds from the specs
-plugins contribute, and EDGE, where a plugin bundle gets its services per invocation with no stack.
-The same service definitions must be able to run on EDGE.
+One model for how a piece of code offers a service to another, on the client and on EDGE.
+
+It covers four cases:
+
+- **Services that plugins provide.** A plugin contributes a provider, and another plugin uses the
+  service without knowing which plugin provides it or where that plugin runs.
+- **Services that the system provides.** The database, HALO and the other services of the client
+  are defined and provided the same way as a plugin's.
+- **Plugins on EDGE calling each other.** A plugin on EDGE uses a service that another plugin
+  provides there [F-7.6].
+- **The local client calling its worker.** The app uses services that run in the client's worker.
+
+One provider shape covers all four. There are two ways a provider can work:
+
+- **By RPC.** It provides a `Contract`, which the host serves, so a consumer in another host
+  reaches it over the wire [F-5].
+- **In memory.** It provides a plain `Tag` directly, and its consumers in the same host make no
+  RPC [F-4.8].
+
+It replaces two things that exist today:
+
+- **The layer spec.** Every layer spec becomes a provider [F-4.1].
+- **The service registration of the client services.** Today each of the client's services is an
+  RPC group written by hand, with a second spec that registers it on the router. A contract's
+  group is derived from its shape, and a host serves every contract it provides [F-2.2, F-5.1].
 
 The base of this spec is the plugin services proposal, [docs/DESIGN.md](./docs/DESIGN.md), which
 holds the review of what exists, the spike and its results. The decisions that proposal records are
@@ -838,4 +859,11 @@ decision D-38: The inferred id is the tag's key. Fills in [D-37].
   for: user:dmaretskyi
   affects: [F-4.2]
   why: A contract and a plain Effect tag both already carry a unique key string.
+```
+
+```mdl
+decision D-39: The service model works on the client and on EDGE. It covers services provided by plugins, services provided by the system such as the database and HALO, calls across plugins on EDGE, and calls from the local client to its worker. One provider shape covers all of these: a provider can work by RPC, or provide a tag directly in memory. The model replaces the layer spec and the service registration that the client services do today with RPC groups.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Provider, F-4.1, F-4.8, F-5.1]
 ```
