@@ -58,10 +58,13 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
 - **Link ends (user):** right-clicking a link end puts its markers first in the ring as a Start/End submenu, the current
   one checked. The dimension offers them as data (`Dimension.menuLead`), alongside the list menu's `MenuLead` component.
 - **plugin-canvas setting (user):** Context menu, Radial (default) or List.
-- **Variants (user):** `compact` is the default (32 px items, ring 56 px, a 68 px centre disc, arcs 44 px apart, items
-  38 px apart); `regular` is larger (40 px items, ring 76 px, a 96 px centre disc). `geometry` still overrides either.
+- **Sizes (user):** `size: 'sm' | 'md' | 'lg'`, `sm` by default. `sm`: 32 px items, ring 56 px, a 68 px centre disc,
+  arcs 48 px apart, items 38 px apart. `md`: 40 px items, ring 76 px, a 96 px disc. `lg`: 48 px items, ring 94 px, a
+  120 px disc. `geometry` still overrides any of them.
 - **Spacing and shape (user):** the centre disc is large enough for a two-line label, with only a small gap (6 px
-  compact, 8 px regular) to the inner ring's items; arcs are round-capped bands, so their ends follow the contours of their end items, and
+  sm, 8 px md, 10 px lg) to the inner ring's items; arcs are round-capped bands, so their ends follow the contours of their end items, and
   an arc item's highlight is a disc of the band's depth.
 - **Surface (user):** the backdrop is `solid` by default, opaque with a 2 px separator outline round the ring and its
   arcs as one shape and a drop shadow, so it reads over a busy canvas; `translucent` keeps the see-through backdrop.
+- **Ring gap (user):** consecutive rings leave an 8 px gap between their bands; a pointer in that gap belongs to the
+  inner ring, unless an arc further out lies in that direction.

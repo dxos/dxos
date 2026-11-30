@@ -26,12 +26,12 @@ import { mx } from '@dxos/ui-theme';
 import { translationKey } from '#translations';
 
 import {
-  DEFAULT_GEOMETRY,
   type Point,
   type RadialMenuGeometry,
+  type RadialMenuSize,
   type RadialTarget,
-  REGULAR_GEOMETRY,
   type Ring,
+  SIZE_GEOMETRY,
   STEP_KEYS,
   arcAngles,
   arcPath,
@@ -70,8 +70,15 @@ type RadialMenuItemData = {
  */
 type RadialMenuSubmenuLayout = 'replace' | 'arc';
 
-/** How large the menu is drawn: `compact` (the default) is a tighter ring of smaller items than `regular`. */
-type RadialMenuVariant = 'compact' | 'regular';
+/** Each size's item, icon, label and centre text classes. */
+const SIZE_STYLES: Record<
+  RadialMenuSize,
+  { item: string; icon: 'md' | 'lg' | 'xl'; label: string; centre: string; dot: number }
+> = {
+  sm: { item: 'size-8', icon: 'md', label: 'h-6 px-2 text-xs', centre: 'text-xs', dot: 18 },
+  md: { item: 'size-10', icon: 'lg', label: 'h-8 px-3 text-sm', centre: 'text-sm', dot: 24 },
+  lg: { item: 'size-12', icon: 'xl', label: 'h-10 px-4 text-base', centre: 'text-base', dot: 28 },
+};
 
 /** How the rings' backdrop is drawn: `solid` (the default) is opaque and outlined; `translucent` shows the surface through. */
 type RadialMenuSurface = 'solid' | 'translucent';
@@ -189,7 +196,7 @@ type RadialMenuContextValue = {
   expansion: readonly number[];
   geometry: RadialMenuGeometry;
   submenuLayout: RadialMenuSubmenuLayout;
-  variant: RadialMenuVariant;
+  size: RadialMenuSize;
   surface: RadialMenuSurface;
   menuId: string;
   openAt: (point: Point, pressed: boolean) => void;
@@ -221,8 +228,8 @@ type RadialMenuRootProps = PropsWithChildren<{
   geometry?: Partial<RadialMenuGeometry>;
   /** How submenus open; `replace` by default. */
   submenuLayout?: RadialMenuSubmenuLayout;
-  /** The size it is drawn at, `compact` by default; `geometry` overrides the variant's distances. */
-  variant?: RadialMenuVariant;
+  /** The size it is drawn at, `sm` by default; `geometry` overrides the size's distances. */
+  size?: RadialMenuSize;
   /** How the rings' backdrop is drawn; `solid` by default, so the menu reads against any canvas. */
   surface?: RadialMenuSurface;
 }>;
@@ -242,13 +249,10 @@ const RadialMenuRoot = ({
   onSelect,
   geometry: geometryProp,
   submenuLayout = 'replace',
-  variant = 'compact',
+  size = 'sm',
   surface = 'solid',
 }: RadialMenuRootProps) => {
-  const geometry = useMemo(
-    () => ({ ...(variant === 'regular' ? REGULAR_GEOMETRY : DEFAULT_GEOMETRY), ...geometryProp }),
-    [variant, geometryProp],
-  );
+  const geometry = useMemo(() => ({ ...SIZE_GEOMETRY[size], ...geometryProp }), [size, geometryProp]);
   const [open = false, setOpen] = Hooks.useControllableState({
     prop: openProp,
     defaultProp: defaultOpen,
@@ -373,7 +377,7 @@ const RadialMenuRoot = ({
       expansion={gesture.expansion}
       geometry={geometry}
       submenuLayout={submenuLayout}
-      variant={variant}
+      size={size}
       surface={surface}
       menuId={menuId}
       openAt={openAt}
@@ -757,7 +761,7 @@ type RadialMenuCenterProps = ThemedClassName<{}>;
  */
 const RadialMenuCenter = ({ classNames }: RadialMenuCenterProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { level, rings, hovered, geometry, depth, variant } = useRadialMenuContext('RadialMenu.Center');
+  const { level, rings, hovered, geometry, depth, size } = useRadialMenuContext('RadialMenu.Center');
   if (!level) {
     return null;
   }
@@ -767,7 +771,7 @@ const RadialMenuCenter = ({ classNames }: RadialMenuCenterProps) => {
     : depth > 1 && hovered.kind === 'centre'
       ? t('radial-menu.back')
       : t('radial-menu.close');
-  const size = geometry.deadZone * 2;
+  const diameter = geometry.deadZone * 2;
   return (
     <div
       data-scope='radial-menu'
@@ -775,11 +779,12 @@ const RadialMenuCenter = ({ classNames }: RadialMenuCenterProps) => {
       data-highlighted={hovered.kind === 'centre' ? '' : undefined}
       className={mx(
         'absolute grid place-items-center rounded-full text-center px-1 dx-popup',
-        variant === 'compact' ? 'text-xs leading-tight' : 'text-sm leading-tight',
+        SIZE_STYLES[size].centre,
+        'leading-tight',
         'bg-popover-surface data-[highlighted]:text-[var(--color-fg-muted)]',
         classNames,
       )}
-      style={{ width: size, height: size, left: -size / 2, top: -size / 2, minWidth: 0 }}
+      style={{ width: diameter, height: diameter, left: -diameter / 2, top: -diameter / 2, minWidth: 0 }}
     >
       <span className='flex flex-col items-center'>
         {hovered.kind === 'centre' && depth > 1 && <Icon.Icon icon='ph--arrow-u-up-left--regular' size='sm' />}
@@ -799,11 +804,11 @@ type RadialMenuItemProps = ThemedClassName<{ slot: RadialSlot }>;
 
 /** One slice's button, on its ring in its slot's direction. */
 const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
-  const { hovered, expansion, rings, menuId, submenuLayout, variant } = useRadialMenuContext('RadialMenu.Item');
-  const compact = variant === 'compact';
+  const { hovered, expansion, rings, menuId, submenuLayout, size } = useRadialMenuContext('RadialMenu.Item');
+  const styles = SIZE_STYLES[size];
   const at = pointAt({ x: 0, y: 0 }, slot.angle, slot.radius);
   // A submenu's marker sits on the item's outer edge, the way the stroke continues.
-  const dot = pointAt({ x: 0, y: 0 }, slot.angle, compact ? 18 : 24);
+  const dot = pointAt({ x: 0, y: 0 }, slot.angle, styles.dot);
   const highlighted = hovered.kind === 'slot' && hovered.ring === slot.ring && hovered.index === slot.index;
   const expanded = expansion[slot.ring] === slot.index && rings.length > slot.ring + 1;
   const label = slot.item?.label ?? '';
@@ -830,18 +835,12 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
         'data-[expanded]:ring-1 data-[expanded]:ring-[var(--color-accent-bg)]',
         'data-[checked]:ring-2 data-[checked]:ring-[var(--color-accent-bg)]',
         'data-[highlighted]:bg-[var(--color-accent-bg)] data-[highlighted]:text-[var(--color-accent-fg)] data-[disabled]:opacity-50',
-        icon
-          ? compact
-            ? 'size-8'
-            : 'size-10'
-          : compact
-            ? 'h-6 px-2 text-xs whitespace-nowrap'
-            : 'h-8 px-3 text-sm whitespace-nowrap',
+        icon ? styles.item : [styles.label, 'whitespace-nowrap'],
         classNames,
       )}
       style={{ left: at.x, top: at.y, transform: 'translate(-50%, -50%)', minWidth: 0 }}
     >
-      {icon ? <Icon.Icon icon={icon} size={compact ? 'md' : 'lg'} /> : label}
+      {icon ? <Icon.Icon icon={icon} size={styles.icon} /> : label}
       {slot.item?.items && (
         <span
           aria-hidden
@@ -876,9 +875,9 @@ export type {
   RadialMenuItemProps as ItemProps,
   Point,
   RadialMenuRootProps as RootProps,
+  RadialMenuSize as Size,
   RadialSlot as Slot,
   RadialMenuSubmenuLayout as SubmenuLayout,
   RadialMenuSurface as Surface,
   RadialMenuTriggerProps as TriggerProps,
-  RadialMenuVariant as Variant,
 };

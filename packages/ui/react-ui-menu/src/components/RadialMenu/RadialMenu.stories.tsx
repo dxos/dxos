@@ -61,13 +61,13 @@ const ITEMS: RadialMenu.ItemData[] = [
   },
 ];
 
-const DefaultStory = ({ items, submenuLayout, variant, surface }: RadialMenu.RootProps) => {
+const DefaultStory = ({ items, submenuLayout, size, surface }: RadialMenu.RootProps) => {
   const [selection, setSelection] = useState<string>();
   return (
     <RadialMenu.Root
       items={items}
       submenuLayout={submenuLayout}
-      variant={variant}
+      size={size}
       surface={surface}
       onSelect={(item, path) => setSelection([...path.map((parent) => parent.label), item.label].join(' › '))}
     >
@@ -92,7 +92,7 @@ const meta = {
   decorators: [withTheme()],
   argTypes: {
     submenuLayout: { control: 'inline-radio', options: ['replace', 'arc'] },
-    variant: { control: 'inline-radio', options: ['compact', 'regular'] },
+    size: { control: 'inline-radio', options: ['sm', 'md', 'lg'] },
     surface: { control: 'inline-radio', options: ['solid', 'translucent'] },
   },
   parameters: {
@@ -106,7 +106,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
-  args: { items: ITEMS, submenuLayout: 'replace', variant: 'compact', surface: 'solid' },
+  args: { items: ITEMS, submenuLayout: 'replace', size: 'sm', surface: 'solid' },
 };
 
 /** Submenus open on hover as arcs beyond their slice: Group › Align opens a second arc. */
@@ -114,9 +114,9 @@ export const Arc: Story = {
   args: { items: ITEMS, submenuLayout: 'arc' },
 };
 
-/** The regular variant: a larger ring of larger items, here with arcs. */
-export const Regular: Story = {
-  args: { items: ITEMS, submenuLayout: 'arc', variant: 'regular' },
+/** The largest size, here with arcs. */
+export const Large: Story = {
+  args: { items: ITEMS, submenuLayout: 'arc', size: 'lg' },
 };
 
 /** The radius test strokes and clicks are made at: past the dead zone, short of the commit radius. */
@@ -228,7 +228,7 @@ export const Test: Story = {
   },
 };
 
-/** Arc layout positions (compact): Group sits at 300°; its arc (Group, Ungroup, Make object, Align) is centred there. */
+/** Arc layout positions (`sm`): Group sits at 300°; its arc (Group, Ungroup, Make object, Align) is centred there. */
 const GROUP = 300;
 const ARC1 = ringRadius(1, DEFAULT_GEOMETRY);
 const ARC2 = ringRadius(2, DEFAULT_GEOMETRY);
@@ -251,7 +251,7 @@ const lit = () => {
  * 4. Clicking a submenu slice still replaces the ring with the submenu.
  */
 export const ArcTest: Story = {
-  args: { items: ITEMS, submenuLayout: 'arc', variant: 'compact' },
+  args: { items: ITEMS, submenuLayout: 'arc', size: 'sm' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(document.body);

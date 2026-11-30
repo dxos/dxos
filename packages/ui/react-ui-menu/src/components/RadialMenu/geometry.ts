@@ -29,32 +29,24 @@ export type RadialMenuGeometry = {
   band: number;
 };
 
-/** The compact (default) variant's distances: 32 px items round a 68 px centre disc. */
-export const DEFAULT_GEOMETRY: RadialMenuGeometry = {
-  deadZone: 34,
-  // Commits at the ring's outer edge (76 px).
-  strokeLength: 42,
-  dragThreshold: 12,
-  // A 6 px gap: 34 (disc) + 6 + 16 (half an item).
-  radius: 56,
-  // An 8 px gap between the bands: 4 px of background between their outlines.
-  ringGap: 48,
-  arcSpacing: 38,
-  band: 20,
+/** The sizes the menu is drawn at, by its items' diameter: 32 px (`sm`), 40 px (`md`) and 48 px (`lg`). */
+export type RadialMenuSize = 'sm' | 'md' | 'lg';
+
+/**
+ * Each size's distances. The centre disc is just clear of the inner ring (a 6–10 px gap), a held stroke commits at the
+ * ring's outer edge, and the bands of neighbouring rings are 8 px apart: 4 px of background between their outlines.
+ */
+export const SIZE_GEOMETRY: Record<RadialMenuSize, RadialMenuGeometry> = {
+  // 34 (disc) + 6 + 16 (half an item); commits at 76 px.
+  sm: { deadZone: 34, strokeLength: 42, dragThreshold: 12, radius: 56, ringGap: 48, arcSpacing: 38, band: 20 },
+  // 48 (disc) + 8 + 20; commits at 106 px.
+  md: { deadZone: 48, strokeLength: 58, dragThreshold: 15, radius: 76, ringGap: 68, arcSpacing: 55, band: 30 },
+  // 60 (disc) + 10 + 24; commits at 130 px.
+  lg: { deadZone: 60, strokeLength: 70, dragThreshold: 15, radius: 94, ringGap: 80, arcSpacing: 66, band: 36 },
 };
 
-/** The regular variant's distances: 40 px items round a 96 px centre disc. */
-export const REGULAR_GEOMETRY: RadialMenuGeometry = {
-  deadZone: 48,
-  // Commits at the ring's outer edge (106 px).
-  strokeLength: 58,
-  dragThreshold: 15,
-  // An 8 px gap: 48 (disc) + 8 + 20 (half an item).
-  radius: 76,
-  ringGap: 68,
-  arcSpacing: 55,
-  band: 30,
-};
+/** The default size's distances. */
+export const DEFAULT_GEOMETRY: RadialMenuGeometry = SIZE_GEOMETRY.sm;
 
 /** Wraps an angle into [0, 360). */
 export const normalizeAngle = (angle: number): number => ((angle % 360) + 360) % 360;

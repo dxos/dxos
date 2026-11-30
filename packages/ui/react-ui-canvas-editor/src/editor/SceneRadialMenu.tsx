@@ -70,7 +70,7 @@ const leadItem = (lead: MenuLeadSection): RadialMenu.ItemData => ({
  * The right-click menu as a pie (`RadialMenu`), an alternative to `SceneEditor.ContextMenu` a host composes in its place:
  * the same command table, laid out by direction so a stroke picks a command without reading the menu.
  */
-export const SceneRadialMenu = ({ variant }: Pick<RadialMenu.RootProps, 'variant'>) => {
+export const SceneRadialMenu = ({ size }: Pick<RadialMenu.RootProps, 'size'>) => {
   const { atoms, commands } = useSceneCommands('SceneRadialMenu');
   const { menuLead } = useSceneServices('SceneRadialMenu');
   const menu = useAtomValue(atoms.menu);
@@ -111,7 +111,7 @@ export const SceneRadialMenu = ({ variant }: Pick<RadialMenu.RootProps, 'variant
         open={position !== undefined}
         position={position}
         submenuLayout='arc'
-        variant={variant}
+        size={size}
         onOpenChange={(open) => !open && commands.setMenu(undefined)}
         onSelect={(item) => {
           const choice = lead?.items.find((candidate) => candidate.id === item.id);
