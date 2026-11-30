@@ -1,0 +1,1745 @@
+<title>ECHO Hypercube Viewer</title>
+<meta name="claude:viewport-fit-sides" content="cover" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link
+  rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+/>
+<style>
+  /* Layout: one reading column; a full-width prototype bench up top, then a specimen gallery (canvas | notes). */
+  :root {
+    --bg: #f4f6f8;
+    --surface: #ffffff;
+    --ink: #151a22;
+    --muted: #586274;
+    --line: #dce1e8;
+    --accent: #0b7480;
+    --accent-soft: #d9eff1;
+    --t-org: #b45309;
+    --t-person: #0b7480;
+    --t-project: #6d28d9;
+    --t-task: #2563eb;
+    --t-doc: #be185d;
+    --r-employer: #c2410c;
+    --r-owner: #a16207;
+    --r-assignee: #1d4ed8;
+    --r-project: #7c3aed;
+    --r-author: #be123c;
+    --r-member: #047857;
+    --r-mentions: #0891b2;
+    --r-depends: #4b5563;
+    --strong: #047857;
+    --partial: #a16207;
+    --weak: #b91c1c;
+    --f-display: 'Bricolage Grotesque', 'Space Grotesk', system-ui, sans-serif;
+    --f-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --f-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) {
+      --bg: #0d1015;
+      --surface: #151a21;
+      --ink: #e5e9f0;
+      --muted: #8d97a8;
+      --line: #29303b;
+      --accent: #3cc6cf;
+      --accent-soft: #123a3e;
+      --t-org: #f59e0b;
+      --t-person: #3cc6cf;
+      --t-project: #a78bfa;
+      --t-task: #60a5fa;
+      --t-doc: #f472b6;
+      --r-employer: #fb923c;
+      --r-owner: #facc15;
+      --r-assignee: #60a5fa;
+      --r-project: #a78bfa;
+      --r-author: #fb7185;
+      --r-member: #34d399;
+      --r-mentions: #22d3ee;
+      --r-depends: #9ca3af;
+      --strong: #34d399;
+      --partial: #facc15;
+      --weak: #f87171;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme='dark'] {
+    --bg: #0d1015;
+    --surface: #151a21;
+    --ink: #e5e9f0;
+    --muted: #8d97a8;
+    --line: #29303b;
+    --accent: #3cc6cf;
+    --accent-soft: #123a3e;
+    --t-org: #f59e0b;
+    --t-person: #3cc6cf;
+    --t-project: #a78bfa;
+    --t-task: #60a5fa;
+    --t-doc: #f472b6;
+    --r-employer: #fb923c;
+    --r-owner: #facc15;
+    --r-assignee: #60a5fa;
+    --r-project: #a78bfa;
+    --r-author: #fb7185;
+    --r-member: #34d399;
+    --r-mentions: #22d3ee;
+    --r-depends: #9ca3af;
+    --strong: #34d399;
+    --partial: #facc15;
+    --weak: #f87171;
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--f-body);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding-block: 40px 72px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: grid;
+    gap: 56px;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--f-display);
+    text-wrap: balance;
+    margin: 0;
+    line-height: 1.15;
+  }
+  h1 {
+    font-size: clamp(30px, 5vw, 46px);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  h2 {
+    font-size: 26px;
+    font-weight: 700;
+  }
+  h3 {
+    font-size: 19px;
+    font-weight: 600;
+  }
+  p {
+    margin: 0;
+    max-width: 68ch;
+  }
+  a {
+    color: var(--accent);
+  }
+  code,
+  .mono {
+    font-family: var(--f-mono);
+    font-size: 0.86em;
+  }
+  .eyebrow {
+    font-family: var(--f-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+  header {
+    display: grid;
+    gap: 14px;
+  }
+  header p {
+    color: var(--muted);
+    font-size: 17px;
+  }
+  section {
+    display: grid;
+    gap: 20px;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sw {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .sw.line {
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+  }
+
+  /* Prototype bench */
+  .bench {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    min-width: 0;
+  }
+  .stage {
+    padding: 14px;
+    min-width: 0;
+    display: grid;
+    gap: 10px;
+    border-right: 1px solid var(--line);
+  }
+  .rail {
+    padding: 14px;
+    display: grid;
+    gap: 10px;
+    align-content: start;
+    min-width: 0;
+  }
+  .trail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+    font-size: 12.5px;
+    color: var(--muted);
+    min-height: 24px;
+  }
+  .trail button {
+    font: inherit;
+    background: none;
+    border: 0;
+    color: var(--accent);
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+  }
+  .trail button:focus-visible,
+  .dim button:focus-visible,
+  .btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .canvas-box {
+    position: relative;
+    min-width: 0;
+  }
+  canvas {
+    display: block;
+    touch-action: manipulation;
+  }
+  .readout {
+    font-family: var(--f-mono);
+    font-size: 12px;
+    color: var(--muted);
+    min-height: 18px;
+    overflow-wrap: anywhere;
+  }
+  .rail h4 {
+    margin: 0;
+    font-size: 12px;
+    font-family: var(--f-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .dims {
+    display: grid;
+    gap: 4px;
+  }
+  .dim {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 6px;
+    align-items: center;
+    font-size: 13px;
+    padding: 4px 6px;
+    border-radius: 6px;
+  }
+  .dim.empty {
+    opacity: 0.45;
+  }
+  .dim .name {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+  }
+  .dim .name b {
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dim .cnt {
+    font-family: var(--f-mono);
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .kind {
+    font-family: var(--f-mono);
+    font-size: 10px;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    color: var(--muted);
+  }
+  .dim .axes {
+    display: flex;
+    gap: 3px;
+  }
+  .dim button,
+  .btn {
+    font: 500 11px var(--f-mono);
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 4px;
+    padding: 2px 6px;
+    cursor: pointer;
+  }
+  .dim button[aria-pressed='true'] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--surface);
+  }
+  .btn:hover,
+  .dim button:hover {
+    border-color: var(--accent);
+  }
+  .hint {
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  /* Specimens */
+  .gallery {
+    display: grid;
+    gap: 28px;
+  }
+  .spec {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 22px;
+    align-items: start;
+    padding-top: 28px;
+    border-top: 1px solid var(--line);
+  }
+  .spec .fig {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+  .spec .notes {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+  .spec .notes p,
+  .spec .notes li {
+    color: var(--ink);
+    font-size: 14.5px;
+  }
+  .spec .notes ul {
+    margin: 0;
+    padding-left: 18px;
+    display: grid;
+    gap: 4px;
+  }
+  .cite {
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .verdict {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: 500 12px var(--f-mono);
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid currentColor;
+    width: max-content;
+  }
+  .verdict.strong {
+    color: var(--strong);
+  }
+  .verdict.partial {
+    color: var(--partial);
+  }
+  .verdict.weak {
+    color: var(--weak);
+  }
+  .textonly {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px;
+  }
+  .textonly div {
+    display: grid;
+    gap: 6px;
+    align-content: start;
+  }
+  .textonly p {
+    font-size: 14px;
+  }
+
+  /* Proposal */
+  .map {
+    overflow-x: auto;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 14px;
+    min-width: 560px;
+  }
+  th,
+  td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  th {
+    font: 500 12px var(--f-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .steps {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  }
+  .steps div {
+    border-top: 2px solid var(--accent);
+    padding-top: 10px;
+    display: grid;
+    gap: 6px;
+    align-content: start;
+  }
+  .steps p {
+    font-size: 14px;
+  }
+
+  @media (max-width: 820px) {
+    .bench {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .stage {
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .spec {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      scroll-behavior: auto !important;
+    }
+  }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">ECHO · object graph visualization · research</div>
+    <h1>A hypercube viewer for ECHO</h1>
+    <p>
+      An ECHO object has many edges of many kinds: <code>Ref</code> properties, <code>Ref[]</code> arrays, and
+      first-class relations. Treat each edge kind as a dimension and each object as a point, and the space becomes a
+      hypercube with one axis per relation type. The question is how to show a few of those axes at a time without
+      drawing a hairball.
+    </p>
+    <div class="legend" id="type-legend"></div>
+  </header>
+
+  <section>
+    <div class="eyebrow">Prototype · dimensional cursor</div>
+    <h2>Pick two dimensions, walk the graph</h2>
+    <p>
+      This is the direction we recommend, modelled on Ted Nelson's ZigZag. The focused object sits at the center. The X
+      dimension lays its edges out horizontally: forward references go right, backlinks go left. Every cell in that row
+      then shows its own Y dimension vertically. When a rank holds more than fits, it collapses into a count chip that
+      pages on click. The rail lists every dimension the focused object has, with its degree.
+    </p>
+    <div class="bench">
+      <div class="stage">
+        <div class="trail" id="trail"></div>
+        <div class="canvas-box"><canvas id="zz" aria-label="Dimensional cursor view of the sample graph"></canvas></div>
+        <div class="readout" id="zz-read">Click a cell to move the cursor. Click a +n chip to page.</div>
+      </div>
+      <div class="rail">
+        <h4>Dimensions of focus</h4>
+        <div class="dims" id="dims"></div>
+        <button class="btn" id="swap" type="button">Swap X ⇄ Y</button>
+        <p class="hint">
+          Counts are forward → / backlink ←. <span class="kind">ref</span> is a property reference,
+          <span class="kind">rel</span> is a relation object.
+        </p>
+      </div>
+    </div>
+    <div class="legend" id="rel-legend"></div>
+    <p class="hint">
+      Sample space: 5 organizations, 16 people, 7 projects, 20 tasks, 12 documents, 8 edge kinds. One person (Ada
+      Okafor) is a deliberate hub with high degree.
+    </p>
+  </section>
+
+  <section>
+    <div class="eyebrow">Prior art · six live specimens on the same data</div>
+    <h2>Existing hypercube and multi-relational views</h2>
+    <div class="gallery">
+      <article class="spec">
+        <div class="fig">
+          <div class="canvas-box"><canvas id="tess" aria-label="Rotating tesseract of facet buckets"></canvas></div>
+          <div class="readout" id="tess-read"></div>
+        </div>
+        <div class="notes">
+          <h3>Tesseract / hypercube graph Q<sub>n</sub></h3>
+          <span class="verdict weak">Weak fit for edges</span>
+          <p>
+            The literal hypercube: 2<sup>n</sup> vertices, edges join vertices that differ in one coordinate, rotated
+            through 4D and projected. Here each axis is a boolean facet of an object (mentioned, degree ≥ 5, at Lumen
+            Labs, has a ref backlink); each vertex is a bucket sized by how many objects land in it.
+          </p>
+          <ul>
+            <li>Good at showing how facets combine, as in an OLAP cube.</li>
+            <li>Cannot show object-to-object edges: geometry is spent on coordinates.</li>
+            <li>Past 4–5 dimensions the projection is unreadable.</li>
+          </ul>
+          <div class="legend" id="tess-legend"></div>
+          <p class="cite">
+            <a href="https://en.wikipedia.org/wiki/Tesseract">Tesseract</a> ·
+            <a href="https://en.wikipedia.org/wiki/Hypercube_graph">Hypercube graph</a> ·
+            <a href="https://en.wikipedia.org/wiki/OLAP_cube">OLAP cube</a>
+          </p>
+        </div>
+      </article>
+
+      <article class="spec">
+        <div class="fig"><p class="hint">The prototype above is this technique, generalized for fan-out.</p></div>
+        <div class="notes">
+          <h3>ZigZag (zzstructure)</h3>
+          <span class="verdict strong">Strong fit</span>
+          <p>
+            Ted Nelson's hyperstructure: cells joined along any number of named dimensions, each cell having at most one
+            neighbor per direction per dimension. Views show two or three dimensions at a time around a cursor, and the
+            user swaps dimensions to see the same cells arranged differently. Fenfire later applied the same idea to RDF
+            graphs.
+          </p>
+          <ul>
+            <li>Matches ECHO directly: a dimension is a ref property or relation type.</li>
+            <li>Local, so it never draws the whole graph.</li>
+            <li>ECHO breaks the one-neighbor rule; ranks need paging and grouping.</li>
+          </ul>
+          <p class="cite">
+            <a href="https://en.wikipedia.org/wiki/ZigZag_(software)">ZigZag (software)</a> · Nelson, "A Cosmology for a
+            Different Computer Universe", 2004
+          </p>
+        </div>
+      </article>
+
+      <article class="spec">
+        <div class="fig">
+          <div class="canvas-box"><canvas id="hive" aria-label="Hive plot"></canvas></div>
+          <div class="readout" id="hive-read">Hover a node.</div>
+        </div>
+        <div class="notes">
+          <h3>Hive plot</h3>
+          <span class="verdict strong">Strong fit for overview</span>
+          <p>
+            One radial axis per object type; nodes sit on their axis ordered by a measure (degree here); edges are
+            curves between axes, colored by edge kind. Layout is deterministic, so two spaces can be compared side by
+            side.
+          </p>
+          <ul>
+            <li>Shows which type pairs a relation connects at a glance.</li>
+            <li>Same-type edges (task depends on task) need a duplicated axis.</li>
+            <li>Hundreds of edges per node still overlap; use as a whole-space overview.</li>
+          </ul>
+          <p class="cite">
+            Krzywinski et al., "Hive plots — rational approach to visualizing networks", Briefings in Bioinformatics,
+            2012
+          </p>
+        </div>
+      </article>
+
+      <article class="spec">
+        <div class="fig">
+          <div class="canvas-box"><canvas id="pivot" aria-label="PivotGraph"></canvas></div>
+          <div class="readout" id="pivot-read">Hover a cell.</div>
+        </div>
+        <div class="notes">
+          <h3>PivotGraph</h3>
+          <span class="verdict strong">Strong fit for high degree</span>
+          <p>
+            Roll the graph up on two attributes, as a pivot table does. Here rows are type and columns are organization.
+            Each cell becomes one node sized by count; edges between cells are summed into a single stroke whose width
+            is the count.
+          </p>
+          <ul>
+            <li>Turns a node with 200 edges into a handful of weighted strokes.</li>
+            <li>The aggregation is the hypercube's slice and roll-up operations.</li>
+            <li>Loses individual objects; pair it with a drill-down.</li>
+          </ul>
+          <p class="cite">Wattenberg, "Visual exploration of multivariate graphs", CHI 2006</p>
+        </div>
+      </article>
+
+      <article class="spec">
+        <div class="fig">
+          <div class="canvas-box"><canvas id="fabric" aria-label="BioFabric"></canvas></div>
+          <div class="readout" id="fabric-read">Hover an edge column.</div>
+        </div>
+        <div class="notes">
+          <h3>BioFabric</h3>
+          <span class="verdict partial">Partial fit</span>
+          <p>
+            Every node is a horizontal line, every edge a vertical line joining two node rows. Nothing overlaps at any
+            degree, and edges can be grouped by kind into contiguous bands.
+          </p>
+          <ul>
+            <li>Scales to many edges per node without occlusion.</li>
+            <li>Reads well as a strip beside a focused object.</li>
+            <li>Unfamiliar; needs labels and hover to be legible.</li>
+          </ul>
+          <p class="cite">
+            Longabaugh, "Combing the hairball with BioFabric", BMC Bioinformatics, 2012 ·
+            <a href="https://biofabric.systemsbiology.net/">biofabric.systemsbiology.net</a>
+          </p>
+        </div>
+      </article>
+
+      <article class="spec">
+        <div class="fig">
+          <div class="canvas-box"><canvas id="matrix" aria-label="Adjacency matrix"></canvas></div>
+          <div class="readout" id="matrix-read">Hover a cell.</div>
+        </div>
+        <div class="notes">
+          <h3>Typed adjacency matrix</h3>
+          <span class="verdict partial">Partial fit</span>
+          <p>
+            Rows are sources, columns are targets, a colored cell is an edge of that kind. Blocks by type expose which
+            schema pairs carry edges. NodeTrix embeds small matrices inside a node-link view for dense clusters.
+          </p>
+          <ul>
+            <li>Degree costs nothing: a busy row is just a full row.</li>
+            <li>Multiple edge kinds per cell need stacking or small multiples.</li>
+            <li>Paths are hard to follow.</li>
+          </ul>
+          <p class="cite">
+            Henry, Fekete, McGuffin, "NodeTrix", InfoVis 2007 ·
+            <a href="https://en.wikipedia.org/wiki/Adjacency_matrix">Adjacency matrix</a>
+          </p>
+        </div>
+      </article>
+    </div>
+
+    <h3>Also surveyed</h3>
+    <div class="textonly">
+      <div>
+        <b>Hyperbolic browser / H3</b>
+        <p>
+          Focus+context on a hyperbolic plane or sphere; the neighborhood grows exponentially, so high fan-out still
+          fits. Lamping &amp; Rao 1995, Munzner 1997.
+          <a href="https://en.wikipedia.org/wiki/Hyperbolic_tree">Hyperbolic tree</a>
+        </p>
+      </div>
+      <div>
+        <b>GraphDice</b>
+        <p>
+          A scatterplot matrix over node attributes; picking a cell lays out the graph on those two attributes. A direct
+          "choose two dimensions" model. Bezerianos et al. 2010.
+        </p>
+      </div>
+      <div>
+        <b>Semantic substrates</b>
+        <p>Regions defined by node attributes, edges shown only for chosen kinds. Shneiderman &amp; Aris 2006.</p>
+      </div>
+      <div>
+        <b>Hierarchical edge bundling</b>
+        <p>Bundles edges along a hierarchy (here, type then schema) to cut clutter in radial layouts. Holten 2006.</p>
+      </div>
+      <div>
+        <b>Polaris / Tableau</b>
+        <p>
+          Data cubes as shelves: drag a dimension to rows or columns. A good interaction for the dimension rail. Stolte
+          et al. 2002.
+        </p>
+      </div>
+      <div>
+        <b>Faceted column browsers</b>
+        <p>
+          mSpace and Live Labs Pivot: each column is a dimension, selection filters the next. Works for a chain of
+          relation hops.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Recommendation</div>
+    <h2>How it maps onto ECHO</h2>
+    <p>
+      Build the dimensional cursor as the primary view, with PivotGraph roll-up for any rank that overflows, and a hive
+      plot as the whole-space overview. All three use the same dimension model.
+    </p>
+    <div class="map">
+      <table>
+        <thead>
+          <tr>
+            <th>Viewer concept</th>
+            <th>ECHO source</th>
+            <th>Query</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Dimension (forward)</td>
+            <td>A schema property typed <code>Ref&lt;T&gt;</code> or <code>Ref&lt;T&gt;[]</code></td>
+            <td><code>Query.select(…).reference('assignee')</code></td>
+          </tr>
+          <tr>
+            <td>Dimension (backlink)</td>
+            <td>The same property, read from the target side</td>
+            <td><code>.referencedBy(Task, 'assignee')</code></td>
+          </tr>
+          <tr>
+            <td>Relation dimension</td>
+            <td>A relation schema; source → target is forward</td>
+            <td><code>.sourceOf(Member).target()</code> / <code>.targetOf(Member).source()</code></td>
+          </tr>
+          <tr>
+            <td>Rank order</td>
+            <td>Array order for <code>Ref[]</code>; otherwise a sort key (label, created, type)</td>
+            <td>client-side</td>
+          </tr>
+          <tr>
+            <td>Overflow chip / roll-up</td>
+            <td>Group the rank by type or by a chosen property</td>
+            <td>client-side over the rank</td>
+          </tr>
+          <tr>
+            <td>Overview data</td>
+            <td><code>SpaceGraphModel</code> nodes and edges</td>
+            <td><code>useGraphModel(db)</code> in plugin-explorer</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="steps">
+      <div>
+        <h3>Local first</h3>
+        <p>
+          Only the cursor's ranks are queried, so cost follows the visible cells, not the space size. Subscriptions
+          update cells in place.
+        </p>
+      </div>
+      <div>
+        <h3>Degree budget</h3>
+        <p>
+          Each rank shows at most N cells, then a chip. The chip can page, or expand into a PivotGraph or BioFabric
+          strip for that one rank.
+        </p>
+      </div>
+      <div>
+        <h3>Dimension rail</h3>
+        <p>
+          Lists the focused object's dimensions with forward and backlink degree. Assign X and Y as on a Tableau shelf;
+          a third dimension can be depth (stacked cards).
+        </p>
+      </div>
+      <div>
+        <h3>Home in plugin-explorer</h3>
+        <p>
+          Sits next to ForceGraph, Tree, Lattice and Globe as another variant fed by the same graph model; canvas
+          rendering via <code>react-ui-canvas</code>.
+        </p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  (() => {
+    // ---------- theme ----------
+    const read = () => {
+      const s = getComputedStyle(document.documentElement);
+      const g = (n) => s.getPropertyValue(n).trim();
+      return { g };
+    };
+    let T = read();
+    const col = (name) => T.g('--' + name);
+    const redraws = [];
+    const themeChanged = () => {
+      T = read();
+      redraws.forEach((fn) => fn());
+    };
+    try {
+      matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themeChanged);
+    } catch (e) {}
+    new MutationObserver(themeChanged).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // ---------- data ----------
+    const rng = (seed) => () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const R = rng(11);
+    const pick = (a) => a[Math.floor(R() * a.length)];
+    const sample = (a, k) => {
+      const c = a.slice(),
+        o = [];
+      while (o.length < k && c.length) o.push(c.splice(Math.floor(R() * c.length), 1)[0]);
+      return o;
+    };
+
+    const TYPES = [
+      { id: 'Organization', token: 't-org', names: ['Lumen Labs', 'Northwind', 'Kestrel Bio', 'Halcyon', 'Tessera'] },
+      {
+        id: 'Person',
+        token: 't-person',
+        names: [
+          'Ada Okafor',
+          'Bram Visser',
+          'Chen Wei',
+          'Dana Ruiz',
+          'Eli Haddad',
+          'Femi Adeyemi',
+          'Greta Lind',
+          'Hiro Tanaka',
+          'Ines Duarte',
+          'Jonas Berg',
+          'Kavya Rao',
+          'Leo Moreau',
+          'Mira Sokol',
+          'Nia Brooks',
+          'Omar Nasser',
+          'Priya Shah',
+        ],
+      },
+      { id: 'Project', token: 't-project', names: ['Atlas', 'Beacon', 'Cinder', 'Drift', 'Ember', 'Fathom', 'Gyre'] },
+      {
+        id: 'Task',
+        token: 't-task',
+        names: [
+          'Draft schema',
+          'Index backfill',
+          'Fix sync stall',
+          'Review PR 212',
+          'Migrate queue',
+          'Write runbook',
+          'Load test',
+          'Design onboarding',
+          'Audit perms',
+          'Ship v2 API',
+          'Profile boot',
+          'Triage inbox',
+          'Pin deps',
+          'Plan Q1',
+          'Edge cache',
+          'Port to Effect',
+          'Fix flaky e2e',
+          'Rotate keys',
+          'Doc export',
+          'Search ranking',
+        ],
+      },
+      {
+        id: 'Document',
+        token: 't-doc',
+        names: [
+          'Kickoff notes',
+          'Q4 roadmap',
+          'Postmortem 0917',
+          'Design review',
+          'Hiring plan',
+          'Sync protocol',
+          'Retro: Ember',
+          'Customer call',
+          'Board memo',
+          'Infra RFC',
+          'Pricing draft',
+          'Weekly digest',
+        ],
+      },
+    ];
+    const RELS = [
+      { id: 'employer', kind: 'ref', token: 'r-employer' },
+      { id: 'owner', kind: 'ref', token: 'r-owner' },
+      { id: 'assignee', kind: 'ref', token: 'r-assignee' },
+      { id: 'project', kind: 'ref', token: 'r-project' },
+      { id: 'author', kind: 'ref', token: 'r-author' },
+      { id: 'Member', kind: 'rel', token: 'r-member' },
+      { id: 'Mentions', kind: 'rel', token: 'r-mentions' },
+      { id: 'DependsOn', kind: 'rel', token: 'r-depends' },
+    ];
+    const relById = Object.fromEntries(RELS.map((r) => [r.id, r]));
+    const typeById = Object.fromEntries(TYPES.map((t) => [t.id, t]));
+
+    const nodes = [];
+    const byType = {};
+    TYPES.forEach((t) => {
+      byType[t.id] = t.names.map((name, i) => {
+        const n = { id: t.id + ':' + i, type: t.id, label: name };
+        nodes.push(n);
+        return n;
+      });
+    });
+    const nodeById = Object.fromEntries(nodes.map((n) => [n.id, n]));
+    const edges = [];
+    const add = (s, t, rel) => {
+      if (s !== t && !edges.some((e) => e.s === s && e.t === t && e.rel === rel)) edges.push({ s, t, rel });
+    };
+    const ada = byType.Person[0];
+    const [orgs, people, projects, tasks, docs] = TYPES.map((t) => byType[t.id]);
+    people.forEach((p, i) => {
+      add(p, i === 0 ? orgs[0] : pick(orgs), 'employer');
+      sample(projects, i === 0 ? 4 : 1 + Math.floor(R() * 3)).forEach((pr) => add(p, pr, 'Member'));
+    });
+    projects.forEach((pr) => add(pr, pick(orgs), 'owner'));
+    tasks.forEach((t) => {
+      add(t, pick(projects), 'project');
+      add(t, R() < 0.4 ? ada : pick(people), 'assignee');
+    });
+    docs.forEach((d) => {
+      add(d, pick(people), 'author');
+      const pool = people.concat(projects, tasks);
+      sample(pool, 2 + Math.floor(R() * 4)).forEach((x) => add(d, x, 'Mentions'));
+      if (R() < 0.6) add(d, ada, 'Mentions');
+    });
+    for (let k = 0; k < 9; k++) add(pick(tasks), pick(tasks), 'DependsOn');
+
+    const out = new Map(),
+      inn = new Map();
+    nodes.forEach((n) => {
+      out.set(n, []);
+      inn.set(n, []);
+    });
+    edges.forEach((e) => {
+      out.get(e.s).push(e);
+      inn.get(e.t).push(e);
+    });
+    const degree = (n) => out.get(n).length + inn.get(n).length;
+    const fwd = (n, rel) =>
+      out
+        .get(n)
+        .filter((e) => e.rel === rel)
+        .map((e) => e.t)
+        .sort((a, b) => a.label.localeCompare(b.label));
+    const back = (n, rel) =>
+      inn
+        .get(n)
+        .filter((e) => e.rel === rel)
+        .map((e) => e.s)
+        .sort((a, b) => a.type.localeCompare(b.type) || a.label.localeCompare(b.label));
+    const affiliation = (n) => {
+      if (n.type === 'Organization') return n;
+      if (n.type === 'Person' || n.type === 'Project')
+        return (out.get(n).find((e) => e.rel === 'employer' || e.rel === 'owner') || {}).t || null;
+      if (n.type === 'Task') {
+        const p = fwd(n, 'project')[0];
+        return p ? affiliation(p) : null;
+      }
+      if (n.type === 'Document') {
+        const a = fwd(n, 'author')[0];
+        return a ? affiliation(a) : null;
+      }
+      return null;
+    };
+
+    // ---------- legends ----------
+    const legend = (el, items) => {
+      el.innerHTML = items
+        .map(
+          ([label, token, line]) =>
+            `<span><i class="sw${line ? ' line' : ''}" style="background:var(--${token})"></i>${label}</span>`,
+        )
+        .join('');
+    };
+    legend(
+      document.getElementById('type-legend'),
+      TYPES.map((t) => [t.id, t.token]),
+    );
+    legend(
+      document.getElementById('rel-legend'),
+      RELS.map((r) => [`${r.id} <span class="kind">${r.kind}</span>`, r.token, true]),
+    );
+
+    // ---------- canvas helper ----------
+    const mount = (canvas, heightFor, draw) => {
+      const ctx = canvas.getContext('2d');
+      const st = { W: 0, H: 0 };
+      const render = () => {
+        ctx.save();
+        ctx.clearRect(0, 0, st.W, st.H);
+        draw(ctx, st.W, st.H);
+        ctx.restore();
+      };
+      const resize = () => {
+        const w = Math.max(240, Math.floor(canvas.parentElement.clientWidth));
+        const h = Math.floor(heightFor(w));
+        const dpr = window.devicePixelRatio || 1;
+        if (w !== st.W || h !== st.H) {
+          canvas.width = w * dpr;
+          canvas.height = h * dpr;
+          canvas.style.width = w + 'px';
+          canvas.style.height = h + 'px';
+          st.W = w;
+          st.H = h;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        render();
+      };
+      new ResizeObserver(resize).observe(canvas.parentElement);
+      redraws.push(render);
+      resize();
+      return { render, resize, st, ctx };
+    };
+    const pos = (canvas, ev) => {
+      const r = canvas.getBoundingClientRect();
+      return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+    };
+    const font = (px, w = 400, fam = 'body') =>
+      `${w} ${px}px ${fam === 'mono' ? "'JetBrains Mono', ui-monospace, monospace" : 'Inter, system-ui, sans-serif'}`;
+    const fit = (ctx, text, max) => {
+      if (ctx.measureText(text).width <= max) return text;
+      let t = text;
+      while (t.length > 1 && ctx.measureText(t + '…').width > max) t = t.slice(0, -1);
+      return t + '…';
+    };
+    const rrect = (ctx, x, y, w, h, r) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    };
+    const alpha = (hex, a) => {
+      const m = hex.replace('#', '');
+      const v = parseInt(
+        m.length === 3
+          ? m
+              .split('')
+              .map((c) => c + c)
+              .join('')
+          : m,
+        16,
+      );
+      return `rgba(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255},${a})`;
+    };
+
+    // ---------- 1. dimensional cursor ----------
+    (() => {
+      const canvas = document.getElementById('zz');
+      const readout = document.getElementById('zz-read');
+      const state = { cursor: ada, x: 'Member', y: 'Mentions', off: {}, history: [ada] };
+      const CW = 118,
+        CH = 28,
+        GX = 14,
+        GY = 14,
+        YL = 3;
+      let hits = [];
+      const height = () => 2 * 22 + (2 * YL + 1) * (CH + GY) + 8;
+
+      const rankSlice = (list, key, lim) => {
+        if (list.length <= lim) return { shown: list, more: 0 };
+        const per = lim - 1;
+        const off = (state.off[key] || 0) % list.length;
+        const shown = list.slice(off, off + per);
+        return { shown, more: list.length - shown.length, key, per, total: list.length };
+      };
+
+      const draw = (ctx, W, H) => {
+        hits = [];
+        const ink = col('ink'),
+          muted = col('muted'),
+          line = col('line'),
+          surface = col('surface'),
+          accent = col('accent');
+        const xc = col(relById[state.x].token),
+          yc = col(relById[state.y].token);
+        const slots = Math.max(1, Math.floor((W - CW) / 2 / (CW + GX)));
+        const lim = Math.min(4, slots);
+        const cx = Math.round(W / 2 - CW / 2),
+          cy = 22 + YL * (CH + GY);
+        const L = rankSlice(back(state.cursor, state.x), 'xl', lim);
+        const Rr = rankSlice(fwd(state.cursor, state.x), 'xr', lim);
+        const row = [];
+        L.shown.forEach((n, i) => row.push({ n, k: -(i + 1) }));
+        row.push({ n: state.cursor, k: 0 });
+        Rr.shown.forEach((n, i) => row.push({ n, k: i + 1 }));
+        const xAt = (k) => cx + k * (CW + GX);
+        // axis rails
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = alpha(xc, 0.55);
+        ctx.beginPath();
+        ctx.moveTo(8, cy + CH / 2);
+        ctx.lineTo(W - 8, cy + CH / 2);
+        ctx.stroke();
+        ctx.font = font(11, 500, 'mono');
+        ctx.fillStyle = xc;
+        ctx.textBaseline = 'alphabetic';
+        ctx.textAlign = 'left';
+        ctx.fillText('← ' + state.x + ' backlinks', 8, cy - 6);
+        ctx.textAlign = 'right';
+        ctx.fillText(state.x + ' →', W - 8, cy - 6);
+        // y ranks per row cell
+        const cell = (n, x, y, isCursor) => {
+          ctx.fillStyle = surface;
+          rrect(ctx, x, y, CW, CH, 6);
+          ctx.fill();
+          ctx.lineWidth = isCursor ? 2.5 : 1;
+          ctx.strokeStyle = isCursor ? accent : line;
+          ctx.stroke();
+          ctx.fillStyle = col(typeById[n.type].token);
+          ctx.beginPath();
+          ctx.arc(x + 11, y + CH / 2, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = ink;
+          ctx.font = font(12, isCursor ? 600 : 400);
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(fit(ctx, n.label, CW - 26), x + 20, y + CH / 2 + 0.5);
+          hits.push({ x, y, w: CW, h: CH, node: n });
+        };
+        const chip = (s, x, y, label) => {
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = muted;
+          ctx.lineWidth = 1;
+          rrect(ctx, x, y, CW, CH, 6);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = muted;
+          ctx.font = font(11, 500, 'mono');
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, x + CW / 2, y + CH / 2 + 0.5);
+          hits.push({ x, y, w: CW, h: CH, chip: s });
+        };
+        const groupLabel = (s, list) => {
+          const rest = list.slice();
+          const types = {};
+          rest.forEach((n) => (types[n.type] = (types[n.type] || 0) + 1));
+          const top = Object.entries(types).sort((a, b) => b[1] - a[1])[0];
+          return `+${s.more} · ${top[1]} ${top[0]}`;
+        };
+
+        row.forEach(({ n, k }) => {
+          const x = xAt(k);
+          const up = rankSlice(back(n, state.y), 'yu' + n.id, YL);
+          const down = rankSlice(fwd(n, state.y), 'yd' + n.id, YL);
+          const nUp = up.shown.length + (up.more ? 1 : 0),
+            nDown = down.shown.length + (down.more ? 1 : 0);
+          if (nUp || nDown) {
+            ctx.strokeStyle = alpha(yc, 0.55);
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x + CW / 2, cy - nUp * (CH + GY));
+            ctx.lineTo(x + CW / 2, cy + CH + nDown * (CH + GY));
+            ctx.stroke();
+          }
+          up.shown.forEach((m, i) => cell(m, x, cy - (i + 1) * (CH + GY), false));
+          if (up.more) chip(up, x, cy - (up.shown.length + 1) * (CH + GY), groupLabel(up, back(n, state.y)));
+          down.shown.forEach((m, i) => cell(m, x, cy + (i + 1) * (CH + GY), false));
+          if (down.more) chip(down, x, cy + (down.shown.length + 1) * (CH + GY), groupLabel(down, fwd(n, state.y)));
+        });
+        row.forEach(({ n, k }) => cell(n, xAt(k), cy, k === 0));
+        if (L.more) chip(L, xAt(-(L.shown.length + 1)), cy, groupLabel(L, back(state.cursor, state.x)));
+        if (Rr.more) chip(Rr, xAt(Rr.shown.length + 1), cy, groupLabel(Rr, fwd(state.cursor, state.x)));
+        ctx.font = font(11, 500, 'mono');
+        ctx.fillStyle = yc;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText('↑ ' + state.y + ' backlinks', 8, 14);
+        ctx.fillText('↓ ' + state.y, 8, H - 8);
+      };
+      const view = mount(canvas, height, draw);
+
+      const rail = () => {
+        const el = document.getElementById('dims');
+        el.innerHTML = RELS.map((r) => {
+          const f = fwd(state.cursor, r.id).length,
+            b = back(state.cursor, r.id).length;
+          return `<div class="dim${f + b ? '' : ' empty'}"><span class="name"><i class="sw line" style="background:var(--${r.token})"></i><b>${r.id}</b><span class="kind">${r.kind}</span></span><span class="cnt">${f}→ ${b}←</span><span class="axes"><button type="button" data-rel="${r.id}" data-axis="x" aria-pressed="${state.x === r.id}" aria-label="Use ${r.id} as X">X</button><button type="button" data-rel="${r.id}" data-axis="y" aria-pressed="${state.y === r.id}" aria-label="Use ${r.id} as Y">Y</button></span></div>`;
+        }).join('');
+        const tr = document.getElementById('trail');
+        const hist = state.history.slice(-6);
+        tr.innerHTML = hist
+          .map((n, i) =>
+            i === hist.length - 1
+              ? `<b style="color:var(--ink)">${n.label}</b>`
+              : `<button type="button" data-hist="${state.history.length - hist.length + i}">${n.label}</button><span>›</span>`,
+          )
+          .join('');
+      };
+      const update = () => {
+        rail();
+        view.render();
+      };
+      document.getElementById('dims').addEventListener('click', (ev) => {
+        const b = ev.target.closest('button[data-rel]');
+        if (!b) return;
+        const rel = b.dataset.rel,
+          axis = b.dataset.axis,
+          other = axis === 'x' ? 'y' : 'x';
+        if (state[other] === rel) state[other] = state[axis];
+        state[axis] = rel;
+        state.off = {};
+        update();
+      });
+      document.getElementById('trail').addEventListener('click', (ev) => {
+        const b = ev.target.closest('button[data-hist]');
+        if (!b) return;
+        const i = +b.dataset.hist;
+        state.cursor = state.history[i];
+        state.history = state.history.slice(0, i + 1);
+        state.off = {};
+        update();
+      });
+      document.getElementById('swap').addEventListener('click', () => {
+        [state.x, state.y] = [state.y, state.x];
+        state.off = {};
+        update();
+      });
+      const hitAt = (ev) => {
+        const p = pos(canvas, ev);
+        for (let i = hits.length - 1; i >= 0; i--) {
+          const h = hits[i];
+          if (p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h) return h;
+        }
+        return null;
+      };
+      canvas.addEventListener('click', (ev) => {
+        const h = hitAt(ev);
+        if (!h) return;
+        if (h.chip) {
+          state.off[h.chip.key] = ((state.off[h.chip.key] || 0) + h.chip.per) % h.chip.total;
+          update();
+          return;
+        }
+        if (h.node !== state.cursor) {
+          state.cursor = h.node;
+          state.history.push(h.node);
+          state.off = {};
+          update();
+        }
+      });
+      canvas.addEventListener('mousemove', (ev) => {
+        const h = hitAt(ev);
+        canvas.style.cursor = h ? 'pointer' : 'default';
+        if (h && h.node) readout.textContent = `${h.node.type} · ${h.node.label} · degree ${degree(h.node)}`;
+        else if (h && h.chip) readout.textContent = `${h.chip.total} objects in this rank · click to page`;
+      });
+      rail();
+    })();
+
+    // ---------- 2. tesseract ----------
+    (() => {
+      const canvas = document.getElementById('tess');
+      const FACETS = [
+        { name: 'mentioned', token: 'r-mentions', test: (n) => inn.get(n).some((e) => e.rel === 'Mentions') },
+        { name: 'degree ≥ 5', token: 'r-employer', test: (n) => degree(n) >= 5 },
+        { name: 'at Lumen Labs', token: 'r-member', test: (n) => affiliation(n) === orgs[0] },
+        {
+          name: 'ref backlink',
+          token: 'r-project',
+          test: (n) => inn.get(n).some((e) => relById[e.rel].kind === 'ref'),
+        },
+      ];
+      legend(
+        document.getElementById('tess-legend'),
+        FACETS.map((f, i) => [`axis ${i + 1}: ${f.name}`, f.token, true]),
+      );
+      const counts = new Array(16).fill(0);
+      nodes.forEach((n) => {
+        let b = 0;
+        FACETS.forEach((f, i) => {
+          if (f.test(n)) b |= 1 << i;
+        });
+        counts[b]++;
+      });
+      const verts = [...Array(16).keys()].map((b) => [0, 1, 2, 3].map((i) => ((b >> i) & 1 ? 1 : -1)));
+      const vedges = [];
+      for (let a = 0; a < 16; a++)
+        for (let i = 0; i < 4; i++) {
+          const b = a ^ (1 << i);
+          if (a < b) vedges.push([a, b, i]);
+        }
+      let t = 0.6,
+        hover = -1,
+        proj = [];
+      const draw = (ctx, W, H) => {
+        const s = Math.min(W, H) * 0.24;
+        const c1 = Math.cos(t),
+          s1 = Math.sin(t),
+          c2 = Math.cos(t * 0.7),
+          s2 = Math.sin(t * 0.7);
+        proj = verts.map(([x, y, z, w]) => {
+          const x1 = x * c1 - w * s1,
+            w1 = x * s1 + w * c1;
+          const y1 = y * c2 - z * s2,
+            z1 = y * s2 + z * c2;
+          const k4 = 1 / (3 - w1);
+          const X = x1 * k4,
+            Y = y1 * k4,
+            Z = z1 * k4;
+          const k3 = 2.2 / (3.2 - Z);
+          return { x: W / 2 + X * k3 * s * 1.6, y: H / 2 + Y * k3 * s * 1.6, d: w1 };
+        });
+        vedges.forEach(([a, b, i]) => {
+          ctx.strokeStyle = alpha(col(FACETS[i].token), 0.75);
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(proj[a].x, proj[a].y);
+          ctx.lineTo(proj[b].x, proj[b].y);
+          ctx.stroke();
+        });
+        const order = [...Array(16).keys()].sort((a, b) => proj[a].d - proj[b].d);
+        order.forEach((v) => {
+          const p = proj[v];
+          const r = 4 + Math.sqrt(counts[v]) * 3.2;
+          ctx.fillStyle = counts[v] ? col('surface') : col('bg');
+          ctx.strokeStyle = v === hover ? col('accent') : col('ink');
+          ctx.lineWidth = v === hover ? 2.5 : 1.2;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          if (counts[v]) {
+            ctx.fillStyle = col('ink');
+            ctx.font = font(10, 600, 'mono');
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(counts[v]), p.x, p.y + 0.5);
+          }
+        });
+      };
+      const view = mount(canvas, (w) => Math.min(380, Math.max(260, w * 0.72)), draw);
+      const readout = document.getElementById('tess-read');
+      const describe = (v) => FACETS.map((f, i) => ((v >> i) & 1 ? '' : 'not ') + f.name).join(', ');
+      readout.textContent = `${nodes.length} objects in 16 buckets. Hover a vertex.`;
+      canvas.addEventListener('mousemove', (ev) => {
+        const p = pos(canvas, ev);
+        let best = -1,
+          bd = 196;
+        proj.forEach((q, i) => {
+          const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2;
+          if (d < bd) {
+            bd = d;
+            best = i;
+          }
+        });
+        hover = best;
+        if (best >= 0) readout.textContent = `${counts[best]} objects · ${describe(best)}`;
+        if (reduced) view.render();
+      });
+      let visible = false,
+        last = 0;
+      new IntersectionObserver((es) => {
+        visible = es[0].isIntersecting;
+      }).observe(canvas);
+      const loop = (ts) => {
+        if (visible && !reduced) {
+          t += Math.min(50, ts - last) * 0.00045;
+          view.render();
+        }
+        last = ts;
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    })();
+
+    // ---------- 3. hive plot ----------
+    (() => {
+      const canvas = document.getElementById('hive');
+      const readout = document.getElementById('hive-read');
+      const N = TYPES.length;
+      const order = {};
+      TYPES.forEach((t) => {
+        const list = byType[t.id].slice().sort((a, b) => degree(a) - degree(b));
+        list.forEach((n, i) => (order[n.id] = list.length > 1 ? i / (list.length - 1) : 0.5));
+      });
+      let P = {},
+        hover = null;
+      const draw = (ctx, W, H) => {
+        const cx = W / 2,
+          cy = H / 2 + 6,
+          r0 = 26,
+          r1 = Math.min(W, H) / 2 - 34;
+        const ang = (ti) => -Math.PI / 2 + (ti * 2 * Math.PI) / N;
+        P = {};
+        TYPES.forEach((t, ti) =>
+          byType[t.id].forEach((n) => {
+            const r = r0 + order[n.id] * (r1 - r0);
+            P[n.id] = { x: cx + Math.cos(ang(ti)) * r, y: cy + Math.sin(ang(ti)) * r, a: ang(ti), r };
+          }),
+        );
+        TYPES.forEach((t, ti) => {
+          const a = ang(ti);
+          ctx.strokeStyle = col('line');
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+          ctx.lineTo(cx + Math.cos(a) * (r1 + 6), cy + Math.sin(a) * (r1 + 6));
+          ctx.stroke();
+          ctx.fillStyle = col(t.token);
+          ctx.font = font(11, 600, 'mono');
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(t.id, cx + Math.cos(a) * (r1 + 20), cy + Math.sin(a) * (r1 + 20));
+        });
+        edges.forEach((e) => {
+          const a = P[e.s.id],
+            b = P[e.t.id];
+          const on = !hover || e.s === hover || e.t === hover;
+          ctx.strokeStyle = alpha(col(relById[e.rel].token), on ? (hover ? 0.95 : 0.5) : 0.06);
+          ctx.lineWidth = on && hover ? 1.8 : 1;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          let am;
+          if (a.a === b.a) am = a.a + 0.45;
+          else {
+            let d = b.a - a.a;
+            while (d > Math.PI) d -= 2 * Math.PI;
+            while (d < -Math.PI) d += 2 * Math.PI;
+            am = a.a + d / 2;
+          }
+          ctx.bezierCurveTo(
+            cx + Math.cos(am) * a.r,
+            cy + Math.sin(am) * a.r,
+            cx + Math.cos(am) * b.r,
+            cy + Math.sin(am) * b.r,
+            b.x,
+            b.y,
+          );
+          ctx.stroke();
+        });
+        nodes.forEach((n) => {
+          const p = P[n.id];
+          ctx.fillStyle = col(typeById[n.type].token);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, n === hover ? 5 : 3, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        if (hover) {
+          const p = P[hover.id];
+          ctx.fillStyle = col('ink');
+          ctx.font = font(12, 600);
+          ctx.textAlign = p.x > cx ? 'left' : 'right';
+          ctx.textBaseline = 'bottom';
+          ctx.fillText(hover.label, p.x + (p.x > cx ? 8 : -8), p.y - 4);
+        }
+      };
+      const view = mount(canvas, (w) => Math.min(440, Math.max(300, w * 0.85)), draw);
+      canvas.addEventListener('mousemove', (ev) => {
+        const p = pos(canvas, ev);
+        let best = null,
+          bd = 100;
+        nodes.forEach((n) => {
+          const q = P[n.id];
+          const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2;
+          if (d < bd) {
+            bd = d;
+            best = n;
+          }
+        });
+        if (best !== hover) {
+          hover = best;
+          view.render();
+          readout.textContent = best
+            ? `${best.type} · ${best.label} · ${out.get(best).length} out, ${inn.get(best).length} in`
+            : 'Hover a node.';
+        }
+      });
+      canvas.addEventListener('mouseleave', () => {
+        hover = null;
+        view.render();
+      });
+    })();
+
+    // ---------- 4. pivotgraph ----------
+    (() => {
+      const canvas = document.getElementById('pivot');
+      const readout = document.getElementById('pivot-read');
+      const colsList = orgs.concat([null]);
+      const short = (o) => (o ? o.label.split(' ')[0] : 'none');
+      const cellOf = (n) => [TYPES.findIndex((t) => t.id === n.type), colsList.indexOf(affiliation(n))];
+      const count = {};
+      nodes.forEach((n) => {
+        const k = cellOf(n).join(',');
+        count[k] = (count[k] || 0) + 1;
+      });
+      const agg = {};
+      edges.forEach((e) => {
+        const a = cellOf(e.s).join(','),
+          b = cellOf(e.t).join(',');
+        if (a === b) return;
+        const k = a < b ? a + '|' + b : b + '|' + a;
+        agg[k] = (agg[k] || 0) + 1;
+      });
+      const max = Math.max(...Object.values(agg));
+      let geo = null,
+        hover = null;
+      const draw = (ctx, W, H) => {
+        const left = 96,
+          top = 30,
+          gw = (W - left - 16) / colsList.length,
+          gh = (H - top - 14) / TYPES.length;
+        const at = (k) => {
+          const [r, c] = k.split(',').map(Number);
+          return { x: left + (c + 0.5) * gw, y: top + (r + 0.5) * gh };
+        };
+        geo = { left, top, gw, gh };
+        ctx.font = font(11, 500, 'mono');
+        ctx.textBaseline = 'middle';
+        colsList.forEach((o, c) => {
+          ctx.fillStyle = col('muted');
+          ctx.textAlign = 'center';
+          ctx.fillText(fit(ctx, short(o), gw - 4), left + (c + 0.5) * gw, 14);
+        });
+        TYPES.forEach((t, r) => {
+          ctx.fillStyle = col(t.token);
+          ctx.textAlign = 'right';
+          ctx.fillText(t.id, left - 10, top + (r + 0.5) * gh);
+          ctx.strokeStyle = col('line');
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(left, top + (r + 0.5) * gh);
+          ctx.lineTo(W - 16, top + (r + 0.5) * gh);
+          ctx.stroke();
+        });
+        Object.entries(agg).forEach(([k, v]) => {
+          const [a, b] = k.split('|');
+          const p = at(a),
+            q = at(b);
+          const on = !hover || a === hover || b === hover;
+          const mx = (p.x + q.x) / 2,
+            my = (p.y + q.y) / 2,
+            dx = q.x - p.x,
+            dy = q.y - p.y,
+            len = Math.hypot(dx, dy) || 1;
+          ctx.strokeStyle = alpha(col('accent'), on ? 0.55 : 0.08);
+          ctx.lineWidth = 1 + (v / max) * 9;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.quadraticCurveTo(mx - (dy / len) * len * 0.18, my + (dx / len) * len * 0.18, q.x, q.y);
+          ctx.stroke();
+        });
+        Object.entries(count).forEach(([k, v]) => {
+          const p = at(k);
+          const r = 3 + Math.sqrt(v) * 4.5;
+          const t = TYPES[+k.split(',')[0]];
+          ctx.fillStyle = col('surface');
+          ctx.strokeStyle = col(t.token);
+          ctx.lineWidth = k === hover ? 3 : 2;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = col('ink');
+          ctx.font = font(10, 600, 'mono');
+          ctx.textAlign = 'center';
+          ctx.fillText(String(v), p.x, p.y + 0.5);
+        });
+      };
+      const view = mount(canvas, (w) => Math.min(380, Math.max(280, w * 0.66)), draw);
+      canvas.addEventListener('mousemove', (ev) => {
+        const p = pos(canvas, ev);
+        const c = Math.floor((p.x - geo.left) / geo.gw),
+          r = Math.floor((p.y - geo.top) / geo.gh);
+        const k = r >= 0 && r < TYPES.length && c >= 0 && c < colsList.length ? r + ',' + c : null;
+        const key = k && count[k] ? k : null;
+        if (key !== hover) {
+          hover = key;
+          view.render();
+          if (key) {
+            const deg = Object.entries(agg)
+              .filter(([kk]) => kk.split('|').includes(key))
+              .reduce((s, [, v]) => s + v, 0);
+            readout.textContent = `${count[key]} ${TYPES[r].id} · ${short(colsList[c])} · ${deg} edges leave this cell`;
+          } else readout.textContent = 'Hover a cell.';
+        }
+      });
+      canvas.addEventListener('mouseleave', () => {
+        hover = null;
+        view.render();
+      });
+    })();
+
+    // ---------- 5. biofabric ----------
+    (() => {
+      const canvas = document.getElementById('fabric');
+      const readout = document.getElementById('fabric-read');
+      const rows = nodes.slice().sort((a, b) => degree(b) - degree(a) || a.label.localeCompare(b.label));
+      const ri = new Map(rows.map((n, i) => [n, i]));
+      const cols = edges.slice().sort((a, b) => {
+        const a0 = Math.min(ri.get(a.s), ri.get(a.t)),
+          b0 = Math.min(ri.get(b.s), ri.get(b.t));
+        return (
+          a0 - b0 ||
+          RELS.indexOf(relById[a.rel]) - RELS.indexOf(relById[b.rel]) ||
+          Math.max(ri.get(a.s), ri.get(a.t)) - Math.max(ri.get(b.s), ri.get(b.t))
+        );
+      });
+      const RH = 8,
+        LEFT = 96;
+      let cw = 1,
+        hoverCol = -1;
+      const draw = (ctx, W) => {
+        cw = (W - LEFT - 8) / cols.length;
+        const span = new Map();
+        cols.forEach((e, j) =>
+          [e.s, e.t].forEach((n) => {
+            const s = span.get(n) || [j, j];
+            span.set(n, [Math.min(s[0], j), Math.max(s[1], j)]);
+          }),
+        );
+        rows.forEach((n, i) => {
+          const y = 10 + i * RH + RH / 2;
+          if (i % 2 === 0 || RH >= 10) {
+            ctx.fillStyle = col('muted');
+            ctx.font = font(8.5, 400);
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(fit(ctx, n.label, LEFT - 10), LEFT - 6, y);
+          }
+          const s = span.get(n);
+          if (!s) return;
+          ctx.strokeStyle = col(typeById[n.type].token);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(LEFT + s[0] * cw, y);
+          ctx.lineTo(LEFT + (s[1] + 1) * cw, y);
+          ctx.stroke();
+        });
+        cols.forEach((e, j) => {
+          const a = ri.get(e.s),
+            b = ri.get(e.t);
+          const x = LEFT + (j + 0.5) * cw;
+          ctx.strokeStyle = j === hoverCol ? col('ink') : col(relById[e.rel].token);
+          ctx.lineWidth = j === hoverCol ? 2 : Math.max(1, cw * 0.6);
+          ctx.beginPath();
+          ctx.moveTo(x, 10 + Math.min(a, b) * RH + RH / 2);
+          ctx.lineTo(x, 10 + Math.max(a, b) * RH + RH / 2);
+          ctx.stroke();
+        });
+      };
+      const view = mount(canvas, () => 20 + rows.length * RH, draw);
+      canvas.addEventListener('mousemove', (ev) => {
+        const p = pos(canvas, ev);
+        const j = Math.floor((p.x - LEFT) / cw);
+        const nj = j >= 0 && j < cols.length ? j : -1;
+        if (nj !== hoverCol) {
+          hoverCol = nj;
+          view.render();
+          if (nj >= 0) {
+            const e = cols[nj];
+            readout.textContent = `${e.s.label} —${e.rel}→ ${e.t.label}`;
+          } else readout.textContent = 'Hover an edge column.';
+        }
+      });
+      canvas.addEventListener('mouseleave', () => {
+        hoverCol = -1;
+        view.render();
+      });
+    })();
+
+    // ---------- 6. matrix ----------
+    (() => {
+      const canvas = document.getElementById('matrix');
+      const readout = document.getElementById('matrix-read');
+      const ordered = TYPES.flatMap((t) => byType[t.id].slice().sort((a, b) => degree(b) - degree(a)));
+      const idx = new Map(ordered.map((n, i) => [n, i]));
+      const grid = new Map();
+      edges.forEach((e) => {
+        const k = idx.get(e.s) + ',' + idx.get(e.t);
+        (grid.get(k) || grid.set(k, []).get(k)).push(e);
+      });
+      let g = null,
+        hov = null;
+      const draw = (ctx, W, H) => {
+        const pad = 14;
+        const size = Math.min((W - pad - 8) / ordered.length, (H - pad - 8) / ordered.length);
+        const ox = pad + (W - pad - 8 - size * ordered.length) / 2,
+          oy = pad;
+        g = { size, ox, oy };
+        let start = 0;
+        TYPES.forEach((t) => {
+          const n = byType[t.id].length;
+          ctx.fillStyle = col(t.token);
+          ctx.fillRect(ox + start * size, oy - 8, n * size - 1, 4);
+          ctx.fillRect(ox - 8, oy + start * size, 4, n * size - 1);
+          ctx.fillStyle = alpha(col('line'), 0.35);
+          if (start) {
+            ctx.fillRect(ox + start * size - 0.5, oy, 1, ordered.length * size);
+            ctx.fillRect(ox, oy + start * size - 0.5, ordered.length * size, 1);
+          }
+          start += n;
+        });
+        ctx.strokeStyle = col('line');
+        ctx.lineWidth = 1;
+        ctx.strokeRect(ox, oy, ordered.length * size, ordered.length * size);
+        grid.forEach((list, k) => {
+          const [r, c] = k.split(',').map(Number);
+          ctx.fillStyle = col(relById[list[0].rel].token);
+          ctx.fillRect(ox + c * size + 0.5, oy + r * size + 0.5, size - 1, size - 1);
+        });
+        if (hov) {
+          ctx.strokeStyle = col('ink');
+          ctx.lineWidth = 1;
+          ctx.strokeRect(ox, oy + hov[0] * size, ordered.length * size, size);
+          ctx.strokeRect(ox + hov[1] * size, oy, size, ordered.length * size);
+        }
+      };
+      const view = mount(canvas, (w) => Math.min(460, w), draw);
+      canvas.addEventListener('mousemove', (ev) => {
+        const p = pos(canvas, ev);
+        const c = Math.floor((p.x - g.ox) / g.size),
+          r = Math.floor((p.y - g.oy) / g.size);
+        const ok = r >= 0 && c >= 0 && r < ordered.length && c < ordered.length;
+        const next = ok ? [r, c] : null;
+        if (String(next) !== String(hov)) {
+          hov = next;
+          view.render();
+          if (next) {
+            const list = grid.get(r + ',' + c);
+            readout.textContent = list
+              ? `${ordered[r].label} —${list.map((e) => e.rel).join(', ')}→ ${ordered[c].label}`
+              : `${ordered[r].label} · ${ordered[c].label} · no edge`;
+          } else readout.textContent = 'Hover a cell.';
+        }
+      });
+      canvas.addEventListener('mouseleave', () => {
+        hov = null;
+        view.render();
+      });
+    })();
+  })();
+</script>
