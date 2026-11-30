@@ -1,0 +1,757 @@
+---
+id: org.dxos.services
+name: Services
+version: 0.1.0
+---
+
+One service model for three places that each have their own today: the client services stack that
+the worker builds from layer specs, the app stack that the process manager builds from the specs
+plugins contribute, and EDGE, where a plugin bundle gets its services per invocation with no stack.
+The same service definitions must be able to run on EDGE.
+
+The base of this spec is the plugin services proposal, [docs/DESIGN.md](./docs/DESIGN.md), which
+holds the review of what exists, the spike and its results. The decisions that proposal records are
+carried here as [D-1] to [D-8] and stated in [F-7]. Where this spec and the proposal disagree, this
+spec is current. Nothing here is built unless the proposal says so.
+
+The model has three things:
+
+- A `Contract` is a key, a version and a shape, made by `Service.make`. It is always reached by RPC
+  [F-2].
+- A `Tag` is a plain Effect service tag. It never leaves its host [F-3].
+- A `Provider` builds one tag, which is a contract or a plain tag, from the tags it requires [F-4].
+
+A rich service such as the database is a plain tag. The provider that builds it requires a
+contract, and nothing in the contract knows about the rich service [F-4.7].
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Model
+
+```mdl
+type Lifecycle
+  desc: When a provider is built and when it is disposed [F-1].
+  literals: application | space | process | call
+```
+
+```mdl
+type Shape
+  desc: What a contract declares. Each member carries a schema.
+  fields:
+    methods: Record<string, { payload: Schema, success: Schema, stream?: boolean }>
+    properties: Record<string, Schema>
+    events: Record<string, Schema>
+```
+
+```mdl
+type Contract
+  desc: |
+    A service that crosses a host boundary. It is an Effect tag whose service type is the client:
+    each method, property and event of the shape as a member.
+  fields:
+    key: string           # an NSID; equal contracts are equal by key and version, never by identity
+    version: string
+    shape: Shape
+    group: RpcGroup       # derived from the shape [F-2.2]
+```
+
+```mdl
+type Tag
+  desc: A plain Effect service tag. Local to its host by assumption [F-3].
+```
+
+```mdl
+type Feature
+  desc: Something only a host has, such as local storage or an AI gateway. A branded string [F-6].
+```
+
+```mdl
+type Provider
+  desc: Builds one tag for a lifecycle, from the tags it requires.
+  fields:
+    id: string                        # names the implementation [F-4.2]
+    provides: Contract | Tag          # exactly one [F-4.3]
+    lifecycle: Lifecycle
+    requires: (Contract | Tag)[]
+    needs: Feature[]
+    eager: boolean
+    make: (context) => Layer
+```
+
+## Sketch
+
+The names are a sketch, not final signatures.
+
+```ts
+// A contract: made by Service.make, so it can cross a host boundary.
+export const DataService = Service.make('org.dxos.service.data', {
+  version: '0.1.0',
+  methods: {
+    subscribe: { payload: SubscribeRequest, success: DocumentUpdates, stream: true },
+    update: { payload: UpdateRequest, success: Schema.Void },
+    execQuery: { payload: QueryRequest, success: QueryResponse, stream: true },
+  },
+});
+
+// A rich service: a plain tag. Nothing here knows about RPC.
+export class Database extends Context.Service<Database, DatabaseApi>()('@dxos/echo/Database') {}
+
+// Worker: implements the contract from the echo host.
+export const DataServiceProvider = Service.provide(DataService, {
+  id: 'org.dxos.client-services.provider.data',
+  lifecycle: 'application',
+  requires: [EchoHostService],
+  make: () => Layer.effect(DataService, /* subscribe, update, execQuery over echoHost */),
+});
+
+// Client side: builds the rich service from the contract.
+export const DatabaseProvider = Service.provide(Database, {
+  id: 'org.dxos.echo.provider.database',
+  lifecycle: 'space',
+  requires: [DataService],
+  make: ({ space }) =>
+    Layer.effect(
+      Database,
+      Effect.gen(function* () {
+        const rpc = yield* DataService;
+        const workingSet = yield* WorkingSet.make(space, rpc);
+        return { add: workingSet.add, query: /* ... */, flush: /* ... */ };
+      }),
+    ),
+});
+
+// Test: the rich service with no contract behind it.
+export const InMemoryDatabaseProvider = Service.provide(Database, {
+  id: 'org.dxos.echo.provider.database-memory',
+  lifecycle: 'space',
+  requires: [],
+  make: () => Layer.sync(Database, () => /* a Map */),
+});
+
+// TODO(dmaretskyi): Service.provideMultiple([TagA, TagB], { ... }) if one build must yield several tags.
+```
+
+A consumer is the same whichever provider its host has:
+
+```ts
+const handler = Effect.gen(function* () {
+  const db = yield* Database;
+  db.add(Obj.make(Task, { title: 'Write the spec' }));
+  yield* db.flush();
+});
+```
+
+What each host installs:
+
+| Host   | Providers                                                                 | How `Database` resolves                         |
+| ------ | ------------------------------------------------------------------------- | ----------------------------------------------- |
+| Worker | `DataServiceProvider`                                                     | Not asked for there                             |
+| App    | `DatabaseProvider`                                                        | `DataService` binds over the port to the worker |
+| EDGE   | `DatabaseProvider`, and a provider of `DataService` over an EDGE binding  | In memory                                       |
+| Test   | `InMemoryDatabaseProvider`                                                | Directly; no contract is involved               |
+
+## Features
+
+```mdl
+feat F-1: Lifecycle
+
+  req F-1.1:
+    when: a provider is declared
+    then: it names one of four lifecycles, `application`, `space`, `process` or `call`
+
+  req F-1.2:
+    when: a host does not support a provider's lifecycle
+    then: the provider does not activate there, and the host's catalog gives the lifecycle as the reason;
+          no host has to support all four
+
+  req F-1.3:
+    when: a provider with the `application` lifecycle is installed in an EDGE host
+    then: it does not activate, because it would be one instance for every space and every person
+
+  req F-1.4:
+    when: a contract served by a `call` provider is called
+    then: the host builds the provider for that call and disposes it when the call returns; a streaming
+          method keeps it until its stream ends
+```
+
+| Lifecycle     | Built                        | Disposed                    | Client hosts | EDGE          |
+| ------------- | ---------------------------- | --------------------------- | ------------ | ------------- |
+| `application` | Once per host                | When the host closes        | Yes          | Not supported |
+| `space`       | Once per space               | When the space slice closes | Yes          | Open, [Q-5]   |
+| `process`     | Once per process             | When the process ends       | Yes          | Open, [Q-5]   |
+| `call`        | For each call of the service | When the call returns       | Open, [Q-9]  | Yes           |
+
+```mdl
+feat F-2: Contract
+
+  req F-2.1:
+    when: a contract is defined
+    then: it is a key, a version and a shape of methods, properties and events, each with a schema
+
+  req F-2.2:
+    when: a contract is defined
+    then: its RPC group is derived from the shape: one rpc per method, two per property (get and watch)
+          and one per event; no contract is written as an RPC group by hand
+
+  req F-2.3:
+    when: a consumer yields a contract
+    then: it gets the contract's one client, whose members are the shape's; a contract has no stub
+          override and no variant without a shape
+
+  req F-2.4:
+    when: a consumer and a provider of a contract are in different hosts
+    then: every call crosses by RPC over the derived group
+```
+
+```mdl
+feat F-3: Plain tag
+
+  req F-3.1:
+    when: a provider provides a plain Effect tag
+    then: the tag is available in that host only; it is never served, and no other host can bind to it
+
+  req F-3.2:
+    when: a provider requires a plain tag that no provider in its host provides
+    then: the provider is pruned
+```
+
+```mdl
+feat F-4: Provider
+
+  req F-4.1:
+    when: a service is contributed to a host
+    then: it is a `Provider`; the layer spec, the capability that carries it and its module maker are
+          removed once their call sites are providers, with no alias left behind
+
+  req F-4.2:
+    when: a provider is declared
+    then: it has an id, and one tag may have several providers, which are different implementations
+
+  req F-4.3:
+    when: a provider is declared
+    then: it provides exactly one tag, a contract or a plain tag, and `Service.provide` takes that tag
+
+  req F-4.4:
+    when: a provider is declared
+    then: it lists the contracts and plain tags it requires, and `make` returns a layer whose
+          requirements are exactly those
+
+  req F-4.5:
+    when: a provider exists only for its side effect
+    then: it provides an empty tag that names it, and is eager, since nothing asks for that tag
+
+  req F-4.6:
+    when: a layer spec that provides several tags becomes providers
+    then: it is split into one provider per tag
+
+  req F-4.7:
+    when: a rich service is built on a contract
+    then: the rich service is a plain tag, and a provider in the consumer's host builds it from the
+          contract it requires
+
+  req F-4.8:
+    when: a host has a provider of a plain tag that requires no contract
+    then: a consumer of that tag makes no RPC
+
+  req F-4.9:
+    when: a provider is built
+    then: it keeps what a layer spec has today: lazy build, pruning when a requirement is absent, and
+          `eager`; `lifecycle` takes the place of `affinity`
+```
+
+Three layer specs provide several tags today, and each splits [F-4.6]:
+
+| Spec                       | Tags                                                                            | How it splits                                              |
+| -------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `EdgeClientsSpec`          | `EdgeConnectionService`, `EdgeHttpClientService`                                | Two providers; each reads the endpoint from config.        |
+| `DevtoolsHostSpec`         | `DevtoolsHost.Tag`, `DevtoolsHostService`                                       | Two providers; the first is already built from the second. |
+| The process manager's ambient spec | `Capability.Service`, `Plugin.Service`, `AtomRegistry`, `ProcessManagerService` | Not a provider; these are the host's ambient services.     |
+
+```mdl
+feat F-5: How a host treats a contract
+
+  req F-5.1:
+    when: a provider in a host provides a contract
+    then: the host serves the contract's derived RPC group on its router; a plain tag is not served
+
+  req F-5.2:
+    when: a provider requires a contract that no provider in its host provides
+    then: the host asks its linked hosts and binds a client to one that serves it
+```
+
+```mdl
+feat F-6: Host feature
+
+  req F-6.1:
+    when: a provider needs something only a host has
+    then: it names the feature, and where the host lacks it the provider stays inactive with the
+          feature given as the reason
+
+  req F-6.2:
+    when: a feature is named
+    then: its name is a branded type, not a string
+```
+
+```mdl
+feat F-7: Base
+
+  req F-7.1:
+    when: a layer spec, a JSON host-service proxy that EDGE serves to a bundle, or a stateful singleton
+          capability is migrated
+    then: it becomes a service; multi capabilities stay as they are
+
+  req F-7.2:
+    when: an operation needs a service
+    then: its handler requires it; an operation is not a service
+
+  req F-7.3:
+    when: a service is described
+    then: it has a self-describing descriptor of methods, properties and events, a lifecycle its
+          container manages, and local and remote interfaces
+
+  req F-7.4:
+    when: a contract is resolved
+    then: the resolver picks the nearest runtime that has the host features the provider declares,
+          and prefers local
+
+  req F-7.5:
+    when: a service has state that must outlive it
+    then: the state is in ECHO; a durable instance per space is a later phase
+
+  req F-7.6:
+    when: a plugin on EDGE needs another plugin's service
+    then: it calls it, and each plugin keeps its own isolate
+
+  req F-7.7:
+    when: a plugin is installed
+    then: it is in one of two lists, the space's plugin map or the device's enabled set, and the local
+          host also reads the space's map
+
+  req F-7.8:
+    when: a plugin's services are isolated in the client
+    then: the design allows it, possibly through workers or iframes
+```
+
+## To do
+
+Changes to the API that are agreed but not designed in full.
+
+1. **`Service.provideMultiple`.** Added only if a provider turns up that must build several tags in
+   one step. Until then it is a comment in the API beside `Service.provide` [F-4.3].
+2. **The branded feature type [F-6.2].** The spike declares `needs` as a list of strings and reads a
+   feature by name, so a misspelt name compiles. The brand does not carry the feature's value type;
+   see [Q-7].
+
+## Not covered yet
+
+1. How hosts are linked, how a catalog is exchanged, and the order in which linked hosts are tried.
+2. Whose lifecycle a client bound to another host follows, and what a rebind does.
+3. Whether the client services stack keeps its lifecycle events or moves them into providers.
+4. The version compatibility rule.
+5. The order in which layer specs become providers.
+6. Grants and isolation, beyond [F-7.8].
+
+## Changelog
+
+```mdl
+decision D-1: The service replaces layer specs, the JSON host-service proxies and stateful singleton capabilities. Multi capabilities stay.
+  date: 2026-11-25
+  by: user:richburdon
+  affects: [F-7.1]
+  source: https://github.com/dxos/dxos/pull/14693
+```
+
+```mdl
+decision D-2: An operation is a separate concept from a service. Its handler requires services.
+  date: 2026-11-25
+  by: user:richburdon
+  affects: [F-7.2]
+  source: https://github.com/dxos/dxos/pull/14693
+```
+
+```mdl
+decision D-3: The JavaBeans precedent means a self-describing descriptor (methods, properties, events), a container-managed lifecycle, and local and remote interfaces.
+  date: 2026-11-25
+  by: user:richburdon
+  affects: [F-7.3]
+  source: https://github.com/dxos/dxos/pull/14693
+```
+
+```mdl
+decision D-4: A service declares the host features it needs. The resolver picks the nearest runtime that has them and prefers local.
+  date: 2026-11-25
+  by: user:richburdon
+  affects: [F-7.4, F-6.1]
+  source: https://github.com/dxos/dxos/pull/14693
+```
+
+```mdl
+decision D-5: Services are stateless over ECHO for now. A durable per-space instance is a later phase.
+  date: 2026-11-25
+  by: user:richburdon
+  affects: [F-7.5]
+  source: https://github.com/dxos/dxos/pull/14693
+```
+
+```mdl
+decision D-6: Plugins on EDGE call each other's services. Each plugin keeps its own isolate.
+  date: 2026-11-25
+  by: user:richburdon
+  affects: [F-7.6]
+  source: https://github.com/dxos/dxos/pull/14693
+```
+
+```mdl
+decision D-7: Install stays two lists: the space's plugin map and the device's enabled set. The local host also reads the space's map.
+  date: 2026-11-25
+  by: user:richburdon
+  affects: [F-7.7]
+  source: https://github.com/dxos/dxos/pull/14693
+```
+
+```mdl
+decision D-8: The design must allow plugin services to be isolated in the client too, possibly through workers or iframes.
+  date: 2026-11-25
+  by: user:richburdon
+  affects: [F-7.8]
+  source: https://github.com/dxos/dxos/pull/14693
+```
+
+```mdl
+decision D-9: A service has one of four lifecycles: per application, per space, per process, and per call. The first three exist in the client and are kept as options. Per call is the Cloudflare service entrypoint model: the service is instantiated for each call and killed after it. Not all four may be implemented.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Lifecycle, F-1.1, F-1.2]
+```
+
+```mdl
+decision D-10: On EDGE a per-application service would be a global singleton, which the design avoids, so EDGE may not support that lifecycle.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-1.3]
+```
+
+```mdl
+decision D-11: A provider that declares `application` does not activate in an EDGE host, and the host's catalog gives the lifecycle as the reason. Fills in [D-10].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.2, F-1.3]
+  why: A provider that is inactive for a stated reason is how the proposal's spike already reports a missing host feature.
+```
+
+```mdl
+decision D-12: A `call` provider is disposed when the call returns, and a streaming method keeps it until its stream ends. Fills in [D-9].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.4]
+  why: A stream's items arrive after the call that opened it has returned its handle.
+```
+
+```mdl
+decision D-13: A contract keeps the shape it has in the spike, methods with schemas beside properties and events, and the RPC group is constructed from that shape.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Contract, Shape, F-2.1, F-2.2]
+  rejected:
+    - Replace the shape with an RPC group.
+```
+
+```mdl
+decision D-14: The derived group has one rpc per method, two per property (get and watch) and one per event. Fills in [D-13].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.2]
+  why: It is what the spike's `Service.make` already derives.
+```
+
+```mdl
+decision D-15: A contract can override its stub, so a consumer gets the stub and not the default client. The stub is a layer and can have requirements, which must be satisfied when the client is asked for. This lets the existing rich services (database, AI, hypergraph, HALO) take the contract shape.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Contract]
+```
+
+```mdl
+decision D-16: A stub has a lifecycle of its own, declared apart from the provider's. Fills in [D-15].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Contract, Lifecycle]
+  why: The database's stub holds a working set per space, while its wire is per application in the worker and would be per call on EDGE.
+```
+
+```mdl
+decision D-17: A stub's requirements resolve in the consumer's stack and do not show in the consumer's Effect type. Fills in [D-15].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Contract]
+  why: A handler keeps listing only the contract in its services.
+```
+
+```mdl
+decision D-18: Approve [D-16] and [D-17].
+  date: 2026-11-30
+  by: user:dmaretskyi
+```
+
+```mdl
+decision D-19: A provider is what a layer spec is, with the contract it serves: it keeps `requires`, a `make` that returns a layer, lazy build, pruning and `eager`, and `lifecycle` takes the place of `affinity`.
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Provider, F-4.9]
+  why: The spike's provider returns an Effect with no requirements, so it cannot require another service; a layer spec already can.
+```
+
+```mdl
+decision D-20: A layer spec that exists only for its side effect provides an empty tag.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-4.5]
+```
+
+```mdl
+decision D-21: The layer spec goes away.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-4.1]
+```
+
+```mdl
+decision D-22: The layer spec, the capability that carries it and its module maker are removed once their call sites are providers, with no alias left behind. The layer stack stays and takes providers as its input. Fills in [D-21].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.1]
+  why: The repository moves code without leaving compatibility re-exports.
+```
+
+```mdl
+decision D-23: A service provider can declare requirements on other services.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Provider, F-4.4]
+```
+
+```mdl
+decision D-24: A service contract is always through RPC. It has no rich stub override, and no local and non-local variants. A service provider can operate on raw Effect tags, which are assumed local. A rich service such as the database is a context tag, and a client-side provider maps it from the data service, which is a contract made by `Service.make` with the RPC shape. A service made by `Service.make` can cross the RPC boundary and be resolved by other processes.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Contract, Tag, Provider, F-2.3, F-2.4, F-3.1, F-4.7]
+  supersedes: D-15
+  why: A stub defined in the contract looked wrong once a provider could supply the rich service directly and skip it.
+```
+
+```mdl
+decision D-25: The client-side provider of a rich service has a lifecycle as any provider does. Follows from [D-24].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.7]
+  supersedes: D-16
+  why: With no stub there is nothing for a separate stub lifecycle to apply to.
+```
+
+```mdl
+decision D-26: A provider's requirements resolve in its own host's stack. Follows from [D-24].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.4]
+  supersedes: D-17
+  why: With no stub there is no second set of requirements beside the provider's.
+```
+
+```mdl
+decision D-27: A host serves a provided contract's derived RPC group on its router, and never serves a plain tag. Fills in [D-24].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1, F-3.1]
+  why: Serving is then part of providing, and the separate rpc registration specs of the client services stack are not needed.
+```
+
+```mdl
+decision D-28: A required contract that no local provider has is bound from a linked host. A required plain tag that no local provider has prunes the provider. Fills in [D-24].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.2, F-3.2]
+  why: Only a contract has a wire form, so only a contract can come from another host.
+```
+
+```mdl
+decision D-29: A provider of a plain tag that requires no contract gives its consumers the service with no RPC. Fills in [D-24].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.8]
+  why: A test, or a host that already holds a finished database, has no wire to go through.
+```
+
+```mdl
+decision D-30: A side-effect provider provides nothing, as an eager layer spec does today. Fills in [D-24].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.5]
+  supersedes: D-20
+  why: With providers working on raw tags, a provider with no tag needed no contract to name it.
+```
+
+```mdl
+decision D-31: A provider has an id, because one service may have different providers that are different implementations.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Provider, F-4.2]
+```
+
+```mdl
+decision D-32: A provider provides strictly one tag, never none. A provider with nothing to provide gets an empty tag that names it, and one that would provide several is split. `Service.provide` is the main form and takes the tag, not the contract. `Service.provideMultiple` is a to-do, added if it is needed, and may start as a comment in the API.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Provider, F-4.3, F-4.5, F-4.6]
+  supersedes: D-30
+```
+
+```mdl
+decision D-33: A host feature is an ambient tag in a provider's `requires`, and the proposal's separate list of needed features is not carried over.
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.1]
+  why: The client services stack already prunes a spec whose ambient requirement is absent, which is the same mechanism.
+```
+
+```mdl
+decision D-34: A host feature is a branded type, not a string, at least for now.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Feature, F-6.2]
+```
+
+```mdl
+decision D-35: A provider keeps a list of the features it needs, apart from `requires`. Fills in [D-34].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Provider, F-6.1]
+  supersedes: D-33
+  why: A branded feature name presumes features stay a concept of their own.
+```
+
+```mdl
+question Q-1: Which hosts install the client-side provider of a rich service, and how?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.7]
+  context: Nothing in a plain tag points at the provider that builds it, so each consumer host has to be given one.
+  options:
+    - Base set: each kind of host ships a set of providers that includes it.
+    - Defining package: the package that defines the tag contributes the provider wherever it is loaded.
+```
+
+```mdl
+question Q-2: Which provider is built when a host has several providers of one tag?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.2]
+  context: [D-31] allows several implementations of one tag.
+  options:
+    - Host picks: whoever assembles the host names the implementation by id, and an unresolved duplicate is an error.
+    - Last wins: the provider contributed last replaces the earlier ones.
+```
+
+```mdl
+question Q-3: Does a method's shape carry an error schema?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Shape]
+  context: The spike sends every failure as a message, so a consumer cannot recover by tag.
+  options:
+    - Optional: a method may declare one, and falls back to a message.
+    - None: failures stay a message until a contract needs more.
+```
+
+```mdl
+question Q-4: How does a handler read the caller's context, such as the identity and the calling plugin?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Provider]
+  context: A provider built once serves many callers, so what is finer than its lifecycle has to arrive with the call.
+  options:
+    - Argument: every handler takes the caller as a second parameter.
+    - Yielded service: a handler yields a caller service that the host fills from RPC headers, so a provider's methods keep the client's signatures.
+```
+
+```mdl
+decision D-36: A yielded service, as a soft choice that is committed when an actual use of it exists.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  answers: Q-4
+```
+
+```mdl
+question Q-5: What do the `space` and `process` lifecycles mean on EDGE?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.2]
+  context: A space may map to a Durable Object or to a slice of one invocation.
+```
+
+```mdl
+question Q-6: May a contract keep explicit rpc tags?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.2]
+  context: The client's 18 service groups are written by hand, and deriving a group from a shape renames their rpc tags, which changes the wire between a tab and the worker.
+  options:
+    - Explicit tags: a contract may name its tags, so moving a group to a shape changes no wire.
+    - Accept: the derived tags replace the old ones in one change.
+```
+
+```mdl
+question Q-7: Does a host feature later become an ambient tag in `requires`?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Feature, F-6.1]
+  context: A branded name stops a misspelling but does not carry the feature's value type; a typed key would.
+```
+
+```mdl
+question Q-8: May a contract with properties or events have a `call` provider?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.4]
+  context: A property and an event both outlive a call.
+  options:
+    - Refuse: the host rejects the provider when it is registered.
+    - Allow: a property's stream keeps the provider alive, as a streaming method does.
+```
+
+```mdl
+question Q-9: Do client hosts support the `call` lifecycle?
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.2]
+```
