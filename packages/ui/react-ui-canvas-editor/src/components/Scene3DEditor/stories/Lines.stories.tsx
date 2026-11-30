@@ -237,7 +237,8 @@ export const LinesTest: Story = {
  *    sheets stands on the block.
  * 6. The block is as it was, and its top carries no surface of its own. With Select, a click on a sheet selects that
  *    sheet alone.
- * 7. Undo takes back the last line with the two surfaces it closed.
+ * 7. Undo takes back the last line with the two surfaces it closed; Redo puts them back.
+ * 8. With Select, click the post and press Delete: it bounds no surface, so the four sheets stay.
  */
 export const Pyramid: Story = { args: { exemplar: 'block', initialTool: 'line', grid: true, snap: true } };
 
@@ -258,6 +259,8 @@ export const Pyramid: Story = { args: { exemplar: 'block', initialTool: 'line', 
  *    along the block's top. The block is as it was, and its top carries no surface. With Select, a click on each of
  *    the two sheets that face the camera selects that sheet alone.
  * 7. Undo takes back the last line with its two surfaces and the two edges of the block it wrote.
+ * 8. Redo puts them back, and the post is deleted, as it is in SketchUp once the apex stands: it bounds no surface, so
+ *    the four sheets stay, and the test ends on the finished pyramid with nothing selected.
  */
 export const PyramidTest: Story = {
   args: { exemplar: 'block', initialTool: 'line', grid: true, snap: true },
@@ -362,5 +365,16 @@ export const PyramidTest: Story = {
     await frame();
     await expect(scene()?.getMeshByName('item-face-3')).toBeFalsy();
     await expect(bounds('item-c')).toEqual(start);
+
+    // 8. The post is picked half way up, where no slanted edge is near it on screen.
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true, shiftKey: true });
+    await waitFor(() => expect(counts()).toEqual([9, 4]));
+    await frame();
+    await click(toScreen(middle(foot, apex)));
+    await waitFor(() => expect(editor.dataset.selection).toBe('edge-1'));
+    await fireEvent.keyDown(editor, { key: 'Delete' });
+    await waitFor(() => expect(counts()).toEqual([8, 4]));
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+    await waitFor(() => expect(editor.dataset.selection).toBe(''));
   },
 };
