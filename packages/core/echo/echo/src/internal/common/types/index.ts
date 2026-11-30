@@ -4,6 +4,7 @@
 
 export * from './base.ts';
 export * from './entity.ts';
+export * from './kind.ts';
 // NOTE: `./meta` is intentionally NOT re-exported here. It depends on the Ref schema (`Ref/ref`),
 // which transitively pulls in `Annotation` + `Database`; re-exporting it from this low-level barrel
 // — imported by `Annotation/util`, `Annotation/annotations`, `Entity/type-uri`, and `Ref/ref` —

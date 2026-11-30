@@ -9,7 +9,7 @@ import * as SchemaAST from '@dxos/effect/SchemaAST';
 import { assertArgument } from '@dxos/invariant';
 import { DXN } from '@dxos/keys';
 
-import { EntityKind } from '../common/types/index.ts';
+import { type AnyEntityKind, EntityKind } from '../common/types/index.ts';
 
 export interface AnnotationHelper<T> {
   /**
@@ -72,7 +72,7 @@ export const unwrapOptional = (property: SchemaAST.PropertySignature) => {
 // TODO(burdon): Required type.
 export const makeTypeJsonSchemaAnnotation = (options: {
   identifier?: string;
-  kind: EntityKind;
+  kind: AnyEntityKind;
   typename: string;
   version: string;
   relationSource?: string;

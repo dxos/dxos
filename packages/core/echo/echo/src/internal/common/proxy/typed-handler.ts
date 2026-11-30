@@ -17,6 +17,7 @@ import { getSchemaURI } from '../../Annotation/annotations.ts';
 import { isEntity } from '../../Entity/guard.ts';
 import { toEffectSchema } from '../../JsonSchema/json-schema.ts';
 import {
+  KindId,
   ObjectDeletedId,
   ParentId,
   SchemaAstId,
@@ -24,6 +25,8 @@ import {
   StaticTypeSchemaSlot,
   TypeEntityId,
   TypeId,
+  invalidateKindMembers,
+  kindPrototype,
 } from '../types/index.ts';
 import { assertMutable, executeChange, queueNotification } from './change-context.ts';
 import { defineHiddenProperty } from './define-hidden-property.ts';
@@ -326,7 +329,8 @@ const compactMetadataToInstanceState = (target: ProxyTarget): void => {
   if (Array.isArray(target) || Object.getPrototypeOf(target) !== Object.prototype) {
     return;
   }
-  const state = Object.create(TypedObjectPrototype);
+  // A custom kind's members are accessors on a prototype between the state and the shared behaviour.
+  const state = Object.create(kindPrototype(Reflect.get(target, KindId), TypedObjectPrototype, getRawTarget));
   for (const symbol of Object.getOwnPropertySymbols(target)) {
     const descriptor = Object.getOwnPropertyDescriptor(target, symbol)!;
     Object.defineProperty(state, symbol, descriptor);
@@ -463,6 +467,8 @@ export class TypedReactiveHandler implements ReactiveHandler<ProxyTarget> {
         if (prop === 'jsonSchema') {
           Reflect.deleteProperty(target, StaticTypeSchemaSlot);
         }
+        // A custom kind's members are derived from the entity's data, so any write may change them.
+        invalidateKindMembers(echoRoot);
         // Queue notification instead of emitting immediately (batched).
         if (initialized) {
           queueNotification(echoRoot);

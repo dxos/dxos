@@ -15,7 +15,7 @@ import { type Primitive } from '@dxos/util';
 
 import type * as Annotation from '../../Annotation.ts';
 import { type Mutable } from '../common/proxy/index.ts';
-import { type AnyProperties, EntityKind, TypeId, getSchema } from '../common/types/index.ts';
+import { type AnyProperties, CustomKind, EntityKind, TypeId, getSchema } from '../common/types/index.ts';
 import { createAnnotationHelper } from './util.ts';
 
 const ANNOTATION_TYPE_ID: Annotation.TypeId = '~@dxos/echo/Annotation' as const;
@@ -115,7 +115,7 @@ export const TypeAnnotationId = '~@dxos/schema/annotation/Type';
  */
 export const TypeAnnotation = TypeMeta.mapFields(
   Struct.assign({
-    kind: Schema.Enum(EntityKind),
+    kind: Schema.Union([Schema.Enum(EntityKind), CustomKind]),
 
     /**
      * If this is a relation, the schema of the source object.
@@ -145,7 +145,8 @@ export const getTypeAnnotation = (schema: Schema.Top): TypeAnnotation | undefine
 /**
  * @returns {@link EntityKind} from a schema.
  */
-export const getEntityKind = (schema: Schema.Top): EntityKind | undefined => getTypeAnnotation(schema)?.kind;
+export const getEntityKind = (schema: Schema.Top): EntityKind | CustomKind | undefined =>
+  getTypeAnnotation(schema)?.kind;
 
 /**
  * @internal

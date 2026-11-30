@@ -34,6 +34,7 @@ import {
   SelfURIId,
   TypeId,
   type Version,
+  getKindSpec,
 } from '../common/types/index.ts';
 import { type ATTR_META, type EntityMeta } from '../common/types/meta.ts';
 import { type MetaId } from '../common/types/model-symbols.ts';
@@ -113,7 +114,10 @@ export function assertObjectModel(obj: unknown): asserts obj is InternalObjectPr
   invariant(EntityId.isValid(obj.id), 'Invalid object model: invalid id');
   invariant(obj[TypeId] === undefined || typeof obj[TypeId] === 'string', 'Invalid object model: invalid type');
   invariant(
-    obj[KindId] === EntityKind.Object || obj[KindId] === EntityKind.Relation || obj[KindId] === EntityKind.Type,
+    obj[KindId] === EntityKind.Object ||
+      obj[KindId] === EntityKind.Relation ||
+      obj[KindId] === EntityKind.Type ||
+      getKindSpec(obj[KindId]) !== undefined,
     'Invalid object model: invalid entity kind',
   );
 

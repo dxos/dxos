@@ -22,8 +22,8 @@ import { makeTypeJsonSchemaAnnotation } from '../Annotation/util.ts';
 import {
   ANY_OBJECT_TYPENAME,
   ANY_OBJECT_VERSION,
+  AnyEntityKindSchema,
   EntityKind,
-  EntityKindSchema,
   getStaticTypeSchema,
 } from '../common/types/index.ts';
 import {
@@ -652,7 +652,7 @@ const decodeTypeAnnotation = (schema: JsonSchemaType): TypeAnnotation | undefine
   if (schema.typename) {
     const annotation: Types.Mutable<TypeAnnotation> = {
       // TODO(dmaretskyi): Decoding default.
-      kind: schema.entityKind ? Schema.decodeSync(EntityKindSchema)(schema.entityKind) : EntityKind.Object,
+      kind: schema.entityKind ? Schema.decodeSync(AnyEntityKindSchema)(schema.entityKind) : EntityKind.Object,
       typename: schema.typename,
       version: schema.version ?? '0.1.0',
     };

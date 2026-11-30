@@ -57,6 +57,7 @@ import { type DevtoolsFormatter, devtoolsFormatter } from '@dxos/debug';
 import { Entity, Obj, Type } from '@dxos/echo';
 import { DATA_NAMESPACE, EncodedReference, PROPERTY_ID, isEncodedReference } from '@dxos/echo-protocol';
 import {
+  type AnyEntityKind,
   type AnyProperties,
   ATTR_DELETED,
   ATTR_META,
@@ -103,8 +104,10 @@ import {
   getProxyHandler,
   getProxyTarget,
   getTypeAnnotation,
+  invalidateKindMembers,
   isInstanceOf,
   isProxy,
+  kindPrototype,
   setRefResolver,
   toEffectSchema,
 } from '@dxos/echo/internal';
@@ -352,7 +355,7 @@ export const getRelationTarget = (target: ProxyTarget): any => {
  * Entity kind exposed via `[SchemaKindId]`. Persisted Type entities are always
  * branded `Type`; the kind they describe lives in `jsonSchema.entityKind`.
  */
-const getSchemaKind = (target: ProxyTarget, receiver: any): EntityKind | undefined => {
+const getSchemaKind = (target: ProxyTarget, receiver: any): AnyEntityKind | undefined => {
   const kind = target[symbolInternals].getKind();
   if (kind === EntityKind.Type) {
     const jsonSchemaEntityKind = (receiver as any).jsonSchema?.entityKind;
@@ -698,7 +701,7 @@ export class EchoRoot extends EchoRecord {
     return database ? EID.make({ spaceId: database.spaceId, entityId: core.id }) : EID.make({ entityId: core.id });
   }
 
-  get [Entity.KindId](): EntityKind {
+  get [Entity.KindId](): AnyEntityKind {
     return this[symbolInternals].getKind();
   }
 
@@ -765,7 +768,7 @@ export class EchoRoot extends EchoRecord {
     return this[symbolInternals].branch;
   }
 
-  get [SchemaKindId](): EntityKind | undefined {
+  get [SchemaKindId](): AnyEntityKind | undefined {
     return getSchemaKind(this, this);
   }
 
@@ -796,13 +799,15 @@ export const createInstanceState = (
   core: ObjectCore,
   namespace: string,
   path: Doc.KeyPath,
-  options?: { event?: Event<void> },
+  options?: { event?: Event<void>; kind?: string },
 ): ProxyTarget => {
   const prototype =
     path.length > 0
       ? EchoRecordPrototype
       : namespace === DATA_NAMESPACE
-        ? EchoRootPrototype
+        ? // A custom kind's members sit between the state and the shared root behaviour; `options.kind`
+          // covers an object whose kind is not on its core yet (it is being added).
+          kindPrototype(options?.kind ?? core.getKind(), EchoRootPrototype, kindMemberKey)
         : namespace === META_NAMESPACE
           ? EchoMetaRootPrototype
           : EchoRecordPrototype;
@@ -812,6 +817,23 @@ export const createInstanceState = (
   defineHiddenProperty(state, symbolPath, path);
   defineHiddenProperty(state, EventId, options?.event ?? new Event());
   return state;
+};
+
+/** The per-entity object a custom kind's cached members are keyed by: the core, which outlives handler swaps. */
+const kindMemberKey = (self: ProxyTarget): object => self[symbolInternals];
+
+/**
+ * Brings a root target's behaviour prototype in line with its core's kind and drops its cached kind
+ * members. Run on every core update: an entity a query backs by the index has no kind until its
+ * document loads, and a member is stale once the data it is derived from changes.
+ */
+export const syncKindState = (core: ObjectCore, target: ProxyTarget): void => {
+  invalidateKindMembers(core);
+  const state = Object.getPrototypeOf(target);
+  const prototype = kindPrototype(core.getKind(), EchoRootPrototype, kindMemberKey);
+  if (state != null && Object.getPrototypeOf(state) !== prototype) {
+    Object.setPrototypeOf(state, prototype);
+  }
 };
 
 /**
