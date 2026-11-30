@@ -76,7 +76,7 @@ type Feature
 type Provider
   desc: Builds one tag for a lifecycle, from the tags it requires.
   fields:
-    id: string                        # names the implementation [F-4.2]
+    id: string                        # the provided tag's key unless overridden [F-4.2]
     provides: Contract | Tag          # exactly one [F-4.3]
     lifecycle: Lifecycle
     requires: (Contract | Tag)[]
@@ -88,6 +88,73 @@ type Provider
 ## Sketch
 
 The names are a sketch, not final signatures.
+
+### A contract and its provider
+
+The summarizer of the base proposal, in this spec's shape. A consumer in any host yields
+`Summarizer` and gets the client; where the provider is in another host, the calls cross by RPC
+[F-2.4].
+
+```ts
+// The contract: a key, a version and a shape.
+export const Summarizer = Service.make('org.dxos.plugin.summarizer.service.summarizer', {
+  version: '0.1.0',
+  methods: {
+    summarize: { payload: Schema.Struct({ text: Schema.String }), success: Schema.String, stream: true },
+    cancel: { payload: Schema.Struct({ id: Schema.String }), success: Schema.Void },
+  },
+  properties: {
+    status: Schema.Literals(['idle', 'busy']),
+  },
+  events: {
+    completed: Schema.Struct({ id: Schema.String, tokens: Schema.Number }),
+  },
+});
+
+// The provider: builds the contract for one space, from another service and a host feature.
+export const SummarizerProvider = Service.provide(Summarizer, {
+  lifecycle: 'space',
+  requires: [AiService.AiService],
+  needs: [Host.aiGateway],
+  make: () =>
+    Layer.effect(
+      Summarizer,
+      Effect.gen(function* () {
+        const ai = yield* AiService.AiService;
+        return { summarize: /* Stream */, cancel: /* Effect */, status: /* Property */, completed: /* Stream */ };
+      }),
+    ),
+});
+
+// A consumer.
+const handler = Effect.gen(function* () {
+  const summarizer = yield* Summarizer;
+  yield* summarizer.summarize({ text }).pipe(Stream.runForEach(Console.log));
+});
+```
+
+### A rich service over a contract
+
+The database has an API that does not fit a shape: it holds a working set and uses RPC underneath.
+It is a plain tag, `Database`, and the provider that builds it requires a contract, `DataService`
+[F-4.7]. The two tags are in different hosts, and only the contract crosses between them.
+
+![Two tags: in the app host, DatabaseProvider provides Database and requires DataService; in the worker host, a provider provides DataService.](./docs/diagrams/services-tags.dx.svg)
+
+```diagram
+diagram flow=right
+group app "App host" {
+  node Database "Database"
+  node DatabaseProvider "DatabaseProvider"
+}
+group worker "Worker host" {
+  node DataService "DataService"
+  node DataServiceProvider "DataServiceProvider"
+}
+edge DatabaseProvider implements Database "provides"
+edge DatabaseProvider depends-on DataService "requires"
+edge DataServiceProvider implements DataService "provides"
+```
 
 ```ts
 // A contract: made by Service.make, so it can cross a host boundary.
@@ -105,7 +172,6 @@ export class Database extends Context.Service<Database, DatabaseApi>()('@dxos/ec
 
 // Worker: implements the contract from the echo host.
 export const DataServiceProvider = Service.provide(DataService, {
-  id: 'org.dxos.client-services.provider.data',
   lifecycle: 'application',
   requires: [EchoHostService],
   make: () => Layer.effect(DataService, /* subscribe, update, execQuery over echoHost */),
@@ -113,7 +179,6 @@ export const DataServiceProvider = Service.provide(DataService, {
 
 // Client side: builds the rich service from the contract.
 export const DatabaseProvider = Service.provide(Database, {
-  id: 'org.dxos.echo.provider.database',
   lifecycle: 'space',
   requires: [DataService],
   make: ({ space }) =>
@@ -127,9 +192,10 @@ export const DatabaseProvider = Service.provide(Database, {
     ),
 });
 
-// Test: the rich service with no contract behind it.
+// Test: the rich service with no contract behind it. A second implementation of the tag, so it
+// names itself; the others take their id from the tag.
 export const InMemoryDatabaseProvider = Service.provide(Database, {
-  id: 'org.dxos.echo.provider.database-memory',
+  id: '@dxos/echo/Database/memory',
   lifecycle: 'space',
   requires: [],
   make: () => Layer.sync(Database, () => /* a Map */),
@@ -232,7 +298,9 @@ feat F-4: Provider
 
   req F-4.2:
     when: a provider is declared
-    then: it has an id, and one tag may have several providers, which are different implementations
+    then: it has an id, inferred from the tag it provides unless the declaration overrides it; one tag
+          may have several providers, which are different implementations; the id is not part of
+          the provider's type
 
   req F-4.3:
     when: a provider is declared
@@ -754,4 +822,20 @@ question Q-9: Do client hosts support the `call` lifecycle?
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-1.2]
+```
+
+```mdl
+decision D-37: A provider's id is inferred from the tag it provides. It can be overridden, and it is not part of the provider's type.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [Provider, F-4.2]
+```
+
+```mdl
+decision D-38: The inferred id is the tag's key. Fills in [D-37].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.2]
+  why: A contract and a plain Effect tag both already carry a unique key string.
 ```
