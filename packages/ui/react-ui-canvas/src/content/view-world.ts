@@ -81,14 +81,16 @@ const MAX_INSTANCE_DEPTH = 8;
 /**
  * The view with each group instance's parts placed in it, in scene coordinates, under the instance's id: the parts
  * name the instance as their parent, so picking the instance picks them. The instances stay, for the links that end on
- * them and the selection that walks up through them, and are returned so they are not drawn themselves.
+ * them and the selection that walks up through them, and are returned so they are not drawn themselves. Each part link
+ * is returned with its instance, so a link that ends on no node is still drawn with the instance it belongs to.
  */
 const expandInstances = (
   view: RenderList2D,
   lists: Readonly<Record<string, RenderList2D>>,
   registry: NodeRegistry,
-): { view: RenderList2D; expanded: ReadonlySet<string> } => {
+): { view: RenderList2D; expanded: ReadonlySet<string>; owners: ReadonlyMap<string, string> } => {
   const expanded = new Set<string>();
+  const owners = new Map<string, string>();
   let current = view;
   for (let depth = 0; depth < MAX_INSTANCE_DEPTH; depth++) {
     const nodes: Record<string, Node> = { ...current.nodes };
@@ -110,6 +112,7 @@ const expandInstances = (
         nodes[rename(part.id)] = { ...part, id: rename(part.id), parent };
       }
       for (const link of Object.values(parts.links)) {
+        owners.set(rename(link.id), instance.id);
         links[rename(link.id)] = {
           ...link,
           id: rename(link.id),
@@ -123,7 +126,7 @@ const expandInstances = (
     }
     current = { ...current, nodes, links };
   }
-  return { view: current, expanded };
+  return { view: current, expanded, owners };
 };
 
 /** The view's nodes drawn under `only`: each one named, or inside one named (a hull's or a group's parts). */
@@ -188,14 +191,15 @@ export const viewWorld = (
   source: RenderList2D,
   { registry = defaultNodeRegistry, lattice, grid, lists, dsl, only }: ViewWorldOptions = {},
 ): Diagram.WorldObject[] => {
-  const { view, expanded } = lists
+  const { view, expanded, owners } = lists
     ? expandInstances(visibleView(source), lists, registry)
-    : { view: visibleView(source), expanded: new Set<string>() };
+    : { view: visibleView(source), expanded: new Set<string>(), owners: new Map<string, string>() };
   const picked = only && only.length > 0 ? pickedNodes(view, new Set(only)) : undefined;
   const drawsNode = (id: string | undefined) => id !== undefined && (!picked || picked.has(id));
   const drawsLink = (link: Link) =>
     !picked ||
     only?.includes(link.id) ||
+    drawsNode(owners.get(link.id)) ||
     (drawsNode(endpointNode(link.source)) && drawsNode(endpointNode(link.target)));
   const links = viewLinkGeometry(view, registry, sortByZ(Object.values(view.links)), lattice, grid)
     .filter(({ link }) => drawsLink(link))

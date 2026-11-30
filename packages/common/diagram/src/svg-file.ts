@@ -228,6 +228,19 @@ export const resolveScene = (
         points.push(...element.points.map((point) => ({ x: x + point.x * scale, y: y + point.y * scale })));
       } else if (element.kind === 'arrow') {
         points.push(...(Diagnostics.arrowPoints(object, element, registry) ?? []));
+      } else if (element.kind === 'circle') {
+        const radius = element.r * scale;
+        const mid = { x: x + element.cx * scale, y: y + element.cy * scale };
+        points.push({ x: mid.x - radius, y: mid.y - radius }, { x: mid.x + radius, y: mid.y + radius });
+      } else if (element.kind === 'text') {
+        // Text is measured by its character count, as `elementMarkup` wraps it, since nothing here lays fonts out.
+        const weight = element.weight ?? 's';
+        const charWidth = FONT_SIZE(weight) * CHAR_EM;
+        const maxChars = element.w ? Math.max(4, Math.floor((element.w * scale) / charWidth)) : Infinity;
+        const lines = wrapLines(element.text, maxChars);
+        const anchor = { x: x + element.x * scale, y: y + element.y * scale };
+        const width = Math.max(...lines.map((line) => line.length)) * charWidth;
+        points.push(anchor, { x: anchor.x + width, y: anchor.y + lines.length * LINE_H(weight) });
       }
     }
   }

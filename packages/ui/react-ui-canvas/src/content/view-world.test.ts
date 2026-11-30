@@ -76,4 +76,23 @@ describe('viewWorld', () => {
     expect(world()).toEqual([linkKey('group/pq'), nodeKey('c'), nodeKey('group/p'), nodeKey('group/q')].sort());
     expect(world(['group'])).toEqual([linkKey('group/pq'), nodeKey('group/p'), nodeKey('group/q')].sort());
   });
+
+  test('picking a group keeps a part link that ends on no node', ({ expect }) => {
+    const free = createLink({
+      path: 'line',
+      id: 'free',
+      z: 'bfree',
+      source: { point: { x: 0, y: 50 } },
+      target: { point: { x: 200, y: 50 } },
+    });
+    const composite: RenderList2D = { id: 'composite', nodes: { p: rect('p', 0) }, links: { free } };
+    const group = {
+      ...createNode({ kind: 'instance', id: 'group', z: 'a0', center: { x: 1000, y: 0 }, scene: 'composite' }),
+      size: { width: 400, height: 100 },
+    };
+    const scene: RenderList2D = { id: 'root', nodes: { group, c: rect('c', -600) }, links: {} };
+    const ids = viewWorld(scene, { lists: { composite }, only: ['group'] }).map(({ id }) => id);
+    expect(ids).toContain(linkKey('group/free'));
+    expect(ids).not.toContain(nodeKey('c'));
+  });
 });
