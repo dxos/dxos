@@ -209,7 +209,7 @@ export type WorkerCode = {
 /**
  * The modules a Dynamic Worker loads for a plugin bundle: its files with every bare import rewritten through its
  * `vendor/` import map, and a main module that builds the plugin from its manifest, starts the vendored `PluginHost`
- * and exports its `describe` and `invoke` as a `PluginProtocol.Entrypoint`. A plugin runs alone on EDGE: another
+ * and exports its `describe`, `invoke` and `callService` as a `PluginProtocol.Entrypoint`. A plugin runs alone on EDGE: another
  * plugin's package it imports is vendored like any other.
  */
 export const workerCode = async (files: Files): Promise<WorkerCode> => {
@@ -244,6 +244,8 @@ export const workerCode = async (files: Files): Promise<WorkerCode> => {
     '    }',
     '  }',
     '  async invoke(request, scope) { return (await getHost()).invoke(request, this.env, scope); }',
+    // EDGE calls it only for a bundle whose catalog lists services, which a host that has the verb wrote.
+    '  async callService(request, scope) { return (await getHost()).callService(request, this.env, scope); }',
     // Starting the host does not activate the plugin: that happens on the first describe or invoke.
     '  async protocolVersion() {',
     '    await getHost();',

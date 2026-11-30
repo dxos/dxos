@@ -95,10 +95,13 @@ const config: Plugin.PluginConfig = Plugin.config({
       activatesOn: ActivationEvents.Idle,
       provides: [ClaudeCapabilities.Settings],
     }),
-    AppCapability.layerSpec(() => import('./src/capabilities/shell-service.ts', { with: { type: 'module-url' } }), {
-      name: 'ShellService',
-      environments: ['node'],
-    }),
+    AppCapability.serviceProvider(
+      () => import('./src/capabilities/shell-service.ts', { with: { type: 'module-url' } }),
+      {
+        name: 'ShellService',
+        environments: ['node'],
+      },
+    ),
     AppCapability.skillDefinition(
       () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
     ),

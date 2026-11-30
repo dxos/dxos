@@ -23,9 +23,9 @@ import {
   UnifiedProcessManager,
   Verifier,
 } from '@dxos/compute-runtime';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
+import * as Service from '@dxos/compute/Service';
 import * as ServiceResolver from '@dxos/compute/ServiceResolver';
 import * as Trace from '@dxos/compute/Trace';
 import { Database } from '@dxos/echo';
@@ -46,9 +46,9 @@ import { layerIdb } from './idb-key-value-store.ts';
 // Hosts the {@link ProcessManager} runtime for the plugin system.
 //
 // Workflow:
-// 1. Requires {@link Capabilities.LayerSpec} and {@link Capabilities.OperationHandler}
+// 1. Requires {@link Capabilities.ServiceProvider} and {@link Capabilities.OperationHandler}
 //    contributions from dependency-mode modules.
-// 2. Collects all contributed {@link LayerSpec.LayerSpec}s and builds a
+// 2. Collects all contributed {@link Service.AnyProvider}s and builds a
 //    {@link LayerStack} whose {@link ServiceResolver} drives process-scoped
 //    service resolution; specs contributed later are added to the live stack.
 // 3. Wires a reactive {@link OperationHandlerSet} that tracks
@@ -99,19 +99,16 @@ export const makeDynamicTraceSink = (
  * The application's one {@link Process.ManagerService}, as built by the stack. Every built-in and plugin
  * consumer sees the same manager, so a host's remote manager (e.g. EDGE) reaches the app's invoker too.
  */
-const ProcessManagerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [
-      ProcessManager.ProcessManagerService,
-      RemoteProcessManager.Service,
-      RemoteTraceMonitor.Service,
-      Registry.AtomRegistry,
-    ],
-    provides: [Process.ManagerService],
-  },
-  () => UnifiedProcessManager.layer,
-);
+const ProcessManagerSpec = Service.provide(Process.ManagerService, {
+  lifecycle: 'application',
+  requires: [
+    ProcessManager.ProcessManagerService,
+    RemoteProcessManager.Service,
+    RemoteTraceMonitor.Service,
+    Registry.AtomRegistry,
+  ],
+  make: () => UnifiedProcessManager.layer,
+});
 
 /**
  * A {@link Process.Manager} that is the stack's {@link Process.ManagerService}, resolved on first use: building it
@@ -159,13 +156,13 @@ export default Capability.makeModule(
     const pluginManager = yield* Plugin.Service;
     const atomRegistry = yield* Capabilities.AtomRegistry;
 
-    const layerSpecContributions = yield* Capabilities.LayerSpec;
+    const providerContributions = yield* Capabilities.ServiceProvider;
     const traceSinkContributions = yield* Capabilities.TraceSink;
     const operationHandlerContributions = yield* Capabilities.OperationHandler;
     const remoteTraceMonitorContributions = yield* Capabilities.RemoteTraceMonitor;
     // Startup soft-ordering makes same-pass providers visible here; specs contributed later (a
     // plugin enabled after boot) join the live stack through the subscription below.
-    const layerSpecs = layerSpecContributions.get();
+    const providers = providerContributions.get();
     // Optional swarm-backed remote trace source (DX-1125); first contribution wins, else empty.
     const remoteTraceMonitors = remoteTraceMonitorContributions.get();
 
@@ -175,39 +172,31 @@ export default Capability.makeModule(
     // that owns the manager depends transitively on `ServiceResolver` (which is
     // built from the `LayerStack` below), so we cannot materialise it before
     // the stack exists. Instead we publish the manager into this holder as
-    // soon as the runtime is built, and the ambient layer reads it lazily via
+    // soon as the runtime is built, and its provider reads it lazily via
     // `Layer.effect` — slice init only runs once a process actually triggers
     // service resolution, by which point the holder is populated.
     let processManagerHolder: ProcessManager.Manager | undefined;
 
-    // Expose the foundational app-framework services through the LayerStack so
-    // that operations declaring `services: [Capability.Service]` (and friends)
-    // can resolve them via the ServiceResolver. Without this, only consumers
-    // sitting on the same ManagedRuntime layer graph can see them — process
-    // executions go through ServiceResolver.resolveAll and would fail.
-    const ambientLayerSpec = LayerSpec.make(
-      {
-        affinity: 'application',
-        requires: [],
-        provides: [Capability.Service, Plugin.Service, Registry.AtomRegistry, ProcessManager.ProcessManagerService],
-      },
-      () =>
-        Layer.mergeAll(
-          Layer.succeed(Capability.Service, capabilityManager),
-          Layer.succeed(Plugin.Service, pluginManager),
-          Layer.succeed(Registry.AtomRegistry, atomRegistry),
-          Layer.effect(
-            ProcessManager.ProcessManagerService,
-            Effect.sync(() => {
-              invariant(
-                processManagerHolder,
-                'ProcessManagerService accessed before the process-manager runtime was initialised',
-              );
-              return processManagerHolder;
-            }),
-          ),
-        ),
+    // Operations declaring `services: [Capability.Service]` (and friends) resolve them through the
+    // ServiceResolver, which sees only the stack, so the framework's own services are ambient in it.
+    const ambient = Context.make(Capability.Service, capabilityManager).pipe(
+      Context.add(Plugin.Service, pluginManager),
+      Context.add(Registry.AtomRegistry, atomRegistry),
     );
+    const processManagerProvider = Service.provide(ProcessManager.ProcessManagerService, {
+      lifecycle: 'application',
+      make: () =>
+        Layer.effect(
+          ProcessManager.ProcessManagerService,
+          Effect.sync(() => {
+            invariant(
+              processManagerHolder,
+              'ProcessManagerService accessed before the process-manager runtime was initialised',
+            );
+            return processManagerHolder;
+          }),
+        ),
+    });
 
     // Fallbacks for a host with no remote runtime; a plugin spec providing any of these tags (e.g. EDGE's) wins.
     const fallbacks = Effect.runSync(
@@ -235,33 +224,33 @@ export default Capability.makeModule(
     );
 
     const layerStack = new LayerStack.LayerStack({
-      layers: [ambientLayerSpec, ProcessManagerSpec, ...layerSpecs],
-      services: fallbacks,
+      layers: [processManagerProvider, ProcessManagerSpec, ...providers],
+      services: Context.merge(fallbacks, ambient),
     });
     const serviceResolver = layerStack.getServiceResolver();
 
     // The stack extends built slices in place, so admitting a late spec costs no live service.
-    const rejectedLayerSpecs = new WeakSet<LayerSpec.LayerSpec>();
-    const admitLayerSpecs = (specs: readonly LayerSpec.LayerSpec[]) => {
-      const candidates = specs.filter((spec) => !rejectedLayerSpecs.has(spec));
+    const rejectedProviders = new WeakSet<Service.AnyProvider>();
+    const admitProviders = (added: readonly Service.AnyProvider[]) => {
+      const candidates = added.filter((provider) => !rejectedProviders.has(provider));
       try {
         layerStack.addLayers(candidates);
       } catch {
         // Admitted one at a time so a single bad spec does not keep the others out.
-        for (const spec of candidates) {
+        for (const provider of candidates) {
           try {
-            layerStack.addLayers([spec]);
+            layerStack.addLayers([provider]);
           } catch (err) {
-            rejectedLayerSpecs.add(spec);
-            log.error('LayerSpec rejected', { provides: spec.provides.map((tag) => tag.key), err });
+            rejectedProviders.add(provider);
+            log.error('service provider rejected', { id: provider.id, provides: provider.tag.key, err });
           }
         }
       }
     };
-    const cancelLayerSpecWatch = atomRegistry.subscribe(layerSpecContributions.atom, admitLayerSpecs);
-    yield* Effect.addFinalizer(() => Effect.sync(cancelLayerSpecWatch));
+    const cancelProviderWatch = atomRegistry.subscribe(providerContributions.atom, admitProviders);
+    yield* Effect.addFinalizer(() => Effect.sync(cancelProviderWatch));
     // Covers a contribution landing between the snapshot above and the subscription.
-    admitLayerSpecs(layerSpecContributions.get());
+    admitProviders(providerContributions.get());
 
     // Handler sets register eagerly at startup (keyed sets defer only handler BODIES), so the
     // reactive view over contributions is complete at boot — no demand pull on a miss.
@@ -271,7 +260,7 @@ export default Capability.makeModule(
 
     // Base services required by ProcessManager and the operation invoker.
     // Sensible defaults are provided here; plugins that want alternative
-    // implementations (e.g. persistent KV store) can contribute their own LayerSpec entries
+    // implementations (e.g. persistent KV store) can contribute their own providers
     // against the ServiceResolver.
     const baseLayer = Layer.mergeAll(
       Layer.succeed(Capability.Service, capabilityManager),
