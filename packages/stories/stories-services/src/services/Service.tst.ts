@@ -12,10 +12,10 @@ import * as Schema from 'effect/Schema';
 import { describe, expect, it } from 'tstyche';
 
 import * as Operation from '@dxos/compute/Operation';
+import * as Service from '@dxos/compute/Service';
 import { DXN } from '@dxos/keys';
 
 import { Preferences, Settings, Summarizer } from '../contracts/index.ts';
-import * as Service from './Service.ts';
 import type * as ServiceHost from './ServiceHost.ts';
 
 type SettingsRequirement = Service.Requirement<'org.dxos.stories.services.settings'>;

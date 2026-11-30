@@ -7,7 +7,7 @@
 import * as Context from 'effect/Context';
 import * as Schema from 'effect/Schema';
 
-import { Service } from '../services/index.ts';
+import * as Service from '@dxos/compute/Service';
 
 export const Setting = Schema.Struct({ key: Schema.String, value: Schema.String });
 export type Setting = Schema.Schema.Type<typeof Setting>;

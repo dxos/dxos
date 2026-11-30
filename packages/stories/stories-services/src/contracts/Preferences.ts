@@ -7,7 +7,7 @@
 import * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
 
-import { type Service } from '../services/index.ts';
+import type * as Service from '@dxos/compute/Service';
 
 /** A rich service: an API that keeps state of its own in the consumer's host. */
 export type Api = {

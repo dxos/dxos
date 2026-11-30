@@ -21,6 +21,7 @@ import * as ComputeLayerSpec from '@dxos/compute/LayerSpec';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
+import type * as Service from '@dxos/compute/Service';
 import * as ComputeServiceResolver from '@dxos/compute/ServiceResolver';
 import * as Trace from '@dxos/compute/Trace';
 import { OperationInvoker as OperationInvoker$ } from '@dxos/operation';
@@ -127,6 +128,16 @@ export const Layer = Capability$.make<Layer$.Layer<any, any, never>>()('org.dxos
  * @category Capability
  */
 export const LayerSpec = Capability$.make<ComputeLayerSpec.LayerSpec>()('org.dxos.app-framework.capability.layerSpec');
+
+/**
+ * A provider of a service: a contract, which the host serves to other hosts, or a plain Effect tag,
+ * which stays in the host. A host builds each provider for its lifecycle, from the tags it requires.
+ *
+ * @category Capability
+ */
+export const ServiceProvider = Capability$.make<Service.AnyProvider>()(
+  'org.dxos.app-framework.capability.serviceProvider',
+);
 
 /**
  * Context passed to {@link TraceSinkFactory} implementations when the

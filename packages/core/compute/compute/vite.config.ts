@@ -21,6 +21,7 @@ export default defineConfig({
     'OperationRegistry': 'src/OperationRegistry.ts',
     'Process': 'src/Process.ts',
     'Runnable': 'src/Runnable.ts',
+    'Service': 'src/Service.ts',
     'ServiceResolver': 'src/ServiceResolver.ts',
     'ShellService': 'src/ShellService.ts',
     'SqlService': 'src/SqlService.ts',

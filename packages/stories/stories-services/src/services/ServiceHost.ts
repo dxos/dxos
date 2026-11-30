@@ -14,9 +14,10 @@ import * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
-import * as Capability from '@dxos/app-framework/Capability';
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import type * as Plugin from '@dxos/app-framework/Plugin';
 import * as PluginManager from '@dxos/app-framework/PluginManager';
+import * as Service from '@dxos/compute/Service';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { BaseError } from '@dxos/errors';
 import { log } from '@dxos/log';
@@ -24,14 +25,7 @@ import { RpcRouter } from '@dxos/rpc';
 
 import * as HostControl from './HostControl.ts';
 import * as Link from './Link.ts';
-import * as Service from './Service.ts';
 import * as State from './State.ts';
-
-/**
- * How a plugin contributes a provider: one multi capability, so providers ride the module system
- * with no loader of their own.
- */
-export const Provider = Capability.make<Service.AnyProvider>()('org.dxos.stories.services.capability.provider');
 
 /** A host could not load a plugin; `context` names the host and the reference. */
 export class PluginLoadError extends BaseError.extend('PluginLoadError', 'Failed to load the plugin.') {}
@@ -179,7 +173,7 @@ export class ServiceHost {
       plugins: [],
       enabled: [],
     });
-    const providers = this.#manager.capabilities.atomByModule(Provider);
+    const providers = this.#manager.capabilities.atomByModule(Capabilities.ServiceProvider);
     const cancel = this.#manager.registry.subscribe(providers, (byModule) => this.#syncProviders(byModule), {
       immediate: true,
     });

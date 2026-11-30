@@ -8,12 +8,14 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
+import * as Service from '@dxos/compute/Service';
 import { DXN } from '@dxos/keys';
 
 import { Settings } from '../contracts/index.ts';
-import { Service, ServiceHost, State } from '../services/index.ts';
+import { State } from '../services/index.ts';
 
 const STORAGE_KEY = 'org.dxos.stories.services.settings';
 
@@ -79,9 +81,9 @@ const provider = Service.provide(Settings.Contract, {
 const SettingsPlugin = Plugin.define(meta).pipe(
   Plugin.addModule({
     id: 'provider',
-    provides: [ServiceHost.Provider],
+    provides: [Capabilities.ServiceProvider],
     activatesOn: ActivationEvents.Startup,
-    activate: () => Effect.succeed([Capability.contribute(ServiceHost.Provider, provider)]),
+    activate: () => Effect.succeed([Capability.contribute(Capabilities.ServiceProvider, provider)]),
   }),
   Plugin.make,
 );

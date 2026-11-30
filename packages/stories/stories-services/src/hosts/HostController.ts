@@ -4,10 +4,11 @@
 
 // @import-as-namespace
 
+import * as Service from '@dxos/compute/Service';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { Settings } from '../contracts/index.ts';
-import { type HostControl, Service, ServiceHost } from '../services/index.ts';
+import { type HostControl, ServiceHost } from '../services/index.ts';
 import { type Init, importPlugin, isReady, marker } from './child-host.ts';
 
 export const APP_HOST = 'app';

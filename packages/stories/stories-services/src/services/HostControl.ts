@@ -6,7 +6,7 @@
 
 import * as Schema from 'effect/Schema';
 
-import * as Service from './Service.ts';
+import * as Service from '@dxos/compute/Service';
 
 /** Where a host runs, which decides how far it is from a consumer and what it can be trusted with. */
 export const Kind = Schema.Literals(['app', 'worker', 'frame', 'edge']);

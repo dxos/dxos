@@ -14,13 +14,15 @@ import React, {
   useSyncExternalStore,
 } from 'react';
 
+import type * as Service from '@dxos/compute/Service';
+
 import { Settings, Summarizer } from '../contracts/index.ts';
 import * as HostController from '../hosts/HostController.ts';
 import preferencesMemoryPluginUrl from '../plugins/preferences-memory-plugin.ts?module-url';
 import preferencesPluginUrl from '../plugins/preferences-plugin.ts?module-url';
 import settingsPluginUrl from '../plugins/settings-plugin.ts?module-url';
 import summarizerPluginUrl from '../plugins/summarizer-plugin.ts?module-url';
-import { type HostControl, type Service, type ServiceHost } from '../services/index.ts';
+import { type HostControl, type ServiceHost } from '../services/index.ts';
 
 /** Module paths of the story's provider plugins; the same path installs a plugin into any host. */
 export const PLUGIN_URLS = {

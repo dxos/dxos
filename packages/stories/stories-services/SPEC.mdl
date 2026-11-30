@@ -424,10 +424,40 @@ feat F-7: Base
     then: the design allows it, possibly through workers or iframes
 ```
 
+```mdl
+feat F-8: Between plugins on EDGE
+
+  req F-8.1:
+    when: a plugin on EDGE provides a contract with the `call` lifecycle
+    then: its host derives one operation from the contract, keyed `<contract key>.call`, and lists it in the
+          bundle's catalog, so EDGE's registry and router find the bundle as they find one for any operation
+
+  req F-8.2:
+    when: a handler in another plugin on EDGE yields that contract
+    then: each call of a member invokes that operation through EDGE's router, and the provider's host builds
+          the provider, runs the member and disposes the provider [F-1.4]
+
+  req F-8.3:
+    when: a handler yields a contract its own plugin provides
+    then: the call runs in the same isolate, with no call through the router
+
+  req F-8.4:
+    when: a member is called between plugins on EDGE
+    then: a method's payload and result cross as the JSON text of their schemas, a streaming method's items
+          cross as one array, and a property is read once; a property is not watched and an event does not cross
+
+  req F-8.5:
+    when: a plugin on EDGE provides a contract with another lifecycle, or provides a plain tag
+    then: no operation is derived for it, and no other plugin reaches it
+```
+
+`Service` is a module of `@dxos/compute`, so a plugin's bundle and EDGE use the same definitions as
+the client. Plugins contribute providers through the `ServiceProvider` capability of app-framework.
+
 ## Spike
 
 The package builds this model in its own host and shows it in one story. It is a spike: nothing
-imports it.
+imports it. [F-8] is built for real in the Cloudflare plugin host, outside this package.
 
 What it builds:
 
@@ -913,4 +943,40 @@ decision D-41: A host supplies each feature as a plain tag, and a provider that 
   affects: [F-6.1, F-6.2, F-3.2]
   supersedes: D-35
   why: It is the rule a plain tag already has, so a feature needs none of its own.
+```
+
+```mdl
+decision D-42: The service definitions are in `@dxos/compute`, so that EDGE can use them.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-8.1]
+```
+
+```mdl
+decision D-43: On EDGE, one plugin calls a contract of another plugin through an operation the provider's host derives from the contract, keyed `<contract key>.call`. Fills in [D-6].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.1, F-8.2, F-8.3]
+  why: A plugin runs alone in its isolate, and an operation is the one thing EDGE already routes from one bundle to another: its registry indexes operation keys and its router loads the bundle. Nothing in EDGE's protocol, registry or router has to change.
+  rejected:
+    - A new method on the bundle's entrypoint, with a contract index in the registry: the right end state, but it needs a protocol version, a registry migration and a router path before one call can be made.
+```
+
+```mdl
+decision D-44: Between plugins on EDGE a streaming method returns its items as one array, a property is read once, and an event does not cross. Fills in [D-43].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.4]
+  why: A provider with the `call` lifecycle is disposed when its invocation returns, and the invocation returns one value.
+```
+
+```mdl
+decision D-45: Only a provider with the `call` lifecycle is served to other plugins on EDGE. Fills in [D-10].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.5]
+  why: EDGE has no application lifecycle, and what the space and process lifecycles mean there is not decided ([Q-5]).
 ```

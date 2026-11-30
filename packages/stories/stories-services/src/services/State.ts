@@ -9,7 +9,7 @@ import * as Effect from 'effect/Effect';
 import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
 
-import type * as Service from './Service.ts';
+import type * as Service from '@dxos/compute/Service';
 
 /** A provider's reactive value: the `Property` its contract exposes, and the setter the provider keeps. */
 export interface Cell<A> {

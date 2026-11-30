@@ -5,10 +5,11 @@
 import * as Effect from 'effect/Effect';
 
 import type * as Plugin from '@dxos/app-framework/Plugin';
+import * as Service from '@dxos/compute/Service';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { Settings, Summarizer } from '../contracts/index.ts';
-import { type HostControl, Service, ServiceHost } from '../services/index.ts';
+import { type HostControl, ServiceHost } from '../services/index.ts';
 import { fakeGateway } from './gateway.ts';
 
 /** What the app sends a worker or frame to start a host in it. */

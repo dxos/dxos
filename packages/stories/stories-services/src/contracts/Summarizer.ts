@@ -8,7 +8,7 @@ import * as Context from 'effect/Context';
 import * as Schema from 'effect/Schema';
 import type * as Stream from 'effect/Stream';
 
-import { Service } from '../services/index.ts';
+import * as Service from '@dxos/compute/Service';
 
 /**
  * Summarizes text through an AI gateway, so only a host that has one can provide this. It has

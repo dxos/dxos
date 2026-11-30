@@ -22,18 +22,21 @@ export class CallError extends BaseError.extend('ServiceCallError', 'The service
 
 export type Failure = NotAvailableError | CallError;
 
+/** A schema a contract carries: its values cross a wire, so it encodes and decodes with no services. */
+export type Wire = Schema.Codec<unknown, unknown>;
+
 /** One method of a contract: a payload schema, a result schema, and whether the result is a stream. */
 export type MethodSpec = {
-  readonly payload: Schema.Top;
-  readonly success: Schema.Top;
+  readonly payload: Wire;
+  readonly success: Wire;
   readonly stream?: boolean;
 };
 
 /** What a contract declares: methods, reactive properties and events, each with a schema. */
 export type Shape = {
   readonly methods: Readonly<Record<string, MethodSpec>>;
-  readonly properties: Readonly<Record<string, Schema.Top>>;
-  readonly events: Readonly<Record<string, Schema.Top>>;
+  readonly properties: Readonly<Record<string, Wire>>;
+  readonly events: Readonly<Record<string, Wire>>;
 };
 
 type TypeOf<S> = S extends Schema.Top ? Schema.Schema.Type<S> : never;

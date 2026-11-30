@@ -6,12 +6,13 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
+import * as Service from '@dxos/compute/Service';
 import { DXN } from '@dxos/keys';
 
 import { Summarizer } from '../contracts/index.ts';
-import { Service, ServiceHost } from '../services/index.ts';
 
 const meta = Plugin.makeMeta({ key: DXN.make('org.dxos.stories.services.plugin.summarizer'), name: 'Summarizer' });
 
@@ -36,9 +37,9 @@ const provider = Service.provide(Summarizer.Contract, {
 const SummarizerPlugin = Plugin.define(meta).pipe(
   Plugin.addModule({
     id: 'provider',
-    provides: [ServiceHost.Provider],
+    provides: [Capabilities.ServiceProvider],
     activatesOn: ActivationEvents.Startup,
-    activate: () => Effect.succeed([Capability.contribute(ServiceHost.Provider, provider)]),
+    activate: () => Effect.succeed([Capability.contribute(Capabilities.ServiceProvider, provider)]),
   }),
   Plugin.make,
 );

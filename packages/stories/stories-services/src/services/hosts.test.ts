@@ -10,9 +10,11 @@ import * as Stream from 'effect/Stream';
 import { afterEach, assert, describe, test } from 'vitest';
 
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as Operation from '@dxos/compute/Operation';
+import * as Service from '@dxos/compute/Service';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
 
@@ -22,7 +24,7 @@ import PreferencesMemoryPlugin, { PROVIDER_ID as MEMORY_PROVIDER } from '../plug
 import PreferencesPlugin from '../plugins/preferences-plugin.ts';
 import SettingsPlugin, { MAX_SETTINGS, MAX_VALUE_LENGTH } from '../plugins/settings-plugin.ts';
 import SummarizerPlugin from '../plugins/summarizer-plugin.ts';
-import { type HostControl, Service, ServiceHost, State } from './index.ts';
+import { type HostControl, ServiceHost, State } from './index.ts';
 
 /** A plugin whose provider fails as it starts, as the settings provider would on unreadable storage. */
 const BrokenPlugin = Plugin.define(
@@ -30,12 +32,12 @@ const BrokenPlugin = Plugin.define(
 ).pipe(
   Plugin.addModule({
     id: 'provider',
-    provides: [ServiceHost.Provider],
+    provides: [Capabilities.ServiceProvider],
     activatesOn: ActivationEvents.Startup,
     activate: () =>
       Effect.succeed([
         Capability.contribute(
-          ServiceHost.Provider,
+          Capabilities.ServiceProvider,
           Service.provide(Settings.Contract, {
             lifecycle: 'application',
             requires: [Settings.Storage],
@@ -52,12 +54,12 @@ const faultySettingsPlugin = (key: string, changes: Settings.Client['values']['c
   Plugin.define(Plugin.makeMeta({ key: DXN.make(key), name: 'FaultySettings' })).pipe(
     Plugin.addModule({
       id: 'provider',
-      provides: [ServiceHost.Provider],
+      provides: [Capabilities.ServiceProvider],
       activatesOn: ActivationEvents.Startup,
       activate: () =>
         Effect.succeed([
           Capability.contribute(
-            ServiceHost.Provider,
+            Capabilities.ServiceProvider,
             Service.provide(Settings.Contract, {
               lifecycle: 'application',
               make: () =>
@@ -111,12 +113,12 @@ const OtherSettingsPlugin = Plugin.define(
 ).pipe(
   Plugin.addModule({
     id: 'provider',
-    provides: [ServiceHost.Provider],
+    provides: [Capabilities.ServiceProvider],
     activatesOn: ActivationEvents.Startup,
     activate: () =>
       Effect.succeed([
         Capability.contribute(
-          ServiceHost.Provider,
+          Capabilities.ServiceProvider,
           Service.provide(Settings.Contract, {
             id: OTHER_PROVIDER,
             lifecycle: 'application',
@@ -146,12 +148,12 @@ const lifecyclePlugin = (lifecycle: Service.Lifecycle) =>
   ).pipe(
     Plugin.addModule({
       id: 'provider',
-      provides: [ServiceHost.Provider],
+      provides: [Capabilities.ServiceProvider],
       activatesOn: ActivationEvents.Startup,
       activate: () =>
         Effect.succeed([
           Capability.contribute(
-            ServiceHost.Provider,
+            Capabilities.ServiceProvider,
             Service.provide(Echo, {
               lifecycle,
               make: () => Layer.succeed(Echo, { echo: ({ text }) => Effect.succeed(text) }),
@@ -178,12 +180,12 @@ const CallEchoPlugin = Plugin.define(
 ).pipe(
   Plugin.addModule({
     id: 'provider',
-    provides: [ServiceHost.Provider],
+    provides: [Capabilities.ServiceProvider],
     activatesOn: ActivationEvents.Startup,
     activate: () =>
       Effect.succeed([
         Capability.contribute(
-          ServiceHost.Provider,
+          Capabilities.ServiceProvider,
           Service.provide(Echo, {
             lifecycle: 'call',
             make: () =>

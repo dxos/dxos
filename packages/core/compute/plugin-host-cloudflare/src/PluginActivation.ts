@@ -19,12 +19,15 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import type * as Hook from '@dxos/compute/Hook';
 import type * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Service from '@dxos/compute/Service';
 import type * as Skill from '@dxos/compute/Skill';
 import { Type } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
+import { log } from '@dxos/log';
 
 import * as FileStorage from './FileStorage.ts';
+import * as ServiceCarrier from './ServiceCarrier.ts';
 
 /** The plugin a bundle publishes. It runs alone on EDGE: plugins share types and definitions, never capabilities. */
 export type Plugins = {
@@ -48,8 +51,13 @@ export type Activation = {
   /** The primary's lifecycle hooks. */
   readonly hooks: readonly Hook.Definition[];
   readonly toolkits: readonly OpaqueToolkit.OpaqueToolkit[];
-  /** The primary's operations: the only ones the release serves. */
+  /**
+   * The primary's operations, the only ones the release serves, and the carrier of each contract the primary
+   * provides. Each handler is given the clients of the contracts its operation lists.
+   */
   readonly operationHandlers: readonly Operation.WithHandler<Operation.Definition.Any>[];
+  /** The contracts the primary provides to other plugins. */
+  readonly services: readonly Service.AnyProvider[];
   readonly failures: readonly PluginManager.PluginFailure[];
 };
 
@@ -94,7 +102,19 @@ export const activate = async (release: Plugins): Promise<Activation> => {
       primaryModules.has(moduleId) ? values : [],
     );
 
-  const operationHandlers = await OperationHandlerSet.merge(...ofPrimary(Capabilities.OperationHandler)).getHandlers();
+  const services = ofPrimary(Capabilities.ServiceProvider).filter((provider) => {
+    const reason = ServiceCarrier.unserved(provider);
+    if (reason !== undefined) {
+      log.warn('service provider is not served on EDGE', { provider: provider.id, reason });
+    }
+    return reason === undefined;
+  });
+  const operationHandlers = [
+    ...(await OperationHandlerSet.merge(...ofPrimary(Capabilities.OperationHandler)).getHandlers()),
+    ...services.flatMap((provider) =>
+      Service.isContract(provider.tag) ? [ServiceCarrier.handler(provider, provider.tag)] : [],
+    ),
+  ].map(ServiceCarrier.withContracts);
 
   return {
     primary: release.primary,
@@ -108,6 +128,7 @@ export const activate = async (release: Plugins): Promise<Activation> => {
     hooks: dedupeBy(ofPrimary(AppCapabilities.HookDefinition), ({ key }) => key),
     toolkits: manager.capabilities.getAll(AppCapabilities.Toolkit),
     operationHandlers,
+    services,
     failures: manager.getFailed(),
   };
 };

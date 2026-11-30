@@ -9,9 +9,8 @@ import type * as Rpc from 'effect/rpc/Rpc';
 import * as RpcClient from 'effect/rpc/RpcClient';
 import type * as RpcGroup from 'effect/rpc/RpcGroup';
 
+import type * as Service from '@dxos/compute/Service';
 import { type RpcPort, type RpcRouter, makeProtocolRpcPortClient, makeProtocolRpcPortServer } from '@dxos/rpc';
-
-import type * as Service from './Service.ts';
 
 /** Asks the other host to serve its router on a port of a fresh channel. */
 type ServeMessage = { readonly type: 'serve'; readonly port: MessagePort };

@@ -105,6 +105,16 @@ export const operationHandler: Maker<typeof Capabilities.OperationHandler> = Cap
 );
 
 /**
+ * Module maker contributing a {@link Capabilities.ServiceProvider}. Ungated, as operation handlers
+ * are: a host reads its providers when it starts, and builds none until one is asked for.
+ */
+export const serviceProvider: Maker<typeof Capabilities.ServiceProvider> = Capability$.moduleMaker(
+  'ServiceProvider',
+  Capabilities.ServiceProvider,
+  { activatesOn: ActivationEvents.Startup, environments: ['browser', 'node', 'tauri', 'workerd'] },
+);
+
+/**
  * Module maker contributing a {@link Capabilities.LayerSpec}.
  *
  * The process manager builds its service stack from the LayerSpecs present at boot and adds any

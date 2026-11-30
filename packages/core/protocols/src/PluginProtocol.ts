@@ -401,6 +401,19 @@ export type HookRecord = {
   readonly async?: boolean;
 };
 
+/**
+ * A service contract the bundle's plugin provides to other plugins. Its calls arrive as invocations of the operation
+ * `<key>.call`, which the catalog lists among its operations, so EDGE routes them as it routes any operation.
+ */
+export type ServiceRecord = {
+  /** The contract's key. */
+  readonly key: string;
+  readonly version: string;
+  /** The id of the provider, which is the contract's key unless the provider names itself. */
+  readonly provider: string;
+  readonly lifecycle: string;
+};
+
 /** An ECHO type the bundle contributes. */
 export type TypeRecord = {
   readonly typename: string;
@@ -427,6 +440,8 @@ export type Catalog = {
   readonly skills: readonly SkillRecord[];
   /** Absent from a catalog written by a host published before hooks were listed. */
   readonly hooks?: readonly HookRecord[];
+  /** Absent from a catalog written by a host published before services were listed. */
+  readonly services?: readonly ServiceRecord[];
   readonly types: readonly TypeRecord[];
   readonly failures: readonly FailureRecord[];
   /** The {@link PROTOCOL_VERSION} of the host that produced the catalog; absent before versioning. */
