@@ -197,6 +197,71 @@ describe('SceneRenderer3D.pick', () => {
     view.dispose();
   });
 
+  /** A renderer on its own engine, with the scene it draws in. */
+  const rendered = (document: Scene.SceneDocument) => {
+    const engine = new NullEngine({
+      renderWidth: 800,
+      renderHeight: 600,
+      textureSize: 256,
+      deterministicLockstep: false,
+      lockstepMaxSteps: 1,
+    });
+    const view = new SceneRenderer3D({ engine, theme: 'cad', background: '#ffffff', selection: '#ff8800' });
+    view.render(renderList(document), CAMERA);
+    return { view, scene: engine.scenes[0] };
+  };
+
+  test("a solid erased down to its bottom keeps the closed solid's bounds, though no drawn triangle reaches its top", () => {
+    const { view, scene } = rendered(doc([]));
+    const list = renderList(doc([{ id: 'a', kind: 'solid', props: { op: 'union', operands: '' } }]));
+    const closed = cubeMesh(1);
+    // Only the bottom side's two triangles are drawn: every face touching a top corner is erased.
+    const bottom = { ...closed, drawn: { positions: closed.positions, indices: closed.indices.slice(12, 18) } };
+    view.render(list, CAMERA, { geometry: () => bottom });
+    expect(scene.getMeshByName('item-a')?.getTotalIndices()).toBe(6);
+    expect(view.itemBounds().a).toEqual({ min: { x: -1, y: -1, z: -1 }, max: { x: 1, y: 1, z: 1 } });
+    view.dispose();
+  });
+
+  test('a selected or hovered face redrawn with every list leaves no material of the pane it replaced', () => {
+    const cube = doc([{ id: 'a', kind: 'cube', center: { x: 0, y: 0, z: 0 } }]);
+    const { view, scene } = rendered(cube);
+    view.selectParts('a', { faces: [{ normal: { x: 1, y: 0, z: 0 } }] });
+    view.hoverFace('a', { x: 0, y: 1, z: 0 });
+    view.render(renderList(cube), CAMERA);
+    const materials = scene.materials.length;
+    for (let frame = 0; frame < 3; frame++) {
+      view.render(renderList(cube), CAMERA);
+    }
+    expect(scene.materials.length).toBe(materials);
+    view.dispose();
+  });
+
+  test('a drawn face is as clear as its item, and neither it nor an edge is drawn or picked once the item is clear', () => {
+    const sheet = (opacity?: number) => {
+      const style = opacity === undefined ? {} : { overrides: { opacity } };
+      return doc([
+        { id: 'e1', kind: 'edge', center: { x: 1, y: 0, z: 0 }, props: { along: '-1,0,0 1,0,0' }, ...style },
+        { id: 'e2', kind: 'edge', center: { x: 1, y: 0, z: 1 }, props: { along: '1,0,-1 -1,0,1' } },
+        { id: 'e3', kind: 'edge', center: { x: 0, y: 0, z: 1 }, props: { along: '0,0,1 0,0,-1' } },
+        { id: 'f', kind: 'face', props: { edges: 'e1 e2 e3' }, ...style },
+      ]);
+    };
+    const { view, scene } = rendered(sheet());
+    const alphas = () => ['item-f', 'back-f'].map((name) => scene.getMeshByName(name)?.material?.alpha ?? 0);
+    const [front, back] = alphas();
+    view.render(renderList(sheet(0.5)), CAMERA);
+    const [halfFront, halfBack] = alphas();
+    expect(halfFront).toBeCloseTo(front / 2);
+    expect(halfBack).toBeCloseTo(back / 2);
+    view.render(renderList(sheet(0)), CAMERA);
+    expect(scene.getMeshByName('item-f')?.isEnabled()).toBe(false);
+    expect(scene.getMeshByName('item-e1')?.isEnabled()).toBe(false);
+    // The two edges still drawn offer their ends and middles; the clear one and the face offer none.
+    expect(view.inferencePoints()).toHaveLength(6);
+    view.dispose();
+  });
+
   test('an edged item given other triangles and another colour draws its edges in the new colour', () => {
     const engine = new NullEngine({
       renderWidth: 800,

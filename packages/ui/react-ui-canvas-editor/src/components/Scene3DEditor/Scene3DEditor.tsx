@@ -586,7 +586,7 @@ export const Scene3DEditor = ({
   const [overran, setOverran] = useState(0);
   /** Draws the move of the handled parts by `delta` (in the world), or writes it when `landing`. */
   const reshape = useRef<(delta: Scene.Vec3, landing: boolean) => void>(undefined);
-  reshape.current = (delta, landing) => {
+  const reshapeTo = (delta: Scene.Vec3, landing: boolean) => {
     const current = (reshaping.current ??= handled.current);
     if (!current) {
       return;
@@ -606,8 +606,13 @@ export const Scene3DEditor = ({
     }
     reshaping.current = undefined;
     reached.current = undefined;
-    held?.delta === delta || setOverran((count) => count + 1);
-    if (!held) {
+    // Checked again against the document as it is now, which a peer may have changed since the move was sampled.
+    const sound =
+      held && layout && geometry && layout.elements[held.intent.target] !== undefined
+        ? reshapeProblem(doc, layout, held.intent, geometry.problem) === undefined
+        : false;
+    (sound && held?.delta === delta) || setOverran((count) => count + 1);
+    if (!held || !sound) {
       setMoved(undefined);
       return;
     }
@@ -618,6 +623,11 @@ export const Scene3DEditor = ({
     onSelect([id]);
     onPartsChange?.({ element: id, parts: reshapedParts(current.parts, held.delta, frame) });
   };
+  // Published once committed, ahead of the effect that hands it to the handle, since a render React discards must not
+  // replace what a drag calls.
+  useLayoutEffect(() => {
+    reshape.current = reshapeTo;
+  });
   useLayoutEffect(() => {
     if (!renderer) {
       return;
@@ -1294,7 +1304,10 @@ export const Scene3DEditor = ({
       endLine();
     }
   };
-  drawLineAt.current = sketchClick;
+  // Published once committed, since a render React discards must not replace what a click calls.
+  useLayoutEffect(() => {
+    drawLineAt.current = sketchClick;
+  });
 
   const press = useRef<{ x: number; y: number }>(undefined);
   // A press with Select on empty space, or anywhere while an element is opened: where it was, how its hits change the

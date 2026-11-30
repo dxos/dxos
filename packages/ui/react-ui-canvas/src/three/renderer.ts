@@ -12,6 +12,7 @@ import {
   type AbstractMesh,
   ArcRotateCamera,
   AxisDragGizmo,
+  BoundingInfo,
   Camera,
   Color3,
   Color4,
@@ -313,6 +314,17 @@ const setTriangles = (mesh: Mesh, data: MeshData): void => {
   vertices.indices = indices;
   vertices.normals = normals;
   vertices.applyToMesh(mesh);
+  // An erased face's corners may be in no drawn triangle, but the solid is still closed to everything that edits it.
+  if (data.drawn) {
+    const min = new Vector3(Infinity, Infinity, Infinity);
+    const max = new Vector3(-Infinity, -Infinity, -Infinity);
+    for (let index = 0; index + 2 < data.positions.length; index += 3) {
+      const point = new Vector3(data.positions[index], data.positions[index + 1], data.positions[index + 2]);
+      min.minimizeInPlace(point);
+      max.maximizeInPlace(point);
+    }
+    mesh.setBoundingInfo(new BoundingInfo(min, max));
+  }
 };
 
 /** The most frames drawn while waiting for shaders, so a shader that never compiles cannot keep the view drawing. */
@@ -1998,8 +2010,9 @@ export class SceneRenderer3D {
    * Drawn again with every list, since a pane over a side of the bounds follows the item as it moves and resizes.
    */
   #drawFace(): void {
-    this.#faceMeshes.forEach(({ mesh }) => mesh.dispose());
-    this.#faceHoverMesh?.fill.dispose();
+    // Each pane made its own material, which disposing the mesh alone would leave in the scene.
+    this.#faceMeshes.forEach(({ mesh }) => mesh.dispose(false, true));
+    this.#faceHoverMesh?.fill.dispose(false, true);
     this.#faceHoverMesh?.line.dispose();
     this.#faceHoverMesh = undefined;
     const selection = this.#partSelection;
@@ -2522,7 +2535,15 @@ export class SceneRenderer3D {
     if (!meshes) {
       return;
     }
-    const { surface, sketch } = meshes;
+    const { surface, material, sketch } = meshes;
+    // Below the cutoff a body is not drawn or picked, and nor is a sketch; above it a face keeps its two tones, as clear
+    // as the item is. A line has no opacity of its own to take.
+    const visible = spec.alpha > 0.001;
+    surface.setEnabled(visible);
+    if (sketch && 'back' in sketch) {
+      material.alpha = SKETCH_ALPHA * Math.min(1, spec.alpha);
+      sketch.backMaterial.alpha = SKETCH_ALPHA * Math.min(1, spec.alpha);
+    }
     // An edge is found by how near the pointer is to its line, which has no area; a face by either of its sides.
     const tag = item.type === 'face' ? { key: item.key, frame: false } : undefined;
     surface.metadata = tag;

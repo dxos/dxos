@@ -41,8 +41,9 @@ uses org.dxos.scene: The data the 3D viewport reads and writes — `Layout3D`, `
 type Tool3D
   desc: >
     What a left press does in the 3D viewport, mapped from the editor's tool: select, orbit (the hand), a gizmo's
-    move, rotate or scale, extrude a face, link two elements, create an element of a kind, or place a model object.
-  literals: 'select' | 'orbit' | 'move' | 'rotate' | 'scale' | 'extrude' | 'link' | { create: kind } | { place: object }
+    move, rotate or scale, extrude a face, link two elements, draw a line, create an element of a kind, or place a
+    model object.
+  literals: 'select' | 'orbit' | 'move' | 'rotate' | 'scale' | 'extrude' | 'link' | 'line' | { create: kind } | { place: object }
 ```
 
 ## Components
@@ -1057,6 +1058,12 @@ decision D-87: The points are each other item's box corners and box edge middles
   why: Box corners are what a body's corner snap already used, so a body's inferred points and its free snap points are one set. A gizmo drag has no pressed point on the body, so its middle is what lands on the point's coordinate.
   rejected:
     - Inferring from the mesh's own vertices, which a curved or imported mesh has thousands of.
+
+decision D-88: `Tool3D` names `'line'`, the Line tool's value in `tools3d`, which the type left out when the tool was added.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  why: The spec's type is the contract the editor's `Tool3D` follows; a value missing from it is a tool the spec does not say exists.
 ```
 
 ---
