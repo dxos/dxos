@@ -10,8 +10,8 @@ import * as Option from 'effect/Option';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import { Consent } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
 import * as Operation from '@dxos/compute/Operation';
+import * as Service from '@dxos/compute/Service';
 import { Database, Feed, Obj } from '@dxos/echo';
 import { PublicKey } from '@dxos/keys';
 import { Grant, Permission, Principal, Subject } from '@dxos/permission';
@@ -48,43 +48,46 @@ export const consentTitle = (op: Operation.Definition.Any): string =>
  * "Allow for this chat" mints a grant from the person's identity to the refusing authority's principal.
  */
 export const consentLayerSpec = (manager: CapabilityManager.CapabilityManager) =>
-  LayerSpec.make({ affinity: 'process', requires: [Database.Service], provides: [Consent.Service] }, (context) =>
-    Layer.effect(
-      Consent.Service,
-      Effect.gen(function* () {
-        const database = yield* Effect.context<Database.Service>();
-        return {
-          ask: ({ principal, requirement, op, input }) =>
-            Effect.gen(function* () {
-              const conversation = context.conversation;
-              const feed =
-                conversation !== undefined
-                  ? yield* Database.resolve(conversation, Feed.Feed).pipe(Effect.option)
-                  : Option.none();
-              const chat = Option.isSome(feed) ? yield* Agent.loadSessionForFeed(feed.value) : undefined;
-              if (chat === undefined) {
-                // No conversation to ask in: nobody can approve the call.
-                return { _tag: 'Declined' } satisfies Consent.Answer;
-              }
-              const kind = yield* ask(chat, consentTitle(op), Operation.getConsentPreview(op, input));
-              if (kind === 'reject_once' || kind === 'reject_always') {
-                return { _tag: 'Declined' } satisfies Consent.Answer;
-              }
-              const did = manager.getAll(ClientCapabilities.Client)[0]?.halo.identity.get()?.did;
-              if (kind === 'allow_once' || did === undefined) {
-                return { _tag: 'Once' } satisfies Consent.Answer;
-              }
-              const grant = yield* Grant.make({
-                issuer: Principal.identity(did),
-                audience: principal,
-                permissions: [Permission.make({ subject: Subject.any(), command: requirement.command })],
-              });
-              return { _tag: 'Grant', grants: [grant] } satisfies Consent.Answer;
-            }).pipe(Effect.provide(database)),
-        } satisfies Consent.Api;
-      }),
-    ),
-  );
+  Service.provide(Consent.Service, {
+    lifecycle: 'process',
+    requires: [Database.Service],
+    make: (context) =>
+      Layer.effect(
+        Consent.Service,
+        Effect.gen(function* () {
+          const database = yield* Effect.context<Database.Service>();
+          return {
+            ask: ({ principal, requirement, op, input }) =>
+              Effect.gen(function* () {
+                const conversation = context.conversation;
+                const feed =
+                  conversation !== undefined
+                    ? yield* Database.resolve(conversation, Feed.Feed).pipe(Effect.option)
+                    : Option.none();
+                const chat = Option.isSome(feed) ? yield* Agent.loadSessionForFeed(feed.value) : undefined;
+                if (chat === undefined) {
+                  // No conversation to ask in: nobody can approve the call.
+                  return { _tag: 'Declined' } satisfies Consent.Answer;
+                }
+                const kind = yield* ask(chat, consentTitle(op), Operation.getConsentPreview(op, input));
+                if (kind === 'reject_once' || kind === 'reject_always') {
+                  return { _tag: 'Declined' } satisfies Consent.Answer;
+                }
+                const did = manager.getAll(ClientCapabilities.Client)[0]?.halo.identity.get()?.did;
+                if (kind === 'allow_once' || did === undefined) {
+                  return { _tag: 'Once' } satisfies Consent.Answer;
+                }
+                const grant = yield* Grant.make({
+                  issuer: Principal.identity(did),
+                  audience: principal,
+                  permissions: [Permission.make({ subject: Subject.any(), command: requirement.command })],
+                });
+                return { _tag: 'Grant', grants: [grant] } satisfies Consent.Answer;
+              }).pipe(Effect.provide(database)),
+          } satisfies Consent.Api;
+        }),
+      ),
+  });
 
 /** Posts a request card to the chat and waits for the person's answer; an interrupted wait cancels it. */
 const ask = Effect.fnUntraced(function* (chat: Agent.Session, title: string, preview: ContentBlock.Request['preview']) {

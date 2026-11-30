@@ -10,8 +10,8 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as Agent from '@dxos/compute/Agent';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
 import * as Process from '@dxos/compute/Process';
+import * as Service from '@dxos/compute/Service';
 import { Obj } from '@dxos/echo';
 import { Principal } from '@dxos/permission';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
@@ -29,15 +29,12 @@ import { resolveTurnProducer } from './turn-producers.ts';
 //
 
 const makeAgentServiceSpec = (codeModeTurnProducer: AssistantOptions.AssistantPluginOptions['codeModeTurnProducer']) =>
-  LayerSpec.make(
-    {
-      affinity: 'application',
-      // Declared, not read optionally: a tag this spec does not require is never in its context. The
-      // manager spans the local and remote runtimes; plugin-routine contributes it for every stack.
-      requires: [Process.ManagerService, Capability.Service],
-      provides: [Agent.Service],
-    },
-    () =>
+  Service.provide(Agent.Service, {
+    lifecycle: 'application',
+    // Declared, not read optionally: a tag this spec does not require is never in its context. The
+    // manager spans the local and remote runtimes; plugin-routine contributes it for every stack.
+    requires: [Process.ManagerService, Capability.Service],
+    make: () =>
       Layer.unwrap(
         Effect.gen(function* () {
           // Optional supervisor behaviour, contributed by a plugin that knows the agent/plan model.
@@ -82,14 +79,14 @@ const makeAgentServiceSpec = (codeModeTurnProducer: AssistantOptions.AssistantPl
           });
         }),
       ),
-  );
+  });
 
 export default Capability.makeModule(
   Effect.fnUntraced(function* (options: AssistantOptions.AssistantPluginOptions | void) {
     const manager = yield* Capability.Service;
     return [
-      Capability.contribute(Capabilities.LayerSpec, makeAgentServiceSpec(options?.codeModeTurnProducer)),
-      Capability.contribute(Capabilities.LayerSpec, consentLayerSpec(manager)),
+      Capability.contribute(Capabilities.ServiceProvider, makeAgentServiceSpec(options?.codeModeTurnProducer)),
+      Capability.contribute(Capabilities.ServiceProvider, consentLayerSpec(manager)),
     ];
   }),
 );
