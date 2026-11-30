@@ -23,6 +23,7 @@ import { AgentOperationHandlerSet } from '#operations';
 import { ConversationSkill } from '#skills';
 import { AgentChannels, RelayOperation } from '#types';
 
+import { repliedIn } from './ensure-reply-sent.ts';
 import { NOTICE } from './send-failure-notice.ts';
 import { makeChannelCapabilities, makeTestChannel, makeTestChannelBackend } from './testing.ts';
 
@@ -77,6 +78,17 @@ describe('SendFailureNotice', () => {
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
     ),
+  );
+
+  it.effect(
+    "leaves the reply unknown when looking up a call's operation fails, so no notice goes out",
+    Effect.fnUntraced(function* ({ expect }) {
+      const chat = Agent.makeSession({ feed: Ref.make(Feed.make()) });
+      const replied = yield* repliedIn(call(Unknown, 'unknown'), chat, 'thread').pipe(
+        Effect.provide(Layer.merge(Layer.succeed(Capability.Service, capabilities), Database.notAvailable)),
+      );
+      expect(replied).toBeUndefined();
+    }, TestHelpers.provideTestContext),
   );
 
   it.effect(

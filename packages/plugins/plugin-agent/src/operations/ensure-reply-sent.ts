@@ -12,6 +12,7 @@ import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import { Database, Filter, Query, Scope } from '@dxos/echo';
+import { log } from '@dxos/log';
 import { type Message } from '@dxos/types';
 import { safeParseJson } from '@dxos/util';
 
@@ -83,7 +84,13 @@ export const repliedIn = Effect.fnUntraced(function* (
           },
         }),
       ),
-      Effect.orElseSucceed(() => undefined),
+      // A registry that cannot be read raises a defect, not an error, so every cause leaves the call unclassified.
+      Effect.catchCause((cause) =>
+        Effect.sync(() => {
+          log.warn('could not tell whether a call sent the reply', { operation: operationKey, cause });
+          return undefined;
+        }),
+      ),
     ),
   );
   return replies.some((replied) => replied === true) ? true : replies.includes(undefined) ? undefined : false;
