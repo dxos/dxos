@@ -785,7 +785,15 @@ const add3 = (left: Vec3, right: Vec3): Vec3 => ({
 const geometry3D = (element: Element3D, intent: LayoutIntent): Element3D | undefined => {
   // An element with no centre is drawn at the origin, so a move places it at the delta.
   if (intent.kind === 'move' && isVec3(intent.delta)) {
-    return { ...element, center: add3(element.center ?? { x: 0, y: 0, z: 0 }, intent.delta) };
+    // The delta is rounded once and added exactly, so every element a move carries (a face's edges) shifts by the
+    // same amount and edges that met still meet.
+    const { x, y, z } = intent.delta;
+    const step = { x: round(x), y: round(y), z: round(z) };
+    const center = element.center ?? { x: 0, y: 0, z: 0 };
+    return {
+      ...element,
+      center: { x: precise(center.x + step.x), y: precise(center.y + step.y), z: precise(center.z + step.z) },
+    };
   }
   if (intent.kind === 'rotate' && typeof intent.delta !== 'number') {
     return { ...element, rotation: add3(element.rotation ?? { x: 0, y: 0, z: 0 }, intent.delta) };

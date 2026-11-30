@@ -1476,3 +1476,14 @@ decision D-139: The solid is a `shell` operation over the faces, written by a `s
     - A group whose drawn form is the solid, as SketchUp's solid group is: it needs solids to build through parts layouts.
     - Plain G as the shortcut: it already toggles snapping.
 ```
+
+```mdl
+decision D-140: A copied `face` brings the edges it names, and a paste writes the pasted face's `props.edges` as the pasted edges' new ids, so the copy and the original share no edge. A face is never in a fragment without its edges. A `move` of several elements rounds its delta once and adds it to each centre exactly, so the edges a moved face carries stay joined. Fills in [D-135].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.6]
+  why: A pasted face that named the original's edges went with them: deleting an original edge deleted the copy, and moving the copy moved the original. Rounding each moved centre on its own split corners apart, since 0.0005 rounds 0 up to 0.001 and leaves 0.5 where it was.
+  rejected:
+    - A face pasted without its edges, naming the originals: the copy would not be independent.
+```

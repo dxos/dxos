@@ -355,6 +355,18 @@ describe('solid intents', () => {
     const moved = applyIntent(drawn, { kind: 'move', ids: ['f', 'e1'], delta: { x: 0, y: 2, z: 0 } });
     expect(moved.elements.f).toEqual(sketch[3]);
     expect(['e1', 'e2', 'e3'].map((id) => moved.elements[id].center?.y)).toEqual([2, 2, 2]);
+    // A fractional move shifts every edge by the same step: 0.0005 rounded on its own lifts 0 to 0.001 but leaves 0.5.
+    const thin = applyIntent(parts(), {
+      kind: 'batch',
+      intents: [
+        edge('t1', { x: 0, y: 0, z: 0 }, '0,0,-1 0,0,1'),
+        edge('t2', { x: 0.5, y: 0, z: 0.5 }, '-0.5,0,0.5 0.5,0,-0.5'),
+        edge('t3', { x: 0.5, y: 0, z: -0.5 }, '0.5,0,0.5 -0.5,0,-0.5'),
+        { id: 't', kind: 'face', props: { edges: 't1 t2 t3' } },
+      ].map((element) => ({ kind: 'create', element })),
+    });
+    const nudged = applyIntent(thin, { kind: 'move', ids: ['t'], delta: { x: 0.0005, y: 0, z: 0 } });
+    expect(['t1', 't2', 't3'].map((id) => nudged.elements[id].center?.x)).toEqual([0.001, 0.501, 0.501]);
     // Turned or resized about each edge's own middle the edges would come apart, so a face is neither.
     expect(applyIntent(drawn, { kind: 'rotate', ids: ['f'], delta: { x: 0, y: 90, z: 0 } })).toBe(drawn);
     expect(applyIntent(drawn, { kind: 'scale', ids: ['f'], factor: { x: 2, y: 2, z: 2 } })).toBe(drawn);
