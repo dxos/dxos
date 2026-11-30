@@ -20,25 +20,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * Lines: open ground with the grid, and the Line tool picked. Drawn lines are SketchUp's: every segment is an edge of
- * its own, and a surface fills each loop the edges close.
- *
- * Test:
- * 1. Click four corners of a rectangle and the first again: four edges, and a surface fills the loop. It is a flat
- *    sheet with thin edges, not a slab, however far the view is zoomed.
- * 2. With Select, click one side and press Delete: the surface goes, and three edges stay. Undo brings both back.
- * 3. With Line, draw a line corner to corner across the rectangle: it becomes two triangular surfaces.
- * 4. Draw a second rectangle against one side of the first, starting and ending on that side's ends: two surfaces
- *    that share the edge between them.
- * 5. With Select, click an edge: that edge alone is selected. Click a surface: that surface alone.
- * 6. Delete a selected surface: it goes and its edges stay, and a line drawn elsewhere does not bring it back. Draw
- *    along one of its edges and it is a surface again.
- * 7. With Move, the gizmo on a selected surface lifts it and its edges; an edge that is not selected stays.
- * 8. With Line, press on the edge of the block's top and drag across it: the face is scored, as before.
- */
-export const Lines: Story = { args: { exemplar: 'lines', initialTool: 'line', grid: true, snap: true } };
-
-/**
  * Lines, driven: the Line tool draws edges click by click on the ground, and a surface fills each loop they close.
  *
  * Test:
@@ -222,25 +203,6 @@ export const LinesTest: Story = {
     await expect(counts()).toEqual([9, 2]);
   },
 };
-
-/**
- * A pyramid on a cube: a block, and the Line tool picked. Lines drawn from the block into space make surfaces.
- *
- * Test:
- * 1. Click the middle of the block's top: a line starts there, on the face.
- * 2. Move the pointer straight up: the line turns the y axis's green and holds to the vertical. Click a unit and a
- *    half up: an edge stands on the top, and its upper end is the apex.
- * 3. The line goes on from the apex: click a top corner of the block, then press Escape.
- * 4. Click the apex again, then the next top corner round: the line closes a triangle with the block's own top edge,
- *    and a surface fills it.
- * 5. Do the same to the third corner, and to the fourth, which closes two triangles at once: a pyramid of four flat
- *    sheets stands on the block.
- * 6. The block is as it was, and its top carries no surface of its own. With Select, a click on a sheet selects that
- *    sheet alone.
- * 7. Undo takes back the last line with the two surfaces it closed; Redo puts them back.
- * 8. With Select, click the post and press Delete: it bounds no surface, so the four sheets stay.
- */
-export const Pyramid: Story = { args: { exemplar: 'block', initialTool: 'line', grid: true, snap: true } };
 
 /**
  * A pyramid on a cube, driven: with the Line tool alone, a post is drawn up from the middle of a block's top and a line

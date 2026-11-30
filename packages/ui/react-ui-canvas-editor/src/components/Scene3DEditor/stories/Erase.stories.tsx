@@ -18,21 +18,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * Erasing a face: a block, to open and take faces off.
- *
- * Test:
- * 1. Double-click the block's top: the block opens with the top selected.
- * 2. Press Delete: the top is no longer drawn. The block is open there, with no thickness to its walls, its inside is
- *    lit, and the pointer over the opening finds what is behind it. The block is still selected and open.
- * 3. Click a side and press Delete: that face goes too. Shift-click two faces and press Delete: both go in one undo.
- * 4. Select only an edge and press Delete: the two faces it lies between go. A point takes the three faces round it.
- *    With the block open and nothing selected, Delete does nothing.
- * 5. Undo brings a face back. Escape closes the block; Delete then removes the block itself.
- * 6. With Extrude, pull a side of the open block: it grows, and the opening stays open.
- */
-export const EraseFace: Story = { args: { exemplar: 'block', grid: true } };
-
-/**
  * Erasing a face, driven: Delete erases the selected face of an opened block and leaves the block.
  *
  * Test:

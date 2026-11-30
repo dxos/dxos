@@ -18,17 +18,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * Hidden geometry: a block, with a debugging aid in the toolbar.
- *
- * Test:
- * 1. Click the bug in the toolbar: every edge of every triangle of the block is drawn over it, the far side's and the
- *    diagonal across each side included.
- * 2. Double-click the top and press Delete: the top is no longer drawn, and its triangles' edges still are.
- * 3. Click the bug again: the lines go.
- */
-export const HiddenGeometry: Story = { args: { exemplar: 'block', grid: true, snap: true } };
-
-/**
  * Hidden geometry, driven: the toolbar's debugging aid draws each item's triangle edges.
  *
  * Test:

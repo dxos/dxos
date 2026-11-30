@@ -18,19 +18,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * Marquee: Select picked, over two pairs of cubes.
- *
- * Test:
- * 1. Drag from empty space across the left pair: a box follows the pointer, and the release selects both cubes.
- * 2. Hold Shift and drag across the right pair: they join the selection. Do it again: they leave it.
- * 3. Hold Alt and drag across the left pair: they leave it.
- * 4. Press Escape part way through a drag: the box goes and the selection is as it was.
- * 5. Click empty space: the selection clears. A drag that starts on a cube sweeps nothing.
- * 6. With any other tool, a drag over empty space sweeps nothing (Orbit turns the view).
- */
-export const Marquee: Story = { args: { exemplar: 'overlap', grid: true } };
-
-/**
  * Marquee, driven: a drag over empty space with Select sweeps a box that selects the bodies under it.
  *
  * Test:
@@ -248,24 +235,6 @@ export const EscapeTest: Story = {
     await expect(editor.dataset.selection).toBe('');
   },
 };
-
-/**
- * Parts: Select picked, over one block.
- *
- * Test:
- * 1. Drag from empty space across the block: the block is selected, as a body is anywhere else.
- * 2. Double-click the block: it opens with the face under the pointer tinted, and nothing else of it marked. Move the
- *    pointer over it: a small dot shows on the corner it is near, a thin bar on the edge, an outline round the face.
- * 3. Drag a small box round one corner (the drag may start on the block): that point alone is selected, a larger dot.
- * 4. Drag a box round a whole edge: the edge is drawn thick, and its two ends are selected with it. A box that covers
- *    only part of an edge or a face leaves it out.
- * 5. Hold Shift and drag over a selected part: it leaves the selection, and the next such drag puts it back. Hold Alt
- *    and drag: what the box holds leaves it.
- * 6. Click a corner, an edge or a face: that part alone is selected; Shift click toggles it.
- * 7. Drag a box that holds nothing: the selection empties, and the block stays open.
- * 8. Press Escape, or click empty space: the block closes.
- */
-export const Parts: Story = { args: { exemplar: 'block', grid: true } };
 
 /**
  * Parts, driven: a block opened by a double-click gives its faces, edges and points to a click and to a marquee.

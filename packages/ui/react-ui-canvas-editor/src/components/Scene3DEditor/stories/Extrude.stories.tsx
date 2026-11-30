@@ -20,21 +20,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * Extrude: Extrude picked, over plain cubes.
- *
- * Test:
- * 1. Hover a cube: the face under the pointer is outlined and the cursor turns to the move arrows; off it, neither.
- * 2. Drag from a face: the solid grows out of that face as the pointer moves, and the release makes it, selected.
- * 3. Double-click a face: it is highlighted, and the cursor now changes only over that face; a drag anywhere extrudes it.
- * 4. Escape clears the selected face.
- * 5. The ground grid shows, and an extrusion grows in minor grid steps; holding Alt frees it.
- */
-export const Extrude: Story = {
-  // Plain cubes: no solid or rounded cube loads Manifold before the first extrusion.
-  args: { exemplar: 'overlap', initialTool: 'extrude', grid: true, snap: true },
-};
-
-/**
  * Extrude, driven: a drag from a face of a cube extrudes it, drawn as the pointer moves, and the release makes the solid.
  *
  * Test:
@@ -311,24 +296,6 @@ export const TiltedExtrudeTest: Story = {
     await expect(editor.dataset.selection).toBe('');
   },
 };
-
-/**
- * Chamfer: Line picked, over one block.
- *
- * Test:
- * 1. With Line, move over the block near an edge: a point on the edge is marked, held on a corner or the middle of the
- *    edge when the pointer is near one.
- * 2. Drag from the middle of one edge of the top to the middle of the next: a line follows the pointer, and the release
- *    leaves it scored across the top. (A click, then a second click, draws it the same.)
- * 3. With Extrude, hover the top: the corner triangle and the rest of the top are outlined apart, each a face.
- * 4. Drag the triangle down through the block: the corner is cut away down to the base.
- * 5. Hover the slanted face the cut left: it is outlined, and a drag pulls or pushes it along its own slant.
- * 6. Undo (⌘Z) steps back through the cut and the line.
- */
-export const Chamfer: Story = { args: { exemplar: 'block', initialTool: 'line', grid: true, snap: true } };
-
-/** A block already chamfered: the corner of its top pushed through it, which leaves a slanted face to extrude. */
-export const Chamfered: Story = { args: { exemplar: 'chamfer', initialTool: 'extrude', grid: true, snap: true } };
 
 /**
  * Chamfer, driven: a line across the top of a block cuts off its corner, the corner is pushed through, and the slanted

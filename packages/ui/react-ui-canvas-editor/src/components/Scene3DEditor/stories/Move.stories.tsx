@@ -109,19 +109,6 @@ export const MoveBodyTest: Story = {
 };
 
 /**
- * Snapping against other bodies: Move picked, over a cube with one to its side and one above, each a little off the grid.
- *
- * Test:
- * 1. Drag cube p by its body: nothing lights up until the pointer is over another body; then that face is amber, and
- *    near one of its corners, edge middles or centre that point is marked and p's grab point is held on it.
- * 2. While dragging, hold X, Y or Z: p moves along that axis alone, drawn in its colour; let go to slide on the plane again.
- * 3. Drag p's gizmo x arrow towards q: it is held against q, q's side amber.
- * 4. With Extrude, an arrow stands on the face under the pointer; pull p's top up towards r: held against r's underside.
- * 5. Holding Alt frees each gesture from the grid and other bodies.
- */
-export const Flush: Story = { args: { exemplar: 'flush', initialTool: 'move', grid: true, snap: true } };
-
-/**
  * Flush snapping on a pull: a face pulled near a side of another body is held flush on it, ahead of the grid, and that
  * side is drawn in the snap colour while it holds.
  *
@@ -319,23 +306,6 @@ export const GizmoFlushTest: Story = {
     await expect(bounds('item-p')?.[3]).toBe(2.1);
   },
 };
-
-/**
- * Moving parts: a block, to open and reshape by its points, edges and faces.
- *
- * Test:
- * 1. Double-click the block, then with Select click a corner, an edge or a face (Shift adds more).
- * 2. Pick Move: the gizmo stands on the middle of what is selected. Drag an arrow: those corners move, and the faces
- *    round them follow.
- * 3. Drag again: the same parts are still selected where they now are, and the block is still one solid.
- * 4. An edge moved across its length tilts the two faces on it. Moved along its length, or a single point moved, it
- *    folds the faces at it in two.
- * 5. Undo puts the corners back, and what was selected of the moved shape is no longer selected.
- * 6. With Extrude, pull a tilted face: it goes out along its own slant.
- * 7. Drag an edge down through the block's bottom: the shape stops at the last one that can be built, and the gizmo
- *    comes back to the edge on release.
- */
-export const MoveParts: Story = { args: { exemplar: 'block', grid: true, snap: true } };
 
 /**
  * Moving parts, driven: Move stands its gizmo on an opened block's selected edge and moves the edge's two corners.
