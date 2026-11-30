@@ -8,6 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { type Scene, applyModelIntent } from '@dxos/scene';
 
 import { NEU_PALETTE } from '../model/index.ts';
+import { project } from './camera.ts';
 import { GROUND_PLANE, planeThrough } from './plane.ts';
 import { faceOutline, ringArea } from './regions.ts';
 import { renderList } from './render-list.ts';
@@ -486,6 +487,55 @@ describe('SceneRenderer3D.pick', () => {
     // A turn stands where it turns the body about, which is the mesh's own place.
     view.attachGizmo('a', 'rotate', () => {});
     expect(view.gizmoAt).toBeUndefined();
+    view.dispose();
+  });
+
+  test("a drag on a built solid's gizmo, near another body's corner, lands the gizmo level with the corner", () => {
+    const engine = new NullEngine({
+      renderWidth: 800,
+      renderHeight: 600,
+      textureSize: 256,
+      deterministicLockstep: false,
+      lockstepMaxSteps: 1,
+    });
+    const view = new SceneRenderer3D({ engine, theme: 'cad', background: '#ffffff' });
+    const list = renderList(
+      doc([
+        { id: 'a', kind: 'solid', props: { op: 'union', operands: '' } },
+        { id: 'q', kind: 'cube', center: { x: -2, y: 1.5, z: 0 }, scale: { x: 1, y: 3, z: 1 } },
+      ]),
+    );
+    // The solid's middle is at (2, 1, 0), a unit above its mesh's origin.
+    const cube = cubeMesh(1);
+    const away = { ...cube, positions: cube.positions.map((value, index) => value + [2, 1, 0][index % 3]) };
+    view.render(list, CAMERA, { geometry: (item) => (item.key === 'a' ? away : undefined) });
+    view.setSnap(true);
+    const ends: Scene.Vec3[] = [];
+    view.attachGizmo('a', 'move', ({ center }) => ends.push(center));
+    expect(view.gizmoAt?.y).toBeCloseTo(1);
+
+    // The pointer rests on the tall cube's top corner, at a height of 3.
+    const scene = engine.scenes[0];
+    const corner = project(CAMERA, { width: 800, height: 600 }, { x: -1.5, y: 3, z: 0.5 });
+    expect(corner).toBeDefined();
+    scene.pointerX = corner?.x ?? 0;
+    scene.pointerY = corner?.y ?? 0;
+    const handles =
+      view.gizmoLayer?.utilityLayerScene.meshes.flatMap((handle) =>
+        handle.behaviors.flatMap((behavior) => (behavior instanceof PointerDragBehavior ? [behavior] : [])),
+      ) ?? [];
+    const press = { dragPlanePoint: Vector3.Zero(), pointerId: 1, pointerInfo: null };
+    handles[0].onDragStartObservable.notifyObservers(press);
+    handles[0].onDragObservable.notifyObservers({
+      ...press,
+      delta: Vector3.Up().scale(1.7),
+      dragPlaneNormal: Vector3.Forward(),
+      dragDistance: 1.7,
+    });
+    handles[0].onDragEndObservable.notifyObservers(press);
+    // The gizmo, at the solid's middle, lands level with the corner; the mesh's origin is a unit below it.
+    expect(view.gizmoAt?.y).toBeCloseTo(3);
+    expect(ends[0].y).toBeCloseTo(2);
     view.dispose();
   });
 

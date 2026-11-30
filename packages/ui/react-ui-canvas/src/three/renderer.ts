@@ -389,6 +389,8 @@ export class SceneRenderer3D {
     pull?: { handle: ScaleHandle; distance: number };
     /** The points of the items not moving that a drag along one axis is inferred from. */
     points: Model.Vec3[];
+    /** Where the gizmo grabs the lead, from its position: the anchor's offset, or nothing when it is on the mesh. */
+    grab: Vector3;
   };
   readonly #observed = new WeakSet<object>();
   /**
@@ -1057,7 +1059,8 @@ export class SceneRenderer3D {
           this.#dragged = true;
           const attached = this.#gizmoMesh(gizmo);
           const anchor = this.#anchor;
-          if (anchor && gizmo.attachedNode === anchor.node) {
+          const anchored = anchor !== undefined && gizmo.attachedNode === anchor.node;
+          if (anchored) {
             anchor.offset = anchor.node.position.subtract(anchor.mesh.position);
           }
           const handle = this.#handle;
@@ -1085,6 +1088,7 @@ export class SceneRenderer3D {
               extent: attached.getBoundingInfo().boundingBox.maximumWorld.subtract(position),
               others: this.itemBounds(moving),
               points: gizmo === gizmos.gizmos.positionGizmo ? this.inferencePoints(moving) : [],
+              grab: anchored ? anchor.offset.clone() : Vector3.Zero(),
               group: this.#group.flatMap((other) => {
                 const mesh = this.#items.get(other)?.surface;
                 return mesh
@@ -1692,7 +1696,8 @@ export class SceneRenderer3D {
             points: drag.points,
             screen: { x: this.#scene.pointerX, y: this.#scene.pointerY },
             toScreen: (point) => this.#toScreen(point),
-            origin: vec3(drag.position),
+            // The point the gizmo grabs is what lands on the inferred point.
+            origin: vec3(drag.position.add(drag.grab)),
             direction: { x: along === 'x' ? 1 : 0, y: along === 'y' ? 1 : 0, z: along === 'z' ? 1 : 0 },
             radius: DETENT_PX,
           })
@@ -1721,7 +1726,7 @@ export class SceneRenderer3D {
     mesh.computeWorldMatrix(true);
     drag.last = target;
     this.snapFaces(flush);
-    this.showInference(inferred && { point: inferred.point, to: vec3(target) });
+    this.showInference(inferred && { point: inferred.point, to: vec3(target.add(drag.grab)) });
   }
 
   /** The item's mesh a gizmo moves, turns or scales: the one it is on, or the one its anchor stands for. */
