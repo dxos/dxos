@@ -422,7 +422,7 @@ export class SceneRenderer3D {
   /** The lines scored across items' faces, each a child of its item's surface so it moves, turns and resizes with it. */
   readonly #scores = new Map<string, { line: LinesMesh; surface: Mesh; signature: string }>();
   /** A line being drawn, in the snap colour. */
-  #guideLine?: { points: Model.Vec3[]; mesh: LinesMesh };
+  #guideLine?: { points: Model.Vec3[]; mesh: LinesMesh; color: string };
   #snapColor: string;
   /** The faces of other items a move or extrusion is flush with, drawn in the snap colour. */
   #snapFaces: { face: FaceRef; fill: Mesh; line: LinesMesh }[] = [];
@@ -1203,12 +1203,16 @@ export class SceneRenderer3D {
     );
   }
 
-  /** Draws a line being drawn through `points` (in the world) in the snap colour, over the bodies; none clears it. */
-  showLine(points: readonly Model.Vec3[] | undefined): void {
+  /**
+   * Draws a line being drawn through `points` (in the world) over the bodies, in `color` (a world axis's, where the
+   * line is held to one) or else the snap colour; none clears it.
+   */
+  showLine(points: readonly Model.Vec3[] | undefined, color: string = this.#snapColor): void {
     const shown = this.#guideLine;
     if (
       shown?.points.length === (points?.length ?? 0) &&
-      (shown?.points ?? []).every((point, index) => points !== undefined && sameVec(point, points[index]))
+      (shown?.points ?? []).every((point, index) => points !== undefined && sameVec(point, points[index])) &&
+      (shown === undefined || shown.color === color)
     ) {
       return;
     }
@@ -1222,17 +1226,19 @@ export class SceneRenderer3D {
         { points: points.map(({ x, y, z }) => new Vector3(x, y, z)), updatable: true, instance },
         this.#scene,
       );
-      mesh.color = Color3.FromHexString(this.#snapColor);
+      mesh.color = Color3.FromHexString(color);
       mesh.isPickable = false;
       mesh.renderingGroupId = OVERLAY_GROUP;
-      this.#guideLine = { points: points.map((point) => ({ ...point })), mesh };
+      this.#guideLine = { points: points.map((point) => ({ ...point })), mesh, color };
     }
     this.#redrawWhenReady();
   }
 
   /** The line being drawn, if any: its points in the world and its colour. */
   get guideLine(): { points: Model.Vec3[]; color: string } | undefined {
-    return this.#guideLine && { points: this.#guideLine.points.map((point) => ({ ...point })), color: this.#snapColor };
+    return (
+      this.#guideLine && { points: this.#guideLine.points.map((point) => ({ ...point })), color: this.#guideLine.color }
+    );
   }
 
   /**

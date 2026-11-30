@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { type Segment, type Sketch, edgeElement, sketchOf } from '@dxos/react-ui-canvas/3d';
 import { type LayoutIntent, type Scene, applyIntent } from '@dxos/scene';
 
-import { type Chain, chainClick, chainNow, drawnIntent, liesOnEdge, lineNear, namer, onEdge } from './chain.ts';
+import { type Chain, chainClick, chainNow, drawnIntent, lineNear, namer } from './chain.ts';
 
 const UP: Scene.Vec3 = { x: 0, y: 1, z: 0 };
 const at = (x: number, z: number): Scene.Vec3 => ({ x, y: 0, z });
@@ -206,13 +206,5 @@ describe('what a line is near', () => {
     // Past its end an edge is as far as its end is.
     expect(lineNear(segments, { x: 205, y: 205 }, toScreen)).toBeUndefined();
     expect(lineNear(segments, { x: 100, y: 4 }, () => undefined)).toBeUndefined();
-  });
-
-  test("a line's point is held on the edge the pointer is on, at the place nearest it", () => {
-    expect(onEdge(segments, { x: 0.7, y: 0, z: 0.03 }, { x: 70, y: 3 }, toScreen, 6)).toEqual(at(0.7, 0));
-    expect(onEdge(segments, { x: 0.7, y: 0, z: 0.5 }, { x: 70, y: 50 }, toScreen, 6)).toBeUndefined();
-    expect(liesOnEdge(segments, at(1.25, 0))).toBe(true);
-    expect(liesOnEdge(segments, at(2, 2))).toBe(true);
-    expect(liesOnEdge(segments, at(1.25, 0.01))).toBe(false);
   });
 });

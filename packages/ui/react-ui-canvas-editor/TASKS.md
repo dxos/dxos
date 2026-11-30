@@ -1,6 +1,6 @@
 # react-ui-canvas-editor — Tasks
 
-_Resume: extrude a drawn surface into a solid (Phase 3), then decide the open questions under "Decisions needed". Uncommitted: none. Last: drawn lines follow SketchUp's model (an edge per segment, surfaces from closed loops), PR [dxos/dxos#14712](https://github.com/dxos/dxos/pull/14712)._
+_Resume: extrude a drawn surface into a solid (Phase 3), then decide the open questions under "Decisions needed". Uncommitted: none. Last: lines leave the ground (a pyramid drawn on a block with Line alone), after drawn lines took SketchUp's model (an edge per segment, surfaces from closed loops), PR [dxos/dxos#14712](https://github.com/dxos/dxos/pull/14712)._
 
 Editing a 3D solid by its parts, as SketchUp does: points, edges and surfaces that can be selected, moved, removed, added and
 restored, and lines drawn to make new ones. The spec is `packages/ui/react-ui-canvas/SPEC-3D.mdl` (F-2.8, F-2.9, F-4.7 to
@@ -94,8 +94,8 @@ Undo is the only way to put an erased face back today.
 
 ## Phase 4: Add lines
 
-The Line tool scores a face between two points of its boundary, which splits the face in two. Off a face's boundary it
-draws click by click on the work plane, each segment an `edge` element.
+The Line tool scores a face between two points of its boundary, which splits the face in two. Otherwise it draws click
+by click, each segment an `edge` element: on the ground, on a body's face, and off it into space along a world axis.
 
 ### Tasks
 
@@ -113,10 +113,13 @@ draws click by click on the work plane, each segment an `edge` element.
       along an edge is not written twice.
 - [x] **Delete an edge with the surfaces on it** — the other edges stay.
 - [ ] **Move a corner** — a double-click on an edge opens nothing, and an edge's neighbours do not follow it (decision 5).
-- [ ] **Draw a line off the work plane** — a point lands on the plane unless it snaps to an end or a corner above it.
+- [x] **Draw a line off the work plane** — a point lands on a body's face under the pointer, or on a world axis from the
+      line's last point that the pointer is near (X, Y or Z held forces one), and a loop is found in any plane.
+- [x] **Close a loop with a body's edge** — a pyramid on a block: the block's edge is a side, written as an edge once.
+- [ ] **Land a point on a drawn surface** — a click over one goes through to the ground behind it.
+- [ ] **Infer from a point** — a line is held to an axis from its last point, not to one through another point.
 - [ ] **Sweep exactly** — the marquee takes an edge or a surface by its bounding box, so a diagonal is swept by a box that
       only covers its corner's rectangle.
-- [ ] **Infer along an axis or from a point**, as SketchUp does — a point snaps to the grid, to ends and to edges only.
 
 ## Across phases
 

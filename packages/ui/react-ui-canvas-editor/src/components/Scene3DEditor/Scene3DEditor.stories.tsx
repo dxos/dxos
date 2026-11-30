@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { EngineStore, Matrix, StandardMaterial, Vector3 } from '@babylonjs/core';
+import { EngineStore, LinesMesh, Matrix, StandardMaterial, Vector3 } from '@babylonjs/core';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useCallback, useMemo, useState } from 'react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
@@ -10,7 +10,7 @@ import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
 import { HAND_ICON, type PartSelection, SELECT_ICON } from '@dxos/react-ui-canvas';
-import { type WorkPlane, meshParts } from '@dxos/react-ui-canvas/3d';
+import { AXIS_COLORS, type WorkPlane, meshParts } from '@dxos/react-ui-canvas/3d';
 import * as Button from '@dxos/react-ui/Button';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
@@ -1737,6 +1737,148 @@ export const EraseFaceTest: Story = {
     await frame();
     await expect(bounds('item-erase-1')).toBeUndefined();
     await expect(bounds('item-c')).toBeUndefined();
+  },
+};
+
+/**
+ * A pyramid on a cube: a block, and the Line tool picked. Lines drawn from the block into space make surfaces.
+ *
+ * Test:
+ * 1. Click the middle of the block's top: a line starts there, on the face.
+ * 2. Move the pointer straight up: the line turns the y axis's green and holds to the vertical. Click a unit and a
+ *    half up: an edge stands on the top, and its upper end is the apex.
+ * 3. The line goes on from the apex: click a top corner of the block, then press Escape.
+ * 4. Click the apex again, then the next top corner round: the line closes a triangle with the block's own top edge,
+ *    and a surface fills it.
+ * 5. Do the same to the third corner, and to the fourth, which closes two triangles at once: a pyramid of four flat
+ *    sheets stands on the block.
+ * 6. The block is as it was, and its top carries no surface of its own. With Select, a click on a sheet selects that
+ *    sheet alone.
+ * 7. Undo takes back the last line with the two surfaces it closed.
+ */
+export const Pyramid: Story = { args: { exemplar: 'block', initialTool: 'line', grid: true, snap: true } };
+
+/**
+ * A pyramid on a cube, driven: with the Line tool alone, a post is drawn up from the middle of a block's top and a line
+ * from its end to each of the top's corners, and every triangle those lines close with an edge of the block is a
+ * surface.
+ *
+ * Test:
+ * 1. A click on the middle of the block's top starts a line there, on the face.
+ * 2. With the pointer a little off the vertical through that point, the line is held to the vertical and drawn in the
+ *    y axis's colour; a click a unit and a half up makes an edge to the apex.
+ * 3. The line goes on from the apex: a click on a top corner of the block makes an edge to it, and Escape ends the line.
+ * 4. A line from the apex to the next corner round closes a triangle whose third side is the block's top edge between
+ *    the two corners: a surface fills it, and the block's edge is written as an edge.
+ * 5. A line to the third corner makes a second surface, and one to the fourth closes two triangles: four surfaces.
+ * 6. There are four surfaces, each a triangle up to the apex, and nine edges: the post, four slanted, and the four
+ *    along the block's top. The block is as it was, and its top carries no surface. With Select, a click on each of
+ *    the two sheets that face the camera selects that sheet alone.
+ * 7. Undo takes back the last line with its two surfaces and the two edges of the block it wrote.
+ */
+export const PyramidTest: Story = {
+  args: { exemplar: 'block', initialTool: 'line', grid: true, snap: true },
+  play: async ({ canvasElement }) => {
+    const { canvas, editor, view, scene, bounds, frame, toScreen, at } = await harness(canvasElement, 'item-c');
+    const camera = scene()?.activeCamera?.position ?? Vector3.Zero();
+    const nearer = (first: Vector3, second: Vector3) =>
+      Vector3.Distance(camera, first) < Vector3.Distance(camera, second) ? 1 : -1;
+    // The sides of the block in x and in z that face the camera: the corner between them is the nearest.
+    const sx = nearer(new Vector3(1, 2, 0), new Vector3(-1, 2, 0));
+    const sz = nearer(new Vector3(0, 2, 1), new Vector3(0, 2, -1));
+    const click = async (pixel: { x: number; y: number }) => {
+      await fireEvent.pointerDown(view, { ...at(pixel), buttons: 1 });
+      await fireEvent.pointerUp(view, { ...at(pixel), buttons: 0 });
+    };
+    const hover = (pixel: { x: number; y: number }) => fireEvent.pointerMove(view, { ...at(pixel), buttons: 0 });
+    /** How many edges and surfaces the layout holds. */
+    const counts = () => [Number(editor.dataset.edges), Number(editor.dataset.faces)];
+    /** The line being drawn: its two ends in the world, rounded, and its colour. */
+    const guide = () => {
+      const mesh = scene()?.getMeshByName('guide-line');
+      const positions = mesh?.getVerticesData('position');
+      if (!(mesh instanceof LinesMesh) || !positions) {
+        return undefined;
+      }
+      const ends = [0, 3].map((offset) =>
+        Vector3.FromArray(positions, offset)
+          .asArray()
+          .map((value) => Number(value.toFixed(2)) + 0),
+      );
+      return { ends, color: mesh.color.toHexString().toLowerCase() };
+    };
+    const start = bounds('item-c');
+    await expect(start).toEqual([-1, 0, -1, 1, 2, 1]);
+    const foot = new Vector3(0, 2, 0);
+    const apex = new Vector3(0, 3.5, 0);
+    // The top's corners in order round it, the nearest second, so the first two surfaces face the camera.
+    const corners = [
+      new Vector3(-sx, 2, sz),
+      new Vector3(sx, 2, sz),
+      new Vector3(sx, 2, -sz),
+      new Vector3(-sx, 2, -sz),
+    ];
+
+    // 1.
+    await click(toScreen(foot));
+    await expect(counts()).toEqual([0, 0]);
+
+    // 2. Three pixels off the vertical on screen: near enough to be held to it.
+    const above = toScreen(apex);
+    await hover({ x: above.x + 3, y: above.y });
+    await waitFor(() =>
+      expect(guide()).toEqual({
+        ends: [
+          [0, 2, 0],
+          [0, 3.5, 0],
+        ],
+        color: AXIS_COLORS.y,
+      }),
+    );
+    await click({ x: above.x + 3, y: above.y });
+    await waitFor(() => expect(counts()).toEqual([1, 0]));
+
+    // 3.
+    await click(toScreen(corners[0]));
+    await waitFor(() => expect(counts()).toEqual([2, 0]));
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+
+    // 4. The slanted line and the block's edge under the triangle are both written, and the loop is a surface.
+    await click(toScreen(apex));
+    await click(toScreen(corners[1]));
+    await waitFor(() => expect(counts()).toEqual([4, 1]));
+
+    // 5.
+    await click(toScreen(apex));
+    await click(toScreen(corners[2]));
+    await waitFor(() => expect(counts()).toEqual([6, 2]));
+    await click(toScreen(apex));
+    await click(toScreen(corners[3]));
+    await waitFor(() => expect(counts()).toEqual([9, 4]));
+
+    // 6.
+    const sheets = [1, 2, 3, 4].map((index) => `item-face-${index}`);
+    for (const sheet of sheets) {
+      await waitFor(() => expect(scene()?.getMeshByName(sheet)?.getTotalIndices()).toBe(3));
+      // Each runs from the block's top up to the apex.
+      await expect([bounds(sheet)?.[1], bounds(sheet)?.[4]]).toEqual([2, 3.5]);
+    }
+    await expect(scene()?.getMeshByName('item-face-5')).toBeFalsy();
+    await expect(bounds('item-c')).toEqual(start);
+    await userEvent.click(canvas.getByTestId('tool-select'));
+    const middle = (...points: Vector3[]) =>
+      points.reduce((sum, point) => sum.add(point), Vector3.Zero()).scale(1 / points.length);
+    await click(toScreen(middle(apex, corners[0], corners[1])));
+    await waitFor(() => expect(editor.dataset.selection).toBe('face-1'));
+    await click(toScreen(middle(apex, corners[1], corners[2])));
+    await waitFor(() => expect(editor.dataset.selection).toBe('face-2'));
+
+    // 7.
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true });
+    await waitFor(() => expect(counts()).toEqual([6, 2]));
+    await frame();
+    await expect(scene()?.getMeshByName('item-face-3')).toBeFalsy();
+    await expect(bounds('item-c')).toEqual(start);
   },
 };
 

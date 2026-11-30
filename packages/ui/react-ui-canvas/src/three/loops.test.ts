@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 
 import { type Scene } from '@dxos/scene';
 
-import { type Drawn, type Loop, type Segment, drawLine, loopsThrough, ringNormal } from './loops.ts';
+import { type Drawn, type Loop, type Segment, type Side, drawLine, loopsThrough, ringNormal } from './loops.ts';
 
 const UP: Scene.Vec3 = { x: 0, y: 1, z: 0 };
 const at = (x: number, z: number): Scene.Vec3 => ({ x, y: 0, z });
@@ -187,6 +187,119 @@ describe('drawLine', () => {
     });
     expect(drawn.faces.created).toEqual([{ id: 'face-new', edges: expect.arrayContaining(['a', 'b', 'edge-new']) }]);
     expect(drawn.faces.created[0].edges).toHaveLength(3);
+  });
+});
+
+describe('lines off the ground, among the edges of a solid', () => {
+  // A block from -1 to 1 in x and z and 0 to 2 in y: its twelve edges, as a solid gives them.
+  const corner = (x: number, y: number, z: number): Scene.Vec3 => ({ x, y, z });
+  const BLOCK: Side[] = [0, 2].flatMap((y) => [
+    { from: corner(-1, y, -1), to: corner(1, y, -1) },
+    { from: corner(1, y, -1), to: corner(1, y, 1) },
+    { from: corner(1, y, 1), to: corner(-1, y, 1) },
+    { from: corner(-1, y, 1), to: corner(-1, y, -1) },
+  ]);
+  const POSTS: Side[] = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].map(([x, z]) => ({ from: corner(x, 0, z), to: corner(x, 2, z) }));
+  const SIDES = [...BLOCK, ...POSTS];
+  const APEX = corner(0, 3.5, 0);
+  const TOP = [corner(1, 2, 1), corner(1, 2, -1), corner(-1, 2, -1), corner(-1, 2, 1)];
+
+  /** A sketch drawn beside the block: what each line did, and all it holds. */
+  const beside = () => {
+    let segments: Segment[] = [];
+    let faces: Loop[] = [];
+    const counts = { edge: 0, face: 0 };
+    const nextId = (kind: 'edge' | 'face') => `${kind[0]}${++counts[kind]}`;
+    return {
+      draw: (from: Scene.Vec3, to: Scene.Vec3): Drawn => {
+        const drawn = drawLine({ segments, sides: SIDES, faces, from, to, nextId });
+        segments = [
+          ...segments.map((segment) => drawn.changed.find(({ id }) => id === segment.id) ?? segment),
+          ...drawn.created,
+        ];
+        faces = [...faces.filter(({ id }) => !drawn.faces.deleted.includes(id)), ...drawn.faces.created];
+        return drawn;
+      },
+      segments: () => segments,
+      faces: () => faces,
+    };
+  };
+
+  test('a triangle that stands on a slant is a face: its plane is the one its edges lie in', () => {
+    const drawing = beside();
+    const [low, far, high] = [corner(5, 0, 0), corner(8, 0, 0), corner(6, 2, 1)];
+    expect(drawing.draw(low, far).faces.created).toHaveLength(0);
+    expect(drawing.draw(far, high).faces.created).toHaveLength(0);
+    const closed = drawing.draw(high, low);
+    expect(closed.faces.created).toHaveLength(1);
+    expect(closed.faces.created[0].edges).toHaveLength(3);
+  });
+
+  test('a pyramid on a block: each line from the apex to a corner closes a triangle with an edge of the block', () => {
+    const drawing = beside();
+    // A post up from the middle of the top, which joins no edge, and a line down to a corner: no loop yet.
+    expect(drawing.draw(corner(0, 2, 0), APEX).faces.created).toHaveLength(0);
+    expect(drawing.draw(APEX, TOP[0]).faces.created).toHaveLength(0);
+    expect(drawing.segments()).toHaveLength(2);
+
+    // The second line closes a triangle whose third side is the block's own edge, which is written with it.
+    const second = drawing.draw(APEX, TOP[1]);
+    expect(second.faces.created).toHaveLength(1);
+    expect(second.created).toHaveLength(2);
+    expect(second.created[1]).toMatchObject({ from: expect.anything(), to: expect.anything() });
+    const written = second.created[1];
+    expect([written.from, written.to].map(({ y }) => y)).toEqual([2, 2]);
+    expect(second.faces.created[0].edges).toContain(written.id);
+
+    expect(drawing.draw(APEX, TOP[2]).faces.created).toHaveLength(1);
+    // The fourth closes two at once, each with an edge of the block of its own.
+    const last = drawing.draw(APEX, TOP[3]);
+    expect(last.faces.created).toHaveLength(2);
+    expect(last.created).toHaveLength(3);
+
+    // The post, four slanted lines and the four edges of the top, each written once; four triangles and no more.
+    expect(drawing.segments()).toHaveLength(9);
+    expect(drawing.faces()).toHaveLength(4);
+    expect(drawing.faces().every(({ edges }) => edges.length === 3)).toBe(true);
+    const places = drawing.segments().map(({ from, to }) =>
+      [from, to]
+        .map(({ x, y, z }) => `${x},${y},${z}`)
+        .sort()
+        .join('|'),
+    );
+    expect(new Set(places).size).toBe(9);
+  });
+
+  test("a line along an edge of a block is an edge there, and makes no face of the block's top or side", () => {
+    const drawing = beside();
+    const drawn = drawing.draw(TOP[0], TOP[1]);
+    expect(drawn.created).toHaveLength(1);
+    expect(drawn.faces.created).toEqual([]);
+    // Drawn again it is the edge that is there.
+    expect(drawing.draw(TOP[1], TOP[0]).created).toEqual([]);
+    // Round the whole top: every side a solid's, so the loop is the block's own face.
+    drawing.draw(TOP[1], TOP[2]);
+    drawing.draw(TOP[2], TOP[3]);
+    expect(drawing.draw(TOP[3], TOP[0]).faces.created).toEqual([]);
+    expect(drawing.segments()).toHaveLength(4);
+  });
+
+  test('a line that lands part way along an edge of a block cuts nothing: a side has no element to cut', () => {
+    const drawing = beside();
+    const middle = corner(1, 2, 0);
+    const first = drawing.draw(APEX, middle);
+    expect(first.created).toHaveLength(1);
+    expect(first.changed).toEqual([]);
+    // A second line to a corner closes a triangle with the half of the block's edge between them.
+    const closed = drawing.draw(APEX, TOP[0]);
+    expect(closed.faces.created).toHaveLength(1);
+    const half = closed.created.find(({ from, to }) => from.y === 2 && to.y === 2);
+    expect([half?.from.z, half?.to.z].sort()).toEqual([0, 1]);
   });
 });
 

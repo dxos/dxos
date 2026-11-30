@@ -4,10 +4,18 @@
 
 //
 // A line drawn click by click with the Line tool, free of any face: what each click draws, the intent that writes it,
-// and what a point or a click near a line snaps to and picks, since a line has no area for the pointer to be on.
+// and what a click near a line picks, since a line has no area for the pointer to be on.
 //
 
-import { type Drawn, type Segment, type Sketch, drawLine, edgeElement, faceElement } from '@dxos/react-ui-canvas/3d';
+import {
+  type Drawn,
+  type Segment,
+  type Side,
+  type Sketch,
+  drawLine,
+  edgeElement,
+  faceElement,
+} from '@dxos/react-ui-canvas/3d';
 import { type LayoutIntent, type Scene } from '@dxos/scene';
 
 /**
@@ -44,28 +52,31 @@ export const chainNow = (chain: Chain, elements: Readonly<Record<string, unknown
 };
 
 /**
- * What a click at `point` does to the line being drawn: what it draws among the `sketch` already there, on the plane
- * `normal` faces, and the line as it goes on. A click on the point the next segment starts from does nothing; one
- * that makes a face ends the line, as closing a loop does in SketchUp.
+ * What a click at `point` does to the line being drawn: what it draws among the `sketch` already there and the `sides`
+ * of the solids standing by, and the line as it goes on. A loop is looked for in every plane the line shares with an
+ * edge at a point of it, and in the plane `normal` faces. A click on the point the next segment starts from does
+ * nothing; one that makes a face ends the line, as closing a loop does in SketchUp.
  */
 export const chainClick = ({
   chain,
   sketch,
+  sides = [],
   point,
   normal,
   nextId,
 }: {
   chain: Chain;
   sketch: Sketch;
+  sides?: readonly Side[];
   point: Scene.Vec3;
-  normal: Scene.Vec3;
+  normal?: Scene.Vec3;
   nextId: (kind: 'edge' | 'face') => string;
 }): { chain?: Chain; drawn?: Drawn } => {
   const from = chain.points[chain.points.length - 1];
   if (apart(from, point) <= SAME) {
     return { chain };
   }
-  const drawn = drawLine({ ...sketch, from, to: point, normal, nextId });
+  const drawn = drawLine({ ...sketch, sides, from, to: point, normal, nextId });
   return drawn.faces.created.length > 0
     ? { drawn }
     : {
@@ -157,56 +168,3 @@ export const lineNear = (
   }
   return best?.id;
 };
-
-/**
- * The point on an edge that a line's point is held on: the place on the edge nearest `point` (the pointer's place on
- * the work plane, in the world), when the pointer is within `reach` pixels of where that shows. `segments` are in the
- * world.
- */
-export const onEdge = (
-  segments: readonly Segment[],
-  point: Scene.Vec3,
-  pointer: Point,
-  toScreen: (point: Scene.Vec3) => Point | undefined,
-  reach: number,
-): Scene.Vec3 | undefined => {
-  let best: { at: Scene.Vec3; gap: number } | undefined;
-  for (const { from, to } of segments) {
-    const along = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
-    const span = along.x * along.x + along.y * along.y + along.z * along.z;
-    if (!(span > 0)) {
-      continue;
-    }
-    const share = Math.min(
-      1,
-      Math.max(0, ((point.x - from.x) * along.x + (point.y - from.y) * along.y + (point.z - from.z) * along.z) / span),
-    );
-    const at = { x: from.x + along.x * share, y: from.y + along.y * share, z: from.z + along.z * share };
-    const shown = toScreen(at);
-    const gap = shown ? Math.hypot(shown.x - pointer.x, shown.y - pointer.y) : Infinity;
-    if (gap <= reach && (!best || gap < best.gap)) {
-      best = { at, gap };
-    }
-  }
-  return best?.at;
-};
-
-/** Whether `point` lies on one of `segments`, its ends included, within the tolerance points are joined by. */
-export const liesOnEdge = (segments: readonly Segment[], point: Scene.Vec3): boolean =>
-  segments.some(({ from, to }) => {
-    const along = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
-    const span = along.x * along.x + along.y * along.y + along.z * along.z;
-    const share =
-      span === 0
-        ? 0
-        : Math.min(
-            1,
-            Math.max(
-              0,
-              ((point.x - from.x) * along.x + (point.y - from.y) * along.y + (point.z - from.z) * along.z) / span,
-            ),
-          );
-    return (
-      apart(point, { x: from.x + along.x * share, y: from.y + along.y * share, z: from.z + along.z * share }) <= SAME
-    );
-  });

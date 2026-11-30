@@ -205,16 +205,24 @@ feat F-4: Solids
     lies between, and a selected point the faces round it, with the faces selected, each once. With an element
     opened and nothing selected, Delete does nothing; with none opened it removes the selected elements ([D-52],
     [D-53], [D-54], [D-55], [D-56], [D-57], [org.dxos.scene#D-131]).
-  req F-4.9: Off the boundary of any face, Line draws a free line click by click, as SketchUp does. The pointer is
-    marked where a click would put a point: on an end or the middle of an edge already drawn that it is within the
-    detent of, and, once a line is under way, on a corner of a body; else on the grid point under it where that
-    lies on an edge; else on the place of an edge that it is within a few pixels of; else on the work plane under
-    it, on a whole step of the grid when snapping, free with Alt. The first click starts the line, and a line
-    follows the pointer from it; each further click writes the segment from the last point as an `edge` element of
-    its own. Where the segment meets or crosses an edge already drawn, both are cut there, and a part of it that
-    lies along an edge is not written again. A click that closes a loop of edges on the work plane writes a `face`
-    element for each smallest loop the segment is a side of, which ends the line; a face the segment crosses is
-    replaced by the two it is cut into. Escape or a double-click ends the line open, and a tool change does too.
+  req F-4.9: Line draws a free line click by click, as SketchUp does, on the ground, on a body and off it into space.
+    The pointer is marked where a click would put a point, which is the first of these that holds: with a key held
+    for a world axis and a line under way, on that axis from the line's last point; on an end of an edge already
+    drawn or a corner of a body, else the middle of an edge or of a body's edge, that it is within the detent of;
+    on the place of an edge, drawn or a body's, that it is within a few pixels of, a whole step along it; with a
+    line under way, on the world axis through the line's last point that it is within the detent of on screen, the
+    nearest of them, a whole step along it, and the line is then drawn in that axis's colour; on the face of a body
+    under it, on the face's plane; else on the work plane under it. Each is on a whole step of the grid when
+    snapping, free with Alt. The first click starts the line, and a line follows the pointer from it; each further
+    click writes the segment from the last point as an `edge` element of its own. A line begun by a click on the
+    boundary of a body's face scores that face where it ends on the boundary under the pointer or while the pointer
+    is over the face ([F-4.4]), and is otherwise an edge from there. Where the segment meets or crosses an edge
+    already drawn, both are cut there, and a part of it that lies along an edge is not written again. A loop is
+    looked for in every plane the segment shares with an edge at a point of it; the edges of the bodies standing by
+    are sides a loop may run along. A click that closes a loop writes a `face` element for each smallest loop the
+    segment is a side of, with an `edge` for each side that was a body's edge alone, which ends the line; a loop
+    that runs along one body's edges and nothing else is a face that body already has, and writes none; a face the
+    segment crosses is replaced by the two it is cut into. Escape or a double-click ends the line open, and a tool change does too.
     Each click is one edit, so an undo takes back the last segment with the faces it made, and the line being
     drawn goes on from the point before. An edge is drawn as a thin line, as wide on screen at any zoom; a face as
     a flat sheet with no thickness, unlit, a little see-through, its two sides in two tones. An edge and a face are
@@ -226,7 +234,7 @@ feat F-4: Solids
     moved, by its edges, and is not turned or resized by itself; an edge that is not selected does not follow one
     that is. Neither has parts: a double-click opens nothing, Extrude and a score find no face on them, no solid is
     built from them, and STL export leaves them out ([D-64], [D-69], [D-70], [D-71], [D-72], [D-73], [D-74],
-    [D-75], [D-76], [D-77], [org.dxos.scene#D-134]).
+    [D-75], [D-76], [D-77], [D-79], [D-80], [D-81], [D-82], [D-83], [D-84], [org.dxos.scene#D-134]).
 ```
 
 ```mdl
@@ -957,6 +965,58 @@ decision D-78: Pinch zoom zooms into the current location of the cursor, and so 
   date: 2026-11-29
   by: user:richburdon
   affects: [F-1.2]
+```
+
+```mdl
+decision D-79: A pyramid can be put on a cube with the Line tool: lines drawn from the cube into space make surfaces.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.9]
+```
+
+```mdl
+decision D-80: A free line's point is the first of: a held axis key's axis from the line's last point; an end of a drawn edge or a corner of a body within the detent, else the middle of an edge, drawn or a body's; the place on such an edge within 6 pixels, a whole step along it from its start; a world axis through the last point that the pointer is within the detent of on screen; the face of a body under the pointer, on a whole step of the world's grid where the face faces along a world axis and of the face's own two directions where it does not; the work plane. Changes [D-75], whose point never left the work plane but by snapping.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: A line that can only land on the ground cannot reach a block's top or a point above it; something already there is what a click most often means, so it comes first, and the work plane, which is always under the pointer, comes last.
+```
+
+```mdl
+decision D-81: With a line under way, a pointer within 8 pixels on screen of a world axis through the line's last point is held to that axis, the nearest where two qualify, and the line being drawn takes the axis's colour: red, green or blue. Within the detent of the last point itself no axis holds. A held X, Y or Z key holds its axis whatever else is near, as it does for a move; with the command or control key it holds none, since a chord's letter is not reported as let go.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: A point in space has no surface under the pointer to say how far away it is; an axis through a known point does, and it is how SketchUp raises a line off a face. A chord left the Z of an undo held, which pinned every line after it to z.
+```
+
+```mdl
+decision D-82: A line begun by a click on the boundary of a body's face is a `score` only where it would end on that boundary under the pointer (within the detent) or with the pointer over that face; any other line from there is a free line whose first point is where it began. A drag from a face's boundary is a score or nothing, as before.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.4, F-4.9]
+  why: A second click used to end a score on the nearest place of the boundary wherever the pointer was, so a line from a block's corner up to a point above it scored the top instead of rising from it.
+```
+
+```mdl
+decision D-83: Drawing looks for a loop in every plane that holds the new segment and another edge at a point of it, where it looked on the work plane alone; the work plane is one more such plane where the segment lies in it. Faces are still made only for loops the segment is a side of.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: The side of a pyramid is a loop on a slant that no drawing plane names; the planes a loop through the segment can lie in are exactly those it shares with an edge it meets, so no plane has to be chosen first.
+```
+
+```mdl
+decision D-84: The edges of the bodies in the layout (the edges its solid offers) are sides a loop may run along, cut where a drawn edge ends on them. A face made along one writes an `edge` element there in the same edit, once however many faces run along it, so a face names only elements. A loop whose every side lies along a body's edges makes no face.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: A triangle from an apex to two corners of a block is closed by the block's own edge, which no one drew; written on demand, the face keeps its rule of naming edges and the block is left as it is. Without the last rule a line drawn along a block's edge would lay a second face over the block's own.
 ```
 
 ---

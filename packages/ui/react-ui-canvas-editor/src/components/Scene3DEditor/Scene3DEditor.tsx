@@ -18,6 +18,7 @@ import {
   useCommandHeld,
 } from '@dxos/react-ui-canvas';
 import {
+  AXIS_COLORS,
   type Box,
   type Chord,
   DEFAULT_CAMERA,
@@ -69,7 +70,8 @@ import {
 } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
-import { type Chain, chainClick, chainNow, drawnIntent, liesOnEdge, lineNear, namer, onEdge } from './chain.ts';
+import { type Aim, aimPoint, scoresFace } from './aim.ts';
+import { type Chain, chainClick, chainNow, drawnIntent, lineNear, namer } from './chain.ts';
 import {
   type GroundBase,
   createdElement,
@@ -472,13 +474,14 @@ export const Scene3DEditor = ({
     };
   }, []);
   useLayoutEffect(() => renderer?.setSnap(snap && !alt), [renderer, snap, alt]);
-  // Holding X, Y or Z holds a body drag to that world axis.
+  // Holding X, Y or Z holds a body drag, and a line being drawn, to that world axis.
   const heldAxis = useRef<'x' | 'y' | 'z'>(undefined);
   const redrag = useRef<() => void>(undefined);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
-      if (key !== 'x' && key !== 'y' && key !== 'z') {
+      // A chord (undo is the command key with Z) holds no axis, and its letter's release is never reported on macOS.
+      if ((key !== 'x' && key !== 'y' && key !== 'z') || event.metaKey || event.ctrlKey) {
         return;
       }
       const next = event.type === 'keydown' ? key : heldAxis.current === key ? undefined : heldAxis.current;
@@ -1134,57 +1137,85 @@ export const Scene3DEditor = ({
       });
     }
   };
+  /**
+   * Where a line begun by a click on a face's boundary would end as a score, with the pointer at `screen`: on the
+   * boundary under the pointer, or anywhere on it while the pointer is over the face. Undefined where the line runs
+   * off the face, which makes it an edge.
+   */
+  const scoreEnd = (line: NonNullable<typeof lining.current>, screen: { x: number; y: number }) => {
+    const end = lineEnd(line, screen);
+    const shown = end && toScreen(end);
+    const { hit, element } = elementAt(screen);
+    const over =
+      element === line.element &&
+      hit?.normal !== undefined &&
+      hit.normal.x * line.normal.x + hit.normal.y * line.normal.y + hit.normal.z * line.normal.z >= 0.999;
+    const gap = shown ? Math.hypot(shown.x - screen.x, shown.y - screen.y) : undefined;
+    return end && scoresFace(gap, over, DETENT_PX) ? end : undefined;
+  };
   /** Draws the line being drawn to where it would end with the pointer at `screen`. */
   const showLine = (line: NonNullable<typeof lining.current>, screen: { x: number; y: number }) => {
-    const end = lineEnd(line, screen);
+    // A drag is a score or nothing; a line a click began may run off the face as an edge.
+    const end = line.armed ? scoreEnd(line, screen) : lineEnd(line, screen);
+    if (line.armed && !end) {
+      showFree(screen, line.start);
+      return;
+    }
     renderer?.showLine(end ? [line.start, end] : undefined);
     renderer?.snapPoint(end ?? line.start);
   };
+  /** The solids drawn in the edited layout: their corners and their edges, in the world. */
+  const solidParts = () => {
+    const shapes = [...keys].flatMap(([id, item]) => (isSketched(id) ? [] : (shapeOf(id, item.key)?.shape ?? [])));
+    return {
+      corners: shapes.flatMap(({ points }) => points.map(({ at }) => at)),
+      edges: shapes.flatMap(({ edges }) => edges.map(({ ends: [from, to] }) => ({ from, to }))),
+    };
+  };
   /**
-   * Where a free line's point goes for the pointer at `screen`, in the world, by what it is nearest of: an end of an
-   * edge already drawn, or the middle of one, within the detent; once a line is under way, a corner of a body too;
-   * the place on the grid under it where that lies on an edge; a place on an edge the pointer is on; and else the
-   * place on the work plane under it, on a whole step of the grid when snapping, as a shape a create tool makes lands.
+   * Where a free line's point goes for the pointer at `screen`, in the world, and what holds it there: something drawn
+   * or a solid's corner or edge that the pointer is near, a world axis from the line's last point `from`, the face of
+   * a solid under the pointer, or the work plane.
    */
-  const sketchPoint = (screen: { x: number; y: number }): Scene.Vec3 | undefined => {
-    const corners = chain.current
-      ? [...keys].flatMap(([id, item]) =>
-          isSketched(id) ? [] : (shapeOf(id, item.key)?.shape.points.map(({ at }) => at) ?? []),
-        )
-      : [];
-    const ends = edgesShown.flatMap(({ from, to }) => [from, to]);
-    const middles = edgesShown.map(({ from, to }) => ({
-      x: (from.x + to.x) / 2,
-      y: (from.y + to.y) / 2,
-      z: (from.z + to.z) / 2,
-    }));
-    const held =
-      nearestOnScreen([...ends, ...corners], screen, toScreen, DETENT_PX) ??
-      nearestOnScreen(middles, screen, toScreen, DETENT_PX);
-    const ground = planePoint(view, size, screen, plane);
-    if (held || !ground) {
-      return held;
-    }
-    const gridded = groundSnap(ground, step * transform.scale);
-    return liesOnEdge(edgesShown, gridded)
-      ? gridded
-      : (onEdge(edgesShown, ground, screen, toScreen, EDGE_REACH_PX) ?? gridded);
+  const sketchAim = (screen: { x: number; y: number }, from?: Scene.Vec3): Aim | undefined => {
+    const solids = solidParts();
+    const { hit, element } = elementAt(screen);
+    const onSolid = element !== undefined && !isSketched(element) && hit?.item !== undefined;
+    return aimPoint({
+      pointer: screen,
+      toScreen,
+      points: [...edgesShown.flatMap(({ from, to }) => [from, to]), ...solids.corners],
+      edges: [...edgesShown, ...solids.edges],
+      last: from,
+      held: heldAxis.current,
+      onLine: (origin, direction) => axisPoint(view, size, screen, origin, direction),
+      face: onSolid && hit?.point && hit.normal ? { point: hit.point, normal: hit.normal } : undefined,
+      ground: planePoint(view, size, screen, plane),
+      step: step * transform.scale,
+      detent: DETENT_PX,
+      reach: EDGE_REACH_PX,
+    });
+  };
+  /** Draws the line a free line's next point would add from `from`, in its axis's colour where it is held to one. */
+  const showFree = (screen: { x: number; y: number }, from?: Scene.Vec3) => {
+    const aim = sketchAim(screen, from);
+    renderer?.showLine(from && aim ? [from, aim.point] : undefined, aim?.axis && AXIS_COLORS[aim.axis]);
+    renderer?.snapPoint(aim?.point ?? from);
   };
   // The line being drawn follows the layout: a click whose edges an undo took away is taken off its end.
   useEffect(() => {
     chain.current = chain.current && chainNow(chain.current, layout?.elements ?? {});
   }, [layout]);
-  /** Marks where the pointer at `screen` would put a free line's next point, and draws the segment it would add. */
-  const showChain = (screen: { x: number; y: number }) => {
+  /** The last point of the free line being drawn, in the world. */
+  const chainEnd = (): Scene.Vec3 | undefined => {
     const points = chain.current?.points;
-    const from = points && toWorld(transform, points[points.length - 1]);
-    const next = sketchPoint(screen);
-    renderer?.showLine(from && next ? [from, next] : undefined);
-    renderer?.snapPoint(next ?? from);
+    return points && toWorld(transform, points[points.length - 1]);
   };
+  /** Marks where the pointer at `screen` would put a free line's next point, and draws the segment it would add. */
+  const showChain = (screen: { x: number; y: number }) => showFree(screen, chainEnd());
   /** A click with the Line tool off any face's boundary: it starts a free line, or draws its next segment. */
   const sketchClick = (screen: { x: number; y: number }) => {
-    const world = sketchPoint(screen);
+    const world = sketchAim(screen, chainEnd())?.point;
     if (!world || layout?.dim !== '3d') {
       return;
     }
@@ -1200,6 +1231,11 @@ export const Scene3DEditor = ({
     const stepped = chainClick({
       chain: current,
       sketch,
+      // A solid's edges are sides a loop may run along.
+      sides: solidParts().edges.map(({ from, to }) => ({
+        from: toLayout(transform, from),
+        to: toLayout(transform, to),
+      })),
       point,
       normal: plane.normal,
       nextId: namer(layout.elements),
@@ -1517,9 +1553,16 @@ export const Scene3DEditor = ({
           const screen = local(event);
           const line = lining.current;
           if (line?.armed) {
-            const end = lineEnd(line, screen);
-            end && commitLine(line, end);
-            endLine();
+            const end = scoreEnd(line, screen);
+            if (end) {
+              commitLine(line, end);
+              endLine();
+            } else {
+              // Off the face it began on, the line is an edge from there: a free line whose first point is its start.
+              endLine();
+              chain.current = { points: [toLayout(transform, line.start)], made: [] };
+              drawLineAt.current?.(screen);
+            }
             lined.current = true;
           } else if (!chain.current) {
             // A free line under way takes the click wherever it lands; otherwise one on a face's boundary scores it.

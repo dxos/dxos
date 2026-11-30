@@ -4,8 +4,9 @@
 
 //
 // What drawing a line does to a sketch of edges and faces, as SketchUp does it: the line is cut where it meets the
-// edges already there, which are cut too, and the smallest closed loops through it are faces. All of it is geometry
-// on segments: no element, no renderer.
+// edges already there, which are cut too, and the smallest closed loops through it are faces, in whichever plane the
+// line and the edges at its ends lie. The edges of the solids standing by are sides a loop may run along. All of it
+// is geometry on segments: no element, no renderer.
 //
 
 import { type Scene } from '@dxos/scene';
@@ -177,22 +178,68 @@ export type Drawn = {
   faces: { created: Loop[]; changed: Loop[]; deleted: string[] };
 };
 
+/** An edge of a solid, in the layout's coordinates: a side a loop may run along, with no element until one does. */
+export type Side = { from: Vec3; to: Vec3 };
+
+const cross = (left: Vec3, right: Vec3): Vec3 => ({
+  x: left.y * right.z - left.z * right.y,
+  y: left.z * right.x - left.x * right.z,
+  z: left.x * right.y - left.y * right.x,
+});
+
+/** Whether `point` is on the segment, its ends included. */
+const onSegment = (point: Vec3, { from, to }: Side): boolean =>
+  same(point, from) || same(point, to) || insideAt(point, { from, to }) !== undefined;
+
+/** Where two segments that are not parallel cross between the ends of both; undefined where they pass or only touch. */
+const crossing = (line: Side, other: Side): Vec3 | undefined => {
+  const [along, across, apart] = [
+    subtract(line.to, line.from),
+    subtract(other.to, other.from),
+    subtract(line.from, other.from),
+  ];
+  // Two that run the same way meet at their ends or lie along each other, which the ends alone settle.
+  if (length(cross(along, across)) <= NEAR * length(along) * length(across)) {
+    return undefined;
+  }
+  const [lines, both, others] = [dot(along, along), dot(along, across), dot(across, across)];
+  const skew = lines * others - both * both;
+  const share = (both * dot(across, apart) - others * dot(along, apart)) / skew;
+  const point = lerp(line.from, line.to, share);
+  return insideAt(point, line) !== undefined && insideAt(point, other) !== undefined ? point : undefined;
+};
+
+/** A plane's unit normal with its first component that is not zero made positive, so a plane has one name. */
+const facing = (normal: Vec3): Vec3 | undefined => {
+  const size = length(normal);
+  if (!(size > 0)) {
+    return undefined;
+  }
+  const lead = [normal.x, normal.y, normal.z].find((value) => Math.abs(value) > NEAR * size) ?? 1;
+  const sign = lead < 0 ? -1 : 1;
+  return { x: (normal.x / size) * sign, y: (normal.y / size) * sign, z: (normal.z / size) * sign };
+};
+
 /**
- * Draws the line from `from` to `to` on the plane through `from` that `normal` faces, among the `segments` and
- * `faces` already there.
- * - The line is cut at every edge end it runs over and, on that plane, wherever it crosses an edge; a piece that lies
- *   along an edge already there is not drawn again.
+ * Draws the line from `from` to `to` among the `segments` and `faces` already there and the `sides` of the solids
+ * standing by.
+ * - The line is cut at every edge end it runs over and wherever it crosses an edge; a piece that lies along an edge
+ *   already there is not drawn again.
  * - An edge is cut where an end of the line lands on its inside and where the line crosses it; every face that named
  *   it names its pieces.
- * - Each smallest loop through a piece of the line, drawn or already there, is a face, unless a face has those edges.
- *   A face made only for a loop through the line is why a face that was deleted is not made again by a line drawn
- *   elsewhere, and is by one drawn along its edge.
+ * - A loop is looked for in each plane that holds the line and another edge or side at a point of it, and in the
+ *   plane `normal` faces where the line lies in that. Each smallest loop through a piece of the line, drawn or
+ *   already there, is a face, unless a face has those edges. A face made only for a loop through the line is why a
+ *   face that was deleted is not made again by a line drawn elsewhere, and is by one drawn along its edge.
+ * - A side a face runs along is written as an edge with it, once, so the face names elements; a loop that runs along
+ *   sides alone is a face of a solid already, and makes none.
  * - A face that was a smallest loop and no longer is, since the line runs across it, ends; the loops either side of
  *   the line are among those made.
  * `nextId` names a new edge or face.
  */
 export const drawLine = ({
   segments,
+  sides = [],
   faces,
   from,
   to,
@@ -200,42 +247,51 @@ export const drawLine = ({
   nextId,
 }: {
   segments: readonly Segment[];
+  sides?: readonly Side[];
   faces: readonly Loop[];
   from: Vec3;
   to: Vec3;
-  normal: Vec3;
+  normal?: Vec3;
   nextId: (kind: 'edge' | 'face') => string;
 }): Drawn => {
   const nothing: Drawn = { created: [], changed: [], faces: { created: [], changed: [], deleted: [] } };
-  const basis = planeBasis(normal);
-  if (!basis || same(from, to)) {
+  if (same(from, to)) {
     return nothing;
   }
-  const onPlane = (point: Vec3): boolean => Math.abs(dot(basis.normal, subtract(point, from))) <= NEAR;
-  const flatOf = (point: Vec3): Flat => toPlane(basis, point, from);
   const line = { from, to };
+  const joins = (segment: Side, first: Vec3, second: Vec3): boolean =>
+    (same(segment.from, first) && same(segment.to, second)) || (same(segment.to, first) && same(segment.from, second));
 
-  // Where the line crosses each edge on its plane, between the ends of both.
+  // A side stands among the edges under a name no element has, in pieces between the edge ends that lie on it, less
+  // any piece an edge is drawn along.
+  const bare = new Set<string>();
+  const all: Segment[] = [...segments];
+  sides.forEach((side, index) => {
+    const stops = segments
+      .flatMap((segment) => [segment.from, segment.to])
+      .flatMap((point) => {
+        const share = insideAt(point, side);
+        return share === undefined ? [] : [{ point, share }];
+      })
+      .sort((left, right) => left.share - right.share)
+      .map(({ point }) => point);
+    const marks = [side.from, ...stops, side.to].filter((point, at, all) => at === 0 || !same(point, all[at - 1]));
+    marks.slice(1).forEach((end, piece) => {
+      const start = marks[piece];
+      if (!segments.some((segment) => joins(segment, start, end))) {
+        const id = `side:${index}.${piece}`;
+        bare.add(id);
+        all.push({ id, from: start, to: end });
+      }
+    });
+  });
+
+  // Where the line crosses each edge, between the ends of both.
   const crossings = new Map<string, Vec3[]>();
   const cuts: Vec3[] = [];
-  const [start, end] = [flatOf(from), flatOf(to)];
-  for (const segment of segments) {
-    if (!onPlane(segment.from) || !onPlane(segment.to)) {
-      continue;
-    }
-    const [first, second] = [flatOf(segment.from), flatOf(segment.to)];
-    const [along, across] = [
-      { x: end.x - start.x, y: end.y - start.y },
-      { x: second.x - first.x, y: second.y - first.y },
-    ];
-    const turn = along.x * across.y - along.y * across.x;
-    // Two that run the same way meet at their ends or lie along each other, which the ends alone settle.
-    if (Math.abs(turn) <= NEAR * Math.hypot(along.x, along.y) * Math.hypot(across.x, across.y)) {
-      continue;
-    }
-    const share = ((first.x - start.x) * across.y - (first.y - start.y) * across.x) / turn;
-    const point = lerp(from, to, share);
-    if (insideAt(point, line) !== undefined && insideAt(point, segment) !== undefined) {
+  for (const segment of all) {
+    const point = crossing(line, segment);
+    if (point) {
       cuts.push(point);
       crossings.set(segment.id, [...(crossings.get(segment.id) ?? []), point]);
     }
@@ -245,8 +301,8 @@ export const drawLine = ({
   const pieces = new Map<string, string[]>();
   const changed: Segment[] = [];
   const created: Segment[] = [];
-  const standing: Segment[] = [];
-  for (const segment of segments) {
+  let standing: Segment[] = [];
+  for (const segment of all) {
     const stops = [from, to, ...(crossings.get(segment.id) ?? [])]
       .flatMap((point) => {
         const share = insideAt(point, segment);
@@ -259,6 +315,15 @@ export const drawLine = ({
       continue;
     }
     const ends = [segment.from, ...stops.map(({ point }) => point), segment.to];
+    if (bare.has(segment.id)) {
+      // A side has no element to cut: its pieces are sides still.
+      ends.slice(1).forEach((end, index) => {
+        const id = `${segment.id}.${index}`;
+        bare.add(id);
+        standing.push({ id, from: ends[index], to: end });
+      });
+      continue;
+    }
     const names = ends.slice(1).map((_, index) => (index === 0 ? segment.id : nextId('edge')));
     pieces.set(segment.id, names);
     names.forEach((id, index) => {
@@ -279,19 +344,18 @@ export const drawLine = ({
     (point, index, all) => index === 0 || !same(point, all[index - 1]),
   );
   const through: string[] = [];
+  const drawn: Segment[] = [];
   ends.slice(1).forEach((point, index) => {
     const before = ends[index];
-    const along = standing.find(
-      (segment) =>
-        (same(segment.from, before) && same(segment.to, point)) ||
-        (same(segment.to, before) && same(segment.from, point)),
-    );
-    if (along) {
+    const along = standing.find((segment) => joins(segment, before, point));
+    if (along && !bare.has(along.id)) {
       through.push(along.id);
       return;
     }
+    // A piece drawn along a side is an edge there from now on, in the side's place.
+    standing = standing.filter((segment) => segment !== along);
     const piece = { id: nextId('edge'), from: before, to: point };
-    created.push(piece);
+    drawn.push(piece);
     through.push(piece.id);
   });
 
@@ -302,22 +366,73 @@ export const drawLine = ({
     cut: face.edges.some((edge) => pieces.has(edge)),
   }));
 
-  const before = standing.filter((segment) => onPlane(segment.from) && onPlane(segment.to));
-  const after = [...before, ...created.filter((piece) => !standing.includes(piece))];
-  const isSmallest = (among: readonly Segment[], edges: readonly string[]): boolean =>
-    loopsThrough(among, edges.slice(0, 1), normal).some((loop) => keyOf(loop) === keyOf(edges));
-  const ended = renamed.filter(({ edges }) => isSmallest(before, edges) && !isSmallest(after, edges));
-  const kept = renamed.filter((face) => !ended.includes(face));
-  const made = loopsThrough(after, through, normal).filter(
-    (loop) => !kept.some(({ edges }) => keyOf(edges) === keyOf(loop)),
-  );
+  // The planes a loop through the line may lie in: one for each way an edge leaves a point of the line.
+  const direction = subtract(to, from);
+  const planes: Vec3[] = [];
+  const consider = (candidate: Vec3 | undefined): void => {
+    const plane = candidate && facing(candidate);
+    const holds = plane && Math.abs(dot(plane, direction)) <= NEAR * length(direction);
+    if (plane && holds && !planes.some((known) => Math.abs(dot(known, plane)) >= 1 - 1e-9)) {
+      planes.push(plane);
+    }
+  };
+  consider(normal);
+  for (const segment of standing) {
+    if (ends.some((point) => same(point, segment.from) || same(point, segment.to))) {
+      consider(cross(direction, subtract(segment.to, segment.from)));
+    }
+  }
+
+  const alongSide = (segment: Segment): boolean =>
+    bare.has(segment.id) || sides.some((side) => onSegment(segment.from, side) && onSegment(segment.to, side));
+  const ended = new Set<(typeof renamed)[number]>();
+  const found = new Map<string, string[]>();
+  for (const plane of planes) {
+    const onPlane = (point: Vec3): boolean => Math.abs(dot(plane, subtract(point, from))) <= NEAR;
+    const before = standing.filter((segment) => onPlane(segment.from) && onPlane(segment.to));
+    const after = [...before, ...drawn];
+    const isSmallest = (among: readonly Segment[], edges: readonly string[]): boolean =>
+      loopsThrough(among, edges.slice(0, 1), plane).some((loop) => keyOf(loop) === keyOf(edges));
+    renamed
+      .filter(({ edges }) => isSmallest(before, edges) && !isSmallest(after, edges))
+      .forEach((face) => ended.add(face));
+    const named = new Map(after.map((segment) => [segment.id, segment]));
+    for (const loop of loopsThrough(after, through, plane)) {
+      const members = loop.flatMap((id) => named.get(id) ?? []);
+      // A loop along sides alone bounds a face its solid already has.
+      if (!members.every(alongSide)) {
+        found.set(keyOf(loop), loop);
+      }
+    }
+  }
+  const kept = renamed.filter((face) => !ended.has(face));
+  const made = [...found.values()].filter((loop) => !kept.some(({ edges }) => keyOf(edges) === keyOf(loop)));
+
+  // A side a new face runs along is written as an edge, under one name however many faces run along it.
+  const written = new Map<string, string>();
+  const sideEdges: Segment[] = [];
+  const nameOf = (id: string): string => {
+    if (!bare.has(id)) {
+      return id;
+    }
+    const known = written.get(id);
+    if (known !== undefined) {
+      return known;
+    }
+    const side = standing.find((segment) => segment.id === id);
+    const name = nextId('edge');
+    written.set(id, name);
+    side && sideEdges.push({ id: name, from: side.from, to: side.to });
+    return name;
+  };
+  const loops = made.map((loop) => loop.map(nameOf));
   return {
-    created,
+    created: [...created, ...drawn, ...sideEdges],
     changed,
     faces: {
-      created: made.map((edges) => ({ id: nextId('face'), edges })),
+      created: loops.map((edges) => ({ id: nextId('face'), edges })),
       changed: kept.filter(({ cut }) => cut).map(({ id, edges }) => ({ id, edges })),
-      deleted: ended.map(({ id }) => id),
+      deleted: [...ended].map(({ id }) => id),
     },
   };
 };
