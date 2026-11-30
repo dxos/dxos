@@ -80,7 +80,8 @@ feat F-1: Camera
   req F-1.1: The camera orbits a target: a drag with the hand (Orbit) or the middle button orbits, Shift pans, and
     the wheel zooms; the right button opens the context menu, as in 2D.
   req F-1.2: A trackpad pinch zooms, a two-finger swipe orbits the way the fingers move (Shift pans) where 2D pans,
-    and a mouse-wheel notch zooms.
+    and a mouse-wheel notch zooms. A pinch and a notch zoom about the pointer: what the view shows under it, at the
+    target's depth, stays under it. The zoom bar's steps keep the middle of the view ([D-78]).
   req F-1.3: Holding Cmd lends the left button to the camera whatever the tool: a drag orbits, and Cmd+Shift pans.
   req F-1.4: Fit frames the bounds of the open layout's elements from the same angle; actual size keeps the authored
     camera and looks at the content's centre; zoom moves the camera nearer or further, and the readout is how near it
@@ -949,6 +950,13 @@ decision D-77: A click picks an edge within 6 pixels of the pointer before the f
   for: user:richburdon
   affects: [F-2.2, F-4.9]
   why: An edge has no area for the pointer to be on, and one that bounds a face would never be reached if the face were picked first. Moving the neighbours of a selected edge is SketchUp's behaviour and needs corners that edges share; it is left out with them ([D-72]) rather than done half way.
+```
+
+```mdl
+decision D-78: Pinch zoom zooms into the current location of the cursor, and so does the wheel: the camera's target moves so that what is under the pointer, at the target's depth, stays there. The zoom bar's steps, which have no pointer, keep the middle.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-1.2]
 ```
 
 ---
