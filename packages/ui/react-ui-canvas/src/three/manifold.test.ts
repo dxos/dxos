@@ -10,11 +10,11 @@ import { EXEMPLARS } from '@dxos/diagram/testing';
 
 import { manifoldGeometry } from './manifold.ts';
 import { renderList } from './render-list.ts';
-import { fallbackMesh } from './solid.ts';
+import { evaluateSolid, fallbackMesh } from './solid.ts';
 
 vi.mock('./solid.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./solid.ts')>();
-  return { ...actual, fallbackMesh: vi.fn(actual.fallbackMesh) };
+  return { ...actual, evaluateSolid: vi.fn(actual.evaluateSolid), fallbackMesh: vi.fn(actual.fallbackMesh) };
 });
 
 describe('manifoldGeometry', () => {
@@ -65,5 +65,25 @@ describe('manifoldGeometry', () => {
     geometry(broken);
     geometry(broken);
     expect(fallbackMesh).toHaveBeenCalledTimes(1);
+  });
+
+  test('only the latest solid asked about and not drawn is kept, and drawing that one does not build it again', () => {
+    const geometry = manifoldGeometry(wasm);
+    const item = renderList(DSL.readScenes(EXEMPLARS.solid).document).items[0];
+    const candidate = (operands: string) => ({
+      ...item,
+      elements: { ...item.elements, [item.id]: { ...item.elements[item.id], props: { op: 'union', operands } } },
+    });
+    const [first, second] = [candidate('first'), candidate('second')];
+    vi.mocked(evaluateSolid).mockClear();
+    geometry.problem?.(first.elements, first.id);
+    geometry.problem?.(first.elements, first.id);
+    expect(evaluateSolid).toHaveBeenCalledTimes(1);
+    geometry.problem?.(second.elements, second.id);
+    geometry.problem?.(first.elements, first.id);
+    expect(evaluateSolid).toHaveBeenCalledTimes(3);
+    geometry(first);
+    geometry(first);
+    expect(evaluateSolid).toHaveBeenCalledTimes(3);
   });
 });

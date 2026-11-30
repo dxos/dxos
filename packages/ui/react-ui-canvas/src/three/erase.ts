@@ -17,8 +17,14 @@ import { type MeshData } from './renderer.ts';
 /**
  * A face that is not drawn: its outward normal, and the ring that bounds it where it is not a whole side, or a point on
  * the plane a whole side stood on when it was erased, so a later operation that moves it does not hand the erasure on.
+ * A whole side's `footprint` is the outline it had then, so another face that later reaches its plane is not erased.
  */
-export type Erasure = { face: Scene.Vec3; profile?: readonly Scene.Vec3[]; at?: Scene.Vec3 };
+export type Erasure = {
+  face: Scene.Vec3;
+  profile?: readonly Scene.Vec3[];
+  at?: Scene.Vec3;
+  footprint?: readonly (readonly Scene.Vec3[])[];
+};
 
 /** How a solid stands as an operand: resized, turned (degrees, about x, then y, then z) and moved, as Manifold does it. */
 export type Placement = { scale?: Scene.Vec3; rotation?: Scene.Vec3; center?: Scene.Vec3 };
@@ -45,7 +51,10 @@ const turned = (vector: Scene.Vec3, rotation: Scene.Vec3): Scene.Vec3 => {
  * An erased face of a solid as it is once the solid stands where `placement` puts it, which is how a solid built over
  * it sees it. A normal is resized by the inverse of the size, so it stays square to a face stretched along one axis.
  */
-export const placedErasure = ({ face, profile, at }: Erasure, { scale, rotation, center }: Placement): Erasure => {
+export const placedErasure = (
+  { face, profile, at, footprint }: Erasure,
+  { scale, rotation, center }: Placement,
+): Erasure => {
   const sized = (point: Scene.Vec3): Scene.Vec3 =>
     scale ? { x: point.x * scale.x, y: point.y * scale.y, z: point.z * scale.z } : point;
   const place = (point: Scene.Vec3): Scene.Vec3 => {
@@ -59,11 +68,30 @@ export const placedErasure = ({ face, profile, at }: Erasure, { scale, rotation,
     face: rotation ? turned(unit, rotation) : unit,
     ...(profile ? { profile: profile.map(place) } : {}),
     ...(at ? { at: place(at) } : {}),
+    ...(footprint ? { footprint: footprint.map((ring) => ring.map(place)) } : {}),
   };
 };
 
 /** A triangle's corners in the mesh's (Babylon's) order, which runs clockwise seen from outside. */
 type Triangle = readonly [Scene.Vec3, Scene.Vec3, Scene.Vec3];
+
+/** Whether `point` is inside the rings `footprint` on the plane `basis`, by the even-odd rule, so a hole is outside. */
+const inFootprint = (basis: PlaneBasis, footprint: readonly (readonly Scene.Vec3[])[], point: Scene.Vec3): boolean => {
+  const flat = toPlane(basis, point);
+  return footprint
+    .map((ring) => ring.map((corner) => toPlane(basis, corner)))
+    .reduce(
+      (inside, ring) =>
+        ring.reduce((crossed, from, index) => {
+          const to = ring[(index + 1) % ring.length];
+          const straddles = from.y > flat.y !== to.y > flat.y;
+          return straddles && flat.x < from.x + ((flat.y - from.y) * (to.x - from.x)) / (to.y - from.y)
+            ? !crossed
+            : crossed;
+        }, inside),
+      false,
+    );
+};
 
 /**
  * The triangles to draw of a solid's `mesh` with `erasures` not drawn, or undefined when they name nothing the mesh
@@ -119,17 +147,63 @@ export const drawnTriangles = (
       return lies ? [index] : [];
     });
 
+  const keyOf = (point: Scene.Vec3): string =>
+    `${Math.round(point.x / reach)},${Math.round(point.y / reach)},${Math.round(point.z / reach)}`;
+  /** The triangles of `candidates` joined to one of `seeds` across sides they share, the seeds included. */
+  const joined = (candidates: readonly number[], seeds: readonly number[]): number[] => {
+    const bySide = new Map<string, number[]>();
+    for (const index of candidates) {
+      const keys = triangles[index].map(keyOf);
+      keys.forEach((from, step) => {
+        const to = keys[(step + 1) % 3];
+        const side = from < to ? `${from}|${to}` : `${to}|${from}`;
+        bySide.set(side, [...(bySide.get(side) ?? []), index]);
+      });
+    }
+    const reached = new Set(seeds);
+    const queue = [...seeds];
+    for (let index = queue.shift(); index !== undefined; index = queue.shift()) {
+      const keys = triangles[index].map(keyOf);
+      for (const [step, from] of keys.entries()) {
+        const to = keys[(step + 1) % 3];
+        for (const other of bySide.get(from < to ? `${from}|${to}` : `${to}|${from}`) ?? []) {
+          if (!reached.has(other)) {
+            reached.add(other);
+            queue.push(other);
+          }
+        }
+      }
+    }
+    return [...reached];
+  };
+
   const gone = new Set<number>();
   const added: Triangle[] = [];
   // Whole sides first, so a region erased from a side that is gone draws no remainder of it.
-  for (const { face, profile, at } of erasures) {
+  for (const { face, profile, at, footprint } of erasures) {
     const basis = planeBasis(face);
     if (!basis || (profile && profile.length >= 3)) {
       continue;
     }
     // Without the plane it stood on, a whole side is the mesh's furthest reach along the normal.
     const level = at ? dot(basis.normal, at) : Math.max(...points.map((point) => dot(basis.normal, point)));
-    facing(basis.normal, level, gone).forEach((index) => gone.add(index));
+    const onPlane = facing(basis.normal, level, gone);
+    // The side is the faces on its plane that overlap its outline, however a later operation reshaped them there.
+    const side = footprint
+      ? joined(
+          onPlane,
+          onPlane.filter((index) => {
+            const [first, second, third] = triangles[index];
+            const middle = {
+              x: (first.x + second.x + third.x) / 3,
+              y: (first.y + second.y + third.y) / 3,
+              z: (first.z + second.z + third.z) / 3,
+            };
+            return inFootprint(basis, footprint, middle);
+          }),
+        )
+      : onPlane;
+    side.forEach((index) => gone.add(index));
   }
 
   // The regions erased from one plane are cut out together, since the first cut leaves that plane's triangles gone.
@@ -140,10 +214,16 @@ export const drawnTriangles = (
       continue;
     }
     const [origin] = profile;
+    // Normals alone pass a fold too shallow to see, so every corner of each ring must lie on the other's plane too.
     const known = planes.find(
       (plane) =>
         dot(plane.basis.normal, basis.normal) >= ALIGNED &&
-        Math.abs(dot(plane.basis.normal, origin) - dot(plane.basis.normal, plane.origin)) <= reach,
+        profile.every(
+          (point) => Math.abs(dot(plane.basis.normal, point) - dot(plane.basis.normal, plane.origin)) <= reach,
+        ) &&
+        plane.rings.every((ring) =>
+          ring.every((point) => Math.abs(dot(basis.normal, point) - dot(basis.normal, origin)) <= reach),
+        ),
     );
     known ? known.rings.push(profile) : planes.push({ basis, origin, rings: [profile] });
   }

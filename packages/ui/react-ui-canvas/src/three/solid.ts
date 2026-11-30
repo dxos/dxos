@@ -15,7 +15,7 @@ import { type Resolved3D, type Scene } from '@dxos/scene';
 import { type Erasure, drawnTriangles, placedErasure } from './erase.ts';
 import { type Segment, ringNormal } from './loops.ts';
 import { checkPierce } from './pierce.ts';
-import { type PlaneBasis, planeBasis, ringArea, toPlane, triangulate } from './regions.ts';
+import { type PlaneBasis, faceLoops, planeBasis, ringArea, toPlane, triangulate } from './regions.ts';
 import { type MeshData } from './renderer.ts';
 import { parsePoints } from './score.ts';
 import { WELD, faceOf, loopRing, placedEdge } from './sketch.ts';
@@ -125,8 +125,9 @@ export const primitiveSolid = (wasm: ManifoldToplevel, kind: string, size: Scene
 /**
  * The points on the plane of each whole side an `erase` or a whole-face `extrude` acts on, by the element's id, in the
  * coordinates its operands are built in: what a whole side's erasure is tied to as later operations change the solid.
+ * An erased side keeps its outline too, which tells it from another face that later reaches its plane.
  */
-type SidePlanes = Map<string, Scene.Vec3>;
+type SidePlanes = Map<string, { at: Scene.Vec3; footprint?: Scene.Vec3[][] }>;
 
 const unitOf = (normal: Scene.Vec3): Scene.Vec3 => {
   const length = Math.hypot(normal.x, normal.y, normal.z) || 1;
@@ -321,9 +322,13 @@ const moveCorners = (solid: Manifold, corners: readonly Scene.Vec3[], by: Scene.
       }
     });
     const volume = moved.volume();
-    // A check that gave up proves nothing, so the move is refused as one that crosses would be.
-    if (moved.isEmpty() || !(volume > 0) || checkPierce(toMeshData(moved)) !== 'clear') {
+    const check = moved.isEmpty() || !(volume > 0) ? 'pierced' : checkPierce(toMeshData(moved));
+    if (check === 'pierced') {
       throw new SolidError(`Solid "${id}" moves its corners through the solid.`);
+    }
+    // A check that gave up proves nothing, so the move is refused, but not as one shown to cross.
+    if (check === 'unchecked') {
+      throw new SolidError(`Solid "${id}" has too many faces to check that its moved corners stay outside the solid.`);
     }
     const result = moved;
     moved = undefined;
@@ -386,9 +391,10 @@ const sideLoop = (sides: readonly [number, number][]): number[] | undefined => {
 };
 
 /**
- * Turns `triangles` so that each pair on a side runs it opposite ways, as a closed surface's do, then all of them
- * outward (Manifold's counter-clockwise front), by the sign of the volume they bound. Throws where a side is not two
- * triangles' or no one way round fits them all.
+ * Turns `triangles` so that each pair on a side runs it opposite ways, as a closed surface's do, then each separate
+ * surface outward (Manifold's counter-clockwise front) by the sign of the volume it bounds, or inward where it lies
+ * inside an odd number of the others, as a cavity's does. Throws where a side is not two triangles' or no one way
+ * round fits them all.
  */
 const orient = (triangles: Triangle[], points: readonly Scene.Vec3[], id: string): Triangle[] => {
   const across = new Map<string, number[]>();
@@ -402,13 +408,17 @@ const orient = (triangles: Triangle[], points: readonly Scene.Vec3[], id: string
     throw new SolidError(`Solid "${id}" is not closed: its faces leave a gap or meet three at a side.`);
   }
   const turned: (Triangle | undefined)[] = triangles.map(() => undefined);
+  const surfaces: number[][] = [];
   for (let start = 0; start < triangles.length; start++) {
     if (turned[start]) {
       continue;
     }
     turned[start] = triangles[start];
     const queue = [start];
+    const surface: number[] = [];
+    surfaces.push(surface);
     for (let index = queue.shift(); index !== undefined; index = queue.shift()) {
+      surface.push(index);
       const triangle = turned[index];
       for (const [at, from] of (triangle ?? []).entries()) {
         const to = triangle?.[(at + 1) % 3] ?? from;
@@ -429,15 +439,64 @@ const orient = (triangles: Triangle[], points: readonly Scene.Vec3[], id: string
       }
     }
   }
-  const wound = turned.flatMap((triangle) => (triangle ? [triangle] : []));
-  const volume = wound.reduce((sum, [a, b, c]) => {
-    const [p, q, r] = [points[a], points[b], points[c]];
-    return sum + p.x * (q.y * r.z - q.z * r.y) - p.y * (q.x * r.z - q.z * r.x) + p.z * (q.x * r.y - q.y * r.x);
-  }, 0);
-  if (!(Math.abs(volume) > 0)) {
+  const woundOf = (surface: readonly number[]): Triangle[] =>
+    surface.flatMap((index) => {
+      const triangle = turned[index];
+      return triangle ? [triangle] : [];
+    });
+  const volumeOf = (wound: readonly Triangle[]): number =>
+    wound.reduce((sum, [first, second, third]) => {
+      const [one, two, three] = [points[first], points[second], points[third]];
+      return (
+        sum +
+        one.x * (two.y * three.z - two.z * three.y) -
+        one.y * (two.x * three.z - two.z * three.x) +
+        one.z * (two.x * three.y - two.y * three.x)
+      );
+    }, 0);
+  const flipped = (wound: readonly Triangle[]): Triangle[] =>
+    wound.map(([first, second, third]) => [first, third, second]);
+  // Each surface outward on its own, so two whose windings disagree do not cancel each other's volume.
+  const outward = surfaces.map((surface) => {
+    const wound = woundOf(surface);
+    return volumeOf(wound) < 0 ? flipped(wound) : wound;
+  });
+  /** How many times the outward surface `wound` wraps round `point`: one inside it, none outside. */
+  const wraps = (wound: readonly Triangle[], point: Scene.Vec3): number =>
+    wound.reduce((sum, triangle) => {
+      const [one, two, three] = triangle.map((corner) => ({
+        x: points[corner].x - point.x,
+        y: points[corner].y - point.y,
+        z: points[corner].z - point.z,
+      }));
+      const [lengthOne, lengthTwo, lengthThree] = [one, two, three].map(({ x, y, z }) => Math.hypot(x, y, z));
+      const along = (left: Scene.Vec3, right: Scene.Vec3) => left.x * right.x + left.y * right.y + left.z * right.z;
+      const volume =
+        one.x * (two.y * three.z - two.z * three.y) -
+        one.y * (two.x * three.z - two.z * three.x) +
+        one.z * (two.x * three.y - two.y * three.x);
+      const spread =
+        lengthOne * lengthTwo * lengthThree +
+        along(one, two) * lengthThree +
+        along(two, three) * lengthOne +
+        along(three, one) * lengthTwo;
+      // The solid angle the triangle covers seen from the point (Van Oosterom and Strackee), over a whole sphere's.
+      return sum + (2 * Math.atan2(volume, spread)) / (4 * Math.PI);
+    }, 0);
+  const wound = outward.flatMap((surface, index) => {
+    const [first, second, third] = surface[0].map((corner) => points[corner]);
+    const middle = {
+      x: (first.x + second.x + third.x) / 3,
+      y: (first.y + second.y + third.y) / 3,
+      z: (first.z + second.z + third.z) / 3,
+    };
+    const around = outward.filter((other, at) => at !== index && Math.abs(wraps(other, middle)) > 0.5).length;
+    return around % 2 === 1 ? flipped(surface) : surface;
+  });
+  if (!(volumeOf(wound) > 0)) {
     throw new SolidError(`Solid "${id}" is empty.`);
   }
-  return volume > 0 ? wound : wound.map(([a, b, c]): Triangle => [a, c, b]);
+  return wound;
 };
 
 /**
@@ -598,7 +657,7 @@ const operate = (
       }
       const unit = unitOf(face);
       const extreme = boundsReach(solid, unit);
-      planes.set(id, { x: unit.x * extreme, y: unit.y * extreme, z: unit.z * extreme });
+      planes.set(id, { at: { x: unit.x * extreme, y: unit.y * extreme, z: unit.z * extreme } });
       return extrude(solid, face, distance);
     }
     case 'move': {
@@ -635,7 +694,10 @@ const operate = (
             vertProperties[offset] * unit.x + vertProperties[offset + 1] * unit.y + vertProperties[offset + 2] * unit.z,
           );
         }
-        Number.isFinite(level) && planes.set(id, { x: unit.x * level, y: unit.y * level, z: unit.z * level });
+        if (Number.isFinite(level)) {
+          const at = { x: unit.x * level, y: unit.y * level, z: unit.z * level };
+          planes.set(id, { at, footprint: faceLoops(toMeshData(solid), unit, at) });
+        }
       }
       return solid;
     }
@@ -674,18 +736,24 @@ const erasuresOf = (elements: Elements3D, id: string, path: readonly string[], p
       return erasure;
     }
     const unit = unitOf(pushed);
-    const level = dot(unit, side);
+    const level = dot(unit, side.at);
     if (dot(unitOf(erasure.face), unit) < 1 - 1e-6 || Math.abs(dot(unit, at) - level) > onSide(level)) {
       return erasure;
     }
     const distance = numberProp(element, 'distance') ?? 0;
+    const shift = (point: Scene.Vec3): Scene.Vec3 => ({
+      x: point.x + unit.x * distance,
+      y: point.y + unit.y * distance,
+      z: point.z + unit.z * distance,
+    });
     return {
       ...erasure,
-      at: { x: at.x + unit.x * distance, y: at.y + unit.y * distance, z: at.z + unit.z * distance },
+      at: shift(at),
+      ...(erasure.footprint ? { footprint: erasure.footprint.map((ring) => ring.map(shift)) } : {}),
     };
   });
   const face = op === 'erase' ? vecProp(element, 'face') : undefined;
-  return face ? [...carried, { face, ...(profile ? { profile } : side ? { at: side } : {}) }] : carried;
+  return face ? [...carried, { face, ...(profile ? { profile } : side ? side : {}) }] : carried;
 };
 
 /** An element as a Manifold solid in its layout's coordinates; the caller deletes it. Throws when it cannot be built. */

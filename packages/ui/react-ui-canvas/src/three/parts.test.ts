@@ -156,6 +156,18 @@ describe('meshParts', () => {
     expect(edgeNames(fold.edges)).toEqual(['0,0,0 0,0,1']);
   });
 
+  test("a narrow triangle folded off a broad one, its tip within reach of the broad one's plane, is a face of its own", () => {
+    // The 0.2 degree fold with one triangle 0.01 across: its tip is 0.000035 off the broad plane, the broad corner 0.0035
+    // off its plane.
+    const angle = (0.2 * Math.PI) / 180;
+    const fold = meshParts({
+      positions: Float32Array.from([0, 0, 0, 0, 0, 1, -1, 0, 0, 0.01 * Math.cos(angle), 0.01 * Math.sin(angle), 0]),
+      indices: Uint32Array.from([0, 1, 2, 1, 0, 3]),
+    });
+    expect(fold.faces.map(({ ring }) => ring.length)).toEqual([3, 3]);
+    expect(edgeNames(fold.edges)).toEqual(['0,0,0 0,0,1']);
+  });
+
   test("a side that runs past its neighbour's corner is cut there, and two bodies on one plane share a face", () => {
     // A unit block against the lower of two stacked ones: a step, whose triangles meet side to side as a union's do.
     const step = meshParts(

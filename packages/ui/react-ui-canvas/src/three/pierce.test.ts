@@ -94,6 +94,23 @@ describe('checkPierce', () => {
     ).toBe('clear');
   });
 
+  test('long boxes stacked apart are clear, though every pair of their triangles overlaps along their length', () => {
+    // 150 boxes 200 long, each half a unit tall a unit apart: 1800 triangles, 1.6 million pairs overlapping along x.
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7];
+    const sides = [
+      0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3,
+    ];
+    const boxes = Array.from({ length: 150 }, (_, index) =>
+      corners.map((corner): [number, number, number] => [
+        corner & 4 ? 200 : 0,
+        index + (corner & 2 ? 0.5 : 0),
+        corner & 1 ? 1 : 0,
+      ]),
+    );
+    const triangles = boxes.flatMap((_, index) => sides.map((corner) => index * 8 + corner));
+    expect(checkPierce(mesh(boxes.flat(), triangles))).toBe('clear');
+  });
+
   test('vertices at one place are one vertex, so triangles joined there do not cross', () => {
     // The tetrahedron with each face given corners of its own.
     const split = FACES.map((vertex) => TETRAHEDRON[vertex]);

@@ -3,13 +3,19 @@
 //
 
 import type { ManifoldToplevel } from 'manifold-3d';
-import { beforeAll, describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 
 import { type Resolved3D, type Scene, applyIntent, resolveLayout3D } from '@dxos/scene';
 
 import { meshParts } from './parts.ts';
+import { checkPierce } from './pierce.ts';
 import { faceOutline, ringArea } from './regions.ts';
 import { type Elements3D, evaluateSolid, fallbackMesh, solidKey, solidVolume } from './solid.ts';
+
+vi.mock('./pierce.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./pierce.ts')>();
+  return { ...actual, checkPierce: vi.fn(actual.checkPierce) };
+});
 
 const scene = (elements: Resolved3D[]): Elements3D =>
   Object.fromEntries(elements.map((element) => [element.id, element]));
@@ -480,6 +486,23 @@ describe('evaluateSolid', () => {
     expect(missing(record, 'm')).toEqual({});
   });
 
+  test("an erased side is the face it was, not another body's face a later move raises to its plane", () => {
+    // The right block's top erased at y=2, then the left block's top raised from y=1 to y=2.
+    const high = { id: 'high', kind: 'cube', center: { x: 5, y: 1, z: 0 }, scale: { x: 2, y: 2, z: 2 }, hidden: true };
+    const record = scene([
+      box,
+      high,
+      { id: 'u', kind: 'solid', hidden: true, props: { op: 'union', operands: 'box high' } },
+      { id: 'o', kind: 'solid', hidden: true, props: { op: 'erase', target: 'u', face: { x: 0, y: 1, z: 0 } } },
+      {
+        id: 'm',
+        kind: 'solid',
+        props: { op: 'move', target: 'o', vertices: '-1,1,-1 1,1,-1 1,1,1 -1,1,1', by: { x: 0, y: 1, z: 0 } },
+      },
+    ]);
+    expect(missing(record, 'm')).toEqual({ '0,1,0': 4 });
+  });
+
   test('regions erased one after another from one face are all cut out of it', () => {
     const strip = (from: number, to: number) => `${from},1,-1 ${to},1,-1 ${to},1,1 ${from},1,1`;
     const erase = (id: string, target: string, profile?: string) => ({
@@ -520,6 +543,13 @@ describe('evaluateSolid', () => {
     expect(evaluateSolid(moved('1,1,1', { x: -2.5, y: 0, z: 0 }), 'm', wasm)).toMatchObject({
       error: expect.stringContaining('through'),
     });
+  });
+
+  test('a move whose check for crossings gives up is refused as unchecked, not as a crossing', () => {
+    vi.mocked(checkPierce).mockReturnValueOnce('unchecked');
+    const result = evaluateSolid(moved('1,1,-1 1,1,1 -1,1,1 -1,1,-1', { x: 0, y: 1, z: 0 }), 'm', wasm);
+    expect(result).toMatchObject({ error: expect.stringContaining('too many faces to check') });
+    expect(result).not.toMatchObject({ error: expect.stringContaining('through') });
   });
 
   test('extruding the face a moved edge tilted adds a prism, so the solid has more points than before', () => {
@@ -721,6 +751,73 @@ describe('shell', () => {
       error: expect.stringContaining('more than one rim'),
     });
     expect(fallbackMesh(pyramid([0, 2]), 'p', wasm)?.positions.length).toBe(2 * 6 * 3);
+  });
+
+  /** A tetrahedron's six edges and four faces, each face's edges named in the order its corners run. */
+  const tetrahedron = (prefix: string, points: readonly Scene.Vec3[]): Resolved3D[] => {
+    const sides = [
+      [0, 1],
+      [1, 2],
+      [2, 0],
+      [0, 3],
+      [1, 3],
+      [2, 3],
+    ];
+    const faces = [
+      [0, 1, 2],
+      [0, 4, 3],
+      [1, 5, 4],
+      [2, 3, 5],
+    ];
+    return [
+      ...sides.map(([from, to], index) => segment(`${prefix}e${index}`, points[from], points[to])),
+      ...faces.map((edges, index): Resolved3D => ({
+        id: `${prefix}f${index}`,
+        kind: 'face',
+        props: { edges: edges.map((edge) => `${prefix}e${edge}`).join(' ') },
+        hidden: true,
+      })),
+    ];
+  };
+  const SMALL = [
+    { x: 0, y: 0, z: 0 },
+    { x: 2, y: 0, z: 0 },
+    { x: 0, y: 0, z: 2 },
+    { x: 0.5, y: 1, z: 0.5 },
+  ];
+  const shellOf = (...parts: Resolved3D[][]): Elements3D =>
+    scene([
+      ...parts.flat(),
+      {
+        id: 'p',
+        kind: 'solid',
+        props: {
+          op: 'shell',
+          operands: parts
+            .flat()
+            .filter(({ kind }) => kind === 'face')
+            .map(({ id }) => id)
+            .join(' '),
+        },
+      },
+    ]);
+
+  test('a shell of a tetrahedron and its mirror image apart bounds both, though their faces run opposite ways', () => {
+    const mirrored = SMALL.map(({ x, y, z }) => ({ x: -x - 5, y, z }));
+    expect(solidVolume(shellOf(tetrahedron('a', SMALL), tetrahedron('b', mirrored)), 'p', wasm)).toBeCloseTo(4 / 3, 6);
+  });
+
+  test('a shell of a tetrahedron inside a larger one is the larger one less the smaller, a cavity', () => {
+    const middle = { x: 0.625, y: 0.25, z: 0.625 };
+    const large = SMALL.map(({ x, y, z }) => ({
+      x: middle.x + 4 * (x - middle.x),
+      y: middle.y + 4 * (y - middle.y),
+      z: middle.z + 4 * (z - middle.z),
+    }));
+    expect(solidVolume(shellOf(tetrahedron('a', large), tetrahedron('b', SMALL)), 'p', wasm)).toBeCloseTo(
+      (64 - 1) * (2 / 3),
+      6,
+    );
   });
 
   test("a shell's key follows its faces' edges, so moving one rebuilds it", () => {

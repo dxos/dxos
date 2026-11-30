@@ -31,16 +31,15 @@ export const loadManifold = (): Promise<ManifoldToplevel> => {
  */
 export const manifoldGeometry = (wasm: ManifoldToplevel): GeometrySource => {
   const solids = new Map<string, { mesh: MeshData } | { error: string }>();
+  // Only the latest solid asked about and not drawn is kept, since a drag asks about a new candidate on every move.
+  let asked: { key: string; built: { mesh: MeshData } | { error: string } } | undefined;
   // Built only when a failed solid is drawn, since a rejected reshape candidate is asked about and never drawn.
   const fallbacks = new Map<string, MeshData | undefined>();
   const reported = new Set<string>();
   let roundedCube: MeshData | undefined;
   /** A solid's triangles, or why it could not be built. */
-  const solidOf = (key: string, elements: Elements3D, id: string): { mesh: MeshData } | { error: string } => {
-    const built = solids.get(key) ?? evaluateSolid(elements, id, wasm);
-    solids.set(key, built);
-    return built;
-  };
+  const solidOf = (key: string, elements: Elements3D, id: string): { mesh: MeshData } | { error: string } =>
+    solids.get(key) ?? (asked?.key === key ? asked.built : evaluateSolid(elements, id, wasm));
   const source: GeometrySource = (item) => {
     if (item.type === 'cube' && isRounded(item.style)) {
       if (!roundedCube) {
@@ -55,6 +54,7 @@ export const manifoldGeometry = (wasm: ManifoldToplevel): GeometrySource => {
     }
     const key = solidKey(item.elements, item.id);
     const built = solidOf(key, item.elements, item.id);
+    solids.set(key, built);
     if ('mesh' in built) {
       return built.mesh;
     }
@@ -68,7 +68,11 @@ export const manifoldGeometry = (wasm: ManifoldToplevel): GeometrySource => {
     return fallbacks.get(key);
   };
   source.problem = (elements, id) => {
-    const built = solidOf(solidKey(elements, id), elements, id);
+    const key = solidKey(elements, id);
+    const built = solidOf(key, elements, id);
+    if (!solids.has(key)) {
+      asked = { key, built };
+    }
     return 'error' in built ? built.error : undefined;
   };
   return source;

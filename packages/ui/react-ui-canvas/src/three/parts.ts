@@ -76,7 +76,7 @@ export const meshParts = (mesh: MeshData, tolerance = 1e-4): MeshParts => {
     return welded.size - 1;
   };
 
-  const triangles: { normal: Scene.Vec3; at: Scene.Vec3; points: Scene.Vec3[] }[] = [];
+  const triangles: { normal: Scene.Vec3; at: Scene.Vec3; points: Scene.Vec3[]; offset: number }[] = [];
   const sides = new Map<string, number[]>();
   for (let offset = 0; offset + 2 < mesh.indices.length; offset += 3) {
     const points = [0, 1, 2].map((step) => corner(mesh.indices[offset + step]));
@@ -86,7 +86,7 @@ export const meshParts = (mesh: MeshData, tolerance = 1e-4): MeshParts => {
       continue;
     }
     const index = triangles.length;
-    triangles.push({ normal, at: points[0], points });
+    triangles.push({ normal, at: points[0], points, offset });
     ids.forEach((from, step) => {
       const to = ids[(step + 1) % 3];
       if (from !== to) {
@@ -135,23 +135,42 @@ export const meshParts = (mesh: MeshData, tolerance = 1e-4): MeshParts => {
   }
   const smooth = new Set([...turns].flatMap(([face, others]) => (others.size >= 2 ? [face] : [])));
 
-  // Each plane a flat face lies on, once: two posts of one height share theirs.
-  const planes: { normal: Scene.Vec3; at: Scene.Vec3 }[] = [];
+  // Each plane a flat face lies on, once: two posts of one height share theirs. Each must lie on the other's plane, as
+  // a sliver's tip lies within reach of a broad face's plane however far the broad face is off the sliver's.
+  const planes: { normal: Scene.Vec3; at: Scene.Vec3; points: Scene.Vec3[] }[] = [];
+  const planeOf = new Map<number, number>();
   triangles.forEach((triangle, index) => {
     if (root(index) !== index || smooth.has(index)) {
       return;
     }
-    const known = planes.some(
-      (plane) => dot(plane.normal, triangle.normal) >= COPLANAR && onPlaneOf(plane, triangle.points),
+    const known = planes.findIndex(
+      (plane) =>
+        dot(plane.normal, triangle.normal) >= COPLANAR &&
+        onPlaneOf(plane, triangle.points) &&
+        onPlaneOf(triangle, plane.points),
     );
-    known || planes.push(triangle);
+    planeOf.set(index, known >= 0 ? known : planes.push(triangle) - 1);
   });
+  // A plane's loops are read without the faces of another, which may lie within reach of it all the same.
+  const elsewhere = planes.map(
+    (_, plane) =>
+      new Set(
+        triangles.flatMap(({ offset }, index) => {
+          const assigned = planeOf.get(root(index));
+          return assigned !== undefined && assigned !== plane ? [offset] : [];
+        }),
+      ),
+  );
 
   const faces: MeshParts['faces'] = [];
   const corners = new Map<string, Scene.Vec3>();
   const segments: { from: Scene.Vec3; to: Scene.Vec3; plane: number }[] = [];
   planes.forEach(({ normal, at }, plane) => {
-    for (const ring of faceLoops(mesh, normal, at, tolerance)) {
+    const own = {
+      positions: mesh.positions,
+      indices: mesh.indices.filter((_, corner) => !elsewhere[plane].has(corner - (corner % 3))),
+    };
+    for (const ring of faceLoops(own, normal, at, tolerance)) {
       // A loop that runs clockwise is a hole's: it bounds no face, but its sides are edges all the same.
       if (ringArea(ring, normal) > 0) {
         faces.push({ ring, normal, plane });

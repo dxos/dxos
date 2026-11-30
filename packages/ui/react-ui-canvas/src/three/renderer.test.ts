@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { NullEngine, PointerDragBehavior, Vector3 } from '@babylonjs/core';
+import { Color3, NullEngine, PointerDragBehavior, Vector3 } from '@babylonjs/core';
 import { describe, expect, test } from 'vitest';
 
 import { type Scene, applyModelIntent } from '@dxos/scene';
@@ -210,6 +210,37 @@ describe('SceneRenderer3D.pick', () => {
     view.render(renderList(document), CAMERA);
     return { view, scene: engine.scenes[0] };
   };
+
+  test('a snapped point that moves or clears frees the material it was drawn with', () => {
+    const { view, scene } = rendered(doc([{ id: 'a', kind: 'cube', center: { x: 0, y: 0, z: 0 } }]));
+    const marks = () => scene.materials.filter(({ name }) => name === 'snap-point').length;
+    view.snapPoint({ x: 1, y: 0, z: 0 });
+    view.snapPoint({ x: 2, y: 0, z: 0 });
+    view.snapPoint({ x: 3, y: 0, z: 0 });
+    expect(marks()).toBe(1);
+    view.snapPoint(undefined);
+    expect(marks()).toBe(0);
+    view.dispose();
+  });
+
+  test('a drawn edge of a partly clear item fades toward the background, as a line takes no alpha', () => {
+    const line = (opacity?: number) =>
+      doc([
+        {
+          id: 'e1',
+          kind: 'edge',
+          center: { x: 1, y: 0, z: 0 },
+          props: { along: '-1,0,0 1,0,0' },
+          ...(opacity === undefined ? {} : { overrides: { opacity } }),
+        },
+      ]);
+    const { view } = rendered(line());
+    expect(view.sketched('e1')).toEqual({ edge: { color: '#1f2937', width: 1.5 } });
+    view.render(renderList(line(0.5)), CAMERA);
+    const faded = Color3.Lerp(Color3.FromHexString('#ffffff'), Color3.FromHexString('#1f2937'), 0.5);
+    expect(view.sketched('e1')).toEqual({ edge: { color: faded.toHexString().toLowerCase(), width: 1.5 } });
+    view.dispose();
+  });
 
   test("a solid erased down to its bottom keeps the closed solid's bounds, though no drawn triangle reaches its top", () => {
     const { view, scene } = rendered(doc([]));

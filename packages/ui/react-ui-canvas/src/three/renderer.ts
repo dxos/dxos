@@ -179,7 +179,8 @@ type ItemMeshes = {
    * What draws a sketch's item, which is no body: an edge's line, a child of a surface that only carries its place and
    * extent, or a face's back, a child of its front, each side in a tone of its own.
    */
-  sketch?: { line: GreasedLineBaseMesh } | { back: Mesh; backMaterial: StandardMaterial };
+  /** `alpha` is how clear an edge's item is, since a line's material draws opaque whatever its alpha. */
+  sketch?: { line: GreasedLineBaseMesh; alpha: number } | { back: Mesh; backMaterial: StandardMaterial };
 };
 
 /**
@@ -1311,7 +1312,8 @@ export class SceneRenderer3D {
     if (point && this.#snapPoint && sameVec(point, this.#snapPoint.point)) {
       return;
     }
-    this.#snapPoint?.mesh.dispose();
+    // The point's material is its own, which a mesh's dispose leaves alive.
+    this.#snapPoint?.mesh.dispose(false, true);
     this.#snapPoint = undefined;
     if (point) {
       // A fixed size on screen, however far the point is.
@@ -1547,7 +1549,7 @@ export class SceneRenderer3D {
   dispose(): void {
     this.#clearBoxes();
     this.#clearSnapFaces();
-    this.#snapPoint?.mesh.dispose();
+    this.#snapPoint?.mesh.dispose(false, true);
     this.#snapPoint = undefined;
     this.#axisGuide?.mesh.dispose();
     this.#axisGuide = undefined;
@@ -2512,7 +2514,7 @@ export class SceneRenderer3D {
         );
         line.parent = surface;
         line.isPickable = false;
-        meshes = { signature, surface, material, data, sketch: { line } };
+        meshes = { signature, surface, material, data, sketch: { line, alpha: 1 } };
       } else {
         // The back is the same triangles the other way round, so each side is drawn once, in its own tone.
         const back = new Mesh(`back-${item.key}`, this.#scene);
@@ -2537,9 +2539,12 @@ export class SceneRenderer3D {
     }
     const { surface, material, sketch } = meshes;
     // Below the cutoff a body is not drawn or picked, and nor is a sketch; above it a face keeps its two tones, as clear
-    // as the item is. A line has no opacity of its own to take.
+    // as the item is, and a line fades toward the background.
     const visible = spec.alpha > 0.001;
     surface.setEnabled(visible);
+    if (sketch && 'line' in sketch) {
+      sketch.alpha = Math.min(1, spec.alpha);
+    }
     if (sketch && 'back' in sketch) {
       material.alpha = SKETCH_ALPHA * Math.min(1, spec.alpha);
       sketch.backMaterial.alpha = SKETCH_ALPHA * Math.min(1, spec.alpha);
@@ -2574,7 +2579,8 @@ export class SceneRenderer3D {
       // makes those more or fewer than CSS's.
       const width = (2 * (selected ? EDGE_SELECTED_PX : EDGE_PX)) / this.#engine.getHardwareScalingLevel();
       if (line instanceof GreasedLineSimpleMaterial) {
-        line.color = selected ? selection : Color3.FromHexString(tones.line);
+        const tone = selected ? selection : Color3.FromHexString(tones.line);
+        line.color = Color3.Lerp(Color3.FromHexString(this.#background), tone, sketch.alpha);
         line.width = width;
       }
       return;

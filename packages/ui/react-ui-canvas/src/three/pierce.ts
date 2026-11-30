@@ -14,8 +14,11 @@ type Triple = readonly [number, number, number];
 /** What a check of a mesh found; `unchecked` where it gave up, which is no proof the mesh is sound. */
 export type PierceCheck = 'clear' | 'pierced' | 'unchecked';
 
-/** How many pairs of triangles the sweep looks at before it gives up, which bounds the time one check takes. */
+/** How many pairs of triangles a check tests before it gives up, which bounds the time one check takes. */
 const MOST_PAIRS = 500_000;
+
+/** How many cells the broad phase cuts an axis into at most, so a mesh of one huge and many tiny triangles stays small. */
+const MOST_CELLS = 256;
 
 /** How far inside a triangle, and along an edge, a crossing must be to count: a touch at a corner or a rim is none. */
 const INSIDE = 1e-6;
@@ -64,7 +67,7 @@ const segmentPierces = (
  * Whether an edge of one of the mesh's triangles passes through the inside of another. Vertices at one place are one
  * vertex, and an edge is tested against a triangle only where it ends at neither of that triangle's corners, so
  * triangles that meet along an edge or at a corner do not count as crossing there. Triangles that overlap in one plane
- * are not found. Only triangles whose bounds overlap are tested, found by a sweep along the mesh's longest axis.
+ * are not found. Only triangles whose bounds overlap on every axis are tested, found by a grid of cells over the mesh.
  */
 export const checkPierce = ({ positions, indices }: MeshData): PierceCheck => {
   const places = new Map<string, number>();
@@ -104,31 +107,59 @@ export const checkPierce = ({ positions, indices }: MeshData): PierceCheck => {
       return !face.includes(from) && !face.includes(to) && segmentPierces(points[from], points[to], corners);
     });
   };
-  const spans = [0, 1, 2]
-    .map((axis) =>
-      bounds.reduce(
-        ([low, high], triangle) => [Math.min(low, triangle[axis][0]), Math.max(high, triangle[axis][1])],
-        [Infinity, -Infinity],
-      ),
-    )
-    .map(([low, high]) => (high > low ? high - low : 0));
-  const axis = spans.indexOf(Math.max(...spans));
-  const order = triangles
-    .map((_, index) => index)
-    .sort((left, right) => bounds[left][axis][0] - bounds[right][axis][0]);
-  let looked = 0;
-  for (let at = 0; at < order.length; at++) {
-    const left = order[at];
-    for (let next = at + 1; next < order.length && bounds[order[next]][axis][0] <= bounds[left][axis][1]; next++) {
-      if (++looked > MOST_PAIRS) {
-        return 'unchecked';
+  // Each axis is cut into cells about as long as a triangle's reach along it, so long thin triangles stacked apart on
+  // one axis share no cell and are never paired, as a sweep along their length would pair them.
+  const cells = [0, 1, 2].map((axis) => {
+    const [low, high] = bounds.reduce(
+      ([least, most], triangle) => [Math.min(least, triangle[axis][0]), Math.max(most, triangle[axis][1])],
+      [Infinity, -Infinity],
+    );
+    const extents = bounds.map((triangle) => triangle[axis][1] - triangle[axis][0]).sort((left, right) => left - right);
+    const size = Math.max(extents[Math.floor(extents.length / 2)] ?? 0, (high - low) / MOST_CELLS);
+    return { low, size, count: size > 0 ? Math.min(MOST_CELLS, Math.floor((high - low) / size) + 1) : 1 };
+  });
+  const cellOf = (axis: number, value: number): number => {
+    const { low, size, count } = cells[axis];
+    return size > 0 ? Math.min(count - 1, Math.max(0, Math.floor((value - low) / size))) : 0;
+  };
+  const grid = new Map<number, number[]>();
+  let placed = 0;
+  for (let index = 0; index < triangles.length; index++) {
+    const [from, to] = [0, 1].map((end) => [0, 1, 2].map((axis) => cellOf(axis, bounds[index][axis][end])));
+    for (let column = from[0]; column <= to[0]; column++) {
+      for (let row = from[1]; row <= to[1]; row++) {
+        for (let layer = from[2]; layer <= to[2]; layer++) {
+          if (++placed > MOST_PAIRS) {
+            return 'unchecked';
+          }
+          const key = (column * cells[1].count + row) * cells[2].count + layer;
+          const members = grid.get(key);
+          members ? members.push(index) : grid.set(key, [index]);
+        }
       }
-      const right = order[next];
-      if (
-        !apart(left, right) &&
-        (pierces(triangles[left], triangles[right]) || pierces(triangles[right], triangles[left]))
-      ) {
-        return 'pierced';
+    }
+  }
+  const seen = new Set<number>();
+  let looked = 0;
+  for (const members of grid.values()) {
+    for (let at = 0; at < members.length; at++) {
+      for (let next = at + 1; next < members.length; next++) {
+        const [left, right] = [members[at], members[next]];
+        const pair = left * triangles.length + right;
+        if (seen.has(pair)) {
+          continue;
+        }
+        seen.add(pair);
+        // Every pair that shares a cell is charged, so a crowded mesh gives up however many pairs prove to be apart.
+        if (++looked > MOST_PAIRS) {
+          return 'unchecked';
+        }
+        if (apart(left, right)) {
+          continue;
+        }
+        if (pierces(triangles[left], triangles[right]) || pierces(triangles[right], triangles[left])) {
+          return 'pierced';
+        }
       }
     }
   }
