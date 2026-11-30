@@ -202,11 +202,24 @@ export const stepSlot = (
 /** An SVG path for the annular wedge centred on `angle`, `halfWidth` degrees either side, between two radii. */
 export const wedgePath = (angle: number, halfWidth: number, inner: number, outer: number): string => {
   const origin = { x: 0, y: 0 };
+  const format = (value: number) => value.toFixed(2);
+  // An arc whose ends coincide draws nothing, so a whole ring is two half circles each way, wound opposite to leave the hole.
+  if (halfWidth >= 180) {
+    const circle = (radius: number, sweep: 0 | 1) => {
+      const [top, bottom] = [pointAt(origin, angle, radius), pointAt(origin, angle + 180, radius)];
+      return [
+        `M ${format(top.x)} ${format(top.y)}`,
+        `A ${radius} ${radius} 0 1 ${sweep} ${format(bottom.x)} ${format(bottom.y)}`,
+        `A ${radius} ${radius} 0 1 ${sweep} ${format(top.x)} ${format(top.y)}`,
+        'Z',
+      ].join(' ');
+    };
+    return `${circle(outer, 1)} ${circle(inner, 0)}`;
+  }
   const [start, end] = [angle - halfWidth, angle + halfWidth];
   const large = halfWidth * 2 > 180 ? 1 : 0;
   const [outerStart, outerEnd] = [pointAt(origin, start, outer), pointAt(origin, end, outer)];
   const [innerEnd, innerStart] = [pointAt(origin, end, inner), pointAt(origin, start, inner)];
-  const format = (value: number) => value.toFixed(2);
   return [
     `M ${format(outerStart.x)} ${format(outerStart.y)}`,
     `A ${outer} ${outer} 0 ${large} 1 ${format(outerEnd.x)} ${format(outerEnd.y)}`,

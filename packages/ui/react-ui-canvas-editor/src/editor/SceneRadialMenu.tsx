@@ -30,14 +30,19 @@ const RADIAL_LAYOUT: readonly RadialEntry[] = [
   { id: 'edit', label: 'Edit', icon: 'ph--pencil-simple--regular', items: ['cut', 'duplicate'] },
 ];
 
-/** The menu's items for where it opened: the layout's entries the table offers there, with the table's states. */
+/**
+ * The menu's items for where it opened: every layout entry, so each keeps its direction; one the table does not offer
+ * there is shown disabled rather than left out.
+ */
 export const radialMenuItems = (table: CommandTable, offered: readonly SceneMenuItem[]): RadialMenu.ItemData[] => {
   const byId = new Map(offered.map((item) => [item.id, item]));
   const toItem = (id: SceneMenuCommand): RadialMenu.ItemData | undefined => {
     const item = byId.get(id);
-    return (
-      item && { id, label: item.label, icon: table.get(id)?.icon, disabled: item.disabled, testId: `radial-${id}` }
-    );
+    const command = table.get(id);
+    const label = item?.label ?? command?.label;
+    return label === undefined
+      ? undefined
+      : { id, label, icon: command?.icon, disabled: item?.disabled ?? true, testId: `radial-${id}` };
   };
   return RADIAL_LAYOUT.flatMap((entry) => {
     if (typeof entry === 'string') {

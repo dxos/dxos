@@ -328,5 +328,17 @@ export const ArcTest: Story = {
     await body.findByRole('menu', { name: 'Menu' });
     await fireEvent.keyDown(body.getByRole('menu'), { key: 'Escape' });
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+
+    // 5. A submenu clicked on an arc keeps the arc's parent in the selection's path.
+    await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
+    await body.findByRole('menu', { name: 'Menu' });
+    await hover(GROUP, CLICK);
+    await hover(ALIGN.angle, ALIGN.reach);
+    await waitFor(() => expect(lit()).toBe('1:Align'));
+    await click(toward(centre, ALIGN.angle, ALIGN.reach));
+    await expect(await body.findByRole('menu', { name: 'Align' })).toBeVisible();
+    await click(toward(centre, 240, CLICK));
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    await expect(canvas.getByTestId('selection')).toHaveTextContent('Group › Align › Right');
   },
 };

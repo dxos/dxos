@@ -88,6 +88,8 @@ type RadialLevel = {
   items: readonly RadialMenuItemData[];
   /** The submenu's own item; undefined at the root. */
   parent?: RadialMenuItemData;
+  /** The arcs' submenus the parent was picked from, outermost last, so a selection's path keeps them. */
+  via: readonly RadialMenuItemData[];
   centre: Point;
 };
 
@@ -101,11 +103,21 @@ type RadialRing = Ring & {
 /** A slot of one of the rings, as `Content` renders it. */
 type RadialSlot = { ring: number; index: number; angle: number; radius: number; item?: RadialMenuItemData };
 
-const makeLevel = (items: readonly RadialMenuItemData[], centre: Point, parent?: RadialMenuItemData): RadialLevel => ({
+const makeLevel = (
+  items: readonly RadialMenuItemData[],
+  centre: Point,
+  parent?: RadialMenuItemData,
+  via: readonly RadialMenuItemData[] = [],
+): RadialLevel => ({
   items,
   parent,
+  via,
   centre,
 });
+
+/** The submenus of the arcs out to `ring`, innermost first. */
+const arcParents = (rings: readonly RadialRing[], ring: number): RadialMenuItemData[] =>
+  rings.slice(1, ring + 1).flatMap((arc) => (arc.parent ? [arc.parent] : []));
 
 /** The inner ring plus one arc per expanded submenu: `expansion[k]` is the index, in ring k, of the item opened. */
 const ringsOf = (level: RadialLevel, expansion: readonly number[], geometry: RadialMenuGeometry): RadialRing[] => {
@@ -179,6 +191,8 @@ type Gesture = {
    * until it moves on, and commits another submenu only a stroke length further.
    */
   settle?: Point;
+  /** Where the menu was asked to open, before clamping on screen: a press the host left held is measured from here. */
+  opening?: Point;
 };
 
 const IDLE: Gesture = { hovered: { kind: 'centre' }, expansion: [], marking: false, openingPress: false };
@@ -207,7 +221,7 @@ type RadialMenuContextValue = {
   currentRings: () => RadialRing[];
   activate: (target: RadialTarget) => void;
   back: () => void;
-  push: (item: RadialMenuItemData, settle?: Point) => void;
+  push: (item: RadialMenuItemData, settle?: Point, via?: readonly RadialMenuItemData[]) => void;
 };
 
 const [RadialMenuProvider, useRadialMenuContext] = Hooks.createContext<RadialMenuContextValue>('RadialMenu.Root');
@@ -289,7 +303,12 @@ const RadialMenuRoot = ({
       const clamped =
         typeof window === 'undefined' ? centre : clampCentre(centre, window.innerWidth, window.innerHeight, margin);
       setLevels([makeLevel(items, clamped)]);
-      setGesture(() => ({ ...IDLE, pressOrigin: pressed ? centre : undefined, openingPress: pressed }));
+      setGesture(() => ({
+        ...IDLE,
+        pressOrigin: pressed ? centre : undefined,
+        openingPress: pressed,
+        opening: centre,
+      }));
     },
     [items, geometry, submenuLayout, setLevels, setGesture],
   );
@@ -318,13 +337,13 @@ const RadialMenuRoot = ({
   const close = useCallback(() => setOpen(false), [setOpen]);
 
   const push = useCallback(
-    (item: RadialMenuItemData, settle?: Point) => {
+    (item: RadialMenuItemData, settle?: Point, via?: readonly RadialMenuItemData[]) => {
       const current = levelsRef.current;
       const top = current[current.length - 1];
       if (!top || !item.items) {
         return;
       }
-      setLevels([...current, makeLevel(item.items, top.centre, item)]);
+      setLevels([...current, makeLevel(item.items, top.centre, item, via)]);
       setGesture((gesture) => ({ ...gesture, hovered: { kind: 'centre' }, expansion: [], settle }));
     },
     [setLevels, setGesture],
@@ -355,11 +374,11 @@ const RadialMenuRoot = ({
       if (!item || item.disabled) {
         return;
       }
+      const arcs = arcParents(current, target.ring);
       if (item.items) {
-        push(item);
+        push(item, undefined, arcs);
       } else {
-        const parents = levelsRef.current.flatMap((level) => (level.parent ? [level.parent] : []));
-        const arcs = current.slice(1, target.ring + 1).flatMap((ring) => (ring.parent ? [ring.parent] : []));
+        const parents = levelsRef.current.flatMap((level) => (level.parent ? [...level.via, level.parent] : []));
         close();
         onSelect?.(item, [...parents, ...arcs]);
       }
@@ -471,8 +490,9 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
   } = useRadialMenuContext('RadialMenu.Content');
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // Focus moves into the ring while it is open and back to where it was once it closes.
-  useEffect(() => {
+  // Focus moves into the ring while it is open and back to where it was once it closes; the capture is a layout effect
+  // declared first, so it reads the host's focus before the ring takes it.
+  useLayoutEffect(() => {
     if (!open) {
       return;
     }
@@ -503,7 +523,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       const settled = settle === undefined ? Infinity : distance(settle, point);
       // A host that opened the menu itself (a canvas's right-press) leaves that button down without a recorded press.
       const adopted = gestureRef.current.pressOrigin === undefined && event.buttons !== 0;
-      const pressOrigin = adopted ? current.centre : gestureRef.current.pressOrigin;
+      const pressOrigin = adopted ? (gestureRef.current.opening ?? current.centre) : gestureRef.current.pressOrigin;
       const held = event.buttons !== 0 && pressOrigin !== undefined;
       const drawing = held && (marking || distance(pressOrigin, point) > geometry.dragThreshold);
       // A stroke picks by direction however far it goes; a pointer merely past the rings points at nothing.
