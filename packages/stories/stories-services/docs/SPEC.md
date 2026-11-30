@@ -25,6 +25,8 @@ Each decision names who made it. A proposal is not a decision.
 | S-2 | A host need not support every lifecycle. EDGE does not support `application`.                                   | dmaretskyi, 2026-11-30  |
 | S-3 | A contract keeps its shape (methods, properties, events). The RPC group is derived from the shape.              | dmaretskyi, 2026-11-30  |
 | S-4 | A contract may replace the default client with its own stub. The stub is a layer, and it may have requirements. | dmaretskyi, 2026-11-30  |
+| S-5 | A stub has a lifecycle of its own, declared apart from the provider's.                                          | dmaretskyi, 2026-11-30  |
+| S-6 | A stub's requirements resolve in the consumer's stack. They do not show in the consumer's Effect type.          | dmaretskyi, 2026-11-30  |
 
 ## Lifecycle
 
@@ -63,7 +65,8 @@ A contract is a key, a version and a shape. The spike's `Service.make` is this (
 
 ## Client stub
 
-Proposed detail of S-4. Not decided beyond the table above.
+S-4, S-5 and S-6 are decided. The wire tag and the rule that a provider implements only the wire
+shape are proposed.
 
 The default client of a contract is the sum of its shape: each method, property and event as a
 member. A rich service does not look like that. `Database.Service` has an entity manager and a
@@ -74,20 +77,22 @@ working set, and uses RPC underneath.
   default client.
 - **The wire client has its own tag.** `Service.wire(contract)` is the thin client. The stub
   requires it; a consumer may also yield it directly.
-- **A stub may require more than its own wire.** The requirements are resolved in the consumer's
-  host. A stub whose requirement nothing provides fails with `ServiceNotAvailableError` naming the
-  missing tag, as a pruned layer spec does.
+- **A stub's requirements resolve in the consumer's stack (S-6).** A handler lists only the
+  contract, `services: [Database.Service]`, and its Effect type does not name what the stub
+  needs. A stub whose requirement nothing provides fails with `ServiceNotAvailableError` naming
+  the missing tag, as a pruned layer spec does. The requirements are typed where someone composes
+  the stub's layer by hand, as a test does.
 - **A provider always implements the wire shape.** It never implements the rich API. The stub
   runs on top in every binding, in memory included, so a rich service has one code path.
-- **A stub has a lifecycle of its own.** It holds state in the consumer's host, and that state
-  does not follow the provider's lifecycle. `Database.Service` is a `space` stub over a wire that
-  is `application` in the worker and `call` on EDGE.
+- **A stub has a lifecycle of its own (S-5).** It holds state in the consumer's host, and that
+  state does not follow the provider's lifecycle. `Database.Service` is a `space` stub over a wire
+  that is `application` in the worker and `call` on EDGE. A contract with a stub therefore
+  declares a lifecycle twice: the stub's in the contract, the provider's in each provider.
 
 ## Open
 
 1. Whether a stub may require other contracts' wires (`Database.Service` needs `DataService` and
    `QueryService`), or whether such a service is a separate local provider and not a stub.
-2. Whether a stub's requirements show in the consumer's Effect type, or only at resolution.
-3. The provider's type and declaration. Not discussed yet.
-4. The `space` and `process` lifecycles on EDGE.
-5. The rpc tag change for the 18 client service groups.
+2. The provider's type and declaration. Not discussed yet.
+3. The `space` and `process` lifecycles on EDGE.
+4. The rpc tag change for the 18 client service groups.
