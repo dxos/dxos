@@ -45,7 +45,7 @@ const handler: Operation.WithHandler<typeof ConversationSkill.EnsureReplySent> =
         return {};
       }
       // An unknown answer still reminds: the model sees its own history and can say the reply went out.
-      return (yield* repliedIn(request, chat, conversation.thread)) === true ? {} : { followUp: REMINDER };
+      return (yield* repliedIn(request, chat, conversation.thread)) === 'replied' ? {} : { followUp: REMINDER };
     }),
   ),
 );
@@ -58,9 +58,12 @@ export const currentRequest = TrajectoryStore.currentHistory.pipe(
 );
 
 /**
- * Whether a {@link AgentChannels.ChannelSendAnnotation channel send} in `request` posted in the conversation:
- * `undefined` when none did but a call could not be classified, because looking its operation up failed.
+ * Whether the request replied: `replied` when a {@link AgentChannels.ChannelSendAnnotation channel send} in it posted
+ * in the conversation, `unknown` when none did but looking up a call's operation failed, and `silent` otherwise.
  */
+export type ReplyStatus = 'replied' | 'silent' | 'unknown';
+
+/** The {@link ReplyStatus} of `request` in the conversation on `thread` of `chat`. */
 export const repliedIn = Effect.fnUntraced(function* (
   request: readonly Message.Message[],
   chat: Agent.Session,
@@ -76,24 +79,26 @@ export const repliedIn = Effect.fnUntraced(function* (
       Effect.map(
         Option.match({
           // Neither here nor in the registry, so not a send this plugin knows of.
-          onNone: () => false,
+          onNone: (): ReplyStatus => 'silent',
           onSome: (op) => {
             const field = AgentChannels.channelSendField(op);
             // Code mode does not record where a send from an `eval` went, so any such send counts as the reply.
-            return field !== undefined && (evaluated || isConversation(output?.[field], chat, thread));
+            return field !== undefined && (evaluated || isConversation(output?.[field], chat, thread))
+              ? 'replied'
+              : 'silent';
           },
         }),
       ),
       // A registry that cannot be read raises a defect, not an error, so every cause leaves the call unclassified.
       Effect.catchCause((cause) =>
-        Effect.sync(() => {
+        Effect.sync((): ReplyStatus => {
           log.warn('could not tell whether a call sent the reply', { operation: operationKey, cause });
-          return undefined;
+          return 'unknown';
         }),
       ),
     ),
   );
-  return replies.some((replied) => replied === true) ? true : replies.includes(undefined) ? undefined : false;
+  return replies.includes('replied') ? 'replied' : replies.includes('unknown') ? 'unknown' : 'silent';
 });
 
 /** The operation `key` as the registry records it, for one whose handler lives in another plugin's bundle. */

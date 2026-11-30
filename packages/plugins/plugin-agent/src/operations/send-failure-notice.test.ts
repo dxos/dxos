@@ -44,6 +44,9 @@ const TestLayer = AssistantTestLayer({
   disableLlmMemoization: true,
 });
 
+/** This plugin's handlers, and a database whose every read dies, as a registry that cannot be reached. */
+const UnreadableRegistryLayer = Layer.merge(Layer.succeed(Capability.Service, capabilities), Database.notAvailable);
+
 describe('SendFailureNotice', () => {
   beforeEach(() => {
     backend.posts.length = 0;
@@ -85,9 +88,9 @@ describe('SendFailureNotice', () => {
     Effect.fnUntraced(function* ({ expect }) {
       const chat = Agent.makeSession({ feed: Ref.make(Feed.make()) });
       const replied = yield* repliedIn(call(Unknown, 'unknown'), chat, 'thread').pipe(
-        Effect.provide(Layer.merge(Layer.succeed(Capability.Service, capabilities), Database.notAvailable)),
+        Effect.provide(UnreadableRegistryLayer),
       );
-      expect(replied).toBeUndefined();
+      expect(replied).toBe('unknown');
     }, TestHelpers.provideTestContext),
   );
 

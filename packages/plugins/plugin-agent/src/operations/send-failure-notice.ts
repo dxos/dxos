@@ -37,7 +37,7 @@ const handler: Operation.WithHandler<typeof ConversationSkill.SendFailureNotice>
           return {};
         }
         // Posted only when the request surely did not reply: an unknown answer could be a reply already sent.
-        if ((yield* repliedIn(request.value, chat, conversation.thread)) !== false) {
+        if ((yield* repliedIn(request.value, chat, conversation.thread)) !== 'silent') {
           return {};
         }
 

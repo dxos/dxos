@@ -109,11 +109,9 @@ describe('ProjectOperation.Create', () => {
     const projects = await space.db.query(Filter.type(Project.Project)).run();
     expect(projects.map((project) => project.name)).toEqual(['Voyage']);
   });
-});
 
-// "Make this plan a project, with a task for each thing to plan" (Kai on preview, 2026-11-25): the model found the
-// project type and built the project and its task set by hand, which failed on the task set's required `milestones`.
-describe('making a project with tasks', () => {
+  // "Make this plan a project, with a task for each thing to plan" (Kai on preview, 2026-11-25): the model found the
+  // project type and built the project and its task set by hand, which failed on the task set's required `milestones`.
   test('the type lookup names the project skill, whose operations make the project and file its tasks', async ({
     expect,
   }) => {
