@@ -27,7 +27,8 @@ Each decision names who made it. A proposal is not a decision.
 | S-4 | A contract may replace the default client with its own stub. The stub is a layer, and it may have requirements. | dmaretskyi, 2026-11-30  |
 | S-5 | A stub has a lifecycle of its own, declared apart from the provider's.                                          | dmaretskyi, 2026-11-30  |
 | S-6 | A stub's requirements resolve in the consumer's stack. They do not show in the consumer's Effect type.          | dmaretskyi, 2026-11-30  |
-| S-7 | A layer spec becomes a service provider. A spec that exists for its side effect provides an empty tag. Tentative. | dmaretskyi, 2026-11-30  |
+| S-7 | The layer spec goes away. Every layer spec becomes a service provider.                                          | dmaretskyi, 2026-11-30  |
+| S-8 | A spec that exists for its side effect provides an empty tag. Tentative.                                        | dmaretskyi, 2026-11-30  |
 
 ## Lifecycle
 
@@ -92,10 +93,14 @@ working set, and uses RPC underneath.
 
 ## Provider
 
-S-7 is tentative. The signature below is proposed.
+S-7 is decided and S-8 is tentative. The signature below is proposed.
 
 A provider is what a layer spec is today, plus the contract it serves. The stack has one input
-type, and "layer spec" is the name that goes away.
+type.
+
+**The layer spec goes away (S-7).** `LayerSpec` in `@dxos/compute`, the `Capabilities.LayerSpec`
+capability and `AppCapability.layerSpec` are all removed once their call sites are providers. No
+alias or re-export is left behind. `LayerStack` keeps its job and takes providers as its input.
 
 ```ts
 export const SummarizerProvider = Service.provide(Summarizer, {
@@ -119,7 +124,7 @@ The three kinds of spec that exist today map as follows:
 | --- | --- | --- |
 | Provides a service others call | `DataServiceSpec`, `SqlLayerSpec` | A provider of a contract with a shape |
 | Provides an in-memory tag that stays in its host | `SpaceManagerSpec`, `KeyringSpec` | A provider of a local contract: a typed key with no schema |
-| Provides nothing; exists for its side effect | `StorageLifecycleSpec`, `MeshReplicatorRegistrationSpec` | A provider of an empty tag (S-7) |
+| Provides nothing; exists for its side effect | `StorageLifecycleSpec`, `MeshReplicatorRegistrationSpec` | A provider of an empty tag (S-8) |
 
 - **An empty tag is a local contract with nothing in it.** The side effect gets a key, so the
   catalog lists it and another provider can require it to order itself after it.
