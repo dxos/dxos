@@ -81,13 +81,7 @@ export const sheetsUngroup = (
       return [];
     }
     const { hidden: _hidden, ...drawn } = original;
-    const center = original.center ?? ZERO;
-    return [
-      {
-        kind: 'create',
-        element: { ...drawn, id: copy, center: { x: center.x + x, y: center.y + y, z: center.z + z } },
-      },
-    ];
+    return [{ kind: 'create', element: { ...drawn, id: copy } }];
   });
   const renamed = faces.flatMap((face): LayoutIntent[] => {
     const named = faceEdges(elements[face]);
@@ -102,14 +96,15 @@ export const sheetsUngroup = (
         ]
       : [];
   });
-  const carried = edges.filter((edge) => !outside.has(edge));
+  // The copies are made in place and moved with the carried edges, so the one move rounds them all alike.
+  const carried = [...edges.filter((edge) => !outside.has(edge)), ...copies.values()];
   return {
     intent: {
       kind: 'batch',
       intents: [
         { kind: 'delete', ids: [id] },
-        ...(carried.length > 0 ? [{ kind: 'move' as const, ids: carried, delta: { x, y, z } }] : []),
         ...copied,
+        ...(carried.length > 0 ? [{ kind: 'move' as const, ids: carried, delta: { x, y, z } }] : []),
         ...renamed,
       ],
     },

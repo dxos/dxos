@@ -387,8 +387,11 @@ export const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', gr
   if (!scene) {
     return null;
   }
+  // What the document holds, apart from what the editor draws, so a test can wait for a write rather than a preview.
+  const committed = findLayout(document, editing ?? scene.layout);
   return (
     <div
+      data-elements={Object.keys(committed?.elements ?? {}).join(' ')}
       className='flex flex-col dx-fill'
       onKeyDown={(event) => {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {

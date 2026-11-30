@@ -103,6 +103,18 @@ describe('sheetsUngroup', () => {
     expect(after?.elements['edge-1']?.center).toEqual({ x: 3, y: 2, z: -1 });
     expect(after?.elements.s0.center).toEqual({ x: 2.5, y: 2.75, z: -0.5 });
     expect(after && closesShell(after.elements, faces)).toBe(true);
+
+    // A shell standing at a fractional place moves the copy and the carried edges by one rounded step, so the
+    // sheets still close.
+    const shell = beside.elements['shell-1'];
+    const nudged = {
+      ...beside,
+      elements: { ...beside.elements, 'shell-1': { ...shell, center: { x: 3.0004, y: 0, z: 0 } } },
+    };
+    const nudgedEdit = sheetsUngroup(nudged, 'shell-1');
+    const apart = nudgedEdit && applyIntent(nudged, nudgedEdit.intent);
+    expect(apart?.elements['edge-1']?.center).toEqual({ x: 3, y: 2, z: -1 });
+    expect(apart && closesShell(apart.elements, faces)).toBe(true);
   });
 
   test('anything else, or a shell that was turned, is not ungrouped here', () => {

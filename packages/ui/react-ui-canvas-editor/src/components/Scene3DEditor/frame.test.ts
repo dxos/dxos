@@ -42,6 +42,11 @@ describe('frameTransform', () => {
     ).toEqual(FRAME);
   });
 
+  test('reads the frame from an edge with no centre, which is drawn at the layout origin', () => {
+    const edge: Resolved3D = { id: 'e', kind: 'edge', props: { along: '-1,0,0 1,0,0' } };
+    expect(frameTransform([[drawn(edge), edge]])).toEqual(FRAME);
+  });
+
   test('is the identity with no usable element, and never divides by zero', () => {
     const flat: Resolved3D = { id: 'f', kind: 'cube', center: { x: 1, y: 0, z: 0 }, scale: { x: 0, y: 1, z: 1 } };
     expect(frameTransform([[drawn(flat), flat]])).toEqual(IDENTITY);

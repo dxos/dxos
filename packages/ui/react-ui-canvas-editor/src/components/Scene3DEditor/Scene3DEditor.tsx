@@ -192,6 +192,9 @@ const CLICK_SLOP = 4;
 /** Everything outside the edited composite fades to this, so the parts read as the thing being edited. */
 const DIMMED = 0.2;
 
+/** The opacity at or below which the renderer disables an item, as it does a cleared drawn edge. */
+const HIDDEN_OPACITY = 0.001;
+
 /** How near an edge the pointer must be, in pixels, for a line's point to be held on it. */
 const EDGE_REACH_PX = 6;
 
@@ -812,7 +815,10 @@ export const Scene3DEditor = ({
   const edgesShown = useMemo(
     () =>
       sketch.segments.flatMap(({ id, from, to }) =>
-        keys.has(id) ? [{ id, from: toWorld(transform, from), to: toWorld(transform, to) }] : [],
+        // An edge cleared below the renderer's cutoff is not drawn, so it cannot be picked by being near.
+        (keys.get(id)?.style?.opacity ?? 1) > HIDDEN_OPACITY
+          ? [{ id, from: toWorld(transform, from), to: toWorld(transform, to) }]
+          : [],
       ),
     [sketch, keys, transform],
   );

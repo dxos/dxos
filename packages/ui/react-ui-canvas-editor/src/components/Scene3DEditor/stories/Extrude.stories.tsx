@@ -442,6 +442,7 @@ export const InferenceTest: Story = {
     const probe = await harness(canvasElement, 'item-t');
     const { editor, view, scene, bounds, frame, pickAt, toScreen, at } = probe;
     const guide = () => scene()?.getMeshByName('inference-guide');
+    const committed = () => editor.closest<HTMLElement>('[data-elements]')?.dataset.elements?.split(' ') ?? [];
     const corner = toScreen(new Vector3(2.5, 3, 0.5));
     const press = toScreen(new Vector3(-0.3, 1, 0.3));
     await expect(pickAt(press.x, press.y).name).toBe('item-a');
@@ -473,6 +474,9 @@ export const InferenceTest: Story = {
     await expect(pulled).not.toBe(3);
     await fireEvent.pointerUp(editor, { ...at(off), buttons: 0 });
     await waitFor(() => expect(editor.dataset.selection).toBe('extrude-1'));
+    // The released preview is drawn until the write lands, so the height is read once the document holds the solid.
+    await waitFor(() => expect(committed()).toContain('extrude-1'));
+    await frame();
     await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBe(pulled), { timeout: 5_000 });
 
     // 3.
