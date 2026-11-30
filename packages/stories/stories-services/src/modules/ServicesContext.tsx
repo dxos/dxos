@@ -16,14 +16,18 @@ import React, {
 
 import { Settings, Summarizer } from '../contracts/index.ts';
 import * as HostController from '../hosts/HostController.ts';
+import preferencesMemoryPluginUrl from '../plugins/preferences-memory-plugin.ts?module-url';
+import preferencesPluginUrl from '../plugins/preferences-plugin.ts?module-url';
 import settingsPluginUrl from '../plugins/settings-plugin.ts?module-url';
 import summarizerPluginUrl from '../plugins/summarizer-plugin.ts?module-url';
-import { type Service, type ServiceHost } from '../services/index.ts';
+import { type HostControl, type Service, type ServiceHost } from '../services/index.ts';
 
 /** Module paths of the story's provider plugins; the same path installs a plugin into any host. */
 export const PLUGIN_URLS = {
   settings: new URL(settingsPluginUrl).pathname,
   summarizer: new URL(summarizerPluginUrl).pathname,
+  preferences: new URL(preferencesPluginUrl).pathname,
+  preferencesMemory: new URL(preferencesMemoryPluginUrl).pathname,
 } as const;
 
 export type ServicesContextValue = {
@@ -99,6 +103,16 @@ export const useProperty = <A,>(property: Service.Property<A>): A | undefined =>
     };
   }, [property]);
   return value;
+};
+
+/** The last segment of a tag's key, which is how the modules name a tag. */
+export const shortName = (key: string): string => key.split('.').pop() ?? key;
+
+/** The catalog record of the provider a binding points at, from whichever host has it. */
+export const boundRecord = (snapshot: ServiceHost.Snapshot, key: string): HostControl.ServiceRecord | undefined => {
+  const binding = snapshot.bindings[key];
+  const host = [snapshot.self, ...snapshot.peers].find((candidate) => candidate.id === binding?.hostId);
+  return host?.services.find((service) => service.key === key);
 };
 
 /** A short label for where a contract is bound, as the modules show it. */

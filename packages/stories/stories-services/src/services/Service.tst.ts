@@ -7,15 +7,15 @@
 
 import type * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
-import type * as Layer from 'effect/Layer';
+import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import { describe, expect, it } from 'tstyche';
 
 import * as Operation from '@dxos/compute/Operation';
 import { DXN } from '@dxos/keys';
 
-import { Settings, Summarizer } from '../contracts/index.ts';
-import type * as Service from './Service.ts';
+import { Preferences, Settings, Summarizer } from '../contracts/index.ts';
+import * as Service from './Service.ts';
 import type * as ServiceHost from './ServiceHost.ts';
 
 type SettingsRequirement = Service.Requirement<'org.dxos.stories.services.settings'>;
@@ -90,5 +90,72 @@ describe('a contract in an operation', () => {
       'This Effect requires a service that is missing from the expected Effect context: `Requirement<"org.dxos.stories.services.summarizer">`.',
       `Type 'Requirement<"org.dxos.stories.services.summarizer">' is not assignable to type 'Requirement<"org.dxos.stories.services.settings"> | Service'`,
     );
+  });
+});
+
+declare const settings: Settings.Client;
+declare const preferences: Preferences.Api;
+
+describe('a provider', () => {
+  it('provides a contract or a plain tag, with a layer of that tag', () => {
+    expect(
+      Service.provide(Settings.Contract, {
+        lifecycle: 'application',
+        make: () => Layer.succeed(Settings.Contract, settings),
+      }),
+    ).type.toBe<Service.AnyProvider>();
+    expect(
+      Service.provide(Preferences.Tag, {
+        lifecycle: 'application',
+        make: () => Layer.succeed(Preferences.Tag, preferences),
+      }),
+    ).type.toBe<Service.AnyProvider>();
+  });
+
+  it('may require the tags it lists, a contract and a host feature alike', () => {
+    expect(
+      Service.provide(Preferences.Tag, {
+        lifecycle: 'application',
+        requires: [Settings.Contract, Settings.Storage],
+        make: () =>
+          Layer.effect(
+            Preferences.Tag,
+            Effect.gen(function* () {
+              yield* Settings.Contract;
+              yield* Settings.Storage;
+              return preferences;
+            }),
+          ),
+      }),
+    ).type.not.toRaiseError();
+  });
+
+  it('is rejected when its layer requires a tag it does not list', () => {
+    expect(
+      Service.provide(Preferences.Tag, {
+        lifecycle: 'application',
+        make: () =>
+          Layer.effect(
+            Preferences.Tag,
+            Effect.gen(function* () {
+              yield* Settings.Contract;
+              return preferences;
+            }),
+          ),
+      }),
+    ).type.toRaiseError();
+  });
+
+  it('is rejected when its layer provides another tag', () => {
+    expect(
+      Service.provide(Preferences.Tag, {
+        lifecycle: 'application',
+        make: () => Layer.succeed(Settings.Contract, settings),
+      }),
+    ).type.toRaiseError();
+  });
+
+  it('gives a host its plain tag as a layer that fails where nothing provides it', () => {
+    expect(host.tagLayer(Preferences.Tag)).type.toBe<Layer.Layer<Preferences.Tag, Service.NotAvailableError>>();
   });
 });

@@ -33,7 +33,8 @@ It replaces two things that exist today:
 The base of this spec is the plugin services proposal, [docs/DESIGN.md](./docs/DESIGN.md), which
 holds the review of what exists, the spike and its results. The decisions that proposal records are
 carried here as [D-1] to [D-8] and stated in [F-7]. Where this spec and the proposal disagree, this
-spec is current. Nothing here is built unless the proposal says so.
+spec is current. The package this spec lives in builds part of it as a spike; see [Spike](#spike).
+Nothing else here is built.
 
 The model has three things:
 
@@ -422,6 +423,41 @@ feat F-7: Base
     when: a plugin's services are isolated in the client
     then: the design allows it, possibly through workers or iframes
 ```
+
+## Spike
+
+The package builds this model in its own host and shows it in one story. It is a spike: nothing
+imports it.
+
+What it builds:
+
+| Requirement                | In the spike                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| [F-2], [F-3]               | `Service.make` makes a contract. A rich service, `Preferences`, is a plain Effect tag.                             |
+| [F-4.2], [F-4.3], [F-4.4]  | `Service.provide(tag, { id?, lifecycle, requires, make })`; `make` returns a layer of the tag over what it requires. |
+| [F-4.7]                    | The preferences plugin builds `Preferences` from the `Settings` contract, in the app, and keeps what it read.      |
+| [F-4.8]                    | The preferences (memory) plugin provides the same tag with no contract, so reads call nothing.                     |
+| [F-5.1], [F-5.2]           | A host serves the contracts its providers provide, and binds a required contract from a linked host.               |
+| [F-6]                      | Local storage and the AI gateway are tags a host supplies. A provider that requires one its host lacks is inactive, and the catalog names the tag. |
+| [F-1.2], [F-1.3], [F-1.4]  | The summarizer has the `call` lifecycle: built for each call, disposed when its stream ends. Settings have `application`, which the mock EDGE host refuses. |
+
+The story's steps, with the route each call took, are in the story file. Its last step installs the
+two preferences providers in turn, and the settings panel's call log shows the difference: one call
+of `Settings` for two reads through the first provider, and none through the second.
+
+Where it differs from this spec:
+
+1. **It has no spaces and no processes.** A provider with the `space` or `process` lifecycle is
+   inactive in every host, with that as the reason.
+2. **It builds every application provider when its plugin is installed.** There is no lazy build, so
+   `eager` and the empty tag of [F-4.5] have nothing to show.
+3. **One tag has one provider in a host.** A second plugin that provides a tag replaces the first
+   until it is uninstalled. This is the spike's behaviour, not an answer to [Q-2].
+4. **A `call` provider may have properties and events.** The spike does not refuse one. This is
+   not an answer to [Q-8]; its one `call` contract has methods only.
+5. **A consumer of a plain tag gets the service that is active when it asks.** It does not follow
+   a provider that is replaced later, as a contract's client does.
+6. **The host is an imperative class**, as the base proposal's own list of differences says.
 
 ## To do
 

@@ -7,11 +7,13 @@ import * as Surface from '@dxos/app-framework/Surface';
 import * as StoryModules from '@dxos/storybook-testing/StoryModules';
 
 import { AppHostModule, EdgeHostModule, FrameHostModule } from './HostModule.tsx';
+import { PreferencesModule } from './PreferencesModule.tsx';
 import { SettingsModule } from './SettingsModule.tsx';
 import { SummarizerModule } from './SummarizerModule.tsx';
 
 export * from './CallLog.tsx';
 export * from './HostModule.tsx';
+export * from './PreferencesModule.tsx';
 export * from './ServicesContext.tsx';
 export * from './SettingsModule.tsx';
 export * from './SummarizerModule.tsx';
@@ -21,6 +23,7 @@ export const StoryRole = {
   ...StoryModules.Role,
   Settings: Role.make<Record<string, never>>('org.dxos.storybook.role.services.settings'),
   Summarizer: Role.make<Record<string, never>>('org.dxos.storybook.role.services.summarizer'),
+  Preferences: Role.make<Record<string, never>>('org.dxos.storybook.role.services.preferences'),
   AppHost: Role.make<Record<string, never>>('org.dxos.storybook.role.services.host.app'),
   FrameHost: Role.make<Record<string, never>>('org.dxos.storybook.role.services.host.frame'),
   EdgeHost: Role.make<Record<string, never>>('org.dxos.storybook.role.services.host.edge'),
@@ -38,6 +41,11 @@ export const moduleSurfaces: Surface.Definition[] = [
     id: 'role.services.summarizer',
     filter: Surface.makeFilter(StoryRole.Summarizer),
     component: SummarizerModule,
+  }),
+  Surface.create({
+    id: 'role.services.preferences',
+    filter: Surface.makeFilter(StoryRole.Preferences),
+    component: PreferencesModule,
   }),
   Surface.create({
     id: 'role.services.host.app',

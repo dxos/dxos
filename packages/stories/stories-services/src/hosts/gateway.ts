@@ -11,7 +11,7 @@ import { type Summarizer } from '../contracts/index.ts';
  * A stand-in for the AI gateway: a canned token stream that names the host it ran in, so the
  * consumer's output shows which provider answered.
  */
-export const fakeGateway = (hostId: string, delayMs = 40): Summarizer.Gateway => ({
+export const fakeGateway = (hostId: string, delayMs = 40): Summarizer.GatewayApi => ({
   complete: (prompt) => {
     const words = prompt
       .replace(/^Summarize:\s*/, '')

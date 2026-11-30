@@ -14,13 +14,13 @@ import * as Toolbar from '@dxos/react-ui/Toolbar';
 
 import { Summarizer } from '../contracts/index.ts';
 import { CallLog } from './CallLog.tsx';
-import { bindingLabel, useProperty, useServices, useSnapshot } from './ServicesContext.tsx';
+import { bindingLabel, boundRecord, useServices, useSnapshot } from './ServicesContext.tsx';
 
 /** Story module: the consumer's view of `Summarizer`; the first token names the host that answered. */
 export const SummarizerModule = () => {
   const { summarizer } = useServices();
   const snapshot = useSnapshot();
-  const status = useProperty(summarizer.status);
+  const record = boundRecord(snapshot, Summarizer.Contract.key);
   const [text, setText] = useState('A consumer plugin calls a service and does not know where its provider runs.');
   const [tokens, setTokens] = useState<readonly string[]>([]);
   const [error, setError] = useState<string>();
@@ -39,7 +39,7 @@ export const SummarizerModule = () => {
     <Panel.Root>
       <Panel.Header>
         <Toolbar.Root>
-          <Toolbar.Text>Summarizer: {status ?? '—'}</Toolbar.Text>
+          <Toolbar.Text>Summarizer</Toolbar.Text>
           <Button.Root
             icon='ph--sparkle--regular'
             label='Summarize'
@@ -52,6 +52,11 @@ export const SummarizerModule = () => {
         <p className='text-sm text-fg-muted' data-testid='summarizer-binding'>
           Summarizer: {bindingLabel(snapshot.bindings[Summarizer.Contract.key])}
         </p>
+        {record && (
+          <p className='text-sm text-fg-muted' data-testid='summarizer-lifecycle'>
+            Lifecycle: {record.lifecycle}, built {record.builds} times
+          </p>
+        )}
         <Input.Textarea rows={3} value={text} onChange={(event) => setText(event.target.value)} />
         {error && (
           <p className='text-sm text-error-text' data-testid='summarizer-error'>

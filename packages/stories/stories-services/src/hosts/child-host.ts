@@ -8,7 +8,7 @@ import type * as Plugin from '@dxos/app-framework/Plugin';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { Settings, Summarizer } from '../contracts/index.ts';
-import { type HostControl, ServiceHost } from '../services/index.ts';
+import { type HostControl, Service, ServiceHost } from '../services/index.ts';
 import { fakeGateway } from './gateway.ts';
 
 /** What the app sends a worker or frame to start a host in it. */
@@ -16,7 +16,7 @@ export type Init = {
   readonly type: 'init';
   readonly id: string;
   readonly kind: HostControl.Kind;
-  /** Names of the features this host is given; their values are built here, since they cannot cross a port. */
+  /** Keys of the features this host is given; their values are built here, since they cannot cross a port. */
   readonly features: readonly string[];
   /** The app's origin, which the probe tries to reach. */
   readonly origin: string;
@@ -143,13 +143,13 @@ const probe = async (host: ServiceHost.ServiceHost, origin: string): Promise<Hos
 
 /** Starts a host in this realm and connects it to the app over the port it was sent. */
 export const startChildHost = (init: Init): ServiceHost.ServiceHost => {
-  const features: Record<string, unknown> = {};
-  if (init.features.includes(Summarizer.GATEWAY_FEATURE)) {
-    features[Summarizer.GATEWAY_FEATURE] = fakeGateway(init.id);
+  const features: Service.Feature[] = [];
+  if (init.features.includes(Summarizer.Gateway.key)) {
+    features.push(Service.feature(Summarizer.Gateway, fakeGateway(init.id)));
   }
-  // A worker has no local storage to give, so a host in one cannot run a provider that needs it.
-  if (init.features.includes(Settings.STORAGE_FEATURE) && 'localStorage' in globalThis) {
-    features[Settings.STORAGE_FEATURE] = globalThis.localStorage;
+  // A worker has no local storage to give, so a host in one cannot run a provider that requires it.
+  if (init.features.includes(Settings.Storage.key) && 'localStorage' in globalThis) {
+    features.push(Service.feature(Settings.Storage, globalThis.localStorage));
   }
   const host: ServiceHost.ServiceHost = new ServiceHost.ServiceHost({
     id: init.id,

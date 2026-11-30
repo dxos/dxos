@@ -7,7 +7,7 @@
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { Settings } from '../contracts/index.ts';
-import { type HostControl, ServiceHost } from '../services/index.ts';
+import { type HostControl, Service, ServiceHost } from '../services/index.ts';
 import { type Init, importPlugin, isReady, marker } from './child-host.ts';
 
 export const APP_HOST = 'app';
@@ -51,7 +51,7 @@ export class HostController {
     this.app = new ServiceHost.ServiceHost({
       id: APP_HOST,
       kind: 'app',
-      features: { [Settings.STORAGE_FEATURE]: window.localStorage },
+      features: [Service.feature(Settings.Storage, window.localStorage)],
       loadPlugin: importPlugin,
     });
     writeMarker();

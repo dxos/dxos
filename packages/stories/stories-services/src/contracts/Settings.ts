@@ -4,6 +4,7 @@
 
 // @import-as-namespace
 
+import * as Context from 'effect/Context';
 import * as Schema from 'effect/Schema';
 
 import { Service } from '../services/index.ts';
@@ -33,10 +34,11 @@ export const Contract = Service.make('org.dxos.stories.services.settings', {
 
 export type Client = Service.Client<(typeof Contract)['shape']>;
 
-/** The part of `Storage` the provider uses; the feature a host offers as `localStorage`. */
-export type Storage = {
+/** The part of the platform's `Storage` the provider uses. */
+export type StorageApi = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
 };
 
-export const STORAGE_FEATURE = 'localStorage';
+/** The host feature settings require; only a host with local storage supplies it. */
+export class Storage extends Context.Service<Storage, StorageApi>()('org.dxos.stories.services.feature.localStorage') {}

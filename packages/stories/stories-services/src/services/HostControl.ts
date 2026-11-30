@@ -12,15 +12,29 @@ import * as Service from './Service.ts';
 export const Kind = Schema.Literals(['app', 'worker', 'frame', 'edge']);
 export type Kind = Schema.Schema.Type<typeof Kind>;
 
-/** One contract a host's plugins provide, and whether the host can run it. */
+/** One tag a host's plugins provide, and whether the host can run its provider. */
 export const ServiceRecord = Schema.Struct({
+  /** The key of the provided tag. */
   key: Schema.String,
+  /** The id of the provider, which is the tag's key unless the provider names itself. */
+  provider: Schema.String,
+  /** A contract is served to other hosts; a plain tag stays in this one. */
+  kind: Schema.Literals(['contract', 'tag']),
+  /** The contract's version, and empty for a plain tag. */
   version: Schema.String,
-  /** False while the host lacks a feature the provider needs; `unmet` names them. */
+  lifecycle: Schema.Literals(['application', 'space', 'process', 'call']),
+  /** The keys of the tags the provider requires. */
+  requires: Schema.Array(Schema.String),
+  /** False while the provider cannot run here; `unmet` and `reason` say why. */
   active: Schema.Boolean,
   /** Names the provider's current activation, and is empty while it is inactive. */
   instance: Schema.String,
+  /** The required plain tags this host does not have. */
   unmet: Schema.Array(Schema.String),
+  /** Why this host does not support the provider's lifecycle, and empty where it does. */
+  reason: Schema.String,
+  /** How many times the provider was built: once for an application provider, once a call for a call provider. */
+  builds: Schema.Number,
 });
 export type ServiceRecord = Schema.Schema.Type<typeof ServiceRecord>;
 

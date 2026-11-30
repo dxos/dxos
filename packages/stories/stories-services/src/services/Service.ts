@@ -6,10 +6,10 @@
 
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import type * as Layer from 'effect/Layer';
 import * as Rpc from 'effect/rpc/Rpc';
 import * as RpcGroup from 'effect/rpc/RpcGroup';
 import * as Schema from 'effect/Schema';
-import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 
 import { BaseError } from '@dxos/errors';
@@ -83,7 +83,8 @@ export interface Requirement<Key extends string> {
 /**
  * A contract is also the Effect service key of its client: an Effect yields it to get the client,
  * the contract's `Requirement` then shows in the Effect's requirements, and an operation lists it in
- * `services`. A host provides it with `ServiceHost.layer`.
+ * `services`. A host provides it with `ServiceHost.layer`. It is always reached by RPC from another
+ * host; a service that stays in its host is a plain Effect tag.
  */
 export interface Contract<Key extends string, S extends Shape>
   extends AnyContract, Context.Service<Requirement<Key>, Client<S>> {
@@ -151,33 +152,67 @@ export const satisfies = (provided: string, wanted: string): boolean => {
 // Provider
 //
 
-/** What a host gives a provider when it activates it. */
+/** When a provider is built and when it is disposed. A host need not support every one. */
+export type Lifecycle = 'application' | 'space' | 'process' | 'call';
+
+/** A contract or a plain Effect tag, with its service types erased. */
+export type AnyTag = Context.Key<any, any>;
+
+/** Whether a tag is a contract, which a host serves, or a plain tag, which stays in its host. */
+export const isContract = (tag: AnyTag): tag is AnyTag & AnyContract =>
+  'shape' in tag && 'group' in tag && 'version' in tag;
+
+/** What a host gives a provider when it builds it. */
 export interface ProviderContext {
   readonly hostId: string;
-  /** A feature of the host, which the provider declared in `needs`. */
-  readonly feature: <T>(name: string) => T;
 }
 
-/** A provider with its shape erased. */
+/**
+ * Builds one tag for a lifecycle, from the tags it requires. The tag is a contract, which the host
+ * then serves, or a plain tag, which its consumers in the same host reach with no RPC.
+ */
 export interface AnyProvider {
-  readonly contract: AnyContract;
-  /** Host features the provider cannot run without. */
-  readonly needs: readonly string[];
-  readonly make: (context: ProviderContext) => Effect.Effect<unknown, never, Scope.Scope>;
+  /** Names the implementation; the tag's key unless the declaration overrides it. */
+  readonly id: string;
+  readonly tag: AnyTag;
+  readonly lifecycle: Lifecycle;
+  /** Other services and host features alike; a plain tag the host lacks leaves the provider inactive. */
+  readonly requires: readonly AnyTag[];
+  readonly make: (context: ProviderContext) => Layer.Layer<never, never, unknown>;
 }
 
-export interface Provider<S extends Shape> extends AnyProvider {
-  readonly make: (context: ProviderContext) => Effect.Effect<Client<S>, never, Scope.Scope>;
-}
-
-/** Declares that a plugin implements `contract`, and what its host must have. */
-export const provide = <Key extends string, S extends Shape>(
-  contract: Contract<Key, S>,
+/** Declares a provider of `tag`. The layer `make` returns may require exactly the tags in `requires`. */
+export const provide = <Tag extends AnyTag, const Requires extends readonly AnyTag[] = readonly []>(
+  tag: Tag,
   options: {
-    readonly needs?: readonly string[];
-    readonly make: (context: ProviderContext) => Effect.Effect<Client<S>, never, Scope.Scope>;
+    readonly id?: string;
+    readonly lifecycle: Lifecycle;
+    readonly requires?: Requires;
+    readonly make: (
+      context: ProviderContext,
+    ) => Layer.Layer<Context.Service.Identifier<Tag>, never, Context.Service.Identifier<Requires[number]>>;
   },
-): Provider<S> => ({ contract, needs: options.needs ?? [], make: options.make });
+): AnyProvider => ({
+  id: options.id ?? tag.key,
+  tag,
+  lifecycle: options.lifecycle,
+  requires: options.requires ?? [],
+  make: options.make,
+});
+
+// TODO(dmaretskyi): provideMultiple([TagA, TagB], { ... }) if one build must yield several tags.
+
+/** Something only a host has, as the tag a provider requires and the value the host supplies for it. */
+export interface Feature {
+  readonly key: string;
+  readonly context: Context.Context<never>;
+}
+
+/** A host feature: `tag` is what a provider lists in `requires`. */
+export const feature = <I, S>(tag: Context.Key<I, S>, value: NoInfer<S>): Feature => ({
+  key: tag.key,
+  context: Context.make(tag, value),
+});
 
 //
 // Wire
@@ -228,10 +263,10 @@ export const toHandlers = (contract: AnyContract, implementation: Implementation
 export type WireCall = (tag: string, payload: unknown) => unknown;
 
 /**
- * The client a consumer holds when the provider is in another host: every member calls `call`
- * with the member's tag. `call` is the flattened rpc client of the contract's group.
+ * The members of a client whose provider is in another host: each one calls `call` with the member's
+ * tag. `call` is the flattened rpc client of the contract's group.
  */
-export const toStub = <Key extends string, S extends Shape>(contract: Contract<Key, S>, call: WireCall): Client<S> => {
+export const toStubMembers = (contract: AnyContract, call: WireCall): Record<string, unknown> => {
   const failure = (member: string) => (cause: unknown) =>
     new CallError({ cause, context: { key: contract.key, member } });
   const effect = (member: Member, name: string, payload: unknown): Effect.Effect<unknown, Failure> => {
@@ -264,6 +299,10 @@ export const toStub = <Key extends string, S extends Shape>(contract: Contract<K
   for (const name of Object.keys(contract.shape.events)) {
     client[name] = Stream.suspend(() => stream('on', name, undefined));
   }
-  // The record was built member by member from the contract's own shape, which is what `Client<S>` maps over.
-  return client as Client<S>;
+  return client;
 };
+
+/** The client a consumer holds when the provider is in another host. */
+export const toStub = <Key extends string, S extends Shape>(contract: Contract<Key, S>, call: WireCall): Client<S> =>
+  // The record was built member by member from the contract's own shape, which is what `Client<S>` maps over.
+  toStubMembers(contract, call) as Client<S>;

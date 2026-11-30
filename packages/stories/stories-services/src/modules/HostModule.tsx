@@ -11,10 +11,11 @@ import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { Settings, Summarizer } from '../contracts/index.ts';
+import { Preferences, Settings, Summarizer } from '../contracts/index.ts';
 import * as HostController from '../hosts/HostController.ts';
+import { PROVIDER_ID as PREFERENCES_MEMORY_PROVIDER } from '../plugins/preferences-memory-plugin.ts';
 import { type HostControl } from '../services/index.ts';
-import { PLUGIN_URLS, useServices, useSnapshot } from './ServicesContext.tsx';
+import { PLUGIN_URLS, shortName, useServices, useSnapshot } from './ServicesContext.tsx';
 
 const FRAME_HOST = 'frame';
 const EDGE_HOST = 'edge';
@@ -22,14 +23,31 @@ const EDGE_HOST = 'edge';
 const CONNECTED_ICON = 'ph--plugs-connected--regular';
 const DISCONNECTED_ICON = 'ph--plugs--regular';
 
-/** The story's provider plugins, the contract each one provides and the host feature it needs. */
+/** The story's provider plugins, each with the id of the provider it contributes and what that provider is. */
 const PLUGINS = [
-  { name: 'settings', url: PLUGIN_URLS.settings, contract: Settings.Contract.key, needs: Settings.STORAGE_FEATURE },
+  {
+    name: 'settings',
+    url: PLUGIN_URLS.settings,
+    provider: Settings.Contract.key,
+    about: `contract, application, requires ${shortName(Settings.Storage.key)}`,
+  },
   {
     name: 'summarizer',
     url: PLUGIN_URLS.summarizer,
-    contract: Summarizer.Contract.key,
-    needs: Summarizer.GATEWAY_FEATURE,
+    provider: Summarizer.Contract.key,
+    about: `contract, call, requires ${shortName(Summarizer.Gateway.key)}`,
+  },
+  {
+    name: 'preferences',
+    url: PLUGIN_URLS.preferences,
+    provider: Preferences.Tag.key,
+    about: `plain tag, application, requires ${shortName(Settings.Contract.key)}`,
+  },
+  {
+    name: 'preferencesMemory',
+    url: PLUGIN_URLS.preferencesMemory,
+    provider: PREFERENCES_MEMORY_PROVIDER,
+    about: 'plain tag, application, requires nothing',
   },
 ] as const;
 
@@ -75,18 +93,22 @@ const probeOptions = (probe: HostControl.Probe): UiListbox.Option[] =>
 
 /** Whether the host runs what a plugin provides, which is what its row's icon shows. */
 const isActive = (host: HostControl.Description, plugin: (typeof PLUGINS)[number]): boolean =>
-  host.services.some((service) => service.key === plugin.contract && service.active);
+  host.services.some((service) => service.provider === plugin.provider && service.active);
 
 /** Whether a plugin is installed in a host, and whether the host can run what it provides. */
 const pluginStatus = (host: HostControl.Description, plugin: (typeof PLUGINS)[number]): string => {
   if (!host.plugins.includes(plugin.url)) {
     return 'not installed';
   }
-  const service = host.services.find((candidate) => candidate.key === plugin.contract);
+  const service = host.services.find((candidate) => candidate.provider === plugin.provider);
   if (!service) {
-    return 'installed';
+    // One tag has one provider at a time in a host, so a second plugin for the tag stands by.
+    return 'installed, another provider has the tag';
   }
-  return service.active ? 'active' : `inactive, this host has no ${service.unmet.join(', ')}`;
+  if (service.active) {
+    return 'active';
+  }
+  return `inactive, ${service.reason || `this host has no ${service.unmet.map(shortName).join(', ')}`}`;
 };
 
 /** A row for each plugin: whether this host runs it, and the feature it needs. */
@@ -95,7 +117,7 @@ const pluginOptions = (host: HostControl.Description): UiListbox.Option[] =>
     value: plugin.name,
     label: `${plugin.name}: ${pluginStatus(host, plugin)}`,
     icon: isActive(host, plugin) ? CONNECTED_ICON : DISCONNECTED_ICON,
-    description: `deps: ${plugin.needs}`,
+    description: plugin.about,
   }));
 
 export type HostModuleProps = {
@@ -195,7 +217,7 @@ export const HostModule = ({ id, title, where, start }: HostModuleProps) => {
       </Panel.Body>
       <Panel.Footer classNames='p-2 text-sm'>
         <p className='text-fg-muted' data-testid={`host-${id}`} data-state={host ? 'started' : 'stopped'}>
-          {where}. {host ? `Features: ${host.features.join(', ') || 'none'}` : 'Not started'}
+          {where}. {host ? `Features: ${host.features.map(shortName).join(', ') || 'none'}` : 'Not started'}
         </p>
       </Panel.Footer>
     </Panel.Root>
@@ -211,7 +233,7 @@ export const FrameHostModule = () => (
     id={FRAME_HOST}
     title='Host: frame'
     where='This device, in a sandboxed iframe'
-    start={(controller) => controller.startFrame(FRAME_HOST, [Settings.STORAGE_FEATURE], [])}
+    start={(controller) => controller.startFrame(FRAME_HOST, [Settings.Storage.key], [])}
   />
 );
 
@@ -221,6 +243,6 @@ export const EdgeHostModule = () => (
     id={EDGE_HOST}
     title='Host: edge (mock)'
     where='Remote, stood in for by a Web Worker'
-    start={(controller) => controller.startWorker(EDGE_HOST, 'edge', [Summarizer.GATEWAY_FEATURE])}
+    start={(controller) => controller.startWorker(EDGE_HOST, 'edge', [Summarizer.Gateway.key])}
   />
 );

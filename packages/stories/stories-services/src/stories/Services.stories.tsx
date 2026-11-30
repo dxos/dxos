@@ -23,7 +23,7 @@ const meta: Meta<typeof ModuleContainer.Root> = {
   },
   args: {
     layout: [
-      [StoryRole.Settings, StoryRole.Summarizer],
+      [StoryRole.Settings, StoryRole.Summarizer, StoryRole.Preferences],
       [StoryRole.AppHost, StoryRole.FrameHost, StoryRole.EdgeHost],
     ],
     columns: '28rem_1fr',
@@ -44,10 +44,14 @@ type Story = StoryObj<typeof meta>;
  * 3. Start the EDGE host (mock) and install the summarizer there: the call streams over a port.
  * 4. Install the summarizer in the app as well: it stays inactive, since only EDGE has an AI gateway,
  *    and calls still go to EDGE.
- * 5. Install settings in the EDGE host: inactive there, since a worker has no local storage.
+ * 5. Install settings in the EDGE host: inactive there, since its provider has the application
+ *    lifecycle, which EDGE does not have.
  * 6. Start the frame host and install settings there, then uninstall settings from the app: the same
  *    client rebinds over a port, to settings kept in the frame's own storage. Probe shows what the
  *    sandbox refuses.
+ * 7. Install preferences in the app: a rich service, a plain tag, built from the `Settings` contract.
+ *    Read twice: the settings panel logs one call, since the second read is answered from the rich
+ *    service's own state. Install preferences (memory) in its place: reads make no call of `Settings`.
  */
 export const Default: Story = {
   decorators: StoryHarness.decorators({ plugins: [consumerPlugin()], Wrapper: ServicesProvider }),
@@ -56,8 +60,8 @@ export const Default: Story = {
 const TIMEOUT = { timeout: 30_000 };
 
 /**
- * The same story, driven: one consumer calls `Settings`, which only a local host can provide, and
- * `Summarizer`, which only the remote host can. The frame step is left to `Default`, since it needs
+ * The same story, driven: one consumer calls `Settings`, which only a local host can provide,
+ * `Summarizer`, which only the remote host can, and `Preferences`, a plain tag built in the app. The frame step is left to `Default`, since it needs
  * the dev server under a second loopback name.
  */
 export const Calls: Story = {
@@ -112,12 +116,34 @@ export const Calls: Story = {
     });
 
     await step(
-      'Install settings in the EDGE host: no local storage there, so the app still provides them',
+      'Install settings in the EDGE host: no application lifecycle there, so the app still provides them',
       async () => {
         await userEvent.click(await canvas.findByTestId('install-settings-edge'));
-        await status('plugin-settings-edge', 'host has no localStorage');
+        await status('plugin-settings-edge', 'EDGE has no application lifecycle');
         await binding('settings-binding', 'memory → app');
       },
     );
+
+    await step('The summarizer is built once for each call', async () => {
+      await status('summarizer-lifecycle', 'Lifecycle: call, built 2 times');
+    });
+
+    await step('Install preferences in the app: a plain tag, built from the settings contract', async () => {
+      await binding('preferences-binding', 'no provider');
+      await userEvent.click(await canvas.findByTestId('install-preferences-app'));
+      await binding('preferences-binding', 'memory → app');
+      await userEvent.click(await canvas.findByTestId('preferences-read'));
+      await status('preferences-theme', 'Theme: dark; fetched 1 times');
+      // The second read is answered from the rich service's own state.
+      await userEvent.click(await canvas.findByTestId('preferences-read'));
+      await status('preferences-theme', 'Theme: dark; fetched 1 times');
+    });
+
+    await step('Install the in-memory provider in its place: no contract behind the tag', async () => {
+      await userEvent.click(await canvas.findByTestId('install-preferencesMemory-app'));
+      await status('preferences-provider', 'requires nothing');
+      await userEvent.click(await canvas.findByTestId('preferences-read'));
+      await status('preferences-theme', 'Theme: light; fetched 0 times');
+    });
   },
 };

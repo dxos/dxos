@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
@@ -27,7 +28,7 @@ const meta = Plugin.makeMeta({ key: DXN.make('org.dxos.stories.services.plugin.s
 const decodeValues = Schema.decodeUnknownOption(Schema.fromJsonString(Settings.Values));
 
 /** What is stored, or nothing where the stored text is not a record of settings. */
-const read = (storage: Settings.Storage): Settings.Values => {
+const read = (storage: Settings.StorageApi): Settings.Values => {
   const stored = storage.getItem(STORAGE_KEY);
   return stored === null ? {} : Option.getOrElse(decodeValues(stored), () => ({}));
 };
@@ -36,41 +37,45 @@ const refuse = (reason: string) =>
   Effect.fail(new Service.CallError({ context: { key: Settings.Contract.key, member: 'set', reason } }));
 
 const provider = Service.provide(Settings.Contract, {
-  needs: [Settings.STORAGE_FEATURE],
-  make: ({ feature }) =>
-    Effect.sync(() => {
-      const storage = feature<Settings.Storage>(Settings.STORAGE_FEATURE);
-      const values = State.cell(read(storage));
-      const changed = State.emitter<Settings.Setting>();
-      const write = (next: Settings.Values) => {
-        storage.setItem(STORAGE_KEY, JSON.stringify(next));
-        values.set(next);
-      };
-      const settings: Settings.Client = {
-        set: ({ key, value }) =>
-          Effect.suspend(() => {
-            const current = values.get();
-            if (value.length > MAX_VALUE_LENGTH) {
-              return refuse('value too long');
-            }
-            if (!(key in current) && Object.keys(current).length >= MAX_SETTINGS) {
-              return refuse('setting limit reached');
-            }
-            const setting = { key, value };
-            write({ ...current, [key]: value });
-            changed.emit(setting);
-            return Effect.succeed(setting);
-          }),
-        get: ({ key }) => Effect.sync(() => values.get()[key] ?? null),
-        reset: () => Effect.sync(() => write({})),
-        values: values.property,
-        changed: changed.stream,
-      };
-      return settings;
-    }),
+  lifecycle: 'application',
+  requires: [Settings.Storage],
+  make: () =>
+    Layer.effect(
+      Settings.Contract,
+      Effect.gen(function* () {
+        const storage = yield* Settings.Storage;
+        const values = State.cell(read(storage));
+        const changed = State.emitter<Settings.Setting>();
+        const write = (next: Settings.Values) => {
+          storage.setItem(STORAGE_KEY, JSON.stringify(next));
+          values.set(next);
+        };
+        const settings: Settings.Client = {
+          set: ({ key, value }) =>
+            Effect.suspend(() => {
+              const current = values.get();
+              if (value.length > MAX_VALUE_LENGTH) {
+                return refuse('value too long');
+              }
+              if (!(key in current) && Object.keys(current).length >= MAX_SETTINGS) {
+                return refuse('setting limit reached');
+              }
+              const setting = { key, value };
+              write({ ...current, [key]: value });
+              changed.emit(setting);
+              return Effect.succeed(setting);
+            }),
+          get: ({ key }) => Effect.sync(() => values.get()[key] ?? null),
+          reset: () => Effect.sync(() => write({})),
+          values: values.property,
+          changed: changed.stream,
+        };
+        return settings;
+      }),
+    ),
 });
 
-/** Provides `Settings` wherever the host has local storage. */
+/** Provides `Settings` for the life of a host that has local storage. */
 const SettingsPlugin = Plugin.define(meta).pipe(
   Plugin.addModule({
     id: 'provider',
