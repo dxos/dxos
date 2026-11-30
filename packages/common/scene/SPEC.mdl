@@ -305,9 +305,10 @@ feat F-1: One model for 2D and 3D
   req F-1.3: Element ids are never positional, and the id `camera` is reserved for the animator's camera target.
   req F-1.4: A composite object's parts are a nested layout in its own local units; the element that places it carries the transform (centre, scale, rotation, and `fit`: its parts scaled to fit inside its frame, to fill it, or drawn at true size), and parts draw through it with strokes and text scaled too.
   req F-1.5: A group is a composite placed by an instance: its members live in an anonymous composite layout placed with fit `none`, so they keep their places; a layout's arrangement places its unplaced elements and can be re-run, and a pinned element is not moved.
-  req F-1.6: A solid is an operation tree (union, difference, extrude) over operand elements, recomputed when drawn.
+  req F-1.6: A solid is an operation tree (union, difference, extrude, move, erase) over operand elements, recomputed when drawn. An extrusion takes the whole of a face, or the region of it that its `profile` bounds. A move takes the corners its `vertices` name, where they are in the solid it is built over, and moves them `by` a vector ([D-130]). An erasure names a `face` of the solid it is built over, or the region of it that its `profile` bounds, which is no longer drawn; the solid is otherwise its target's ([D-131]). A solid built over one element (an extrusion, a move, an erasure) is that body a step on: deleting it deletes the steps under it too, down to one another solid still builds from, while deleting a join or a cut draws its operands again ([D-132]). A `score` element is a line across a face of the element it names, which splits the face into regions; it is deleted with that element ([D-129]). An `edge` element is one straight line of its own, between the two points of its `along`, free of any other element. A `face` element is the flat surface that a closed loop of edges bounds: it names those `edges` in order and holds no points of its own. Deleting an edge deletes the faces that name it; deleting a face leaves its edges. A `move` that names a face moves its edges, and a `rotate` or a `scale` leaves a face as it is. No solid is built from a `score`, an `edge` or a `face` ([D-134], [D-135], [D-136]).
   req F-1.7: A layout (its elements and its own fields) changes only through `LayoutIntent`s, applied by one pure reducer, and a model only through `ModelIntent`s, which refuse an intent with its problems and leave the document unchanged. A `layout` intent writes a 2D layout's `lattice` and `constraints` in the same batch as the elements they place.
   req F-1.8: An element that places an object with parts is one of four containers, which the object's kind names: `group`, `hull` and `view`, and any other kind is a reusable Object. One reader answers it (`containerOf`); Ungroup takes a group or a hull apart, leaving its members where and as large as it drew them.
+  req F-1.9: A `shell` solid is made of drawn faces, its `operands`, that close, or that leave one flat rim open, which it caps; a face whose edges no longer meet end to end round it, an edge more than two of them share, a rim of several loops or one off its plane is refused. It hides its faces and the edges no other face names, and deleting it draws them again, as deleting a join does ([D-137], [D-138], [D-139]).
 ```
 
 ```mdl
@@ -1374,4 +1375,136 @@ decision D-128: `group` and `ungroup` are the one Group and Ungroup of every edi
   affects: [F-1.8]
   why: The 2D engine had a Group and an Ungroup of its own, so two implementations made and took apart the same records. Where a group stands and how its members follow its frame is the 2D engine's to say, since its constraint solver draws them; which records that makes is not.
   rejected: Moving the 2D placement into the reducer, which would bring the canvas's constraint solver into the model.
+```
+
+```mdl
+decision D-129: The `extrude` intent takes an optional `profile`, a ring of points on the face, stored on the solid as one string of `x,y,z` points as `operands` is; with fewer than three points the whole face is extruded as before. 3D layouts hold a `score` kind: an element with no place of its own whose `props` name the element it lies on (`target`), the face's normal (`face`) and the line's points (`along`), in that element's own coordinates. Deleting an element deletes the scores that name it. A selected face may carry a `region`, its outline in its element's own coordinates, where it is not a whole side; this extends [D-87], whose face was an element and an axis. It is the model for the 3D editor's lines across a face.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.6]
+  why: A region pushed or pulled is one more operation over a solid, so it needs only the region on the operation that exists; a line kept as an element is stored, printed and undone as every other element is, with no new intent.
+```
+
+```mdl
+decision D-130: A fourth solid operation, `move`, moves corners of the solid it is built over: its `props` are `target`, `vertices` (the corners, one string of `x,y,z` points as a `profile` is) and `by` (a vector, as `face` is). The intent that writes it is `reshape` (`id`, `target`, `vertices`, `by`), a solid intent beside `extrude`, `join` and `subtract`: it hides its target, the solid takes the target's look, and deleting it shows the target again. A reshape of exactly the corners a `move` solid left (its `vertices` after its `by`), where that solid has no place of its own, is not hidden and nothing else is built from it, adds to that solid's `by` instead of adding a solid; `reshapedId` tells which element a reshape writes. 3D only: a 2D layout refuses it, as it does `extrude`. It is the model for moving the points, edges and faces of a solid in the 3D editor.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.6]
+  why: A solid's corners are not stored, so a move of them is one more operation over the solid, written and undone as the others are; `move` is already the intent that moves whole elements, so this one is named for what it does to the shape.
+```
+
+```mdl
+decision D-131: A fifth solid operation, `erase`, names a face of the solid it is built over that is no longer drawn: its `props` are `target`, `face` (the face's outward normal, a vector as an extrusion's is) and, for a region of the face, `profile` (a ring of points, one string as an extrusion's is; fewer than three points is the whole face). The intent that writes it is `erase` (`id`, `target`, `face`, `profile`), a solid intent beside `extrude` and `reshape`: it hides its target, the solid takes the target's look, and deleting it shows the target again. 3D only: a 2D layout refuses it. It is the model for removing a face of a solid in the 3D editor.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.6]
+  why: A solid's faces are not stored, so a face that is not drawn is one more operation over the solid, written and undone as the others are; it reuses an extrusion's `face` and `profile`, which already name a face and a region of one.
+```
+
+```mdl
+decision D-132: Deleting a solid that is built over one element, as an extrusion, a move and an erasure are, deletes that element too, and so on down the steps to the first one another solid that stays still builds from, which is left hidden. Deleting a join or a cut still draws its operands again: they are other bodies. Changes [D-52], under which deleting any solid showed its operands.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.6]
+  why: With everything selected, Delete on a cube that had an edge lowered and its top extruded removed the extrusion alone and drew the cube with its edge lowered in its place, which reads as an undo, not a delete: the steps under a solid are not drawn and cannot be selected, so nothing else can remove them.
+```
+
+```mdl
+decision D-133: A line drawn free of any face is a `wire` element: its points `along`, written as a `score`'s are, in its own coordinates, and `closed: true` when it runs back to its first point. Like a solid it needs no centre: it is drawn where its points are until it is moved. It is written by `create` and `update` alone, with no intent of its own. A solid intent that names a `wire` or a `score` among its operands is refused. The kind is `wire` and not `path`, which 2D already has for a drawn curve.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.6]
+  why: A line has no volume for a solid to be built from, and a refused intent leaves the layout as it was where an accepted one would hide the line behind a solid that cannot be built; one kind per dimension keeps the upgrade and the validation that key on `path` to 2D.
+```
+
+```mdl
+decision D-134: Drawn lines follow SketchUp's model: each segment of a drawn line is an edge of its own, and surfaces are found from closed loops of edges. Solids stay recipes, the operation trees they are, for now.
+  date: 2026-11-29
+  by: user:richburdon
+  supersedes: D-133
+  affects: [F-1.6]
+```
+
+```mdl
+decision D-135: 3D layouts hold two kinds for drawn lines. An `edge` is one segment: its `props.along` is its two ends, written as a `score`'s points are, about its `center`, which is its middle. A `face` is a surface: its `props.edges` is the ids of the edges round it, in order, separated by spaces, and it holds no coordinates and no centre, so it is wherever its edges are. A corner is not an element: two edges meet where an end of each is at the same place. Both kinds are written by `create`, `update` and `batch`, with no intent of their own, and both print and parse as any element does. Fills in [D-134].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.6]
+  why: A face that stored its own ring of points would have to be rewritten with every edge that moves, and could disagree with them; a corner held as an element would be a third kind that every edit of an edge has to keep in step. A face is stored and not worked out from the edges each time, because a surface that was deleted has to stay deleted while its edges remain.
+  rejected:
+    - One `wire` element for a whole line ([D-133]), which cannot share a side between two surfaces or lose one side alone.
+    - Working surfaces out from the edges when the scene is read, which brings back every surface that was deleted.
+```
+
+```mdl
+decision D-136: Deleting an element deletes every `face` that names it among its `edges`, in the same step; deleting a face deletes nothing else. A `move` whose ids name a face moves that face's edges instead, each once however many of the named faces share it; a `rotate` or a `scale` passes a face by. A face whose edges do not close a loop is kept but is not a surface. A solid intent that names an `edge`, a `face` or a `score` among its operands is refused. Fills in [D-134].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.6]
+  why: A surface with a side missing is no surface, so the reducer removes it rather than leave every caller to; a face has no place of its own, so the only way to move it is to move what it is made of, and turning or resizing it alone would pull its edges away from the neighbours that share them.
+```
+
+```mdl
+decision D-137: Build "Make solid": drawn sheets that close become one solid, which moves, extrudes and joins as a cube does.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-1.9]
+```
+
+```mdl
+decision D-138: Making a solid is like the 2D group action: ⌘G (Group) over sheets that close makes the solid, in one undo step, and ⇧⌘G (Ungroup) on it puts the sheets back. Any other selection is grouped as before.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-1.9]
+```
+
+```mdl
+decision D-139: The solid is a `shell` operation over the faces, written by a `shell` intent (`id`, `faces`), rather than a group whose drawn form is a solid. The reducer checks the faces by their edges: each edge is named by one or two of them, the edges named once make one loop, and that loop is flat to a thousandth. It reads an edge's ends from its `center` and `along`, so it refuses a shell over an edge that was turned. The shell hides its faces and every edge of theirs that no face outside it names, which would otherwise lose a side. Ungroup deletes the shell and moves the edges by the shell's own move; it is not offered for a shell that was turned or resized. Fills in [D-137] and [D-138].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.9, F-1.6]
+  why: A group's members are drawn through an instance of an anonymous composite, and a solid is built from the elements of one layout, so a join with a group as an operand would have to build through a parts layout, which no solid does; a shell is a solid like any other, so Join, Subtract, extrusion and the delete cascade take it unchanged. Group and Ungroup keep their slot, keys and one undo step, as Rich asked.
+  rejected:
+    - A group whose drawn form is the solid, as SketchUp's solid group is: it needs solids to build through parts layouts.
+    - Plain G as the shortcut: it already toggles snapping.
+```
+
+```mdl
+decision D-140: A copied `face` brings the edges it names, and a paste writes the pasted face's `props.edges` as the pasted edges' new ids, so the copy and the original share no edge. A face is never in a fragment without its edges. A `move` of several elements rounds its delta once and adds it to each centre exactly, so the edges a moved face carries stay joined. Fills in [D-135].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.6]
+  why: A pasted face that named the original's edges went with them: deleting an original edge deleted the copy, and moving the copy moved the original. Rounding each moved centre on its own split corners apart, since 0.0005 rounds 0 up to 0.001 and leaves 0.5 where it was.
+  rejected:
+    - A face pasted without its edges, naming the originals: the copy would not be independent.
+```
+
+```mdl
+decision D-141: The reducer checks each face of a shell by its geometry as well as its names: the edges a face names must meet end to end, within the weld, in one loop round it. A face whose edge was moved off its corners is refused, even where every edge is still named by two faces. Fills in [D-139].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.9]
+  why: Counting names alone accepted a shell the solid builder then could not build, since a face whose loop no longer closes is not drawn.
+```
+
+```mdl
+decision D-142: Ungroup of a moved shell leaves an edge that a face outside the shell also names where it is, so that face keeps its outline. The shell's faces take a copy of the edge where the shell moved it, and their `props.edges` name the copy. Edges no other face names move as before. Fills in [D-139].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.9]
+  why: SketchUp explodes a group where it is drawn and changes nothing outside it; moving the shared edge changed the outside face.
+  rejected:
+    - Leaving the shared edge out of the move: the ungrouped faces would no longer close.
+    - Refusing Ungroup when an edge is shared: the shell could not be taken apart.
 ```

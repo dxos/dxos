@@ -8,7 +8,7 @@ import React, { type ComponentType, type PropsWithChildren } from 'react';
 
 import { type ViewPlace, type ViewportProps } from '@dxos/react-ui-canvas';
 
-import { type CameraOps, type Dimension, type DimensionContext } from '../config.ts';
+import { type CameraOps, type Dimension, type DimensionContext, type DimensionSolids } from '../config.ts';
 import { createViewState } from '../store.ts';
 import { type EditorNavigation, useSceneLook } from './context.ts';
 import { keep } from './host.ts';
@@ -18,6 +18,8 @@ export type ViewDimensionOptions<C> = {
   Viewport: ComponentType<ViewportProps<C>>;
   /** The camera bar's maths, since the viewport moves no camera of its own. */
   camera: CameraOps<C>;
+  /** Group and Ungroup's layout edits, where the dimension has any. */
+  solids?: DimensionSolids;
 };
 
 /**
@@ -25,7 +27,7 @@ export type ViewDimensionOptions<C> = {
  * atoms here, and the camera bar sets a camera from `camera`'s maths.
  */
 export const createViewDimension =
-  <C,>({ Viewport: DimensionViewport, camera: ops }: ViewDimensionOptions<C>) =>
+  <C,>({ Viewport: DimensionViewport, camera: ops, solids }: ViewDimensionOptions<C>) =>
   ({ registry, document, camera: host, preview, setMenu }: DimensionContext<C>): Dimension => {
     const view = createViewState(registry);
     const { atoms } = document;
@@ -114,7 +116,7 @@ export const createViewDimension =
       const path = useAtomValue(view.atoms.editing);
       const selection = useAtomValue(view.atoms.selection);
       const tool = useAtomValue(view.atoms.tool);
-      const face = useAtomValue(view.atoms.face);
+      const parts = useAtomValue(view.atoms.parts);
       const readonly = useAtomValue(atoms.readonly);
       const picture = useAtomValue(atoms.picture);
       const offers = useAtomValue(atoms.host);
@@ -133,9 +135,10 @@ export const createViewDimension =
           grid={editing && display.grid}
           snap={editing && display.snap}
           axes={editing && (display.axes ?? false)}
+          debug={editing && (display.debug ?? false)}
           guides={editing && (display.guides ?? false)}
           theme={display.theme}
-          face={face}
+          parts={parts}
           // A picture opens framed to fit, until its own zoom bar moves it.
           camera={camera}
           onSelect={view.select}
@@ -146,7 +149,7 @@ export const createViewDimension =
           onPreview={preview}
           onEdit={view.open}
           onContextMenu={openMenu}
-          onFaceChange={view.setFace}
+          onPartsChange={view.setParts}
           onCameraChange={editing && offers.camera ? host.report : undefined}
           onViewCamera={viewCamera}
           onResize={resize}
@@ -163,11 +166,12 @@ export const createViewDimension =
     return {
       navigation,
       selection: {
-        atoms: { selection: view.atoms.selection, face: view.atoms.face },
-        commands: { select: view.select, setFace: view.setFace },
+        atoms: { selection: view.atoms.selection, parts: view.atoms.parts },
+        commands: { select: view.select, setParts: view.setParts },
       },
       tools: { atoms: { tool: view.atoms.tool }, commands: { setTool: view.setTool } },
       Root,
       Viewport,
+      ...(solids ? { solids } : {}),
     };
   };

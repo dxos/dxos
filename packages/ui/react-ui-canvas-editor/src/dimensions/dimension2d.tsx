@@ -27,12 +27,12 @@ import {
   type CanvasServices,
   type Capabilities,
   type ConstrainIntent,
-  type FaceSelection,
   type GeneratorSource,
   type KeyAction,
   type Kinds,
   type MenuLinkEnd,
   type NodeRegistry,
+  type PartSelection,
   SceneLayer,
   type ViewPlace,
   chainEdits,
@@ -244,7 +244,8 @@ export const createDimension2D =
         (ctx, next) => ctx.set(canvas.tool, toTool2D(next)),
       ),
     );
-    const face = keep<FaceSelection | undefined>(undefined);
+    // 2D has no parts: the atom is here for the selection aspect's shape, and nothing sets it.
+    const parts = keep<PartSelection | undefined>(undefined);
     // An isolated composite is opened on its own, past the place it was opened from, so a crumb leads back out.
     const path = Atom.keepAlive(
       Atom.make((get) => {
@@ -616,10 +617,10 @@ export const createDimension2D =
     return {
       navigation,
       selection: {
-        atoms: { selection, face },
+        atoms: { selection, parts },
         commands: {
           select: (ids) => registry.set(selection, ids),
-          setFace: (next) => registry.set(face, next),
+          setParts: (next) => registry.set(parts, next),
         },
       },
       tools: {

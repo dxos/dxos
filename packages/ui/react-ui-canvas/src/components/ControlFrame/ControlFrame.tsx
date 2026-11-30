@@ -58,6 +58,7 @@ import {
   smoothBends,
   viewLinkGeometry,
 } from '../../utils/index.ts';
+import { Marquee } from './Marquee.tsx';
 
 const HANDLES: readonly Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
@@ -434,16 +435,7 @@ export const ControlFrame = memo(
             strokeLinejoin='round'
           />
         )}
-        {marquee && (
-          <rect
-            x={marquee.x}
-            y={marquee.y}
-            width={marquee.width}
-            height={marquee.height}
-            className='fill-focus/10 stroke-focus'
-            strokeWidth={unit}
-          />
-        )}
+        {marquee && <Marquee bounds={marquee} strokeWidth={unit} />}
         {landing?.map((frame, index) => (
           <rect
             key={index}

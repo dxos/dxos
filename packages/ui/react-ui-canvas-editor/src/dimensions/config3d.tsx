@@ -9,7 +9,7 @@ import React from 'react';
 import { SNAP, exportSTL, fitCamera, importMesh, loadManifold, zoomBy, zoomPercent } from '@dxos/react-ui-canvas/3d';
 import { type NamedStyle3D, Scene, bounds3D, findLayout, resolveLayout3D } from '@dxos/scene';
 
-import { faceName } from '../components/index.ts';
+import { faceName, partsSummary, selectedFace, sheetsGroup, sheetsUngroup } from '../components/index.ts';
 import {
   type CameraOps,
   type DimensionConfig,
@@ -161,7 +161,11 @@ export const camera3D: CameraOps<Scene.Camera3D> = {
 /** The 3D editor's dimension: Babylon's viewport, the 3D tools and maths, and the 3D property form. */
 export const config3d: DimensionConfig<Scene.Camera3D> = {
   dim: '3d',
-  create: createViewDimension({ Viewport: Viewport3D, camera: camera3D }),
+  create: createViewDimension({
+    Viewport: Viewport3D,
+    camera: camera3D,
+    solids: { group: sheetsGroup, ungroup: sheetsUngroup },
+  }),
   tools: TOOLS_3D,
   // A paste lands a major grid unit further along each ground axis; a gizmo snaps as the renderer's grid does.
   geometry: { pasteOffset: (pasted) => ({ x: pasted, y: 0, z: pasted }), snap: SNAP },
@@ -171,11 +175,18 @@ export const config3d: DimensionConfig<Scene.Camera3D> = {
     guides: false,
   },
   propertyForm: PropertyForm3D,
-  propertyInfo: ({ face }) =>
-    face ? (
+  propertyInfo: ({ parts }) => {
+    const face = selectedFace(parts);
+    const summary = partsSummary(parts?.parts ?? []);
+    return face ? (
       <p className='px-2 pt-2 text-sm text-fg-muted' data-testid='properties-face'>
         Face: {faceName(face.normal)}
       </p>
-    ) : null,
+    ) : summary ? (
+      <p className='px-2 pt-2 text-sm text-fg-muted' data-testid='properties-parts'>
+        Selected: {summary}
+      </p>
+    ) : null;
+  },
   commands: COMMANDS_3D,
 };
