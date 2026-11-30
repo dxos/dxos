@@ -175,8 +175,10 @@ const handler = Effect.gen(function* () {
 - **A provider has an id (S-13).** The catalog, a pruning message and an error name a provider by
   its id. `InMemoryDatabaseProvider` and `DatabaseProvider` are two implementations of one tag.
 - **`eager`, lazy build and pruning carry over.**
-- **A host feature is an ambient tag in `requires`.** `DESIGN.md`'s `needs` list is not carried
-  over. A provider whose ambient tag is absent is pruned, and the catalog reports the tag.
+- **A host feature keeps its own list for now.** A provider names the features its host must
+  have, as the spike's `needs` does, and a provider whose feature is absent stays inactive with
+  the feature given as the reason. Whether a feature later becomes an ambient tag in `requires`
+  is open.
 
 ### How the stack treats a contract
 
@@ -228,6 +230,28 @@ A provider provides exactly one tag (S-14). Never none, never several.
   // TODO(dmaretskyi): Service.provideMultiple([TagA, TagB], { ... }) if one build must yield several tags.
   ```
 
+## To do
+
+Changes to the API that are agreed but not designed in full.
+
+1. **`Service.provideMultiple`.** See "Exactly one tag".
+2. **A host feature is a branded type, not a string.** The spike declares `needs` as
+   `readonly string[]` and reads a feature with `feature<T>(name: string)`, so a misspelt name
+   compiles and the value's type is asserted by the caller. A branded type fixes the first at
+   least for now:
+
+   ```ts
+   // @dxos/compute/Service
+   export type Feature = string & Brand.Brand<'@dxos/compute/Service/Feature'>;
+   export const Feature = Brand.nominal<Feature>();
+
+   // Where a feature is declared.
+   export const LocalStorage = Service.Feature('localStorage');
+   ```
+
+   The brand does not carry the feature's value type. That needs a typed key, which is what an
+   ambient tag would give.
+
 ## Open
 
 1. Which hosts install `DatabaseProvider`, and how: a base set of providers per host kind, or a
@@ -239,3 +263,4 @@ A provider provides exactly one tag (S-14). Never none, never several.
    argument.
 5. The `space` and `process` lifecycles on EDGE.
 6. The rpc tag change for the 18 client service groups.
+7. Whether a host feature becomes an ambient tag in `requires`, replacing the feature list.
