@@ -13,8 +13,12 @@ export type RadialMenuGeometry = {
   strokeLength: number;
   /** A held pointer that moves less than this is still a click, not a stroke. */
   dragThreshold: number;
-  /** Where the items sit, from the centre. */
+  /** Where the inner ring's items sit, from the centre. */
   radius: number;
+  /** How much further out each arc of a submenu sits than the ring it opened from. */
+  ringGap: number;
+  /** The distance between neighbouring items along an arc, the same on every arc however far out. */
+  arcSpacing: number;
 };
 
 export const DEFAULT_GEOMETRY: RadialMenuGeometry = {
@@ -22,6 +26,8 @@ export const DEFAULT_GEOMETRY: RadialMenuGeometry = {
   strokeLength: 60,
   dragThreshold: 15,
   radius: 84,
+  ringGap: 60,
+  arcSpacing: 55,
 };
 
 /** Wraps an angle into [0, 360). */
@@ -45,17 +51,29 @@ export const pointAt = (centre: Point, angle: number, radius: number): Point => 
   return { x: centre.x + Math.sin(radians) * radius, y: centre.y - Math.cos(radians) * radius };
 };
 
-/**
- * The slot angles of a ring of `count` items. The root ring starts at the top; a submenu reserves one extra slot for its
- * parent at `parentAngle` (pointing back where the stroke came from) and lays its items clockwise after it, so the
- * returned array is `[parent, ...items]`.
- */
-export const slotAngles = (count: number, parentAngle?: number): number[] => {
-  if (parentAngle === undefined) {
-    return count === 0 ? [] : Array.from({ length: count }, (_, index) => (index * 360) / count);
-  }
-  const step = 360 / (count + 1);
-  return Array.from({ length: count + 1 }, (_, index) => normalizeAngle(parentAngle + index * step));
+/** The slot angles of a full ring of `count` items, clockwise from the top. */
+export const slotAngles = (count: number): number[] =>
+  count === 0 ? [] : Array.from({ length: count }, (_, index) => (index * 360) / count);
+
+/** The radius of ring `ring`: 0 is the inner ring, each arc one `ringGap` further out. */
+export const ringRadius = (ring: number, geometry: Pick<RadialMenuGeometry, 'radius' | 'ringGap'> = DEFAULT_GEOMETRY) =>
+  geometry.radius + ring * geometry.ringGap;
+
+/** The angle (degrees) between neighbours on an arc at `radius`, so they keep `spacing` px apart along it. */
+export const arcStep = (radius: number, spacing: number): number => ((spacing / radius) * 180) / Math.PI;
+
+/** The angles of `count` items on an arc centred on `angle`, `step` degrees apart, in clockwise order. */
+export const arcAngles = (angle: number, count: number, step: number): number[] =>
+  Array.from({ length: count }, (_, index) => normalizeAngle(angle + (index - (count - 1) / 2) * step));
+
+/** One ring of slots: the full inner ring, or an arc a hovered submenu opened further out. */
+export type Ring = {
+  angles: readonly number[];
+  radius: number;
+  /** An arc's spacing (degrees); undefined for the full inner ring, whose wedges go all the way round. */
+  step?: number;
+  /** An arc's centre direction. */
+  angle?: number;
 };
 
 /** The index of the slot nearest `angle`; each slot owns the wedge up to the midpoints with its neighbours. */
@@ -72,19 +90,42 @@ export const nearestSlot = (angle: number, angles: readonly number[]): number | 
   return best;
 };
 
-/** What a pointer position points at: the centre, or a slot by index. */
-export type RadialTarget = { kind: 'centre' } | { kind: 'slot'; index: number; distance: number };
+/** Whether `angle` falls within an arc's span: its items plus half a step beyond each end. */
+export const withinArc = (angle: number, ring: Ring): boolean =>
+  ring.step === undefined ||
+  ring.angle === undefined ||
+  angleBetween(angle, ring.angle) <= ((ring.angles.length - 1) / 2 + 0.5) * ring.step;
 
-/** Resolves a pointer to its target: the centre inside the dead zone, otherwise the slot in its direction. */
+/** What a pointer position points at: the centre, or a slot of a ring. */
+export type RadialTarget = { kind: 'centre' } | { kind: 'slot'; ring: number; index: number; distance: number };
+
+/**
+ * Resolves a pointer to its target. Inside the dead zone it is the centre. Otherwise it is the outermost arc whose band
+ * the pointer has reached (from halfway between that arc and the ring inside it, outwards without limit) and whose span
+ * holds its direction, or else the inner ring's slot in that direction.
+ */
 export const hitTest = (
   centre: Point,
   pointer: Point,
-  angles: readonly number[],
+  rings: readonly Ring[],
   geometry: Pick<RadialMenuGeometry, 'deadZone'> = DEFAULT_GEOMETRY,
 ): RadialTarget => {
   const reach = distance(centre, pointer);
-  const index = reach < geometry.deadZone ? undefined : nearestSlot(angleOf(centre, pointer), angles);
-  return index === undefined ? { kind: 'centre' } : { kind: 'slot', index, distance: reach };
+  if (reach < geometry.deadZone || rings.length === 0) {
+    return { kind: 'centre' };
+  }
+  const angle = angleOf(centre, pointer);
+  for (let ring = rings.length - 1; ring > 0; ring--) {
+    const inner = (rings[ring - 1].radius + rings[ring].radius) / 2;
+    if (reach >= inner && withinArc(angle, rings[ring])) {
+      const index = nearestSlot(angle, rings[ring].angles);
+      if (index !== undefined) {
+        return { kind: 'slot', ring, index, distance: reach };
+      }
+    }
+  }
+  const index = nearestSlot(angle, rings[0].angles);
+  return index === undefined ? { kind: 'centre' } : { kind: 'slot', ring: 0, index, distance: reach };
 };
 
 /** Whether a held stroke has travelled far enough from the centre to commit its slice. */
@@ -97,18 +138,26 @@ export const isStrokeCommitted = (
 export const STEP_KEYS: Record<string, 1 | -1> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
 /**
- * The slot one step clockwise (`step` 1) or anticlockwise (-1) from `current`, wrapping round and passing over slots
- * `selectable` refuses; from no slot (`current` -1) clockwise starts at the top and anticlockwise at the last slot.
+ * The slot one step clockwise (`step` 1) or anticlockwise (-1) from `current`, passing over slots `selectable` refuses;
+ * from no slot (`current` -1) clockwise starts at the first slot and anticlockwise at the last. A full ring wraps round;
+ * an arc (`wrap` false) stops at its ends, where the result is undefined.
  */
 export const stepSlot = (
   current: number,
   count: number,
   step: 1 | -1,
   selectable: (index: number) => boolean = () => true,
+  wrap = true,
 ): number | undefined => {
   let index = current < 0 ? (step > 0 ? -1 : count) : current;
   for (let tries = 0; tries < count; tries++) {
-    index = (index + step + count) % count;
+    index += step;
+    if (index < 0 || index >= count) {
+      if (!wrap) {
+        return undefined;
+      }
+      index = (index + count) % count;
+    }
     if (selectable(index)) {
       return index;
     }

@@ -10,12 +10,14 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
 
 - Click and drag-release both select; a centre item goes back (or closes at the root).
 - Submenus replace the ring in place, around the same centre; the centre is the way back (user).
+- Or, with `submenuLayout: 'arc'`, submenus open on hover as arcs beyond their slice, any number deep (user); the canvas
+  uses this layout, the primitive defaults to `replace`.
 - Keyboard: Right/Down step clockwise and Left/Up anticlockwise (as do Tab/Shift+Tab), skipping disabled items; Enter/Space activate, Escape/Backspace go back.
 - Same surface as the list menu (`dx-popup`, `popover-surface`); the pointed-at slice takes the accent (`accent-bg`).
 
 ## Non-goals (v1)
 
-- Kando's stroke recognition (pause / sharp-turn detection); hover mode; turbo mode.
+- Kando's stroke recognition (pause / sharp-turn detection); turbo mode.
 - A `useMenuActions` adapter — the primitive takes plain items first.
 - Replacing the list context menu.
 
@@ -44,3 +46,10 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
   submenu commits only a stroke length (60 px) further on.
 - **Parts:** `Root` (state + items), `Trigger` (opens on `contextmenu` at the pointer), `Content` (portalled, fixed
   overlay that captures the pointer while open), `Item` (one slice), `Center` (hovered label / back).
+- **Arc layout (user: any depth, fixed spacing, keyboard steps out, a `Root` setting).** Hovering a submenu slice opens
+  its items on an arc one `ringGap` (60 px) further out, centred on the slice, `arcSpacing` (55 px) apart along the arc
+  however far out it sits. An arc answers from halfway between it and the ring inside it, outwards, within its span
+  (its items plus half a step each end); elsewhere the ring inside answers, so the arc stays open while the pointer is
+  in its parent's wedge or over the arc. Enter on a submenu slice steps out onto its arc, the arrows move along an arc
+  and stop at its ends, Escape steps back in. Builder's calls: a click on a submenu slice still replaces the ring, hover
+  opens arcs with or without a held button, and the arc layout has no stroke commit.

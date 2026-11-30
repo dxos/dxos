@@ -47,15 +47,26 @@ const ITEMS: RadialMenu.ItemData[] = [
       { id: 'group', label: 'Group', icon: 'ph--selection-plus--regular' },
       { id: 'ungroup', label: 'Ungroup', icon: 'ph--selection-slash--regular' },
       { id: 'make-object', label: 'Make object', icon: 'ph--package--regular' },
+      {
+        id: 'align',
+        label: 'Align',
+        icon: 'ph--align-left--regular',
+        items: [
+          { id: 'align-left', label: 'Left', icon: 'ph--align-left--regular' },
+          { id: 'align-centre', label: 'Centre', icon: 'ph--align-center-horizontal--regular' },
+          { id: 'align-right', label: 'Right', icon: 'ph--align-right--regular' },
+        ],
+      },
     ],
   },
 ];
 
-const DefaultStory = () => {
+const DefaultStory = ({ items, submenuLayout }: RadialMenu.RootProps) => {
   const [selection, setSelection] = useState<string>();
   return (
     <RadialMenu.Root
-      items={ITEMS}
+      items={items}
+      submenuLayout={submenuLayout}
       onSelect={(item, path) => setSelection([...path.map((parent) => parent.label), item.label].join(' › '))}
     >
       <RadialMenu.Trigger classNames='dx-cover grid place-items-center'>
@@ -77,6 +88,9 @@ const meta = {
   component: RadialMenu.Root,
   render: DefaultStory,
   decorators: [withTheme()],
+  argTypes: {
+    submenuLayout: { control: 'inline-radio', options: ['replace', 'arc'] },
+  },
   parameters: {
     layout: 'fullscreen',
     translations,
@@ -88,7 +102,12 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
-  args: { items: ITEMS },
+  args: { items: ITEMS, submenuLayout: 'replace' },
+};
+
+/** Submenus open on hover as arcs beyond their slice: Group › Align opens a second arc. */
+export const Arc: Story = {
+  args: { items: ITEMS, submenuLayout: 'arc' },
 };
 
 /** The radius test strokes and clicks are made at: past the dead zone, short of the commit radius. */
@@ -183,6 +202,106 @@ export const Test: Story = {
     // 4. Escape closes.
     await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
     await fireEvent.keyDown(await body.findByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+  },
+};
+
+/** Arc layout positions: Group sits at 300°; its arc (Group, Ungroup, Make object, Align) is centred there at 144px. */
+const GROUP = 300;
+const ALIGN = { angle: 332.8, reach: 150 };
+const RIGHT = { angle: 348.3, reach: 210 };
+
+/** The label of the highlighted item, and the ring it sits on. */
+const lit = () => {
+  const item = document.querySelector('[data-part="item"][data-highlighted]');
+  return item ? `${item.getAttribute('data-ring')}:${item.getAttribute('aria-label')}` : undefined;
+};
+
+/**
+ * 1. Hovering Group opens its submenu as an arc beyond the slice; hovering Align on that arc opens a second arc beyond
+ *    it, and clicking Right there selects it.
+ * 2. Pointing at another slice closes the arcs.
+ * 3. The keyboard: Left reaches Group and opens its arc; Enter steps out onto the arc, arrows move along it and stop at
+ *    its ends, Enter steps out again onto Align's arc, Escape steps back in, a ring at a time, and then closes.
+ * 4. Clicking a submenu slice still replaces the ring with the submenu.
+ */
+export const ArcTest: Story = {
+  args: { items: ITEMS, submenuLayout: 'arc' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    const trigger = canvasElement.querySelector<HTMLElement>('[data-part="trigger"]');
+    await expect(trigger).not.toBeNull();
+    if (!trigger) {
+      return;
+    }
+    const centre = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    const at = { clientX: centre.x, clientY: centre.y };
+    const hover = (angle: number, reach: number) =>
+      fireEvent.pointerMove(document.body, { ...toward(centre, angle, reach), buttons: 0 });
+
+    // 1. Hover opens arcs, any depth.
+    await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
+    await body.findByRole('menu', { name: 'Menu' });
+    await expect(body.queryByRole('menuitem', { name: 'Ungroup' })).toBeNull();
+    await hover(GROUP, CLICK);
+    await expect(await body.findByRole('menuitem', { name: 'Ungroup' })).toBeVisible();
+    await hover(ALIGN.angle, ALIGN.reach);
+    await waitFor(() => expect(lit()).toBe('1:Align'));
+    await expect(await body.findByRole('menuitem', { name: 'Right' })).toBeVisible();
+    await hover(RIGHT.angle, RIGHT.reach);
+    await waitFor(() => expect(lit()).toBe('2:Right'));
+    await click(toward(centre, RIGHT.angle, RIGHT.reach));
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    await expect(canvas.getByTestId('selection')).toHaveTextContent('Group › Align › Right');
+
+    // 2. Another slice closes the arcs.
+    await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
+    await body.findByRole('menu', { name: 'Menu' });
+    await hover(GROUP, CLICK);
+    await body.findByRole('menuitem', { name: 'Ungroup' });
+    await hover(180, CLICK);
+    await waitFor(() => expect(body.queryByRole('menuitem', { name: 'Ungroup' })).toBeNull());
+    await fireEvent.keyDown(body.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+
+    // 3. Keyboard.
+    await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
+    const menu = await body.findByRole('menu', { name: 'Menu' });
+    await waitFor(() => expect(document.activeElement).toBe(menu));
+    const key = (name: string) => fireEvent.keyDown(menu, { key: name });
+    await key('ArrowLeft');
+    await waitFor(() => expect(lit()).toBe('0:Group'));
+    await body.findByRole('menuitem', { name: 'Ungroup' });
+    await key('Enter');
+    await waitFor(() => expect(lit()).toBe('1:Group'));
+    await key('ArrowLeft');
+    await expect(lit()).toBe('1:Group');
+    await key('ArrowRight');
+    await key('ArrowRight');
+    await key('ArrowRight');
+    await waitFor(() => expect(lit()).toBe('1:Align'));
+    await body.findByRole('menuitem', { name: 'Centre' });
+    await key('ArrowRight');
+    await expect(lit()).toBe('1:Align');
+    await key('Enter');
+    await waitFor(() => expect(lit()).toBe('2:Left'));
+    await key('Escape');
+    await waitFor(() => expect(lit()).toBe('1:Align'));
+    await expect(body.getByRole('menuitem', { name: 'Centre' })).toBeVisible();
+    await key('Escape');
+    await waitFor(() => expect(lit()).toBe('0:Group'));
+    await key('Escape');
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+
+    // 4. A click on a submenu slice replaces the ring.
+    await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
+    await body.findByRole('menu', { name: 'Menu' });
+    await click(toward(centre, 120, CLICK));
+    await expect(await body.findByRole('menu', { name: 'Edit' })).toBeVisible();
+    await fireEvent.keyDown(body.getByRole('menu'), { key: 'Escape' });
+    await body.findByRole('menu', { name: 'Menu' });
+    await fireEvent.keyDown(body.getByRole('menu'), { key: 'Escape' });
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
   },
 };

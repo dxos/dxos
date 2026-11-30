@@ -88,6 +88,7 @@ export const SceneRadialMenu = () => {
         items={items}
         open={position !== undefined}
         position={position}
+        submenuLayout='arc'
         onOpenChange={(open) => !open && commands.setMenu(undefined)}
         onSelect={(item) => table.get(item.id)?.run()}
       >

@@ -30,12 +30,16 @@ import {
   type Point,
   type RadialMenuGeometry,
   type RadialTarget,
+  type Ring,
   STEP_KEYS,
+  arcAngles,
+  arcStep,
   clampCentre,
   distance,
   hitTest,
   isStrokeCommitted,
   pointAt,
+  ringRadius,
   slotAngles,
   stepSlot,
   wedgePath,
@@ -51,36 +55,98 @@ type RadialMenuItemData = {
   label: string;
   icon?: string;
   disabled?: boolean;
-  /** A submenu's entries; they replace the ring in place, around the same centre. */
+  /** A submenu's entries. */
   items?: readonly RadialMenuItemData[];
   testId?: string;
 };
 
-/** One ring: its items around `centre`; a submenu keeps its parent's centre, and the centre leads back. */
+/**
+ * How a submenu opens: `replace` swaps the ring for the submenu around the same centre; `arc` lays the submenu out on an
+ * arc beyond the hovered slice, any number of arcs deep, and a click on a submenu still replaces the ring.
+ */
+type RadialMenuSubmenuLayout = 'replace' | 'arc';
+
+/** One level of replacement: its items around `centre`; the centre leads back to the level it replaced. */
 type RadialLevel = {
   items: readonly RadialMenuItemData[];
   /** The submenu's own item; undefined at the root. */
   parent?: RadialMenuItemData;
   centre: Point;
-  angles: number[];
 };
 
-/** A slot of the current ring, as `Content` renders it. */
-type RadialSlot = { index: number; angle: number; item?: RadialMenuItemData };
+/** A ring of the current level: the full inner ring, or an arc a hovered submenu opened further out. */
+type RadialRing = Ring & {
+  items: readonly RadialMenuItemData[];
+  /** The submenu item whose arc this is; undefined for the inner ring. */
+  parent?: RadialMenuItemData;
+};
 
-const slotsOf = (level: RadialLevel): RadialSlot[] =>
-  level.angles.map((angle, index) => ({ index, angle, item: level.items[index] }));
+/** A slot of one of the rings, as `Content` renders it. */
+type RadialSlot = { ring: number; index: number; angle: number; radius: number; item?: RadialMenuItemData };
 
-const makeLevel = (items: readonly RadialMenuItemData[], centre: Point, parent?: RadialMenuItemData) => ({
+const makeLevel = (items: readonly RadialMenuItemData[], centre: Point, parent?: RadialMenuItemData): RadialLevel => ({
   items,
   parent,
   centre,
-  angles: slotAngles(items.length),
 });
+
+/** The inner ring plus one arc per expanded submenu: `expansion[k]` is the index, in ring k, of the item opened. */
+const ringsOf = (level: RadialLevel, expansion: readonly number[], geometry: RadialMenuGeometry): RadialRing[] => {
+  const rings: RadialRing[] = [
+    { items: level.items, angles: slotAngles(level.items.length), radius: ringRadius(0, geometry) },
+  ];
+  expansion.forEach((index, ring) => {
+    const inner = rings[ring];
+    const item = inner?.items[index];
+    const angle = inner?.angles[index];
+    if (rings.length !== ring + 1 || !item?.items || item.disabled || angle === undefined) {
+      return;
+    }
+    const radius = ringRadius(ring + 1, geometry);
+    const step = arcStep(radius, geometry.arcSpacing);
+    rings.push({
+      items: item.items,
+      parent: item,
+      angles: arcAngles(angle, item.items.length, step),
+      radius,
+      step,
+      angle,
+    });
+  });
+  return rings;
+};
+
+const slotsOf = (rings: readonly RadialRing[]): RadialSlot[] =>
+  rings.flatMap((ring, ringIndex) =>
+    ring.angles.map((angle, index) => ({
+      ring: ringIndex,
+      index,
+      angle,
+      radius: ring.radius,
+      item: ring.items[index],
+    })),
+  );
+
+const itemAt = (rings: readonly RadialRing[], target: RadialTarget): RadialMenuItemData | undefined =>
+  target.kind === 'slot' ? rings[target.ring]?.items[target.index] : undefined;
+
+const isOpenable = (item?: RadialMenuItemData): item is RadialMenuItemData & { items: readonly RadialMenuItemData[] } =>
+  !!item?.items && !item.disabled;
+
+/** The arcs left open once `target` is pointed at: those leading to it, plus its own if it is a submenu. */
+const expansionFor = (rings: readonly RadialRing[], expansion: readonly number[], target: RadialTarget): number[] => {
+  if (target.kind === 'centre') {
+    return [];
+  }
+  const kept = expansion.slice(0, target.ring);
+  return isOpenable(itemAt(rings, target)) ? [...kept, target.index] : kept;
+};
 
 /** Where the gesture is: which slot is pointed at, and whether a held button is drawing a stroke. */
 type Gesture = {
   hovered: RadialTarget;
+  /** The submenus whose arcs are open, one index per ring (arc layout only). */
+  expansion: readonly number[];
   /** Where a held button went down; undefined while no button is held. */
   pressOrigin?: Point;
   /** The held button has moved past the drag threshold: release selects. */
@@ -94,7 +160,7 @@ type Gesture = {
   settle?: Point;
 };
 
-const IDLE: Gesture = { hovered: { kind: 'centre' }, marking: false, openingPress: false };
+const IDLE: Gesture = { hovered: { kind: 'centre' }, expansion: [], marking: false, openingPress: false };
 
 //
 // Context
@@ -103,14 +169,19 @@ const IDLE: Gesture = { hovered: { kind: 'centre' }, marking: false, openingPres
 type RadialMenuContextValue = {
   open: boolean;
   level?: RadialLevel;
+  rings: RadialRing[];
   depth: number;
   hovered: RadialTarget;
+  expansion: readonly number[];
   geometry: RadialMenuGeometry;
+  submenuLayout: RadialMenuSubmenuLayout;
   menuId: string;
   openAt: (point: Point, pressed: boolean) => void;
   setGesture: (update: (gesture: Gesture) => Gesture) => void;
   gestureRef: { current: Gesture };
   levelsRef: { current: RadialLevel[] };
+  /** The rings as they are now, read from refs so window listeners never see a stale render. */
+  currentRings: () => RadialRing[];
   activate: (target: RadialTarget) => void;
   back: () => void;
   push: (item: RadialMenuItemData, settle?: Point) => void;
@@ -132,12 +203,14 @@ type RadialMenuRootProps = PropsWithChildren<{
   /** Called with the chosen command and the submenus it was reached through. */
   onSelect?: (item: RadialMenuItemData, path: readonly RadialMenuItemData[]) => void;
   geometry?: Partial<RadialMenuGeometry>;
+  /** How submenus open; `replace` by default. */
+  submenuLayout?: RadialMenuSubmenuLayout;
 }>;
 
 /**
- * A pie menu: items in a ring around the pointer, submenus replacing the ring in place, selection by direction. A click
- * or a held stroke released over a slice selects it; a held stroke that travels past the commit radius opens a submenu,
- * so a practised user draws a command without looking.
+ * A pie menu: items in a ring around the pointer, selection by direction. A click or a held stroke released over a
+ * slice selects it. Submenus either replace the ring in place, where a held stroke that travels past the commit radius
+ * opens one, so a practised user draws a command without looking; or open on hover as arcs beyond their slice.
  */
 const RadialMenuRoot = ({
   children,
@@ -148,6 +221,7 @@ const RadialMenuRoot = ({
   position,
   onSelect,
   geometry: geometryProp,
+  submenuLayout = 'replace',
 }: RadialMenuRootProps) => {
   const geometry = useMemo(() => ({ ...DEFAULT_GEOMETRY, ...geometryProp }), [geometryProp]);
   const [open = false, setOpen] = Hooks.useControllableState({
@@ -169,15 +243,26 @@ const RadialMenuRoot = ({
     setGestureState(gestureRef.current);
   }, []);
 
+  const level = levels[levels.length - 1];
+  const rings = useMemo(
+    () => (level ? ringsOf(level, gesture.expansion, geometry) : []),
+    [level, gesture.expansion, geometry],
+  );
+  const currentRings = useCallback(() => {
+    const top = levelsRef.current[levelsRef.current.length - 1];
+    return top ? ringsOf(top, gestureRef.current.expansion, geometry) : [];
+  }, [geometry]);
+
   const reset = useCallback(
     (centre: Point, pressed: boolean) => {
-      const margin = geometry.radius + geometry.deadZone;
+      // Arcs reach further out than the ring, so the first one is kept on screen too.
+      const margin = ringRadius(submenuLayout === 'arc' ? 1 : 0, geometry) + geometry.deadZone;
       const clamped =
         typeof window === 'undefined' ? centre : clampCentre(centre, window.innerWidth, window.innerHeight, margin);
       setLevels([makeLevel(items, clamped)]);
       setGesture(() => ({ ...IDLE, pressOrigin: pressed ? centre : undefined, openingPress: pressed }));
     },
-    [items, geometry, setLevels, setGesture],
+    [items, geometry, submenuLayout, setLevels, setGesture],
   );
 
   const openAt = useCallback(
@@ -211,7 +296,7 @@ const RadialMenuRoot = ({
         return;
       }
       setLevels([...current, makeLevel(item.items, top.centre, item)]);
-      setGesture((gesture) => ({ ...gesture, hovered: { kind: 'centre' }, settle }));
+      setGesture((gesture) => ({ ...gesture, hovered: { kind: 'centre' }, expansion: [], settle }));
     },
     [setLevels, setGesture],
   );
@@ -222,50 +307,49 @@ const RadialMenuRoot = ({
       close();
     } else {
       setLevels(current.slice(0, -1));
-      setGesture((gesture) => ({ ...gesture, hovered: { kind: 'centre' }, settle: undefined }));
+      setGesture((gesture) => ({ ...gesture, hovered: { kind: 'centre' }, expansion: [], settle: undefined }));
     }
   }, [close, setLevels, setGesture]);
 
   const activate = useCallback(
     (target: RadialTarget) => {
-      const current = levelsRef.current;
-      const top = current[current.length - 1];
-      if (!top) {
-        return;
-      }
       if (target.kind === 'centre') {
         back();
         return;
       }
-      const slot = slotsOf(top)[target.index];
-      if (!slot) {
+      const current = currentRings();
+      const item = itemAt(current, target);
+      if (!item || item.disabled) {
         return;
       }
-      if (slot.item && !slot.item.disabled) {
-        if (slot.item.items) {
-          push(slot.item);
-        } else {
-          const path = current.flatMap((level) => (level.parent ? [level.parent] : []));
-          close();
-          onSelect?.(slot.item, path);
-        }
+      if (item.items) {
+        push(item);
+      } else {
+        const parents = levelsRef.current.flatMap((level) => (level.parent ? [level.parent] : []));
+        const arcs = current.slice(1, target.ring + 1).flatMap((ring) => (ring.parent ? [ring.parent] : []));
+        close();
+        onSelect?.(item, [...parents, ...arcs]);
       }
     },
-    [back, push, close, onSelect],
+    [currentRings, back, push, close, onSelect],
   );
 
   return (
     <RadialMenuProvider
       open={open}
-      level={levels[levels.length - 1]}
+      level={level}
+      rings={rings}
       depth={levels.length}
       hovered={gesture.hovered}
+      expansion={gesture.expansion}
       geometry={geometry}
+      submenuLayout={submenuLayout}
       menuId={menuId}
       openAt={openAt}
       setGesture={setGesture}
       gestureRef={gestureRef}
       levelsRef={levelsRef}
+      currentRings={currentRings}
       activate={activate}
       back={back}
       push={push}
@@ -311,7 +395,7 @@ RadialMenuTrigger.displayName = 'RadialMenu.Trigger';
 //
 
 type RadialMenuContentProps = ThemedClassName<{
-  /** Renders the ring; by default the centre and one `Item` per slot. */
+  /** Renders the rings; by default the centre and one `Item` per slot. */
   children?: (slots: RadialSlot[]) => ReactNode;
   /** The portal's host; the document body by default. */
   container?: HTMLElement;
@@ -321,19 +405,34 @@ const defaultRing = (slots: RadialSlot[]) => (
   <>
     <RadialMenuCenter />
     {slots.map((slot) => (
-      <RadialMenuItem key={slot.index} slot={slot} />
+      <RadialMenuItem key={`${slot.ring}-${slot.index}`} slot={slot} />
     ))}
   </>
 );
 
 /**
- * The open ring, portalled over a full-screen layer that takes every pointer event while the menu is open, so the
+ * The open rings, portalled over a full-screen layer that takes every pointer event while the menu is open, so the
  * surface under it does not also react to the stroke.
  */
 const RadialMenuContent = ({ children = defaultRing, classNames, container }: RadialMenuContentProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { open, level, depth, hovered, geometry, menuId, setGesture, gestureRef, levelsRef, activate, back, push } =
-    useRadialMenuContext('RadialMenu.Content');
+  const {
+    open,
+    level,
+    rings,
+    depth,
+    hovered,
+    geometry,
+    submenuLayout,
+    menuId,
+    setGesture,
+    gestureRef,
+    levelsRef,
+    currentRings,
+    activate,
+    back,
+    push,
+  } = useRadialMenuContext('RadialMenu.Content');
   const menuRef = useRef<HTMLDivElement>(null);
 
   // Focus moves into the ring while it is open and back to where it was once it closes.
@@ -366,10 +465,10 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       const point = { x: event.clientX, y: event.clientY };
       const { marking, settle } = gestureRef.current;
       const settled = settle === undefined ? Infinity : distance(settle, point);
+      const ringsNow = currentRings();
       const target: RadialTarget =
-        settled < geometry.dragThreshold
-          ? { kind: 'centre' }
-          : hitTest(current.centre, point, current.angles, geometry);
+        settled < geometry.dragThreshold ? { kind: 'centre' } : hitTest(current.centre, point, ringsNow, geometry);
+      const expansion = submenuLayout === 'arc' ? expansionFor(ringsNow, gestureRef.current.expansion, target) : [];
       // A host that opened the menu itself (a canvas's right-press) leaves that button down without a recorded press.
       const adopted = gestureRef.current.pressOrigin === undefined && event.buttons !== 0;
       const pressOrigin = adopted ? current.centre : gestureRef.current.pressOrigin;
@@ -378,15 +477,20 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       setGesture((gesture) => ({
         ...gesture,
         hovered: target,
+        expansion,
         marking: drawing,
         ...(adopted ? { pressOrigin, openingPress: true } : {}),
         ...(event.buttons === 0 ? { pressOrigin: undefined, openingPress: false, settle: undefined } : {}),
       }));
+      // Arcs open on hover, so only the replacing layout commits a submenu at the end of a stroke.
       const committed =
-        target.kind === 'slot' && isStrokeCommitted(target.distance, geometry) && settled >= geometry.strokeLength;
+        submenuLayout === 'replace' &&
+        target.kind === 'slot' &&
+        isStrokeCommitted(target.distance, geometry) &&
+        settled >= geometry.strokeLength;
       if (drawing && committed) {
-        const item = slotsOf(current)[target.index]?.item;
-        if (item?.items && !item.disabled) {
+        const item = itemAt(ringsNow, target);
+        if (isOpenable(item)) {
           push(item, point);
         }
       }
@@ -415,7 +519,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       if (!current || pressOrigin === undefined || (openingPress && !marking) || resting) {
         return;
       }
-      activate(marking ? target : hitTest(current.centre, point, current.angles, geometry));
+      activate(marking ? target : hitTest(current.centre, point, currentRings(), geometry));
     };
     window.addEventListener('pointermove', handleMove, true);
     window.addEventListener('pointerdown', handleDown, true);
@@ -425,39 +529,79 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       window.removeEventListener('pointerdown', handleDown, true);
       window.removeEventListener('pointerup', handleUp, true);
     };
-  }, [open, geometry, gestureRef, levelsRef, setGesture, activate, push]);
+  }, [open, geometry, submenuLayout, gestureRef, levelsRef, currentRings, setGesture, activate, push]);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (!level) {
         return;
       }
-      const current = hovered.kind === 'slot' ? hovered.index : -1;
+      const ring = hovered.kind === 'slot' ? hovered.ring : 0;
       const step = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : STEP_KEYS[event.key];
+      const item = itemAt(rings, hovered);
       if (step !== undefined) {
-        const index = stepSlot(current, level.angles.length, step, (slot) => !level.items[slot]?.disabled);
+        // The full ring wraps round; an arc stops at its ends.
+        const items = rings[ring]?.items ?? [];
+        const current = hovered.kind === 'slot' ? hovered.index : -1;
+        const index = stepSlot(current, items.length, step, (slot) => !items[slot]?.disabled, ring === 0);
         if (index !== undefined) {
-          setGesture((gesture) => ({ ...gesture, hovered: { kind: 'slot', index, distance: 0 } }));
+          const target: RadialTarget = { kind: 'slot', ring, index, distance: 0 };
+          setGesture((gesture) => ({
+            ...gesture,
+            hovered: target,
+            expansion: submenuLayout === 'arc' ? expansionFor(rings, gesture.expansion, target) : [],
+          }));
         }
       } else if (event.key === 'Enter' || event.key === ' ') {
-        activate(hovered);
+        if (submenuLayout === 'arc' && hovered.kind === 'slot' && isOpenable(item)) {
+          // Steps out into the submenu's arc rather than replacing the ring.
+          const children = item.items;
+          const first = stepSlot(-1, children.length, 1, (slot) => !children[slot]?.disabled, false);
+          if (first !== undefined) {
+            setGesture((gesture) => ({
+              ...gesture,
+              expansion: [...gesture.expansion.slice(0, hovered.ring), hovered.index],
+              hovered: { kind: 'slot', ring: hovered.ring + 1, index: first, distance: 0 },
+            }));
+          }
+        } else {
+          activate(hovered);
+        }
       } else if (event.key === 'Escape' || event.key === 'Backspace') {
-        back();
+        if (hovered.kind === 'slot' && hovered.ring > 0) {
+          // Steps back from an arc to the submenu item that opened it, which keeps the arc open.
+          const parentRing = hovered.ring - 1;
+          setGesture((gesture) => {
+            const index = gesture.expansion[parentRing];
+            return index === undefined
+              ? gesture
+              : {
+                  ...gesture,
+                  expansion: gesture.expansion.slice(0, hovered.ring),
+                  hovered: { kind: 'slot', ring: parentRing, index, distance: 0 },
+                };
+          });
+        } else {
+          back();
+        }
       } else {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
     },
-    [level, hovered, setGesture, activate, back],
+    [level, rings, hovered, submenuLayout, setGesture, activate, back],
   );
 
   if (!open || !level || typeof document === 'undefined') {
     return null;
   }
 
-  const slots = slotsOf(level);
-  const hoveredSlot = hovered.kind === 'slot' ? slots[hovered.index] : undefined;
+  const slots = slotsOf(rings);
+  const hoveredSlot =
+    hovered.kind === 'slot'
+      ? slots.find((slot) => slot.ring === hovered.ring && slot.index === hovered.index)
+      : undefined;
   return createPortal(
     <div
       data-scope='radial-menu'
@@ -471,15 +615,16 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
         role='menu'
         tabIndex={-1}
         aria-label={level.parent?.label ?? t('radial-menu.label')}
-        aria-activedescendant={hoveredSlot ? `${menuId}-${hoveredSlot.index}` : undefined}
+        aria-activedescendant={hoveredSlot ? `${menuId}-${hoveredSlot.ring}-${hoveredSlot.index}` : undefined}
         data-scope='radial-menu'
         data-part='content'
         data-depth={depth}
+        data-layout={submenuLayout}
         className={mx('absolute size-0 outline-none', classNames)}
         style={{ left: level.centre.x, top: level.centre.y }}
         onKeyDown={handleKeyDown}
       >
-        <RadialMenuWedges slots={slots} hovered={hoveredSlot} geometry={geometry} />
+        <RadialMenuWedges rings={rings} hovered={hoveredSlot} geometry={geometry} />
         {children(slots)}
       </div>
     </div>,
@@ -489,19 +634,31 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
 
 RadialMenuContent.displayName = 'RadialMenu.Content';
 
-/** The ring's backdrop, with the pointed-at slot's wedge lit, so the whole wedge reads as the target. */
+/** Half the depth (px) of a ring's band, either side of its items. */
+const BAND = 28;
+
+/** The degrees an arc's backdrop spans either side of its centre: its items plus half a step beyond each end. */
+const arcHalfWidth = (ring: RadialRing) => ((ring.step ?? 0) * ring.angles.length) / 2;
+
+/** The rings' backdrops, with the pointed-at slot's wedge lit, so the whole wedge reads as the target. */
 const RadialMenuWedges = ({
-  slots,
+  rings,
   hovered,
   geometry,
 }: {
-  slots: RadialSlot[];
+  rings: RadialRing[];
   hovered?: RadialSlot;
   geometry: RadialMenuGeometry;
 }) => {
-  const outer = geometry.radius + 28;
+  const outer = geometry.radius + BAND;
   const inner = geometry.deadZone;
-  const halfWidth = slots.length > 0 ? 180 / slots.length : 0;
+  const hoveredRing = hovered ? rings[hovered.ring] : undefined;
+  const lit =
+    hovered && hoveredRing
+      ? hovered.ring === 0
+        ? wedgePath(hovered.angle, 180 / Math.max(1, hoveredRing.angles.length), inner, outer)
+        : wedgePath(hovered.angle, (hoveredRing.step ?? 0) / 2, hoveredRing.radius - BAND, hoveredRing.radius + BAND)
+      : undefined;
   return (
     <svg
       aria-hidden
@@ -514,13 +671,15 @@ const RadialMenuWedges = ({
         strokeWidth={outer - inner}
         className='stroke-[var(--color-popover-surface)] opacity-80'
       />
-      {hovered && (
+      {rings.slice(1).map((ring, index) => (
         <path
-          d={wedgePath(hovered.angle, halfWidth, inner, outer)}
-          className='fill-[var(--color-accent-bg)] opacity-25'
-          data-part='wedge'
+          key={index}
+          d={wedgePath(ring.angle ?? 0, arcHalfWidth(ring), ring.radius - BAND, ring.radius + BAND)}
+          className='fill-[var(--color-popover-surface)] opacity-80'
+          data-part='arc'
         />
-      )}
+      ))}
+      {lit && <path d={lit} className='fill-[var(--color-accent-bg)] opacity-25' data-part='wedge' />}
     </svg>
   );
 };
@@ -537,12 +696,12 @@ type RadialMenuCenterProps = ThemedClassName<{}>;
  */
 const RadialMenuCenter = ({ classNames }: RadialMenuCenterProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { level, hovered, geometry, depth } = useRadialMenuContext('RadialMenu.Center');
+  const { level, rings, hovered, geometry, depth } = useRadialMenuContext('RadialMenu.Center');
   if (!level) {
     return null;
   }
-  const slot = hovered.kind === 'slot' ? slotsOf(level)[hovered.index] : undefined;
-  const label = slot ? slot.item?.label : depth > 1 ? t('radial-menu.back') : t('radial-menu.close');
+  const item = itemAt(rings, hovered);
+  const label = item ? item.label : depth > 1 ? t('radial-menu.back') : t('radial-menu.close');
   const size = geometry.deadZone * 2;
   return (
     <div
@@ -557,7 +716,7 @@ const RadialMenuCenter = ({ classNames }: RadialMenuCenterProps) => {
       style={{ width: size, height: size, left: -size / 2, top: -size / 2, minWidth: 0 }}
     >
       <span className='flex flex-col items-center'>
-        {!slot && depth > 1 && <Icon.Icon icon='ph--arrow-u-up-left--regular' size='sm' />}
+        {!item && depth > 1 && <Icon.Icon icon='ph--arrow-u-up-left--regular' size='sm' />}
         <span className='line-clamp-2'>{label}</span>
       </span>
     </div>
@@ -572,29 +731,34 @@ RadialMenuCenter.displayName = 'RadialMenu.Center';
 
 type RadialMenuItemProps = ThemedClassName<{ slot: RadialSlot }>;
 
-/** One slice's button, on the ring in its slot's direction. */
+/** One slice's button, on its ring in its slot's direction. */
 const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
-  const { hovered, geometry, menuId } = useRadialMenuContext('RadialMenu.Item');
-  const at = pointAt({ x: 0, y: 0 }, slot.angle, geometry.radius);
+  const { hovered, expansion, rings, menuId, submenuLayout } = useRadialMenuContext('RadialMenu.Item');
+  const at = pointAt({ x: 0, y: 0 }, slot.angle, slot.radius);
   // A submenu's marker sits on the item's outer edge, the way the stroke continues.
   const dot = pointAt({ x: 0, y: 0 }, slot.angle, 24);
-  const highlighted = hovered.kind === 'slot' && hovered.index === slot.index;
+  const highlighted = hovered.kind === 'slot' && hovered.ring === slot.ring && hovered.index === slot.index;
+  const expanded = expansion[slot.ring] === slot.index && rings.length > slot.ring + 1;
   const label = slot.item?.label ?? '';
   const icon = slot.item?.icon;
   return (
     <div
-      id={`${menuId}-${slot.index}`}
+      id={`${menuId}-${slot.ring}-${slot.index}`}
       role='menuitem'
       aria-label={label}
       aria-disabled={slot.item?.disabled || undefined}
       aria-haspopup={slot.item?.items ? 'menu' : undefined}
+      aria-expanded={submenuLayout === 'arc' && slot.item?.items ? expanded : undefined}
       data-scope='radial-menu'
       data-part='item'
+      data-ring={slot.ring}
       data-highlighted={highlighted ? '' : undefined}
+      data-expanded={expanded ? '' : undefined}
       data-disabled={slot.item?.disabled ? '' : undefined}
       data-testid={slot.item?.testId}
       className={mx(
         'absolute grid place-items-center rounded-full dx-popup bg-popover-surface',
+        'data-[expanded]:ring-1 data-[expanded]:ring-[var(--color-accent-bg)]',
         'data-[highlighted]:bg-[var(--color-accent-bg)] data-[highlighted]:text-[var(--color-accent-fg)] data-[disabled]:opacity-50',
         icon ? 'size-10' : 'h-8 px-3 text-sm whitespace-nowrap',
         classNames,
@@ -637,5 +801,6 @@ export type {
   Point,
   RadialMenuRootProps as RootProps,
   RadialSlot as Slot,
+  RadialMenuSubmenuLayout as SubmenuLayout,
   RadialMenuTriggerProps as TriggerProps,
 };

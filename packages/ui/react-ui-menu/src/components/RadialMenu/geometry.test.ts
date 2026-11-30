@@ -5,16 +5,21 @@
 import { describe, test } from 'vitest';
 
 import {
+  type Ring,
   angleBetween,
   angleOf,
+  arcAngles,
+  arcStep,
   clampCentre,
   hitTest,
   isStrokeCommitted,
   nearestSlot,
   normalizeAngle,
   pointAt,
+  ringRadius,
   slotAngles,
   stepSlot,
+  withinArc,
 } from './geometry.ts';
 
 const centre = { x: 100, y: 100 };
@@ -48,10 +53,18 @@ describe('RadialMenu geometry', () => {
     expect(slotAngles(8)).toEqual([0, 45, 90, 135, 180, 225, 270, 315]);
   });
 
-  test('slotAngles: a submenu puts its parent first and its items clockwise after it', ({ expect }) => {
-    // Entered by a stroke going right: the parent points back left.
-    expect(slotAngles(3, 270)).toEqual([270, 0, 90, 180]);
-    expect(slotAngles(1, 90)).toEqual([90, 270]);
+  test('arcAngles: items centred on the parent direction, clockwise, wrapping through 0', ({ expect }) => {
+    expect(arcAngles(90, 3, 20)).toEqual([70, 90, 110]);
+    expect(arcAngles(0, 2, 20)).toEqual([350, 10]);
+    expect(arcAngles(180, 1, 20)).toEqual([180]);
+  });
+
+  test('arcStep keeps the same spacing along every arc', ({ expect }) => {
+    expect(arcStep(144, 55)).toBeCloseTo(21.9, 1);
+    // Twice as far out, half the angle: the same 55px between neighbours.
+    expect(arcStep(288, 55)).toBeCloseTo(arcStep(144, 55) / 2);
+    expect(ringRadius(0)).toBe(84);
+    expect(ringRadius(2)).toBe(204);
   });
 
   test('nearestSlot: each slot owns the wedge to the midpoints', ({ expect }) => {
@@ -66,11 +79,46 @@ describe('RadialMenu geometry', () => {
   });
 
   test('hitTest: the dead zone points at the centre', ({ expect }) => {
-    const angles = slotAngles(4);
-    expect(hitTest(centre, { x: 110, y: 110 }, angles)).toEqual({ kind: 'centre' });
-    expect(hitTest(centre, { x: 100, y: 40 }, angles)).toEqual({ kind: 'slot', index: 0, distance: 60 });
-    expect(hitTest(centre, { x: 100, y: 300 }, angles)).toMatchObject({ kind: 'slot', index: 2 });
-    expect(hitTest(centre, { x: 100, y: 40 }, angles, { deadZone: 80 })).toEqual({ kind: 'centre' });
+    const rings: Ring[] = [{ angles: slotAngles(4), radius: 84 }];
+    expect(hitTest(centre, { x: 110, y: 110 }, rings)).toEqual({ kind: 'centre' });
+    expect(hitTest(centre, { x: 100, y: 40 }, rings)).toEqual({ kind: 'slot', ring: 0, index: 0, distance: 60 });
+    expect(hitTest(centre, { x: 100, y: 300 }, rings)).toMatchObject({ kind: 'slot', ring: 0, index: 2 });
+    expect(hitTest(centre, { x: 100, y: 40 }, rings, { deadZone: 80 })).toEqual({ kind: 'centre' });
+    expect(hitTest(centre, { x: 100, y: 40 }, [])).toEqual({ kind: 'centre' });
+  });
+
+  test('hitTest: an arc takes its band and span, the inner ring the rest', ({ expect }) => {
+    // The inner ring's right slot (90°) opened an arc of three at 144px: 70°, 90°, 110°.
+    const arc: Ring = { angles: arcAngles(90, 3, 20), radius: 144, step: 20, angle: 90 };
+    const rings: Ring[] = [{ angles: slotAngles(4), radius: 84 }, arc];
+    const at = (angle: number, reach: number) => pointAt(centre, angle, reach);
+    // Short of the band (halfway, 114px) the inner ring answers.
+    expect(hitTest(centre, at(70, 100), rings)).toMatchObject({ ring: 0, index: 1 });
+    // In the band, within the span (60°–120°), the arc answers.
+    expect(hitTest(centre, at(72, 120), rings)).toMatchObject({ ring: 1, index: 0 });
+    expect(hitTest(centre, at(108, 400), rings)).toMatchObject({ ring: 1, index: 2 });
+    // In the band but outside the span, the inner ring answers.
+    expect(hitTest(centre, at(130, 144), rings)).toMatchObject({ ring: 0, index: 1 });
+    expect(hitTest(centre, at(200, 144), rings)).toMatchObject({ ring: 0, index: 2 });
+  });
+
+  test('hitTest: the outermost arc wins where arcs overlap', ({ expect }) => {
+    const rings: Ring[] = [
+      { angles: slotAngles(4), radius: 84 },
+      { angles: arcAngles(0, 3, 20), radius: 144, step: 20, angle: 0 },
+      { angles: arcAngles(20, 2, 10), radius: 204, step: 10, angle: 20 },
+    ];
+    expect(hitTest(centre, pointAt(centre, 25, 200), rings)).toMatchObject({ ring: 2, index: 1 });
+    expect(hitTest(centre, pointAt(centre, 340, 200), rings)).toMatchObject({ ring: 1, index: 0 });
+    expect(hitTest(centre, pointAt(centre, 0, 150), rings)).toMatchObject({ ring: 1, index: 1 });
+  });
+
+  test('withinArc spans the items plus half a step each side; a full ring holds every angle', ({ expect }) => {
+    const arc: Ring = { angles: arcAngles(0, 3, 20), radius: 144, step: 20, angle: 0 };
+    expect(withinArc(330, arc)).toBe(true);
+    expect(withinArc(329, arc)).toBe(false);
+    expect(withinArc(30, arc)).toBe(true);
+    expect(withinArc(180, { angles: slotAngles(4), radius: 84 })).toBe(true);
   });
 
   test('isStrokeCommitted: past the dead zone plus the stroke length', ({ expect }) => {
@@ -93,6 +141,13 @@ describe('RadialMenu geometry', () => {
     expect(stepSlot(0, 4, 1, enabled)).toBe(2);
     expect(stepSlot(2, 4, -1, enabled)).toBe(0);
     expect(stepSlot(-1, 2, 1, () => false)).toBeUndefined();
+  });
+
+  test('stepSlot: an arc stops at its ends', ({ expect }) => {
+    expect(stepSlot(2, 3, 1, undefined, false)).toBeUndefined();
+    expect(stepSlot(0, 3, -1, undefined, false)).toBeUndefined();
+    expect(stepSlot(-1, 3, -1, undefined, false)).toBe(2);
+    expect(stepSlot(0, 3, 1, (index) => index !== 1, false)).toBe(2);
   });
 
   test('clampCentre keeps the ring inside the viewport', ({ expect }) => {
