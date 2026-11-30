@@ -26,7 +26,6 @@ import { mx } from '@dxos/ui-theme';
 import { translationKey } from '#translations';
 
 import {
-  ARROW_ANGLES,
   DEFAULT_GEOMETRY,
   type Point,
   type RadialMenuGeometry,
@@ -35,9 +34,10 @@ import {
   distance,
   hitTest,
   isStrokeCommitted,
-  nearestSlot,
   pointAt,
   slotAngles,
+  STEP_KEYS,
+  stepSlot,
   wedgePath,
 } from './geometry.ts';
 
@@ -432,15 +432,13 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       if (!level) {
         return;
       }
-      const count = level.angles.length;
       const current = hovered.kind === 'slot' ? hovered.index : -1;
-      const hover = (index: number | undefined) =>
-        index !== undefined && setGesture((gesture) => ({ ...gesture, hovered: { kind: 'slot', index, distance: 0 } }));
-      const arrow = ARROW_ANGLES[event.key];
-      if (arrow !== undefined) {
-        hover(nearestSlot(arrow, level.angles));
-      } else if (event.key === 'Tab' && count > 0) {
-        hover(current < 0 ? (event.shiftKey ? count - 1 : 0) : (current + (event.shiftKey ? count - 1 : 1)) % count);
+      const step = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : STEP_KEYS[event.key];
+      if (step !== undefined) {
+        const index = stepSlot(current, level.angles.length, step, (slot) => !level.items[slot]?.disabled);
+        if (index !== undefined) {
+          setGesture((gesture) => ({ ...gesture, hovered: { kind: 'slot', index, distance: 0 } }));
+        }
       } else if (event.key === 'Enter' || event.key === ' ') {
         activate(hovered);
       } else if (event.key === 'Escape' || event.key === 'Backspace') {

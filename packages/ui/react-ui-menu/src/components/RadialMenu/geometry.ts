@@ -93,8 +93,28 @@ export const isStrokeCommitted = (
   geometry: Pick<RadialMenuGeometry, 'deadZone' | 'strokeLength'> = DEFAULT_GEOMETRY,
 ): boolean => reach >= geometry.deadZone + geometry.strokeLength;
 
-/** The slot an arrow key picks: the one nearest the key's direction. */
-export const ARROW_ANGLES: Record<string, number> = { ArrowUp: 0, ArrowRight: 90, ArrowDown: 180, ArrowLeft: 270 };
+/** The keys that step the selection round the ring: +1 is clockwise, -1 anticlockwise. */
+export const STEP_KEYS: Record<string, 1 | -1> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+/**
+ * The slot one step clockwise (`step` 1) or anticlockwise (-1) from `current`, wrapping round and passing over slots
+ * `selectable` refuses; from no slot (`current` -1) clockwise starts at the top and anticlockwise at the last slot.
+ */
+export const stepSlot = (
+  current: number,
+  count: number,
+  step: 1 | -1,
+  selectable: (index: number) => boolean = () => true,
+): number | undefined => {
+  let index = current < 0 ? (step > 0 ? -1 : count) : current;
+  for (let tries = 0; tries < count; tries++) {
+    index = (index + step + count) % count;
+    if (selectable(index)) {
+      return index;
+    }
+  }
+  return undefined;
+};
 
 /** An SVG path for the annular wedge centred on `angle`, `halfWidth` degrees either side, between two radii. */
 export const wedgePath = (angle: number, halfWidth: number, inner: number, outer: number): string => {

@@ -61,7 +61,8 @@ const DefaultStory = () => {
       <RadialMenu.Trigger classNames='dx-cover grid place-items-center'>
         <div className='flex flex-col items-center gap-2 text-sm'>
           <p className='text-[var(--color-fg-muted)]'>
-            Right-click to open; click a slice, or hold and draw a stroke. Arrows, Tab, Enter and Escape work too.
+            Right-click to open; click a slice, or hold and draw a stroke. Arrow keys step round the ring; Enter
+            selects, Escape goes back.
           </p>
           <p data-testid='selection'>{selection ?? '—'}</p>
         </div>
@@ -111,7 +112,8 @@ const toward = (from: { x: number; y: number }, angle: number, reach: number) =>
  *    centre; clicking the centre goes back; Edit again, then Copy, selects it.
  * 2. A held right-click draws a stroke: down-left through Arrange commits its submenu in place, and releasing
  *    downwards picks Send to back.
- * 3. The keyboard: ArrowDown points at Delete and Enter selects it.
+ * 3. The keyboard: Right steps clockwise from the top, Up anticlockwise past it (wrapping to Group), Left twice reaches
+ *    Delete, and Enter selects it; Right from Undo passes over the disabled Redo.
  * 4. Escape closes the ring.
  */
 export const Test: Story = {
@@ -161,8 +163,19 @@ export const Test: Story = {
     await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
     const menu = await body.findByRole('menu', { name: 'Menu' });
     await waitFor(() => expect(document.activeElement).toBe(menu));
+    const highlighted = (name: string) =>
+      expect(body.getByRole('menuitem', { name })).toHaveAttribute('data-highlighted');
+    await fireEvent.keyDown(menu, { key: 'ArrowRight' });
+    await highlighted('Undo');
     await fireEvent.keyDown(menu, { key: 'ArrowDown' });
-    await expect(body.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('data-highlighted');
+    await highlighted('Edit');
+    await fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    await highlighted('Undo');
+    await fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    await highlighted('Group');
+    await fireEvent.keyDown(menu, { key: 'ArrowLeft' });
+    await fireEvent.keyDown(menu, { key: 'ArrowLeft' });
+    await highlighted('Delete');
     await fireEvent.keyDown(menu, { key: 'Enter' });
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
     await expect(canvas.getByTestId('selection')).toHaveTextContent('Delete');

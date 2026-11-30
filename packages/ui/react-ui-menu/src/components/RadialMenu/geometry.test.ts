@@ -14,6 +14,7 @@ import {
   normalizeAngle,
   pointAt,
   slotAngles,
+  stepSlot,
 } from './geometry.ts';
 
 const centre = { x: 100, y: 100 };
@@ -76,6 +77,22 @@ describe('RadialMenu geometry', () => {
     expect(isStrokeCommitted(99)).toBe(false);
     expect(isStrokeCommitted(100)).toBe(true);
     expect(isStrokeCommitted(30, { deadZone: 10, strokeLength: 20 })).toBe(true);
+  });
+
+  test('stepSlot: clockwise and anticlockwise, wrapping round', ({ expect }) => {
+    expect(stepSlot(-1, 4, 1)).toBe(0);
+    expect(stepSlot(-1, 4, -1)).toBe(3);
+    expect(stepSlot(3, 4, 1)).toBe(0);
+    expect(stepSlot(0, 4, -1)).toBe(3);
+    expect(stepSlot(1, 4, 1)).toBe(2);
+    expect(stepSlot(0, 0, 1)).toBeUndefined();
+  });
+
+  test('stepSlot: passes over slots that cannot be selected', ({ expect }) => {
+    const enabled = (index: number) => index !== 1;
+    expect(stepSlot(0, 4, 1, enabled)).toBe(2);
+    expect(stepSlot(2, 4, -1, enabled)).toBe(0);
+    expect(stepSlot(-1, 2, 1, () => false)).toBeUndefined();
   });
 
   test('clampCentre keeps the ring inside the viewport', ({ expect }) => {

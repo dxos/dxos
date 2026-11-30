@@ -10,7 +10,7 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
 
 - Click and drag-release both select; a centre item goes back (or closes at the root).
 - Submenus replace the ring in place, around the same centre; the centre is the way back (user).
-- Keyboard: arrows pick by direction, Tab cycles, Enter/Space activate, Escape/Backspace go back.
+- Keyboard: Right/Down step clockwise and Left/Up anticlockwise (as do Tab/Shift+Tab), skipping disabled items; Enter/Space activate, Escape/Backspace go back.
 - Same surface as the list menu (`dx-popup`, `popover-surface`); the pointed-at slice takes the accent (`accent-bg`).
 
 ## Non-goals (v1)
