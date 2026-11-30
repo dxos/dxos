@@ -113,6 +113,19 @@ describe('RadialMenu geometry', () => {
     expect(hitTest(centre, pointAt(centre, 0, 150), rings)).toMatchObject({ ring: 1, index: 1 });
   });
 
+  test('hitTest: with a bound, beyond the answering ring points outside', ({ expect }) => {
+    const arc: Ring = { angles: arcAngles(90, 3, 20), radius: 144, step: 20, angle: 90 };
+    const rings: Ring[] = [{ angles: slotAngles(4), radius: 84 }, arc];
+    const at = (angle: number, reach: number) => pointAt(centre, angle, reach);
+    // The inner ring reaches 114px, the arc 174px within its span.
+    expect(hitTest(centre, at(180, 110), rings, undefined, 30)).toMatchObject({ ring: 0, index: 2 });
+    expect(hitTest(centre, at(180, 120), rings, undefined, 30)).toEqual({ kind: 'outside' });
+    expect(hitTest(centre, at(90, 170), rings, undefined, 30)).toMatchObject({ ring: 1, index: 1 });
+    expect(hitTest(centre, at(90, 180), rings, undefined, 30)).toEqual({ kind: 'outside' });
+    // Unbounded, a stroke picks by direction however far out.
+    expect(hitTest(centre, at(180, 400), rings)).toMatchObject({ ring: 0, index: 2 });
+  });
+
   test('withinArc spans the items plus half a step each side; a full ring holds every angle', ({ expect }) => {
     const arc: Ring = { angles: arcAngles(0, 3, 20), radius: 144, step: 20, angle: 0 };
     expect(withinArc(330, arc)).toBe(true);

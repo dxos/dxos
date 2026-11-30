@@ -189,7 +189,7 @@ export type SceneEditorServices = {
   tools: EditorTools;
   commands: EditorCommands;
   time: EditorTime;
-} & Pick<Dimension, 'Root' | 'Viewport' | 'shortcuts' | 'aids' | 'inspector' | 'MenuLead'>;
+} & Pick<Dimension, 'Root' | 'Viewport' | 'shortcuts' | 'aids' | 'inspector' | 'MenuLead' | 'menuLead'>;
 
 export const [SceneEditorServicesProvider, useSceneServices] = createContext<SceneEditorServices>('SceneEditor.Root');
 

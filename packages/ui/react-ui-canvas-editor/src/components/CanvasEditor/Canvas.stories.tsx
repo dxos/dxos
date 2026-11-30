@@ -19,6 +19,7 @@ import {
   useDocumentHost,
 } from '@dxos/react-ui-canvas/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
+import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { translations as uiTranslations } from '@dxos/react-ui/translations';
 import { type Scene } from '@dxos/scene';
@@ -150,7 +151,7 @@ const meta: Meta<StoryArgs> = {
   render: DefaultStory,
   decorators: [withRegistry, withTheme(), withLayout({ layout: 'fullscreen' })],
   // The properties panel is a react-ui-form form; its strings (e.g. "Mixed") and its controls' come from their bundles.
-  parameters: { translations: [...uiTranslations, ...formTranslations] },
+  parameters: { translations: [...uiTranslations, ...formTranslations, ...menuTranslations] },
   argTypes: {
     contextMenu: {
       control: { type: 'inline-radio' },

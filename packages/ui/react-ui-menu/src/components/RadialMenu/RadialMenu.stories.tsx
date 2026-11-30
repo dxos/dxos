@@ -61,12 +61,13 @@ const ITEMS: RadialMenu.ItemData[] = [
   },
 ];
 
-const DefaultStory = ({ items, submenuLayout }: RadialMenu.RootProps) => {
+const DefaultStory = ({ items, submenuLayout, variant }: RadialMenu.RootProps) => {
   const [selection, setSelection] = useState<string>();
   return (
     <RadialMenu.Root
       items={items}
       submenuLayout={submenuLayout}
+      variant={variant}
       onSelect={(item, path) => setSelection([...path.map((parent) => parent.label), item.label].join(' › '))}
     >
       <RadialMenu.Trigger classNames='dx-cover grid place-items-center'>
@@ -90,6 +91,7 @@ const meta = {
   decorators: [withTheme()],
   argTypes: {
     submenuLayout: { control: 'inline-radio', options: ['replace', 'arc'] },
+    variant: { control: 'inline-radio', options: ['default', 'compact'] },
   },
   parameters: {
     layout: 'fullscreen',
@@ -108,6 +110,11 @@ export const Default: Story = {
 /** Submenus open on hover as arcs beyond their slice: Group › Align opens a second arc. */
 export const Arc: Story = {
   args: { items: ITEMS, submenuLayout: 'arc' },
+};
+
+/** The compact variant: a tighter ring of smaller items, here with arcs. */
+export const Compact: Story = {
+  args: { items: ITEMS, submenuLayout: 'arc', variant: 'compact' },
 };
 
 /** The radius test strokes and clicks are made at: past the dead zone, short of the commit radius. */
@@ -134,6 +141,7 @@ const toward = (from: { x: number; y: number }, angle: number, reach: number) =>
  * 3. The keyboard: Right steps clockwise from the top, Up anticlockwise past it (wrapping to Group), Left twice reaches
  *    Delete, and Enter selects it; Right from Undo passes over the disabled Redo.
  * 4. Escape closes the ring.
+ * 5. A click past the ring cancels it, selecting nothing, from a submenu too.
  */
 export const Test: Story = {
   args: { items: ITEMS },
@@ -203,6 +211,18 @@ export const Test: Story = {
     await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
     await fireEvent.keyDown(await body.findByRole('menu'), { key: 'Escape' });
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+
+    // 5. A click outside cancels.
+    await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
+    await body.findByRole('menu', { name: 'Menu' });
+    await click(toward(centre, 180, 200));
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
+    await click(toward(centre, 120, CLICK));
+    await body.findByRole('menu', { name: 'Edit' });
+    await click(toward(centre, 90, 200));
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    await expect(canvas.getByTestId('selection')).toHaveTextContent('Delete');
   },
 };
 

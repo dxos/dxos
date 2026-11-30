@@ -4,6 +4,7 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
+import * as Schema from 'effect/Schema';
 import React, {
   type ComponentType,
   type PropsWithChildren,
@@ -30,7 +31,9 @@ import {
   type GeneratorSource,
   type KeyAction,
   type Kinds,
+  MARKER_ITEMS,
   type MenuLinkEnd,
+  NO_MARKER,
   type NodeRegistry,
   type PartSelection,
   SceneLayer,
@@ -39,6 +42,7 @@ import {
   compositeBounds,
   compositeViews,
   createCanvasAtoms,
+  endMarker,
   fromViewportIntent,
   getElement,
   groupIntent2D,
@@ -59,12 +63,14 @@ import {
 import {
   type Layer,
   type LayoutIntent,
+  Marker,
   type Scene,
   type Size,
   type ViewId,
   findLayout,
   isInstanceNode,
   isLink,
+  linkMarkers,
 } from '@dxos/scene';
 
 import { type ObjectEntry } from '../components/index.ts';
@@ -76,6 +82,7 @@ import {
   type EditorNavigation,
   type EngineEdit,
   type MenuAnchor,
+  type MenuLeadSection,
   drawnGrid,
   keep,
   useSceneLook,
@@ -208,6 +215,8 @@ const NO_PATH: readonly string[] = [];
 
 /** The context menu's section for what was pressed: a link end's marker, set by the engine the link is drawn by. */
 const MenuLead = ({ anchor }: { anchor: MenuAnchor }) => (anchor.end ? <CanvasLinkEndMenu {...anchor.end} /> : null);
+
+const isMarker = Schema.is(Marker);
 
 const useStoredDocument = (document: Scene.SceneDocument) => document;
 
@@ -482,6 +491,34 @@ export const createDimension2D =
     };
     // The engine restores only the camera it opened with; a picture opens fitted, under its own zoom bar.
     const initialCamera = registry.get(atoms.picture) ? undefined : registry.get(camera.host);
+    /** `MenuLead`'s marker choice as data, read from the mounted engine when the menu opens. */
+    const menuLead = (anchor: MenuAnchor): MenuLeadSection | undefined => {
+      const canvasServices = registry.get(services);
+      const pressed = anchor.end;
+      const link = pressed && canvasServices && registry.get(canvasServices.draw.scene).links[pressed.link];
+      if (!pressed || !canvasServices || !link) {
+        return undefined;
+      }
+      const marker = endMarker(linkMarkers(link), pressed.end) ?? NO_MARKER;
+      const disabled = !canvasServices.capabilities.update || link.locked === true;
+      return {
+        label: pressed.end === 'source' ? 'Start' : 'End',
+        icon: MARKER_ITEMS.find((item) => item.value === marker)?.icon,
+        items: MARKER_ITEMS.map((item) => ({
+          id: `end-${item.value}`,
+          label: item.label,
+          icon: item.icon,
+          checked: item.value === marker,
+          disabled,
+          run: () =>
+            canvasServices.controller.document.setEndMarker(
+              pressed.link,
+              pressed.end,
+              isMarker(item.value) ? item.value : undefined,
+            ),
+        })),
+      };
+    };
     const onContextMenu = (at: { x: number; y: number }, kind: 'element' | 'canvas', end?: MenuLinkEnd) =>
       setMenu({ at, kind, ...(end ? { end } : {}) });
 
@@ -652,6 +689,7 @@ export const createDimension2D =
       },
       inspector,
       MenuLead,
+      menuLead,
       aids: {
         snap: canvas.snap,
         guides: canvas.guides,

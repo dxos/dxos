@@ -8,8 +8,9 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { type SceneMenuCommand, type SceneMenuItem } from '@dxos/react-ui-canvas';
 import { RadialMenu } from '@dxos/react-ui-menu';
 
-import { useSceneCommands } from './aspects/index.ts';
+import { useSceneCommands, useSceneServices } from './aspects/index.ts';
 import { type CommandTable } from './commands.ts';
+import { type MenuLeadSection } from './config.ts';
 
 /** A ring entry: a command, or a submenu of commands. */
 type RadialEntry = SceneMenuCommand | { id: string; label: string; icon: string; items: readonly SceneMenuCommand[] };
@@ -50,15 +51,36 @@ export const radialMenuItems = (table: CommandTable, offered: readonly SceneMenu
   });
 };
 
+/** The dimension's own section (a link end's markers) as one submenu, at the top of the ring. */
+const leadItem = (lead: MenuLeadSection): RadialMenu.ItemData => ({
+  id: 'lead',
+  label: lead.label,
+  icon: lead.icon,
+  items: lead.items.map(({ id, label, icon, checked, disabled }) => ({
+    id,
+    label,
+    icon,
+    checked,
+    disabled,
+    testId: `radial-${id}`,
+  })),
+});
+
 /**
  * The right-click menu as a pie (`RadialMenu`), an alternative to `SceneEditor.ContextMenu` a host composes in its place:
  * the same command table, laid out by direction so a stroke picks a command without reading the menu.
  */
-export const SceneRadialMenu = () => {
+export const SceneRadialMenu = ({ variant }: Pick<RadialMenu.RootProps, 'variant'>) => {
   const { atoms, commands } = useSceneCommands('SceneRadialMenu');
+  const { menuLead } = useSceneServices('SceneRadialMenu');
   const menu = useAtomValue(atoms.menu);
   const table = useAtomValue(atoms.table);
-  const items = useMemo(() => (menu ? radialMenuItems(table, table.menuItems(menu.kind)) : []), [menu, table]);
+  // The lead is read once as the menu opens: picking from it closes the menu.
+  const lead = useMemo(() => (menu ? menuLead?.(menu) : undefined), [menu, menuLead]);
+  const items = useMemo(() => {
+    const commandItems = menu ? radialMenuItems(table, table.menuItems(menu.kind)) : [];
+    return lead ? [leadItem(lead), ...commandItems] : commandItems;
+  }, [menu, table, lead]);
 
   // The ring opens where the right-click was; the editor's anchor is view-relative, so it is only the fallback.
   const pointerRef = useRef<RadialMenu.Point>(undefined);
@@ -89,8 +111,12 @@ export const SceneRadialMenu = () => {
         open={position !== undefined}
         position={position}
         submenuLayout='arc'
+        variant={variant}
         onOpenChange={(open) => !open && commands.setMenu(undefined)}
-        onSelect={(item) => table.get(item.id)?.run()}
+        onSelect={(item) => {
+          const choice = lead?.items.find((candidate) => candidate.id === item.id);
+          choice ? choice.run() : table.get(item.id)?.run();
+        }}
       >
         <RadialMenu.Content />
       </RadialMenu.Root>

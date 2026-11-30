@@ -26,6 +26,7 @@ import { mx } from '@dxos/ui-theme';
 import { translationKey } from '#translations';
 
 import {
+  COMPACT_GEOMETRY,
   DEFAULT_GEOMETRY,
   type Point,
   type RadialMenuGeometry,
@@ -55,6 +56,8 @@ type RadialMenuItemData = {
   label: string;
   icon?: string;
   disabled?: boolean;
+  /** Whether the item is the current choice of a set (a radio item); undefined for a plain command. */
+  checked?: boolean;
   /** A submenu's entries. */
   items?: readonly RadialMenuItemData[];
   testId?: string;
@@ -65,6 +68,9 @@ type RadialMenuItemData = {
  * arc beyond the hovered slice, any number of arcs deep, and a click on a submenu still replaces the ring.
  */
 type RadialMenuSubmenuLayout = 'replace' | 'arc';
+
+/** How large the menu is drawn: `compact` is a tighter ring of smaller items. */
+type RadialMenuVariant = 'default' | 'compact';
 
 /** One level of replacement: its items around `centre`; the centre leads back to the level it replaced. */
 type RadialLevel = {
@@ -138,6 +144,10 @@ const expansionFor = (rings: readonly RadialRing[], expansion: readonly number[]
   if (target.kind === 'centre') {
     return [];
   }
+  // Past the rings the open arcs stay, so a pointer overshooting an arc does not collapse it.
+  if (target.kind === 'outside') {
+    return [...expansion];
+  }
   const kept = expansion.slice(0, target.ring);
   return isOpenable(itemAt(rings, target)) ? [...kept, target.index] : kept;
 };
@@ -175,6 +185,7 @@ type RadialMenuContextValue = {
   expansion: readonly number[];
   geometry: RadialMenuGeometry;
   submenuLayout: RadialMenuSubmenuLayout;
+  variant: RadialMenuVariant;
   menuId: string;
   openAt: (point: Point, pressed: boolean) => void;
   setGesture: (update: (gesture: Gesture) => Gesture) => void;
@@ -205,6 +216,8 @@ type RadialMenuRootProps = PropsWithChildren<{
   geometry?: Partial<RadialMenuGeometry>;
   /** How submenus open; `replace` by default. */
   submenuLayout?: RadialMenuSubmenuLayout;
+  /** The size it is drawn at; `geometry` overrides the variant's distances. */
+  variant?: RadialMenuVariant;
 }>;
 
 /**
@@ -222,8 +235,12 @@ const RadialMenuRoot = ({
   onSelect,
   geometry: geometryProp,
   submenuLayout = 'replace',
+  variant = 'default',
 }: RadialMenuRootProps) => {
-  const geometry = useMemo(() => ({ ...DEFAULT_GEOMETRY, ...geometryProp }), [geometryProp]);
+  const geometry = useMemo(
+    () => ({ ...(variant === 'compact' ? COMPACT_GEOMETRY : DEFAULT_GEOMETRY), ...geometryProp }),
+    [variant, geometryProp],
+  );
   const [open = false, setOpen] = Hooks.useControllableState({
     prop: openProp,
     defaultProp: defaultOpen,
@@ -317,6 +334,10 @@ const RadialMenuRoot = ({
         back();
         return;
       }
+      if (target.kind === 'outside') {
+        close();
+        return;
+      }
       const current = currentRings();
       const item = itemAt(current, target);
       if (!item || item.disabled) {
@@ -344,6 +365,7 @@ const RadialMenuRoot = ({
       expansion={gesture.expansion}
       geometry={geometry}
       submenuLayout={submenuLayout}
+      variant={variant}
       menuId={menuId}
       openAt={openAt}
       setGesture={setGesture}
@@ -465,15 +487,18 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       const point = { x: event.clientX, y: event.clientY };
       const { marking, settle } = gestureRef.current;
       const settled = settle === undefined ? Infinity : distance(settle, point);
-      const ringsNow = currentRings();
-      const target: RadialTarget =
-        settled < geometry.dragThreshold ? { kind: 'centre' } : hitTest(current.centre, point, ringsNow, geometry);
-      const expansion = submenuLayout === 'arc' ? expansionFor(ringsNow, gestureRef.current.expansion, target) : [];
       // A host that opened the menu itself (a canvas's right-press) leaves that button down without a recorded press.
       const adopted = gestureRef.current.pressOrigin === undefined && event.buttons !== 0;
       const pressOrigin = adopted ? current.centre : gestureRef.current.pressOrigin;
       const held = event.buttons !== 0 && pressOrigin !== undefined;
       const drawing = held && (marking || distance(pressOrigin, point) > geometry.dragThreshold);
+      // A stroke picks by direction however far it goes; a pointer merely past the rings points at nothing.
+      const ringsNow = currentRings();
+      const target: RadialTarget =
+        settled < geometry.dragThreshold
+          ? { kind: 'centre' }
+          : hitTest(current.centre, point, ringsNow, geometry, drawing ? undefined : geometry.band);
+      const expansion = submenuLayout === 'arc' ? expansionFor(ringsNow, gestureRef.current.expansion, target) : [];
       setGesture((gesture) => ({
         ...gesture,
         hovered: target,
@@ -519,7 +544,8 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       if (!current || pressOrigin === undefined || (openingPress && !marking) || resting) {
         return;
       }
-      activate(marking ? target : hitTest(current.centre, point, currentRings(), geometry));
+      // A click past the rings cancels the menu.
+      activate(marking ? target : hitTest(current.centre, point, currentRings(), geometry, geometry.band));
     };
     window.addEventListener('pointermove', handleMove, true);
     window.addEventListener('pointerdown', handleDown, true);
@@ -634,9 +660,6 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
 
 RadialMenuContent.displayName = 'RadialMenu.Content';
 
-/** Half the depth (px) of a ring's band, either side of its items. */
-const BAND = 28;
-
 /** The degrees an arc's backdrop spans either side of its centre: its items plus half a step beyond each end. */
 const arcHalfWidth = (ring: RadialRing) => ((ring.step ?? 0) * ring.angles.length) / 2;
 
@@ -650,14 +673,15 @@ const RadialMenuWedges = ({
   hovered?: RadialSlot;
   geometry: RadialMenuGeometry;
 }) => {
-  const outer = geometry.radius + BAND;
+  const band = geometry.band;
+  const outer = geometry.radius + band;
   const inner = geometry.deadZone;
   const hoveredRing = hovered ? rings[hovered.ring] : undefined;
   const lit =
     hovered && hoveredRing
       ? hovered.ring === 0
         ? wedgePath(hovered.angle, 180 / Math.max(1, hoveredRing.angles.length), inner, outer)
-        : wedgePath(hovered.angle, (hoveredRing.step ?? 0) / 2, hoveredRing.radius - BAND, hoveredRing.radius + BAND)
+        : wedgePath(hovered.angle, (hoveredRing.step ?? 0) / 2, hoveredRing.radius - band, hoveredRing.radius + band)
       : undefined;
   return (
     <svg
@@ -674,7 +698,7 @@ const RadialMenuWedges = ({
       {rings.slice(1).map((ring, index) => (
         <path
           key={index}
-          d={wedgePath(ring.angle ?? 0, arcHalfWidth(ring), ring.radius - BAND, ring.radius + BAND)}
+          d={wedgePath(ring.angle ?? 0, arcHalfWidth(ring), ring.radius - band, ring.radius + band)}
           className='fill-[var(--color-popover-surface)] opacity-80'
           data-part='arc'
         />
@@ -696,12 +720,16 @@ type RadialMenuCenterProps = ThemedClassName<{}>;
  */
 const RadialMenuCenter = ({ classNames }: RadialMenuCenterProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { level, rings, hovered, geometry, depth } = useRadialMenuContext('RadialMenu.Center');
+  const { level, rings, hovered, geometry, depth, variant } = useRadialMenuContext('RadialMenu.Center');
   if (!level) {
     return null;
   }
   const item = itemAt(rings, hovered);
-  const label = item ? item.label : depth > 1 ? t('radial-menu.back') : t('radial-menu.close');
+  const label = item
+    ? item.label
+    : depth > 1 && hovered.kind === 'centre'
+      ? t('radial-menu.back')
+      : t('radial-menu.close');
   const size = geometry.deadZone * 2;
   return (
     <div
@@ -709,14 +737,15 @@ const RadialMenuCenter = ({ classNames }: RadialMenuCenterProps) => {
       data-part='center'
       data-highlighted={hovered.kind === 'centre' ? '' : undefined}
       className={mx(
-        'absolute grid place-items-center rounded-full text-center text-xs px-1 dx-popup',
+        'absolute grid place-items-center rounded-full text-center px-1 dx-popup',
+        variant === 'compact' ? 'text-[10px] leading-tight' : 'text-xs',
         'bg-popover-surface data-[highlighted]:text-[var(--color-fg-muted)]',
         classNames,
       )}
       style={{ width: size, height: size, left: -size / 2, top: -size / 2, minWidth: 0 }}
     >
       <span className='flex flex-col items-center'>
-        {!item && depth > 1 && <Icon.Icon icon='ph--arrow-u-up-left--regular' size='sm' />}
+        {hovered.kind === 'centre' && depth > 1 && <Icon.Icon icon='ph--arrow-u-up-left--regular' size='sm' />}
         <span className='line-clamp-2'>{label}</span>
       </span>
     </div>
@@ -733,10 +762,11 @@ type RadialMenuItemProps = ThemedClassName<{ slot: RadialSlot }>;
 
 /** One slice's button, on its ring in its slot's direction. */
 const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
-  const { hovered, expansion, rings, menuId, submenuLayout } = useRadialMenuContext('RadialMenu.Item');
+  const { hovered, expansion, rings, menuId, submenuLayout, variant } = useRadialMenuContext('RadialMenu.Item');
+  const compact = variant === 'compact';
   const at = pointAt({ x: 0, y: 0 }, slot.angle, slot.radius);
   // A submenu's marker sits on the item's outer edge, the way the stroke continues.
-  const dot = pointAt({ x: 0, y: 0 }, slot.angle, 24);
+  const dot = pointAt({ x: 0, y: 0 }, slot.angle, compact ? 18 : 24);
   const highlighted = hovered.kind === 'slot' && hovered.ring === slot.ring && hovered.index === slot.index;
   const expanded = expansion[slot.ring] === slot.index && rings.length > slot.ring + 1;
   const label = slot.item?.label ?? '';
@@ -744,7 +774,8 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
   return (
     <div
       id={`${menuId}-${slot.ring}-${slot.index}`}
-      role='menuitem'
+      role={slot.item?.checked === undefined ? 'menuitem' : 'menuitemradio'}
+      aria-checked={slot.item?.checked}
       aria-label={label}
       aria-disabled={slot.item?.disabled || undefined}
       aria-haspopup={slot.item?.items ? 'menu' : undefined}
@@ -754,18 +785,26 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
       data-ring={slot.ring}
       data-highlighted={highlighted ? '' : undefined}
       data-expanded={expanded ? '' : undefined}
+      data-checked={slot.item?.checked ? '' : undefined}
       data-disabled={slot.item?.disabled ? '' : undefined}
       data-testid={slot.item?.testId}
       className={mx(
         'absolute grid place-items-center rounded-full dx-popup bg-popover-surface',
         'data-[expanded]:ring-1 data-[expanded]:ring-[var(--color-accent-bg)]',
+        'data-[checked]:ring-2 data-[checked]:ring-[var(--color-accent-bg)]',
         'data-[highlighted]:bg-[var(--color-accent-bg)] data-[highlighted]:text-[var(--color-accent-fg)] data-[disabled]:opacity-50',
-        icon ? 'size-10' : 'h-8 px-3 text-sm whitespace-nowrap',
+        icon
+          ? compact
+            ? 'size-8'
+            : 'size-10'
+          : compact
+            ? 'h-6 px-2 text-xs whitespace-nowrap'
+            : 'h-8 px-3 text-sm whitespace-nowrap',
         classNames,
       )}
       style={{ left: at.x, top: at.y, transform: 'translate(-50%, -50%)', minWidth: 0 }}
     >
-      {icon ? <Icon.Icon icon={icon} size='lg' /> : label}
+      {icon ? <Icon.Icon icon={icon} size={compact ? 'md' : 'lg'} /> : label}
       {slot.item?.items && (
         <span
           aria-hidden
@@ -803,4 +842,5 @@ export type {
   RadialSlot as Slot,
   RadialMenuSubmenuLayout as SubmenuLayout,
   RadialMenuTriggerProps as TriggerProps,
+  RadialMenuVariant as Variant,
 };

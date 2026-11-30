@@ -53,3 +53,10 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
   in its parent's wedge or over the arc. Enter on a submenu slice steps out onto its arc, the arrows move along an arc
   and stop at its ends, Escape steps back in. Builder's calls: a click on a submenu slice still replaces the ring, hover
   opens arcs with or without a held button, and the arc layout has no stroke commit.
+- **Cancel (user):** a click past the outermost band (`band`, 30 px beyond a ring's items) closes the menu without
+  selecting; a held stroke still picks by direction however far it goes.
+- **Link ends (user):** right-clicking a link end puts its markers first in the ring as a Start/End submenu, the current
+  one checked. The dimension offers them as data (`Dimension.menuLead`), alongside the list menu's `MenuLead` component.
+- **plugin-canvas setting (user):** Context menu, Radial (default) or List.
+- **Compact variant (user):** `variant: 'compact'` swaps in `COMPACT_GEOMETRY` (ring 60 px, dead zone 28 px, arcs 44 px
+  apart, items 38 px apart) and smaller items; `geometry` still overrides it.

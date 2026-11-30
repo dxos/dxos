@@ -19,6 +19,8 @@ export type RadialMenuGeometry = {
   ringGap: number;
   /** The distance between neighbouring items along an arc, the same on every arc however far out. */
   arcSpacing: number;
+  /** Half the depth of a ring's band, either side of its items; a click beyond the outermost band cancels. */
+  band: number;
 };
 
 export const DEFAULT_GEOMETRY: RadialMenuGeometry = {
@@ -28,6 +30,18 @@ export const DEFAULT_GEOMETRY: RadialMenuGeometry = {
   radius: 84,
   ringGap: 60,
   arcSpacing: 55,
+  band: 30,
+};
+
+/** The compact variant's distances: a tighter ring with smaller items, the same gestures scaled down. */
+export const COMPACT_GEOMETRY: RadialMenuGeometry = {
+  deadZone: 28,
+  strokeLength: 48,
+  dragThreshold: 12,
+  radius: 60,
+  ringGap: 44,
+  arcSpacing: 38,
+  band: 20,
 };
 
 /** Wraps an angle into [0, 360). */
@@ -96,19 +110,24 @@ export const withinArc = (angle: number, ring: Ring): boolean =>
   ring.angle === undefined ||
   angleBetween(angle, ring.angle) <= ((ring.angles.length - 1) / 2 + 0.5) * ring.step;
 
-/** What a pointer position points at: the centre, or a slot of a ring. */
-export type RadialTarget = { kind: 'centre' } | { kind: 'slot'; ring: number; index: number; distance: number };
+/** What a pointer position points at: the centre, a slot of a ring, or nothing beyond the rings. */
+export type RadialTarget =
+  | { kind: 'centre' }
+  | { kind: 'outside' }
+  | { kind: 'slot'; ring: number; index: number; distance: number };
 
 /**
  * Resolves a pointer to its target. Inside the dead zone it is the centre. Otherwise it is the outermost arc whose band
  * the pointer has reached (from halfway between that arc and the ring inside it, outwards without limit) and whose span
- * holds its direction, or else the inner ring's slot in that direction.
+ * holds its direction, or else the inner ring's slot in that direction. With a `bound`, a pointer further than that beyond
+ * the ring that would answer points outside; without one (a stroke) every direction picks a slot however far out.
  */
 export const hitTest = (
   centre: Point,
   pointer: Point,
   rings: readonly Ring[],
   geometry: Pick<RadialMenuGeometry, 'deadZone'> = DEFAULT_GEOMETRY,
+  bound?: number,
 ): RadialTarget => {
   const reach = distance(centre, pointer);
   if (reach < geometry.deadZone || rings.length === 0) {
@@ -119,10 +138,16 @@ export const hitTest = (
     const inner = (rings[ring - 1].radius + rings[ring].radius) / 2;
     if (reach >= inner && withinArc(angle, rings[ring])) {
       const index = nearestSlot(angle, rings[ring].angles);
+      if (bound !== undefined && reach > rings[ring].radius + bound) {
+        return { kind: 'outside' };
+      }
       if (index !== undefined) {
         return { kind: 'slot', ring, index, distance: reach };
       }
     }
+  }
+  if (bound !== undefined && reach > rings[0].radius + bound) {
+    return { kind: 'outside' };
   }
   const index = nearestSlot(angle, rings[0].angles);
   return index === undefined ? { kind: 'centre' } : { kind: 'slot', ring: 0, index, distance: reach };
