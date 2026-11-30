@@ -14,11 +14,10 @@ import { Context } from '@dxos/context';
 import { Database, Obj } from '@dxos/echo';
 import { EdgeHttpClientService } from '@dxos/edge-client';
 import { FunctionsServiceClient, incrementSemverPatch } from '@dxos/edge-compute';
-import { bundleFunction, initializeBundler } from '@dxos/edge-compute/bundler';
+import { bundleFunction, getScriptRuntimeUrl, initializeBundler } from '@dxos/edge-compute/bundler';
 import { Identity } from '@dxos/halo';
 import { FunctionRuntimeKind } from '@dxos/protocols';
 
-import { getScriptRuntimeUrl } from '../../util/index.ts';
 import { Deploy } from './definitions.ts';
 import { FunctionError } from './errors.ts';
 
@@ -37,13 +36,10 @@ export default Deploy.pipe(
         return yield* Effect.fail(new FunctionError({ message: 'Script source or space not available' }));
       }
 
-      const config = yield* ConfigService;
+      const edgeHttpClient = yield* EdgeHttpClientService;
       yield* Effect.promise(() => initializeBundler({ wasmUrl }));
       const buildResult = yield* Effect.promise(() =>
-        bundleFunction({
-          source,
-          runtimeUrl: getScriptRuntimeUrl(config.values.runtime?.app?.env?.DX_ENVIRONMENT),
-        }),
+        bundleFunction({ source, runtimeUrl: getScriptRuntimeUrl(edgeHttpClient.baseUrl) }),
       );
       if ('error' in buildResult) {
         return yield* Effect.fail(buildResult.error ?? new Error('Bundle creation failed'));
@@ -57,7 +53,7 @@ export default Deploy.pipe(
         return yield* Effect.fail(new FunctionError({ message: 'Identity not available.' }));
       }
 
-      const functionsService = new FunctionsServiceClient(yield* EdgeHttpClientService);
+      const functionsService = new FunctionsServiceClient(edgeHttpClient);
       const newFunction = yield* Effect.promise(() =>
         functionsService.deploy(Context.default(), {
           ownerUri: identity.did,
@@ -76,6 +72,7 @@ export default Deploy.pipe(
       });
 
       const edgeFunctionId = getUserFunctionIdInMetadata(Obj.getMeta(loaded));
+      const config = yield* ConfigService;
       return {
         function: Obj.getURI(loaded),
         functionUrl: edgeFunctionId

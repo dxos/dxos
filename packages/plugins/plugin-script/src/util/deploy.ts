@@ -9,7 +9,7 @@ import { Context } from '@dxos/context';
 import { type Database, Obj, Ref } from '@dxos/echo';
 import { type EdgeHttpClient } from '@dxos/edge-client';
 import { FunctionsServiceClient, incrementSemverPatch } from '@dxos/edge-compute';
-import { bundleFunction } from '@dxos/edge-compute/bundler';
+import { bundleFunction, getScriptRuntimeUrl } from '@dxos/edge-compute/bundler';
 import { log } from '@dxos/log';
 import { FunctionRuntimeKind } from '@dxos/protocols';
 
@@ -25,8 +25,6 @@ type DeployScriptProps = {
   /** Owner identity DID (`did:halo:…`); deployment fails without one. */
   ownerDid?: string;
   db: Database.Database;
-  /** Base URL of the vendored script runtime every bare import resolves against (`getScriptRuntimeUrl`). */
-  runtimeUrl: string;
   fn?: Operation.PersistentOperation;
   existingFunctionId?: string;
 };
@@ -41,7 +39,6 @@ export const deployScript = async ({
   getEdgeHttpClient,
   ownerDid,
   db,
-  runtimeUrl,
   fn,
   existingFunctionId,
 }: DeployScriptProps): Promise<DeployScriptResult> => {
@@ -55,15 +52,17 @@ export const deployScript = async ({
   }
 
   try {
+    // The runtime comes from the EDGE the function deploys to, so the bundle matches the packages that EDGE runs.
+    const edgeHttpClient = getEdgeHttpClient();
     const buildResult = await bundleFunction({
       source: script.source!.target!.content,
-      runtimeUrl,
+      runtimeUrl: getScriptRuntimeUrl(edgeHttpClient.baseUrl),
     });
     if ('error' in buildResult) {
       throw buildResult.error || new Error('Bundle creation failed');
     }
 
-    const functionsServiceClient = new FunctionsServiceClient(getEdgeHttpClient());
+    const functionsServiceClient = new FunctionsServiceClient(edgeHttpClient);
     const newFunction = await functionsServiceClient.deploy(Context.default(), {
       ownerUri: ownerDid,
       version: fn ? incrementSemverPatch(Obj.getMeta(fn).version ?? '0.0.0') : '0.0.1',

@@ -11,6 +11,7 @@ export default defineConfig({
     'native': 'src/native/index.ts',
     'plugin-loader': 'src/plugin-loader/index.ts',
     'process-control': 'src/EdgeProcessControl.ts',
+    'script-runtime': 'src/script-runtime/index.ts',
     'testing': 'src/testing/index.ts',
   },
   assetsAsFiles: true,

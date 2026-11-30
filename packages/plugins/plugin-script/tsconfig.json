@@ -59,9 +59,6 @@
       "path": "../../core/compute/edge-compute"
     },
     {
-      "path": "../../core/compute/functions-runtime-cloudflare"
-    },
-    {
       "path": "../../core/compute/link"
     },
     {

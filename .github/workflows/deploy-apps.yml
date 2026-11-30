@@ -338,22 +338,6 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
-      # A script deployed from Composer imports its packages from this environment's R2 prefix, so the runtime is
-      # built from the same commit as the bundle; the deploy job publishes it once Composer is live.
-      # A runtime failure must not block the Composer deploy, so it only leaves that environment's runtime stale.
-      - name: Build script runtime
-        id: script-runtime
-        continue-on-error: true
-        run: moon run plugin-script:build-runtime
-
-      - name: Upload script runtime
-        if: steps.script-runtime.outcome == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: script-runtime
-          path: packages/plugins/plugin-script/out/vendor
-          retention-days: 1
-
   deploy:
     needs: [plan, release, version, build-bundle]
     # Run once the prep jobs succeeded or were skipped (static-only app sets); skip only on a failure.
@@ -453,33 +437,6 @@ jobs:
             git tag -f "$tag" "$DEPLOY_REF"
             git push -f origin "refs/tags/$tag"
           done
-
-      - name: Download script runtime
-        id: download-script-runtime
-        if: needs.build-bundle.result == 'success'
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: script-runtime
-          path: packages/plugins/plugin-script/out/vendor
-
-      # After the Composer deploy, so the prefix runs ahead of the live app only for the length of this step.
-      - name: Publish script runtime
-        id: publish-script-runtime
-        if: steps.download-script-runtime.outcome == 'success'
-        continue-on-error: true
-        working-directory: packages/plugins/plugin-script
-        env:
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: node scripts/upload-runtime.mjs --env "$DEPLOY_ENV"
-
-      # The steps above cannot fail the deploy, so their failure needs a run-level signal of its own.
-      - name: Warn on a stale script runtime
-        if: >-
-          needs.build-bundle.result == 'success' &&
-          (steps.download-script-runtime.outcome == 'failure' || steps.publish-script-runtime.outcome == 'failure')
-        run: echo "::warning::The $DEPLOY_ENV script runtime was not published, so scripts deployed from this Composer bundle against the previous one."
 
       # Every environment but `preview`: a dispatched deploy is sporadic, so its success is news to whoever
       # pressed the button. Preview lands at the same time every day and can be assumed to have worked —
