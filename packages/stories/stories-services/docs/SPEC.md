@@ -254,6 +254,8 @@ Changes to the API that are agreed but not designed in full.
 
 ## Open
 
+Items 1 to 3 are deferred (dmaretskyi, 2026-11-30): they are not decided, and nothing waits on them.
+
 1. Which hosts install `DatabaseProvider`, and how: a base set of providers per host kind, or a
    contribution from the package that defines the tag.
 2. Which provider wins when a host has several providers of one tag.
