@@ -7,6 +7,7 @@
 import type * as Plugin from '@dxos/app-framework/Plugin';
 import type * as Hook from '@dxos/compute/Hook';
 import * as Operation from '@dxos/compute/Operation';
+import * as Service from '@dxos/compute/Service';
 import * as Skill from '@dxos/compute/Skill';
 import { Obj, Type } from '@dxos/echo';
 import * as JsonSchema from '@dxos/echo/JsonSchema';
@@ -30,6 +31,18 @@ export const make = (activation: PluginActivation.Activation): PluginProtocol.Ca
     hooks: servedHooks(
       activation.hooks,
       new Set(operations.flatMap((record) => Operation.getKey(record) ?? []).map(operationName)),
+    ),
+    services: activation.services.flatMap((provider) =>
+      Service.isContract(provider.tag)
+        ? [
+            {
+              key: provider.tag.key,
+              version: provider.tag.version,
+              provider: provider.id,
+              lifecycle: provider.lifecycle,
+            },
+          ]
+        : [],
     ),
     types: activation.types.map((type) => ({
       typename: Type.getTypename(type),

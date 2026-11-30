@@ -16,9 +16,9 @@ import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as Credential from '@dxos/compute/Credential';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Service from '@dxos/compute/Service';
 import { DXN } from '@dxos/echo';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -51,26 +51,28 @@ const handlers = OperationHandlerSet.make(
 );
 
 // The GitHub operations declare `CredentialsService`, so the invoker resolves one before the fixture
-// handlers above run; none of them reads it. LayerSpecs are snapshotted at boot, so this rides Startup.
+// handlers above run; none of them reads it. providers are snapshotted at boot, so this rides Startup.
 const StoryCredentialsPlugin = Plugin.define(
   Plugin.makeMeta({ key: DXN.make('org.dxos.plugin.githubStoryCredentials'), name: 'GitHub Story Credentials' }),
 ).pipe(
   Plugin.addModule({
     id: 'credentials',
     activatesOn: ActivationEvents.Startup,
-    provides: [Capabilities.LayerSpec],
+    provides: [Capabilities.ServiceProvider],
     activate: () =>
       Effect.succeed([
         Capability.contribute(
-          Capabilities.LayerSpec,
-          LayerSpec.make({ affinity: 'application', requires: [], provides: [Credential.CredentialsService] }, () =>
-            Layer.succeed(Credential.CredentialsService, {
-              queryCredentials: async () => [],
-              getCredential: async () => {
-                throw new Error('The story has no credentials.');
-              },
-            }),
-          ),
+          Capabilities.ServiceProvider,
+          Service.provide(Credential.CredentialsService, {
+            lifecycle: 'application',
+            make: () =>
+              Layer.succeed(Credential.CredentialsService, {
+                queryCredentials: async () => [],
+                getCredential: async () => {
+                  throw new Error('The story has no credentials.');
+                },
+              }),
+          }),
         ),
       ]),
   }),
