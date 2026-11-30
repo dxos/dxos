@@ -423,3 +423,110 @@ export const ChamferTest: Story = {
     await expect(bounds('item-c')).toEqual([-1, 0, -1, 1, 2, 1]);
   },
 };
+
+/**
+ * Point inference, driven: a pull or an arrow drag held to one direction takes its length from a corner the pointer is
+ * near, only while it is near it.
+ *
+ * Test:
+ * 1. Pulling the unit cube's top while the pointer rests on a top corner of the tall cube draws a dashed guide from that
+ *    corner mid-drag, and the release lands the top level with it, at 3; the guide goes with the release.
+ * 2. Undone and pulled to the corner again, a move off it takes the guide away, and the release follows the pointer.
+ * 3. Pulled to the corner a third time, Escape takes the guide away and makes nothing.
+ * 4. With Move, a drag on the gizmo's x arrow to the tall cube's far top corner lands the cube's middle, where the
+ *    gizmo grabs it, at that corner's x; one ending a little off the corner lands where the pointer puts it.
+ */
+export const InferenceTest: Story = {
+  args: { exemplar: 'tower', initialTool: 'extrude', grid: true, snap: true },
+  play: async ({ canvasElement }) => {
+    const probe = await harness(canvasElement, 'item-t');
+    const { editor, view, scene, bounds, frame, pickAt, toScreen, at } = probe;
+    const guide = () => scene()?.getMeshByName('inference-guide');
+    const corner = toScreen(new Vector3(2.5, 3, 0.5));
+    const press = toScreen(new Vector3(-0.3, 1, 0.3));
+    await expect(pickAt(press.x, press.y).name).toBe('item-a');
+    const pullToCorner = async () => {
+      await fireEvent.pointerMove(view, { ...at(press), buttons: 0 });
+      await fireEvent.pointerDown(view, { ...at(press), buttons: 1 });
+      await fireEvent.pointerMove(editor, { ...at(corner), buttons: 1 });
+      await waitFor(() => expect(guide()).toBeTruthy());
+    };
+
+    // 1.
+    await pullToCorner();
+    await expect(bounds('item-extrude-1')?.[4]).toBe(3);
+    await fireEvent.pointerUp(editor, { ...at(corner), buttons: 0 });
+    await waitFor(() => expect(editor.dataset.selection).toBe('extrude-1'));
+    await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBe(3));
+    await expect(guide()).toBeFalsy();
+
+    // 2.
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true });
+    await waitFor(() => expect(bounds('item-extrude-1')).toBeUndefined());
+    await pullToCorner();
+    const off = { x: corner.x + 40, y: corner.y };
+    await fireEvent.pointerMove(editor, { ...at(off), buttons: 1 });
+    await waitFor(() => expect(guide()).toBeFalsy());
+    await fireEvent.pointerUp(editor, { ...at(off), buttons: 0 });
+    await waitFor(() => expect(editor.dataset.selection).toBe('extrude-1'));
+    await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBeDefined(), { timeout: 5_000 });
+    await expect(bounds('item-extrude-1')?.[4]).not.toBe(3);
+
+    // 3.
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true });
+    await waitFor(() => expect(bounds('item-extrude-1')).toBeUndefined());
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+    await waitFor(() => expect(editor.dataset.selection).toBe(''));
+    await pullToCorner();
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+    await waitFor(() => expect(guide()).toBeFalsy());
+    await fireEvent.pointerUp(editor, { ...at(corner), buttons: 0 });
+    await frame();
+    await expect(bounds('item-extrude-1')).toBeUndefined();
+
+    // 4. Of the gizmo's handles, the x arrow is the one whose picked point lies furthest out along x.
+    await userEvent.click(probe.canvas.getByTestId('tool-move'));
+    const onA = toScreen(new Vector3(0, 0.5, 0.5));
+    await fireEvent.pointerDown(view, { ...at(onA), buttons: 1 });
+    await fireEvent.pointerUp(view, { ...at(onA), buttons: 0 });
+    await waitFor(() => expect(editor.dataset.selection).toBe('a'));
+    await frame();
+    const { width, height } = view.getBoundingClientRect();
+    let arrow: { x: number; y: number; reach: number } | undefined;
+    for (let y = 0; y < height; y += 4) {
+      for (let x = 0; x < width; x += 4) {
+        const hit = scene()
+          ?.getEngine()
+          ._virtualScenes.map((layer) => layer.pick(x, y))
+          .find((pick) => pick?.hit && pick.pickedMesh?.parent?.parent);
+        const point = hit?.pickedPoint;
+        const reach = point ? point.x - Math.abs(point.y - 0.5) - Math.abs(point.z) : -Infinity;
+        if (point && reach > (arrow?.reach ?? 0.2)) {
+          arrow = { x, y, reach };
+        }
+      }
+    }
+    if (!arrow) {
+      throw new Error('The gizmo has no x arrow.');
+    }
+    // Babylon ends a synthetic gizmo drag on its first move, so only where it lands is seen: off the corner, where the
+    // pointer puts it, and on the corner, at the corner's x.
+    const far = toScreen(new Vector3(3.5, 3, -0.5));
+    const drag = async (to: { x: number; y: number }) => {
+      await fireEvent.pointerMove(view, { ...at(arrow), buttons: 0 });
+      await fireEvent.pointerDown(view, { ...at(arrow), buttons: 1 });
+      await fireEvent.pointerMove(view, { ...at(to), buttons: 1 });
+      await fireEvent.pointerUp(view, { ...at(to), buttons: 0 });
+      await frame();
+    };
+    const start = bounds('item-a');
+    await drag({ x: far.x + 30, y: far.y });
+    await waitFor(() => expect(bounds('item-a')).not.toEqual(start));
+    await expect(bounds('item-a')).not.toEqual([3, 0, -0.5, 4, 1, 0.5]);
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true });
+    await waitFor(() => expect(bounds('item-a')).toEqual(start));
+    await drag(far);
+    await waitFor(() => expect(bounds('item-a')).toEqual([3, 0, -0.5, 4, 1, 0.5]));
+    await expect(guide()).toBeFalsy();
+  },
+};

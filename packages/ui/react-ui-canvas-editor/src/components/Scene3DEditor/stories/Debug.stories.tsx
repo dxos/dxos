@@ -49,7 +49,8 @@ export const HiddenGeometryTest: Story = {
     await waitFor(() => expect(editor.dataset.opened).toBe('c'));
     await fireEvent.keyDown(editor, { key: 'Delete' });
     await waitFor(() => expect(editor.dataset.selection).toBe('erase-1'));
-    await waitFor(() => expect(scene()?.getMeshByName('item-erase-1')?.getTotalIndices()).toBe(30));
+    // The unit-box stand-in is drawn until Manifold has built the erased solid, which takes longer under load.
+    await waitFor(() => expect(scene()?.getMeshByName('item-erase-1')?.getTotalIndices()).toBe(30), { timeout: 5_000 });
     await waitFor(() => expect(lines('erase-1')).toBe(18));
     await expect(lines('c')).toBeUndefined();
 

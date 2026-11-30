@@ -121,10 +121,12 @@ export const FlushTest: Story = {
     const { editor, view, scene, bounds, find, pickAt, at, along } = await harness(canvasElement, 'item-q');
     const shown = (name: string) => scene()?.getMeshByName(name) !== null;
 
-    // 1.
+    // 1. Pressed near the face's middle, since from a corner the pointer reaches r's corner, which is inferred instead.
     const top = find((x, y) => {
-      const { name, normal } = pickAt(x, y);
-      return name === 'item-p' && (normal?.y ?? 0) > 0.9;
+      const { name, normal, point } = pickAt(x, y);
+      return (
+        name === 'item-p' && (normal?.y ?? 0) > 0.9 && Math.abs(point?.x ?? 1) < 0.15 && Math.abs(point?.z ?? 1) < 0.15
+      );
     });
     const face = pickAt(top.x, top.y).point;
     if (!face) {

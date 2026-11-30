@@ -110,6 +110,8 @@ export type ExtrudeDrag = {
   /** Other bodies, whose sides the pulled face is held flush against; with `side`, where the face is along its axis. */
   boxes?: Readonly<Record<string, Box>>;
   side?: number;
+  /** How far along the normal a point the pointer is near puts the picked point, ahead of the sides and the grid. */
+  inferred?: number;
 };
 
 /**
@@ -118,7 +120,8 @@ export type ExtrudeDrag = {
  * With a `step` it is held flush on a side of another of `boxes` it passes within the detent, else on a
  * step, as a 2D move is, and lands so; a push into the solid stops a minor grid unit short of its far side, snapping or
  * not, so it never thins away, unless the face is a region of its side (`through`), which may be pushed right through;
- * a landing short of half a step, a drag shorter than a click's slop, or a normal seen end-on makes none.
+ * a landing short of half a step, a drag shorter than a click's slop, or a normal seen end-on makes none. A distance
+ * `inferred` from a point the pointer is near is taken as it is, ahead of the sides and the grid.
  */
 export const extrudeIntent = ({
   id,
@@ -134,6 +137,7 @@ export const extrudeIntent = ({
   through = false,
   boxes,
   side,
+  inferred,
 }: ExtrudeDrag): LayoutIntent | undefined => {
   if (Math.abs(dragPixels) < EXTRUDE_SLOP) {
     return undefined;
@@ -175,11 +179,14 @@ export const extrudeIntent = ({
       : undefined;
   // A side past the reach is not one the face goes to.
   const flush = stop && Math.abs(free + stop.delta * sign) <= reach ? stop : undefined;
-  const held = flush
-    ? free + flush.delta * sign
-    : landing
-      ? snapTo(free, step)
-      : magnetTo(free, step, DETENT_PX / pixels);
+  const held =
+    inferred !== undefined
+      ? inferred
+      : flush
+        ? free + flush.delta * sign
+        : landing
+          ? snapTo(free, step)
+          : magnetTo(free, step, DETENT_PX / pixels);
   const deepest = thickness === undefined ? -Infinity : through ? -thickness : Math.min(0, SNAP.move - thickness);
   const distance = round(Math.max(deepest, held));
   return distance === 0 ? undefined : { kind: 'extrude', id, target, face, distance };

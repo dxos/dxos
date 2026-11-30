@@ -241,6 +241,12 @@ feat F-4: Solids
     place of the faces and their edges, and moves, extrudes, joins and is cut as a body is. Ungroup (⇧⌘G) on it
     puts the faces back, where it moved them, and selects them. Any other selection is grouped as before. A shell
     whose faces stop closing draws them as they are and reports why ([D-85], [org.dxos.scene#D-138]).
+  req F-4.11: A drag held to one direction — a gizmo arrow, an extrude or a face pulled, or a body moved with X, Y or
+    Z held — takes its length from a point the pointer is within 8 px of: a corner or edge middle of another body, or
+    an end or middle of a drawn edge, projected onto that direction. It holds only while the pointer is that near,
+    ahead of flush sides and the grid; Alt, or snapping off, frees it. The point is marked in the snap colour with a
+    dashed guide from it to the dragged part's matching point, both gone on release, on moving away or on Escape. A
+    body dragged free is held on any of those points as it is on the corners of the body under it ([D-86], [D-87]).
 ```
 
 ```mdl
@@ -1034,6 +1040,23 @@ decision D-85: Making a solid of drawn faces is Group's work where the selection
   why: Rich asked for it to be like the 2D group action, so it takes Group's keys, slot and single undo step rather than a shortcut and button of its own; plain G already toggles snapping. Orienting by shared sides and then by volume is what lets faces drawn in any order, each turned whichever way its edges happened to run, close one way round.
   rejected:
     - A Make solid button and a G shortcut of its own, the first proposal.
+
+decision D-86: Point inference holds a drag only while the pointer is near the point.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.11]
+  why: A drag that stays on a point after the pointer leaves it lands somewhere the pointer no longer shows.
+  rejected:
+    - A sticky hold, kept until the pointer is pulled clearly away.
+
+decision D-87: The points are each other item's box corners and box edge middles, and each drawn edge's two ends and its middle; a face offers none, since its edges offer its corners. The length is the point's offset from where the drag started, along the direction: for a pull the point pressed, for a body moved with an axis held the point grabbed, and for a gizmo arrow the gizmo's own middle, which is the only point of the item the gizmo knows. It runs only with snapping on, as the grid and flush sides do, and the dragged item and an extrude's preview offer no points.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.11]
+  why: Box corners are what a body's corner snap already used, so a body's inferred points and its free snap points are one set. A gizmo drag has no pressed point on the body, so its middle is what lands on the point's coordinate.
+  rejected:
+    - Inferring from the mesh's own vertices, which a curved or imported mesh has thousands of.
 ```
 
 ---

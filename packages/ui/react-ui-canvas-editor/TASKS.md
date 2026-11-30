@@ -120,6 +120,8 @@ by click, each segment an `edge` element: on the ground, on a body's face, and o
       which moves, extrudes and joins as a cube does; Ungroup (⇧⌘G) puts the surfaces back.
 - [ ] **Ungroup a turned or resized shell** — Ungroup is offered only for one that was moved, since its edges are each
       turned about their own middle.
+- [x] **Infer a move or a pull from a point** — a drag held to one direction (gizmo arrow, pull, X/Y/Z held) takes
+      its length from a corner or edge point the pointer is near, with a dashed guide, only while it is near.
 - [ ] **Land a point on a drawn surface** — a click over one goes through to the ground behind it.
 - [ ] **Infer from a point** — a line is held to an axis from its last point, not to one through another point.
 - [ ] **Sweep exactly** — the marquee takes an edge or a surface by its bounding box, so a diagonal is swept by a box that

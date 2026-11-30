@@ -219,8 +219,40 @@ const LINES: Scene.SceneDocument = {
   models: [],
 };
 
+/** A unit cube on the ground beside one three units tall: corners a pull or a move can take its length from. */
+const TOWER: Scene.SceneDocument = {
+  scenes: [
+    {
+      id: 'tower',
+      dim: '3d',
+      layout: 'tower',
+      camera: { target: { x: 1.5, y: 1, z: 0 }, yaw: 30, pitch: 25, distance: 10, fov: 0.8, projection: 'perspective' },
+    },
+  ],
+  layouts: [
+    {
+      id: 'tower',
+      dim: '3d',
+      elements: {
+        a: { id: 'a', kind: 'cube', center: { x: 0, y: 0.5, z: 0 } },
+        t: { id: 't', kind: 'cube', center: { x: 3, y: 1.5, z: 0 }, scale: { x: 1, y: 3, z: 1 } },
+      },
+    },
+  ],
+  models: [],
+};
+
 type StoryProps = {
-  exemplar: (typeof EXEMPLARS_3D)[number] | 'ship' | 'overlap' | 'kit' | 'flush' | 'chamfer' | 'block' | 'lines';
+  exemplar:
+    | (typeof EXEMPLARS_3D)[number]
+    | 'ship'
+    | 'overlap'
+    | 'kit'
+    | 'flush'
+    | 'chamfer'
+    | 'block'
+    | 'lines'
+    | 'tower';
   /** Milliseconds before an intent reaches the document, as a host that stores it (ECHO) takes. */
   commitDelay?: number;
   /** The tool picked when the story opens. */
@@ -276,7 +308,9 @@ export const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', gr
                   ? BLOCK
                   : exemplar === 'lines'
                     ? LINES
-                    : DSL.readScenes(EXEMPLARS[exemplar]).document,
+                    : exemplar === 'tower'
+                      ? TOWER
+                      : DSL.readScenes(EXEMPLARS[exemplar]).document,
     [exemplar],
   );
   // The document with what undo and redo step back and forward to, as the full editor's history does.

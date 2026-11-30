@@ -18,6 +18,7 @@ import {
   Constants,
   CreateBox,
   CreateCylinder,
+  CreateDashedLines,
   CreateGreasedLine,
   CreateGround,
   CreateIcoSphere,
@@ -58,6 +59,7 @@ import { DETENT_PX, snapTo } from '../utils/index.ts';
 import { orthoHalfHeight, planePoint, project, toOrbit } from './camera.ts';
 import { type Box, type FaceRef, snapSides } from './faces.ts';
 import { AXIS_COLORS, GRID_MAJOR_EVERY, GRID_MINOR, groundAxes, groundGrid } from './grid.ts';
+import { boxPoints, inferAlong, segmentPoints } from './infer.ts';
 import { meshData } from './io/index.ts';
 import {
   LATTICE_OPACITY,
@@ -365,6 +367,8 @@ export class SceneRenderer3D {
     group: { mesh: AbstractMesh; position: Vector3; turn: Quaternion; scaling: Vector3 }[];
     /** The scale handle being pulled and how far it has gone along its axis, in world units. */
     pull?: { handle: ScaleHandle; distance: number };
+    /** The points of the items not moving that a drag along one axis is inferred from. */
+    points: Model.Vec3[];
   };
   readonly #observed = new WeakSet<object>();
   /**
@@ -430,6 +434,8 @@ export class SceneRenderer3D {
   #snapPoint?: { point: Model.Vec3; mesh: Mesh };
   /** The world axis a drag is held to, drawn through where it was grabbed in that axis's colour. */
   #axisGuide?: { origin: Model.Vec3; axis: 'x' | 'y' | 'z'; mesh: LinesMesh };
+  /** The point a drag held to one direction is inferred from, and the dashed guide from it to what it lands. */
+  #inference?: { point: Model.Vec3; to: Model.Vec3; mesh: LinesMesh };
   /** A Neu theme's tones: the 2D Neu themes', so the two dimensions share a ground in each mode. */
   readonly #palette?: NeuPalette;
   /** A Neu theme's ground plane and the shadows the items cast on it. */
@@ -986,6 +992,10 @@ export class SceneRenderer3D {
           if (attached) {
             attached.computeWorldMatrix(true);
             const position = attached.position.clone();
+            const moving = [
+              ...this.#group,
+              ...[...this.#items].flatMap(([key, { surface }]) => (surface === attached ? [key] : [])),
+            ];
             this.#drag = {
               position,
               rotation: (attached.rotationQuaternion?.toEulerAngles() ?? attached.rotation).clone(),
@@ -995,10 +1005,8 @@ export class SceneRenderer3D {
               last: position.clone(),
               corner: attached.getBoundingInfo().boundingBox.minimumWorld.subtract(position),
               extent: attached.getBoundingInfo().boundingBox.maximumWorld.subtract(position),
-              others: this.itemBounds([
-                ...this.#group,
-                ...[...this.#items].flatMap(([key, { surface }]) => (surface === attached ? [key] : [])),
-              ]),
+              others: this.itemBounds(moving),
+              points: gizmo === gizmos.gizmos.positionGizmo ? this.inferencePoints(moving) : [],
               group: this.#group.flatMap((other) => {
                 const mesh = this.#items.get(other)?.surface;
                 return mesh
@@ -1033,6 +1041,7 @@ export class SceneRenderer3D {
             gizmo === gizmos.gizmos.positionGizmo ? this.#moveTo(attached, true) : this.#land(attached);
             this.#follow(attached);
             this.snapFaces([]);
+            this.showInference(undefined);
             for (const other of this.#group) {
               const mesh = this.#items.get(other)?.surface;
               mesh && (group[other] = worldTransform(mesh));
@@ -1354,6 +1363,75 @@ export class SceneRenderer3D {
     return guide && { origin: { ...guide.origin }, axis: guide.axis, color: AXIS_COLORS[guide.axis] };
   }
 
+  /**
+   * The points a drag held to one direction may be inferred from: the corners of every item drawn but those in
+   * `exclude` and the middles of its box's edges, and the ends and middle of each drawn edge. A face offers none of
+   * its own, since its corners are its edges' ends.
+   */
+  inferencePoints(exclude: readonly string[] = []): Model.Vec3[] {
+    return [...this.#items].flatMap(([key, { surface, sketch }]) => {
+      if (related(key, exclude) || !surface.isEnabled()) {
+        return [];
+      }
+      if (sketch) {
+        // An edge's item is one degenerate triangle over its two ends.
+        const positions = 'line' in sketch ? this.worldMesh(key)?.positions : undefined;
+        return positions && positions.length >= 6
+          ? segmentPoints(
+              { x: positions[0], y: positions[1], z: positions[2] },
+              { x: positions[3], y: positions[4], z: positions[5] },
+            )
+          : [];
+      }
+      const box = this.bounds(key);
+      return box ? boxPoints(box) : [];
+    });
+  }
+
+  /**
+   * Marks the point a drag held to one direction is inferred from, in the snap colour, with a dashed guide from it to
+   * `to`, the point of what is dragged that it lands; none clears both.
+   */
+  showInference(inference: { point: Model.Vec3; to: Model.Vec3 } | undefined): void {
+    const shown = this.#inference;
+    // With none shown the snap point is another guide's, which clearing nothing must leave.
+    if (inference ? shown && sameVec(shown.point, inference.point) && sameVec(shown.to, inference.to) : !shown) {
+      return;
+    }
+    shown?.mesh.dispose();
+    this.#inference = undefined;
+    this.snapPoint(inference?.point);
+    if (inference) {
+      const { point, to } = inference;
+      const mesh = CreateDashedLines(
+        'inference-guide',
+        { points: [new Vector3(point.x, point.y, point.z), new Vector3(to.x, to.y, to.z)], dashNb: 24 },
+        this.#scene,
+      );
+      mesh.color = Color3.FromHexString(this.#snapColor);
+      mesh.isPickable = false;
+      mesh.renderingGroupId = OVERLAY_GROUP;
+      this.#inference = { point: { ...point }, to: { ...to }, mesh };
+    }
+    this.#redrawWhenReady();
+  }
+
+  /** The point a drag is inferred from and where its guide ends, if one is shown. */
+  get inferred(): { point: Model.Vec3; to: Model.Vec3 } | undefined {
+    const shown = this.#inference;
+    return shown && { point: { ...shown.point }, to: { ...shown.to } };
+  }
+
+  /** Where a world point is on the canvas, in CSS pixels from its top left, as `pick` takes one. */
+  #toScreen(point: Model.Vec3): { x: number; y: number } | undefined {
+    const scaling = this.#engine.getHardwareScalingLevel();
+    const viewport = {
+      width: this.#engine.getRenderWidth() * scaling,
+      height: this.#engine.getRenderHeight() * scaling,
+    };
+    return this.#view ? project(this.#view, viewport, point) : undefined;
+  }
+
   /** The faces shown as flush with a move, in the colour they are drawn in. */
   get snapped(): (FaceRef & { color: string })[] {
     return this.#snapFaces.map(({ face }) => ({ ...face, color: this.#snapColor }));
@@ -1461,6 +1539,8 @@ export class SceneRenderer3D {
     this.#snapPoint = undefined;
     this.#axisGuide?.mesh.dispose();
     this.#axisGuide = undefined;
+    this.#inference?.mesh.dispose();
+    this.#inference = undefined;
     this.#guideLine?.mesh.dispose();
     this.#guideLine = undefined;
     this.#scores.forEach(({ line }) => line.dispose());
@@ -1515,8 +1595,25 @@ export class SceneRenderer3D {
     const step = this.gizmoSnap.move;
     const target = drag.free.clone();
     const flush: FaceRef[] = [];
+    // An arrow drags along one axis alone, which a point the pointer is near infers ahead of the grid and the sides.
+    const moved = (['x', 'y', 'z'] as const).filter((axis) => Math.abs(drag.free[axis] - drag.position[axis]) > 1e-6);
+    const [along] = moved;
+    const inferred =
+      this.#snap && moved.length === 1 && along
+        ? inferAlong({
+            points: drag.points,
+            screen: { x: this.#scene.pointerX, y: this.#scene.pointerY },
+            toScreen: (point) => this.#toScreen(point),
+            origin: vec3(drag.position),
+            direction: { x: along === 'x' ? 1 : 0, y: along === 'y' ? 1 : 0, z: along === 'z' ? 1 : 0 },
+            radius: DETENT_PX,
+          })
+        : undefined;
+    if (inferred && along) {
+      target[along] = drag.position[along] + inferred.along;
+    }
     for (const axis of ['x', 'y', 'z'] as const) {
-      if (this.#snap && Math.abs(drag.free[axis] - drag.position[axis]) > 1e-6) {
+      if (this.#snap && !(inferred && axis === along) && Math.abs(drag.free[axis] - drag.position[axis]) > 1e-6) {
         const direction = new Vector3(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
         const pixels = this.#pixelsPerUnit(mesh.getAbsolutePosition(), direction);
         const { delta, face } = snapSides({
@@ -1536,6 +1633,7 @@ export class SceneRenderer3D {
     mesh.computeWorldMatrix(true);
     drag.last = target;
     this.snapFaces(flush);
+    this.showInference(inferred && { point: inferred.point, to: vec3(target) });
   }
 
   /**

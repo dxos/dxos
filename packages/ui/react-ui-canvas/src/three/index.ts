@@ -6,6 +6,7 @@ export * from './camera.ts';
 export * from './colors.ts';
 export * from './faces.ts';
 export * from './grid.ts';
+export * from './infer.ts';
 export * from './io/index.ts';
 export * from './labels.tsx';
 export * from './manifold.ts';

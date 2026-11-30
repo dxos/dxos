@@ -38,6 +38,7 @@ import {
   facePlace,
   facePoints,
   flushWith,
+  inferAlong,
   meshParts,
   onScene,
   planeAxes,
@@ -981,6 +982,30 @@ export const Scene3DEditor = ({
   // What a swept base, its height and an extrusion snap to: the minor grid, unless snapping is off or Alt held.
   const step = snap && !alt ? SNAP.move : 0;
   /**
+   * The point of another body or a drawn edge the pointer at `end` is near, which a face drag takes its length from:
+   * how far along the face's normal it is from the point pressed. None while snapping is off or Alt is held.
+   */
+  const extrusionInference = useCallback(
+    (end: { x: number; y: number }) => {
+      const start = extruding.current;
+      if (!start || step <= 0 || !renderer) {
+        return undefined;
+      }
+      const itemKey = (id: string) => keys.get(id)?.key ?? (prefix ? `${prefix}/${id}` : id);
+      // The body pulled and the preview drawn in its place move with the face, so neither is inferred from.
+      const points = renderer.inferencePoints([itemKey(start.element), itemKey(freeId(layout, 'extrude'))]);
+      return inferAlong({
+        points,
+        screen: end,
+        toScreen: (point) => project(view, size, point),
+        origin: start.point,
+        direction: faceNormal(start.normal),
+        radius: DETENT_PX,
+      });
+    },
+    [step, renderer, keys, prefix, layout, view, size],
+  );
+  /**
    * The extrusion the face drag would make with the pointer at `end`, or on its release there when `landing`; undefined
    * for one too short to extrude.
    */
@@ -1018,6 +1043,7 @@ export const Scene3DEditor = ({
         through: start.profile !== undefined,
         boxes: start.boxes,
         side: start.side,
+        inferred: extrusionInference(end)?.along,
       });
       // The distance was measured in the world; the layout may be a composite's parts drawn at another scale.
       return intent?.kind === 'extrude'
@@ -1030,13 +1056,30 @@ export const Scene3DEditor = ({
           }
         : undefined;
     },
-    [view, size, layout, transform, step],
+    [view, size, layout, transform, step, extrusionInference],
   );
-  /** Shows which other bodies' sides an extrusion's face has come to lie on. */
+  /**
+   * Shows which other bodies' sides an extrusion's face has come to lie on, or the point it was inferred from, with
+   * the pointer at `end`.
+   */
   const showFlush = useCallback(
-    (intent: LayoutIntent | undefined) => {
+    (intent: LayoutIntent | undefined, end: { x: number; y: number }) => {
       const start = extruding.current;
-      if (!start || start.side === undefined || intent?.kind !== 'extrude') {
+      const inferred = intent?.kind === 'extrude' ? extrusionInference(end) : undefined;
+      const normal = start && faceNormal(start.normal);
+      renderer?.showInference(
+        start && normal && inferred
+          ? {
+              point: inferred.point,
+              to: {
+                x: start.point.x + normal.x * inferred.along,
+                y: start.point.y + normal.y * inferred.along,
+                z: start.point.z + normal.z * inferred.along,
+              },
+            }
+          : undefined,
+      );
+      if (!start || start.side === undefined || intent?.kind !== 'extrude' || inferred) {
         renderer?.snapFaces([]);
         return;
       }
@@ -1048,7 +1091,7 @@ export const Scene3DEditor = ({
       const at = start.side + intent.face[axis] * intent.distance * transform.scale;
       renderer?.snapFaces(step > 0 ? flushWith([at], start.boxes, axis) : []);
     },
-    [renderer, transform, step],
+    [renderer, transform, step, extrusionInference],
   );
   const onExtrudeEnd = useCallback(
     (end: { x: number; y: number }) => {
@@ -1056,6 +1099,7 @@ export const Scene3DEditor = ({
       extruding.current = undefined;
       setPulling(undefined);
       renderer?.snapFaces([]);
+      renderer?.showInference(undefined);
       setExtrusion(intent);
       if (intent?.kind !== 'extrude') {
         return false;
@@ -1392,20 +1436,38 @@ export const Scene3DEditor = ({
       over && overBox
         ? nearestOnScreen(facePoints(overBox, over.normal), screen, (at) => project(view, size, at), DETENT_PX)
         : undefined;
-    const delta = planeMove({
-      delta: { x: point.x - current.grab.x, y: point.y - current.grab.y, z: point.z - current.grab.z },
-      box: current.box,
-      grab: current.grab,
-      axes: axis ? [axis] : planeAxes(current.plane),
-      step,
-      detent: { x: along({ x: 1, y: 0, z: 0 }), y: along({ x: 0, y: 1, z: 0 }), z: along({ x: 0, y: 0, z: 1 }) },
-      point: near,
-      face:
-        overBox && over && overAxis
-          ? { axis: overAxis, at: over.normal[overAxis] > 0 ? overBox.max[overAxis] : overBox.min[overAxis] }
-          : undefined,
-      landing,
-    });
+    // Any other body's corner or edge's middle, or a drawn edge's end or middle, the pointer is near: along a held axis
+    // the move takes its length from it, ahead of the sides and the grid; free, the grab point is held on it.
+    const points = step > 0 ? (renderer?.inferencePoints(current.keys) ?? []) : [];
+    const inferred =
+      points.length > 0
+        ? inferAlong({
+            points,
+            screen,
+            toScreen: (at) => project(view, size, at),
+            origin: current.grab,
+            direction: unit ?? { x: 0, y: 0, z: 0 },
+            radius: DETENT_PX,
+          })
+        : undefined;
+    const held = unit && inferred ? inferred : undefined;
+    const delta =
+      held && unit
+        ? { x: unit.x * held.along, y: unit.y * held.along, z: unit.z * held.along }
+        : planeMove({
+            delta: { x: point.x - current.grab.x, y: point.y - current.grab.y, z: point.z - current.grab.z },
+            box: current.box,
+            grab: current.grab,
+            axes: axis ? [axis] : planeAxes(current.plane),
+            step,
+            detent: { x: along({ x: 1, y: 0, z: 0 }), y: along({ x: 0, y: 1, z: 0 }), z: along({ x: 0, y: 0, z: 1 }) },
+            point: near ?? (unit ? undefined : inferred?.point),
+            face:
+              overBox && over && overAxis
+                ? { axis: overAxis, at: over.normal[overAxis] > 0 ? overBox.max[overAxis] : overBox.min[overAxis] }
+                : undefined,
+            landing,
+          });
     // The move was measured in the world; the layout may be a composite's parts drawn at another scale.
     const toLayout = (value: number) => Math.round((value / transform.scale) * 1000) / 1000 + 0;
     const offset = { x: toLayout(delta.x), y: toLayout(delta.y), z: toLayout(delta.z) };
@@ -1415,14 +1477,21 @@ export const Scene3DEditor = ({
       still: offset.x === 0 && offset.y === 0 && offset.z === 0,
       // What the pointer is over is shown, so what the body is held to reads before the release.
       show: () => {
-        renderer?.snapFaces(over ? [over] : []);
-        renderer?.snapPoint(near);
+        renderer?.showInference(
+          held && {
+            point: held.point,
+            to: { x: current.grab.x + delta.x, y: current.grab.y + delta.y, z: current.grab.z + delta.z },
+          },
+        );
+        renderer?.snapFaces(over && !held ? [over] : []);
+        held || renderer?.snapPoint(near ?? (unit ? undefined : inferred?.point));
         renderer?.showAxisGuide(axis ? { origin: current.grab, axis } : undefined);
       },
     };
   };
   const endMoveGuides = () => {
     renderer?.snapFaces([]);
+    renderer?.showInference(undefined);
     renderer?.snapPoint(undefined);
     renderer?.showAxisGuide(undefined);
   };
@@ -1656,7 +1725,7 @@ export const Scene3DEditor = ({
         if (extruding.current) {
           const intent = extrusionAt(local(event));
           setExtrusion(intent);
-          showFlush(intent);
+          showFlush(intent, local(event));
           return;
         }
         const body = moving.current;
@@ -1864,6 +1933,7 @@ export const Scene3DEditor = ({
           setPulling(undefined);
           setExtrusion(undefined);
           renderer?.snapFaces([]);
+          renderer?.showInference(undefined);
         } else if (event.key === 'Escape' && parts) {
           onPartsChange?.(undefined);
         } else if (event.key === 'Escape' && selection.length > 0) {
