@@ -95,14 +95,19 @@ export const ringAngles = (fixed: readonly (number | undefined)[]): number[] => 
   return angles;
 };
 
-/** Half the angle a slot owns: up to the midpoint with its nearer neighbour, so uneven rings highlight without overlap. */
-export const slotHalfWidth = (angles: readonly number[], index: number): number => {
-  if (angles.length < 2) {
-    return 180;
-  }
+/**
+ * The span a slot owns, as `[start, end]` clockwise (end ≥ start, at most 360 apart): from the midpoint with the slot
+ * before it round the ring to the midpoint with the one after, the same wedge `nearestSlot` gives it.
+ */
+export const slotSpan = (angles: readonly number[], index: number): [number, number] => {
   const angle = angles[index] ?? 0;
-  const nearest = Math.min(...angles.filter((_, other) => other !== index).map((other) => angleBetween(angle, other)));
-  return nearest / 2;
+  const gaps = angles.filter((_, other) => other !== index).map((other) => normalizeAngle(other - angle));
+  if (gaps.length === 0) {
+    return [angle - 180, angle + 180];
+  }
+  const next = Math.min(...gaps.map((gap) => gap || 360));
+  const previous = 360 - Math.max(...gaps);
+  return [angle - previous / 2, angle + next / 2];
 };
 
 /** The radius of ring `ring`: 0 is the inner ring, each arc one `ringGap` further out. */
@@ -232,13 +237,13 @@ export const stepSlot = (
 };
 
 /** An SVG path for the annular wedge centred on `angle`, `halfWidth` degrees either side, between two radii. */
-export const wedgePath = (angle: number, halfWidth: number, inner: number, outer: number): string => {
+export const wedgePath = (start: number, end: number, inner: number, outer: number): string => {
   const origin = { x: 0, y: 0 };
   const format = (value: number) => value.toFixed(2);
   // An arc whose ends coincide draws nothing, so a whole ring is two half circles each way, wound opposite to leave the hole.
-  if (halfWidth >= 180) {
+  if (end - start >= 360) {
     const circle = (radius: number, sweep: 0 | 1) => {
-      const [top, bottom] = [pointAt(origin, angle, radius), pointAt(origin, angle + 180, radius)];
+      const [top, bottom] = [pointAt(origin, start, radius), pointAt(origin, start + 180, radius)];
       return [
         `M ${format(top.x)} ${format(top.y)}`,
         `A ${radius} ${radius} 0 1 ${sweep} ${format(bottom.x)} ${format(bottom.y)}`,
@@ -248,8 +253,7 @@ export const wedgePath = (angle: number, halfWidth: number, inner: number, outer
     };
     return `${circle(outer, 1)} ${circle(inner, 0)}`;
   }
-  const [start, end] = [angle - halfWidth, angle + halfWidth];
-  const large = halfWidth * 2 > 180 ? 1 : 0;
+  const large = end - start > 180 ? 1 : 0;
   const [outerStart, outerEnd] = [pointAt(origin, start, outer), pointAt(origin, end, outer)];
   const [innerEnd, innerStart] = [pointAt(origin, end, inner), pointAt(origin, start, inner)];
   return [

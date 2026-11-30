@@ -20,7 +20,7 @@ import {
   ringAngles,
   ringRadius,
   slotAngles,
-  slotHalfWidth,
+  slotSpan,
   stepSlot,
   wedgePath,
   withinArc,
@@ -70,10 +70,13 @@ describe('RadialMenu geometry', () => {
     expect(ringAngles([undefined, 90, 180])).toEqual([315, 90, 180]);
   });
 
-  test('slotHalfWidth reaches the midpoint with the nearer neighbour', ({ expect }) => {
-    expect(slotHalfWidth([0], 0)).toBe(180);
-    expect(slotHalfWidth([0, 90, 180, 270], 1)).toBe(45);
-    expect(slotHalfWidth([0, 40, 180], 0)).toBe(20);
+  test('slotSpan runs between the midpoints with the neighbours either side, as nearestSlot selects', ({ expect }) => {
+    expect(slotSpan([0], 0)).toEqual([-180, 180]);
+    expect(slotSpan([0, 90, 180, 270], 1)).toEqual([45, 135]);
+    // Uneven: slot 0 owns 270° round to 20°, so a pointer at 315° both selects and lights it.
+    expect(slotSpan([0, 40, 180], 0)).toEqual([-90, 20]);
+    expect(nearestSlot(315, [0, 40, 180])).toBe(0);
+    expect(slotSpan([0, 40, 180], 2)).toEqual([110, 270]);
   });
 
   test('arcAngles: items centred on the parent direction, clockwise, wrapping through 0', ({ expect }) => {
@@ -201,12 +204,12 @@ describe('RadialMenu geometry', () => {
   });
 
   test("wedgePath: a lone item's wedge is the whole annulus, drawn as half circles", ({ expect }) => {
-    const path = wedgePath(0, 180, 10, 20);
+    const path = wedgePath(0, 360, 10, 20);
     expect(path.match(/A /g)).toHaveLength(4);
     expect(path).toMatch(
       /^M 0\.00 -20\.00 A 20 20 0 1 1 -?0\.00 20\.00 A 20 20 0 1 1 0\.00 -20\.00 Z M 0\.00 -10\.00 A 10 10 0 1 0 /,
     );
-    expect(wedgePath(0, 45, 10, 20).match(/A /g)).toHaveLength(2);
+    expect(wedgePath(-45, 45, 10, 20).match(/A /g)).toHaveLength(2);
   });
 
   test('clampCentre keeps the ring inside the viewport', ({ expect }) => {

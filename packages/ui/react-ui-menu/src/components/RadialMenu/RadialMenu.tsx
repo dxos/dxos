@@ -43,7 +43,7 @@ import {
   pointAt,
   ringAngles,
   ringRadius,
-  slotHalfWidth,
+  slotSpan,
   stepSlot,
   wedgePath,
 } from './geometry.ts';
@@ -731,7 +731,7 @@ const RadialMenuWedges = ({
   const litAt = hovered && hovered.ring > 0 ? pointAt({ x: 0, y: 0 }, hovered.angle, hovered.radius) : undefined;
   const litWedge =
     hovered && hoveredRing && hovered.ring === 0
-      ? wedgePath(hovered.angle, slotHalfWidth(hoveredRing.angles, hovered.index), inner, outer)
+      ? wedgePath(...slotSpan(hoveredRing.angles, hovered.index), inner, outer)
       : undefined;
   return (
     <svg
