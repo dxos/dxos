@@ -1,20 +1,28 @@
 # react-ui-canvas-editor — Tasks
 
-_Resume: extrude a surface into a solid (Phase 3), then decide the open questions under "Decisions needed". Uncommitted: none. Last: free lines with the Line tool, and a surface from a line that closes, PR [dxos/dxos#14712](https://github.com/dxos/dxos/pull/14712)._
+_Resume: extrude a drawn surface into a solid (Phase 3), then decide the open questions under "Decisions needed". Uncommitted: none. Last: drawn lines follow SketchUp's model (an edge per segment, surfaces from closed loops), PR [dxos/dxos#14712](https://github.com/dxos/dxos/pull/14712)._
 
 Editing a 3D solid by its parts, as SketchUp does: points, edges and surfaces that can be selected, moved, removed, added and
-restored, and lines drawn to make new ones. The spec is `packages/ui/react-ui-canvas/SPEC-3D.mdl` (F-2.8, F-2.9, F-4.7, F-4.8
-and decisions D-36 to D-56). A solid is an operation tree; its points, edges and faces are read from the triangles it builds
-and named by where they are, so nothing about a part is stored.
+restored, and lines drawn to make new ones. The spec is `packages/ui/react-ui-canvas/SPEC-3D.mdl` (F-2.8, F-2.9, F-4.7 to
+F-4.9 and decisions D-36 to D-77). A solid is an operation tree; its points, edges and faces are read from the triangles it
+builds and named by where they are, so nothing about a part is stored.
+
+**The editor tends towards SketchUp's model** (Rich, 2026-11-29). Drawn lines already follow it: each segment is an `edge`
+element, a closed loop of edges is a `face` element that names them, and corners are places, not elements. Solids stay
+recipes (operation trees) for now; when a choice is open, propose what SketchUp does first and say where this model differs.
 
 ## Decisions needed
 
 1. **Restore a surface**: a dashed outline on each erased face that is clicked and filled with F (recommended), fill from a
    rim edge, redraw an edge with Line, or undo only.
 2. ~~Remove an edge or a point~~ — decided: erase the faces that meet at it.
-3. ~~Add a surface~~ — decided: drawing a connected triangle creates one; it is a `wire` element that is closed and flat.
+3. ~~Add a surface~~ — decided: drawing a connected triangle creates one; it is a `face` element over the edges round it.
 4. **Lines on a face**: whether a line may end inside a face, and whether a closed loop on a face cuts a hole. Lines off a
-   face are decided: Line draws them on the work plane.
+   face are decided: Line draws edges on the work plane, as SketchUp does.
+5. **Edges that share a corner**: SketchUp moves the neighbours of a moved edge with it. Here an edge that is not selected
+   stays, and a face with a side moved away stops being drawn. Doing it needs corners that edges share.
+6. **A solid's own edges and faces**: whether a solid is ever stored as edges and faces too, so one model serves both, or
+   stays a recipe with drawn lines beside it.
 
 ## Phase 1: Select parts
 
@@ -71,15 +79,23 @@ Undo is the only way to put an erased face back today.
 ### Tasks
 
 - [ ] **Restore an erased face** — waits on decision 1; stored as a `restore` intent that takes the `erase` out of the chain.
-- [x] **Add a surface** — a free line that closes on its first point, flat, is drawn filled, both sides of it.
-- [ ] **Extrude a surface into a solid** — Extrude finds no face on a wire, and a solid intent over one is refused.
-- [ ] **Outline a surface that is not selected** — its bar is the surface's own colour, so its edge barely shows.
+- [x] **Add a surface** — a loop of edges that closes on the work plane is filled with a `face`: a flat sheet, unlit, a
+      little see-through, its two sides in two tones.
+- [x] **Cut a surface in two** — a line drawn across it replaces it with the two smallest loops.
+- [x] **Share a side between two surfaces** — a rectangle drawn against another uses the edge that is there.
+- [x] **Delete a surface and keep its edges** — it stays deleted when lines are drawn elsewhere; drawing along one of its
+      sides makes it again.
+- [x] **Move a surface** — the Move gizmo carries its edges.
+- [ ] **Extrude a surface into a solid** — Extrude finds no face on a drawn surface, and a solid intent over one is refused.
+- [ ] **Turn and resize a surface** — Rotate and Scale stand on an edge, not on a face.
+- [ ] **A surface with a hole** — a loop drawn inside a surface makes a second surface over the first, not a hole in it.
+- [ ] **Surfaces off the work plane** — loops are found among the edges on the plane the line is drawn on.
 - [ ] **Write the opening to STL** — export still writes the closed solid.
 
 ## Phase 4: Add lines
 
 The Line tool scores a face between two points of its boundary, which splits the face in two. Off a face's boundary it
-draws a free line click by click, a `wire` element, on the work plane.
+draws click by click on the work plane, each segment an `edge` element.
 
 ### Tasks
 
@@ -89,15 +105,18 @@ draws a free line click by click, a `wire` element, on the work plane.
 - [ ] **Make a line an edge and its ends points** — parts do not see scores, so they cannot be selected or moved.
 - [ ] **Carry lines to the solid an edit writes** — Extrude, Move and Erase leave the target's scores behind.
 - [ ] **End a line inside a face**, and close a loop to cut a hole — waits on decision 4.
-- [x] **Draw a line off a face** — on the work plane, snapped to the grid, to points already drawn and to bodies' corners;
-      Escape or a double-click ends it, and each click is one undo step.
-- [x] **Go on with a line from its end, and close it on its other end** — three lines drawn one after another make a
-      triangle.
-- [x] **Select, move, turn, resize and delete a free line** — a click within a few pixels of it picks it.
-- [ ] **Open a free line to move its points** — a double-click on one opens nothing.
-- [ ] **Draw a line off the work plane** — a point lands on the plane unless it snaps to a point or a corner above it.
-- [ ] **Join two lines, and a line that meets another in its middle** — the click puts a point there and they stay apart.
-- [ ] **Stand a free line's gizmo on the line** — it stands at the layout's origin until the line is moved, as a solid's does.
+- [x] **Draw a line off a face** — on the work plane, snapped to the grid, to the ends and middles of edges, onto an edge
+      and to bodies' corners; Escape, a double-click or a closed loop ends it, and each click is one undo step.
+- [x] **One edge per segment** — each is selected, moved, turned, resized and deleted by itself; a click within 6 pixels
+      of it picks it before the surface behind it.
+- [x] **Join lines where they meet** — a line that ends on an edge or crosses one cuts both there, and a part that lies
+      along an edge is not written twice.
+- [x] **Delete an edge with the surfaces on it** — the other edges stay.
+- [ ] **Move a corner** — a double-click on an edge opens nothing, and an edge's neighbours do not follow it (decision 5).
+- [ ] **Draw a line off the work plane** — a point lands on the plane unless it snaps to an end or a corner above it.
+- [ ] **Sweep exactly** — the marquee takes an edge or a surface by its bounding box, so a diagonal is swept by a box that
+      only covers its corner's rectangle.
+- [ ] **Infer along an axis or from a point**, as SketchUp does — a point snaps to the grid, to ends and to edges only.
 
 ## Across phases
 
@@ -112,7 +131,7 @@ draws a free line click by click, a `wire` element, on the work plane.
 
 ### References
 
-- Spec: `packages/ui/react-ui-canvas/SPEC-3D.mdl`; intents: `packages/common/scene/SPEC.mdl` (D-130, D-131).
-- Stories: `ui/react-ui-canvas-editor/components/Scene3DEditor` › Marquee, Parts, MoveParts, EraseFace, Chamfer.
-- Code: `src/components/Scene3DEditor/` (`parts.ts`, `reshape.ts`, `erase.ts`, `face.ts`) and
-  `packages/ui/react-ui-canvas/src/three/` (`solid.ts`, `parts.ts`, `erase.ts`, `pierce.ts`).
+- Spec: `packages/ui/react-ui-canvas/SPEC-3D.mdl`; intents: `packages/common/scene/SPEC.mdl` (D-130 to D-136).
+- Stories: `ui/react-ui-canvas-editor/components/Scene3DEditor` › Marquee, Parts, MoveParts, EraseFace, Chamfer, Lines.
+- Code: `src/components/Scene3DEditor/` (`parts.ts`, `reshape.ts`, `erase.ts`, `face.ts`, `chain.ts`) and
+  `packages/ui/react-ui-canvas/src/three/` (`solid.ts`, `parts.ts`, `erase.ts`, `pierce.ts`, `loops.ts`, `sketch.ts`).

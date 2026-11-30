@@ -4,148 +4,215 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { type Wire } from '@dxos/react-ui-canvas/3d';
-import { type Scene, applyIntent } from '@dxos/scene';
+import { type Segment, type Sketch, edgeElement, sketchOf } from '@dxos/react-ui-canvas/3d';
+import { type LayoutIntent, type Scene, applyIntent } from '@dxos/scene';
 
-import { type Chain, chainClick, chainPoints, chainStart, lineNear } from './chain.ts';
+import { type Chain, chainClick, chainNow, drawnIntent, liesOnEdge, lineNear, namer, onEdge } from './chain.ts';
 
+const UP: Scene.Vec3 = { x: 0, y: 1, z: 0 };
 const at = (x: number, z: number): Scene.Vec3 => ({ x, y: 0, z });
-const [A, B, C, D] = [at(0, 0), at(2, 0), at(0, 2), at(2, 2)];
 
-const wire = (points: Scene.Vec3[], closed = false): Wire => ({ points, closed });
+/** A layout drawn in click by click, as the editor draws it: each click's intent applied, the sketch read back. */
+const drawing = () => {
+  let layout: Scene.LayoutRecord = { id: 'l', dim: '3d', elements: {} };
+  let chain: Chain | undefined;
+  const sketch = (): Sketch =>
+    sketchOf(
+      Object.fromEntries(
+        Object.entries(layout.dim === '3d' ? layout.elements : {}).map(([id, element]) => [
+          id,
+          { ...element, kind: element.kind ?? 'cube' },
+        ]),
+      ),
+    );
+  const intents: (LayoutIntent | undefined)[] = [];
+  return {
+    click: (point: Scene.Vec3) => {
+      const current = chain;
+      if (!current) {
+        chain = { points: [point], made: [] };
+        return;
+      }
+      const stepped = chainClick({
+        chain: current,
+        sketch: sketch(),
+        point,
+        normal: UP,
+        nextId: namer(layout.elements),
+      });
+      const intent = stepped.drawn && drawnIntent(stepped.drawn, layout.dim === '3d' ? layout.elements : {});
+      intents.push(intent);
+      layout = intent ? applyIntent(layout, intent) : layout;
+      // As the editor does when the layout changes: the line being drawn is read against it.
+      chain = stepped.chain && chainNow(stepped.chain, layout.elements);
+    },
+    end: () => {
+      chain = undefined;
+    },
+    apply: (intent: LayoutIntent) => {
+      layout = applyIntent(layout, intent);
+    },
+    set: (next: Scene.LayoutRecord) => {
+      layout = next;
+      chain = chain && chainNow(chain, layout.elements);
+    },
+    layout: () => layout,
+    chain: () => chain,
+    intents: () => intents,
+    kinds: (kind: string) =>
+      Object.values(layout.elements)
+        .filter((element) => element.kind === kind)
+        .map(({ id }) => id),
+    edgesOf: (id: string) =>
+      String(layout.elements[id]?.props?.edges ?? '')
+        .split(' ')
+        .sort(),
+  };
+};
 
-describe('a line drawn click by click', () => {
-  test('the first click starts a line, and the second writes a wire of two points', () => {
-    const chain = chainStart(A, {});
-    expect(chain).toEqual({ end: A });
-    expect(chainPoints(chain, undefined)).toEqual([A]);
-    // A second click where the first was writes nothing.
-    expect(chainClick(chain, undefined, A, 'wire-1')).toEqual({ chain });
-    const step = chainClick(chain, undefined, B, 'wire-1');
-    expect(step.chain).toEqual({ id: 'wire-1', end: B });
-    expect(step.intent).toEqual({
-      kind: 'create',
-      element: { id: 'wire-1', kind: 'wire', props: { along: '0,0,0 2,0,0' } },
-    });
+describe('drawing a line click by click', () => {
+  test('the first click draws nothing; each one after draws an edge, and the one that closes a loop a face', () => {
+    const sheet = drawing();
+    sheet.click(at(0, 0));
+    expect(sheet.kinds('edge')).toEqual([]);
+    sheet.click(at(4, 0));
+    sheet.click(at(4, 2));
+    sheet.click(at(0, 2));
+    expect(sheet.kinds('edge')).toEqual(['edge-1', 'edge-2', 'edge-3']);
+    expect(sheet.kinds('face')).toEqual([]);
+    expect(sheet.chain()?.points).toHaveLength(4);
+    sheet.click(at(0, 0));
+    expect(sheet.kinds('edge')).toEqual(['edge-1', 'edge-2', 'edge-3', 'edge-4']);
+    expect(sheet.kinds('face')).toEqual(['face-1']);
+    expect(sheet.edgesOf('face-1')).toEqual(['edge-1', 'edge-2', 'edge-3', 'edge-4']);
+    // The face ended the line, and its click was one intent: an edge and a face created together.
+    expect(sheet.chain()).toBeUndefined();
+    expect(sheet.intents().at(-1)).toMatchObject({ kind: 'batch', intents: [{ kind: 'create' }, { kind: 'create' }] });
+    // A click that only lengthens the line is one create.
+    expect(sheet.intents()[0]).toMatchObject({ kind: 'create', element: { id: 'edge-1', kind: 'edge' } });
   });
 
-  test('each further click lengthens the wire, and one on its first point closes it and ends the line', () => {
-    const chain: Chain = { id: 'w', end: B };
-    const longer = chainClick(chain, wire([A, B]), C, 'unused');
-    expect(longer.chain).toEqual({ id: 'w', end: C });
-    expect(longer.intent).toEqual({
-      kind: 'update',
-      id: 'w',
-      path: ['props'],
-      value: { along: '0,0,0 2,0,0 0,0,2' },
-    });
-    const closed = chainClick({ id: 'w', end: C }, wire([A, B, C]), A, 'unused');
-    expect(closed.chain).toBeUndefined();
-    expect(closed.intent).toEqual({
-      kind: 'update',
-      id: 'w',
-      path: ['props'],
-      value: { along: '0,0,0 2,0,0 0,0,2', closed: true },
-    });
+  test('a click where the next segment starts draws nothing and leaves the line as it is', () => {
+    const sheet = drawing();
+    sheet.click(at(0, 0));
+    sheet.click(at(2, 0));
+    sheet.click(at(2, 0));
+    expect(sheet.kinds('edge')).toEqual(['edge-1']);
+    expect(sheet.chain()?.points).toHaveLength(2);
   });
 
-  test('a line of two points is not closed by a click on its first: it bounds nothing', () => {
-    const chain: Chain = { id: 'w', end: B };
-    expect(chainClick(chain, wire([A, B]), A, 'unused')).toEqual({ chain });
+  test('deleting a side takes the face and leaves three edges; deleting the face leaves all four', () => {
+    const sheet = drawing();
+    [at(0, 0), at(4, 0), at(4, 2), at(0, 2), at(0, 0)].forEach(sheet.click);
+    const whole = sheet.layout();
+    sheet.apply({ kind: 'delete', ids: ['edge-2'] });
+    expect(sheet.kinds('edge')).toEqual(['edge-1', 'edge-3', 'edge-4']);
+    expect(sheet.kinds('face')).toEqual([]);
+    sheet.set(whole);
+    sheet.apply({ kind: 'delete', ids: ['face-1'] });
+    expect(sheet.kinds('edge')).toHaveLength(4);
+    expect(sheet.kinds('face')).toEqual([]);
+    // A line drawn elsewhere afterwards does not bring the face back.
+    sheet.end();
+    [at(6, 0), at(8, 0), at(8, 2)].forEach(sheet.click);
+    expect(sheet.kinds('face')).toEqual([]);
   });
 
-  test('a line that starts on an end of an open wire goes on with that wire, from whichever end', () => {
-    const wires = { w: wire([A, B, C]), shut: wire([B, C, D], true) };
-    // On its last point it goes on as it was drawn.
-    const onward = chainStart(C, wires);
-    expect(onward).toEqual({ id: 'w', end: C });
-    expect(chainPoints(onward, wires.w)).toEqual([A, B, C]);
-    // On its first, it runs the other way, and the next point is written after what was its first.
-    const back = chainStart(A, wires);
-    expect(back).toEqual({ id: 'w', end: A });
-    expect(chainPoints(back, wires.w)).toEqual([C, B, A]);
-    expect(chainClick(back, wires.w, D, 'unused').intent).toMatchObject({
-      value: { along: '0,0,2 2,0,0 0,0,0 2,0,2' },
-    });
-    // A point in its middle, or a point of a closed wire, starts a new line.
-    expect(chainStart(B, wires)).toEqual({ end: B });
-    expect(chainStart(D, wires)).toEqual({ end: D });
+  test('a line corner to corner makes two triangles of a rectangle, in one intent', () => {
+    const sheet = drawing();
+    [at(0, 0), at(4, 0), at(4, 2), at(0, 2), at(0, 0)].forEach(sheet.click);
+    sheet.click(at(0, 0));
+    sheet.click(at(4, 2));
+    expect(sheet.kinds('face')).toEqual(['face-2', 'face-3']);
+    expect(sheet.edgesOf('face-2').length + sheet.edgesOf('face-3').length).toBe(6);
+    expect(sheet.kinds('edge')).toHaveLength(5);
+    const last = sheet.intents().at(-1);
+    expect(last?.kind === 'batch' && last.intents.map(({ kind }) => kind)).toEqual([
+      'create',
+      'delete',
+      'create',
+      'create',
+    ]);
   });
 
-  test('a line that ends on the other end of the wire it went on with closes it, whichever way it was drawn', () => {
-    const open = wire([A, B, C]);
-    expect(chainClick(chainStart(C, { w: open }), open, A, 'unused').intent).toMatchObject({
-      value: { along: '0,0,0 2,0,0 0,0,2', closed: true },
-    });
-    expect(chainClick(chainStart(A, { w: open }), open, C, 'unused').intent).toMatchObject({
-      value: { along: '0,0,2 2,0,0 0,0,0', closed: true },
-    });
+  test('a second rectangle against a side shares that edge with the first', () => {
+    const sheet = drawing();
+    [at(0, 0), at(2, 0), at(2, 2), at(0, 2), at(0, 0)].forEach(sheet.click);
+    [at(2, 0), at(4, 0), at(4, 2), at(2, 2)].forEach(sheet.click);
+    expect(sheet.kinds('edge')).toHaveLength(7);
+    expect(sheet.kinds('face')).toEqual(['face-1', 'face-2']);
+    const shared = sheet.edgesOf('face-1').filter((edge) => sheet.edgesOf('face-2').includes(edge));
+    expect(shared).toEqual(['edge-2']);
   });
 
-  test('an undo that takes back the last point takes the line being drawn back with it', () => {
-    // The chain still names the point the undone click put down; the wire no longer has it.
-    const chain: Chain = { id: 'w', end: C };
-    expect(chainPoints(chain, wire([A, B]))).toEqual([A, B]);
-    expect(chainClick(chain, wire([A, B]), D, 'unused').intent).toMatchObject({
-      value: { along: '0,0,0 2,0,0 2,0,2' },
-    });
-    // The wire itself undone, the line is back to one point, and the next click writes the wire again.
-    expect(chainPoints({ id: 'w', end: B }, undefined)).toEqual([B]);
-    expect(chainClick({ id: 'w', end: B }, undefined, C, 'wire-2').intent).toMatchObject({
-      kind: 'create',
-      element: { id: 'wire-2', props: { along: '2,0,0 0,0,2' } },
-    });
+  test('a line that ends on the inside of an edge cuts it, and the cut edge is written about its new middle', () => {
+    const sheet = drawing();
+    [at(0, 0), at(4, 0), at(4, 2), at(0, 2), at(0, 0)].forEach(sheet.click);
+    // From below the rectangle up to the middle of its bottom side.
+    sheet.click(at(2, -2));
+    sheet.click(at(2, 0));
+    const elements = sheet.layout().elements;
+    // The bottom side is now from the corner to the cut, the rest of it a new edge, and the face names both.
+    expect(elements['edge-1']).toEqual(edgeElement('edge-1', at(0, 0), at(2, 0)));
+    expect(sheet.kinds('edge')).toHaveLength(6);
+    expect(sheet.edgesOf('face-1')).toHaveLength(5);
+    expect(sheet.kinds('face')).toEqual(['face-1']);
   });
 
-  test('the intents a triangle is drawn with take a layout to one closed wire', () => {
-    let layout: Scene.LayoutRecord = { id: 'l', dim: '3d', elements: {} };
-    let chain: Chain | undefined = chainStart(A, {});
-    for (const point of [B, C, A]) {
-      const element = chain?.id === undefined ? undefined : layout.elements[chain.id];
-      const drawn =
-        element?.props && typeof element.props.along === 'string' ? wire(parse(element.props.along)) : undefined;
-      const step = chainClick(chain ?? { end: A }, drawn, point, 'wire-1');
-      layout = step.intent ? applyIntent(layout, step.intent) : layout;
-      chain = step.chain;
-    }
-    expect(chain).toBeUndefined();
-    expect(layout.elements).toEqual({
-      'wire-1': { id: 'wire-1', kind: 'wire', props: { along: '0,0,0 2,0,0 0,0,2', closed: true } },
-    });
+  test('a click an undo took back is taken off the line, so the next segment starts a point earlier', () => {
+    const sheet = drawing();
+    sheet.click(at(0, 0));
+    sheet.click(at(2, 0));
+    const one = sheet.layout();
+    sheet.click(at(2, 2));
+    expect(sheet.chain()?.points).toHaveLength(3);
+    // Undo: the layout is as it was before the second segment.
+    sheet.set(one);
+    sheet.click(at(0, 2));
+    expect(sheet.chain()?.points).toEqual([at(0, 0), at(2, 0), at(0, 2)]);
+    expect(sheet.kinds('edge')).toEqual(['edge-1', 'edge-2']);
+    // Every click undone: the line is back at its first point.
+    const landed = (ids: string[]) => ({ ids, landed: true });
+    const chain: Chain = { points: [at(0, 0), at(1, 0), at(2, 0)], made: [landed(['a']), landed(['b'])] };
+    expect(chainNow(chain, {})).toEqual({ points: [at(0, 0)], made: [] });
+    expect(chainNow(chain, { a: {}, b: {} })).toBe(chain);
+    // A click the layout has not caught up with is left: its edges are not there yet, which is no undo.
+    const fresh: Chain = { points: [at(0, 0), at(1, 0)], made: [{ ids: ['a'], landed: false }] };
+    expect(chainNow(fresh, {})).toBe(fresh);
+    expect(chainNow(fresh, { a: {} })).toEqual({ points: fresh.points, made: [landed(['a'])] });
+    // A click that drew no edge of its own, along one already there, is not taken for undone.
+    const along: Chain = { points: [at(0, 0), at(1, 0)], made: [landed([])] };
+    expect(chainNow(along, {})).toBe(along);
+  });
+
+  test('names are given once each, past those the layout has', () => {
+    const next = namer({ 'edge-1': {}, 'face-2': {} });
+    expect([next('edge'), next('edge'), next('face'), next('face')]).toEqual(['edge-2', 'edge-3', 'face-1', 'face-3']);
   });
 });
 
-/** The points of a wire's `along`, for the test that writes one through the reducer. */
-const parse = (along: string): Scene.Vec3[] =>
-  along.split(' ').map((entry) => {
-    const [x, y, z] = entry.split(',').map(Number);
-    return { x, y, z };
-  });
-
-describe('the line near the pointer', () => {
-  // A top view at ten pixels a unit.
-  const toScreen = ({ x, z }: Scene.Vec3) => ({ x: x * 10, y: z * 10 });
-  const lines = [
-    { id: 'open', points: [A, B, D], closed: false },
-    { id: 'shut', points: [at(5, 0), at(7, 0), at(5, 2)], closed: true },
+describe('what a line is near', () => {
+  // A camera looking straight down: a world unit is 100px.
+  const toScreen = (point: Scene.Vec3) => ({ x: point.x * 100, y: point.z * 100 });
+  const segments: Segment[] = [
+    { id: 'a', from: at(0, 0), to: at(2, 0) },
+    { id: 'b', from: at(2, 0), to: at(2, 2) },
   ];
 
-  test('a line within reach of the pointer is picked, the nearest of two, and one out of reach is not', () => {
-    expect(lineNear(lines, { x: 10, y: 4 }, toScreen)).toBe('open');
-    expect(lineNear(lines, { x: 10, y: 8 }, toScreen)).toBeUndefined();
-    // Beside the open line's end and the closed one's corner: the closed one is nearer.
-    expect(lineNear(lines, { x: 46, y: 1 }, toScreen, 30)).toBe('shut');
+  test('a click within reach of an edge picks the nearest one, and one beyond it none', () => {
+    expect(lineNear(segments, { x: 100, y: 4 }, toScreen)).toBe('a');
+    expect(lineNear(segments, { x: 197, y: 100 }, toScreen)).toBe('b');
+    expect(lineNear(segments, { x: 100, y: 10 }, toScreen)).toBeUndefined();
+    // Past its end an edge is as far as its end is.
+    expect(lineNear(segments, { x: 205, y: 205 }, toScreen)).toBeUndefined();
+    expect(lineNear(segments, { x: 100, y: 4 }, () => undefined)).toBeUndefined();
   });
 
-  test('a closed line is picked along the segment that closes it, an open one is not', () => {
-    // The closing segment of the closed line runs from (5,2) back to (5,0).
-    expect(lineNear(lines, { x: 48, y: 10 }, toScreen)).toBe('shut');
-    // The open line does not run from its last point back to its first.
-    expect(lineNear(lines, { x: 10, y: 10 }, toScreen)).toBeUndefined();
-  });
-
-  test('a segment with an end behind the camera is left out', () => {
-    const blind = (point: Scene.Vec3) => (point.x > 1 ? undefined : toScreen(point));
-    expect(lineNear(lines, { x: 10, y: 1 }, blind)).toBeUndefined();
+  test("a line's point is held on the edge the pointer is on, at the place nearest it", () => {
+    expect(onEdge(segments, { x: 0.7, y: 0, z: 0.03 }, { x: 70, y: 3 }, toScreen, 6)).toEqual(at(0.7, 0));
+    expect(onEdge(segments, { x: 0.7, y: 0, z: 0.5 }, { x: 70, y: 50 }, toScreen, 6)).toBeUndefined();
+    expect(liesOnEdge(segments, at(1.25, 0))).toBe(true);
+    expect(liesOnEdge(segments, at(2, 2))).toBe(true);
+    expect(liesOnEdge(segments, at(1.25, 0.01))).toBe(false);
   });
 });

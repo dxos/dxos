@@ -536,6 +536,58 @@ describe('SceneRenderer3D.pick', () => {
     view.dispose();
   });
 
+  test('a drawn edge is a line and a drawn face a sheet: neither is outlined or boxed, each is marked in itself', () => {
+    const edge = (id: string, center: Scene.Vec3, along: string): Scene.Element3D => ({
+      id,
+      kind: 'edge',
+      center,
+      props: { along },
+    });
+    // A triangle on the ground, and a cube standing clear of it.
+    const view = renderer(
+      doc([
+        edge('e1', { x: 1, y: 0, z: 0 }, '-1,0,0 1,0,0'),
+        edge('e2', { x: 1, y: 0, z: 1 }, '1,0,-1 -1,0,1'),
+        edge('e3', { x: 0, y: 0, z: 1 }, '0,0,1 0,0,-1'),
+        { id: 'f', kind: 'face', props: { edges: 'e1 e2 e3' } },
+        { id: 'a', kind: 'cube', center: { x: 5, y: 0, z: 0 } },
+      ]),
+    );
+    // An edge is a line of one width on screen, in a tone that stands out from the light ground.
+    expect(view.sketched('e1')).toEqual({ edge: { color: '#1f2937', width: 1.5 } });
+    // A face's front is lighter than its back, and it stands at its edges' middle.
+    expect(view.sketched('f')).toEqual({ face: { front: '#f1f5f9', back: '#b6c4da' } });
+    const bounds = view.bounds('f');
+    expect(
+      [bounds?.min.x, bounds?.max.x, bounds?.min.z, bounds?.max.z].map((value) => Number(value?.toFixed(3))),
+    ).toEqual([0, 2, 0, 2]);
+    expect([view.bounds('e1')?.min.x, view.bounds('e1')?.max.x]).toEqual([0, 2]);
+    expect(view.sketched('a')).toBeUndefined();
+
+    // Selected, each takes the selection's colour, the edge a little wider; neither has a silhouette or a box.
+    view.select(['e1', 'f']);
+    expect(view.sketched('e1')).toEqual({ edge: { color: '#ff8800', width: 3 } });
+    const tinted = view.sketched('f');
+    expect(tinted && 'face' in tinted && tinted.face.front).not.toBe('#f1f5f9');
+    expect(view.highlighted).toEqual([]);
+    expect(view.boxes).toEqual({});
+    view.select(['a']);
+    expect(view.sketched('e1')).toEqual({ edge: { color: '#1f2937', width: 1.5 } });
+    expect(view.highlighted).toEqual(['a']);
+
+    // A face whose edges no longer close is not drawn; put back, it is.
+    const open = doc([
+      edge('e1', { x: 1, y: 0, z: 0 }, '-1,0,0 1,0,0'),
+      edge('e2', { x: 1, y: 0, z: 1 }, '1,0,-1 -1,0,1'),
+      edge('e3', { x: 3, y: 0, z: 1 }, '0,0,1 0,0,-1'),
+      { id: 'f', kind: 'face', props: { edges: 'e1 e2 e3' } },
+    ]);
+    view.render(renderList(open), CAMERA);
+    expect(view.sketched('f')).toBeUndefined();
+    expect(view.sketched('e3')).toBeDefined();
+    view.dispose();
+  });
+
   test('hidden geometry draws every edge of every triangle of each item, once, and goes when switched off', () => {
     const cube = [{ id: 'a', kind: 'cube', center: { x: 0, y: 0, z: 0 }, scale: { x: 2, y: 2, z: 2 } }];
     const view = renderer(doc(cube));

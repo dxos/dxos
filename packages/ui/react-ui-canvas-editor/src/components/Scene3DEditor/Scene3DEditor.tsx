@@ -31,10 +31,10 @@ import {
   SceneLabels,
   SNAP,
   type Theme3D,
-  type Wire,
   type WorkPlane,
   type WorldTransform,
   axisPoint,
+  facePlace,
   facePoints,
   flushWith,
   meshParts,
@@ -47,11 +47,11 @@ import {
   ringCenter,
   scoreElement,
   scoreOf,
+  sketchOf,
   toTheme3D,
   useManifoldGeometry,
   useOrbit,
   useSceneRenderer,
-  wireOf,
 } from '@dxos/react-ui-canvas/3d';
 import type * as Util from '@dxos/react-ui/Util';
 import {
@@ -59,6 +59,7 @@ import {
   type LayoutIntent,
   type Scene,
   applyIntent,
+  faceEdges,
   findLayout,
   findModel,
   findScene,
@@ -68,7 +69,7 @@ import {
 } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
-import { type Chain, chainClick, chainPoints, chainStart, lineNear } from './chain.ts';
+import { type Chain, chainClick, chainNow, drawnIntent, liesOnEdge, lineNear, namer, onEdge } from './chain.ts';
 import {
   type GroundBase,
   createdElement,
@@ -187,6 +188,9 @@ const CLICK_SLOP = 4;
 
 /** Everything outside the edited composite fades to this, so the parts read as the thing being edited. */
 const DIMMED = 0.2;
+
+/** How near an edge the pointer must be, in pixels, for a line's point to be held on it. */
+const EDGE_REACH_PX = 6;
 
 /** The first id of the form `base-n` the layout does not use. */
 const freeId = (layout: Scene.LayoutRecord | undefined, base: string): string => {
@@ -337,16 +341,13 @@ export const Scene3DEditor = ({
   // Parts no element places are not drawn, so there is nothing to edit them through.
   const unplaced = drilled && frames.size === 0;
   const resolved = useMemo(() => (layout?.dim === '3d' ? resolveLayout3D(doc, layout) : {}), [doc, layout]);
-  // The lines drawn in the edited layout, each in its own coordinates: what the Line tool goes on from and snaps to.
-  const wires = useMemo(
-    (): Record<string, Wire> =>
-      Object.fromEntries(
-        Object.values(layout?.dim === '3d' ? layout.elements : {}).flatMap((element): [string, Wire][] => {
-          const wire = wireOf(element);
-          return wire ? [[element.id, wire]] : [];
-        }),
-      ),
-    [layout],
+  // What is drawn in the edited layout, SketchUp's way: its edges where they stand, in the layout's coordinates, and
+  // its faces by the edges they name. The Line tool draws among them, and a click near an edge picks it.
+  const sketch = useMemo(() => sketchOf(resolved), [resolved]);
+  /** Whether an element is an edge or a face of the sketch: drawn flat, with no sides to open, score or extrude. */
+  const isSketched = useCallback(
+    (id: string | undefined) => id !== undefined && (resolved[id]?.kind === 'edge' || resolved[id]?.kind === 'face'),
+    [resolved],
   );
   const transform = useMemo(
     () => frameTransform([...keys].flatMap(([id, item]) => (resolved[id] ? [[item, resolved[id]] as const] : []))),
@@ -412,8 +413,8 @@ export const Scene3DEditor = ({
   const faceAt = useCallback(
     (element: string, hit: PickResult | undefined) => {
       const key = keys.get(element)?.key;
-      // A wire has no faces: it is a line, and the surface it may bound is no side of a solid.
-      if (key === undefined || !hit?.normal || !hit.point || wires[element] !== undefined) {
+      // An edge is a line and a face a sheet: neither is a side of a solid.
+      if (key === undefined || !hit?.normal || !hit.point || isSketched(element)) {
         return undefined;
       }
       const normal = faceNormal(hit.normal);
@@ -429,7 +430,7 @@ export const Scene3DEditor = ({
       const face: ElementFace = { element, normal, ...(region ? { region } : {}) };
       return { key, face, ring: picked.ring, regions: picked.regions };
     },
-    [keys, meshOf, chordsOf, shapeOf, renderer, wires],
+    [keys, meshOf, chordsOf, shapeOf, renderer, isSketched],
   );
   /** A face's outline in the world, where it is not a whole side of its element's bounds. */
   const ringOf = useCallback(
@@ -647,13 +648,19 @@ export const Scene3DEditor = ({
     const members = selection.filter((id) => resolved[id] !== undefined && keys.get(id) !== undefined);
     const before = lead === undefined ? undefined : resolved[lead];
     const item = lead === undefined ? undefined : keys.get(lead);
+    // A face is neither turned nor resized: it has no place of its own, and its edges would come apart.
+    const refused = before?.kind === 'face' && tool !== 'move';
+    // A face's edges go with it as it is dragged, as they do once the move is written.
+    const carried = members.flatMap((id) => (resolved[id]?.kind === 'face' ? faceEdges(resolved[id]) : []));
     // One element whose aspect is locked keeps the whole group to even scaling.
     const uniform = members.some((id) => {
       const placed = layout?.elements[id]?.object;
       return placed !== undefined && modelObject(doc, layout, placed)?.lockAspect === true;
     });
     const intentOf = (id: string, after: WorldTransform) => {
-      const from = resolved[id];
+      // A face stands at the middle of its edges, which is where its item was before the drag.
+      const place = resolved[id]?.kind === 'face' ? facePlace(resolved, id)?.center : undefined;
+      const from = resolved[id] && (place ? { ...resolved[id], center: place } : resolved[id]);
       return from && isGizmoMode(tool)
         ? gizmoIntent(tool, id, from, {
             center: toLocal(transform, after.center),
@@ -663,7 +670,7 @@ export const Scene3DEditor = ({
         : undefined;
     };
     renderer.attachGizmo(
-      before && item && isGizmoMode(tool) ? leadKey : undefined,
+      before && item && isGizmoMode(tool) && !refused ? leadKey : undefined,
       isGizmoMode(tool) ? tool : undefined,
       (after: WorldTransform, group: Record<string, WorldTransform>) => {
         if (lead === undefined) {
@@ -677,10 +684,20 @@ export const Scene3DEditor = ({
             return moved ? [intentOf(id, moved)] : [];
           }),
         ].filter((intent) => intent !== undefined);
+        const [first] = intents;
+        if (first?.kind === 'move' && members.some(isSketched)) {
+          // Every element was carried by the one move, so it is written as one: a face moves by its edges, and an edge
+          // that is selected with its face is then moved once, not twice.
+          onIntent(editing, { ...first, ids: members });
+          return;
+        }
         // One intent, so one undo puts every element back.
         intents.length > 0 && onIntent(editing, intents.length === 1 ? intents[0] : { kind: 'batch', intents });
       },
-      { uniform, group: members.flatMap((id) => (id === lead ? [] : (keys.get(id)?.key ?? []))) },
+      {
+        uniform,
+        group: [...new Set([...members, ...carried])].flatMap((id) => (id === lead ? [] : (keys.get(id)?.key ?? []))),
+      },
     );
   }, [
     overran,
@@ -700,6 +717,7 @@ export const Scene3DEditor = ({
     parts,
     openKey,
     offer,
+    isSketched,
   ]);
 
   // Parts the opened element's solid no longer has, after an undo or an edit under it, leave the selection; a move
@@ -776,21 +794,13 @@ export const Scene3DEditor = ({
     renderer.showFaceArrow(center && target ? { point: center, normal: target.normal } : undefined);
   }, [renderer, tool, pulling, extrusion, transform, face, hoveredFace, centerOf, shown]);
 
-  /** A point of the wire `id` in the world, as its item draws it, else as the edited layout's frame places it. */
-  const wireWorld = useCallback(
-    (id: string | undefined, point: Scene.Vec3): Scene.Vec3 => {
-      const key = id === undefined ? undefined : keys.get(id)?.key;
-      return (key === undefined ? undefined : renderer?.toWorld(key, point)) ?? toWorld(transform, point);
-    },
-    [keys, renderer, transform],
-  );
-  /** A world point in the coordinates of the wire `id`, or of the edited layout where it is not drawn yet. */
-  const wireOwn = useCallback(
-    (id: string | undefined, point: Scene.Vec3): Scene.Vec3 => {
-      const key = id === undefined ? undefined : keys.get(id)?.key;
-      return (key === undefined ? undefined : renderer?.toOwn(key, point)) ?? toLayout(transform, point);
-    },
-    [keys, renderer, transform],
+  // The sketch's edges in the world, as the edited layout's frame draws them: what the pointer is near to.
+  const edgesShown = useMemo(
+    () =>
+      sketch.segments.flatMap(({ id, from, to }) =>
+        keys.has(id) ? [{ id, from: toWorld(transform, from), to: toWorld(transform, to) }] : [],
+      ),
+    [sketch, keys, transform],
   );
 
   const elementAt = useCallback(
@@ -798,15 +808,10 @@ export const Scene3DEditor = ({
       const hit = renderer?.pick(point, { through: drilled });
       const target = hit?.item === undefined ? undefined : targetOf(doc, sceneId, hit.item);
       const element = target?.layout === editing ? target.element : undefined;
-      if (hit?.item === undefined) {
-        // A line has no area for the pointer to be on, so one it is near enough to is under it.
-        const near = lineNear(
-          Object.entries(wires).flatMap(([id, { points, closed }]) =>
-            keys.has(id) ? [{ id, closed, points: points.map((own) => wireWorld(id, own)) }] : [],
-          ),
-          point,
-          toScreen,
-        );
+      // An edge is a line, with no area for the pointer to be on: one the pointer is near enough to is under it, where
+      // nothing is, and before the face it bounds.
+      if (hit?.item === undefined || resolved[element ?? '']?.kind === 'face') {
+        const near = lineNear(edgesShown, point, toScreen);
         const item = near === undefined ? undefined : keys.get(near)?.key;
         if (near !== undefined && item !== undefined) {
           return { hit: { ...hit, item }, element: near, frame: item.split('/').slice(0, -1).join('/') };
@@ -816,7 +821,7 @@ export const Scene3DEditor = ({
       const frame = element === undefined || !hit?.item ? undefined : hit.item.split('/').slice(0, -1).join('/');
       return { hit, element, frame };
     },
-    [renderer, drilled, doc, sceneId, editing, wires, keys, wireWorld, toScreen],
+    [renderer, drilled, doc, sceneId, editing, resolved, edgesShown, keys, toScreen],
   );
 
   /** The part of the opened element at `point` on screen: a corner near it, else an edge, else the face under it. */
@@ -831,7 +836,7 @@ export const Scene3DEditor = ({
 
   // What a click with the Line tool does off any face's boundary, as this render has it: the click's handler is kept
   // across renders that change only the camera's snap or the key held.
-  const drawWire = useRef<(screen: { x: number; y: number }) => void>(undefined);
+  const drawLineAt = useRef<(screen: { x: number; y: number }) => void>(undefined);
   const onClick = useCallback(
     (point: { x: number; y: number }, shift: boolean, free = false) => {
       const { hit, element, frame } = elementAt(point);
@@ -874,7 +879,7 @@ export const Scene3DEditor = ({
         return;
       }
       if (tool === 'line') {
-        drawWire.current?.(point);
+        drawLineAt.current?.(point);
         return;
       }
       if (tool === 'link') {
@@ -926,8 +931,8 @@ export const Scene3DEditor = ({
   const onDoubleClick = useCallback(
     (point: { x: number; y: number }) => {
       const { hit, element } = elementAt(point);
-      // A wire has no faces to open it to.
-      if (element !== undefined && wires[element] !== undefined) {
+      // An edge or a face of the sketch has no parts to open it to.
+      if (element !== undefined && isSketched(element)) {
         onSelect([element]);
         return;
       }
@@ -953,7 +958,7 @@ export const Scene3DEditor = ({
         onPartsChange?.(openedTo(faceAt(target.face.element, hit)?.face ?? target.face));
       }
     },
-    [elementAt, faceAt, resolved, drilled, scene, onEdit, onSelect, onPartsChange, wires],
+    [elementAt, faceAt, resolved, drilled, scene, onEdit, onSelect, onPartsChange, isSketched],
   );
 
   // A face drag with the extrude tool: where it started, and the face it started on.
@@ -1072,7 +1077,7 @@ export const Scene3DEditor = ({
   }>(undefined);
   // The press that ended an armed line, whose release is no click.
   const lined = useRef(false);
-  // A line being drawn click by click free of any face: the wire it lengthens and where its next segment starts.
+  // A line being drawn click by click free of any face: the points clicked, and the edges each click made.
   const chain = useRef<Chain>(undefined);
   const endLine = useCallback(() => {
     lining.current = undefined;
@@ -1136,68 +1141,80 @@ export const Scene3DEditor = ({
     renderer?.snapPoint(end ?? line.start);
   };
   /**
-   * Where a free line's point goes for the pointer at `screen`, in the world: a point of a line already drawn or a
-   * corner of a body that the pointer is within the detent of, else the place on the work plane under it, on a whole
-   * step of the grid when snapping, as a shape a create tool makes lands.
+   * Where a free line's point goes for the pointer at `screen`, in the world, by what it is nearest of: an end of an
+   * edge already drawn, or the middle of one, within the detent; once a line is under way, a corner of a body too;
+   * the place on the grid under it where that lies on an edge; a place on an edge the pointer is on; and else the
+   * place on the work plane under it, on a whole step of the grid when snapping, as a shape a create tool makes lands.
    */
-  const wirePoint = (screen: { x: number; y: number }): Scene.Vec3 | undefined => {
-    const held = [
-      ...Object.entries(wires).flatMap(([id, { points }]) => points.map((own) => wireWorld(id, own))),
-      ...[...keys].flatMap(([id, item]) =>
-        wires[id] === undefined ? (shapeOf(id, item.key)?.shape.points.map(({ at }) => at) ?? []) : [],
-      ),
-    ];
+  const sketchPoint = (screen: { x: number; y: number }): Scene.Vec3 | undefined => {
+    const corners = chain.current
+      ? [...keys].flatMap(([id, item]) =>
+          isSketched(id) ? [] : (shapeOf(id, item.key)?.shape.points.map(({ at }) => at) ?? []),
+        )
+      : [];
+    const ends = edgesShown.flatMap(({ from, to }) => [from, to]);
+    const middles = edgesShown.map(({ from, to }) => ({
+      x: (from.x + to.x) / 2,
+      y: (from.y + to.y) / 2,
+      z: (from.z + to.z) / 2,
+    }));
+    const held =
+      nearestOnScreen([...ends, ...corners], screen, toScreen, DETENT_PX) ??
+      nearestOnScreen(middles, screen, toScreen, DETENT_PX);
     const ground = planePoint(view, size, screen, plane);
-    return nearestOnScreen(held, screen, toScreen, DETENT_PX) ?? (ground && groundSnap(ground, step * transform.scale));
+    if (held || !ground) {
+      return held;
+    }
+    const gridded = groundSnap(ground, step * transform.scale);
+    return liesOnEdge(edgesShown, gridded)
+      ? gridded
+      : (onEdge(edgesShown, ground, screen, toScreen, EDGE_REACH_PX) ?? gridded);
   };
-  /** The line being drawn free of any face: its wire, once it has one, and its points in the world as it is drawn. */
-  const chainNow = () => {
-    const current = chain.current;
-    const wire = current?.id === undefined ? undefined : wires[current.id];
-    const drawn = wire ? current?.id : undefined;
-    return current && { current, wire, points: chainPoints(current, wire).map((own) => wireWorld(drawn, own)) };
-  };
+  // The line being drawn follows the layout: a click whose edges an undo took away is taken off its end.
+  useEffect(() => {
+    chain.current = chain.current && chainNow(chain.current, layout?.elements ?? {});
+  }, [layout]);
   /** Marks where the pointer at `screen` would put a free line's next point, and draws the segment it would add. */
   const showChain = (screen: { x: number; y: number }) => {
-    const drawing = chainNow();
-    const next = wirePoint(screen);
-    const from = drawing?.points[drawing.points.length - 1];
+    const points = chain.current?.points;
+    const from = points && toWorld(transform, points[points.length - 1]);
+    const next = sketchPoint(screen);
     renderer?.showLine(from && next ? [from, next] : undefined);
     renderer?.snapPoint(next ?? from);
   };
-  /** A click with the Line tool off any face's boundary: it starts a free line, lengthens it or closes it. */
-  const wireClick = (screen: { x: number; y: number }) => {
-    const world = wirePoint(screen);
-    if (!world) {
+  /** A click with the Line tool off any face's boundary: it starts a free line, or draws its next segment. */
+  const sketchClick = (screen: { x: number; y: number }) => {
+    const world = sketchPoint(screen);
+    if (!world || layout?.dim !== '3d') {
       return;
     }
-    const drawing = chainNow();
-    if (!drawing) {
-      // On an end of an open wire it goes on with that wire; anywhere else it is a new line.
-      const taken = Object.entries(wires)
-        .map(([id, wire]) => chainStart(wireOwn(id, world), { [id]: wire }))
-        .find((start) => start.id !== undefined);
-      chain.current = taken ?? { end: toLayout(transform, world) };
-      taken?.id !== undefined && onSelect([taken.id]);
+    const point = toLayout(transform, world);
+    const current = chain.current;
+    if (!current) {
+      // Nothing is drawn until the line has two points; nothing stays selected while one is drawn.
+      chain.current = { points: [point], made: [] };
+      onSelect([]);
       showChain(screen);
       return;
     }
-    const { current, wire } = drawing;
-    const made = freeId(layout, 'wire');
-    const stepped = chainClick(current, wire, wireOwn(wire ? current.id : undefined, world), made);
+    const stepped = chainClick({
+      chain: current,
+      sketch,
+      point,
+      normal: plane.normal,
+      nextId: namer(layout.elements),
+    });
+    const intent = stepped.drawn && drawnIntent(stepped.drawn, layout.elements);
+    intent && onIntent(editing, intent);
     chain.current = stepped.chain;
-    if (stepped.intent) {
-      onIntent(editing, stepped.intent);
-      // The wire written is selected, so its extent shows as it grows.
-      onSelect([stepped.intent.kind === 'create' ? made : (current.id ?? made)]);
-    }
     if (stepped.chain) {
       showChain(screen);
     } else {
+      // A click that closed a loop made a face of it, which ends the line.
       endLine();
     }
   };
-  drawWire.current = wireClick;
+  drawLineAt.current = sketchClick;
 
   const press = useRef<{ x: number; y: number }>(undefined);
   // A press with Select on empty space, or anywhere while an element is opened: where it was, how its hits change the
@@ -1403,6 +1420,8 @@ export const Scene3DEditor = ({
       data-selection={selection.join(' ')}
       data-opened={parts?.element ?? ''}
       data-solids={geometry ? 'ready' : ''}
+      data-edges={sketch.segments.length}
+      data-faces={sketch.faces.length}
       data-debug={debug ? 'on' : ''}
       data-hover={hoveredPart ? partKey(hoveredPart) : ''}
       data-parts={(parts?.parts ?? []).map(partKey).join(' ')}

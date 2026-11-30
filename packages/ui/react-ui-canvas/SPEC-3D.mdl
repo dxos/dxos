@@ -204,19 +204,28 @@ feat F-4: Solids
     lies between, and a selected point the faces round it, with the faces selected, each once. With an element
     opened and nothing selected, Delete does nothing; with none opened it removes the selected elements ([D-52],
     [D-53], [D-54], [D-55], [D-56], [D-57], [org.dxos.scene#D-131]).
-  req F-4.9: Off the boundary of any face, Line draws a free line click by click. The pointer is marked where a
-    click would put a point: on a point of a line already drawn or a corner of a body that it is within the detent
-    of, else on the work plane under it, on a whole step of the grid when snapping, free with Alt. The first click
-    starts the line, and a line follows the pointer from it; the second writes a `wire` element of two points, and
-    each further click lengthens it by one. A click on the line's first point closes a line of three points or
-    more, which ends it; Escape or a double-click ends it open, and a tool change does too. Each click is one edit,
-    so an undo takes back the last point and the line being drawn goes on from the one before. A line that starts on
-    an end of an open wire goes on with that wire, from whichever end, and one that ends on its other end closes it.
-    The wire written is selected. A wire that is closed and flat is a surface: it is drawn filled, both sides of it,
-    inside a thin bar along its line; any other wire is its bars alone. A wire is an element as a body is: a click
-    on it, or within a few pixels of its line, selects it, and it is swept by the marquee, moved, turned and
-    resized by the gizmos and removed by Delete. It has no faces: a double-click opens nothing, Extrude and a score
-    find none, and no solid is built from it ([D-64], [D-65], [D-66], [D-67], [D-68], [org.dxos.scene#D-133]).
+  req F-4.9: Off the boundary of any face, Line draws a free line click by click, as SketchUp does. The pointer is
+    marked where a click would put a point: on an end or the middle of an edge already drawn that it is within the
+    detent of, and, once a line is under way, on a corner of a body; else on the grid point under it where that
+    lies on an edge; else on the place of an edge that it is within a few pixels of; else on the work plane under
+    it, on a whole step of the grid when snapping, free with Alt. The first click starts the line, and a line
+    follows the pointer from it; each further click writes the segment from the last point as an `edge` element of
+    its own. Where the segment meets or crosses an edge already drawn, both are cut there, and a part of it that
+    lies along an edge is not written again. A click that closes a loop of edges on the work plane writes a `face`
+    element for each smallest loop the segment is a side of, which ends the line; a face the segment crosses is
+    replaced by the two it is cut into. Escape or a double-click ends the line open, and a tool change does too.
+    Each click is one edit, so an undo takes back the last segment with the faces it made, and the line being
+    drawn goes on from the point before. An edge is drawn as a thin line, as wide on screen at any zoom; a face as
+    a flat sheet with no thickness, unlit, a little see-through, its two sides in two tones. An edge and a face are
+    elements as a body is: a click on a face selects that face alone, and one within a few pixels of an edge that
+    edge alone, before the face behind it; both are swept by the marquee and removed by Delete. A selected edge is
+    drawn in the selection's colour and thicker, a selected face tinted with it; neither is outlined or boxed.
+    Deleting an edge deletes the faces it is a side of; deleting a face leaves its edges, and no line drawn later
+    brings it back but one drawn again along one of its sides. Move, Rotate and Scale act on an edge; a face is
+    moved, by its edges, and is not turned or resized by itself; an edge that is not selected does not follow one
+    that is. Neither has parts: a double-click opens nothing, Extrude and a score find no face on them, no solid is
+    built from them, and STL export leaves them out ([D-64], [D-69], [D-70], [D-71], [D-72], [D-73], [D-74],
+    [D-75], [D-76], [D-77], [org.dxos.scene#D-134]).
 ```
 
 ```mdl
@@ -849,6 +858,97 @@ decision D-68: A line that starts on an end of an open wire is that wire going o
   for: user:richburdon
   affects: [F-4.9]
   why: A triangle is as often drawn as three lines as in one go, and "connected" has to mean the same either way; taking a wire up from its end needs no search for loops among separate elements.
+```
+
+```mdl
+decision D-69: Drawn lines follow SketchUp's model: each segment of a line drawn with Line is an edge of its own, and surfaces are found from closed loops of edges. Solids stay recipes, the operation trees they are, for now.
+  date: 2026-11-29
+  by: user:richburdon
+  supersedes: D-65
+  affects: [F-4.9]
+```
+
+```mdl
+decision D-70: A drawn rectangle must look like a surface, not like a solid.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.9]
+```
+
+```mdl
+decision D-71: A surface is a `face` element of its own that names the edges round it, written at the click that closes them and kept from then on; it is not worked out from the edges each time the scene is drawn. A connected triangle still makes a surface ([D-64]). Fills in [D-69].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-66
+  affects: [F-4.9]
+  why: A surface that is deleted has to stay deleted while its edges remain, which a surface worked out from the edges cannot do; and a stored one has an id to select, to delete and to undo by.
+  rejected:
+    - Surfaces found afresh from all the edges at each draw, which fills every closed loop again, a deleted one included.
+```
+
+```mdl
+decision D-72: A corner is a place, not an element: two edges are joined where an end of each lies within 1e-4 of the layout's unit of the other's, and an edge's middle is written on the layout's thousandths with its ends about it, so edges moved together stay joined. Fills in [D-69].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: A solid's corners are already named by where they are ([D-46]), and a click snaps onto an end exactly; a corner kept as an element would have to be created, shared and cleaned up by every edit of an edge.
+  rejected:
+    - A `vertex` element that edges name, which is a third kind to keep in step and makes moving one edge move its neighbours whether that is wanted or not.
+```
+
+```mdl
+decision D-73: Faces are made only at the click that draws a line, and only through that line. The edges that lie on the work plane are walked as a flat map: at each corner the walk takes the next edge round, so each walk is a smallest loop, and a loop is kept where it is walked the way that puts its inside on one side, which leaves out the map's outer rim; an edge that ends in nothing is walked both ways and bounds nothing. Each such loop that has a piece of the new line as a side gets a face, unless a face already names those edges. A face stored before the click that is no longer a smallest loop, because the line crosses it, is deleted, and the loops it was cut into get faces by the same rule. A piece of the line that lies along an edge already drawn counts as a side though nothing is written for it, so drawing along a side of a deleted face makes that face again. Fills in [D-69] and [D-71].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-68
+  affects: [F-4.9]
+  why: Looking only at loops through the new line is what keeps a deleted surface deleted when a line is drawn elsewhere, and it is SketchUp's own way to heal one: draw over a side. Smallest loops are what make a diagonal two triangles and a second rectangle a surface of its own that shares a side with the first.
+  rejected:
+    - Filling every closed loop on the plane after each click, which brings back deleted surfaces.
+    - Loops off the work plane, which need the plane of each loop found among edges in space; an edge off the plane takes no part.
+```
+
+```mdl
+decision D-74: A line is cut where it meets what is drawn: at every end of an edge that it runs over and at every place it crosses an edge, and an edge is cut where the line ends on it or crosses it. The first piece of a cut edge keeps the edge's id and the others are new edges; the faces that named the edge name its pieces in its place. A piece of the line that lies along an edge already there is not written. All of a click, the cut edges, the new edges and the faces ended, renamed and made, is one `batch` intent, so one undo takes back the click. Fills in [D-69].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: A loop can only be walked through corners, so a line that ends in the middle of an edge has to make a corner there, and two edges lying one over the other would be two sides where there is one; keeping the id on the first piece leaves a selection and other peers' references pointing at something that is still there.
+```
+
+```mdl
+decision D-75: A free line's point goes, in order: on an end of an edge, or on a corner of a body once the line is under way, that the pointer is within the detent of; on the middle of an edge within the detent; on the grid point under the pointer where that point lies on an edge; on the place of an edge within 6 pixels of the pointer; else on the work plane under the pointer, on a whole grid step when snapping. A click that makes a face ends the line, as closing a loop does in SketchUp; a click on the point the line stands at does nothing. A press on the boundary of a body's face still starts a score there while no free line is being drawn.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-67
+  affects: [F-4.4, F-4.9]
+  why: A line has to end exactly on an end, or on an edge, of another for the two to make a corner; the grid point comes before the nearest place on an edge so that a line drawn across a rectangle on the grid lands on its side at a grid point and not a hair off it.
+```
+
+```mdl
+decision D-76: An edge is drawn as a line 1.5 pixels wide at every zoom, in one neutral tone that is dark on a light ground and light on a dark one, and takes no light. A face is drawn as a flat sheet with no thickness: unlit, 85% opaque, its front in a light tone and its back in a darker, bluer one, the front being the side that faces up, or along x, or along z, whichever of those the face has any of first. Selected, an edge is 3 pixels wide in the selection's colour and a face is tinted more than half way to it; neither gets the outline or the box a selected body has. A face whose edges do not close is not drawn. Fills in [D-70].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: What made the rectangle read as a solid was a bar with thickness along its line, lit like a body, round a fill lit like a body's top; a hairline that does not grow with zoom, and a sheet that takes no light and shows what is under it, are what a surface with no volume looks like. The outline and the box are drawn round a volume, so on a sheet they brought the slab back.
+  rejected:
+    - Bars along the edges, as a free line had, which have thickness and shade.
+    - One tone for both sides, which hides which way a face is turned once faces are extruded.
+```
+
+```mdl
+decision D-77: A click picks an edge within 6 pixels of the pointer before the face or the ground behind it, and never before a body in front of it. A selected face is moved by the Move gizmo, which stands on its middle and carries its edges; the release is one `move` over them. Rotate and Scale stand on an edge but not on a face. An edge that is not selected is not moved with one that is, though they share a corner, so a face with a side moved out of its loop stops being drawn until the side is back. Edges and faces are not solids: a double-click opens nothing, Extrude, Join, Subtract, Erase and a score refuse them, and STL export leaves them out. 3D only: 2D's Line tool draws links. Fills in [D-69].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.2, F-4.9]
+  why: An edge has no area for the pointer to be on, and one that bounds a face would never be reached if the face were picked first. Moving the neighbours of a selected edge is SketchUp's behaviour and needs corners that edges share; it is left out with them ([D-72]) rather than done half way.
 ```
 
 ---

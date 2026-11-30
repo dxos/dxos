@@ -18,4 +18,5 @@ export * from './Scene3DView/index.ts';
 export * from './score.ts';
 export * from './solid.ts';
 export * from './style.ts';
-export * from './wire.ts';
+export * from './loops.ts';
+export * from './sketch.ts';

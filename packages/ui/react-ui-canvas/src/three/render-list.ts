@@ -18,7 +18,7 @@ import {
 } from '@dxos/scene';
 
 import { scoreOf } from './score.ts';
-import { wireOf } from './wire.ts';
+import { edgeOf, facePlace } from './sketch.ts';
 
 type Vec3 = Scene.Vec3;
 
@@ -142,11 +142,16 @@ export const renderList = (
         }
         continue;
       }
-      // A solid's geometry is its operands', placed where they are, so it needs no position of its own; nor does a
-      // wire, whose points are where it was drawn.
-      const local = element.center ?? (element.kind === 'solid' || element.kind === 'wire' ? ZERO : undefined);
-      // A wire with no line to draw would be drawn as a box, which is what a kind with no geometry of its own gets.
-      if (element.hidden || !local || element.kind === 'link' || (element.kind === 'wire' && !wireOf(element))) {
+      // A face stands where its edges do: its item is placed at their middle, and none is drawn while they do not
+      // close a flat loop.
+      const face = element.kind === 'face' ? facePlace(elements, element.id) : undefined;
+      // A solid's geometry is its operands', placed where they are, so it needs no position of its own.
+      const local =
+        element.kind === 'face'
+          ? face?.center
+          : (element.center ?? (element.kind === 'solid' || element.kind === 'edge' ? ZERO : undefined));
+      // An edge with no line to draw would be drawn as a box, which is what a kind with no geometry of its own gets.
+      if (element.hidden || !local || element.kind === 'link' || (element.kind === 'edge' && !edgeOf(element))) {
         continue;
       }
       const center = apply(transform, local);
@@ -158,8 +163,9 @@ export const renderList = (
         elements,
         type: element.kind,
         center,
-        scale: scaled(element.scale ?? UNIT, transform.scale),
-        rotation: element.rotation ?? ZERO,
+        // A face's size and turn are its edges': any of its own would be applied a second time.
+        scale: scaled(face ? UNIT : (element.scale ?? UNIT), transform.scale),
+        rotation: face ? ZERO : (element.rotation ?? ZERO),
         ...(element.label !== undefined ? { label: element.label } : {}),
         ...(element.overrides ? { style: element.overrides } : {}),
         ...(composite ? { frame: true } : {}),

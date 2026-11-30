@@ -591,32 +591,34 @@ describe('printScenes', () => {
     expect(read.document.layouts[0]).toEqual(after);
   });
 
-  test('a drawn line prints as a wire statement, open, closed or moved, and reads back unchanged', () => {
+  test('drawn edges and the face between them print as statements of their own, and read back unchanged', () => {
     const { document } = readScenes(EXEMPLARS.solid);
     const [layout] = document.layouts;
     expect(layout.dim).toBe('3d');
     if (layout.dim !== '3d') {
       return;
     }
-    // A wire names no other element: its points are its own, where it was drawn until it is moved.
+    // An edge is one segment about its centre; a face names its edges and has no coordinates of its own.
     const after = {
       ...layout,
       elements: {
         box: layout.elements.box,
-        open: { id: 'open', kind: 'wire', props: { along: '0,0,0 2,0,0' } },
-        shut: { id: 'shut', kind: 'wire', props: { along: '0,0,0 2,0,0 0,0,2', closed: true } },
-        lifted: {
-          id: 'lifted',
-          kind: 'wire',
-          center: { x: 0, y: 1.5, z: 0 },
-          props: { along: '0,0,0 1,0,0 1,0,1 0,0,1', closed: true },
+        e1: { id: 'e1', kind: 'edge', center: { x: 1, y: 0, z: 0 }, props: { along: '-1,0,0 1,0,0' } },
+        e2: { id: 'e2', kind: 'edge', center: { x: 1, y: 0, z: 1 }, props: { along: '1,0,-1 -1,0,1' } },
+        e3: {
+          id: 'e3',
+          kind: 'edge',
+          center: { x: 0, y: 1.5, z: 1 },
+          rotation: { x: 0, y: 90, z: 0 },
+          props: { along: '0,0,1 0,0,-1' },
         },
+        f1: { id: 'f1', kind: 'face', props: { edges: 'e1 e2 e3' } },
       },
     };
     const printed = printScenes({ ...document, layouts: [after] });
-    expect(printed).toContain('open wire');
-    expect(printed).toContain('along="0,0,0 2,0,0 0,0,2"');
-    expect(printed).toContain('closed');
+    expect(printed).toContain('e1 edge');
+    expect(printed).toContain('along="-1,0,0 1,0,0"');
+    expect(printed).toContain('f1 face edges="e1 e2 e3"');
     const read = readScenes(printed);
     expect(read.problems).toEqual([]);
     expect(read.document.layouts[0]).toEqual(after);

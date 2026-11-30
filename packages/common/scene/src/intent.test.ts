@@ -314,31 +314,49 @@ describe('solid intents', () => {
     expect(isLayoutIntent({ ...erase, face: { x: 0, y: 1 } }, '3d')).toBe(false);
   });
 
-  test('a drawn line is an element that is created, lengthened, closed and moved, and no solid is built from it', () => {
-    const wire: Scene.Element3D = { id: 'w', kind: 'wire', props: { along: '0,0,0 1,0,0' } };
-    expect(isLayoutIntent({ kind: 'create', element: wire }, '3d')).toBe(true);
-    const drawn = applyIntent(parts(), { kind: 'create', element: wire });
-    expect(drawn.elements.w).toEqual(wire);
-    // Each further point rewrites the line, and closing it sets a flag: one update each, so one undo each.
-    const longer = applyIntent(drawn, {
-      kind: 'update',
-      id: 'w',
-      path: ['props', 'along'],
-      value: '0,0,0 1,0,0 1,0,1',
+  test('drawn edges and the face between them are elements: a face goes with any of its edges and moves by them', () => {
+    // A triangle on the ground: three edges, each about its own middle, and the face that names them.
+    const edge = (id: string, center: Scene.Vec3, along: string): Scene.Element3D => ({
+      id,
+      kind: 'edge',
+      center,
+      props: { along },
     });
-    expect(longer.elements.w.props).toEqual({ along: '0,0,0 1,0,0 1,0,1' });
-    const closed = applyIntent(longer, { kind: 'update', id: 'w', path: ['props', 'closed'], value: true });
-    expect(closed.elements.w.props).toEqual({ along: '0,0,0 1,0,0 1,0,1', closed: true });
-    // It has no place of its own until it is moved, as a solid has none.
-    const moved = applyIntent(closed, { kind: 'move', ids: ['w'], delta: { x: 0, y: 2, z: 0 } });
-    expect(moved.elements.w.center).toEqual({ x: 0, y: 2, z: 0 });
-    expect(Object.keys(applyIntent(moved, { kind: 'delete', ids: ['w'] }).elements)).toEqual(['box', 'hole', 'other']);
-    // A line has no volume: extruding it, joining it or cutting with it is refused, and it stays as it was.
-    const face = { x: 0, y: 1, z: 0 };
-    expect(applyIntent(closed, { kind: 'extrude', id: 'e', target: 'w', face, distance: 1 })).toBe(closed);
-    expect(applyIntent(closed, { kind: 'join', id: 'u', operands: ['box', 'w'] })).toBe(closed);
-    expect(applyIntent(closed, { kind: 'subtract', id: 'd', base: 'box', tool: 'w' })).toBe(closed);
-    expect(applyIntent(closed, { kind: 'erase', id: 'o', target: 'w', face })).toBe(closed);
+    const sketch = [
+      edge('e1', { x: 1, y: 0, z: 0 }, '-1,0,0 1,0,0'),
+      edge('e2', { x: 1, y: 0, z: 1 }, '1,0,-1 -1,0,1'),
+      edge('e3', { x: 0, y: 0, z: 1 }, '0,0,1 0,0,-1'),
+      { id: 'f', kind: 'face', props: { edges: 'e1 e2 e3' } },
+    ] satisfies Scene.Element3D[];
+    const drawn = applyIntent(parts(), {
+      kind: 'batch',
+      intents: sketch.map((element) => ({ kind: 'create', element })),
+    });
+    expect(isLayoutIntent({ kind: 'create', element: sketch[0] }, '3d')).toBe(true);
+    expect(isLayoutIntent({ kind: 'create', element: sketch[3] }, '3d')).toBe(true);
+    expect(drawn.elements.f).toEqual(sketch[3]);
+
+    // Deleting an edge takes the face it bounds, and leaves the other edges.
+    const open = applyIntent(drawn, { kind: 'delete', ids: ['e2'] });
+    expect(Object.keys(open.elements).sort()).toEqual(['box', 'e1', 'e3', 'hole', 'other']);
+    // Deleting the face leaves its edges.
+    const bare = applyIntent(drawn, { kind: 'delete', ids: ['f'] });
+    expect(Object.keys(bare.elements).sort()).toEqual(['box', 'e1', 'e2', 'e3', 'hole', 'other']);
+
+    // A face has no place of its own: moved, its edges move, each once even where one is moved with it.
+    const moved = applyIntent(drawn, { kind: 'move', ids: ['f', 'e1'], delta: { x: 0, y: 2, z: 0 } });
+    expect(moved.elements.f).toEqual(sketch[3]);
+    expect(['e1', 'e2', 'e3'].map((id) => moved.elements[id].center?.y)).toEqual([2, 2, 2]);
+    // Turned or resized about each edge's own middle the edges would come apart, so a face is neither.
+    expect(applyIntent(drawn, { kind: 'rotate', ids: ['f'], delta: { x: 0, y: 90, z: 0 } })).toBe(drawn);
+    expect(applyIntent(drawn, { kind: 'scale', ids: ['f'], factor: { x: 2, y: 2, z: 2 } })).toBe(drawn);
+
+    // Neither has a volume, so no solid is built from one.
+    const extrude = { kind: 'extrude', id: 's', target: 'f', face: { x: 0, y: 1, z: 0 }, distance: 1 } as const;
+    expect(applyIntent(drawn, extrude)).toBe(drawn);
+    expect(applyIntent(drawn, { ...extrude, target: 'e1' })).toBe(drawn);
+    expect(applyIntent(drawn, { kind: 'join', id: 's', operands: ['box', 'f'] })).toBe(drawn);
+    expect(applyIntent(drawn, { kind: 'erase', id: 's', target: 'f', face: { x: 0, y: 1, z: 0 } })).toBe(drawn);
   });
 
   test('deleting an element takes the lines scored across its faces, and leaves those across another', () => {

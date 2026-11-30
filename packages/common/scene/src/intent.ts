@@ -290,8 +290,18 @@ export const solidBounds2D = (op: unknown, operands: readonly (Placed2D | undefi
   return { x: round(left), y: round(top), width: round(Math.max(...xs) - left), height: round(Math.max(...ys) - top) };
 };
 
-/** Whether `element` is a line, across a face or free of any: it has no volume, so no solid is built from it. */
-const isLine = (element: Element | undefined): boolean => element?.kind === 'score' || element?.kind === 'wire';
+/**
+ * Whether `element` is drawn geometry with no volume (a line scored across a face, a free edge, or a surface between
+ * edges), so no solid is built from it.
+ */
+const isFlat = (element: Element | undefined): boolean =>
+  element?.kind === 'score' || element?.kind === 'edge' || element?.kind === 'face';
+
+/** The edges a `face` element names, in order round it; none for any other element. */
+export const faceEdges = (element: Element | undefined): string[] => {
+  const edges = element?.kind === 'face' ? element.props?.edges : undefined;
+  return typeof edges === 'string' ? edges.split(/\s+/).filter(Boolean) : [];
+};
 
 /** The elements with the solid `intent` makes over its operands, which it hides; undefined when it is refused. */
 const reduceSolid = <E extends Element>(
@@ -303,7 +313,7 @@ const reduceSolid = <E extends Element>(
   const valid =
     elements[intent.id] === undefined &&
     inputs.length > 0 &&
-    inputs.every((id) => id !== intent.id && elements[id] !== undefined && !isLine(elements[id]));
+    inputs.every((id) => id !== intent.id && elements[id] !== undefined && !isFlat(elements[id]));
   const made = valid ? solid(intent, elements) : undefined;
   if (!made) {
     return undefined;
@@ -432,6 +442,12 @@ const reduce = <E extends Element>(
           }
         }
       }
+      // A face is the surface between its edges, so it goes with any of them; its edges stay when it alone goes.
+      for (const element of Object.values(elements)) {
+        if (faceEdges(element).some((edge) => gone.has(edge))) {
+          gone.add(element.id);
+        }
+      }
       const boundTo = (element: E) =>
         [element.source, element.target].some((end) => end && gone.has(endpointNode(end) ?? ''));
       // A deleted join's or cut's operands are other bodies, drawn again unless a solid that stays builds from them.
@@ -474,7 +490,16 @@ const reduce = <E extends Element>(
     case 'move':
     case 'rotate':
     case 'scale': {
-      const changed = intent.ids.flatMap((id): [string, E][] => {
+      // A face has no place of its own: moved, it is its edges that move, each once; turned or resized about each
+      // edge's own middle they would come apart, so a face is neither.
+      const ids = [
+        ...new Set(
+          intent.ids.flatMap((id) =>
+            elements[id]?.kind === 'face' ? (intent.kind === 'move' ? faceEdges(elements[id]) : []) : [id],
+          ),
+        ),
+      ];
+      const changed = ids.flatMap((id): [string, E][] => {
         const element = elements[id];
         const next = element && geometry(element, intent);
         return next ? [[id, next]] : [];

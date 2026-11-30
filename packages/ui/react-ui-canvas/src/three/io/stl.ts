@@ -10,8 +10,8 @@ import { solidManifold } from '../solid.ts';
 import { meshProps } from './mesh.ts';
 import { type Triangles } from './obj.ts';
 
-/** Kinds that enclose no volume: those that draw no surface of their own, and lines, on a face or free. */
-const NOT_SOLID = new Set(['link', 'label', 'group', 'score', 'wire']);
+/** Kinds that enclose no volume: those that draw no surface of their own, and what is drawn flat (lines and faces). */
+const NOT_SOLID = new Set(['link', 'label', 'group', 'score', 'edge', 'face']);
 
 const UNIT: Scene.Vec3 = { x: 1, y: 1, z: 1 };
 const ZERO: Scene.Vec3 = { x: 0, y: 0, z: 0 };

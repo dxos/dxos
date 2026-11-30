@@ -18,6 +18,7 @@ import {
   Constants,
   CreateBox,
   CreateCylinder,
+  CreateGreasedLine,
   CreateGround,
   CreateIcoSphere,
   CreateLines,
@@ -27,6 +28,9 @@ import {
   DirectionalLight,
   Engine,
   GizmoManager,
+  type GreasedLineBaseMesh,
+  GreasedLineMeshMaterialType,
+  GreasedLineSimpleMaterial,
   HemisphericLight,
   HighlightLayer,
   type IAxisScaleGizmo,
@@ -41,6 +45,7 @@ import {
   StandardMaterial,
   TransformNode,
   UtilityLayerRenderer,
+  Vector2,
   Vector3,
   VertexData,
 } from '@babylonjs/core';
@@ -71,8 +76,8 @@ import { creasedNormals } from './normals.ts';
 import { GROUND_PLANE, type WorkPlane } from './plane.ts';
 import { ringCenter, sameRing, triangulate } from './regions.ts';
 import { type RenderItem, type RenderList } from './render-list.ts';
+import { sketchData } from './sketch.ts';
 import { type MaterialSpec, type Theme3D, isNeuTheme, materialSpec, themeMode3D } from './style.ts';
-import { wireData } from './wire.ts';
 
 /** The outline of a selected item: the theme's focus blue. */
 /** The selection colour when the host gives none. */
@@ -123,16 +128,14 @@ const NEU_LIGHTS: Record<ThemeMode, { sky: number; key: number }> = {
 const BACKDROP_RADIUS = 4000;
 
 /**
- * Triangle geometry for an item Babylon has no builder for (a solid, a wire), in the item's local units. `drawn` is
- * the triangles drawn where they are not all of these: a solid with a face erased, which is still closed for
- * everything that reads its triangles and is drawn open. `twoSided` draws both sides of every triangle: a surface a
- * wire bounds has no inside to hide its back.
+ * Triangle geometry for an item Babylon has no builder for (a solid, a drawn face), in the item's local units. `drawn`
+ * is the triangles drawn where they are not all of these: a solid with a face erased, which is still closed for
+ * everything that reads its triangles and is drawn open.
  */
 export type MeshData = {
   positions: Float32Array;
   indices: Uint32Array;
   drawn?: { positions: Float32Array; indices: Uint32Array };
-  twoSided?: boolean;
 };
 
 /**
@@ -169,6 +172,34 @@ type ItemMeshes = {
   material: Material;
   rim?: { mesh: Mesh; material: ShaderMaterial };
   lattice?: { mesh: Mesh; material: StandardMaterial };
+  /**
+   * What draws a sketch's item, which is no body: an edge's line, a child of a surface that only carries its place and
+   * extent, or a face's back, a child of its front, each side in a tone of its own.
+   */
+  sketch?: { line: GreasedLineBaseMesh } | { back: Mesh; backMaterial: StandardMaterial };
+};
+
+/**
+ * How a sketch is drawn, so that it reads as lines and sheets and not as bodies: an edge as a line of one width on
+ * screen however far it is, and a face unlit and a little see-through, its front lighter than its back, which is
+ * bluish. The line is the tone that stands out from the ground, since a dark line on a dark ground would not show,
+ * and the faces are kept apart from it, so an edge shows where it runs along one.
+ */
+const SKETCH_TONES = {
+  light: { line: '#1f2937', front: '#f1f5f9', back: '#b6c4da' },
+  dark: { line: '#f8fafc', front: '#94a3b8', back: '#5b7399' },
+} as const;
+const SKETCH_ALPHA = 0.85;
+/** An edge's width in CSS pixels, and a selected one's. */
+const EDGE_PX = 1.5;
+const EDGE_SELECTED_PX = 3;
+/** How much of the selection colour a selected face takes. */
+const FACE_TINT = 0.55;
+
+/** Whether a `#rrggbb` colour is nearer black than white. */
+const isDark = (hex: string): boolean => {
+  const { r, g, b } = Color3.FromHexString(hex.slice(0, 7));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5;
 };
 
 export type SceneRenderer3DOptions = {
@@ -669,6 +700,37 @@ export class SceneRenderer3D {
     this.#redraw();
   }
 
+  /**
+   * How a sketch's edge or face is drawn: an edge's colour and its width on screen in CSS pixels, or a face's front
+   * and back tones; undefined for an item that is neither, or is not drawn.
+   */
+  sketched(
+    key: string,
+  ): { edge: { color: string; width: number } } | { face: { front: string; back: string } } | undefined {
+    const meshes = this.#items.get(key);
+    if (!meshes?.sketch) {
+      return undefined;
+    }
+    if ('line' in meshes.sketch) {
+      const line: Material | null = meshes.sketch.line.material;
+      return line instanceof GreasedLineSimpleMaterial
+        ? {
+            edge: {
+              color: line.color?.toHexString().toLowerCase() ?? '',
+              width: (line.width * this.#engine.getHardwareScalingLevel()) / 2,
+            },
+          }
+        : undefined;
+    }
+    const front = meshes.material instanceof StandardMaterial ? meshes.material.emissiveColor : Color3.Black();
+    return {
+      face: {
+        front: front.toHexString().toLowerCase(),
+        back: meshes.sketch.backMaterial.emissiveColor.toHexString().toLowerCase(),
+      },
+    };
+  }
+
   /** Whether hidden geometry is drawn. */
   get hiddenGeometry(): boolean {
     return this.#hidden;
@@ -696,6 +758,14 @@ export class SceneRenderer3D {
   /** Matches the drawing buffer to the canvas's size. */
   resize(): void {
     this.#engine.resize();
+    // An edge's width on screen is worked out from the drawing buffer's size.
+    const size = new Vector2(this.#engine.getRenderWidth(), this.#engine.getRenderHeight());
+    for (const { sketch } of this.#items.values()) {
+      const line: Material | null = sketch && 'line' in sketch ? sketch.line.material : null;
+      if (line instanceof GreasedLineSimpleMaterial) {
+        line.resolution = size;
+      }
+    }
     // Resizing clears the drawing buffer, so a still view draws its last frame again rather than stay blank.
     this.#view && this.#scene.render();
   }
@@ -1622,7 +1692,13 @@ export class SceneRenderer3D {
 
   #outline(): void {
     const color = Color3.FromHexString(this.#selection);
-    for (const [key, { surface }] of this.#items) {
+    for (const [key, meshes] of this.#items) {
+      const { surface } = meshes;
+      // A sketch's edge or face is marked in itself: a silhouette and a box are a body's.
+      if (meshes.sketch) {
+        this.#paintSketch(key, meshes);
+        continue;
+      }
       const selected = this.#selected.has(key) || this.#inSelectedGroup(key);
       if (selected && !this.#highlight.hasMesh(surface)) {
         this.#excluded.delete(surface);
@@ -1661,9 +1737,10 @@ export class SceneRenderer3D {
 
   /** The meshes a selected key's box goes round: the item's own, or a group's members'. */
   #boxed(key: string): AbstractMesh[] {
-    const own = this.#items.get(key)?.surface;
+    const own = this.#items.get(key);
     if (own) {
-      return [own];
+      // A sketch's edge or face is marked in itself, so it has no box.
+      return own.sketch ? [] : [own.surface];
     }
     return [...this.#items].flatMap(([member, { surface }]) => (member.startsWith(`${key}/`) ? [surface] : []));
   }
@@ -2147,8 +2224,7 @@ export class SceneRenderer3D {
     const material = createSurfaceMaterial(this.#scene, `surface-${item.key}`, spec.kind === 'rim' ? 'pbr' : spec.kind);
     surface.material = material;
     // A sphere has no edge, and its pole fans would draw as stray dots; Neu's rim carries its hue instead.
-    // A wire is its own outline: the edges of the bars it is drawn as would stripe it.
-    if (spec.edges && !(spec.kind === 'neu' && item.type === 'sphere') && item.type !== 'wire') {
+    if (spec.edges && !(spec.kind === 'neu' && item.type === 'sphere')) {
       surface.enableEdgesRendering();
       surface.edgesWidth = 2;
     }
@@ -2204,8 +2280,12 @@ export class SceneRenderer3D {
     }
     for (const item of items) {
       const spec = materialSpec(item.style, this.#theme);
-      // An imported mesh carries its own triangles, as a wire does; Manifold supplies solids' and rounded cubes'.
-      const data = geometry?.(item) ?? meshData(item) ?? wireData(item);
+      if (item.type === 'edge' || item.type === 'face') {
+        this.#updateSketch(item, spec);
+        continue;
+      }
+      // An imported mesh carries its own triangles; Manifold supplies solids' and rounded cubes'.
+      const data = geometry?.(item) ?? meshData(item);
       const signature = itemSignature(item.type, spec, data);
       let meshes = this.#items.get(item.key);
       if (
@@ -2259,7 +2339,7 @@ export class SceneRenderer3D {
       const body = this.#palette && spec.kind === 'neu' ? Color3.FromHexString(this.#palette.ground) : color;
       setSurface(material, body, spec.kind === 'rim' ? spec.alpha * 0.25 : spec.alpha);
       // An item with a face erased shows its inside through the opening.
-      setOpen(material, meshes.data?.drawn !== undefined || meshes.data?.twoSided === true);
+      setOpen(material, meshes.data?.drawn !== undefined);
       if (spec.kind === 'neu') {
         // A solid sphere's rim carries its hue; any other body's edges do, a rim on its flat faces would wash them, and
         // one round a see-through shell tints everything seen through it.
@@ -2268,6 +2348,120 @@ export class SceneRenderer3D {
       rim && setRim(rim.material, color, RIM_STRENGTH * Math.min(1, spec.alpha / 0.4));
       lattice && setLattice(lattice.material, color, LATTICE_OPACITY * Math.min(1, spec.alpha / 0.4));
     }
+  }
+
+  /**
+   * Draws a sketch's edge or face, which is no body: it takes no lighting, casts no shadow, and is marked as selected
+   * in its own colour rather than by a silhouette and a box. An edge's surface holds only its place and extent, for
+   * the gizmo and the marquee, and its line is a child, so the line follows a drag before the document has the move.
+   */
+  #updateSketch(item: RenderItem, spec: MaterialSpec): void {
+    const data = sketchData(item);
+    let meshes = this.#items.get(item.key);
+    const signature = data && itemSignature(item.type, spec, data);
+    if (!data || meshes?.signature !== signature) {
+      meshes?.surface.dispose(false, true);
+      this.#items.delete(item.key);
+      if (!data || signature === undefined) {
+        return;
+      }
+      const surface = new Mesh(`item-${item.key}`, this.#scene);
+      const vertices = new VertexData();
+      vertices.positions = data.positions;
+      vertices.indices = data.indices;
+      vertices.applyToMesh(surface);
+      const material = new StandardMaterial(`sketch-${item.key}`, this.#scene);
+      material.disableLighting = true;
+      material.alpha = SKETCH_ALPHA;
+      surface.material = material;
+      if (item.type === 'edge') {
+        // Its own triangles are one with no area, there for its extent alone.
+        surface.isVisible = false;
+        const tone = Color3.FromHexString(SKETCH_TONES.light.line);
+        const line = CreateGreasedLine(
+          `edge-${item.key}`,
+          { points: [...data.positions.subarray(0, 6)] },
+          {
+            materialType: GreasedLineMeshMaterialType.MATERIAL_TYPE_SIMPLE,
+            sizeAttenuation: true,
+            width: EDGE_PX,
+            color: tone,
+            // A table of colours of its own, which it does not draw from: without one a line takes a texture every
+            // line shares, and freeing one line's material frees it from under all the others.
+            colors: [tone, tone],
+            useColors: false,
+          },
+          this.#scene,
+        );
+        line.parent = surface;
+        line.isPickable = false;
+        meshes = { signature, surface, material, data, sketch: { line } };
+      } else {
+        // The back is the same triangles the other way round, so each side is drawn once, in its own tone.
+        const back = new Mesh(`back-${item.key}`, this.#scene);
+        const turned = new VertexData();
+        turned.positions = data.positions;
+        turned.indices = Uint32Array.from(
+          data.indices,
+          (_, index) => data.indices[index - (index % 3) + [0, 2, 1][index % 3]],
+        );
+        turned.applyToMesh(back);
+        const backMaterial = new StandardMaterial(`sketch-back-${item.key}`, this.#scene);
+        backMaterial.disableLighting = true;
+        backMaterial.alpha = SKETCH_ALPHA;
+        back.material = backMaterial;
+        back.parent = surface;
+        meshes = { signature, surface, material, data, sketch: { back, backMaterial } };
+      }
+      this.#items.set(item.key, meshes);
+    }
+    if (!meshes) {
+      return;
+    }
+    const { surface, sketch } = meshes;
+    // An edge is found by how near the pointer is to its line, which has no area; a face by either of its sides.
+    const tag = item.type === 'face' ? { key: item.key, frame: false } : undefined;
+    surface.metadata = tag;
+    if (sketch && 'back' in sketch) {
+      sketch.back.metadata = tag;
+    }
+    surface.position.set(item.center.x, item.center.y, item.center.z);
+    surface.scaling.set(item.scale.x, item.scale.y, item.scale.z);
+    surface.rotationQuaternion = Quaternion.FromEulerAngles(
+      radians(item.rotation.x),
+      radians(item.rotation.y),
+      radians(item.rotation.z),
+    );
+    this.#paintSketch(item.key, meshes);
+  }
+
+  /** Colours a sketch's edge or face as it is: in its own tones, or in the selection's when it is selected. */
+  #paintSketch(key: string, { material, sketch }: ItemMeshes): void {
+    if (!sketch) {
+      return;
+    }
+    const tones = SKETCH_TONES[isDark(this.#background) ? 'dark' : 'light'];
+    const selected = this.#selected.has(key) || this.#inSelectedGroup(key);
+    const selection = Color3.FromHexString(this.#selection);
+    if ('line' in sketch) {
+      const line: Material | null = sketch.line.material;
+      // The line is drawn half as many of the drawing buffer's pixels wide as its width says, and the hardware scaling
+      // makes those more or fewer than CSS's.
+      const width = (2 * (selected ? EDGE_SELECTED_PX : EDGE_PX)) / this.#engine.getHardwareScalingLevel();
+      if (line instanceof GreasedLineSimpleMaterial) {
+        line.color = selected ? selection : Color3.FromHexString(tones.line);
+        line.width = width;
+      }
+      return;
+    }
+    const tinted = (tone: string) => {
+      const base = Color3.FromHexString(tone);
+      return selected ? Color3.Lerp(base, selection, FACE_TINT) : base;
+    };
+    if (material instanceof StandardMaterial) {
+      material.emissiveColor = tinted(tones.front);
+    }
+    sketch.backMaterial.emissiveColor = tinted(tones.back);
   }
 
   /**
