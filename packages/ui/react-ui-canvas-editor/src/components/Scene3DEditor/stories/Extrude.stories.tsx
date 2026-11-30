@@ -437,6 +437,7 @@ export const ChamferTest: Story = {
  *    gizmo grabs it, at that corner's x; one ending a little off the corner lands where the pointer puts it.
  * 5. With Extrude again, a pull with the pointer on the middle of the tall cube's near upright edge, which is no corner,
  *    draws no guide; one on the pyramid's apex draws one and lands the top level with it, at 4.
+ * 6. With Move, the gizmo on the pulled solid stands at its middle, not at the world's origin under it.
  */
 export const InferenceTest: Story = {
   args: { exemplar: 'tower', initialTool: 'extrude', grid: true, snap: true },
@@ -560,5 +561,13 @@ export const InferenceTest: Story = {
     await waitFor(() => expect(guide()).toBeTruthy());
     await fireEvent.pointerUp(editor, { ...at(apex), buttons: 0 });
     await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBe(4));
+
+    // 6. The pulled solid is drawn about the world's origin; its gizmo stands at its middle, half way up.
+    await waitFor(() => expect(editor.dataset.selection).toBe('extrude-1'));
+    await userEvent.click(probe.canvas.getByTestId('tool-move'));
+    const gizmoAt = () => scene()?.getTransformNodeByName('gizmo-anchor')?.position;
+    await waitFor(() => expect(gizmoAt()?.y).toBeCloseTo(2));
+    await expect(gizmoAt()?.x).toBeCloseTo(0);
+    await expect(gizmoAt()?.z).toBeCloseTo(0);
   },
 };

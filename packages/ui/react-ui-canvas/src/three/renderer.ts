@@ -40,6 +40,7 @@ import {
   type Material,
   Matrix,
   Mesh,
+  type Observer,
   Quaternion,
   Scene,
   type ShaderMaterial,
@@ -353,6 +354,12 @@ export const SNAP = { move: GRID_MINOR, rotate: 15, scale: 0.1 } as const;
 /** The ground grid's half-width, in scene units. */
 const GRID_EXTENT = 20;
 
+/**
+ * The node the move gizmo stands on for an item: `offset` is how far the middle of the item's box is from its mesh's
+ * position, and `follow` keeps the node there between drags.
+ */
+type GizmoAnchor = { node: TransformNode; mesh: AbstractMesh; offset: Vector3; follow: Observer<Scene> };
+
 /** Draws a render list; never reads a clock and never writes ECHO. */
 export class SceneRenderer3D {
   readonly #engine: AbstractEngine;
@@ -396,6 +403,11 @@ export class SceneRenderer3D {
     dragging: boolean;
     on: { move: (delta: Model.Vec3) => void; end: (delta: Model.Vec3) => void };
   };
+  /**
+   * The node the move gizmo stands on in place of an item's mesh, kept at the middle of the item's box: a solid built
+   * from others is drawn about the world's origin, where a gizmo on its mesh would stand, apart from the body.
+   */
+  #anchor?: GizmoAnchor;
   // Whether a gizmo is on an item; it, or the face arrow, keeps the view drawing every frame so a drag shows.
   #gizmoOn = false;
   // The single-axis arrow on the face an extrusion pulls: a handle the host drags, so Babylon's drag on it is off.
@@ -867,8 +879,14 @@ export class SceneRenderer3D {
     onEnd: (after: WorldTransform, group: Record<string, WorldTransform>) => void,
     { uniform = false, group = [] }: { uniform?: boolean; group?: string[] } = {},
   ): void {
-    const mesh = key === undefined ? undefined : this.#items.get(key)?.surface;
+    const drawn = key === undefined ? undefined : this.#items.get(key);
+    const mesh = drawn?.surface;
+    // A body drawn from triangles in the world stands at the origin; any other item stands at its own place.
+    const anchored = mode === 'move' && drawn?.data !== undefined && drawn.sketch === undefined;
     this.attachHandle(undefined);
+    if (!anchored || this.#anchor?.mesh !== mesh) {
+      this.#unanchor();
+    }
     if (!mesh || !mode) {
       this.#gizmos?.attachToMesh(null);
       this.#gizmoEnd = undefined;
@@ -883,7 +901,14 @@ export class SceneRenderer3D {
     gizmos.positionGizmoEnabled = mode === 'move';
     gizmos.rotationGizmoEnabled = mode === 'rotate';
     gizmos.scaleGizmoEnabled = mode === 'scale';
-    gizmos.attachToMesh(mesh);
+    if (anchored) {
+      // A move is the same wherever its gizmo stands, so it stands at the body's middle; a turn or a scale stands
+      // where it turns or scales the body about.
+      const anchor = (this.#anchor ??= this.#anchorOn(mesh));
+      gizmos.gizmos.positionGizmo?.attachedNode === anchor.node || gizmos.attachToNode(anchor.node);
+    } else {
+      gizmos.attachToMesh(mesh);
+    }
     const scale = gizmos.gizmos.scaleGizmo;
     if (scale) {
       for (const axis of [scale.xGizmo, scale.yGizmo, scale.zGizmo]) {
@@ -943,6 +968,7 @@ export class SceneRenderer3D {
       }
       return;
     }
+    this.#unanchor();
     const layers = this.#utilityLayers();
     const gizmos = this.#gizmos ?? new GizmoManager(this.#scene, undefined, layers.normal, layers.depth);
     this.#gizmos = gizmos;
@@ -979,6 +1005,39 @@ export class SceneRenderer3D {
     this.#updateLoop();
   }
 
+  /**
+   * A node at the middle of `mesh`'s box for the move gizmo to stand on, kept there each frame while no drag is under
+   * way, since the body's triangles can change after the gizmo is put on it.
+   */
+  #anchorOn(mesh: AbstractMesh): GizmoAnchor {
+    const node = new TransformNode('gizmo-anchor', this.#scene);
+    const place = () => {
+      mesh.computeWorldMatrix(true);
+      node.position.copyFrom(mesh.getBoundingInfo().boundingBox.centerWorld);
+      // Turned as the body is, as a gizmo on the mesh itself would be.
+      node.rotationQuaternion = turnOf(mesh);
+      node.computeWorldMatrix(true);
+    };
+    place();
+    const follow = this.#scene.onBeforeRenderObservable.add(() => this.#drag === undefined && place());
+    return { node, mesh, offset: node.position.subtract(mesh.position), follow };
+  }
+
+  #unanchor(): void {
+    const anchor = this.#anchor;
+    if (anchor) {
+      this.#gizmos?.gizmos.positionGizmo?.attachedNode === anchor.node && this.#gizmos.attachToNode(null);
+      this.#scene.onBeforeRenderObservable.remove(anchor.follow);
+      anchor.node.dispose();
+      this.#anchor = undefined;
+    }
+  }
+
+  /** Where the move gizmo on an item stands, in the world; undefined when none is. */
+  get gizmoAt(): Model.Vec3 | undefined {
+    return this.#anchor && vec3(this.#anchor.node.position);
+  }
+
   /** Where the parts' handle stands, in the world; undefined when it is not shown. */
   get handle(): Model.Vec3 | undefined {
     return this.#handle && vec3(this.#handle.node.position);
@@ -996,7 +1055,11 @@ export class SceneRenderer3D {
         this.#observed.add(gizmo);
         gizmo.onDragStartObservable.add(() => {
           this.#dragged = true;
-          const attached = gizmo.attachedMesh;
+          const attached = this.#gizmoMesh(gizmo);
+          const anchor = this.#anchor;
+          if (anchor && gizmo.attachedNode === anchor.node) {
+            anchor.offset = anchor.node.position.subtract(anchor.mesh.position);
+          }
           const handle = this.#handle;
           if (handle && gizmo.attachedNode === handle.node) {
             handle.dragging = true;
@@ -1032,19 +1095,19 @@ export class SceneRenderer3D {
           }
         });
         gizmo.onDragObservable.add(() => {
-          const attached = gizmo.attachedMesh;
+          const attached = this.#gizmoMesh(gizmo);
           const handle = this.#handle;
           if (handle?.dragging && gizmo.attachedNode === handle.node) {
             handle.on.move(this.#moveHandle(false));
           }
           if (attached && this.#drag) {
-            gizmo === gizmos.gizmos.positionGizmo && this.#moveTo(attached, false);
+            gizmo === gizmos.gizmos.positionGizmo && this.#moveAnchored(attached, false);
             gizmo === gizmos.gizmos.scaleGizmo && this.#scaleTo(attached);
             this.#follow(attached);
           }
         });
         gizmo.onDragEndObservable.add(() => {
-          const attached = gizmo.attachedMesh;
+          const attached = this.#gizmoMesh(gizmo);
           const handle = this.#handle;
           if (handle?.dragging && gizmo.attachedNode === handle.node) {
             const delta = this.#moveHandle(true);
@@ -1053,7 +1116,7 @@ export class SceneRenderer3D {
           }
           const group: Record<string, WorldTransform> = {};
           if (attached && this.#drag) {
-            gizmo === gizmos.gizmos.positionGizmo ? this.#moveTo(attached, true) : this.#land(attached);
+            gizmo === gizmos.gizmos.positionGizmo ? this.#moveAnchored(attached, true) : this.#land(attached);
             this.#follow(attached);
             this.snapFaces([]);
             this.showInference(undefined);
@@ -1557,6 +1620,7 @@ export class SceneRenderer3D {
   }
 
   dispose(): void {
+    this.#unanchor();
     this.#clearBoxes();
     this.#clearSnapFaces();
     this.#snapPoint?.mesh.dispose(false, true);
@@ -1658,6 +1722,29 @@ export class SceneRenderer3D {
     drag.last = target;
     this.snapFaces(flush);
     this.showInference(inferred && { point: inferred.point, to: vec3(target) });
+  }
+
+  /** The item's mesh a gizmo moves, turns or scales: the one it is on, or the one its anchor stands for. */
+  #gizmoMesh(gizmo: { attachedMesh: AbstractMesh | null; attachedNode: unknown }): AbstractMesh | undefined {
+    const anchor = this.#anchor;
+    return gizmo.attachedMesh ?? (anchor && gizmo.attachedNode === anchor.node ? anchor.mesh : undefined);
+  }
+
+  /**
+   * `#moveTo` for a mesh whose gizmo stands on its anchor: the mesh is put where the anchor has been dragged, held as
+   * `#moveTo` holds it, and the anchor put back on the mesh's middle, where the gizmo is then drawn.
+   */
+  #moveAnchored(mesh: AbstractMesh, landing: boolean): void {
+    const anchor = this.#anchor;
+    if (!anchor || anchor.mesh !== mesh) {
+      this.#moveTo(mesh, landing);
+      return;
+    }
+    mesh.position.copyFrom(anchor.node.position.subtract(anchor.offset));
+    this.#moveTo(mesh, landing);
+    anchor.node.position.copyFrom(mesh.position.add(anchor.offset));
+    // The gizmo adds its next step to the world matrix, which would otherwise still hold the unheld position.
+    anchor.node.computeWorldMatrix(true);
   }
 
   /**
