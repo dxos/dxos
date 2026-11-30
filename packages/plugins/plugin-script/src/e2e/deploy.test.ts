@@ -2,69 +2,57 @@
 // Copyright 2025 DXOS.org
 //
 
-import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
 
-import { Client, type Config } from '@dxos/client';
-import { createEdgeIdentity } from '@dxos/client/edge';
+import { Client } from '@dxos/client';
 import { configPreset } from '@dxos/config';
 import { Context } from '@dxos/context';
 import { FunctionsServiceClient } from '@dxos/edge-compute';
-import { bundleFunction } from '@dxos/edge-compute/bundler';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
-import { log } from '@dxos/log';
+import { bindTestAccount } from '@dxos/plugin-client/testing';
+import { FunctionRuntimeKind } from '@dxos/protocols';
 
-// TODO(wittjosiah): Re-enable once @dxos/compute.js is available at the R2 dev bucket
-// (https://pub-5745ae82e450484aa28f75fc6a175935.r2.dev/dev/@dxos/compute.js currently 404s).
-describe.skip('Functions deployment', { tags: ['functions-e2e'] }, () => {
-  test('deploys FOREX (effect) function and invokes it via EDGE (preview)', { timeout: 120_000 }, async () => {
-    const config = configPreset({ edge: 'preview' });
-    await testDeploy(config);
-  });
+import { templates } from '../templates/index.ts';
+import { bundleScript, openScriptRuntime } from './runtime.ts';
 
-  test('deploys FOREX (effect) function and invokes it via EDGE (production)', { timeout: 120_000 }, async () => {
-    const config = configPreset({ edge: 'production' });
-    await testDeploy(config);
-  });
+// Production is absent: function upload needs an account, and its Hub refuses the test-account hatch.
+const EDGE_ENVIRONMENTS = ['local', 'dev', 'preview'] as const;
 
-  const testDeploy = async (config: Config) => {
-    await using client = await new Client({ config }).initialize();
+/** The EDGE environment to deploy to: `DX_EDGE_ENV`, else `dev`. */
+const edge = EDGE_ENVIRONMENTS.find((environment) => environment === process.env.DX_EDGE_ENV) ?? 'dev';
+
+describe('Script deployment', { tags: ['functions-e2e'] }, () => {
+  test(`deploys the Ping template to EDGE (${edge}) and invokes it`, { timeout: 180_000 }, async () => {
+    await using runtime = await openScriptRuntime();
+    await using client = await new Client({ config: configPreset({ edge }) }).initialize();
     await client.halo.createIdentity();
-
-    const space = await client.spaces.create();
-    await space.waitUntilReady();
-
-    // Inline echo function source.
-    const source = await readFile(new URL('../templates/forex-effect.ts', import.meta.url), 'utf-8');
-
-    // Bundle and upload.
-    const buildResult = await bundleFunction({ source });
-    if ('error' in buildResult) {
-      throw buildResult.error ?? new Error('Bundle creation failed');
-    }
-    const functionsServiceClient = FunctionsServiceClient.fromClient(client);
-
     const identity = client.halo.identity.get();
-    if (!identity) {
-      throw new Error('Identity not available.');
-    }
-    const func = await functionsServiceClient.deploy(Context.default(), {
+    invariant(identity, 'Identity not available.');
+    const edgeUrl = client.config.values.runtime?.services?.edge?.url;
+    invariant(edgeUrl);
+    // One fixed alias: each run rebinds the same account row rather than adding one.
+    await EffectEx.runPromise(
+      bindTestAccount(client, {
+        hubUrl: new URL('hub/', edgeUrl.replace(/\/*$/, '/')).href,
+        email: 'test+script-deploy-e2e@dxos.org',
+      }),
+    );
+
+    // Deploy as Composer does: the browser bundler against the vendored runtime, run by EDGE's worker loader.
+    const ping = templates.find(({ id }) => id === 'com.example.operation.script.ping');
+    invariant(ping);
+    const bundle = await bundleScript(runtime, ping.source);
+    const functions = FunctionsServiceClient.fromClient(client);
+    const fn = await functions.deploy(Context.default(), {
       ownerUri: identity.did,
       version: '0.0.1',
-      entryPoint: buildResult.entryPoint,
-      assets: buildResult.assets,
+      entryPoint: bundle.entryPoint,
+      assets: bundle.assets,
+      runtime: FunctionRuntimeKind.enums.WORKER_LOADER,
     });
 
-    // Invoke deployed function via EDGE directly.
-    const edgeClient = client.edge.http;
-    invariant(edgeClient, 'edgeClient is required');
-    edgeClient.setIdentity(createEdgeIdentity(client));
-
-    const input = { from: 'USD', to: 'EUR' };
-    const result = await functionsServiceClient.invoke(Context.default(), func, input);
-    log.info('>>> result', { result, func });
-    const resultNumber = Number(result);
-    expect(resultNumber).toBeGreaterThan(0);
-    expect(resultNumber).toBeLessThan(100);
-  };
+    const result = await functions.invoke(Context.default(), fn, { message: 'hello' });
+    expect(result).toEqual({ message: 'hello' });
+  });
 });

@@ -14,7 +14,7 @@ import { useClient } from '@dxos/react-client';
 import { ScriptOperation } from '#types';
 
 import { type Template } from '../templates/index.ts';
-import { deployScript } from '../util/index.ts';
+import { deployScript, getScriptRuntimeUrl } from '../util/index.ts';
 
 type DeploymentStatus = 'idle' | 'pending' | 'success' | 'error';
 
@@ -39,7 +39,6 @@ export const useCreateAndDeployScriptTemplates = (db: Database.Database | undefi
     const deploymentResults = await Promise.all(
       scriptTemplates.map(async (template) => {
         const createResult = await invokePromise(ScriptOperation.CreateScript, {
-          db,
           initialTemplateId: template.id as any,
         });
         invariant(Obj.instanceOf(Script.Script, createResult.data?.object));
@@ -49,6 +48,7 @@ export const useCreateAndDeployScriptTemplates = (db: Database.Database | undefi
           db,
           getEdgeHttpClient: () => client.edge.http,
           ownerDid: client.halo.identity.get()?.did,
+          runtimeUrl: getScriptRuntimeUrl(client.config.values.runtime?.app?.env?.DX_ENVIRONMENT),
           script: createResult.data.object,
         });
       }),

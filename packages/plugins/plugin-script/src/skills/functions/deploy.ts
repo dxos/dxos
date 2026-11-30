@@ -18,6 +18,7 @@ import { bundleFunction, initializeBundler } from '@dxos/edge-compute/bundler';
 import { Identity } from '@dxos/halo';
 import { FunctionRuntimeKind } from '@dxos/protocols';
 
+import { getScriptRuntimeUrl } from '../../util/index.ts';
 import { Deploy } from './definitions.ts';
 import { FunctionError } from './errors.ts';
 
@@ -31,12 +32,19 @@ export default Deploy.pipe(
       const script = (yield* Database.load(loaded.source)) as Script.Script;
 
       const db = Obj.getDatabase(loaded);
-      if (!db || !script.source?.target?.content) {
+      const source = script.source?.target?.content;
+      if (!db || !source) {
         return yield* Effect.fail(new FunctionError({ message: 'Script source or space not available' }));
       }
 
+      const config = yield* ConfigService;
       yield* Effect.promise(() => initializeBundler({ wasmUrl }));
-      const buildResult = yield* Effect.promise(() => bundleFunction({ source: script.source!.target!.content }));
+      const buildResult = yield* Effect.promise(() =>
+        bundleFunction({
+          source,
+          runtimeUrl: getScriptRuntimeUrl(config.values.runtime?.app?.env?.DX_ENVIRONMENT),
+        }),
+      );
       if ('error' in buildResult) {
         return yield* Effect.fail(buildResult.error ?? new Error('Bundle creation failed'));
       }
@@ -68,7 +76,6 @@ export default Deploy.pipe(
       });
 
       const edgeFunctionId = getUserFunctionIdInMetadata(Obj.getMeta(loaded));
-      const config = yield* ConfigService;
       return {
         function: Obj.getURI(loaded),
         functionUrl: edgeFunctionId

@@ -153,6 +153,10 @@
     "src",
     "PLUGIN.mdl"
   ],
+  "scripts": {
+    "publish-runtime": "pnpm run secrets && node ./scripts/build-runtime.mjs && node --env-file=.env ./scripts/upload-runtime.mjs",
+    "secrets": "node ./scripts/secrets.mjs"
+  },
   "dependencies": {
     "@automerge/automerge": "catalog:",
     "@codemirror/autocomplete": "catalog:",
@@ -224,9 +228,11 @@
     "prettier": "catalog:"
   },
   "devDependencies": {
+    "@aws-sdk/client-s3": "catalog:",
     "@dxos/client": "workspace:*",
     "@dxos/config": "workspace:*",
     "@dxos/echo-client": "workspace:*",
+    "@dxos/functions-runtime-cloudflare": "workspace:*",
     "@dxos/functions-simulator-cloudflare": "workspace:*",
     "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-routine": "workspace:*",
@@ -237,10 +243,20 @@
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "date-fns": "catalog:",
     "effect": "catalog:",
+    "esbuild": "catalog:",
+    "fast-xml-parser": "catalog:",
+    "jsonata": "catalog:",
+    "linkedom": "catalog:",
+    "papaparse": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "vite": "catalog:"
+    "turndown": "catalog:",
+    "vite": "catalog:",
+    "yaml": "catalog:",
+    "yargs": "catalog:",
+    "zx": "catalog:"
   },
   "peerDependencies": {
     "@dxos/react-ui": "workspace:^",

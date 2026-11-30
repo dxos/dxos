@@ -5,22 +5,23 @@
 //
 
 import { DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { writeFileSync } from 'fs';
-import path from 'path';
+import { execSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
 import { chalk, fs } from 'zx';
 
-import { sleep } from '@dxos/async';
+import { SCRIPT_RUNTIME_ENVIRONMENTS } from '../src/util/runtime.ts';
 
 //
-// Upload all assets from dist/vendor to cloudflare bucket.
+// Upload the script runtime (`out/vendor`, from build-runtime.mjs) to the Cloudflare R2 bucket.
 //
 // USAGE:
-// R2_ACCESS_KEY_ID=<key> R2_SECRET_ACCESS_KEY=<secret> ./upload-modules.mjs --env <env>
+// R2_ACCESS_KEY_ID=<key> R2_SECRET_ACCESS_KEY=<secret> ./upload-runtime.mjs --env <env>
 //
-// This script uploads vendored packages to Cloudflare R2 bucket using S3 API calls.
-// Files are uploaded to <bucket>/<env>/ prefix with 10 concurrent threads.
+// Files go to the <bucket>/<env>/ prefix; objects under the prefix that the build no longer produces are deleted.
 // Optimized for many small files (1KB average, max 3MB).
 //
 
@@ -32,7 +33,6 @@ if (!R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) {
   process.exit(1);
 }
 const BUCKET = 'script-vendored-packages';
-const VALID_ENVS = ['dev', 'main', 'production'];
 const CONCURRENCY = 20;
 const MAX_RETRIES = 6;
 const BASE_RETRY_DELAY_MS = 200;
@@ -227,7 +227,7 @@ const argv = yargs(hideBin(process.argv))
   .option('env', {
     alias: 'e',
     type: 'string',
-    description: 'Environment (dev, main, production)',
+    description: `Composer environment (${SCRIPT_RUNTIME_ENVIRONMENTS.join(', ')})`,
     demandOption: true,
   })
   .option('dry-run', {
@@ -236,15 +236,15 @@ const argv = yargs(hideBin(process.argv))
     default: false,
   })
   .check((argv) => {
-    if (!VALID_ENVS.includes(argv.env)) {
-      throw new Error(`Invalid environment: ${argv.env}. Must be one of: ${VALID_ENVS.join(', ')}`);
+    if (!SCRIPT_RUNTIME_ENVIRONMENTS.includes(argv.env)) {
+      throw new Error(`Invalid environment: ${argv.env}. Must be one of: ${SCRIPT_RUNTIME_ENVIRONMENTS.join(', ')}`);
     }
     return true;
   })
   .help().argv;
 
 /**
- * Get all files from dist/vendor directory recursively.
+ * Get all files from the vendor directory recursively.
  */
 async function getFilesToUpload(vendorDir) {
   const files = [];
@@ -331,7 +331,7 @@ async function main() {
   console.log(chalk.cyan(`   Environment: ${env}`));
   console.log(chalk.cyan(`   Concurrency: ${CONCURRENCY}`));
   console.log(chalk.cyan(`   Dry run: ${dryRun ? 'yes' : 'no'}\n`));
-  const vendorDir = 'dist/vendor';
+  const vendorDir = 'out/vendor';
 
   // Check if vendor directory exists.
   if (!(await fs.pathExists(vendorDir))) {
@@ -383,6 +383,8 @@ async function main() {
   const manifest = {
     version: 1,
     generatedAt: new Date().toISOString(),
+    // The commit the runtime was built from, to tell whether an environment's prefix is current.
+    commit: execSync('git rev-parse HEAD', { encoding: 'utf-8' }).trim(),
     bucket: BUCKET,
     env,
     prefix: `${env}/`,
@@ -398,7 +400,7 @@ async function main() {
 
   console.log(chalk.blue(`\nUploading manifest: ${manifestKey}`));
   await uploadObject(s3Client, manifestKey, Buffer.from(JSON.stringify(manifest, null, 2)), 'application/json');
-  writeFileSync('dist/vendor/manifest.json', JSON.stringify(manifest, null, 2));
+  writeFileSync(path.join(vendorDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
 
   console.log(chalk.blue(`\nListing objects in prefix: ${env}/`));
   const remoteKeys = (await listObjects(s3Client, `${env}/`)).sort((a, b) => a.localeCompare(b));

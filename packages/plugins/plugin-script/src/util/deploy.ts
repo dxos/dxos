@@ -25,6 +25,8 @@ type DeployScriptProps = {
   /** Owner identity DID (`did:halo:…`); deployment fails without one. */
   ownerDid?: string;
   db: Database.Database;
+  /** Base URL of the vendored script runtime every bare import resolves against (`getScriptRuntimeUrl`). */
+  runtimeUrl: string;
   fn?: Operation.PersistentOperation;
   existingFunctionId?: string;
 };
@@ -39,6 +41,7 @@ export const deployScript = async ({
   getEdgeHttpClient,
   ownerDid,
   db,
+  runtimeUrl,
   fn,
   existingFunctionId,
 }: DeployScriptProps): Promise<DeployScriptResult> => {
@@ -54,6 +57,7 @@ export const deployScript = async ({
   try {
     const buildResult = await bundleFunction({
       source: script.source!.target!.content,
+      runtimeUrl,
     });
     if ('error' in buildResult) {
       throw buildResult.error || new Error('Bundle creation failed');

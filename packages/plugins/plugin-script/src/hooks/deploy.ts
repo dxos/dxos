@@ -15,7 +15,7 @@ import { type ActionGraphProps, createMenuAction } from '@dxos/react-ui-menu';
 import type * as Theme from '@dxos/react-ui/Theme';
 import { messageValence } from '@dxos/ui-theme';
 
-import { deployScript, getFunctionUrl, isScriptDeployed } from '../util/index.ts';
+import { deployScript, getFunctionUrl, getScriptRuntimeUrl, isScriptDeployed } from '../util/index.ts';
 
 export type DeployActionProperties = { type: 'deploy' } | { type: 'copy' };
 
@@ -73,6 +73,7 @@ export const createDeploy = ({
         getEdgeHttpClient: () => client.edge.http,
         ownerDid: client.halo.identity.get()?.did,
         db,
+        runtimeUrl: getScriptRuntimeUrl(client.config.values.runtime?.app?.env?.DX_ENVIRONMENT),
         fn,
         existingFunctionId,
       });

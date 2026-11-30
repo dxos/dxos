@@ -15,3 +15,24 @@ tasks:
     inputs:
       - src/e2e/**
       - vite.config.ts
+
+  # Bundles every module a deployed script may import (`src/util/runtime.ts`) into `out/vendor`; kept out of `dist`,
+  # which ships to npm.
+  build-runtime:
+    command: node scripts/build-runtime.mjs
+    deps:
+      - ^:build
+    inputs:
+      - scripts/build-runtime.mjs
+      - src/util/runtime.ts
+    outputs:
+      - out/vendor
+
+  # Publishes `out/vendor` to the environment's R2 prefix: `moon run plugin-script:upload-runtime -- --env dev`.
+  # Needs R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY in the environment.
+  upload-runtime:
+    command: node scripts/upload-runtime.mjs
+    deps:
+      - build-runtime
+    options:
+      cache: false

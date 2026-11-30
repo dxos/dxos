@@ -338,6 +338,18 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
+      # A script deployed from Composer imports its packages from this environment's R2 prefix, so the runtime is
+      # built from the same commit as the bundle; the deploy job publishes it once Composer is live.
+      - name: Build script runtime
+        run: moon run plugin-script:build-runtime
+
+      - name: Upload script runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: script-runtime
+          path: packages/plugins/plugin-script/out/vendor
+          retention-days: 1
+
   deploy:
     needs: [plan, release, version, build-bundle]
     # Run once the prep jobs succeeded or were skipped (static-only app sets); skip only on a failure.
@@ -437,6 +449,27 @@ jobs:
             git tag -f "$tag" "$DEPLOY_REF"
             git push -f origin "refs/tags/$tag"
           done
+
+      - name: Download script runtime
+        if: needs.build-bundle.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: script-runtime
+          path: packages/plugins/plugin-script/out/vendor
+
+      # After the Composer deploy, so the prefix runs ahead of the live app only for the length of this step.
+      - name: Publish script runtime
+        if: needs.build-bundle.result == 'success'
+        working-directory: packages/plugins/plugin-script
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.SCRIPT_VENDOR_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.SCRIPT_VENDOR_R2_SECRET_ACCESS_KEY }}
+        run: |
+          if [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ]; then
+            echo "::warning::SCRIPT_VENDOR_R2_* secrets are unset - skipped publishing the script runtime, so script deploys from this Composer use a stale $DEPLOY_ENV runtime."
+            exit 0
+          fi
+          node scripts/upload-runtime.mjs --env "$DEPLOY_ENV"
 
       # Every environment but `preview`: a dispatched deploy is sporadic, so its success is news to whoever
       # pressed the button. Preview lands at the same time every day and can be assumed to have worked —

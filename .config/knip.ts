@@ -452,6 +452,15 @@ const BUNDLER_RESOLVED: Record<string, string[]> = {
   // `await import('@dxos/functions-runtime-cloudflare')` and gives esbuild a `resolveDir` of its
   // own source directory, so the import resolves from here rather than from any importing file.
   'packages/core/compute/edge-compute': ['@dxos/functions-runtime-cloudflare'],
+  // `scripts/build-runtime.mjs` bundles the script runtime from `SCRIPT_RUNTIME_PACKAGES`, module names nothing imports.
+  'packages/plugins/plugin-script': [
+    '@dxos/functions-runtime-cloudflare',
+    'date-fns',
+    'jsonata',
+    'linkedom',
+    'papaparse',
+    'turndown',
+  ],
   // The builder vendors the host by its installed path (`node_modules/@dxos/plugin-host-cloudflare`), never importing it.
   'packages/core/compute/plugin-builder': ['@dxos/plugin-host-cloudflare'],
   // The fixture plugin `build-remote-plugin` builds lives under `__fixtures__`, which knip does not scan.

@@ -82,3 +82,14 @@ export const templates = [
     presetId: 'com.example.operation.script.commentary',
   },
 ] as const;
+
+/**
+ * Templates written for the removed `dxos:functions` API (or its bare-handler signature); they cannot run on the
+ * current script runtime until ported to `@dxos/compute/Operation`.
+ */
+export const LEGACY_TEMPLATE_IDS: ReadonlySet<string> = new Set([
+  'org.dxos.script.email',
+  'org.dxos.script.discord',
+  'org.dxos.script.gmail',
+  'org.dxos.script.data-generator',
+]);

@@ -62,8 +62,11 @@ export class FunctionWorker extends Resource {
 
     modules.sort((a, b) => (a.path === opts.mainModule ? -1 : 1));
 
+    // Matches the dynamic worker EDGE's compute-service builds for a `WORKER_LOADER` function.
     this.#miniflare = new Miniflare({
       modules,
+      compatibilityDate: '2025-11-13',
+      compatibilityFlags: ['nodejs_compat', 'nodejs_als', 'no_handle_cross_request_promise_resolution'],
     });
   }
 
