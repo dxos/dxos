@@ -121,10 +121,13 @@ const config: Plugin.PluginConfig<ClientOptions.ClientPluginOptions> = Plugin.co
         },
         () => import('./src/capabilities/index-progress.ts', { with: { type: 'module-url' } }),
       ),
-      AppCapability.layerSpec(() => import('./src/capabilities/layer-specs.ts', { with: { type: 'module-url' } }), {
-        environments: ['browser', 'node', 'tauri'],
-        name: 'LayerSpecs',
-      }),
+      AppCapability.serviceProvider(
+        () => import('./src/capabilities/layer-specs.ts', { with: { type: 'module-url' } }),
+        {
+          environments: ['browser', 'node', 'tauri'],
+          name: 'LayerSpecs',
+        },
+      ),
       Capability.lazyModule(
         'Migrations',
         {

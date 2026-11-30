@@ -1972,7 +1972,7 @@ page plex-guide-effect: Effect
   status: spike
   covers:
     - Read a capability as an Effect service with `Capability.Service`
-    - Contribute layers for operation services through `Capabilities.LayerSpec`
+    - Contribute layers for operation services through `Capabilities.ServiceProvider`
     - Declare the services an operation needs in its `services`, and yield them in the handler
 ```
 

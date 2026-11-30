@@ -63,11 +63,6 @@
       "types": "./dist/types/src/types/Instructions.d.ts",
       "import": "./dist/lib/types/Instructions.mjs"
     },
-    "./LayerSpec": {
-      "source": "./src/LayerSpec.ts",
-      "types": "./dist/types/src/LayerSpec.d.ts",
-      "import": "./dist/lib/LayerSpec.mjs"
-    },
     "./Operation": {
       "source": "./src/Operation.ts",
       "types": "./dist/types/src/Operation.d.ts",

@@ -6,13 +6,15 @@
 
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
-import type * as Layer from 'effect/Layer';
+import * as Layer from 'effect/Layer';
 import * as Rpc from 'effect/rpc/Rpc';
 import * as RpcGroup from 'effect/rpc/RpcGroup';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
 import { BaseError } from '@dxos/errors';
+
+import type * as ServiceResolver from './ServiceResolver.ts';
 
 /** No host this consumer can reach provides the contract; `context` names the key and the unmet features. */
 export class NotAvailableError extends BaseError.extend('ServiceNotAvailableError', 'No provider for the service.') {}
@@ -165,8 +167,14 @@ export type AnyTag = Context.Key<any, any>;
 export const isContract = (tag: AnyTag): tag is AnyTag & AnyContract =>
   'shape' in tag && 'group' in tag && 'version' in tag;
 
+/**
+ * What a `space` or `process` lifecycle scopes a provider to; an `application` provider is built
+ * with none of them.
+ */
+export type LifecycleScope = Pick<ServiceResolver.ResolutionContext, 'space' | 'conversation' | 'process'>;
+
 /** What a host gives a provider when it builds it. */
-export interface ProviderContext {
+export interface ProviderContext extends LifecycleScope {
   readonly hostId: string;
 }
 
@@ -181,6 +189,11 @@ export interface AnyProvider {
   readonly lifecycle: Lifecycle;
   /** Other services and host features alike; a plain tag the host lacks leaves the provider inactive. */
   readonly requires: readonly AnyTag[];
+  /**
+   * Built when its lifecycle starts rather than when its tag is first asked for. A provider whose
+   * point is a side effect has a tag nobody asks for, so nothing else would build it.
+   */
+  readonly eager: boolean;
   readonly make: (context: ProviderContext) => Layer.Layer<never, never, unknown>;
 }
 
@@ -191,6 +204,8 @@ export const provide = <Tag extends AnyTag, const Requires extends readonly AnyT
     readonly id?: string;
     readonly lifecycle: Lifecycle;
     readonly requires?: Requires;
+    /** @see AnyProvider.eager */
+    readonly eager?: boolean;
     readonly make: (
       context: ProviderContext,
     ) => Layer.Layer<Context.Service.Identifier<Tag>, never, Context.Service.Identifier<Requires[number]>>;
@@ -200,8 +215,34 @@ export const provide = <Tag extends AnyTag, const Requires extends readonly AnyT
   tag,
   lifecycle: options.lifecycle,
   requires: options.requires ?? [],
+  eager: options.eager ?? false,
   make: options.make,
 });
+
+/**
+ * Declares a provider that exists only for what building it does: registering an rpc service,
+ * subscribing to a lifecycle event. It provides an empty tag keyed `id`, and is eager.
+ */
+export const sideEffect = <const Requires extends readonly AnyTag[] = readonly []>(
+  id: string,
+  options: {
+    readonly lifecycle: Lifecycle;
+    readonly requires?: Requires;
+    readonly make: (
+      context: ProviderContext,
+    ) => Layer.Layer<never, never, Context.Service.Identifier<Requires[number]>>;
+  },
+): AnyProvider => {
+  const tag = Context.Service<Requirement<string>, void>(id);
+  return {
+    id,
+    tag,
+    lifecycle: options.lifecycle,
+    requires: options.requires ?? [],
+    eager: true,
+    make: (context) => Layer.merge(options.make(context), Layer.succeed(tag, undefined)),
+  };
+};
 
 // TODO(dmaretskyi): provideMultiple([TagA, TagB], { ... }) if one build must yield several tags.
 

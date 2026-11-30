@@ -23,12 +23,14 @@ One provider shape covers all four. There are two ways a provider can work:
 - **In memory.** It provides a plain `Tag` directly, and its consumers in the same host make no
   RPC [F-4.8].
 
-It replaces two things that exist today:
+It replaces two things:
 
-- **The layer spec.** Every layer spec becomes a provider [F-4.1].
-- **The service registration of the client services.** Today each of the client's services is an
-  RPC group written by hand, with a second spec that registers it on the router. A contract's
-  group is derived from its shape, and a host serves every contract it provides [F-2.2, F-5.1].
+- **The layer spec.** It is gone: every layer spec is a provider, declared with `Service.provide`
+  and contributed through `Capabilities.ServiceProvider` [F-4.1].
+- **The service registration of the client services.** Not replaced yet. Each of the client's
+  services is still an RPC group written by hand, with a side-effect provider that registers it on
+  the router [F-4.5]. A contract's group is derived from its shape, and a host serves every
+  contract it provides [F-2.2, F-5.1].
 
 This spec replaces the plugin services proposal that the package was first written against
 ([dxos/dxos#14693](https://github.com/dxos/dxos/pull/14693)). The decisions that proposal recorded
@@ -309,8 +311,8 @@ feat F-4: Provider
 
   req F-4.1:
     when: a service is contributed to a host
-    then: it is a `Provider`; the layer spec, the capability that carries it and its module maker are
-          removed once their call sites are providers, with no alias left behind
+    then: it is a `Provider`, contributed through `Capabilities.ServiceProvider`; there is no layer
+          spec, and no capability or module maker for one
 
   req F-4.2:
     when: a provider is declared
@@ -329,7 +331,8 @@ feat F-4: Provider
 
   req F-4.5:
     when: a provider exists only for its side effect
-    then: it provides an empty tag that names it, and is eager, since nothing asks for that tag
+    then: it provides an empty tag that names it, and is eager, since nothing asks for that tag;
+          `Service.sideEffect` declares one from its id
 
   req F-4.6:
     when: a layer spec that provides several tags becomes providers
@@ -348,15 +351,24 @@ feat F-4: Provider
     when: a provider is built
     then: it keeps what a layer spec has today: lazy build, pruning when a requirement is absent, and
           `eager`; `lifecycle` takes the place of `affinity`
+
+  req F-4.10:
+    when: a host builds a provider
+    then: `make` is given the host's id, and the space, conversation and process that the provider's
+          lifecycle scopes it to
+
+  req F-4.11:
+    when: the client's layer stack holds a provider with the `call` lifecycle
+    then: it does not build it; the stack builds the `application`, `space` and `process` lifecycles
 ```
 
-Three layer specs provide several tags today, and each splits [F-4.6]:
+Three layer specs provided several tags, and each was split [F-4.6]:
 
 | Spec                       | Tags                                                                            | How it splits                                              |
 | -------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `EdgeClientsSpec`          | `EdgeConnectionService`, `EdgeHttpClientService`                                | Two providers; each reads the endpoint from config.        |
 | `DevtoolsHostSpec`         | `DevtoolsHost.Tag`, `DevtoolsHostService`                                       | Two providers; the first is already built from the second. |
-| The process manager's ambient spec | `Capability.Service`, `Plugin.Service`, `AtomRegistry`, `ProcessManagerService` | Not a provider; these are the host's ambient services.     |
+| The process manager's ambient spec | `Capability.Service`, `Plugin.Service`, `AtomRegistry`, `ProcessManagerService` | The first three are the stack's ambient services; the process manager is a provider, since it is built after the stack. |
 
 ```mdl
 feat F-5: How a host treats a contract
@@ -507,8 +519,7 @@ Changes to the API that are agreed but not designed in full.
 2. Whose lifecycle a client bound to another host follows, and what a rebind does.
 3. Whether the client services stack keeps its lifecycle events or moves them into providers.
 4. The version compatibility rule.
-5. The order in which layer specs become providers.
-6. Grants and isolation, beyond [F-7.8].
+5. Grants and isolation, beyond [F-7.8].
 
 ## Changelog
 
@@ -1003,4 +1014,47 @@ decision D-47: The service verbs are `callService` on a bundle's entrypoint, `co
   why: Each mirrors the operation path at the same boundary (`invoke`, `operations`, `resolveOperation`), so a call is routed, traced and scoped as an invocation is, with no key shared between the two.
   rejected:
     - One generic verb for operations and services with a kind field: it keeps them in one key space, which [D-46] rules out.
+```
+
+```mdl
+decision D-48: Every layer spec becomes a service provider now, and the layer spec is removed. The client services' RPC registration does not become contracts yet.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-4.1]
+```
+
+```mdl
+decision D-49: `Service.sideEffect(id, …)` declares a side-effect provider: it makes the empty tag from the id and sets `eager`. Fills in [D-20] and [D-32].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.5]
+  why: The client services have over twenty registrations and lifecycle subscriptions, and each would otherwise declare a tag that nothing reads.
+```
+
+```mdl
+decision D-50: In the process manager's stack, `Capability.Service`, `Plugin.Service` and `AtomRegistry` are ambient services, and `ProcessManagerService` is a provider. Fills in [D-48].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.6]
+  why: The first three exist before the stack does. The process manager is built after it, from the stack's own resolver, so only a lazily built provider can supply it.
+```
+
+```mdl
+decision D-51: A provider's `make` is given the host's id, and the space, conversation and process its lifecycle scopes it to. Fills in [D-19].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.10]
+  why: A layer spec's `make` was given the space, conversation and process, and providers such as the database's read them.
+```
+
+```mdl
+decision D-52: The client's layer stack does not build a provider with the `call` lifecycle. Fills in [D-10].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.11]
+  why: The stack scopes what it builds to the application, a space or a process, and has no notion of one call.
 ```

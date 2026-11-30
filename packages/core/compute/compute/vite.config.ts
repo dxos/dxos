@@ -15,7 +15,6 @@ export default defineConfig({
     'Credential': 'src/Credential.ts',
     'Header': 'src/Header.ts',
     'Hook': 'src/Hook.ts',
-    'LayerSpec': 'src/LayerSpec.ts',
     'Operation': 'src/Operation.ts',
     'OperationHandlerSet': 'src/OperationHandlerSet.ts',
     'OperationRegistry': 'src/OperationRegistry.ts',
