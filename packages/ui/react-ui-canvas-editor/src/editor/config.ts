@@ -11,7 +11,7 @@ import {
   type BackgroundGrid,
   type CanvasShellProps,
   type ConstrainIntent,
-  type FaceSelection,
+  type PartSelection,
   type SceneMenuCommand,
   type ThemeMode,
   type ThemeRegistry,
@@ -193,6 +193,38 @@ export type DimensionInspector = {
  * A dimension's aspects for one editor (COMMON-CORE Expectation 0): the shared hooks read them, so each dimension
  * supplies its own navigation, selection and tools behind the same parts.
  */
+/** The intents a dimension makes for Group and Ungroup, each nothing where the selection is not one for it. */
+export type DimensionGrouping = {
+  group: (context: {
+    document: Scene.SceneDocument;
+    model: string;
+    layout: string;
+    selection: readonly string[];
+    id: string;
+  }) => ModelIntent | undefined;
+  ungroup: (context: {
+    document: Scene.SceneDocument;
+    model: string;
+    layout: string;
+    id: string;
+  }) => ModelIntent | undefined;
+};
+
+/**
+ * Group and Ungroup as a layout edit, where the dimension makes something other than a group of the selection (3D:
+ * a solid of drawn sheets that close); each undefined where the selection is not one for it, and Group groups.
+ */
+export type DimensionSolids = {
+  group: (
+    layout: Scene.LayoutRecord | undefined,
+    selection: readonly string[],
+  ) => { intent: LayoutIntent; select: readonly string[] } | undefined;
+  ungroup: (
+    layout: Scene.LayoutRecord | undefined,
+    id: string | undefined,
+  ) => { intent: LayoutIntent; select: readonly string[] } | undefined;
+};
+
 export type Dimension = {
   navigation: EditorNavigation;
   selection: EditorSelection;
@@ -213,6 +245,13 @@ export type Dimension = {
    * clipboard and grouping), so every surface of the command table shows the engine's state.
    */
   edits?: Partial<Record<SceneMenuCommand, EngineEdit>>;
+  /**
+   * How the dimension places a group: the model's `group` and `ungroup` intents with where its editor draws the group
+   * and its members. Without it the model places them itself, as 3D has it.
+   */
+  grouping?: DimensionGrouping;
+  /** Group and Ungroup's layout edits, tried before the model's group. */
+  solids?: DimensionSolids;
   /** The aids as the engine draws them; without them the display panel shows the host's display. */
   aids?: DimensionAids;
   /**
@@ -258,8 +297,8 @@ export type DimensionConfig<C = unknown> = {
   propertyForm: ComponentType<PropertyFormProps>;
   /** The form edits a whole selection (values the elements share, mixed where they differ), not only one element. */
   propertyFormSelection?: boolean;
-  /** A line over the properties form (3D: the selected face). */
-  propertyInfo?: (state: { face?: FaceSelection }) => ReactNode;
+  /** A line over the properties form (3D: the selected face, or how many parts are selected). */
+  propertyInfo?: (state: { parts?: PartSelection }) => ReactNode;
   sections?: readonly SectionDef[];
   /** The element fields the Timeline panel keys (`placementFields` when unset). */
   animatable?: AnimatableFields;

@@ -70,7 +70,7 @@ type DimensionConfig
     display: DisplayOptions
     propertyForm: Component<PropertyFormProps>    # `createPropertyForm` builds one from a schema
     propertyFormSelection?: boolean   # the form edits a whole selection, not one element
-    propertyInfo?: (state: { face? }) => node     # a line over the form (3D: the selected face)
+    propertyInfo?: (state: { parts? }) => node    # a line over the form (3D: the selected face, or a count of parts)
     sections?: SectionDef[]           # the dimension's own inspector sections, after the shared ones
     animatable?: AnimatableFields     # the element fields the Timeline keys; `placementFields` when unset
     commands?: ExtraCommandDef[]      # commands only this dimension offers
@@ -107,8 +107,9 @@ type ViewportProps
     picture?: boolean                 # the authored view only: no gestures, grid, axes, guides or chrome
     grid, snap: boolean
     axes?, guides?: boolean
+    debug?: boolean                   # a debugging aid: hidden geometry drawn (3D)
     theme: string                     # the look: a default style catalog
-    face?: FaceSelection
+    parts?: PartSelection             # 3D only: the element opened to its parts, and those selected
     camera?: C                        # this viewer's camera
     onSelect: (ids) => void
     onToolChange?: (tool) => void     # the viewport changed the tool (a create tool giving way to select)
@@ -119,7 +120,7 @@ type ViewportProps
     path?: string[]                   # the drill path to the open layout from the scene's own; empty at the scene's own
     onEdit: (path) => void            # open a level of the drill path: deeper to drill in, shorter to drill out
     onContextMenu: (at, kind: 'element' | 'canvas') => void
-    onFaceChange?, onCameraChange?, onResize?
+    onPartsChange?, onCameraChange?, onResize?
     children?: node                   # the floating panels, drawn over the scene
 ```
 
@@ -164,6 +165,7 @@ type EditorDisplay
     snap: boolean
     guides: boolean
     axes?: boolean
+    debug?: boolean
 ```
 
 ```mdl
@@ -175,7 +177,7 @@ type EditorStore
     selection: string[]               # element ids of the open layout, links included
     tool: ActiveTool                  # { id, object? }: `place` carries the model object it places
     editing: string[]                 # the drill path from the scene's own layout; empty at the scene's own
-    face?: FaceSelection              # 3D only: an element and the normal of the side picked
+    parts?: PartSelection             # 3D only: the opened element and its selected faces, edges and points
     preview?: EditorPreview           # an in-flight gesture's intent, drawn and not written
     menu?: MenuAnchor                 # where the context menu opened, over an element or empty space
     notice?: string                   # the last command's message (a refused paste, a failed import)
@@ -415,6 +417,9 @@ feat F-12: Selection and tools
   req F-12.7: The rail's create group ends with a Library tool when the host supplies library objects
     (`DimensionConfig.library`); a pick defines the object in the model once, as one undo step, then arms `place`
     ([org.dxos.scene#D-57]).
+  req F-12.8: An element taken out of the open layout, by an undo or by a peer, leaves the selection in both
+    dimensions, and a redo that brings it back does not select it; an element a gesture selects before the host's
+    document holds it stays selected ([D-60]).
 ```
 
 ```mdl
@@ -457,6 +462,9 @@ feat F-15: Display, snapping and axes
     draws none.
   req F-15.4: A picture draws no grid, snapping, axes or guides ([org.dxos.scene#D-55]).
   req F-15.5: A picture draws the authored view framed to fit, never the viewer's own camera.
+  req F-15.6: In 3D the display panel has a Debug toggle that shows the hidden geometry, a viewing aid as the axes
+    are and so offered read-only too; a picture draws none. 2D has no such toggle: its engine offers a debug overlay
+    of its own as a command ([D-62]).
   req F-15.6: The Timeline is hidden until the viewer shows it from the display panel.
 ```
 
@@ -1064,6 +1072,33 @@ decision D-59: The camera, actions and display parts share one bottom bar, a rea
   for: user:wittjosiah
   affects: [F-18.1, SceneEditor.Actions, SceneEditor.Camera, SceneEditor.Display, SceneEditor.Root, SceneEditor.Viewport]
   why: The user chose one shared toolbar (2026-11-15) over three bars side by side, which needed measuring code to share the row; composing one toolbar's graph is react-ui-menu's existing pattern and ranks the three parts' controls together.
+```
+
+```mdl
+decision D-60: The editor's root drops from the selection every element the open layout held before a document change and does not hold after it, in both dimensions; an id the layout never held stays.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-12.8, SceneEditor.Root]
+  why: The user asked for the fix (2026-11-28): after an undo the selection still named the removed solid, so the next extrusion, which takes the same id, was drawn selected while it was dragged, and Delete stayed enabled on nothing. The 2D engine cleared such an id only on its own undo, not on the host's or a peer's.
+```
+
+```mdl
+decision D-61: The viewport contract's `face` and `onFaceChange`, and the store's selected face, become `parts` and `onPartsChange` and the store's `parts`: a `PartSelection`, the element a dimension has opened to its parts and the `Part`s of it that are selected (a face, an edge or a point). `propertyInfo` is given it in place of the face. Only 3D sets it; selecting anything but the opened element clears it, as it cleared the face. Changes what [D-26] and [D-42] name.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-10.3, F-12.1]
+  why: The 3D editor now selects edges and points as well as faces, and several at once, which one face could not hold; one name for all of them keeps the contract a single optional field.
+```
+
+```mdl
+decision D-62: The display's view state gains `debug`, which the viewport contract carries as `debug`: a debugging aid a dimension draws as it sees fit. The display panel offers its toggle in 3D only, where it shows hidden geometry; 2D's engine already offers a debug overlay as a command of its own, which this does not replace.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.6]
+  why: A toggle beside the axes' reaches every host of the editor through one optional field, as the axes' did; wiring 2D's existing overlay to it would give one switch two unrelated meanings.
 ```
 
 ---

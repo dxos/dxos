@@ -25,6 +25,7 @@ export const TOOLS_3D: readonly ToolDef[] = [
   { id: 'move', icon: 'ph--arrows-out-cardinal--regular', label: 'Move', category: 'transform' },
   { id: 'rotate', icon: 'ph--arrow-clockwise--regular', label: 'Rotate', category: 'transform' },
   { id: 'scale', icon: 'ph--arrows-out--regular', label: 'Scale', category: 'transform' },
+  { id: 'line', icon: 'ph--pencil-simple-line--regular', label: 'Line', category: 'transform' },
   { id: 'extrude', icon: 'ph--arrow-fat-line-up--regular', label: 'Extrude', category: 'transform' },
   ...CREATE_KINDS.map((kind): ToolDef => ({
     id: kind,
@@ -36,7 +37,7 @@ export const TOOLS_3D: readonly ToolDef[] = [
   { id: 'link', icon: 'ph--line-segment--regular', label: 'Link', category: 'create' },
 ];
 
-const SIMPLE: ReadonlySet<string> = new Set(['select', 'orbit', 'move', 'rotate', 'scale', 'extrude', 'link']);
+const SIMPLE: ReadonlySet<string> = new Set(['select', 'orbit', 'move', 'rotate', 'scale', 'line', 'extrude', 'link']);
 
 const isSimple = (id: string): id is Extract<Tool3D, string> => SIMPLE.has(id);
 

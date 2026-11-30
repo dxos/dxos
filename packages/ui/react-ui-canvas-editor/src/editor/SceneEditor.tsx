@@ -709,6 +709,9 @@ const SceneEditorDisplay = ({ classNames = 'bottom-2 right-2' }: { classNames?: 
       dim: config.dim,
       axes,
       onAxesToggle: setDisplay && toggle('axes', axes),
+      debug: display.debug,
+      // 2D's engine offers its own debug overlay as a command; 3D's hidden geometry is the display's.
+      onDebugToggle: setDisplay && config.dim === '3d' ? () => setDisplay({ debug: !display.debug }) : undefined,
       cursors: display.cursors,
       onCursorsToggle:
         setDisplay && display.cursors !== undefined ? () => setDisplay({ cursors: !display.cursors }) : undefined,

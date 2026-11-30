@@ -16,8 +16,21 @@ type Point = { x: number; y: number };
 /** The tool in hand: its id, and for `place` the model object it places. */
 export type ActiveTool = { id: string; object?: string };
 
-/** A selected face: the element and the outward normal of the side picked (3D; 2D never sets one). */
-export type FaceSelection = { element: string; normal: { x: number; y: number; z: number } };
+type Vec3 = { x: number; y: number; z: number };
+
+/**
+ * A part of an element that is selected on its own (3D; 2D has none), in the element's own coordinates so it moves
+ * with it. A face is named by the outward normal it was picked by and, where it is not the whole of that side of the
+ * element (a part a line across the side cut off, or a face a cut left), by its outline as `region`; an edge by its two
+ * ends, in either order; a point by where it is.
+ */
+export type Part =
+  | { part: 'face'; normal: Vec3; region?: readonly Vec3[] }
+  | { part: 'edge'; ends: readonly [Vec3, Vec3] }
+  | { part: 'point'; at: Vec3 };
+
+/** The opened element and the parts of it that are selected: none while it is only open. */
+export type PartSelection = { element: string; parts: readonly Part[] };
 
 /**
  * What the dimension's viewport draws and how it reports gestures: every edit is an intent (a drag's in-flight state a
@@ -40,11 +53,14 @@ export type ViewportProps<C = unknown> = {
   snap: boolean;
   /** The axes through the origin drawn. */
   axes?: boolean;
+  /** A debugging aid: the hidden geometry drawn (3D: every edge of every triangle, over the bodies). */
+  debug?: boolean;
   /** 2D's guides: on a lattice, its cells. */
   guides?: boolean;
   /** The look's id (a default style catalog). */
   theme: string;
-  face?: FaceSelection;
+  /** The element opened to its parts, and those selected (3D). */
+  parts?: PartSelection;
   camera?: C;
   onSelect: (ids: string[]) => void;
   /** The viewport changed the tool itself (a create tool giving way to select once it has made its element). */
@@ -61,7 +77,7 @@ export type ViewportProps<C = unknown> = {
    */
   onEdit: (path: readonly string[]) => void;
   onContextMenu: (at: Point, kind: 'element' | 'canvas') => void;
-  onFaceChange?: (face: FaceSelection | undefined) => void;
+  onPartsChange?: (parts: PartSelection | undefined) => void;
   onCameraChange?: (camera: C) => void;
   /** The camera on screen whenever it moves, including a fit the viewport made itself, which `onCameraChange` omits. */
   onViewCamera?: (camera: C) => void;

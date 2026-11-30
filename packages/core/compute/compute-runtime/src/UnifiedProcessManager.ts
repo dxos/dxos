@@ -57,8 +57,7 @@ export const layer: Layer.Layer<
     };
 
     return {
-      // The aggregate spans every runtime and belongs to none of their processes.
-      current: Effect.fail(new Process.NoCurrentProcessError()),
+      current: Process.current,
       processTree,
       processTreeAtom: aggregate,
       // A filter naming a space re-reads that space from the remote runtime first: the remote half of
@@ -100,6 +99,8 @@ export const layer: Layer.Layer<
         location?.kind === 'edge'
           ? Effect.suspend(() => remoteControl('attach')({ spaceId: location.space, pid }))
           : local.attach<I, O, Rpcs>(pid),
+      // Only this runtime's processes hold authorities the manager can extend; a remote pid is not live here.
+      grant: (pid, grants) => local.grant(pid, grants),
     } satisfies Process.Manager;
   }),
 );

@@ -3,7 +3,7 @@
 //
 
 import { ark } from '@ark-ui/react/factory';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import * as TypeOptions from '@dxos/app-toolkit/TypeOptions';
 import { Obj } from '@dxos/echo';
@@ -36,6 +36,8 @@ type VisualizationContextValue = {
   variant: VisualizationVariant;
   /** Externally-supplied focus (ego centre); overrides click-driven focus when set. */
   focus?: string;
+  /** Objects matching the current search; the other nodes are greyed out in place. */
+  highlight?: ReadonlySet<string>;
   /** Types (see {@link getTypeKey}) whose nodes are filtered out of the graph. */
   hiddenTypes: ReadonlySet<string>;
   onToggleType: (type: string, visible: boolean) => void;
@@ -110,9 +112,21 @@ export type VisualizationRootProps = SlottableProps<{
   variant: VisualizationVariantId;
   /** Focus node id placed at the centre of ego/plexus layouts (e.g. the active node for the companion). */
   focus?: string;
+  /** Objects matching the current search; the other nodes are greyed out in place. Unset when nothing is searched. */
+  highlight?: ReadonlySet<string>;
   /** Called when the user clicks the visualization surface (e.g. to dismiss a node preview). */
   onSurfaceClick?: () => void;
 }>;
+
+/**
+ * A stylesheet that greys out every node outside `highlight`. A rule rather than per-node attributes, because the
+ * renderer recreates node elements whenever the layout changes; a hidden node (opacity 0) stays hidden.
+ */
+const highlightStyle = (scope: string, highlight: ReadonlySet<string>): string => {
+  const keep = [...highlight].map((id) => `[data-id="${CSS.escape(id)}"]`).join(',');
+  const node = `[data-visualization="${CSS.escape(scope)}"] g.dx-node:not([opacity="0"])`;
+  return `${node} { transition: opacity 200ms ease-out; }\n${node}${keep ? `:not(${keep})` : ''} { opacity: 0.2; }`;
+};
 
 /**
  * Surface for a visualization. Resolves the variant definition and shares it (plus the model and
@@ -121,8 +135,14 @@ export type VisualizationRootProps = SlottableProps<{
  */
 const VisualizationRoot = Util.slottable<
   HTMLDivElement,
-  { model: SpaceGraphModel; variant: VisualizationVariantId; focus?: string; onSurfaceClick?: () => void }
->(({ children, asChild, model, variant, focus, onSurfaceClick, ...props }, forwardedRef) => {
+  {
+    model: SpaceGraphModel;
+    variant: VisualizationVariantId;
+    focus?: string;
+    highlight?: ReadonlySet<string>;
+    onSurfaceClick?: () => void;
+  }
+>(({ children, asChild, model, variant, focus, highlight, onSurfaceClick, ...props }, forwardedRef) => {
   const { className, ...rest } = Util.composableProps(props, { classNames: 'dx-expand relative' });
   const [hiddenTypes, setHiddenTypes] = useState<ReadonlySet<string>>(() => new Set());
   const handleToggleType = useCallback((type: string, visible: boolean) => {
@@ -149,6 +169,7 @@ const VisualizationRoot = Util.slottable<
       model={model}
       variant={getVariant(variant)}
       focus={focus}
+      highlight={highlight}
       hiddenTypes={hiddenTypes}
       onToggleType={handleToggleType}
       onSoloType={handleSoloType}
@@ -177,7 +198,8 @@ export type VisualizationGraphProps = {
  * click-driven focus, and the layout snapshot that lets each variant swap animate from prior positions.
  */
 const VisualizationGraph = ({ debug = false, onNodeHover }: VisualizationGraphProps) => {
-  const { model, variant, focus, hiddenTypes } = useVisualizationContext('Visualization.Graph');
+  const { model, variant, focus, highlight, hiddenTypes } = useVisualizationContext('Visualization.Graph');
+  const scope = useId();
   const filteredModel = useFilteredModel(model, hiddenTypes);
 
   const svgRef = useRef<SVGContext>(null);
@@ -272,7 +294,8 @@ const VisualizationGraph = ({ debug = false, onNodeHover }: VisualizationGraphPr
     : undefined;
 
   return (
-    <SVG.Root ref={svgRef}>
+    <SVG.Root data-visualization={scope} ref={svgRef}>
+      {highlight && <style>{highlightStyle(scope, highlight)}</style>}
       <SVG.Zoom extent={[1 / 2, 2]}>
         {/* Mount only once the variant's projector exists; otherwise SVG.Graph falls back to a
             force projector for a frame, flashing the wrong layout for non-force variants. */}

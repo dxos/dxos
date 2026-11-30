@@ -5,7 +5,7 @@
 // @import-as-namespace
 
 import * as Cause from 'effect/Cause';
-import type * as Context from 'effect/Context';
+import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -227,7 +227,8 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
     this.environment = environment;
     this.#handler = handler;
     this.#scope = scope;
-    this.#services = services;
+    // Handlers find their process through `Process.current`, which reads this reference.
+    this.#services = Context.add(services, Process.CurrentProcess, Option.some(this));
     this.#dispatchContext = dispatchContext;
     this.#registry = registry;
     this.#outputQueue = outputQueue;
@@ -255,7 +256,8 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
     return this.#currentStatus;
   }
   /** The process as of now: its current data, live members delegating to this handle. */
-  snapshotProcessInfo(): Process.Process<I, O, any> {
+  /** A snapshot for the process tree; `authorities` are the manager's, since the handle does not hold them. */
+  snapshotProcessInfo(authorities: readonly Process.Authority[] = []): Process.Process<I, O, any> {
     return makeProcessSnapshot<I, O, any>(
       {
         pid: this.pid,
@@ -268,6 +270,7 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
         startedAt: this.startedAt,
         completedAt: this.completedAt,
         metrics: this.metrics,
+        ...(authorities.length > 0 ? { authorities } : {}),
       },
       () => this,
     );

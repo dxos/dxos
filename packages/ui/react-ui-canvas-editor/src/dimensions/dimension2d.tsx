@@ -27,12 +27,12 @@ import {
   type CanvasServices,
   type Capabilities,
   type ConstrainIntent,
-  type FaceSelection,
   type GeneratorSource,
   type KeyAction,
   type Kinds,
   type MenuLinkEnd,
   type NodeRegistry,
+  type PartSelection,
   SceneLayer,
   type ViewPlace,
   chainEdits,
@@ -41,13 +41,16 @@ import {
   createCanvasAtoms,
   fromViewportIntent,
   getElement,
+  groupIntent2D,
   instanceCounts,
   isAnonymous,
   mergeLayers,
   putLayer,
   removeLayer,
   rootLayoutOf,
+  toRenderLists2D,
   toViewportDocument,
+  ungroupIntent2D,
   useCanvasDocument,
   useCanvasGesture,
   useCanvasServices,
@@ -241,7 +244,8 @@ export const createDimension2D =
         (ctx, next) => ctx.set(canvas.tool, toTool2D(next)),
       ),
     );
-    const face = keep<FaceSelection | undefined>(undefined);
+    // 2D has no parts: the atom is here for the selection aspect's shape, and nothing sets it.
+    const parts = keep<PartSelection | undefined>(undefined);
     // An isolated composite is opened on its own, past the place it was opened from, so a crumb leads back out.
     const path = Atom.keepAlive(
       Atom.make((get) => {
@@ -613,10 +617,10 @@ export const createDimension2D =
     return {
       navigation,
       selection: {
-        atoms: { selection, face },
+        atoms: { selection, parts },
         commands: {
           select: (ids) => registry.set(selection, ids),
-          setFace: (next) => registry.set(face, next),
+          setParts: (next) => registry.set(parts, next),
         },
       },
       tools: {
@@ -630,6 +634,17 @@ export const createDimension2D =
       shortcuts: !options.standalone,
       commands,
       edits,
+      // A group stands over its members' bounds and they follow its frame, as the engine draws one.
+      grouping: {
+        group: ({ document, model, layout, selection, id }) => {
+          const list = toRenderLists2D(document).lists.find((candidate) => candidate.id === layout);
+          return list && groupIntent2D(list, selection, model, { id, parts: `${layout}/${id}` });
+        },
+        ungroup: ({ document, model, layout, id }) => {
+          const lists = Object.fromEntries(toRenderLists2D(document).lists.map((list) => [list.id, list]));
+          return ungroupIntent2D(lists, layout, id, model) ?? { kind: 'ungroup', model, layout, id };
+        },
+      },
       inspector,
       MenuLead,
       aids: {
