@@ -60,7 +60,7 @@ import { DETENT_PX, snapTo } from '../utils/index.ts';
 import { orthoHalfHeight, planePoint, project, toOrbit } from './camera.ts';
 import { type Box, type FaceRef, snapSides } from './faces.ts';
 import { AXIS_COLORS, GRID_MAJOR_EVERY, GRID_MINOR, groundAxes, groundGrid } from './grid.ts';
-import { boxPoints, inferAlong, segmentPoints } from './infer.ts';
+import { inferAlong, meshPoints } from './infer.ts';
 import { meshData } from './io/index.ts';
 import {
   LATTICE_OPACITY,
@@ -90,7 +90,7 @@ const DEFAULT_SELECTION = '#3b82f6';
 const DEFAULT_SNAP = '#f59e0b';
 
 /** The screen size of the marker on a point a drag is held on, in CSS pixels. */
-const SNAP_POINT_PX = 10;
+const SNAP_POINT_PX = 6;
 
 /**
  * The screen sizes of what marks an opened item's parts, in CSS pixels: a selected edge and point, and the slighter
@@ -449,6 +449,8 @@ export class SceneRenderer3D {
   #axisGuide?: { origin: Model.Vec3; axis: 'x' | 'y' | 'z'; mesh: LinesMesh };
   /** The point a drag held to one direction is inferred from, and the dashed guide from it to what it lands. */
   #inference?: { point: Model.Vec3; to: Model.Vec3; mesh: LinesMesh };
+  /** Each item's inference points, with the triangles and placement they were read from. */
+  readonly #inferencePoints = new Map<string, { positions: unknown; placed: string; points: Model.Vec3[] }>();
   /** A Neu theme's tones: the 2D Neu themes', so the two dimensions share a ground in each mode. */
   readonly #palette?: NeuPalette;
   /** A Neu theme's ground plane and the shadows the items cast on it. */
@@ -1379,26 +1381,34 @@ export class SceneRenderer3D {
 
   /**
    * The points a drag held to one direction may be inferred from: the corners of every item drawn but those in
-   * `exclude` and the middles of its box's edges, and the ends and middle of each drawn edge. A face offers none of
-   * its own, since its corners are its edges' ends.
+   * `exclude`, and the two ends of each drawn edge. A face offers none of its own, since its corners are its edges'
+   * ends.
    */
   inferencePoints(exclude: readonly string[] = []): Model.Vec3[] {
-    return [...this.#items].flatMap(([key, { surface, sketch }]) => {
+    return [...this.#items].flatMap(([key, { surface, sketch, data }]) => {
       if (related(key, exclude) || !surface.isEnabled()) {
         return [];
       }
-      if (sketch) {
-        // An edge's item is one degenerate triangle over its two ends.
-        const positions = 'line' in sketch ? this.worldMesh(key)?.positions : undefined;
-        return positions && positions.length >= 6
-          ? segmentPoints(
-              { x: positions[0], y: positions[1], z: positions[2] },
-              { x: positions[3], y: positions[4], z: positions[5] },
-            )
-          : [];
+      // Reading a solid's corners welds all its triangles, so they are read again only once it is redrawn or moved.
+      const positions = data?.positions ?? surface.getVerticesData('position');
+      const placed = surface.computeWorldMatrix(true).asArray().join();
+      const cached = this.#inferencePoints.get(key);
+      if (cached && cached.positions === positions && cached.placed === placed) {
+        return cached.points;
       }
-      const box = this.bounds(key);
-      return box ? boxPoints(box) : [];
+      const mesh = sketch && !('line' in sketch) ? undefined : this.worldMesh(key);
+      // An edge's item is one degenerate triangle over its two ends.
+      const points = !mesh
+        ? []
+        : sketch
+          ? [0, 3].map((offset) => ({
+              x: mesh.positions[offset],
+              y: mesh.positions[offset + 1],
+              z: mesh.positions[offset + 2],
+            }))
+          : meshPoints(mesh);
+      this.#inferencePoints.set(key, { positions, placed, points });
+      return points;
     });
   }
 
@@ -2395,6 +2405,7 @@ export class SceneRenderer3D {
       if (!present.has(key)) {
         meshes.surface.dispose(false, true);
         this.#items.delete(key);
+        this.#inferencePoints.delete(key);
       }
     }
     for (const item of items) {
@@ -2481,6 +2492,7 @@ export class SceneRenderer3D {
     if (!data || meshes?.signature !== signature) {
       meshes?.surface.dispose(false, true);
       this.#items.delete(item.key);
+      this.#inferencePoints.delete(item.key);
       if (!data || signature === undefined) {
         return;
       }

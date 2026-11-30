@@ -288,8 +288,25 @@ describe('SceneRenderer3D.pick', () => {
     view.render(renderList(sheet(0)), CAMERA);
     expect(scene.getMeshByName('item-f')?.isEnabled()).toBe(false);
     expect(scene.getMeshByName('item-e1')?.isEnabled()).toBe(false);
-    // The two edges still drawn offer their ends and middles; the clear one and the face offer none.
-    expect(view.inferencePoints()).toHaveLength(6);
+    // The two edges still drawn offer their ends; the clear one and the face offer none.
+    expect(view.inferencePoints()).toHaveLength(4);
+    view.dispose();
+  });
+
+  test('a body offers its own corners to infer from, a pyramid its apex, and nothing off it', () => {
+    const { view } = rendered(
+      doc([
+        { id: 'c', kind: 'cube', center: { x: 0, y: 0, z: 0 } },
+        { id: 'p', kind: 'pyramid', center: { x: 4, y: 0, z: 0 } },
+      ]),
+    );
+    const top = (points: Scene.Vec3[]) => points.reduce((high, point) => (point.y > high.y ? point : high));
+    const cube = view.inferencePoints(['p']);
+    expect(cube).toHaveLength(8);
+    const pyramid = view.inferencePoints(['c']);
+    expect(pyramid).toHaveLength(5);
+    const apex = top(pyramid);
+    expect([apex.x, apex.z].map((value) => Math.round(value * 1000) / 1000)).toEqual([4, 0]);
     view.dispose();
   });
 

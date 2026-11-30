@@ -10,32 +10,14 @@
 
 import { type Scene as Model } from '@dxos/scene';
 
-import { type Box } from './faces.ts';
+import { meshParts } from './parts.ts';
+import { type MeshData } from './renderer.ts';
 
-/** The corners of a box and the middles of its twelve edges: where a body offers to be inferred from. */
-export const boxPoints = ({ min, max }: Box): Model.Vec3[] => {
-  const mid = { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 };
-  const values = (axis: 'x' | 'y' | 'z') => [min[axis], mid[axis], max[axis]];
-  const points: Model.Vec3[] = [];
-  for (const x of values('x')) {
-    for (const y of values('y')) {
-      for (const z of values('z')) {
-        // A corner is at an end on all three axes, an edge's middle on two; any more middles is inside a side.
-        const middles = [x === mid.x, y === mid.y, z === mid.z].filter(Boolean).length;
-        const flat = [min.x === max.x, min.y === max.y, min.z === max.z].filter(Boolean).length;
-        middles <= 1 + flat && points.push({ x, y, z });
-      }
-    }
-  }
-  return points;
-};
-
-/** The two ends of an edge and its middle. */
-export const segmentPoints = (from: Model.Vec3, to: Model.Vec3): Model.Vec3[] => [
-  from,
-  to,
-  { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: (from.z + to.z) / 2 },
-];
+/**
+ * Where a solid offers to be inferred from: the corners its flat faces' edges end at, read from its triangles, so a
+ * pyramid offers its apex and no point floats off the body. A sphere or a cylinder's side has no corners and offers none.
+ */
+export const meshPoints = (mesh: MeshData): Model.Vec3[] => meshParts(mesh).points.map(({ at }) => at);
 
 /** A point inferred: where it is, and how far along the drag's direction from its origin it lands what is dragged. */
 export type Inference = { point: Model.Vec3; along: number };

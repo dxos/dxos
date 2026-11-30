@@ -219,7 +219,7 @@ const LINES: Scene.SceneDocument = {
   models: [],
 };
 
-/** A unit cube on the ground beside one three units tall: corners a pull or a move can take its length from. */
+/** A unit cube on the ground between one three units tall and a pyramid four tall: corners a pull or a move can take its length from. */
 const TOWER: Scene.SceneDocument = {
   scenes: [
     {
@@ -236,6 +236,7 @@ const TOWER: Scene.SceneDocument = {
       elements: {
         a: { id: 'a', kind: 'cube', center: { x: 0, y: 0.5, z: 0 } },
         t: { id: 't', kind: 'cube', center: { x: 3, y: 1.5, z: 0 }, scale: { x: 1, y: 3, z: 1 } },
+        p: { id: 'p', kind: 'pyramid', center: { x: -2.5, y: 2, z: 0 }, scale: { x: 1, y: 4, z: 1 } },
       },
     },
   ],

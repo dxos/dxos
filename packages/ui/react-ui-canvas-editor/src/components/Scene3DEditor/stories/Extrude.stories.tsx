@@ -435,6 +435,8 @@ export const ChamferTest: Story = {
  * 3. Pulled to the corner a third time, Escape takes the guide away and makes nothing.
  * 4. With Move, a drag on the gizmo's x arrow to the tall cube's far top corner lands the cube's middle, where the
  *    gizmo grabs it, at that corner's x; one ending a little off the corner lands where the pointer puts it.
+ * 5. With Extrude again, a pull with the pointer on the middle of the tall cube's near upright edge, which is no corner,
+ *    draws no guide; one on the pyramid's apex draws one and lands the top level with it, at 4.
  */
 export const InferenceTest: Story = {
   args: { exemplar: 'tower', initialTool: 'extrude', grid: true, snap: true },
@@ -535,5 +537,28 @@ export const InferenceTest: Story = {
     await drag(far);
     await waitFor(() => expect(bounds('item-a')).toEqual([3, 0, -0.5, 4, 1, 0.5]));
     await expect(guide()).toBeFalsy();
+
+    // 5.
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true });
+    await waitFor(() => expect(bounds('item-a')).toEqual(start));
+    await userEvent.click(probe.canvas.getByTestId('tool-extrude'));
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+    await waitFor(() => expect(editor.dataset.selection).toBe(''));
+    const pullTo = async (to: { x: number; y: number }) => {
+      await fireEvent.pointerMove(view, { ...at(press), buttons: 0 });
+      await fireEvent.pointerDown(view, { ...at(press), buttons: 1 });
+      await fireEvent.pointerMove(editor, { ...at(to), buttons: 1 });
+      await frame();
+    };
+    await pullTo(toScreen(new Vector3(2.5, 1.5, 0.5)));
+    await expect(guide()).toBeFalsy();
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+    await fireEvent.pointerUp(editor, { buttons: 0 });
+    await frame();
+    const apex = toScreen(new Vector3(-2.5, 4, 0));
+    await pullTo(apex);
+    await waitFor(() => expect(guide()).toBeTruthy());
+    await fireEvent.pointerUp(editor, { ...at(apex), buttons: 0 });
+    await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBe(4));
   },
 };

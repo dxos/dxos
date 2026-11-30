@@ -6,35 +6,26 @@ import { describe, expect, test } from 'vitest';
 
 import { type Scene as Model } from '@dxos/scene';
 
-import { boxPoints, inferAlong, segmentPoints } from './infer.ts';
+import { inferAlong, meshPoints } from './infer.ts';
 
 // A view straight down the z axis, a unit to 100 pixels: a point's x and y are where it is on screen.
 const toScreen = ({ x, y }: Model.Vec3) => ({ x: x * 100, y: -y * 100 });
 const UP = { x: 0, y: 1, z: 0 };
 const ORIGIN = { x: 0, y: 0, z: 0 };
 
-describe('boxPoints', () => {
-  test('a box offers its eight corners and the middles of its twelve edges', () => {
-    const points = boxPoints({ min: { x: 0, y: 0, z: 0 }, max: { x: 2, y: 2, z: 2 } });
-    expect(points).toHaveLength(20);
-    expect(points).toContainEqual({ x: 2, y: 2, z: 2 });
-    expect(points).toContainEqual({ x: 1, y: 2, z: 2 });
-    expect(points).not.toContainEqual({ x: 1, y: 1, z: 2 });
-  });
-
-  test('a flat box offers its corners and the middles of its sides, not its middle', () => {
-    const points = boxPoints({ min: { x: 0, y: 1, z: 0 }, max: { x: 2, y: 1, z: 2 } });
-    expect(points).toContainEqual({ x: 0, y: 1, z: 2 });
-    expect(points).toContainEqual({ x: 1, y: 1, z: 0 });
+describe('meshPoints', () => {
+  test('a pyramid offers its four base corners and its apex, and no point of its box', () => {
+    // A square base at y 0 and an apex at y 2, each triangle counter-clockwise seen from outside.
+    const mesh = {
+      positions: Float32Array.from([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1, 0, 2, 0]),
+      indices: Uint32Array.from([0, 1, 2, 0, 2, 3, 0, 4, 1, 1, 4, 2, 2, 4, 3, 3, 4, 0]),
+    };
+    const points = meshPoints(mesh);
+    expect(points).toHaveLength(5);
+    expect(points).toContainEqual({ x: 0, y: 2, z: 0 });
+    expect(points).toContainEqual({ x: 1, y: 0, z: 1 });
+    expect(points).not.toContainEqual({ x: 1, y: 2, z: 1 });
     expect(points).not.toContainEqual({ x: 1, y: 1, z: 1 });
-  });
-
-  test('an edge offers its ends and its middle', () => {
-    expect(segmentPoints({ x: 0, y: 0, z: 0 }, { x: 2, y: 4, z: 0 })).toEqual([
-      { x: 0, y: 0, z: 0 },
-      { x: 2, y: 4, z: 0 },
-      { x: 1, y: 2, z: 0 },
-    ]);
   });
 });
 
