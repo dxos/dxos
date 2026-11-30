@@ -3,6 +3,7 @@
 //
 
 import { beforeEach, describe, expect, it } from '@effect/vitest';
+import * as AiError from 'effect/ai/AiError';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
@@ -63,6 +64,12 @@ const FollowUpHook = Operation.make({
   output: Hook.Output,
 });
 
+const FailedRequestHook = Operation.make({
+  meta: { key: DXN.make('com.example.operation.failedRequestHook'), name: 'Failed-request hook' },
+  input: Schema.Struct({}),
+  output: Schema.Void,
+});
+
 const FOLLOW_UP = 'Check your work once more.';
 
 /** Hook invocations in the order they started and finished, and the gate the background hook holds on. */
@@ -92,6 +99,7 @@ const handlers = OperationHandlerSet.make(
   FailingHook.pipe(Operation.withHandler(() => Effect.die(new Error('hook failed')))),
   QuickHook.pipe(Operation.withHandler(() => Effect.sync(() => void hookLog.events.push('quick')))),
   EveryAgentHook.pipe(Operation.withHandler(() => Effect.sync(() => void hookLog.events.push('every-agent')))),
+  FailedRequestHook.pipe(Operation.withHandler(() => Effect.sync(() => void hookLog.events.push('failed-request')))),
   // Asks for one more turn, then lets the request end.
   FollowUpHook.pipe(
     Operation.withHandler(() =>
@@ -108,6 +116,7 @@ const FailingHookSkill = Skill.make({ key: 'com.example.skill.failingHooks', nam
 // Its hook finishes at once, so its exit can race the agent registering it.
 const QuickHookSkill = Skill.make({ key: 'com.example.skill.quickHooks', name: 'Quick hooks' });
 const FollowUpSkill = Skill.make({ key: 'com.example.skill.followUp', name: 'Follow-up' });
+const FailedRequestSkill = Skill.make({ key: 'com.example.skill.failedRequest', name: 'Failed request' });
 
 // Every hook here names a skill, so the plugin's hooks are on by default.
 const SKILL_HOOKS = 'com.example.plugin.skillHooks';
@@ -129,6 +138,8 @@ const HOOKS = [
     hook(FailingHookSkill, FailingHook, true),
     hook(QuickHookSkill, QuickHook, true),
     hook(FollowUpSkill, FollowUpHook),
+    { ...hook(FailedRequestSkill, InlineHook), key: 'com.example.hook.inlineOnFailedRequest' },
+    { ...hook(FailedRequestSkill, FailedRequestHook), event: 'failed-request' },
   ]),
   ...Hook.forPlugin(EVERY_AGENT, [
     { key: 'com.example.hook.everyAgent', event: 'end-request', operation: EveryAgentHook },
@@ -295,6 +306,45 @@ describe('end-request hooks', () => {
         expect(hookLog.events).toEqual(['quick']);
       },
       Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+});
+
+describe('failed-request hooks', () => {
+  beforeEach(() => {
+    hookLog = makeHookLog();
+  });
+
+  it.effect(
+    'a turn that fails runs the failed-request hooks instead of the end-request hooks',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession({ skills: [FailedRequestSkill] });
+        yield* session.submitPrompt('Hello.');
+        yield* session.waitForCompletion().pipe(Effect.exit);
+
+        const handle = yield* agentProcess(session);
+        yield* Effect.promise(async () => {
+          await expect.poll(() => handle.status.state, { timeout: 5_000 }).toBe(Process.State.FAILED);
+        });
+        expect(hookLog.events).toEqual(['failed-request']);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          operationHandlers: handlers,
+          types: [Skill.Skill, Feed.Feed, Message.Message, Instructions.Instructions, SpaceProperties],
+          skills: [FailedRequestSkill],
+          aiService: ScriptedLanguageModel.scriptedAiService(() => ({
+            fail: new AiError.AiError({
+              module: 'test',
+              method: 'generateText',
+              reason: new AiError.UnknownError({ description: 'The model is down.' }),
+            }),
+          })),
+          agent: { hooks: () => HOOKS },
+        }),
+      ),
       TestHelpers.provideTestContext,
     ),
   );

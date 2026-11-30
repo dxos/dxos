@@ -51,5 +51,6 @@ export const AgentOperationHandlerSet = OperationHandlerSet.lazy([
   TriggerOperation.ResetBrain.pipe(Operation.lazyHandler(() => import('./reset-brain.ts'))),
   BrainSkill.RunTriggers.pipe(Operation.lazyHandler(() => import('./run-triggers.ts'))),
   ConversationSkill.EnsureReplySent.pipe(Operation.lazyHandler(() => import('./ensure-reply-sent.ts'))),
+  ConversationSkill.SendFailureNotice.pipe(Operation.lazyHandler(() => import('./send-failure-notice.ts'))),
   EmailOperation.Send.pipe(Operation.lazyHandler(() => import('./send-email.ts'))),
 ]);

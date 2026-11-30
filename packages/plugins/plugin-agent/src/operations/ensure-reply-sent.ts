@@ -35,34 +35,47 @@ const handler: Operation.WithHandler<typeof ConversationSkill.EnsureReplySent> =
         return {};
       }
 
-      const history = yield* TrajectoryStore.currentHistory.pipe(Effect.orElseSucceed((): Message.Message[] => []));
-      const request = history.slice(history.findLastIndex(isPrompt) + 1);
+      const request = yield* currentRequest;
       const wrote = request.some((message) => message.sender.role === 'assistant' && textOf(message).length > 0);
       const reminded = request.some((message) => textOf(message, true).includes(REMINDER));
       if (!wrote || reminded) {
         return {};
       }
-
-      const handlers = OperationHandlerSet.merge(...(yield* Capability.getAll(Capabilities.OperationHandler)));
-      const replies = yield* Effect.forEach(succeededCalls(request), ({ operationKey, output, evaluated }) =>
-        OperationHandlerSet.getHandlerByKey(handlers, operationKey).pipe(
-          // On EDGE the hook runs in this plugin's own bundle, which holds none of plugin-discord's handlers; the
-          // registry still describes the send, with the annotation that marks it.
-          Effect.catch(() => fromRegistry(operationKey)),
-          Effect.map((op) => {
-            const field = AgentChannels.channelSendField(op);
-            // Code mode does not record where a send from an `eval` went, so any such send counts as the reply.
-            return field !== undefined && (evaluated || isConversation(output?.[field], chat, conversation.thread));
-          }),
-          Effect.orElseSucceed(() => false),
-        ),
-      );
-      return replies.some(Boolean) ? {} : { followUp: REMINDER };
+      return (yield* repliedIn(request, chat, conversation.thread)) ? {} : { followUp: REMINDER };
     }),
   ),
 );
 
 export default handler;
+
+/** The messages of the request under way: everything since the last prompt someone wrote. */
+export const currentRequest = TrajectoryStore.currentHistory.pipe(
+  Effect.orElseSucceed((): Message.Message[] => []),
+  Effect.map((history) => history.slice(history.findLastIndex(isPrompt) + 1)),
+);
+
+/** Whether a {@link AgentChannels.ChannelSendAnnotation channel send} in `request` posted in the conversation. */
+export const repliedIn = Effect.fnUntraced(function* (
+  request: readonly Message.Message[],
+  chat: Agent.Session,
+  thread: string | undefined,
+) {
+  const handlers = OperationHandlerSet.merge(...(yield* Capability.getAll(Capabilities.OperationHandler)));
+  const replies = yield* Effect.forEach(succeededCalls(request), ({ operationKey, output, evaluated }) =>
+    OperationHandlerSet.getHandlerByKey(handlers, operationKey).pipe(
+      // On EDGE the hook runs in this plugin's own bundle, which holds none of plugin-discord's handlers; the
+      // registry still describes the send, with the annotation that marks it.
+      Effect.catch(() => fromRegistry(operationKey)),
+      Effect.map((op) => {
+        const field = AgentChannels.channelSendField(op);
+        // Code mode does not record where a send from an `eval` went, so any such send counts as the reply.
+        return field !== undefined && (evaluated || isConversation(output?.[field], chat, thread));
+      }),
+      Effect.orElseSucceed(() => false),
+    ),
+  );
+  return replies.some(Boolean);
+});
 
 /** The operation `key` as the registry records it, for one whose handler lives in another plugin's bundle. */
 const fromRegistry = (key: string) =>
