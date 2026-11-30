@@ -4,3 +4,4 @@
 
 export * from './deploy.ts';
 export * from './functions.ts';
+export * from './run.ts';

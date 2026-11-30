@@ -24,6 +24,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `component` | `org.dxos.mdl.component@1.0`  |
 | `op`        | `org.dxos.mdl.op@1.1`         |
 | `test`      | `org.dxos.mdl.test@1.0`       |
+| `decision`  | `org.dxos.mdl.decision@1.0`   |
 
 ## Types
 
@@ -192,6 +193,31 @@ op update
 ```
 
 ```mdl
+op writeScript
+  key: org.dxos.operation.script.write
+  desc: Replaces the whole source of a Script object, and optionally its name, with a module in the operation dialect.
+  input:
+    script: Ref<Script>
+    source: string
+    name?: string
+  output: { script: string }
+  effects: [echo:read, echo:write]
+```
+
+```mdl
+op runScript
+  key: org.dxos.operation.script.runOnce
+  desc: |
+    Runs a Script object once in this app, against its space, by invoking a script operation over a
+    ref to it; answers what the script printed and returned.
+  input:
+    script: Ref<Script>
+    input?: unknown
+  output: { output: string, error?: string }
+  effects: [echo:read, echo:write]
+```
+
+```mdl
 op delete
   key: org.dxos.operation.script.delete
   desc: Permanently removes a Script and its source from the space.
@@ -347,24 +373,27 @@ feat F-4: Execute Companion
 
 ```mdl
 feat F-5: Script Skill
-  uses:
-    - create
-    - delete
-    - deploy
-    - inspectInvocations
-    - installFunction
-    - invoke
-    - queryDeployedFunctions
-    - read
-    - Script
-    - update
+  uses: [runScript, Script, writeScript]
 
   req F-5.1: A skill with key `org.dxos.skill.script` is contributed via `addSkillDefinitionModule`.
-  req F-5.2: Skill tool set includes: create, read, update, delete, deploy, invoke,
-             inspectInvocations, queryDeployedFunctions, installFunction.
-  req F-5.3: System instructions describe the EDGE Operation pattern, required export format,
-             and available packages.
+  req F-5.2: Skill tool set is writeScript and runScript.
+  req F-5.3: The writeScript description states the operation dialect: the required default export, the
+             database idioms, and the modules a script may import.
   req F-5.4: Skill is agent-enabled; the assistant can activate it autonomously.
+```
+
+```mdl
+feat F-8: Run Once
+  uses: [runScript, Script, ScriptArticle]
+
+  req F-8.1: A "Run once" action in the ScriptToolbar runs the Script's current text in the app.
+  req F-8.2: The run invokes `Operation.makeScript` over a ref to the Script with the space's id, so the
+             process manager runs it through the `ScriptRunner` service this plugin provides per space.
+  req F-8.3: The runner serves the `typescript` and `javascript` dialects: a module whose default export
+             is an operation with its handler. Imports resolve only to a fixed list of host modules.
+  req F-8.4: What the script printed and returned shows under the editor; a script that fails shows its
+             error there rather than failing the action.
+  req F-8.5: A run with no input decodes as `{}` when the operation's input does not accept `undefined`.
 ```
 
 ```mdl
@@ -556,6 +585,82 @@ test QA-2: Showcase clip
     - name: Work in it
       do: Click across it as the clip gesture does.
       expect: the object responds to each click
+```
+
+```mdl
+test QA-3: Ask the assistant for a script and run it once
+  desc: |
+    The just-in-time path: a script the Composer agent writes into a Script object runs here, in the
+    app, against the space — no deploy. "Run once" invokes the Script as a script operation
+    (`Operation.makeScript` over a ref to the object), which the process manager hands to this
+    plugin's `ScriptRunner` for the `typescript` dialect.
+  actors: human
+  covers: [F-5, F-8]
+  status: unverified        # driven by autocue/run-once.mjs
+  given:
+    - an identity exists
+    - space: a space is open
+    - plugin-script and plugin-inbox are enabled
+    - mailbox: a mailbox in the space whose feed holds messages from alice@example.com (3),
+      bob@example.com (2) and carol@example.com (1)
+    - contacts: a table "Contacts" over a type with `email` and `emails` (number) fields, one row
+      per sender above, every `emails` 0
+  steps:
+    - name: Create the script
+      do: Click + on the space and choose Script. Name it "Count emails".
+      expect: the Script opens in the plank with the default template
+    - name: Open the assistant
+      do: Open the assistant companion beside the script.
+      expect: a chat opens with the script in its context
+    - name: Ask for the script
+      do: |
+        Type: "Write this script to go through my email and set the emails count of each person in
+        the Contacts table to the number of messages they sent me." and send it.
+      expect: the agent writes a module into the script — an operation exported with its handler —
+        and the editor shows it
+    - name: Run it once
+      do: Click "Run once" in the script toolbar.
+      expect: the output pane shows what the script printed and returned, with no error
+    - name: See the counts
+      do: Open the Contacts table.
+      expect: alice 3, bob 2, carol 1 in the emails column
+```
+
+## Changelog
+
+Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
+
+```mdl
+decision D-1: A script runs just in time in Composer, from the Script object's current text, rather than as a deployed EDGE function; a "Run once" action runs it, and how triggers run scripts is decided later.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-8, QA-3]
+```
+
+```mdl
+decision D-2: A script is written in the operation dialect: a whole module that defines an operation with `Operation.make` and `export default`s it with `Operation.withHandler`; "Run once" invokes it through `Operation.invoke` of a script operation, the path code mode uses, on a local script runtime.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-8]
+```
+
+```mdl
+decision D-3: The local runtime transpiles the module with esbuild to CommonJS and binds each import to the app's own module instance from a fixed list (effect and its submodules, `@dxos/compute/Operation`, `@dxos/echo`, `@dxos/keys`, `@dxos/types`); any other import fails the run. It serves the `typescript` and `javascript` dialects, runs in the app's process, and gives the handler the space's `Database.Service`. Fills in [D-2].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.3]
+  why: The script's `Operation`, `Schema` and `Effect` must be the instances the runtime reads, or the default export is not recognised as an operation and decoding fails.
+  rejected: [bundling from the R2 package mirror, as deploy does — it would load second copies of every module]
+```
+
+```mdl
+decision D-4: The Script skill's tools become WriteScript (replace a Script object's whole source) and RunScript (run it once locally and return its output); the deploy, invoke and function-management tools leave the skill. Fills in [D-1].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5, writeScript, runScript]
+  why: An agent offered Deploy would keep reaching for the path being retired.
 ```
 
 ---

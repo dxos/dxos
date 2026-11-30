@@ -2,6 +2,7 @@
 // Copyright 2023 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { useMemo } from 'react';
 
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
@@ -14,7 +15,7 @@ import { getSpace } from '@dxos/react-client/echo';
 import * as Panel from '@dxos/react-ui/Panel';
 import { createDataExtensions, editorClassNames, listener } from '@dxos/ui-editor';
 
-import { ScriptToolbar, TypescriptEditor, type TypescriptEditorProps } from '#components';
+import { RunOutput, ScriptToolbar, TypescriptEditor, type TypescriptEditorProps } from '#components';
 import { useDeployState, useToolbarState } from '#hooks';
 import { Settings } from '#types';
 
@@ -37,6 +38,7 @@ export const ScriptArticle = ({
   const state = useToolbarState();
   useDeployState({ script, state });
   const source = useResolveRef(script.source);
+  const { result } = useAtomValue(state.atom);
 
   const extensions = useMemo(() => {
     if (!source) {
@@ -82,6 +84,15 @@ export const ScriptArticle = ({
           toolbar
         />
       </Panel.Body>
+      {result && (
+        <Panel.Footer>
+          <RunOutput
+            output={result.output}
+            failed={result.failed}
+            onClear={() => state.update(({ result: _, ...current }) => current)}
+          />
+        </Panel.Footer>
+      )}
     </Panel.Root>
   );
 };
