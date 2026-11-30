@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { type Segment, type Sketch, edgeElement, sketchOf } from '@dxos/react-ui-canvas/3d';
 import { type LayoutIntent, type Scene, applyIntent } from '@dxos/scene';
 
-import { type Chain, chainClick, chainNow, drawnIntent, lineNear, namer } from './chain.ts';
+import { type Chain, chainClick, chainNamer, chainNow, drawnIntent, lineNear, namer } from './chain.ts';
 
 const UP: Scene.Vec3 = { x: 0, y: 1, z: 0 };
 const at = (x: number, z: number): Scene.Vec3 => ({ x, y: 0, z });
@@ -38,7 +38,7 @@ const drawing = () => {
         sketch: sketch(),
         point,
         normal: UP,
-        nextId: namer(layout.elements),
+        nextId: chainNamer(current, layout.elements),
       });
       const intent = stepped.drawn && drawnIntent(stepped.drawn, layout.dim === '3d' ? layout.elements : {});
       intents.push(intent);
@@ -188,6 +188,11 @@ describe('drawing a line click by click', () => {
   test('names are given once each, past those the layout has', () => {
     const next = namer({ 'edge-1': {}, 'face-2': {} });
     expect([next('edge'), next('edge'), next('face'), next('face')]).toEqual(['edge-2', 'edge-3', 'face-1', 'face-3']);
+  });
+
+  test('a click whose write has not landed keeps its names from the next click', () => {
+    const pending: Chain = { points: [at(0, 0), at(1, 0)], made: [{ ids: ['edge-1'], landed: false }] };
+    expect(chainNamer(pending, {})('edge')).toBe('edge-2');
   });
 });
 

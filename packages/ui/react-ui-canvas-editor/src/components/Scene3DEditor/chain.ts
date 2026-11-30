@@ -103,6 +103,16 @@ export const namer = (elements: Readonly<Record<string, unknown>>): ((kind: 'edg
 };
 
 /**
+ * Names for the next click of `chain`: none the layout's `elements` hold, nor any an earlier click made, since a click
+ * whose write has not landed yet is not in the layout and its edges' names are still taken.
+ */
+export const chainNamer = (
+  chain: Chain,
+  elements: Readonly<Record<string, unknown>>,
+): ((kind: 'edge' | 'face') => string) =>
+  namer({ ...elements, ...Object.fromEntries(chain.made.flatMap(({ ids }) => ids.map((id) => [id, true]))) });
+
+/**
  * The one intent that writes what a line drew, so one undo takes the whole click back: the edges it cut are written
  * where they now end, the pieces and the line are created, and the faces are ended, renamed and created. An edge
  * that was cut is written anew about its middle, without the turn or the size it had, which its new ends already

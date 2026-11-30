@@ -72,7 +72,7 @@ import {
 import { mx } from '@dxos/ui-theme';
 
 import { type Aim, aimPoint, scoresFace } from './aim.ts';
-import { type Chain, chainClick, chainNow, drawnIntent, lineNear, namer } from './chain.ts';
+import { type Chain, chainClick, chainNamer, chainNow, drawnIntent, lineNear } from './chain.ts';
 import {
   type GroundBase,
   createdElement,
@@ -590,6 +590,10 @@ export const Scene3DEditor = ({
   /** Draws the move of the handled parts by `delta` (in the world), or writes it when `landing`. */
   const reshape = useRef<(delta: Scene.Vec3, landing: boolean) => void>(undefined);
   const reshapeTo = (delta: Scene.Vec3, landing: boolean) => {
+    // A drag that outlives a switch to readonly would draw, select and open a move that is never written.
+    if (readonly) {
+      return;
+    }
     const current = (reshaping.current ??= handled.current);
     if (!current) {
       return;
@@ -631,6 +635,14 @@ export const Scene3DEditor = ({
   useLayoutEffect(() => {
     reshape.current = reshapeTo;
   });
+  // Ahead of the effect that puts the handle on the parts, so a drag cancelled here gives the handle up.
+  useLayoutEffect(() => {
+    if (readonly && reshaping.current) {
+      reshaping.current = undefined;
+      reached.current = undefined;
+      setMoved(undefined);
+    }
+  }, [readonly]);
   useLayoutEffect(() => {
     if (!renderer) {
       return;
@@ -1298,7 +1310,7 @@ export const Scene3DEditor = ({
       })),
       point,
       normal: plane.normal,
-      nextId: namer(layout.elements),
+      nextId: chainNamer(current, layout.elements),
     });
     const intent = stepped.drawn && drawnIntent(stepped.drawn, layout.elements);
     intent && onIntent(editing, intent);
