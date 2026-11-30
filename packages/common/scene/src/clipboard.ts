@@ -3,7 +3,7 @@
 //
 
 import { endpointNode, rebindEndpoint } from './element.ts';
-import { faceEdges, type LayoutIntent } from './intent.ts';
+import { type LayoutIntent, faceEdges } from './intent.ts';
 import { type Element2D, type Element3D, type LayoutRecord } from './Scene.ts';
 
 /** A copied selection: a layout of its own, of the layout's dimension, holding the elements as they were copied. */
