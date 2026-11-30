@@ -14,7 +14,7 @@ import { type Resolved3D, type Scene } from '@dxos/scene';
 
 import { type Erasure, drawnTriangles, placedErasure } from './erase.ts';
 import { type Segment, ringNormal } from './loops.ts';
-import { selfPierces } from './pierce.ts';
+import { checkPierce } from './pierce.ts';
 import { type PlaneBasis, planeBasis, ringArea, toPlane, triangulate } from './regions.ts';
 import { type MeshData } from './renderer.ts';
 import { parsePoints } from './score.ts';
@@ -122,18 +122,38 @@ export const primitiveSolid = (wasm: ManifoldToplevel, kind: string, size: Scene
   }
 };
 
-/** Moves every vertex on the face whose outward normal is `normal` by `distance` along it (spacetime's extrusion). */
-const extrude = (solid: Manifold, normal: Scene.Vec3, distance: number): Manifold => {
+/**
+ * The points on the plane of each whole side an `erase` or a whole-face `extrude` acts on, by the element's id, in the
+ * coordinates its operands are built in: what a whole side's erasure is tied to as later operations change the solid.
+ */
+type SidePlanes = Map<string, Scene.Vec3>;
+
+const unitOf = (normal: Scene.Vec3): Scene.Vec3 => {
   const length = Math.hypot(normal.x, normal.y, normal.z) || 1;
-  const unit = { x: normal.x / length, y: normal.y / length, z: normal.z / length };
-  const along = ([x, y, z]: ManifoldVec3) => x * unit.x + y * unit.y + z * unit.z;
+  return { x: normal.x / length, y: normal.y / length, z: normal.z / length };
+};
+
+/** How far along `unit` the corners of the solid's bounds reach, which is the side an extrusion moves. */
+const boundsReach = (solid: Manifold, unit: Scene.Vec3): number => {
   const box = solid.boundingBox();
-  const extreme = Math.max(
+  return Math.max(
     ...[box.min, box.max].flatMap((low) =>
-      [box.min, box.max].flatMap((mid) => [box.min, box.max].map((high) => along([low[0], mid[1], high[2]]))),
+      [box.min, box.max].flatMap((mid) =>
+        [box.min, box.max].map((high) => low[0] * unit.x + mid[1] * unit.y + high[2] * unit.z),
+      ),
     ),
   );
-  const epsilon = 1e-5 * Math.max(1, Math.abs(extreme));
+};
+
+/** How near a vertex is to the side an extrusion moves to be on it. */
+const onSide = (extreme: number): number => 1e-5 * Math.max(1, Math.abs(extreme));
+
+/** Moves every vertex on the face whose outward normal is `normal` by `distance` along it (spacetime's extrusion). */
+const extrude = (solid: Manifold, normal: Scene.Vec3, distance: number): Manifold => {
+  const unit = unitOf(normal);
+  const along = ([x, y, z]: ManifoldVec3) => x * unit.x + y * unit.y + z * unit.z;
+  const extreme = boundsReach(solid, unit);
+  const epsilon = onSide(extreme);
   return then(solid, (input) =>
     input.warp((vertex) => {
       if (along(vertex) >= extreme - epsilon) {
@@ -224,6 +244,53 @@ const extrudeRegion = (
   }
 };
 
+/** A vertex's place exactly, so vertices that share one are moved together. */
+const placeKey = ([x, y, z]: ManifoldVec3): string => `${x},${y},${z}`;
+
+/** Each distinct place a vertex of `solid` stands at, by its key. */
+const vertexPlaces = (solid: Manifold): Map<string, Scene.Vec3> => {
+  const places = new Map<string, Scene.Vec3>();
+  // A warp is the only reader that hands back the vertices as the moving warp will see them, unrounded.
+  const probe = solid.warp((vertex) => {
+    places.set(placeKey(vertex), { x: vertex[0], y: vertex[1], z: vertex[2] });
+  });
+  try {
+    // Read, so the vertices have been walked whether or not the warp waits to be asked.
+    probe.volume();
+  } finally {
+    probe.delete();
+  }
+  return places;
+};
+
+/**
+ * The key of the place each of `corners` names: the nearest within `reach` that no nearer corner took, so corners closer
+ * together than `reach` still name a place each. Undefined for a corner no free place is near.
+ */
+const cornersMatched = (
+  places: ReadonlyMap<string, Scene.Vec3>,
+  corners: readonly Scene.Vec3[],
+  reach: number,
+): (string | undefined)[] => {
+  const pairs = corners
+    .flatMap((corner, index) =>
+      [...places].flatMap(([key, place]) => {
+        const distance = apart(corner, place);
+        return distance <= reach ? [{ index, key, distance }] : [];
+      }),
+    )
+    .sort((left, right) => left.distance - right.distance);
+  const matched: (string | undefined)[] = corners.map(() => undefined);
+  const taken = new Set<string>();
+  for (const { index, key } of pairs) {
+    if (matched[index] === undefined && !taken.has(key)) {
+      matched[index] = key;
+      taken.add(key);
+    }
+  }
+  return matched;
+};
+
 /**
  * Moves the vertices of `solid` that stand at `corners` by `by`, freeing the input: a point is one corner, an edge two
  * and a face its ring, and the faces about them follow. A face one of whose corners leaves its plane folds along
@@ -236,27 +303,26 @@ const moveCorners = (solid: Manifold, corners: readonly Scene.Vec3[], by: Scene.
   try {
     const box = solid.boundingBox();
     const reach = AT_CORNER * Math.max(1, ...box.max.map((high, axis) => high - box.min[axis]));
-    const found = corners.map(() => false);
-    moved = solid.warp((vertex) => {
-      const index = corners.findIndex(
-        (corner) => Math.hypot(vertex[0] - corner.x, vertex[1] - corner.y, vertex[2] - corner.z) <= reach,
-      );
-      if (index >= 0) {
-        found[index] = true;
-        vertex[0] += by.x;
-        vertex[1] += by.y;
-        vertex[2] += by.z;
-      }
-    });
-    // Read first, so the vertices have been walked whether or not the warp waits to be asked.
-    const volume = moved.volume();
-    const missing = corners[found.indexOf(false)];
+    // A corner named twice is one corner, not two that must find a vertex each.
+    const named = corners.filter((corner, index) => corners.findIndex((other) => apart(other, corner) === 0) === index);
+    const places = cornersMatched(vertexPlaces(solid), named, reach);
+    const missing = named.find((_, index) => places[index] === undefined);
     if (missing) {
       throw new SolidError(
         `Solid "${id}" moves a corner its target has none at: ${missing.x},${missing.y},${missing.z}.`,
       );
     }
-    if (moved.isEmpty() || !(volume > 0) || selfPierces(toMeshData(moved))) {
+    const chosen = new Set(places);
+    moved = solid.warp((vertex) => {
+      if (chosen.has(placeKey(vertex))) {
+        vertex[0] += by.x;
+        vertex[1] += by.y;
+        vertex[2] += by.z;
+      }
+    });
+    const volume = moved.volume();
+    // A check that gave up proves nothing, so the move is refused as one that crosses would be.
+    if (moved.isEmpty() || !(volume > 0) || checkPierce(toMeshData(moved)) !== 'clear') {
       throw new SolidError(`Solid "${id}" moves its corners through the solid.`);
     }
     const result = moved;
@@ -267,6 +333,8 @@ const moveCorners = (solid: Manifold, corners: readonly Scene.Vec3[], by: Scene.
     solid.delete();
   }
 };
+
+const dot = (left: Scene.Vec3, right: Scene.Vec3): number => left.x * right.x + left.y * right.y + left.z * right.z;
 
 const apart = (first: Scene.Vec3, second: Scene.Vec3): number =>
   Math.hypot(first.x - second.x, first.y - second.y, first.z - second.z);
@@ -453,13 +521,25 @@ const placed = (solid: Manifold, element: Resolved3D): Manifold => {
  * Builds an element as a solid in its scene's coordinates; `path` guards against a solid that names itself. A solid
  * another builds from is built where it stands; the one asked for is left unplaced, since its item places it.
  */
-const build = (elements: Elements3D, id: string, wasm: ManifoldToplevel, path: readonly string[]): Manifold => {
-  const solid = operate(elements, id, wasm, path);
+const build = (
+  elements: Elements3D,
+  id: string,
+  wasm: ManifoldToplevel,
+  path: readonly string[],
+  planes: SidePlanes = new Map(),
+): Manifold => {
+  const solid = operate(elements, id, wasm, path, planes);
   return path.length > 0 && elements[id]?.kind === 'solid' ? placed(solid, elements[id]) : solid;
 };
 
 /** An element's solid before its own placing: a primitive where it stands, or a solid's operation over its operands. */
-const operate = (elements: Elements3D, id: string, wasm: ManifoldToplevel, path: readonly string[]): Manifold => {
+const operate = (
+  elements: Elements3D,
+  id: string,
+  wasm: ManifoldToplevel,
+  path: readonly string[],
+  planes: SidePlanes,
+): Manifold => {
   const element = elements[id];
   if (!element) {
     throw new SolidError(`Operand "${id}" is missing.`);
@@ -489,7 +569,7 @@ const operate = (elements: Elements3D, id: string, wasm: ManifoldToplevel, path:
       const solids: Manifold[] = [];
       try {
         for (const operand of operands) {
-          solids.push(build(elements, operand, wasm, next));
+          solids.push(build(elements, operand, wasm, next, planes));
         }
       } catch (error) {
         solids.forEach((solid) => solid.delete());
@@ -512,8 +592,14 @@ const operate = (elements: Elements3D, id: string, wasm: ManifoldToplevel, path:
       const distance = numberProp(element, 'distance') ?? 0;
       const profile = ringProp(element, 'profile');
       const basis = profile && planeBasis(face);
-      const solid = build(elements, target, wasm, next);
-      return profile && basis ? extrudeRegion(wasm, solid, profile, basis, distance) : extrude(solid, face, distance);
+      const solid = build(elements, target, wasm, next, planes);
+      if (profile && basis) {
+        return extrudeRegion(wasm, solid, profile, basis, distance);
+      }
+      const unit = unitOf(face);
+      const extreme = boundsReach(solid, unit);
+      planes.set(id, { x: unit.x * extreme, y: unit.y * extreme, z: unit.z * extreme });
+      return extrude(solid, face, distance);
     }
     case 'move': {
       const target = stringProp(element, 'target');
@@ -522,7 +608,7 @@ const operate = (elements: Elements3D, id: string, wasm: ManifoldToplevel, path:
       if (!target || !corners || corners.length === 0 || !by) {
         throw new SolidError(`Solid "${id}" needs a target, vertices and how far they move.`);
       }
-      return moveCorners(build(elements, target, wasm, next), corners, by, id);
+      return moveCorners(build(elements, target, wasm, next, planes), corners, by, id);
     }
     case 'shell': {
       const faces = (stringProp(element, 'operands') ?? '').split(/\s+/).filter(Boolean);
@@ -533,11 +619,25 @@ const operate = (elements: Elements3D, id: string, wasm: ManifoldToplevel, path:
     }
     case 'erase': {
       const target = stringProp(element, 'target');
-      if (!target || !vecProp(element, 'face')) {
+      const face = vecProp(element, 'face');
+      if (!target || !face) {
         throw new SolidError(`Solid "${id}" needs a target and a face to erase.`);
       }
       // The face is only not drawn (see `erasuresOf`): what is built over this solid has it whole.
-      return build(elements, target, wasm, next);
+      const solid = build(elements, target, wasm, next, planes);
+      if (!ringProp(element, 'profile')) {
+        const unit = unitOf(face);
+        const { vertProperties, numProp } = solid.getMesh();
+        let level = -Infinity;
+        for (let offset = 0; offset + 2 < vertProperties.length; offset += numProp) {
+          level = Math.max(
+            level,
+            vertProperties[offset] * unit.x + vertProperties[offset + 1] * unit.y + vertProperties[offset + 2] * unit.z,
+          );
+        }
+        Number.isFinite(level) && planes.set(id, { x: unit.x * level, y: unit.y * level, z: unit.z * level });
+      }
+      return solid;
     }
     default:
       throw new SolidError(`Solid "${id}" has no operation "${op ?? ''}".`);
@@ -552,7 +652,7 @@ const OVER_ONE: ReadonlySet<string> = new Set(['extrude', 'move', 'erase']);
  * of the solid it is built over, each where that solid stands. A face is named by where it is, so one a later operation
  * moved is still listed and matches nothing; a union or a difference lists none, since what they build is closed.
  */
-const erasuresOf = (elements: Elements3D, id: string, path: readonly string[]): Erasure[] => {
+const erasuresOf = (elements: Elements3D, id: string, path: readonly string[], planes: SidePlanes): Erasure[] => {
   const element = elements[id];
   const op = element?.kind === 'solid' ? stringProp(element, 'op') : undefined;
   const target = element && stringProp(element, 'target');
@@ -561,12 +661,31 @@ const erasuresOf = (elements: Elements3D, id: string, path: readonly string[]): 
   }
   const under = elements[target];
   // A solid another builds from is built where it stands (see `build`), and so are the faces erased from it.
-  const carried = erasuresOf(elements, target, [...path, id]).map((erasure) =>
+  const placed = erasuresOf(elements, target, [...path, id], planes).map((erasure) =>
     under?.kind === 'solid' ? placedErasure(erasure, under) : erasure,
   );
-  const face = op === 'erase' ? vecProp(element, 'face') : undefined;
   const profile = ringProp(element, 'profile');
-  return face ? [...carried, { face, ...(profile ? { profile } : {}) }] : carried;
+  const side = planes.get(id);
+  const pushed = op === 'extrude' && !profile ? vecProp(element, 'face') : undefined;
+  // A whole side an extrusion moves takes its erasure with it, as the side it erased still is.
+  const carried = placed.map((erasure) => {
+    const { at } = erasure;
+    if (!pushed || !side || !at || erasure.profile) {
+      return erasure;
+    }
+    const unit = unitOf(pushed);
+    const level = dot(unit, side);
+    if (dot(unitOf(erasure.face), unit) < 1 - 1e-6 || Math.abs(dot(unit, at) - level) > onSide(level)) {
+      return erasure;
+    }
+    const distance = numberProp(element, 'distance') ?? 0;
+    return {
+      ...erasure,
+      at: { x: at.x + unit.x * distance, y: at.y + unit.y * distance, z: at.z + unit.z * distance },
+    };
+  });
+  const face = op === 'erase' ? vecProp(element, 'face') : undefined;
+  return face ? [...carried, { face, ...(profile ? { profile } : side ? { at: side } : {}) }] : carried;
 };
 
 /** An element as a Manifold solid in its layout's coordinates; the caller deletes it. Throws when it cannot be built. */
@@ -603,14 +722,15 @@ export const evaluateSolid = (
   wasm: ManifoldToplevel,
 ): { mesh: MeshData } | { error: string } => {
   try {
-    const solid = build(elements, id, wasm, []);
+    const planes: SidePlanes = new Map();
+    const solid = build(elements, id, wasm, [], planes);
     try {
       // An operand of size 0, or a difference that removes everything, builds a valid solid with nothing in it.
       if (solid.isEmpty()) {
         return { error: `Solid "${id}" is empty.` };
       }
       const mesh = toMeshData(solid);
-      const drawn = drawnTriangles(wasm, mesh, erasuresOf(elements, id, []));
+      const drawn = drawnTriangles(wasm, mesh, erasuresOf(elements, id, [], planes));
       return { mesh: drawn ? { ...mesh, drawn } : mesh };
     } finally {
       solid.delete();

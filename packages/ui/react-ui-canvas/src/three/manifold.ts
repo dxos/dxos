@@ -30,19 +30,14 @@ export const loadManifold = (): Promise<ManifoldToplevel> => {
  * solid asked about (`problem`) before it is drawn is built once.
  */
 export const manifoldGeometry = (wasm: ManifoldToplevel): GeometrySource => {
-  const solids = new Map<string, { mesh?: MeshData; error?: string }>();
+  const solids = new Map<string, { mesh: MeshData } | { error: string }>();
+  // Built only when a failed solid is drawn, since a rejected reshape candidate is asked about and never drawn.
+  const fallbacks = new Map<string, MeshData | undefined>();
   const reported = new Set<string>();
   let roundedCube: MeshData | undefined;
-  /** A solid's triangles, or its operands' with why it could not be built. */
-  const solidOf = (elements: Elements3D, id: string): { mesh?: MeshData; error?: string } => {
-    const key = solidKey(elements, id);
-    const known = solids.get(key);
-    if (known) {
-      return known;
-    }
-    const result = evaluateSolid(elements, id, wasm);
-    const built =
-      'mesh' in result ? { mesh: result.mesh } : { mesh: fallbackMesh(elements, id, wasm), error: result.error };
+  /** A solid's triangles, or why it could not be built. */
+  const solidOf = (key: string, elements: Elements3D, id: string): { mesh: MeshData } | { error: string } => {
+    const built = solids.get(key) ?? evaluateSolid(elements, id, wasm);
     solids.set(key, built);
     return built;
   };
@@ -58,13 +53,23 @@ export const manifoldGeometry = (wasm: ManifoldToplevel): GeometrySource => {
     if (item.type !== 'solid') {
       return undefined;
     }
-    const { mesh, error } = solidOf(item.elements, item.id);
-    if (error !== undefined && !reported.has(item.key)) {
-      reported.add(item.key);
-      log.warn('solid draws its operands instead', { solid: item.key, error });
+    const key = solidKey(item.elements, item.id);
+    const built = solidOf(key, item.elements, item.id);
+    if ('mesh' in built) {
+      return built.mesh;
     }
-    return mesh;
+    if (!reported.has(item.key)) {
+      reported.add(item.key);
+      log.warn('solid draws its operands instead', { solid: item.key, error: built.error });
+    }
+    if (!fallbacks.has(key)) {
+      fallbacks.set(key, fallbackMesh(item.elements, item.id, wasm));
+    }
+    return fallbacks.get(key);
   };
-  source.problem = (elements, id) => solidOf(elements, id).error;
+  source.problem = (elements, id) => {
+    const built = solidOf(solidKey(elements, id), elements, id);
+    return 'error' in built ? built.error : undefined;
+  };
   return source;
 };

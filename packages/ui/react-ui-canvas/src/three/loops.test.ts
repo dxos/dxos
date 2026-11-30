@@ -171,6 +171,63 @@ describe('drawLine', () => {
     expect(drawing.faces().every(({ edges }) => edges.length === 4)).toBe(true);
   });
 
+  test('a line that crosses an edge at a shallow angle between their ends cuts both there', () => {
+    const drawing = sketch();
+    drawing.draw({ x: 0, y: 0, z: -0.001 }, { x: 100, y: 0, z: 0.001 });
+    const crossed = drawing.draw(at(0, 0), at(100, 0));
+    expect(
+      crossed.changed.map(({ id, to }) => [id, Math.round(to.x * 1000) / 1000, Math.round(to.z * 1e6) / 1e6 + 0]),
+    ).toEqual([['e1', 50, 0]]);
+    // The edge's other half, then the line in two pieces either side of the crossing.
+    expect(crossed.created).toHaveLength(3);
+  });
+
+  test('a bridge between nested rectangles keeps both faces, since no single ring replaces either', () => {
+    const drawing = sketch();
+    drawing.draw(at(0, 0), at(10, 0), at(10, 10), at(0, 10), at(0, 0));
+    drawing.draw(at(3, 3), at(6, 3), at(6, 6), at(3, 6), at(3, 3));
+    expect(drawing.faces().map(({ id }) => id)).toEqual(['f1', 'f2']);
+    const bridge = drawing.draw(at(0, 0), at(3, 3));
+    expect(bridge.faces).toEqual({ created: [], changed: [], deleted: [] });
+    expect(drawing.faces().map(({ id }) => id)).toEqual(['f1', 'f2']);
+  });
+
+  test('a line across one cell of a large grid ends that cell alone', () => {
+    const size = 24;
+    const segments: Segment[] = [];
+    const faces: Loop[] = [];
+    const name = (axis: 'x' | 'z', row: number, column: number) => `${axis}${row}.${column}`;
+    for (let row = 0; row <= size; row++) {
+      for (let column = 0; column < size; column++) {
+        segments.push({ id: name('x', row, column), from: at(column, row), to: at(column + 1, row) });
+        segments.push({ id: name('z', row, column), from: at(row, column), to: at(row, column + 1) });
+      }
+    }
+    for (let row = 0; row < size; row++) {
+      for (let column = 0; column < size; column++) {
+        const edges = [
+          name('x', row, column),
+          name('z', column + 1, row),
+          name('x', row + 1, column),
+          name('z', column, row),
+        ];
+        faces.push({ id: `cell${row}.${column}`, edges });
+      }
+    }
+    let count = 0;
+    const drawn = drawLine({
+      segments,
+      faces,
+      from: at(5, 5),
+      to: at(6, 6),
+      normal: UP,
+      nextId: (kind) => `${kind}${++count}`,
+    });
+    expect(drawn.faces.deleted).toEqual(['cell5.5']);
+    expect(drawn.faces.created).toHaveLength(2);
+    // Rebuilding the plane's graph for every face took seconds here; once a plane it takes milliseconds.
+  }, 2_000);
+
   test('an edge off the plane takes no part in a loop on it', () => {
     const lifted: Segment = { id: 'up', from: at(0, 0), to: { x: 0, y: 2, z: 0 } };
     const flat: Segment[] = [

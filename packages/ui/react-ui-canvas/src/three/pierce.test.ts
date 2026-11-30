@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { selfPierces } from './pierce.ts';
+import { checkPierce } from './pierce.ts';
 
 const mesh = (points: readonly (readonly [number, number, number])[], triangles: readonly number[]) => ({
   positions: new Float32Array(points.flat()),
@@ -20,9 +20,9 @@ const TETRAHEDRON: [number, number, number][] = [
 ];
 const FACES = [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3];
 
-describe('selfPierces', () => {
+describe('checkPierce', () => {
   test('a closed solid whose triangles meet only along edges does not pass through itself', () => {
-    expect(selfPierces(mesh(TETRAHEDRON, FACES))).toBe(false);
+    expect(checkPierce(mesh(TETRAHEDRON, FACES))).toBe('clear');
   });
 
   test('an edge through the inside of a triangle it shares no corner with is found', () => {
@@ -31,10 +31,10 @@ describe('selfPierces', () => {
       [0.5, 1, 0.5],
       [3, 0, 3],
     ] as const;
-    expect(selfPierces(mesh([...TETRAHEDRON.slice(0, 3), ...upright], [0, 2, 1, 3, 4, 5]))).toBe(true);
+    expect(checkPierce(mesh([...TETRAHEDRON.slice(0, 3), ...upright], [0, 2, 1, 3, 4, 5]))).toBe('pierced');
     // Moved clear of the triangle, it is not.
     const clear = upright.map(([x, y, z]): [number, number, number] => [x + 5, y, z]);
-    expect(selfPierces(mesh([...TETRAHEDRON.slice(0, 3), ...clear], [0, 2, 1, 3, 4, 5]))).toBe(false);
+    expect(checkPierce(mesh([...TETRAHEDRON.slice(0, 3), ...clear], [0, 2, 1, 3, 4, 5]))).toBe('clear');
   });
 
   test('an edge that ends on a triangle, or lies in its plane, does not count', () => {
@@ -44,25 +44,66 @@ describe('selfPierces', () => {
       [0.5, 1, 0.5],
       [3, 1, 3],
     ] as const;
-    expect(selfPierces(mesh([...TETRAHEDRON.slice(0, 3), ...standing], [0, 2, 1, 3, 4, 5]))).toBe(false);
+    expect(checkPierce(mesh([...TETRAHEDRON.slice(0, 3), ...standing], [0, 2, 1, 3, 4, 5]))).toBe('clear');
     const lying = [
       [-1, 0, 0.5],
       [3, 0, 0.5],
       [1, 0, -3],
     ] as const;
-    expect(selfPierces(mesh([...TETRAHEDRON.slice(0, 3), ...lying], [0, 2, 1, 3, 4, 5]))).toBe(false);
+    expect(checkPierce(mesh([...TETRAHEDRON.slice(0, 3), ...lying], [0, 2, 1, 3, 4, 5]))).toBe('clear');
+  });
+
+  test('a crossing is found however many triangles stand far from it', () => {
+    const upright = [
+      [0.5, -1, 0.5],
+      [0.5, 1, 0.5],
+      [3, 0, 3],
+    ] as const;
+    const distant = Array.from({ length: 1200 }, (_, index): [number, number, number][] => [
+      [100 + index * 2, 0, 0],
+      [101 + index * 2, 0, 0],
+      [100 + index * 2, 1, 0],
+    ]).flat();
+    const points = [...TETRAHEDRON.slice(0, 3), ...upright, ...distant];
+    const triangles = [0, 2, 1, 3, 4, 5, ...distant.map((_, index) => 6 + index)];
+    expect(checkPierce(mesh(points, triangles))).toBe('pierced');
+  });
+
+  test('a mesh too crowded to test within the budget is unchecked, not clear', () => {
+    // Parallel slanted triangles a hair apart: no two cross, but every pair's bounds overlap.
+    const stacked = Array.from({ length: 1500 }, (_, index): [number, number, number][] => [
+      [index * 1e-4, 0, 0],
+      [1 + index * 1e-4, 1, 0],
+      [index * 1e-4, 1, 1],
+    ]).flat();
+    expect(
+      checkPierce(
+        mesh(
+          stacked,
+          stacked.map((_, index) => index),
+        ),
+      ),
+    ).toBe('unchecked');
+    expect(
+      checkPierce(
+        mesh(
+          stacked.slice(0, 30),
+          stacked.slice(0, 30).map((_, index) => index),
+        ),
+      ),
+    ).toBe('clear');
   });
 
   test('vertices at one place are one vertex, so triangles joined there do not cross', () => {
     // The tetrahedron with each face given corners of its own.
     const split = FACES.map((vertex) => TETRAHEDRON[vertex]);
     expect(
-      selfPierces(
+      checkPierce(
         mesh(
           split,
           split.map((_, index) => index),
         ),
       ),
-    ).toBe(false);
+    ).toBe('clear');
   });
 });

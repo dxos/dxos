@@ -11,11 +11,14 @@ import type { ManifoldToplevel } from 'manifold-3d';
 
 import { type Scene } from '@dxos/scene';
 
-import { planeBasis, toPlane } from './regions.ts';
+import { type PlaneBasis, planeBasis, toPlane } from './regions.ts';
 import { type MeshData } from './renderer.ts';
 
-/** A face that is not drawn: its outward normal, and the ring that bounds it where it is not a whole side. */
-export type Erasure = { face: Scene.Vec3; profile?: readonly Scene.Vec3[] };
+/**
+ * A face that is not drawn: its outward normal, and the ring that bounds it where it is not a whole side, or a point on
+ * the plane a whole side stood on when it was erased, so a later operation that moves it does not hand the erasure on.
+ */
+export type Erasure = { face: Scene.Vec3; profile?: readonly Scene.Vec3[]; at?: Scene.Vec3 };
 
 /** How a solid stands as an operand: resized, turned (degrees, about x, then y, then z) and moved, as Manifold does it. */
 export type Placement = { scale?: Scene.Vec3; rotation?: Scene.Vec3; center?: Scene.Vec3 };
@@ -42,7 +45,7 @@ const turned = (vector: Scene.Vec3, rotation: Scene.Vec3): Scene.Vec3 => {
  * An erased face of a solid as it is once the solid stands where `placement` puts it, which is how a solid built over
  * it sees it. A normal is resized by the inverse of the size, so it stays square to a face stretched along one axis.
  */
-export const placedErasure = ({ face, profile }: Erasure, { scale, rotation, center }: Placement): Erasure => {
+export const placedErasure = ({ face, profile, at }: Erasure, { scale, rotation, center }: Placement): Erasure => {
   const sized = (point: Scene.Vec3): Scene.Vec3 =>
     scale ? { x: point.x * scale.x, y: point.y * scale.y, z: point.z * scale.z } : point;
   const place = (point: Scene.Vec3): Scene.Vec3 => {
@@ -52,7 +55,11 @@ export const placedErasure = ({ face, profile }: Erasure, { scale, rotation, cen
   const squared = scale ? { x: face.x / (scale.x || 1), y: face.y / (scale.y || 1), z: face.z / (scale.z || 1) } : face;
   const length = Math.hypot(squared.x, squared.y, squared.z) || 1;
   const unit = { x: squared.x / length, y: squared.y / length, z: squared.z / length };
-  return { face: rotation ? turned(unit, rotation) : unit, ...(profile ? { profile: profile.map(place) } : {}) };
+  return {
+    face: rotation ? turned(unit, rotation) : unit,
+    ...(profile ? { profile: profile.map(place) } : {}),
+    ...(at ? { at: place(at) } : {}),
+  };
 };
 
 /** A triangle's corners in the mesh's (Babylon's) order, which runs clockwise seen from outside. */
@@ -61,10 +68,10 @@ type Triangle = readonly [Scene.Vec3, Scene.Vec3, Scene.Vec3];
 /**
  * The triangles to draw of a solid's `mesh` with `erasures` not drawn, or undefined when they name nothing the mesh
  * has: a face a later operation moved is drawn again. An erased whole side is the triangles that face along its normal
- * as far along it as the mesh reaches, which are left out. An erased region is cut out of the flat faces on its ring's
- * plane, since a mesh's triangles do not follow a line scored across a face: those faces' triangles are left out and
- * what is left of the faces outside the ring is drawn as new triangles. Every vertex of `mesh` is kept, in its place,
- * so the bounds drawn are the closed solid's.
+ * on the plane it stood on, which are left out. Erased regions are cut out of the flat faces on their rings' plane,
+ * all the rings of a plane at once, since a mesh's triangles do not follow a line scored across a face: those faces'
+ * triangles are left out and what is left of the faces outside the rings is drawn as new triangles. Every vertex of
+ * `mesh` is kept, in its place, so the bounds drawn are the closed solid's.
  */
 export const drawnTriangles = (
   wasm: ManifoldToplevel,
@@ -114,19 +121,33 @@ export const drawnTriangles = (
 
   const gone = new Set<number>();
   const added: Triangle[] = [];
+  // Whole sides first, so a region erased from a side that is gone draws no remainder of it.
+  for (const { face, profile, at } of erasures) {
+    const basis = planeBasis(face);
+    if (!basis || (profile && profile.length >= 3)) {
+      continue;
+    }
+    // Without the plane it stood on, a whole side is the mesh's furthest reach along the normal.
+    const level = at ? dot(basis.normal, at) : Math.max(...points.map((point) => dot(basis.normal, point)));
+    facing(basis.normal, level, gone).forEach((index) => gone.add(index));
+  }
+
+  // The regions erased from one plane are cut out together, since the first cut leaves that plane's triangles gone.
+  const planes: { basis: PlaneBasis; origin: Scene.Vec3; rings: (readonly Scene.Vec3[])[] }[] = [];
   for (const { face, profile } of erasures) {
     const basis = planeBasis(face);
-    if (!basis) {
+    if (!basis || !profile || profile.length < 3) {
       continue;
     }
-    const ring = profile && profile.length >= 3 ? profile : undefined;
-    if (!ring) {
-      // A whole side is the mesh's furthest reach along the normal.
-      const level = Math.max(...points.map((point) => dot(basis.normal, point)));
-      facing(basis.normal, level, gone).forEach((index) => gone.add(index));
-      continue;
-    }
-    const [origin] = ring;
+    const [origin] = profile;
+    const known = planes.find(
+      (plane) =>
+        dot(plane.basis.normal, basis.normal) >= ALIGNED &&
+        Math.abs(dot(plane.basis.normal, origin) - dot(plane.basis.normal, plane.origin)) <= reach,
+    );
+    known ? known.rings.push(profile) : planes.push({ basis, origin, rings: [profile] });
+  }
+  for (const { basis, origin, rings } of planes) {
     const onFace = facing(basis.normal, dot(basis.normal, origin), gone);
     if (onFace.length === 0) {
       continue;
@@ -150,7 +171,10 @@ export const drawnTriangles = (
         'Positive',
       );
       sections.push(faces);
-      const hole = new wasm.CrossSection([filled(ring.map(flat))], 'Positive');
+      const hole = new wasm.CrossSection(
+        rings.map((ring) => filled(ring.map(flat))),
+        'Positive',
+      );
       sections.push(hole);
       const within = faces.intersect(hole);
       sections.push(within);

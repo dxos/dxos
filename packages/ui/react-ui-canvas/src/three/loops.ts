@@ -87,6 +87,8 @@ type Graph = {
   halves: { edge: string; from: number; to: number }[];
   /** The half-edges leaving each corner, counter-clockwise by direction. */
   leaving: number[][];
+  /** Each edge's half-edge that runs it from its start to its end; its twin is the next. */
+  forward: Map<string, number>;
 };
 
 const graphOf = (segments: readonly Segment[], normal: Vec3): Graph | undefined => {
@@ -101,9 +103,11 @@ const graphOf = (segments: readonly Segment[], normal: Vec3): Graph | undefined 
     return found === -1 ? corners.push(flat) - 1 : found;
   };
   const halves: Graph['halves'] = [];
+  const forward = new Map<string, number>();
   for (const { id, from, to } of segments) {
     const [start, end] = [weld(from), weld(to)];
     if (start !== end) {
+      forward.set(id, halves.length);
       // A half-edge and its twin sit side by side, so each is the other's index with its last bit turned.
       halves.push({ edge: id, from: start, to: end }, { edge: id, from: end, to: start });
     }
@@ -115,43 +119,67 @@ const graphOf = (segments: readonly Segment[], normal: Vec3): Graph | undefined 
     return Math.atan2(corners[to].y - corners[from].y, corners[to].x - corners[from].x);
   };
   leaving.forEach((around) => around.sort((left, right) => heading(left) - heading(right)));
-  return { corners, halves, leaving };
+  return { corners, halves, leaving, forward };
 };
 
 /**
- * The loop a half-edge runs round with the loop's inside on its left: at each corner it takes the next edge clockwise
- * from the one it came by, which is the sharpest turn left. The edges of the loop in order, with the spurs that run
- * into it and back left out; undefined for a loop that bounds nothing on its left (the outside of the whole figure,
- * or a line that goes nowhere).
+ * What a half-edge runs round with its inside on its left: the edges in order with the spurs that run into it and back
+ * left out, and whether they join end to end as one ring, which a face's outline must (a line bridging two rings
+ * leaves both once the bridge is left out).
  */
-const loopFrom = ({ corners, halves, leaving }: Graph, start: number): string[] | undefined => {
-  const walked = [start];
-  for (let at = start; ;) {
-    const around = leaving[halves[at].to];
-    const back = around.indexOf(at ^ 1);
-    at = around[(back - 1 + around.length) % around.length];
-    if (at === start) {
-      break;
+type Walk = { loop: string[]; ring: boolean };
+
+/**
+ * The loop each half-edge runs round, walked once a loop rather than once a half-edge: at each corner the walk takes
+ * the next edge clockwise from the one it came by, which is the sharpest turn left. Undefined for a loop that bounds
+ * nothing on its left (the outside of the whole figure, or a line that goes nowhere).
+ */
+const walksOf = ({ corners, halves, leaving }: Graph): (Walk | undefined)[] => {
+  const walks: (Walk | undefined)[] = halves.map(() => undefined);
+  const seen = new Set<number>();
+  halves.forEach((_, start) => {
+    if (seen.has(start)) {
+      return;
     }
-    walked.push(at);
-    if (walked.length > halves.length) {
-      return undefined;
+    const walked = [start];
+    seen.add(start);
+    for (let at = start; ;) {
+      const around = leaving[halves[at].to];
+      const back = around.indexOf(at ^ 1);
+      at = around[(back - 1 + around.length) % around.length];
+      if (at === start || seen.has(at)) {
+        break;
+      }
+      walked.push(at);
+      seen.add(at);
     }
-  }
-  const area = walked.reduce((sum, index) => {
-    const [from, to] = [corners[halves[index].from], corners[halves[index].to]];
-    return sum + from.x * to.y - to.x * from.y;
-  }, 0);
-  if (!(area > NEAR * NEAR)) {
-    return undefined;
-  }
-  const edges = walked.map((index) => halves[index].edge);
-  // A spur is walked out and back, so its edges come twice; the loop is what is left.
-  const loop = edges.filter((edge) => edges.indexOf(edge) === edges.lastIndexOf(edge));
-  return loop.length >= 3 ? loop : undefined;
+    const area = walked.reduce((sum, index) => {
+      const [from, to] = [corners[halves[index].from], corners[halves[index].to]];
+      return sum + from.x * to.y - to.x * from.y;
+    }, 0);
+    // A spur is walked out and back, so its edges come twice; the loop is what is left.
+    const uses = new Map<string, number>();
+    walked.forEach((index) => uses.set(halves[index].edge, (uses.get(halves[index].edge) ?? 0) + 1));
+    const kept = walked.filter((index) => uses.get(halves[index].edge) === 1);
+    const loop = kept.map((index) => halves[index].edge);
+    const ring = kept.every((index, at) => halves[index].to === halves[kept[(at + 1) % kept.length]].from);
+    const walk = area > NEAR * NEAR && loop.length >= 3 ? { loop, ring } : undefined;
+    walked.forEach((index) => (walks[index] = walk));
+  });
+  return walks;
 };
 
 const keyOf = (edges: readonly string[]): string => [...edges].sort().join(' ');
+
+/** The rings among the loops the half-edges along `through` run round, each once. */
+const ringsThrough = (graph: Graph, walks: readonly (Walk | undefined)[], through: readonly string[]): string[][] => {
+  const found = new Map<string, string[]>();
+  graph.halves.forEach((half, index) => {
+    const walk = through.includes(half.edge) ? walks[index] : undefined;
+    walk?.ring && !found.has(keyOf(walk.loop)) && found.set(keyOf(walk.loop), walk.loop);
+  });
+  return [...found.values()];
+};
 
 /**
  * The smallest closed loops that pass through each of the edges `through`, among `segments` on the plane `normal`
@@ -159,15 +187,7 @@ const keyOf = (edges: readonly string[]): string => [...edges].sort().join(' ');
  */
 export const loopsThrough = (segments: readonly Segment[], through: readonly string[], normal: Vec3): string[][] => {
   const graph = graphOf(segments, normal);
-  if (!graph) {
-    return [];
-  }
-  const found = new Map<string, string[]>();
-  graph.halves.forEach((half, index) => {
-    const loop = through.includes(half.edge) ? loopFrom(graph, index) : undefined;
-    loop && !found.has(keyOf(loop)) && found.set(keyOf(loop), loop);
-  });
-  return [...found.values()];
+  return graph ? ringsThrough(graph, walksOf(graph), through) : [];
 };
 
 /** What drawing a line changes: the edges it makes and the ones it cuts, and the faces it makes, changes and ends. */
@@ -198,12 +218,20 @@ const crossing = (line: Side, other: Side): Vec3 | undefined => {
     subtract(other.to, other.from),
     subtract(line.from, other.from),
   ];
-  // Two that run the same way meet at their ends or lie along each other, which the ends alone settle.
-  if (length(cross(along, across)) <= NEAR * length(along) * length(across)) {
+  const turn = cross(along, across);
+  // Only two that lie along one line meet at their ends alone; a shallow crossing still has its ends off the line.
+  if (length(turn) <= NEAR * length(along) * length(across)) {
+    const offLine = (point: Vec3): number => length(cross(subtract(point, line.from), along)) / length(along);
+    if (offLine(other.from) <= NEAR && offLine(other.to) <= NEAR) {
+      return undefined;
+    }
+  }
+  const [both, others] = [dot(along, across), dot(across, across)];
+  // The squared turn, rather than the difference of products it equals, which cancels to noise for shallow crossings.
+  const skew = dot(turn, turn);
+  if (!(skew > 0)) {
     return undefined;
   }
-  const [lines, both, others] = [dot(along, along), dot(along, across), dot(across, across)];
-  const skew = lines * others - both * both;
   const share = (both * dot(across, apart) - others * dot(along, apart)) / skew;
   const point = lerp(line.from, line.to, share);
   return insideAt(point, line) !== undefined && insideAt(point, other) !== undefined ? point : undefined;
@@ -234,7 +262,8 @@ const facing = (normal: Vec3): Vec3 | undefined => {
  * - A side a face runs along is written as an edge with it, once, so the face names elements; a loop that runs along
  *   sides alone is a face of a solid already, and makes none.
  * - A face that was a smallest loop and no longer is, since the line runs across it, ends; the loops either side of
- *   the line are among those made.
+ *   the line are among those made. A loop that is not one ring (a line bridging two rings) is no face, so a face it
+ *   would replace stays.
  * `nextId` names a new edge or face.
  */
 export const drawLine = ({
@@ -391,13 +420,32 @@ export const drawLine = ({
     const onPlane = (point: Vec3): boolean => Math.abs(dot(plane, subtract(point, from))) <= NEAR;
     const before = standing.filter((segment) => onPlane(segment.from) && onPlane(segment.to));
     const after = [...before, ...drawn];
-    const isSmallest = (among: readonly Segment[], edges: readonly string[]): boolean =>
-      loopsThrough(among, edges.slice(0, 1), plane).some((loop) => keyOf(loop) === keyOf(edges));
-    renamed
-      .filter(({ edges }) => isSmallest(before, edges) && !isSmallest(after, edges))
-      .forEach((face) => ended.add(face));
+    const [beforeGraph, afterGraph] = [graphOf(before, plane), graphOf(after, plane)];
+    if (!beforeGraph || !afterGraph) {
+      continue;
+    }
+    const [beforeWalks, afterWalks] = [walksOf(beforeGraph), walksOf(afterGraph)];
+    for (const face of renamed) {
+      // The face's side of its first edge: the half-edge whose loop it was, which the line may have cut across.
+      const [first] = face.edges;
+      const key = keyOf(face.edges);
+      const [start, again] = [beforeGraph.forward.get(first), afterGraph.forward.get(first)];
+      const side =
+        start === undefined
+          ? undefined
+          : [0, 1].find((turn) => {
+              const walk = beforeWalks[start + turn];
+              return walk?.ring === true && keyOf(walk.loop) === key;
+            });
+      const now = side === undefined || again === undefined ? undefined : afterWalks[again + side];
+      // A face ends only for a smaller ring on its side, which it can be redrawn as; a line that leaves no ring there
+      // (one bridging two rings) keeps it.
+      if (side !== undefined && now?.ring && keyOf(now.loop) !== key) {
+        ended.add(face);
+      }
+    }
     const named = new Map(after.map((segment) => [segment.id, segment]));
-    for (const loop of loopsThrough(after, through, plane)) {
+    for (const loop of ringsThrough(afterGraph, afterWalks, through)) {
       const members = loop.flatMap((id) => named.get(id) ?? []);
       // A loop along sides alone bounds a face its solid already has.
       if (!members.every(alongSide)) {

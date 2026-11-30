@@ -144,6 +144,18 @@ describe('meshParts', () => {
     expect(meshParts(side)).toEqual({ faces: [], edges: [], points: [] });
   });
 
+  test('two triangles folded too shallowly for their normals to tell apart are two faces and an edge', () => {
+    // A fold of 0.2 degrees: the normals agree to within the merge's limit, but the far corner is 0.0035 off the plane.
+    const angle = (0.2 * Math.PI) / 180;
+    const fold = meshParts({
+      positions: Float32Array.from([0, 0, 0, 0, 0, 1, -1, 0, 0, Math.cos(angle), Math.sin(angle), 0]),
+      indices: Uint32Array.from([0, 1, 2, 1, 0, 3]),
+    });
+    expect(fold.faces).toHaveLength(2);
+    expect(fold.faces.every(({ ring }) => ring.length === 3)).toBe(true);
+    expect(edgeNames(fold.edges)).toEqual(['0,0,0 0,0,1']);
+  });
+
   test("a side that runs past its neighbour's corner is cut there, and two bodies on one plane share a face", () => {
     // A unit block against the lower of two stacked ones: a step, whose triangles meet side to side as a union's do.
     const step = meshParts(

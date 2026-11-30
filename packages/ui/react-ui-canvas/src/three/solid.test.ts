@@ -276,6 +276,22 @@ describe('evaluateSolid', () => {
     expect(evaluateSolid(moved('', { x: 0, y: 1, z: 0 }), 'm', wasm)).toHaveProperty('error');
   });
 
+  test('corners closer together than the reach of a match are told apart', () => {
+    // On a 100 long box the reach is 0.05, more than the 0.04 its short edge runs.
+    const slab = { ...box, scale: { x: 100, y: 0.04, z: 1 } };
+    const record = (corners: string) =>
+      scene([
+        slab,
+        { id: 'm', kind: 'solid', props: { op: 'move', target: 'box', vertices: corners, by: { x: 0, y: 0, z: 0.5 } } },
+      ]);
+    // The short edge raised half a unit at one end adds a wedge of 100 × 0.5 / 2 × 0.04.
+    expect(solidVolume(record('50,-0.02,0.5 50,0.02,0.5'), 'm', wasm)).toBeCloseTo(5, 3);
+    // One end of it alone raised carries only that vertex, so less is added.
+    const point = solidVolume(record('50,0.02,0.5'), 'm', wasm);
+    expect(point).toBeGreaterThan(4);
+    expect(point).toBeLessThan(4.9);
+  });
+
   /** The box with its top erased, then whatever `then` builds over that. */
   const opened = (then: Resolved3D[] = [], placed: Partial<Resolved3D> = {}) =>
     scene([
@@ -443,6 +459,41 @@ describe('evaluateSolid', () => {
     const result = evaluateSolid(opened([tilt]), 'm', wasm);
     expect('mesh' in result && result.mesh.indices.length / 3).toBe(12);
     expect('mesh' in result && result.mesh.drawn).toBeUndefined();
+  });
+
+  test("an erased side a later move takes below another body's is not handed on to that body", () => {
+    // Two blocks side by side, the right one's top higher; the top erased is the right one's.
+    const high = { id: 'high', kind: 'cube', center: { x: 5, y: 1, z: 0 }, scale: { x: 2, y: 2, z: 2 }, hidden: true };
+    const record = scene([
+      box,
+      high,
+      { id: 'u', kind: 'solid', hidden: true, props: { op: 'union', operands: 'box high' } },
+      { id: 'o', kind: 'solid', hidden: true, props: { op: 'erase', target: 'u', face: { x: 0, y: 1, z: 0 } } },
+      {
+        id: 'm',
+        kind: 'solid',
+        props: { op: 'move', target: 'o', vertices: '4,2,-1 6,2,-1 6,2,1 4,2,1', by: { x: 0, y: -1.5, z: 0 } },
+      },
+    ]);
+    expect(missing(record, 'o')).toEqual({ '0,1,0': 4 });
+    // Lowered below the left block's top, it is drawn again, and the left block's top was never erased.
+    expect(missing(record, 'm')).toEqual({});
+  });
+
+  test('regions erased one after another from one face are all cut out of it', () => {
+    const strip = (from: number, to: number) => `${from},1,-1 ${to},1,-1 ${to},1,1 ${from},1,1`;
+    const erase = (id: string, target: string, profile?: string) => ({
+      id,
+      kind: 'solid',
+      hidden: true,
+      props: { op: 'erase', target, face: { x: 0, y: 1, z: 0 }, ...(profile ? { profile } : {}) },
+    });
+    // Two strips of three scored across the top, each 1 square.
+    const strips = scene([box, erase('first', 'box', strip(-1, -0.5)), erase('second', 'first', strip(-0.5, 0))]);
+    expect(missing(strips, 'second')).toEqual({ '0,1,0': 2 });
+    // A region, then the whole side it was cut from: none of the side is drawn.
+    const whole = scene([box, erase('first', 'box', strip(-1, -0.5)), erase('second', 'first')]);
+    expect(missing(whole, 'second')).toEqual({ '0,1,0': 4 });
   });
 
   test('a union or a difference of an erased solid is closed', () => {

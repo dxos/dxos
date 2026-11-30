@@ -76,7 +76,7 @@ export const meshParts = (mesh: MeshData, tolerance = 1e-4): MeshParts => {
     return welded.size - 1;
   };
 
-  const triangles: { normal: Scene.Vec3; at: Scene.Vec3 }[] = [];
+  const triangles: { normal: Scene.Vec3; at: Scene.Vec3; points: Scene.Vec3[] }[] = [];
   const sides = new Map<string, number[]>();
   for (let offset = 0; offset + 2 < mesh.indices.length; offset += 3) {
     const points = [0, 1, 2].map((step) => corner(mesh.indices[offset + step]));
@@ -86,7 +86,7 @@ export const meshParts = (mesh: MeshData, tolerance = 1e-4): MeshParts => {
       continue;
     }
     const index = triangles.length;
-    triangles.push({ normal, at: points[0] });
+    triangles.push({ normal, at: points[0], points });
     ids.forEach((from, step) => {
       const to = ids[(step + 1) % 3];
       if (from !== to) {
@@ -106,12 +106,19 @@ export const meshParts = (mesh: MeshData, tolerance = 1e-4): MeshParts => {
     parent[index] = top;
     return top;
   };
+  // Normals alone pass a fold too shallow to see, whose far corner is still off the plane by more than the tolerance.
+  const onPlaneOf = (plane: { normal: Scene.Vec3; at: Scene.Vec3 }, points: readonly Scene.Vec3[]): boolean =>
+    points.every((point) => Math.abs(dot(plane.normal, subtract(point, plane.at))) <= tolerance);
   const gentle: [number, number][] = [];
   for (const sharing of sides.values()) {
     sharing.forEach((first, at) => {
       for (const second of sharing.slice(at + 1)) {
         const agreement = dot(triangles[first].normal, triangles[second].normal);
-        if (agreement >= COPLANAR) {
+        if (
+          agreement >= COPLANAR &&
+          onPlaneOf(triangles[first], triangles[second].points) &&
+          onPlaneOf(triangles[second], triangles[first].points)
+        ) {
           parent[root(first)] = root(second);
         } else if (agreement > CREASE) {
           gentle.push([first, second]);
@@ -134,10 +141,8 @@ export const meshParts = (mesh: MeshData, tolerance = 1e-4): MeshParts => {
     if (root(index) !== index || smooth.has(index)) {
       return;
     }
-    const level = dot(triangle.normal, triangle.at);
     const known = planes.some(
-      (plane) =>
-        dot(plane.normal, triangle.normal) >= COPLANAR && Math.abs(dot(plane.normal, plane.at) - level) <= tolerance,
+      (plane) => dot(plane.normal, triangle.normal) >= COPLANAR && onPlaneOf(plane, triangle.points),
     );
     known || planes.push(triangle);
   });
