@@ -590,4 +590,35 @@ describe('printScenes', () => {
     expect(read.problems).toEqual([]);
     expect(read.document.layouts[0]).toEqual(after);
   });
+
+  test('a drawn line prints as a wire statement, open, closed or moved, and reads back unchanged', () => {
+    const { document } = readScenes(EXEMPLARS.solid);
+    const [layout] = document.layouts;
+    expect(layout.dim).toBe('3d');
+    if (layout.dim !== '3d') {
+      return;
+    }
+    // A wire names no other element: its points are its own, where it was drawn until it is moved.
+    const after = {
+      ...layout,
+      elements: {
+        box: layout.elements.box,
+        open: { id: 'open', kind: 'wire', props: { along: '0,0,0 2,0,0' } },
+        shut: { id: 'shut', kind: 'wire', props: { along: '0,0,0 2,0,0 0,0,2', closed: true } },
+        lifted: {
+          id: 'lifted',
+          kind: 'wire',
+          center: { x: 0, y: 1.5, z: 0 },
+          props: { along: '0,0,0 1,0,0 1,0,1 0,0,1', closed: true },
+        },
+      },
+    };
+    const printed = printScenes({ ...document, layouts: [after] });
+    expect(printed).toContain('open wire');
+    expect(printed).toContain('along="0,0,0 2,0,0 0,0,2"');
+    expect(printed).toContain('closed');
+    const read = readScenes(printed);
+    expect(read.problems).toEqual([]);
+    expect(read.document.layouts[0]).toEqual(after);
+  });
 });

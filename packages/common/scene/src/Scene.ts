@@ -67,6 +67,8 @@ export const KINDS_3D: readonly string[] = [
   'solid',
   // A line drawn across a face of another element, which splits the face into regions.
   'score',
+  // A line drawn point to point, free of any other element; closed and flat, it bounds a surface.
+  'wire',
 ];
 
 /** Element ids may not collide with the animator's camera target. */

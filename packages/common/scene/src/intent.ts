@@ -290,6 +290,9 @@ export const solidBounds2D = (op: unknown, operands: readonly (Placed2D | undefi
   return { x: round(left), y: round(top), width: round(Math.max(...xs) - left), height: round(Math.max(...ys) - top) };
 };
 
+/** Whether `element` is a line, across a face or free of any: it has no volume, so no solid is built from it. */
+const isLine = (element: Element | undefined): boolean => element?.kind === 'score' || element?.kind === 'wire';
+
 /** The elements with the solid `intent` makes over its operands, which it hides; undefined when it is refused. */
 const reduceSolid = <E extends Element>(
   elements: Elements<E>,
@@ -300,7 +303,7 @@ const reduceSolid = <E extends Element>(
   const valid =
     elements[intent.id] === undefined &&
     inputs.length > 0 &&
-    inputs.every((id) => id !== intent.id && elements[id] !== undefined);
+    inputs.every((id) => id !== intent.id && elements[id] !== undefined && !isLine(elements[id]));
   const made = valid ? solid(intent, elements) : undefined;
   if (!made) {
     return undefined;

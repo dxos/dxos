@@ -1,6 +1,6 @@
 # react-ui-canvas-editor — Tasks
 
-_Resume: decide the open questions under "Decisions needed", then build in the order of the phases. Uncommitted: none. Last: Delete on an edge or a point, and only the selection highlighted, PR [dxos/dxos#14712](https://github.com/dxos/dxos/pull/14712)._
+_Resume: extrude a surface into a solid (Phase 3), then decide the open questions under "Decisions needed". Uncommitted: none. Last: free lines with the Line tool, and a surface from a line that closes, PR [dxos/dxos#14712](https://github.com/dxos/dxos/pull/14712)._
 
 Editing a 3D solid by its parts, as SketchUp does: points, edges and surfaces that can be selected, moved, removed, added and
 restored, and lines drawn to make new ones. The spec is `packages/ui/react-ui-canvas/SPEC-3D.mdl` (F-2.8, F-2.9, F-4.7, F-4.8
@@ -12,10 +12,9 @@ and named by where they are, so nothing about a part is stored.
 1. **Restore a surface**: a dashed outline on each erased face that is clicked and filled with F (recommended), fill from a
    rim edge, redraw an edge with Line, or undo only.
 2. ~~Remove an edge or a point~~ — decided: erase the faces that meet at it.
-3. **Add a surface**: only restore an erased one (recommended first step), or also a free-standing sheet that is no part of a
-   solid, which needs a new element kind.
-4. **Lines off a face**: whether a line may end inside a face, and whether a line may be drawn on the ground or in space,
-   which also needs a new element kind.
+3. ~~Add a surface~~ — decided: drawing a connected triangle creates one; it is a `wire` element that is closed and flat.
+4. **Lines on a face**: whether a line may end inside a face, and whether a closed loop on a face cuts a hole. Lines off a
+   face are decided: Line draws them on the work plane.
 
 ## Phase 1: Select parts
 
@@ -72,12 +71,15 @@ Undo is the only way to put an erased face back today.
 ### Tasks
 
 - [ ] **Restore an erased face** — waits on decision 1; stored as a `restore` intent that takes the `erase` out of the chain.
-- [ ] **Add a surface** — waits on decision 3.
+- [x] **Add a surface** — a free line that closes on its first point, flat, is drawn filled, both sides of it.
+- [ ] **Extrude a surface into a solid** — Extrude finds no face on a wire, and a solid intent over one is refused.
+- [ ] **Outline a surface that is not selected** — its bar is the surface's own colour, so its edge barely shows.
 - [ ] **Write the opening to STL** — export still writes the closed solid.
 
 ## Phase 4: Add lines
 
-The Line tool scores a face between two points of its boundary, which splits the face in two.
+The Line tool scores a face between two points of its boundary, which splits the face in two. Off a face's boundary it
+draws a free line click by click, a `wire` element, on the work plane.
 
 ### Tasks
 
@@ -87,7 +89,15 @@ The Line tool scores a face between two points of its boundary, which splits the
 - [ ] **Make a line an edge and its ends points** — parts do not see scores, so they cannot be selected or moved.
 - [ ] **Carry lines to the solid an edit writes** — Extrude, Move and Erase leave the target's scores behind.
 - [ ] **End a line inside a face**, and close a loop to cut a hole — waits on decision 4.
-- [ ] **Draw a line off a face** (on the ground, in space) — waits on decision 4.
+- [x] **Draw a line off a face** — on the work plane, snapped to the grid, to points already drawn and to bodies' corners;
+      Escape or a double-click ends it, and each click is one undo step.
+- [x] **Go on with a line from its end, and close it on its other end** — three lines drawn one after another make a
+      triangle.
+- [x] **Select, move, turn, resize and delete a free line** — a click within a few pixels of it picks it.
+- [ ] **Open a free line to move its points** — a double-click on one opens nothing.
+- [ ] **Draw a line off the work plane** — a point lands on the plane unless it snaps to a point or a corner above it.
+- [ ] **Join two lines, and a line that meets another in its middle** — the click puts a point there and they stay apart.
+- [ ] **Stand a free line's gizmo on the line** — it stands at the layout's origin until the line is moved, as a solid's does.
 
 ## Across phases
 

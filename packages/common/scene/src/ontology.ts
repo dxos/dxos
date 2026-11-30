@@ -316,6 +316,7 @@ export const EXTERNAL_KINDS: readonly ExternalKind[] = [
   { kind: 'pyramid', dimension: '3D', package: '@dxos/react-ui-canvas' },
   { kind: 'mesh', dimension: '3D', package: '@dxos/react-ui-canvas' },
   { kind: 'score', dimension: '3D', package: '@dxos/react-ui-canvas' },
+  { kind: 'wire', dimension: '3D', package: '@dxos/react-ui-canvas' },
 ];
 
 //

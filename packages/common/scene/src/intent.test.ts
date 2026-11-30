@@ -314,6 +314,33 @@ describe('solid intents', () => {
     expect(isLayoutIntent({ ...erase, face: { x: 0, y: 1 } }, '3d')).toBe(false);
   });
 
+  test('a drawn line is an element that is created, lengthened, closed and moved, and no solid is built from it', () => {
+    const wire: Scene.Element3D = { id: 'w', kind: 'wire', props: { along: '0,0,0 1,0,0' } };
+    expect(isLayoutIntent({ kind: 'create', element: wire }, '3d')).toBe(true);
+    const drawn = applyIntent(parts(), { kind: 'create', element: wire });
+    expect(drawn.elements.w).toEqual(wire);
+    // Each further point rewrites the line, and closing it sets a flag: one update each, so one undo each.
+    const longer = applyIntent(drawn, {
+      kind: 'update',
+      id: 'w',
+      path: ['props', 'along'],
+      value: '0,0,0 1,0,0 1,0,1',
+    });
+    expect(longer.elements.w.props).toEqual({ along: '0,0,0 1,0,0 1,0,1' });
+    const closed = applyIntent(longer, { kind: 'update', id: 'w', path: ['props', 'closed'], value: true });
+    expect(closed.elements.w.props).toEqual({ along: '0,0,0 1,0,0 1,0,1', closed: true });
+    // It has no place of its own until it is moved, as a solid has none.
+    const moved = applyIntent(closed, { kind: 'move', ids: ['w'], delta: { x: 0, y: 2, z: 0 } });
+    expect(moved.elements.w.center).toEqual({ x: 0, y: 2, z: 0 });
+    expect(Object.keys(applyIntent(moved, { kind: 'delete', ids: ['w'] }).elements)).toEqual(['box', 'hole', 'other']);
+    // A line has no volume: extruding it, joining it or cutting with it is refused, and it stays as it was.
+    const face = { x: 0, y: 1, z: 0 };
+    expect(applyIntent(closed, { kind: 'extrude', id: 'e', target: 'w', face, distance: 1 })).toBe(closed);
+    expect(applyIntent(closed, { kind: 'join', id: 'u', operands: ['box', 'w'] })).toBe(closed);
+    expect(applyIntent(closed, { kind: 'subtract', id: 'd', base: 'box', tool: 'w' })).toBe(closed);
+    expect(applyIntent(closed, { kind: 'erase', id: 'o', target: 'w', face })).toBe(closed);
+  });
+
   test('deleting an element takes the lines scored across its faces, and leaves those across another', () => {
     const score = (id: string, target: string): Scene.Element3D => ({
       id,

@@ -139,8 +139,28 @@ const BLOCK: Scene.SceneDocument = {
   models: [],
 };
 
+/** Open ground to draw lines on, with a block standing clear of it, whose faces a line can still be scored across. */
+const LINES: Scene.SceneDocument = {
+  scenes: [
+    {
+      id: 'lines',
+      dim: '3d',
+      layout: 'lines',
+      camera: { target: { x: 0, y: 0, z: 0 }, yaw: 30, pitch: 45, distance: 11, fov: 0.8, projection: 'perspective' },
+    },
+  ],
+  layouts: [
+    {
+      id: 'lines',
+      dim: '3d',
+      elements: { c: { id: 'c', kind: 'cube', center: { x: -3, y: 1, z: 3 }, scale: { x: 2, y: 2, z: 2 } } },
+    },
+  ],
+  models: [],
+};
+
 type StoryProps = {
-  exemplar: (typeof EXEMPLARS_3D)[number] | 'overlap' | 'kit' | 'flush' | 'chamfer' | 'block';
+  exemplar: (typeof EXEMPLARS_3D)[number] | 'overlap' | 'kit' | 'flush' | 'chamfer' | 'block' | 'lines';
   /** Milliseconds before an intent reaches the document, as a host that stores it (ECHO) takes. */
   commitDelay?: number;
   /** The tool picked when the story opens. */
@@ -192,7 +212,9 @@ const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', grid, sna
               ? CHAMFER
               : exemplar === 'block'
                 ? BLOCK
-                : DSL.readScenes(EXEMPLARS[exemplar]).document,
+                : exemplar === 'lines'
+                  ? LINES
+                  : DSL.readScenes(EXEMPLARS[exemplar]).document,
     [exemplar],
   );
   // The document with what undo and redo step back and forward to, as the full editor's history does.
@@ -1715,6 +1737,186 @@ export const EraseFaceTest: Story = {
     await frame();
     await expect(bounds('item-erase-1')).toBeUndefined();
     await expect(bounds('item-c')).toBeUndefined();
+  },
+};
+
+/**
+ * Lines: open ground with the grid, and the Line tool picked.
+ *
+ * Test:
+ * 1. Move the pointer over the ground: a dot marks where a click would put a point, on the grid.
+ * 2. Click: a line follows the pointer from the point. Click again: the line is drawn. Each further click lengthens it.
+ * 3. Click the first point again, with three points or more: the line closes, and the triangle is filled, a surface.
+ * 4. Start another line and press Escape, or double-click: it ends where it is, an open line. Undo takes back a point.
+ * 5. Click an end of the open line: the line goes on from there. Click its other end: it closes into a surface.
+ * 6. With Select, click a surface, or beside an open line: it is selected. Move, Rotate and Scale act on it, and Delete
+ *    removes it.
+ * 7. With Line, press on the edge of the block's top and drag across it: the face is scored, as before.
+ */
+export const Lines: Story = { args: { exemplar: 'lines', initialTool: 'line', grid: true, snap: true } };
+
+/**
+ * Lines, driven: the Line tool draws a line click by click on the ground, and a line that closes is a surface.
+ *
+ * Test:
+ * 1. The pointer over the ground is marked where a click would put a point. Two clicks draw a line, with the segment
+ *    a click would add following the pointer between them; a third lengthens it. Undo takes the third point back, and
+ *    the next click puts it down again. A click on the first point closes the line: it is drawn as a surface, both
+ *    sides of it, and the line being drawn ends.
+ * 2. Two clicks and Escape leave an open line. A click on its end takes it up again, a click elsewhere lengthens it,
+ *    and a click on its other end closes it into a surface.
+ * 3. Two clicks and a double-click leave an open line too. With Select, a click a few pixels beside it selects it, and
+ *    a click on the first surface selects that.
+ * 4. With Move, the gizmo lifts the surface off the ground; Delete removes it.
+ * 5. With Line, a press on an edge of the block's top dragged to another scores the face, as it did.
+ */
+export const LinesTest: Story = {
+  args: { exemplar: 'lines', initialTool: 'line', grid: true, snap: true },
+  play: async ({ canvasElement }) => {
+    const { canvas, editor, view, scene, bounds, frame, toScreen, at, raise } = await harness(canvasElement, 'item-c');
+    const ground = (x: number, z: number) => toScreen(new Vector3(x, 0, z));
+    const click = async (pixel: { x: number; y: number }) => {
+      await fireEvent.pointerDown(view, { ...at(pixel), buttons: 1 });
+      await fireEvent.pointerUp(view, { ...at(pixel), buttons: 0 });
+    };
+    const hover = (pixel: { x: number; y: number }) => fireEvent.pointerMove(view, { ...at(pixel), buttons: 0 });
+    /** How many triangles an item is drawn with: a bar of twelve along each segment of a line, and a surface's own. */
+    const triangles = (name: string) => {
+      const mesh = scene()?.getMeshByName(name);
+      return mesh ? mesh.getTotalIndices() / 3 : undefined;
+    };
+    /** The points of a drawn line mesh, in the world, rounded. */
+    const points = (name: string) => {
+      const mesh = scene()?.getMeshByName(name);
+      const positions = mesh?.getVerticesData('position');
+      if (!mesh || !positions) {
+        return undefined;
+      }
+      const world = mesh.computeWorldMatrix(true);
+      const found: number[][] = [];
+      for (let offset = 0; offset + 2 < positions.length; offset += 3) {
+        const point = Vector3.TransformCoordinates(Vector3.FromArray(positions, offset), world);
+        found.push(point.asArray().map((value) => Number(value.toFixed(2)) + 0));
+      }
+      return found;
+    };
+
+    // 1. A triangle on the ground, each corner a little off the grid, which the click lands on.
+    const [first, second, third] = [ground(0.04, -0.03), ground(2.03, 0.04), ground(-0.04, -2.03)];
+    await hover(first);
+    await waitFor(() => expect(scene()?.getMeshByName('snap-point')).toBeTruthy());
+    await expect(points('guide-line')).toBeUndefined();
+    await click(first);
+    await expect(triangles('item-wire-1')).toBeUndefined();
+    await hover(second);
+    await waitFor(() =>
+      expect(points('guide-line')).toEqual([
+        [0, 0, 0],
+        [2, 0, 0],
+      ]),
+    );
+    await click(second);
+    await waitFor(() => expect(triangles('item-wire-1')).toBe(12));
+    await expect(editor.dataset.selection).toBe('wire-1');
+    await click(third);
+    await waitFor(() => expect(triangles('item-wire-1')).toBe(24));
+    await fireEvent.keyDown(editor, { key: 'z', metaKey: true });
+    await waitFor(() => expect(triangles('item-wire-1')).toBe(12));
+    // The line goes on from where the undo left it.
+    await hover(third);
+    await waitFor(() =>
+      expect(points('guide-line')).toEqual([
+        [2, 0, 0],
+        [0, 0, -2],
+      ]),
+    );
+    await click(third);
+    await waitFor(() => expect(triangles('item-wire-1')).toBe(24));
+    await click(first);
+    // Three bars and the triangle between them, drawn from both sides.
+    await waitFor(() => expect(triangles('item-wire-1')).toBe(37));
+    await expect(scene()?.getMeshByName('item-wire-1')?.material?.backFaceCulling).toBe(false);
+    // Where the three clicks landed on the grid, a bar's half width more on every side.
+    const extent = bounds('item-wire-1') ?? [];
+    [0, 0, -2, 2, 0, 0].forEach((edge, index) => expect(Math.abs(extent[index] - edge)).toBeLessThan(0.03));
+    await hover(ground(3, -1));
+    await frame();
+    await expect(points('guide-line')).toBeUndefined();
+
+    // 2.
+    const [start, end, apex] = [ground(1, 2), ground(3, 2), ground(3, 4)];
+    await click(start);
+    await click(end);
+    await waitFor(() => expect(triangles('item-wire-2')).toBe(12));
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+    await hover(apex);
+    await frame();
+    await expect(points('guide-line')).toBeUndefined();
+    await expect(triangles('item-wire-2')).toBe(12);
+    await click(end);
+    await expect(editor.dataset.selection).toBe('wire-2');
+    await hover(apex);
+    await waitFor(() =>
+      expect(points('guide-line')).toEqual([
+        [3, 0, 2],
+        [3, 0, 4],
+      ]),
+    );
+    await click(apex);
+    await waitFor(() => expect(triangles('item-wire-2')).toBe(24));
+    await click(start);
+    await waitFor(() => expect(triangles('item-wire-2')).toBe(37));
+    await expect(scene()?.getMeshByName('item-wire-2')?.material?.backFaceCulling).toBe(false);
+    await expect(triangles('item-wire-3')).toBeUndefined();
+
+    // 3.
+    const [left, right] = [ground(4, -3), ground(6, -3)];
+    await click(left);
+    await click(right);
+    await waitFor(() => expect(triangles('item-wire-3')).toBe(12));
+    await click(right);
+    await fireEvent.dblClick(view, at(right));
+    await hover(ground(6, -1));
+    await frame();
+    await expect(points('guide-line')).toBeUndefined();
+    await expect(triangles('item-wire-3')).toBe(12);
+    await userEvent.click(canvas.getByTestId('tool-select'));
+    await click(ground(0.5, -0.5));
+    await waitFor(() => expect(editor.dataset.selection).toBe('wire-1'));
+    // Five pixels off the middle of the open line, where no triangle of its bar is under the pointer.
+    const beside = ground(5, -3);
+    await click({ x: beside.x, y: beside.y + 5 });
+    await waitFor(() => expect(editor.dataset.selection).toBe('wire-3'));
+    // A double-click on a line opens nothing: it has no faces.
+    await fireEvent.dblClick(view, at(ground(0.5, -0.5)));
+    await waitFor(() => expect(editor.dataset.selection).toBe('wire-1'));
+    await expect(editor.dataset.opened).toBe('');
+
+    // 4.
+    await userEvent.click(canvas.getByTestId('tool-move'));
+    await raise(new Vector3(0, 0, 0), 1);
+    await waitFor(() => expect(bounds('item-wire-1')?.[1]).toBeGreaterThan(0.9));
+    await expect(bounds('item-wire-1')?.[4]).toBeLessThan(1.1);
+    await fireEvent.keyDown(editor, { key: 'Delete' });
+    await waitFor(() => expect(triangles('item-wire-1')).toBeUndefined());
+    await expect(triangles('item-wire-2')).toBe(37);
+
+    // 5. The block's top, from the middle of its edge nearest the camera in x to the middle of the one nearest in z.
+    const camera = scene()?.activeCamera?.position ?? Vector3.Zero();
+    const nearer = (one: Vector3, other: Vector3) =>
+      Vector3.Distance(camera, one) < Vector3.Distance(camera, other) ? one : other;
+    const across = nearer(new Vector3(-2, 2, 3), new Vector3(-4, 2, 3));
+    const along = nearer(new Vector3(-3, 2, 2), new Vector3(-3, 2, 4));
+    const inward = (edge: Vector3) => toScreen(new Vector3(-3 + (edge.x + 3) * 0.95, 2, 3 + (edge.z - 3) * 0.95));
+    await userEvent.click(canvas.getByTestId('tool-line'));
+    await fireEvent.pointerMove(view, { ...at(inward(across)), buttons: 0 });
+    await fireEvent.pointerDown(view, { ...at(inward(across)), buttons: 1 });
+    await fireEvent.pointerMove(editor, { ...at(inward(along)), buttons: 1 });
+    await fireEvent.pointerUp(editor, { ...at(inward(along)), buttons: 0 });
+    await waitFor(() =>
+      expect(points('score-score-1')).toEqual([across.asArray().map((value) => value + 0), along.asArray()]),
+    );
+    await expect(triangles('item-wire-4')).toBeUndefined();
   },
 };
 

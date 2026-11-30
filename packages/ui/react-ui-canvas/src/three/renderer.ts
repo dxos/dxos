@@ -72,6 +72,7 @@ import { GROUND_PLANE, type WorkPlane } from './plane.ts';
 import { ringCenter, sameRing, triangulate } from './regions.ts';
 import { type RenderItem, type RenderList } from './render-list.ts';
 import { type MaterialSpec, type Theme3D, isNeuTheme, materialSpec, themeMode3D } from './style.ts';
+import { wireData } from './wire.ts';
 
 /** The outline of a selected item: the theme's focus blue. */
 /** The selection colour when the host gives none. */
@@ -122,14 +123,16 @@ const NEU_LIGHTS: Record<ThemeMode, { sky: number; key: number }> = {
 const BACKDROP_RADIUS = 4000;
 
 /**
- * Triangle geometry for an item Babylon has no builder for (a solid), in the item's local units. `drawn` is the
- * triangles drawn where they are not all of these: a solid with a face erased, which is still closed for everything
- * that reads its triangles and is drawn open.
+ * Triangle geometry for an item Babylon has no builder for (a solid, a wire), in the item's local units. `drawn` is
+ * the triangles drawn where they are not all of these: a solid with a face erased, which is still closed for
+ * everything that reads its triangles and is drawn open. `twoSided` draws both sides of every triangle: a surface a
+ * wire bounds has no inside to hide its back.
  */
 export type MeshData = {
   positions: Float32Array;
   indices: Uint32Array;
   drawn?: { positions: Float32Array; indices: Uint32Array };
+  twoSided?: boolean;
 };
 
 /**
@@ -2144,7 +2147,8 @@ export class SceneRenderer3D {
     const material = createSurfaceMaterial(this.#scene, `surface-${item.key}`, spec.kind === 'rim' ? 'pbr' : spec.kind);
     surface.material = material;
     // A sphere has no edge, and its pole fans would draw as stray dots; Neu's rim carries its hue instead.
-    if (spec.edges && !(spec.kind === 'neu' && item.type === 'sphere')) {
+    // A wire is its own outline: the edges of the bars it is drawn as would stripe it.
+    if (spec.edges && !(spec.kind === 'neu' && item.type === 'sphere') && item.type !== 'wire') {
       surface.enableEdgesRendering();
       surface.edgesWidth = 2;
     }
@@ -2200,8 +2204,8 @@ export class SceneRenderer3D {
     }
     for (const item of items) {
       const spec = materialSpec(item.style, this.#theme);
-      // An imported mesh carries its own triangles; Manifold supplies solids' and rounded cubes'.
-      const data = geometry?.(item) ?? meshData(item);
+      // An imported mesh carries its own triangles, as a wire does; Manifold supplies solids' and rounded cubes'.
+      const data = geometry?.(item) ?? meshData(item) ?? wireData(item);
       const signature = itemSignature(item.type, spec, data);
       let meshes = this.#items.get(item.key);
       if (
@@ -2255,7 +2259,7 @@ export class SceneRenderer3D {
       const body = this.#palette && spec.kind === 'neu' ? Color3.FromHexString(this.#palette.ground) : color;
       setSurface(material, body, spec.kind === 'rim' ? spec.alpha * 0.25 : spec.alpha);
       // An item with a face erased shows its inside through the opening.
-      setOpen(material, meshes.data?.drawn !== undefined);
+      setOpen(material, meshes.data?.drawn !== undefined || meshes.data?.twoSided === true);
       if (spec.kind === 'neu') {
         // A solid sphere's rim carries its hue; any other body's edges do, a rim on its flat faces would wash them, and
         // one round a see-through shell tints everything seen through it.

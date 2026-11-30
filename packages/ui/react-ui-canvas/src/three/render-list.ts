@@ -18,6 +18,7 @@ import {
 } from '@dxos/scene';
 
 import { scoreOf } from './score.ts';
+import { wireOf } from './wire.ts';
 
 type Vec3 = Scene.Vec3;
 
@@ -141,9 +142,11 @@ export const renderList = (
         }
         continue;
       }
-      // A solid's geometry is its operands', placed where they are, so it needs no position of its own.
-      const local = element.center ?? (element.kind === 'solid' ? ZERO : undefined);
-      if (element.hidden || !local || element.kind === 'link') {
+      // A solid's geometry is its operands', placed where they are, so it needs no position of its own; nor does a
+      // wire, whose points are where it was drawn.
+      const local = element.center ?? (element.kind === 'solid' || element.kind === 'wire' ? ZERO : undefined);
+      // A wire with no line to draw would be drawn as a box, which is what a kind with no geometry of its own gets.
+      if (element.hidden || !local || element.kind === 'link' || (element.kind === 'wire' && !wireOf(element))) {
         continue;
       }
       const center = apply(transform, local);

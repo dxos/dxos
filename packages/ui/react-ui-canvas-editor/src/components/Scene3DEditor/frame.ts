@@ -51,6 +51,13 @@ export const toLayout = ({ offset, scale }: FrameTransform, point: Scene.Vec3): 
   z: (point.z - offset.z) / scale,
 });
 
+/** A point in the layout's coordinates in the world: the frame's scale, then its offset. */
+export const toWorld = ({ offset, scale }: FrameTransform, point: Scene.Vec3): Scene.Vec3 => ({
+  x: offset.x + point.x * scale,
+  y: offset.y + point.y * scale,
+  z: offset.z + point.z * scale,
+});
+
 /** A world scale in the layout's coordinates. */
 export const scaleToLocal = ({ scale }: FrameTransform, value: Scene.Vec3): Scene.Vec3 => ({
   x: round(value.x / scale),
