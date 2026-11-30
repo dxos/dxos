@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it } from '@effect/vitest';
 import * as AiError from 'effect/ai/AiError';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as Schema from 'effect/Schema';
 import * as TestClock from 'effect/testing/TestClock';
 
@@ -80,15 +81,28 @@ const StalledHook = Operation.make({
 
 const FOLLOW_UP = 'Check your work once more.';
 
-/** Hook invocations in the order they started and finished, and the gate the background hook holds on. */
-type HookLog = { events: string[]; release: () => void; released: Promise<void> };
+/**
+ * Hook invocations in the order they started and finished, the gate the background hook holds on, and the signal the
+ * stalled hook gives when it starts.
+ */
+type HookLog = {
+  events: string[];
+  release: () => void;
+  released: Promise<void>;
+  stall: () => void;
+  stalled: Promise<void>;
+};
 
 const makeHookLog = (): HookLog => {
   let release = () => {};
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
-  return { events: [], release, released };
+  let stall = () => {};
+  const stalled = new Promise<void>((resolve) => {
+    stall = resolve;
+  });
+  return { events: [], release, released, stall, stalled };
 };
 
 let hookLog = makeHookLog();
@@ -111,7 +125,10 @@ const handlers = OperationHandlerSet.make(
   // Never finishes, as a send to a channel that stopped answering.
   StalledHook.pipe(
     Operation.withHandler(() =>
-      Effect.sync(() => void hookLog.events.push('stalled')).pipe(Effect.andThen(Effect.never)),
+      Effect.sync(() => {
+        hookLog.events.push('stalled');
+        hookLog.stall();
+      }).pipe(Effect.andThen(Effect.never)),
     ),
   ),
   // Asks for one more turn, then lets the request end.
@@ -355,15 +372,13 @@ describe('failed-request hooks', () => {
       function* (_) {
         const session = yield* AgentService.createSession({ skills: [StalledFailureSkill] });
         yield* session.submitPrompt('Hello.');
-        yield* Effect.promise(async () => {
-          await expect.poll(() => hookLog.events, { timeout: 5_000 }).toEqual(['stalled']);
-        });
+        yield* Effect.promise(() => hookLog.stalled);
+        const handle = yield* agentProcess(session);
+        const exit = yield* Process.awaitOutput(handle).pipe(Effect.exit, Effect.forkChild);
         yield* TestClock.adjust(FAILED_REQUEST_HOOK_TIMEOUT);
 
-        const handle = yield* agentProcess(session);
-        yield* Effect.promise(async () => {
-          await expect.poll(() => handle.status.state, { timeout: 5_000 }).toBe(Process.State.FAILED);
-        });
+        yield* Fiber.join(exit);
+        expect(handle.status.state).toBe(Process.State.FAILED);
         expect(hookLog.events).toEqual(['stalled', 'failed-request']);
       },
       Effect.provide(failingModelLayer([StalledFailureSkill])),
@@ -380,9 +395,8 @@ describe('failed-request hooks', () => {
         yield* session.waitForCompletion().pipe(Effect.exit);
 
         const handle = yield* agentProcess(session);
-        yield* Effect.promise(async () => {
-          await expect.poll(() => handle.status.state, { timeout: 5_000 }).toBe(Process.State.FAILED);
-        });
+        yield* Process.awaitOutput(handle).pipe(Effect.exit);
+        expect(handle.status.state).toBe(Process.State.FAILED);
         expect(hookLog.events).toEqual(['failed-request']);
       },
       Effect.provide(
