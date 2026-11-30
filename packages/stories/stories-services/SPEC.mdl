@@ -30,11 +30,11 @@ It replaces two things that exist today:
   RPC group written by hand, with a second spec that registers it on the router. A contract's
   group is derived from its shape, and a host serves every contract it provides [F-2.2, F-5.1].
 
-The base of this spec is the plugin services proposal, [docs/DESIGN.md](./docs/DESIGN.md), which
-holds the review of what exists, the spike and its results. The decisions that proposal records are
-carried here as [D-1] to [D-8] and stated in [F-7]. Where this spec and the proposal disagree, this
-spec is current. The package this spec lives in builds part of it as a spike; see [Spike](#spike).
-Nothing else here is built.
+This spec replaces the plugin services proposal that the package was first written against
+([dxos/dxos#14693](https://github.com/dxos/dxos/pull/14693)). The decisions that proposal recorded
+are carried here as [D-1] to [D-8] and stated in [F-7]; its review of what exists and its spike
+results are in that pull request. The package this spec lives in builds part of the spec as a
+spike; see [Spike](#spike). Nothing else here is built.
 
 The model has three things:
 
@@ -107,7 +107,7 @@ The names are a sketch, not final signatures.
 
 ### A contract and its provider
 
-The summarizer of the base proposal, in this spec's shape. A consumer in any host yields
+The summarizer of the first proposal, in this spec's shape. A consumer in any host yields
 `Summarizer` and gets the client; where the provider is in another host, the calls cross by RPC
 [F-2.4].
 
@@ -457,7 +457,7 @@ Where it differs from this spec:
    not an answer to [Q-8]; its one `call` contract has methods only.
 5. **A consumer of a plain tag gets the service that is active when it asks.** It does not follow
    a provider that is replaced later, as a contract's client does.
-6. **The host is an imperative class**, as the base proposal's own list of differences says.
+6. **The host is an imperative class** with a promise queue, not layers and fibers.
 
 ## To do
 
