@@ -149,6 +149,38 @@ const boundsReach = (solid: Manifold, unit: Scene.Vec3): number => {
 /** How near a vertex is to the side an extrusion moves to be on it. */
 const onSide = (extreme: number): number => 1e-5 * Math.max(1, Math.abs(extreme));
 
+/** The weld `faceLoops` takes for a side's outline, unless the side is narrower than a hundred times it. */
+const FOOTPRINT_WELD = 1e-4;
+
+/**
+ * The outline of the side of `mesh` facing along `unit` on the plane through `at`, welded at a hundredth of the side's
+ * narrowest extent at most so a narrow side keeps its distinct corners; none where no outline is found, so the side
+ * is then matched by its plane alone rather than by an empty outline that matches nothing.
+ */
+const sideFootprint = (mesh: MeshData, unit: Scene.Vec3, at: Scene.Vec3): { footprint?: Scene.Vec3[][] } => {
+  const basis = planeBasis(unit);
+  if (!basis) {
+    return {};
+  }
+  const level = dot(unit, at);
+  const flat = Array.from({ length: mesh.positions.length / 3 }, (_, index) => ({
+    x: mesh.positions[index * 3],
+    y: mesh.positions[index * 3 + 1],
+    z: mesh.positions[index * 3 + 2],
+  }))
+    .filter((point) => Math.abs(dot(unit, point) - level) <= onSide(level))
+    .map((point) => toPlane(basis, point));
+  const spans = (['x', 'y'] as const)
+    .map((axis) =>
+      flat.length > 0
+        ? Math.max(...flat.map((point) => point[axis])) - Math.min(...flat.map((point) => point[axis]))
+        : 0,
+    )
+    .filter((span) => span > 0);
+  const footprint = faceLoops(mesh, unit, at, Math.min(FOOTPRINT_WELD, ...spans.map((span) => span / 100)));
+  return footprint.length > 0 ? { footprint } : {};
+};
+
 /** Moves every vertex on the face whose outward normal is `normal` by `distance` along it (spacetime's extrusion). */
 const extrude = (solid: Manifold, normal: Scene.Vec3, distance: number): Manifold => {
   const unit = unitOf(normal);
@@ -696,7 +728,7 @@ const operate = (
         }
         if (Number.isFinite(level)) {
           const at = { x: unit.x * level, y: unit.y * level, z: unit.z * level };
-          planes.set(id, { at, footprint: faceLoops(toMeshData(solid), unit, at) });
+          planes.set(id, { at, ...sideFootprint(toMeshData(solid), unit, at) });
         }
       }
       return solid;

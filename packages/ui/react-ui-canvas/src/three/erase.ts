@@ -97,7 +97,7 @@ const inFootprint = (basis: PlaneBasis, footprint: readonly (readonly Scene.Vec3
  * The triangles to draw of a solid's `mesh` with `erasures` not drawn, or undefined when they name nothing the mesh
  * has: a face a later operation moved is drawn again. An erased whole side is the triangles that face along its normal
  * on the plane it stood on, which are left out. Erased regions are cut out of the flat faces on their rings' plane,
- * all the rings of a plane at once, since a mesh's triangles do not follow a line scored across a face: those faces'
+ * all the rings that cut the same triangles at once, since a mesh's triangles do not follow a line scored across a face: those faces'
  * triangles are left out and what is left of the faces outside the rings is drawn as new triangles. Every vertex of
  * `mesh` is kept, in its place, so the bounds drawn are the closed solid's.
  */
@@ -189,46 +189,54 @@ export const drawnTriangles = (
     const level = at ? dot(basis.normal, at) : Math.max(...points.map((point) => dot(basis.normal, point)));
     const onPlane = facing(basis.normal, level, gone);
     // The side is the faces on its plane that overlap its outline, however a later operation reshaped them there.
-    const side = footprint
-      ? joined(
-          onPlane,
-          onPlane.filter((index) => {
-            const [first, second, third] = triangles[index];
-            const middle = {
-              x: (first.x + second.x + third.x) / 3,
-              y: (first.y + second.y + third.y) / 3,
-              z: (first.z + second.z + third.z) / 3,
-            };
-            return inFootprint(basis, footprint, middle);
-          }),
-        )
-      : onPlane;
+    // An outline that could not be found is no outline, so the side is then matched by its plane alone.
+    const side =
+      footprint && footprint.length > 0
+        ? joined(
+            onPlane,
+            onPlane.filter((index) => {
+              const [first, second, third] = triangles[index];
+              const middle = {
+                x: (first.x + second.x + third.x) / 3,
+                y: (first.y + second.y + third.y) / 3,
+                z: (first.z + second.z + third.z) / 3,
+              };
+              return inFootprint(basis, footprint, middle);
+            }),
+          )
+        : onPlane;
     side.forEach((index) => gone.add(index));
   }
 
-  // The regions erased from one plane are cut out together, since the first cut leaves that plane's triangles gone.
-  const planes: { basis: PlaneBasis; origin: Scene.Vec3; rings: (readonly Scene.Vec3[])[] }[] = [];
+  // The regions erased from the same triangles are cut out together, since the first cut leaves those triangles gone.
+  const planes: { basis: PlaneBasis; origin: Scene.Vec3; rings: (readonly Scene.Vec3[])[]; support: Set<number> }[] =
+    [];
   for (const { face, profile } of erasures) {
     const basis = planeBasis(face);
     if (!basis || !profile || profile.length < 3) {
       continue;
     }
     const [origin] = profile;
-    // Normals alone pass a fold too shallow to see, so every corner of each ring must lie on the other's plane too.
-    const known = planes.find(
-      (plane) =>
-        dot(plane.basis.normal, basis.normal) >= ALIGNED &&
-        profile.every(
-          (point) => Math.abs(dot(plane.basis.normal, point) - dot(plane.basis.normal, plane.origin)) <= reach,
-        ) &&
-        plane.rings.every((ring) =>
-          ring.every((point) => Math.abs(dot(basis.normal, point) - dot(basis.normal, origin)) <= reach),
-        ),
-    );
-    known ? known.rings.push(profile) : planes.push({ basis, origin, rings: [profile] });
+    // A ring passes the plane of a fold too shallow to see, so rings are grouped by the triangles they would cut.
+    const support = facing(basis.normal, dot(basis.normal, origin), gone);
+    if (support.length === 0) {
+      continue;
+    }
+    const [known, ...others] = planes.filter((plane) => support.some((index) => plane.support.has(index)));
+    if (!known) {
+      planes.push({ basis, origin, rings: [profile], support: new Set(support) });
+      continue;
+    }
+    for (const other of others) {
+      known.rings.push(...other.rings);
+      other.support.forEach((index) => known.support.add(index));
+      planes.splice(planes.indexOf(other), 1);
+    }
+    known.rings.push(profile);
+    support.forEach((index) => known.support.add(index));
   }
-  for (const { basis, origin, rings } of planes) {
-    const onFace = facing(basis.normal, dot(basis.normal, origin), gone);
+  for (const { basis, origin, rings, support } of planes) {
+    const onFace = [...support].filter((index) => !gone.has(index));
     if (onFace.length === 0) {
       continue;
     }

@@ -375,6 +375,17 @@ describe('evaluateSolid', () => {
     ).toHaveProperty('error');
   });
 
+  test('an erased whole side narrower than the default weld keeps its corners, and is left out of what is drawn', () => {
+    const sliver = { ...box, scale: { x: 0.00005, y: 2, z: 2 } };
+    const record = scene([
+      sliver,
+      { id: 'o', kind: 'solid', props: { op: 'erase', target: 'box', face: { x: 0, y: 1, z: 0 } } },
+    ]);
+    const result = evaluateSolid(record, 'o', wasm);
+    expect('mesh' in result && result.mesh.indices.length / 3).toBe(12);
+    expect('mesh' in result && (result.mesh.drawn?.indices.length ?? 0) / 3).toBe(10);
+  });
+
   test('an erased region is cut out of the face along its ring, and the rest of the face is drawn', () => {
     // The top's corner triangle, as a line scored across the top cuts it off: the box's top is two triangles, neither
     // of which is the corner, so the top is drawn as new triangles round the opening.
