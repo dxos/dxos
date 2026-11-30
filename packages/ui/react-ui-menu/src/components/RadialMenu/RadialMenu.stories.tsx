@@ -61,13 +61,14 @@ const ITEMS: RadialMenu.ItemData[] = [
   },
 ];
 
-const DefaultStory = ({ items, submenuLayout, variant }: RadialMenu.RootProps) => {
+const DefaultStory = ({ items, submenuLayout, variant, surface }: RadialMenu.RootProps) => {
   const [selection, setSelection] = useState<string>();
   return (
     <RadialMenu.Root
       items={items}
       submenuLayout={submenuLayout}
       variant={variant}
+      surface={surface}
       onSelect={(item, path) => setSelection([...path.map((parent) => parent.label), item.label].join(' › '))}
     >
       <RadialMenu.Trigger classNames='dx-cover grid place-items-center'>
@@ -92,6 +93,7 @@ const meta = {
   argTypes: {
     submenuLayout: { control: 'inline-radio', options: ['replace', 'arc'] },
     variant: { control: 'inline-radio', options: ['compact', 'regular'] },
+    surface: { control: 'inline-radio', options: ['solid', 'translucent'] },
   },
   parameters: {
     layout: 'fullscreen',
@@ -104,7 +106,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
-  args: { items: ITEMS, submenuLayout: 'replace', variant: 'compact' },
+  args: { items: ITEMS, submenuLayout: 'replace', variant: 'compact', surface: 'solid' },
 };
 
 /** Submenus open on hover as arcs beyond their slice: Group › Align opens a second arc. */

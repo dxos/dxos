@@ -73,6 +73,9 @@ type RadialMenuSubmenuLayout = 'replace' | 'arc';
 /** How large the menu is drawn: `compact` (the default) is a tighter ring of smaller items than `regular`. */
 type RadialMenuVariant = 'compact' | 'regular';
 
+/** How the rings' backdrop is drawn: `solid` (the default) is opaque and outlined; `translucent` shows the surface through. */
+type RadialMenuSurface = 'solid' | 'translucent';
+
 /** One level of replacement: its items around `centre`; the centre leads back to the level it replaced. */
 type RadialLevel = {
   items: readonly RadialMenuItemData[];
@@ -187,6 +190,7 @@ type RadialMenuContextValue = {
   geometry: RadialMenuGeometry;
   submenuLayout: RadialMenuSubmenuLayout;
   variant: RadialMenuVariant;
+  surface: RadialMenuSurface;
   menuId: string;
   openAt: (point: Point, pressed: boolean) => void;
   setGesture: (update: (gesture: Gesture) => Gesture) => void;
@@ -219,6 +223,8 @@ type RadialMenuRootProps = PropsWithChildren<{
   submenuLayout?: RadialMenuSubmenuLayout;
   /** The size it is drawn at, `compact` by default; `geometry` overrides the variant's distances. */
   variant?: RadialMenuVariant;
+  /** How the rings' backdrop is drawn; `solid` by default, so the menu reads against any canvas. */
+  surface?: RadialMenuSurface;
 }>;
 
 /**
@@ -237,6 +243,7 @@ const RadialMenuRoot = ({
   geometry: geometryProp,
   submenuLayout = 'replace',
   variant = 'compact',
+  surface = 'solid',
 }: RadialMenuRootProps) => {
   const geometry = useMemo(
     () => ({ ...(variant === 'regular' ? REGULAR_GEOMETRY : DEFAULT_GEOMETRY), ...geometryProp }),
@@ -367,6 +374,7 @@ const RadialMenuRoot = ({
       geometry={geometry}
       submenuLayout={submenuLayout}
       variant={variant}
+      surface={surface}
       menuId={menuId}
       openAt={openAt}
       setGesture={setGesture}
@@ -447,6 +455,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
     hovered,
     geometry,
     submenuLayout,
+    surface,
     menuId,
     setGesture,
     gestureRef,
@@ -651,7 +660,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
         style={{ left: level.centre.x, top: level.centre.y }}
         onKeyDown={handleKeyDown}
       >
-        <RadialMenuWedges rings={rings} hovered={hoveredSlot} geometry={geometry} />
+        <RadialMenuWedges rings={rings} hovered={hoveredSlot} geometry={geometry} surface={surface} />
         {children(slots)}
       </div>
     </div>,
@@ -661,20 +670,33 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
 
 RadialMenuContent.displayName = 'RadialMenu.Content';
 
-/** The rings' backdrops, with the pointed-at slot's wedge lit, so the whole wedge reads as the target. */
+/** The width (px) of a solid backdrop's outline. */
+const OUTLINE = 2;
+
+/**
+ * The rings' backdrops, with the pointed-at slot's wedge lit, so the whole wedge reads as the target. Every outline is
+ * drawn before every fill, so the ring and its arcs read as one shape with one outline round it.
+ */
 const RadialMenuWedges = ({
   rings,
   hovered,
   geometry,
+  surface,
 }: {
   rings: RadialRing[];
   hovered?: RadialSlot;
   geometry: RadialMenuGeometry;
+  surface: RadialMenuSurface;
 }) => {
+  const solid = surface === 'solid';
   const band = geometry.band;
   const outer = geometry.radius + band;
   const inner = geometry.deadZone;
   const hoveredRing = hovered ? rings[hovered.ring] : undefined;
+  const arcs = rings.slice(1).map((ring, index) => ({
+    key: index,
+    d: arcPath(ring.angles[0] ?? 0, ring.angles[ring.angles.length - 1] ?? 0, ring.radius),
+  }));
   // On an arc the lit slot is a disc the band's depth across, matching the arc's rounded ends.
   const litAt = hovered && hovered.ring > 0 ? pointAt({ x: 0, y: 0 }, hovered.angle, hovered.radius) : undefined;
   const litWedge =
@@ -684,27 +706,31 @@ const RadialMenuWedges = ({
   return (
     <svg
       aria-hidden
-      className='absolute pointer-events-none overflow-visible'
+      className={mx('absolute pointer-events-none overflow-visible', solid && 'drop-shadow-lg')}
       style={{ left: 0, top: 0, width: 1, height: 1 }}
     >
-      <circle
-        r={(outer + inner) / 2}
-        fill='none'
-        strokeWidth={outer - inner}
-        className='stroke-[var(--color-popover-surface)] opacity-80'
-      />
-      {/* Each arc is a stroke with round caps, so its ends follow the contours of its end items. */}
-      {rings.slice(1).map((ring, index) => (
-        <path
-          key={index}
-          d={arcPath(ring.angles[0] ?? 0, ring.angles[ring.angles.length - 1] ?? 0, ring.radius)}
-          fill='none'
-          strokeWidth={band * 2}
-          strokeLinecap='round'
-          className='stroke-[var(--color-popover-surface)] opacity-80'
-          data-part='arc'
-        />
-      ))}
+      {solid && (
+        <g className='fill-[var(--color-separator)] stroke-[var(--color-separator)]' data-part='outline'>
+          <circle r={outer + OUTLINE} stroke='none' />
+          {arcs.map(({ key, d }) => (
+            <path key={key} d={d} fill='none' strokeWidth={(band + OUTLINE) * 2} strokeLinecap='round' />
+          ))}
+        </g>
+      )}
+      {/* One group, so a translucent backdrop is see-through once, not twice where the ring and an arc meet. */}
+      <g
+        className={mx(
+          'fill-[var(--color-popover-surface)] stroke-[var(--color-popover-surface)]',
+          !solid && 'opacity-80',
+        )}
+        data-part='backdrop'
+      >
+        <circle r={outer} stroke='none' />
+        {/* Each arc is a stroke with round caps, so its ends follow the contours of its end items. */}
+        {arcs.map(({ key, d }) => (
+          <path key={key} d={d} fill='none' strokeWidth={band * 2} strokeLinecap='round' data-part='arc' />
+        ))}
+      </g>
       {litWedge && <path d={litWedge} className='fill-[var(--color-accent-bg)] opacity-25' data-part='wedge' />}
       {litAt && (
         <circle
@@ -852,6 +878,7 @@ export type {
   RadialMenuRootProps as RootProps,
   RadialSlot as Slot,
   RadialMenuSubmenuLayout as SubmenuLayout,
+  RadialMenuSurface as Surface,
   RadialMenuTriggerProps as TriggerProps,
   RadialMenuVariant as Variant,
 };

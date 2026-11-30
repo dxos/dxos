@@ -63,3 +63,5 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
 - **Spacing and shape (user):** the centre disc is large enough for a two-line label, with only a small gap (6 px
   compact, 8 px regular) to the inner ring's items; arcs are round-capped bands, so their ends follow the contours of their end items, and
   an arc item's highlight is a disc of the band's depth.
+- **Surface (user):** the backdrop is `solid` by default, opaque with a 2 px separator outline round the ring and its
+  arcs as one shape and a drop shadow, so it reads over a busy canvas; `translucent` keeps the see-through backdrop.
