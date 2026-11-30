@@ -233,8 +233,14 @@ feat F-4: Solids
     brings it back but one drawn again along one of its sides. Move, Rotate and Scale act on an edge; a face is
     moved, by its edges, and is not turned or resized by itself; an edge that is not selected does not follow one
     that is. Neither has parts: a double-click opens nothing, Extrude and a score find no face on them, no solid is
-    built from them, and STL export leaves them out ([D-64], [D-69], [D-70], [D-71], [D-72], [D-73], [D-74],
-    [D-75], [D-76], [D-77], [D-79], [D-80], [D-81], [D-82], [D-83], [D-84], [org.dxos.scene#D-134]).
+    built from them but a shell ([F-4.10]), and STL export leaves them out ([D-64], [D-69], [D-70], [D-71], [D-72],
+    [D-73], [D-74], [D-75], [D-76], [D-77], [D-79], [D-80], [D-81], [D-82], [D-83], [D-84],
+    [org.dxos.scene#D-134]).
+  req F-4.10: Group (⌘G) over drawn faces that close, or that leave one flat rim open, makes them one `shell` solid,
+    in one edit, and selects it; the faces' edges may be selected with them. The solid caps the rim, is drawn in
+    place of the faces and their edges, and moves, extrudes, joins and is cut as a body is. Ungroup (⇧⌘G) on it
+    puts the faces back, where it moved them, and selects them. Any other selection is grouped as before. A shell
+    whose faces stop closing draws them as they are and reports why ([D-85], [org.dxos.scene#D-138]).
 ```
 
 ```mdl
@@ -1017,6 +1023,17 @@ decision D-84: The edges of the bodies in the layout (the edges its solid offers
   for: user:richburdon
   affects: [F-4.9]
   why: A triangle from an apex to two corners of a block is closed by the block's own edge, which no one drew; written on demand, the face keeps its rule of naming edges and the block is left as it is. Without the last rule a line drawn along a block's edge would lay a second face over the block's own.
+```
+
+```mdl
+decision D-85: Making a solid of drawn faces is Group's work where the selection is faces that close: the 3D dimension gives the editor's Group and Ungroup a layout edit to try first (a `shell` intent; a delete of the shell with a move of its edges), and Group groups any selection it declines. The solid is built from the faces' triangles, their corners welded where edges meet, the open rim's polygon triangulated as a cap, and every triangle turned to face out by the sign of the volume they bound, then handed to Manifold as a mesh. It is rebuilt when any of the faces' edges changes. A build that does not close reports it, and the faces are drawn two-sided in its place. Fills in [org.dxos.scene#D-137] and [org.dxos.scene#D-138].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.10]
+  why: Rich asked for it to be like the 2D group action, so it takes Group's keys, slot and single undo step rather than a shortcut and button of its own; plain G already toggles snapping. Orienting by shared sides and then by volume is what lets faces drawn in any order, each turned whichever way its edges happened to run, close one way round.
+  rejected:
+    - A Make solid button and a G shortcut of its own, the first proposal.
 ```
 
 ---

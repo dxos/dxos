@@ -39,7 +39,7 @@ export const createCommandsAspect = <C>(
     document: EditorDocument;
     selection: EditorSelection;
     tools: EditorTools;
-    dimension: Pick<Dimension, 'commands' | 'edits' | 'grouping'>;
+    dimension: Pick<Dimension, 'commands' | 'edits' | 'grouping' | 'solids'>;
   },
 ) => {
   const { atoms } = document;
@@ -153,6 +153,16 @@ export const createCommandsAspect = <C>(
     'group': () => {
       const open = registry.get(atoms.layout);
       const selection = registry.get(editorSelection.atoms.selection);
+      // Sheets that close are made a solid rather than a group (SketchUp's solid group), in one step all the same.
+      const sheets =
+        open === undefined
+          ? undefined
+          : dimension.solids?.group(findLayout(registry.get(atoms.document), open), selection);
+      if (open && sheets) {
+        intent(open, sheets.intent);
+        editorSelection.commands.select([...sheets.select]);
+        return;
+      }
       const { model } = selected(registry.get(atoms.document), open, selection);
       if (open && model !== undefined) {
         const id = `group-${Date.now().toString(36)}`;
@@ -166,11 +176,17 @@ export const createCommandsAspect = <C>(
     },
     'ungroup': () => {
       const open = registry.get(atoms.layout);
-      const { model, element } = selected(
-        registry.get(atoms.document),
-        open,
-        registry.get(editorSelection.atoms.selection),
-      );
+      const selection = registry.get(editorSelection.atoms.selection);
+      const sheets =
+        open === undefined || selection.length !== 1
+          ? undefined
+          : dimension.solids?.ungroup(findLayout(registry.get(atoms.document), open), selection[0]);
+      if (open && sheets) {
+        intent(open, sheets.intent);
+        editorSelection.commands.select([...sheets.select]);
+        return;
+      }
+      const { model, element } = selected(registry.get(atoms.document), open, selection);
       if (open && model !== undefined && element) {
         const document = registry.get(atoms.document);
         const intent: ModelIntent | undefined = dimension.grouping
@@ -228,7 +244,12 @@ export const createCommandsAspect = <C>(
       get(historyVersion);
       const document = get(atoms.document);
       const selection = get(editorSelection.atoms.selection);
-      const { model, container } = selected(document, get(atoms.layout), selection);
+      const open = get(atoms.layout);
+      const { model, container } = selected(document, open, selection);
+      const shell =
+        open !== undefined &&
+        selection.length === 1 &&
+        dimension.solids?.ungroup(findLayout(document, open), selection[0]) !== undefined;
       const { history } = latest.current.props;
       const edits: Partial<Record<string, EngineCommand>> = Object.fromEntries(
         Object.entries(dimension.edits ?? {}).flatMap(([id, edit]) =>
@@ -247,7 +268,7 @@ export const createCommandsAspect = <C>(
           canUndo: history?.canUndo ?? false,
           canRedo: history?.canRedo ?? false,
           // An Object's instance is taken apart where the dimension says how it draws its parts.
-          canUngroup: isGrouping(container) || (container === 'object' && dimension.grouping !== undefined),
+          canUngroup: isGrouping(container) || (container === 'object' && dimension.grouping !== undefined) || shell,
           canMakeObject: model !== undefined && get(atoms.host).model,
           canOrder: config.dim === '2d',
           clipboard: get(atoms.host).clipboard,

@@ -4,7 +4,15 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { applyIntent, isLayoutIntent, layoutChanges, reshapedId, solidBounds2D, solidOperands } from './intent.ts';
+import {
+  applyIntent,
+  closesShell,
+  isLayoutIntent,
+  layoutChanges,
+  reshapedId,
+  solidBounds2D,
+  solidOperands,
+} from './intent.ts';
 import type * as Scene from './Scene.ts';
 import { layout2D, layout3D } from './testing.ts';
 
@@ -357,6 +365,92 @@ describe('solid intents', () => {
     expect(applyIntent(drawn, { ...extrude, target: 'e1' })).toBe(drawn);
     expect(applyIntent(drawn, { kind: 'join', id: 's', operands: ['box', 'f'] })).toBe(drawn);
     expect(applyIntent(drawn, { kind: 'erase', id: 's', target: 'f', face: { x: 0, y: 1, z: 0 } })).toBe(drawn);
+  });
+
+  describe('shell', () => {
+    // An edge stored as the canvas draws one: about its middle.
+    const segment = (id: string, from: Scene.Vec3, to: Scene.Vec3): Scene.Element3D => {
+      const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: (from.z + to.z) / 2 };
+      const about = (point: Scene.Vec3) => `${point.x - center.x},${point.y - center.y},${point.z - center.z}`;
+      return { id, kind: 'edge', center, props: { along: `${about(from)} ${about(to)}` } };
+    };
+    // Four sheets from the corners of a square at height 2 up to an apex, leaving the square open.
+    const corners = [
+      { x: -1, y: 2, z: -1 },
+      { x: 1, y: 2, z: -1 },
+      { x: 1, y: 2, z: 1 },
+      { x: -1, y: 2, z: 1 },
+    ];
+    const apex = { x: 0, y: 3.5, z: 0 };
+    const sheets = [0, 1, 2, 3];
+    const pyramid = (extra: Scene.Element3D[] = []) =>
+      layout3D('l', [
+        cube('box'),
+        ...sheets.map((index) => segment(`r${index}`, corners[index], corners[(index + 1) % 4])),
+        ...sheets.map((index) => segment(`s${index}`, corners[index], apex)),
+        ...sheets.map((index): Scene.Element3D => ({
+          id: `f${index}`,
+          kind: 'face',
+          props: { edges: `r${index} s${(index + 1) % 4} s${index}` },
+        })),
+        ...extra,
+      ]);
+    const faces = sheets.map((index) => `f${index}`);
+    const edges = [...sheets.map((index) => `r${index}`), ...sheets.map((index) => `s${index}`)];
+
+    test('a shell over faces that close but for one flat rim is a solid that hides them and their edges', () => {
+      const intent = { kind: 'shell', id: 'p', faces } as const;
+      expect(isLayoutIntent(intent, '3d')).toBe(true);
+      expect(isLayoutIntent(intent, '2d')).toBe(false);
+      const made = applyIntent(pyramid(), intent);
+      expect(made.elements.p).toEqual({ id: 'p', kind: 'solid', props: { op: 'shell', operands: 'f0 f1 f2 f3' } });
+      expect([...faces, ...edges].filter((id) => !made.elements[id].hidden)).toEqual([]);
+      expect(made.elements.box.hidden).toBeUndefined();
+    });
+
+    test('faces that close with no rim are a shell too', () => {
+      const cap: Scene.Element3D = { id: 'cap', kind: 'face', props: { edges: 'r0 r1 r2 r3' } };
+      const made = applyIntent(pyramid([cap]), { kind: 'shell', id: 'p', faces: [...faces, 'cap'] });
+      expect(made.elements.p?.props?.operands).toBe('f0 f1 f2 f3 cap');
+    });
+
+    test('deleting a shell draws its faces and their edges again', () => {
+      const made = applyIntent(pyramid(), { kind: 'shell', id: 'p', faces });
+      const after = applyIntent(made, { kind: 'delete', ids: ['p'] });
+      expect(after.elements.p).toBeUndefined();
+      expect([...faces, ...edges].filter((id) => after.elements[id]?.hidden !== undefined)).toEqual([]);
+    });
+
+    test('an edge another face also bounds stays drawn, so that face keeps its side', () => {
+      const ground: Scene.Element3D[] = [
+        segment('g1', corners[0], { x: 0, y: 2, z: -3 }),
+        segment('g2', { x: 0, y: 2, z: -3 }, corners[1]),
+        { id: 'g', kind: 'face', props: { edges: 'r0 g2 g1' } },
+      ];
+      const made = applyIntent(pyramid(ground), { kind: 'shell', id: 'p', faces });
+      expect(edges.filter((id) => !made.elements[id].hidden)).toEqual(['r0']);
+      expect(made.elements.g.hidden).toBeUndefined();
+    });
+
+    test('closesShell answers what the intent accepts, so an editor can ask before it offers one', () => {
+      const layout = pyramid();
+      expect(closesShell(layout.elements, faces)).toBe(true);
+      expect(closesShell(layout.elements, faces.slice(0, 3))).toBe(false);
+      expect(closesShell(layout.elements, [])).toBe(false);
+    });
+
+    test('faces that bound no solid are refused', () => {
+      const layout = pyramid();
+      // Three sheets leave a rim that climbs to the apex, which no flat cap closes.
+      expect(applyIntent(layout, { kind: 'shell', id: 'p', faces: faces.slice(0, 3) })).toBe(layout);
+      expect(applyIntent(layout, { kind: 'shell', id: 'p', faces: [...faces, 'f0'] })).toBe(layout);
+      expect(applyIntent(layout, { kind: 'shell', id: 'p', faces: [...faces, 'box'] })).toBe(layout);
+      expect(applyIntent(layout, { kind: 'shell', id: 'p', faces: ['f0'] })).toBe(layout);
+      expect(applyIntent(layout, { kind: 'shell', id: 'box', faces })).toBe(layout);
+      // A face another shell already hides is not drawn, so it is not offered again.
+      const made = applyIntent(layout, { kind: 'shell', id: 'p', faces });
+      expect(applyIntent(made, { kind: 'shell', id: 'q', faces })).toBe(made);
+    });
   });
 
   test('deleting an element takes the lines scored across its faces, and leaves those across another', () => {

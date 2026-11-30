@@ -9,7 +9,7 @@ import { type Resolved3D, type Scene, applyIntent, resolveLayout3D } from '@dxos
 
 import { meshParts } from './parts.ts';
 import { faceOutline, ringArea } from './regions.ts';
-import { type Elements3D, evaluateSolid, solidKey, solidVolume } from './solid.ts';
+import { type Elements3D, evaluateSolid, fallbackMesh, solidKey, solidVolume } from './solid.ts';
 
 const scene = (elements: Resolved3D[]): Elements3D =>
   Object.fromEntries(elements.map((element) => [element.id, element]));
@@ -597,5 +597,84 @@ describe('evaluateSolid failures', () => {
     };
     expect(volume(document(2))).toBeCloseTo(8 + 1, 3);
     expect(volume(document(3))).toBeCloseTo(27 + 1, 3);
+  });
+});
+
+describe('shell', () => {
+  let wasm: ManifoldToplevel;
+
+  beforeAll(async () => {
+    const Module = await import('manifold-3d');
+    wasm = await Module.default();
+    wasm.setup();
+  });
+
+  // An edge stored as the canvas draws one: about its middle.
+  const segment = (id: string, from: Scene.Vec3, to: Scene.Vec3): Resolved3D => {
+    const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: (from.z + to.z) / 2 };
+    const about = (point: Scene.Vec3) => `${point.x - center.x},${point.y - center.y},${point.z - center.z}`;
+    return { id, kind: 'edge', center, props: { along: `${about(from)} ${about(to)}` }, hidden: true };
+  };
+  // Four sheets from the corners of a square at height 2 up to an apex, leaving the square open.
+  const corners = [
+    { x: -1, y: 2, z: -1 },
+    { x: 1, y: 2, z: -1 },
+    { x: 1, y: 2, z: 1 },
+    { x: -1, y: 2, z: 1 },
+  ];
+  const apex = { x: 0, y: 3.5, z: 0 };
+  const sheets = [0, 1, 2, 3];
+  const pyramid = (faces: readonly number[]): Elements3D =>
+    scene([
+      ...sheets.map((index) => segment(`r${index}`, corners[index], corners[(index + 1) % 4])),
+      ...sheets.map((index) => segment(`s${index}`, corners[index], apex)),
+      ...sheets.map((index): Resolved3D => ({
+        id: `f${index}`,
+        kind: 'face',
+        props: { edges: `r${index} s${(index + 1) % 4} s${index}` },
+        hidden: true,
+      })),
+      { id: 'p', kind: 'solid', props: { op: 'shell', operands: faces.map((index) => `f${index}`).join(' ') } },
+    ]);
+
+  test('four sheets over a square rim are a closed pyramid, capped flat across the rim', () => {
+    const record = pyramid(sheets);
+    expect(solidVolume(record, 'p', wasm)).toBeCloseTo((4 * 1.5) / 3, 6);
+    const result = evaluateSolid(record, 'p', wasm);
+    if (!('mesh' in result)) {
+      throw new Error(result.error);
+    }
+    const { positions } = result.mesh;
+    const axis = (offset: number) => positions.filter((_, index) => index % 3 === offset);
+    expect([Math.min(...axis(0)), Math.min(...axis(1)), Math.max(...axis(1)), Math.max(...axis(2))]).toEqual([
+      -1, 2, 3.5, 1,
+    ]);
+  });
+
+  test('a shell joins a cube it stands on as any solid does', () => {
+    const record: Elements3D = {
+      ...pyramid(sheets),
+      c: { id: 'c', kind: 'cube', center: { x: 0, y: 1, z: 0 }, scale: { x: 2, y: 2, z: 2 }, hidden: true },
+      u: { id: 'u', kind: 'solid', props: { op: 'union', operands: 'c p' } },
+    };
+    expect(solidVolume(record, 'u', wasm)).toBeCloseTo(8 + 2, 6);
+  });
+
+  test('sheets that do not close are an error, and draw as the sheets they are', () => {
+    // Three sheets leave a rim that climbs to the apex, which no flat cap closes.
+    expect(evaluateSolid(pyramid([0, 1, 2]), 'p', wasm)).toMatchObject({
+      error: expect.stringContaining('not flat'),
+    });
+    // Two sheets apart leave two rims.
+    expect(evaluateSolid(pyramid([0, 2]), 'p', wasm)).toMatchObject({
+      error: expect.stringContaining('more than one rim'),
+    });
+    expect(fallbackMesh(pyramid([0, 2]), 'p', wasm)?.positions.length).toBe(2 * 6 * 3);
+  });
+
+  test("a shell's key follows its faces' edges, so moving one rebuilds it", () => {
+    const record = pyramid(sheets);
+    const moved = { ...record, s0: { ...record.s0, center: { x: 0, y: 9, z: 0 } } };
+    expect(solidKey(moved, 'p')).not.toBe(solidKey(record, 'p'));
   });
 });

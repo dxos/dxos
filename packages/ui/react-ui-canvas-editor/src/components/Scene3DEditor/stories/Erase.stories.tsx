@@ -48,8 +48,9 @@ export const EraseFaceTest: Story = {
       await fireEvent.dblClick(view, at(top));
       await waitFor(() => expect(editor.dataset.opened).toBe('c'));
     };
+    // The block's mesh can be read before it is first placed, at a unit's size about the origin.
+    await waitFor(() => expect(bounds('item-c')).toEqual([-1, 0, -1, 1, 2, 1]), { timeout: 5_000 });
     const start = bounds('item-c');
-    await expect(start).toEqual([-1, 0, -1, 1, 2, 1]);
     const closed = scene()?.getMeshByName('item-c')?.getTotalIndices() ?? 0;
     await expect(pickAt(top.x, top.y).normal?.y).toBeCloseTo(1);
 
@@ -58,7 +59,8 @@ export const EraseFaceTest: Story = {
     await expect(editor.dataset.parts).toMatch(/^face:\S+$/);
     await fireEvent.keyDown(editor, { key: 'Delete' });
     await waitFor(() => expect(editor.dataset.selection).toBe('erase-1'));
-    await waitFor(() => expect(bounds('item-erase-1')).toEqual(start));
+    // A new solid is drawn as a unit stand-in until Manifold has built it, which a loaded machine takes a while over.
+    await waitFor(() => expect(bounds('item-erase-1')).toEqual(start), { timeout: 5_000 });
     await expect(bounds('item-c')).toBeUndefined();
     await expect(editor.dataset.opened).toBe('erase-1');
     await expect(editor.dataset.parts).toBe('');

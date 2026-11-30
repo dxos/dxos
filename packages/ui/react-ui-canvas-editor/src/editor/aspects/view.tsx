@@ -8,7 +8,7 @@ import React, { type ComponentType, type PropsWithChildren } from 'react';
 
 import { type ViewPlace, type ViewportProps } from '@dxos/react-ui-canvas';
 
-import { type CameraOps, type Dimension, type DimensionContext } from '../config.ts';
+import { type CameraOps, type Dimension, type DimensionContext, type DimensionSolids } from '../config.ts';
 import { createViewState } from '../store.ts';
 import { type EditorNavigation, useSceneLook } from './context.ts';
 import { keep } from './host.ts';
@@ -18,6 +18,8 @@ export type ViewDimensionOptions<C> = {
   Viewport: ComponentType<ViewportProps<C>>;
   /** The camera bar's maths, since the viewport moves no camera of its own. */
   camera: CameraOps<C>;
+  /** Group and Ungroup's layout edits, where the dimension has any. */
+  solids?: DimensionSolids;
 };
 
 /**
@@ -25,7 +27,7 @@ export type ViewDimensionOptions<C> = {
  * atoms here, and the camera bar sets a camera from `camera`'s maths.
  */
 export const createViewDimension =
-  <C,>({ Viewport: DimensionViewport, camera: ops }: ViewDimensionOptions<C>) =>
+  <C,>({ Viewport: DimensionViewport, camera: ops, solids }: ViewDimensionOptions<C>) =>
   ({ registry, document, camera: host, preview, setMenu }: DimensionContext<C>): Dimension => {
     const view = createViewState(registry);
     const { atoms } = document;
@@ -170,5 +172,6 @@ export const createViewDimension =
       tools: { atoms: { tool: view.atoms.tool }, commands: { setTool: view.setTool } },
       Root,
       Viewport,
+      ...(solids ? { solids } : {}),
     };
   };

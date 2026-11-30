@@ -94,6 +94,8 @@ export type LayoutIntent =
       readonly profile?: readonly Vec3[];
     }
   | { readonly kind: 'join'; readonly id: string; readonly operands: readonly string[] }
+  /** A solid bounded by drawn faces that close, or that leave one flat rim open, which a cap then closes. */
+  | { readonly kind: 'shell'; readonly id: string; readonly faces: readonly string[] }
   | {
       readonly kind: 'subtract';
       readonly id: string;
@@ -145,6 +147,7 @@ export const LayoutIntent: Schema.Codec<LayoutIntent> = Schema.Union([
     profile: Schema.optional(Schema.Array(Vec3)),
   }),
   Schema.Struct({ kind: Schema.Literal('join'), id: Schema.String, operands: ids }),
+  Schema.Struct({ kind: Schema.Literal('shell'), id: Schema.String, faces: ids }),
   Schema.Struct({
     kind: Schema.Literal('subtract'),
     id: Schema.String,
@@ -179,6 +182,7 @@ const fitsDimension = (intent: LayoutIntent, dim: Dimension): boolean => {
     case 'extrude':
     case 'reshape':
     case 'erase':
+    case 'shell':
       return dim === '3d';
     case 'layout':
       return dim === '2d';
@@ -212,7 +216,7 @@ const setPath = (value: unknown, path: readonly string[], next: unknown): unknow
 
 type Elements<E> = Readonly<Record<string, E>>;
 
-type SolidIntent = Extract<LayoutIntent, { kind: 'extrude' | 'reshape' | 'erase' | 'join' | 'subtract' }>;
+type SolidIntent = Extract<LayoutIntent, { kind: 'extrude' | 'reshape' | 'erase' | 'join' | 'subtract' | 'shell' }>;
 
 /** The elements a solid intent builds from, in operation order. */
 const solidIntentInputs = (intent: SolidIntent): string[] => {
@@ -223,6 +227,8 @@ const solidIntentInputs = (intent: SolidIntent): string[] => {
       return [intent.target];
     case 'join':
       return [...intent.operands];
+    case 'shell':
+      return [...intent.faces];
     case 'subtract':
       return [intent.base, intent.tool, ...(intent.tools ?? [])];
   }
@@ -303,6 +309,134 @@ export const faceEdges = (element: Element | undefined): string[] => {
   return typeof edges === 'string' ? edges.split(/\s+/).filter(Boolean) : [];
 };
 
+/** How near two ends of edges are to be one corner, as the canvas joins drawn edges. */
+const WELD = 1e-4;
+
+/** How far a corner of an open rim may stand off the plane of the others for a cap over it to be flat. */
+const FLAT = 1e-3;
+
+/**
+ * An edge's two ends in its layout's coordinates; undefined for any other element, and for an edge that was turned,
+ * which the model has no rotation to place by.
+ */
+const edgeEnds = (element: Element | undefined): [Vec3, Vec3] | undefined => {
+  if (!element || element.kind !== 'edge' || !isElement3D(element)) {
+    return undefined;
+  }
+  const { center, scale, rotation } = element;
+  const points = pointsOf(element.props?.along);
+  const [first, second] = points;
+  if (
+    points.length !== 2 ||
+    !first ||
+    !second ||
+    (rotation && (rotation.x !== 0 || rotation.y !== 0 || rotation.z !== 0))
+  ) {
+    return undefined;
+  }
+  const place = ({ x, y, z }: Vec3): Vec3 => ({
+    x: (center?.x ?? 0) + x * (scale?.x ?? 1),
+    y: (center?.y ?? 0) + y * (scale?.y ?? 1),
+    z: (center?.z ?? 0) + z * (scale?.z ?? 1),
+  });
+  return [place(first), place(second)];
+};
+
+const near = (left: Vec3, right: Vec3): boolean =>
+  Math.hypot(left.x - right.x, left.y - right.y, left.z - right.z) <= WELD;
+
+/**
+ * The corners round the one rim `faces` leave open, in order, where they bound a solid with it capped; none where
+ * they close. Undefined where they bound none: an edge more than two of them meet at, a rim of several loops or of one
+ * that crosses itself, a rim that is not flat, or too few faces to hold any volume.
+ */
+const shellRim = <E extends Element>(elements: Elements<E>, faces: readonly string[]): Vec3[] | undefined => {
+  const uses = new Map<string, number>();
+  for (const id of faces) {
+    const edges = faceEdges(elements[id]);
+    if (edges.length < 3) {
+      return undefined;
+    }
+    edges.forEach((edge) => uses.set(edge, (uses.get(edge) ?? 0) + 1));
+  }
+  const rim: [Vec3, Vec3][] = [];
+  for (const [edge, count] of uses) {
+    const ends = edgeEnds(elements[edge]);
+    if (!ends || count > 2) {
+      return undefined;
+    }
+    count === 1 && rim.push(ends);
+  }
+  const [first, ...rest] = rim;
+  if (!first) {
+    return faces.length >= 4 ? [] : undefined;
+  }
+  const ring = [first[0]];
+  let end = first[1];
+  const unused = new Set(rest);
+  while (unused.size > 0) {
+    const next = [...unused].find(([from, to]) => near(from, end) || near(to, end));
+    if (!next) {
+      return undefined;
+    }
+    unused.delete(next);
+    ring.push(end);
+    end = near(next[0], end) ? next[1] : next[0];
+  }
+  const crosses = ring.some((corner, index) => ring.slice(index + 1).some((other) => near(corner, other)));
+  if (!near(end, first[0]) || ring.length < 3 || crosses || faces.length < 3) {
+    return undefined;
+  }
+  // Newell's sum is the normal of the plane the ring is nearest, whatever its corners' order.
+  const normal = ring.reduce(
+    (sum, corner, index) => {
+      const next = ring[(index + 1) % ring.length];
+      return {
+        x: sum.x + (corner.y - next.y) * (corner.z + next.z),
+        y: sum.y + (corner.z - next.z) * (corner.x + next.x),
+        z: sum.z + (corner.x - next.x) * (corner.y + next.y),
+      };
+    },
+    { x: 0, y: 0, z: 0 },
+  );
+  const length = Math.hypot(normal.x, normal.y, normal.z);
+  const off = (corner: Vec3) =>
+    Math.abs(
+      ((corner.x - first[0].x) * normal.x + (corner.y - first[0].y) * normal.y + (corner.z - first[0].z) * normal.z) /
+        length,
+    );
+  return length > 0 && ring.every((corner) => off(corner) <= FLAT) ? ring : undefined;
+};
+
+/**
+ * Whether drawn `faces` bound a solid a `shell` intent makes: each a face, drawn, named once, and closing but for at
+ * most one flat rim. What an editor asks before it offers to make one.
+ */
+export const closesShell = <E extends Element>(elements: Elements<E>, faces: readonly string[]): boolean =>
+  faces.length > 0 &&
+  new Set(faces).size === faces.length &&
+  faces.every((id) => elements[id]?.kind === 'face' && !elements[id]?.hidden) &&
+  shellRim(elements, faces) !== undefined;
+
+/** The edges a shell over `faces` hides with them: theirs that no other face names, which would lose a side. */
+const shellEdges = <E extends Element>(elements: Elements<E>, faces: readonly string[]): string[] => {
+  const inside = new Set(faces);
+  const outside = new Set(
+    Object.values(elements)
+      .filter((element) => !inside.has(element.id))
+      .flatMap(faceEdges),
+  );
+  return [...new Set(faces.flatMap((id) => faceEdges(elements[id])))].filter((edge) => !outside.has(edge));
+};
+
+/** What a stored solid hides: what it builds from, and a shell the edges of its faces too. */
+const solidHides = <E extends Element>(element: E | undefined, elements: Elements<E>): string[] => {
+  const inputs = solidInputs(element);
+  return element?.kind === 'solid' && element.props?.op === 'shell'
+    ? [...inputs, ...shellEdges(elements, inputs)]
+    : inputs;
+};
+
 /** The elements with the solid `intent` makes over its operands, which it hides; undefined when it is refused. */
 const reduceSolid = <E extends Element>(
   elements: Elements<E>,
@@ -310,10 +444,13 @@ const reduceSolid = <E extends Element>(
   solid: (intent: SolidIntent, elements: Elements<E>) => E | undefined,
 ): Elements<E> | undefined => {
   const inputs = solidIntentInputs(intent);
+  // A shell is the one solid made of drawn faces, each named once; every other is made of bodies.
+  const shell = intent.kind === 'shell';
   const valid =
     elements[intent.id] === undefined &&
     inputs.length > 0 &&
-    inputs.every((id) => id !== intent.id && elements[id] !== undefined && !isFlat(elements[id]));
+    inputs.every((id) => id !== intent.id && elements[id] !== undefined && (shell || !isFlat(elements[id]))) &&
+    (!shell || closesShell(elements, inputs));
   const made = valid ? solid(intent, elements) : undefined;
   if (!made) {
     return undefined;
@@ -326,9 +463,10 @@ const reduceSolid = <E extends Element>(
     ...(base?.overrides !== undefined ? { overrides: base.overrides } : {}),
   };
   // A solid draws in place of its operands, so they are hidden (and shown again when it is deleted).
+  const hidden = shell ? [...inputs, ...shellEdges(elements, inputs)] : inputs;
   return {
     ...elements,
-    ...Object.fromEntries(inputs.map((id) => [id, { ...elements[id], hidden: true }])),
+    ...Object.fromEntries(hidden.map((id) => [id, { ...elements[id], hidden: true }])),
     [intent.id]: element,
   };
 };
@@ -450,11 +588,13 @@ const reduce = <E extends Element>(
       }
       const boundTo = (element: E) =>
         [element.source, element.target].some((end) => end && gone.has(endpointNode(end) ?? ''));
-      // A deleted join's or cut's operands are other bodies, drawn again unless a solid that stays builds from them.
+      // A deleted join's, cut's or shell's operands are drawn again, unless a solid that stays builds from them.
       const kept = Object.values(elements).filter((element) => !gone.has(element.id));
-      const stillUsed = new Set(kept.flatMap(solidInputs));
+      const stillUsed = new Set(kept.flatMap((element) => solidHides(element, elements)));
       const shown = new Set(
-        [...gone].flatMap((id) => solidInputs(elements[id])).filter((id) => !stillUsed.has(id) && !gone.has(id)),
+        [...gone]
+          .flatMap((id) => solidHides(elements[id], elements))
+          .filter((id) => !stillUsed.has(id) && !gone.has(id)),
       );
       return Object.fromEntries(
         Object.entries(elements).flatMap(([id, element]): [string, E][] => {
@@ -477,6 +617,7 @@ const reduce = <E extends Element>(
     case 'erase':
     case 'join':
     case 'subtract':
+    case 'shell':
       return reduceSolid(elements, intent, solid);
     case 'update': {
       const element = elements[intent.id];
@@ -553,6 +694,8 @@ const solid3D = (intent: SolidIntent): Element3D => {
   switch (intent.kind) {
     case 'join':
       return { id: intent.id, kind: 'solid', props: { op: 'union', operands: intent.operands.join(' ') } };
+    case 'shell':
+      return { id: intent.id, kind: 'solid', props: { op: 'shell', operands: intent.faces.join(' ') } };
     case 'subtract':
       return {
         id: intent.id,
@@ -605,7 +748,7 @@ const solid3D = (intent: SolidIntent): Element3D => {
  * of all it joins.
  */
 const solid2D = (intent: SolidIntent, elements: Elements<Element2D>): Element2D | undefined => {
-  if (intent.kind === 'extrude' || intent.kind === 'reshape' || intent.kind === 'erase') {
+  if (intent.kind === 'extrude' || intent.kind === 'reshape' || intent.kind === 'erase' || intent.kind === 'shell') {
     return undefined;
   }
   const inputs = solidIntentInputs(intent);

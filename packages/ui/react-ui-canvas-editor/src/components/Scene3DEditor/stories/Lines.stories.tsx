@@ -222,7 +222,13 @@ export const LinesTest: Story = {
  *    the two sheets that face the camera selects that sheet alone.
  * 7. Undo takes back the last line with its two surfaces and the two edges of the block it wrote.
  * 8. Redo puts them back, and the post is deleted, as it is in SketchUp once the apex stands: it bounds no surface, so
- *    the four sheets stay, and the test ends on the finished pyramid with nothing selected.
+ *    the four sheets stay.
+ * 9. Select-all, less the block, takes the four sheets and their edges; ⌘G (Group) makes them one solid, as SketchUp's
+ *    group of faces that close is a solid: it is selected, and no sheet or edge is drawn apart from it. Its open rim
+ *    over the block's top is capped.
+ * 10. ⇧⌘G (Ungroup) puts the sheets back, selected, and ⌘G makes the solid again.
+ * 11. The block and the solid, joined, are one solid from the floor to the apex, and the test ends with nothing
+ *     selected.
  */
 export const PyramidTest: Story = {
   args: { exemplar: 'block', initialTool: 'line', grid: true, snap: true },
@@ -255,8 +261,9 @@ export const PyramidTest: Story = {
       );
       return { ends, color: mesh.color.toHexString().toLowerCase() };
     };
+    // The block's mesh can be read before it is first placed, at a unit's size about the origin.
+    await waitFor(() => expect(bounds('item-c')).toEqual([-1, 0, -1, 1, 2, 1]), { timeout: 5_000 });
     const start = bounds('item-c');
-    await expect(start).toEqual([-1, 0, -1, 1, 2, 1]);
     const foot = new Vector3(0, 2, 0);
     const apex = new Vector3(0, 3.5, 0);
     // The top's corners in order round it, the nearest second, so the first two surfaces face the camera.
@@ -336,6 +343,41 @@ export const PyramidTest: Story = {
     await waitFor(() => expect(editor.dataset.selection).toBe('edge-1'));
     await fireEvent.keyDown(editor, { key: 'Delete' });
     await waitFor(() => expect(counts()).toEqual([8, 4]));
+    await fireEvent.keyDown(editor, { key: 'Escape' });
+    await waitFor(() => expect(editor.dataset.selection).toBe(''));
+
+    // 9. The block's side that faces the camera, half way up.
+    const side = toScreen(new Vector3(sx, 1, 0));
+    const faces = 'face-1 face-2 face-3 face-4';
+    await fireEvent.keyDown(editor, { key: 'a', metaKey: true });
+    await waitFor(() => expect(editor.dataset.selection?.split(' ')).toContain('c'));
+    await fireEvent.pointerDown(view, { ...at(side), buttons: 1, shiftKey: true });
+    await fireEvent.pointerUp(view, { ...at(side), buttons: 0, shiftKey: true });
+    await waitFor(() => expect(editor.dataset.selection?.split(' ')).not.toContain('c'));
+    await fireEvent.keyDown(editor, { key: 'g', metaKey: true });
+    await waitFor(() => expect(editor.dataset.selection).toBe('shell-1'));
+    await waitFor(() => expect(bounds('item-shell-1')).toEqual([-1, 2, -1, 1, 3.5, 1]));
+    await expect(counts()).toEqual([0, 0]);
+    await expect(sheets.filter((sheet) => scene()?.getMeshByName(sheet)?.isEnabled())).toEqual([]);
+
+    // 10.
+    await fireEvent.keyDown(editor, { key: 'g', metaKey: true, shiftKey: true });
+    await waitFor(() => expect(editor.dataset.selection).toBe(faces));
+    await waitFor(() => expect(counts()).toEqual([8, 4]));
+    await fireEvent.keyDown(editor, { key: 'g', metaKey: true });
+    await waitFor(() => expect(editor.dataset.selection).toBe('shell-1'));
+    await waitFor(() => expect(bounds('item-shell-1')).toEqual([-1, 2, -1, 1, 3.5, 1]));
+
+    // 11.
+    await click(side);
+    await waitFor(() => expect(editor.dataset.selection).toBe('c'));
+    const slope = toScreen(middle(apex, corners[0], corners[1]));
+    await fireEvent.pointerDown(view, { ...at(slope), buttons: 1, shiftKey: true });
+    await fireEvent.pointerUp(view, { ...at(slope), buttons: 0, shiftKey: true });
+    await waitFor(() => expect(editor.dataset.selection).toBe('c shell-1'));
+    await userEvent.click(canvas.getByTestId('action-join'));
+    await waitFor(() => expect(editor.dataset.selection).toBe('union-1'));
+    await waitFor(() => expect(bounds('item-union-1')).toEqual([-1, 0, -1, 1, 3.5, 1]));
     await fireEvent.keyDown(editor, { key: 'Escape' });
     await waitFor(() => expect(editor.dataset.selection).toBe(''));
   },

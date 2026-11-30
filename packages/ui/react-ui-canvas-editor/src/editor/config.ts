@@ -210,6 +210,21 @@ export type DimensionGrouping = {
   }) => ModelIntent | undefined;
 };
 
+/**
+ * Group and Ungroup as a layout edit, where the dimension makes something other than a group of the selection (3D:
+ * a solid of drawn sheets that close); each undefined where the selection is not one for it, and Group groups.
+ */
+export type DimensionSolids = {
+  group: (
+    layout: Scene.LayoutRecord | undefined,
+    selection: readonly string[],
+  ) => { intent: LayoutIntent; select: readonly string[] } | undefined;
+  ungroup: (
+    layout: Scene.LayoutRecord | undefined,
+    id: string | undefined,
+  ) => { intent: LayoutIntent; select: readonly string[] } | undefined;
+};
+
 export type Dimension = {
   navigation: EditorNavigation;
   selection: EditorSelection;
@@ -235,6 +250,8 @@ export type Dimension = {
    * and its members. Without it the model places them itself, as 3D has it.
    */
   grouping?: DimensionGrouping;
+  /** Group and Ungroup's layout edits, tried before the model's group. */
+  solids?: DimensionSolids;
   /** The aids as the engine draws them; without them the display panel shows the host's display. */
   aids?: DimensionAids;
   /**

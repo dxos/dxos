@@ -171,10 +171,11 @@ export const CityTest: Story = {
     );
     await expect(scene()?.meshes.filter((mesh) => /^item-.*_(slab|raised)$/.test(mesh.name)).length).toBe(0);
 
-    // 2.
-    const [, bottom, , , top] = bounds(`item-${tallest.id}`) ?? [];
-    await expect(bottom).toBeCloseTo(0, 2);
-    await expect(top).toBeCloseTo(tallest.height / METRES, 2);
+    // 2. A building is drawn as a unit stand-in until Manifold has built its solid.
+    await waitFor(() => expect(bounds(`item-${tallest.id}`)?.[1]).toBeCloseTo(0, 2), { timeout: 5_000 });
+    await waitFor(() => expect(bounds(`item-${tallest.id}`)?.[4]).toBeCloseTo(tallest.height / METRES, 2), {
+      timeout: 5_000,
+    });
 
     // 3. The roof's middle, where the tallest building cannot be hidden behind another; any pixel of it otherwise.
     await fireEvent.click(await canvas.findByTestId('tool-select'));

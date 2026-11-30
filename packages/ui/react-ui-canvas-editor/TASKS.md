@@ -116,6 +116,10 @@ by click, each segment an `edge` element: on the ground, on a body's face, and o
 - [x] **Draw a line off the work plane** — a point lands on a body's face under the pointer, or on a world axis from the
       line's last point that the pointer is near (X, Y or Z held forces one), and a loop is found in any plane.
 - [x] **Close a loop with a body's edge** — a pyramid on a block: the block's edge is a side, written as an edge once.
+- [x] **Make a solid of surfaces that close** — Group (⌘G) over them makes a `shell` solid, capping one flat open rim,
+      which moves, extrudes and joins as a cube does; Ungroup (⇧⌘G) puts the surfaces back.
+- [ ] **Ungroup a turned or resized shell** — Ungroup is offered only for one that was moved, since its edges are each
+      turned about their own middle.
 - [ ] **Land a point on a drawn surface** — a click over one goes through to the ground behind it.
 - [ ] **Infer from a point** — a line is held to an axis from its last point, not to one through another point.
 - [ ] **Sweep exactly** — the marquee takes an edge or a surface by its bounding box, so a diagonal is swept by a box that

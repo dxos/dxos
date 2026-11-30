@@ -13,10 +13,12 @@ import type { Manifold, ManifoldToplevel, Vec3 as ManifoldVec3 } from 'manifold-
 import { type Resolved3D, type Scene } from '@dxos/scene';
 
 import { type Erasure, drawnTriangles, placedErasure } from './erase.ts';
+import { type Segment, ringNormal } from './loops.ts';
 import { selfPierces } from './pierce.ts';
-import { type PlaneBasis, planeBasis, ringArea, toPlane } from './regions.ts';
+import { type PlaneBasis, planeBasis, ringArea, toPlane, triangulate } from './regions.ts';
 import { type MeshData } from './renderer.ts';
 import { parsePoints } from './score.ts';
+import { WELD, faceOf, loopRing, placedEdge } from './sketch.ts';
 import { isRounded } from './style.ts';
 
 /** A layout's elements by id, resolved against its model, which a solid's operands are named among. */
@@ -266,6 +268,173 @@ const moveCorners = (solid: Manifold, corners: readonly Scene.Vec3[], by: Scene.
   }
 };
 
+const apart = (first: Scene.Vec3, second: Scene.Vec3): number =>
+  Math.hypot(first.x - second.x, first.y - second.y, first.z - second.z);
+
+/** The corners round a drawn face as its edges stand, hidden or not: a shell over the face hides them. */
+const faceRing = (elements: Elements3D, id: string): Scene.Vec3[] | undefined => {
+  const element = elements[id];
+  const edges = element && faceOf(element);
+  if (!edges) {
+    return undefined;
+  }
+  const segments = new Map(
+    edges.flatMap((edge): [string, Segment][] => {
+      const ends = elements[edge] && placedEdge(elements[edge]);
+      return ends ? [[edge, { id: edge, from: ends[0], to: ends[1] }]] : [];
+    }),
+  );
+  return loopRing(edges, segments);
+};
+
+type Triangle = [number, number, number];
+
+/** Whether `triangle` runs from corner `from` to corner `to`, as it is wound. */
+const runs = (triangle: Triangle, from: number, to: number): boolean =>
+  triangle.some((corner, index) => corner === from && triangle[(index + 1) % 3] === to);
+
+const sideKey = (first: number, second: number): string =>
+  first < second ? `${first} ${second}` : `${second} ${first}`;
+
+/** The corners round the one loop `sides` make, in order; undefined where they make several, or one that branches. */
+const sideLoop = (sides: readonly [number, number][]): number[] | undefined => {
+  const [first, ...rest] = sides;
+  if (!first) {
+    return undefined;
+  }
+  const ring = [first[0]];
+  let end = first[1];
+  const unused = new Set(rest);
+  while (unused.size > 0) {
+    const next = [...unused].find(([from, to]) => from === end || to === end);
+    if (!next) {
+      return undefined;
+    }
+    unused.delete(next);
+    ring.push(end);
+    end = next[0] === end ? next[1] : next[0];
+  }
+  return end === first[0] && new Set(ring).size === ring.length && ring.length >= 3 ? ring : undefined;
+};
+
+/**
+ * Turns `triangles` so that each pair on a side runs it opposite ways, as a closed surface's do, then all of them
+ * outward (Manifold's counter-clockwise front), by the sign of the volume they bound. Throws where a side is not two
+ * triangles' or no one way round fits them all.
+ */
+const orient = (triangles: Triangle[], points: readonly Scene.Vec3[], id: string): Triangle[] => {
+  const across = new Map<string, number[]>();
+  triangles.forEach((triangle, index) =>
+    triangle.forEach((corner, at) => {
+      const key = sideKey(corner, triangle[(at + 1) % 3]);
+      across.set(key, [...(across.get(key) ?? []), index]);
+    }),
+  );
+  if ([...across.values()].some((sharing) => sharing.length !== 2)) {
+    throw new SolidError(`Solid "${id}" is not closed: its faces leave a gap or meet three at a side.`);
+  }
+  const turned: (Triangle | undefined)[] = triangles.map(() => undefined);
+  for (let start = 0; start < triangles.length; start++) {
+    if (turned[start]) {
+      continue;
+    }
+    turned[start] = triangles[start];
+    const queue = [start];
+    for (let index = queue.shift(); index !== undefined; index = queue.shift()) {
+      const triangle = turned[index];
+      for (const [at, from] of (triangle ?? []).entries()) {
+        const to = triangle?.[(at + 1) % 3] ?? from;
+        const other = across.get(sideKey(from, to))?.find((neighbour) => neighbour !== index);
+        if (other === undefined) {
+          continue;
+        }
+        const seen = turned[other];
+        const [a, b, c] = triangles[other];
+        // The neighbour runs this side the other way, so a surface is one way round across it.
+        const wanted: Triangle = runs(triangles[other], from, to) ? [a, c, b] : [a, b, c];
+        if (seen === undefined) {
+          turned[other] = wanted;
+          queue.push(other);
+        } else if (runs(seen, from, to)) {
+          throw new SolidError(`Solid "${id}" has no inside: its faces cannot all face one way.`);
+        }
+      }
+    }
+  }
+  const wound = turned.flatMap((triangle) => (triangle ? [triangle] : []));
+  const volume = wound.reduce((sum, [a, b, c]) => {
+    const [p, q, r] = [points[a], points[b], points[c]];
+    return sum + p.x * (q.y * r.z - q.z * r.y) - p.y * (q.x * r.z - q.z * r.x) + p.z * (q.x * r.y - q.y * r.x);
+  }, 0);
+  if (!(Math.abs(volume) > 0)) {
+    throw new SolidError(`Solid "${id}" is empty.`);
+  }
+  return volume > 0 ? wound : wound.map(([a, b, c]): Triangle => [a, c, b]);
+};
+
+/**
+ * A solid bounded by drawn `faces` (SketchUp's making a group of a closed surface): their triangles over corners
+ * welded where edges meet, the one rim they leave open capped flat, all turned outward. Throws where they bound none.
+ */
+const shell = (wasm: ManifoldToplevel, elements: Elements3D, faces: readonly string[], id: string): Manifold => {
+  const points: Scene.Vec3[] = [];
+  const weld = (point: Scene.Vec3): number => {
+    const found = points.findIndex((other) => apart(other, point) <= WELD);
+    return found >= 0 ? found : points.push(point) - 1;
+  };
+  const triangles: Triangle[] = [];
+  const fill = (ring: readonly Scene.Vec3[], name: string) => {
+    const normal = ringNormal(ring);
+    const corners = normal ? triangulate(ring, normal) : [];
+    if (corners.length === 0) {
+      throw new SolidError(`Solid "${id}" has a face that is not flat: ${name}.`);
+    }
+    const welded = ring.map(weld);
+    for (let offset = 0; offset + 2 < corners.length; offset += 3) {
+      triangles.push([welded[corners[offset]], welded[corners[offset + 1]], welded[corners[offset + 2]]]);
+    }
+  };
+  for (const face of faces) {
+    const ring = faceRing(elements, face);
+    if (!ring) {
+      throw new SolidError(`Solid "${id}" has a face whose edges do not close: ${face}.`);
+    }
+    fill(ring, face);
+  }
+  const uses = new Map<string, number>();
+  triangles.forEach((triangle) =>
+    triangle.forEach((corner, at) => {
+      const key = sideKey(corner, triangle[(at + 1) % 3]);
+      uses.set(key, (uses.get(key) ?? 0) + 1);
+    }),
+  );
+  const open = [...uses].flatMap(([key, count]): [number, number][] => {
+    const [from, to] = key.split(' ').map(Number);
+    return count === 1 ? [[from, to]] : [];
+  });
+  if (open.length > 0) {
+    const rim = sideLoop(open);
+    if (!rim) {
+      throw new SolidError(`Solid "${id}" is not closed: its faces leave more than one rim open.`);
+    }
+    fill(
+      rim.map((corner) => points[corner]),
+      'its cap',
+    );
+  }
+  const wound = orient(triangles, points, id);
+  const mesh = new wasm.Mesh({
+    numProp: 3,
+    vertProperties: Float32Array.from(points.flatMap(({ x, y, z }) => [x, y, z])),
+    triVerts: Uint32Array.from(wound.flat()),
+  });
+  try {
+    return new wasm.Manifold(mesh);
+  } catch {
+    throw new SolidError(`Solid "${id}" is not closed.`);
+  }
+};
+
 /**
  * A solid as its own element stands: resized, turned, then moved about its layout's origin, which is how its item draws
  * it. Frees the input.
@@ -354,6 +523,13 @@ const operate = (elements: Elements3D, id: string, wasm: ManifoldToplevel, path:
         throw new SolidError(`Solid "${id}" needs a target, vertices and how far they move.`);
       }
       return moveCorners(build(elements, target, wasm, next), corners, by, id);
+    }
+    case 'shell': {
+      const faces = (stringProp(element, 'operands') ?? '').split(/\s+/).filter(Boolean);
+      if (faces.length === 0) {
+        throw new SolidError(`Solid "${id}" has no faces.`);
+      }
+      return shell(wasm, elements, faces, id);
     }
     case 'erase': {
       const target = stringProp(element, 'target');
@@ -454,7 +630,12 @@ export const solidKey = (elements: Elements3D, id: string): string => {
       return;
     }
     seen.add(name);
-    [...(stringProp(element, 'operands') ?? '').split(/\s+/), stringProp(element, 'target') ?? ''].forEach(visit);
+    // A face's edges are what a shell over it is read from, so moving one rebuilds the shell.
+    [
+      ...(stringProp(element, 'operands') ?? '').split(/\s+/),
+      stringProp(element, 'target') ?? '',
+      ...(faceOf(element) ?? []),
+    ].forEach(visit);
   };
   visit(id);
   return JSON.stringify([...seen].sort().map((name) => elements[name]));
@@ -491,11 +672,36 @@ const concat = (meshes: readonly MeshData[]): MeshData => {
   return { positions, indices };
 };
 
+/** The triangles of drawn `faces` as their edges stand, wound both ways: a shell that does not close has no outside. */
+const sheetsMesh = (elements: Elements3D, faces: readonly string[]): MeshData | undefined => {
+  const positions: number[] = [];
+  for (const face of faces) {
+    const ring = faceRing(elements, face);
+    const normal = ring && ringNormal(ring);
+    const corners = ring && normal ? triangulate(ring, normal) : [];
+    for (let offset = 0; ring && offset + 2 < corners.length; offset += 3) {
+      const [a, b, c] = [ring[corners[offset]], ring[corners[offset + 1]], ring[corners[offset + 2]]];
+      for (const { x, y, z } of [a, b, c, a, c, b]) {
+        positions.push(x, y, z);
+      }
+    }
+  }
+  return positions.length > 0
+    ? {
+        positions: new Float32Array(positions),
+        indices: Uint32Array.from({ length: positions.length / 3 }, (_, index) => index),
+      }
+    : undefined;
+};
+
 /** What a solid that cannot be built draws instead: its operands that do exist, each as itself (Review Focus 4). */
 export const fallbackMesh = (elements: Elements3D, id: string, wasm: ManifoldToplevel): MeshData | undefined => {
   const element = elements[id];
   if (!element) {
     return undefined;
+  }
+  if (stringProp(element, 'op') === 'shell') {
+    return sheetsMesh(elements, (stringProp(element, 'operands') ?? '').split(/\s+/).filter(Boolean));
   }
   const names = [...(stringProp(element, 'operands') ?? '').split(/\s+/), stringProp(element, 'target') ?? ''];
   const meshes = names.flatMap((name) => {

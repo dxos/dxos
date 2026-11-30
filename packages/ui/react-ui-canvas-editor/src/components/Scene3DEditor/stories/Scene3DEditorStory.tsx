@@ -9,7 +9,7 @@ import { expect, fireEvent, waitFor, within } from 'storybook/test';
 
 import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
-import { HAND_ICON, type PartSelection, SELECT_ICON } from '@dxos/react-ui-canvas';
+import { HAND_ICON, type PartSelection, SELECT_ICON, keyAction } from '@dxos/react-ui-canvas';
 import { type WorkPlane } from '@dxos/react-ui-canvas/3d';
 import { meshObject, parseOBJ } from '@dxos/react-ui-canvas/io';
 import * as Button from '@dxos/react-ui/Button';
@@ -18,7 +18,9 @@ import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { type LayoutIntent, type Scene, applyIntent, findLayout } from '@dxos/scene';
 
 import { withoutRemoved } from '../../../editor/index.ts';
+import { freeIds } from '../erase.ts';
 import { Scene3DEditor } from '../Scene3DEditor.tsx';
+import { sheetsGroup, sheetsUngroup } from '../sheets.ts';
 import { type Tool3D } from '../tools.ts';
 import bobObj from './ship-bob.obj?raw';
 import challengerObj from './ship-challenger.obj?raw';
@@ -348,6 +350,21 @@ export const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', gr
           event.preventDefault();
           event.shiftKey ? redo() : undo();
         }
+        // As the full editor's Group and Ungroup do, where the selection is sheets that close or the solid they make.
+        const action = keyAction(event);
+        const open = editing ?? scene?.layout;
+        const record = open === undefined ? undefined : findLayout(document, open);
+        const edit =
+          action === 'group'
+            ? sheetsGroup(record, selection)
+            : action === 'ungroup' && selection.length === 1
+              ? sheetsUngroup(record, selection[0])
+              : undefined;
+        if (open !== undefined && edit) {
+          event.preventDefault();
+          onIntent(open, edit.intent);
+          select([...edit.select]);
+        }
       }}
     >
       <Toolbar.Root>
@@ -381,6 +398,23 @@ export const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', gr
           data-testid='action-redo'
           disabled={history.future.length === 0}
           onClick={redo}
+        />
+        <Button.Root
+          variant='ghost'
+          iconOnly
+          icon='ph--unite--regular'
+          label='Join'
+          data-testid='action-join'
+          disabled={selection.length < 2}
+          onClick={() => {
+            // As the editor's Join command does: one union of the selection, selected once it is made.
+            const open = editing ?? scene.layout;
+            const [id] = freeIds(findLayout(document, open)?.elements ?? {}, 'union', 1);
+            if (id !== undefined) {
+              onIntent(open, { kind: 'join', id, operands: selection });
+              select([id]);
+            }
+          }}
         />
         <Button.Root
           variant={debug ? 'primary' : 'ghost'}
