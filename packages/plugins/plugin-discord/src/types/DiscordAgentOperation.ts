@@ -19,7 +19,14 @@ import * as DiscordBot from './DiscordBot.ts';
 // The ids come from the header of the message it is answering.
 //
 
-const agent = Ref.Ref(Agent.Agent).annotate({ description: 'The agent acting.' });
+const agent = Schema.optional(
+  Ref.Ref(Agent.Agent).annotate({ description: 'The agent acting; by default the agent that is running.' }),
+);
+
+// `Agent.Service` names the running agent when `agent` is left out. Declaring it is what makes EDGE run these operations
+// in the caller's conversation, where the service knows the agent. Outside an agent's turn (a trigger, a direct call) no
+// agent is running, so `agent` is required there.
+const services = [Database.Service, DiscordBot.DiscordBotService, Agent.Service];
 
 const Posted = Schema.Struct({
   channel: Schema.String.annotate({ description: 'The Discord channel (or DM) it was posted in.' }),
@@ -35,7 +42,7 @@ export const Reply = Operation.make({
       'Posts a message in a Discord channel or thread: the one a message came from, or any other the agent is in.',
     icon: 'ph--chat-circle-text--regular',
   },
-  services: [Database.Service, DiscordBot.DiscordBotService],
+  services,
   input: Schema.Struct({
     agent,
     channel: Schema.String.annotate({
@@ -63,7 +70,7 @@ export const DirectMessage = Operation.make({
     description: 'Sends a person a Discord direct message.',
     icon: 'ph--paper-plane-tilt--regular',
   },
-  services: [Database.Service, DiscordBot.DiscordBotService],
+  services,
   input: Schema.Struct({
     agent,
     to: Schema.String.annotate({
@@ -88,7 +95,7 @@ export const React = Operation.make({
     description: 'Adds an emoji reaction to a Discord message, e.g. 👍 to acknowledge it without replying.',
     icon: 'ph--smiley--regular',
   },
-  services: [Database.Service, DiscordBot.DiscordBotService],
+  services,
   input: Schema.Struct({
     agent,
     channel: Schema.String.annotate({ description: 'The Discord channel or thread id of the message.' }),
