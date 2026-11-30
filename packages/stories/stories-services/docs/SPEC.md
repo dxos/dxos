@@ -261,8 +261,10 @@ Items 1 to 3 are deferred (dmaretskyi, 2026-11-30): they are not decided, and no
 2. Which provider wins when a host has several providers of one tag.
 3. Whether a method's shape carries an error schema. The spike sends every failure as
    `{ message }`.
-4. How a handler reads the caller's context (identity, plugin key): a yielded service, or an
-   argument.
+4. How a handler reads the caller's context (identity, plugin key). Leaning to a yielded
+   service, `Service.Caller`, fed from RPC headers, so a provider's methods keep the client's
+   signatures. A soft choice (dmaretskyi, 2026-11-30): it is committed when a real handler uses
+   it, not before.
 5. The `space` and `process` lifecycles on EDGE.
 6. The rpc tag change for the 18 client service groups.
 7. Whether a host feature becomes an ambient tag in `requires`, replacing the feature list.
