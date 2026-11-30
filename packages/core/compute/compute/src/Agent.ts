@@ -630,8 +630,8 @@ export interface ServiceApi {
   readonly currentFeed: Effect.Effect<Feed.Feed, NoCurrentSessionError>;
 
   /**
-   * The agent the calling process works for, named by its {@link Process.AgentAnnotation}; none for a
-   * standalone session.
+   * The agent the calling process works for, named by its {@link Process.AgentAnnotation}, else the agent its
+   * session runs as; none for a standalone session.
    */
   readonly currentAgent: Effect.Effect<Option.Option<Agent>>;
 
