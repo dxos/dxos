@@ -11,6 +11,7 @@ import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
 import { HAND_ICON, type PartSelection, SELECT_ICON } from '@dxos/react-ui-canvas';
 import { type WorkPlane } from '@dxos/react-ui-canvas/3d';
+import { meshObject, parseOBJ } from '@dxos/react-ui-canvas/io';
 import * as Button from '@dxos/react-ui/Button';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
@@ -19,6 +20,7 @@ import { type LayoutIntent, type Scene, applyIntent, findLayout } from '@dxos/sc
 import { withoutRemoved } from '../../../editor/index.ts';
 import { Scene3DEditor } from '../Scene3DEditor.tsx';
 import { type Tool3D } from '../tools.ts';
+import spaceshipObj from './spaceship.obj?raw';
 
 const EXEMPLARS_3D = ['cube', 'cluster', 'encapsulated', 'hierarchy', 'solid'] as const;
 
@@ -52,6 +54,44 @@ const OVERLAP: Scene.SceneDocument = {
     },
   ],
   models: [],
+};
+
+/** Kenney's spaceship (CC0), read as a unit-sized `mesh` object. */
+const SPACESHIP = parseOBJ(spaceshipObj);
+
+/** One spaceship over the ground, four units long: what the editor shows first. */
+const SHIP: Scene.SceneDocument = {
+  scenes: [
+    {
+      id: 'ship',
+      dim: '3d',
+      layout: 'ship',
+      camera: { target: { x: 0, y: 0.5, z: 0 }, yaw: 35, pitch: 25, distance: 9, fov: 0.8, projection: 'perspective' },
+    },
+  ],
+  layouts: [
+    {
+      id: 'ship',
+      dim: '3d',
+      model: 'ship',
+      elements: {
+        ship: {
+          id: 'ship',
+          object: 'spaceship',
+          center: { x: 0, y: 1, z: 0 },
+          scale: { x: 4, y: 4, z: 4 },
+        },
+      },
+    },
+  ],
+  models: [
+    {
+      id: 'ship',
+      dim: '3d',
+      // A ship stretched along one axis is no longer the ship, so it is only ever sized evenly.
+      objects: SPACESHIP ? { spaceship: { ...meshObject('spaceship', SPACESHIP), lockAspect: true } } : {},
+    },
+  ],
 };
 
 /** A box two units long, one high and one deep, as a mesh: proportions a locked drag must keep. */
@@ -160,7 +200,7 @@ const LINES: Scene.SceneDocument = {
 };
 
 type StoryProps = {
-  exemplar: (typeof EXEMPLARS_3D)[number] | 'overlap' | 'kit' | 'flush' | 'chamfer' | 'block' | 'lines';
+  exemplar: (typeof EXEMPLARS_3D)[number] | 'ship' | 'overlap' | 'kit' | 'flush' | 'chamfer' | 'block' | 'lines';
   /** Milliseconds before an intent reaches the document, as a host that stores it (ECHO) takes. */
   commitDelay?: number;
   /** The tool picked when the story opens. */
@@ -202,19 +242,21 @@ const defines = (document: Scene.SceneDocument, object: string) =>
 export const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', grid, snap, plane }: StoryProps) => {
   const initial = useMemo(
     () =>
-      exemplar === 'overlap'
-        ? OVERLAP
-        : exemplar === 'kit'
-          ? KIT
-          : exemplar === 'flush'
-            ? FLUSH
-            : exemplar === 'chamfer'
-              ? CHAMFER
-              : exemplar === 'block'
-                ? BLOCK
-                : exemplar === 'lines'
-                  ? LINES
-                  : DSL.readScenes(EXEMPLARS[exemplar]).document,
+      exemplar === 'ship'
+        ? SHIP
+        : exemplar === 'overlap'
+          ? OVERLAP
+          : exemplar === 'kit'
+            ? KIT
+            : exemplar === 'flush'
+              ? FLUSH
+              : exemplar === 'chamfer'
+                ? CHAMFER
+                : exemplar === 'block'
+                  ? BLOCK
+                  : exemplar === 'lines'
+                    ? LINES
+                    : DSL.readScenes(EXEMPLARS[exemplar]).document,
     [exemplar],
   );
   // The document with what undo and redo step back and forward to, as the full editor's history does.

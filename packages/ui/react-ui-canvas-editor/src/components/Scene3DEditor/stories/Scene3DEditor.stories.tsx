@@ -15,4 +15,5 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
+/** One spaceship (Kenney's Space Kit, CC0), with every tool to try on it. */
+export const Default: Story = { args: { exemplar: 'ship', grid: true } };
