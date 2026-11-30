@@ -93,6 +93,13 @@ export const Default: Story = {
 /** The radius test strokes and clicks are made at: past the dead zone, short of the commit radius. */
 const CLICK = 70;
 
+/** Clicks at a point: the press and release select by direction. */
+const click = async (point: { clientX: number; clientY: number }) => {
+  await fireEvent.pointerMove(document.body, { ...point, buttons: 0 });
+  await fireEvent.pointerDown(document.body, { ...point, button: 0, buttons: 1 });
+  await fireEvent.pointerUp(document.body, { ...point, button: 0, buttons: 0 });
+};
+
 /** A point `reach` px from `from` in direction `angle` (0 is up, clockwise). */
 const toward = (from: { x: number; y: number }, angle: number, reach: number) => {
   const { x, y } = pointAt(from, angle, reach);
@@ -100,9 +107,10 @@ const toward = (from: { x: number; y: number }, angle: number, reach: number) =>
 };
 
 /**
- * 1. A click-mode right-click opens the ring; clicking towards Edit opens its submenu; clicking Copy selects it.
- * 2. A held right-click draws a stroke: down-left through Arrange commits its submenu, and releasing up-left picks
- *    Send to back.
+ * 1. A click-mode right-click opens the ring; clicking towards Edit replaces the ring with its submenu around the same
+ *    centre; clicking the centre goes back; Edit again, then Copy, selects it.
+ * 2. A held right-click draws a stroke: down-left through Arrange commits its submenu in place, and releasing
+ *    downwards picks Send to back.
  * 3. The keyboard: ArrowDown points at Delete and Enter selects it.
  * 4. Escape closes the ring.
  */
@@ -122,17 +130,16 @@ export const Test: Story = {
     // 1. Click mode: the right button is already up when the menu opens.
     await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
     await expect(await body.findByRole('menu', { name: 'Menu' })).toBeVisible();
-    const editPoint = toward(centre, 120, CLICK);
-    await fireEvent.pointerMove(document.body, { ...editPoint, buttons: 0 });
-    await fireEvent.pointerDown(document.body, { ...editPoint, button: 0, buttons: 1 });
-    await fireEvent.pointerUp(document.body, { ...editPoint, button: 0, buttons: 0 });
-    await expect(await body.findByRole('menu', { name: 'Edit' })).toBeVisible();
-    // The submenu is centred where Edit was clicked; its parent slot points back at 300°, then Cut 12°, Copy 84°, …
-    const editCentre = { x: editPoint.clientX, y: editPoint.clientY };
-    const copyPoint = toward(editCentre, 84, CLICK);
-    await fireEvent.pointerMove(document.body, { ...copyPoint, buttons: 0 });
-    await fireEvent.pointerDown(document.body, { ...copyPoint, button: 0, buttons: 1 });
-    await fireEvent.pointerUp(document.body, { ...copyPoint, button: 0, buttons: 0 });
+    await click(toward(centre, 120, CLICK));
+    const edit = await body.findByRole('menu', { name: 'Edit' });
+    // The submenu keeps the ring's centre: Cut 0°, Copy 90°, Paste 180°, Duplicate 270°.
+    await expect(edit.style.left).toBe(`${centre.x}px`);
+    await expect(edit.style.top).toBe(`${centre.y}px`);
+    await click(at);
+    await body.findByRole('menu', { name: 'Menu' });
+    await click(toward(centre, 120, CLICK));
+    await body.findByRole('menu', { name: 'Edit' });
+    await click(toward(centre, 90, CLICK));
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
     await expect(canvas.getByTestId('selection')).toHaveTextContent('Edit › Copy');
 
@@ -143,8 +150,8 @@ export const Test: Story = {
     const commit = toward(centre, 240, 110);
     await fireEvent.pointerMove(document.body, { ...commit, buttons: 2 });
     await expect(await body.findByRole('menu', { name: 'Arrange' })).toBeVisible();
-    // Arrange's parent slot points back at 60°: Bring to front sits at 180°, Send to back at 300°.
-    const backPoint = toward({ x: commit.clientX, y: commit.clientY }, 300, CLICK);
+    // Arrange replaces the ring around the same centre: Bring to front at 0°, Send to back at 180°.
+    const backPoint = toward(centre, 180, CLICK);
     await fireEvent.pointerMove(document.body, { ...backPoint, buttons: 2 });
     await fireEvent.pointerUp(document.body, { ...backPoint, button: 2, buttons: 0 });
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());

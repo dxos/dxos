@@ -31,7 +31,6 @@ import {
   type Point,
   type RadialMenuGeometry,
   type RadialTarget,
-  angleOf,
   clampCentre,
   distance,
   hitTest,
@@ -52,12 +51,12 @@ type RadialMenuItemData = {
   label: string;
   icon?: string;
   disabled?: boolean;
-  /** A submenu's entries; it opens in place, centred where it was chosen. */
+  /** A submenu's entries; they replace the ring in place, around the same centre. */
   items?: readonly RadialMenuItemData[];
   testId?: string;
 };
 
-/** One ring: its items around `centre`, with the parent (back) slot first when it is a submenu. */
+/** One ring: its items around `centre`; a submenu keeps its parent's centre, and the centre leads back. */
 type RadialLevel = {
   items: readonly RadialMenuItemData[];
   /** The submenu's own item; undefined at the root. */
@@ -67,22 +66,16 @@ type RadialLevel = {
 };
 
 /** A slot of the current ring, as `Content` renders it. */
-type RadialSlot = { index: number; angle: number; item?: RadialMenuItemData; back: boolean };
+type RadialSlot = { index: number; angle: number; item?: RadialMenuItemData };
 
 const slotsOf = (level: RadialLevel): RadialSlot[] =>
-  level.angles.map((angle, index) =>
-    level.parent
-      ? index === 0
-        ? { index, angle, back: true }
-        : { index, angle, item: level.items[index - 1], back: false }
-      : { index, angle, item: level.items[index], back: false },
-  );
+  level.angles.map((angle, index) => ({ index, angle, item: level.items[index] }));
 
-const makeLevel = (items: readonly RadialMenuItemData[], centre: Point, parent?: RadialMenuItemData, from?: Point) => ({
+const makeLevel = (items: readonly RadialMenuItemData[], centre: Point, parent?: RadialMenuItemData) => ({
   items,
   parent,
   centre,
-  angles: slotAngles(items.length, parent && from ? angleOf(centre, from) : undefined),
+  angles: slotAngles(items.length),
 });
 
 /** Where the gesture is: which slot is pointed at, and whether a held button is drawing a stroke. */
@@ -94,6 +87,11 @@ type Gesture = {
   marking: boolean;
   /** The press opened the menu (a right-click), so its plain release must not select. */
   openingPress: boolean;
+  /**
+   * Where a stroke opened the current submenu: the pointer is already out on the ring there, so it points at nothing
+   * until it moves on, and commits another submenu only a stroke length further.
+   */
+  settle?: Point;
 };
 
 const IDLE: Gesture = { hovered: { kind: 'centre' }, marking: false, openingPress: false };
@@ -113,9 +111,9 @@ type RadialMenuContextValue = {
   setGesture: (update: (gesture: Gesture) => Gesture) => void;
   gestureRef: { current: Gesture };
   levelsRef: { current: RadialLevel[] };
-  activate: (target: RadialTarget, at: Point) => void;
+  activate: (target: RadialTarget) => void;
   back: () => void;
-  push: (item: RadialMenuItemData, at: Point) => void;
+  push: (item: RadialMenuItemData, settle?: Point) => void;
 };
 
 const [RadialMenuProvider, useRadialMenuContext] = Hooks.createContext<RadialMenuContextValue>('RadialMenu.Root');
@@ -137,9 +135,9 @@ type RadialMenuRootProps = PropsWithChildren<{
 }>;
 
 /**
- * A pie menu: items in a ring around the pointer, submenus opening in place, selection by direction. A click or a held
- * stroke released over a slice selects it; a held stroke that travels past the commit radius opens a submenu where it
- * is, so a practised user draws a command without looking.
+ * A pie menu: items in a ring around the pointer, submenus replacing the ring in place, selection by direction. A click
+ * or a held stroke released over a slice selects it; a held stroke that travels past the commit radius opens a submenu,
+ * so a practised user draws a command without looking.
  */
 const RadialMenuRoot = ({
   children,
@@ -206,14 +204,14 @@ const RadialMenuRoot = ({
   const close = useCallback(() => setOpen(false), [setOpen]);
 
   const push = useCallback(
-    (item: RadialMenuItemData, at: Point) => {
+    (item: RadialMenuItemData, settle?: Point) => {
       const current = levelsRef.current;
       const top = current[current.length - 1];
       if (!top || !item.items) {
         return;
       }
-      setLevels([...current, makeLevel(item.items, at, item, top.centre)]);
-      setGesture((gesture) => ({ ...gesture, hovered: { kind: 'centre' } }));
+      setLevels([...current, makeLevel(item.items, top.centre, item)]);
+      setGesture((gesture) => ({ ...gesture, hovered: { kind: 'centre' }, settle }));
     },
     [setLevels, setGesture],
   );
@@ -224,12 +222,12 @@ const RadialMenuRoot = ({
       close();
     } else {
       setLevels(current.slice(0, -1));
-      setGesture((gesture) => ({ ...gesture, hovered: { kind: 'centre' } }));
+      setGesture((gesture) => ({ ...gesture, hovered: { kind: 'centre' }, settle: undefined }));
     }
   }, [close, setLevels, setGesture]);
 
   const activate = useCallback(
-    (target: RadialTarget, at: Point) => {
+    (target: RadialTarget) => {
       const current = levelsRef.current;
       const top = current[current.length - 1];
       if (!top) {
@@ -243,11 +241,9 @@ const RadialMenuRoot = ({
       if (!slot) {
         return;
       }
-      if (slot.back) {
-        back();
-      } else if (slot.item && !slot.item.disabled) {
+      if (slot.item && !slot.item.disabled) {
         if (slot.item.items) {
-          push(slot.item, at);
+          push(slot.item);
         } else {
           const path = current.flatMap((level) => (level.parent ? [level.parent] : []));
           close();
@@ -368,8 +364,12 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
         return;
       }
       const point = { x: event.clientX, y: event.clientY };
-      const target = hitTest(current.centre, point, current.angles, geometry);
-      const { marking } = gestureRef.current;
+      const { marking, settle } = gestureRef.current;
+      const settled = settle === undefined ? Infinity : distance(settle, point);
+      const target: RadialTarget =
+        settled < geometry.dragThreshold
+          ? { kind: 'centre' }
+          : hitTest(current.centre, point, current.angles, geometry);
       // A host that opened the menu itself (a canvas's right-press) leaves that button down without a recorded press.
       const adopted = gestureRef.current.pressOrigin === undefined && event.buttons !== 0;
       const pressOrigin = adopted ? current.centre : gestureRef.current.pressOrigin;
@@ -380,14 +380,14 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
         hovered: target,
         marking: drawing,
         ...(adopted ? { pressOrigin, openingPress: true } : {}),
-        ...(event.buttons === 0 ? { pressOrigin: undefined, openingPress: false } : {}),
+        ...(event.buttons === 0 ? { pressOrigin: undefined, openingPress: false, settle: undefined } : {}),
       }));
-      if (drawing && target.kind === 'slot' && isStrokeCommitted(target.distance, geometry)) {
-        const slot = slotsOf(current)[target.index];
-        if (slot?.back) {
-          back();
-        } else if (slot?.item?.items && !slot.item.disabled) {
-          push(slot.item, point);
+      const committed =
+        target.kind === 'slot' && isStrokeCommitted(target.distance, geometry) && settled >= geometry.strokeLength;
+      if (drawing && committed) {
+        const item = slotsOf(current)[target.index]?.item;
+        if (item?.items && !item.disabled) {
+          push(item, point);
         }
       }
     };
@@ -400,13 +400,22 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
     };
     const handleUp = (event: PointerEvent) => {
       const current = top();
-      const { pressOrigin, marking, openingPress } = gestureRef.current;
-      setGesture((gesture) => ({ ...gesture, pressOrigin: undefined, marking: false, openingPress: false }));
-      if (!current || pressOrigin === undefined || (openingPress && !marking)) {
+      const { pressOrigin, marking, openingPress, settle } = gestureRef.current;
+      const point = { x: event.clientX, y: event.clientY };
+      const target = gestureRef.current.hovered;
+      setGesture((gesture) => ({
+        ...gesture,
+        pressOrigin: undefined,
+        marking: false,
+        openingPress: false,
+        settle: undefined,
+      }));
+      // A release still where a stroke opened the submenu selects nothing: the submenu stays open for a click.
+      const resting = settle !== undefined && distance(settle, point) < geometry.dragThreshold;
+      if (!current || pressOrigin === undefined || (openingPress && !marking) || resting) {
         return;
       }
-      const point = { x: event.clientX, y: event.clientY };
-      activate(hitTest(current.centre, point, current.angles, geometry), point);
+      activate(marking ? target : hitTest(current.centre, point, current.angles, geometry));
     };
     window.addEventListener('pointermove', handleMove, true);
     window.addEventListener('pointerdown', handleDown, true);
@@ -416,7 +425,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       window.removeEventListener('pointerdown', handleDown, true);
       window.removeEventListener('pointerup', handleUp, true);
     };
-  }, [open, geometry, gestureRef, levelsRef, setGesture, activate, back, push]);
+  }, [open, geometry, gestureRef, levelsRef, setGesture, activate, push]);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
@@ -433,9 +442,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       } else if (event.key === 'Tab' && count > 0) {
         hover(current < 0 ? (event.shiftKey ? count - 1 : 0) : (current + (event.shiftKey ? count - 1 : 1)) % count);
       } else if (event.key === 'Enter' || event.key === ' ') {
-        const at =
-          hovered.kind === 'slot' ? pointAt(level.centre, level.angles[hovered.index], geometry.radius) : level.centre;
-        activate(hovered, at);
+        activate(hovered);
       } else if (event.key === 'Escape' || event.key === 'Backspace') {
         back();
       } else {
@@ -444,7 +451,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       event.preventDefault();
       event.stopPropagation();
     },
-    [level, hovered, geometry, setGesture, activate, back],
+    [level, hovered, setGesture, activate, back],
   );
 
   if (!open || !level || typeof document === 'undefined') {
@@ -526,7 +533,10 @@ const RadialMenuWedges = ({
 
 type RadialMenuCenterProps = ThemedClassName<{}>;
 
-/** The centre disc: the pointed-at item's name, or where the centre leads (back, or close at the root). */
+/**
+ * The centre disc: the pointed-at item's name, or where the centre leads; in a submenu it carries a back arrow, as the
+ * centre is the only way back to the parent ring.
+ */
 const RadialMenuCenter = ({ classNames }: RadialMenuCenterProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const { level, hovered, geometry, depth } = useRadialMenuContext('RadialMenu.Center');
@@ -534,13 +544,7 @@ const RadialMenuCenter = ({ classNames }: RadialMenuCenterProps) => {
     return null;
   }
   const slot = hovered.kind === 'slot' ? slotsOf(level)[hovered.index] : undefined;
-  const label = slot
-    ? slot.back
-      ? t('radial-menu.back')
-      : slot.item?.label
-    : depth > 1
-      ? t('radial-menu.back')
-      : t('radial-menu.close');
+  const label = slot ? slot.item?.label : depth > 1 ? t('radial-menu.back') : t('radial-menu.close');
   const size = geometry.deadZone * 2;
   return (
     <div
@@ -554,7 +558,10 @@ const RadialMenuCenter = ({ classNames }: RadialMenuCenterProps) => {
       )}
       style={{ width: size, height: size, left: -size / 2, top: -size / 2, minWidth: 0 }}
     >
-      <span className='line-clamp-2'>{label}</span>
+      <span className='flex flex-col items-center'>
+        {!slot && depth > 1 && <Icon.Icon icon='ph--arrow-u-up-left--regular' size='sm' />}
+        <span className='line-clamp-2'>{label}</span>
+      </span>
     </div>
   );
 };
@@ -567,16 +574,15 @@ RadialMenuCenter.displayName = 'RadialMenu.Center';
 
 type RadialMenuItemProps = ThemedClassName<{ slot: RadialSlot }>;
 
-/** One slice's button, on the ring in its slot's direction; the parent slot of a submenu is the way back. */
+/** One slice's button, on the ring in its slot's direction. */
 const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
-  const { t } = Hooks.useTranslation(translationKey);
-  const { level, hovered, geometry, menuId } = useRadialMenuContext('RadialMenu.Item');
+  const { hovered, geometry, menuId } = useRadialMenuContext('RadialMenu.Item');
   const at = pointAt({ x: 0, y: 0 }, slot.angle, geometry.radius);
   // A submenu's marker sits on the item's outer edge, the way the stroke continues.
   const dot = pointAt({ x: 0, y: 0 }, slot.angle, 24);
   const highlighted = hovered.kind === 'slot' && hovered.index === slot.index;
-  const label = slot.back ? t('radial-menu.back') : (slot.item?.label ?? '');
-  const icon = slot.back ? (level?.parent?.icon ?? 'ph--arrow-u-up-left--regular') : slot.item?.icon;
+  const label = slot.item?.label ?? '';
+  const icon = slot.item?.icon;
   return (
     <div
       id={`${menuId}-${slot.index}`}
@@ -586,19 +592,18 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
       aria-haspopup={slot.item?.items ? 'menu' : undefined}
       data-scope='radial-menu'
       data-part='item'
-      data-back={slot.back ? '' : undefined}
       data-highlighted={highlighted ? '' : undefined}
       data-disabled={slot.item?.disabled ? '' : undefined}
       data-testid={slot.item?.testId}
       className={mx(
         'absolute grid place-items-center rounded-full dx-popup bg-popover-surface',
         'data-[highlighted]:bg-[var(--color-accent-bg)] data-[highlighted]:text-[var(--color-accent-fg)] data-[disabled]:opacity-50',
-        slot.back ? 'size-7' : icon ? 'size-10' : 'h-8 px-3 text-sm whitespace-nowrap',
+        icon ? 'size-10' : 'h-8 px-3 text-sm whitespace-nowrap',
         classNames,
       )}
       style={{ left: at.x, top: at.y, transform: 'translate(-50%, -50%)', minWidth: 0 }}
     >
-      {icon ? <Icon.Icon icon={icon} size={slot.back ? 'sm' : 'lg'} /> : label}
+      {icon ? <Icon.Icon icon={icon} size='lg' /> : label}
       {slot.item?.items && (
         <span
           aria-hidden

@@ -9,7 +9,7 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
 ## Goals
 
 - Click and drag-release both select; a centre item goes back (or closes at the root).
-- Submenus open at the pointer, with the parent placed in the direction the stroke came from.
+- Submenus replace the ring in place, around the same centre; the centre is the way back (user).
 - Keyboard: arrows pick by direction, Tab cycles, Enter/Space activate, Escape/Backspace go back.
 - Same surface as the list menu (`dx-popup`, `popover-surface`); the pointed-at slice takes the accent (`accent-bg`).
 
@@ -36,8 +36,11 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
   `contextMenu: 'list' | 'radial'` arg (user). `SceneEditor.tsx` is untouched (another session owns it).
 - **Gestures:** fixed stroke (user). Leaves select on release, not on crossing, so a stroke can still be corrected
   (builder's call).
-- **Geometry (builder's call):** angles in degrees, 0 = up, clockwise. Root: `i * 360 / n`. Submenu: `n + 1` slots with
-  the parent (back) slot pointing at the previous centre; children follow clockwise. A point picks the nearest slot
-  angle (wedge edges at midpoints); inside the dead zone it picks the centre.
+- **Geometry (builder's call):** angles in degrees, 0 = up, clockwise; every ring, root or submenu, has `n` slots at
+  `i * 360 / n` around the same centre. A point picks the nearest slot angle (wedge edges at midpoints); inside the dead
+  zone it picks the centre (back, or close at the root).
+- **Anchored submenus (user):** a submenu does not move the ring. After a stroke opens one, the pointer is already out
+  on the ring, so it points at nothing until it moves 15 px, a release there leaves the submenu open, and another
+  submenu commits only a stroke length (60 px) further on.
 - **Parts:** `Root` (state + items), `Trigger` (opens on `contextmenu` at the pointer), `Content` (portalled, fixed
   overlay that captures the pointer while open), `Item` (one slice), `Center` (hovered label / back).
