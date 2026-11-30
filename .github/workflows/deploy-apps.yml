@@ -465,6 +465,7 @@ jobs:
 
       # After the Composer deploy, so the prefix runs ahead of the live app only for the length of this step.
       - name: Publish script runtime
+        id: publish-script-runtime
         if: steps.download-script-runtime.outcome == 'success'
         continue-on-error: true
         working-directory: packages/plugins/plugin-script
@@ -472,6 +473,13 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: node scripts/upload-runtime.mjs --env "$DEPLOY_ENV"
+
+      # The steps above cannot fail the deploy, so their failure needs a run-level signal of its own.
+      - name: Warn on a stale script runtime
+        if: >-
+          needs.build-bundle.result == 'success' &&
+          (steps.download-script-runtime.outcome == 'failure' || steps.publish-script-runtime.outcome == 'failure')
+        run: echo "::warning::The $DEPLOY_ENV script runtime was not published, so scripts deployed from this Composer bundle against the previous one."
 
       # Every environment but `preview`: a dispatched deploy is sporadic, so its success is news to whoever
       # pressed the button. Preview lands at the same time every day and can be assumed to have worked —

@@ -17,7 +17,7 @@ export const SCRIPT_RUNTIME_ENVIRONMENTS = ['dev', 'preview', 'staging', 'produc
 
 /**
  * The runtime prefix URL for a Composer environment, given the raw `DX_ENVIRONMENT` config value; a local or unnamed
- * build uses `dev`.
+ * build uses `dev`, and so does `testflight`, whose app is built by the dev deploy that publishes `dev`.
  */
 export const getScriptRuntimeUrl = (environment: unknown): string => {
   const prefix = SCRIPT_RUNTIME_ENVIRONMENTS.find((candidate) => candidate === environment) ?? 'dev';
