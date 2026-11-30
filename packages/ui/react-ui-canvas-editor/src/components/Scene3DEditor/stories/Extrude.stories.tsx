@@ -562,3 +562,36 @@ export const InferenceTest: Story = {
     await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBe(4));
   },
 };
+
+/**
+ * A built solid's move gizmo, driven: a solid's triangles are placed in the world and its mesh at the origin, so the
+ * gizmo is put at the solid's middle.
+ *
+ * Test:
+ * 1. Pulling the unit cube's top up to the tall cube's top corner makes a solid 3 high.
+ * 2. With Move, the gizmo on that solid stands at its middle, half way up, not at the world's origin under it.
+ */
+export const SolidGizmoTest: Story = {
+  args: { exemplar: 'tower', initialTool: 'extrude', grid: true, snap: true },
+  play: async ({ canvasElement }) => {
+    const probe = await harness(canvasElement, 'item-t');
+    const { editor, view, scene, bounds, toScreen, at } = probe;
+    const corner = toScreen(new Vector3(2.5, 3, 0.5));
+    const press = toScreen(new Vector3(-0.3, 1, 0.3));
+
+    // 1.
+    await fireEvent.pointerMove(view, { ...at(press), buttons: 0 });
+    await fireEvent.pointerDown(view, { ...at(press), buttons: 1 });
+    await fireEvent.pointerMove(editor, { ...at(corner), buttons: 1 });
+    await waitFor(() => expect(bounds('item-extrude-1')?.[4]).toBe(3), { timeout: 5_000 });
+    await fireEvent.pointerUp(editor, { ...at(corner), buttons: 0 });
+    await waitFor(() => expect(editor.dataset.selection).toBe('extrude-1'));
+
+    // 2.
+    await userEvent.click(probe.canvas.getByTestId('tool-move'));
+    const gizmoAt = () => scene()?.getTransformNodeByName('gizmo-anchor')?.position;
+    await waitFor(() => expect(gizmoAt()?.y).toBeCloseTo(1.5));
+    await expect(gizmoAt()?.x).toBeCloseTo(0);
+    await expect(gizmoAt()?.z).toBeCloseTo(0);
+  },
+};
