@@ -174,6 +174,11 @@ export type Dimension2DOptions = {
    * codec (`CanvasEditor`).
    */
   standalone?: boolean;
+  /**
+   * A standalone engine still hands its right-click to the editor (`SceneEditor`'s menu atom), so a host part such as
+   * `SceneRadialMenu` shows the menu instead of the engine's list.
+   */
+  hostMenu?: boolean;
   /** The plugin element kinds among `nodes`, whose elements keep their own fields at their top (decision 13). */
   kinds?: Kinds;
   /** The layout's mode, which the editor applies to every write; a refused or rewritten drag is redrawn as stored. */
@@ -590,7 +595,7 @@ export const createDimension2D =
           initialCamera={initialCamera}
           onCameraChange={report}
           hostKeys={options.standalone ? undefined : HOST_KEYS}
-          onContextMenu={picture || options.standalone ? undefined : onContextMenu}
+          onContextMenu={picture || (options.standalone && !options.hostMenu) ? undefined : onContextMenu}
           shell={Frame}
           generators={options.generators}
           compileGenerator={options.compileGenerator}

@@ -1,0 +1,100 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { useAtomValue } from '@effect/atom-react/Hooks';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+import { type SceneMenuCommand, type SceneMenuItem } from '@dxos/react-ui-canvas';
+import { RadialMenu } from '@dxos/react-ui-menu';
+
+import { useSceneCommands } from './aspects/index.ts';
+import { type CommandTable } from './commands.ts';
+
+/** A ring entry: a command, or a submenu of commands. */
+type RadialEntry = SceneMenuCommand | { id: string; label: string; icon: string; items: readonly SceneMenuCommand[] };
+
+/**
+ * The ring's layout, clockwise from the top. A marking menu is learnt by direction, so each command keeps its slot
+ * whatever else is enabled: Undo up, Delete down, Paste right.
+ */
+const RADIAL_LAYOUT: readonly RadialEntry[] = [
+  'undo',
+  'redo',
+  'paste',
+  'copy',
+  'delete',
+  { id: 'arrange', label: 'Arrange', icon: 'ph--stack--regular', items: ['bring-to-front', 'send-to-back'] },
+  { id: 'group-menu', label: 'Group', icon: 'ph--selection-plus--regular', items: ['group', 'ungroup', 'make-object'] },
+  { id: 'edit', label: 'Edit', icon: 'ph--pencil-simple--regular', items: ['cut', 'duplicate'] },
+];
+
+/** The menu's items for where it opened: the layout's entries the table offers there, with the table's states. */
+export const radialMenuItems = (table: CommandTable, offered: readonly SceneMenuItem[]): RadialMenu.ItemData[] => {
+  const byId = new Map(offered.map((item) => [item.id, item]));
+  const toItem = (id: SceneMenuCommand): RadialMenu.ItemData | undefined => {
+    const item = byId.get(id);
+    return (
+      item && { id, label: item.label, icon: table.get(id)?.icon, disabled: item.disabled, testId: `radial-${id}` }
+    );
+  };
+  return RADIAL_LAYOUT.flatMap((entry) => {
+    if (typeof entry === 'string') {
+      const item = toItem(entry);
+      return item ? [item] : [];
+    }
+    const items = entry.items.flatMap((id) => toItem(id) ?? []);
+    return items.length > 0
+      ? [{ id: entry.id, label: entry.label, icon: entry.icon, items, disabled: items.every((item) => item.disabled) }]
+      : [];
+  });
+};
+
+/**
+ * The right-click menu as a pie (`RadialMenu`), an alternative to `SceneEditor.ContextMenu` a host composes in its place:
+ * the same command table, laid out by direction so a stroke picks a command without reading the menu.
+ */
+export const SceneRadialMenu = () => {
+  const { atoms, commands } = useSceneCommands('SceneRadialMenu');
+  const menu = useAtomValue(atoms.menu);
+  const table = useAtomValue(atoms.table);
+  const items = useMemo(() => (menu ? radialMenuItems(table, table.menuItems(menu.kind)) : []), [menu, table]);
+
+  // The ring opens where the right-click was; the editor's anchor is view-relative, so it is only the fallback.
+  const pointerRef = useRef<RadialMenu.Point>(undefined);
+  useEffect(() => {
+    const handleContextMenu = (event: MouseEvent) => {
+      pointerRef.current = { x: event.clientX, y: event.clientY };
+    };
+    window.addEventListener('contextmenu', handleContextMenu, true);
+    return () => window.removeEventListener('contextmenu', handleContextMenu, true);
+  }, []);
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const [position, setPosition] = useState<RadialMenu.Point>();
+  useLayoutEffect(() => {
+    const rect = menu ? anchorRef.current?.getBoundingClientRect() : undefined;
+    setPosition(menu ? (pointerRef.current ?? (rect && { x: rect.left, y: rect.top })) : undefined);
+    pointerRef.current = undefined;
+  }, [menu]);
+
+  return (
+    <>
+      <span
+        ref={anchorRef}
+        className='absolute size-0 pointer-events-none'
+        style={{ left: menu?.at.x ?? 0, top: menu?.at.y ?? 0 }}
+      />
+      <RadialMenu.Root
+        items={items}
+        open={position !== undefined}
+        position={position}
+        onOpenChange={(open) => !open && commands.setMenu(undefined)}
+        onSelect={(item) => table.get(item.id)?.run()}
+      >
+        <RadialMenu.Content />
+      </RadialMenu.Root>
+    </>
+  );
+};
+
+SceneRadialMenu.displayName = 'SceneRadialMenu';

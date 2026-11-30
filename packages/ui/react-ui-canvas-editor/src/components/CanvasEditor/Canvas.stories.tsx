@@ -69,6 +69,7 @@ type StoryArgs = {
   readonly?: boolean;
   fixture?: Fixture;
   inspectors?: InspectorMode;
+  contextMenu?: 'list' | 'radial';
 };
 
 type EditorProps = {
@@ -77,6 +78,7 @@ type EditorProps = {
   readonly?: boolean;
   lattice?: boolean;
   inspectors?: InspectorMode;
+  contextMenu?: 'list' | 'radial';
 };
 
 const Editor = ({
@@ -85,6 +87,7 @@ const Editor = ({
   readonly: initialReadonly = false,
   lattice,
   inspectors: initialInspectors = 'floating',
+  contextMenu,
 }: EditorProps) => {
   // The args are where the view starts; the palette's toggle and the inspectors' menus change it from there.
   const [readonly, setReadonly] = useState(initialReadonly);
@@ -105,6 +108,7 @@ const Editor = ({
       onThemeChange={setTheme}
       backgroundGrid={backgroundGrid}
       onBackgroundGridChange={setBackgroundGrid}
+      contextMenu={contextMenu}
     >
       <CanvasEditor.Viewport liveDepth={liveDepth} />
       <CanvasEditor.Navigation />
@@ -116,11 +120,12 @@ const Editor = ({
       <CanvasEditor.Views />
       <CanvasEditor.Layers />
       <CanvasEditor.Objects />
+      {contextMenu === 'radial' && <CanvasEditor.RadialMenu />}
     </CanvasEditor.Root>
   );
 };
 
-const DefaultStory = ({ depth, liveDepth, readonly, fixture = 'elements', inspectors }: StoryArgs) => {
+const DefaultStory = ({ depth, liveDepth, readonly, fixture = 'elements', inspectors, contextMenu }: StoryArgs) => {
   const { initial, root } = useMemo(() => {
     const tree = FIXTURES[fixture](depth);
     return { initial: fromRenderLists2D(tree.views, { root: tree.root }), root: tree.root };
@@ -135,6 +140,7 @@ const DefaultStory = ({ depth, liveDepth, readonly, fixture = 'elements', inspec
       readonly={readonly}
       lattice={fixture === 'lattice'}
       inspectors={inspectors}
+      contextMenu={contextMenu}
     />
   );
 };
@@ -146,6 +152,11 @@ const meta: Meta<StoryArgs> = {
   // The properties panel is a react-ui-form form; its strings (e.g. "Mixed") and its controls' come from their bundles.
   parameters: { translations: [...uiTranslations, ...formTranslations] },
   argTypes: {
+    contextMenu: {
+      control: { type: 'inline-radio' },
+      options: ['list', 'radial'],
+      description: 'The right-click menu: the list, or the radial (pie) menu',
+    },
     inspectors: {
       control: { type: 'inline-radio' },
       options: ['docked', 'floating'],
