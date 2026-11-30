@@ -9,6 +9,7 @@ import {
   angleBetween,
   angleOf,
   arcAngles,
+  arcPath,
   arcStep,
   clampCentre,
   hitTest,
@@ -63,8 +64,8 @@ describe('RadialMenu geometry', () => {
     expect(arcStep(144, 55)).toBeCloseTo(21.9, 1);
     // Twice as far out, half the angle: the same 55px between neighbours.
     expect(arcStep(288, 55)).toBeCloseTo(arcStep(144, 55) / 2);
-    expect(ringRadius(0)).toBe(84);
-    expect(ringRadius(2)).toBe(204);
+    expect(ringRadius(0)).toBe(80);
+    expect(ringRadius(2)).toBe(200);
   });
 
   test('nearestSlot: each slot owns the wedge to the midpoints', ({ expect }) => {
@@ -161,6 +162,12 @@ describe('RadialMenu geometry', () => {
     expect(stepSlot(0, 3, -1, undefined, false)).toBeUndefined();
     expect(stepSlot(-1, 3, -1, undefined, false)).toBe(2);
     expect(stepSlot(0, 3, 1, (index) => index !== 1, false)).toBe(2);
+  });
+
+  test('arcPath runs clockwise between the two angles', ({ expect }) => {
+    expect(arcPath(0, 90, 10)).toMatch(/^M 0\.00 -10\.00 A 10 10 0 0 1 10\.00 -?0\.00$/);
+    expect(arcPath(350, 10, 10)).toMatch(/ 0 0 1 /);
+    expect(arcPath(0, 270, 10)).toMatch(/ 0 1 1 /);
   });
 
   test('clampCentre keeps the ring inside the viewport', ({ expect }) => {

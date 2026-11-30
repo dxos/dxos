@@ -226,10 +226,10 @@ export const Test: Story = {
   },
 };
 
-/** Arc layout positions: Group sits at 300°; its arc (Group, Ungroup, Make object, Align) is centred there at 144px. */
+/** Arc layout positions: Group sits at 300°; its arc (Group, Ungroup, Make object, Align) is centred there at 140px, Align's (Left, Centre, Right) beyond it at 200px. */
 const GROUP = 300;
-const ALIGN = { angle: 332.8, reach: 150 };
-const RIGHT = { angle: 348.3, reach: 210 };
+const ALIGN = { angle: 333.75, reach: 145 };
+const RIGHT = { angle: 349.5, reach: 205 };
 
 /** The label of the highlighted item, and the ring it sits on. */
 const lit = () => {

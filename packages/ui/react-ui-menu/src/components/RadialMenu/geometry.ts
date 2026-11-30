@@ -13,7 +13,10 @@ export type RadialMenuGeometry = {
   strokeLength: number;
   /** A held pointer that moves less than this is still a click, not a stroke. */
   dragThreshold: number;
-  /** Where the inner ring's items sit, from the centre. */
+  /**
+   * Where the inner ring's items sit, from the centre: far enough that the gap between the centre disc and the items
+   * equals the gap between rings (`ringGap` less an item's size), so the rings read as evenly spaced.
+   */
   radius: number;
   /** How much further out each arc of a submenu sits than the ring it opened from. */
   ringGap: number;
@@ -27,7 +30,8 @@ export const DEFAULT_GEOMETRY: RadialMenuGeometry = {
   deadZone: 40,
   strokeLength: 60,
   dragThreshold: 15,
-  radius: 84,
+  // Gap 20 px: 40 (disc) + 20 + 20 (half a 40 px item).
+  radius: 80,
   ringGap: 60,
   arcSpacing: 55,
   band: 30,
@@ -38,7 +42,8 @@ export const COMPACT_GEOMETRY: RadialMenuGeometry = {
   deadZone: 28,
   strokeLength: 48,
   dragThreshold: 12,
-  radius: 60,
+  // Gap 12 px: 28 (disc) + 12 + 16 (half a 32 px item).
+  radius: 56,
   ringGap: 44,
   arcSpacing: 38,
   band: 20,
@@ -204,6 +209,18 @@ export const wedgePath = (angle: number, halfWidth: number, inner: number, outer
     `L ${format(innerEnd.x)} ${format(innerEnd.y)}`,
     `A ${inner} ${inner} 0 ${large} 0 ${format(innerStart.x)} ${format(innerStart.y)}`,
     'Z',
+  ].join(' ');
+};
+
+/** An SVG path along the circle of `radius` from angle `start` clockwise to `end`; a zero sweep is a single point. */
+export const arcPath = (start: number, end: number, radius: number): string => {
+  const origin = { x: 0, y: 0 };
+  const sweep = normalizeAngle(end - start);
+  const [from, to] = [pointAt(origin, start, radius), pointAt(origin, end, radius)];
+  const format = (value: number) => value.toFixed(2);
+  return [
+    `M ${format(from.x)} ${format(from.y)}`,
+    `A ${radius} ${radius} 0 ${sweep > 180 ? 1 : 0} 1 ${format(to.x)} ${format(to.y)}`,
   ].join(' ');
 };
 

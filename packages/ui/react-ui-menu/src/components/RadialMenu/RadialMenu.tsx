@@ -34,6 +34,7 @@ import {
   type Ring,
   STEP_KEYS,
   arcAngles,
+  arcPath,
   arcStep,
   clampCentre,
   distance,
@@ -660,9 +661,6 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
 
 RadialMenuContent.displayName = 'RadialMenu.Content';
 
-/** The degrees an arc's backdrop spans either side of its centre: its items plus half a step beyond each end. */
-const arcHalfWidth = (ring: RadialRing) => ((ring.step ?? 0) * ring.angles.length) / 2;
-
 /** The rings' backdrops, with the pointed-at slot's wedge lit, so the whole wedge reads as the target. */
 const RadialMenuWedges = ({
   rings,
@@ -677,11 +675,11 @@ const RadialMenuWedges = ({
   const outer = geometry.radius + band;
   const inner = geometry.deadZone;
   const hoveredRing = hovered ? rings[hovered.ring] : undefined;
-  const lit =
-    hovered && hoveredRing
-      ? hovered.ring === 0
-        ? wedgePath(hovered.angle, 180 / Math.max(1, hoveredRing.angles.length), inner, outer)
-        : wedgePath(hovered.angle, (hoveredRing.step ?? 0) / 2, hoveredRing.radius - band, hoveredRing.radius + band)
+  // On an arc the lit slot is a disc the band's depth across, matching the arc's rounded ends.
+  const litAt = hovered && hovered.ring > 0 ? pointAt({ x: 0, y: 0 }, hovered.angle, hovered.radius) : undefined;
+  const litWedge =
+    hovered && hoveredRing && hovered.ring === 0
+      ? wedgePath(hovered.angle, 180 / Math.max(1, hoveredRing.angles.length), inner, outer)
       : undefined;
   return (
     <svg
@@ -695,15 +693,28 @@ const RadialMenuWedges = ({
         strokeWidth={outer - inner}
         className='stroke-[var(--color-popover-surface)] opacity-80'
       />
+      {/* Each arc is a stroke with round caps, so its ends follow the contours of its end items. */}
       {rings.slice(1).map((ring, index) => (
         <path
           key={index}
-          d={wedgePath(ring.angle ?? 0, arcHalfWidth(ring), ring.radius - band, ring.radius + band)}
-          className='fill-[var(--color-popover-surface)] opacity-80'
+          d={arcPath(ring.angles[0] ?? 0, ring.angles[ring.angles.length - 1] ?? 0, ring.radius)}
+          fill='none'
+          strokeWidth={band * 2}
+          strokeLinecap='round'
+          className='stroke-[var(--color-popover-surface)] opacity-80'
           data-part='arc'
         />
       ))}
-      {lit && <path d={lit} className='fill-[var(--color-accent-bg)] opacity-25' data-part='wedge' />}
+      {litWedge && <path d={litWedge} className='fill-[var(--color-accent-bg)] opacity-25' data-part='wedge' />}
+      {litAt && (
+        <circle
+          cx={litAt.x}
+          cy={litAt.y}
+          r={band}
+          className='fill-[var(--color-accent-bg)] opacity-25'
+          data-part='wedge'
+        />
+      )}
     </svg>
   );
 };
