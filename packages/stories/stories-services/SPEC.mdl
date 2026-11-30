@@ -429,13 +429,13 @@ feat F-8: Between plugins on EDGE
 
   req F-8.1:
     when: a plugin on EDGE provides a contract with the `call` lifecycle
-    then: its host derives one operation from the contract, keyed `<contract key>.call`, and lists it in the
-          bundle's catalog, so EDGE's registry and router find the bundle as they find one for any operation
+    then: the bundle's catalog lists the contract among its services, apart from its operations, and EDGE's
+          registry indexes the bundle by the contract's key
 
   req F-8.2:
     when: a handler in another plugin on EDGE yields that contract
-    then: each call of a member invokes that operation through EDGE's router, and the provider's host builds
-          the provider, runs the member and disposes the provider [F-1.4]
+    then: each call of a member goes through EDGE's service router to the service verb of the bundle that
+          provides the contract, whose host builds the provider, runs the member and disposes the provider [F-1.4]
 
   req F-8.3:
     when: a handler yields a contract its own plugin provides
@@ -448,7 +448,12 @@ feat F-8: Between plugins on EDGE
 
   req F-8.5:
     when: a plugin on EDGE provides a contract with another lifecycle, or provides a plain tag
-    then: no operation is derived for it, and no other plugin reaches it
+    then: the catalog does not list it, and no other plugin reaches it
+
+  req F-8.6:
+    when: a contract is called on EDGE
+    then: it is reached only by the service verb; it has no operation key, and invoking an operation by the
+          contract's key finds nothing
 ```
 
 `Service` is a module of `@dxos/compute`, so a plugin's bundle and EDGE use the same definitions as
@@ -979,4 +984,23 @@ decision D-45: Only a provider with the `call` lifecycle is served to other plug
   for: user:dmaretskyi
   affects: [F-8.5]
   why: EDGE has no application lifecycle, and what the space and process lifecycles mean there is not decided ([Q-5]).
+```
+
+```mdl
+decision D-46: On EDGE a service is not an operation. A contract's calls cross between plugins through verbs of their own, and operations stay separate.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  supersedes: D-43
+  affects: [F-8.1, F-8.2, F-8.6]
+```
+
+```mdl
+decision D-47: The service verbs are `callService` on a bundle's entrypoint, `contracts` in an invocation's scope, and `resolveService` on EDGE's registry, which indexes each bundle by the contracts its catalog lists. Fills in [D-46].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.1, F-8.2, F-8.3, F-8.6]
+  why: Each mirrors the operation path at the same boundary (`invoke`, `operations`, `resolveOperation`), so a call is routed, traced and scoped as an invocation is, with no key shared between the two.
+  rejected:
+    - One generic verb for operations and services with a kind field: it keeps them in one key space, which [D-46] rules out.
 ```

@@ -14,15 +14,15 @@ import * as Stream from 'effect/Stream';
 import * as Operation from '@dxos/compute/Operation';
 import * as Service from '@dxos/compute/Service';
 import { DXN } from '@dxos/keys';
+import { type PluginProtocol } from '@dxos/protocols';
 
 import * as RequestContext from './RequestContext.ts';
 
 //
-// How a contract's calls cross between plugins on EDGE. Each plugin runs alone in its isolate, and the
-// only path from one to another is an operation that EDGE's router sends to the bundle that implements
-// its key. So a host derives one operation from each contract its plugin provides, the carrier, and a
-// consumer's client calls that operation. The router, the registry's index and the invocation scope
-// are the ones every operation uses.
+// How a contract's calls cross between plugins on EDGE. Each plugin runs alone in its isolate. A call
+// leaves the consumer's isolate through the scope's `contracts`, EDGE's service router finds the bundle
+// whose catalog lists the contract, and the call enters that bundle through the `callService` verb of
+// its entrypoint. Services and operations share no key space, index or verb.
 //
 
 type Handler = Operation.WithHandler<Operation.Definition.Any>;
@@ -33,19 +33,17 @@ const Call = Schema.Struct({ member: Schema.String, payload: Schema.String });
 /** A call's result as the JSON text of the member's schema; a stream's items are one array. */
 const Reply = Schema.Struct({ value: Schema.String });
 
-/** The key of the operation that carries `contract`'s calls. */
-export const key = (contract: Service.AnyContract): string => `${contract.key}.call`;
-
-/** The carrier as a consumer names it: by key alone, since the consumer does not hold the provider. */
-export const definition = (contract: Service.AnyContract, services: readonly Service.AnyTag[] = []) =>
+/**
+ * What the host runs for one call. The host builds an invocation's context (database, trace, cancellation) around
+ * an operation handler, so a call takes that form inside the bundle; nothing lists it or invokes it by key.
+ */
+const definition = (contract: Service.AnyContract, services: readonly Service.AnyTag[]) =>
   Operation.make({
     meta: {
-      // Derived from the contract's key, which is the literal to search for.
+      // The contract's key, which is the literal to search for.
       // oxlint-disable-next-line @dxos/rules/operation-key-shape
-      key: DXN.make(key(contract)),
+      key: DXN.make(contract.key),
       name: `Call ${contract.key}`,
-      description: `Carries the calls of the service ${contract.key} between plugins.`,
-      // A person or an agent calls the service's consumer, never the carrier.
       skipRegistry: true,
     },
     services,
@@ -127,9 +125,9 @@ const serve = (
 };
 
 /**
- * The carrier of a provider's contract, with its handler: each call builds the provider, runs the
- * member and disposes the provider, which is the `call` lifecycle. The provider's requirements are
- * the operation's services, so the invocation supplies them as it does for any handler.
+ * Serves a provider's contract: each call builds the provider, runs the member and disposes the
+ * provider, which is the `call` lifecycle. The provider's requirements are the handler's services, so
+ * the invocation supplies them as it does for an operation's handler.
  */
 export const handler = (provider: Service.AnyProvider, contract: Service.AnyContract): Handler =>
   definition(contract, provider.requires).pipe(
@@ -147,7 +145,7 @@ export const handler = (provider: Service.AnyProvider, contract: Service.AnyCont
     ),
   );
 
-/** Why a provider gets no carrier on EDGE, or nothing where it gets one. */
+/** Why a provider is not served on EDGE, or nothing where it is. */
 export const unserved = (provider: Service.AnyProvider): string | undefined => {
   if (!Service.isContract(provider.tag)) {
     return 'a plain tag stays in its own plugin';
@@ -156,26 +154,79 @@ export const unserved = (provider: Service.AnyProvider): string | undefined => {
   return provider.lifecycle === 'call' ? undefined : `EDGE has no ${provider.lifecycle} lifecycle`;
 };
 
+/** Where a contract's calls go from one invocation. */
+export type Options = {
+  /** The handlers of the contracts this bundle provides, by contract key. */
+  readonly local: ReadonlyMap<string, Handler>;
+  /** EDGE's service router; without it only this bundle's own contracts are reached. */
+  readonly host?: PluginProtocol.ContractHost;
+  readonly spaceId?: string;
+  readonly conversation?: string;
+  /** The calling invocation, which a call through the router names as its parent. */
+  readonly pid?: string;
+  readonly idSeed?: PluginProtocol.IdSeed;
+};
+
+/** Sends one call of `contract`: a member and its payload out, the result's JSON text back. */
+type Send = (member: string, payload: string) => Effect.Effect<string, Service.CallError>;
+
 /**
- * The client of a contract in a bundle: each member invokes the contract's carrier, which runs in
- * process when this bundle provides the contract and through EDGE's router when another does.
+ * A contract this bundle provides is called in process, in the caller's context; any other goes
+ * through EDGE's service router to the bundle that provides it.
  */
-const client = (contract: Service.AnyContract, operations: Operation.OperationService): Record<string, unknown> => {
-  const carrier = definition(contract);
+const send = (contract: Service.AnyContract, context: Context.Context<unknown>, options: Options): Send => {
+  const failure = (member: string, cause: unknown, reason?: string) =>
+    new Service.CallError({
+      cause,
+      context: { key: contract.key, member, ...(reason === undefined ? {} : { reason }) },
+    });
+  const local = options.local.get(contract.key);
+  if (local !== undefined) {
+    return (member, payload) =>
+      // The provider's own contracts are reached the same way.
+      withContracts(local, options)
+        .handler({ member, payload })
+        .pipe(
+          Effect.provide(context),
+          Effect.flatMap((reply: unknown) =>
+            isRecord(reply) && typeof reply.value === 'string'
+              ? Effect.succeed(reply.value)
+              : Effect.fail(failure(member, undefined, 'the provider returned no result')),
+          ),
+          Effect.catchCause((cause) => Effect.fail(failure(member, cause))),
+        );
+  }
+  const host = options.host;
+  if (host === undefined) {
+    return (member) => Effect.fail(failure(member, undefined, 'no plugin provides the contract'));
+  }
+  return (member, payload) =>
+    Effect.tryPromise({
+      try: () =>
+        host.call(contract.key, member, payload, {
+          spaceId: options.spaceId,
+          conversation: options.conversation,
+          parentPid: options.pid,
+          idSeed: options.idSeed,
+        }),
+      catch: (cause) => failure(member, cause),
+    }).pipe(
+      Effect.flatMap((result) =>
+        result.ok ? Effect.succeed(result.value) : Effect.fail(failure(member, result.error, result.error.message)),
+      ),
+    );
+};
+
+/** The client of a contract in a bundle: each member is one call sent by `invoke`. */
+const client = (contract: Service.AnyContract, invoke: Send): Record<string, unknown> => {
   const failure = (name: string) => (cause: unknown) =>
     new Service.CallError({ cause, context: { key: contract.key, member: name } });
-  const invoke = (name: string, target: string, payload: string): Effect.Effect<string, Service.CallError> =>
-    operations.invoke(carrier, { member: target, payload }).pipe(
-      Effect.map((reply) => reply.value),
-      // A carrier nobody implements, or a provider's failure, arrives as a defect of the nested invocation.
-      Effect.catchCause((cause) => Effect.fail(failure(name)(cause))),
-    );
 
   const members: Record<string, unknown> = {};
   for (const [name, method] of Object.entries(contract.shape.methods)) {
     const call = (payload: unknown, result: Service.Wire) =>
       encode(method.payload, payload).pipe(
-        Effect.flatMap((text) => invoke(name, member.method(name), text)),
+        Effect.flatMap((text) => invoke(member.method(name), text)),
         Effect.flatMap((text) => decode(result, text)),
       );
     members[name] =
@@ -190,7 +241,7 @@ const client = (contract: Service.AnyContract, operations: Operation.OperationSe
   }
   for (const [name, schema] of Object.entries(contract.shape.properties)) {
     const property: Service.Property<unknown> = {
-      get: Effect.flatMap(invoke(name, member.property(name), NOTHING), (text) => decode(schema, text)),
+      get: Effect.flatMap(invoke(member.property(name), NOTHING), (text) => decode(schema, text)),
       changes: Stream.fail(failure(name)('a property is not watched across plugins on EDGE')),
     };
     members[name] = property;
@@ -202,17 +253,18 @@ const client = (contract: Service.AnyContract, operations: Operation.OperationSe
 };
 
 /**
- * Gives a handler the client of each contract its operation lists in `services`. The handler yields
- * the contract as it would in any host.
+ * Gives a handler the client of each contract it lists in `services`. The handler yields the
+ * contract as it would in any host.
  */
-export const withContracts = (handler: Handler): Handler => {
+export const withContracts = (handler: Handler, options: Options): Handler => {
   const contracts = handler.services.filter(Service.isContract);
   return contracts.length === 0
     ? handler
     : RequestContext.mapHandler(handler, (effect) =>
-        Effect.flatMap(Operation.Service, (operations) =>
+        Effect.flatMap(Effect.context<unknown>(), (context) =>
           contracts.reduce(
-            (provided, contract) => provided.pipe(Effect.provideService(contract, client(contract, operations))),
+            (provided, contract) =>
+              provided.pipe(Effect.provideService(contract, client(contract, send(contract, context, options)))),
             effect,
           ),
         ),

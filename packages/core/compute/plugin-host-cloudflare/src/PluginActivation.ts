@@ -27,7 +27,7 @@ import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 
 import * as FileStorage from './FileStorage.ts';
-import * as ServiceCarrier from './ServiceCarrier.ts';
+import * as PluginService from './PluginService.ts';
 
 /** The plugin a bundle publishes. It runs alone on EDGE: plugins share types and definitions, never capabilities. */
 export type Plugins = {
@@ -51,13 +51,12 @@ export type Activation = {
   /** The primary's lifecycle hooks. */
   readonly hooks: readonly Hook.Definition[];
   readonly toolkits: readonly OpaqueToolkit.OpaqueToolkit[];
-  /**
-   * The primary's operations, the only ones the release serves, and the carrier of each contract the primary
-   * provides. Each handler is given the clients of the contracts its operation lists.
-   */
+  /** The primary's operations, the only ones the release serves. */
   readonly operationHandlers: readonly Operation.WithHandler<Operation.Definition.Any>[];
-  /** The contracts the primary provides to other plugins. */
+  /** The providers of the contracts the primary serves to other plugins. */
   readonly services: readonly Service.AnyProvider[];
+  /** What runs a call of each of those contracts, by contract key. */
+  readonly serviceHandlers: ReadonlyMap<string, Operation.WithHandler<Operation.Definition.Any>>;
   readonly failures: readonly PluginManager.PluginFailure[];
 };
 
@@ -103,18 +102,23 @@ export const activate = async (release: Plugins): Promise<Activation> => {
     );
 
   const services = ofPrimary(Capabilities.ServiceProvider).filter((provider) => {
-    const reason = ServiceCarrier.unserved(provider);
+    const reason = PluginService.unserved(provider);
     if (reason !== undefined) {
       log.warn('service provider is not served on EDGE', { provider: provider.id, reason });
     }
     return reason === undefined;
   });
-  const operationHandlers = [
-    ...(await OperationHandlerSet.merge(...ofPrimary(Capabilities.OperationHandler)).getHandlers()),
-    ...services.flatMap((provider) =>
-      Service.isContract(provider.tag) ? [ServiceCarrier.handler(provider, provider.tag)] : [],
-    ),
-  ].map(ServiceCarrier.withContracts);
+  const operationHandlers = await OperationHandlerSet.merge(...ofPrimary(Capabilities.OperationHandler)).getHandlers();
+  // The first provider of a contract serves it, as the first plugin to publish a contract owns it on EDGE.
+  const serviceHandlers = new Map(
+    services
+      .flatMap((provider) =>
+        Service.isContract(provider.tag)
+          ? [[provider.tag.key, PluginService.handler(provider, provider.tag)] as const]
+          : [],
+      )
+      .reverse(),
+  );
 
   return {
     primary: release.primary,
@@ -129,6 +133,7 @@ export const activate = async (release: Plugins): Promise<Activation> => {
     toolkits: manager.capabilities.getAll(AppCapabilities.Toolkit),
     operationHandlers,
     services,
+    serviceHandlers,
     failures: manager.getFailed(),
   };
 };
