@@ -7,7 +7,6 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { type BundleResult, bundleFunction } from '@dxos/edge-compute/bundler';
 import { invariant } from '@dxos/invariant';
 
 const VENDOR_DIR = fileURLToPath(new URL('../../out/vendor/', import.meta.url));
@@ -48,16 +47,4 @@ export const openScriptRuntime = async (): Promise<ScriptRuntime> => {
     url: `http://127.0.0.1:${address.port}/`,
     [Symbol.asyncDispose]: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
-};
-
-/** Bundles a script against the runtime, failing on a build error. */
-export const bundleScript = async (
-  runtime: ScriptRuntime,
-  source: string,
-): Promise<Extract<BundleResult, { entryPoint: string }>> => {
-  const result = await bundleFunction({ source, runtimeUrl: runtime.url });
-  if ('error' in result) {
-    throw result.error ?? new Error('Bundle creation failed');
-  }
-  return result;
 };

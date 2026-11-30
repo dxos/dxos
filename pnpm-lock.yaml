@@ -18661,9 +18661,6 @@ importers:
       '@dxos/functions-runtime-cloudflare':
         specifier: workspace:*
         version: link:../../core/compute/functions-runtime-cloudflare
-      '@dxos/functions-simulator-cloudflare':
-        specifier: workspace:*
-        version: link:../../core/compute/functions-simulator-cloudflare
       '@dxos/plugin-assistant':
         specifier: workspace:*
         version: link:../plugin-assistant

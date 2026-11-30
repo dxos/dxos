@@ -233,7 +233,6 @@
     "@dxos/config": "workspace:*",
     "@dxos/echo-client": "workspace:*",
     "@dxos/functions-runtime-cloudflare": "workspace:*",
-    "@dxos/functions-simulator-cloudflare": "workspace:*",
     "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-routine": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
