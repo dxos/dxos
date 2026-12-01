@@ -4,9 +4,9 @@ description: >
   ~/.proto and ~/.moon, each under its own overlayfs, so the job's checkout fetches only the commits since
   the snapshot and `pnpm install` links only the lockfile delta. Runs before the job's checkout: fetch
   this directory first with a sparse `actions/checkout` (`sparse-checkout: .github/actions/workspace-
-  snapshot`), and the mount covers it. Any failure leaves an empty workspace and `mounted` false, and the
-  job carries on with a normal checkout and setup. Pass its `mounted` output to the setup action as
-  `prebuilt`.
+  snapshot`), and the mount covers it. Once mounted, the image's ~/.proto bins and shims are on PATH. Any
+  failure leaves an empty workspace and `mounted` false, and the job carries on with a normal checkout and
+  setup. Pass its `mounted` output to the setup action as `prebuilt`.
 
 inputs:
   tag:
@@ -57,6 +57,9 @@ runs:
         set -e
         if [ "$status" -eq 0 ]; then
           echo "mounted=true" >> "$GITHUB_OUTPUT"
+          # Here rather than in the setup action, so a job that needs only moon can mount without running setup.
+          echo "$HOME/.proto/shims" >> "$GITHUB_PATH"
+          echo "$HOME/.proto/bin" >> "$GITHUB_PATH"
           # `.github/actions/playwright` fetches the same snapshot's Playwright file, which only browser jobs need.
           echo "WORKSPACE_SNAPSHOT_REF=$REPOSITORY:$TAG" >> "$GITHUB_ENV"
         else
