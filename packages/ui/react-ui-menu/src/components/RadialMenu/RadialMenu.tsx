@@ -44,9 +44,7 @@ import {
   pointAt,
   ringAngles,
   ringRadius,
-  slotSpan,
   stepSlot,
-  wedgePath,
 } from './geometry.ts';
 
 //
@@ -753,17 +751,18 @@ const ringHue = (ring: number): number => RING_HUES[(ring - 1) % RING_HUES.lengt
  * lightness that reads on either theme.
  */
 const ringOutline = (ring: number): string =>
-  ring === 0 ? 'var(--color-separator)' : `oklch(0.65 0.12 ${ringHue(ring)})`;
+  ring === 0 ? 'oklch(from var(--color-focus) 0.65 0.12 h)' : `oklch(0.65 0.12 ${ringHue(ring)})`;
 
 /** The highlight of a ring level's pointed-at item: the focus orange on the inner ring, a deeper tone of the arc's hue. */
-const ringHighlight = (ring: number): string => (ring === 0 ? 'var(--color-focus)' : `oklch(0.55 0.16 ${ringHue(ring)})`);
+const ringHighlight = (ring: number): string =>
+  ring === 0 ? 'var(--color-focus)' : `oklch(0.55 0.16 ${ringHue(ring)})`;
 
 /** The width (px) of a solid backdrop's outline. */
 const OUTLINE = 2;
 
 /**
- * The rings' backdrops, with the pointed-at slot's wedge lit, so the whole wedge reads as the target. Every outline is
- * drawn before every fill, so the ring and its arcs read as one shape with one outline round it.
+ * The rings' backdrops, with the pointed-at arc slot's disc lit; on the inner ring only the item lights. Every outline
+ * is drawn before every fill, so the ring and its arcs read as one shape with one outline round it.
  */
 const RadialMenuWedges = ({
   rings,
@@ -779,8 +778,6 @@ const RadialMenuWedges = ({
   const solid = surface === 'solid';
   const band = geometry.band;
   const outer = geometry.radius + band;
-  const inner = geometry.deadZone;
-  const hoveredRing = hovered ? rings[hovered.ring] : undefined;
   const arcs = rings.slice(1).map((ring, index) => ({
     key: index,
     outline: ringOutline(index + 1),
@@ -790,10 +787,6 @@ const RadialMenuWedges = ({
   const litAt =
     hovered && hovered.ring > 0
       ? { ...pointAt({ x: 0, y: 0 }, hovered.angle, hovered.radius), fill: ringHighlight(hovered.ring) }
-      : undefined;
-  const litWedge =
-    hovered && hoveredRing && hovered.ring === 0
-      ? wedgePath(...slotSpan(hoveredRing.angles, hovered.index), inner, outer)
       : undefined;
   return (
     <svg
@@ -830,7 +823,6 @@ const RadialMenuWedges = ({
           <path key={key} d={d} fill='none' strokeWidth={band * 2} strokeLinecap='round' data-part='arc' />
         ))}
       </g>
-      {litWedge && <path d={litWedge} className='opacity-25' style={{ fill: ringHighlight(0) }} data-part='wedge' />}
       {litAt && (
         <circle
           cx={litAt.x}
@@ -909,10 +901,10 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
   const expanded = expansion[slot.ring] === slot.index && rings.length > slot.ring + 1;
   // The disc lights in its ring's colour: the focus orange on the inner ring, the arc's hue beyond it.
   const style: CSSProperties & { '--radial-highlight': string } = {
-    left: at.x,
-    top: at.y,
-    transform: 'translate(-50%, -50%)',
-    minWidth: 0,
+    'left': at.x,
+    'top': at.y,
+    'transform': 'translate(-50%, -50%)',
+    'minWidth': 0,
     '--radial-highlight': ringHighlight(slot.ring),
   };
   const label = slot.item?.label ?? '';
@@ -948,8 +940,14 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
       {slot.item?.items && (
         <span
           aria-hidden
-          className='absolute size-1.5 rounded-full bg-[var(--color-separator)]'
-          style={{ left: `calc(50% + ${dot.x}px)`, top: `calc(50% + ${dot.y}px)`, transform: 'translate(-50%, -50%)' }}
+          className='absolute size-1.5 rounded-full'
+          style={{
+            left: `calc(50% + ${dot.x}px)`,
+            top: `calc(50% + ${dot.y}px)`,
+            transform: 'translate(-50%, -50%)',
+            // The port takes the outline colour of the ring its submenu opens as.
+            backgroundColor: ringOutline(submenuLayout === 'arc' ? slot.ring + 1 : 0),
+          }}
         />
       )}
     </div>

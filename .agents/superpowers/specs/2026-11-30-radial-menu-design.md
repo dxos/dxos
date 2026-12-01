@@ -57,11 +57,12 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
   slice; the open arcs hold for `transitDelay` (300 ms by default, tuned in the `Transit` story) while it does, and a
   pointer still resting on the sibling then opens the sibling's arc. Builder's call: the centre and the keyboard close
   arcs at once.
-- **Ring colours (user):** the backdrop is the popover surface throughout; the inner ring keeps the separator outline,
-  and each arc level's outline takes its own hue (blue, teal, violet, amber, then round again; oklch 0.65 / 0.12), so
-  nested arcs read apart. Tinting the backdrops instead, by a lightness step or a hue per level, was tried first. The
-  pointed-at item, its wedge and an open submenu's ring light in the level's colour: `--color-focus` (orange) on the
-  inner ring, a deeper tone of the arc's hue (oklch 0.55 / 0.16) beyond it.
+- **Ring colours (user):** the backdrop is the popover surface throughout; each ring level's outline takes its own hue,
+  the focus orange for the inner ring and blue, teal, violet, amber (then round again; oklch 0.65 / 0.12) for the arcs,
+  so nested arcs read apart. The pointed-at item and an open submenu's ring light in a deeper tone of the level's hue
+  (`--color-focus` on the inner ring, oklch 0.55 / 0.16 beyond it); a submenu item's port takes the outline colour of the
+  ring it opens; the inner ring does not fill the pointed-at wedge.
+  Tinting the backdrops instead, by a lightness step or a hue per level, was tried first.
 - **Cancel (user):** a click past the outermost band (`band`, 30 px beyond a ring's items) closes the menu without
   selecting; a held stroke still picks by direction however far it goes.
 - **Link ends (user):** right-clicking a link end puts its markers first in the ring as a Start/End submenu, the current

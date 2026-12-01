@@ -2,4 +2,4 @@
 '@dxos/react-ui-menu': patch
 ---
 
-`RadialMenu` keeps an open arc while the pointer crosses a sibling slot on its way out to the arc, for `transitDelay` ms (300 by default; 0 closes at once). Resting on the sibling for the delay opens the sibling's arc instead. Each arc level's outline takes its own hue (blue, teal, violet, amber), so nested arcs read apart; the pointed-at item lights in a deeper tone of its arc's hue, and on the inner ring in the focus orange.
+`RadialMenu` keeps an open arc while the pointer crosses a sibling slot on its way out to the arc, for `transitDelay` ms (300 by default; 0 closes at once). Resting on the sibling for the delay opens the sibling's arc instead. Each ring level's outline takes its own hue (the focus orange for the inner ring, then blue, teal, violet, amber for the arcs), so nested arcs read apart; the pointed-at item lights in a deeper tone of its ring's hue, a submenu item's port takes the outline colour of the ring it opens, and the inner ring no longer fills the pointed-at wedge.
