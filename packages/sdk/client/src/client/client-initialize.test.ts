@@ -125,7 +125,7 @@ describe('Client.fatalError', () => {
     const services = testBuilder.createLocalClientServices();
     await services.open();
     const system = await EffectEx.runPromise(
-      services.stack.getServiceResolver().resolve(SystemService.Tag, {}).pipe(Effect.orDie, Effect.scoped),
+      services.stack.getServiceBroker().resolve(SystemService.Tag, {}).pipe(Effect.orDie, Effect.scoped),
     );
     const lost = new Trigger();
     const failure = new Error('status stream failed');
@@ -153,7 +153,7 @@ describe('Client.fatalError', () => {
     const services = testBuilder.createLocalClientServices();
     await services.open();
     const system = await EffectEx.runPromise(
-      services.stack.getServiceResolver().resolve(SystemService.Tag, {}).pipe(Effect.orDie, Effect.scoped),
+      services.stack.getServiceBroker().resolve(SystemService.Tag, {}).pipe(Effect.orDie, Effect.scoped),
     );
     const lost = new Trigger();
     vi.spyOn(system, 'SystemService.queryStatus').mockImplementation(() =>
@@ -184,7 +184,7 @@ describe('Client.reset', () => {
     const services = testBuilder.createLocalClientServices();
     await services.open();
     const system = await EffectEx.runPromise(
-      services.stack.getServiceResolver().resolve(SystemService.Tag, {}).pipe(Effect.orDie, Effect.scoped),
+      services.stack.getServiceBroker().resolve(SystemService.Tag, {}).pipe(Effect.orDie, Effect.scoped),
     );
     vi.spyOn(system, 'SystemService.reset').mockImplementation(() => Effect.fail(new RpcClosedError()));
 

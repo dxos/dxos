@@ -15,7 +15,7 @@ import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as OperationRegistry from '@dxos/compute/OperationRegistry';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { ComputeGraphModel } from '@dxos/conductor';
 import { Database, Obj, Registry } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
@@ -73,7 +73,7 @@ const useGraphController = (canvas: CanvasBoard.CanvasBoard) => {
     // so the app's invoker stands in for the one and the other is built over the space's database and the app's
     // handlers, the same set the invoker resolves against.
     const spaceLayer = Layer.mergeAll(
-      ServiceResolver.provide(
+      ServiceBroker.provide(
         { space: spaceId },
         AiService.AiService,
         Database.Service,
@@ -83,7 +83,7 @@ const useGraphController = (canvas: CanvasBoard.CanvasBoard) => {
       OperationRegistry.layer.pipe(
         Layer.provide(
           Layer.merge(
-            ServiceResolver.provide({ space: spaceId }, Database.Service),
+            ServiceBroker.provide({ space: spaceId }, Database.Service),
             OperationHandlerSet.provide(operationHandlers),
           ),
         ),

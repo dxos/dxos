@@ -13,7 +13,7 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import { AiSession } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as SqlService from '@dxos/compute/SqlService';
 import type * as Trajectory from '@dxos/compute/Trajectory';
 import { Database, Obj, Ref, Registry } from '@dxos/echo';
@@ -84,7 +84,7 @@ export const useChatModel = ({
     };
   }, [db, chat, feed]);
 
-  const serviceResolver = Hooks.useCapability(Capabilities.ServiceResolver);
+  const serviceBroker = Hooks.useCapability(Capabilities.ServiceBroker);
   // Primitives rather than the object, so an inline `sender` literal does not rebuild the chat model each render.
   const senderName = sender?.name;
   const senderDid = sender?.identityDid;
@@ -95,7 +95,7 @@ export const useChatModel = ({
       return undefined;
     }
 
-    const spaceLayer = ServiceResolver.provide(
+    const spaceLayer = ServiceBroker.provide(
       { space: db.spaceId },
       Database.Service,
       Credential.CredentialsService,
@@ -103,9 +103,9 @@ export const useChatModel = ({
       Agent.Service,
       Registry.Service,
       OpaqueToolkit.OpaqueToolkitProvider,
-    ).pipe(Layer.provide(Layer.succeed(ServiceResolver.ServiceResolver, serviceResolver)));
-    const sqlLayer = ServiceResolver.provide({ space: db.spaceId }, SqlService.SqlService).pipe(
-      Layer.provide(Layer.succeed(ServiceResolver.ServiceResolver, serviceResolver)),
+    ).pipe(Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, serviceBroker)));
+    const sqlLayer = ServiceBroker.provide({ space: db.spaceId }, SqlService.SqlService).pipe(
+      Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, serviceBroker)),
     );
 
     log('creating chat model', { preset, model: preset?.model, settings });

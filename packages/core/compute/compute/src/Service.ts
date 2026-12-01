@@ -14,7 +14,7 @@ import * as Stream from 'effect/Stream';
 
 import { BaseError } from '@dxos/errors';
 
-import type * as ServiceResolver from './ServiceResolver.ts';
+import type * as ServiceBroker from './ServiceBroker.ts';
 
 /** No host this consumer can reach provides the contract; `context` names the key and the unmet features. */
 export class NotAvailableError extends BaseError.extend('ServiceNotAvailableError', 'No provider for the service.') {}
@@ -171,7 +171,7 @@ export const isContract = (tag: AnyTag): tag is AnyTag & AnyContract =>
  * What a `space` or `process` lifecycle scopes a provider to; an `application` provider is built
  * with none of them.
  */
-export type LifecycleScope = Pick<ServiceResolver.ResolutionContext, 'space' | 'conversation' | 'process'>;
+export type LifecycleScope = Pick<ServiceBroker.ResolutionContext, 'space' | 'conversation' | 'process'>;
 
 /** What a host gives a provider when it builds it. */
 export interface ProviderContext extends LifecycleScope {

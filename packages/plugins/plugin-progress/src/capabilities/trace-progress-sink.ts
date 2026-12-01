@@ -10,7 +10,7 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as Progress from '@dxos/app-toolkit/Progress';
 import { ProcessManager, RemoteProcessManager } from '@dxos/compute-runtime';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { log } from '@dxos/log';
 
@@ -53,7 +53,7 @@ export default Capability.makeModule(
 
     // Edge branch: cancel the trigger's current run (in-flight execution + continuation chain) via the
     // remote process manager. A missing remote manager (local-only deployment) resolves to a no-op.
-    const cancelRemote = (resolver: ServiceResolver.ServiceResolver, space: string, trigger: string, pid?: string) =>
+    const cancelRemote = (resolver: ServiceBroker.ServiceBroker, space: string, trigger: string, pid?: string) =>
       Effect.runFork(
         resolver.resolve(RemoteProcessManager.Service, {}).pipe(
           Effect.flatMap((manager) => manager.cancel?.({ space, trigger, pid }) ?? Effect.void),

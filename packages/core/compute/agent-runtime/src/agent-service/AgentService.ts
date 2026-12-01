@@ -20,7 +20,7 @@ import * as Agent from '@dxos/compute/Agent';
 import type * as Hook from '@dxos/compute/Hook';
 import type * as Instructions from '@dxos/compute/Instructions';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trajectory from '@dxos/compute/Trajectory';
@@ -162,7 +162,7 @@ export interface Options {
    * Resolves a calling process's services (its database) for the current-process verbs. Read at call time, since the
    * resolver can be contributed after the service is built; the one in the layer's context when absent.
    */
-  serviceResolver?: () => ServiceResolver.ServiceResolver | undefined;
+  serviceBroker?: () => ServiceBroker.ServiceBroker | undefined;
 
   /**
    * Produces each turn. Defaults to DXOS's own `AiSession`; substituting it swaps the engine while
@@ -228,7 +228,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
     Agent.Service,
     Effect.gen(function* () {
       const processManager = yield* Process.ManagerService;
-      const ambientResolver = yield* Effect.serviceOption(ServiceResolver.ServiceResolver);
+      const ambientResolver = yield* Effect.serviceOption(ServiceBroker.ServiceBroker);
 
       /** Runs `effect` against the calling process's database, resolved as the runtime resolves it for that process. */
       const withCurrentDatabase = <A, E>(
@@ -241,16 +241,16 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
             return yield* Effect.provideService(effect, Database.Service, ambient.value);
           }
           const process = yield* Process.current.pipe(Effect.mapError(() => new Agent.NoCurrentSessionError()));
-          const resolver = opts?.serviceResolver?.() ?? Option.getOrUndefined(ambientResolver);
+          const resolver = opts?.serviceBroker?.() ?? Option.getOrUndefined(ambientResolver);
           if (resolver === undefined) {
             return yield* Effect.fail(new Agent.NoCurrentSessionError());
           }
-          const database = yield* ServiceResolver.resolve(Database.Service, {
+          const database = yield* ServiceBroker.resolve(Database.Service, {
             space: process.environment.space,
             conversation: process.environment.conversation,
             process: process.pid,
           }).pipe(
-            Effect.provideService(ServiceResolver.ServiceResolver, resolver),
+            Effect.provideService(ServiceBroker.ServiceBroker, resolver),
             Effect.mapError(() => new Agent.NoCurrentSessionError()),
           );
           return yield* Effect.provideService(effect, Database.Service, database);

@@ -15,7 +15,7 @@ import { RemoteOperationInvoker, RemoteProcessManager } from '@dxos/compute-runt
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Obj } from '@dxos/echo';
 import { DXN, SpaceId } from '@dxos/keys';
@@ -62,7 +62,7 @@ const makeManager = (opts: { plugins: Plugin.Plugin[]; enabled: string[] }) => {
 
 const resolveWith = <S>(manager: PluginManager.PluginManager, tag: Context.Key<any, S>) =>
   Effect.gen(function* () {
-    const resolver = yield* manager.capabilities.waitFor(Capabilities.ServiceResolver);
+    const resolver = yield* manager.capabilities.waitFor(Capabilities.ServiceBroker);
     return yield* Effect.scoped(resolver.resolve(tag, {}));
   });
 
@@ -256,7 +256,7 @@ describe('dynamic trace sink', () => {
     const early: string[] = [];
     const late: string[] = [];
     const factories: Capabilities.TraceSinkFactory[] = [() => ({ write: () => early.push('early') })];
-    const sink = makeDynamicTraceSink(() => factories, ServiceResolver.empty);
+    const sink = makeDynamicTraceSink(() => factories, ServiceBroker.empty);
 
     sink.write(message);
     expect([early.length, late.length]).toEqual([1, 0]);
@@ -276,7 +276,7 @@ describe('dynamic trace sink', () => {
         return { write: () => {} };
       },
     ];
-    const sink = makeDynamicTraceSink(() => factories, ServiceResolver.empty);
+    const sink = makeDynamicTraceSink(() => factories, ServiceBroker.empty);
     sink.write(message);
     sink.write(message);
     expect(built).toBe(1);
@@ -292,7 +292,7 @@ describe('dynamic trace sink', () => {
       }),
       () => ({ write: () => reached.push('second') }),
     ];
-    makeDynamicTraceSink(() => factories, ServiceResolver.empty).write(message);
+    makeDynamicTraceSink(() => factories, ServiceBroker.empty).write(message);
     expect(reached).toEqual(['second']);
   });
 });

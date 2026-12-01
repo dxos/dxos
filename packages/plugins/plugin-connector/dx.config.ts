@@ -83,7 +83,7 @@ const config: Plugin.PluginConfig = Plugin.config({
           ClientCapabilities.Client,
           ClientCapabilities.IdentityService,
           Capabilities.OperationInvoker,
-          Capabilities.ServiceResolver,
+          Capabilities.ServiceBroker,
         ],
         provides: [ConnectorCoordination.ConnectorCoordinator],
       },

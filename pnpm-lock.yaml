@@ -5721,6 +5721,9 @@ importers:
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../protocols
+      '@dxos/rpc':
+        specifier: workspace:*
+        version: link:../../mesh/rpc
       '@dxos/util':
         specifier: workspace:*
         version: link:../../../common/util
@@ -12681,6 +12684,9 @@ importers:
       '@dxos/react-ui-terminal':
         specifier: workspace:*
         version: link:../../ui/react-ui-terminal
+      '@dxos/react-ui-trace':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-trace
       '@dxos/util':
         specifier: workspace:*
         version: link:../../common/util

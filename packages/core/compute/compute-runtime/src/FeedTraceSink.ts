@@ -11,7 +11,7 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Filter, Order, Query } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -191,7 +191,7 @@ export const layerNoop: Layer.Layer<FeedTraceSink> = Layer.succeed(FeedTraceSink
  * This sink is the application-level entry point used by the process-manager
  * runtime; the per-space sinks it resolves handle the actual feed writes.
  */
-export const makeRoutingSink = (opts: { resolver: ServiceResolver.ServiceResolver }): Trace.Sink => {
+export const makeRoutingSink = (opts: { resolver: ServiceBroker.ServiceBroker }): Trace.Sink => {
   type Entry =
     | { status: 'pending'; buffer: Trace.Message[] }
     | { status: 'ready'; sink: Trace.Sink }

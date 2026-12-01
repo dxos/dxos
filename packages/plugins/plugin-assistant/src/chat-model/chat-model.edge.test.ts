@@ -25,7 +25,7 @@ import {
 } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { configPreset } from '@dxos/config';
 import { Database, Feed, Ref, Registry } from '@dxos/echo';
@@ -261,7 +261,7 @@ const stack = (client: Client, space: Space) =>
     Layer.provideMerge(Layer.succeed(RemoteTraceMonitor.Service, swarmMonitor(client))),
     Layer.provideMerge(ProcessManager.layer().pipe(Layer.provide(Verifier.layer()))),
     Layer.provideMerge(
-      ServiceResolver.layerRequirements(
+      ServiceBroker.layerRequirements(
         Database.Service,
         OpaqueToolkit.OpaqueToolkitProvider,
         AiService.AiService,

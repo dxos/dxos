@@ -13,7 +13,7 @@ import {
   Process,
   Runnable,
   Script,
-  ServiceResolver,
+  ServiceBroker,
   Skill,
   StorageService,
   Template,
@@ -42,7 +42,7 @@ describe('umbrella re-exports', () => {
     expect(TriggerEvent).toBeDefined();
     expect(Script).toBeDefined();
     expect(Trace).toBeDefined();
-    expect(ServiceResolver).toBeDefined();
+    expect(ServiceBroker).toBeDefined();
     expect(StorageService).toBeDefined();
     expect(Credential).toBeDefined();
 

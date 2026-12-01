@@ -31,7 +31,7 @@ import {
 import { InvitationsProxy } from '@dxos/client/invitations';
 import { type LocalClientServices } from '@dxos/client/local';
 import { TestBuilder } from '@dxos/client/testing';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Context } from '@dxos/context';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
@@ -128,7 +128,7 @@ type InvitationPeer = Pick<
 const peerFromClient = async (client: Client): Promise<InvitationPeer> => {
   const { stack } = client.services as LocalClientServices;
   const services = await EffectEx.runPromise(
-    ServiceResolver.resolveAll(
+    ServiceBroker.resolveAll(
       [
         Invitations.InvitationsHandlerService,
         InvitationsContract.ManagerService,
@@ -137,11 +137,7 @@ const peerFromClient = async (client: Client): Promise<InvitationPeer> => {
         IdentityContract.ManagerService,
       ],
       {},
-    ).pipe(
-      Effect.provideService(ServiceResolver.ServiceResolver, stack.getServiceResolver()),
-      Effect.orDie,
-      Effect.scoped,
-    ),
+    ).pipe(Effect.provideService(ServiceBroker.ServiceBroker, stack.getServiceBroker()), Effect.orDie, Effect.scoped),
   );
   return {
     invitations: EffectContext.getUnsafe(services, Invitations.InvitationsHandlerService),

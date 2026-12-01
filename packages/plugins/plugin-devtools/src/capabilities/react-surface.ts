@@ -48,6 +48,7 @@ import {
   DebugGraph,
   DevtoolsOverviewContainer,
   RegistryArticle,
+  ServicesPanel,
   ToolsExplorerContainer,
 } from '#containers';
 import { Devtools } from '#types';
@@ -120,6 +121,11 @@ export default Capability.makeModule(
         id: 'devtoolsOverview',
         filter: Surface.makeFilter(AppSurface.deckCompanion('devtoolsOverview')),
         component: DevtoolsOverviewContainer,
+      }),
+      Surface.create({
+        id: 'devtoolsServices',
+        filter: Surface.makeFilter(AppSurface.deckCompanion('devtoolsServices')),
+        component: ServicesPanel,
       }),
 
       //
