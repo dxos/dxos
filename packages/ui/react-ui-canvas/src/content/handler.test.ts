@@ -12,14 +12,24 @@ import { defaultNodeRegistry } from '../components/index.ts';
 import { type RenderList2D } from '../model/index.ts';
 import {
   DEFAULT_LAYER,
+  createLink,
   diagramLinkMarkup,
   diagramNodeMarkup,
   linkGeometry,
   nodeTitle,
   sortByZ,
 } from '../utils/index.ts';
-import { ROOT_VIEW_ID, readViews, rootOf, seedContent, updateCanvasRecord, writeViews } from './content.ts';
-import { BACKDROP_LAYER, SceneHandler, elementId } from './handler.ts';
+import {
+  ROOT_VIEW_ID,
+  isLinkRecord,
+  isNodeRecord,
+  readViews,
+  rootOf,
+  seedContent,
+  updateCanvasRecord,
+  writeViews,
+} from './content.ts';
+import { BACKDROP_LAYER, SceneHandler, adoptDrawn, elementId } from './handler.ts';
 
 const face = {
   id: 'face',
@@ -295,6 +305,57 @@ describe('SceneHandler', () => {
     expect(SceneHandler.read(content).unmanaged).toBe(1);
     applyCommands(content, [{ op: 'remove-object', objectId: 'face' }], SceneHandler);
     expect(Object.keys(readViews(content)[ROOT_VIEW_ID].nodes)).toEqual(['byhand']);
+  });
+
+  const withoutIdentity = (record: unknown): boolean =>
+    (isNodeRecord(record) || isLinkRecord(record)) && record.dsl === undefined;
+
+  test('shapes drawn by hand that the DSL can say are adopted under an object of their own', ({ expect }) => {
+    const content: ContentMap = {};
+    applyCommands(content, [{ op: 'upsert-object', object: { ...face, id: 'drawn' } }], SceneHandler);
+    const before = readViews(content);
+    const root = before[ROOT_VIEW_ID];
+    const box = (id: string, x: number, parent?: string) => ({
+      kind: 'rect' as const,
+      id,
+      z: `z${id}`,
+      center: { x, y: 640 },
+      size: { width: 128, height: 64 },
+      ...(parent ? { parent } : {}),
+    });
+    const hull = { ...box('hull', 0), kind: 'hull' as const };
+    const links = {
+      joined: createLink({ path: 'smart', id: 'joined', z: 'zl', source: { node: 'a' }, target: { node: 'b' } }),
+      free: createLink({
+        path: 'smart',
+        id: 'free',
+        z: 'zf',
+        source: { node: 'a' },
+        target: { point: { x: 0, y: 0 } },
+      }),
+    };
+    writeViews(content, {
+      ...before,
+      [ROOT_VIEW_ID]: {
+        ...root,
+        nodes: { ...root.nodes, a: box('a', 640), b: box('b', 960), hull, held: box('held', 0, 'hull') },
+        links: { ...root.links, ...links },
+      },
+    });
+    // A hull has no DSL form, so neither has what it holds; a link to a free point has none either.
+    expect(adoptDrawn(content).sort()).toEqual(['a', 'b', 'joined']);
+    expect(
+      Object.entries(content)
+        .filter(([, record]) => withoutIdentity(record))
+        .map(([key]) => key)
+        .sort(),
+    ).toEqual(['link:free', 'node:held', 'node:hull']);
+    // The name a DSL object already has is not reused.
+    expect(
+      SceneHandler.read(content)
+        .scene.objects.map(({ id }) => id)
+        .sort(),
+    ).toEqual(['drawn', 'drawn-2']);
   });
 
   test('a laid-out connector binds each end to the box it lands on, past the group around it', ({ expect }) => {

@@ -849,6 +849,65 @@ export const SceneHandler: ContentHandler = {
   },
 };
 
+/** The object the shapes drawn by hand are printed under once {@link adoptDrawn} has adopted them. */
+export const DRAWN_OBJECT = 'drawn';
+
+/** A node drawn by hand that `read` prints exactly, so text can stand for it; other kinds would come back as boxes. */
+const isExpressible = (node: Node): boolean =>
+  node.kind === 'rect' ||
+  node.kind === 'grid' ||
+  isEllipseNode(node) ||
+  isNoteNode(node) ||
+  isDiagramNode(node) ||
+  !isBuiltinKind(node.kind);
+
+/**
+ * Gives each element drawn by hand that the DSL can say a DSL identity under one object ({@link DRAWN_OBJECT}, or a
+ * free variant of it), so `read` prints it and a rebuild from that text replaces it. A node stays out while its
+ * parent does (a shape in a hull), and a link while either end does. Returns the ids adopted.
+ */
+export const adoptDrawn = (content: ContentMap): string[] => {
+  const records = managed(content);
+  const objects = new Set(records.flatMap((record) => (record.dsl ? [record.dsl.object] : [])));
+  let object = DRAWN_OBJECT;
+  for (let suffix = 2; objects.has(object); suffix++) {
+    object = `${DRAWN_OBJECT}-${suffix}`;
+  }
+  const identified = new Set(records.flatMap((record) => (isNodeRecord(record) && record.dsl ? [record.node.id] : [])));
+  const candidates = new Map(
+    records.flatMap((record) =>
+      isNodeRecord(record) && !record.dsl && isExpressible(record.node) ? [[record.node.id, record] as const] : [],
+    ),
+  );
+  // Until no more drop out: a child whose parent stays out stays out with it.
+  for (let dropped = true; dropped;) {
+    dropped = false;
+    for (const [id, record] of candidates) {
+      const parent = record.node.parent;
+      if (typeof parent === 'string' && parent.length > 0 && !identified.has(parent) && !candidates.has(parent)) {
+        candidates.delete(id);
+        dropped = true;
+      }
+    }
+  }
+  const adopted: string[] = [];
+  for (const [id, record] of candidates) {
+    content[nodeKey(id)] = { ...record, dsl: { object, element: id } };
+    adopted.push(id);
+  }
+  const ended = new Set([...identified, ...candidates.keys()]);
+  for (const record of records) {
+    if (isLinkRecord(record) && !record.dsl) {
+      const [source, target] = [endpointNode(record.link.source), endpointNode(record.link.target)];
+      if (source !== undefined && target !== undefined && ended.has(source) && ended.has(target)) {
+        content[linkKey(record.link.id)] = { ...record, dsl: { object, element: record.link.id } };
+        adopted.push(record.link.id);
+      }
+    }
+  }
+  return adopted;
+};
+
 /** A DSL element as a diagram node holds it, and its frame in the element's own units. */
 const diagramShape = (
   element: Shape.Element,
