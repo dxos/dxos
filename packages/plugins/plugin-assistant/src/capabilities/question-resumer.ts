@@ -26,7 +26,7 @@ type AnswerInvocation = {
 };
 
 /** Narrows an invocation to the task pane's answer, whose input and output its definition types. */
-const isAnswer = <E extends { operation: Operation.Definition.Any }>(event: E): event is E & AnswerInvocation =>
+const isAnswer = <E extends { operation: Operation.Signature.Any }>(event: E): event is E & AnswerInvocation =>
   event.operation.meta.key.toString() === TaskOperation.AnswerQuestion.meta.key.toString();
 
 /**

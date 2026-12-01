@@ -43,7 +43,7 @@ const fakeSlackFetch: typeof globalThis.fetch = async (input) => {
 
 // The success toast has no handler here; the sync ignores its failure.
 const noOperations = Effect.provideService(Operation.Service, {
-  invoke: (operation: Operation.Definition.Any, ..._args: unknown[]) =>
+  invoke: (operation: Operation.Signature.Any, ..._args: unknown[]) =>
     Effect.fail(new Operation.NoHandlerError(operation.meta.key)),
   schedule: () => Effect.void,
   invokePromise: async () => ({ error: new Error('Not available') }),

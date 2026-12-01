@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, test } from 'vitest';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Trigger from '@dxos/compute/Trigger';
-import { type Database, EID, Feed, Filter, Obj } from '@dxos/echo';
+import { type Database, Feed, Filter, Obj } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 
-import { Ibkr, IbkrOperation } from '#types';
+import { Ibkr } from '#types';
 
-import { createDailySyncTrigger, findSyncOperation, findSyncTrigger } from './sync.ts';
+import { SYNC_OPERATION_KEY, createDailySyncTrigger, findSyncTrigger } from './sync.ts';
 
 describe('createDailySyncTrigger', () => {
   let builder: EchoTestBuilder;
@@ -24,7 +24,7 @@ describe('createDailySyncTrigger', () => {
     await builder.close();
   });
 
-  test('persists a sync operation and a daily timer trigger that runs it', async ({ expect }) => {
+  test('creates a daily timer trigger that refs the sync operation by key', async ({ expect }) => {
     const { db } = await createDatabase();
     const portfolio = addPortfolio(db);
 
@@ -33,47 +33,31 @@ describe('createDailySyncTrigger', () => {
 
     expect(trigger.enabled).toBe(true);
     expect(trigger.spec?.kind).toBe('timer');
+    expect(trigger.runnable?.uri).toBe(SYNC_OPERATION_KEY);
 
+    // The operation is resolved from the registry, so the space holds no copy of it.
     const operations = await db.query(Filter.type(Operation.Definition)).run();
     const triggers = await db.query(Filter.type(Trigger.Trigger)).run();
-    expect(operations).toHaveLength(1);
+    expect(operations).toHaveLength(0);
     expect(triggers).toHaveLength(1);
 
-    // The trigger and its operation are parented to the Portfolio so they cascade-delete with it.
+    // The trigger is parented to the Portfolio so it cascade-deletes with it.
     expect(Obj.getParent(trigger)?.id).toBe(portfolio.id);
-    expect(Obj.getParent(operations[0])?.id).toBe(portfolio.id);
   });
 
-  test('reuses a provided operation instead of serializing a duplicate', async ({ expect }) => {
-    const { db } = await createDatabase();
-    const portfolio = addPortfolio(db);
-
-    const operation = db.add(Operation.definitionOf(IbkrOperation.SyncPortfolioReport));
-    const trigger = createDailySyncTrigger(db, portfolio, operation);
-    await db.flush();
-
-    const operations = await db.query(Filter.type(Operation.Definition)).run();
-    expect(operations).toHaveLength(1);
-    const eid = trigger.runnable?.uri ? EID.tryParse(trigger.runnable.uri) : undefined;
-    expect(eid && EID.getEntityId(eid)).toBe(operation.id);
-  });
-
-  test('findSyncTrigger / findSyncOperation locate the created trigger', async ({ expect }) => {
+  test('findSyncTrigger locates the created trigger', async ({ expect }) => {
     const { db } = await createDatabase();
     const portfolio = addPortfolio(db);
 
     const created = createDailySyncTrigger(db, portfolio);
     await db.flush();
 
-    const operations = await db.query(Filter.type(Operation.Definition)).run();
     const triggers = await db.query(Filter.type(Trigger.Trigger)).run();
-    expect(findSyncOperation(operations)).toBeDefined();
-    expect(findSyncTrigger(triggers, operations)?.id).toBe(created.id);
+    expect(findSyncTrigger(triggers)?.id).toBe(created.id);
   });
 
   test('findSyncTrigger returns undefined before any sync trigger exists', ({ expect }) => {
-    expect(findSyncTrigger([], [])).toBeUndefined();
-    expect(findSyncOperation([])).toBeUndefined();
+    expect(findSyncTrigger([])).toBeUndefined();
   });
 
   const createDatabase = () =>

@@ -75,7 +75,7 @@ const runExtractMailbox = (
     Effect.provideService(Database.Service, Database.makeService(layers.db)),
     Effect.provideService(Capability.Service, layers.capabilityService),
     Effect.provideService(Operation.Service, {
-      invoke: (operation: typeof InboxOperation.ExtractMessage, input: { source: Obj.Any; extractorId?: string }) => {
+      invoke: (operation: Operation.Signature.Any, input: { source: Obj.Any; extractorId?: string }) => {
         if (operation === InboxOperation.ExtractMessage) {
           return extractMessageHandler
             .handler(input)

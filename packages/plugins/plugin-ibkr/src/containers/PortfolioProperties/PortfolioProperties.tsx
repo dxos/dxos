@@ -5,7 +5,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import * as Operation from '@dxos/compute/Operation';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Filter, Obj, Query } from '@dxos/echo';
 import { useObject, useQuery } from '@dxos/echo-react';
@@ -17,7 +16,7 @@ import * as Input from '@dxos/react-ui/Input';
 import { Ibkr } from '#types';
 
 import { IbkrNamespace } from '../../namespace.ts';
-import { createDailySyncTrigger, findSyncOperation, findSyncTrigger } from '../../sync.ts';
+import { createDailySyncTrigger, findSyncTrigger } from '../../sync.ts';
 
 export type PortfolioPropertiesProps = AppSurface.ObjectPropertiesProps<Ibkr.Portfolio>;
 
@@ -32,26 +31,25 @@ export const PortfolioProperties = ({ subject }: PortfolioPropertiesProps) => {
   const [pending, setPending] = useState(false);
 
   const triggers = useQuery(db, Query.select(Filter.type(Trigger.Trigger)));
-  const operations = useQuery(db, Query.select(Filter.type(Operation.Definition)));
-  const syncTrigger = useMemo(() => findSyncTrigger(triggers, operations), [triggers, operations]);
+  const syncTrigger = useMemo(() => findSyncTrigger(triggers), [triggers]);
   const [syncEnabled, setSyncEnabled] = useObject(syncTrigger, 'enabled');
 
   const handleToggleSync = useCallback(() => {
     if (!db) {
       return;
     }
-    // First enable creates the trigger (reusing an orphaned operation if present); later toggles flip it.
+    // First enable creates the trigger; later toggles flip it.
     if (syncTrigger) {
       setSyncEnabled((enabled) => !enabled);
       return;
     }
     setPending(true);
     try {
-      createDailySyncTrigger(db, subject, findSyncOperation(operations));
+      createDailySyncTrigger(db, subject);
     } finally {
       setPending(false);
     }
-  }, [db, subject, syncTrigger, operations, setSyncEnabled]);
+  }, [db, subject, syncTrigger, setSyncEnabled]);
 
   return (
     <Form.FieldSet>

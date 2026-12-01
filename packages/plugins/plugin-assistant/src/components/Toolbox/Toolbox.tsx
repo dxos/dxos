@@ -64,7 +64,10 @@ export const Toolbox = Util.composable<HTMLDivElement, ToolboxProps>(
           )}
 
           {functions && functions.length > 0 && (
-            <Section title='Functions' items={functions.map(({ name, description }) => ({ name, description }))} />
+            <Section
+              title='Functions'
+              items={functions.map(({ name, description, meta }) => ({ name: name ?? String(meta.key), description }))}
+            />
           )}
         </ScrollArea.Viewport>
       </ScrollArea.Root>
