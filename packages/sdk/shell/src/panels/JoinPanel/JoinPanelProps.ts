@@ -37,9 +37,6 @@ export type JoinPanelActiveView =
   | 'space-invitation-accepted'
   | 'never';
 
-/** @deprecated Use JoinPanelActiveView. */
-export type JoinView = JoinPanelActiveView;
-
 export type JoinStepProps = Omit<StepProps, 'send' | 'onDone'> & {
   send: JoinSend;
   onDone?: (result: InvitationResult | null) => void;

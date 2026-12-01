@@ -33,12 +33,6 @@ export type ValueGenerator<T = any> = Record<string, () => T>;
 const randomBoolean = (p = 0.5) => Math.random() <= p;
 const randomElement = <T>(elements: T[]): T => elements[Math.floor(Math.random() * elements.length)];
 
-/**
- * Type that has typename and version properties (created with Type.Obj).
- * @deprecated Use Type.AnyObj instead.
- */
-export type TypedSchema = Type.AnyObj;
-
 export type TypeSpec = {
   type: Type.AnyEntity;
   count: number;

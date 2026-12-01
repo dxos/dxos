@@ -108,7 +108,7 @@ enum RpcState {
  *
  * Provides a away to make RPC calls and get a response back as a promise.
  * Does not handle encoding/decoding and only works with byte buffers.
- * For type safe approach see `createRpcClient` and `createRpcServer`.
+ * For type safe approach see `createProtoRpcPeer`.
  *
  * Must be connected with another instance on the other side via `send`/`receive` methods.
  * Both sides must be opened before making any RPC calls.
