@@ -23,7 +23,8 @@ const SCRIPT = 'Count emails';
 const PROMPT =
   'Write this script to go through my email and set the emails count of each person in the Contacts table to the number of messages they sent me.';
 const AGENT_TIMEOUT = 300_000;
-const AUTOMATE_PROMPT = 'Now run this script automatically on every new email in my Inbox.';
+// Names the script: the chat beside the table, where part 1 ends, has the table in its context rather than the script.
+const AUTOMATE_PROMPT = 'Now run the Count emails script automatically on every new email in my Inbox.';
 /** What the table must show once the script has run. */
 const COUNTS = { 'Alice Park': 3, 'Bob Okafor': 2, 'Carol Diaz': 1 };
 /** What it must show once the new email has fired the routine. */
@@ -107,8 +108,8 @@ const invokeWhenReady = async (page, key, input) => {
 };
 
 /** Clicks a navtree item, expanding each ancestor first while the item is not yet visible. */
-const openTreeItem = async (demo, page, ancestors, label, { exact = true } = {}) => {
-  const item = exact ? TREE_ITEM(label) : `[data-testid="deck.sidebar"] :text("${label}") >> visible=true`;
+const openTreeItem = async (demo, page, ancestors, label) => {
+  const item = TREE_ITEM(label);
   for (const ancestor of ancestors) {
     if (
       await page
@@ -310,12 +311,6 @@ export const steps = [
     done: ({ page }) => hasScriptRoutine(page),
     run: async ({ demo, page }) => {
       await demo.title({ value: 'Part 2', subtitle: 'Run it on every new email', hold: 3_000 });
-      // Back to the script, so the assistant beside it has the script in its context, as in part 1. The agent may
-      // have renamed it ("Count emails per contact"), so match the name it was created with as a prefix.
-      if ((await page.locator(`${PLANK} [data-testid="script.run"]`).count()) === 0) {
-        await openTreeItem(demo, page, ['Database', 'Scripts'], SCRIPT, { exact: false });
-        await page.locator(`${PLANK} [data-testid="script.run"]`).first().waitFor({ timeout: 30_000 });
-      }
       await caption(demo, 'Ask for it to run on every new email', 'bottom', SUBTITLE_AUTOMATE);
       await demo.click({ selector: PROMPT_INPUT, label: 'Prompt' });
       await page.keyboard.type(AUTOMATE_PROMPT, { delay: 25 });

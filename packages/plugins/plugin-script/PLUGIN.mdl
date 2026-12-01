@@ -666,7 +666,7 @@ test QA-4: Have the script run on every new email
   steps:
     - name: Ask to automate it
       do: |
-        In the same chat, type: "Now run this script automatically on every new email in my Inbox." and
+        In the chat beside the table, type: "Now run the Count emails script automatically on every new email in my Inbox." and
         send it.
       expect: the agent calls automateScript; a routine whose action is the "Count emails" Script appears in the space
     - name: A new email arrives
