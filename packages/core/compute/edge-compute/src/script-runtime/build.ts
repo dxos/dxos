@@ -93,6 +93,11 @@ const findPackageDir = async (resolveDir: string, name: string): Promise<string>
 
 type ExportTarget = string | null | { [condition: string]: ExportTarget };
 
+const isExportTarget = (value: unknown): value is ExportTarget =>
+  value === null ||
+  typeof value === 'string' ||
+  (typeof value === 'object' && Object.values(value).every(isExportTarget));
+
 /** The file pattern an export points at under the conditions the runtime bundles for. */
 const pickTarget = (target: ExportTarget): string | null | undefined => {
   if (target === null || typeof target === 'string') {
@@ -130,18 +135,18 @@ const patternMatcher = (pattern: string) => {
  */
 const resolveExports = async (resolveDir: string, name: string): Promise<string[]> => {
   const dir = await findPackageDir(resolveDir, name);
-  const { exports } = JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8'));
-  if (
-    exports === undefined ||
-    typeof exports === 'string' ||
-    Object.keys(exports).every((key) => !key.startsWith('.'))
-  ) {
+  const packageJson: unknown = JSON.parse(await readFile(join(dir, 'package.json'), 'utf-8'));
+  const exports =
+    typeof packageJson === 'object' && packageJson !== null && 'exports' in packageJson
+      ? packageJson.exports
+      : undefined;
+  if (typeof exports !== 'object' || exports === null || Object.keys(exports).every((key) => !key.startsWith('.'))) {
     return [name];
   }
 
-  const entries = Object.entries(exports as Record<string, ExportTarget>)
+  const entries = Object.entries(exports)
     .filter(([key]) => key.startsWith('.') && key !== './package.json')
-    .map(([key, target]) => [key, pickTarget(target)] as const);
+    .flatMap(([key, target]) => (isExportTarget(target) ? [[key, pickTarget(target)] as const] : []));
   const blocked = entries.filter(([, target]) => target === null).map(([key]) => patternMatcher(key));
   const isBlocked = (key: string) => blocked.some((match) => match(key) !== undefined);
 
