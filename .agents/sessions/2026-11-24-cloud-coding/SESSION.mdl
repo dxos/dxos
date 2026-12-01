@@ -28,7 +28,8 @@ goal G-1: The runtime support is on main.
   notes:
     - Plugin bundles on EDGE get Process.ManagerService from the compute package.
     - SandboxService starts jobs with a stdin stream, an output stream and a terminate call.
-    - One node test shard failed with no failed test. A re-run is in progress.
+    - The code is ready. CI passes on the head, and the merge queue has it.
+    - Failed downloads of moon and trunk from GitHub stop the queue runs.
 ```
 
 ```mdl
@@ -42,7 +43,8 @@ goal G-2: Sandbox jobs work on EDGE.
 
 ```mdl
 goal G-3: ClaudeAgent runs a coding task in a sandbox job.
-  status: started
+  status: blocked
+  blockedBy: [Q-3, Q-4]
   notes:
     - The ClaudeAgent definition and the ACP connection over a job are on dxos#14557.
     - The handler is not written. It queues prompts, writes turns into the chat and watches the tasks.
@@ -74,10 +76,10 @@ goal G-6: The diff of edge#1537 shows only its own changes.
 ```mdl
 pr PR-1: Runtime support for cloud coding (dxos)
   ref: dxos/dxos#14640
-  status: queued
   goals: [G-1]
   notes:
-    - Main is merged in. The merge queue lands it when CI passes.
+    - It uses the process protocol codec of main and passes CI.
+    - Six queue runs stopped because downloads from GitHub failed. No test of this PR failed.
 ```
 
 ```mdl
@@ -93,7 +95,7 @@ pr PR-3: ClaudeAgent and the cloud coding plugins (dxos)
   ref: dxos/dxos#14557
   goals: [G-3, G-4]
   notes:
-    - Main is merged in. Its diff also shows dxos#14640 until that lands.
+    - It conflicts with main, because main renamed Chat to Agent.Session.
 ```
 
 ```mdl
@@ -101,14 +103,14 @@ pr PR-4: Compute-service wiring for cloud runs (edge)
   ref: dxos/edge#1537
   goals: [G-6]
   notes:
-    - It is stacked on edge#1535 and also shows the commits of edge#1568.
+    - It conflicts with main in 12 files. Main moved the wrangler configuration and changed compute-service.
 ```
 
 ```mdl
 pr PR-5: Sandbox workspace without R2 (edge)
   ref: dxos/edge#1535
   notes:
-    - It is ready for review and is behind main.
+    - Main is merged in. Its build job runs again after a failed download.
 ```
 
 ## Changelog
@@ -142,6 +144,35 @@ decision D-1: The runtime changes go in their own pull requests, and the person 
   by: user:dmaretskyi
 ```
 
+```mdl
+decision D-2: Merge main into edge#1535 and land it.
+  date: 2026-11-24
+  by: user:dmaretskyi
+  answers: Q-2
+```
+
+```mdl
+question Q-3: Does ClaudeAgent start with Agent.spawn from main, or with the Process.ManagerService of dxos#14640?
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  context: Agent.spawn works only in an agent session. An MCP call starts ClaudeAgent outside a session.
+  options:
+    - Agent.spawn: one API, but an MCP call must first open a session.
+    - Process.ManagerService: it also starts ClaudeAgent outside a session.
+```
+
+```mdl
+question Q-4: What do we do with dxos#14557 and edge#1537, which conflict with main?
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  context: Main renamed Chat to Agent.Session and moved the wrangler configuration of EDGE.
+  options:
+    - Resolve the conflicts: both pull requests stay.
+    - New pull requests: ClaudeAgent on Agent.Session, and only the EDGE parts that main does not have.
+```
+
 ## Timeline
 
 ```mdl
@@ -165,5 +196,35 @@ event T-3: A node test shard of dxos#14640 failed with no failed test. It runs a
 ```mdl
 event T-4: Main is merged into dxos#14640, edge#1568 and dxos#14557.
   date: 2026-11-24T13:20Z
+  by: agent:claude-code
+```
+
+```mdl
+event T-5: dxos#14640 failed to build after the merge of main. It now uses the process protocol codec of main.
+  date: 2026-12-01T10:40Z
+  by: agent:claude-code
+```
+
+```mdl
+event T-6: The agentic review of dxos#14640 is in. Its nine findings are on lines that it does not change.
+  date: 2026-12-01T10:47Z
+  by: agent:claude-code
+```
+
+```mdl
+event T-7: CI passes on dxos#14640, and it went into the merge queue.
+  date: 2026-12-01T11:20Z
+  by: agent:claude-code
+```
+
+```mdl
+event T-8: Six merge queue runs of dxos#14640 stopped because downloads from GitHub failed.
+  date: 2026-12-01T11:58Z
+  by: agent:claude-code
+```
+
+```mdl
+event T-9: The build job of edge#1535 runs again after a failed download.
+  date: 2026-12-01T12:10Z
   by: agent:claude-code
 ```
