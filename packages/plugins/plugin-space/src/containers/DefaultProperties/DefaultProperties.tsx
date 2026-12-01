@@ -12,7 +12,7 @@ import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as Operation from '@dxos/compute/Operation';
-import { type Database, type Obj } from '@dxos/echo';
+import { type Database, Obj } from '@dxos/echo';
 import { type CreateEntryOverride, ObjectProperties } from '@dxos/react-ui-form';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
@@ -52,7 +52,8 @@ export const DefaultProperties = forwardRef<HTMLDivElement, DefaultPropertiesPro
                 Effect.provideService(Operation.Service, operationInvoker),
                 Effect.runPromise,
               );
-            return result.object;
+            // A property form takes an object; an entity of another kind is not one it can hold.
+            return result.object && Obj.isObject(result.object) ? result.object : undefined;
           },
         };
       },

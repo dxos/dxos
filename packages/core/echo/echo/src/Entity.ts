@@ -33,7 +33,7 @@ export const KindSchema = internal.EntityKindSchema;
  * Assigns a kind to an Object or Relation instance.
  * NOTE: Needed to make `isRelation` and `isObject` checks work.
  */
-export interface OfKind<K extends Kind> {
+export interface OfKind<K extends internal.AnyEntityKind> {
   readonly [KindId]: K;
   readonly id: EntityId;
 }
@@ -49,12 +49,12 @@ export interface SnapshotOfKind<K extends Kind> {
 /**
  * Obj or Relation with a specific set of properties.
  */
-export type Entity<Props> = OfKind<Kind> & Props;
+export type Entity<Props> = OfKind<internal.AnyEntityKind> & Props;
 
 /**
  * Unknown Obj or Relation (reactive).
  */
-export interface Unknown extends OfKind<Kind> {}
+export interface Unknown extends OfKind<internal.AnyEntityKind> {}
 
 /**
  * Effect Schema for any ECHO entity (object or relation).
@@ -411,3 +411,23 @@ export const tagsAtom = objInternal.makeTagsAtom;
  * @performance O(1); reads the first accessor of the schema `LabelAnnotation`.
  */
 export const labelProperty = internal.getLabelProperty;
+
+/**
+ * Creates an entity of a custom kind from its meta-type (see `Type.makeKind`). The custom-kind
+ * sibling of `Obj.make` and `Relation.make`; registry-provenance meta (`key`, `version`) is passed
+ * under the {@link Meta} symbol in `props`.
+ *
+ * @performance O(n) in props size; validates props against the stored schema and allocates a reactive proxy.
+ */
+export const make = <T extends Type.AnyKind>(
+  type: T,
+  props: Record<string, unknown> & { [Meta]?: Partial<internal.EntityMeta> },
+): Type.InstanceType<T> => {
+  const { [Meta]: meta, ...data } = props;
+  return internal.makeObject(
+    Type.getSchema(type),
+    Object.fromEntries(Object.entries(data).filter(([_, value]) => value !== undefined)),
+    { keys: [], tags: [], annotations: {}, ...meta },
+    type,
+  );
+};

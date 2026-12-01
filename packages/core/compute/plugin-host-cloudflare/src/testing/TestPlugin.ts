@@ -77,11 +77,11 @@ const ResolveRegistryHandler = ResolveRegistry.pipe(
         Effect.promise(() => db.makeRef<Skill.Skill>(Skill.registryURI(definition.key)).tryLoad()).pipe(
           Effect.map((skill) => (skill === undefined ? null : Skill.getKey(skill))),
         );
-      const records = yield* Effect.promise(() => registry.query(Filter.type(Operation.PersistentOperation)).run());
+      const records = yield* Effect.promise(() => registry.query(Filter.type(Operation.Definition)).run());
       return {
         own: yield* resolve(TestSkill),
         other: yield* resolve(OtherSkill),
-        operations: records.flatMap((record) => Operation.getKey(record) ?? []),
+        operations: records.map((record) => String(record.meta.key)),
       };
     }),
   ),

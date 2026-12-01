@@ -5,8 +5,7 @@
 import React, { useCallback, useRef } from 'react';
 
 import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
-import { Filter, Obj, Ref } from '@dxos/echo';
+import { Filter, Ref } from '@dxos/echo';
 import { parseId } from '@dxos/keys';
 import { useClient } from '@dxos/react-client';
 
@@ -35,14 +34,11 @@ export const FunctionShapeComponent = ({ node: shape, placeholder }: FunctionSha
 
       const space = client.spaces.get(spaceId);
       const object = space?.db.query(Filter.id(objectId)).runSync()[0];
-      if (!space || !Obj.instanceOf(Script.Script, object)) {
+      // A pasted id names an operation definition, a script's included.
+      if (!space || !Operation.isDefinition(object)) {
         return;
       }
-
-      const [fn] = await space.db.query(Filter.type(Operation.PersistentOperation, { source: Ref.make(object) })).run();
-      if (!fn) {
-        return;
-      }
+      const fn = object;
 
       node.value = value;
       node.function = Ref.make(fn);

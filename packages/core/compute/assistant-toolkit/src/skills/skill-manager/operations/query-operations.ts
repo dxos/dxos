@@ -34,7 +34,7 @@ export default QueryOperations.pipe(
       const candidates = operationCandidates(
         skills,
         enabled,
-        yield* Registry.runQuery(Filter.type(Operation.PersistentOperation)),
+        yield* Registry.runQuery(Filter.type(Operation.Definition)),
       );
       if (keys !== undefined) {
         return yield* Effect.forEach(

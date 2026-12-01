@@ -5,25 +5,31 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Obj } from '@dxos/echo';
+import { Database, Entity, Obj } from '@dxos/echo';
+
+import { Script } from '#types';
 
 import { WriteScript } from './definitions.ts';
+import { FunctionError } from './errors.ts';
 
 export default WriteScript.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ script: ref, source, name }) {
       const script = yield* Database.load(ref);
-      const text = yield* Database.load(script.source);
+      if (!Script.isScript(script)) {
+        return yield* Effect.fail(new FunctionError({ message: 'The operation is not a script.' }));
+      }
+      const text = yield* Script.loadText(script);
       Obj.update(text, (text) => {
         text.content = source;
       });
-      Obj.update(script, (script) => {
-        if (name !== undefined) {
+      if (name !== undefined) {
+        Entity.update(script, (script) => {
           script.name = name;
-        }
-        script.changed = true;
-      });
-      return { script: Obj.getURI(script) };
+        });
+      }
+      Script.setChanged(script, true);
+      return { script: Entity.getURI(script) };
     }),
   ),
 );

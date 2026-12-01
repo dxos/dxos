@@ -2,20 +2,17 @@
 // Copyright 2025 DXOS.org
 //
 
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 
-import { getUserFunctionIdInMetadata } from '@dxos/compute-runtime';
-import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
-import { type Database, Obj, Query, Ref } from '@dxos/echo';
-import { useQuery } from '@dxos/echo-react';
 import { log } from '@dxos/log';
 import { type Client, useClient } from '@dxos/react-client';
 import { type ActionGraphProps, createMenuAction } from '@dxos/react-ui-menu';
 import type * as Theme from '@dxos/react-ui/Theme';
 import { messageValence } from '@dxos/ui-theme';
 
-import { deployScript, getFunctionUrl, isScriptDeployed } from '../util/index.ts';
+import { Script } from '#types';
+
+import { deployScript, getFunctionUrl } from '../util/index.ts';
 
 export type DeployActionProperties = { type: 'deploy' } | { type: 'copy' };
 
@@ -32,22 +29,11 @@ import { type ScriptToolbarStateStore } from './useToolbarState.ts';
 export type CreateDeployOptions = {
   state: ScriptToolbarStateStore;
   script: Script.Script;
-  fn: Operation.PersistentOperation;
-  db?: Database.Database;
-  existingFunctionId?: string;
   client: Client;
   t: Theme.TFunction;
 };
 
-export const createDeploy = ({
-  state,
-  script,
-  db,
-  fn,
-  client,
-  existingFunctionId,
-  t,
-}: CreateDeployOptions): ActionGraphProps => {
+export const createDeploy = ({ state, script, client, t }: CreateDeployOptions): ActionGraphProps => {
   const { value } = state;
 
   // TODO(wittjosiah): Should this be an action?
@@ -61,7 +47,7 @@ export const createDeploy = ({
   const deployAction = createMenuAction<DeployActionProperties>(
     'deploy',
     async () => {
-      if (!script.source || !db) {
+      if (!Script.getText(script)) {
         return;
       }
 
@@ -72,12 +58,12 @@ export const createDeploy = ({
         script,
         getEdgeHttpClient: () => client.edge.http,
         ownerDid: client.halo.identity.get()?.did,
-        db,
-        fn,
-        existingFunctionId,
       });
 
-      if (!result.success) {
+      if (result.success) {
+        state.set('deployed', true);
+        state.set('functionUrl', getFunctionUrl({ script, edgeUrl: getEdgeUrl(client) }));
+      } else {
         log.catch(result.error);
         state.set('error', t('upload-failed.label'));
       }
@@ -118,32 +104,26 @@ export const createDeploy = ({
   };
 };
 
+const getEdgeUrl = (client: Client): string => client.config.values.runtime?.services?.edge?.url ?? '';
+
 export const useDeployState = ({ state, script }: { state: ScriptToolbarStateStore; script: Script.Script }) => {
-  const { db, client, fn, existingFunctionId } = useDeployDeps({ script });
+  const { client, existingFunctionId } = useDeployDeps({ script });
+  const edgeUrl = getEdgeUrl(client);
+  const changed = script.body.changed;
   useEffect(() => {
-    if (!existingFunctionId) {
-      return;
+    if (existingFunctionId) {
+      state.set('functionUrl', getFunctionUrl({ script, edgeUrl }));
     }
-
-    state.set(
-      'functionUrl',
-      getFunctionUrl({
-        script,
-        fn,
-        edgeUrl: client.config.values.runtime?.services?.edge?.url ?? '',
-      }),
-    );
-  }, [existingFunctionId, db, fn, script, client.config.values.runtime?.services?.edge?.url, state]);
+  }, [existingFunctionId, script, edgeUrl, state]);
 
   useEffect(() => {
-    state.set('deployed', isScriptDeployed({ script, fn }));
-  }, [script.changed, existingFunctionId, fn, script, state]);
+    state.set('deployed', Script.isDeployed(script));
+  }, [changed, existingFunctionId, script, state]);
 };
 
+/** The script is its own deployed function, so its deployment is read off the script. */
 export const useDeployDeps = ({ script }: { script: Script.Script }) => {
   const client = useClient();
-  const db = Obj.getDatabase(script);
-  const [fn] = useQuery(db, Query.type(Operation.PersistentOperation, { source: Ref.make(script) }));
-  const existingFunctionId = useMemo(() => fn && getUserFunctionIdInMetadata(Obj.getMeta(fn)), [fn]);
-  return { client, db, fn, existingFunctionId };
+  const existingFunctionId = Script.getFunctionId(script);
+  return { client, existingFunctionId };
 };

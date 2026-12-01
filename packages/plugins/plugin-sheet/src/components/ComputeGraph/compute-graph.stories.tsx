@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 
 import { testFunctionPlugins } from '@dxos/compute-hyperformula/testing';
 import * as Operation from '@dxos/compute/Operation';
-import { Filter, Obj } from '@dxos/echo';
+import { Filter } from '@dxos/echo';
 import { useSpaces } from '@dxos/react-client/echo';
 import { withClientProvider } from '@dxos/react-client/testing';
 import { JsonHighlighter } from '@dxos/react-ui-syntax-highlighter';
@@ -48,8 +48,9 @@ const DefaultStory = () => {
       });
 
       space.db.add(
-        Obj.make(Operation.PersistentOperation, {
-          [Obj.Meta]: { version: '0.0.1' },
+        Operation.makeFromJsonSchema({
+          key: 'com.example.function.test',
+          version: '0.0.1',
           name: 'test',
           binding: FUNCTION_NAME,
         }),
@@ -60,7 +61,7 @@ const DefaultStory = () => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const handleTest = async () => {
     if (space && graph) {
-      const objects = await space.db.query(Filter.type(Operation.PersistentOperation)).run();
+      const objects = await space.db.query(Filter.type(Operation.Definition)).run();
       const mapped = graph.mapFunctionBindingToId(text);
       const unmapped = graph.mapFunctionBindingFromId(mapped);
       const internal = graph.mapFormulaToNative(text);
@@ -91,7 +92,7 @@ const meta = {
   decorators: [
     withTheme(),
     withClientProvider({
-      types: [Operation.PersistentOperation, Sheet.Sheet, Sheet.Chart],
+      types: [Operation.Definition, Sheet.Sheet, Sheet.Chart],
       createIdentity: true,
       createSpace: true,
     }),

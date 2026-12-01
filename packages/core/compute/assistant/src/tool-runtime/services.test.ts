@@ -232,13 +232,11 @@ describe('projectFunctionToTool', () => {
 
 describe('makeToolResolverFromOperations', () => {
   const op = (key: string) =>
-    Operation.serialize(
-      Operation.make({
-        meta: { key: DXN.make(key), name: 'Display Copy' },
-        input: Schema.Struct({ value: Schema.String }),
-        output: Schema.Struct({ ok: Schema.Boolean }),
-      }),
-    );
+    Operation.make({
+      meta: { key: DXN.make(key), name: 'Display Copy' },
+      input: Schema.Struct({ value: Schema.String }),
+      output: Schema.Struct({ ok: Schema.Boolean }),
+    });
 
   /** Runs `body` against one resolver instance, so a cached index persists across its resolutions. */
   const withResolver = <A>(

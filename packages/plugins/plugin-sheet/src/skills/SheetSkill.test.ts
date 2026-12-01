@@ -8,7 +8,6 @@ import { describe, test } from 'vitest';
 
 import { OpaqueToolkit, ToolResolverService } from '@dxos/ai';
 import { makeToolResolverFromOperations } from '@dxos/assistant';
-import * as Operation from '@dxos/compute/Operation';
 import { Registry } from '@dxos/echo';
 import { makeRegistry } from '@dxos/echo-client';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -21,9 +20,7 @@ describe('Sheet skill', () => {
   test('every tool resolves against the operation records of the headless entry', async ({ expect }) => {
     const handlers = await SheetOperationHandlerSet.getHandlers();
     const registry = makeRegistry({
-      initial: handlers
-        .filter((handler) => !handler.meta.skipRegistry)
-        .map((handler) => Operation.serialize(handler, { skipValidation: true })),
+      initial: handlers.filter((handler) => !handler.meta.skipRegistry).map((handler) => handler),
     });
     const tools = SheetSkill.make().tools;
 

@@ -6,7 +6,7 @@ import { Event } from '@dxos/async';
 import { type Space } from '@dxos/client/echo';
 import * as Operation from '@dxos/compute/Operation';
 import { Resource } from '@dxos/context';
-import { Filter, Obj } from '@dxos/echo';
+import { Entity, Filter, Obj } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import { PublicKey } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -58,7 +58,7 @@ export class ComputeGraph extends Resource {
   private readonly _nodes = new Map<number, ComputeNode>();
 
   // Cached function objects.
-  private _remoteFunctions: Operation.PersistentOperation[] = [];
+  private _remoteFunctions: Operation.Definition.Any[] = [];
 
   public readonly update = new Event<{ type: ComputeGraphEvent }>();
 
@@ -207,7 +207,7 @@ export class ComputeGraph extends Resource {
 
       const fn = this._remoteFunctions.find((fn) => fn.binding === binding);
       if (fn) {
-        const uri = Obj.getURI(fn);
+        const uri = Entity.getURI(fn);
         return `${uri}(${args})`;
       } else {
         return match;
@@ -221,7 +221,7 @@ export class ComputeGraph extends Resource {
    */
   mapFunctionBindingFromId(formula: string): string | undefined {
     const replaceMatch = (uri: string, args: string) => {
-      const fn = this._remoteFunctions.find((fn) => Obj.getURI(fn) === uri);
+      const fn = this._remoteFunctions.find((fn) => Entity.getURI(fn) === uri);
       if (fn?.binding) {
         return `${fn.binding}(${args})`;
       }
@@ -242,7 +242,7 @@ export class ComputeGraph extends Resource {
   protected override async _open(): Promise<void> {
     if (this._space) {
       // Subscribe to remote function definitions.
-      const query = this._space.db.query(Filter.type(Operation.PersistentOperation));
+      const query = this._space.db.query(Filter.type(Operation.Definition));
       const unsubscribe = query.subscribe(
         () => {
           this._remoteFunctions = query.results.filter((fn) => fn.binding);

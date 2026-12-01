@@ -9,21 +9,14 @@ import * as Operation from '@dxos/compute/Operation';
 import { ProjectOperationHandlerSet } from '#operations';
 
 describe('operation serialization', () => {
-  // Remote hosts (edge operation-service) build a `PersistentOperation` record for every
+  // Remote hosts (edge operation-service) store the `Operation.Definition` of every
   // registered handler before invoking any of them, so an operation that cannot serialize breaks
   // the whole registry — not just its own verb.
-  test('every handler serializes into a PersistentOperation record', async ({ expect }) => {
+  test('every handler has a definition that serializes', async ({ expect }) => {
     const handlers = await ProjectOperationHandlerSet.handlers.getHandlers();
     expect(handlers.length).toBeGreaterThan(0);
     const failures = handlers
-      .filter((handler) => {
-        try {
-          Operation.serialize(handler);
-          return false;
-        } catch {
-          return true;
-        }
-      })
+      .filter((handler) => !Operation.isSerializable(handler))
       .map((handler) => String(handler.meta.key));
 
     expect(failures).toEqual([]);
@@ -33,7 +26,7 @@ describe('operation serialization', () => {
   test('every handler declares a mutation class, and it survives serialize', async ({ expect }) => {
     const handlers = await ProjectOperationHandlerSet.handlers.getHandlers();
     const classified = Object.fromEntries(
-      handlers.map((handler) => [String(handler.meta.key), Operation.getMutation(Operation.serialize(handler))]),
+      handlers.map((handler) => [String(handler.meta.key), Operation.getMutation(handler)]),
     );
 
     expect(Object.entries(classified).filter(([, mutation]) => mutation === undefined)).toEqual([]);

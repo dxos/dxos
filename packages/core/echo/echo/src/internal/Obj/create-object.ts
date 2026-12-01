@@ -14,6 +14,7 @@ import {
   KindId,
   SchemaKindId,
   StaticTypeSchemaSlot,
+  getKindSpec,
   getStaticTypeSchema,
   setSchema,
   setType,
@@ -103,8 +104,8 @@ export const createObject: {
   // RelationSourceId-in-props check covers the legacy path where the schema
   // annotation isn't authoritative.
   const kind =
-    annotation.kind === EntityKind.Type
-      ? EntityKind.Type
+    annotation.kind === EntityKind.Type || getKindSpec(annotation.kind) !== undefined
+      ? annotation.kind
       : annotation.kind === EntityKind.Relation || RelationSourceId in props
         ? EntityKind.Relation
         : EntityKind.Object;

@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Obj, Ref } from '@dxos/echo';
+import { type Entity, Obj, Ref } from '@dxos/echo';
 
 /**
  * The result handshake between `SpaceOperation.OpenObjectForm` and the dialog it opens.
@@ -13,8 +13,8 @@ import { type Obj, Ref } from '@dxos/echo';
  * rather than from a cancel button — which is also why the two calls around it exist.
  */
 export type ObjectFormHandle = {
-  /** Settle, with the confirmed object or with nothing. Only the first call counts. */
-  settle: (object?: Obj.Unknown) => void;
+  /** Settle, with the confirmed entity or with nothing. Only the first call counts. */
+  settle: (object?: Entity.Unknown) => void;
   /**
    * Report the dialog gone. Applied on a later task so that React StrictMode, which unmounts and
    * immediately remounts every effect in development, does not read as a cancel — the remount calls
@@ -54,7 +54,9 @@ export const makeObjectFormHandle = (onSettled: (result?: Ref.Ref<Obj.Unknown>) 
       }
       settled = true;
       clearPending();
-      onSettled(object && Ref.make(object));
+      // The form's caller asks for an object; an entity of another kind (an operation definition) is
+      // created and filed all the same, but is not what the caller can hold.
+      onSettled(object && Obj.isObject(object) ? Ref.make(object) : undefined);
     },
     dismiss: () => {
       if (confirming || settled || pending !== undefined) {

@@ -13,8 +13,6 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
-import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as OperationRegistry from '@dxos/compute/OperationRegistry';
 import * as ServiceResolver from '@dxos/compute/ServiceResolver';
 import { ComputeGraphModel } from '@dxos/conductor';
 import { Database, Obj, Registry } from '@dxos/echo';
@@ -58,7 +56,6 @@ const useGraphController = (canvas: CanvasBoard.CanvasBoard) => {
   const db = Obj.getDatabase(canvas);
   const processManagerRuntime = Hooks.useCapability(Capabilities.ProcessManagerRuntime);
   const operationInvoker = Hooks.useOperationInvoker();
-  const operationHandlers = Hooks.useCapability(Capabilities.OperationHandlers);
   // Subscribed so the article renders once the reference loads; the controller keys on the graph object, not its
   // snapshot, since a new controller per edit would lose every switch's value and rerun the whole graph.
   useObject(canvas.computeGraph);
@@ -69,9 +66,7 @@ const useGraphController = (canvas: CanvasBoard.CanvasBoard) => {
     }
     const spaceId = db.spaceId;
     const model = new ComputeGraphModel(graph);
-    // No layer spec provides `Operation.Service` or `OperationRegistry.Service` to a space (a process gets its own),
-    // so the app's invoker stands in for the one and the other is built over the space's database and the app's
-    // handlers, the same set the invoker resolves against.
+    // No layer spec provides `Operation.Service` to a space (a process gets its own), so the app's invoker stands in.
     const spaceLayer = Layer.mergeAll(
       ServiceResolver.provide(
         { space: spaceId },
@@ -79,14 +74,6 @@ const useGraphController = (canvas: CanvasBoard.CanvasBoard) => {
         Database.Service,
         Credential.CredentialsService,
         Registry.Service,
-      ),
-      OperationRegistry.layer.pipe(
-        Layer.provide(
-          Layer.merge(
-            ServiceResolver.provide({ space: spaceId }, Database.Service),
-            OperationHandlerSet.provide(operationHandlers),
-          ),
-        ),
       ),
       Layer.succeed(Operation.Service, operationInvoker),
     );
@@ -97,7 +84,7 @@ const useGraphController = (canvas: CanvasBoard.CanvasBoard) => {
     };
     const controller = new ComputeGraphController(computeGraphRuntime, model);
     return controller;
-  }, [graph, db, processManagerRuntime, operationInvoker, operationHandlers]);
+  }, [graph, db, processManagerRuntime, operationInvoker]);
 
   useEffect(() => {
     if (!controller) {

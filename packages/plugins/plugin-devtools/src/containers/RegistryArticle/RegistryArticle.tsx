@@ -30,11 +30,8 @@ const textFilter = (text?: string) => {
     const typename = Entity.getTypename(entity) ?? '';
     const metaKey = Obj.isObject(entity) ? (Obj.getMeta(entity).key ?? '') : '';
     const uri = Type.isType(entity) ? (Type.getURI(entity)?.toString() ?? '') : '';
-    const operationKey =
-      Obj.isObject(entity) && Obj.instanceOf(Operation.PersistentOperation, entity)
-        ? (Operation.getKey(entity) ?? '')
-        : '';
-    const name = Obj.isObject(entity) && Obj.instanceOf(Operation.PersistentOperation, entity) ? entity.name : '';
+    const operationKey = Operation.isDefinition(entity) ? String(entity.meta.key) : '';
+    const name = Operation.isDefinition(entity) ? (entity.name ?? '') : '';
     return [typename, metaKey, uri, operationKey, name, getEntityId(entity)].some((value) => value.match(matcher));
   };
 };
@@ -53,15 +50,15 @@ const getKind = (entity: Entity.Unknown): string => {
   if (Type.isType(entity)) {
     return 'type';
   }
-  if (Obj.isObject(entity) && Obj.instanceOf(Operation.PersistentOperation, entity)) {
+  if (Obj.isObject(entity) && Operation.isDefinition(entity)) {
     return 'operation';
   }
   return 'other';
 };
 
 const getLabel = (entity: Entity.Unknown): string => {
-  if (Obj.isObject(entity) && Obj.instanceOf(Operation.PersistentOperation, entity)) {
-    return entity.name || Operation.getKey(entity) || getEntityId(entity);
+  if (Obj.isObject(entity) && Operation.isDefinition(entity)) {
+    return entity.name || String(entity.meta.key) || getEntityId(entity);
   }
   if (Type.isType(entity)) {
     return Type.getTypename(entity) ?? getEntityId(entity);

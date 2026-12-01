@@ -3,14 +3,13 @@
 //
 
 import * as Effect from 'effect/Effect';
-import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
 import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
 import { Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
+import { Text } from '@dxos/schema';
 
 import * as ScriptRunner from './ScriptRunner.ts';
 
@@ -24,27 +23,6 @@ const echoRunner = (label: string): Operation.ScriptRunner => ({
     }),
 });
 
-describe('ScriptRunner record form', () => {
-  const script = Operation.makeScript({
-    meta: { key: KEY, name: 'Inline Script' },
-    source: Operation.inlineScript('print(1)', { dialect: Operation.ScriptDialects.Effect }),
-  });
-
-  test('an inline script round-trips through its registry record, dialect included', ({ expect }) => {
-    const restored = ScriptRunner.deserialize(ScriptRunner.serialize(script));
-    expect(restored && Operation.isScript(restored)).toBe(true);
-    expect(restored?.source).toEqual(script.source);
-    expect(restored?.meta.name).toBe('Inline Script');
-  });
-
-  test('a record of a compiled operation deserializes to no script', ({ expect }) => {
-    const record = Operation.serialize(
-      Operation.make({ input: Schema.Void, output: Schema.String, meta: { key: KEY, name: 'Compiled' } }),
-    );
-    expect(ScriptRunner.deserialize(record)).toBeUndefined();
-  });
-});
-
 describe('ScriptRunner.resolveSource', () => {
   test('a snippet resolves to its own code and dialect', async ({ expect }) => {
     const resolved = await EffectEx.runPromise(
@@ -53,9 +31,9 @@ describe('ScriptRunner.resolveSource', () => {
     expect(resolved).toEqual({ code: 'print(1)', dialect: 'effect' });
   });
 
-  test('an object source resolves to the text of the script it points at', async ({ expect }) => {
+  test('an object source resolves to the content of the text it points at', async ({ expect }) => {
     const resolved = await EffectEx.runPromise(
-      ScriptRunner.resolveSource(Operation.scriptRef(Ref.make(Script.make({ source: 'const x = 1;' })))),
+      ScriptRunner.resolveSource(Operation.scriptRef(Ref.make(Text.make({ content: 'const x = 1;' })))),
     );
     expect(resolved).toEqual({ code: 'const x = 1;', dialect: 'typescript' });
   });

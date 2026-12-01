@@ -2,13 +2,14 @@
 // Copyright 2025 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
 import { useCallback, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
-import * as Script from '@dxos/compute/Script';
-import { type Database, Obj } from '@dxos/echo';
+import * as DefaultParent from '@dxos/app-toolkit/DefaultParent';
+import * as Operation from '@dxos/compute/Operation';
+import { Database } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
-import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { useClient } from '@dxos/react-client';
 
 import { ScriptOperation } from '#types';
@@ -26,10 +27,18 @@ type DeploymentStatus = 'idle' | 'pending' | 'success' | 'error';
  * All creation / deployment operations run concurrently for improved performance.
  */
 export const useCreateAndDeployScriptTemplates = (db: Database.Database | undefined, scriptTemplates: Template[]) => {
-  const { invokePromise } = Hooks.useOperationInvoker();
   const client = useClient();
   const [status, setStatus] = useState<DeploymentStatus>('idle');
   const [error, setError] = useState<Error | undefined>(undefined);
+
+  // A script is an operation, not an object, so it is filed with `DefaultParent` rather than `AddObject`.
+  const createScript = Hooks.useSpaceCallback(db?.spaceId, [Database.Service], (template: Template) =>
+    Effect.gen(function* () {
+      const { object } = yield* Operation.invoke(ScriptOperation.CreateScript, { initialTemplateId: template.id });
+      yield* DefaultParent.add({ object });
+      return object;
+    }),
+  );
 
   const handleCreateAndDeployScripts = useCallback(async () => {
     invariant(db);
@@ -37,25 +46,18 @@ export const useCreateAndDeployScriptTemplates = (db: Database.Database | undefi
     setError(undefined);
 
     const deploymentResults = await Promise.all(
-      scriptTemplates.map(async (template) => {
-        const createResult = await invokePromise(ScriptOperation.CreateScript, {
-          initialTemplateId: template.id,
-        });
-        invariant(Obj.instanceOf(Script.Script, createResult.data?.object));
-        await invokePromise(SpaceOperation.AddObject, { object: createResult.data.object }, { spaceId: db.spaceId });
-
-        return deployScript({
-          db,
+      scriptTemplates.map(async (template) =>
+        deployScript({
+          script: await createScript(template),
           getEdgeHttpClient: () => client.edge.http,
           ownerDid: client.halo.identity.get()?.did,
-          script: createResult.data.object,
-        });
-      }),
+        }),
+      ),
     );
 
     const hasErrors = deploymentResults.some((result) => !result.success);
     setStatus(hasErrors ? 'error' : 'success');
-  }, [db, invokePromise, client, scriptTemplates]);
+  }, [db, createScript, client, scriptTemplates]);
 
   // TODO(burdon): Return onCreateAndDeployScripts.
   return { handleCreateAndDeployScripts, status, error };

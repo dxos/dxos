@@ -6,10 +6,11 @@ import { format } from 'prettier';
 import prettierPluginEstree from 'prettier/plugins/estree';
 import prettierPluginTypescript from 'prettier/plugins/typescript';
 
-import type * as Script from '@dxos/compute/Script';
 import { Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { type ActionGraphProps, createMenuAction } from '@dxos/react-ui-menu';
+
+import { Script } from '#types';
 
 import { ScriptNamespace } from '../namespace.ts';
 
@@ -19,19 +20,20 @@ export const createFormat = (script: Script.Script): ActionGraphProps => {
   const formatAction = createMenuAction(
     'format',
     async () => {
-      if (!script.source) {
+      const text = Script.getText(script);
+      if (!text) {
         return;
       }
 
       try {
-        const formatted = await format(script.source.target!.content, {
+        const formatted = await format(text.content, {
           parser: 'typescript',
           plugins: [prettierPluginEstree, prettierPluginTypescript],
           semi: true,
           singleQuote: true,
         });
-        Obj.update(script.source.target!, (obj) => {
-          obj.content = formatted;
+        Obj.update(text, (text) => {
+          text.content = formatted;
         });
       } catch (err: any) {
         // TODO(wittjosiah): Show error in UI.

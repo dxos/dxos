@@ -9,10 +9,9 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import * as Script from '@dxos/compute/Script';
 
-import { DeploymentDialog, ScriptProperties, TestContainer } from '#containers';
-import { Notebook } from '#types';
+import { DeploymentDialog, TestContainer } from '#containers';
+import { Notebook, Script } from '#types';
 
 import { DEPLOYMENT_DIALOG } from '../constants.ts';
 import { ScriptNamespace } from '../namespace.ts';
@@ -20,6 +19,7 @@ import {
   NotebookArticleSurface,
   ScriptArticleSurface,
   ScriptLogsSurface,
+  ScriptPropertiesSurface,
   ScriptSettingsSurface,
 } from './ScriptSurfaces.tsx';
 
@@ -35,9 +35,10 @@ export default Capability.makeModule(() =>
       Surface.create({
         id: 'script.article',
         // TODO(wittjosiah): Split into multiple surfaces if this filter proves too strict for non-article roles.
+        // Every stored operation is an `Operation.Definition`; only a script has text to edit.
         filter: AppSurface.oneOf(
-          AppSurface.object(AppSurface.Article, Script.Script),
-          AppSurface.object(AppSurface.Section, Script.Script),
+          AppSurface.subject(AppSurface.Article, Script.isScript),
+          AppSurface.subject(AppSurface.Section, Script.isScript),
         ),
         component: ScriptArticleSurface,
         props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
@@ -49,16 +50,19 @@ export default Capability.makeModule(() =>
         props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
       }),
       Surface.create({
-        id: 'objectProperties',
-        filter: AppSurface.object(AppSurface.ObjectProperties, Script.Script),
-        component: ScriptProperties,
-        props: ({ role, data: { subject } }) => ({ role, subject }),
+        id: 'companion.properties',
+        filter: AppSurface.allOf(
+          AppSurface.literal(AppSurface.Article, 'settings'),
+          AppSurface.companion(AppSurface.Article, Script.isScript),
+        ),
+        component: ScriptPropertiesSurface,
+        props: ({ role, data: { companionTo } }) => ({ role, script: companionTo }),
       }),
       Surface.create({
         id: 'companion.execute',
         filter: AppSurface.allOf(
           AppSurface.literal(AppSurface.Article, 'execute'),
-          AppSurface.companion(AppSurface.Article, Script.Script),
+          AppSurface.companion(AppSurface.Article, Script.isScript),
         ),
         component: TestContainer,
         props: ({ role, data: { companionTo } }) => ({ role, script: companionTo }),
@@ -67,7 +71,7 @@ export default Capability.makeModule(() =>
         id: 'companion.logs',
         filter: AppSurface.allOf(
           AppSurface.literal(AppSurface.Article, 'logs'),
-          AppSurface.companion(AppSurface.Article, Script.Script),
+          AppSurface.companion(AppSurface.Article, Script.isScript),
         ),
         component: ScriptLogsSurface,
         props: ({ role, data: { companionTo } }) => ({ role, script: companionTo }),

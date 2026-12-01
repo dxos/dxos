@@ -8,7 +8,7 @@ import * as Schema from 'effect/Schema';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppNodeMatcher from '@dxos/app-toolkit/AppNodeMatcher';
 import * as Operation from '@dxos/compute/Operation';
-import { Annotation, Database, Obj } from '@dxos/echo';
+import { Annotation, Database, type Entity, Obj } from '@dxos/echo';
 import * as GraphNode from '@dxos/graph/GraphNode';
 import { trim } from '@dxos/util';
 
@@ -201,9 +201,10 @@ export type CreateObjectResult = {
   /**
    * Absent where the create only starts the work and the object appears out of band — a connector
    * handing off to an OAuth popup or a credential dialog is the case in tree. Callers must not
-   * navigate to it without checking.
+   * navigate to it without checking. An entity, since a plugin may create one that is not an object
+   * (an operation definition).
    */
-  object?: Obj.Unknown;
+  object?: Entity.Unknown;
 };
 
 /**

@@ -66,7 +66,7 @@ const TestLayer = (
     Layer.provideMerge(ServiceResolver.layerRequirements(Database.Service)),
     Layer.provideMerge(
       TestDatabaseLayer({
-        types: [Operation.PersistentOperation, Trigger.Trigger, Person.Person],
+        types: [Operation.Definition, Trigger.Trigger, Person.Person],
       }),
     ),
     Layer.provideMerge(KeyValueStore.layerMemory),
@@ -104,10 +104,10 @@ const recordingRemoteManager = () => {
  */
 const registerOperation = (operation: Operation.Definition.Any) =>
   Effect.gen(function* () {
-    const record = Operation.serialize(operation);
+    const definition = operation;
     const { db } = yield* Database.Service;
-    db.registry.add([record]);
-    return record;
+    db.registry.add([definition]);
+    return definition;
   });
 
 /**

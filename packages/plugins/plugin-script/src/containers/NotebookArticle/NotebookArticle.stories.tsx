@@ -52,14 +52,14 @@ const meta: Meta<typeof NotebookArticle> = {
               services: SERVICES_CONFIG.REMOTE,
             },
           }),
-          types: [...DataTypes, Notebook.Notebook, Operation.PersistentOperation, Markdown.Document],
+          types: [...DataTypes, Notebook.Notebook, Operation.Definition, Markdown.Document],
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
               const { defaultSpace } = yield* initializeIdentity(client);
 
               defaultSpace.db.add(createNotebook());
               defaultSpace.db.add(Markdown.make({ content: '# Hello World' }));
-              defaultSpace.db.add(Operation.serialize(AgentOperation.RunInstructions));
+              defaultSpace.db.add(Operation.copy(AgentOperation.RunInstructions));
             }),
         }),
         AssistantPlugin.make(),

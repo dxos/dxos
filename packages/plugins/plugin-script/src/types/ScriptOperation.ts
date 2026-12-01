@@ -7,10 +7,10 @@
 import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
-import { DXN, Type } from '@dxos/echo';
+import { DXN } from '@dxos/echo';
 
 import { templates } from '../templates/index.ts';
+import * as Script from './Script.ts';
 
 export const ScriptProps = Schema.Struct({
   name: Schema.optional(Schema.String),
@@ -33,6 +33,6 @@ export const CreateScript = Operation.make({
   },
   input: ScriptProps,
   output: Schema.Struct({
-    object: Type.getSchema(Script.Script),
+    object: Schema.declare(Script.isScript, { identifier: 'Script' }),
   }),
 });

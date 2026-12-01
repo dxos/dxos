@@ -120,7 +120,7 @@ describe('script operations', () => {
       // The operation's own source and input reach the backend, so the same request would run in
       // another runtime unchanged.
       expect(echo.requests).toHaveLength(1);
-      expect(echo.requests[0]?.source).toEqual(Greet.source);
+      expect(echo.requests[0]?.source).toEqual(Greet.body.source);
       expect(echo.requests[0]?.input).toEqual({ name: 'world' });
     }).pipe(Effect.provide(testLayer(echo.runner)));
   });

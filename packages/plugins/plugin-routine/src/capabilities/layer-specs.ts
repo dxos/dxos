@@ -161,7 +161,7 @@ const OperationsToRegistrySpec = Service.provide(Registry.Service, {
             .map(([name, keys]) => `${name} <- ${keys.join(', ')}`)
             .join('; ')}`,
         );
-        registry.add(definitions.map((definition) => Operation.serialize(definition)));
+        registry.add(Operation.serializable(definitions));
         return registry;
       }),
     ),

@@ -135,7 +135,7 @@ describe('Template', () => {
       });
 
       const result = await Template.processTemplate(template).pipe(
-        Effect.provide(registryLayer({ initial: [Operation.serialize(greet)] })),
+        Effect.provide(registryLayer({ initial: [greet] })),
         stubInvoker,
         Effect.runPromise,
       );

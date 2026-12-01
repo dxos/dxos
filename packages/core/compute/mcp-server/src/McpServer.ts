@@ -417,7 +417,7 @@ export const queryOperations = (
 
 /** Re-encodes the arguments through the operation's own codec, so the handler sees its wire form. */
 const encodeInput = (
-  record: Operation.PersistentOperation,
+  record: Operation.Definition.Any,
   arguments_: Record<string, unknown>,
   operationKey: string,
 ): Effect.Effect<unknown, ToolFailure> => {
@@ -447,7 +447,7 @@ const encodeInput = (
  */
 const dispatch = (
   host: HostShape,
-  record: Operation.PersistentOperation,
+  record: Operation.Definition.Any,
   operationKey: string,
   { input, spaceId }: { input?: Record<string, unknown>; spaceId?: SpaceId },
 ): Effect.Effect<Record<string, unknown>, ToolFailure> =>
@@ -514,7 +514,7 @@ export const invoke = (
     Effect.gen(function* () {
       const skills = yield* viewInternal.mcpSkills(registry);
       const record = viewInternal.lookup(registry, key);
-      const operationKey = record != null ? viewInternal.nsid(Operation.getKey(record) ?? '') : undefined;
+      const operationKey = record != null ? viewInternal.nsid(String(record.meta.key) ?? '') : undefined;
       // Governance is keyed by the derived tool name, the form a skill's `tools` list carries; the
       // operation is still invoked by key below.
       const governedName = record != null ? viewInternal.toolNameOf(record) : undefined;
@@ -565,7 +565,7 @@ export const invokeHosted = (
   catchCollision(
     Effect.gen(function* () {
       const record = viewInternal.lookup(registry, key);
-      const operationKey = record != null ? viewInternal.nsid(Operation.getKey(record) ?? '') : undefined;
+      const operationKey = record != null ? viewInternal.nsid(String(record.meta.key) ?? '') : undefined;
       if (record == null || operationKey == null) {
         return yield* Effect.fail(failure('operation_failed', `This host does not provide the ${key} operation.`));
       }
@@ -749,7 +749,7 @@ const scriptOperations = (
       const records = yield* viewInternal.findRecords(registry, undefined);
       return records.flatMap((record): SandboxOperation[] => {
         const name = viewInternal.toolNameOf(record);
-        const key = viewInternal.nsid(Operation.getKey(record) ?? '');
+        const key = viewInternal.nsid(String(record.meta.key) ?? '');
         // A key `Database.resolve` cannot name is not reachable from a script.
         const dxn = DXN.tryMake(`dxn:${key}`);
         if (

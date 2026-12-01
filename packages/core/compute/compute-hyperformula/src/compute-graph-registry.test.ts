@@ -9,7 +9,7 @@ import { describe, expect, onTestFinished, test } from 'vitest';
 import { Trigger } from '@dxos/async';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import { Obj } from '@dxos/echo';
+import { Entity, JsonSchema } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
 
 import { ComputeGraphRegistry, defaultPlugins } from './compute-graph-registry.ts';
@@ -40,7 +40,7 @@ describe('ComputeGraphRegistry', () => {
       functions: OperationHandlerSet.make(add),
     });
     const testBuilder = new TestBuilder({
-      types: [Operation.PersistentOperation],
+      types: [Operation.Definition],
       computeRuntime,
     });
     await testBuilder.open();
@@ -66,8 +66,15 @@ describe('ComputeGraphRegistry', () => {
       await graph.close();
     });
 
-    const functionObj = Operation.serialize(add);
-    Obj.update(functionObj, (functionObj) => {
+    // A copy of the built-in operation in the space, which a spreadsheet formula calls by its binding.
+    const functionObj = Operation.makeFromJsonSchema({
+      key: add.meta.key,
+      version: add.meta.version,
+      name: add.meta.name,
+      inputSchema: JsonSchema.toJsonSchema(add.input),
+      outputSchema: JsonSchema.toJsonSchema(add.output),
+    });
+    Entity.update(functionObj, (functionObj) => {
       functionObj.binding = 'ADD';
     });
     space.db.add(functionObj);
@@ -91,7 +98,7 @@ describe('ComputeGraphRegistry', () => {
 
     // Sanity check: mapping to fully qualified id works as well.
     const bindingId = graph.mapFunctionBindingToId('ADD(2, 3)');
-    expect(bindingId.startsWith(`${Obj.getURI(functionObj)}`)).to.be.true;
+    expect(bindingId.startsWith(`${Entity.getURI(functionObj)}`)).to.be.true;
   });
 
   test('adding a function binding updates autocomplete and enables execution', async () => {
@@ -99,7 +106,7 @@ describe('ComputeGraphRegistry', () => {
       functions: OperationHandlerSet.make(add),
     });
     const testBuilder = new TestBuilder({
-      types: [Operation.PersistentOperation],
+      types: [Operation.Definition],
       computeRuntime,
     });
     await testBuilder.open();
@@ -136,8 +143,15 @@ describe('ComputeGraphRegistry', () => {
     });
     onTestFinished(unsubscribe);
 
-    const functionObj = Operation.serialize(add);
-    Obj.update(functionObj, (functionObj) => {
+    // A copy of the built-in operation in the space, which a spreadsheet formula calls by its binding.
+    const functionObj = Operation.makeFromJsonSchema({
+      key: add.meta.key,
+      version: add.meta.version,
+      name: add.meta.name,
+      inputSchema: JsonSchema.toJsonSchema(add.input),
+      outputSchema: JsonSchema.toJsonSchema(add.output),
+    });
+    Entity.update(functionObj, (functionObj) => {
       functionObj.binding = 'ADD';
     });
     space.db.add(functionObj);

@@ -669,10 +669,9 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
           return yield* Effect.die(new Error('Trigger has no runnable reference'));
         }
 
-        // Resolve the operation definition from the persistent record.
-        const serializedOperation = yield* Database.load(trigger.runnable).pipe(Effect.orDie);
-        invariant(Obj.instanceOf(Operation.PersistentOperation, serializedOperation));
-        const functionDef = Operation.deserialize(serializedOperation);
+        // The ref resolves to a definition in the space by id, or in the registry by key.
+        const functionDef = yield* Database.load(trigger.runnable).pipe(Effect.orDie);
+        invariant(Operation.isDefinition(functionDef), 'Trigger runnable is not an operation definition');
 
         const registry = yield* Registry.AtomRegistry;
         registry.update(

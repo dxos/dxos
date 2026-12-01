@@ -347,8 +347,7 @@ export const registry: Record<NodeType, Executable> = {
         }
 
         const func = yield* Database.load(functionRef);
-        const funcDefinition = Operation.deserialize(func);
-        return yield* Operation.invoke(funcDefinition, input).pipe(Effect.orDie);
+        return yield* Operation.invoke(func, input).pipe(Effect.orDie);
       }),
     ),
   }),

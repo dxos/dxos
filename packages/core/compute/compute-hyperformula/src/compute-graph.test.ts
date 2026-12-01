@@ -6,16 +6,24 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { Trigger } from '@dxos/async';
 import * as Operation from '@dxos/compute/Operation';
-import { Obj } from '@dxos/echo';
+import { Entity } from '@dxos/echo';
 import { type CellValue } from '@dxos/vendor-hyperformula';
 import { DetailedCellError } from '@dxos/vendor-hyperformula';
 
 import { TestBuilder } from './testing/index.ts';
 
+/** A definition that a spreadsheet formula calls by `binding`. */
+const withBinding = (definition: Operation.Definition.Any, binding: string): Operation.Definition.Any => {
+  Entity.update(definition, (definition) => {
+    definition.binding = binding;
+  });
+  return definition;
+};
+
 describe('ComputeGraph', () => {
   let testBuilder: TestBuilder;
   beforeEach(async () => {
-    testBuilder = new TestBuilder({ types: [Operation.PersistentOperation] });
+    testBuilder = new TestBuilder({ types: [Operation.Definition] });
     await testBuilder.open();
   });
   afterEach(async () => {
@@ -31,14 +39,17 @@ describe('ComputeGraph', () => {
     const trigger = new Trigger();
     graph.update.once(() => trigger.wake());
     const functionObject = space.db.add(
-      Obj.make(Operation.PersistentOperation, { [Obj.Meta]: { version: '0.0.1' }, name: 'test', binding: 'TEST' }),
+      withBinding(
+        Operation.makeFromJsonSchema({ key: 'com.example.operation.test', version: '0.0.1', name: 'test' }),
+        'TEST',
+      ),
     );
     await trigger.wait();
     const functions = graph.getFunctions({ echo: true });
     expect(functions).to.toHaveLength(1);
 
     const id = graph.mapFunctionBindingToId('TEST()');
-    expect(id).to.eq(`${Obj.getURI(functionObject)}()`);
+    expect(id).to.eq(`${Entity.getURI(functionObject)}()`);
 
     const restored = graph.mapFunctionBindingFromId(id);
     expect(restored).to.eq('TEST()');
@@ -52,11 +63,10 @@ describe('ComputeGraph', () => {
     const trigger = new Trigger();
     graph.update.once(() => trigger.wake());
     space.db.add(
-      Obj.make(Operation.PersistentOperation, {
-        [Obj.Meta]: { version: '0.0.1' },
-        name: 'forex',
-        binding: 'FOREX',
-      }),
+      withBinding(
+        Operation.makeFromJsonSchema({ key: 'com.example.operation.forex', version: '0.0.1', name: 'forex' }),
+        'FOREX',
+      ),
     );
     await trigger.wait();
 

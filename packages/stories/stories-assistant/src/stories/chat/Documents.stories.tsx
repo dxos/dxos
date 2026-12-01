@@ -6,7 +6,6 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { ToolId } from '@dxos/ai';
-import * as Script from '@dxos/compute/Script';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Filter, Query, Ref } from '@dxos/echo';
@@ -16,6 +15,7 @@ import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
 import * as CommentSkill from '@dxos/plugin-review/CommentSkill';
+import * as Script from '@dxos/plugin-script/Script';
 import { Text } from '@dxos/schema';
 import * as Cell from '@dxos/storybook-testing/Cell';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
@@ -184,7 +184,7 @@ export const WithScript: Story = {
         plugins: [MarkdownPlugin.make(), ScriptPlugin.make()],
       };
     },
-    types: [Script.Script, Text.Text],
+    types: [Text.Text],
     onInit: async ({ client, space }) => {
       const [{ getAccessCredential }, { templates }] = await Promise.all([
         import('@dxos/plugin-script/ScriptFunction'),
@@ -203,10 +203,10 @@ export const WithScript: Story = {
         Script.make({
           name: template.name,
           description: 'Function to get the exchange rates between two currencies.',
-          changed: true,
           source: template.source,
         }),
       );
+      Script.setChanged(script, true);
 
       space.db.add(
         Skill.make({

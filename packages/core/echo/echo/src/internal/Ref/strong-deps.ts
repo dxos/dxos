@@ -4,7 +4,7 @@
 
 import { EID, type SpaceId, type URI } from '@dxos/keys';
 
-import { EntityKind } from '../common/types/entity.ts';
+import { type AnyEntityKind, EntityKind } from '../common/types/entity.ts';
 import { MetaId, RelationSourceDXNId, RelationTargetDXNId } from '../common/types/model-symbols.ts';
 import { ParentId, TypeId } from '../common/types/typename.ts';
 import { getObjectEchoUri } from '../Entity/util.ts';
@@ -15,7 +15,7 @@ import { getObjectEchoUri } from '../Entity/util.ts';
  */
 export interface StrongDepRefs {
   /** Entity kind — relations additionally depend on their source/target. */
-  kind: EntityKind;
+  kind: AnyEntityKind;
   /** Type reference URI (`echo:` for a persisted stored schema, `dxn:` for a static/registry type). */
   type?: URI.URI;
   /** Relation source reference URI. */

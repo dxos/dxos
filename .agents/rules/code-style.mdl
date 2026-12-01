@@ -148,6 +148,30 @@ rule import-as-namespace-is-all-or-nothing: A namespace module's directive, file
 ```
 
 ```mdl
+rule capital-case-test-files-name-their-module: A test file is capital-case only when it tests the capital-case module of that name
+  A capital-case filename says "this is the namespace module `Foo`" (see
+  `import-as-namespace-is-all-or-nothing`), and a test file borrows that name to
+  say which module it tests: `Foo.test.ts` sits beside `Foo.ts` and tests it. A
+  capital-case test file with no module of that name beside it (`Kind.test.ts`
+  where there is no `Kind.ts`) claims a module that does not exist, so a reader
+  looks for it and a later module of that name inherits tests that are not its
+  own. Name such a test after what it exercises, in kebab-case
+  (`custom-kind.test.ts`). Flag a `*.test.ts`, `*.test.tsx`, `*.tst.ts` or
+  `*.browser.test.ts` file whose base name (the part before the first `.`)
+  starts with a capital letter and has no sibling `Base.ts` or `Base.tsx`. A
+  qualified name over a real module (`Operation.entity.test.ts` beside
+  `Operation.ts`) and a component test beside its `Foo.tsx` are NOT violations.
+  scope: repo
+  files:
+    - packages/**/*.test.ts
+    - packages/**/*.test.tsx
+    - packages/**/*.tst.ts
+  context: siblings
+  severity: warn
+  question: Does this test file's name start with a capital letter while no file with the same base name and a .ts or .tsx extension exists in the same directory?
+```
+
+```mdl
 rule errors-extend-base-error: Error classes are defined with `BaseError.extend`, never by subclassing `Error` or a tagged-error factory
   A domain error is `class FooError extends BaseError.extend('FooError',
   'Default message') {}` from `@dxos/errors`, optionally specializing the

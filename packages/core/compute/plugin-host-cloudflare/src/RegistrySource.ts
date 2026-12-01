@@ -45,24 +45,23 @@ export const fromRegistry = (registry: PluginProtocol.Registry, own: Own): Sourc
       () => (skillEntities = undefined),
     ));
 
-  const readOperations = async (): Promise<Operation.PersistentOperation[]> => {
-    const records: Operation.PersistentOperation[] = [];
+  const readOperations = async (): Promise<Operation.Definition.Any[]> => {
+    const records: Operation.Definition.Any[] = [];
     for (const json of (await skillCatalog()).operations) {
       // A record off the wire is untrusted: one that is not an operation is skipped rather than asserted.
       const record = await Obj.fromJSON(json).catch(() => undefined);
-      if (record === undefined || !Obj.instanceOf(Operation.PersistentOperation, record)) {
+      if (!Operation.isDefinition(record)) {
         continue;
       }
-      const key = Operation.getKey(record);
-      if (key !== undefined && !own.operations.has(bareKey(key))) {
+      if (!own.operations.has(bareKey(String(record.meta.key)))) {
         records.push(record);
       }
     }
     return records;
   };
 
-  let operationEntities: Promise<Operation.PersistentOperation[]> | undefined;
-  const operations = (): Promise<Operation.PersistentOperation[]> =>
+  let operationEntities: Promise<Operation.Definition.Any[]> | undefined;
+  const operations = (): Promise<Operation.Definition.Any[]> =>
     (operationEntities ??= retryable(readOperations(), () => (operationEntities = undefined)));
 
   return {
@@ -81,7 +80,7 @@ export const fromRegistry = (registry: PluginProtocol.Registry, own: Own): Sourc
         entityKey !== undefined && bareKey(entityKey) === key && (version === undefined || entityVersion === version);
       return (
         (await skills()).find((skill) => matches(Skill.getKey(skill), Obj.getMeta(skill).version)) ??
-        (await operations()).find((record) => matches(Operation.getKey(record), Operation.getVersion(record)))
+        (await operations()).find((record) => matches(String(record.meta.key), record.meta.version))
       );
     },
     query: async (query: Query.Any): Promise<readonly Entity.Unknown[]> => {
@@ -93,7 +92,7 @@ export const fromRegistry = (registry: PluginProtocol.Registry, own: Own): Sourc
       if (selected.has(Type.getTypename(Skill.Skill) ?? '')) {
         answers.push(...(await skills()));
       }
-      if (selected.has(Type.getTypename(Operation.PersistentOperation) ?? '')) {
+      if (selected.has(Type.getTypename(Operation.Definition) ?? '')) {
         answers.push(...(await operations()));
       }
       return answers;

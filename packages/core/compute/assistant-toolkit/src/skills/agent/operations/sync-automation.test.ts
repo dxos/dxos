@@ -11,7 +11,6 @@ import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
-import { invariant } from '@dxos/invariant';
 import { EntityId } from '@dxos/keys';
 
 import { OperationTestLayer } from '../../../testing/index.ts';
@@ -48,10 +47,8 @@ describe('SyncAutomation', () => {
         expect(timerTrigger.enabled).toBe(true);
 
         // The timer routine relays a synthetic wake prompt into the agent's durable session.
-        invariant(timerTrigger.runnable);
-        const operation = yield* Database.load(timerTrigger.runnable);
-        invariant(Obj.instanceOf(Operation.PersistentOperation, operation));
-        expect(Obj.getMeta(operation).key).toBe(Relay.meta.key);
+        // Referenced by key, so it resolves through the registry and the space holds no copy.
+        expect(timerTrigger.runnable?.uri).toBe(Relay.meta.key);
 
         // The trigger is wrapped in a user-facing Routine aggregate.
         const routines = yield* Database.query(

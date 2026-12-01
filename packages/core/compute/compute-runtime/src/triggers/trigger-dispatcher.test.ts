@@ -19,7 +19,6 @@ import * as Tracer from 'effect/Tracer';
 import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as Runnable from '@dxos/compute/Runnable';
 import * as ServiceResolver from '@dxos/compute/ServiceResolver';
 import { ExampleHandlers, Reply } from '@dxos/compute/testing';
 import * as Trace from '@dxos/compute/Trace';
@@ -232,7 +231,7 @@ const TestLayer = (
     ),
     Layer.provideMerge(
       TestDatabaseLayer({
-        types: [Operation.PersistentOperation, Trigger.Trigger, Person.Person, Task.Task, RetryCounter],
+        types: [Operation.Definition, Trigger.Trigger, Person.Person, Task.Task, RetryCounter],
       }),
     ),
     Layer.provideMerge(KeyValueStore.layerMemory),
@@ -251,10 +250,10 @@ const TestLayer = (
  */
 const registerOperation = (operation: Operation.Definition.Any) =>
   Effect.gen(function* () {
-    const record = Operation.serialize(operation);
+    const definition = operation;
     const { db } = yield* Database.Service;
-    db.registry.add([record]);
-    return record;
+    db.registry.add([definition]);
+    return definition;
   });
 
 describe('TriggerDispatcher', () => {
@@ -342,7 +341,7 @@ describe('TriggerDispatcher', () => {
         // executable handler is provided by ExampleHandlers. The trigger references it by key DXN
         // and resolves through the generic registry ref resolver.
         const { db } = yield* Database.Service;
-        db.registry.add([Operation.serialize(Reply)]);
+        db.registry.add([Reply]);
         const trigger = Trigger.make({
           runnable: Ref.fromURI(Reply.meta.key),
           enabled: true,
@@ -597,13 +596,11 @@ describe('TriggerDispatcher', () => {
       Effect.fnUntraced(
         function* ({ expect }) {
           // Use a Person object as the function ref so trigger invocation fails the
-          // `Obj.instanceOf(Operation.PersistentOperation, ...)` invariant.
-          const badFn = Obj.make(Person.Person, { fullName: 'not-an-operation' });
-          const { db } = yield* Database.Service;
-          db.registry.add([badFn]);
+          // `Operation.isDefinition` invariant.
+          const badFn = yield* Database.add(Obj.make(Person.Person, { fullName: 'not-an-operation' }));
 
           const trigger = Trigger.make({
-            runnable: Ref.make(badFn as Runnable.Runnable),
+            runnable: Ref.fromURI(Obj.getURI(badFn)),
             enabled: true,
             spec: Trigger.specTimer('* * * * *'),
           });
@@ -1655,12 +1652,10 @@ describe('TriggerDispatcher', () => {
         function* ({ expect }) {
           // A Person object is not a persistent operation, so invocation fails the instance
           // invariant -- a genuine failure, distinct from a RunAgainError re-invocation request.
-          const badFn = Obj.make(Person.Person, { fullName: 'not-an-operation' });
-          const { db } = yield* Database.Service;
-          db.registry.add([badFn]);
+          const badFn = yield* Database.add(Obj.make(Person.Person, { fullName: 'not-an-operation' }));
 
           const trigger = Trigger.make({
-            runnable: Ref.make(badFn as Runnable.Runnable),
+            runnable: Ref.fromURI(Obj.getURI(badFn)),
             enabled: true,
             spec: Trigger.specDirect(),
           });

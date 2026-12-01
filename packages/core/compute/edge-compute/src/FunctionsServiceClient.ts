@@ -3,11 +3,9 @@
 //
 
 import { type Client } from '@dxos/client';
-import { FUNCTIONS_META_KEY } from '@dxos/compute-runtime';
 import { FunctionServiceError } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import { type Context } from '@dxos/context';
-import { Obj } from '@dxos/echo';
 import { type EdgeHttpClient, type TriggersDispatcherStatus } from '@dxos/edge-client';
 import { invariant } from '@dxos/invariant';
 import { type EntityId, type SpaceId } from '@dxos/keys';
@@ -87,7 +85,7 @@ export class FunctionsServiceClient {
   /**
    * Deploys a function to the EDGE service.
    */
-  async deploy(ctx: Context, request: FunctionDeployOptions): Promise<Operation.PersistentOperation> {
+  async deploy(ctx: Context, request: FunctionDeployOptions): Promise<Operation.Definition.Any> {
     try {
       invariant(
         Object.keys(request.assets).every((path) => !path.startsWith('/')),
@@ -108,12 +106,10 @@ export class FunctionsServiceClient {
       );
       log.verbose('deploy result', { ...response });
 
-      return Obj.make(Operation.PersistentOperation, {
-        [Obj.Meta]: {
-          keys: [{ source: FUNCTIONS_META_KEY, id: response.functionId }],
-          key: response.meta.key,
-          version: response.version,
-        },
+      return Operation.makeFromJsonSchema({
+        key: response.meta.key ?? request.name ?? request.entryPoint,
+        version: response.version,
+        deployedId: response.functionId,
         name: response.meta.name ?? 'Unnamed function',
         description: response.meta.description,
         inputSchema: response.meta.inputSchema,
@@ -128,7 +124,7 @@ export class FunctionsServiceClient {
    * Queries the EDGE service for deployed functions.
    */
   // TODO(dmaretskyi): Add query filters.
-  async query(ctx: Context): Promise<Operation.PersistentOperation[]> {
+  async query(ctx: Context): Promise<Operation.Definition.Any[]> {
     try {
       const response = await this.#edgeClient.listFunctions(ctx);
       return response.uploadedFunctions.flatMap((record: any) => {
@@ -137,12 +133,10 @@ export class FunctionsServiceClient {
         if (!versionMeta) {
           return [];
         }
-        const fn = Obj.make(Operation.PersistentOperation, {
-          [Obj.Meta]: {
-            keys: [{ source: FUNCTIONS_META_KEY, id: record.id }],
-            key: versionMeta.key,
-            version: latest?.version ?? '0.0.0',
-          },
+        const fn = Operation.makeFromJsonSchema({
+          key: versionMeta.key,
+          version: latest?.version ?? '0.0.0',
+          deployedId: record.id,
           name: versionMeta.name ?? versionMeta.key ?? record.id,
           updated: record?.updated !== undefined ? new Date(record.updated).toISOString() : undefined,
           description: versionMeta.description,
@@ -156,8 +150,8 @@ export class FunctionsServiceClient {
     }
   }
 
-  async invoke(ctx: Context, func: Operation.PersistentOperation, input: unknown, options?: FunctionInvokeOptions) {
-    const functionId = Obj.getMeta(func).keys.find((key) => key.source === FUNCTIONS_META_KEY)?.id;
+  async invoke(ctx: Context, func: Operation.Definition.Any, input: unknown, options?: FunctionInvokeOptions) {
+    const functionId = func.meta.deployedId;
     if (!functionId) {
       throw new FunctionServiceError({ message: 'No identifier for the function at the EDGE service' });
     }

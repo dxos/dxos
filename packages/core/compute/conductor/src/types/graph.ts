@@ -34,7 +34,7 @@ export const ComputeNode = GraphNode.GraphNode.pipe(
       /**
        * For composition of function nodes.
        */
-      function: Schema.optional(Ref.Ref(Operation.PersistentOperation)),
+      function: Schema.optional(Ref.Ref(Operation.Definition)),
 
       /**
        * For template nodes determines the type of the value.

@@ -68,6 +68,9 @@ export const Ref: {
   // trigger that points to a stored function/workflow definition.
   <T extends Type$.Type<any>>(type: T): RefSchema<Type$.InstanceType<T>>;
 
+  // Entities of a custom kind (see `Type.makeKind`) are referenced like any other entity.
+  <T extends Type$.Kind<any, any>>(type: T): RefSchema<Type$.InstanceType<T>>;
+
   // Schema-side overload for the well-known "any object" / "any relation" schemas.
   // Other raw `Schema.Schema` values are intentionally rejected — callers should
   // pass a `Type.Type` entity instead.

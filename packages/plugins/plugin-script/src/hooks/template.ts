@@ -3,9 +3,10 @@
 //
 
 import { FUNCTIONS_PRESET_META_KEY } from '@dxos/compute-runtime';
-import * as Script from '@dxos/compute/Script';
-import { Obj } from '@dxos/echo';
+import { Entity, Obj } from '@dxos/echo';
 import { type ActionGraphProps, createMenuAction } from '@dxos/react-ui-menu';
+
+import { Script } from '#types';
 
 import { templates } from '../templates/index.ts';
 
@@ -16,9 +17,9 @@ const createTemplateSelectActions = (script: Script.Script) => {
     return createMenuAction<TemplateActionProperties>(
       `template--${template.id}`,
       () => {
-        Obj.update(script, (script) => {
+        Entity.update(script, (script) => {
           script.name = template.name;
-          const meta = Obj.getMeta(script);
+          const meta = Entity.getMeta(script);
           const oldPresetIndex = meta.keys.findIndex((key) => key.source === FUNCTIONS_PRESET_META_KEY);
           if (oldPresetIndex >= 0) {
             meta.keys.splice(oldPresetIndex, 1);
@@ -27,9 +28,10 @@ const createTemplateSelectActions = (script: Script.Script) => {
             meta.keys.push({ source: FUNCTIONS_PRESET_META_KEY, id: template.presetId });
           }
         });
-        if (script.source?.target) {
-          Obj.update(script.source.target, (obj) => {
-            obj.content = template.source;
+        const text = Script.getText(script);
+        if (text) {
+          Obj.update(text, (text) => {
+            text.content = template.source;
           });
         }
       },

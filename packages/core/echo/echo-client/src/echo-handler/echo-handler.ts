@@ -36,6 +36,7 @@ import {
   createTextMethodError,
   defineHiddenProperty,
   getEntityKind,
+  getKindSpec,
   getProxyHandler,
   getProxyTarget,
   getRefSavedTarget,
@@ -77,6 +78,7 @@ import {
   lookupRef,
   resolveStrongDep,
   stripShadowingProperties,
+  syncKindState,
 } from './echo-prototypes.ts';
 import {
   type ProxyTarget,
@@ -980,7 +982,10 @@ export const createObject = <T extends AnyProperties>(obj: T): CreateObjectRetur
         }
       }
     }
-    adoptInstanceState(target, createInstanceState(core, DATA_NAMESPACE, [], { event: existingEvent }));
+    adoptInstanceState(
+      target,
+      createInstanceState(core, DATA_NAMESPACE, [], { event: existingEvent, kind: schema && getEntityKind(schema) }),
+    );
 
     subscribeCoreUpdates(core, target);
 
@@ -1006,7 +1011,10 @@ export const createObject = <T extends AnyProperties>(obj: T): CreateObjectRetur
   } else {
     // The clean target carries no own data; `obj`'s properties are seeded onto it
     // only so `initCore` can migrate them into the document (then `init` clears them).
-    const target = createRecordTarget(createInstanceState(core, DATA_NAMESPACE, []), obj as any);
+    const target = createRecordTarget(
+      createInstanceState(core, DATA_NAMESPACE, [], { kind: schema && getEntityKind(schema) }),
+      obj as any,
+    );
     core.rootSchema = type;
     subscribeCoreUpdates(core, target);
 
@@ -1060,6 +1068,7 @@ const subscribeCoreUpdates = (core: ObjectCore, target: ProxyTarget): void => {
   core.subscriptions.push(
     core.updates.on(() => {
       target[symbolInternals].cachedStaticSlot = undefined;
+      syncKindState(core, target);
       if (isInChangeContext(core)) {
         queueNotification(core);
       } else {
@@ -1100,6 +1109,7 @@ export const initEchoReactiveObjectRootProxy = (core: ObjectCore, database?: Ech
 
   // TODO(dmaretskyi): Does this need to be disposed?
   core.updates.on(() => {
+    syncKindState(core, target);
     if (isInChangeContext(core)) {
       // Defer notification until the change context exits.
       queueNotification(core);
@@ -1127,7 +1137,12 @@ const validateSchema = (schema: Schema.Codec<any, any>) => {
   const dxn = getSchemaURI(schema);
   invariant(dxn, 'Schema must be defined via TypedObject.');
   const entityKind = getEntityKind(schema);
-  invariant(entityKind === 'object' || entityKind === 'relation' || entityKind === 'type');
+  invariant(
+    entityKind === 'object' ||
+      entityKind === 'relation' ||
+      entityKind === 'type' ||
+      getKindSpec(entityKind) !== undefined,
+  );
   SchemaValidator.validateSchema(schema);
 };
 

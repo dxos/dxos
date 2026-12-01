@@ -9,7 +9,7 @@ import React, { useState } from 'react';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Trigger from '@dxos/compute/Trigger';
-import { DXN, type Entity, Obj, Relation, Type } from '@dxos/echo';
+import { DXN, type Entity, Obj, Ref, Relation, Type } from '@dxos/echo';
 import { random } from '@dxos/random';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -60,7 +60,7 @@ const meta = {
         TestSchema.Organization,
         TestSchema.Person,
         TestSchema.Project,
-        Operation.PersistentOperation,
+        Operation.Definition,
         Trigger.Trigger,
         WorksAt,
       ],
@@ -94,19 +94,20 @@ const meta = {
 
         const functions = Array.from({ length: 3 }, (_, index) =>
           space.db.add(
-            Obj.make(Operation.PersistentOperation, {
-              [Obj.Meta]: { version: '0.1.0' },
+            Operation.makeFromJsonSchema({
+              key: `com.example.function-${index}`,
+              version: '0.1.0',
               name: `function-${index}`,
               description: random.lorem.sentence(),
             }),
           ),
         );
 
-        // Triggers parented to their corresponding function.
+        // Triggers that run their corresponding function.
         functions.forEach((fn) => {
           space.db.add(
             Obj.make(Trigger.Trigger, {
-              [Obj.Parent]: fn,
+              runnable: Ref.make(fn),
               enabled: random.datatype.boolean(),
               spec: Trigger.specTimer('0 0 * * *'),
             }),

@@ -18,7 +18,7 @@ import { createTestGrid } from './testing.ts';
 describe('SheetModel', () => {
   let testBuilder: TestBuilder;
   beforeEach(async () => {
-    testBuilder = new TestBuilder({ types: [Operation.PersistentOperation], plugins: testFunctionPlugins });
+    testBuilder = new TestBuilder({ types: [Operation.Definition], plugins: testFunctionPlugins });
     await testBuilder.open();
   });
   afterEach(async () => {

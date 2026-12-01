@@ -17,7 +17,7 @@ import * as NavigationOperation from '@dxos/app-toolkit/NavigationOperation';
 import * as PluginRegistryButton from '@dxos/app-toolkit/PluginRegistryButton';
 import * as TypeOptions from '@dxos/app-toolkit/TypeOptions';
 import * as Operation from '@dxos/compute/Operation';
-import { Annotation, Collection, Database, Obj, Type } from '@dxos/echo';
+import { Annotation, Collection, Database, Entity, Obj, Type } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
@@ -43,7 +43,7 @@ export type ObjectFormDialogProps = Pick<CreateObjectPanelProps, 'target' | 'typ
   defaults?: Record<string, any>;
   /** Settled once, with the confirmed object or with nothing; see {@link ObjectFormHandle}. */
   handle?: ObjectFormHandle;
-  shouldNavigate?: (object: Obj.Unknown) => boolean;
+  shouldNavigate?: (object: Entity.Unknown) => boolean;
   targetNodeId?: string;
 };
 
@@ -220,7 +220,7 @@ const ObjectFormDialogBody = ({
   );
 
   const navigateTo = useCallback(
-    (object: Obj.Unknown) =>
+    (object: Entity.Unknown) =>
       Effect.gen(function* () {
         const shouldNavigate = _shouldNavigate ?? (() => true);
         if (!shouldNavigate(object)) {
@@ -229,7 +229,7 @@ const ObjectFormDialogBody = ({
 
         // Where an object lands in the tree is the resolver's question, not the create's.
         const { targets } = yield* invoke(NavigationOperation.ResolveNavigationTargets, {
-          query: { uri: Obj.getURI(object) },
+          query: { uri: Entity.getURI(object) },
         });
         const navigationTarget = targets[0];
         if (navigationTarget) {

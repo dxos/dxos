@@ -404,7 +404,7 @@ describe('Binding.scaffoldRoutine', () => {
   const types = [
     Routine.Routine,
     Trigger.Trigger,
-    Operation.PersistentOperation,
+    Operation.Definition,
     AccessToken.AccessToken,
     Connection.Connection,
     Cursor.Cursor,

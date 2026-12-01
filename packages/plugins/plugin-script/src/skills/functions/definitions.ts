@@ -5,14 +5,13 @@
 import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
 import { ConfigService } from '@dxos/config';
 import { Database, DXN, Hypergraph, Ref } from '@dxos/echo';
 import { EdgeHttpClientService } from '@dxos/edge-client';
 import { Identity } from '@dxos/halo';
 import { trim } from '@dxos/util';
 
-const FunctionRef = Ref.Ref(Operation.PersistentOperation).annotate({
+const FunctionRef = Ref.Ref(Operation.Definition).annotate({
   description: 'The ID of the function.',
 });
 
@@ -154,12 +153,12 @@ export const WriteScript = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.script.write'),
     name: 'Write script',
-    description: `Replaces the whole source of a Script object (and optionally its name). ${SCRIPT_FORMAT}`,
+    description: `Replaces the whole source of a script (and optionally its name). ${SCRIPT_FORMAT}`,
     icon: 'ph--pencil--regular',
   },
   input: Schema.Struct({
-    script: Ref.Ref(Script.Script).annotate({
-      description: 'The Script object to write into (the one open beside the chat, or one found by query).',
+    script: Ref.Ref(Operation.Definition).annotate({
+      description: 'The script to write into (the one open beside the chat, or one found by query).',
     }),
     source: Schema.String.annotate({ description: 'The complete TypeScript module.' }),
     name: Schema.optional(Schema.String).annotate({ description: 'New name for the script.' }),
@@ -175,12 +174,12 @@ export const RunScript = Operation.make({
     key: DXN.make('org.dxos.operation.script.runOnce'),
     name: 'Run script',
     description:
-      'Runs a Script object once, here in Composer against its space, and returns what it printed and returned. ' +
+      'Runs a script once, here in Composer against its space, and returns what it printed and returned. ' +
       'Use it to check a script you wrote; when it fails, read the error, fix the source with WriteScript, and run again.',
     icon: 'ph--play--regular',
   },
   input: Schema.Struct({
-    script: Ref.Ref(Script.Script).annotate({ description: 'The Script object to run.' }),
+    script: Ref.Ref(Operation.Definition).annotate({ description: 'The script to run.' }),
     input: Schema.optional(Schema.Unknown).annotate({ description: "Input for the script's operation." }),
   }),
   output: Operation.ScriptResult,

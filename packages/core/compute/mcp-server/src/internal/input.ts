@@ -22,7 +22,7 @@ export type Codec = {
 };
 
 /** The input codec for a record; a non-object input yields none, having no fields to decode through. */
-export const codec = (record: Operation.PersistentOperation): Codec | undefined => {
+export const codec = (record: Operation.Definition.Any): Codec | undefined => {
   if (record.inputSchema == null) {
     return undefined;
   }
@@ -37,7 +37,7 @@ export const codec = (record: Operation.PersistentOperation): Codec | undefined 
 };
 
 /** Whether the operation's input declares its own `spaceId` field. */
-export const declaresSpaceId = (record: Operation.PersistentOperation): boolean =>
+export const declaresSpaceId = (record: Operation.Definition.Any): boolean =>
   record.inputSchema?.properties?.spaceId != null;
 
 /**

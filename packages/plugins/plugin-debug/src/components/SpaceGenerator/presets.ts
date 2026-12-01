@@ -7,7 +7,6 @@ import * as Schema from 'effect/Schema';
 import * as AgentOperation from '@dxos/assistant-toolkit/AgentOperation';
 import * as WebSearchSkill from '@dxos/assistant-toolkit/WebSearchSkill';
 import * as Instructions from '@dxos/compute/Instructions';
-import * as Operation from '@dxos/compute/Operation';
 import * as Trigger from '@dxos/compute/Trigger';
 import { type ComputeGraphModel, NODE_INPUT } from '@dxos/conductor';
 import { Feed, Filter, JsonSchema, Key, Obj, Query, type QueryAST, Ref, Scope, Tag } from '@dxos/echo';
@@ -153,7 +152,7 @@ export const generator = () => ({
             Trigger.make({
               enabled: true,
               spec: Trigger.specTimer('* * * * *'), // Every minute.
-              runnable: Ref.make(Operation.serialize(GoogleOperation.GoogleMailSync)),
+              runnable: Ref.make(GoogleOperation.GoogleMailSync),
               input: {
                 connection: Ref.make(connection),
               },
@@ -179,7 +178,7 @@ export const generator = () => ({
             Trigger.make({
               enabled: true,
               spec: Trigger.specSubscription(organizationsQuery),
-              runnable: Ref.make(Operation.serialize(AgentOperation.RunInstructions)),
+              runnable: Ref.make(AgentOperation.RunInstructions),
               input: {
                 instructions: Ref.make(researchPrompt),
                 input: '{{event.subject}}',

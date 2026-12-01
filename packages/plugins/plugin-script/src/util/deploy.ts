@@ -2,21 +2,16 @@
 // Copyright 2025 DXOS.org
 //
 
-import { getUserFunctionIdInMetadata } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
 import { Context } from '@dxos/context';
-import { type Database, Obj, Ref } from '@dxos/echo';
+import { Entity } from '@dxos/echo';
 import { type EdgeHttpClient } from '@dxos/edge-client';
 import { FunctionsServiceClient, incrementSemverPatch } from '@dxos/edge-compute';
 import { bundleFunction } from '@dxos/edge-compute/bundler';
 import { log } from '@dxos/log';
 import { FunctionRuntimeKind } from '@dxos/protocols';
 
-export const isScriptDeployed = ({ script, fn }: { script: Script.Script; fn: any }): boolean => {
-  const existingFunctionId = fn && getUserFunctionIdInMetadata(Obj.getMeta(fn));
-  return Boolean(existingFunctionId) && !script.changed;
-};
+import { Script } from '#types';
 
 type DeployScriptProps = {
   script: Script.Script;
@@ -24,86 +19,56 @@ type DeployScriptProps = {
   getEdgeHttpClient: () => EdgeHttpClient;
   /** Owner identity DID (`did:halo:…`); deployment fails without one. */
   ownerDid?: string;
-  db: Database.Database;
-  fn?: Operation.PersistentOperation;
-  existingFunctionId?: string;
 };
 
 type DeployScriptResult = { success: boolean; error?: Error; functionId?: string };
 
 /**
- * Deploy a script to a space, handling bundling and uploading to the FaaS infrastructure.
+ * Bundles the script's source, uploads it to EDGE, and records the deployment on the script itself:
+ * the bundle's key and schemas, the function id, and a cleared `changed` flag.
  */
 export const deployScript = async ({
   script,
   getEdgeHttpClient,
   ownerDid,
-  db,
-  fn,
-  existingFunctionId,
 }: DeployScriptProps): Promise<DeployScriptResult> => {
-  const validationError = validateDeployInputs(script, db);
-  if (validationError) {
-    return { success: false, error: validationError };
+  const text = Script.getText(script);
+  if (!text) {
+    return { success: false, error: new Error('Script source not available.') };
   }
-
   if (!ownerDid) {
     return { success: false, error: new Error('Identity not available.') };
   }
 
   try {
-    const buildResult = await bundleFunction({
-      source: script.source!.target!.content,
-    });
+    const buildResult = await bundleFunction({ source: text.content });
     if ('error' in buildResult) {
       throw buildResult.error || new Error('Bundle creation failed');
     }
 
+    const existingFunctionId = Script.getFunctionId(script);
     const functionsServiceClient = new FunctionsServiceClient(getEdgeHttpClient());
-    const newFunction = await functionsServiceClient.deploy(Context.default(), {
+    const deployed = await functionsServiceClient.deploy(Context.default(), {
       ownerUri: ownerDid,
-      version: fn ? incrementSemverPatch(Obj.getMeta(fn).version ?? '0.0.0') : '0.0.1',
+      version: existingFunctionId ? incrementSemverPatch(Entity.getMeta(script).version ?? '0.0.0') : '0.0.1',
       functionId: existingFunctionId,
       entryPoint: buildResult.entryPoint,
       assets: buildResult.assets,
       runtime: FunctionRuntimeKind.enums.WORKER_LOADER,
     });
 
-    const storedFunction = createOrUpdateFunction(db, fn, script, newFunction);
-    Obj.update(script, (script) => {
-      script.changed = false;
+    // The user named and described the script; the bundle's own name and description do not replace them.
+    const { name, description } = script;
+    Operation.setFrom(script, deployed);
+    Entity.update(script, (script) => {
+      script.name = name ?? script.name;
+      script.description = description ?? script.description;
     });
+    Script.setChanged(script, false);
 
-    return { success: true, functionId: getUserFunctionIdInMetadata(Obj.getMeta(storedFunction)) };
+    return { success: true, functionId: Script.getFunctionId(script) };
   } catch (err: any) {
     log.catch(err);
     return { success: false, error: err };
-  }
-};
-
-/**
- * Validate inputs for script deployment.
- */
-const validateDeployInputs = (script: Script.Script, db: Database.Database): Error | null => {
-  if (!script.source || !db) {
-    return new Error('Script source or database not available');
-  }
-  return null;
-};
-
-const createOrUpdateFunction = (
-  db: Database.Database,
-  fn: Operation.PersistentOperation | undefined,
-  script: Script.Script,
-  newFunction: Operation.PersistentOperation,
-): Operation.PersistentOperation => {
-  if (fn) {
-    Operation.setFrom(fn, newFunction);
-    return fn;
-  } else {
-    Obj.update(newFunction, (newFunction) => {
-      newFunction.source = Ref.make(script);
-    });
-    return db.add(newFunction);
   }
 };

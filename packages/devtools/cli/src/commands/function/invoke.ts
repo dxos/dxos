@@ -13,7 +13,7 @@ import * as Schema from 'effect/Schema';
 import { CommandConfig, print } from '@dxos/cli-util';
 import { ClientService } from '@dxos/client';
 import { Context } from '@dxos/context';
-import { Obj } from '@dxos/echo';
+import { Entity } from '@dxos/echo';
 import { createEdgeClient, getDeployedFunctions, invokeFunction } from '@dxos/edge-compute';
 
 import { CliError } from '../../util/errors.ts';
@@ -45,7 +45,7 @@ export const invoke = Command.make(
 
     // We take the last deployment under a given key.
     // TODO(dmaretskyi): Should we make the keys unique?
-    const fn = fns.findLast((fn) => Obj.getMeta(fn).key === key);
+    const fn = fns.findLast((fn) => Entity.getMeta(fn).key === key);
     if (!fn) {
       return yield* Effect.fail(new CliError({ message: `Function not found: ${key}` }));
     }

@@ -83,8 +83,8 @@ export const printTrigger: (
       FormBuilder.nest(
         'function',
         FormBuilder.make().pipe(
-          FormBuilder.set('key', Obj.getMeta(fn as Operation.PersistentOperation).key),
-          FormBuilder.set('dxn', Obj.getURI(fn as Obj.Unknown)),
+          FormBuilder.set('key', fn === undefined ? undefined : String(fn.meta.key)),
+          FormBuilder.set('dxn', fn === undefined ? undefined : Entity.getURI(fn)),
         ),
       ),
     ),
@@ -298,7 +298,7 @@ export const promptForSchemaInput = Effect.fn(function* (
  * Queries the database for functions and prompts the user to select one.
  */
 export const selectFunction = Effect.fn(function* () {
-  const allFunctions = yield* Database.query(Filter.type(Operation.PersistentOperation)).run;
+  const allFunctions = yield* Database.query(Filter.type(Operation.Definition)).run;
   // Hide internal operations: only operations annotated visible are user-bindable as trigger actions.
   const functions = allFunctions.filter((fn) => Operation.isVisible(fn));
 
@@ -308,7 +308,7 @@ export const selectFunction = Effect.fn(function* () {
 
   const selected = yield* Prompt.Select({
     message: 'Select a function:',
-    choices: functions.map((fn: Operation.PersistentOperation) => ({
+    choices: functions.map((fn: Operation.Definition.Any) => ({
       title: fn.name ?? fn.id,
       value: fn.id,
       description: fn.description,
@@ -339,10 +339,7 @@ export const selectTrigger = Effect.fn(function* (kind?: Trigger.Kind) {
     filteredTriggers.map((trigger) =>
       Effect.gen(function* () {
         const fn = trigger.runnable ? yield* Database.load(trigger.runnable) : undefined;
-        const functionName =
-          fn && Obj.instanceOf(Operation.PersistentOperation, fn)
-            ? (fn.name ?? Obj.getMeta(fn).key ?? fn.id)
-            : undefined;
+        const functionName = fn && Operation.isDefinition(fn) ? (fn.name ?? String(fn.meta.key)) : undefined;
         const title = functionName ?? trigger.id;
         const description = `${trigger.enabled ? 'enabled' : 'disabled'} - ${trigger.spec?.kind ?? 'unknown'}`;
 

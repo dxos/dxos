@@ -17,7 +17,7 @@ import { ClientService } from '@dxos/client';
 import { FUNCTIONS_META_KEY } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import { Context } from '@dxos/context';
-import { Database, Obj } from '@dxos/echo';
+import { Database, Entity } from '@dxos/echo';
 import { FunctionsServiceClient } from '@dxos/edge-compute';
 import { FunctionRuntimeKind } from '@dxos/protocols';
 
@@ -95,7 +95,7 @@ export const deploy = Command.make(
       }),
     );
 
-    let functionObject: Operation.PersistentOperation;
+    let functionObject: Operation.Definition.Any;
     if (Option.isSome(existingObject)) {
       functionObject = existingObject.value;
       Operation.setFrom(functionObject, func);
@@ -107,7 +107,7 @@ export const deploy = Command.make(
 
     if (options.script) {
       yield* space.pipe(
-        Option.map((space) => upsertComposerScript({ space, functionObject, filePath: options.entryPoint, name })),
+        Option.map((space) => upsertComposerScript({ space, functionObject, filePath: options.entryPoint })),
         Option.getOrElse(() => Effect.succeed(undefined)),
       );
     }
@@ -116,9 +116,9 @@ export const deploy = Command.make(
       yield* Console.log(JSON.stringify(func, null, 2));
     } else {
       yield* Console.log('Function uploaded successfully!');
-      yield* Console.log(`Key: ${Obj.getMeta(func).key}`);
-      yield* Console.log(`Version: ${Obj.getMeta(func).version}`);
-      yield* Console.log(`Function ID: ${Obj.getKeys(functionObject, FUNCTIONS_META_KEY).at(0)?.id}`);
+      yield* Console.log(`Key: ${Entity.getMeta(func).key}`);
+      yield* Console.log(`Version: ${Entity.getMeta(func).version}`);
+      yield* Console.log(`Function ID: ${Entity.getKeys(functionObject, FUNCTIONS_META_KEY).at(0)?.id}`);
     }
 
     if (Option.isSome(space)) {

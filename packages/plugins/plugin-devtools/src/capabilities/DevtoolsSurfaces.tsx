@@ -4,19 +4,21 @@
 
 // Surface components that cannot be expressed as a `props` mapper, because they call hooks.
 
+import * as Effect from 'effect/Effect';
 import React, { type ComponentType, useCallback } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as DefaultParent from '@dxos/app-toolkit/DefaultParent';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import * as Operation from '@dxos/compute/Operation';
 import { InvocationTraceContainer, SpaceInfoArticle, SpaceListArticle, TestingArticle } from '@dxos/devtools';
-import { Feed } from '@dxos/echo';
+import { Database, Feed } from '@dxos/echo';
 import { useResolveRef } from '@dxos/echo-react';
 import { log } from '@dxos/log';
 import * as DebugSurface from '@dxos/plugin-debug/DebugSurface';
 import * as ScriptOperation from '@dxos/plugin-script/ScriptOperation';
-import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { type Space } from '@dxos/react-client/echo';
 
 import { Devtools } from '#types';
@@ -74,25 +76,22 @@ export const EdgeTracesSurface = ({ role }: { role?: string }) => {
 
 export const EdgeTestingSurface = ({ role }: { role?: string }) => {
   const { invokePromise } = Hooks.useOperationInvoker();
+  const runtime = Hooks.useProcessManagerRuntime();
   const onScriptPluginOpen = useCallback(
     async (space: Space) => {
       await space.waitUntilReady();
-      const createResult = await invokePromise(ScriptOperation.CreateScript, {});
-      if (createResult.data?.object) {
-        await invokePromise(
-          SpaceOperation.AddObject,
-          { object: createResult.data.object },
-          { spaceId: space.db.spaceId },
-        );
-      }
-      log.info('script created', { result: createResult });
-      if (createResult.data?.object) {
-        await invokePromise(LayoutOperation.Open, {
-          subject: [GraphPath.getObjectPathFromObject(createResult.data.object)],
-        });
-      }
+      // A script is an operation, not an object, so it is filed with `DefaultParent` rather than `AddObject`.
+      const script = await runtime.runPromise(
+        Effect.gen(function* () {
+          const { object } = yield* Operation.invoke(ScriptOperation.CreateScript, {});
+          yield* DefaultParent.add({ object });
+          return object;
+        }).pipe(Effect.provide(Database.layer(space.db))),
+      );
+      log.info('script created', { id: script.id });
+      await invokePromise(LayoutOperation.Open, { subject: [GraphPath.getObjectPathFromObject(script)] });
     },
-    [invokePromise],
+    [invokePromise, runtime],
   );
 
   return <TestingArticle role={role} onScriptPluginOpen={onScriptPluginOpen} />;

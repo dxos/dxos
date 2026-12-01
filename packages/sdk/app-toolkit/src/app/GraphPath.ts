@@ -7,7 +7,7 @@
 import * as Option from 'effect/Option';
 
 import * as AppGraph from '@dxos/app-graph/AppGraph';
-import { Key, Obj, Type } from '@dxos/echo';
+import { Entity, Key, Type } from '@dxos/echo';
 import * as GraphNode from '@dxos/graph/GraphNode';
 import { invariant } from '@dxos/invariant';
 import { DXN, EID, type URI } from '@dxos/keys';
@@ -144,10 +144,11 @@ export const getObjectPath = (spaceId: string, typename: string, objectId: strin
  * Derive the canonical graph path for a reactive ECHO object.
  * Throws if the object has no database or type URI.
  */
-export const getObjectPathFromObject = (object: Obj.Unknown): string => {
-  const db = Obj.getDatabase(object);
-  const typeUri = Obj.getTypeURI(object);
+export const getObjectPathFromObject = (object: Entity.Unknown): string => {
+  const db = Entity.getDatabase(object);
+  const typeUri = Entity.getTypeURI(object);
   invariant(db, 'Cannot derive graph path: object has no database.');
+  invariant(typeUri, 'Cannot derive graph path: object has no type.');
   return getObjectPath(db.spaceId, getTypeSlugFromUri(typeUri), object.id);
 };
 

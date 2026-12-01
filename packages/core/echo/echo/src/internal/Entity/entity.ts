@@ -17,6 +17,7 @@ import { getProxyTarget } from '../common/proxy/proxy-utils.ts';
 import { type AnyProperties } from '../common/types/base.ts';
 import {
   type AnyEntity,
+  type AnyEntityKind,
   EntityKind,
   InstancePhantomId,
   KindId,
@@ -60,7 +61,7 @@ export type EchoTypeOptions = {
 export interface EchoTypeSchema<
   Self extends Schema.Top,
   ExtraFields = {},
-  K extends EntityKind = EntityKind,
+  K extends AnyEntityKind = EntityKind,
   Fields extends Schema.Struct.Fields = Schema.Struct.Fields,
 > {
   /**
@@ -176,7 +177,7 @@ const persistentEntitySchema: Schema.Codec<AnyProperties, any> = (() => {
  */
 export const makeEchoTypeSchema = <
   Self extends Schema.Top,
-  K extends EntityKind = EntityKind,
+  K extends AnyEntityKind = EntityKind,
   // TODO(wittjosiah): Can this be inferred from the schema?
   Fields extends Schema.Struct.Fields = Schema.Struct.Fields,
 >(

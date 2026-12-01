@@ -366,9 +366,7 @@ const edgeRegistry = (env: PluginProtocol.Env, own: readonly Entity.Unknown[]): 
         own.flatMap((entity) => (Obj.instanceOf(Skill.Skill, entity) ? keyOf(Skill.getKey(entity)) : [])),
       ),
       operations: new Set(
-        own.flatMap((entity) =>
-          Obj.instanceOf(Operation.PersistentOperation, entity) ? keyOf(Operation.getKey(entity)) : [],
-        ),
+        own.flatMap((entity) => (Operation.isDefinition(entity) ? keyOf(String(entity.meta.key)) : [])),
       ),
     });
   }
@@ -382,27 +380,26 @@ const keyOf = (key: string | undefined): string[] => (key === undefined ? [] : [
  * An operation's registry record, as `registry-sync` publishes it: none for a `skipRegistry` operation, which is hidden
  * from agents, or for one whose schema cannot be serialized, which would otherwise fail every invocation.
  */
-const operationRecord = (handler: Operation.WithHandler<Operation.Definition.Any>): Operation.PersistentOperation[] => {
+const operationRecord = (handler: Operation.WithHandler<Operation.Definition.Any>): Operation.Definition.Any[] => {
   if (handler.meta.skipRegistry) {
     return [];
   }
-  try {
-    // Built from typed definitions, so schema validation would only re-check the compiler.
-    return [Operation.serialize(handler, { skipValidation: true })];
-  } catch (error) {
-    log.warn('operation not registered: its schema cannot be serialized', { key: handler.meta.key, error });
+  const definition = handler;
+  if (!Operation.isSerializable(definition)) {
+    log.warn('operation not registered: its schema cannot be serialized', { key: handler.meta.key });
     return [];
   }
+  return [definition];
 };
 
 /** Gives the handler the plugins' capability manager, which operations that read contributed capabilities require. */
 const withCapabilities = (
   handler: Operation.WithHandler<Operation.Definition.Any>,
   capabilities: CapabilityManager.CapabilityManager,
-): Operation.WithHandler<Operation.Definition.Any> => ({
-  ...handler,
-  handler: (input: unknown) => handler.handler(input).pipe(Effect.provideService(Capability.Service, capabilities)),
-});
+): Operation.WithHandler<Operation.Definition.Any> =>
+  Operation.withHandler(handler, (input: unknown) =>
+    handler.handler(input).pipe(Effect.provideService(Capability.Service, capabilities)),
+  );
 
 const withTimeout = <T>(promise: Promise<T>, timeout: number): Promise<T> =>
   new Promise<T>((resolve, reject) => {

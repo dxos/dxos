@@ -9,7 +9,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trace from '@dxos/compute/Trace';
-import { Database, Filter, Obj, Registry } from '@dxos/echo';
+import { Database, Filter, Registry } from '@dxos/echo';
 
 import { DoctorNamespace } from '../../namespace.ts';
 import { getReadyDatabases } from '../helpers.ts';
@@ -50,15 +50,15 @@ export const operationsServicesDiagnostic: DiagnosticProvider = {
         break;
       }
       reportProgress(db.spaceId);
-      const operations = await db.query(Filter.type(Operation.PersistentOperation)).run();
+      const operations = await db.query(Filter.type(Operation.Definition)).run();
       for (const operation of operations) {
         if (signal.aborted) {
           break;
         }
-        const services = operation.services ?? [];
+        const services = operation.serviceKeys ?? [];
         const unknownServices = services.filter((service: string) => !KNOWN_SERVICES.has(service));
         if (unknownServices.length > 0) {
-          const operationKey = Obj.getMeta(operation).key;
+          const operationKey: string = operation.meta.key;
           const label = operation.name || operationKey || operation.id;
           issues.push({
             id: `${db.spaceId}:${operation.id}:unknown-services`,

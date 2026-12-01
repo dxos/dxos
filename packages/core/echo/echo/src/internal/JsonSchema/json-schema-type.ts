@@ -7,7 +7,7 @@ import * as Schema from 'effect/Schema';
 import * as SchemaEx from '@dxos/effect/SchemaEx';
 
 import { type Mutable } from '../common/proxy/index.ts';
-import { EntityKindSchema } from '../common/types/index.ts';
+import { AnyEntityKindSchema } from '../common/types/index.ts';
 import { FormatAnnotation, TypeFormat } from '../Format/index.ts';
 
 //
@@ -118,7 +118,7 @@ const _JsonSchemaType = Schema.Struct({
   /**
    * Defines whether this schema is an object schema or a relation schema.
    */
-  entityKind: Schema.optional(EntityKindSchema),
+  entityKind: Schema.optional(AnyEntityKindSchema),
 
   /**
    * Typename of this schema.

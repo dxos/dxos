@@ -21,6 +21,7 @@ export default defineConfig({
     'Settings': 'src/types/Settings.ts',
     'testing': 'src/testing/index.ts',
     'Notebook': 'src/types/Notebook.ts',
+    'Script': 'src/types/Script.ts',
     'ScriptCapabilities': 'src/types/ScriptCapabilities.ts',
     'ScriptEvents': 'src/types/ScriptEvents.ts',
     'ScriptOperation': 'src/types/ScriptOperation.ts',

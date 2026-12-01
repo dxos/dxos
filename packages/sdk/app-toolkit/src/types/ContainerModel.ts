@@ -6,7 +6,7 @@
 
 import * as Effect from 'effect/Effect';
 
-import { Collection, Database, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { Collection, Database, Entity, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import { EID } from '@dxos/keys';
 
@@ -22,7 +22,7 @@ export type Container = {
   /** Containers sharing a scope move children between them; a drop from anywhere else links. */
   readonly moveScope?: string;
   /** Which objects the list takes; any object when absent. */
-  readonly accepts?: (object: Obj.Unknown) => boolean;
+  readonly accepts?: (object: Entity.Unknown) => boolean;
   readonly removeLabel?: Translations.Label;
   /** Whether members the container owns are deleted only with it, so {@link isRemovable} refuses them. */
   readonly deleteOwned?: boolean;
@@ -54,7 +54,7 @@ const refEntityId = (ref: Ref.Ref<any>): string | undefined => {
 export const indexOf = (container: Container, object: Pick<Obj.Unknown, 'id'>): number =>
   refs(container).findIndex((ref) => refEntityId(ref) === object.id);
 
-export const includes = (container: Container, object: Obj.Unknown): boolean => indexOf(container, object) > -1;
+export const includes = (container: Container, object: Entity.Unknown): boolean => indexOf(container, object) > -1;
 
 /** Whether the container only lists an object whose parent is `parent`; an object with no parent is its own. */
 export const isLink = (container: Container, parent: Obj.Unknown | undefined): boolean =>
@@ -67,22 +67,26 @@ export const wouldLink = ({
   from,
 }: {
   container: Container;
-  object: Obj.Unknown;
+  object: Entity.Unknown;
   from?: Container;
 }): boolean => {
-  const parent = Obj.getParent(object);
+  const parent = parentOf(object);
   return from !== undefined && parent?.id === from.object.id ? false : isLink(container, parent);
 };
 
+/** The entity's parent; only an object has one, so any other entity is its own. */
+const parentOf = (entity: Entity.Unknown): Obj.Unknown | undefined =>
+  Obj.isObject(entity) ? Obj.getParent(entity) : undefined;
+
 type LinkProps = {
   container: Container;
-  object: Obj.Unknown;
+  object: Entity.Unknown;
   /** Position in the list; appended when absent. */
   index?: number;
 };
 
-const assertAccepts = (container: Container, object: Obj.Unknown): void =>
-  invariant(container.accepts?.(object) !== false, `${container.property} does not take ${Obj.getTypename(object)}`);
+const assertAccepts = (container: Container, object: Entity.Unknown): void =>
+  invariant(container.accepts?.(object) !== false, `${container.property} does not take ${Entity.getTypename(object)}`);
 
 /** Lists the object, leaving its parent alone; a no-op when it is listed already. Throws when not accepted. */
 export const link = ({ container, object, index }: LinkProps): void => {
@@ -117,13 +121,13 @@ export const unlink = ({ container, object }: Omit<LinkProps, 'index'>): void =>
 };
 
 /** Puts `objects` in the given order across the slots they hold, leaving every other entry in place. */
-export const reorder = ({ container, objects }: { container: Container; objects: readonly Obj.Unknown[] }): void => {
+export const reorder = ({ container, objects }: { container: Container; objects: readonly Entity.Unknown[] }): void => {
   // The caller's view can lag the list; a reorder never changes which objects the list holds.
   const listed = new Set(refs(container).map(refEntityId));
   const ordered = objects.filter((object) => listed.has(object.id));
   const ids = new Set(ordered.map((object) => object.id));
   Obj.update(container.object, (mutable: any) => {
-    const list: Ref.Ref<Obj.Unknown>[] = mutable[container.property];
+    const list: Ref.Ref<Entity.Unknown>[] = mutable[container.property];
     let next = 0;
     for (let index = 0; index < list.length && next < ordered.length; index++) {
       const id = refEntityId(list[index]);
@@ -141,17 +145,17 @@ export const reorder = ({ container, objects }: { container: Container; objects:
 /** Drops the object from the list as it leaves for `to`; a container that owned it hands it to `to`. */
 export const release = ({ container, object, to }: Omit<LinkProps, 'index'> & { to?: Container }): void => {
   unlink({ container, object });
-  if (Obj.getParent(object)?.id === container.object.id) {
+  if (Obj.isObject(object) && Obj.getParent(object)?.id === container.object.id) {
     Obj.setParent(object, to?.object);
   }
 };
 
 /** Whether the user may {@link release} the object from the container; owned members of a `deleteOwned` container may not. */
-export const isRemovable = (container: Container, object: Obj.Unknown): boolean =>
-  !(container.deleteOwned && Obj.getParent(object)?.id === container.object.id);
+export const isRemovable = (container: Container, object: Entity.Unknown): boolean =>
+  !(container.deleteOwned && parentOf(object)?.id === container.object.id);
 
 type AddProps = {
-  object: Obj.Unknown;
+  object: Entity.Unknown;
   /** The object's parent; absent, the object is only persisted. */
   target?: Obj.Unknown;
 };
@@ -185,7 +189,7 @@ export const add = Effect.fn(function* ({ object, target }: AddProps) {
   if (container) {
     assertAccepts(container, object);
   }
-  if (!Obj.getDatabase(object)) {
+  if (!Entity.getDatabase(object)) {
     yield* Database.add(object);
   }
   if (container) {

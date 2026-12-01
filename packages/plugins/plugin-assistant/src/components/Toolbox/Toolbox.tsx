@@ -19,7 +19,7 @@ import { type ChatModel } from '../../chat-model/index.ts';
 
 export type ToolboxProps = {
   services?: { service: AssistantService.ServiceType }[];
-  functions?: Operation.PersistentOperation[];
+  functions?: Operation.Definition.Any[];
   // TODO(burdon): Combine into single array.
   skills?: readonly Skill.Skill[];
   activeSkills?: readonly Ref.Ref<Skill.Skill>[];
@@ -64,7 +64,10 @@ export const Toolbox = Util.composable<HTMLDivElement, ToolboxProps>(
           )}
 
           {functions && functions.length > 0 && (
-            <Section title='Functions' items={functions.map(({ name, description }) => ({ name, description }))} />
+            <Section
+              title='Functions'
+              items={functions.map(({ name, description, meta }) => ({ name: name ?? String(meta.key), description }))}
+            />
           )}
         </ScrollArea.Viewport>
       </ScrollArea.Root>
@@ -130,7 +133,7 @@ export const ToolboxPanel = ({ classNames, db, chatModel }: ToolboxPanelProps) =
   }, [services]);
 
   // Deployed functions.
-  const functions = useQuery(db, Filter.type(Operation.PersistentOperation));
+  const functions = useQuery(db, Filter.type(Operation.Definition));
 
   return (
     <Toolbox

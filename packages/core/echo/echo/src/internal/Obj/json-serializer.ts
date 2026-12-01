@@ -7,7 +7,7 @@ import * as Schema from 'effect/Schema';
 import { raise } from '@dxos/debug';
 import { type EncodedReference, EntityStructure, isEncodedReference } from '@dxos/echo-protocol';
 import { assertArgument, invariant } from '@dxos/invariant';
-import { EID, EntityId, URI } from '@dxos/keys';
+import { DXN, EID, EntityId, URI } from '@dxos/keys';
 import {
   assumeType,
   decodeUint8ArrayFromJson,
@@ -28,6 +28,9 @@ import {
   EntityKind,
   KindId,
   ParentId,
+  getKindSpec,
+  getKindSpecByTypename,
+  kindPrototype,
   setSchema,
   setType,
 } from '../common/types/index.ts';
@@ -150,7 +153,20 @@ export const objectFromJSON = async (
     // `Type.isType` skip them and the schema registry never picks them up.
     // Mirrors the kind resolution in `createObject` (the in-memory path).
     const annotationKind = schema != null ? getTypeAnnotation(schema)?.kind : undefined;
-    defineHiddenProperty(obj, KindId, annotationKind === EntityKind.Type ? EntityKind.Type : EntityKind.Object);
+    // A custom kind is recovered from the type when no schema resolved: the JSON form carries no kind.
+    const customKind = getKindSpec(annotationKind)?.kind ?? getKindSpecByTypename(typenameOf(type))?.kind;
+    defineHiddenProperty(
+      obj,
+      KindId,
+      customKind ?? (annotationKind === EntityKind.Type ? annotationKind : EntityKind.Object),
+    );
+    if (customKind !== undefined) {
+      // The restored value is plain data, so the kind's members are attached to its prototype here.
+      Object.setPrototypeOf(
+        obj,
+        kindPrototype(customKind, Object.getPrototypeOf(obj), (self) => self),
+      );
+    }
   }
 
   if (typeof jsonData[ATTR_META] === 'object') {
@@ -370,7 +386,7 @@ export const objectStructureFromJson = (
           ? EntityKind.Relation
           : type?.['/'] === TypeMetaSchemaDXN.toString()
             ? EntityKind.Type
-            : EntityKind.Object,
+            : (getKindSpecByTypename(typenameOf(type?.['/']))?.kind ?? EntityKind.Object),
       ...(type && { type }),
       ...(parent && { parent }),
       ...(source && { source }),
@@ -381,4 +397,10 @@ export const objectStructureFromJson = (
     meta: { ...meta, keys: meta?.keys ?? [] },
     data,
   };
+};
+
+/** Typename of a type DXN (`dxn:<typename>:<version>`), or `undefined` for any other URI. */
+const typenameOf = (uri: string | undefined): string | undefined => {
+  const dxn = uri === undefined ? undefined : DXN.tryMake(uri);
+  return dxn === undefined ? undefined : DXN.getName(dxn);
 };

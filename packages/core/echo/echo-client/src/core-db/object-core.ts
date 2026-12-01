@@ -23,7 +23,7 @@ import {
   type EntityStructure,
   isEncodedReference,
 } from '@dxos/echo-protocol';
-import { EntityKind, type EntityMeta, getStrongDependencyUris } from '@dxos/echo/internal';
+import { type AnyEntityKind, EntityKind, type EntityMeta, getStrongDependencyUris } from '@dxos/echo/internal';
 import { isProxy } from '@dxos/echo/internal';
 import { assertArgument, invariant } from '@dxos/invariant';
 import { EID, EntityId, type SpaceId, URI } from '@dxos/keys';
@@ -688,12 +688,12 @@ export class ObjectCore {
     });
   }
 
-  getKind(): EntityKind {
+  getKind(): AnyEntityKind {
     return (this.getRaw([SYSTEM_NAMESPACE, 'kind']) as any) ?? EntityKind.Object;
   }
 
   // TODO(dmaretskyi): Just set statically during construction.
-  setKind(kind: EntityKind): void {
+  setKind(kind: AnyEntityKind): void {
     this._setRaw([SYSTEM_NAMESPACE, 'kind'], kind);
   }
 

@@ -10,7 +10,7 @@ import { DXN } from '@dxos/keys';
 
 import { type TypeAnnotation, TypeAnnotationId } from '../Annotation/annotations.ts';
 import { makeTypeJsonSchemaAnnotation } from '../Annotation/util.ts';
-import { EntityKind } from '../common/types/index.ts';
+import { type CustomKind, EntityKind } from '../common/types/index.ts';
 import { toJsonSchema } from '../JsonSchema/index.ts';
 import { type EchoTypeOptions, type EchoTypeSchema, makeEchoTypeSchema } from './entity.ts';
 
@@ -80,3 +80,38 @@ export const EchoTypeKindSchema: {
     );
   };
 };
+
+/**
+ * Brands a schema as the meta-schema of a custom entity kind (see `defineKind`): every instance of
+ * the resulting type is an entity of that kind. The custom-kind sibling of {@link EchoTypeKindSchema}.
+ */
+export const EchoCustomKindSchema =
+  (dxn: DXN.DXN, kind: CustomKind, options?: EchoTypeOptions) =>
+  <Self extends Schema.Top, Fields extends Schema.Struct.Fields = Schema.Struct.Fields>(
+    self: Self & { fields?: Fields },
+  ) => {
+    const typename = DXN.getName(dxn);
+    const version = DXN.getVersion(dxn);
+    invariant(version, `Kind schemas require a versioned DXN: ${dxn}`);
+    invariant(SchemaAST.isObjects(self.ast), 'Schema must be a TypeLiteral.');
+    const schemaWithId = new SchemaAST.Objects(
+      self.ast.propertySignatures.some((property) => property.name === 'id')
+        ? self.ast.propertySignatures
+        : [...self.ast.propertySignatures, new SchemaAST.PropertySignature('id', Schema.String.ast)],
+      self.ast.indexSignatures,
+    );
+    const ast = SchemaAST.annotate(schemaWithId, {
+      ...self.ast.annotations,
+      [TypeAnnotationId]: { kind, typename, version } satisfies TypeAnnotation,
+      ...makeTypeJsonSchemaAnnotation({ kind, typename, version }),
+    });
+    return makeEchoTypeSchema(
+      self.fields ?? {},
+      ast,
+      typename,
+      version,
+      kind,
+      () => toJsonSchema(Schema.make(ast)),
+      options?.id,
+    );
+  };

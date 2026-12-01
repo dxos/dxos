@@ -50,11 +50,11 @@ const handler: Operation.WithHandler<typeof RoutineOperation.RunRoutine> = Routi
 
       invariant(spec?.kind === 'runnable', 'Routine has no action to run.');
       const operation = yield* Database.load(spec.runnable);
-      invariant(Obj.instanceOf(Operation.PersistentOperation, operation), 'Routine has no action to run.');
+      invariant(Operation.isDefinition(operation), 'Routine has no action to run.');
       // Built by the dispatcher's own payload builder against a synthetic tick, so a manual run resolves
       // `{{event.*}}`/`{{trigger.*}}` templates exactly as a scheduled fire would.
       const input = trigger ? createInvocationPayload(trigger, { tick: Date.now() }) : undefined;
-      yield* Operation.invoke(Operation.deserialize(operation), input);
+      yield* Operation.invoke(operation, input);
     }),
   ),
 );

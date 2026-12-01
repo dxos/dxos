@@ -8,7 +8,6 @@ import React from 'react';
 
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
 import * as Skill from '@dxos/compute/Skill';
 import { Filter } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
@@ -17,12 +16,12 @@ import { initializeIdentity } from '@dxos/plugin-client/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { useSpaces } from '@dxos/react-client/echo';
-import { ObjectProperties } from '@dxos/react-ui-form';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
 
 import { createScript } from '#testing';
 import { translations } from '#translations';
+import { Script } from '#types';
 
 import { ScriptProperties } from './ScriptProperties.tsx';
 
@@ -30,16 +29,12 @@ type StoryArgs = {};
 
 const DefaultStory = (_: StoryArgs) => {
   const [space] = useSpaces();
-  const [script] = useQuery(space?.db, Filter.type(Script.Script));
+  const script = useQuery(space?.db, Filter.type(Operation.Definition)).find(Script.isScript);
   if (!script) {
     return <Loading />;
   }
 
-  return (
-    <ObjectProperties object={script}>
-      <ScriptProperties role='object-properties' subject={script} />
-    </ObjectProperties>
-  );
+  return <ScriptProperties role='object-properties' subject={script} />;
 };
 
 const meta = {
@@ -52,7 +47,7 @@ const meta = {
       plugins: [
         ...CorePlugins.make(),
         ClientPlugin.make({
-          types: [Script.Script, Operation.PersistentOperation, Skill.Skill, Text.Text],
+          types: [Operation.Definition, Skill.Skill, Text.Text],
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
               yield* initializeIdentity(client);

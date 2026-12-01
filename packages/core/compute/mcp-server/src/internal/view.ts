@@ -27,7 +27,7 @@ export type McpSkill = {
   instructions: string;
 };
 
-const isOperationRecord = Obj.instanceOf(Operation.PersistentOperation);
+const isOperationRecord = Operation.isDefinition;
 
 /**
  * The opted-in skills, named by their key's final segment.
@@ -109,8 +109,8 @@ export const ownersOf = (skills: readonly McpSkill[]): Map<string, string[]> => 
  * carries. Undefined when the record's key cannot derive a valid name, which makes it ungoverned
  * rather than aborting the surface — registry records arrive as untrusted JSON.
  */
-export const toolNameOf = (record: Operation.PersistentOperation): string | undefined => {
-  const key = Operation.getKey(record);
+export const toolNameOf = (record: Operation.Definition.Any): string | undefined => {
+  const key = String(record.meta.key);
   return key == null ? undefined : Operation.tryToolNameFromKey(key);
 };
 
@@ -118,15 +118,15 @@ export const toolNameOf = (record: Operation.PersistentOperation): string | unde
 export const findRecords = (
   registry: Registry.Registry,
   text: string | undefined,
-): Effect.Effect<Operation.PersistentOperation[]> => {
-  const base = Filter.type(Operation.PersistentOperation);
+): Effect.Effect<Operation.Definition.Any[]> => {
+  const base = Filter.type(Operation.Definition);
   const filter = text != null && text.trim().length > 0 ? Filter.and(base, Filter.text(text)) : base;
   return Effect.promise(() => registry.query(Query.select(filter)).run()).pipe(
     // One record per key, matching {@link lookup}, so a re-registered operation lists once.
     Effect.map((records) => {
-      const byKey = new Map<string, Operation.PersistentOperation>();
+      const byKey = new Map<string, Operation.Definition.Any>();
       for (const record of records.filter(isOperationRecord)) {
-        byKey.set(nsid(Operation.getKey(record) ?? ''), record);
+        byKey.set(nsid(String(record.meta.key)), record);
       }
       return [...byKey.values()];
     }),
@@ -134,18 +134,18 @@ export const findRecords = (
 };
 
 /** The record a key names, in any spelling (`dxn:` prefix, `:<version>` tail, or bare NSID). */
-export const lookup = (registry: Registry.Registry, key: string): Operation.PersistentOperation | undefined => {
+export const lookup = (registry: Registry.Registry, key: string): Operation.Definition.Any | undefined => {
   const entity = registry.getByURI(`dxn:${nsid(key)}`);
   return entity != null && isOperationRecord(entity) ? entity : undefined;
 };
 
 /** The mutation class a record claims; an undecodable value claims nothing rather than throwing. */
-const mutationOf = (record: Operation.PersistentOperation): Operation.Mutation | undefined => {
+const mutationOf = (record: Operation.Definition.Any): Operation.Mutation | undefined => {
   try {
     return Operation.getMutation(record);
   } catch (error) {
     log.warn('mutation annotation did not decode; reporting without safety hints', {
-      key: Operation.getKey(record),
+      key: String(record.meta.key),
       error: String(error),
     });
     return undefined;
@@ -180,17 +180,17 @@ export type OperationView = {
  * Whether the operation acts on a space, which is what makes `invokeOperation`'s `spaceId`
  * load-bearing: `Database.Service` materializes from it and from nothing else.
  */
-export const requiresSpace = (record: Operation.PersistentOperation): boolean =>
-  (record.services ?? []).includes(Database.Service.key);
+export const requiresSpace = (record: Operation.Definition.Any): boolean =>
+  (record.serviceKeys ?? []).includes(Database.Service.key);
 
 export const operationView = (
-  record: Operation.PersistentOperation,
+  record: Operation.Definition.Any,
   owners: Map<string, string[]>,
   withSchema: boolean,
 ): OperationView => {
   // The client addresses an operation by key, so that is what rides in the view; skill membership is
   // keyed by the derived tool name instead, the form a skill's `tools` list carries.
-  const key = nsid(Operation.getKey(record) ?? '');
+  const key = nsid(String(record.meta.key));
   const toolName = toolNameOf(record);
   const idempotent = Option.getOrUndefined(Annotation.get(record, Operation.IdempotentAnnotation));
   const mutation = mutationOf(record);
@@ -199,7 +199,7 @@ export const operationView = (
   // unresolved field would fail the whole call rather than be omitted from the row.
   return {
     key,
-    ...(record.name.length > 0 ? { name: record.name } : {}),
+    ...(record.name !== undefined && record.name.length > 0 ? { name: record.name } : {}),
     ...(record.description === undefined ? {} : { description: record.description }),
     skills: (toolName == null ? undefined : owners.get(toolName)) ?? [],
     requiresSpace: requiresSpace(record),

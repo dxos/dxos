@@ -27,7 +27,7 @@ const PROJECTED_KEYS = [
 
 describe('operation serialization', () => {
   // A projected verb whose schema stops rendering as JSON Schema silently leaves the tool surface.
-  test('every projected verb serializes into a PersistentOperation record', async ({ expect }) => {
+  test('every projected verb has a definition that serializes', async ({ expect }) => {
     const handlers = await SpaceOperationHandlerSet.handlers.getHandlers();
     const byKey = new Map(handlers.map((handler) => [DXN.getName(handler.meta.key), handler]));
 
@@ -38,10 +38,8 @@ describe('operation serialization', () => {
         failures.push(`${key}: not registered`);
         continue;
       }
-      try {
-        Operation.serialize(handler);
-      } catch (error) {
-        failures.push(`${key}: ${String(error)}`);
+      if (!Operation.isSerializable(handler)) {
+        failures.push(`${key}: schema does not render as JSON Schema`);
       }
     }
 
@@ -57,8 +55,8 @@ describe('operation serialization', () => {
       (handler) => DXN.getName(handler.meta.key) === 'org.dxos.operation.space.addObject',
     );
     invariant(addObject);
-    const record = Operation.serialize(addObject);
-    const branches = record.inputSchema?.properties?.object?.anyOf ?? [];
+    const definition = addObject;
+    const branches = definition.inputSchema?.properties?.object?.anyOf ?? [];
     const draft = branches.find((branch) => branch.properties?.['@type'] != null);
     expect(draft?.additionalProperties).toBe(true);
   });
@@ -68,8 +66,7 @@ describe('operation serialization', () => {
     const projected = handlers
       .filter((handler) => PROJECTED_KEYS.includes(DXN.getName(handler.meta.key)))
       .map((handler) => {
-        const record = Operation.serialize(handler);
-        return [DXN.getName(handler.meta.key).split('.').at(-1) ?? '', Operation.getMutation(record)] as const;
+        return [DXN.getName(handler.meta.key).split('.').at(-1) ?? '', Operation.getMutation(handler)] as const;
       })
       .sort(([a], [b]) => a.localeCompare(b));
 

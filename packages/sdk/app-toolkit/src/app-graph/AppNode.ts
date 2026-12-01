@@ -12,7 +12,7 @@ import type * as Atom from 'effect/reactivity/Atom';
 
 import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import { type Space } from '@dxos/client/echo';
-import { Annotation, Collection, type Database, Obj, Ref, Registry, Type } from '@dxos/echo';
+import { Annotation, Collection, type Database, Entity, Obj, Ref, Registry, Type } from '@dxos/echo';
 import * as GraphNode from '@dxos/graph/GraphNode';
 import { Attention } from '@dxos/react-ui-attention/types';
 import { type TreeData } from '@dxos/react-ui-list';
@@ -21,7 +21,7 @@ import type * as Position from '@dxos/util/Position';
 
 import { NotFound } from '../app/index.ts';
 import { Translations } from '../app/index.ts';
-import { AppAnnotation } from '../echo/index.ts';
+import { AppAnnotation, TypeOptions } from '../echo/index.ts';
 import * as ContainerModel from '../types/ContainerModel.ts';
 
 //
@@ -85,7 +85,7 @@ export const ACCEPT_ECHO_CLASS: Set<string> = new Set(['echo']);
 export const getAcceptPersistenceKey = createFactory((spaceId: string) => new Set([spaceId]));
 
 export const CAN_DROP_OBJECT = (source: TreeData) =>
-  AppGraphNode.isGraphNode(source.item) && Obj.isObject(source.item.data);
+  AppGraphNode.isGraphNode(source.item) && TypeOptions.isUserEntity(source.item.data);
 
 //
 // Module-level caches.
@@ -96,7 +96,7 @@ const containerKey = (container: ContainerModel.Container): string =>
 
 const rearrangeCallback = createFactory(
   (container: ContainerModel.Container) => (nextOrder: unknown[]) =>
-    ContainerModel.reorder({ container, objects: nextOrder.filter(Obj.isObject) }),
+    ContainerModel.reorder({ container, objects: nextOrder.filter(TypeOptions.isUserEntity) }),
   containerKey,
 );
 
@@ -104,7 +104,7 @@ const canDropInto = createFactory(
   (container: ContainerModel.Container) =>
     (source: TreeData): boolean =>
       AppGraphNode.isGraphNode(source.item) &&
-      Obj.isObject(source.item.data) &&
+      TypeOptions.isUserEntity(source.item.data) &&
       container.accepts?.(source.item.data) !== false,
   containerKey,
 );
@@ -129,11 +129,11 @@ export const getDropTargetPartials = createFactory(
     acceptPersistenceKey: getAcceptPersistenceKey(db.spaceId),
     moveScope: container.moveScope,
     canDrop: canDropInto(container),
-    isLink: (child: AppGraphNode.Node<Obj.Unknown>, from?: AppGraphNode.Node) =>
+    isLink: (child: AppGraphNode.Node<Entity.Unknown>, from?: AppGraphNode.Node) =>
       ContainerModel.wouldLink({ container, object: child.data, from: getListOf(from) }),
-    onMoveIn: (child: AppGraphNode.Node<Obj.Unknown>, index?: number) =>
+    onMoveIn: (child: AppGraphNode.Node<Entity.Unknown>, index?: number) =>
       ContainerModel.link({ container, object: child.data, index }),
-    onLink: (child: AppGraphNode.Node<Obj.Unknown>, index?: number) =>
+    onLink: (child: AppGraphNode.Node<Entity.Unknown>, index?: number) =>
       ContainerModel.link({ container, object: child.data, index }),
     [DROP_INTO_PROPERTY]: container,
   }),
@@ -145,7 +145,7 @@ export const getListPartials = createFactory(
   (container: ContainerModel.Container, db: Database.Database) => ({
     ...getDropTargetPartials(container, db),
     onRearrange: rearrangeCallback(container),
-    onMoveOut: (child: AppGraphNode.Node<Obj.Unknown>, destination: AppGraphNode.Node) =>
+    onMoveOut: (child: AppGraphNode.Node<Entity.Unknown>, destination: AppGraphNode.Node) =>
       ContainerModel.release({ container, object: child.data, to: getDropInto(destination) }),
     [LIST_OF_PROPERTY]: container,
   }),
@@ -172,7 +172,7 @@ export const makeObject = ({
   /** Atom context from the enclosing connector — registers reactive subscriptions so property changes re-run the connector. */
   get: Atom.AtomContext;
   db: Database.Database;
-  object: Obj.Unknown;
+  object: Entity.Unknown;
   disposition?: string | string[];
   draggable?: boolean;
   droppable?: boolean;
@@ -184,7 +184,7 @@ export const makeObject = ({
   /** Blocks a drop instruction, for a row whose answer depends on the source. */
   blockInstruction?: (source: TreeData, instruction: Instruction) => boolean;
 }) => {
-  const typename = Obj.getTypename(object);
+  const typename = Entity.getTypename(object);
   if (!typename) {
     return null;
   }
@@ -196,7 +196,7 @@ export const makeObject = ({
   // (dynamic) schemas the stored TypeSchema jsonSchema.$id is the echo:/<objectId> EID, so an
   // id-based lookup can miss. Fall back to the typename-keyed registry entry, which matches
   // the TypeSchema.typename field.
-  const type = Obj.getType(object) ?? registered;
+  const type = Entity.getType(object) ?? registered;
   const schema = type && Type.getSchema(type);
   const staticIcon = schema ? Option.getOrUndefined(Annotation.IconAnnotation.get(schema)) : undefined;
   const iconFromRefProp = schema ? Option.getOrUndefined(Annotation.IconFromRefAnnotation.get(schema)) : undefined;
@@ -217,12 +217,12 @@ export const makeObject = ({
   const containerProps = schema ? Option.getOrUndefined(AppAnnotation.ContainerAnnotation.get(schema)) : undefined;
   const partials = Obj.instanceOf(Collection.Collection, object)
     ? getListPartials(ContainerModel.collection(object), db)
-    : containerProps
+    : containerProps && Obj.isObject(object)
       ? { ...graphProps, ...getListPartials({ object, ...containerProps }, db) }
       : graphProps;
 
   const label =
-    get(Obj.labelAtom(object)) || getDynamicLabel('object-name.placeholder', typename, { defaultValue: 'New item' });
+    get(Entity.labelAtom(object)) || getDynamicLabel('object-name.placeholder', typename, { defaultValue: 'New item' });
 
   const selectable =
     !Obj.instanceOf(Collection.Collection, object) || (navigable && Obj.instanceOf(Collection.Collection, object));

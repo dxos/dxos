@@ -35,7 +35,7 @@ export const parseOptions = Effect.fn(function* (options: {
 
   const existingObject = yield* Option.all([space, options.functionId]).pipe(
     Option.match({
-      onNone: () => Effect.succeed(Option.none<Operation.PersistentOperation>()),
+      onNone: () => Effect.succeed(Option.none<Operation.Definition.Any>()),
       onSome: ([space, functionId]) => loadFunctionObject(space, functionId).pipe(Effect.map(Option.some)),
     }),
   );

@@ -8,7 +8,7 @@ import * as Effect from 'effect/Effect';
 
 import * as Agent from '@dxos/compute/Agent';
 import * as Cancellation from '@dxos/compute/Cancellation';
-import type * as Operation from '@dxos/compute/Operation';
+import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Trace from '@dxos/compute/Trace';
 import { type Database, Obj } from '@dxos/echo';
@@ -31,10 +31,9 @@ type Handler = Operation.WithHandler<Operation.Definition.Any>;
 type HandlerEffect = ReturnType<Handler['handler']>;
 
 /** Runs `transform` over the handler's Effect. */
-export const mapHandler = (handler: Handler, transform: (effect: HandlerEffect) => HandlerEffect): Handler => ({
-  ...handler,
-  handler: (input: unknown) => transform(handler.handler(input)),
-});
+// Rebound with `withHandler`, since a spread copy would lose the definition entity and its non-enumerable handler.
+export const mapHandler = (handler: Handler, transform: (effect: HandlerEffect) => HandlerEffect): Handler =>
+  Operation.withHandler(handler, (input: unknown) => transform(handler.handler(input)));
 
 /**
  * Forwards an invocation's trace messages to the caller's sink, and tracks the RPC calls so they are drained before the

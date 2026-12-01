@@ -131,7 +131,7 @@ export class WorkflowLoader {
       return cached;
     }
 
-    const funcionDef = Operation.deserialize(await functionRef.load());
+    const funcionDef = await functionRef.load();
     const output = node.outputSchema ? JsonSchema.toEffectSchema(node.outputSchema) : AnyOutput;
     const result: Executable = {
       meta: { input: node.inputSchema ? JsonSchema.toEffectSchema(node.inputSchema) : AnyInput, output },

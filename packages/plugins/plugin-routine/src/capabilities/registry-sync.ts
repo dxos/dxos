@@ -79,7 +79,7 @@ export default Capability.makeModule(
               await Promise.all(handlerSets.map((set) => (set.definitions ? set.definitions() : set.getHandlers())))
             ).flat();
             const seenKeys = new Set<string>();
-            const batch: Operation.PersistentOperation[] = [];
+            const batch: Operation.Definition.Any[] = [];
             for (const handler of handlers) {
               const key = handler.meta.key;
               if (!key) {
@@ -98,10 +98,10 @@ export default Capability.makeModule(
                 prevOperationKeys.add(key);
                 continue;
               }
-              try {
-                // Built from typed definitions, so schema validation would only re-check the compiler.
-                batch.push(Operation.serialize(handler, { skipValidation: true }));
-              } catch {
+              const definition = handler;
+              if (Operation.isSerializable(definition)) {
+                batch.push(definition);
+              } else {
                 log.verbose('skipping operation with unserializable schema', { key });
                 prevOperationKeys.add(key);
               }
@@ -110,10 +110,7 @@ export default Capability.makeModule(
             if (batch.length > 0) {
               client.graph.registry.add(batch);
               for (const operation of batch) {
-                const operationKey = Operation.getKey(operation);
-                if (operationKey) {
-                  prevOperationKeys.add(operationKey);
-                }
+                prevOperationKeys.add(String(operation.meta.key));
               }
             }
           } catch (error) {

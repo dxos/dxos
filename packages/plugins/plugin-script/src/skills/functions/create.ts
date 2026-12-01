@@ -6,8 +6,9 @@ import * as Effect from 'effect/Effect';
 
 import * as DefaultParent from '@dxos/app-toolkit/DefaultParent';
 import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
-import { Database, Obj, Ref } from '@dxos/echo';
+import { Entity } from '@dxos/echo';
+
+import { Script } from '#types';
 
 import { Create } from './definitions.ts';
 
@@ -15,7 +16,6 @@ export default Create.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ name, source, templateId }) {
       let scriptSource = source ?? '';
-
       if (templateId) {
         const template = yield* findTemplate(templateId);
         if (template) {
@@ -23,20 +23,10 @@ export default Create.pipe(
         }
       }
 
+      // The script is the function: deploying it records the deployment on the script itself.
       const script = Script.make({ name, source: scriptSource });
-      const { db } = yield* Database.Service;
-      db.add(script);
-
-      const fn = Obj.make(Operation.PersistentOperation, {
-        [Obj.Meta]: { version: '0.0.0' },
-        name,
-        source: Ref.make(script),
-      });
-      yield* DefaultParent.add({ object: fn });
-
-      return {
-        function: Obj.getURI(fn),
-      };
+      yield* DefaultParent.add({ object: script });
+      return { function: Entity.getURI(script) };
     }),
   ),
 );

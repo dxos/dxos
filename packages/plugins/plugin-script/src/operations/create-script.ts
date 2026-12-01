@@ -6,9 +6,8 @@ import { Octokit } from '@octokit/core';
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
 
-import { ScriptOperation } from '#types';
+import { Script, ScriptOperation } from '#types';
 
 import { templates } from '../templates/index.ts';
 

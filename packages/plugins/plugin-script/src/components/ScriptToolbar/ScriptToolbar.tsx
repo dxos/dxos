@@ -5,7 +5,6 @@
 import * as Atom from 'effect/reactivity/Atom';
 import React, { useMemo } from 'react';
 
-import type * as Script from '@dxos/compute/Script';
 import {
   type ActionGraphProps,
   ActionToolbar,
@@ -26,6 +25,7 @@ import {
   createTemplateSelect,
   useDeployDeps,
 } from '#hooks';
+import { Script } from '#types';
 
 import { ScriptNamespace } from '../../namespace.ts';
 

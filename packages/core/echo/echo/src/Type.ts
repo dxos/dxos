@@ -404,7 +404,60 @@ export type AnyType = Type<unknown>;
  * or type-kind (the meta-schema). APIs that want "any ECHO type" use this union;
  * the underlying Effect Schema is retrieved via `Type.getSchema`.
  */
-export type AnyEntity = AnyObj | AnyRelation | AnyType;
+export type AnyEntity = AnyObj | AnyRelation | AnyType | AnyKind;
+
+/**
+ * TypeScript type for the meta-type of a custom entity kind: every instance is an entity of kind
+ * `K`. The sibling of {@link Obj}, {@link Relation} and {@link Type} for kinds declared outside
+ * ECHO; produced by {@link makeKind}.
+ */
+export interface Kind<A = unknown, K extends internal.CustomKind = internal.CustomKind> extends BaseTypeEntity<
+  A & KindInstance<K>
+> {
+  /** Schema-kind brand: the custom kind of the instances. */
+  readonly [internal.SchemaKindId]: K;
+
+  /** Source Effect Schema of the stored data — used internally by `Type.getSchema(self)`. */
+  readonly [internal.StaticTypeSchemaSlot]: Schema.Codec<any, any>;
+}
+
+/** Brand carried by every entity of custom kind `K`. */
+export interface KindInstance<K extends internal.CustomKind = internal.CustomKind> {
+  readonly [internal.KindId]: K;
+  readonly id: EntityId;
+}
+
+/** Any custom-kind meta-type. */
+export type AnyKind = Kind<unknown>;
+
+/**
+ * Declares an entity kind outside ECHO and returns its meta-type.
+ *
+ * `kind` names the kind (stored as `system.kind`); `members` are accessors every entity of the kind
+ * carries, derived from its stored data and never written to the document; the schema is the stored
+ * data. ECHO stores, indexes, queries and references such entities without knowing what they mean.
+ *
+ * @example
+ * ```ts
+ * const Operation = Type.makeKind<Operation>(DXN.make('org.dxos.type.operation', '0.1.0'), {
+ *   kind: 'operation',
+ *   members: { input: { get: (op) => JsonSchema.toEffectSchema(op.inputSchema) } },
+ * })(Schema.Struct({ name: Schema.String, inputSchema: JsonSchema.JsonSchema }));
+ * ```
+ */
+export const makeKind =
+  <A>(
+    dxn: DXN.DXN,
+    spec: { kind: string; members: internal.KindSpec['members']; refByKey?: boolean },
+    options?: { id?: EntityId },
+  ) =>
+  // Boundary cast: the instance type `A` is the caller's, wider than what the stored schema infers.
+  (schema: Schema.Struct<any>): Kind<A> =>
+    internal.EchoCustomKindSchema(
+      dxn,
+      internal.defineKind({ ...spec, typename: DXN.getName(dxn) }).kind,
+      options,
+    )(schema) as any;
 
 /**
  * Type guard: narrows a `Type.AnyEntity` to an object-kind entity. Checks
@@ -748,7 +801,9 @@ export type InstanceType<T extends AnyEntity> =
           ? A & EntityModule.OfKind<typeof EntityModule.Kind.Object>
           : T extends Type<infer A>
             ? A & EntityModule.OfKind<typeof EntityModule.Kind.Type>
-            : never;
+            : T extends Kind<infer A, infer K>
+              ? A & KindInstance<K>
+              : never;
 
 /**
  * Returns the Effect Schema for a type entity.

@@ -15,7 +15,7 @@ import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
-import { Filter, Obj } from '@dxos/echo';
+import { Entity, Filter, Obj } from '@dxos/echo';
 import * as StorybookCapabilities from '@dxos/plugin-testing/StorybookCapabilities';
 import { type Space, useQuery, useSpaces } from '@dxos/react-client/echo';
 import { AttendableContainer } from '@dxos/react-ui-attention';
@@ -28,13 +28,13 @@ import { useStorySpaceId } from './story-space.ts';
 /** Props a resolved object cell's override component receives. */
 export type ResolvedCellProps = {
   space: Space;
-  object: Obj.Unknown;
+  object: Entity.Unknown;
   attendableId: string;
 };
 
 /** Object-bound cell: renders the real plugin surface for `object` (or `component`, if given). */
 export type ObjectCellSpec = {
-  object: Obj.Unknown;
+  object: Entity.Unknown;
   /** Role token to dispatch (defaults to `AppSurface.Article`). */
   token?: Role.Role<any>;
   /** Extra surface data merged with `{ subject, attendableId }` (e.g. `companionTo`, `variant`). */
@@ -89,7 +89,7 @@ type NormalizedSurfaceCell = {
 
 type NormalizedObjectCell = {
   kind: 'object';
-  object: Obj.Unknown;
+  object: Entity.Unknown;
   type: Role.Role<any>;
   id: string;
   data: Record<string, any>;
@@ -208,7 +208,7 @@ const SurfaceCell = ({ type, data }: { type: Role.Role<any>; data: Record<string
  * so the others wait for the object to sync.
  */
 const ObjectCell = ({ space, cell }: { space: Space; cell: NormalizedObjectCell }) => {
-  const foreign = Obj.getDatabase(cell.object) !== space.db;
+  const foreign = Entity.getDatabase(cell.object) !== space.db;
   const [replica] = useQuery(space.db, foreign ? Filter.id(cell.object.id) : Filter.nothing());
   const object = foreign ? replica : cell.object;
   if (!object) {

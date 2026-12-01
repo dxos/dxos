@@ -9,6 +9,16 @@ import * as Operation from '@dxos/compute/Operation';
 
 import * as ClaudeSkill from './ClaudeSkill.ts';
 
+/** The operation as a host that received it as data sees it: its schemas rebuilt from JSON Schema. */
+const throughJsonSchema = (operation: Operation.Definition.Any): Operation.Definition.Any => {
+  const definition = operation;
+  return Operation.makeFromJsonSchema({
+    key: definition.meta.key,
+    inputSchema: definition.inputSchema,
+    outputSchema: definition.outputSchema,
+  });
+};
+
 describe('ClaudeSkill', () => {
   // The resolver drops an operation it cannot project (`operation cannot be projected to a tool`)
   // and the request runs with the rest — so an unprojectable input schema costs the model a tool
@@ -34,7 +44,7 @@ describe('ClaudeSkill', () => {
     const unprojectable = ClaudeSkill.operations
       .filter((operation) => {
         try {
-          projectFunctionToTool(Operation.deserialize(Operation.serialize(operation)));
+          projectFunctionToTool(throughJsonSchema(operation));
           return false;
         } catch {
           return true;

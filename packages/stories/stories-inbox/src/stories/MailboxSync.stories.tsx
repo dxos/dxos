@@ -48,7 +48,7 @@ const TYPES = [
   Feed.Feed,
   Mailbox.Mailbox,
   Message.Message,
-  Operation.PersistentOperation,
+  Operation.Definition,
   Organization.Organization,
   Person.Person,
   Tag.Tag,

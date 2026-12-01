@@ -356,9 +356,9 @@ export const EntityStructure = Object.freeze({
   /**
    * @throws On invalid object structure.
    */
-  getEntityKind: (object: EntityStructure): 'object' | 'relation' | 'type' => {
+  getEntityKind: (object: EntityStructure): EntityKindName => {
     const kind = object.system?.kind ?? 'object';
-    invariant(kind === 'object' || kind === 'relation' || kind === 'type', 'Invalid kind');
+    invariant(typeof kind === 'string' && kind.length > 0, 'Invalid kind');
     return kind;
   },
 
@@ -527,6 +527,12 @@ export type EntityMeta = {
 };
 
 /**
+ * Name of an entity kind as stored: one of the built-in three, or the name of a kind declared outside
+ * ECHO, which the storage layer carries without interpreting.
+ */
+export type EntityKindName = 'object' | 'relation' | 'type' | (string & {});
+
+/**
  * Automerge object system properties.
  * (Is automerge specific.)
  */
@@ -536,7 +542,7 @@ export type EntitySystem = {
    * the `Type.Type` meta-schema); `'object'` / `'relation'` cover regular ECHO
    * instances.
    */
-  kind?: 'object' | 'relation' | 'type';
+  kind?: EntityKindName;
 
   /**
    * Object reference ('protobuf' protocol) type — DXN of the schema this

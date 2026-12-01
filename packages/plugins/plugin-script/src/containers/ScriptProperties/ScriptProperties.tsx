@@ -5,8 +5,9 @@
 import React from 'react';
 
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import type * as Script from '@dxos/compute/Script';
 import { Form } from '@dxos/react-ui-form';
+
+import { Script } from '#types';
 
 import { FunctionBinding } from './FunctionBinding.tsx';
 import { FunctionPublishing } from './FunctionPublishing.tsx';

@@ -5,9 +5,7 @@
 import { describe, test } from 'vitest';
 
 import * as Instructions from '@dxos/compute/Instructions';
-import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
-import * as Runnable from '@dxos/compute/Runnable';
 import * as Trigger from '@dxos/compute/Trigger';
 import { DXN, Obj, Ref } from '@dxos/echo';
 
@@ -23,11 +21,6 @@ describe('wire', () => {
     expect(Obj.getLabel(routine)).toBe('Test');
     expect(routine.triggers).toEqual([]);
     expect(routine.spec).toBeUndefined();
-  });
-
-  test('Runnable seam is currently the Operation type', ({ expect }) => {
-    // MVP: Runnable === Operation. Widening this to a union is the documented next step.
-    expect(Runnable.Runnable).toBe(Operation.PersistentOperation);
   });
 
   test('makeRoutine wires an instructions action so a single add yields a runnable routine', ({ expect }) => {

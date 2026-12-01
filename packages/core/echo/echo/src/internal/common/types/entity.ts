@@ -4,6 +4,8 @@
 
 import * as Schema from 'effect/Schema';
 
+import { type CustomKind } from './kind.ts';
+
 // NOTE: String literals are used instead of unique symbols for both KindId and SchemaKindId.
 //   Unique symbols cause TS4023 "cannot be named" errors when external packages
 //   try to export types that reference this key (e.g., `export const Graph = ...`).
@@ -128,6 +130,9 @@ export enum EntityKind {
 }
 
 export const EntityKindSchema = Schema.Enum(EntityKind);
+
+/** Any kind an entity can have: a built-in one, or one declared with `defineKind`. */
+export type AnyEntityKind = EntityKind | CustomKind;
 
 /**
  * Typename for generic object references (Type.Obj / Ref.Ref(Obj.Unknown)).

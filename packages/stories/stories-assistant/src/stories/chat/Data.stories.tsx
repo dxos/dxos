@@ -10,7 +10,6 @@ import * as AgentOperation from '@dxos/assistant-toolkit/AgentOperation';
 import * as ChatContextSkill from '@dxos/assistant-toolkit/ChatContextSkill';
 import * as WebSearchSkill from '@dxos/assistant-toolkit/WebSearchSkill';
 import * as Instructions from '@dxos/compute/Instructions';
-import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Feed, Filter, JsonSchema, Obj, Query, Ref, Tag, View } from '@dxos/echo';
@@ -149,7 +148,7 @@ export const WithResearchQueue: Story = {
 
       space.db.add(
         Trigger.make({
-          runnable: Ref.make(Operation.serialize(AgentOperation.RunInstructions)),
+          runnable: Ref.make(AgentOperation.RunInstructions),
           enabled: true,
           spec: Trigger.specFeed(feed),
           input: {
@@ -279,7 +278,7 @@ export const WithProject: Story = {
       );
 
       const researchTrigger = Trigger.make({
-        runnable: Ref.make(Operation.serialize(AgentOperation.RunInstructions)),
+        runnable: Ref.make(AgentOperation.RunInstructions),
         enabled: true,
         spec: Trigger.specSubscription(organizationsQuery),
         input: {
