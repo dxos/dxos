@@ -20,12 +20,11 @@ import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 
 import { RemoteProcessManager } from '@dxos/compute-runtime';
+import { ProcessProtocolCodec } from '@dxos/compute-runtime/remote-process';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import { Annotation } from '@dxos/echo';
 import { SerializedError } from '@dxos/protocols';
-
-import { decodeEvent, decodeSnapshot } from './process-snapshot.ts';
 
 /** The key EDGE serves process control under to an operation running in a plugin bundle. */
 export const PROCESS_MANAGER_HOST_KEY = '@dxos/compute/Process.ManagerService';
@@ -112,14 +111,14 @@ export const makeControl = (host: Host): Control => ({
           ...(name !== undefined ? { name } : {}),
           ...(annotations !== undefined ? { annotations } : {}),
           ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
-        }).pipe(Effect.map(decodeSnapshot)),
+        }).pipe(Effect.map(ProcessProtocolCodec.decodeSnapshot)),
 
   // The host filters by key alone; state and target are applied to what it answers.
   list: ({ key, state, target }) =>
     callHost(host, 'list', Schema.Array(ProcessInfo), key !== undefined ? { key } : {}).pipe(
       Effect.map((infos) =>
         infos
-          .map(decodeSnapshot)
+          .map(ProcessProtocolCodec.decodeSnapshot)
           .filter(
             (info) =>
               (state === undefined || info.state === state) &&
@@ -130,7 +129,7 @@ export const makeControl = (host: Host): Control => ({
       ),
     ),
 
-  status: ({ pid }) => callHost(host, 'status', ProcessInfo, pid).pipe(Effect.map(decodeSnapshot)),
+  status: ({ pid }) => callHost(host, 'status', ProcessInfo, pid).pipe(Effect.map(ProcessProtocolCodec.decodeSnapshot)),
 
   terminate: ({ pid, idempotencyKey }) =>
     callHost(host, 'terminate', Schema.Unknown, pid, idempotencyKey ?? null).pipe(Effect.asVoid),
@@ -141,10 +140,10 @@ export const makeControl = (host: Host): Control => ({
   readEvents: ({ pid, cursor }) =>
     callHost(host, 'readEvents', EventsPage, pid, cursor).pipe(
       Effect.map((page): RemoteProcessManager.EventPage => ({
-        events: page.events.map(decodeEvent),
+        events: page.events.map(ProcessProtocolCodec.decodeEvent),
         cursor: page.cursor,
         truncated: page.truncated,
-        snapshot: decodeSnapshot(page.info),
+        snapshot: ProcessProtocolCodec.decodeSnapshot(page.info),
       })),
     ),
 
@@ -195,6 +194,7 @@ export const make = (host: Host, registry: Registry.AtomRegistry): Process.Manag
     Effect.die(new Error('A plugin bundle on EDGE runs no local processes; pass an EDGE location.')),
   );
   return {
+    current: Process.current,
     processTree,
     processTreeAtom,
     list: (filter?: Process.Filter) =>
@@ -221,5 +221,7 @@ export const make = (host: Host, registry: Registry.AtomRegistry): Process.Manag
       { location }: Process.LocationOptions = {},
     ): Effect.Effect<Process.Process<I, O, Rpcs>> =>
       location?.kind === 'edge' ? remote.attach({ spaceId: location.space, pid }) : localRefused,
+    // Grants are held by the host's own manager; a bundle has none to add to.
+    grant: () => Effect.die(new Error('A plugin bundle on EDGE cannot grant to a process.')),
   };
 };
