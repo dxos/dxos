@@ -76,13 +76,10 @@ type RadialMenuItemData = {
 type RadialMenuSubmenuLayout = 'replace' | 'arc';
 
 /** Each size's item, icon, label and centre text classes. */
-const SIZE_STYLES: Record<
-  RadialMenuSize,
-  { item: string; icon: 'md' | 'lg' | 'xl'; label: string; centre: string; dot: number }
-> = {
-  sm: { item: 'size-8', icon: 'md', label: 'h-6 px-2 text-xs', centre: 'text-xs', dot: 18 },
-  md: { item: 'size-10', icon: 'lg', label: 'h-8 px-3 text-sm', centre: 'text-sm', dot: 24 },
-  lg: { item: 'size-12', icon: 'xl', label: 'h-10 px-4 text-base', centre: 'text-base', dot: 28 },
+const SIZE_STYLES: Record<RadialMenuSize, { item: string; icon: 'md' | 'lg' | 'xl'; label: string; centre: string }> = {
+  sm: { item: 'size-8', icon: 'md', label: 'h-6 px-2 text-xs', centre: 'text-xs' },
+  md: { item: 'size-10', icon: 'lg', label: 'h-8 px-3 text-sm', centre: 'text-sm' },
+  lg: { item: 'size-12', icon: 'xl', label: 'h-10 px-4 text-base', centre: 'text-base' },
 };
 
 /** How the rings' backdrop is drawn: `solid` (the default) is opaque and outlined; `translucent` shows the surface through. */
@@ -731,7 +728,13 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
         style={{ left: level.centre.x, top: level.centre.y }}
         onKeyDown={handleKeyDown}
       >
-        <RadialMenuWedges rings={rings} hovered={hoveredSlot} geometry={geometry} surface={surface} />
+        <RadialMenuWedges
+          rings={rings}
+          hovered={hoveredSlot}
+          geometry={geometry}
+          surface={surface}
+          submenuLayout={submenuLayout}
+        />
         {children(slots)}
       </div>
     </div>,
@@ -760,6 +763,9 @@ const ringHighlight = (ring: number): string =>
 /** The width (px) of a solid backdrop's outline. */
 const OUTLINE = 2;
 
+/** The radius (px) of a submenu item's port on its ring's outline. */
+const PORT = 3;
+
 /**
  * The rings' backdrops, with the pointed-at arc slot's disc lit; on the inner ring only the item lights. Every outline
  * is drawn before every fill, so the ring and its arcs read as one shape with one outline round it.
@@ -769,11 +775,13 @@ const RadialMenuWedges = ({
   hovered,
   geometry,
   surface,
+  submenuLayout,
 }: {
   rings: RadialRing[];
   hovered?: RadialSlot;
   geometry: RadialMenuGeometry;
   surface: RadialMenuSurface;
+  submenuLayout: RadialMenuSubmenuLayout;
 }) => {
   const solid = surface === 'solid';
   const band = geometry.band;
@@ -783,6 +791,38 @@ const RadialMenuWedges = ({
     outline: ringOutline(index + 1),
     d: arcPath(ring.angles[0] ?? 0, ring.angles[ring.angles.length - 1] ?? 0, ring.radius),
   }));
+  const origin = { x: 0, y: 0 };
+  // A submenu item's port sits on the middle of its ring's outline, in the colour of the ring its submenu opens as.
+  const outlineAt = (ring: RadialRing) => ring.radius + band + OUTLINE / 2;
+  const ports = rings.flatMap((ring, ringIndex) =>
+    ring.items.flatMap((item, index) => {
+      const angle = ring.angles[index];
+      return item.items && angle !== undefined
+        ? [
+            {
+              key: `${ringIndex}-${index}`,
+              ...pointAt(origin, angle, outlineAt(ring)),
+              fill: ringOutline(submenuLayout === 'arc' ? ringIndex + 1 : 0),
+            },
+          ]
+        : [];
+    }),
+  );
+  // An open arc is joined to its parent's port across the gap, meeting the arc's inner outline.
+  const links = rings.slice(1).flatMap((ring, index) => {
+    const parent = rings[index];
+    if (!parent || ring.angle === undefined) {
+      return [];
+    }
+    return [
+      {
+        key: index,
+        from: pointAt(origin, ring.angle, outlineAt(parent)),
+        to: pointAt(origin, ring.angle, ring.radius - band - OUTLINE / 2),
+        stroke: ringOutline(index + 1),
+      },
+    ];
+  });
   // On an arc the lit slot is a disc the band's depth across, matching the arc's rounded ends.
   const litAt =
     hovered && hovered.ring > 0
@@ -833,6 +873,15 @@ const RadialMenuWedges = ({
           data-part='wedge'
         />
       )}
+      {links.map(({ key, from, to, stroke }) => (
+        <g key={key} style={{ fill: stroke, stroke }} data-part='link'>
+          <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} strokeWidth={OUTLINE} />
+          <circle cx={to.x} cy={to.y} r={PORT} stroke='none' />
+        </g>
+      ))}
+      {ports.map(({ key, x, y, fill }) => (
+        <circle key={key} cx={x} cy={y} r={PORT} style={{ fill }} data-part='port' />
+      ))}
     </svg>
   );
 };
@@ -896,7 +945,6 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
   const styles = SIZE_STYLES[size];
   const at = pointAt({ x: 0, y: 0 }, slot.angle, slot.radius);
   // A submenu's marker sits on the item's outer edge, the way the stroke continues.
-  const dot = pointAt({ x: 0, y: 0 }, slot.angle, styles.dot);
   const highlighted = hovered.kind === 'slot' && hovered.ring === slot.ring && hovered.index === slot.index;
   const expanded = expansion[slot.ring] === slot.index && rings.length > slot.ring + 1;
   // The disc lights in its ring's colour: the focus orange on the inner ring, the arc's hue beyond it.
@@ -930,26 +978,15 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
         'absolute grid place-items-center rounded-full dx-popup bg-popover-surface',
         'data-[expanded]:ring-1 data-[expanded]:ring-[var(--radial-highlight)]',
         'data-[checked]:ring-2 data-[checked]:ring-[var(--color-accent-bg)]',
-        'data-[highlighted]:bg-[var(--radial-highlight)] data-[highlighted]:text-white data-[disabled]:opacity-50',
+        // A lit disc drops the popup's separator ring, so only its colour shows.
+        'data-[highlighted]:bg-[var(--radial-highlight)] data-[highlighted]:text-white data-[highlighted]:shadow-none',
+        'data-[disabled]:opacity-50',
         icon ? styles.item : [styles.label, 'whitespace-nowrap'],
         classNames,
       )}
       style={style}
     >
       {icon ? <Icon.Icon icon={icon} size={styles.icon} /> : label}
-      {slot.item?.items && (
-        <span
-          aria-hidden
-          className='absolute size-1.5 rounded-full'
-          style={{
-            left: `calc(50% + ${dot.x}px)`,
-            top: `calc(50% + ${dot.y}px)`,
-            transform: 'translate(-50%, -50%)',
-            // The port takes the outline colour of the ring its submenu opens as.
-            backgroundColor: ringOutline(submenuLayout === 'arc' ? slot.ring + 1 : 0),
-          }}
-        />
-      )}
     </div>
   );
 };
