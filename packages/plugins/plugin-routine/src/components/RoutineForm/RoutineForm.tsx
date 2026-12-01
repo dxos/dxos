@@ -7,6 +7,7 @@ import React, { type PropsWithChildren, type RefObject, useCallback, useMemo, us
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
+import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { type Database, DXN, Entity, Filter, Obj, Query, Ref, Scope, Type } from '@dxos/echo';
 import { useObject, useQuery, useResolveRef } from '@dxos/echo-react';
@@ -361,14 +362,16 @@ const getOperationOptions = (results: Entity.Any[]): { id: string; label: string
 // Hooks
 //
 
-/** Operations available to bind as an action (space-resident plus registry / plugin-provided). */
+/** Operations available to bind as an action: registry records (space-resident and plugin-provided) and Scripts. */
 const useOperations = (db: Database.Database) =>
   useQuery(
     db,
-    Query.select(Filter.type(DXN.make(Type.getTypename(Operation.PersistentOperation)))).from(
-      Scope.space(),
-      Scope.registry(),
-    ),
+    Query.select(
+      Filter.or(
+        Filter.type(DXN.make(Type.getTypename(Operation.PersistentOperation))),
+        Filter.type(DXN.make(Type.getTypename(Script.Script))),
+      ),
+    ).from(Scope.space(), Scope.registry()),
   );
 
 /** Subscribe to the routine and derive its primary (first) trigger. */

@@ -10,6 +10,7 @@ import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Feed, Tag, View } from '@dxos/echo';
+import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
@@ -61,6 +62,8 @@ const meta = {
     ],
     plugins: [
       SpacePlugin.make({}),
+      // The provider reads the space's memory, which this plugin owns.
+      BrainPlugin.make(),
       // Runs the feed trigger: the per-space dispatcher and the process manager it spawns the script in.
       RoutinePlugin.make(),
       // Runs the script, just in time, in this page; and its article shows the source.
@@ -89,7 +92,8 @@ type Story = StoryObj<typeof meta>;
 /**
  * The same support inbox, automated with a script instead of a pipeline: feed → trigger → script → table.
  *
- * The "Tally senders on new mail" routine has one feed trigger on the Support mailbox. Its target is the "Tally
+ * The "Tally senders on new mail" routine has one trigger on the Support mailbox's feed (a subscription to its
+ * messages: a feed trigger needs EDGE to sequence the feed, which a story has none of). Its target is the "Tally
  * senders" `Script` object itself — a script is an operation, so no deployed function stands between them. Each
  * message fires the trigger, the script runs here in the page, and recounts every sender into the Senders table.
  *

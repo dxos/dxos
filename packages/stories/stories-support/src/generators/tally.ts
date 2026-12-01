@@ -7,9 +7,10 @@ import * as Schema from 'effect/Schema';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
-import { type Database, DXN, type Feed, Ref, Type } from '@dxos/echo';
+import { type Database, DXN, type Feed, Filter, Query, Ref, Type } from '@dxos/echo';
 import { Table } from '@dxos/react-ui-table/types';
 import { ViewModel } from '@dxos/schema';
+import { Message } from '@dxos/types';
 
 export const SENDER_TYPENAME = 'com.example.type.sender';
 
@@ -87,8 +88,8 @@ export type Tally = {
 };
 
 /**
- * Seeds the routine story: the Senders table, the script that fills it, and a routine whose feed trigger fires the
- * script — the `Script` itself, with no registry record between — on every message the mailbox receives.
+ * Seeds the routine story: the Senders table, the script that fills it, and a routine whose trigger fires the script —
+ * the `Script` itself, with no registry record between — on every message the mailbox's feed receives.
  */
 export const seedTally = async (db: Database.Database, feed: Feed.Feed): Promise<Tally> => {
   const type = await db.addType(Sender);
@@ -98,11 +99,17 @@ export const seedTally = async (db: Database.Database, feed: Feed.Feed): Promise
   const { view, jsonSchema } = await ViewModel.makeFromDatabase({
     db,
     typename: SENDER_TYPENAME,
-    fields: ['name', 'email', 'messages'],
+    fields: ['name', 'messages'],
   });
   const table = db.add(Table.make({ name: 'Senders', view, jsonSchema }));
   const script = db.add(Script.make({ name: 'Tally senders', source: TALLY_SCRIPT }));
-  const trigger = Trigger.make({ runnable: Ref.make(script), spec: Trigger.specFeed(feed), enabled: true });
+  // A subscription on the feed's messages rather than a feed trigger: a feed trigger reads items by the position sync
+  // assigns them, and the story's client has no EDGE to sequence its feed.
+  const trigger = Trigger.make({
+    runnable: Ref.make(script),
+    spec: Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed)),
+    enabled: true,
+  });
   const routine = db.add(
     Routine.make({
       name: 'Tally senders on new mail',
