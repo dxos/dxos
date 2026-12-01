@@ -227,11 +227,11 @@ export default Capability.makeModule(
                   if (!key) {
                     continue;
                   }
-                  const existing = yield* Effect.promise((): Promise<Operation.PersistentOperation[]> =>
-                    space.db.query(Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(key))).run(),
+                  const existing = yield* Effect.promise((): Promise<Operation.Definition.Any[]> =>
+                    space.db.query(Filter.and(Filter.type(Operation.Definition), Filter.key(key))).run(),
                   );
                   if (existing.length === 0) {
-                    space.db.add(Operation.serialize(definition));
+                    space.db.add(Operation.definitionOf(definition));
                   }
                 }
                 yield* Database.flush();

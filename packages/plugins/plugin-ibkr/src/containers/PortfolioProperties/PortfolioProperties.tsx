@@ -32,7 +32,7 @@ export const PortfolioProperties = ({ subject }: PortfolioPropertiesProps) => {
   const [pending, setPending] = useState(false);
 
   const triggers = useQuery(db, Query.select(Filter.type(Trigger.Trigger)));
-  const operations = useQuery(db, Query.select(Filter.type(Operation.PersistentOperation)));
+  const operations = useQuery(db, Query.select(Filter.type(Operation.Definition)));
   const syncTrigger = useMemo(() => findSyncTrigger(triggers, operations), [triggers, operations]);
   const [syncEnabled, setSyncEnabled] = useObject(syncTrigger, 'enabled');
 

@@ -17,7 +17,7 @@ import { type DiagnosticIssue, type DiagnosticProvider } from '../types.ts';
  * by any of:
  *   - `AppCapabilities.Toolkit` contributions (toolkit-defined tools)
  *   - `Capabilities.OperationHandler` registrations (operations exposed as tools)
- *   - saved `Operation.PersistentOperation` records in any space (deployed operations)
+ *   - saved `Operation.Definition` records in any space (deployed operations)
  */
 export const skillToolsDiagnostic: DiagnosticProvider = {
   id: 'skill-tools',

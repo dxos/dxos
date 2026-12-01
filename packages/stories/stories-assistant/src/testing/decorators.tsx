@@ -315,7 +315,7 @@ const toStoryDecoratorsProps = ({
     TaskSet.TaskSet,
     Text.Text,
     Skill.Skill,
-    Operation.PersistentOperation,
+    Operation.Definition,
     Project.Project,
     Markdown.Document,
     Instructions.Instructions,

@@ -56,7 +56,7 @@ describe.skip('Function', { tags: ['functions-e2e'] }, () => {
   });
 
   const setup = async () => {
-    const client = await new Client({ config, types: [Operation.PersistentOperation] }).initialize();
+    const client = await new Client({ config, types: [Operation.Definition] }).initialize();
     await client.halo.createIdentity();
     const ownerUri = client.halo.identity.get()?.did ?? failedInvariant('identity not created');
 

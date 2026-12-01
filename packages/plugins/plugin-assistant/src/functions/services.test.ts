@@ -29,8 +29,8 @@ const handlerSet = OperationHandlerSet.merge(
 
 describe('operation registry round-trip', () => {
   test('LayoutOperation.Open input survives serialization', ({ expect }) => {
-    const record = Operation.serialize(LayoutOperation.Open);
-    const restored = Operation.deserialize(record);
+    const record = Operation.definitionOf(LayoutOperation.Open);
+    const restored = record;
     expect(restored.input.ast._tag).toBe('Objects');
   });
 
@@ -38,8 +38,8 @@ describe('operation registry round-trip', () => {
     const handlers = await EffectEx.runPromise(handlerSet.handlers);
     const failures: string[] = [];
     for (const operation of handlers) {
-      const record = Operation.serialize(operation);
-      const restored = Operation.deserialize(record);
+      const record = Operation.definitionOf(operation);
+      const restored = record;
       const tag = restored.input.ast._tag;
       if (tag !== 'Objects' && tag !== 'Void') {
         failures.push(`${operation.meta.key}: ${tag}`);

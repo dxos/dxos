@@ -295,9 +295,7 @@ const resolveWith = (operations: readonly SandboxOperation[], lookupOperation?: 
           ),
         // A space that stores its operations answers with the stored record, which `Operation.invoke` cannot run.
         onSuccess: (value): Effect.Effect<unknown> =>
-          Obj.instanceOf(Operation.PersistentOperation, value)
-            ? lookup.pipe(Effect.map((found) => found ?? value))
-            : Effect.succeed(value),
+          Operation.isDefinition(value) ? lookup.pipe(Effect.map((found) => found ?? value)) : Effect.succeed(value),
       }),
     );
   };

@@ -25,7 +25,7 @@ export type SkillEditorProps = { object: Script.Script };
 export const SkillEditor = ({ object }: SkillEditorProps) => {
   const { t } = Hooks.useTranslation(ScriptNamespace.key);
   const db = Obj.getDatabase(object);
-  const [fn] = useQuery(db, Filter.type(Operation.PersistentOperation, { source: Ref.make(object) }));
+  const [fn] = useQuery(db, Filter.type(Operation.Definition, { source: Ref.make(object) }));
   const skills = useQuery(db, Filter.type(Skill.Skill));
 
   const [creating, setCreating] = useState(false);

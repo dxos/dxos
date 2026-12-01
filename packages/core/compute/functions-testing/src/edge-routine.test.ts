@@ -13,7 +13,7 @@ import * as Skill from '@dxos/compute/Skill';
 import * as Trigger from '@dxos/compute/Trigger';
 import { configPreset } from '@dxos/config';
 import { Context } from '@dxos/context';
-import { Feed, Obj, Ref, Type } from '@dxos/echo';
+import { Entity, Feed, Obj, Ref, Type } from '@dxos/echo';
 import { TestSchema } from '@dxos/echo/testing';
 import { type InvokeResult } from '@dxos/edge-compute';
 import { DXN } from '@dxos/keys';
@@ -40,7 +40,7 @@ describe('Edge instructions', { tags: ['functions-e2e'] }, () => {
     await using client = await new Client({
       config,
       types: [
-        Operation.PersistentOperation,
+        Operation.Definition,
         Trigger.Trigger,
         Instructions.Instructions,
         Skill.Skill,
@@ -76,8 +76,8 @@ describe('Edge instructions', { tags: ['functions-e2e'] }, () => {
         skills: [Ref.make(databaseSkill)],
       }),
     );
-    const fn = Operation.serialize(AgentOperation.RunInstructions);
-    dbg(Obj.toJSON(fn));
+    const fn = Operation.definitionOf(AgentOperation.RunInstructions);
+    dbg(Entity.toJSON(fn));
 
     const trigger = space.db.add(
       Obj.make(Trigger.Trigger, {

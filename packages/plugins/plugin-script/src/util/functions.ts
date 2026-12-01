@@ -43,7 +43,7 @@ export const getFunctionUrl = ({
 
 export const updateFunctionMetadata = (
   script: Script.Script,
-  storedFunction: Operation.PersistentOperation,
+  storedFunction: Operation.Definition,
   meta: any,
   functionId: string,
 ) => {

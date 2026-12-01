@@ -32,7 +32,7 @@ import { type ScriptToolbarStateStore } from './useToolbarState.ts';
 export type CreateDeployOptions = {
   state: ScriptToolbarStateStore;
   script: Script.Script;
-  fn: Operation.PersistentOperation;
+  fn: Operation.Definition.Any;
   db?: Database.Database;
   existingFunctionId?: string;
   client: Client;
@@ -143,7 +143,7 @@ export const useDeployState = ({ state, script }: { state: ScriptToolbarStateSto
 export const useDeployDeps = ({ script }: { script: Script.Script }) => {
   const client = useClient();
   const db = Obj.getDatabase(script);
-  const [fn] = useQuery(db, Query.type(Operation.PersistentOperation, { source: Ref.make(script) }));
+  const [fn] = useQuery(db, Query.type(Operation.Definition, { source: Ref.make(script) }));
   const existingFunctionId = useMemo(() => fn && getUserFunctionIdInMetadata(Obj.getMeta(fn)), [fn]);
   return { client, db, fn, existingFunctionId };
 };

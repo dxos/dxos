@@ -21,14 +21,9 @@ import { Text } from '@dxos/schema';
 
 import { CliError } from '../../../util/errors.ts';
 
-export const DATA_TYPES: Type.AnyEntity[] = [
-  Operation.PersistentOperation,
-  Script.Script,
-  Collection.Collection,
-  Text.Text,
-];
+export const DATA_TYPES: Type.AnyEntity[] = [Operation.Definition, Script.Script, Collection.Collection, Text.Text];
 
-export const getNextVersion = (fnObject: Option.Option<Operation.PersistentOperation>) => {
+export const getNextVersion = (fnObject: Option.Option<Operation.Definition.Any>) => {
   return Option.match(fnObject, {
     onNone: () => '0.0.1',
     onSome: (fnObject) => incrementSemverPatch(Obj.getMeta(fnObject).version ?? '0.0.0'),
@@ -38,12 +33,9 @@ export const getNextVersion = (fnObject: Option.Option<Operation.PersistentOpera
 export const loadFunctionObject: (
   space: Space,
   functionId: string,
-) => Effect.Effect<Operation.PersistentOperation, Error, never> = Effect.fn(function* (
-  space: Space,
-  functionId: string,
-) {
+) => Effect.Effect<Operation.Definition, Error, never> = Effect.fn(function* (space: Space, functionId: string) {
   // TODO(wittjosiah): Derive Database.Service from ClientService.
-  const functions = yield* Effect.tryPromise(() => space.db.query(Filter.type(Operation.PersistentOperation)).run());
+  const functions = yield* Effect.tryPromise(() => space.db.query(Filter.type(Operation.Definition)).run());
   const functionObject = functions.find((fn) => getUserFunctionIdInMetadata(Obj.getMeta(fn)) === functionId);
   if (!functionObject) {
     return yield* Effect.fail(new CliError({ message: `Function ECHO object not found for ${functionId}` }));
@@ -57,11 +49,11 @@ export const loadFunctionObject: (
  */
 export const upsertFunctionObject: (opts: {
   space: Space;
-  existingObject: Operation.PersistentOperation | undefined;
+  existingObject: Operation.Definition.Any | undefined;
   uploadResult: UploadFunctionResponseBody;
   filePath: string;
   name?: string;
-}) => Effect.Effect<Operation.PersistentOperation, never, CommandConfig> = Effect.fn(function* ({
+}) => Effect.Effect<Operation.Definition, never, CommandConfig> = Effect.fn(function* ({
   space,
   existingObject,
   uploadResult,
@@ -73,7 +65,7 @@ export const upsertFunctionObject: (opts: {
   if (existingObject) {
     functionObject = existingObject;
   } else {
-    functionObject = Obj.make(Operation.PersistentOperation, {
+    functionObject = Obj.make(Operation.Definition, {
       [Obj.Meta]: { version: uploadResult.version },
       name: path.basename(filePath, path.extname(filePath)),
     });
@@ -118,7 +110,7 @@ export const upsertComposerScript = Effect.fn(function* ({
   name,
 }: {
   space: Space;
-  functionObject: Operation.PersistentOperation;
+  functionObject: Operation.Definition.Any;
   filePath: string;
   name?: string;
 }) {

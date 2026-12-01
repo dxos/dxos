@@ -35,7 +35,7 @@ const meta = {
     withClientProvider({
       createIdentity: true,
       createSpace: true,
-      types: [Ibkr.Portfolio, Feed.Feed, Trigger.Trigger, Operation.PersistentOperation],
+      types: [Ibkr.Portfolio, Feed.Feed, Trigger.Trigger, Operation.Definition],
       onCreateSpace: async ({ space }) => {
         space.db.add(Ibkr.makePortfolio({ name: 'Story portfolio' }));
       },

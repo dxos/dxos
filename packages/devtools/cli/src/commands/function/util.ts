@@ -17,10 +17,7 @@ export type FunctionStatus = 'not imported' | 'up-to-date' | 'update available';
 /**
  * Determines the status of a deployed function relative to the space database.
  */
-export const getFunctionStatus = (
-  fn: Operation.PersistentOperation,
-  functions: Operation.PersistentOperation[],
-): FunctionStatus => {
+export const getFunctionStatus = (fn: Operation.Definition, functions: Operation.Definition.Any[]): FunctionStatus => {
   const fnKey = Obj.getMeta(fn).key;
   const dbFunction = functions.find((f) => Obj.getMeta(f).key === fnKey);
   if (!dbFunction) {
@@ -36,7 +33,7 @@ export const getFunctionStatus = (
 /**
  * Pretty prints a function with ANSI colors.
  */
-export const printFunction = (fn: Operation.PersistentOperation, status?: FunctionStatus): Doc.Doc<any> => {
+export const printFunction = (fn: Operation.Definition, status?: FunctionStatus): Doc.Doc<any> => {
   return FormBuilder.make({ title: fn.id }).pipe(
     FormBuilder.set('key', Obj.getMeta(fn).key),
     FormBuilder.set('name', fn.name),
@@ -90,9 +87,9 @@ export const printInvokeResult = (result: unknown): Doc.Doc<any> => {
  * Omits functions that are already up-to-date in the database.
  * Indicates whether a function will be imported (new) or updated (existing).
  */
-export const selectDeployedFunction = Effect.fn(function* (fns: Operation.PersistentOperation[]) {
+export const selectDeployedFunction = Effect.fn(function* (fns: Operation.Definition.Any[]) {
   // Query database for existing functions to determine status
-  const dbFunctions = yield* Database.query(Filter.type(Operation.PersistentOperation)).run;
+  const dbFunctions = yield* Database.query(Filter.type(Operation.Definition)).run;
 
   // Filter out functions that are already up-to-date
   const importableFunctions = fns.filter((fn) => {

@@ -89,7 +89,7 @@ export const ChannelSendAnnotation = Annotation.make({
 export const channelSend = (field: string) => Operation.annotate(ChannelSendAnnotation, field);
 
 /** The output field that says where a {@link ChannelSendAnnotation channel send} posted; undefined for other operations. */
-export const channelSendField = (op: Operation.Definition.Any): string | undefined =>
+export const channelSendField = (op: Operation.Signature.Any): string | undefined =>
   op.meta.annotations
     ? Option.getOrUndefined(Annotation.getDictionary(op.meta.annotations, ChannelSendAnnotation))
     : undefined;

@@ -18,7 +18,7 @@ describe('operation serialization', () => {
     const failures = handlers
       .filter((handler) => {
         try {
-          Operation.serialize(handler);
+          Operation.definitionOf(handler);
           return false;
         } catch {
           return true;
@@ -34,7 +34,7 @@ describe('operation serialization', () => {
   test('every handler declares a mutation class, and it survives serialize', async ({ expect }) => {
     const handlers = await TasksOperationHandlerSet.handlers.getHandlers();
     const classified = Object.fromEntries(
-      handlers.map((handler) => [String(handler.meta.key), Operation.getMutation(Operation.serialize(handler))]),
+      handlers.map((handler) => [String(handler.meta.key), Operation.getMutation(Operation.definitionOf(handler))]),
     );
 
     expect(Object.entries(classified).filter(([, mutation]) => mutation === undefined)).toEqual([]);

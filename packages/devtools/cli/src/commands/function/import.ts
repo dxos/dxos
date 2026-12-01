@@ -31,7 +31,7 @@ export const importCommand = Command.make(
       const client = yield* ClientService.client;
 
       // TODO(dmaretskyi): Extract.
-      yield* Effect.promise(() => client.addTypes([Operation.PersistentOperation]));
+      yield* Effect.promise(() => client.addTypes([Operation.Definition]));
 
       // Produce normalized in-memory FunctionType objects for display.
       const fns = yield* Effect.promise(() => getDeployedFunctions(Context.default(), client, true));
@@ -54,10 +54,10 @@ export const importCommand = Command.make(
 
       // Query database for existing functions with the same key
       const existingFunctions = yield* Database.query(
-        Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(selectedKey)),
+        Filter.and(Filter.type(Operation.Definition), Filter.key(selectedKey)),
       ).run;
 
-      let updatedFunctions: Operation.PersistentOperation[];
+      let updatedFunctions: Operation.Definition.Any[];
       if (existingFunctions.length > 0) {
         // Update all existing functions with the same key
         for (const existingFunction of existingFunctions) {
@@ -72,7 +72,7 @@ export const importCommand = Command.make(
 
       // Get status for display (after update/add, function should be up-to-date)
       // Re-query to get the updated state
-      const updatedDbFunctions = yield* Database.query(Filter.type(Operation.PersistentOperation)).run;
+      const updatedDbFunctions = yield* Database.query(Filter.type(Operation.Definition)).run;
       const status = getFunctionStatus(fn, updatedDbFunctions);
 
       if (json) {

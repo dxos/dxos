@@ -26,13 +26,13 @@ export default InstallFunction.pipe(
 
       const { db } = yield* Database.Service;
       const { graph } = yield* Hypergraph.Service;
-      graph.registry.add([Operation.PersistentOperation]);
+      graph.registry.add([Operation.Definition]);
 
       const existingFunctions = yield* Effect.promise(() =>
-        db.query(Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(key))).run(),
+        db.query(Filter.and(Filter.type(Operation.Definition), Filter.key(key))).run(),
       );
 
-      let installed: Operation.PersistentOperation;
+      let installed: Operation.Definition.Any;
       if (existingFunctions.length > 0) {
         installed = existingFunctions[0];
         for (const existing of existingFunctions) {

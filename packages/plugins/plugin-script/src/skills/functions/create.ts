@@ -27,7 +27,7 @@ export default Create.pipe(
       const { db } = yield* Database.Service;
       db.add(script);
 
-      const fn = Obj.make(Operation.PersistentOperation, {
+      const fn = Obj.make(Operation.Definition, {
         [Obj.Meta]: { version: '0.0.0' },
         name,
         source: Ref.make(script),

@@ -28,7 +28,7 @@ export const writeBundle = (path: string, bundle: BundleResult) => {
 export const setup = async (config: Config) => {
   const client = await new Client({
     config,
-    types: [Operation.PersistentOperation, Trigger.Trigger],
+    types: [Operation.Definition, Trigger.Trigger],
   }).initialize();
   await client.halo.createIdentity();
 
@@ -55,7 +55,7 @@ export const deployFunction = async (
   entryPoint: string,
   runtime: FunctionRuntimeKind,
   ownerUri: string,
-): Promise<Operation.PersistentOperation> => {
+): Promise<Operation.Definition.Any> => {
   const artifact = await bundleFunction({
     entryPoint,
     verbose: true,

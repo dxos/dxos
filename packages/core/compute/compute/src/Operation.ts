@@ -1169,6 +1169,31 @@ export const makeFromJsonSchema = (props: JsonSchemaProps): Definition.Any =>
     binding: props.binding,
   });
 
+/**
+ * Updates a stored definition from another, as a redeploy does: its data, and the key, version,
+ * foreign keys and annotations in its meta. Foreign keys are kept when the source has none, so a
+ * definition made from code does not wipe the deployment id of the one it updates.
+ */
+export const setFrom = (target: Definition.Any, source: Definition.Any): void => {
+  Entity.update(target, (target) => {
+    target.name = source.name ?? target.name;
+    target.description = source.description;
+    target.icon = source.icon;
+    target.updated = source.updated;
+    // Copied as plain JSON: the source's schema objects belong to another entity's document.
+    target.inputSchema = source.inputSchema ? JSON.parse(JSON.stringify(source.inputSchema)) : undefined;
+    target.outputSchema = source.outputSchema ? JSON.parse(JSON.stringify(source.outputSchema)) : undefined;
+    const sourceMeta = Entity.getMeta(source);
+    const targetMeta = Entity.getMeta(target);
+    targetMeta.key = sourceMeta.key ?? targetMeta.key;
+    targetMeta.version = sourceMeta.version;
+    if (sourceMeta.keys.length > 0) {
+      targetMeta.keys = JSON.parse(JSON.stringify(sourceMeta.keys));
+    }
+    targetMeta.annotations = sourceMeta.annotations ?? targetMeta.annotations;
+  });
+};
+
 type BuildProps = Props<any, any> & { readonly body?: Body };
 
 /**

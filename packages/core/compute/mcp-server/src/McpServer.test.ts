@@ -16,7 +16,7 @@ import { Sandbox } from '@dxos/agent-code-mode';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
-import { Database, Feed, Obj, Registry, Type } from '@dxos/echo';
+import { Database, Entity, Feed, Obj, Registry, Type } from '@dxos/echo';
 import { makeRegistry } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -879,7 +879,7 @@ describe('McpServer', () => {
   describe('hydrateRegistry', () => {
     test('wire records round-trip into the same surface an in-process registry serves', async ({ expect }) => {
       // What EDGE fetches over its binding: Obj.toJSON records plus flattened skills.
-      const wireOperations = Operation.serializable([CreateTask]).map((record) => Obj.toJSON(record));
+      const wireOperations = Operation.serializable([CreateTask]).map((record) => Entity.toJSON(record));
       const registry = await EffectEx.runPromise(
         McpServer.hydrateRegistry({
           operations: wireOperations,
@@ -922,7 +922,7 @@ describe('McpServer', () => {
     test('a skill whose instructions did not survive the wire is refused at hydration', async ({ expect }) => {
       const registry = await EffectEx.runPromise(
         McpServer.hydrateRegistry({
-          operations: Operation.serializable([CreateTask]).map((record) => Obj.toJSON(record)),
+          operations: Operation.serializable([CreateTask]).map((record) => Entity.toJSON(record)),
           skills: [{ key: 'org.dxos.skill.codeProject', mcpPrompt: true, tools: [KEY] }],
         }),
       );
@@ -1099,7 +1099,7 @@ const stubInvoker = (output: unknown = { id: 'T-1' }) => {
   const invocations: StubInvocation[] = [];
   const service: Operation.OperationService = {
     invoke: <I, O>(
-      op: Operation.Definition<I, O>,
+      op: Operation.Signature<I, O>,
       ...args: void extends I
         ? [input?: I, options?: Operation.InvokeOptions]
         : [input: I, options?: Operation.InvokeOptions]

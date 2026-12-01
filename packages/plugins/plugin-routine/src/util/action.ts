@@ -19,7 +19,7 @@ type TriggerInputs = Record<string, Trigger.Trigger['input']>;
 export type ActionStash = {
   routine?: Routine.Routine;
   instructions?: Ref.Ref<Instructions.Instructions>;
-  operation?: Ref.Ref<Operation.PersistentOperation>;
+  operation?: Ref.Ref<Operation.Definition.Any>;
   inputs?: Partial<Record<Routine.Kind, TriggerInputs>>;
 };
 

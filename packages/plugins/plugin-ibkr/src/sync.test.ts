@@ -34,7 +34,7 @@ describe('createDailySyncTrigger', () => {
     expect(trigger.enabled).toBe(true);
     expect(trigger.spec?.kind).toBe('timer');
 
-    const operations = await db.query(Filter.type(Operation.PersistentOperation)).run();
+    const operations = await db.query(Filter.type(Operation.Definition)).run();
     const triggers = await db.query(Filter.type(Trigger.Trigger)).run();
     expect(operations).toHaveLength(1);
     expect(triggers).toHaveLength(1);
@@ -48,11 +48,11 @@ describe('createDailySyncTrigger', () => {
     const { db } = await createDatabase();
     const portfolio = addPortfolio(db);
 
-    const operation = db.add(Operation.serialize(IbkrOperation.SyncPortfolioReport));
+    const operation = db.add(Operation.definitionOf(IbkrOperation.SyncPortfolioReport));
     const trigger = createDailySyncTrigger(db, portfolio, operation);
     await db.flush();
 
-    const operations = await db.query(Filter.type(Operation.PersistentOperation)).run();
+    const operations = await db.query(Filter.type(Operation.Definition)).run();
     expect(operations).toHaveLength(1);
     const eid = trigger.runnable?.uri ? EID.tryParse(trigger.runnable.uri) : undefined;
     expect(eid && EID.getEntityId(eid)).toBe(operation.id);
@@ -65,7 +65,7 @@ describe('createDailySyncTrigger', () => {
     const created = createDailySyncTrigger(db, portfolio);
     await db.flush();
 
-    const operations = await db.query(Filter.type(Operation.PersistentOperation)).run();
+    const operations = await db.query(Filter.type(Operation.Definition)).run();
     const triggers = await db.query(Filter.type(Trigger.Trigger)).run();
     expect(findSyncOperation(operations)).toBeDefined();
     expect(findSyncTrigger(triggers, operations)?.id).toBe(created.id);
@@ -78,7 +78,7 @@ describe('createDailySyncTrigger', () => {
 
   const createDatabase = () =>
     builder.createDatabase({
-      types: [Ibkr.Portfolio, Feed.Feed, Trigger.Trigger, Operation.PersistentOperation],
+      types: [Ibkr.Portfolio, Feed.Feed, Trigger.Trigger, Operation.Definition],
     });
 
   const addPortfolio = (db: Database.Database): Ibkr.Portfolio => {

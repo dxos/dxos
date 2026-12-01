@@ -38,7 +38,7 @@ export const timer = Command.make(
         onNone: () => selectFunction(),
         onSome: (id) => Effect.succeed(id),
       });
-      const functions = yield* Database.query(Filter.type(Operation.PersistentOperation)).run;
+      const functions = yield* Database.query(Filter.type(Operation.Definition)).run;
       const fn = functions.find((fn) => fn.id === functionId);
       if (!fn) {
         return yield* Effect.fail(new RoutineCommandError({ message: `Function not found: ${functionId}` }));
@@ -88,5 +88,5 @@ export const timer = Command.make(
 ).pipe(
   Command.withDescription('Create a timer trigger.'),
   Command.provide(({ spaceId }) => spaceLayer(spaceId, true)),
-  Command.provideEffectDiscard(() => withTypes(Operation.PersistentOperation, Trigger.Trigger)),
+  Command.provideEffectDiscard(() => withTypes(Operation.Definition, Trigger.Trigger)),
 );

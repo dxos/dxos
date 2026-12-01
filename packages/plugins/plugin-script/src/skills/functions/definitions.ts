@@ -11,7 +11,7 @@ import { EdgeHttpClientService } from '@dxos/edge-client';
 import { Identity } from '@dxos/halo';
 import { trim } from '@dxos/util';
 
-const FunctionRef = Ref.Ref(Operation.PersistentOperation).annotate({
+const FunctionRef = Ref.Ref(Operation.Definition).annotate({
   description: 'The ID of the function.',
 });
 

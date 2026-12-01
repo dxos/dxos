@@ -64,7 +64,7 @@ export const subscription = Command.make(
 ).pipe(
   Command.withDescription('Update a subscription trigger.'),
   Command.provide(({ spaceId }) => spaceLayer(spaceId, true)),
-  Command.provideEffectDiscard(() => withTypes(Operation.PersistentOperation, Trigger.Trigger)),
+  Command.provideEffectDiscard(() => withTypes(Operation.Definition, Trigger.Trigger)),
 );
 
 /**
@@ -97,10 +97,10 @@ const extractCurrentTypename = (spec: Trigger.SubscriptionSpec | undefined): Opt
  * @returns The current function (either original or newly assigned)
  */
 const updateFunction = Effect.fn(function* (trigger: Trigger.Trigger, functionIdOption: Option.Option<string>) {
-  let currentFn: Operation.PersistentOperation | undefined = trigger.runnable
+  let currentFn: Operation.Definition.Any | undefined = trigger.runnable
     ? yield* Database.load(trigger.runnable)
     : undefined;
-  if (currentFn && !Obj.instanceOf(Operation.PersistentOperation, currentFn)) {
+  if (currentFn && !Operation.isDefinition(currentFn)) {
     currentFn = undefined;
   }
   const currentFunctionName = currentFn ? (currentFn.name ?? currentFn.id) : undefined;
@@ -117,9 +117,9 @@ const updateFunction = Effect.fn(function* (trigger: Trigger.Trigger, functionId
       onNone: () => selectFunction(),
       onSome: (id) => Effect.succeed(id),
     });
-    const functions = yield* Database.query(Filter.type(Operation.PersistentOperation)).run;
+    const functions = yield* Database.query(Filter.type(Operation.Definition)).run;
     const foundFn = functions.find((fn) => fn.id === functionId);
-    if (!foundFn || !Obj.instanceOf(Operation.PersistentOperation, foundFn)) {
+    if (!foundFn || !Operation.isDefinition(foundFn)) {
       return yield* Effect.fail(new RoutineCommandError({ message: `Function not found: ${functionId}` }));
     }
     Obj.update(trigger, (trigger) => {
@@ -229,7 +229,7 @@ const updateSpec = Effect.fn(function* (
  */
 const updateInput = Effect.fn(function* (
   trigger: Trigger.Trigger,
-  fn: Operation.PersistentOperation,
+  fn: Operation.Definition.Any,
   inputOption: Option.Option<Record<string, any>>,
 ) {
   const currentInput = trigger.input as Record<string, any> | undefined;

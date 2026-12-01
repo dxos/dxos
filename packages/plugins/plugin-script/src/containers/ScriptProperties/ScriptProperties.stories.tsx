@@ -52,7 +52,7 @@ const meta = {
       plugins: [
         ...CorePlugins.make(),
         ClientPlugin.make({
-          types: [Script.Script, Operation.PersistentOperation, Skill.Skill, Text.Text],
+          types: [Script.Script, Operation.Definition, Skill.Skill, Text.Text],
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
               yield* initializeIdentity(client);

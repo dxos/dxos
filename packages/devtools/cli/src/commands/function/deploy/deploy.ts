@@ -95,7 +95,7 @@ export const deploy = Command.make(
       }),
     );
 
-    let functionObject: Operation.PersistentOperation;
+    let functionObject: Operation.Definition.Any;
     if (Option.isSome(existingObject)) {
       functionObject = existingObject.value;
       Operation.setFrom(functionObject, func);

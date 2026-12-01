@@ -37,7 +37,7 @@ type AddMembersInvocation = {
   output: Operation.Definition.Output<typeof SpaceOperation.AddMembers>;
 };
 
-const isAddMembers = <E extends { operation: Operation.Definition.Any }>(event: E): event is E & AddMembersInvocation =>
+const isAddMembers = <E extends { operation: Operation.Signature.Any }>(event: E): event is E & AddMembersInvocation =>
   event.operation.meta.key.toString() === SpaceOperation.AddMembers.meta.key.toString();
 
 /**

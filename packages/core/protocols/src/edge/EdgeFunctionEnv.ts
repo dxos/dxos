@@ -172,7 +172,7 @@ export interface FunctionsQuery {
 }
 
 export interface FunctionsService {
-  query(query: FunctionsQuery): Promise<RpcResult<unknown[]>>; // TODO(dmaretskyi): The type is Operation.PersistentOperation[].
+  query(query: FunctionsQuery): Promise<RpcResult<unknown[]>>; // TODO(dmaretskyi): The type is Operation.Definition.Any[].
 
   invoke(
     deploymentId: string,

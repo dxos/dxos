@@ -15,7 +15,7 @@ describe('RepositoriesSkill', () => {
     const unprojectable = RepositoriesSkill.operations
       .filter((operation) => {
         try {
-          projectFunctionToTool(Operation.deserialize(Operation.serialize(operation)));
+          projectFunctionToTool(Operation.definitionOf(operation));
           return false;
         } catch {
           return true;

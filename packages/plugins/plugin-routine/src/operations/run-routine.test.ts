@@ -58,7 +58,7 @@ const TestLayer = AssistantTestLayer({
       }),
     ),
   ),
-  types: [Routine.Routine, Trigger.Trigger, Operation.PersistentOperation],
+  types: [Routine.Routine, Trigger.Trigger, Operation.Definition],
   disableLlmMemoization: true,
   // `RunRoutine` declares `Capability.Service`; an empty manager discharges it (the handler never reads it).
   extraServices: Layer.mergeAll(
@@ -144,7 +144,7 @@ describe('RunRoutine', () => {
  * Returns the trigger alongside so assertions can name its id without re-deriving it from the ref.
  */
 const addRoutine = Effect.fnUntraced(function* (input: Record<string, unknown>, remote?: boolean) {
-  const operation = yield* Database.add(Operation.serialize(TestRunnable));
+  const operation = yield* Database.add(Operation.definitionOf(TestRunnable));
   const trigger = Trigger.make({ enabled: true, remote, spec: Trigger.specTimer('*/10 * * * *'), input });
   const routine = makeRoutine({
     name: 'Test',

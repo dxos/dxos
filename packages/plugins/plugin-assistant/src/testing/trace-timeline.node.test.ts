@@ -176,7 +176,7 @@ describe.skip('Trace timeline', () => {
           );
           yield* Database.add(
             Trigger.make({
-              runnable: Ref.make(Operation.serialize(AgentOperation.RunInstructions)),
+              runnable: Ref.make(Operation.definitionOf(AgentOperation.RunInstructions)),
               enabled: true,
               spec: Trigger.specFeed(feed),
               input: {

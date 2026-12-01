@@ -43,7 +43,7 @@ const TYPES = [
   Instructions.Instructions,
   Routine.Routine,
   Trigger.Trigger,
-  Operation.PersistentOperation,
+  Operation.Definition,
   Milestone.Milestone,
   Outline.Outline,
   Task.Task,
@@ -118,7 +118,7 @@ const seed = () =>
     );
 
     const { db } = yield* Database.Service;
-    const record = Operation.serialize(AgentOperation.RunInstructions);
+    const record = Operation.definitionOf(AgentOperation.RunInstructions);
     db.registry.add([record]);
 
     const trigger = yield* Database.add(

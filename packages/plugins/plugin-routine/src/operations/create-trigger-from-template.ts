@@ -7,7 +7,6 @@ import * as Effect from 'effect/Effect';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { type Feed, Filter, Obj, Ref } from '@dxos/echo';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
@@ -22,20 +21,15 @@ const handler: Operation.WithHandler<typeof RoutineOperation.CreateTriggerFromTe
       Effect.fnUntraced(function* ({ db, template, enabled = false, scriptName, input }) {
         const trigger = Trigger.make({ enabled, input });
 
-        // TODO(wittjosiah): Factor out operation lookup by script name?
         if (scriptName) {
-          const scripts = yield* Effect.promise(() => db.query(Filter.type(Script.Script, { name: scriptName })).run());
-          const [script] = scripts;
+          const definitions = yield* Effect.promise(() =>
+            db.query(Filter.type(Operation.Definition, { name: scriptName })).run(),
+          );
+          const script = definitions.find((definition) => Operation.isScript(definition));
           if (script) {
-            const operations = yield* Effect.promise(() =>
-              db.query(Filter.type(Operation.PersistentOperation, { source: Ref.make(script) })).run(),
-            );
-            const [operation] = operations;
-            if (operation) {
-              Obj.update(trigger, (trigger) => {
-                trigger.runnable = Ref.make(operation);
-              });
-            }
+            Obj.update(trigger, (trigger) => {
+              trigger.runnable = Ref.make(script);
+            });
           }
         }
 

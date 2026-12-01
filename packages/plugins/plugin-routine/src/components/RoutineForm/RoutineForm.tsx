@@ -46,7 +46,7 @@ const GeneralForm = Schema.make<Schema.Codec<GeneralForm, any>>(GeneralFields);
 
 const RunnableActionForm = Schema.Struct({
   kind: Schema.Literal('runnable'),
-  operation: Ref.Ref(Operation.PersistentOperation).pipe(Schema.annotate({ title: 'Operation' }), Schema.optional),
+  operation: Ref.Ref(Operation.Definition).pipe(Schema.annotate({ title: 'Operation' }), Schema.optional),
 });
 
 const InstructionsActionForm = Schema.Struct({
@@ -76,7 +76,7 @@ const RoutineFormSchema = Schema.make<Schema.Codec<RoutineFormValues, any>>(
 /** Flat view of the action union (`Partial` collapses a discriminated union to its common keys). */
 type ActionFormInput = {
   readonly kind?: Routine.Kind;
-  readonly operation?: Ref.Ref<Operation.PersistentOperation>;
+  readonly operation?: Ref.Ref<Operation.Definition.Any>;
 };
 
 export type RoutineFormProps = {
@@ -336,7 +336,7 @@ const ActionKindToggle = ({ value, onChange }: { value: Routine.Kind; onChange: 
 /** Bind the routine's action to an operation (or clear it). */
 const applyActionOperation = (
   routine: Routine.Routine,
-  operation: Ref.Ref<Operation.PersistentOperation> | undefined,
+  operation: Ref.Ref<Operation.Definition.Any> | undefined,
 ): void => {
   Obj.update(routine, (routine) => {
     routine.spec = operation ? { kind: 'runnable', runnable: operation } : undefined;
@@ -351,11 +351,11 @@ const applyActionOperation = (
 const getOperationOptions = (results: Entity.Any[]): { id: string; label: string; description?: string }[] =>
   results
     // Hide internal operations: only operations annotated visible are user-bindable as trigger actions.
-    .filter((operation) => !Obj.instanceOf(Operation.PersistentOperation, operation) || Operation.isVisible(operation))
+    .filter((operation) => !Operation.isDefinition(operation) || Operation.isVisible(operation))
     .map((operation) => {
       const id = Entity.getURI(operation, { prefer: 'named' });
       const name = Entity.getLabel(operation) ?? id;
-      const key = Obj.instanceOf(Operation.PersistentOperation, operation) ? Operation.getKey(operation) : undefined;
+      const key = Operation.isDefinition(operation) ? String(operation.meta.key) : undefined;
       return { id, label: name, description: key };
     })
     .sort((left, right) => left.label.localeCompare(right.label));
@@ -368,10 +368,7 @@ const getOperationOptions = (results: Entity.Any[]): { id: string; label: string
 const useOperations = (db: Database.Database) =>
   useQuery(
     db,
-    Query.select(Filter.type(DXN.make(Type.getTypename(Operation.PersistentOperation)))).from(
-      Scope.space(),
-      Scope.registry(),
-    ),
+    Query.select(Filter.type(DXN.make(Type.getTypename(Operation.Definition)))).from(Scope.space(), Scope.registry()),
   );
 
 /** Subscribe to the routine and derive its primary (first) trigger. */

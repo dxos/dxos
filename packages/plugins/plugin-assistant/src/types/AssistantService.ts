@@ -37,7 +37,7 @@ export type ApiAuthorization = Schema.Schema.Type<typeof ApiAuthorization>;
 
 const ServiceInterfaceFunction = Schema.Struct({
   kind: Schema.Literal('function'),
-  fn: Ref.Ref(Operation.PersistentOperation),
+  fn: Ref.Ref(Operation.Definition),
 });
 
 const ServiceInterfaceWorkflow = Schema.Struct({

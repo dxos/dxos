@@ -25,7 +25,7 @@ export const FunctionBinding = ({ object }: FunctionBindingProps) => {
   const client = useClient();
   const db = Obj.getDatabase(object);
 
-  const [fn] = useQuery(db, Filter.type(Operation.PersistentOperation, { source: Ref.make(object) }));
+  const [fn] = useQuery(db, Filter.type(Operation.Definition, { source: Ref.make(object) }));
   const functionId = fn && getUserFunctionIdInMetadata(Obj.getMeta(fn));
   const functionUrl =
     functionId &&

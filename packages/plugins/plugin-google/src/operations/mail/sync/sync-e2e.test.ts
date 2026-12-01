@@ -178,7 +178,7 @@ const setup = async () => {
       AccessToken.AccessToken,
       Connection.Connection,
       Cursor.Cursor,
-      Operation.PersistentOperation,
+      Operation.Definition,
       Trigger.Trigger,
     ],
   }).initialize();

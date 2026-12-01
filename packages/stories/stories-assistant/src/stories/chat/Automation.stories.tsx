@@ -37,7 +37,7 @@ export const Default: Story = {
     onInit: async ({ space }) => {
       space.db.add(
         Trigger.make({
-          runnable: Ref.make(Operation.serialize(Reply)),
+          runnable: Ref.make(Operation.definitionOf(Reply)),
           enabled: true,
           spec: Trigger.specTimer('*/5 * * * * *'), // Every 5 seconds.
         }),
@@ -99,7 +99,7 @@ export const WithChessTrigger: Story = {
       StoryHarness.addToRootCollection(space, [game]);
       space.db.add(
         Trigger.make({
-          runnable: Ref.make(Operation.serialize(ChessOperation.Play)),
+          runnable: Ref.make(Operation.definitionOf(ChessOperation.Play)),
           enabled: true,
           spec: Trigger.specSubscription(Query.select(Filter.type(Game.Game))),
           input: {
@@ -133,7 +133,7 @@ export const WithPrompt: Story = {
     },
     types: [Text.Text],
     onInit: async ({ space }) => {
-      space.db.add(Operation.serialize(AgentOperation.RunInstructions));
+      space.db.add(Operation.definitionOf(AgentOperation.RunInstructions));
       space.db.add(
         Instructions.make({
           name: 'Research',

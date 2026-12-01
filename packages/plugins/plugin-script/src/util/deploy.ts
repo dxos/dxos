@@ -25,7 +25,7 @@ type DeployScriptProps = {
   /** Owner identity DID (`did:halo:…`); deployment fails without one. */
   ownerDid?: string;
   db: Database.Database;
-  fn?: Operation.PersistentOperation;
+  fn?: Operation.Definition.Any;
   existingFunctionId?: string;
 };
 
@@ -93,10 +93,10 @@ const validateDeployInputs = (script: Script.Script, db: Database.Database): Err
 
 const createOrUpdateFunction = (
   db: Database.Database,
-  fn: Operation.PersistentOperation | undefined,
+  fn: Operation.Definition.Any | undefined,
   script: Script.Script,
-  newFunction: Operation.PersistentOperation,
-): Operation.PersistentOperation => {
+  newFunction: Operation.Definition.Any,
+): Operation.Definition.Any => {
   if (fn) {
     Operation.setFrom(fn, newFunction);
     return fn;

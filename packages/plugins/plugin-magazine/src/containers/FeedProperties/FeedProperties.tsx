@@ -109,14 +109,14 @@ export const FeedProperties = ({ subject }: FeedPropertiesProps) => {
 
 const ensureSyncFeedOperation = async (db: NonNullable<ReturnType<typeof Obj.getDatabase>>) => {
   const existing = await db
-    .query(Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(FeedOperation.SyncFeed.meta.key)))
+    .query(Filter.and(Filter.type(Operation.Definition), Filter.key(FeedOperation.SyncFeed.meta.key)))
     .run();
   const [existingOperation] = existing;
   if (existingOperation) {
     return existingOperation;
   }
 
-  return db.add(Operation.serialize(FeedOperation.SyncFeed));
+  return db.add(Operation.definitionOf(FeedOperation.SyncFeed));
 };
 
 FeedProperties.displayName = 'FeedProperties';

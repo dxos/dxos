@@ -186,7 +186,7 @@ describe('ConnectorAuth.actions', () => {
       Cursor.Cursor,
       Trigger.Trigger,
       Routine.Routine,
-      Operation.PersistentOperation,
+      Operation.Definition,
     ]);
     const token = db.add(
       Obj.make(AccessToken.AccessToken, { source: 'b.example', token: 'tok', account: 'me@example.com' }),

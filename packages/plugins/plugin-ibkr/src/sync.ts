@@ -22,9 +22,9 @@ const triggerFunctionId = (trigger: Trigger.Trigger): string | undefined => {
 
 /** The serialized {@link IbkrOperation.SyncPortfolioReport} operation among persisted operations, if present. */
 export const findSyncOperation = (
-  operations: readonly Operation.PersistentOperation[],
-): Operation.PersistentOperation | undefined =>
-  operations.find((operation) => String(Operation.getKey(operation)) === SYNC_OPERATION_KEY);
+  operations: readonly Operation.Definition.Any[],
+): Operation.Definition.Any | undefined =>
+  operations.find((operation) => String(String(operation.meta.key)) === SYNC_OPERATION_KEY);
 
 /**
  * The space's daily-sync timer trigger: the timer trigger whose function is the serialized sync
@@ -32,7 +32,7 @@ export const findSyncOperation = (
  */
 export const findSyncTrigger = (
   triggers: readonly Trigger.Trigger[],
-  operations: readonly Operation.PersistentOperation[],
+  operations: readonly Operation.Definition.Any[],
 ): Trigger.Trigger | undefined => {
   const operation = findSyncOperation(operations);
   if (!operation) {
@@ -55,9 +55,9 @@ export const findSyncTrigger = (
 export const createDailySyncTrigger = (
   db: Database.Database,
   portfolio: Ibkr.Portfolio,
-  operation?: Operation.PersistentOperation,
+  operation?: Operation.Definition.Any,
 ): Trigger.Trigger => {
-  const op = operation ?? db.add(Operation.serialize(IbkrOperation.SyncPortfolioReport));
+  const op = operation ?? db.add(Operation.definitionOf(IbkrOperation.SyncPortfolioReport));
   Obj.setParent(op, portfolio);
   const trigger = db.add(
     Trigger.make({

@@ -149,7 +149,7 @@ export const WithResearchQueue: Story = {
 
       space.db.add(
         Trigger.make({
-          runnable: Ref.make(Operation.serialize(AgentOperation.RunInstructions)),
+          runnable: Ref.make(Operation.definitionOf(AgentOperation.RunInstructions)),
           enabled: true,
           spec: Trigger.specFeed(feed),
           input: {
@@ -279,7 +279,7 @@ export const WithProject: Story = {
       );
 
       const researchTrigger = Trigger.make({
-        runnable: Ref.make(Operation.serialize(AgentOperation.RunInstructions)),
+        runnable: Ref.make(Operation.definitionOf(AgentOperation.RunInstructions)),
         enabled: true,
         spec: Trigger.specSubscription(organizationsQuery),
         input: {
