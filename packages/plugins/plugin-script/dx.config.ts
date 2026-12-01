@@ -55,6 +55,14 @@ const config: Plugin.PluginConfig = Plugin.config({
         environments: ['browser', 'node', 'tauri'],
       },
     ),
+    AppCapability.serviceProvider(
+      () => import('./src/capabilities/script-runner.ts', { with: { type: 'module-url' } }),
+      {
+        name: 'ScriptRunner',
+        // Transpiles with esbuild's WASM build, loaded by URL.
+        environments: ['browser', 'tauri'],
+      },
+    ),
     AppCapability.operationHandler(
       () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),
       { environments: ['browser', 'node', 'tauri'], activatesOn: ActivationEvents.Idle },

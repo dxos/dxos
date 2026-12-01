@@ -671,10 +671,15 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
         currentFeed,
         currentAgent: Effect.gen(function* () {
           const uri = yield* currentAnnotation(Process.AgentAnnotation);
-          if (Option.isNone(uri)) {
-            return Option.none();
+          if (Option.isSome(uri)) {
+            return yield* Database.resolve(uri.value, Agent.Agent).pipe(withCurrentDatabase, Effect.option);
           }
-          return yield* Database.resolve(uri.value, Agent.Agent).pipe(withCurrentDatabase, Effect.option);
+          // A process stamped with its session alone (EDGE's operation-service runs a conversation's operation so)
+          // works for the agent that session runs as, as EDGE's bundle host answers too.
+          const session = yield* Effect.option(currentSession);
+          return Option.isSome(session)
+            ? Option.fromUndefinedOr(yield* Agent.loadForSession(session.value))
+            : Option.none<Agent.Agent>();
         }),
         currentThread: Effect.map(
           currentAnnotation(Process.ThreadAnnotation),

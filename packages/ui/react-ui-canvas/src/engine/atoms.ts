@@ -27,7 +27,7 @@ import {
 } from '@dxos/scene';
 
 import { type Camera, type Tool } from '../model/index.ts';
-import { type Clipboard, type Inside, type PartKey } from '../utils/index.ts';
+import { type Clipboard, type Inside, type MarqueeMode, type PartKey } from '../utils/index.ts';
 
 export type Handle = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
 
@@ -43,8 +43,8 @@ export type MenuLinkEnd = { link: LinkId; end: LinkEnd };
 export type Drag =
   /** Screen-space pan; `last` is the previous pointer position. */
   | { kind: 'pan'; last: Point }
-  /** Marquee in scene coordinates; shift adds the hits to the selection, alt subtracts them. */
-  | { kind: 'marquee'; from: Point; to: Point; mode: 'replace' | 'add' | 'subtract' }
+  /** Marquee in scene coordinates; shift toggles the hits in the selection, alt subtracts them. */
+  | { kind: 'marquee'; from: Point; to: Point; mode: MarqueeMode }
   /**
    * Moving the selection; `anchor` is the pressed node's top-left, which is what snaps to the grid,
    * and `delta` the resulting scene-space offset applied transiently to every selected node. With

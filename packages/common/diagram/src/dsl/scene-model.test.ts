@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { type Scene as Model, applyIntent } from '@dxos/scene';
+import { type LayoutIntent, type Scene as Model, applyIntent } from '@dxos/scene';
 
 import { EXEMPLAR_NAMES, EXEMPLARS } from '../testing.ts';
 import { parse } from './parse.ts';
@@ -453,6 +453,173 @@ describe('printScenes', () => {
     });
     const edited = { ...document, layouts: [after] };
     const read = readScenes(printScenes(edited));
+    expect(read.problems).toEqual([]);
+    expect(read.document.layouts[0]).toEqual(after);
+  });
+
+  test("an extrusion's profile prints as a quoted string and reads back unchanged", () => {
+    const { document } = readScenes(EXEMPLARS.solid);
+    const [layout] = document.layouts;
+    expect(layout.dim).toBe('3d');
+    if (layout.dim !== '3d') {
+      return;
+    }
+    // The solid as an `extrude` intent with a profile stores it: the ring is one string, as `operands` is.
+    const after = {
+      ...layout,
+      elements: {
+        box: { ...layout.elements.box, hidden: true },
+        chamfer: {
+          id: 'chamfer',
+          kind: 'solid',
+          props: {
+            op: 'extrude',
+            target: 'box',
+            face: { x: 0, y: 1, z: 0 },
+            distance: -0.5,
+            profile: '1,1,0 1,1,1 -0.25,1,1',
+          },
+        },
+      },
+    };
+    const printed = printScenes({ ...document, layouts: [after] });
+    expect(printed).toContain('profile="1,1,0 1,1,1 -0.25,1,1"');
+    const read = readScenes(printed);
+    expect(read.problems).toEqual([]);
+    expect(read.document.layouts[0]).toEqual(after);
+  });
+
+  test("a move of a solid's corners prints its vertices and how far they go, and reads back unchanged", () => {
+    const { document } = readScenes(EXEMPLARS.solid);
+    const [layout] = document.layouts;
+    expect(layout.dim).toBe('3d');
+    if (layout.dim !== '3d') {
+      return;
+    }
+    const base = {
+      ...layout,
+      elements: Object.fromEntries(Object.entries(layout.elements).filter(([id]) => id === 'box')),
+    };
+    // One point, then the edge it ends: `vertices` is one string however many it names, and `by` a vector as `face` is.
+    const moves: LayoutIntent[] = [
+      { kind: 'reshape', id: 'pulled', target: 'box', vertices: [{ x: 1, y: 1, z: 1 }], by: { x: 0, y: 0.5, z: 0 } },
+      {
+        kind: 'reshape',
+        id: 'tilted',
+        target: 'pulled',
+        vertices: [
+          { x: 1, y: 1.5, z: 1 },
+          { x: 1, y: 1, z: -1 },
+        ],
+        by: { x: -0.25, y: 0, z: 0 },
+      },
+    ];
+    const after = moves.reduce((record, intent) => applyIntent(record, intent), base);
+    expect(after.elements.tilted.props).toEqual({
+      op: 'move',
+      target: 'pulled',
+      vertices: '1,1.5,1 1,1,-1',
+      by: { x: -0.25, y: 0, z: 0 },
+    });
+    const printed = printScenes({ ...document, layouts: [after] });
+    expect(printed).toContain('vertices="1,1.5,1 1,1,-1"');
+    const read = readScenes(printed);
+    expect(read.problems).toEqual([]);
+    expect(read.document.layouts[0]).toEqual(after);
+  });
+
+  test('an erased face prints its normal, and its ring where it has one, and reads back unchanged', () => {
+    const { document } = readScenes(EXEMPLARS.solid);
+    const [layout] = document.layouts;
+    expect(layout.dim).toBe('3d');
+    if (layout.dim !== '3d') {
+      return;
+    }
+    const base = {
+      ...layout,
+      elements: Object.fromEntries(Object.entries(layout.elements).filter(([id]) => id === 'box')),
+    };
+    // A whole side, then a region of another face over it.
+    const erasures: LayoutIntent[] = [
+      { kind: 'erase', id: 'open', target: 'box', face: { x: 0, y: 1, z: 0 } },
+      {
+        kind: 'erase',
+        id: 'notched',
+        target: 'open',
+        face: { x: 1, y: 0, z: 0 },
+        profile: [
+          { x: 1, y: 1, z: 0 },
+          { x: 1, y: 1, z: 1 },
+          { x: 1, y: -0.25, z: 1 },
+        ],
+      },
+    ];
+    const after = erasures.reduce((record, intent) => applyIntent(record, intent), base);
+    expect(after.elements.open.props).toEqual({ op: 'erase', target: 'box', face: { x: 0, y: 1, z: 0 } });
+    const printed = printScenes({ ...document, layouts: [after] });
+    expect(printed).toContain('op=erase');
+    expect(printed).toContain('profile="1,1,0 1,1,1 1,-0.25,1"');
+    const read = readScenes(printed);
+    expect(read.problems).toEqual([]);
+    expect(read.document.layouts[0]).toEqual(after);
+  });
+
+  test('a line scored across a face prints as a score statement and reads back unchanged', () => {
+    const { document } = readScenes(EXEMPLARS.solid);
+    const [layout] = document.layouts;
+    expect(layout.dim).toBe('3d');
+    if (layout.dim !== '3d') {
+      return;
+    }
+    // A score has no place of its own: it names the element whose face it lies on, in that element's coordinates.
+    const after = {
+      ...layout,
+      elements: {
+        box: layout.elements.box,
+        cut: {
+          id: 'cut',
+          kind: 'score',
+          props: { target: 'box', face: { x: 0, y: 1, z: 0 }, along: '0.5,0.5,0 0,0.5,0.5' },
+        },
+      },
+    };
+    const printed = printScenes({ ...document, layouts: [after] });
+    expect(printed).toContain('cut score');
+    expect(printed).toContain('along="0.5,0.5,0 0,0.5,0.5"');
+    const read = readScenes(printed);
+    expect(read.problems).toEqual([]);
+    expect(read.document.layouts[0]).toEqual(after);
+  });
+
+  test('drawn edges and the face between them print as statements of their own, and read back unchanged', () => {
+    const { document } = readScenes(EXEMPLARS.solid);
+    const [layout] = document.layouts;
+    expect(layout.dim).toBe('3d');
+    if (layout.dim !== '3d') {
+      return;
+    }
+    // An edge is one segment about its centre; a face names its edges and has no coordinates of its own.
+    const after = {
+      ...layout,
+      elements: {
+        box: layout.elements.box,
+        e1: { id: 'e1', kind: 'edge', center: { x: 1, y: 0, z: 0 }, props: { along: '-1,0,0 1,0,0' } },
+        e2: { id: 'e2', kind: 'edge', center: { x: 1, y: 0, z: 1 }, props: { along: '1,0,-1 -1,0,1' } },
+        e3: {
+          id: 'e3',
+          kind: 'edge',
+          center: { x: 0, y: 1.5, z: 1 },
+          rotation: { x: 0, y: 90, z: 0 },
+          props: { along: '0,0,1 0,0,-1' },
+        },
+        f1: { id: 'f1', kind: 'face', props: { edges: 'e1 e2 e3' } },
+      },
+    };
+    const printed = printScenes({ ...document, layouts: [after] });
+    expect(printed).toContain('e1 edge');
+    expect(printed).toContain('along="-1,0,0 1,0,0"');
+    expect(printed).toContain('f1 face edges="e1 e2 e3"');
+    const read = readScenes(printed);
     expect(read.problems).toEqual([]);
     expect(read.document.layouts[0]).toEqual(after);
   });

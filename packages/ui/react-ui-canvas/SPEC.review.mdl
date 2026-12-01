@@ -454,7 +454,7 @@ verdict F-3.1: Nodes and links share one selection; Delete removes either.
 ```
 
 ```mdl
-verdict F-3.2: Marquee replaces, Shift adds, Alt subtracts.
+verdict F-3.2: Marquee replaces, Shift toggles, Alt subtracts.
   status: done
   evidence: [github:dxos/dxos/packages/ui/react-ui-canvas/src/hooks/canvas/usePointerMachine.ts#usePointerMachine]
   tests: [github:dxos/dxos/packages/ui/react-ui-canvas/src/playwright/scene.spec.ts]

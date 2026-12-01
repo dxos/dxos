@@ -42,15 +42,15 @@ describe('createViewState', () => {
     expect(registry.get(store.atoms.editing)).toEqual([]);
   });
 
-  test('a face belongs to its element: selecting anything else lets it go', () => {
+  test('parts belong to their element: selecting anything else closes it', () => {
     const registry = Registry.make();
     const store = createViewState(registry);
     store.select(['a']);
-    store.setFace({ element: 'a', normal: { x: 0, y: 1, z: 0 } });
+    store.setParts({ element: 'a', parts: [{ part: 'face', normal: { x: 0, y: 1, z: 0 } }] });
     store.select(['a', 'b']);
-    expect(registry.get(store.atoms.face)).toBeDefined();
+    expect(registry.get(store.atoms.parts)).toBeDefined();
     store.select(['b']);
-    expect(registry.get(store.atoms.face)).toBeUndefined();
+    expect(registry.get(store.atoms.parts)).toBeUndefined();
   });
 });
 

@@ -219,6 +219,7 @@
       "@dxos/stories-inbox",
       "@dxos/stories-lens",
       "@dxos/stories-projects",
+      "@dxos/stories-services",
       "@dxos/stories-support",
       "@dxos/storybook-addon-logger",
       "@dxos/storybook-testing",

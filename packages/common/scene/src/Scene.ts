@@ -57,7 +57,21 @@ export const KINDS_2D: readonly string[] = [
   // A shape made of others, joined or cut: the kind 3D builds its solids with, drawn here as an outline.
   'solid',
 ];
-export const KINDS_3D: readonly string[] = ['cube', 'sphere', 'cylinder', 'cone', 'pyramid', 'mesh', 'solid'];
+export const KINDS_3D: readonly string[] = [
+  'cube',
+  'sphere',
+  'cylinder',
+  'cone',
+  'pyramid',
+  'mesh',
+  'solid',
+  // A line drawn across a face of another element, which splits the face into regions.
+  'score',
+  // A line drawn from one point to another, free of any other element: one segment, as SketchUp's edge is.
+  'edge',
+  // A surface the edges it names bound: it has no coordinates of its own, so it follows them.
+  'face',
+];
 
 /** Element ids may not collide with the animator's camera target. */
 export const RESERVED_IDS: readonly string[] = ['camera'];

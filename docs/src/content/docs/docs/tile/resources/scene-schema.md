@@ -1186,3 +1186,6 @@ named draws it and defines any fields of its own.
 | `cone`     | 3D        | `@dxos/react-ui-canvas` |
 | `pyramid`  | 3D        | `@dxos/react-ui-canvas` |
 | `mesh`     | 3D        | `@dxos/react-ui-canvas` |
+| `score`    | 3D        | `@dxos/react-ui-canvas` |
+| `edge`     | 3D        | `@dxos/react-ui-canvas` |
+| `face`     | 3D        | `@dxos/react-ui-canvas` |

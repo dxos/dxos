@@ -4,6 +4,8 @@
 
 import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
 import * as Agent from '@dxos/compute/Agent';
@@ -38,17 +40,21 @@ const setup = Effect.fnUntraced(function* () {
   return { agent, discord };
 });
 
-const TestLayer = TestDatabaseLayer({
-  types: [
-    Agent.Agent,
-    Instructions.Instructions,
-    AgentChannels.AgentChannels,
-    Channel.Channel,
-    DiscordChannel.DiscordChannel,
-    AccessToken.AccessToken,
-    Person.Person,
-  ],
-});
+const TestLayer = Layer.merge(
+  TestDatabaseLayer({
+    types: [
+      Agent.Agent,
+      Instructions.Instructions,
+      AgentChannels.AgentChannels,
+      Channel.Channel,
+      DiscordChannel.DiscordChannel,
+      AccessToken.AccessToken,
+      Person.Person,
+    ],
+  }),
+  // The calls name their agent, so the handler reads nothing of the agent service.
+  Layer.mock(Agent.Service, {}),
+);
 
 describe('DirectMessage', () => {
   it.effect("posts through the bot, then records what it sent in the DM's chat", () =>
@@ -89,6 +95,31 @@ describe('DirectMessage', () => {
         properties: { discord: { channelId: 'dm-1', messageId: 'message-1' } },
       });
       expect(invoked[0].input).toMatchObject({ channel: { uri: Ref.make(discord).uri } });
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('records the DM under the running agent when the call names none', () =>
+    Effect.gen(function* () {
+      const { agent } = yield* setup();
+      const invoked: { key: string; input: unknown }[] = [];
+      yield* directMessage.handler({ to: '111111111111111111', text: 'Hi' }).pipe(
+        Effect.provideService(DiscordBot.DiscordBotService, {
+          act: () => Effect.succeed({ channelId: 'dm-1', messageId: 'message-1' }),
+          findMembers: () => Effect.succeed([]),
+        }),
+        Effect.provideService(Operation.Service, {
+          invoke: (op, ...args) => {
+            invoked.push({ key: op.meta.key, input: args[0] });
+            const output: unknown = { chat: Ref.make(agent) };
+            return Schema.is(op.output)(output) ? Effect.succeed(output) : Effect.die('unexpected output');
+          },
+          schedule: () => Effect.void,
+          invokePromise: async () => ({ error: new Error('unused') }),
+        }),
+        Effect.provide(Layer.mock(Agent.Service, { currentAgent: Effect.succeed(Option.some(agent)) })),
+      );
+      expect(invoked).toHaveLength(1);
+      expect(invoked[0].input).toMatchObject({ agent: { uri: Ref.make(agent).uri } });
     }).pipe(Effect.provide(TestLayer)),
   );
 

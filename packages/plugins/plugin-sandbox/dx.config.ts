@@ -71,9 +71,12 @@ const config: Plugin.PluginConfig = Plugin.config({
     AppCapability.surface(() => import('./src/capabilities/react-surface.ts', { with: { type: 'module-url' } }), {
       roles: [AppSurface.Article, AppSurface.Section],
     }),
-    AppCapability.layerSpec(() => import('./src/capabilities/sandbox-service.ts', { with: { type: 'module-url' } }), {
-      name: 'SandboxLayer',
-    }),
+    AppCapability.serviceProvider(
+      () => import('./src/capabilities/sandbox-service.ts', { with: { type: 'module-url' } }),
+      {
+        name: 'SandboxLayer',
+      },
+    ),
     AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),
     AppCapability.settings(() => import('./src/capabilities/settings.ts', { with: { type: 'module-url' } }), {
       provides: [SandboxCapabilities.Settings],

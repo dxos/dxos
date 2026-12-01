@@ -329,7 +329,7 @@ export const tilesOutline = (tiles: ReadonlySet<string>, spec: LatticeSpec): Poi
 };
 
 /** The convex hull of `points`, clockwise on screen (Andrew's monotone chain). */
-const convexHull = (points: readonly Point[]): Point[] => {
+export const convexHull = (points: readonly Point[]): Point[] => {
   const sorted = [...points].sort((left, right) => left.x - right.x || left.y - right.y);
   const cross = (origin: Point, a: Point, b: Point) =>
     (a.x - origin.x) * (b.y - origin.y) - (a.y - origin.y) * (b.x - origin.x);

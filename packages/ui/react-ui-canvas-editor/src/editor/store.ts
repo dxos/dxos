@@ -5,8 +5,8 @@
 import * as Atom from 'effect/reactivity/Atom';
 import type * as Registry from 'effect/reactivity/AtomRegistry';
 
-import { type ActiveTool, type FaceSelection } from '@dxos/react-ui-canvas';
-import { type LayoutIntent } from '@dxos/scene';
+import { type ActiveTool, type PartSelection } from '@dxos/react-ui-canvas';
+import { type LayoutIntent, type Scene } from '@dxos/scene';
 
 /** An in-flight gesture's edit, drawn but not yet written (decision 8). */
 export type EditorPreview = { layout: string; intent: LayoutIntent };
@@ -28,8 +28,8 @@ export type ViewAtoms = {
   tool: Atom.Writable<ActiveTool>;
   /** The drill path into the scene's layouts: the root layout first; empty when the scene's own layout is open. */
   editing: Atom.Writable<readonly string[]>;
-  /** Dimension-specific: only 3D selects a face. */
-  face: Atom.Writable<FaceSelection | undefined>;
+  /** Dimension-specific: only 3D opens an element to its faces, edges and points. */
+  parts: Atom.Writable<PartSelection | undefined>;
 };
 
 export type ViewState = {
@@ -41,7 +41,7 @@ export type ViewState = {
    * longer drawn.
    */
   open: (path: readonly string[]) => void;
-  setFace: (face: FaceSelection | undefined) => void;
+  setParts: (parts: PartSelection | undefined) => void;
 };
 
 /** Fresh view state, kept alive for the editor's lifetime (strict-mode remounts reuse it). */
@@ -50,12 +50,12 @@ export const createViewState = (registry: Registry.AtomRegistry): ViewState => {
     selection: Atom.keepAlive(Atom.make<readonly string[]>([])),
     tool: Atom.keepAlive(Atom.make<ActiveTool>({ id: 'select' })),
     editing: Atom.keepAlive(Atom.make<readonly string[]>([])),
-    face: Atom.keepAlive(Atom.make<FaceSelection | undefined>(undefined)),
+    parts: Atom.keepAlive(Atom.make<PartSelection | undefined>(undefined)),
   };
   const select = (ids: readonly string[]) => {
     registry.set(atoms.selection, ids);
-    const face = registry.get(atoms.face);
-    face && !ids.includes(face.element) && registry.set(atoms.face, undefined);
+    const parts = registry.get(atoms.parts);
+    parts && !ids.includes(parts.element) && registry.set(atoms.parts, undefined);
   };
   return {
     atoms,
@@ -66,9 +66,20 @@ export const createViewState = (registry: Registry.AtomRegistry): ViewState => {
       registry.set(atoms.editing, path.length > 1 ? path : []);
       select([]);
     },
-    setFace: (face) => registry.set(atoms.face, face),
+    setParts: (parts) => registry.set(atoms.parts, parts),
   };
 };
+
+/**
+ * `selection` without the elements `before` held and `after` does not; an id neither holds stays, since a gesture
+ * selects what it made before the host's document holds it.
+ */
+export const withoutRemoved = (
+  selection: readonly string[],
+  before: Scene.LayoutRecord | undefined,
+  after: Scene.LayoutRecord | undefined,
+): readonly string[] =>
+  selection.filter((id) => before?.elements[id] === undefined || after?.elements[id] !== undefined);
 
 /** The editor's own state beside the dimension's: gesture previews, the context menu, notices and the playhead. */
 export type EditorAtoms = {

@@ -106,7 +106,7 @@ const useOpenLayout = (consumer: string): Scene.LayoutRecord | undefined => {
 };
 
 /**
- * Properties: the config's form over the one selected element, with the dimension's line above it (3D: the face). The
+ * Properties: the config's form over the one selected element, with the dimension's line above it (3D: the selected parts). The
  * form shows the element as drawn, its object's size, type and look applied, so a field it inherits is not blank.
  */
 export const PropertiesSection = () => {
@@ -117,7 +117,7 @@ export const PropertiesSection = () => {
   const docked = InspectorPanel.useDocked();
   const { atoms: selectionAtoms } = useSceneSelection('SceneEditor.Properties');
   const selection = useAtomValue(selectionAtoms.selection);
-  const face = useAtomValue(selectionAtoms.face);
+  const parts = useAtomValue(selectionAtoms.parts);
   const record = useOpenLayout('SceneEditor.Properties');
   // A form over a whole selection is given the first element; any other shows only for one.
   const id =
@@ -133,7 +133,7 @@ export const PropertiesSection = () => {
   }
   return (
     <InspectorSection section={PROPERTIES_INSPECTOR}>
-      {config.propertyInfo?.({ face })}
+      {config.propertyInfo?.({ parts })}
       <LayersContext.Provider value={layers}>
         <Form
           key={selected.element.id}

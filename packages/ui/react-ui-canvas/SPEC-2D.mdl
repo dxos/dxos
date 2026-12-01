@@ -659,7 +659,7 @@ feat F-2: Grid and snapping
 feat F-3: Selection and editing
   uses: [Canvas, create, DrawState, layer, link, NodeStyle, update, View]
   req F-3.1: Nodes and links are selected together in one set; Delete removes either.
-  req F-3.2: A marquee replaces the selection, Shift adds, Alt subtracts.
+  req F-3.2: A marquee replaces the selection, Shift toggles its hits in it, Alt subtracts ([D-88]).
   req F-3.3: A port drag creates a link; dropping on empty canvas leaves a free end; dragging an end
     re-attaches it, previewed as created while hovering a valid drop.
   req F-3.4: A selected spline offers the midpoint of every span; pressing one inserts a control point
@@ -1931,6 +1931,15 @@ decision D-87: Of the gaps that land every port on a half line and keep it half 
   for: user:richburdon
   affects: [F-6.4]
   why: The three sides the rule was stated by (six ports on six cells a cell apart, three on five a cell and a half apart, two on five three cells apart) all take the gap nearest the length over the count; the nearest gap first keeps seven ports on seven cells spread where more of them on whole lines would bunch them, and the even share keeps the ports of a side too short for any grid from stacking.
+```
+
+```mdl
+decision D-88: A Shift marquee toggles its hits in the selection, where it used to add them: one that is selected leaves and the rest join. It was asked for in the 3D editor, and both dimensions take the rule from `marqueeSelection`.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.2]
+  why: A Shift click already toggles in both dimensions, so a Shift sweep that only adds is the odd one out, and one rule shared by 2D and 3D cannot mean two things.
 ```
 
 ## Appendix: Extension Definitions

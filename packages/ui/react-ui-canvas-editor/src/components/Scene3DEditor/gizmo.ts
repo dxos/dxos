@@ -6,6 +6,8 @@ import { DETENT_PX, magnetTo, nearestStop, snapTo } from '@dxos/react-ui-canvas'
 import { type Box, type GizmoMode, SNAP, type Viewport, axisPoint, faceStops, project } from '@dxos/react-ui-canvas/3d';
 import { type LayoutIntent, type Resolved3D, type Scene } from '@dxos/scene';
 
+import { faceAxis, faceNormal } from './face.ts';
+
 /** An element's transform in its layout's coordinates, as a gizmo leaves it. */
 export type Transform3D = { center: Scene.Vec3; rotation: Scene.Vec3; scale: Scene.Vec3 };
 
@@ -89,7 +91,7 @@ export type ExtrudeDrag = {
   id: string;
   /** The element whose face was dragged. */
   target: string;
-  /** The picked face's world normal. */
+  /** The picked face's world normal: the axis it is all but along, else its own, as a face a cut left has. */
   normal: Scene.Vec3;
   /** The drag's length along the normal as the screen shows it, positive outwards. */
   dragPixels: number;
@@ -103,9 +105,13 @@ export type ExtrudeDrag = {
   landing?: boolean;
   /** The solid's world extent along the normal, of which a push into it leaves a minor grid unit; none leaves it free. */
   thickness?: number;
+  /** The face is a region of its side, so a push may go the whole thickness: the rest of the solid is left. */
+  through?: boolean;
   /** Other bodies, whose sides the pulled face is held flush against; with `side`, where the face is along its axis. */
   boxes?: Readonly<Record<string, Box>>;
   side?: number;
+  /** How far along the normal a point the pointer is near puts the picked point, ahead of the sides and the grid. */
+  inferred?: number;
 };
 
 /**
@@ -113,8 +119,9 @@ export type ExtrudeDrag = {
  * normal on screen as the drag is long, so the face keeps to the pointer at any depth a perspective view shows it at.
  * With a `step` it is held flush on a side of another of `boxes` it passes within the detent, else on a
  * step, as a 2D move is, and lands so; a push into the solid stops a minor grid unit short of its far side, snapping or
- * not, so it never thins away; a landing short of half a step, a drag shorter than a click's slop, or a normal seen
- * end-on makes none.
+ * not, so it never thins away, unless the face is a region of its side (`through`), which may be pushed right through;
+ * a landing short of half a step, a drag shorter than a click's slop, or a normal seen end-on makes none. A distance
+ * `inferred` from a point the pointer is near is taken as it is, ahead of the sides and the grid.
  */
 export const extrudeIntent = ({
   id,
@@ -127,13 +134,15 @@ export const extrudeIntent = ({
   step = 0,
   landing = false,
   thickness,
+  through = false,
   boxes,
   side,
+  inferred,
 }: ExtrudeDrag): LayoutIntent | undefined => {
   if (Math.abs(dragPixels) < EXTRUDE_SLOP) {
     return undefined;
   }
-  const face = axisOf(normal);
+  const face = faceNormal(normal);
   const from = project(camera, viewport, point);
   const to = project(camera, viewport, { x: point.x + face.x, y: point.y + face.y, z: point.z + face.z });
   const pixels = from && to ? Math.hypot(to.x - from.x, to.y - from.y) : 0;
@@ -161,20 +170,24 @@ export const extrudeIntent = ({
   // Past its axis's vanishing point no place on the axis is under the pointer, and the nearest is behind the camera.
   const free = ahead ? Math.sign(along) * Math.min(Math.abs(along), reach) : Math.sign(dragPixels) * reach;
   // A face lined up with another body's side is what a person pulling it wants most, so that holds ahead of the grid.
-  const axis = face.x !== 0 ? 'x' : face.y !== 0 ? 'y' : 'z';
-  const sign = face[axis];
+  // Only a face along a world axis has sides of other bodies' bounds to lie on.
+  const axis = faceAxis(face);
+  const sign = axis ? face[axis] : 1;
   const stop =
-    step > 0 && boxes && side !== undefined
+    step > 0 && boxes && side !== undefined && axis
       ? nearestStop(0, faceStops([side + free * sign], boxes, axis), DETENT_PX / pixels)
       : undefined;
   // A side past the reach is not one the face goes to.
   const flush = stop && Math.abs(free + stop.delta * sign) <= reach ? stop : undefined;
-  const held = flush
-    ? free + flush.delta * sign
-    : landing
-      ? snapTo(free, step)
-      : magnetTo(free, step, DETENT_PX / pixels);
-  const deepest = thickness === undefined ? -Infinity : Math.min(0, SNAP.move - thickness);
+  const held =
+    inferred !== undefined
+      ? inferred
+      : flush
+        ? free + flush.delta * sign
+        : landing
+          ? snapTo(free, step)
+          : magnetTo(free, step, DETENT_PX / pixels);
+  const deepest = thickness === undefined ? -Infinity : through ? -thickness : Math.min(0, SNAP.move - thickness);
   const distance = round(Math.max(deepest, held));
   return distance === 0 ? undefined : { kind: 'extrude', id, target, face, distance };
 };

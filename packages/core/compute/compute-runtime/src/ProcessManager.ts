@@ -25,10 +25,10 @@ import * as Stream from 'effect/Stream';
 import type * as Tracer from 'effect/Tracer';
 
 import * as Cancellation from '@dxos/compute/Cancellation';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
+import * as Service from '@dxos/compute/Service';
 import * as ServiceResolver from '@dxos/compute/ServiceResolver';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trace from '@dxos/compute/Trace';
@@ -744,7 +744,7 @@ export class Impl implements Manager {
         this.#authorities.set(id, { own: authority, inherited });
       }
 
-      const resolutionContext: LayerSpec.LayerContext = {
+      const resolutionContext: Service.LifecycleScope = {
         space: environment.space,
         conversation: environment.conversation,
         process: id,
@@ -1001,7 +1001,7 @@ export class Impl implements Manager {
         conversation: record.environment.conversation as URI.URI | undefined,
       };
 
-      const resolutionContext: LayerSpec.LayerContext = {
+      const resolutionContext: Service.LifecycleScope = {
         space: environment.space,
         conversation: environment.conversation,
         process: id,

@@ -94,6 +94,11 @@
       "types": "./dist/types/src/samples/demo/DemoSpace.d.ts",
       "import": "./dist/lib/DemoSpace.mjs"
     },
+    "./EmailCountsSpace": {
+      "source": "./src/samples/email-counts/EmailCountsSpace.ts",
+      "types": "./dist/types/src/samples/email-counts/EmailCountsSpace.d.ts",
+      "import": "./dist/lib/EmailCountsSpace.mjs"
+    },
     "./FieldstoneSpace": {
       "source": "./src/samples/fieldstone/FieldstoneSpace.ts",
       "types": "./dist/types/src/samples/fieldstone/FieldstoneSpace.d.ts",

@@ -91,7 +91,7 @@ describe('CanvasEditor on the shared parts', () => {
       [[]],
     );
     expect(groups.slice(0, 3)).toEqual([
-      ['cut', 'copy', 'paste', 'duplicate', 'delete'],
+      ['cut', 'copy', 'copy-image', 'paste', 'duplicate', 'delete'],
       ['group', 'ungroup', 'hull', 'make-object'],
       ['join', 'subtract'],
     ]);

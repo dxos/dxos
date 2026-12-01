@@ -281,11 +281,27 @@ runs:
         restore-keys: |
           ${{ inputs.cache-scope }}-${{ runner.os }}-node-${{ steps.node-version.outputs.version }}-pnpm-store-
 
+    # Native addons fetch their binaries from GitHub releases during install, and GitHub throttles runner IPs:
+    # a refused node-datachannel download fails the install, since its source fallback cannot build. Both
+    # fetchers read a local copy first (prebuild-install from the npm cache's `_prebuilds`, geckodriver
+    # from its cache dir, which also skips its unauthenticated releases API call).
+    - name: Restore native downloads
+      id: native-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.npm/_prebuilds
+          ~/.cache/geckodriver
+        key: ${{ inputs.cache-scope }}-${{ runner.os }}-node-${{ steps.node-version.outputs.version }}-native-${{ hashFiles('**/pnpm-lock.yaml') }}
+        restore-keys: |
+          ${{ inputs.cache-scope }}-${{ runner.os }}-node-${{ steps.node-version.outputs.version }}-native-
+
     - name: Install dependencies
       env:
         # The CPU runtime ships in the package; the optional CUDA download 404s on onnxruntime's releases.
         ONNXRUNTIME_NODE_INSTALL_CUDA: skip
       run: |
+        export GECKODRIVER_CACHE_DIR="$HOME/.cache/geckodriver"
         if [ "${{ inputs.verify-integrity }}" = "true" ]; then
           pnpm set verify-store-integrity true
         else
@@ -301,3 +317,25 @@ runs:
       with:
         path: ${{ steps.pnpm-store.outputs.pnpm-store }}
         key: ${{ steps.pnpm-cache.outputs.cache-primary-key }}
+
+    # geckodriver logs a refused download and lets the install pass, and an exact hit never saves again, so a
+    # cache saved without the driver would stay without it.
+    - name: Check native downloads
+      id: native-complete
+      if: ${{ steps.native-cache.outputs.cache-hit != 'true' }}
+      run: |
+        if [ -x "$HOME/.cache/geckodriver/geckodriver" ] && compgen -G "$HOME/.npm/_prebuilds/*node-datachannel-*" >/dev/null; then
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning::Native downloads incomplete; not saving their cache."
+        fi
+      shell: bash
+
+    - name: Save native downloads
+      if: ${{ steps.native-complete.outputs.complete == 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ~/.npm/_prebuilds
+          ~/.cache/geckodriver
+        key: ${{ steps.native-cache.outputs.cache-primary-key }}

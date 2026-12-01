@@ -3,18 +3,9 @@
 //
 
 import { type ReadWorldObject, type Scene, SvgFile } from '@dxos/diagram';
-import {
-  SceneHandler,
-  defaultNodeRegistry,
-  diagramLinkElements,
-  flattenPath,
-  gridPitch,
-  sortByZ,
-  viewLinkGeometry,
-  visibleView,
-} from '@dxos/react-ui-canvas';
-import { canvasRecordOf, isNodeRecord, linkKey, readViews } from '@dxos/react-ui-canvas/headless';
-import { type DiagramConnector, type Link, fromEcho } from '@dxos/scene';
+import { gridPitch, viewWorld } from '@dxos/react-ui-canvas';
+import { canvasRecordOf, isNodeRecord, readViews } from '@dxos/react-ui-canvas/headless';
+import { fromEcho } from '@dxos/scene';
 
 import { type Canvas } from '#types';
 
@@ -24,71 +15,28 @@ import { openScene } from './canvas-document.ts';
 /** The diagram a canvas's open Layout2D draws, as the command protocol's world objects. */
 export const canvasWorld = (canvas: Canvas.Canvas): ReadWorldObject[] => CanvasLayoutBuilder.read(canvas).scene.objects;
 
-/**
- * How the canvas ends a plain link, in the markers the diagram renderer has at each end: an arrow where it has no match.
- * The renderer draws a diamond only from a relation, so a diamond at the source becomes aggregation or composition.
- */
-const connectorOf = ({ connector, tail, head: marker }: Link): DiagramConnector => {
-  if (connector) {
-    return connector;
-  }
-
-  const head =
-    marker === undefined
-      ? 'none'
-      : marker === 'crowsfoot' || marker === 'triangle' || marker === 'arrow'
-        ? marker
-        : 'arrow';
-  switch (tail) {
-    case 'diamond':
-      return { relation: 'aggregation', head };
-    case 'diamond-filled':
-      return { relation: 'composition', head };
-    case 'crowsfoot':
-    case 'triangle':
-      return { head, tail: 'arrow' };
-    default:
-      return { head, tail: tail ?? 'none' };
-  }
-};
-
-/**
- * The open view as it draws on screen: its links along the routes the canvas engine gives them, since the diagram
- * renderer would route them on its own, and every node, including those the DSL did not draw.
- */
+/** The open view as it draws on screen, each node under the DSL object it was drawn as. */
 const openViewWorld = (canvas: Canvas.Canvas): Scene.WorldObject[] => {
   const scene = openScene(canvas);
   const content = readCanvasContent(canvas);
   const root = canvasRecordOf(content)?.root;
-  const view = root === undefined ? undefined : readViews(content)[root];
+  const views = readViews(content);
+  const view = root === undefined ? undefined : views[root];
   if (!scene || !view) {
     return [];
   }
 
   const layout = fromEcho(scene).layouts.find(({ id }) => id === root);
-  const visible = visibleView(view);
-  const links = viewLinkGeometry(
-    visible,
-    defaultNodeRegistry,
-    sortByZ(Object.values(visible.links)),
-    layout?.dim === '2d' ? layout.lattice : undefined,
-    layout?.dim === '2d' ? gridPitch(layout) : undefined,
-  ).map(({ link, path, diagram }) => ({
-    id: linkKey(link.id),
-    elements: diagramLinkElements(
-      link,
-      connectorOf(link),
-      diagram ?? { points: flattenPath(path).flat(), laid: false },
-    ),
-  }));
-  const nodes = Object.fromEntries(
-    Object.entries(content).flatMap(([key, record]) =>
-      isNodeRecord(record) && record.node.id in visible.nodes
-        ? [[key, record.dsl ? record : { ...record, dsl: { object: key, element: key } }]]
-        : [],
+  const dsl = new Map(
+    Object.values(content).flatMap((record) =>
+      isNodeRecord(record) && record.dsl ? [[record.node.id, record.dsl] as const] : [],
     ),
   );
-  return [...links, ...SceneHandler.read(nodes).scene.objects];
+  return viewWorld(view, {
+    ...(layout?.dim === '2d' ? { lattice: layout.lattice, grid: gridPitch(layout) } : {}),
+    lists: views,
+    dsl: (id) => dsl.get(id),
+  });
 };
 
 /** A canvas's open Layout2D as an SVG file, drawn by the diagram renderer every other drawing format exports through. */

@@ -58,6 +58,7 @@ import {
   smoothBends,
   viewLinkGeometry,
 } from '../../utils/index.ts';
+import { Marquee } from './Marquee.tsx';
 
 const HANDLES: readonly Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
@@ -434,16 +435,7 @@ export const ControlFrame = memo(
             strokeLinejoin='round'
           />
         )}
-        {marquee && (
-          <rect
-            x={marquee.x}
-            y={marquee.y}
-            width={marquee.width}
-            height={marquee.height}
-            className='fill-focus/10 stroke-focus'
-            strokeWidth={unit}
-          />
-        )}
+        {marquee && <Marquee bounds={marquee} strokeWidth={unit} />}
         {landing?.map((frame, index) => (
           <rect
             key={index}
@@ -465,7 +457,8 @@ export const ControlFrame = memo(
             y={createFrame.y}
             width={createFrame.width}
             height={createFrame.height}
-            className={blocked ? 'fill-error-surface stroke-error-border' : 'fill-focus/10 stroke-focus'}
+            // Unfilled, so the ghost under it is the shape as it will land; only a refused drop is filled, in red.
+            className={blocked ? 'fill-error-surface stroke-error-border' : 'fill-none stroke-focus'}
             data-blocked={blocked || undefined}
             strokeWidth={unit}
           />

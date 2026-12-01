@@ -87,6 +87,8 @@ import {
   insertNode,
   linkEndAt,
   linkGeometry,
+  marqueeMode,
+  marqueeSelection,
   minPolylineVertices,
   moveNodes,
   nearestSize,
@@ -579,7 +581,7 @@ export const usePointerMachine = ({
           );
         }
       } else {
-        const mode = event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace';
+        const mode = marqueeMode(event);
         if (mode === 'replace') {
           select([]);
         }
@@ -1395,14 +1397,7 @@ export const usePointerMachine = ({
       switch (current.kind) {
         case 'marquee': {
           const hits = nodesIntersecting(scene, boundsFromPoints(current.from, current.to)).map(({ id }) => id);
-          const previous = registry.get(atoms.selection);
-          select(
-            current.mode === 'add'
-              ? [...previous, ...hits]
-              : current.mode === 'subtract'
-                ? [...previous].filter((id) => !hits.includes(id))
-                : hits,
-          );
+          select(marqueeSelection(registry.get(atoms.selection), hits, current.mode));
           break;
         }
         case 'move': {
