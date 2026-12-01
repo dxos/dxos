@@ -70,8 +70,7 @@ const plugins = () => [
 
 await Harness.preload({ plugins: plugins() });
 
-// Skipped until preview and production EDGE serve the script runtime (dxos/edge#1598).
-describe.skip('Forex deployment', { tags: ['functions-e2e'] }, () => {
+describe('Forex deployment', { tags: ['functions-e2e'] }, () => {
   test(`CLI: bundles every import in place and deploys to EDGE (${edge})`, { timeout: 60_000 }, async () => {
     await using client = await new Client({ config: configPreset({ edge }) }).initialize();
     const identity = await client.halo.createIdentity();
