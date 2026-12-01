@@ -357,7 +357,7 @@ export const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', gr
     setDrawn(document);
     const open = editing ?? scene?.layout;
     open !== undefined &&
-      setSelection((selection) => [...withoutRemoved(selection, findLayout(drawn, open), findLayout(document, open))]);
+      setSelection((selection) => [...withoutRemoved(selection, findLayout(drawn, open), document.layouts)]);
   }
   // Offered only where the reducer makes the union, which it refuses over sheets and edges.
   const join = useMemo(() => {

@@ -23,7 +23,8 @@ import {
 } from '@dxos/scene';
 
 import { type LinkValues, type NodeValues, type RenderList2D } from '../model/index.ts';
-import { encloseIn, hullDescendants, insertInStack } from './hull.ts';
+import { encloseIn, hullDescendants, insertInStack, joinHull } from './hull.ts';
+import { type LatticeSpec } from './lattice.ts';
 import { layoutView } from './layout.ts';
 import { sortByZ } from './order.ts';
 import { nodeBounds, resizeNode } from './shapes.ts';
@@ -61,6 +62,15 @@ export const moveNodes =
   };
 
 /** Gives an unlocked node the frame `bounds`. */
+/**
+ * Moves the nodes `ids` by `delta` into the hull `hull`, or out of every hull where it is undefined ({@link joinHull}):
+ * what a move dropped over a hull, or away from the one it started in, makes.
+ */
+export const moveIntoHull =
+  (ids: readonly NodeId[], delta: Point, hull: NodeId | undefined, lattice?: LatticeSpec): SceneEdit =>
+  (scene) =>
+    joinHull(moveNodes(ids, delta)(scene), ids, hull, lattice);
+
 export const resizeTo =
   (id: NodeId, bounds: Bounds): SceneEdit =>
   (scene) => {

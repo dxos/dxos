@@ -527,7 +527,7 @@ const CanvasEngine = ({
     }
   }, [menu, onHostContextMenu, closeMenu]);
 
-  const { displayScene, blocked, landing, createFrame } = useGesturePreview({
+  const { displayScene, blocked, landing, dropHull, createFrame } = useGesturePreview({
     scene,
     drag,
     draw,
@@ -618,6 +618,7 @@ const CanvasEngine = ({
               blocked={blocked}
               createFrame={createFrame}
               landing={landing}
+              dropHull={dropHull}
               handlers={handlers}
               bounds={bounds}
               viewport={viewport}

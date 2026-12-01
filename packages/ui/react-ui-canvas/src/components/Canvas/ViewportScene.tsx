@@ -46,6 +46,7 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
     measured,
     createFrame,
     landing,
+    dropHull,
     handlers,
     opening,
     onHandlePointerDown,
@@ -151,6 +152,7 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
           capabilities={capabilities}
           createFrame={createFrame}
           landing={landing}
+          dropHull={dropHull}
           blocked={blocked}
           lattice={draw.lattice}
           grid={grid}

@@ -102,7 +102,7 @@ export const SHARED_COMMANDS: readonly SceneMenuCommand[] = [
  */
 export const ACTION_GROUPS: readonly (readonly string[])[] = [
   ['cut', 'copy', 'copy-image', 'paste', 'duplicate', 'delete'],
-  ['group', 'ungroup', 'hull', 'make-object'],
+  ['group', 'ungroup', 'hull', 'hull-add', 'hull-remove', 'make-object'],
   ['join', 'subtract'],
 ];
 

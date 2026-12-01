@@ -16,6 +16,7 @@ import {
   hasVertices,
   insertLink,
   insertNode,
+  moveIntoHull,
   moveNodes,
   nodeBounds,
   refitPolyline,
@@ -45,6 +46,8 @@ export type GesturePreview = {
   blocked: boolean;
   /** Where a move in flight will land (snapped and constrained), while the nodes follow the pointer. */
   landing?: Bounds[];
+  /** The hull a move in flight will put nodes into, highlighted as the drop target. */
+  dropHull?: string;
   /** The bounds a create gesture would land, drawn as a frame whether or not the node itself previews. */
   createFrame: Bounds | undefined;
 };
@@ -54,6 +57,7 @@ type Preview = {
   blocked: boolean;
   /** Where a move in flight will land (snapped and constrained), while the nodes follow the pointer. */
   landing?: Bounds[];
+  dropHull?: string;
 };
 
 /**
@@ -64,17 +68,21 @@ type Preview = {
 export const movePreview = (
   scene: RenderList2D,
   drag: Extract<Drag, { kind: 'move' }>,
-  draw: Pick<DrawScene, 'constrain'>,
+  draw: Pick<DrawScene, 'constrain' | 'lattice'>,
   detent: number,
 ): Preview => {
   // A copy previews beside the originals, which stay; the drop mints the copies' real ids.
-  const { ids, copy } = drag;
+  const { ids, copy, into } = drag;
   const moveBy = (delta: Point): SceneEdit => {
     let next = 0;
     const duplicate = copy
       ? duplicateSelection(scene, ids, delta, (prefix) => `${PREVIEW_NODE_ID}-${prefix}-${next++}`)
       : undefined;
-    return duplicate ? duplicate.edit : moveNodes(ids, delta);
+    return duplicate
+      ? duplicate.edit
+      : into
+        ? moveIntoHull(ids, delta, into.hull, draw.lattice)
+        : moveNodes(ids, delta);
   };
   const edit = moveBy(drag.delta);
   const followed = edit(scene);
@@ -83,6 +91,8 @@ export const movePreview = (
   const moved = copy ? Object.keys(followed.nodes).filter((id) => !scene.nodes[id]) : ids;
   /** Where each moved node lands: the bounding box the drag draws, whether or not the drop is allowed. */
   const landing = moved.flatMap((id) => (landed.nodes[id] ? [nodeBounds(landed.nodes[id])] : []));
+  const joins = into?.hull !== undefined && ids.some((id) => landed.nodes[id]?.parent !== scene.nodes[id]?.parent);
+  const dropHull = joins ? into?.hull : undefined;
   if (constrained === undefined) {
     return { displayScene: followed, blocked: true, landing };
   }
@@ -100,7 +110,7 @@ export const movePreview = (
   }
   // The box is drawn under the shape as well as away from it: a shape under the pointer hides its own extent, and the
   // frame is what says how much room it will take once it lands.
-  return { displayScene: { ...followed, nodes }, blocked: false, landing };
+  return { displayScene: { ...followed, nodes }, blocked: false, landing, ...(dropHull ? { dropHull } : {}) };
 };
 
 /**
@@ -132,7 +142,7 @@ export const useGesturePreview = ({
   // a link being drawn or re-attached over a drop target looks exactly as it will once dropped. Geometry
   // previews pass through the layout's `constrain`, so a drag shows where the drop will land, and
   // `blocked` says when the drop would be refused (drawn as is, outlined in red).
-  const { displayScene, blocked, landing } = useMemo<Preview>(() => {
+  const { displayScene, blocked, landing, dropHull } = useMemo<Preview>(() => {
     const preview = (edit: SceneEdit) => {
       const constrained = draw.constrain ? draw.constrain(edit) : edit;
       return { displayScene: (constrained ?? edit)(scene), blocked: constrained === undefined };
@@ -198,5 +208,5 @@ export const useGesturePreview = ({
     return preview ? nodeBounds(preview) : undefined;
   }, [createPreview, displayScene]);
 
-  return { displayScene, blocked, landing, createFrame };
+  return { displayScene, blocked, landing, dropHull, createFrame };
 };

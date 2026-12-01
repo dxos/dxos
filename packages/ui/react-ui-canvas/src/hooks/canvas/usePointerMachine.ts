@@ -82,14 +82,17 @@ import {
   handlePoint,
   hasVertices,
   hitTest,
+  hullAt,
   insertIndex,
   insertLink,
   insertNode,
+  joinHull,
   linkEndAt,
   linkGeometry,
   marqueeMode,
   marqueeSelection,
   minPolylineVertices,
+  moveIntoHull,
   moveNodes,
   nearestSize,
   nodeBounds,
@@ -1134,6 +1137,8 @@ export const usePointerMachine = ({
             delta: moveDelta(current.anchor, raw),
             // Read on every move, so pressing or releasing ⌘ mid-drag switches between moving and copying.
             copy: event.metaKey && capabilities.create === true,
+            // The hull the pointer is over takes the nodes on release; ⌥ moves them without changing hull.
+            into: event.altKey || event.metaKey ? undefined : { hull: hullAt(scene, point, current.ids) },
           });
           break;
         }
@@ -1356,9 +1361,12 @@ export const usePointerMachine = ({
           },
         });
       }
-      return insertNode({ ...node, layer: activeLayer(scene, registry.get(atoms.layer)) });
+      const insert = insertNode({ ...node, layer: activeLayer(scene, registry.get(atoms.layer)) });
+      // A shape made inside a hull's border is one of its shapes, as one moved there is.
+      const hull = hullAt(scene, node.center, [node.id]);
+      return hull === undefined ? insert : (current) => joinHull(insert(current), [node.id], hull, draw.lattice);
     },
-    [registry, store, scene, atoms.layer],
+    [registry, store, scene, atoms.layer, draw.lattice],
   );
 
   /** Adds a new node; a new portal opens onto a fresh scene of its own, whichever path created it. */
@@ -1410,7 +1418,11 @@ export const usePointerMachine = ({
           }
           // ⌘-drag leaves the selection where it was and drops a copy, which becomes the selection.
           if (!current.copy || !duplicate(current.ids, current.delta)) {
-            draw.apply(moveNodes(current.ids, current.delta));
+            draw.apply(
+              current.into
+                ? moveIntoHull(current.ids, current.delta, current.into.hull, draw.lattice)
+                : moveNodes(current.ids, current.delta),
+            );
           }
           break;
         }
