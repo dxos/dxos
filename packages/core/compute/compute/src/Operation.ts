@@ -44,12 +44,19 @@ export const DefinitionTypeId = '~@dxos/operation/OperationDefinition' as const;
 export type DefinitionTypeId = typeof DefinitionTypeId;
 
 /**
- * What every operation value has: its schemas, its metadata and the services its code requires.
+ * The definition of an operation: an ECHO entity of kind `operation`.
  *
- * A {@link Definition} (the ECHO entity) and a {@link WithHandler} (a definition with code bound to
- * it in this process) are both one, so invocation, handler sets and tool names take a signature.
+ * Declared in code with {@link make} it lives in the registry and is addressed by its key DXN; added
+ * to a database it is addressed by id. Both are the same type, and both are what a query for
+ * {@link Definition} returns. A handler bound with {@link withHandler} is held beside the entity and
+ * never stored.
  */
-export interface Signature<I, O, S = any> extends Pipeable.Pipeable, Definition.Variance<I, O, S> {
+export interface Definition<I, O, S = any>
+  extends
+    Pipeable.Pipeable,
+    Definition.Variance<I, O, S>,
+    Omit<Schema$.Schema.Type<typeof Stored>, 'executionMode'>,
+    Type.KindInstance {
   /**
    * Input schema for the operation.
    */
@@ -107,21 +114,6 @@ export interface Signature<I, O, S = any> extends Pipeable.Pipeable, Definition.
   readonly services: readonly Context.Key<S, unknown>[];
 }
 
-export declare namespace Signature {
-  export type Any = Signature<any, any, any>;
-}
-
-/**
- * The definition of an operation: an ECHO entity of kind `operation`.
- *
- * Declared in code with {@link make} it lives in the registry and is addressed by its key DXN; added
- * to a database it is addressed by id. Both are the same type, and both are what a query for
- * {@link Definition} returns. Code is not part of it: a handler is bound with {@link withHandler},
- * which makes a {@link WithHandler}, a plain value that is never stored.
- */
-export interface Definition<I, O, S = any>
-  extends Signature<I, O, S>, Omit<Schema$.Schema.Type<typeof Stored>, 'executionMode'>, Type.KindInstance {}
-
 /**
  * Namespace for OperationDefinition helper types.
  */
@@ -142,20 +134,20 @@ export declare namespace Definition {
   /**
    * Extract the input type from an operation definition.
    */
-  export type Input<T extends Signature.Any> = T extends Variance<infer I, infer _O, infer _S> ? I : never;
+  export type Input<T extends Definition.Any> = T extends Variance<infer I, infer _O, infer _S> ? I : never;
 
   /**
    * Extract the output type from an operation definition.
    */
-  export type Output<T extends Signature.Any> = T extends Variance<infer _I, infer O, infer _S> ? O : never;
+  export type Output<T extends Definition.Any> = T extends Variance<infer _I, infer O, infer _S> ? O : never;
 
   /**
    * Extract the service identifier types from an operation's services array.
    * Returns `never` if the operation has no services declared.
    */
-  export type Services<T extends Signature.Any> = T extends Variance<infer _I, infer _O, infer S> ? S : never;
+  export type Services<T extends Definition.Any> = T extends Variance<infer _I, infer _O, infer S> ? S : never;
 
-  export type HandlerType<T extends Signature.Any> =
+  export type HandlerType<T extends Definition.Any> =
     T extends Variance<infer I, infer O, infer S> ? Handler<I, O, any, S> : never;
 }
 
@@ -165,18 +157,10 @@ export declare namespace Definition {
 export type Handler<I, O, E = Error, R = never> = (input: I) => Effect.Effect<O, E, R>;
 
 /**
- * A definition with the code that runs it, bound in this process by {@link withHandler}.
- *
- * A plain value, not an entity: code cannot be stored or replicated. It carries the definition's
- * signature, so it is invoked and put in a handler set like a definition; `definition` is the entity
- * to store, query or reference.
+ * A definition with the code that runs it, bound in this process by {@link withHandler}. It is a
+ * definition entity with the same key, version and id; the handler is never stored.
  */
-export type WithHandler<T extends Signature.Any> = Signature<
-  Definition.Input<T>,
-  Definition.Output<T>,
-  Definition.Services<T>
-> & {
-  readonly definition: Definition<Definition.Input<T>, Definition.Output<T>, Definition.Services<T>>;
+export type WithHandler<T extends Definition.Any> = T & {
   readonly handler: Definition.HandlerType<T>;
 };
 
@@ -188,7 +172,7 @@ export type LazyHandlerTypeId = typeof LazyHandlerTypeId;
  * module's default must be `WithHandler<Def>` for the same `Def` — so a definition can no longer be
  * wired to another operation's handler and fail only at dispatch.
  */
-export interface LazyHandler<Def extends Signature.Any = Signature.Any> {
+export interface LazyHandler<Def extends Definition.Any = Definition.Any> {
   readonly [LazyHandlerTypeId]: LazyHandlerTypeId;
   readonly definition: Def;
   readonly load: () => Promise<{ default: WithHandler<Def> }>;
@@ -208,9 +192,9 @@ export const isLazyHandler = (value: unknown): value is LazyHandler =>
  * ```
  */
 export const lazyHandler: {
-  <Def extends Signature<any, any>>(load: () => Promise<{ default: WithHandler<Def> }>): (op: Def) => LazyHandler<Def>;
-  <Def extends Signature<any, any>>(op: Def, load: () => Promise<{ default: WithHandler<Def> }>): LazyHandler<Def>;
-} = (<Def extends Signature<any, any>>(
+  <Def extends Definition<any, any>>(load: () => Promise<{ default: WithHandler<Def> }>): (op: Def) => LazyHandler<Def>;
+  <Def extends Definition<any, any>>(op: Def, load: () => Promise<{ default: WithHandler<Def> }>): LazyHandler<Def>;
+} = (<Def extends Definition<any, any>>(
   opOrLoad: Def | (() => Promise<{ default: WithHandler<Def> }>),
   load?: () => Promise<{ default: WithHandler<Def> }>,
 ) => {
@@ -227,14 +211,14 @@ export const lazyHandler: {
 /**
  * Checks if a value carries an operation signature: a {@link Definition} or a {@link WithHandler}.
  */
-export const isOperationDefinition = (value: unknown): value is Signature.Any => {
+export const isOperationDefinition = (value: unknown): value is Definition.Any => {
   return typeof value === 'object' && value !== null && DefinitionTypeId in value;
 };
 
 /**
  * Checks if a value is an operation with a handler.
  */
-export const isOperationWithHandler = (value: unknown): value is WithHandler<Signature.Any> => {
+export const isOperationWithHandler = (value: unknown): value is WithHandler<Definition.Any> => {
   return isOperationDefinition(value) && 'handler' in value;
 };
 
@@ -242,10 +226,13 @@ export const isOperationWithHandler = (value: unknown): value is WithHandler<Sig
  * Props for creating an Operation definition.
  * Derived from OperationDefinition with executionMode made optional (defaults to 'async').
  */
-export type Props<I, O> = Omit<Signature<I, O>, DefinitionTypeId | 'pipe' | 'executionMode' | 'types' | 'services'> & {
+export type Props<I, O> = {
+  readonly input: Schema<I>;
+  readonly output: Schema<O>;
+  readonly meta: Definition<I, O>['meta'];
   readonly executionMode?: 'sync' | 'async';
-  readonly types?: Signature<I, O>['types'];
-  readonly services?: Signature<I, O>['services'];
+  readonly types?: Definition<I, O>['types'];
+  readonly services?: Definition<I, O>['services'];
 };
 
 /**
@@ -292,14 +279,14 @@ export const make = <const P extends Types.NoExcessProperties<Props<any, any>, P
  * ```
  */
 export const withHandler: {
-  <Def extends Signature<any, any>, E = never>(
+  <Def extends Definition<any, any>, E = never>(
     handler: Handler<Definition.Input<Def>, Definition.Output<Def>, E, Definition.Services<Def> | Service>,
   ): (op: Def) => WithHandler<Def>;
-  <Def extends Signature<any, any>, E = never>(
+  <Def extends Definition<any, any>, E = never>(
     op: Def,
     handler: Handler<Definition.Input<Def>, Definition.Output<Def>, E, Definition.Services<Def> | Service>,
   ): WithHandler<Def>;
-} = <Def extends Signature<any, any>, E = never>(
+} = <Def extends Definition<any, any>, E = never>(
   opOrHandler: Def | Handler<Definition.Input<Def>, Definition.Output<Def>, E, Definition.Services<Def> | Service>,
   handler?: Handler<Definition.Input<Def>, Definition.Output<Def>, E, Definition.Services<Def> | Service>,
 ): any =>
@@ -307,61 +294,42 @@ export const withHandler: {
     ? (op: Def) => bindHandler(op, opOrHandler as Definition.HandlerType<Def>)
     : bindHandler(opOrHandler as Def, handler as Definition.HandlerType<Def>);
 
-const bindHandler = <Def extends Signature.Any>(op: Def, handler: Definition.HandlerType<Def>): WithHandler<Def> => {
-  const definition = isWithHandler(op) ? op.definition : op;
-  invariant(isDefinition(definition), 'withHandler expects an operation made with Operation.make');
-  return {
-    [DefinitionTypeId]: op[DefinitionTypeId],
-    input: op.input,
-    output: op.output,
-    meta: op.meta,
-    executionMode: op.executionMode,
-    types: op.types,
-    services: op.services,
-    pipe() {
-      // eslint-disable-next-line prefer-rest-params
-      return Pipeable.pipeArguments(this, arguments);
-    },
-    definition,
-    handler,
-  };
-};
+/** A new definition entity with the members of `op` and `handler` bound to it in this process. */
+const bindHandler = <Def extends Definition.Any>(op: Def, handler: Definition.HandlerType<Def>): WithHandler<Def> =>
+  withBoundHandler(op, rebuild(op, op.meta), handler);
 
 /**
- * The definition entity of an operation value: the value itself, or the definition a handler-bound
- * value holds. What a registry, a database or a ref takes.
+ * Attaches `handler` to `bound`, a fresh entity built from `op`. Overloaded so the result keeps the
+ * caller's `Def`: the entity is built from its members, which the checker cannot tie back to `Def`.
  */
-export const definitionOf = (op: Signature.Any): Definition.Any => {
-  if (isDefinition(op)) {
-    return op;
-  }
-  invariant(isWithHandler(op), 'Not an operation definition or a definition with a handler');
-  return op.definition;
-};
+function withBoundHandler<Def extends Definition.Any>(
+  op: Def,
+  bound: Definition.Any,
+  handler: Definition.HandlerType<Def>,
+): WithHandler<Def>;
+function withBoundHandler(_op: Definition.Any, bound: Definition.Any, handler: unknown): Definition.Any {
+  // Not enumerable, so it is not data: a handler is code and never reaches a document or the JSON form.
+  Object.defineProperty(getProxyTarget(bound), 'handler', { value: handler, enumerable: false });
+  return bound;
+}
 
 /**
  * A new definition with the same members as `op` and an id of its own, for storing in a space. A
  * declaration is shared by every space, so it is copied rather than added to one.
  */
-export const copy = (op: Signature.Any): Definition.Any => {
-  const definition = definitionOf(op);
-  return build(
+export const copy = (op: Definition.Any): Definition.Any =>
+  build(
     {
-      input: definition.input,
-      output: definition.output,
-      meta: definition.meta,
-      executionMode: definition.executionMode,
-      types: definition.types,
-      services: definition.services,
-      body: definition.body,
+      input: op.input,
+      output: op.output,
+      meta: op.meta,
+      executionMode: op.executionMode,
+      types: op.types,
+      services: op.services,
+      body: op.body,
     },
     { id: 'random' },
   );
-};
-
-/** Whether `value` is a definition with code bound to it by {@link withHandler}. */
-export const isWithHandler = (value: unknown): value is WithHandler<Signature.Any> =>
-  isOperationDefinition(value) && !isDefinition(value) && 'definition' in value && 'handler' in value;
 
 /**
  * Helper to make the handler type opaque.
@@ -391,9 +359,9 @@ export const isWithHandler = (value: unknown): value is WithHandler<Signature.An
  * );
  * ```
  */
-export const opaqueHandler = <T extends Operation.Signature.Any>(
+export const opaqueHandler = <T extends Operation.Definition.Any>(
   handler: Operation.WithHandler<T>,
-): Operation.WithHandler<Operation.Signature.Any> => handler;
+): Operation.WithHandler<Operation.Definition.Any> => handler;
 
 //
 // Durable operations.
@@ -974,7 +942,7 @@ export declare namespace ScriptDefinition {
  * since a script answers with what it printed and no dialect returns a typed value yet.
  */
 export type ScriptProps = {
-  readonly meta: Signature<any, any>['meta'];
+  readonly meta: Definition<any, any>['meta'];
   readonly source: ScriptSource;
   readonly timeout?: number;
   readonly input?: Schema$.Codec<any, any, never, never>;
@@ -1025,7 +993,7 @@ export const makeScript = <const P extends Types.NoExcessProperties<ScriptProps,
  * with a cast.
  */
 export const isScript: {
-  <I, O>(op: Signature<I, O>): op is ScriptDefinition<I, O>;
+  <I, O>(op: Definition<I, O>): op is ScriptDefinition<I, O>;
   <I, O, R, Rpcs extends Rpc.Any>(op: Durable<I, O, R, Rpcs> | ScriptDefinition<I, O>): op is ScriptDefinition<I, O>;
   (value: unknown): value is ScriptDefinition.Any;
 } = (value: unknown): value is ScriptDefinition.Any => isDefinition(value) && value.body?.kind === 'script';
@@ -1060,7 +1028,7 @@ const Stored = Schema$.Struct({
  * exactly as written. Kept beside the entity and never stored; a definition loaded from a database has
  * none and derives the same members from its data.
  */
-type Source = Pick<Signature.Any, 'input' | 'output' | 'services' | 'types' | 'meta'>;
+type Source = Pick<Definition.Any, 'input' | 'output' | 'services' | 'types' | 'meta'>;
 
 const sources = new WeakMap<object, Source>();
 
@@ -1103,7 +1071,7 @@ export const Definition: Type.Kind<Definition.Any> = Type.makeKind<Definition.An
       },
       types: { get: (definition: StoredDefinition) => sourceOf(definition)?.types ?? [] },
       meta: {
-        get: (definition: StoredDefinition): Signature.Any['meta'] => {
+        get: (definition: StoredDefinition): Definition.Any['meta'] => {
           const source = sourceOf(definition);
           if (source) {
             return source.meta;
@@ -1143,8 +1111,8 @@ export const isSerializable = (definition: Definition.Any): boolean =>
  * The definitions of `operations` that can be stored or sent, for a registry or a catalog: one whose
  * schema cannot render as JSON Schema (e.g. `space.importSpace`) is dropped rather than failing the set.
  */
-export const serializable = (operations: readonly Signature.Any[]): Definition.Any[] =>
-  operations.map(definitionOf).filter((definition) => {
+export const serializable = (operations: readonly Definition.Any[]): Definition.Any[] =>
+  operations.filter((definition) => {
     const ok = isSerializable(definition);
     if (!ok) {
       log.verbose('operation is not serializable; excluded from the registry', { key: String(definition.meta.key) });
@@ -1301,7 +1269,7 @@ const TOOL_NAME_KEY_PREFIX = 'org.dxos.operation.';
  * @example `org.dxos.operation.markdown.create` → `markdown-create`
  * @example `org.dxos.operation.assistantToolkit.addArtifact` → `assistant-toolkit-add-artifact`
  */
-export const toolName = (op: Signature.Any): string => toolNameFromKey(op.meta.key);
+export const toolName = (op: Definition.Any): string => toolNameFromKey(op.meta.key);
 
 /**
  * {@link toolName} for a raw registry key (a DXN or bare NSID), e.g. a persisted record's meta key.
@@ -1340,7 +1308,7 @@ export const tryToolNameFromKey = (key: string): string | undefined => {
  * collide. Call this wherever a complete operation set is assembled — the resolver sees keys one at a
  * time and can only catch a collision once a colliding name is actually requested.
  */
-export const findToolNameCollisions = (operations: readonly Signature.Any[]): Map<string, readonly DXN.DXN[]> => {
+export const findToolNameCollisions = (operations: readonly Definition.Any[]): Map<string, readonly DXN.DXN[]> => {
   // Keyed by key, not by occurrence: one operation bound by two skills is the same tool, not a clash.
   const byName = new Map<string, Set<DXN.DXN>>();
   for (const op of operations) {
@@ -1357,13 +1325,13 @@ export const findToolNameCollisions = (operations: readonly Signature.Any[]): Ma
 /**
  * Local invocation of an operation.
  */
-export type Invoke = <I, O, E>(op: Signature<I, O>, input: I) => Effect.Effect<O, E>;
+export type Invoke = <I, O, E>(op: Definition<I, O>, input: I) => Effect.Effect<O, E>;
 
 /**
  * Remote invocation of an operation.
  */
 export type InvokeRemote = <I, O, E>(
-  op: Signature<I, O>,
+  op: Definition<I, O>,
   input: I,
   options?: { timeout?: number },
 ) => Effect.Effect<O, E>;
@@ -1431,7 +1399,7 @@ export interface SerializedInvocation {
  * counterpart to a direct `invoke`, for describing an invocation that must cross a serialization
  * boundary (e.g. a deferred toast action). Resolve it later with `OperationHandlerSet.getHandlerByKey`.
  */
-export const prepare = <I, O>(operation: Signature<I, O>, input: I): SerializedInvocation => ({
+export const prepare = <I, O>(operation: Definition<I, O>, input: I): SerializedInvocation => ({
   operation: operation.meta.key,
   input,
 });
@@ -1480,7 +1448,7 @@ export const IdempotentAnnotation = Annotation.make({
 /**
  * Returns true when the operation is explicitly annotated as idempotent.
  */
-export const isIdempotent = (op: Signature.Any): boolean =>
+export const isIdempotent = (op: Definition.Any): boolean =>
   op.meta.annotations
     ? Option.getOrElse(Annotation.getDictionary(op.meta.annotations, IdempotentAnnotation), () => false)
     : false;
@@ -1496,29 +1464,24 @@ export const isIdempotent = (op: Signature.Any): boolean =>
  */
 export const annotate =
   <T>(annotation: Annotation.Annotation<T>, value: T) =>
-  <Def extends Signature.Any>(op: Def): Def =>
+  <Def extends Definition.Any>(op: Def): Def =>
     withAnnotation(op, annotation, value);
 
 /**
  * Returns a value of the shape it is given (a definition entity, a handler-bound value, or a plain
  * signature) with one annotation set. Overloaded so the typed signature keeps the caller's `Def`.
  */
-function withAnnotation<Def extends Signature.Any, T>(op: Def, annotation: Annotation.Annotation<T>, value: T): Def;
-function withAnnotation<T>(op: Signature.Any, annotation: Annotation.Annotation<T>, value: T): Signature.Any {
+function withAnnotation<Def extends Definition.Any, T>(op: Def, annotation: Annotation.Annotation<T>, value: T): Def;
+function withAnnotation<T>(op: Definition.Any, annotation: Annotation.Annotation<T>, value: T): Definition.Any {
   const annotations = { ...(op.meta.annotations ?? {}) };
   Annotation.setDictionary(annotations, annotation, value);
   const meta = { ...op.meta, annotations };
-  if (isWithHandler(op)) {
-    return bindHandler(rebuild(op.definition, meta), op.handler);
-  }
-  if (isDefinition(op)) {
-    return rebuild(op, meta);
-  }
-  return { ...op, meta };
+  const annotated = rebuild(op, meta);
+  return isOperationWithHandler(op) ? withBoundHandler(op, annotated, op.handler) : annotated;
 }
 
 /** A new definition entity with the same members as `definition` and new metadata. */
-const rebuild = (definition: Definition.Any, meta: Signature.Any['meta']): Definition.Any =>
+const rebuild = (definition: Definition.Any, meta: Definition.Any['meta']): Definition.Any =>
   build(
     {
       input: definition.input,
@@ -1563,7 +1526,7 @@ export type Mutation = Schema$.Schema.Type<typeof MutationAnnotation.schema>;
 export const mutation = (value: Mutation) => annotate(MutationAnnotation, value);
 
 /** The operation's mutation class, or undefined when unclassified. */
-export const getMutation = (op: Signature.Any): Mutation | undefined =>
+export const getMutation = (op: Definition.Any): Mutation | undefined =>
   op.meta.annotations
     ? Option.getOrUndefined(Annotation.getDictionary(op.meta.annotations, MutationAnnotation))
     : undefined;
@@ -1578,7 +1541,7 @@ export const visible = annotate(VisibleAnnotation, true);
  * Returns true when an operation is annotated as visible on user-facing surfaces (trigger/automation
  * pickers, manual invocation).
  */
-export const isVisible = (op: Signature.Any): boolean =>
+export const isVisible = (op: Definition.Any): boolean =>
   op.meta.annotations
     ? Option.getOrElse(Annotation.getDictionary(op.meta.annotations, VisibleAnnotation), () => false)
     : false;
@@ -1606,7 +1569,7 @@ export const RequiresAnnotation = Annotation.make({
  *
  * @experimental
  */
-export const getRequirements = (op: Signature.Any): readonly Requirement.Requirement[] =>
+export const getRequirements = (op: Definition.Any): readonly Requirement.Requirement[] =>
   op.meta.annotations
     ? Option.getOrElse(
         Annotation.getDictionary(op.meta.annotations, RequiresAnnotation),
@@ -1640,7 +1603,7 @@ export const ConsentPreviewAnnotation = Annotation.make({
  * @experimental
  */
 export const getConsentPreview = (
-  op: Signature.Any,
+  op: Definition.Any,
   input: unknown,
 ): { readonly label: string; readonly text: string } | undefined => {
   const preview = op.meta.annotations
@@ -1666,7 +1629,7 @@ export const HiddenInCodeModeAnnotation = Annotation.make({
 export const hiddenInCodeMode = annotate(HiddenInCodeModeAnnotation, true);
 
 /** Whether the operation carries {@link HiddenInCodeModeAnnotation}. */
-export const isHiddenInCodeMode = (op: Signature.Any): boolean =>
+export const isHiddenInCodeMode = (op: Definition.Any): boolean =>
   op.meta.annotations !== undefined &&
   Option.isSome(Annotation.getDictionary(op.meta.annotations, HiddenInCodeModeAnnotation));
 
@@ -1680,7 +1643,7 @@ export interface OperationService {
    * Returns an Effect that resolves to the operation output.
    */
   invoke: <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ) => Effect.Effect<O, NoHandlerError>;
 
@@ -1690,7 +1653,7 @@ export interface OperationService {
    * Returns an Effect that completes immediately after scheduling.
    */
   schedule: <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ) => Effect.Effect<void>;
 
@@ -1699,7 +1662,7 @@ export interface OperationService {
    * Useful for async contexts where Effect is not available.
    */
   invokePromise: <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ) => Promise<{ data?: O; error?: Error }>;
 }
@@ -1736,7 +1699,7 @@ export class Service extends Context.Service<Service, OperationService>()('@dxos
  * ```
  */
 export const invoke = <I, O>(
-  op: Operation.Signature<I, O>,
+  op: Operation.Definition<I, O>,
   ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
 ): Effect.Effect<O, NoHandlerError, Service> =>
   Effect.flatMap(Service, (ops) => ops.invoke(op, ...(args as [I, InvokeOptions?]))).pipe(
@@ -1754,7 +1717,7 @@ export const invoke = <I, O>(
  * ```
  */
 export const schedule = <I, O>(
-  op: Operation.Signature<I, O>,
+  op: Operation.Definition<I, O>,
   ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
 ): Effect.Effect<void, never, Service> =>
   Effect.flatMap(Service, (ops) => ops.schedule(op, ...(args as [I, InvokeOptions?]))).pipe(
@@ -1778,11 +1741,11 @@ export const withInvocationOptions = (options: InvokeOptions): Layer.Layer<Servi
     Effect.gen(function* () {
       const service = yield* Service;
       return Service.of({
-        invoke: ((op: Operation.Signature.Any, input: any, invocationOptions: InvokeOptions) =>
+        invoke: ((op: Operation.Definition.Any, input: any, invocationOptions: InvokeOptions) =>
           service.invoke(op, input, { ...options, ...invocationOptions })) as any,
-        invokePromise: ((op: Operation.Signature.Any, input: any, invocationOptions: InvokeOptions) =>
+        invokePromise: ((op: Operation.Definition.Any, input: any, invocationOptions: InvokeOptions) =>
           service.invokePromise(op, input, { ...options, ...invocationOptions })) as any,
-        schedule: ((op: Operation.Signature.Any, input: any, invocationOptions: InvokeOptions) =>
+        schedule: ((op: Operation.Definition.Any, input: any, invocationOptions: InvokeOptions) =>
           service.schedule(op, input, { ...options, ...invocationOptions })) as any,
       });
     }),

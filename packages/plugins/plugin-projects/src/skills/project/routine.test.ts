@@ -118,7 +118,7 @@ const seed = () =>
     );
 
     const { db } = yield* Database.Service;
-    const record = Operation.definitionOf(AgentOperation.RunInstructions);
+    const record = AgentOperation.RunInstructions;
     db.registry.add([record]);
 
     const trigger = yield* Database.add(

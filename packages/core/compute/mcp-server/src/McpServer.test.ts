@@ -1099,7 +1099,7 @@ const stubInvoker = (output: unknown = { id: 'T-1' }) => {
   const invocations: StubInvocation[] = [];
   const service: Operation.OperationService = {
     invoke: <I, O>(
-      op: Operation.Signature<I, O>,
+      op: Operation.Definition<I, O>,
       ...args: void extends I
         ? [input?: I, options?: Operation.InvokeOptions]
         : [input: I, options?: Operation.InvokeOptions]

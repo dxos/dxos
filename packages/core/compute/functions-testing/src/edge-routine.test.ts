@@ -76,7 +76,7 @@ describe('Edge instructions', { tags: ['functions-e2e'] }, () => {
         skills: [Ref.make(databaseSkill)],
       }),
     );
-    const fn = Operation.definitionOf(AgentOperation.RunInstructions);
+    const fn = AgentOperation.RunInstructions;
     dbg(Entity.toJSON(fn));
 
     const trigger = space.db.add(

@@ -153,7 +153,7 @@ export const generator = () => ({
             Trigger.make({
               enabled: true,
               spec: Trigger.specTimer('* * * * *'), // Every minute.
-              runnable: Ref.make(Operation.definitionOf(GoogleOperation.GoogleMailSync)),
+              runnable: Ref.make(GoogleOperation.GoogleMailSync),
               input: {
                 connection: Ref.make(connection),
               },
@@ -179,7 +179,7 @@ export const generator = () => ({
             Trigger.make({
               enabled: true,
               spec: Trigger.specSubscription(organizationsQuery),
-              runnable: Ref.make(Operation.definitionOf(AgentOperation.RunInstructions)),
+              runnable: Ref.make(AgentOperation.RunInstructions),
               input: {
                 instructions: Ref.make(researchPrompt),
                 input: '{{event.subject}}',

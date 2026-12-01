@@ -842,7 +842,7 @@ const scriptOperationService = (operations: readonly SandboxOperation[]): Operat
       definition === undefined ? [] : [[viewInternal.nsid(String(definition.meta.key)), invoke] as const],
     ),
   );
-  const run = (op: Operation.Signature.Any, input: unknown): Effect.Effect<unknown> => {
+  const run = (op: Operation.Definition.Any, input: unknown): Effect.Effect<unknown> => {
     const key = viewInternal.nsid(String(op.meta.key));
     const invoke = byKey.get(key);
     return invoke === undefined
@@ -854,7 +854,7 @@ const scriptOperationService = (operations: readonly SandboxOperation[]): Operat
         )
       : invoke(input);
   };
-  const call = <O>(op: Operation.Signature<any, O, any>, input: unknown) =>
+  const call = <O>(op: Operation.Definition<any, O, any>, input: unknown) =>
     run(op, input).pipe(Effect.flatMap(Schema.decodeUnknownEffect(op.output)), Effect.orDie);
   return {
     invoke: (op, ...[input]) => call(op, input),

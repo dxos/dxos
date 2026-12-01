@@ -102,9 +102,9 @@ const recordingRemoteManager = () => {
 /**
  * Store an operation definition in the in-process registry so a trigger's runnable ref resolves.
  */
-const registerOperation = (operation: Operation.Signature.Any) =>
+const registerOperation = (operation: Operation.Definition.Any) =>
   Effect.gen(function* () {
-    const definition = Operation.definitionOf(operation);
+    const definition = operation;
     const { db } = yield* Database.Service;
     db.registry.add([definition]);
     return definition;

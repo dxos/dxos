@@ -30,7 +30,7 @@ import * as RequestContext from './RequestContext.ts';
 // and other plugins' operations.
 //
 
-type Handler = Operation.WithHandler<Operation.Signature.Any>;
+type Handler = Operation.WithHandler<Operation.Definition.Any>;
 
 /** A call to a service EDGE serves failed; `context` names the service, the method and the error EDGE reported. */
 export class HostServiceError extends BaseError.extend('HostServiceError', 'The EDGE service call failed.') {}
@@ -186,12 +186,12 @@ export const makeOperations = ({
   idSeed,
   refreshWorkingSet,
 }: OperationsOptions): Operation.OperationService => {
-  const local = (op: Operation.Signature.Any): Handler | undefined => {
+  const local = (op: Operation.Definition.Any): Handler | undefined => {
     const key = bareKey(String(op.meta.key));
     return handlers.find((entry) => bareKey(String(entry.meta.key)) === key);
   };
 
-  const remote = (op: Operation.Signature.Any, input: unknown, options: Operation.InvokeOptions | undefined) => {
+  const remote = (op: Operation.Definition.Any, input: unknown, options: Operation.InvokeOptions | undefined) => {
     if (host === undefined) {
       return Effect.die(
         new Error(`${String(op.meta.key)} is not an operation of this plugin, and EDGE serves no others.`),
@@ -285,7 +285,7 @@ export const makeOperations = ({
 
   /** The output of a local run is the handler's value; of a remote one its encoded form, decoded here. */
   const run = <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     input: unknown,
     options: Operation.InvokeOptions | undefined,
   ): Effect.Effect<O> => {
@@ -344,7 +344,7 @@ export const withOperations = (handler: Handler, options: Omit<OperationsOptions
  * The output checked against the operation's type side and returned as it is: decoding would rebuild a struct around
  * every field, so a live object would come back as a plain copy that `Obj.instanceOf` rejects.
  */
-const checkOutput = <I, O>(op: Operation.Signature<I, O>, output: unknown) => {
+const checkOutput = <I, O>(op: Operation.Definition<I, O>, output: unknown) => {
   const type = Schema.toType(op.output);
   return Schema.is(type)(output) ? Effect.succeed(output) : Schema.decodeUnknownEffect(type)(output);
 };

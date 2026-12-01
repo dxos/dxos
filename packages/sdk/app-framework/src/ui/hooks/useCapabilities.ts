@@ -148,12 +148,12 @@ export const useOperationInvoker = (): Capabilities.OperationInvoker => useCapab
  * @example const move = useOperationHandler(TaskOperation.MoveTask, (task: Task) => ({ task: Ref.make(task) }));
  */
 export const useOperationHandler: {
-  <const Def extends Operation.Signature.Any>(operation: Def): Operation.Definition.HandlerType<Def>;
-  <const Def extends Operation.Signature.Any, TArgs extends readonly unknown[]>(
+  <const Def extends Operation.Definition.Any>(operation: Def): Operation.Definition.HandlerType<Def>;
+  <const Def extends Operation.Definition.Any, TArgs extends readonly unknown[]>(
     operation: Def,
     map: (...args: TArgs) => Operation.Definition.Input<Def>,
   ): (...args: TArgs) => Effect.Effect<Operation.Definition.Output<Def>, any, Operation.Definition.Services<Def>>;
-} = <const Def extends Operation.Signature.Any, TArgs extends readonly unknown[]>(
+} = <const Def extends Operation.Definition.Any, TArgs extends readonly unknown[]>(
   operation: Def,
   map?: (...args: TArgs) => Operation.Definition.Input<Def>,
 ): any => {
@@ -179,7 +179,7 @@ export const useOperationHandler: {
  * mapper and options read through refs), so it replaces per-handler `useCallback` boilerplate.
  */
 export const useOperation = <TArgs extends readonly unknown[], TInput>(
-  operation: Operation.Signature<TInput, unknown>,
+  operation: Operation.Definition<TInput, unknown>,
   map: (...args: TArgs) => TInput,
   options?: Operation.InvokeOptions,
 ): ((...args: TArgs) => void) => {

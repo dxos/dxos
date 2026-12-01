@@ -96,7 +96,7 @@ describe('storyboard operations', () => {
   const operationService = (): Operation.OperationService => ({
     // The service's `invoke` is generic over the definition; this stub serves one known operation, so
     // the concrete effect is widened to the generic signature (test-only stub, as in other handler tests).
-    invoke: <I, O>(op: Operation.Signature<I, O>, ...args: unknown[]): Effect.Effect<O, Operation.NoHandlerError> =>
+    invoke: <I, O>(op: Operation.Definition<I, O>, ...args: unknown[]): Effect.Effect<O, Operation.NoHandlerError> =>
       (op.meta.key === StudioOperation.Generate.meta.key
         ? generateHandler
             .handler(args[0] as Parameters<typeof generateHandler.handler>[0])

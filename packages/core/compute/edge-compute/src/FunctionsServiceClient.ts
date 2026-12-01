@@ -150,7 +150,7 @@ export class FunctionsServiceClient {
     }
   }
 
-  async invoke(ctx: Context, func: Operation.Signature.Any, input: unknown, options?: FunctionInvokeOptions) {
+  async invoke(ctx: Context, func: Operation.Definition.Any, input: unknown, options?: FunctionInvokeOptions) {
     const functionId = func.meta.deployedId;
     if (!functionId) {
       throw new FunctionServiceError({ message: 'No identifier for the function at the EDGE service' });

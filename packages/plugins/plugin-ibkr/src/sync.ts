@@ -34,6 +34,6 @@ export const createDailySyncTrigger = (db: Database.Database, portfolio: Ibkr.Po
       [Obj.Parent]: portfolio,
       enabled: true,
       spec: Trigger.specTimer(IBKR_SYNC_CRON),
-      runnable: Ref.make(Operation.definitionOf(IbkrOperation.SyncPortfolioReport)),
+      runnable: Ref.make(IbkrOperation.SyncPortfolioReport),
     }),
   );

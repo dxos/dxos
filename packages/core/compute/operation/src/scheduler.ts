@@ -14,7 +14,7 @@ import { log } from '@dxos/log';
  * @internal
  */
 export type InvokeFn = <I, O>(
-  op: Operation.Signature<I, O>,
+  op: Operation.Definition<I, O>,
   input: I,
   options?: Operation.InvokeOptions,
 ) => Effect.Effect<O, Error>;
@@ -34,7 +34,7 @@ export interface FollowupScheduler {
    * The followup is tracked and won't be cancelled when the parent completes.
    */
   schedule: <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     ...args: void extends I
       ? [input?: I, options?: Operation.InvokeOptions]
       : [input: I, options?: Operation.InvokeOptions]
@@ -94,7 +94,7 @@ class FollowupSchedulerImpl implements FollowupScheduler {
 
   // Arrow function to preserve `this` context when destructured.
   schedule = <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     ...args: void extends I
       ? [input?: I, options?: Operation.InvokeOptions]
       : [input: I, options?: Operation.InvokeOptions]

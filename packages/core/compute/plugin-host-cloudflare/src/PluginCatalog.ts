@@ -56,10 +56,10 @@ const toPluginRecord = (plugin: Plugin.Plugin): PluginProtocol.PluginRecord => (
  * otherwise take every other operation of the release out of the catalog.
  */
 const serializeOperations = (
-  handlers: readonly Operation.WithHandler<Operation.Signature.Any>[],
+  handlers: readonly Operation.WithHandler<Operation.Definition.Any>[],
 ): Operation.Definition.Any[] =>
   handlers.flatMap((handler) => {
-    const definition = Operation.definitionOf(handler);
+    const definition = handler;
     if (!Operation.isSerializable(definition)) {
       log.warn('operation is not serializable; excluded from the catalog', { key: String(handler.meta.key) });
       return [];

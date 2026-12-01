@@ -123,7 +123,7 @@ export const getDeployedFunctions = async (
 export const invokeFunction = async (
   ctx: Context,
   edgeClient: EdgeHttpClient,
-  fn: Operation.Signature.Any,
+  fn: Operation.Definition.Any,
   input: unknown,
   {
     spaceId,

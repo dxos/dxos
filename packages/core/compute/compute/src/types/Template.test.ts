@@ -103,7 +103,7 @@ describe('Template', () => {
     };
 
     const stubInvoker = Effect.provideService(Operation.Service, {
-      invoke<I, O>(op: Operation.Signature<I, O>, ...args: [input?: I, options?: Operation.InvokeOptions]) {
+      invoke<I, O>(op: Operation.Definition<I, O>, ...args: [input?: I, options?: Operation.InvokeOptions]) {
         const key = String(op.meta.key);
         const handler = handlersByKey[key];
         // The map is keyed by string, so the per-operation O is recovered here via the call's own
@@ -135,7 +135,7 @@ describe('Template', () => {
       });
 
       const result = await Template.processTemplate(template).pipe(
-        Effect.provide(registryLayer({ initial: [greet.definition] })),
+        Effect.provide(registryLayer({ initial: [greet] })),
         stubInvoker,
         Effect.runPromise,
       );

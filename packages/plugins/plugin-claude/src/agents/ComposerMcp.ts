@@ -32,7 +32,7 @@ export type HostOptions = {
   /** Every operation the app can run, by the handler that runs it. */
   handlers: Effect.Effect<readonly Operation.WithHandler<Operation.Definition.Any>[]>;
   /** Runs an operation the way the app does, against `spaceId`. */
-  invoke: (operation: Operation.Signature.Any, input: unknown, spaceId: SpaceId | undefined) => Effect.Effect<unknown>;
+  invoke: (operation: Operation.Definition.Any, input: unknown, spaceId: SpaceId | undefined) => Effect.Effect<unknown>;
   /** The only spaces the agent may address: the chat's. */
   spaceIds: readonly SpaceId[];
   /** The database of a space, which references in an operation's input resolve against. */

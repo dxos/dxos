@@ -607,7 +607,7 @@ export class Impl implements Manager {
    * permissions are added to the refusing authority's owner, so they hold for later calls too.
    */
   #admission(pid: Process.ID, scope: Scope.Scope, context: ServiceResolver.ResolutionContext): Verifier.AdmissionApi {
-    const deny = (op: Operation.Signature.Any, message: string, details: Record<string, unknown> = {}) =>
+    const deny = (op: Operation.Definition.Any, message: string, details: Record<string, unknown> = {}) =>
       Effect.die(new Operation.OperationDeniedError({ message, context: { key: op.meta.key, ...details } }));
     return {
       admit: (op, input) =>

@@ -150,7 +150,7 @@ export const setup = (manager: PluginManager.PluginManager): void => {
     }
   };
 
-  const findDefinition = (key: string): Operation.Signature.Any | undefined => {
+  const findDefinition = (key: string): Operation.Definition.Any | undefined => {
     const wanted = normalizeKey(key);
     for (const set of manager.capabilities.getAll(Capabilities.OperationHandler)) {
       const definition = set.definitions().find((candidate) => normalizeKey(candidate.meta.key) === wanted);

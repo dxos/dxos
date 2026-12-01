@@ -85,17 +85,18 @@ describe('Operation.Definition is an ECHO entity', () => {
     }
   });
 
-  test('a definition with a handler is a plain value around the entity', ({ expect }) => {
-    expect(Entity.isEntity(DoubleHandler)).toBe(false);
-    expect(Operation.isDefinition(DoubleHandler)).toBe(false);
-    expect(Operation.isWithHandler(DoubleHandler)).toBe(true);
-    expect(DoubleHandler.definition).toBe(Double);
-    // It still reads as a definition, so a handler set and `invoke` take it as they do today.
-    expect(Operation.isOperationDefinition(DoubleHandler)).toBe(true);
+  test('binding a handler makes a definition with the same identity and leaves the declaration as it was', ({
+    expect,
+  }) => {
+    expect(Operation.isDefinition(DoubleHandler)).toBe(true);
     expect(Operation.isOperationWithHandler(DoubleHandler)).toBe(true);
-    expect(DoubleHandler.meta.key).toEqual(Double.meta.key);
-    // The definition carries no code, so the existing guard tells the two apart.
     expect(Operation.isOperationWithHandler(Double)).toBe(false);
+    expect(DoubleHandler).not.toBe(Double);
+    expect(DoubleHandler.id).toBe(Double.id);
+    expect(DoubleHandler.meta.key).toEqual(Double.meta.key);
+    // The handler is code, so it is neither data nor part of the JSON form.
+    expect(Object.keys(DoubleHandler)).not.toContain('handler');
+    expect(Entity.toJSON(DoubleHandler)).not.toHaveProperty('handler');
   });
 
   test('the registry holds the definition itself, and its code is found by key', async ({ expect }) => {

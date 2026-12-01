@@ -41,7 +41,7 @@ const handler: Operation.WithHandler<typeof DiscordOperation.ConfigureBackIndex>
           existing ??
           (yield* Database.add(
             Trigger.make({
-              runnable: Ref.make(Operation.definitionOf(DiscordOperation.CrawlDiscordChannels)),
+              runnable: Ref.make(DiscordOperation.CrawlDiscordChannels),
               remote: true,
               enabled: enabled ?? true,
               spec,

@@ -7,12 +7,12 @@ import * as Operation from '@dxos/compute/Operation';
 /**
  * Extract the input type from an OperationDefinition.
  */
-export type InputOf<T> = T extends Operation.Signature<infer I, any> ? I : never;
+export type InputOf<T> = T extends Operation.Definition<infer I, any> ? I : never;
 
 /**
  * Extract the output type from an OperationDefinition.
  */
-export type OutputOf<T> = T extends Operation.Signature<any, infer O> ? O : never;
+export type OutputOf<T> = T extends Operation.Definition<any, infer O> ? O : never;
 
 /**
  * Registers the observability event a successful invocation of an operation stands for.
@@ -22,7 +22,7 @@ export type OutputOf<T> = T extends Operation.Signature<any, infer O> ? O : neve
  *
  * @template Op - The operation whose invocation the event stands for.
  */
-export interface ObservabilityMapping<Op extends Operation.Signature<any, any> = Operation.Signature<any, any>> {
+export interface ObservabilityMapping<Op extends Operation.Definition<any, any> = Operation.Definition<any, any>> {
   /** The operation whose successful invocation emits the event. */
   readonly operation: Op;
 
@@ -39,7 +39,7 @@ export interface ObservabilityMapping<Op extends Operation.Signature<any, any> =
 /**
  * Props for creating an ObservabilityMapping.
  */
-export interface ObservabilityMappingProps<Op extends Operation.Signature<any, any>> {
+export interface ObservabilityMappingProps<Op extends Operation.Definition<any, any>> {
   /** The operation whose successful invocation emits the event. */
   operation: Op;
 
@@ -62,12 +62,12 @@ export interface ObservabilityMappingProps<Op extends Operation.Signature<any, a
  * });
  * ```
  */
-export const make = <Op extends Operation.Signature<any, any>>(
+export const make = <Op extends Operation.Definition<any, any>>(
   props: ObservabilityMappingProps<Op>,
 ): ObservabilityMapping<Op> => props;
 
 /** The mapping registered for an operation, or undefined when the operation emits no event. */
 export const find = (
   mappings: readonly ObservabilityMapping[],
-  operation: Operation.Signature<any, any>,
+  operation: Operation.Definition<any, any>,
 ): ObservabilityMapping | undefined => mappings.find(({ operation: op }) => op.meta.key === operation.meta.key);

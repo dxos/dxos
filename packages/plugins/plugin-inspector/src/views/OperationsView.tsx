@@ -40,7 +40,7 @@ const describe = (description: unknown): string | undefined =>
   typeof description === 'string' ? description : undefined;
 
 /** One form field per top-level input property; anything not a scalar takes the selected object, or a ref to it. */
-const fieldsOf = (definition: Operation.Signature.Any): Field[] => {
+const fieldsOf = (definition: Operation.Definition.Any): Field[] => {
   const ast = SchemaAST.toType(definition.input.ast);
   if (!SchemaAST.isObjects(ast)) {
     return [];
@@ -77,7 +77,7 @@ const fieldsOfObject = (object: Obj.Unknown): Record<string, unknown> =>
   Object.fromEntries(Object.entries(Obj.toJSON(object)).filter(([key]) => !key.startsWith('@') && key !== 'id'));
 
 type OperationFormProps = Pick<ViewProps, 'space' | 'sample'> & {
-  definition: Operation.Signature.Any;
+  definition: Operation.Definition.Any;
 };
 
 const OperationForm = ({ definition, space, sample }: OperationFormProps) => {

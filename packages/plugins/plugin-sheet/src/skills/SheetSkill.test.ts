@@ -21,9 +21,7 @@ describe('Sheet skill', () => {
   test('every tool resolves against the operation records of the headless entry', async ({ expect }) => {
     const handlers = await SheetOperationHandlerSet.getHandlers();
     const registry = makeRegistry({
-      initial: handlers
-        .filter((handler) => !handler.meta.skipRegistry)
-        .map((handler) => Operation.definitionOf(handler)),
+      initial: handlers.filter((handler) => !handler.meta.skipRegistry).map((handler) => handler),
     });
     const tools = SheetSkill.make().tools;
 

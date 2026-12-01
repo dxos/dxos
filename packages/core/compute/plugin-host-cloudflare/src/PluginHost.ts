@@ -333,11 +333,11 @@ const keyOf = (key: string | undefined): string[] => (key === undefined ? [] : [
  * An operation's registry record, as `registry-sync` publishes it: none for a `skipRegistry` operation, which is hidden
  * from agents, or for one whose schema cannot be serialized, which would otherwise fail every invocation.
  */
-const operationRecord = (handler: Operation.WithHandler<Operation.Signature.Any>): Operation.Definition.Any[] => {
+const operationRecord = (handler: Operation.WithHandler<Operation.Definition.Any>): Operation.Definition.Any[] => {
   if (handler.meta.skipRegistry) {
     return [];
   }
-  const definition = Operation.definitionOf(handler);
+  const definition = handler;
   if (!Operation.isSerializable(definition)) {
     log.warn('operation not registered: its schema cannot be serialized', { key: handler.meta.key });
     return [];

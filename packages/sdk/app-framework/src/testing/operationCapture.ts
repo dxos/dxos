@@ -28,7 +28,7 @@ export type OperationCapture = {
    */
   wrap(manager: CapabilityManagerLike): Capability.AnyContribution[];
   /** Returns all recorded calls (mocked or real) for the given operation. */
-  getCalls<I, O>(op: Operation.Signature<I, O>): CapturedCall<I>[];
+  getCalls<I, O>(op: Operation.Definition<I, O>): CapturedCall<I>[];
   /** Clears all recorded calls (useful between play function steps). */
   reset(): void;
 };
@@ -71,14 +71,14 @@ export type OperationCapture = {
  *   uses: {@link makeOperationCapture}, {@link withPluginManager}
  */
 export const makeOperationCapture = (
-  mockedOperations: readonly Operation.Signature.Any[],
+  mockedOperations: readonly Operation.Definition.Any[],
   spyFn?: (impl: (...args: any[]) => any) => any,
 ): OperationCapture => {
   const calls: CapturedCall[] = [];
 
   const mockedKeys = new Set(mockedOperations.map((op) => String(op.meta.key)));
 
-  const record = (op: Operation.Signature<any, any>, input?: unknown) => {
+  const record = (op: Operation.Definition<any, any>, input?: unknown) => {
     calls.push({ operationKey: String(op.meta.key), input: input ?? {} });
   };
 
@@ -108,21 +108,21 @@ export const makeOperationCapture = (
         get awaitFollowups() {
           return delegate()!.awaitFollowups;
         },
-        invoke: (op: Operation.Signature<any, any>, input?: unknown, ...rest: any[]) => {
+        invoke: (op: Operation.Definition<any, any>, input?: unknown, ...rest: any[]) => {
           recordFn(op, input);
           if (mockedKeys.has(String(op.meta.key))) {
             return Effect.succeed(undefined as any);
           }
           return (delegate()!.invoke as any)(op, input, ...rest);
         },
-        invokePromise: async (op: Operation.Signature<any, any>, input?: unknown, ...rest: any[]) => {
+        invokePromise: async (op: Operation.Definition<any, any>, input?: unknown, ...rest: any[]) => {
           recordFn(op, input);
           if (mockedKeys.has(String(op.meta.key))) {
             return { data: undefined };
           }
           return (delegate()!.invokePromise as any)(op, input, ...rest);
         },
-        schedule: (op: Operation.Signature<any, any>, input?: unknown, ...rest: any[]) => {
+        schedule: (op: Operation.Definition<any, any>, input?: unknown, ...rest: any[]) => {
           recordFn(op, input);
           if (mockedKeys.has(String(op.meta.key))) {
             return Effect.succeed(undefined);
@@ -133,7 +133,7 @@ export const makeOperationCapture = (
 
       return [Capability.contribute(Capabilities.OperationInvoker, wrapped)];
     },
-    getCalls<I, O>(op: Operation.Signature<I, O>): CapturedCall<I>[] {
+    getCalls<I, O>(op: Operation.Definition<I, O>): CapturedCall<I>[] {
       const key = String(op.meta.key);
       return calls.filter((c) => c.operationKey === key) as CapturedCall<I>[];
     },

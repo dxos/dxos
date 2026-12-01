@@ -38,7 +38,7 @@ describe('operation serialization', () => {
         failures.push(`${key}: not registered`);
         continue;
       }
-      if (!Operation.isSerializable(Operation.definitionOf(handler))) {
+      if (!Operation.isSerializable(handler)) {
         failures.push(`${key}: schema does not render as JSON Schema`);
       }
     }
@@ -55,7 +55,7 @@ describe('operation serialization', () => {
       (handler) => DXN.getName(handler.meta.key) === 'org.dxos.operation.space.addObject',
     );
     invariant(addObject);
-    const definition = Operation.definitionOf(addObject);
+    const definition = addObject;
     const branches = definition.inputSchema?.properties?.object?.anyOf ?? [];
     const draft = branches.find((branch) => branch.properties?.['@type'] != null);
     expect(draft?.additionalProperties).toBe(true);

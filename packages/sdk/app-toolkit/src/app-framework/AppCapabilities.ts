@@ -485,7 +485,7 @@ export type RevealInput = {
 export type Locator = Readonly<{
   id: string;
   /** Answers whether it revealed the anchor: false while the view has not mounted or cannot resolve it yet. */
-  reveal: Operation.Signature<RevealInput, boolean>;
+  reveal: Operation.Definition<RevealInput, boolean>;
 }>;
 
 /**

@@ -102,7 +102,7 @@ export const syncAgentAutomation = (
           { source: AGENT_TRIGGER_TARGET_EXTENSION_KEY, id: options.targetKey },
         ];
         // Referenced by key and resolved through the registry, so the space holds no copy of it.
-        const runnable = Operation.definitionOf(Relay);
+        const runnable = Relay;
         const trigger = yield* Database.add(
           Trigger.make({
             [Obj.Parent]: agent,

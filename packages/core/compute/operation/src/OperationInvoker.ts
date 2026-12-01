@@ -26,7 +26,7 @@ import * as Scheduler from './scheduler.ts';
  * the undo history tracker, which derives undoability from the operation/input/output.)
  */
 export type InvocationEvent<I = any, O = any> = {
-  operation: Operation.Signature<I, O>;
+  operation: Operation.Definition<I, O>;
   input: I;
   output: O;
   timestamp: number;
@@ -47,13 +47,13 @@ export type DatabaseResolver = (spaceId: SpaceId) => Effect.Effect<Context.Conte
  */
 export interface OperationInvoker {
   invoke: <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     ...args: void extends I
       ? [input?: I, options?: Operation.InvokeOptions]
       : [input: I, options?: Operation.InvokeOptions]
   ) => Effect.Effect<O, Operation.NoHandlerError>;
   invokePromise: <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     ...args: void extends I
       ? [input?: I, options?: Operation.InvokeOptions]
       : [input: I, options?: Operation.InvokeOptions]
@@ -64,7 +64,7 @@ export interface OperationInvoker {
    * Returns an Effect that completes immediately after scheduling.
    */
   schedule: <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     ...args: void extends I
       ? [input?: I, options?: Operation.InvokeOptions]
       : [input: I, options?: Operation.InvokeOptions]
@@ -87,7 +87,7 @@ export interface OperationInvokerInternal extends OperationInvoker {
    * Used by history tracker to avoid undo-of-undo loops.
    */
   _invokeCore: <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     input: I,
     options?: Operation.InvokeOptions,
   ) => Effect.Effect<O, Operation.NoHandlerError>;
@@ -101,7 +101,7 @@ type AnyManagedRuntime = ManagedRuntime.ManagedRuntime<any, any>;
 
 class OperationInvokerImpl implements OperationInvokerInternal {
   private readonly _pubsub: PubSub.PubSub<InvocationEvent>;
-  private readonly _getHandlers: () => Effect.Effect<Operation.WithHandler<Operation.Signature.Any>[]>;
+  private readonly _getHandlers: () => Effect.Effect<Operation.WithHandler<Operation.Definition.Any>[]>;
   private readonly _followupScheduler: Scheduler.FollowupScheduler;
   private readonly _managedRuntime: AnyManagedRuntime;
   private readonly _databaseResolver?: DatabaseResolver;
@@ -109,7 +109,7 @@ class OperationInvokerImpl implements OperationInvokerInternal {
   private readonly _dynamicRuntimeCache = new Map<string, DynamicRuntime.DynamicRuntime<any>>();
 
   constructor(
-    getHandlers: () => Effect.Effect<Operation.WithHandler<Operation.Signature.Any>[]>,
+    getHandlers: () => Effect.Effect<Operation.WithHandler<Operation.Definition.Any>[]>,
     followupScheduler: Scheduler.FollowupScheduler,
     managedRuntime: AnyManagedRuntime,
     databaseResolver?: DatabaseResolver,
@@ -152,7 +152,7 @@ class OperationInvokerImpl implements OperationInvokerInternal {
 
   // Arrow function to preserve `this` context when destructured.
   schedule = <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     ...args: void extends I
       ? [input?: I, options?: Operation.InvokeOptions]
       : [input: I, options?: Operation.InvokeOptions]
@@ -160,7 +160,7 @@ class OperationInvokerImpl implements OperationInvokerInternal {
 
   // Arrow function to preserve `this` context when destructured.
   invoke = <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     ...args: void extends I
       ? [input?: I, options?: Operation.InvokeOptions]
       : [input: I, options?: Operation.InvokeOptions]
@@ -180,7 +180,7 @@ class OperationInvokerImpl implements OperationInvokerInternal {
 
   // Arrow function to preserve `this` context when destructured.
   invokePromise = async <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     ...args: void extends I
       ? [input?: I, options?: Operation.InvokeOptions]
       : [input: I, options?: Operation.InvokeOptions]
@@ -197,7 +197,7 @@ class OperationInvokerImpl implements OperationInvokerInternal {
   };
 
   private _resolveHandler(
-    operation: Operation.Signature<any, any>,
+    operation: Operation.Definition<any, any>,
   ): Effect.Effect<Operation.Handler<any, any, Operation.NoHandlerError, Operation.Service> | undefined> {
     return Effect.gen({ self: this }, function* () {
       const match = yield* this._getHandlers().pipe(
@@ -214,7 +214,7 @@ class OperationInvokerImpl implements OperationInvokerInternal {
    * NOTE: Arrow function to preserve `this` context when destructured.
    */
   _invokeCore = <I, O>(
-    op: Operation.Signature<I, O>,
+    op: Operation.Definition<I, O>,
     input: I,
     options?: Operation.InvokeOptions,
   ): Effect.Effect<O, Operation.NoHandlerError> => {
@@ -301,7 +301,7 @@ class OperationInvokerImpl implements OperationInvokerInternal {
  * ```
  */
 export const make = (
-  getHandlers: () => Effect.Effect<Operation.WithHandler<Operation.Signature.Any>[]>,
+  getHandlers: () => Effect.Effect<Operation.WithHandler<Operation.Definition.Any>[]>,
   managedRuntime: AnyManagedRuntime,
   databaseResolver?: DatabaseResolver,
 ): OperationInvokerInternal => {

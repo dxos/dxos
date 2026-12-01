@@ -248,9 +248,9 @@ const TestLayer = (
  * Store an operation definition in the database registry rather than persisting it to the
  * database. The dispatcher resolves the trigger's function ref transparently from the registry.
  */
-const registerOperation = (operation: Operation.Signature.Any) =>
+const registerOperation = (operation: Operation.Definition.Any) =>
   Effect.gen(function* () {
-    const definition = Operation.definitionOf(operation);
+    const definition = operation;
     const { db } = yield* Database.Service;
     db.registry.add([definition]);
     return definition;
@@ -341,7 +341,7 @@ describe('TriggerDispatcher', () => {
         // executable handler is provided by ExampleHandlers. The trigger references it by key DXN
         // and resolves through the generic registry ref resolver.
         const { db } = yield* Database.Service;
-        db.registry.add([Operation.definitionOf(Reply)]);
+        db.registry.add([Reply]);
         const trigger = Trigger.make({
           runnable: Ref.fromURI(Reply.meta.key),
           enabled: true,

@@ -98,7 +98,7 @@ export default Capability.makeModule(
                 prevOperationKeys.add(key);
                 continue;
               }
-              const definition = Operation.definitionOf(handler);
+              const definition = handler;
               if (Operation.isSerializable(definition)) {
                 batch.push(definition);
               } else {

@@ -39,7 +39,7 @@ const pending = new Map<string, Pending>();
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** The request card's title: what the agent is about to do, in the operation's own words. */
-export const consentTitle = (op: Operation.Signature.Any): string =>
+export const consentTitle = (op: Operation.Definition.Any): string =>
   `Allow the assistant to ${lowerFirst(op.meta.name ?? op.meta.key)}?`;
 
 /**

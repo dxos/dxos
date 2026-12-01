@@ -29,7 +29,7 @@ export interface OperationHandlerSet {
   getHandlers(): Promise<Operation.WithHandler<Operation.Definition.Any>[]>;
 
   /** The operation definitions this set resolves, enumerable WITHOUT loading any handler body. */
-  definitions(): readonly Operation.Signature.Any[];
+  definitions(): readonly Operation.Definition.Any[];
 
   /**
    * Resolves a single operation's handler, loading only that operation's module — the
@@ -255,7 +255,7 @@ const lookup = (
 /**
  * Gets a handler for an operation by definition.
  */
-export const getHandler = <const Op extends Operation.Signature.Any>(
+export const getHandler = <const Op extends Operation.Definition.Any>(
   set: OperationHandlerSet,
   definition: Op,
 ): Effect.Effect<Operation.WithHandler<Op>, NoHandlerError> =>
@@ -265,7 +265,7 @@ export const getHandler = <const Op extends Operation.Signature.Any>(
  * Promise counterpart of {@link getHandler}: definition-typed {@link OperationHandlerSet.getHandlerFor},
  * resolving `undefined` on a miss instead of failing.
  */
-export const findHandler = <const Op extends Operation.Signature.Any>(
+export const findHandler = <const Op extends Operation.Definition.Any>(
   set: OperationHandlerSet,
   definition: Op,
 ): Promise<Operation.WithHandler<Op> | undefined> =>

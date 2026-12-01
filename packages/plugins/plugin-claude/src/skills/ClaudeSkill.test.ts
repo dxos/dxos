@@ -10,8 +10,8 @@ import * as Operation from '@dxos/compute/Operation';
 import * as ClaudeSkill from './ClaudeSkill.ts';
 
 /** The operation as a host that received it as data sees it: its schemas rebuilt from JSON Schema. */
-const throughJsonSchema = (operation: Operation.Signature.Any): Operation.Definition.Any => {
-  const definition = Operation.definitionOf(operation);
+const throughJsonSchema = (operation: Operation.Definition.Any): Operation.Definition.Any => {
+  const definition = operation;
   return Operation.makeFromJsonSchema({
     key: definition.meta.key,
     inputSchema: definition.inputSchema,
