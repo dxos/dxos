@@ -52,7 +52,9 @@ Nothing retries. A story or test that fails intermittently is skipped (`tags: ['
 
 [Trunk](https://trunk.io) ingests JUnit from Check for flaky-test detection and quarantine. The cell
 jobs (`test-node`, `test-browser`, `e2e-composer`, `e2e-rest`) wrap their `moon` steps with `trunk-io/analytics-uploader@v1` (`org-slug: dxos`,
-`quarantine: true`, `TRUNK_TOKEN`).
+`quarantine: true`, `TRUNK_TOKEN`). The uploader's CLI comes from `.github/actions/trunk-cli`, which pins its version and
+serves it from the Actions cache, since GitHub refuses some release downloads from runners; when it cannot fetch the
+CLI, the cell runs its tests without the upload.
 
 | Job | JUnit paths Trunk reads |
 | :-- | :-- |

@@ -23,12 +23,18 @@ inputs:
 runs:
   using: 'composite'
   steps:
+    - name: Fetch the Trunk CLI
+      id: trunk
+      if: ${{ env.TRUNK_TOKEN != '' }}
+      uses: ./.github/actions/trunk-cli
+
     # `--on-failure continue` because moon's default bail drops a failing cell's remaining targets,
     # hiding what they cost.
     - name: Test
-      if: ${{ env.TRUNK_TOKEN != '' }}
+      if: ${{ steps.trunk.outputs.ready == 'true' }}
       uses: trunk-io/analytics-uploader@v1
       with:
+        cli-version: ${{ steps.trunk.outputs.version }}
         junit-paths: 'test-results/**/results.xml'
         org-slug: dxos
         token: ${{ env.TRUNK_TOKEN }}
@@ -37,8 +43,9 @@ runs:
           moon exec --on-failure continue ${{ inputs.targets }}
           ${{ inputs.of != '' && format('--job {0} --job-total {1}', inputs.shard, inputs.of) || '' }} -- --no-file-parallelism
 
+    # No token (a fork PR), or no Trunk CLI: the tests still run, without the upload.
     - name: Test (no analytics)
-      if: ${{ env.TRUNK_TOKEN == '' }}
+      if: ${{ steps.trunk.outputs.ready != 'true' }}
       shell: bash
       run: >-
         moon exec --on-failure continue ${{ inputs.targets }}

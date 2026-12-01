@@ -880,11 +880,17 @@ jobs:
       - name: Clear Storybook Vite cache
         run: find . -type d -path '*/node_modules/.cache/storybook' -prune -print0 | xargs -0 rm -rf
 
-      - name: Test
+      - name: Fetch the Trunk CLI
+        id: trunk
         if: ${{ env.TRUNK_TOKEN != '' }}
+        uses: ./.github/actions/trunk-cli
+
+      - name: Test
+        if: ${{ steps.trunk.outputs.ready == 'true' }}
         timeout-minutes: 35
         uses: trunk-io/analytics-uploader@v1
         with:
+          cli-version: ${{ steps.trunk.outputs.version }}
           junit-paths: 'test-results/playwright/report/*.xml'
           org-slug: dxos
           token: ${{ secrets.TRUNK_TOKEN }}
@@ -893,9 +899,9 @@ jobs:
             moon exec --on-failure continue composer-e2e:e2e --
             --shard=${{ env.CELL_SHARD }}/${{ env.CELL_TOTAL }} --workers=${{ env.CELL_WORKERS }}
 
-      # A fork PR gets no secrets, and the uploader cannot run without a token.
+      # A fork PR gets no secrets, and the uploader cannot run without a token or the Trunk CLI.
       - name: Test (no analytics)
-        if: ${{ env.TRUNK_TOKEN == '' }}
+        if: ${{ steps.trunk.outputs.ready != 'true' }}
         timeout-minutes: 35
         run: >-
           moon exec --on-failure continue composer-e2e:e2e --
@@ -1008,11 +1014,17 @@ jobs:
           [ -n "$targets" ] || { echo 'no e2e targets resolved'; exit 1; }
           echo "targets=$targets" >> "$GITHUB_OUTPUT"
 
-      - name: Test
+      - name: Fetch the Trunk CLI
+        id: trunk
         if: ${{ env.TRUNK_TOKEN != '' }}
+        uses: ./.github/actions/trunk-cli
+
+      - name: Test
+        if: ${{ steps.trunk.outputs.ready == 'true' }}
         timeout-minutes: 35
         uses: trunk-io/analytics-uploader@v1
         with:
+          cli-version: ${{ steps.trunk.outputs.version }}
           junit-paths: 'test-results/playwright/report/*.xml'
           org-slug: dxos
           token: ${{ secrets.TRUNK_TOKEN }}
@@ -1020,9 +1032,9 @@ jobs:
           run: >-
             moon exec --on-failure continue ${{ steps.shard.outputs.targets }}
 
-      # A fork PR gets no secrets, and the uploader cannot run without a token.
+      # A fork PR gets no secrets, and the uploader cannot run without a token or the Trunk CLI.
       - name: Test (no analytics)
-        if: ${{ env.TRUNK_TOKEN == '' }}
+        if: ${{ steps.trunk.outputs.ready != 'true' }}
         timeout-minutes: 35
         run: >-
           moon exec --on-failure continue ${{ steps.shard.outputs.targets }}

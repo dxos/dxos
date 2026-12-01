@@ -1,0 +1,71 @@
+name: Trunk CLI
+description: >
+  Put the Trunk analytics CLI at ./trunk-analytics-cli for `trunk-io/analytics-uploader`, which skips its own
+  download from GitHub releases when that file exists and its `cli-version` is pinned. The binary comes from the
+  Actions cache, keyed on the version, so a job reaches GitHub only on a cache miss. `ready` is false when the CLI
+  could not be fetched, and the caller then runs its tests without the upload.
+
+inputs:
+  version:
+    description: >
+      analytics-cli release tag. 0.17.0 is what `latest` resolved to when this was pinned; the uploader's
+      `cli-version` takes this action's `version` output, so this is the only copy.
+    default: '0.17.0'
+
+outputs:
+  ready:
+    description: '"true" when ./trunk-analytics-cli is in place.'
+    value: ${{ steps.stage.outputs.ready }}
+  version:
+    description: The release tag that was staged.
+    value: ${{ inputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restore Trunk CLI
+      id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.cache/trunk-analytics-cli
+        key: trunk-analytics-cli-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}
+
+    # GitHub refuses some release downloads from runners with a 618, which curl's `--retry` does not retry.
+    - name: Download Trunk CLI
+      id: download
+      if: ${{ steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux' && runner.arch == 'X64' }}
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        dir="$HOME/.cache/trunk-analytics-cli"
+        url="https://github.com/trunk-io/analytics-cli/releases/download/$VERSION/trunk-analytics-cli-x86_64-unknown-linux.tar.gz"
+        mkdir -p "$dir"
+        for attempt in 1 2 3; do
+          if curl -fsSL --max-time 60 "$url" | tar -xz -C "$dir" trunk-analytics-cli; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Trunk CLI $VERSION download attempt $attempt failed."
+          [ "$attempt" = 3 ] || sleep 10
+        done
+        rm -rf "$dir"
+        echo "::warning::Trunk CLI $VERSION could not be downloaded; tests run without the Trunk upload."
+
+    - name: Save Trunk CLI
+      if: ${{ steps.download.outputs.ok == 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.cache/trunk-analytics-cli
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+
+    - name: Stage Trunk CLI
+      id: stage
+      shell: bash
+      run: |
+        if [ -x "$HOME/.cache/trunk-analytics-cli/trunk-analytics-cli" ]; then
+          cp "$HOME/.cache/trunk-analytics-cli/trunk-analytics-cli" ./trunk-analytics-cli
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+        fi
