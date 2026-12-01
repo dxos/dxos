@@ -1,0 +1,307 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as KeyValueStore from 'effect/persistence/KeyValueStore';
+import * as Registry from 'effect/reactivity/AtomRegistry';
+import * as Schema from 'effect/Schema';
+import { transform } from 'esbuild-wasm';
+import { expect } from 'vitest';
+
+import {
+  ProcessManager,
+  ProcessOperationInvoker,
+  RemoteProcessManager,
+  RemoteTraceMonitor,
+  ScriptRunner,
+  UnifiedProcessManager,
+  Verifier,
+} from '@dxos/compute-runtime';
+import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
+import * as Operation from '@dxos/compute/Operation';
+import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as Trace from '@dxos/compute/Trace';
+import { Database, DXN, Obj, Type } from '@dxos/echo';
+
+import * as ModuleRunner from './ModuleRunner.ts';
+import { SCRIPT_MODULES } from './modules.ts';
+
+const Contact = Type.makeObject(DXN.make('com.example.type.contact', '0.1.0'))(
+  Schema.Struct({ email: Schema.String, count: Schema.Number }),
+);
+
+const transpile: ModuleRunner.Transpile = async (source) =>
+  (await transform(source, ModuleRunner.TRANSFORM_OPTIONS)).code;
+
+/** The runner over the test database, as the app's per-space service provider builds it. */
+const runnerLayer = Layer.effect(
+  ScriptRunner.Service,
+  Effect.map(Effect.context<Database.Service>(), (context) =>
+    ModuleRunner.make({ modules: SCRIPT_MODULES, transpile, context }),
+  ),
+);
+
+/** A local runtime whose script backend is the module runner: what `Operation.invoke` of a script reaches in the app. */
+const testLayer = (types: Type.AnyEntity[] = []) =>
+  ProcessOperationInvoker.layer.pipe(
+    Layer.provideMerge(UnifiedProcessManager.layer),
+    Layer.provideMerge(
+      ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
+    ),
+    Layer.provideMerge(RemoteProcessManager.layerNoop),
+    Layer.provideMerge(RemoteTraceMonitor.layerNoop),
+    Layer.provide(ServiceResolver.layerRequirements(ScriptRunner.Service)),
+    Layer.provide(runnerLayer),
+    Layer.provide(KeyValueStore.layerMemory),
+    Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.make())),
+    Layer.provideMerge(Registry.layer),
+    Layer.provide(Trace.layerNoop),
+    Layer.provideMerge(TestDatabaseLayer({ types })),
+  );
+
+/** Runs `code` as a TypeScript module script, invoked like any other operation. */
+const run = (code: string, input?: unknown) =>
+  Operation.invoke(
+    Operation.makeScript({
+      meta: { key: DXN.make('com.example.operation.script.test') },
+      source: Operation.inlineScript(code),
+    }),
+    input,
+    { on: 'local' },
+  );
+
+const ECHO = `
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { DXN } from '@dxos/keys';
+
+const Echo = Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.echo'), name: 'Echo' },
+  input: Schema.Struct({ text: Schema.String }),
+  output: Schema.Struct({ text: Schema.String }),
+});
+
+export default Echo.pipe(
+  Operation.withHandler((input) =>
+    Effect.sync(() => {
+      console.log('echoing', input.text);
+      return { text: input.text.toUpperCase() };
+    }),
+  ),
+);
+`;
+
+const COUNT = `
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { DXN, Database, Filter, Obj } from '@dxos/echo';
+
+const CountEmails = Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.countEmails'), name: 'Count emails' },
+  input: Schema.Struct({ from: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ updated: Schema.Number }),
+  services: [Database.Service],
+});
+
+export default CountEmails.pipe(
+  Operation.withHandler(({ from }) =>
+    Effect.gen(function* () {
+      const contacts = yield* Database.query(Filter.type(DXN.make('com.example.type.contact'))).run;
+      for (const contact of contacts) {
+        Obj.update(contact, (contact) => {
+          contact.count = from.filter((email) => email === contact.email).length;
+        });
+      }
+      return { updated: contacts.length };
+    }),
+  ),
+);
+`;
+
+const COUNT_STORED = `
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN, Filter, Obj, Type } from '@dxos/echo';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.countStored') },
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Number),
+  services: [Database.Service],
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      const types = yield* Database.query(Filter.type(Type.Type)).run;
+      const contactType = types.find((type) => Type.getTypename(type) === 'com.example.type.storedContact');
+      const contacts = yield* Database.query(Filter.type(contactType)).run;
+      for (const contact of contacts) {
+        Obj.update(contact, (contact) => {
+          contact.count = 7;
+        });
+      }
+      return contacts.map((contact) => contact.count);
+    }),
+  ),
+);
+`;
+
+describe('ModuleRunner', () => {
+  it.effect(
+    'runs the default-exported operation and prints its output',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(ECHO, { text: 'hi' });
+      expect(result.error).toBeUndefined();
+      expect(result.output).toContain('echoing hi');
+      expect(JSON.parse(result.output.split('\n').slice(1).join('\n'))).toEqual({ text: 'HI' });
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'reads and updates objects through the database service',
+    Effect.fnUntraced(
+      function* () {
+        const alice = yield* Database.add(Obj.make(Contact, { email: 'alice@example.com', count: 0 }));
+        const bob = yield* Database.add(Obj.make(Contact, { email: 'bob@example.com', count: 0 }));
+        const result = yield* run(COUNT, { from: ['alice@example.com', 'bob@example.com', 'alice@example.com'] });
+        expect(result.error).toBeUndefined();
+        expect(alice.count).toBe(2);
+        expect(bob.count).toBe(1);
+      },
+      Effect.provide(testLayer([Contact])),
+    ),
+  );
+
+  it.effect(
+    'finds objects of a type stored in the space through its type entity, as the skill tells the agent to',
+    Effect.fnUntraced(function* () {
+      const StoredContact = Type.makeObject(DXN.make('com.example.type.storedContact', '0.1.0'))(
+        Schema.Struct({ email: Schema.String, count: Schema.Number }),
+      );
+      const type = yield* Database.addType(StoredContact);
+      yield* Database.add(Obj.make(Type.assertObject(type), { email: 'alice@example.com', count: 0 }));
+      const result = yield* run(COUNT_STORED);
+      expect(result.error).toBeUndefined();
+      expect(JSON.parse(result.output)).toEqual([7]);
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'reports invalid input as the script failing',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(ECHO, { text: 42 });
+      expect(result.error).toMatch(/^Invalid input/);
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'refuses a module outside the allowed set',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`import fs from 'node:fs';\nexport default fs;`);
+      expect(result.error).toMatch(/cannot import 'node:fs'/);
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'requires a default-exported operation with a handler',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`export const value = 1;`);
+      expect(result.error).toMatch(/export default/);
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'reports a compile error',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`export default {`);
+      expect(result.error).toMatch(/did not compile/);
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    "prints what the handler logs through Effect's Console",
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { DXN } from '@dxos/keys';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.consoleLog') },
+  input: Schema.Struct({}),
+  output: Schema.Void,
+}).pipe(Operation.withHandler(() => Console.log('from effect')));
+`);
+      expect(result.error).toBeUndefined();
+      expect(result.output).toBe('from effect');
+    }, Effect.provide(testLayer())),
+  );
+
+  it('lists each required module once', () => {
+    expect(ModuleRunner.requiredModules(`require("a"); require('b'); require("a");`)).toEqual(['a', 'b']);
+  });
+
+  it.effect(
+    'loads a dynamic import from the module table',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { DXN } from '@dxos/keys';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.dynamicImport') },
+  input: Schema.Struct({}),
+  output: Schema.String,
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.promise(() => import('effect/Effect')).pipe(Effect.map((module) => typeof module.succeed)),
+  ),
+);
+`);
+      expect(result.error).toBeUndefined();
+      expect(result.output).toBe('function');
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'refuses a dynamic import outside the allowed set',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`export default () => import('node:fs');`);
+      expect(result.error).toMatch(/cannot import 'node:fs'/);
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'reads `import(` inside a string as text',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { DXN } from '@dxos/keys';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.importText') },
+  input: Schema.Struct({}),
+  output: Schema.Void,
+}).pipe(Operation.withHandler(() => Effect.sync(() => console.log('import('))));
+`);
+      expect(result.error).toBeUndefined();
+      expect(result.output).toBe('import(');
+    }, Effect.provide(testLayer())),
+  );
+
+  it('does not read a method named require as an import', () => {
+    expect(ModuleRunner.requiredModules(`labels.require("label"); require("a");`)).toEqual(['a']);
+  });
+});

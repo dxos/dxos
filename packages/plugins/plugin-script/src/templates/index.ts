@@ -17,8 +17,11 @@ const removeHeader = (str: string) => str.split('\n').slice(4).join('\n');
 
 export { dataGenerator };
 
+/** The id of one of {@link templates}, which `CreateScript` accepts as its initial template. */
+export type TemplateId = (typeof templates)[number]['id'];
+
 export type Template = {
-  id: string;
+  id: TemplateId;
   name: string;
   source: string;
   presetId?: string;

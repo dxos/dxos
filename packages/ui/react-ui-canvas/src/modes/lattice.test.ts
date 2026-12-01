@@ -89,6 +89,18 @@ describe('latticeConstrain', () => {
     expect(latticeConstrain(layout, updates(768))).toBeUndefined();
   });
 
+  test('a batch may not place a shape on the cell a locked shape in it is given', ({ expect }) => {
+    const layout = layoutOf({ ...cellElement('a', 0, 0), locked: true }, cellElement('b', 1, 0));
+    const batch: LayoutIntent = {
+      kind: 'batch',
+      intents: [
+        { kind: 'update', id: 'a', path: ['center'], value: { x: 1152, y: 0 } },
+        { kind: 'update', id: 'b', path: ['center'], value: { x: 1160, y: 10 } },
+      ],
+    };
+    expect(latticeConstrain(layout, batch)).toBeUndefined();
+  });
+
   test('a geometry update snaps, a whole-element write included; any other update passes through', ({ expect }) => {
     const layout = layoutOf(cellElement('a', 0, 0));
     const center = after(layout, { kind: 'update', id: 'a', path: ['center'], value: { x: 400, y: 10 } });

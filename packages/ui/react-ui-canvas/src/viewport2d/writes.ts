@@ -361,11 +361,20 @@ const constrainList = (
   );
 };
 
+/** Whether two versions of a node have the same centre and size. */
+const sameFrame = (left: Node, right: Node): boolean =>
+  left.center.x === right.center.x &&
+  left.center.y === right.center.y &&
+  left.size.width === right.size.width &&
+  left.size.height === right.size.height;
+
 /**
  * `next` with each changed list placed by its layout's `mode` in the scene as the engine draws it ({@link drawnDocument}),
  * a list the mode refuses left as `previous` had it. A hull's shapes are stored in its group, about the group's centre,
  * where the mode never sees them; placing them here, before the hulls are closed, is what puts them on the lattice.
- * Only frames are taken from the mode, so nothing else the list holds is rewritten by drawing it again.
+ * Only frames are taken from the mode, and only for the shapes the change itself moved or resized: a mode that places
+ * the others on its own (dynamic) places them again when the write is stored, and a frame copied here would read there
+ * as the user's move.
  */
 export const constrainDrawn = (
   document: Scene.SceneDocument,
@@ -391,7 +400,9 @@ export const constrainDrawn = (
           nodes: Object.fromEntries(
             Object.values(list.nodes).map((node): [string, Node] => {
               const frame = drawn.nodes[node.id];
-              return [node.id, frame ? { ...node, center: frame.center, size: frame.size } : node];
+              const before = previous[list.id]?.nodes[node.id];
+              const changed = !before || !sameFrame(before, node);
+              return [node.id, frame && changed ? { ...node, center: frame.center, size: frame.size } : node];
             }),
           ),
         }

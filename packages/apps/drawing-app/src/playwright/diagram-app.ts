@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Browser, type Locator, type Page } from '@playwright/test';
+import { type Browser, type Locator, type Page, expect } from '@playwright/test';
 
 import { setupPage } from '@dxos/test-utils/playwright';
 
@@ -143,12 +143,28 @@ export class DiagramApp {
 
   /** Drags out a shape with a toolbar tool, e.g. `node:rect`. */
   async draw(tool: string, from: Point, to: Point): Promise<void> {
-    await this.app().getByTestId(`canvas.tool.${tool}`).click();
+    await this.pickTool(tool);
     await this.page.mouse.move(from.x, from.y);
     await this.page.mouse.down();
     await this.page.mouse.move(to.x, to.y, { steps: 8 });
     await this.page.mouse.up();
     await this.app().getByTestId('canvas.tool.select').click();
+  }
+
+  /** Picks a tool from the rail, opening the flyout it is folded into when the rail is short of room for every tool. */
+  async pickTool(tool: string): Promise<void> {
+    await expect(this.app().getByTestId('canvas.tool.select')).toBeVisible();
+    const button = this.page.getByTestId(`canvas.tool.${tool}`);
+    if ((await button.count()) === 0) {
+      for (const open of await this.app().locator('[data-testid^="palette-group-"][data-testid$="-open"]').all()) {
+        await open.click();
+        if ((await button.count()) > 0) {
+          break;
+        }
+        await this.page.keyboard.press('Escape');
+      }
+    }
+    await button.click();
   }
 
   /** Opens Share, creates a multi-use invitation, and returns the link its copy button copies. */
