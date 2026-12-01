@@ -5,6 +5,7 @@
 // @import-as-namespace
 
 import React, {
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   type PropsWithChildren,
@@ -742,6 +743,18 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
 
 RadialMenuContent.displayName = 'RadialMenu.Content';
 
+/** How much (oklch lightness) each ring level's backdrop steps from the popover surface, so nested arcs read apart. */
+const RING_SHADE = 0.06;
+
+/**
+ * The backdrop colour of a ring level: the popover surface for the inner ring, a step further off the canvas per arc
+ * beyond it (`--dx-lift`: lighter in dark, darker in light).
+ */
+const ringSurface = (ring: number): string =>
+  ring === 0
+    ? 'var(--color-popover-surface)'
+    : `oklch(from var(--color-popover-surface) calc(l + var(--dx-lift) * ${RING_SHADE * ring}) c h)`;
+
 /** The width (px) of a solid backdrop's outline. */
 const OUTLINE = 2;
 
@@ -767,6 +780,7 @@ const RadialMenuWedges = ({
   const hoveredRing = hovered ? rings[hovered.ring] : undefined;
   const arcs = rings.slice(1).map((ring, index) => ({
     key: index,
+    surface: ringSurface(index + 1),
     d: arcPath(ring.angles[0] ?? 0, ring.angles[ring.angles.length - 1] ?? 0, ring.radius),
   }));
   // On an arc the lit slot is a disc the band's depth across, matching the arc's rounded ends.
@@ -790,17 +804,19 @@ const RadialMenuWedges = ({
         </g>
       )}
       {/* One group, so a translucent backdrop is see-through once, not twice where the ring and an arc meet. */}
-      <g
-        className={mx(
-          'fill-[var(--color-popover-surface)] stroke-[var(--color-popover-surface)]',
-          !solid && 'opacity-80',
-        )}
-        data-part='backdrop'
-      >
-        <circle r={outer} stroke='none' />
+      <g className={mx(!solid && 'opacity-80')} data-part='backdrop'>
+        <circle r={outer} stroke='none' style={{ fill: ringSurface(0) }} />
         {/* Each arc is a stroke with round caps, so its ends follow the contours of its end items. */}
-        {arcs.map(({ key, d }) => (
-          <path key={key} d={d} fill='none' strokeWidth={band * 2} strokeLinecap='round' data-part='arc' />
+        {arcs.map(({ key, d, surface }) => (
+          <path
+            key={key}
+            d={d}
+            fill='none'
+            strokeWidth={band * 2}
+            strokeLinecap='round'
+            style={{ stroke: surface }}
+            data-part='arc'
+          />
         ))}
       </g>
       {litWedge && <path d={litWedge} className='fill-[var(--color-accent-bg)] opacity-25' data-part='wedge' />}
@@ -879,6 +895,14 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
   const dot = pointAt({ x: 0, y: 0 }, slot.angle, styles.dot);
   const highlighted = hovered.kind === 'slot' && hovered.ring === slot.ring && hovered.index === slot.index;
   const expanded = expansion[slot.ring] === slot.index && rings.length > slot.ring + 1;
+  // The disc takes its ring's backdrop colour, so it reads as part of the band.
+  const style: CSSProperties & { '--radial-ring-surface': string } = {
+    'left': at.x,
+    'top': at.y,
+    'transform': 'translate(-50%, -50%)',
+    'minWidth': 0,
+    '--radial-ring-surface': ringSurface(slot.ring),
+  };
   const label = slot.item?.label ?? '';
   const icon = slot.item?.icon;
   return (
@@ -899,14 +923,14 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
       data-disabled={slot.item?.disabled ? '' : undefined}
       data-testid={slot.item?.testId}
       className={mx(
-        'absolute grid place-items-center rounded-full dx-popup bg-popover-surface',
+        'absolute grid place-items-center rounded-full dx-popup bg-[var(--radial-ring-surface)]',
         'data-[expanded]:ring-1 data-[expanded]:ring-[var(--color-accent-bg)]',
         'data-[checked]:ring-2 data-[checked]:ring-[var(--color-accent-bg)]',
         'data-[highlighted]:bg-[var(--color-accent-bg)] data-[highlighted]:text-[var(--color-accent-fg)] data-[disabled]:opacity-50',
         icon ? styles.item : [styles.label, 'whitespace-nowrap'],
         classNames,
       )}
-      style={{ left: at.x, top: at.y, transform: 'translate(-50%, -50%)', minWidth: 0 }}
+      style={style}
     >
       {icon ? <Icon.Icon icon={icon} size={styles.icon} /> : label}
       {slot.item?.items && (

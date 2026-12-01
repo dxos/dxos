@@ -15,7 +15,7 @@ import { translations } from '#translations';
 import { DEFAULT_GEOMETRY, angleOf, arcStep, pointAt, ringRadius } from './geometry.ts';
 import * as RadialMenu from './RadialMenu.tsx';
 
-/** Six entries, so the ring's slots sit every 60° from the top: Undo 0°, Redo 60°, Edit 120°, Delete 180°, … */
+/** Eight entries, so the ring's slots sit every 45° from the top: Undo 0°, Redo 45°, Edit 90°, Delete 135°, … */
 const ITEMS: RadialMenu.ItemData[] = [
   { id: 'undo', label: 'Undo', icon: 'ph--arrow-counter-clockwise--regular' },
   { id: 'redo', label: 'Redo', icon: 'ph--arrow-clockwise--regular', disabled: true },
@@ -60,7 +60,16 @@ const ITEMS: RadialMenu.ItemData[] = [
       },
     ],
   },
+  { id: 'select-all', label: 'Select all', icon: 'ph--selection-all--regular' },
+  { id: 'lock', label: 'Lock', icon: 'ph--lock--regular' },
 ];
+
+/** The direction (degrees clockwise from the top) of a root item's slot. */
+const slotAngle = (id: string) => (360 / ITEMS.length) * ITEMS.findIndex((item) => item.id === id);
+const EDIT = slotAngle('edit');
+const DELETE = slotAngle('delete');
+const ARRANGE = slotAngle('arrange');
+const GROUP = slotAngle('group');
 
 const DefaultStory = ({ items, submenuLayout, transitDelay, size, surface }: RadialMenu.RootProps) => {
   const [selection, setSelection] = useState<string>();
@@ -112,17 +121,12 @@ export const Default: Story = {
   args: { items: ITEMS, submenuLayout: 'replace', size: 'sm', surface: 'solid' },
 };
 
-/** Submenus open on hover as arcs beyond their slice: Group › Align opens a second arc. */
-export const Arc: Story = {
-  args: { items: ITEMS, submenuLayout: 'arc' },
-};
-
 /**
- * Tunes `transitDelay`: open Group, then cut diagonally across Arrange to the arc's far (anticlockwise) end. The arc
- * holds while the pointer crosses Arrange; resting on Arrange for the delay opens Arrange's arc instead.
+ * Submenus open on hover as arcs beyond their slice: Group › Align opens a second arc. A pointer cutting from Group
+ * across Arrange to the arc's anticlockwise end keeps the arc for `transitDelay`; tune it here.
  */
-export const Transit: Story = {
-  args: { items: ITEMS, submenuLayout: 'arc', size: 'md', transitDelay: 300 },
+export const Arc: Story = {
+  args: { items: ITEMS, submenuLayout: 'arc', transitDelay: 300 },
 };
 
 /** The largest size, here with arcs. */
@@ -208,16 +212,20 @@ export const FixedAngles: Story = {
     // 1. No lead.
     await open();
     await expect(await angleOfItem('Undo')).toBe(0);
-    await expect(await angleOfItem('Group')).toBe(Math.round(FIXED_STEP * 5));
+    await expect(await angleOfItem('Group')).toBe(
+      Math.round(FIXED_STEP * ITEMS.findIndex((item) => item.id === 'group')),
+    );
     await expect(body.queryByRole('menuitem', { name: 'Ends' })).toBeNull();
     await close();
 
     // 2. With the lead.
     await fireEvent.click(canvas.getByTestId('toggle-lead'));
     await open();
-    await expect(await angleOfItem('Ends')).toBe(Math.round(FIXED_STEP * 6));
+    await expect(await angleOfItem('Ends')).toBe(Math.round(FIXED_STEP * ITEMS.length));
     await expect(await angleOfItem('Undo')).toBe(0);
-    await expect(await angleOfItem('Group')).toBe(Math.round(FIXED_STEP * 5));
+    await expect(await angleOfItem('Group')).toBe(
+      Math.round(FIXED_STEP * ITEMS.findIndex((item) => item.id === 'group')),
+    );
     await close();
   },
 };
@@ -243,7 +251,7 @@ const toward = (from: { x: number; y: number }, angle: number, reach: number) =>
  *    centre; clicking the centre goes back; Edit again, then Copy, selects it.
  * 2. A held right-click draws a stroke: down-left through Arrange commits its submenu in place, and releasing
  *    downwards picks Send to back.
- * 3. The keyboard: Right steps clockwise from the top, Up anticlockwise past it (wrapping to Group), Left twice reaches
+ * 3. The keyboard: Right steps clockwise from the top, Up anticlockwise past it (wrapping to Lock), Left four times reaches
  *    Delete, and Enter selects it; Right from Undo passes over the disabled Redo.
  * 4. Escape closes the ring.
  * 5. A click past the ring cancels it, selecting nothing, from a submenu too.
@@ -264,14 +272,14 @@ export const Test: Story = {
     // 1. Click mode: the right button is already up when the menu opens.
     await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
     await expect(await body.findByRole('menu', { name: 'Menu' })).toBeVisible();
-    await click(toward(centre, 120, CLICK));
+    await click(toward(centre, EDIT, CLICK));
     const edit = await body.findByRole('menu', { name: 'Edit' });
     // The submenu keeps the ring's centre: Cut 0°, Copy 90°, Paste 180°, Duplicate 270°.
     await expect(edit.style.left).toBe(`${centre.x}px`);
     await expect(edit.style.top).toBe(`${centre.y}px`);
     await click(at);
     await body.findByRole('menu', { name: 'Menu' });
-    await click(toward(centre, 120, CLICK));
+    await click(toward(centre, EDIT, CLICK));
     await body.findByRole('menu', { name: 'Edit' });
     await click(toward(centre, 90, CLICK));
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
@@ -280,8 +288,8 @@ export const Test: Story = {
     // 2. Marking mode: the right button is still down when the menu opens.
     await fireEvent.contextMenu(trigger, { ...at, buttons: 2 });
     await body.findByRole('menu', { name: 'Menu' });
-    await fireEvent.pointerMove(document.body, { ...toward(centre, 240, 30), buttons: 2 });
-    const commit = toward(centre, 240, 110);
+    await fireEvent.pointerMove(document.body, { ...toward(centre, ARRANGE, 30), buttons: 2 });
+    const commit = toward(centre, ARRANGE, 110);
     await fireEvent.pointerMove(document.body, { ...commit, buttons: 2 });
     await expect(await body.findByRole('menu', { name: 'Arrange' })).toBeVisible();
     // Arrange replaces the ring around the same centre: Bring to front at 0°, Send to back at 180°.
@@ -304,9 +312,10 @@ export const Test: Story = {
     await fireEvent.keyDown(menu, { key: 'ArrowUp' });
     await highlighted('Undo');
     await fireEvent.keyDown(menu, { key: 'ArrowUp' });
-    await highlighted('Group');
-    await fireEvent.keyDown(menu, { key: 'ArrowLeft' });
-    await fireEvent.keyDown(menu, { key: 'ArrowLeft' });
+    await highlighted('Lock');
+    for (let step = 0; step < 4; step++) {
+      await fireEvent.keyDown(menu, { key: 'ArrowLeft' });
+    }
     await highlighted('Delete');
     await fireEvent.keyDown(menu, { key: 'Enter' });
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
@@ -323,7 +332,7 @@ export const Test: Story = {
     await click(toward(centre, 180, 200));
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
     await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
-    await click(toward(centre, 120, CLICK));
+    await click(toward(centre, EDIT, CLICK));
     await body.findByRole('menu', { name: 'Edit' });
     await click(toward(centre, 90, 200));
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
@@ -331,15 +340,14 @@ export const Test: Story = {
   },
 };
 
-/** Arc layout positions (`sm`): Group sits at 300°; its arc (Group, Ungroup, Make object, Align) is centred there. */
-const GROUP = 300;
+/** Arc layout positions (`sm`): Group's arc (Group, Ungroup, Make object, Align) is centred on Group's slot. */
 const ARC1 = ringRadius(1, DEFAULT_GEOMETRY);
 const ARC2 = ringRadius(2, DEFAULT_GEOMETRY);
 const ALIGN = { angle: GROUP + 1.5 * arcStep(ARC1, DEFAULT_GEOMETRY.arcSpacing), reach: ARC1 };
 /** Align's arc (Left, Centre, Right) beyond it: Right is one step clockwise of Align. */
 const RIGHT = { angle: ALIGN.angle + arcStep(ARC2, DEFAULT_GEOMETRY.arcSpacing), reach: ARC2 };
 
-/** Group's first arc item (Group), at the arc's anticlockwise end, nearest Arrange (240°). */
+/** Group's first arc item (Group), at the arc's anticlockwise end, nearest Arrange. */
 const ARC_FIRST = { angle: GROUP - 1.5 * arcStep(ARC1, DEFAULT_GEOMETRY.arcSpacing), reach: ARC1 };
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -354,7 +362,7 @@ const lit = () => {
  * 1. Hovering Group opens its submenu as an arc beyond the slice; hovering Align on that arc opens a second arc beyond
  *    it, and clicking Right there selects it.
  * 2. Pointing at another slice closes the arcs.
- * 3. The keyboard: Left reaches Group and opens its arc; Enter steps out onto the arc, arrows move along it and stop at
+ * 3. The keyboard: Left three times reaches Group and opens its arc; Enter steps out onto the arc, arrows move along it and stop at
  *    its ends, Enter steps out again onto Align's arc, Escape steps back in, a ring at a time, and then closes.
  * 4. Clicking a submenu slice still replaces the ring with the submenu.
  * 5. A submenu clicked on an arc keeps the arc's parent in the selection's path.
@@ -396,7 +404,7 @@ export const ArcTest: Story = {
     await body.findByRole('menu', { name: 'Menu' });
     await hover(GROUP, CLICK);
     await body.findByRole('menuitem', { name: 'Ungroup' });
-    await hover(180, CLICK);
+    await hover(DELETE, CLICK);
     await waitFor(() => expect(body.queryByRole('menuitem', { name: 'Ungroup' })).toBeNull());
     await fireEvent.keyDown(body.getByRole('menu'), { key: 'Escape' });
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
@@ -406,6 +414,8 @@ export const ArcTest: Story = {
     const menu = await body.findByRole('menu', { name: 'Menu' });
     await waitFor(() => expect(document.activeElement).toBe(menu));
     const key = (name: string) => fireEvent.keyDown(menu, { key: name });
+    await key('ArrowLeft');
+    await key('ArrowLeft');
     await key('ArrowLeft');
     await waitFor(() => expect(lit()).toBe('0:Group'));
     await body.findByRole('menuitem', { name: 'Ungroup' });
@@ -433,7 +443,7 @@ export const ArcTest: Story = {
     // 4. A click on a submenu slice replaces the ring.
     await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
     await body.findByRole('menu', { name: 'Menu' });
-    await click(toward(centre, 120, CLICK));
+    await click(toward(centre, EDIT, CLICK));
     await expect(await body.findByRole('menu', { name: 'Edit' })).toBeVisible();
     await fireEvent.keyDown(body.getByRole('menu'), { key: 'Escape' });
     await body.findByRole('menu', { name: 'Menu' });
@@ -457,14 +467,14 @@ export const ArcTest: Story = {
     await body.findByRole('menu', { name: 'Menu' });
     await hover(GROUP, CLICK);
     await body.findByRole('menuitem', { name: 'Ungroup' });
-    await hover(240, CLICK);
+    await hover(ARRANGE, CLICK);
     await waitFor(() => expect(lit()).toBe('0:Arrange'));
     await expect(body.getByRole('menuitem', { name: 'Ungroup' })).toBeVisible();
     await hover(ARC_FIRST.angle, ARC_FIRST.reach);
     await waitFor(() => expect(lit()).toBe('1:Group'));
     await pause(500);
     await expect(body.getByRole('menuitem', { name: 'Ungroup' })).toBeVisible();
-    await hover(240, CLICK);
+    await hover(ARRANGE, CLICK);
     await expect(await body.findByRole('menuitem', { name: 'Send to back' })).toBeVisible();
     await expect(body.queryByRole('menuitem', { name: 'Ungroup' })).toBeNull();
     await fireEvent.keyDown(body.getByRole('menu'), { key: 'Escape' });
