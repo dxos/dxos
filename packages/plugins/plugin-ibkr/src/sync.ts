@@ -2,7 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Trigger from '@dxos/compute/Trigger';
 import { type Database, Obj, Ref } from '@dxos/echo';
 

@@ -8,7 +8,6 @@ import { describe, test } from 'vitest';
 
 import { OpaqueToolkit, ToolResolverService } from '@dxos/ai';
 import { makeToolResolverFromOperations } from '@dxos/assistant';
-import * as Operation from '@dxos/compute/Operation';
 import { Registry } from '@dxos/echo';
 import { makeRegistry } from '@dxos/echo-client';
 import * as EffectEx from '@dxos/effect/EffectEx';

@@ -8,7 +8,7 @@ import * as Effect from 'effect/Effect';
 
 import { getUserFunctionIdInMetadata } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
-import { DXN, Database, Entity, Obj, Ref } from '@dxos/echo';
+import { Database, DXN, Entity, Obj, Ref } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
 import { EntityId } from '@dxos/keys';
 import { Text } from '@dxos/schema';

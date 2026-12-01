@@ -30,8 +30,8 @@ const createTemplateSelectActions = (script: Script.Script) => {
         });
         const text = Script.getText(script);
         if (text) {
-          Obj.update(text, (obj) => {
-            obj.content = template.source;
+          Obj.update(text, (text) => {
+            text.content = template.source;
           });
         }
       },

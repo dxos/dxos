@@ -11,7 +11,6 @@ import * as ChatContextSkill from '@dxos/assistant-toolkit/ChatContextSkill';
 import * as DelegationSkill from '@dxos/assistant-toolkit/DelegationSkill';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as WebSearchSkill from '@dxos/assistant-toolkit/WebSearchSkill';
-import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as EffectEx from '@dxos/effect/EffectEx';
 

@@ -32,8 +32,8 @@ export const createFormat = (script: Script.Script): ActionGraphProps => {
           semi: true,
           singleQuote: true,
         });
-        Obj.update(text, (obj) => {
-          obj.content = formatted;
+        Obj.update(text, (text) => {
+          text.content = formatted;
         });
       } catch (err: any) {
         // TODO(wittjosiah): Show error in UI.
