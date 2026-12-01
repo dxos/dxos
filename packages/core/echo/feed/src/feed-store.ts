@@ -1333,7 +1333,8 @@ export class FeedStore {
    * block. Returns the opened blocks after `after`, or none when `after` is not on the walk.
    *
    * @performance One recursive query for the path, one read for each branch on it, and one for the
-   * fork bases; it reads the whole path, so a page costs the path rather than the page.
+   * fork bases; it reads the whole path, so a page costs the path rather than the page. A walk with a
+   * `limit` reads only the blocks it passes before its last item, and looks each item up by its id.
    */
   walk = Effect.fn('FeedStore.walk')({ self: this }, function* (this: FeedStore, request: WalkRequest) {
     const sql = yield* SqlClient.SqlClient;
@@ -1405,6 +1406,28 @@ export class FeedStore {
         )
         SELECT branchId, baseBranchId, baseInsertionId, forkInsertionId FROM path ORDER BY depth DESC
       `;
+
+    if (request.limit !== undefined) {
+      assertArgument(
+        !this.#options.cypher?.shouldEncrypt({
+          spaceId: request.spaceId,
+          feedId: request.feedId,
+          feedNamespace: request.feedNamespace,
+        }),
+        'request.limit',
+        'a limited walk of a path finds items by the id in their blocks, which a sealed block hides',
+      );
+      const rows = yield* walkItems({
+        feedPrivateId,
+        path,
+        forks: request.forks === true,
+        after,
+        direction: request.direction,
+        limit: request.limit,
+        notExpired,
+      });
+      return yield* this.#openRows(rows, request.spaceId, request.feedNamespace);
+    }
 
     const sequence: Block[] = [];
     const onPath = new Set(path.map((row) => row.branchId));
@@ -2214,9 +2237,240 @@ export type WalkRequest = {
   direction: 'asc' | 'desc';
   /** Also gives the base block of each branch that forks at a walked block, right after that block. */
   forks?: boolean;
-  /** The most blocks to read; only a walk of every branch (`'all'`) takes it. */
+  /**
+   * On a walk of every branch (`'all'`), the most blocks to read. On a walk of one path, the most items to
+   * give: an item is the blocks sharing the `id` of their JSON payload, placed at its first block on the
+   * path, and comes with every block it has there, so its first and latest are both among them. `after`
+   * then resumes after the item of that block. Blocks with no `id` are no item and are left out.
+   */
   limit?: number;
 };
+
+/**
+ * The `id` of a block's JSON payload, as migration 0007 indexes it; SQLite uses the index only for this exact
+ * expression. A payload that is not JSON (a sealed one) has none.
+ */
+const ITEM_KEY =
+  "CASE WHEN json_valid(CAST(blocks.data AS TEXT)) THEN json_extract(CAST(blocks.data AS TEXT), '$.id') END";
+
+/** Where a block is on a walk: its branch on the path, its local order, and its rank among the fork bases there. */
+type WalkPosition = readonly [segment: number, insertionId: number, rank: number];
+
+const comparePositions = (left: WalkPosition, right: WalkPosition): number =>
+  left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
+
+/** What a limited walk reads of a block it passes. */
+type ItemRow = { insertionId: number; branch: string | null; itemKey: unknown };
+
+/**
+ * The rows of the first `limit` items of a path walk after the item of `after`, each with all its blocks on the
+ * path, in the walk's direction. The scan passes blocks in walk order and keeps an item where the scan meets its
+ * first block; the blocks of each item come from the index of item ids, so the scan stops at the last item kept
+ * rather than at the end of the path.
+ */
+const walkItems = (args: {
+  feedPrivateId: number;
+  path: readonly BranchRow[];
+  forks: boolean;
+  after: StoredPredecessor | undefined;
+  direction: 'asc' | 'desc';
+  limit: number;
+  notExpired: Statement.Fragment;
+}): Effect.Effect<Block[], SqlError.SqlError, SqlClient.SqlClient> =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const { feedPrivateId, path, notExpired } = args;
+    const itemKey = sql.literal(ITEM_KEY);
+    const desc = args.direction === 'desc';
+    const sign = desc ? -1 : 1;
+
+    // An ancestor is cut at the fork point of the next branch on the path, by local order.
+    const segments = path.map((row, index) => {
+      const next = path[index + 1];
+      return {
+        branch: row.branchId === ROOT_BRANCH_ROW ? null : row.branchId,
+        cutoff: next === undefined ? Number.MAX_SAFE_INTEGER : (next.forkInsertionId ?? next.baseInsertionId - 1),
+      };
+    });
+    const segmentOf = new Map(path.map((row, index) => [row.branchId, index]));
+    const onPath = (row: StoredPredecessor): WalkPosition | undefined => {
+      const segment = segmentOf.get(row.branch ?? ROOT_BRANCH_ROW);
+      return segment !== undefined && row.insertionId <= segments[segment].cutoff
+        ? [segment, row.insertionId, 0]
+        : undefined;
+    };
+
+    // The base of a branch off the path follows the walked block it forks at, in local order among the bases there.
+    const basePositions = new Map<number, WalkPosition>();
+    const basesAt = new Map<number, ItemRow[]>();
+    if (args.forks) {
+      const branches = yield* sql<BranchRow>`
+          SELECT branchId, baseBranchId, baseInsertionId, forkInsertionId FROM branches
+          WHERE feedPrivateId = ${feedPrivateId} AND forkInsertionId IS NOT NULL
+        `;
+      const off = branches.filter((row) => !segmentOf.has(row.branchId));
+      const forkOf = new Map(off.map((row) => [row.baseInsertionId, row.forkInsertionId]));
+      const bases =
+        off.length === 0
+          ? []
+          : yield* sql<ItemRow>`
+              SELECT insertionId, branch, ${itemKey} AS itemKey FROM blocks
+              WHERE blocks.insertionId IN ${sql.in(off.map((row) => row.baseInsertionId))}
+              ${notExpired}
+              ORDER BY blocks.insertionId ASC
+            `;
+      const forkIds = [...new Set(bases.flatMap((row) => forkOf.get(row.insertionId) ?? []))];
+      const forkRows =
+        forkIds.length === 0
+          ? []
+          : yield* sql<StoredPredecessor>`
+              SELECT insertionId, branch FROM blocks
+              WHERE blocks.insertionId IN ${sql.in(forkIds)}
+              ${notExpired}
+            `;
+      const walked = new Map(
+        forkRows.flatMap((row) => {
+          const position = onPath(row);
+          return position === undefined ? [] : [[row.insertionId, position] as const];
+        }),
+      );
+      for (const base of bases) {
+        const fork = forkOf.get(base.insertionId);
+        const at = fork == null ? undefined : walked.get(fork);
+        if (fork == null || at === undefined) {
+          continue;
+        }
+        const list = basesAt.get(fork) ?? [];
+        list.push(base);
+        basesAt.set(fork, list);
+        basePositions.set(base.insertionId, [at[0], at[1], list.length]);
+      }
+    }
+    const positionOf = (row: StoredPredecessor): WalkPosition | undefined =>
+      onPath(row) ?? basePositions.get(row.insertionId);
+
+    // Each item met, with its blocks on the walk and the first of them.
+    const items = new Map<
+      string,
+      { first: WalkPosition | undefined; blocks: { insertionId: number; position: WalkPosition }[] }
+    >();
+    const lookup = (key: string) =>
+      Effect.gen(function* () {
+        const known = items.get(key);
+        if (known !== undefined) {
+          return known;
+        }
+        const rows = yield* sql<StoredPredecessor>`
+            SELECT insertionId, branch FROM blocks
+            WHERE blocks.feedPrivateId = ${feedPrivateId} AND ${itemKey} = ${key}
+            ${notExpired}
+          `;
+        const blocks = rows.flatMap((row) => {
+          const position = positionOf(row);
+          return position === undefined ? [] : [{ insertionId: row.insertionId, position }];
+        });
+        // Empty only when a trim deleted the block the scan met before this read.
+        const first = blocks.reduce<WalkPosition | undefined>(
+          (min, block) => (min === undefined || comparePositions(block.position, min) < 0 ? block.position : min),
+          undefined,
+        );
+        const item = { first, blocks };
+        items.set(key, item);
+        return item;
+      });
+
+    // A cursor names a block of an item, so the walk resumes after the place of that item.
+    let bound: WalkPosition | undefined;
+    if (args.after !== undefined) {
+      const [row] = yield* sql<ItemRow>`
+          SELECT insertionId, branch, ${itemKey} AS itemKey FROM blocks
+          WHERE blocks.insertionId = ${args.after.insertionId}
+          ${notExpired}
+        `;
+      if (row === undefined || positionOf(row) === undefined || typeof row.itemKey !== 'string') {
+        return [];
+      }
+      bound = (yield* lookup(row.itemKey)).first;
+      if (bound === undefined) {
+        return [];
+      }
+    }
+
+    const kept: string[] = [];
+    const order = sql.literal(desc ? 'DESC' : 'ASC');
+    const segmentOrder = desc ? [...segments.keys()].reverse() : [...segments.keys()];
+    scan: for (const segment of segmentOrder) {
+      if (bound !== undefined && sign * (segment - bound[0]) < 0) {
+        continue;
+      }
+      const { branch, cutoff } = segments[segment];
+      // The first page of the cursor's branch starts at the cursor's block, since a fork base after it may follow.
+      let from = bound !== undefined && segment === bound[0] ? bound[1] : undefined;
+      let inclusive = true;
+      for (let page = Math.max(args.limit * 2, 16); ; page *= 2) {
+        const range =
+          from === undefined
+            ? sql``
+            : desc
+              ? inclusive
+                ? sql`AND blocks.insertionId <= ${from}`
+                : sql`AND blocks.insertionId < ${from}`
+              : inclusive
+                ? sql`AND blocks.insertionId >= ${from}`
+                : sql`AND blocks.insertionId > ${from}`;
+        const rows = yield* sql<ItemRow>`
+            SELECT insertionId, branch, ${itemKey} AS itemKey FROM blocks
+            WHERE blocks.feedPrivateId = ${feedPrivateId} AND blocks.branch IS ${branch}
+              AND blocks.insertionId <= ${cutoff} ${range}
+            ${notExpired}
+            ORDER BY blocks.insertionId ${order} LIMIT ${page}
+          `;
+        for (const row of rows) {
+          const bases = basesAt.get(row.insertionId) ?? [];
+          for (const entry of desc ? [...bases].reverse().concat(row) : [row, ...bases]) {
+            const position = positionOf(entry);
+            if (
+              position === undefined ||
+              typeof entry.itemKey !== 'string' ||
+              (bound !== undefined && sign * comparePositions(position, bound) <= 0)
+            ) {
+              continue;
+            }
+            const { first } = yield* lookup(entry.itemKey);
+            if (first !== undefined && comparePositions(first, position) === 0) {
+              kept.push(entry.itemKey);
+              if (kept.length === args.limit) {
+                break scan;
+              }
+            }
+          }
+        }
+        if (rows.length < page) {
+          break;
+        }
+        from = rows[rows.length - 1].insertionId;
+        inclusive = false;
+      }
+    }
+
+    const wanted = kept
+      .flatMap((key) => items.get(key)?.blocks ?? [])
+      .sort((left, right) => sign * comparePositions(left.position, right.position));
+    const rows = new Map<number, Block>();
+    for (const chunk of chunked(wanted, IN_CHUNK)) {
+      const blocks = yield* sql<Block>`
+          SELECT blocks.*, feeds.feedId, feeds.feedNamespace
+          FROM blocks JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
+          WHERE blocks.insertionId IN ${sql.in(chunk.map((block) => block.insertionId))}
+        `;
+      for (const block of blocks) {
+        if (block.insertionId !== undefined) {
+          rows.set(block.insertionId, block);
+        }
+      }
+    }
+    return wanted.flatMap((block) => rows.get(block.insertionId) ?? []);
+  });
 
 /** What a walk reads of a row of `branches`. */
 type BranchRow = {

@@ -38,7 +38,7 @@ import {
   objectStructureToJson,
 } from '@dxos/echo/internal';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
-import { type FeedOptions, type FeedStore } from '@dxos/feed';
+import { type FeedOptions, type FeedStore, type WalkRequest } from '@dxos/feed';
 import {
   type EntityMeta,
   type IndexEngine,
@@ -1367,11 +1367,6 @@ export class QueryExecutor extends Resource {
   }
 
   /**
-   * The items of a walk of one feed after the cursor of `range`, in walk order, each once at the place of its
-   * first block on the walk and with the content of its latest one [D-69]. The direction is the natural order
-   * the query asks for.
-   */
-  /**
    * A walk of every branch: the store's blocks after the cursor (before it, walking backward), in local order, so a
    * page costs the blocks it reads rather than the feed. Each item comes once, at the first of its blocks the page
    * holds, with the content of its latest; an item changed after the cursor comes again, since whether it started
@@ -1465,12 +1460,24 @@ export class QueryExecutor extends Resource {
     }
   }
 
-  async #walkFeed(scope: QueryAST.FeedScope, range: QueryPlan.SelectStep['feedCursorRange']): Promise<QueryItem[]> {
+  /**
+   * The items of a walk of one feed after the cursor of `range`, in walk order, each once at the place of its
+   * first block on the walk and with the content of its latest one [D-69]. The direction is the natural order
+   * the query asks for. With a limit the store gives pages of whole items, each resuming after the last item of
+   * the one before, until the selector keeps enough; a page costs the blocks the store passes, not the path.
+   */
+  async #walkFeed(
+    scope: QueryAST.FeedScope,
+    range: QueryPlan.SelectStep['feedCursorRange'],
+    select: (items: QueryItem[]) => QueryItem[],
+    keep: (items: QueryItem[]) => Promise<QueryItem[]>,
+    limit: number | undefined,
+  ): Promise<{ selected: QueryItem[]; read: number }> {
     const feedStore = this.#feedStore;
     const ref = extractQueueRefs([scope])?.[0];
     const feed = ref === undefined ? undefined : this.#storeFeeds.get(ref.queueId);
     if (!feedStore || ref === undefined || feed === undefined) {
-      return [];
+      return { selected: [], read: 0 };
     }
     if (range?.end !== undefined || range?.positions === 'edge') {
       throw new QueryError({
@@ -1480,74 +1487,97 @@ export class QueryExecutor extends Resource {
     }
     const direction = walkDirection(this.#uncompiledPlan);
     const cursor = range?.begin ? parseLocalCursor(range.begin) : undefined;
-    // The whole path, read forward: an item's place is its first block, which may lie before the cursor.
     const branch = scope.walk?.branch !== undefined ? scope.walk.branch : direction === 'desc' ? cursor?.branch : null;
-    const blocks = await this._runInRuntime(
-      feedStore.walk({
-        spaceId: feed.spaceId,
-        feedNamespace: feed.feedNamespace,
-        feedId: ref.queueId,
-        ...(branch !== undefined ? { branch } : {}),
-        direction: 'asc',
-        forks: scope.walk?.forks === true,
-      }),
-    );
-
-    // Each item once: placed at its first block, with the content of its latest one.
-    const items = new Map<string, { first: number; last: number; data: Obj.JSON | null }>();
-    const blockItems: (string | undefined)[] = [];
-    blocks.forEach((block, index) => {
-      const data = EchoFeedCodec.decodeBlock(block);
-      const id = typeof data.id === 'string' ? data.id : undefined;
-      blockItems.push(id);
-      if (id === undefined) {
-        return;
-      }
-      const previous = items.get(id);
-      // A partial block (a removal tombstone) keeps the body of the block before it, as the index does.
-      const merged = data[ATTR_TYPE] === undefined && previous?.data ? { ...previous.data, ...data } : data;
-      items.set(id, { first: previous?.first ?? index, last: index, data: isObjectJSON(merged) ? merged : null });
-    });
-
-    // A cursor names the latest block of an item, so the walk resumes after the place of that item.
-    let after: number | undefined;
-    if (cursor !== undefined) {
-      const cursorIndex = blocks.findIndex(
-        (block) => EchoFeedCodec.blockId(block.actorId, block.sequence) === cursor.block,
+    const walk = (request: Pick<WalkRequest, 'direction' | 'after' | 'limit'>) =>
+      this._runInRuntime(
+        feedStore.walk({
+          spaceId: feed.spaceId,
+          feedNamespace: feed.feedNamespace,
+          feedId: ref.queueId,
+          ...(branch !== undefined ? { branch } : {}),
+          forks: scope.walk?.forks === true,
+          ...request,
+        }),
       );
-      const cursorItem = cursorIndex === -1 ? undefined : blockItems[cursorIndex];
-      after = cursorItem === undefined ? undefined : items.get(cursorItem)?.first;
-      if (after === undefined) {
-        return [];
+    const toItem = (
+      blocks: readonly FeedProtocol.Block[],
+      objectId: string,
+      { first, last, data }: WalkedItem,
+      walkIndex: number,
+    ): QueryItem[] =>
+      data === null || !EntityId.isValid(objectId)
+        ? []
+        : [
+            {
+              objectId: EntityId.make(objectId),
+              spaceId: feed.spaceId,
+              queueId: ref.queueId,
+              queueNamespace: feed.feedNamespace,
+              documentId: null,
+              doc: null,
+              data,
+              rank: 1,
+              createdAt: blocks[first].timestamp,
+              updatedAt: blocks[last].timestamp,
+              position: blocks[last].position,
+              walkIndex,
+            },
+          ];
+
+    if (limit === undefined) {
+      // The whole path, read forward: an item's place is its first block, which may lie before the cursor.
+      const blocks = await walk({ direction: 'asc' });
+      const { items, blockItems } = foldWalk(blocks);
+
+      // A cursor names the latest block of an item, so the walk resumes after the place of that item.
+      let after: number | undefined;
+      if (cursor !== undefined) {
+        const cursorIndex = blocks.findIndex(
+          (block) => EchoFeedCodec.blockId(block.actorId, block.sequence) === cursor.block,
+        );
+        const cursorItem = cursorIndex === -1 ? undefined : blockItems[cursorIndex];
+        after = cursorItem === undefined ? undefined : items.get(cursorItem)?.first;
+        if (after === undefined) {
+          return { selected: [], read: blocks.length };
+        }
       }
+
+      const sign = direction === 'desc' ? -1 : 1;
+      const walked = [...items.entries()]
+        .filter(([, { first }]) => after === undefined || sign * (first - after) > 0)
+        .sort(([, left], [, right]) => sign * (left.first - right.first))
+        .flatMap(([objectId, item]) => toItem(blocks, objectId, item, item.first));
+      return { selected: select(walked), read: blocks.length };
     }
 
-    const sign = direction === 'desc' ? -1 : 1;
-    return [...items.entries()]
-      .filter(([, { first }]) => after === undefined || sign * (first - after) > 0)
-      .sort(([, left], [, right]) => sign * (left.first - right.first))
-      .flatMap(([objectId, { first, last, data }]): QueryItem[] => {
-        if (data === null || !EntityId.isValid(objectId)) {
-          return [];
-        }
-        const block = blocks[last];
-        return [
-          {
-            objectId: EntityId.make(objectId),
-            spaceId: feed.spaceId,
-            queueId: ref.queueId,
-            queueNamespace: feed.feedNamespace,
-            documentId: null,
-            doc: null,
-            data,
-            rank: 1,
-            createdAt: blocks[first].timestamp,
-            updatedAt: block.timestamp,
-            position: block.position,
-            walkIndex: first,
-          },
-        ];
-      });
+    // The store places each item and resolves the cursor to its item, so a page needs no blocks before it.
+    const selected: QueryItem[] = [];
+    let read = 0;
+    let after = cursor?.block;
+    let walkIndex = 0;
+    for (let pageLimit = limit; ; pageLimit *= 2) {
+      const page = await walk({ direction, limit: pageLimit, ...(after !== undefined ? { after } : {}) });
+      read += page.length;
+      // The store gives a page in the walk's direction; an item's content folds forward.
+      const blocks = direction === 'desc' ? [...page].reverse() : page;
+      const { items } = foldWalk(blocks);
+      const ordered = [...items.entries()].sort(
+        ([, left], [, right]) => (direction === 'desc' ? -1 : 1) * (left.first - right.first),
+      );
+      // Pages meet in walk order, so the place of an item counts on from the page before.
+      selected.push(
+        ...(await keep(
+          ordered.flatMap(([objectId, item]) =>
+            toItem(blocks, objectId, item, direction === 'desc' ? -walkIndex++ : walkIndex++),
+          ),
+        )),
+      );
+      const last = ordered.at(-1)?.[1];
+      if (selected.length >= limit || items.size < pageLimit || last === undefined) {
+        return { selected, read };
+      }
+      after = EchoFeedCodec.blockId(blocks[last.last].actorId, blocks[last.last].sequence);
+    }
   }
 
   private async _execPlan(plan: QueryPlan.Plan, workingSet: QueryItem[]): Promise<StepExecutionResult> {
@@ -1667,10 +1697,13 @@ export class QueryExecutor extends Resource {
               keep,
               step.limit ?? walkLimit(this.#uncompiledPlan),
             )
-          : await this.#walkFeed(walkScopes[0], step.feedCursorRange).then((walked) => ({
-              selected: select(walked),
-              read: walked.length,
-            }));
+          : await this.#walkFeed(
+              walkScopes[0],
+              step.feedCursorRange,
+              select,
+              keep,
+              step.limit ?? walkLimit(this.#uncompiledPlan),
+            );
       workingSet.push(...(step.limit === undefined ? selected : selected.slice(0, step.limit)));
       trace.documentsLoaded += read;
       trace.objectCount = workingSet.length;
@@ -3446,6 +3479,33 @@ const extractQueueWindow = (step: QueryPlan.SelectStep): QueueWindow | undefined
     ...(range.end ? { before: parseCursor(range.end, BEFORE_FIRST_POSITION) } : {}),
     ...(step.limit !== undefined ? { limit: step.limit } : {}),
   };
+};
+
+/** An item of a walk: the indices of its first and latest blocks, and its content folded over its blocks. */
+type WalkedItem = { first: number; last: number; data: Obj.JSON | null };
+
+/**
+ * Each item of `blocks`, read in walk order: placed at its first block, with the content of its latest one,
+ * and the item of each block.
+ */
+const foldWalk = (
+  blocks: readonly FeedProtocol.Block[],
+): { items: Map<string, WalkedItem>; blockItems: (string | undefined)[] } => {
+  const items = new Map<string, WalkedItem>();
+  const blockItems: (string | undefined)[] = [];
+  blocks.forEach((block, index) => {
+    const data = EchoFeedCodec.decodeBlock(block);
+    const id = typeof data.id === 'string' ? data.id : undefined;
+    blockItems.push(id);
+    if (id === undefined) {
+      return;
+    }
+    const previous = items.get(id);
+    // A partial block (a removal tombstone) keeps the body of the block before it, as the index does.
+    const merged = data[ATTR_TYPE] === undefined && previous?.data ? { ...previous.data, ...data } : data;
+    items.set(id, { first: previous?.first ?? index, last: index, data: isObjectJSON(merged) ? merged : null });
+  });
+  return { items, blockItems };
 };
 
 /** The block id a local cursor (`<branch>|<block>`) resumes after; the start sentinel `''` names none. */

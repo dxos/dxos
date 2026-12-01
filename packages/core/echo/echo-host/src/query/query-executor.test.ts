@@ -146,6 +146,78 @@ describe('QueryExecutor', () => {
     const results = await executor.getResults();
     expect(results.map((result) => nameOf(result.documentJson)).sort()).toEqual(['branch-1', 'branch-2']);
   });
+
+  test('a limited backward walk gives the items of the whole walk and reads only their blocks', async ({ expect }) => {
+    const { runtime, dispose } = createTestSqliteRuntime();
+    onTestFinished(() => dispose());
+    const spaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    const [typeA, typeB] = [DXN.make('com.example.type.a', '0.1.0'), DXN.make('com.example.type.b', '0.1.0')];
+    const ids = Array.from({ length: 300 }, () => EntityId.random());
+    const { indexEngine, feedStore } = await RuntimeProvider.runPromise(runtime)(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const indexEngine = new IndexEngine(sql);
+        yield* indexEngine.migrate();
+        const feedStore = new FeedStore({ localActorId: 'actor-id', assignPositions: false });
+        yield* feedStore.migrate();
+        const block = (data: Record<string, unknown>) => ({
+          spaceId,
+          feedId,
+          feedNamespace: FeedProtocol.WellKnownNamespaces.data,
+          data: EchoFeedCodec.encode(data),
+        });
+        yield* feedStore.appendLocal(
+          ids.map((id, index) => block({ id, [ATTR_TYPE]: index % 3 === 0 ? typeB : typeA, name: `item-${index}` })),
+        );
+        // The newest block updates the oldest item, and a partial block renames the newest one.
+        yield* feedStore.appendLocal([block({ id: ids[299], name: 'renamed' })]);
+        yield* feedStore.appendLocal([block({ id: ids[0], [ATTR_TYPE]: typeB, name: 'item-0 v2' })]);
+        return { indexEngine, feedStore };
+      }),
+    );
+    const walk = async (filter: Filter.Any, limit?: number) => {
+      const query = Query.select(filter)
+        .from([{ _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: {} }])
+        .orderBy(Order.natural('desc'));
+      const executor = new QueryExecutor({
+        indexEngine,
+        runtime,
+        automergeHost: new AutomergeHost({ runtime }),
+        spaceStateManager: new SpaceStateManager({ runtime }),
+        queryId: 'test',
+        query: (limit === undefined ? query : query.limit(limit)).ast,
+        reactivity: QueryReactivity.ONE_SHOT,
+        executor: 'memory',
+        feedStore,
+      });
+      await executor.open();
+      onTestFinished(async () => {
+        await executor.close();
+      });
+      await executor.execQuery();
+      const results = (await executor.getResults()).map((result) => [result.id, nameOf(result.documentJson)]);
+      const read = executor.trace.children.find((child) => child.name === 'Select')?.documentsLoaded;
+      return { results, read };
+    };
+
+    const whole = await walk(Filter.everything());
+    expect(whole.read).toBe(302);
+    const head = await walk(Filter.everything(), 3);
+    expect(head.results).toEqual(whole.results.slice(0, 3));
+    expect(head.results).toEqual([
+      [ids[299], 'renamed'],
+      [ids[298], 'item-298'],
+      [ids[297], 'item-297'],
+    ]);
+    // The two blocks of the renamed item, and one each for the others.
+    expect(head.read).toBe(4);
+
+    // A selective filter reads further pages until it keeps enough.
+    const typed = await walk(Filter.type(typeB), 2);
+    expect(typed.results).toEqual((await walk(Filter.type(typeB))).results.slice(0, 2));
+    expect(typed.read).toBeLessThan(20);
+  });
 });
 
 /** The `name` property of a result's serialized document. */

@@ -1569,9 +1569,9 @@ describe('FeedStore branches', () => {
     const feedId = EntityId.random();
     const store = new FeedStore({ localActorId: 'alice', assignPositions: true });
     yield* store.migrate();
-    const append = (options: { forkAt: string } | { branch?: string | null } = {}) =>
+    const append = (options: { forkAt: string } | { branch?: string | null } = {}, data = new Uint8Array([1])) =>
       store
-        .appendLocal([{ spaceId, feedId, feedNamespace: namespace, data: new Uint8Array([1]), ...options }])
+        .appendLocal([{ spaceId, feedId, feedNamespace: namespace, data, ...options }])
         .pipe(Effect.map(([block]) => block));
     const read = store
       .query({ requestId: 'read', spaceId, feedNamespace: namespace, query: { feedIds: [feedId] }, position: -1 })
@@ -1808,6 +1808,75 @@ describe('FeedStore branches', () => {
         const { walk, branchB, b2 } = yield* tree;
         expect(yield* walk({ direction: 'desc', after: b2 })).toEqual(['b1', 'a1']);
         expect(yield* walk({ direction: 'desc', branch: branchB })).toEqual(['b3', 'b2', 'b1', 'a1']);
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    // x1 y1 w1(fork at y1) x2 y2(on w) z1 v1(on w), where a block's letter is the id of the item it writes.
+    const items = Effect.gen(function* () {
+      const context = yield* setup;
+      const item = (id: string, options: { forkAt: string } | { branch?: string } = {}) =>
+        context.append(options, new TextEncoder().encode(JSON.stringify({ id })));
+      const x1 = yield* item('x');
+      const y1 = yield* item('y');
+      const w1 = yield* item('w', { forkAt: blockId(y1) });
+      const x2 = yield* item('x');
+      const y2 = yield* item('y', { branch: blockId(w1) });
+      const z1 = yield* item('z');
+      const v1 = yield* item('v', { branch: blockId(w1) });
+      const blocks = { x1, y1, w1, x2, y2, z1, v1 };
+      const names = new Map(Object.entries(blocks).map(([name, block]) => [blockId(block), name]));
+      const walk = (request: Omit<WalkRequest, 'spaceId' | 'feedNamespace' | 'feedId'>) =>
+        context.store
+          .walk({ spaceId: context.spaceId, feedNamespace: namespace, feedId: context.feedId, ...request })
+          .pipe(Effect.map((walked) => walked.map((block) => names.get(blockId(block)) ?? '?')));
+      return { walk, branchW: blockId(w1), ids: Object.fromEntries(names.entries().map(([id, name]) => [name, id])) };
+    });
+
+    it.effect('a limited walk gives whole items, each placed at its first block on the path', () =>
+      Effect.gen(function* () {
+        const { walk, branchW, ids } = yield* items;
+        expect(yield* walk({ direction: 'desc', limit: 1 })).toEqual(['z1']);
+        // x2 is newer than y1, but x is placed at x1.
+        expect(yield* walk({ direction: 'desc', limit: 2 })).toEqual(['z1', 'y1']);
+        expect(yield* walk({ direction: 'desc', limit: 3 })).toEqual(['z1', 'x2', 'y1', 'x1']);
+        expect(yield* walk({ direction: 'desc', branch: branchW, limit: 3 })).toEqual(['v1', 'y2', 'w1', 'y1']);
+        expect(yield* walk({ direction: 'desc', forks: true, limit: 2 })).toEqual(['z1', 'w1']);
+        // A cursor resumes after the item of its block, wherever that block is.
+        expect(yield* walk({ direction: 'desc', after: ids.z1, limit: 2 })).toEqual(['x2', 'y1', 'x1']);
+        expect(yield* walk({ direction: 'desc', after: ids.x2, limit: 2 })).toEqual([]);
+        expect(yield* walk({ direction: 'asc', branch: branchW, after: ids.y2, limit: 1 })).toEqual(['w1']);
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect('a limited walk gives the items the whole walk gives, in every direction, path and cursor', () =>
+      Effect.gen(function* () {
+        const { walk, branchW, ids } = yield* items;
+        for (const branch of [null, branchW]) {
+          for (const forks of [false, true]) {
+            const path = yield* walk({ direction: 'asc', branch, forks });
+            const first = new Map<string, number>();
+            path.forEach((name, index) => first.set(name[0], first.get(name[0]) ?? index));
+            for (const direction of ['asc', 'desc'] as const) {
+              const sign = direction === 'desc' ? -1 : 1;
+              for (const after of [undefined, ...Object.keys(ids)]) {
+                const cursor = after === undefined ? undefined : first.get(after[0]);
+                for (const limit of [1, 2, 3, 10]) {
+                  const kept = [...first.entries()]
+                    .filter(([, index]) => cursor === undefined || sign * (index - cursor) > 0)
+                    .sort(([, left], [, right]) => sign * (left - right))
+                    .slice(0, limit)
+                    .map(([item]) => item);
+                  const expected =
+                    after !== undefined && !path.includes(after)
+                      ? []
+                      : (direction === 'desc' ? [...path].reverse() : path).filter((name) => kept.includes(name[0]));
+                  const request = { direction, branch, forks, limit, ...(after ? { after: ids[after] } : {}) };
+                  expect({ request, blocks: yield* walk(request) }).toEqual({ request, blocks: expected });
+                }
+              }
+            }
+          }
+        }
       }).pipe(Effect.provide(TestLayer)),
     );
   });
