@@ -4,7 +4,7 @@
 
 import { useMemo } from 'react';
 
-import { type Bounds, type Endpoint, type Point, isPointEndpoint, isShapeNode } from '@dxos/scene';
+import { type Bounds, type Endpoint, type Point, isHullNode, isPointEndpoint, isShapeNode } from '@dxos/scene';
 
 import { type Drag, type DrawScene } from '../../engine/index.ts';
 import { type RenderList2D } from '../../model/index.ts';
@@ -14,6 +14,7 @@ import {
   detentOf,
   duplicateSelection,
   hasVertices,
+  hullDescendants,
   insertLink,
   insertNode,
   moveIntoHull,
@@ -97,15 +98,29 @@ export const movePreview = (
     return { displayScene: followed, blocked: true, landing };
   }
   const nodes = { ...followed.nodes };
+  const all = Object.values(scene.nodes);
   for (const id of moved) {
     const [follow, land] = [followed.nodes[id], landed.nodes[id]];
     if (follow && land) {
-      const center = {
-        x: detentOf(follow.center.x, land.center.x, detent),
-        y: detentOf(follow.center.y, land.center.y, detent),
+      const held = {
+        x: detentOf(follow.center.x, land.center.x, detent) === land.center.x,
+        y: detentOf(follow.center.y, land.center.y, detent) === land.center.y,
       };
-      // Held on both axes it is the landing itself, size included (a lattice may round the span).
-      nodes[id] = center.x === land.center.x && center.y === land.center.y ? land : { ...follow, center };
+      // A hull's members are held with it, so they sit on their cells and keep their routed links while it is held.
+      const carried = copy || !isHullNode(follow) ? [] : hullDescendants(all, id).map((node) => node.id);
+      for (const nodeId of [id, ...carried]) {
+        const [from, to] = [followed.nodes[nodeId], landed.nodes[nodeId]];
+        if (from && to) {
+          // Held on both axes it is the landing itself, size included (a lattice may round the span).
+          nodes[nodeId] =
+            held.x && held.y
+              ? to
+              : {
+                  ...from,
+                  center: { x: held.x ? to.center.x : from.center.x, y: held.y ? to.center.y : from.center.y },
+                };
+        }
+      }
     }
   }
   // The box is drawn under the shape as well as away from it: a shape under the pointer hides its own extent, and the
