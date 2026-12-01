@@ -62,16 +62,15 @@ const Stored = Schema.Struct({
 type Stored = Schema.Schema.Type<typeof Stored>;
 
 /**
- * What an operation declared in code holds beyond its data: the schemas as written, the service
- * tags, and the handler. Kept beside the entity, never stored; an operation loaded from a database
- * has none and derives the same members from its data.
+ * What a definition declared in code holds beyond its data: the schemas as written and the service
+ * tags. Kept beside the entity, never stored; a definition loaded from a database has none and
+ * derives the same members from its data.
  */
 type Source = {
   readonly input: Schema.Codec<any, any, never, never>;
   readonly output: Schema.Codec<any, any, never, never>;
   readonly services: readonly Context.Key<any, unknown>[];
   readonly types: readonly Type.AnyEntity[];
-  readonly handler?: Legacy.Handler<any, any, any, any>;
 };
 
 const sources = new WeakMap<object, Source>();
@@ -81,26 +80,51 @@ const sourceOf = (operation: object): Source | undefined => sources.get(getProxy
 const FUNCTION_META_KEY = 'org.dxos.service.function';
 
 /**
- * An operation: an ECHO entity of kind `operation`.
+ * The definition of an operation: an ECHO entity of kind `operation`.
  *
- * It is the existing {@link Legacy.Definition} (so everything that takes a definition takes it)
+ * It has the shape definitions have always had (so everything that takes a definition takes it)
  * plus its stored data. Declared in code it lives in the registry and is addressed by its key DXN;
  * added to a database it is addressed by id. Both are the same type, and both are what a query for
- * {@link Operation} returns.
+ * {@link Definition} returns. Code is not part of it: see {@link WithHandler}.
  */
-export interface Operation<I = any, O = any, S = any>
-  extends Legacy.Definition<I, O, S>, Omit<Stored, 'executionMode'>, Type.KindInstance {
-  /** The code to run, for an operation declared with one in this process. */
-  readonly handler?: Legacy.Handler<I, O, any, S | Legacy.Service>;
+export interface Definition<I = any, O = any, S = any>
+  extends Legacy.Definition<I, O, S>, Omit<Stored, 'executionMode'>, Type.KindInstance {}
+
+export declare namespace Definition {
+  export type Any = Definition<any, any, any>;
+  export type Input<T extends Any> = Legacy.Definition.Input<T>;
+  export type Output<T extends Any> = Legacy.Definition.Output<T>;
+  export type Services<T extends Any> = Legacy.Definition.Services<T>;
 }
 
-export type Any = Operation<any, any, any>;
+type Any = Definition.Any;
 
 /**
- * The meta-type of operations: what `Ref.Ref(...)`, `Filter.type(...)` and `Query.type(...)` take.
+ * A definition with the code that runs it, bound in this process.
+ *
+ * This is a plain value, not an entity: code cannot be stored or replicated, so it has no place in
+ * ECHO. It carries the definition's members, so it is invoked and registered in a handler set like
+ * a definition, and `definition` is the entity to store, query or reference.
+ */
+export type WithHandler<Def extends Any = Any> = Legacy.Definition<
+  Definition.Input<Def>,
+  Definition.Output<Def>,
+  Definition.Services<Def>
+> & {
+  readonly definition: Def;
+  readonly handler: Legacy.Handler<
+    Definition.Input<Def>,
+    Definition.Output<Def>,
+    any,
+    Definition.Services<Def> | Legacy.Service
+  >;
+};
+
+/**
+ * The meta-type of definitions: what `Ref.Ref(...)`, `Filter.type(...)` and `Query.type(...)` take.
  * ECHO stores and hydrates its instances; every member below is derived here, in compute.
  */
-export const Operation: Type.Kind<Any> = Type.makeKind<Any>(DXN.make('org.dxos.type.operation', '0.1.0'), {
+export const Definition: Type.Kind<Any> = Type.makeKind<Any>(DXN.make('org.dxos.type.operation', '0.1.0'), {
   kind: KIND,
   members: {
     [Legacy.DefinitionTypeId]: { get: () => ({}) },
@@ -119,7 +143,6 @@ export const Operation: Type.Kind<Any> = Type.makeKind<Any>(DXN.make('org.dxos.t
         sourceOf(operation)?.services ?? (operation.serviceKeys ?? []).map((key) => Context.Service(key)),
     },
     types: { get: (operation: Stored) => sourceOf(operation)?.types ?? [] },
-    handler: { get: (operation: Stored) => sourceOf(operation)?.handler },
     meta: {
       get: (operation: Stored & Entity.Unknown): Legacy.Definition.Any['meta'] => {
         const meta = Entity.getMeta(operation);
@@ -144,11 +167,12 @@ export const Operation: Type.Kind<Any> = Type.makeKind<Any>(DXN.make('org.dxos.t
   },
 })(Stored);
 
-/** Whether `value` is an operation entity (declared in code or loaded from a database). */
-export const isOperation = (value: unknown): value is Any => Entity.isEntity(value) && value[Entity.KindId] === KIND;
+/** Whether `value` is a definition entity (declared in code or loaded from a database). */
+export const isDefinition = (value: unknown): value is Any => Entity.isEntity(value) && value[Entity.KindId] === KIND;
 
-/** Whether the operation has code bound in this process. */
-export const hasHandler = (operation: Any): boolean => operation.handler !== undefined;
+/** Whether `value` is a definition with code bound to it. */
+export const isWithHandler = (value: unknown): value is WithHandler =>
+  typeof value === 'object' && value !== null && 'handler' in value && 'definition' in value;
 
 /** Whether the operation's body is a script, which a runtime runs rather than finding a handler for. */
 export const isScript = (operation: Any): operation is Any & { readonly body: ScriptBody } =>
@@ -163,7 +187,7 @@ type MakeProps = Legacy.Props<any, any> & { readonly body?: Body };
 const build = (props: MakeProps, source: Source, options: { static: boolean }): Any => {
   const key = props.meta.key.toString().replace(/^dxn:/, '');
   const version = props.meta.version ?? '0.0.0';
-  const operation = Entity.make(Operation, {
+  const operation = Entity.make(Definition, {
     [Entity.Meta]: {
       key,
       version,
@@ -206,7 +230,7 @@ const build = (props: MakeProps, source: Source, options: { static: boolean }): 
  */
 export const make = <const P extends MakeProps>(
   props: P,
-): Operation<
+): Definition<
   Schema.Schema.Type<P['input']>,
   Schema.Schema.Type<P['output']>,
   Context.Service.Identifier<NonNullable<P['services']>[number]>
@@ -218,41 +242,31 @@ export const make = <const P extends MakeProps>(
   );
 
 /**
- * Binds code to an operation. Returns a new entity with the same identity (key, version, id), since
- * a declaration is a shared module-level value and must not change under its other holders.
+ * Binds code to a definition. The result is a plain value, not an entity (see {@link WithHandler});
+ * the definition is unchanged and is what goes in a registry or a database.
  */
 export const withHandler =
-  <Op extends Any>(
-    handler: Legacy.Handler<
-      Legacy.Definition.Input<Op>,
-      Legacy.Definition.Output<Op>,
-      any,
-      Legacy.Definition.Services<Op> | Legacy.Service
-    >,
-  ) =>
-  (operation: Op): Op & { readonly handler: typeof handler } => {
-    const source = sourceOf(operation);
-    // Boundary cast: `build` returns the erased `Any`; the result has the same members as `Op`.
-    return build(
-      {
-        input: operation.input,
-        output: operation.output,
-        meta: operation.meta,
-        executionMode: operation.executionMode,
-        body: operation.body,
-      },
-      {
-        input: operation.input,
-        output: operation.output,
-        services: source?.services ?? [],
-        types: source?.types ?? [],
-        handler,
-      },
-      { static: true },
-    ) as Op & { readonly handler: typeof handler };
-  };
+  <Def extends Any>(handler: WithHandler<Def>['handler']) =>
+  (definition: Def): WithHandler<Def> => ({
+    [Legacy.DefinitionTypeId]: definition[Legacy.DefinitionTypeId],
+    input: definition.input,
+    output: definition.output,
+    meta: definition.meta,
+    executionMode: definition.executionMode,
+    types: definition.types,
+    services: definition.services,
+    pipe() {
+      // eslint-disable-next-line prefer-rest-params
+      return Pipeable.pipeArguments(this, arguments);
+    },
+    definition,
+    handler,
+  });
 
-/** Sets an annotation on an operation, returning a new entity (see {@link withHandler}). */
+/**
+ * Sets an annotation on a definition. Returns a new entity with the same key, version and id, since
+ * a declaration is a shared module-level value and must not change under its other holders.
+ */
 export const annotate =
   <T>(annotation: Annotation.Annotation<T>, value: T) =>
   <Op extends Any>(operation: Op): Op => {
@@ -272,7 +286,6 @@ export const annotate =
         output: operation.output,
         services: source?.services ?? [],
         types: source?.types ?? [],
-        handler: source?.handler,
       },
       { static: true },
     ) as Op;
