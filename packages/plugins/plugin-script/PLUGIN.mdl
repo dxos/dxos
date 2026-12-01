@@ -221,8 +221,9 @@ op runScript
 op automateScript
   key: org.dxos.operation.script.runOnNewItems
   desc: |
-    Makes a Script run by itself on every new item in a feed: adds a routine whose feed trigger fires
-    the Script object directly — a Script is an operation, so no deployed record stands between them.
+    Makes a Script run by itself on every new item in a feed: adds a routine whose trigger, a
+    subscription to the feed's items, fires the Script object directly — a Script is an operation, so
+    no deployed record stands between them.
   input:
     script: Ref<Script>
     source: Ref<object>         # a Feed, or an object holding one (a Mailbox's `feed`)
@@ -416,8 +417,8 @@ feat F-9: Run On New Items
 
   req F-9.1: A trigger's `runnable` may reference a Script object; the trigger dispatcher resolves it with
              `Operation.toDefinition` to a script operation over that object and spawns it like any other.
-  req F-9.2: automateScript adds a Routine whose action is the Script and whose one feed trigger, enabled,
-             watches the given feed, or the feed of the given object (a Mailbox).
+  req F-9.2: automateScript adds a Routine whose action is the Script and whose one trigger, enabled, is a
+             subscription to the items of the given feed, or of the feed the given object holds (a Mailbox).
   req F-9.3: The Script skill offers automateScript, and its instructions say to call it when the user
              wants the script to run as new items arrive.
 ```
@@ -670,7 +671,7 @@ test QA-4: Have the script run on every new email
       expect: the agent calls automateScript; a routine whose action is the "Count emails" Script appears in the space
     - name: A new email arrives
       do: A message from carol@example.com is delivered to the Inbox.
-      expect: the routine's feed trigger fires the script
+      expect: the routine's trigger fires the script
     - name: See the count change
       do: Open the Contacts table.
       expect: carol 2; alice and bob unchanged
@@ -723,11 +724,12 @@ decision D-5: The opening description and scenario T-7 state the Script skill's 
 ```
 
 ```mdl
-decision D-6: Triggers run scripts by pointing at the Script object: `Trigger.runnable` and a routine's action are refs to `Operation.Operation`, the union of a registry record and a Script, and a new automateScript tool wraps a Script in a routine with a feed trigger. Fills in [D-1].
+decision D-6: Triggers run scripts by pointing at the Script object: `Trigger.runnable` and a routine's action are refs to `Operation.Operation`, the union of a registry record and a Script, and a new automateScript tool wraps a Script in a routine whose trigger subscribes to a feed's items. Fills in [D-1].
   date: 2026-12-01
   by: user:dmaretskyi
   affects: [F-9, automateScript, QA-4]
-  rejected: [an Operation record per Script that the trigger points at — a second object to keep in step with the script]
+  why: A subscription to the feed's items fires on a new item at once; a `feed` trigger dispatches only items EDGE has sequenced, so in a space whose feed EDGE has not sequenced it never fires.
+  rejected: [an Operation record per Script that the trigger points at — a second object to keep in step with the script, a `feed` trigger — it waits on EDGE to sequence the feed]
 ```
 
 ---

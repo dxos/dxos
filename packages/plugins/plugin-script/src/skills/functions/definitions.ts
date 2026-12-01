@@ -193,7 +193,7 @@ export const AutomateScript = Operation.make({
     name: 'Automate script',
     description:
       'Runs a Script object automatically on every new item in a feed — for a mailbox, on every new email. ' +
-      'Creates a routine whose feed trigger fires the script itself; the script runs in this app, against its space. ' +
+      'Creates a routine whose trigger, on the feed, fires the script itself; the script runs in this app, against its space. ' +
       'Write and check the script with WriteScript and RunScript first.',
     icon: 'ph--lightning--regular',
   },

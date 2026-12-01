@@ -4,7 +4,7 @@
 
 /**
  * Ask the assistant for a script that fills in a contacts table from the inbox, then run it once, right here in
- * Composer — no deploy. Then ask for it to run on every new email: the agent adds a routine whose feed trigger fires
+ * Composer — no deploy. Then ask for it to run on every new email: the agent adds a routine whose trigger on the feed fires
  * the Script itself, and a new email updates the table with no one clicking anything.
  *
  * @title Scripts: ask, run once, then on every email
@@ -78,7 +78,8 @@ const hasScriptRoutine = (page) =>
         const routines = await space.db.query(Filter.type(DXN.make('org.dxos.type.routine'))).run();
         for (const routine of routines) {
           const target = routine.spec?.kind === 'runnable' ? await routine.spec.runnable.load() : undefined;
-          if (target && target.source !== undefined && target.name === 'Count emails') {
+          // The agent may rename the script as it writes it, so any Script target counts.
+          if (target && target.source !== undefined && target.inputSchema === undefined) {
             return true;
           }
         }
@@ -106,11 +107,12 @@ const invokeWhenReady = async (page, key, input) => {
 };
 
 /** Clicks a navtree item, expanding each ancestor first while the item is not yet visible. */
-const openTreeItem = async (demo, page, ancestors, label) => {
+const openTreeItem = async (demo, page, ancestors, label, { exact = true } = {}) => {
+  const item = exact ? TREE_ITEM(label) : `[data-testid="deck.sidebar"] :text("${label}") >> visible=true`;
   for (const ancestor of ancestors) {
     if (
       await page
-        .locator(TREE_ITEM(label))
+        .locator(item)
         .first()
         .isVisible()
         .catch(() => false)
@@ -128,7 +130,7 @@ const openTreeItem = async (demo, page, ancestors, label) => {
       await page.waitForTimeout(400);
     }
   }
-  await demo.click({ selector: `${TREE_ITEM(label)} >> nth=0`, label });
+  await demo.click({ selector: `${item} >> nth=0`, label });
 };
 
 const dismissIfVisible = async (page, selector) => {
@@ -304,29 +306,40 @@ export const steps = [
   {
     name: 'Ask for it to run on every email',
     narration:
-      'Now ask for it to run by itself. The agent adds a routine: a feed trigger on the Inbox whose target is the script itself.',
+      'Now ask for it to run by itself. The agent adds a routine: a trigger on the Inbox feed whose target is the script itself.',
     done: ({ page }) => hasScriptRoutine(page),
     run: async ({ demo, page }) => {
       await demo.title({ value: 'Part 2', subtitle: 'Run it on every new email', hold: 3_000 });
+      // Back to the script, so the assistant beside it has the script in its context, as in part 1. The agent may
+      // have renamed it ("Count emails per contact"), so match the name it was created with as a prefix.
+      if ((await page.locator(`${PLANK} [data-testid="script.run"]`).count()) === 0) {
+        await openTreeItem(demo, page, ['Database', 'Scripts'], SCRIPT, { exact: false });
+        await page.locator(`${PLANK} [data-testid="script.run"]`).first().waitFor({ timeout: 30_000 });
+      }
       await caption(demo, 'Ask for it to run on every new email', 'bottom', SUBTITLE_AUTOMATE);
       await demo.click({ selector: PROMPT_INPUT, label: 'Prompt' });
       await page.keyboard.type(AUTOMATE_PROMPT, { delay: 25 });
       await page.waitForTimeout(600);
       await page.keyboard.press('Enter');
-      await page.locator(`${COMPANION} :text("Generating")`).first().waitFor({ timeout: 30_000 });
       await demo.speed({ factor: 8 });
+      // Waits on the routine itself: the companion's busy line reads "Contacting…", "Thinking…", "Calling tool…" and
+      // "Generating" in turn, so no one label spans the whole turn.
+      const deadline = Date.now() + AGENT_TIMEOUT;
+      while (!(await hasScriptRoutine(page))) {
+        if (Date.now() > deadline) {
+          throw new Error('The agent did not add a routine for the script.');
+        }
+        await page.waitForTimeout(2_000);
+      }
       await page.waitForFunction(
         (companion) =>
           [...document.querySelectorAll(companion)].every(
-            (element) => !(element.textContent ?? '').includes('Generating'),
+            (element) => !/Generating|Contacting|Calling tool|Thinking…/.test(element.textContent ?? ''),
           ),
         COMPANION,
         { timeout: AGENT_TIMEOUT, polling: 1_000 },
       );
       await demo.speed({ factor: 1 });
-      if (!(await hasScriptRoutine(page))) {
-        throw new Error('The agent did not add a routine for the script.');
-      }
       await caption(demo, 'A routine now runs the script on each new email', 'bottom', SUBTITLE_AUTOMATE);
       await page.waitForTimeout(BEAT * 2);
     },
