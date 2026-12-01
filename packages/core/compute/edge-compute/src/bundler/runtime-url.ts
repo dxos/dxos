@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-/** Path under an EDGE origin where compute-service serves the script runtime (`@dxos/edge-compute/script-runtime`). */
+/** Path under an EDGE origin where compute-service serves the script runtime it builds on each deploy. */
 export const SCRIPT_RUNTIME_PATH = 'compute/script-runtime/';
 
 /**

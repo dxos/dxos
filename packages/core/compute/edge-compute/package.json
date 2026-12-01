@@ -42,11 +42,6 @@
       "source": "./src/plugin-loader/index.ts",
       "types": "./dist/types/src/plugin-loader/index.d.ts",
       "import": "./dist/lib/plugin-loader.mjs"
-    },
-    "./script-runtime": {
-      "source": "./src/script-runtime/index.ts",
-      "types": "./dist/types/src/script-runtime/index.d.ts",
-      "import": "./dist/lib/script-runtime.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",
@@ -63,9 +58,6 @@
       ],
       "plugin-loader": [
         "dist/types/src/plugin-loader/index.d.ts"
-      ],
-      "script-runtime": [
-        "dist/types/src/script-runtime/index.d.ts"
       ]
     }
   },

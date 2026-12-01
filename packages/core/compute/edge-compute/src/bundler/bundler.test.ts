@@ -9,8 +9,9 @@ import { assert, beforeAll, describe, expect, test } from 'vitest';
 import { isNode, trim } from '@dxos/util';
 
 import { bundleFunction, initializeBundler } from './bundler.ts';
+import { getScriptRuntimeUrl } from './runtime-url.ts';
 
-const RUNTIME_URL = 'https://pub-5745ae82e450484aa28f75fc6a175935.r2.dev/dev/';
+const RUNTIME_URL = getScriptRuntimeUrl('https://dev.dxos.network');
 
 // SKipped because requies CDN
 describe.skip('Bundler', () => {
