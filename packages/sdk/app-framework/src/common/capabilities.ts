@@ -17,10 +17,10 @@ import type {
   ProcessManager as ProcessManager$,
   RemoteTraceMonitor as RemoteTraceMonitor$,
 } from '@dxos/compute-runtime';
-import * as ComputeLayerSpec from '@dxos/compute/LayerSpec';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
+import type * as Service from '@dxos/compute/Service';
 import * as ComputeServiceResolver from '@dxos/compute/ServiceResolver';
 import * as Trace from '@dxos/compute/Trace';
 import { OperationInvoker as OperationInvoker$ } from '@dxos/operation';
@@ -118,15 +118,16 @@ export const Command = Capability$.make<AnyCommand>()('org.dxos.app-framework.ca
 export const Layer = Capability$.make<Layer$.Layer<any, any, never>>()('org.dxos.app-framework.capability.layer');
 
 /**
- * Layer specification contributed by plugins.
+ * A provider of a service: a contract, which the host serves to other hosts, or a plain Effect tag,
+ * which stays in the host. A host builds each provider for its lifecycle, from the tags it requires.
  *
- * Plugins contribute {@link LayerSpec.LayerSpec} entries that are collected by the
- * process-manager module and composed into a {@link LayerStack} which backs the
- * {@link ProcessManagerRuntime}'s service resolver.
+ * The process-manager module collects them into the `LayerStack` behind its service resolver.
  *
  * @category Capability
  */
-export const LayerSpec = Capability$.make<ComputeLayerSpec.LayerSpec>()('org.dxos.app-framework.capability.layerSpec');
+export const ServiceProvider = Capability$.make<Service.AnyProvider>()(
+  'org.dxos.app-framework.capability.serviceProvider',
+);
 
 /**
  * Context passed to {@link TraceSinkFactory} implementations when the

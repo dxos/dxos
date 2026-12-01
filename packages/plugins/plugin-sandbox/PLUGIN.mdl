@@ -27,7 +27,7 @@ minutes runs in one call; a request answered only at the end lost its connection
 ## Backends
 
 The operations run against `SandboxService.Service`, which the plugin contributes to the process
-runtime as an application-affinity `LayerSpec`. Sandboxes run on EDGE's sandbox-service unless the
+runtime as an `application` service provider. Sandboxes run on EDGE's sandbox-service unless the
 plugin's **Backend** setting is `local`, its default in the desktop app (`DX_SANDBOX_BACKEND=local|edge`
 overrides it under Node or Bun). Local sandboxes are processes confined by the OS sandbox (bubblewrap on Linux, Seatbelt on
 macOS) via `@carderne/sandbox-runtime`:

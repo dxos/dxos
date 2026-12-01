@@ -73,6 +73,7 @@ export const createSceneEditorServices = <C,>(
     aids: dimension.aids,
     inspector: dimension.inspector,
     MenuLead: dimension.MenuLead,
+    menuLead: dimension.menuLead,
   };
   const sync = () => {
     const before = registry.get(document.atoms.document);
