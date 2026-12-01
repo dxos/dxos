@@ -5,9 +5,10 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
-import type * as Script from '@dxos/compute/Script';
-import { Database, Obj } from '@dxos/echo';
+import { Database, Entity } from '@dxos/echo';
 import { Doc, applyEdits } from '@dxos/echo-doc';
+
+import { Script } from '#types';
 
 import { Update } from './definitions.ts';
 import { FunctionError } from './errors.ts';
@@ -15,14 +16,13 @@ import { FunctionError } from './errors.ts';
 export default Update.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ function: fn, name, description, edits }) {
-      const loaded = yield* Database.load(fn);
-      if (!loaded.source) {
-        return yield* Effect.fail(new FunctionError({ message: 'Function has no source script.' }));
+      const script = yield* Database.load(fn);
+      if (!Script.isScript(script)) {
+        return yield* Effect.fail(new FunctionError({ message: 'Function is not a script.' }));
       }
 
-      const script = (yield* Database.load(loaded.source)) as Script.Script;
       if (name !== undefined || description !== undefined) {
-        Obj.update(script, (script) => {
+        Entity.update(script, (script) => {
           if (name !== undefined) {
             script.name = name;
           }
@@ -33,18 +33,12 @@ export default Update.pipe(
       }
 
       if (edits && edits.length > 0) {
-        const text = yield* Database.load(script.source);
-        const accessor = Doc.createAccessor(text, ['content']);
-        applyEdits(accessor, edits);
-
-        Obj.update(script, (script) => {
-          script.changed = true;
-        });
+        const text = yield* Script.loadText(script);
+        applyEdits(Doc.createAccessor(text, ['content']), edits);
+        Script.setChanged(script, true);
       }
 
-      return {
-        function: Obj.getURI(loaded),
-      };
+      return { function: Entity.getURI(script) };
     }),
   ),
 );

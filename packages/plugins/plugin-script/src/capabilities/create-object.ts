@@ -5,9 +5,9 @@
 import * as Effect from 'effect/Effect';
 
 import * as Capability from '@dxos/app-framework/Capability';
+import * as DefaultParent from '@dxos/app-toolkit/DefaultParent';
 import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
-import { Type } from '@dxos/echo';
+import { Database, Entity, Type } from '@dxos/echo';
 import * as SpaceCapabilities from '@dxos/plugin-space/SpaceCapabilities';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 
@@ -18,20 +18,16 @@ export default Capability.makeModule(
     return [
       Capability.contributeAll(SpaceCapabilities.CreateObjectEntry, [
         {
-          id: Type.getTypename(Script.Script),
+          id: Type.getTypename(Operation.Definition),
           inputSchema: ScriptOperation.ScriptProps,
+          // A script is an operation definition, not an object, so it is filed here rather than
+          // through `SpaceOperation.AddObject`, which takes objects.
           createObject: (props, options) =>
             Effect.gen(function* () {
               const { object } = yield* Operation.invoke(ScriptOperation.CreateScript, props);
-              return yield* Operation.invoke(
-                SpaceOperation.AddObject,
-                {
-                  object,
-                  target: options.target,
-                },
-                { spaceId: options.db.spaceId },
-              );
-            }),
+              yield* DefaultParent.add({ object, target: options.target });
+              return { id: Entity.getURI(object), object };
+            }).pipe(Effect.provide(Database.layer(options.db))),
         },
         {
           id: Type.getTypename(Notebook.Notebook),

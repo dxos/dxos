@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Context } from '@dxos/context';
-import { Database, Filter, Hypergraph, Obj } from '@dxos/echo';
+import { Database, Entity, Filter, Hypergraph } from '@dxos/echo';
 import { EdgeHttpClientService } from '@dxos/edge-client';
 import { FunctionsServiceClient } from '@dxos/edge-compute';
 
@@ -19,7 +19,7 @@ export default InstallFunction.pipe(
       const functionsService = new FunctionsServiceClient(yield* EdgeHttpClientService);
       const deployed = yield* Effect.promise(() => functionsService.query(Context.default()));
 
-      const fn = deployed.findLast((entry) => Obj.getMeta(entry).key === key);
+      const fn = deployed.findLast((entry) => Entity.getMeta(entry).key === key);
       if (!fn) {
         return yield* Effect.fail(new FunctionError({ message: `No deployed function found with key: ${key}` }));
       }
@@ -39,14 +39,14 @@ export default InstallFunction.pipe(
           Operation.setFrom(existing, fn);
         }
       } else {
-        installed = Obj.clone(fn);
+        installed = Operation.copy(fn);
         db.add(installed);
       }
 
       return {
-        function: Obj.getURI(installed),
+        function: Entity.getURI(installed),
         name: fn.name ?? 'Unnamed function',
-        version: Obj.getMeta(fn).version ?? '0.0.0',
+        version: Entity.getMeta(fn).version ?? '0.0.0',
       };
     }),
   ),

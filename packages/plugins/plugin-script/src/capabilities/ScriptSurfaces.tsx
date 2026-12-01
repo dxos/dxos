@@ -9,7 +9,6 @@ import React from 'react';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as SettingsScope from '@dxos/app-toolkit/SettingsScope';
-import type * as Script from '@dxos/compute/Script';
 import { InvocationTraceContainer } from '@dxos/devtools';
 import { Feed } from '@dxos/echo';
 import { useResolveRef } from '@dxos/echo-react';
@@ -17,9 +16,9 @@ import * as ClientOperation from '@dxos/plugin-client/ClientOperation';
 import { getSpace } from '@dxos/react-client/echo';
 import * as Panel from '@dxos/react-ui/Panel';
 
-import { NotebookArticle, ScriptArticle, ScriptSettings } from '#containers';
+import { NotebookArticle, ScriptArticle, ScriptProperties, ScriptSettings } from '#containers';
 import { useCompiler } from '#hooks';
-import { Notebook, ScriptCapabilities, Settings } from '#types';
+import { Notebook, Script, ScriptCapabilities, Settings } from '#types';
 
 const HUB_SERVER_NAME = 'hub.dxos.network';
 
@@ -104,3 +103,18 @@ export const ScriptLogsSurface = ({ role, script }: ScriptLogsSurfaceProps) => {
     </Panel.Root>
   );
 };
+
+export type ScriptPropertiesSurfaceProps = {
+  role: string;
+  script: Script.Script;
+};
+
+export const ScriptPropertiesSurface = ({ role, script }: ScriptPropertiesSurfaceProps) => (
+  <Panel.Root role={role}>
+    <Panel.Body asChild>
+      <div className='dx-document'>
+        <ScriptProperties role={role} subject={script} />
+      </div>
+    </Panel.Body>
+  </Panel.Root>
+);

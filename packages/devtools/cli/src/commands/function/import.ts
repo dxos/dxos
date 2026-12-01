@@ -13,7 +13,7 @@ import { CommandConfig, Common, flushAndSync, printList, spaceLayer } from '@dxo
 import { ClientService } from '@dxos/client';
 import * as Operation from '@dxos/compute/Operation';
 import { Context } from '@dxos/context';
-import { Database, Filter, Obj } from '@dxos/echo';
+import { Database, Entity, Filter } from '@dxos/echo';
 import { getDeployedFunctions } from '@dxos/edge-compute';
 
 import { CliError } from '../../util/errors.ts';
@@ -47,7 +47,7 @@ export const importCommand = Command.make(
 
       // We take the last deployment under a given key.
       // TODO(dmaretskyi): Should we make the keys unique?
-      const fn = fns.findLast((fn) => Obj.getMeta(fn).key === selectedKey);
+      const fn = fns.findLast((fn) => Entity.getMeta(fn).key === selectedKey);
       if (!fn) {
         return yield* Effect.fail(new CliError({ message: `Function not found: ${selectedKey}` }));
       }
@@ -66,7 +66,7 @@ export const importCommand = Command.make(
         updatedFunctions = existingFunctions;
       } else {
         // Add new function
-        const newFunction = yield* Database.add(Obj.clone(fn));
+        const newFunction = yield* Database.add(Operation.copy(fn));
         updatedFunctions = [newFunction];
       }
 

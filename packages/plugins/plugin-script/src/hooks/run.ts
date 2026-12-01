@@ -2,11 +2,12 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Operation from '@dxos/compute/Operation';
-import type * as Script from '@dxos/compute/Script';
-import { DXN, Obj, Ref } from '@dxos/echo';
+import type * as Operation from '@dxos/compute/Operation';
+import { Entity } from '@dxos/echo';
 import { type SpaceId } from '@dxos/keys';
 import { type ActionGraphProps, createMenuAction } from '@dxos/react-ui-menu';
+
+import { Script } from '#types';
 
 import { ScriptNamespace } from '../namespace.ts';
 import { type ScriptRunResult, type ScriptToolbarStateStore } from './useToolbarState.ts';
@@ -24,19 +25,15 @@ export type CreateRunOptions = {
   invoke: InvokeScript;
 };
 
-/** The toolbar's "Run once" action: runs the script's current text in this app, against its space. */
+/** The toolbar's "Run once" action: runs the script in this app, against its space. */
 export const createRun = ({ state, script, invoke }: CreateRunOptions): ActionGraphProps => {
   const running = state.value.running ?? false;
   const runAction = createMenuAction(
     'run',
     async () => {
       state.set('running', true);
-      const spaceId = Obj.getDatabase(script)?.spaceId;
-      const operation = Operation.makeScript({
-        meta: { key: DXN.make('org.dxos.operation.script.run'), name: script.name },
-        source: Operation.scriptRef(Ref.make(script)),
-      });
-      const { data, error } = await invoke(operation, undefined, { spaceId });
+      // The script is an operation, so it runs as itself, with the text it holds now.
+      const { data, error } = await invoke(script, undefined, { spaceId: Entity.getDatabase(script)?.spaceId });
       const result: ScriptRunResult =
         error !== undefined
           ? { output: error.message, failed: true }

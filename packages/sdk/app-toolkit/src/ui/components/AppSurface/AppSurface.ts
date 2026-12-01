@@ -304,7 +304,7 @@ export type ObjectArticleData<
 
 /** Component props for article-role ECHO object. */
 export type ObjectArticleProps<
-  Subject extends Obj.Unknown | undefined = Obj.Unknown,
+  Subject extends Entity.Unknown | undefined = Obj.Unknown,
   Props extends {} = {},
   CompanionTo = unknown,
 > = ArticleProps<Subject, Props, CompanionTo>;
@@ -447,13 +447,13 @@ export type ObjectSectionProps<
 export const ObjectProperties: Role.Role<ObjectPropertiesData<any>> = Role.make('org.dxos.role.objectProperties');
 
 /** Surface data for object-properties surfaces (distinct from section; no attendableId). */
-export type ObjectPropertiesData<Subject extends Obj.Unknown | undefined = Obj.Unknown, Props extends {} = {}> = {
+export type ObjectPropertiesData<Subject extends Entity.Unknown | undefined = Obj.Unknown, Props extends {} = {}> = {
   subject: Subject;
 } & Props;
 
 /** Component props for object-properties surfaces. */
 export type ObjectPropertiesProps<
-  Subject extends Obj.Unknown | undefined = Obj.Unknown,
+  Subject extends Entity.Unknown | undefined = Obj.Unknown,
   Props extends {} = {},
 > = ObjectPropertiesData<Subject, Props> & {
   role?: string;

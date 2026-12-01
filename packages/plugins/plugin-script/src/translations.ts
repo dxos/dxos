@@ -2,7 +2,7 @@
 // Copyright 2023 DXOS.org
 //
 
-import * as Script from '@dxos/compute/Script';
+import * as Operation from '@dxos/compute/Operation';
 import { Type } from '@dxos/echo';
 import { translations as queryTranslations } from '@dxos/react-ui-query/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
@@ -15,7 +15,8 @@ export const translations = [
   ...queryTranslations,
   {
     'en-US': {
-      [Type.getTypename(Script.Script)]: {
+      // Stored operations are labelled as scripts, since a script is the one a user creates and opens.
+      [Type.getTypename(Operation.Definition)]: {
         'typename.label': 'Script',
         'typename.label_zero': 'Scripts',
         'typename.label_one': 'Script',
@@ -77,6 +78,7 @@ export const translations = [
         'function-panel.label': 'Debug Function',
         'script-test.label': 'Test',
         'script-logs.label': 'Logs',
+        'script-properties.label': 'Properties',
         'compute.label': 'Compute',
 
         'deployment-dialog.title': 'Default Scripts',

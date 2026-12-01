@@ -9,7 +9,6 @@ import React, { useEffect, useState } from 'react';
 import { SERVICES_CONFIG } from '@dxos/ai/testing';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
 import * as Skill from '@dxos/compute/Skill';
 import { Filter } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
@@ -24,17 +23,18 @@ import { Text } from '@dxos/schema';
 
 import { createScript } from '#testing';
 import { translations } from '#translations';
+import { Script } from '#types';
 
 import { ScriptArticle } from './ScriptArticle.tsx';
 
 type StoryArgs = {};
 
 /**
- * Loads the script source ref so `script.source.target` is available for the editor.
+ * Loads the script's text so the editor has it on first render.
  */
 const DefaultStory = (_: StoryArgs) => {
   const [space] = useSpaces();
-  const [script] = useQuery(space?.db, Filter.type(Script.Script));
+  const script = useQuery(space?.db, Filter.type(Operation.Definition)).find(Script.isScript);
   const [sourceReady, setSourceReady] = useState(false);
 
   useEffect(() => {
@@ -45,7 +45,7 @@ const DefaultStory = (_: StoryArgs) => {
 
     let canceled = false;
     void (async () => {
-      await script.source.load();
+      await Script.textRef(script)?.load();
       if (!canceled) {
         setSourceReady(true);
       }
@@ -82,7 +82,7 @@ const meta = {
               services: SERVICES_CONFIG.REMOTE,
             },
           }),
-          types: [Script.Script, Operation.Definition, Skill.Skill, Text.Text],
+          types: [Operation.Definition, Skill.Skill, Text.Text],
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
               yield* initializeIdentity(client);

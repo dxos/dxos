@@ -20,7 +20,7 @@ import * as Credential from '@dxos/compute/Credential';
 import * as Hook from '@dxos/compute/Hook';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
-import type { Database, Obj, Ref, Type } from '@dxos/echo';
+import type { Database, Entity, Obj, Ref, Type } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
 import type * as Retention from '@dxos/graph/Retention';
 import { type Translator as Translator$ } from '@dxos/i18n';
@@ -555,7 +555,7 @@ export type DefaultParent = {
   /** The `Annotation.UserType` tag this rule applies to. */
   readonly tag: string;
   /** The parent for the object; undefined passes to the next rule, as does a failure (which is logged). */
-  readonly resolve: (object: Obj.Unknown) => Effect$.Effect<Obj.Unknown | undefined, Error, Database.Service>;
+  readonly resolve: (object: Entity.Unknown) => Effect$.Effect<Obj.Unknown | undefined, Error, Database.Service>;
   readonly position?: Position.Position;
 };
 

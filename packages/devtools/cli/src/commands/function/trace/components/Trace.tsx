@@ -15,7 +15,7 @@ import {
   createInvocationSpans,
 } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
-import { type Database, Feed, Filter, Obj, Query } from '@dxos/echo';
+import { type Database, Entity, Feed, Filter, Query } from '@dxos/echo';
 import { type URI } from '@dxos/keys';
 
 import { type Column, Table } from '../../../../components/index.ts';
@@ -54,7 +54,7 @@ export const Trace = (props: TraceProps) => {
       return undefined;
     }
 
-    return functions().find((fn) => getUserFunctionIdInMetadata(Obj.getMeta(fn)) === uuidPart)?.name;
+    return functions().find((fn) => getUserFunctionIdInMetadata(Entity.getMeta(fn)) === uuidPart)?.name;
   };
 
   // Target display name (uses getFunctionName).

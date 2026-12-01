@@ -8,7 +8,7 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 
 import * as Capability from '@dxos/app-framework/Capability';
-import { Collection, type Database, Obj } from '@dxos/echo';
+import { Collection, type Database, Entity, type Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
 import * as Position from '@dxos/util/Position';
 
@@ -22,10 +22,10 @@ import * as ContainerModel from './ContainerModel.ts';
  * Undefined when no rule applies, including on a host that binds no capability manager; a collection item with no
  * rule at all is logged, since it would be saved but never filed.
  */
-export const resolve = (object: Obj.Unknown): Effect.Effect<Obj.Unknown | undefined, never, Database.Service> =>
+export const resolve = (object: Entity.Unknown): Effect.Effect<Obj.Unknown | undefined, never, Database.Service> =>
   Effect.gen(function* () {
     const manager = yield* Effect.serviceOption(Capability.Service);
-    const type = Obj.getType(object);
+    const type = Entity.getType(object);
     if (!type) {
       return undefined;
     }
@@ -39,7 +39,7 @@ export const resolve = (object: Obj.Unknown): Effect.Effect<Obj.Unknown | undefi
     if (rules.length === 0) {
       // Saved but never shown in the navigator; a host without the filing plugin's rules files through that plugin.
       if (TypeOptions.hasUserTypeTag(type, Collection.ItemTag)) {
-        log.warn('no default parent rule for a collection item', { typename: Obj.getTypename(object) });
+        log.warn('no default parent rule for a collection item', { typename: Entity.getTypename(object) });
       }
       return undefined;
     }
@@ -61,7 +61,7 @@ export const resolve = (object: Obj.Unknown): Effect.Effect<Obj.Unknown | undefi
   });
 
 type AddProps = {
-  object: Obj.Unknown;
+  object: Entity.Unknown;
   /** The object's parent; absent, {@link resolve} picks one from the type's tags. */
   target?: Obj.Unknown;
 };

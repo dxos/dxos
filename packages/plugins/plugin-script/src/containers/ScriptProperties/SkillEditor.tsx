@@ -5,11 +5,9 @@
 import React, { useCallback, useState } from 'react';
 
 import { ToolId } from '@dxos/ai';
-import * as Operation from '@dxos/compute/Operation';
-import type * as Script from '@dxos/compute/Script';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
-import { Filter, Obj, Ref } from '@dxos/echo';
+import { Entity, Filter, Obj } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { Form } from '@dxos/react-ui-form';
 import * as Button from '@dxos/react-ui/Button';
@@ -18,14 +16,15 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Input from '@dxos/react-ui/Input';
 import { kebabize } from '@dxos/util';
 
+import { Script } from '#types';
+
 import { ScriptNamespace } from '../../namespace.ts';
 
 export type SkillEditorProps = { object: Script.Script };
 
 export const SkillEditor = ({ object }: SkillEditorProps) => {
   const { t } = Hooks.useTranslation(ScriptNamespace.key);
-  const db = Obj.getDatabase(object);
-  const [fn] = useQuery(db, Filter.type(Operation.Definition, { source: Ref.make(object) }));
+  const db = Entity.getDatabase(object);
   const skills = useQuery(db, Filter.type(Skill.Skill));
 
   const [creating, setCreating] = useState(false);
@@ -33,7 +32,7 @@ export const SkillEditor = ({ object }: SkillEditorProps) => {
   const [instructions, setInstructions] = useState<string>(`You can run the script "${object.name ?? 'script'}".`);
   const skillKey = `org.dxos.skill.${kebabize(object.name ?? 'script')}`;
   const existingSkill = skills.find((bp) => Obj.getMeta(bp).key === skillKey);
-  const fnKey = fn ? Obj.getMeta(fn).key : undefined;
+  const fnKey = Entity.getMeta(object).key;
 
   Hooks.useAsyncEffect(async () => {
     if (!existingSkill) {

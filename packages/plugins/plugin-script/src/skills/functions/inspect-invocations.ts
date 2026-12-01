@@ -8,7 +8,7 @@ import { SpaceProperties } from '@dxos/client-protocol';
 import { getUserFunctionIdInMetadata } from '@dxos/compute-runtime';
 import { InvocationTraceEndEvent, InvocationTraceStartEvent, createInvocationSpans } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Feed, Filter, Obj, Query } from '@dxos/echo';
+import { Database, Entity, Feed, Filter, Query } from '@dxos/echo';
 
 import { InspectInvocations } from './definitions.ts';
 
@@ -28,7 +28,7 @@ export default InspectInvocations.pipe(
       const endEvents = yield* Feed.query(feed, Filter.type(InvocationTraceEndEvent)).run;
       const allSpans = createInvocationSpans([...startEvents, ...endEvents]);
 
-      const functionId = getUserFunctionIdInMetadata(Obj.getMeta(loaded));
+      const functionId = getUserFunctionIdInMetadata(Entity.getMeta(loaded));
 
       const filtered = allSpans.filter((span) => {
         if (!span.invocationTarget || !functionId) {

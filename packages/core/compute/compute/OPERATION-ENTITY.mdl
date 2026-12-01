@@ -159,20 +159,12 @@ type Definition
 ```mdl
 type WithHandler
   desc: |
-    A definition with the code that runs it, bound in one process. A plain value, never an entity:
-    code cannot be stored or replicated. It has the definition's signature, so it is invoked and put
-    in a handler set as a definition is.
+    `Definition & { handler }`: the definition rebuilt with the same id, carrying the code that runs it
+    in one process. The handler is a non-enumerable own property, so it is neither stored, replicated
+    nor part of the JSON form. It is a definition, so it is invoked, registered and put in a handler
+    set as one is.
   fields:
-    definition: Definition             # the entity to store, query or reference
-    handler: Handler
-```
-
-```mdl
-type Signature
-  desc: |
-    The members every operation value has, a [Definition] and a [WithHandler] alike: input, output,
-    services, types, meta and executionMode. Invocation, handler sets, tool names and the annotation
-    readers take a signature.
+    handler: Handler                   # not stored
 ```
 
 ```mdl
@@ -181,7 +173,7 @@ type Body
     What runs when the operation is invoked, when that is data and not code. A handler operation has
     no body: the runtime finds its code by the operation's key.
   variants:
-    script: { source: ScriptSource, timeout?: number }
+    script: { source: ScriptSource, timeout?: number, changed?: boolean }   # changed: edited since the last EDGE deploy
 ```
 
 A script's source is a snippet the definition carries (`{ _tag: 'inline', code, dialect }`) or a
@@ -196,14 +188,13 @@ stored as declared, a DXN. A deployed operation's EDGE function id stays a forei
 module Operation
   desc: |
     The `@dxos/compute` Operation module. Members not listed (invoke, schedule, prepare, the
-    annotations, durable operations) keep their behaviour and take a [Signature].
+    annotations, durable operations) keep their behaviour and take a [Definition].
   api:
     Definition: Type.Kind<Definition>               # the meta-type: what Ref.Ref, Filter.type and Query.type take.
-    Signature: type                                 # the shape a definition and a handler-bound value share.
-    WithHandler: type                               # a definition with code, a plain value.
+    WithHandler: type                               # a definition with code bound in this process.
     make: (props) => Definition                     # declare an operation; the result is an entity.
     makeScript: (props) => ScriptDefinition         # create a definition whose body is a script.
-    withHandler: (handler) => (def) => WithHandler  # bind code; the definition is unchanged.
+    withHandler: (handler) => (def) => WithHandler  # bind code to a copy with the same id; the definition is unchanged.
     annotate: (annotation, value) => (op) => op     # a new definition (or handler-bound value) with the same key, version and id.
     isDefinition: (x) => boolean                    # a definition entity.
     isWithHandler / isScript: (x) => boolean
@@ -212,7 +203,7 @@ module Operation
 ```mdl
 feat F-2: One operation type
   status: in-progress
-  uses: [Definition, WithHandler, Signature, Body]
+  uses: [Definition, WithHandler, Body]
 
   req F-2.1:
     when: an operation is declared in code with `Operation.make`
@@ -226,7 +217,8 @@ feat F-2: One operation type
 
   req F-2.3:
     when: `Operation.withHandler` is applied to a definition
-    then: the result is a [WithHandler] that is not an entity, and the definition is unchanged
+    then: the result is a [WithHandler] with the definition's id, key and version, its handler is in
+          neither its stored data nor its JSON form, and the definition is unchanged
 
   req F-2.4:
     when: `Operation.annotate` is applied to a definition or a handler-bound value
@@ -336,43 +328,49 @@ scenario T-3: A stored script survives a reload
 ## Implementation status
 
 The design is implemented in `echo`, `echo-client`, `echo-protocol` and `compute`, and every package
-that named the record type, the `Script` type, `Runnable` or `OperationRegistry` is ported except
-`plugin-script` and the CLI's function-deploy commands, which wait on [Q-6]. The repository builds up
-to `plugin-script`; the packages that depend on it (`cli`, `composer-app` and a few plugins) are not
-built yet.
+that named the record type, the `Script` type, `Runnable` or `OperationRegistry` is ported, including
+`plugin-script` and the CLI's function commands. A script is the definition the editor opens [D-24].
 
 What the port added to the module beyond [Operation]:
 
 | Member                         | Why                                                                                   |
 | ------------------------------ | ------------------------------------------------------------------------------------- |
-| `Operation.definitionOf(op)`   | A registry, a database or a ref takes the entity a handler-bound value holds.          |
+| `Operation.copy(op)`           | A space stores its own copy of a declaration, which belongs to no database.            |
 | `Operation.serializable(ops)`  | Registries and catalogs keep only definitions whose schemas render as JSON Schema.     |
 | `Operation.isSerializable(d)`  | The per-definition test `serializable` applies.                                        |
 | `Operation.makeFromJsonSchema` | EDGE lists deployed functions as data, with no code-level schemas.                     |
-| `Operation.setFrom`            | A redeploy updates the stored definition in place.                                     |
+| `Operation.setFrom`            | A deploy records the deployed key, schemas and function id on the stored definition.   |
 | `updated`, `binding` fields    | The last deploy time, and the spreadsheet formula name; both were on the record.       |
+| `body.changed`                 | Whether the script was edited since its last deploy; it was on the `Script` object.    |
+
+What changed in Composer to make the definition the editor's subject [D-24]:
+
+| Place                                            | Change                                                                 |
+| ------------------------------------------------ | ---------------------------------------------------------------------- |
+| `ContainerModel`, `DefaultParent`, `TypeOptions` | take an entity; only an object has a parent, so others file as links.  |
+| `AppNode`, navtree actions, `GraphPath`          | a user entity of a tagged type is a navtree node and can be dragged.   |
+| `CreateObjectResult`, `ObjectFormDialog`         | a create may return an entity; only an object is returned as a ref.    |
+| `AppSurface.ObjectArticleProps` / properties     | the subject may be any entity.                                         |
+| `plugin-script` surfaces and graph extensions    | match `Script.isScript`, since every stored operation is a definition. |
 
 What the port found:
 
-1. **A shared signature type was needed** once handler-bound values stopped being definitions
-   [D-14]. About 40 functions across `compute-runtime`, `operation`, `app-framework`, `app-toolkit`
-   and the plugins change their parameter from `Definition` to `Signature`; their callers do not.
-2. **`Ref.make` on a declaration had to change in ECHO** [D-20]: without it, assigning the ref inside
+1. **`Ref.make` on a declaration had to change in ECHO** [D-20]: without it, assigning the ref inside
    a database added the module-level declaration to that space, and the next database could not
    resolve it.
-3. **`Obj.*` helpers reject custom kinds.** `Obj.getMeta`, `Obj.getURI`, `Obj.subscribe`,
+2. **`Obj.*` helpers reject custom kinds.** `Obj.getMeta`, `Obj.getURI`, `Obj.subscribe`,
    `Obj.toJSON` and `Obj.update` take objects only; a definition uses the `Entity.*` ones. The
    compiler finds every such call.
-4. **An object cannot have a custom-kind parent** (`Obj.Parent`, `Obj.setParent`). Two places parented
+3. **An object cannot have a custom-kind parent** (`Obj.Parent`, `Obj.setParent`). Two places parented
    a stored copy of an operation, or a trigger, to another object; they now ref the operation by key
    [D-22].
-5. **Composer's UI is object-centric.** Collections hold `Ref<Obj.Unknown>`, and the navtree,
-   create-object dialog and surfaces select by object type. A definition can appear in none of them
-   today, which is what blocks `plugin-script` [Q-6].
-6. **The catalog wire format changed.** `Catalog.operations` now carries definitions in their JSON
+4. **Composer's generic object UI stays object-only.** The properties form (`ObjectProperties`),
+   `SpaceOperation.AddObject` and a collection's `Ref<Obj.Unknown>` field type still take objects;
+   a script has its own properties companion [D-29] and is filed with `DefaultParent` [D-27].
+5. **The catalog wire format changed.** `Catalog.operations` now carries definitions in their JSON
    form under `org.dxos.type.operation`; a plugin host and an app on either side of this change
    cannot read each other's operations [Q-3].
-7. **Stored data is not migrated.** Spaces hold `org.dxos.type.function` and `org.dxos.type.script`
+6. **Stored data is not migrated.** Spaces hold `org.dxos.type.function` and `org.dxos.type.script`
    objects, and triggers whose `runnable` refs them by id; none of them resolve to a definition [Q-3].
 
 ## Changelog
@@ -642,4 +640,90 @@ question Q-6: How does `plugin-script` present a user-authored script, now that 
   options:
     - Keep a document object: a small `Script` object (name, `Text`) stays the thing the user edits and files, and owns the script definition that runs it.
     - Make custom kinds first-class in Composer: collections, the navtree, surfaces and the create dialog accept any entity, and the definition is the thing the user edits.
+```
+
+```mdl
+decision D-23: `Operation.Signature` is removed; a handler-bound value is the definition with its handler, `WithHandler = Definition & { handler }`.
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [WithHandler, Operation, F-2.3]
+  supersedes: D-14
+```
+
+```mdl
+decision D-24: The script definition is the editor's subject and the `Script` type is removed; Composer's object model accepts entities of other kinds where a user files and opens them.
+  date: 2026-12-01
+  by: user:dmaretskyi
+  answers: Q-6
+  affects: [Definition, F-2.5, F-2.6]
+```
+
+```mdl
+decision D-25: `withHandler` rebuilds the definition with the same id and binds the handler as a non-enumerable own property. Fills in [D-23].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [WithHandler, F-2.3]
+  why: The declaration stays unchanged and handler-free, and a property no enumeration sees is never stored or serialized.
+  rejected:
+    - Set the handler on the declaration: every module that imports the declaration would see code another module bound.
+```
+
+```mdl
+decision D-26: The stored form of an operation carries a label, an icon and a user-type tag for collection items, so a stored operation files into the space's root collection and shows in the navtree. Fills in [D-24].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Definition]
+  why: Composer's navtree, default-parent rules and collections select by the type's annotations, which the `Script` type carried.
+```
+
+```mdl
+decision D-27: A new script is filed with `DefaultParent.add` and `ContainerModel`, not `SpaceOperation.AddObject`. Fills in [D-24].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.5]
+  why: `AddObject` takes and returns an object; the filing helpers it calls take an entity.
+  rejected:
+    - Widen `AddObject` to entities: about a hundred callers read its result as an object.
+```
+
+```mdl
+decision D-28: A deploy records the deployment on the script itself (`Operation.setFrom`, keeping the user's name and description) and clears `body.changed`; a new script's key is provisional until then. Fills in [D-2].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Body, F-2.5]
+  why: The script is the function, so there is no second record to keep in step; the key the bundle declares is the one EDGE knows it by.
+```
+
+```mdl
+decision D-29: A script has its own properties companion in `plugin-script`; the space plugin's generic properties companion stays object-only. Fills in [D-24].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.6]
+  why: The generic companion is a schema-driven object form (`ObjectProperties`), and a script's properties (binding, skill, publishing) are not form fields.
+  rejected:
+    - Widen `ObjectProperties` to entities: the form, its snapshot and its create flow are written against objects throughout `react-ui-form`.
+```
+
+```mdl
+decision D-30: Stored operations are labelled "Script" in Composer. Fills in [D-24].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Definition]
+  why: Labels are keyed by typename, all stored operations share one, and a script is the one a user creates and opens.
+```
+
+```mdl
+decision D-31: `Operation.withHandler` returns a definition, the one it is given with the handler bound. Fills in [D-23].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [WithHandler, F-2.3, F-2.4]
+  supersedes: D-15
+  why: [D-23] makes a handler-bound value a definition, which the plain holder of [D-15] was not.
 ```

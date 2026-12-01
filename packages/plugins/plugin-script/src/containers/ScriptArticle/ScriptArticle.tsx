@@ -7,8 +7,6 @@ import React, { useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import type * as Script from '@dxos/compute/Script';
-import { Obj } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
 import { useResolveRef } from '@dxos/echo-react';
 import { useIdentity } from '@dxos/halo-react';
@@ -18,7 +16,7 @@ import { createDataExtensions, editorClassNames, listener } from '@dxos/ui-edito
 
 import { RunOutput, ScriptToolbar, TypescriptEditor, type TypescriptEditorProps } from '#components';
 import { useDeployState, useToolbarState } from '#hooks';
-import { Settings } from '#types';
+import { Script, Settings } from '#types';
 
 export type ScriptEditorProps = AppSurface.ObjectArticleProps<
   Script.Script,
@@ -38,7 +36,8 @@ export const ScriptArticle = ({
   const space = getSpace(script);
   const state = useToolbarState();
   useDeployState({ script, state });
-  const source = useResolveRef(script.source);
+  const resolved = useResolveRef(Script.textRef(script));
+  const source = Script.isText(resolved) ? resolved : undefined;
   const { result } = useAtomValue(state.atom);
   const { invokePromise } = Hooks.useOperationInvoker();
 
@@ -57,9 +56,7 @@ export const ScriptArticle = ({
       listener({
         onChange: ({ text }) => {
           if (source?.content !== text) {
-            Obj.update(script, (script) => {
-              script.changed = true;
-            });
+            Script.setChanged(script, true);
           }
         },
       }),

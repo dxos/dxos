@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Context } from '@dxos/context';
-import { Obj } from '@dxos/echo';
+import { Entity } from '@dxos/echo';
 import { EdgeHttpClientService } from '@dxos/edge-client';
 import { FunctionsServiceClient } from '@dxos/edge-compute';
 
@@ -19,7 +19,7 @@ export default QueryDeployedFunctions.pipe(
       const deployed = yield* Effect.promise(() => functionsService.query(Context.default()));
       return {
         functions: deployed.map((fn) => {
-          const meta = Obj.getMeta(fn);
+          const meta = Entity.getMeta(fn);
           return {
             key: meta.key,
             name: fn.name ?? 'Unnamed function',

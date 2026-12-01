@@ -9,12 +9,12 @@ import React, { useMemo } from 'react';
 
 import * as ProcessManagerPlugin from '@dxos/app-framework/ProcessManagerPlugin';
 import { withPluginManager } from '@dxos/app-framework/testing';
-import * as Script from '@dxos/compute/Script';
 import { ClientPlugin } from '@dxos/plugin-client/testing';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { type ScriptToolbarState, type ScriptToolbarStateStore } from '#hooks';
 import { translations } from '#translations';
+import { Script } from '#types';
 
 import { ScriptToolbar } from './ScriptToolbar.tsx';
 

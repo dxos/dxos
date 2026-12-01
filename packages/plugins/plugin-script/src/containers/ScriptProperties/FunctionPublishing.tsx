@@ -7,8 +7,7 @@ import React, { useCallback, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as SettingsOperation from '@dxos/app-toolkit/SettingsOperation';
-import type * as Script from '@dxos/compute/Script';
-import { Filter, Obj } from '@dxos/echo';
+import { Entity, Filter } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { AccessToken } from '@dxos/link';
 import { log } from '@dxos/log';
@@ -22,6 +21,7 @@ import * as SystemButton from '@dxos/react-ui/SystemButton';
 import { kebabize } from '@dxos/util';
 
 import { meta } from '#meta';
+import { Script } from '#types';
 
 export type FunctionPublishingProps = { object: Script.Script };
 
@@ -29,13 +29,13 @@ export type FunctionPublishingProps = { object: Script.Script };
 export const FunctionPublishing = ({ object }: FunctionPublishingProps) => {
   const { t } = UiHooks.useTranslation(meta.profile.key);
   const { invokePromise } = Hooks.useOperationInvoker();
-  const db = Obj.getDatabase(object);
+  const db = Entity.getDatabase(object);
 
   // Gists belong to a person: an App connection's token is custodied by EDGE and cannot create one.
   const githubToken = useQuery(db, Filter.type(AccessToken.AccessToken, { source: 'github.com' })).find(
     ({ token }) => !isManagedAccessToken(token),
   );
-  const gistKey = Obj.getMeta(object).keys.find(({ source }) => source === 'github.com');
+  const gistKey = Entity.getMeta(object).keys.find(({ source }) => source === 'github.com');
   const [gistUrl, setGistUrl] = useState<string | undefined>();
 
   UiHooks.useAsyncEffect(async () => {
@@ -73,13 +73,17 @@ export const FunctionPublishing = ({ object }: FunctionPublishingProps) => {
     }
     setPublishing(true);
     const octokit = new Octokit({ auth: githubToken.token });
-    const source = await object.source.load();
+    const source = Script.getText(object);
+    if (!source) {
+      setPublishing(false);
+      return;
+    }
     const filename = object.name ? kebabize(object.name) : 'composer-script';
     const files = { [`${filename}.ts`]: { content: source.content } };
 
     try {
       // TODO(wittjosiah): Factor out to intent.
-      const meta = Obj.getMeta(object);
+      const meta = Entity.getMeta(object);
       const githubKey = meta.keys.find(({ source }) => source === 'github.com');
       const gistId = githubKey?.id;
       if (gistId) {
@@ -94,8 +98,8 @@ export const FunctionPublishing = ({ object }: FunctionPublishingProps) => {
         });
         const gistId = response.data.id;
         if (gistId) {
-          Obj.update(object, (object) => {
-            Obj.getMeta(object).keys.push({ source: 'github.com', id: gistId });
+          Entity.update(object, (object) => {
+            Entity.getMeta(object).keys.push({ source: 'github.com', id: gistId });
           });
         }
       }

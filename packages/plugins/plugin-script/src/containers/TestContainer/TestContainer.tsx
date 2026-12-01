@@ -4,14 +4,14 @@
 
 import React, { useCallback, useMemo } from 'react';
 
-import type * as Script from '@dxos/compute/Script';
 import { Context } from '@dxos/context';
-import { Obj } from '@dxos/echo';
+import { Entity } from '@dxos/echo';
 import { FunctionsServiceClient } from '@dxos/edge-compute';
 import * as Panel from '@dxos/react-ui/Panel';
 
 import { TestPanel } from '#components';
 import { useDeployDeps } from '#hooks';
+import { Script } from '#types';
 
 export type TestContainerProps = {
   role: string;
@@ -19,19 +19,19 @@ export type TestContainerProps = {
 };
 
 export const TestContainer = ({ role, script }: TestContainerProps) => {
-  const { client, fn, existingFunctionId } = useDeployDeps({ script });
-  const spaceId = Obj.getDatabase(script)?.spaceId;
+  const { client, existingFunctionId } = useDeployDeps({ script });
+  const spaceId = Entity.getDatabase(script)?.spaceId;
 
   const functionsClient = useMemo(() => FunctionsServiceClient.fromClient(client), [client]);
 
   const handleInvoke = useCallback(
     async (input: unknown) => {
-      if (!fn) {
+      if (!existingFunctionId) {
         throw new Error('Function not deployed');
       }
-      return functionsClient.invoke(Context.default(), fn, input, { spaceId });
+      return functionsClient.invoke(Context.default(), script, input, { spaceId });
     },
-    [fn, functionsClient, spaceId],
+    [script, existingFunctionId, functionsClient, spaceId],
   );
 
   return (

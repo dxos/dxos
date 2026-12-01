@@ -7,7 +7,7 @@ import { useCallback, useMemo } from 'react';
 import { getUserFunctionIdInMetadata } from '@dxos/compute-runtime';
 import { type InvocationSpan } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
-import { type Database, Entity, Filter, type Obj } from '@dxos/echo';
+import { type Database, Entity, Filter } from '@dxos/echo';
 import { type URI } from '@dxos/keys';
 import { useQuery } from '@dxos/react-client/echo';
 
@@ -45,4 +45,4 @@ export const useInvocationTargetsForScript = (target: Entity.Unknown | undefined
 // TODO(dmaretskyi): Per-invocation trace event feeds are deprecated and no
 // longer functional; this hook returns an empty span list until a replacement
 // tracing data structure lands.
-export const useInvocationSpans = (_args: { feedDXN?: URI.URI; target?: Obj.Unknown }): InvocationSpan[] => [];
+export const useInvocationSpans = (_args: { feedDXN?: URI.URI; target?: Entity.Unknown }): InvocationSpan[] => [];

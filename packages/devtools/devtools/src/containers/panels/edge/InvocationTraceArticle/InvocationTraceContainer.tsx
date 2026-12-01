@@ -9,7 +9,7 @@ import * as Schema from 'effect/Schema';
 import React, { type FC, useCallback, useMemo, useState } from 'react';
 
 import { type InvocationSpan, TraceEvent } from '@dxos/compute-runtime';
-import { type Database, type Obj, Type } from '@dxos/echo';
+import { type Database, type Entity, Type } from '@dxos/echo';
 import { EncodedReference } from '@dxos/echo-protocol';
 import { Format } from '@dxos/echo/Format';
 import { type URI } from '@dxos/keys';
@@ -35,7 +35,7 @@ export type InvocationTraceContainerProps = {
   db?: Database.Database;
   feedDXN?: URI.URI;
   showSpaceSelector?: boolean;
-  target?: Obj.Unknown;
+  target?: Entity.Unknown;
   detailAxis?: 'block' | 'inline';
   /** Overrides hook-provided spans (for testing/storybook). */
   invocationSpans?: InvocationSpan[];
