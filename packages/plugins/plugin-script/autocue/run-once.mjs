@@ -106,13 +106,15 @@ export const steps = [
     name: 'Prep (off camera): create the space with the inbox and the Contacts table',
     setup: true,
     // The Email counts space is current and holds its fixture: a mailbox, and the Contacts table in People.
-    done: async ({ page }) =>
-      (await page.locator('[data-testid="deck.sidebar"] :text-is("Email counts")').count()) > 0 &&
+    done: ({ page }) =>
       page.evaluate(async () => {
         try {
           const { client, DXN, Filter } = globalThis.dxos;
-          const space = client.spaces.get().find((space) => space.properties?.name === 'Email counts');
-          if (!space) {
+          const { manager } = globalThis.composer;
+          const [layout] = manager.capabilities.getAll({ identifier: 'org.dxos.app-framework.capability.layout' });
+          const workspace = manager.registry.get(layout).workspace;
+          const space = client.spaces.get().find((space) => space.id === workspace);
+          if (space?.properties?.name !== 'Email counts') {
             return false;
           }
           const [collections, mailboxes] = await Promise.all([
