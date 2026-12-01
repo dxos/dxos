@@ -106,3 +106,22 @@ test QA-3: Translate through a service mesh of a local host and a remote one
     - name: Resolve the system services through the gateway
       do: Click ProcessManager and Database under Resolve through the gateway.
       expect: ProcessManager reads running, 0 processes, Database names the space, and both local cards turn built.
+
+## Changelog
+
+```mdl
+decision D-1: The ServiceMesh story shows the ServiceResolver as a host's entrypoint, from which ProcessManager, Database and custom services are resolved. It has three panels — a translation form, the local services and the remote services (modelling EDGE on the same service runtime) — and a card per service with its name, its requirements marked local or remote, and its contract's method names. The local translator answers from prebaked replies; the remote one depends on the platform's AI service.
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [QA-3]
+```
+
+```mdl
+decision D-2: The platform AI is a deterministic mock, and the local Detector requires it so one local service binds upstream. Fills in [D-1].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-3]
+  why: A recorded demo and its QA test need the same answer every run, and the detector shows a local service running on a remote one.
+  rejected: Calling the EDGE AI service, which needs network access and gives different text on each run.
+```
