@@ -53,6 +53,10 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
   in its parent's wedge or over the arc. Enter on a submenu slice steps out onto its arc, the arrows move along an arc
   and stop at its ends, Escape steps back in. Builder's calls: a click on a submenu slice still replaces the ring, hover
   opens arcs with or without a held button, and the arc layout has no stroke commit.
+- **Transit delay (user):** a pointer cutting diagonally from a submenu slice to its arc's far end crosses a sibling
+  slice; the open arcs hold for `transitDelay` (300 ms by default, tuned in the `Transit` story) while it does, and a
+  pointer still resting on the sibling then opens the sibling's arc. Builder's call: the centre and the keyboard close
+  arcs at once.
 - **Cancel (user):** a click past the outermost band (`band`, 30 px beyond a ring's items) closes the menu without
   selecting; a held stroke still picks by direction however far it goes.
 - **Link ends (user):** right-clicking a link end puts its markers first in the ring as a Start/End submenu, the current

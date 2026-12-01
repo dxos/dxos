@@ -62,12 +62,13 @@ const ITEMS: RadialMenu.ItemData[] = [
   },
 ];
 
-const DefaultStory = ({ items, submenuLayout, size, surface }: RadialMenu.RootProps) => {
+const DefaultStory = ({ items, submenuLayout, transitDelay, size, surface }: RadialMenu.RootProps) => {
   const [selection, setSelection] = useState<string>();
   return (
     <RadialMenu.Root
       items={items}
       submenuLayout={submenuLayout}
+      transitDelay={transitDelay}
       size={size}
       surface={surface}
       onSelect={(item, path) => setSelection([...path.map((parent) => parent.label), item.label].join(' › '))}
@@ -93,6 +94,7 @@ const meta = {
   decorators: [withTheme()],
   argTypes: {
     submenuLayout: { control: 'inline-radio', options: ['replace', 'arc'] },
+    transitDelay: { control: { type: 'range', min: 0, max: 1000, step: 50 } },
     size: { control: 'inline-radio', options: ['sm', 'md', 'lg'] },
     surface: { control: 'inline-radio', options: ['solid', 'translucent'] },
   },
@@ -113,6 +115,14 @@ export const Default: Story = {
 /** Submenus open on hover as arcs beyond their slice: Group › Align opens a second arc. */
 export const Arc: Story = {
   args: { items: ITEMS, submenuLayout: 'arc' },
+};
+
+/**
+ * Tunes `transitDelay`: open Group, then cut diagonally across Arrange to the arc's far (anticlockwise) end. The arc
+ * holds while the pointer crosses Arrange; resting on Arrange for the delay opens Arrange's arc instead.
+ */
+export const Transit: Story = {
+  args: { items: ITEMS, submenuLayout: 'arc', size: 'md', transitDelay: 300 },
 };
 
 /** The largest size, here with arcs. */
@@ -329,6 +339,11 @@ const ALIGN = { angle: GROUP + 1.5 * arcStep(ARC1, DEFAULT_GEOMETRY.arcSpacing),
 /** Align's arc (Left, Centre, Right) beyond it: Right is one step clockwise of Align. */
 const RIGHT = { angle: ALIGN.angle + arcStep(ARC2, DEFAULT_GEOMETRY.arcSpacing), reach: ARC2 };
 
+/** Group's first arc item (Group), at the arc's anticlockwise end, nearest Arrange (240°). */
+const ARC_FIRST = { angle: GROUP - 1.5 * arcStep(ARC1, DEFAULT_GEOMETRY.arcSpacing), reach: ARC1 };
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /** The label of the highlighted item, and the ring it sits on. */
 const lit = () => {
   const item = document.querySelector('[data-part="item"][data-highlighted]');
@@ -342,6 +357,9 @@ const lit = () => {
  * 3. The keyboard: Left reaches Group and opens its arc; Enter steps out onto the arc, arrows move along it and stop at
  *    its ends, Enter steps out again onto Align's arc, Escape steps back in, a ring at a time, and then closes.
  * 4. Clicking a submenu slice still replaces the ring with the submenu.
+ * 5. A submenu clicked on an arc keeps the arc's parent in the selection's path.
+ * 6. Crossing a sibling (Arrange) on the way to Group's arc keeps the arc open; resting on the sibling for the transit
+ *    delay swaps to the sibling's arc.
  */
 export const ArcTest: Story = {
   args: { items: ITEMS, submenuLayout: 'arc', size: 'sm' },
@@ -433,5 +451,23 @@ export const ArcTest: Story = {
     await click(toward(centre, 240, CLICK));
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
     await expect(canvas.getByTestId('selection')).toHaveTextContent('Group › Align › Right');
+
+    // 6. Transit over a sibling.
+    await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
+    await body.findByRole('menu', { name: 'Menu' });
+    await hover(GROUP, CLICK);
+    await body.findByRole('menuitem', { name: 'Ungroup' });
+    await hover(240, CLICK);
+    await waitFor(() => expect(lit()).toBe('0:Arrange'));
+    await expect(body.getByRole('menuitem', { name: 'Ungroup' })).toBeVisible();
+    await hover(ARC_FIRST.angle, ARC_FIRST.reach);
+    await waitFor(() => expect(lit()).toBe('1:Group'));
+    await pause(500);
+    await expect(body.getByRole('menuitem', { name: 'Ungroup' })).toBeVisible();
+    await hover(240, CLICK);
+    await expect(await body.findByRole('menuitem', { name: 'Send to back' })).toBeVisible();
+    await expect(body.queryByRole('menuitem', { name: 'Ungroup' })).toBeNull();
+    await fireEvent.keyDown(body.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
   },
 };

@@ -181,6 +181,13 @@ const expansionFor = (rings: readonly RadialRing[], expansion: readonly number[]
   return isOpenable(itemAt(rings, target)) ? [...kept, target.index] : kept;
 };
 
+/** Whether `next` keeps every arc `expansion` has open (it may open more). */
+const keepsArcs = (expansion: readonly number[], next: readonly number[]): boolean =>
+  expansion.length <= next.length && expansion.every((index, ring) => next[ring] === index);
+
+/** How long (ms) an open arc survives the pointer crossing a sibling slot on its way out to the arc. */
+const DEFAULT_TRANSIT_DELAY = 300;
+
 /** Where the gesture is: which slot is pointed at, and whether a held button is drawing a stroke. */
 type Gesture = {
   hovered: RadialTarget;
@@ -216,6 +223,7 @@ type RadialMenuContextValue = {
   expansion: readonly number[];
   geometry: RadialMenuGeometry;
   submenuLayout: RadialMenuSubmenuLayout;
+  transitDelay: number;
   size: RadialMenuSize;
   surface: RadialMenuSurface;
   menuId: string;
@@ -248,6 +256,11 @@ type RadialMenuRootProps = PropsWithChildren<{
   geometry?: Partial<RadialMenuGeometry>;
   /** How submenus open; `replace` by default. */
   submenuLayout?: RadialMenuSubmenuLayout;
+  /**
+   * How long (ms) an open arc stays while the pointer crosses a sibling slot, so a diagonal path out to the arc's far
+   * end does not close it; resting on the sibling that long opens the sibling's arc instead. 0 closes at once.
+   */
+  transitDelay?: number;
   /** The size it is drawn at, `sm` by default; `geometry` overrides the size's distances. */
   size?: RadialMenuSize;
   /** How the rings' backdrop is drawn; `solid` by default, so the menu reads against any canvas. */
@@ -269,6 +282,7 @@ const RadialMenuRoot = ({
   onSelect,
   geometry: geometryProp,
   submenuLayout = 'replace',
+  transitDelay = DEFAULT_TRANSIT_DELAY,
   size = 'sm',
   surface = 'solid',
 }: RadialMenuRootProps) => {
@@ -405,6 +419,7 @@ const RadialMenuRoot = ({
       expansion={gesture.expansion}
       geometry={geometry}
       submenuLayout={submenuLayout}
+      transitDelay={transitDelay}
       size={size}
       surface={surface}
       menuId={menuId}
@@ -487,6 +502,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
     hovered,
     geometry,
     submenuLayout,
+    transitDelay,
     surface,
     menuId,
     setGesture,
@@ -522,6 +538,12 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       return;
     }
     const top = () => levelsRef.current[levelsRef.current.length - 1];
+    // A pending close of the open arcs, while the pointer is over a sibling of the slot that opened them.
+    let transit: ReturnType<typeof setTimeout> | undefined;
+    const cancelTransit = () => {
+      clearTimeout(transit);
+      transit = undefined;
+    };
     const handleMove = (event: PointerEvent) => {
       const current = top();
       if (!current) {
@@ -541,7 +563,22 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
         settled < geometry.dragThreshold
           ? { kind: 'centre' }
           : hitTest(current.centre, point, ringsNow, geometry, drawing ? undefined : geometry.band);
-      const expansion = submenuLayout === 'arc' ? expansionFor(ringsNow, gestureRef.current.expansion, target) : [];
+      const arcs = gestureRef.current.expansion;
+      const next = submenuLayout === 'arc' ? expansionFor(ringsNow, arcs, target) : [];
+      // Crossing a sibling holds the arcs open for the transit delay; one that is still pointed at then takes over.
+      const crossing = transitDelay > 0 && target.kind === 'slot' && !keepsArcs(arcs, next);
+      if (!crossing) {
+        cancelTransit();
+      } else if (transit === undefined) {
+        transit = setTimeout(() => {
+          transit = undefined;
+          setGesture((gesture) => ({
+            ...gesture,
+            expansion: expansionFor(currentRings(), gesture.expansion, gesture.hovered),
+          }));
+        }, transitDelay);
+      }
+      const expansion = crossing ? arcs : next;
       setGesture((gesture) => ({
         ...gesture,
         hovered: target,
@@ -587,6 +624,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       if (!current || pressOrigin === undefined || (openingPress && !marking) || resting) {
         return;
       }
+      cancelTransit();
       // A click past the rings cancels the menu.
       activate(marking ? target : hitTest(current.centre, point, currentRings(), geometry, geometry.band));
     };
@@ -594,11 +632,12 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
     window.addEventListener('pointerdown', handleDown, true);
     window.addEventListener('pointerup', handleUp, true);
     return () => {
+      cancelTransit();
       window.removeEventListener('pointermove', handleMove, true);
       window.removeEventListener('pointerdown', handleDown, true);
       window.removeEventListener('pointerup', handleUp, true);
     };
-  }, [open, geometry, submenuLayout, gestureRef, levelsRef, currentRings, setGesture, activate, push]);
+  }, [open, geometry, submenuLayout, transitDelay, gestureRef, levelsRef, currentRings, setGesture, activate, push]);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
