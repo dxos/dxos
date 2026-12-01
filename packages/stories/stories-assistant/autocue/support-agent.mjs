@@ -49,12 +49,10 @@ export const steps = [
   },
   {
     name: 'Start the generators',
-    // Running shows "Pause"; finished has sent messages. Before the pipeline is ready the step button is disabled
-    // too, but neither holds.
+    // Running shows "Pause"; finished leaves no message to send.
     done: async ({ page }) =>
-      (await page.locator('[data-testid="support.step"]').isDisabled()) &&
-      ((await page.getByRole('button', { name: 'Pause the generators' }).count()) > 0 ||
-        (await rowCount(page, 'support.messages')) > 0),
+      (await page.getByRole('button', { name: 'Pause the generators' }).count()) > 0 ||
+      (await page.getByRole('button', { name: 'Send next message (0 left)' }).count()) > 0,
     narration:
       'Customers write to a support inbox. Each message runs through a pipeline that records who sent it and what they asked.',
     run: async ({ demo, page }) => {
