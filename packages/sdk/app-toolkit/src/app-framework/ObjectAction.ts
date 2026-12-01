@@ -48,7 +48,7 @@ export type ObjectAction<T> = {
 
 /** One operation and the input to run it with. */
 export type Invocation = {
-  operation: import('@dxos/compute').Operation.Definition.Any;
+  operation: import('@dxos/compute').Operation.Signature.Any;
   input: unknown;
   /**
    * Picks the text to place on the clipboard out of the operation's output.

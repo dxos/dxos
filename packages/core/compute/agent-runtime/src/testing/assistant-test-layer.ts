@@ -296,7 +296,7 @@ export const AssistantTestBaseLayer = ({
   types.push(
     Skill.Skill,
     Instructions.Instructions,
-    Operation.PersistentOperation,
+    Operation.Definition,
     Feed.Feed,
     // The agent process runs on a chat, so every session — bare ones included — persists one.
     Agent.Session,

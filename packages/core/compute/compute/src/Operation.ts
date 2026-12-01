@@ -1110,6 +1110,26 @@ export const Definition: Type.Kind<Definition.Any> = Type.makeKind<Definition.An
   },
 )(Stored);
 
+/**
+ * Whether a definition can be stored or sent: both of its schemas render as JSON Schema. One that
+ * cannot is kept out of catalogs, so it does not take the rest of a set with it.
+ */
+export const isSerializable = (definition: Definition.Any): boolean =>
+  definition.inputSchema !== undefined && definition.outputSchema !== undefined;
+
+/**
+ * The definitions of `operations` that can be stored or sent, for a registry or a catalog: one whose
+ * schema cannot render as JSON Schema (e.g. `space.importSpace`) is dropped rather than failing the set.
+ */
+export const serializable = (operations: readonly Signature.Any[]): Definition.Any[] =>
+  operations.map(definitionOf).filter((definition) => {
+    const ok = isSerializable(definition);
+    if (!ok) {
+      log.verbose('operation is not serializable; excluded from the registry', { key: String(definition.meta.key) });
+    }
+    return ok;
+  });
+
 /** Whether `value` is a {@link Definition} entity, declared in code or loaded from a database. */
 export const isDefinition = (value: unknown): value is Definition.Any =>
   Entity.isEntity(value) && value[Entity.KindId] === KIND;

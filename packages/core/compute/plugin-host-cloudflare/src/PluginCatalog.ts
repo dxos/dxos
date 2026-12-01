@@ -8,7 +8,7 @@ import type * as Plugin from '@dxos/app-framework/Plugin';
 import type * as Hook from '@dxos/compute/Hook';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
-import { Obj, Type } from '@dxos/echo';
+import { Entity, Obj, Type } from '@dxos/echo';
 import * as JsonSchema from '@dxos/echo/JsonSchema';
 import { DXN } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -25,11 +25,11 @@ export const make = (activation: PluginActivation.Activation): PluginProtocol.Ca
   const operations = serializeOperations(activation.operationHandlers);
   return {
     plugin: toPluginRecord(activation.primary),
-    operations: operations.map((record) => Obj.toJSON(record)),
+    operations: operations.map((definition) => Entity.toJSON(definition)),
     skills: activation.skills.map((definition) => toSkillRecord(String(definition.key), definition.make())),
     hooks: servedHooks(
       activation.hooks,
-      new Set(operations.flatMap((record) => Operation.getKey(record) ?? []).map(operationName)),
+      new Set(operations.map((definition) => String(definition.meta.key)).map(operationName)),
     ),
     types: activation.types.map((type) => ({
       typename: Type.getTypename(type),
@@ -56,18 +56,15 @@ const toPluginRecord = (plugin: Plugin.Plugin): PluginProtocol.PluginRecord => (
  * otherwise take every other operation of the release out of the catalog.
  */
 const serializeOperations = (
-  handlers: readonly Operation.WithHandler<Operation.Definition.Any>[],
-): Operation.PersistentOperation[] =>
+  handlers: readonly Operation.WithHandler<Operation.Signature.Any>[],
+): Operation.Definition.Any[] =>
   handlers.flatMap((handler) => {
-    try {
-      return [Operation.serialize(handler)];
-    } catch (error) {
-      log.warn('operation is not serializable; excluded from the catalog', {
-        key: String(handler.meta.key),
-        error: String(error),
-      });
+    const definition = Operation.definitionOf(handler);
+    if (!Operation.isSerializable(definition)) {
+      log.warn('operation is not serializable; excluded from the catalog', { key: String(handler.meta.key) });
       return [];
     }
+    return [definition];
   });
 
 /**

@@ -86,6 +86,28 @@ describe('custom entity kinds in a database', () => {
     expect(all.find((gadget) => gadget.name === 'builtin')).toBe(builtin);
   });
 
+  test('a subscribed query sees a new entity before the index does', async () => {
+    const { db, graph } = await builder.createDatabase();
+    graph.registry.add([Gadget]);
+    const query = db.query(Filter.type(Gadget));
+    const seen = new Promise<number>((resolve) => {
+      const unsubscribe = query.subscribe(
+        () => {
+          const count = query.results.length;
+          if (count > 0) {
+            unsubscribe();
+            resolve(count);
+          }
+        },
+        { fire: true },
+      );
+    });
+    db.add(makeGadget('fresh'));
+    const started = performance.now();
+    expect(await seen).toBe(1);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   test('a ref reaches a stored entity by id and a registry entity by key', async () => {
     const { db, graph } = await builder.createDatabase();
     graph.registry.add([Gadget, Holder]);
