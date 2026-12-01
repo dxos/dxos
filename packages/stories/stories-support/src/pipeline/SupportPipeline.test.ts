@@ -163,6 +163,29 @@ describe('SupportPipeline', () => {
     expect(task.description).toContain('The reply could not be drafted.');
     expect(task.description).not.toContain('Research failed');
   });
+
+  test('no draft is written when the cited document is not in the space', async ({ expect }) => {
+    const responder = makeResponder({ db });
+    const { inputs, stages } = await run(db, seeded, [CORPUS[0]], {
+      responder: {
+        respond: (payload) =>
+          responder.respond({
+            ...payload,
+            evidence: payload.evidence.map((found) => ({
+              ...found,
+              passage: { ...found.passage, document: 'dxn:echo:@:missing' },
+            })),
+          }),
+      },
+    });
+
+    expect(finalStages(stages, inputs[0].message.id)).toMatchObject({ respond: 'failed', triage: 'success' });
+    const messages = await db.query(Filter.type(Message.Message)).run();
+    expect(messages.filter((message) => DraftMessage.belongsTo(message, Obj.getURI(seeded.mailbox)))).toHaveLength(0);
+    expect(await db.query(Filter.type(Cites.Cites)).run()).toHaveLength(0);
+    const [task] = await db.query(Filter.type(Task.Task)).run();
+    expect(task.description).toContain('The reply could not be drafted.');
+  });
 });
 
 type Reported = Array<{ message: string; stage: Support.StageRun }>;

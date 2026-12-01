@@ -166,7 +166,9 @@ export const MessageRun = Schema.Struct({
 
 A draft's citations are stored as a `Cites` relation from the draft to the document, carrying the
 quote and heading (decision 5). The draft's body also ends with a "Source" line linking the document,
-so the citation is visible wherever the draft is read.
+so the citation is visible wherever the draft is read. No draft is left without its relation: the
+responder writes a draft only after it finds the cited document in the space, and removes the draft
+when the relation write fails. In both cases `respond` fails and the question becomes a task.
 
 ## Pipeline
 
@@ -298,8 +300,9 @@ Rule:
    `citations`.
 
 "Answerable from the ECHO graph" therefore means: some passage of a document in the space is about
-a topic of the message and covers at least half of the question's terms. A message with a question and
-a request produces both a draft and a task.
+a topic of the message and covers at least half of the question's terms. A message with a request and
+a question that meets this rule produces both a draft and a task. When the question does not meet it,
+the message produces two tasks.
 
 ## Message generators
 

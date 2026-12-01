@@ -43,30 +43,32 @@ export const makeResponder = (
       const [citation] = decision.citations;
       const documents = yield* Effect.tryPromise({
         try: () => db.query(Filter.type(Markdown.Document)).run(),
-        catch: (cause) =>
-          new Contract.ProcessorError({
-            message: 'Could not find the cited document.',
-            cause,
-            context: { contract: Responder.Responder.key, method: 'respond' },
-          }),
+        catch: (cause) => failure('Could not find the cited document.', cause),
       });
-      const draft = db.add(
-        DraftMessage.make({
-          created: message.created,
-          sender: { role: 'assistant', name: 'Support' },
-          parentMessage: message.id,
-          threadId: message.threadId ?? message.id,
-          blocks: [{ _tag: 'text', text: replyBody(message.sender.name, citation) }],
-          properties: {
-            mailbox,
-            to: message.sender.email,
-            subject: replySubject(message.subject),
-            question,
-          },
-        }),
-      );
+      // A draft is written only for a document in the space, so no draft exists without its citation.
       const cited = documents.find((document) => Obj.getURI(document) === citation.document);
-      if (cited) {
+      if (!cited) {
+        return yield* Effect.fail(failure('The cited document is not in the space.'));
+      }
+
+      const draft = yield* write(() =>
+        db.add(
+          DraftMessage.make({
+            created: message.created,
+            sender: { role: 'assistant', name: 'Support' },
+            parentMessage: message.id,
+            threadId: message.threadId ?? message.id,
+            blocks: [{ _tag: 'text', text: replyBody(message.sender.name, citation) }],
+            properties: {
+              mailbox,
+              to: message.sender.email,
+              subject: replySubject(message.subject),
+              question,
+            },
+          }),
+        ),
+      );
+      yield* write(() =>
         db.add(
           Cites.make({
             [Relation.Source]: draft,
@@ -74,8 +76,19 @@ export const makeResponder = (
             heading: citation.heading,
             quote: citation.quote,
           }),
-        );
-      }
+        ),
+      ).pipe(Effect.tapError(() => Effect.sync(() => db.remove(draft))));
       return { decision, draft: Obj.getURI(draft) };
     }),
 });
+
+const failure = (message: string, cause?: unknown): Contract.ProcessorError =>
+  new Contract.ProcessorError({
+    message,
+    cause,
+    context: { contract: Responder.Responder.key, method: 'respond' },
+  });
+
+/** A database write that throws fails the processor instead of ending the stream as a defect. */
+const write = <T>(add: () => T): Effect.Effect<T, Contract.ProcessorError> =>
+  Effect.try({ try: add, catch: (cause) => failure('The draft could not be written.', cause) });
