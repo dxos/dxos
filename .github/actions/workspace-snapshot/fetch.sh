@@ -10,8 +10,10 @@ file=$3
 dest=$4
 
 repo=${repository#ghcr.io/}
-token=$(curl -fsS "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)
-layer=$(curl -fsS -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+# Every call is bounded, so a stalled GHCR fails into the mount's fallback instead of holding the job until its
+# timeout, which in `plan` would skip every test cell.
+token=$(curl -fsS --max-time 30 "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)
+layer=$(curl -fsS --max-time 30 -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
   "https://ghcr.io/v2/$repo/manifests/$tag" |
   jq -r --arg file "$file" 'first(.layers[] | select(.annotations["org.opencontainers.image.title"] == $file)) | "\(.digest) \(.size)"')
 if [ -z "$layer" ]; then
@@ -35,7 +37,8 @@ for i in $(seq 0 $((parts - 1))); do
   # that range.
   (
     for attempt in 1 2 3; do
-      curl -fsSL -H "Authorization: Bearer $token" -r "$from-$to" "https://ghcr.io/v2/$repo/blobs/$digest" |
+      curl -fsSL --speed-limit 1000000 --speed-time 30 -H "Authorization: Bearer $token" -r "$from-$to" \
+        "https://ghcr.io/v2/$repo/blobs/$digest" |
         dd of="$dest" bs=4M iflag=fullblock oflag=seek_bytes seek="$from" conv=notrunc status=none && exit 0
       echo "range $from-$to: attempt $attempt failed" >&2
     done
