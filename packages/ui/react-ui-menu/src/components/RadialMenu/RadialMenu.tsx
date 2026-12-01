@@ -664,12 +664,15 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       const ring = hovered.kind === 'slot' ? hovered.ring : 0;
       const step = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : STEP_KEYS[event.key];
       const item = itemAt(rings, hovered);
+      // A key that changes the menu takes over from the pointer, so a sibling the pointer was crossing no longer opens
+      // its arc; a key that changes nothing leaves the pending transit alone.
       if (step !== undefined) {
         // The full ring wraps round; an arc stops at its ends.
         const items = rings[ring]?.items ?? [];
         const current = hovered.kind === 'slot' ? hovered.index : -1;
         const index = stepSlot(current, items.length, step, (slot) => !items[slot]?.disabled, ring === 0);
         if (index !== undefined) {
+          cancelTransit();
           const target: RadialTarget = { kind: 'slot', ring, index, distance: 0 };
           setGesture((gesture) => ({
             ...gesture,
@@ -683,6 +686,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
           const children = item.items;
           const first = stepSlot(-1, children.length, 1, (slot) => !children[slot]?.disabled, false);
           if (first !== undefined) {
+            cancelTransit();
             setGesture((gesture) => ({
               ...gesture,
               expansion: [...gesture.expansion.slice(0, hovered.ring), hovered.index],
@@ -690,9 +694,11 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
             }));
           }
         } else {
+          cancelTransit();
           activate(hovered);
         }
       } else if (event.key === 'Escape' || event.key === 'Backspace') {
+        cancelTransit();
         if (hovered.kind === 'slot' && hovered.ring > 0) {
           // Steps back from an arc to the submenu item that opened it, which keeps the arc open.
           const parentRing = hovered.ring - 1;
@@ -712,9 +718,6 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       } else {
         return;
       }
-      // A handled key takes over from the pointer, so a sibling the pointer was crossing no longer opens its arc; any
-      // other key leaves the pending transit alone.
-      cancelTransit();
       event.preventDefault();
       event.stopPropagation();
     },
