@@ -30,8 +30,8 @@ const textFilter = (text?: string) => {
     const typename = Entity.getTypename(entity) ?? '';
     const metaKey = Obj.isObject(entity) ? (Obj.getMeta(entity).key ?? '') : '';
     const uri = Type.isType(entity) ? (Type.getURI(entity)?.toString() ?? '') : '';
-    const operationKey = Obj.isObject(entity) && Operation.isDefinition(entity) ? (String(entity.meta.key) ?? '') : '';
-    const name = Obj.isObject(entity) && Operation.isDefinition(entity) ? entity.name : '';
+    const operationKey = Operation.isDefinition(entity) ? String(entity.meta.key) : '';
+    const name = Operation.isDefinition(entity) ? (entity.name ?? '') : '';
     return [typename, metaKey, uri, operationKey, name, getEntityId(entity)].some((value) => value.match(matcher));
   };
 };
