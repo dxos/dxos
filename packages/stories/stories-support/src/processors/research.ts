@@ -26,30 +26,29 @@ const failure = (message: string, cause?: unknown) =>
   });
 
 /** Every headed section of every document in the space. */
-export const loadPassages = (
+export const loadPassages: (
   db: SupportCapabilities.Host['db'],
-): Effect.Effect<Support.Passage[], Contract.ProcessorError> =>
-  Effect.gen(function* () {
-    const documents = yield* Effect.tryPromise({
-      try: () => db.query(Filter.type(Markdown.Document)).run(),
-      catch: (cause) => failure('Could not list the documents.', cause),
-    });
-    const passages: Support.Passage[] = [];
-    for (const document of documents) {
-      const text = yield* Effect.tryPromise({
-        try: () => document.content.load(),
-        catch: (cause) => failure('Could not read a document.', cause),
-      });
-      passages.push(
-        ...passagesOf({
-          document: Obj.getURI(document),
-          title: document.name ?? '',
-          content: text.content,
-        }),
-      );
-    }
-    return passages;
+) => Effect.Effect<Support.Passage[], Contract.ProcessorError> = Effect.fnUntraced(function* (db) {
+  const documents = yield* Effect.tryPromise({
+    try: () => db.query(Filter.type(Markdown.Document)).run(),
+    catch: (cause) => failure('Could not list the documents.', cause),
   });
+  const passages: Support.Passage[] = [];
+  for (const document of documents) {
+    const text = yield* Effect.tryPromise({
+      try: () => document.content.load(),
+      catch: (cause) => failure('Could not read a document.', cause),
+    });
+    passages.push(
+      ...passagesOf({
+        document: Obj.getURI(document),
+        title: document.name ?? '',
+        content: text.content,
+      }),
+    );
+  }
+  return passages;
+});
 
 /** Finds evidence for a question by term overlap with the sections of the space's documents: no model, no network. */
 export const makeResearcher = (

@@ -74,23 +74,21 @@ const openTasks = Effect.gen(function* () {
 });
 
 /** The message a task was made from, read from the support mailbox's feed. */
-const messageOf = (task: Task.Task) =>
-  Effect.gen(function* () {
-    const id = Obj.getMeta(task).keys.find((key) => key.source === SupportPipeline.MESSAGE_KEY_SOURCE)?.id;
-    const [mailbox] = yield* Database.query(Filter.type(Mailbox.Mailbox)).run;
-    if (!id || !mailbox) {
-      return yield* Effect.die(new Error(`Task "${task.title}" names no message.`));
-    }
-    const feed = yield* Database.load(mailbox.feed).pipe(Effect.orDie);
-    const messages = yield* Database.query(
-      Query.select(Filter.type(Message.Message)).from(Scope.feed(Obj.getURI(feed))),
-    ).run;
-    const message = messages.find((candidate) => candidate.id === id);
-    if (!message) {
-      return yield* Effect.die(new Error(`No message ${id} in the support mailbox.`));
-    }
-    return { mailbox, message };
-  });
+const messageOf = Effect.fnUntraced(function* (task: Task.Task) {
+  const id = Obj.getMeta(task).keys.find((key) => key.source === SupportPipeline.MESSAGE_KEY_SOURCE)?.id;
+  const [mailbox] = yield* Database.query(Filter.type(Mailbox.Mailbox)).run;
+  if (!id || !mailbox) {
+    return yield* Effect.die(new Error(`Task "${task.title}" names no message.`));
+  }
+  const feed = yield* Database.load(mailbox.feed).pipe(Effect.orDie);
+  const messages = yield* Database.query(Query.select(Filter.type(Message.Message)).from(Scope.feed(Obj.getURI(feed))))
+    .run;
+  const message = messages.find((candidate) => candidate.id === id);
+  if (!message) {
+    return yield* Effect.die(new Error(`No message ${id} in the support mailbox.`));
+  }
+  return { mailbox, message };
+});
 
 export const SupportHandlers = OperationHandlerSet.make(
   ListSupportTasks.pipe(
