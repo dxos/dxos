@@ -127,7 +127,7 @@ export class EdgeReplicant {
   @trace.span()
   async deployFunction({ source }: { source?: string } = {}): Promise<{ functionId: string; version: string }> {
     const edgeUrl = this._client?.config?.values.runtime?.services?.edge?.url;
-    invariant(edgeUrl, 'Edge URL not initialized');
+    invariant(edgeUrl, 'runtime.services.edge.url is missing from the replicant client config');
     const buildResult = await bundleFunction({
       source: source ?? Templates.dataGenerator,
       runtimeUrl: getScriptRuntimeUrl(edgeUrl),
