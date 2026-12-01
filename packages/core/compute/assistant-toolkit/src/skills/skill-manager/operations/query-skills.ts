@@ -36,7 +36,7 @@ export default QuerySkills.pipe(
           (skill) => listedSkill(skill, isEnabled(enabled, skill)),
         );
       }
-      const records = yield* Registry.runQuery(Filter.type(Operation.PersistentOperation));
+      const records = yield* Registry.runQuery(Filter.type(Operation.Definition));
       return yield* Effect.forEach(
         skills.filter((skill) => keys.some((key) => sameKey(key, skillKey(skill)))),
         Effect.fnUntraced(function* (skill) {

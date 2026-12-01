@@ -23,7 +23,7 @@ describe('Sheet skill', () => {
     const registry = makeRegistry({
       initial: handlers
         .filter((handler) => !handler.meta.skipRegistry)
-        .map((handler) => Operation.serialize(handler, { skipValidation: true })),
+        .map((handler) => Operation.definitionOf(handler)),
     });
     const tools = SheetSkill.make().tools;
 

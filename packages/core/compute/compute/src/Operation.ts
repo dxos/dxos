@@ -1145,6 +1145,7 @@ export type JsonSchemaProps = {
   readonly inputSchema?: JsonSchema.JsonSchema;
   readonly outputSchema?: JsonSchema.JsonSchema;
   readonly updated?: string;
+  readonly binding?: string;
 };
 
 /**
@@ -1165,6 +1166,7 @@ export const makeFromJsonSchema = (props: JsonSchemaProps): Definition.Any =>
     outputSchema: props.outputSchema,
     executionMode: 'async',
     updated: props.updated,
+    binding: props.binding,
   });
 
 type BuildProps = Props<any, any> & { readonly body?: Body };

@@ -50,8 +50,8 @@ describe('SyncAutomation', () => {
         // The timer routine relays a synthetic wake prompt into the agent's durable session.
         invariant(timerTrigger.runnable);
         const operation = yield* Database.load(timerTrigger.runnable);
-        invariant(Obj.instanceOf(Operation.PersistentOperation, operation));
-        expect(Obj.getMeta(operation).key).toBe(Relay.meta.key);
+        invariant(Operation.isDefinition(operation));
+        expect(operation.meta.key).toBe(Relay.meta.key);
 
         // The trigger is wrapped in a user-facing Routine aggregate.
         const routines = yield* Database.query(

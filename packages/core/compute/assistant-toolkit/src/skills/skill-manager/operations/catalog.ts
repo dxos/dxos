@@ -49,7 +49,7 @@ export const listedSkill = (skill: Skill.Skill, enabled: boolean): ListedSkill =
 });
 
 /** A listed operation, with the record it describes. */
-export type OperationCandidate = { readonly listed: ListedOperation; readonly record: Operation.PersistentOperation };
+export type OperationCandidate = { readonly listed: ListedOperation; readonly record: Operation.Definition.Any };
 
 /**
  * The operations of `skills`, each once, read from the registry's records (which every host's tools resolve through).
@@ -58,13 +58,13 @@ export type OperationCandidate = { readonly listed: ListedOperation; readonly re
 export const operationCandidates = (
   skills: readonly Skill.Skill[],
   enabled: readonly Skill.Skill[],
-  records: readonly Operation.PersistentOperation[],
+  records: readonly Operation.Definition.Any[],
 ): OperationCandidate[] => {
   const byTool = new Map(
     records.flatMap((record) => {
-      const key = Operation.getKey(record);
-      const tool = key === undefined ? undefined : Operation.tryToolNameFromKey(key);
-      return key === undefined || tool === undefined ? [] : [[tool, { key, record }] as const];
+      const key: string = record.meta.key;
+      const tool = Operation.tryToolNameFromKey(key);
+      return tool === undefined ? [] : [[tool, { key, record }] as const];
     }),
   );
   const ordered = [...skills].sort(
@@ -79,7 +79,7 @@ export const operationCandidates = (
           listed: {
             key: found.key,
             tool: String(tool),
-            name: found.record.name,
+            name: found.record.name ?? found.key,
             ...(found.record.description === undefined ? {} : { description: found.record.description }),
             skill: skillKey(skill),
             enabled: isEnabled(enabled, skill),
@@ -97,7 +97,7 @@ export const operationCandidates = (
  * schema cannot be rebuilt, which costs only that operation's input.
  */
 export const withInput = ({ listed, record }: OperationCandidate): Effect.Effect<ListedOperation> =>
-  Effect.try(() => describeInput(Operation.deserialize(record).input)).pipe(
+  Effect.try(() => describeInput(record.input)).pipe(
     Effect.map((input) => ({ ...listed, input })),
     Effect.orElseSucceed(() => listed),
   );

@@ -6,7 +6,6 @@ import { describe, expect, test } from 'vitest';
 
 import { Client } from '@dxos/client';
 import * as Operation from '@dxos/compute/Operation';
-import { Obj } from '@dxos/echo';
 
 // Part 2.
 // TODO(burdon): Cannot test outside of browser.
@@ -23,7 +22,7 @@ import { Obj } from '@dxos/echo';
 describe('test', () => {
   test('test', async () => {
     const client = new Client();
-    await client.addTypes([Operation.PersistentOperation]);
+    await client.addTypes([Operation.Definition]);
     await client.initialize();
     await client.halo.createIdentity();
 
@@ -35,8 +34,9 @@ describe('test', () => {
     //  - ERROR "Identifier 'Buffer' has already been declared" if { nodeExternal: true }
     const space = await client.spaces.create();
     const fn = space.db.add(
-      Obj.make(Operation.PersistentOperation, {
-        [Obj.Meta]: { key: 'com.example.function.test', version: '0.0.1' },
+      Operation.makeFromJsonSchema({
+        key: 'com.example.function.test',
+        version: '0.0.1',
         name: 'test',
         binding: 'HELLO',
       }),

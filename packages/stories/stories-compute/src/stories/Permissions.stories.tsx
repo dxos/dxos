@@ -41,7 +41,7 @@ const types = [
   Agent.Session,
   Skill.Skill,
   Instructions.Instructions,
-  Operation.PersistentOperation,
+  Operation.Definition,
   Text.Text,
   Alarm.Alarm,
   Feed.Feed,
