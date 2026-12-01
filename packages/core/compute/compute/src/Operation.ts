@@ -912,6 +912,8 @@ export const ScriptBody = Schema$.Struct({
   source: ScriptSource,
   /** Wall-clock bound on one run, in milliseconds; absent leaves the bound to the runtime. */
   timeout: Schema$.optional(Schema$.Number),
+  /** The source was edited since the operation was last deployed to EDGE. */
+  changed: Schema$.optional(Schema$.Boolean),
 });
 export type ScriptBody = Schema$.Schema.Type<typeof ScriptBody>;
 
