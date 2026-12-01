@@ -10,11 +10,11 @@ file=$3
 dest=$4
 
 repo=${repository#ghcr.io/}
-# Every call is bounded, so a stalled GHCR fails into the mount's fallback instead of holding the job until its
-# timeout, which in `plan` would skip every test cell.
-token=$(curl -fsS --max-time 30 "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)
-layer=$(curl -fsS --max-time 30 -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
-  "https://ghcr.io/v2/$repo/manifests/$tag" |
+# Every call has a deadline, so a slow or stalled GHCR fails into the mount's fallback within ~2.75 min (2 x 15 s,
+# then 3 x 45 s per range) instead of running into `plan`'s 5-minute cap, which would skip every test cell.
+token=$(curl -fsS --max-time 15 "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)
+layer=$(curl -fsS --max-time 15 -H "Authorization: Bearer $token" \
+  -H 'Accept: application/vnd.oci.image.manifest.v1+json' "https://ghcr.io/v2/$repo/manifests/$tag" |
   jq -r --arg file "$file" 'first(.layers[] | select(.annotations["org.opencontainers.image.title"] == $file)) | "\(.digest) \(.size)"')
 if [ -z "$layer" ]; then
   echo "$repository:$tag has no $file" >&2
@@ -37,7 +37,7 @@ for i in $(seq 0 $((parts - 1))); do
   # that range.
   (
     for attempt in 1 2 3; do
-      curl -fsSL --speed-limit 1000000 --speed-time 30 -H "Authorization: Bearer $token" -r "$from-$to" \
+      curl -fsSL --max-time 45 -H "Authorization: Bearer $token" -r "$from-$to" \
         "https://ghcr.io/v2/$repo/blobs/$digest" |
         dd of="$dest" bs=4M iflag=fullblock oflag=seek_bytes seek="$from" conv=notrunc status=none && exit 0
       echo "range $from-$to: attempt $attempt failed" >&2
