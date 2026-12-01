@@ -2,5 +2,5 @@
 // Copyright 2026 DXOS.org
 //
 
-export * from './build.ts';
+// The list only, so a browser can import it; the builder needs native esbuild and is in `@dxos/edge-compute/native`.
 export * from './packages.ts';

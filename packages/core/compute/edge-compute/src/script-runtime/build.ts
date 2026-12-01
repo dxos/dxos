@@ -98,15 +98,22 @@ const isExportTarget = (value: unknown): value is ExportTarget =>
   typeof value === 'string' ||
   (typeof value === 'object' && Object.values(value).every(isExportTarget));
 
-/** The file pattern an export points at under the conditions the runtime bundles for. */
+const ACTIVE_CONDITIONS = new Set([...CONDITIONS, 'import', 'default']);
+
+/**
+ * The file pattern an export points at under the conditions the runtime bundles for. Walks the target's keys in their
+ * own order, as Node and esbuild do, so a package listing `browser` before `workerd` resolves to the same file here.
+ */
 const pickTarget = (target: ExportTarget): string | null | undefined => {
   if (target === null || typeof target === 'string') {
     return target;
   }
-  for (const condition of [...CONDITIONS, 'import', 'default']) {
-    const next = target[condition];
-    if (next !== undefined) {
-      return pickTarget(next);
+  for (const [condition, next] of Object.entries(target)) {
+    if (ACTIVE_CONDITIONS.has(condition)) {
+      const picked = pickTarget(next);
+      if (picked !== undefined) {
+        return picked;
+      }
     }
   }
   return undefined;

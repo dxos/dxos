@@ -112,6 +112,8 @@ export const bundleFunction = async ({ source, runtimeUrl }: BundleOptions): Pro
         httpPlugin as any as Plugin,
         {
           // Provide a virtual entrypoint that wraps the user handler similar to the native bundler.
+          // Cross-repo contract: the wrappers it calls come from the runtime of the EDGE it deploys to, built from EDGE's
+          // pinned dxos packages, not from this commit, so their signatures must stay compatible across that skew.
           name: 'entrypoint',
           setup: (build: PluginBuild) => {
             build.onResolve({ filter: /^dxos:entrypoint$/ }, () => ({

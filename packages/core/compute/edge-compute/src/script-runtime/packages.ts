@@ -9,6 +9,9 @@ import { splitSpecifier } from './specifier.ts';
  * A package name vendors every subpath it exports; a subpath vendors that entry alone, which keeps a plugin's UI
  * out of the runtime. edge-compute declares none of these packages, since several are plugins that depend on it; the
  * package that builds the runtime declares them, checked by {@link getMissingScriptRuntimeDependencies}.
+ *
+ * Adding a package breaks EDGE's next dxos catalog bump until compute-service declares it too (its
+ * `dependencies.test.ts` fails), so pair a new entry with that change in dxos/edge.
  */
 export const SCRIPT_RUNTIME_PACKAGES = [
   // Effect-TS.

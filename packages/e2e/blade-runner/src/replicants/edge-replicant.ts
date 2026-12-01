@@ -13,7 +13,7 @@ import { type ConfigProto } from '@dxos/config';
 import { Context } from '@dxos/context';
 import { DXN, Type } from '@dxos/echo';
 import { uploadWorkerFunction } from '@dxos/edge-compute';
-import { bundleFunction } from '@dxos/edge-compute/bundler';
+import { bundleFunction, getScriptRuntimeUrl } from '@dxos/edge-compute/bundler';
 import { invariant } from '@dxos/invariant';
 import { type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -126,7 +126,12 @@ export class EdgeReplicant {
 
   @trace.span()
   async deployFunction({ source }: { source?: string } = {}): Promise<{ functionId: string; version: string }> {
-    const buildResult = await bundleFunction({ source: source ?? Templates.dataGenerator });
+    const edgeUrl = this._client?.config?.values.runtime?.services?.edge?.url;
+    invariant(edgeUrl, 'Edge URL not initialized');
+    const buildResult = await bundleFunction({
+      source: source ?? Templates.dataGenerator,
+      runtimeUrl: getScriptRuntimeUrl(edgeUrl),
+    });
 
     if (buildResult.error || !buildResult.bundle) {
       log.error('Bundle creation failed', { buildResult });
