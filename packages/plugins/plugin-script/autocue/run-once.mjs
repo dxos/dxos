@@ -112,8 +112,9 @@ export const steps = [
           const { client, DXN, Filter } = globalThis.dxos;
           const { manager } = globalThis.composer;
           const [layout] = manager.capabilities.getAll({ identifier: 'org.dxos.app-framework.capability.layout' });
-          const workspace = manager.registry.get(layout).workspace;
-          const space = client.spaces.get().find((space) => space.id === workspace);
+          // The workspace is the space's qualified graph path (`root/<spaceId>`).
+          const segments = manager.registry.get(layout).workspace?.split('/') ?? [];
+          const space = client.spaces.get().find((space) => segments.includes(space.id));
           if (space?.properties?.name !== 'Email counts') {
             return false;
           }
