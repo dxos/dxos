@@ -23,6 +23,7 @@ import {
   type Tool,
   type ToolEntry,
   type ToolGroup,
+  type ToolLayout,
   TOOLS_GROUP,
   foldRuns,
   nodeDragData,
@@ -48,7 +49,7 @@ export type ToolRailProps<T> = PanelProps & {
    */
   collapse?: 'auto' | boolean;
   /** How a folded group lists its tools: one per row with its name (the default), or a grid of icons. */
-  flyout?: 'list' | 'grid';
+  flyout?: ToolLayout;
   /** What a tool's button carries when dragged onto the view (e.g. a node type to create where it drops). */
   dragData?: (tool: T) => Record<string, unknown> | undefined;
   /** The test id of a tool's button. */
@@ -152,14 +153,20 @@ export const ToolRail = <T,>({
       {groups.map((group) =>
         group.folded || (collapsed && group.collapsible) ? (
           <Layout.Flex key={group.name} column classNames='gap-1 p-1'>
-            <ToolsFlyout group={group} tool={tool} layout={flyout} {...button} />
+            <ToolsFlyout group={group} tool={tool} layout={group.layout ?? flyout} {...button} />
             {groupEnd?.[group.name]}
           </Layout.Flex>
         ) : (
           <div key={group.name} className='flex flex-col gap-1 p-1'>
             {foldRuns(group.entries).map((run) =>
               'fold' in run ? (
-                <ToolsFlyout key={run.fold.name} group={run.fold} tool={tool} layout={flyout} {...button} />
+                <ToolsFlyout
+                  key={run.fold.name}
+                  group={run.fold}
+                  tool={tool}
+                  layout={group.layout ?? flyout}
+                  {...button}
+                />
               ) : (
                 <ToolButton key={run.entry.label} entry={run.entry} active={same(tool, run.entry.tool)} {...button} />
               ),

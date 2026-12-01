@@ -11,7 +11,7 @@ pipelines (e.g. `plugin-inbox`'s `EnrichMailbox` over a mailbox feed).
 The facts live in the space's memory (`MemoryService` from `@dxos/echo-memory`), which the client services host
 runs and persists; the plugin's operations declare `MemoryService` and read and write it. For code that still
 works through the `FactStore` seam of `@dxos/pipeline-rdf` (the email fact pipeline, stories), the plugin
-contributes a `FactStoreRegistry` and a space-affinity `LayerSpec` providing `FactStore`, both over the same space
+contributes a `FactStoreRegistry` and a `space` service provider of `FactStore`, both over the same space
 memory, so every reader sees what every writer wrote.
 
 On top of the store, the plugin contributes:
@@ -233,7 +233,7 @@ feat F-1: Facts in the space's memory
 
   req F-1.2:
     when: an operation declaring FactStore runs with a space context
-    then: the plugin's LayerSpec gives it a FactStore over the space's memory
+    then: the plugin's service provider gives it a FactStore over the space's memory
 
   req F-1.3:
     when: the client is initialized

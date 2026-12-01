@@ -6,34 +6,28 @@ import * as Effect from 'effect/Effect';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
+import * as Service from '@dxos/compute/Service';
 
 import { RepositoryService, SandboxService } from '#types';
 
 import { layerFromCapabilities, layerRepository } from '../services/layer.ts';
 
 /** One backend for the application: local sandboxes share proxies and per-sandbox command locks. */
-const SandboxLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [Capability.Service],
-    provides: [SandboxService.Service],
-  },
-  () => layerFromCapabilities,
-);
+const SandboxLayerSpec = Service.provide(SandboxService.Service, {
+  lifecycle: 'application',
+  requires: [Capability.Service],
+  make: () => layerFromCapabilities,
+});
 
-const RepositoryLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [Capability.Service],
-    provides: [RepositoryService.Service],
-  },
-  () => layerRepository,
-);
+const RepositoryLayerSpec = Service.provide(RepositoryService.Service, {
+  lifecycle: 'application',
+  requires: [Capability.Service],
+  make: () => layerRepository,
+});
 
 export default Capability.makeModule(() =>
   Effect.succeed([
-    Capability.contribute(Capabilities.LayerSpec, SandboxLayerSpec),
-    Capability.contribute(Capabilities.LayerSpec, RepositoryLayerSpec),
+    Capability.contribute(Capabilities.ServiceProvider, SandboxLayerSpec),
+    Capability.contribute(Capabilities.ServiceProvider, RepositoryLayerSpec),
   ]),
 );

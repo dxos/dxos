@@ -159,13 +159,19 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
         { provides: [AppCapabilities.AiModelResolver], activatesOn: ActivationEvents.Startup },
         () => import('./src/capabilities/local-model-resolver.ts', { with: { type: 'module-url' } }),
       ),
-      AppCapability.layerSpec(() => import('./src/capabilities/ai-service.ts', { with: { type: 'module-url' } }), {
-        name: 'AiService',
-        requires: [AppCapabilities.AiModelResolver],
-      }),
-      AppCapability.layerSpec(() => import('./src/capabilities/agent-service.ts', { with: { type: 'module-url' } }), {
-        name: 'AgentRuntime',
-      }),
+      AppCapability.serviceProvider(
+        () => import('./src/capabilities/ai-service.ts', { with: { type: 'module-url' } }),
+        {
+          name: 'AiService',
+          requires: [AppCapabilities.AiModelResolver],
+        },
+      ),
+      AppCapability.serviceProvider(
+        () => import('./src/capabilities/agent-service.ts', { with: { type: 'module-url' } }),
+        {
+          name: 'AgentRuntime',
+        },
+      ),
       // Present from startup so a comment posted before the assistant UI opens can still be answered. Headless hosts
       // (EDGE) provide no operation invoker and host no comment UI.
       Capability.lazyModule(
