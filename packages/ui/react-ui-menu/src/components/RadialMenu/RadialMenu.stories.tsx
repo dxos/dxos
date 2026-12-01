@@ -120,8 +120,11 @@ export const Large: Story = {
   args: { items: ITEMS, submenuLayout: 'arc', size: 'lg' },
 };
 
-/** Commands at fixed angles, 40° apart from 40°, leaving the top for an optional lead (a canvas link end's Start/End). */
-const FIXED_ITEMS: RadialMenu.ItemData[] = ITEMS.map((item, index) => ({ ...item, angle: 40 * (index + 1) }));
+/** One slot per item plus one at the top for an optional lead (a canvas link end's Start/End), evenly spaced. */
+const FIXED_STEP = 360 / (ITEMS.length + 1);
+
+/** Commands at fixed angles clockwise from one step past the top, which the lead takes when it is there. */
+const FIXED_ITEMS: RadialMenu.ItemData[] = ITEMS.map((item, index) => ({ ...item, angle: FIXED_STEP * (index + 1) }));
 
 const LEAD_ITEM: RadialMenu.ItemData = {
   id: 'ends',
@@ -163,8 +166,8 @@ const FixedAnglesStory = ({ submenuLayout, size, surface }: RadialMenu.RootProps
 
 /**
  * Items name their own angles (`ItemData.angle`), so adding or removing one leaves the rest where they were.
- * 1. Without the lead the top is empty and Undo sits at 40°.
- * 2. With the lead, Ends takes the top and Undo is still at 40°.
+ * 1. Without the lead the top is empty and Undo sits one step clockwise of it.
+ * 2. With the lead, Ends takes the top and Undo has not moved.
  */
 export const FixedAngles: Story = {
   args: { items: FIXED_ITEMS, submenuLayout: 'arc' },
@@ -194,8 +197,8 @@ export const FixedAngles: Story = {
 
     // 1. No lead.
     await open();
-    await expect(await angleOfItem('Undo')).toBe(40);
-    await expect(await angleOfItem('Group')).toBe(240);
+    await expect(await angleOfItem('Undo')).toBe(Math.round(FIXED_STEP));
+    await expect(await angleOfItem('Group')).toBe(Math.round(FIXED_STEP * 6));
     await expect(body.queryByRole('menuitem', { name: 'Ends' })).toBeNull();
     await close();
 
@@ -203,8 +206,8 @@ export const FixedAngles: Story = {
     await fireEvent.click(canvas.getByTestId('toggle-lead'));
     await open();
     await expect(await angleOfItem('Ends')).toBe(0);
-    await expect(await angleOfItem('Undo')).toBe(40);
-    await expect(await angleOfItem('Group')).toBe(240);
+    await expect(await angleOfItem('Undo')).toBe(Math.round(FIXED_STEP));
+    await expect(await angleOfItem('Group')).toBe(Math.round(FIXED_STEP * 6));
     await close();
   },
 };
