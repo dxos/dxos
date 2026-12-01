@@ -743,17 +743,17 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
 
 RadialMenuContent.displayName = 'RadialMenu.Content';
 
-/** How much (oklch lightness) each ring level's backdrop steps from the popover surface, so nested arcs read apart. */
-const RING_SHADE = 0.06;
+/** The hue (oklch degrees) each arc level beyond the inner ring is tinted with, in turn: blue, teal, violet, amber. */
+const RING_HUES = [250, 180, 300, 70];
 
-/**
- * The backdrop colour of a ring level: the popover surface for the inner ring, a step further off the canvas per arc
- * beyond it (`--dx-lift`: lighter in dark, darker in light).
- */
+/** The chroma of an arc level's tint: enough to tell levels apart, at the popover surface's own lightness. */
+const RING_CHROMA = 0.04;
+
+/** The backdrop colour of a ring level: the popover surface for the inner ring, a hue per arc level beyond it. */
 const ringSurface = (ring: number): string =>
   ring === 0
     ? 'var(--color-popover-surface)'
-    : `oklch(from var(--color-popover-surface) calc(l + var(--dx-lift) * ${RING_SHADE * ring}) c h)`;
+    : `oklch(from var(--color-popover-surface) l ${RING_CHROMA} ${RING_HUES[(ring - 1) % RING_HUES.length]})`;
 
 /** The width (px) of a solid backdrop's outline. */
 const OUTLINE = 2;
