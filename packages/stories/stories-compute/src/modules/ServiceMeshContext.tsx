@@ -47,9 +47,9 @@ export type TranslateOutcome = {
 export type ServiceMeshValue = {
   ready: boolean;
   busy: boolean;
-  local: readonly ServiceRuntime.ServiceInfo[];
-  /** The remote host's catalog, as its rpc service reports it. */
-  remote: readonly ServiceRuntime.ServiceInfo[];
+  local: readonly ServiceResolver.ServiceInfo[];
+  /** The remote host's services, as it reports them over rpc. */
+  remote: readonly ServiceResolver.ServiceInfo[];
   outcome?: TranslateOutcome;
   history: readonly HistoryEntry[];
   /** What resolving a system service through the gateway returned. */
@@ -93,8 +93,8 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
   const [space] = useSpaces();
   const registry = useContext(RegistryContext);
   const [mesh, setMesh] = useState<Mesh>();
-  const [local, setLocal] = useState<readonly ServiceRuntime.ServiceInfo[]>([]);
-  const [remote, setRemote] = useState<readonly ServiceRuntime.ServiceInfo[]>([]);
+  const [local, setLocal] = useState<readonly ServiceResolver.ServiceInfo[]>([]);
+  const [remote, setRemote] = useState<readonly ServiceResolver.ServiceInfo[]>([]);
   const [outcome, setOutcome] = useState<TranslateOutcome>();
   const [history, setHistory] = useState<readonly HistoryEntry[]>([]);
   const [system, setSystem] = useState<Record<string, string>>({});
@@ -106,7 +106,6 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
       return;
     }
     const scope = Effect.runSync(Scope.make());
-    let unsubscribe: (() => void) | undefined;
     void EffectEx.runPromise(
       Effect.gen(function* () {
         const [localLink, remoteLink] = ServiceLink.pair();
@@ -122,21 +121,22 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
           upstream,
         });
 
-        // The remote panel reads the catalog over rpc, as any other host would.
-        yield* upstream.catalog.services.changes.pipe(
+        // Each panel reads its side of the gateway's services; the remote list arrives over rpc, as any other host would read it.
+        yield* localHost.route('local').services.changes.pipe(
+          Stream.runForEach((services) => Effect.sync(() => setLocal(services))),
+          Effect.forkScoped,
+        );
+        yield* localHost.route('remote').services.changes.pipe(
           Stream.runForEach((services) => Effect.sync(() => setRemote(services))),
           Effect.forkScoped,
         );
         return { local: localHost, remote: remoteHost, scope };
       }).pipe(Scope.provide(scope)),
     ).then((next) => {
-      setLocal(next.local.catalog());
-      unsubscribe = next.local.subscribe(() => setLocal(next.local.catalog()));
       setMesh(next);
     });
 
     return () => {
-      unsubscribe?.();
       setMesh(undefined);
       void EffectEx.runPromise(Scope.close(scope, Exit.void));
     };

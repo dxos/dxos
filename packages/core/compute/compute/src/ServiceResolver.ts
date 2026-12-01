@@ -9,12 +9,15 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
+import * as Stream from 'effect/Stream';
 
 import type { SpaceId, URI } from '@dxos/keys';
 
 import { ServiceNotAvailableError } from './errors.ts';
 import * as Process from './Process.ts';
+import * as Service from './Service.ts';
 
 const ServiceResolverTypeId = '~@dxos/functions/ServiceResolver' as const;
 type ServiceResolverTypeId = typeof ServiceResolverTypeId;
@@ -30,7 +33,121 @@ export interface ServiceResolver {
     tag: Tag,
     context: ResolutionContext,
   ): Effect.Effect<Context.Service.Shape<Tag>, ServiceNotAvailableError, Scope.Scope>;
+
+  /**
+   * The services this resolver reaches, as it describes them now and as that changes. A resolver
+   * that cannot describe what it reaches lists nothing.
+   */
+  readonly services: Services;
 }
+
+/** A live list of {@link ServiceInfo}: its current value, and every later one (the current first). */
+export interface Services {
+  readonly get: Effect.Effect<readonly ServiceInfo[]>;
+  readonly changes: Stream.Stream<readonly ServiceInfo[]>;
+}
+
+//
+// Service descriptions
+//
+
+/**
+ * Where a provider's requirement is bound: a provider in the same host (`local`), something the
+ * host itself supplies (`host`), a contract another host serves over rpc (`remote`), or nothing.
+ */
+export const Binding = Schema.Literals(['local', 'host', 'remote', 'missing']);
+export type Binding = Schema.Schema.Type<typeof Binding>;
+
+export const Requirement = Schema.Struct({
+  key: Schema.String,
+  binding: Binding,
+});
+export type Requirement = Schema.Schema.Type<typeof Requirement>;
+
+/** One provider a resolver reaches, in its own host or another. */
+export const ServiceInfo = Schema.Struct({
+  id: Schema.String,
+  key: Schema.String,
+  host: Schema.String,
+  lifecycle: Schema.String,
+  /** A contract is reachable over rpc; a plain tag only by reference, in its own host. */
+  kind: Schema.Literals(['contract', 'tag']),
+  version: Schema.optional(Schema.String),
+  methods: Schema.Array(Schema.String),
+  properties: Schema.Array(Schema.String),
+  events: Schema.Array(Schema.String),
+  requires: Schema.Array(Requirement),
+  /** Whether the host has built it, which it does on first resolution. */
+  built: Schema.Boolean,
+  /** Calls to its contract methods, where the host counts them. */
+  calls: Schema.Number,
+});
+export type ServiceInfo = Schema.Schema.Type<typeof ServiceInfo>;
+
+export type DescribeOptions = {
+  readonly hostId: string;
+  readonly providers: readonly Service.AnyProvider[];
+  /** The providers the host has built so far. */
+  readonly built: readonly Service.AnyProvider[];
+  /** Keys the host itself supplies, outside its providers. */
+  readonly hostKeys: ReadonlySet<string>;
+  /** Contract keys an upstream host serves. */
+  readonly upstreamKeys?: ReadonlySet<string>;
+  readonly calls?: ReadonlyMap<string, number>;
+};
+
+/**
+ * Describes a host's providers. Each requirement is bound in the order a host binds it: a provider
+ * of the same host, then the host itself, then upstream.
+ */
+export const describe = ({
+  hostId,
+  providers,
+  built,
+  hostKeys,
+  upstreamKeys = new Set(),
+  calls = new Map(),
+}: DescribeOptions): ServiceInfo[] => {
+  const builtIds = new Set(built.map((provider) => provider.id));
+  const bindingOf = (key: string): Binding =>
+    providers.some((provider) => provider.tag.key === key)
+      ? 'local'
+      : hostKeys.has(key)
+        ? 'host'
+        : upstreamKeys.has(key)
+          ? 'remote'
+          : 'missing';
+  return providers.map((provider) => {
+    const tag = provider.tag;
+    const contract = Service.isContract(tag) ? tag : undefined;
+    return {
+      id: provider.id,
+      key: tag.key,
+      host: hostId,
+      lifecycle: provider.lifecycle,
+      kind: contract ? 'contract' : 'tag',
+      version: contract?.version,
+      methods: contract ? Object.keys(contract.shape.methods) : [],
+      properties: contract ? Object.keys(contract.shape.properties) : [],
+      events: contract ? Object.keys(contract.shape.events) : [],
+      requires: provider.requires.map((required) => ({ key: required.key, binding: bindingOf(required.key) })),
+      built: builtIds.has(provider.id),
+      calls: calls.get(provider.id) ?? 0,
+    };
+  });
+};
+
+/** Lists nothing, for a resolver that cannot describe what it reaches. */
+export const noServices: Services = { get: Effect.succeed([]), changes: Stream.make([]) };
+
+/** The lists of several resolvers as one, in order. */
+const concatServices = (lists: readonly Services[]): Services =>
+  lists.length === 0
+    ? noServices
+    : {
+        get: Effect.map(Effect.all(lists.map((list) => list.get)), (all) => all.flat()),
+        changes: Stream.map(Stream.zipLatestAll(...lists.map((list) => list.changes)), (all) => all.flat()),
+      };
 
 /**
  * Tag for the ServiceResolver service.
@@ -103,9 +220,11 @@ export const make = (
     tag: Context.Key<I, S>,
     context: ResolutionContext,
   ) => Effect.Effect<S, ServiceNotAvailableError, Scope.Scope>,
+  options?: { readonly services?: Services },
 ): ServiceResolver => ({
   [ServiceResolverTypeId]: ServiceResolverTypeId,
   resolve: resolveFn,
+  services: options?.services ?? noServices,
 });
 
 /**
@@ -182,17 +301,19 @@ export const provide = <const Tags extends readonly Context.Key<any, any>[]>(
  * the first resolver that can satisfy a tag wins.
  */
 export const compose = (...resolvers: readonly ServiceResolver[]): ServiceResolver =>
-  make((tag, context) =>
-    Effect.gen(function* () {
-      for (const resolver of resolvers) {
-        const single = yield* resolver.resolve(tag, context).pipe(Effect.result);
-        if (Result.isSuccess(single)) {
-          return single.success;
+  make(
+    (tag, context) =>
+      Effect.gen(function* () {
+        for (const resolver of resolvers) {
+          const single = yield* resolver.resolve(tag, context).pipe(Effect.result);
+          if (Result.isSuccess(single)) {
+            return single.success;
+          }
         }
-      }
 
-      return yield* Effect.fail(new ServiceNotAvailableError(String(tag.key ?? tag)));
-    }),
+        return yield* Effect.fail(new ServiceNotAvailableError(String(tag.key ?? tag)));
+      }),
+    { services: concatServices(resolvers.map((resolver) => resolver.services)) },
   );
 
 /**

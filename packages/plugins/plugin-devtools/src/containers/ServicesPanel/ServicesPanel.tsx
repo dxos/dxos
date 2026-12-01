@@ -9,34 +9,23 @@ import React, { useEffect, useState } from 'react';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Hooks from '@dxos/app-framework/Hooks';
-import { ServiceRuntime } from '@dxos/compute-runtime';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import type * as ServiceResolver from '@dxos/compute/ServiceResolver';
 import { ServiceList } from '@dxos/react-ui-trace';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-/** The host this panel runs in, as its catalog names it. */
+/** The host this panel runs in, as its resolver's services name it. */
 const HOST_ID = 'local';
 
-/**
- * The services of this host's stack and of any upstream host it binds to, each tagged local or remote. The
- * catalogs are themselves services, reached through the resolver like everything else.
- */
+/** The services the app's resolver reaches, in this host's stack and any upstream host, each tagged local or remote. */
 export const ServicesPanel = () => {
   const resolver = Hooks.useCapability(Capabilities.ServiceResolver);
-  const [services, setServices] = useState<readonly ServiceRuntime.ServiceInfo[]>([]);
+  const [services, setServices] = useState<readonly ServiceResolver.ServiceInfo[]>([]);
 
   useEffect(() => {
     const fiber = Effect.runFork(
-      ServiceResolver.resolve(ServiceRuntime.Catalog, {}).pipe(
-        Effect.flatMap((catalog) =>
-          catalog.services.changes.pipe(Stream.runForEach((next) => Effect.sync(() => setServices(next)))),
-        ),
-        Effect.provideService(ServiceResolver.ServiceResolver, resolver),
-        Effect.scoped,
-        Effect.ignore,
-      ),
+      resolver.services.changes.pipe(Stream.runForEach((next) => Effect.sync(() => setServices(next)))),
     );
     return () => {
       Effect.runFork(Fiber.interrupt(fiber));

@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 
 import { type ServiceRuntime } from '@dxos/compute-runtime';
+import type * as ServiceResolver from '@dxos/compute/ServiceResolver';
 import { ServiceCard } from '@dxos/react-ui-trace';
 import * as Button from '@dxos/react-ui/Button';
 import * as Input from '@dxos/react-ui/Input';
@@ -166,7 +167,7 @@ const ServiceList = ({
   testId,
 }: {
   title: string;
-  services: readonly ServiceRuntime.ServiceInfo[];
+  services: readonly ServiceResolver.ServiceInfo[];
   testId: string;
 }) => (
   <Panel.Root>

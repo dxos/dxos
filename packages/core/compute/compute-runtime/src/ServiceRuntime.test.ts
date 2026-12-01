@@ -78,11 +78,11 @@ describe('ServiceRuntime', () => {
       );
       expect(yield* greeter.greet('mesh')).toEqual('HELLO MESH');
 
-      const [info] = local.catalog().filter((service) => service.key === Greeter.key);
+      const [info] = (yield* local.route('local').services.get).filter((service) => service.key === Greeter.key);
       expect(info.requires).toEqual([{ key: Echo.key, binding: 'remote' }]);
       expect(info.built).toBe(true);
       expect(info.calls).toBe(1);
-      expect(remote.catalog().find((service) => service.key === Echo.key)?.calls).toBe(1);
+      expect((yield* remote.resolver.services.get).find((service) => service.key === Echo.key)?.calls).toBe(1);
     }),
   );
 
@@ -104,10 +104,22 @@ describe('ServiceRuntime', () => {
     }),
   );
 
-  it.effect('serves its catalog to the host that connects', () =>
+  it.effect("lists both hosts' services through the gateway", () =>
+    Effect.gen(function* () {
+      const { local } = yield* makeMesh;
+      const services = yield* local.resolver.services.get;
+      expect(services.map((service) => [service.host, service.key])).toEqual([
+        ['local', Greeter.key],
+        ['local', Clock.key],
+        ['edge', Echo.key],
+      ]);
+    }),
+  );
+
+  it.effect("lists the upstream host's services over rpc", () =>
     Effect.gen(function* () {
       const { upstream } = yield* makeMesh;
-      const services = yield* upstream.catalog.services.get;
+      const services = yield* upstream.resolver.services.get;
       expect(services.map((service) => [service.key, service.kind, service.methods])).toEqual([
         [Echo.key, 'contract', ['shout']],
       ]);

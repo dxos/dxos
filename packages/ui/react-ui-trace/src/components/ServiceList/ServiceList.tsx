@@ -4,14 +4,14 @@
 
 import React, { useMemo } from 'react';
 
-import { type ServiceRuntime } from '@dxos/compute-runtime';
+import type * as ServiceResolver from '@dxos/compute/ServiceResolver';
 
 import { ServiceCard } from './ServiceCard.tsx';
 
 export type ServiceListProps = {
   /** The viewer's own host: its services are tagged local, every other host's remote. */
   hostId: string;
-  services: readonly ServiceRuntime.ServiceInfo[];
+  services: readonly ServiceResolver.ServiceInfo[];
 };
 
 /** The services of a host and of the hosts it binds to, local first, each tagged with where it runs. */

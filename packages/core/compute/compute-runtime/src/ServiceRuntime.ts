@@ -23,61 +23,28 @@ import * as LayerStack from './LayerStack.ts';
 import * as ServiceLink from './ServiceLink.ts';
 
 //
-// Catalog
+// Wire
 //
 
-/**
- * Where a provider's requirement is bound: a provider in the same host (`local`), something the
- * host itself supplies (`host`), a contract another host serves over rpc (`remote`), or nothing.
- */
-export const Binding = Schema.Literals(['local', 'host', 'remote', 'missing']);
-export type Binding = Schema.Schema.Type<typeof Binding>;
-
-export const Requirement = Schema.Struct({
-  key: Schema.String,
-  binding: Binding,
-});
-export type Requirement = Schema.Schema.Type<typeof Requirement>;
-
-/** One provider of a host, as a catalog lists it to a consumer in the same host or another. */
-export const ServiceInfo = Schema.Struct({
-  id: Schema.String,
-  key: Schema.String,
-  host: Schema.String,
-  lifecycle: Schema.String,
-  /** A contract is reachable over rpc; a plain tag only by reference, in its own host. */
-  kind: Schema.Literals(['contract', 'tag']),
-  version: Schema.optional(Schema.String),
-  methods: Schema.Array(Schema.String),
-  properties: Schema.Array(Schema.String),
-  events: Schema.Array(Schema.String),
-  requires: Schema.Array(Requirement),
-  /** Whether the host has built it, which it does on first resolution. */
-  built: Schema.Boolean,
-  /** Calls to its contract methods, by reference or over rpc. */
-  calls: Schema.Number,
-});
-export type ServiceInfo = Schema.Schema.Type<typeof ServiceInfo>;
-
-/** Every host serves its catalog, so a consumer can see what another host offers before binding to it. */
-export const Catalog = Service.make('org.dxos.compute.catalog', {
+/** How a host lists its services to another over rpc; a consumer reads it as the upstream resolver's `services`. */
+const ServicesWire = Service.make('org.dxos.compute.services', {
   version: '0.1.0',
   methods: {},
-  properties: { services: Schema.Array(ServiceInfo) },
+  properties: { services: Schema.Array(ServiceResolver.ServiceInfo) },
   events: {},
 });
-
-type CatalogClient = Context.Service.Shape<typeof Catalog>;
 
 //
 // Upstream
 //
 
-/** Another host, reached over a link: its catalog, and a resolver of the contracts it serves. */
+/** Another host, reached over a link. */
 export interface Upstream {
   readonly hostId: string;
-  readonly catalog: CatalogClient;
-  /** Resolves a contract the other host serves to an rpc stub; anything else is not available. */
+  /**
+   * Resolves a contract the other host serves to an rpc stub; anything else is not available. Its
+   * `services` are the other host's, read over rpc.
+   */
   readonly resolver: ServiceResolver.ServiceResolver;
 }
 
@@ -91,35 +58,41 @@ export const connect = (
 ): Effect.Effect<Upstream, never, Scope.Scope> =>
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
-    const catalogCall = yield* ServiceLink.call(Catalog.group, link.open());
-    const catalog = Service.toStub(Catalog, catalogCall);
+    const wire = Service.toStub(ServicesWire, yield* ServiceLink.call(ServicesWire.group, link.open()));
+    // A broken link lists nothing rather than failing the reader.
+    const services: ServiceResolver.Services = {
+      get: wire.services.get.pipe(Effect.orElseSucceed(() => [])),
+      changes: wire.services.changes.pipe(Stream.catchCause(() => Stream.make([]))),
+    };
     // Keyed like a context so a lookup returns the type the requested tag names.
     const stubs = new Map<string, unknown>();
     const cached = <I, S>(tag: Context.Key<I, S>) => Context.getOption(Context.makeUnsafe<unknown>(stubs), tag);
 
-    const resolver = ServiceResolver.make((tag) =>
-      Effect.gen(function* () {
-        const notAvailable = new ServiceResolver.ServiceNotAvailableError(tag.key);
-        const existing = cached(tag);
-        if (Option.isSome(existing)) {
-          return existing.value;
-        }
-        if (!Service.isContract(tag)) {
-          return yield* Effect.fail(notAvailable);
-        }
-        // A stub for a contract the other host lacks would bind and then fail on every call.
-        const services = yield* catalog.services.get.pipe(Effect.orElseSucceed(() => []));
-        if (!services.some((service) => service.key === tag.key && service.kind === 'contract')) {
-          return yield* Effect.fail(notAvailable);
-        }
-        // Built in the connection's scope, not the resolution's: a slice keeps the stub after its resolver returns.
-        const call = yield* ServiceLink.call(tag.group, link.open()).pipe(Scope.provide(scope));
-        stubs.set(tag.key, Service.toStubMembers(tag, call));
-        return yield* Effect.fromOption(cached(tag)).pipe(Effect.mapError(() => notAvailable));
-      }),
+    const resolver = ServiceResolver.make(
+      (tag) =>
+        Effect.gen(function* () {
+          const notAvailable = new ServiceResolver.ServiceNotAvailableError(tag.key);
+          const existing = cached(tag);
+          if (Option.isSome(existing)) {
+            return existing.value;
+          }
+          if (!Service.isContract(tag)) {
+            return yield* Effect.fail(notAvailable);
+          }
+          // A stub for a contract the other host lacks would bind and then fail on every call.
+          const listed = yield* services.get;
+          if (!listed.some((service) => service.key === tag.key && service.kind === 'contract')) {
+            return yield* Effect.fail(notAvailable);
+          }
+          // Built in the connection's scope, not the resolution's: a slice keeps the stub after its resolver returns.
+          const call = yield* ServiceLink.call(tag.group, link.open()).pipe(Scope.provide(scope));
+          stubs.set(tag.key, Service.toStubMembers(tag, call));
+          return yield* Effect.fromOption(cached(tag)).pipe(Effect.mapError(() => notAvailable));
+        }),
+      { services },
     );
 
-    return { hostId: options.hostId, catalog, resolver };
+    return { hostId: options.hostId, resolver };
   });
 
 //
@@ -129,7 +102,7 @@ export const connect = (
 export type Route = 'auto' | 'local' | 'remote';
 
 export type ServiceRuntimeOptions = {
-  /** Names the host to its providers and in its catalog. */
+  /** Names the host to its providers and in the services it lists. */
   readonly hostId: string;
   readonly providers: readonly Service.AnyProvider[];
   /** What only this host has, for its providers to require. */
@@ -142,11 +115,11 @@ export type ServiceRuntimeOptions = {
 
 /**
  * Instantiates and runs a host's services: a {@link LayerStack} over its providers, bound upstream
- * for what it lacks, served over rpc to any host that connects, with a catalog of both.
+ * for what it lacks, and served over rpc to any host that connects.
  *
  * Its {@link resolver} is the host's gateway: everything is reached through it — the system's
  * services (a process manager, the database), the host's own providers by reference, and the
- * contracts of the upstream host by rpc. The resolver is itself a feature of the host, so a
+ * contracts of the upstream host by rpc. Its `services` list both hosts' services. The resolver is itself a feature of the host, so a
  * provider that resolves on behalf of others (e.g. a process manager) requires it like any other.
  */
 export class ServiceRuntime {
@@ -157,8 +130,7 @@ export class ServiceRuntime {
   readonly #stack: LayerStack.LayerStack;
   readonly #scope = Effect.runSync(Scope.make());
   readonly #calls = new Map<string, number>();
-  readonly #catalog = Effect.runSync(SubscriptionRef.make<readonly ServiceInfo[]>([]));
-  readonly #listeners = new Set<() => void>();
+  readonly #services = Effect.runSync(SubscriptionRef.make<readonly ServiceResolver.ServiceInfo[]>([]));
   #upstreamKeys = new Set<string>();
   #upstreamFiber: Fiber.Fiber<void> | undefined;
 
@@ -177,10 +149,17 @@ export class ServiceRuntime {
       ...host.mapUnsafe.keys(),
     ]);
 
-    const gateway = ServiceResolver.make((tag, context) => this.#localResolver.resolve(tag, context));
+    const localServices: ServiceResolver.Services = {
+      get: SubscriptionRef.get(this.#services),
+      changes: SubscriptionRef.changes(this.#services),
+    };
+    const gateway = ServiceResolver.make((tag, context) => this.#localResolver.resolve(tag, context), {
+      services: localServices,
+    });
     const composed = options.upstream ? ServiceResolver.compose(gateway, options.upstream.resolver) : gateway;
-    this.#resolver = ServiceResolver.make((tag, context) =>
-      composed.resolve(tag, context).pipe(Effect.ensuring(Effect.sync(() => this.#publish()))),
+    this.#resolver = ServiceResolver.make(
+      (tag, context) => composed.resolve(tag, context).pipe(Effect.ensuring(Effect.sync(() => this.#publish()))),
+      { services: composed.services },
     );
 
     const services = features.reduce(
@@ -194,13 +173,14 @@ export class ServiceRuntime {
       upstream: options.upstream?.resolver,
     });
     const stackResolver = this.#stack.getServiceResolver();
-    this.#localResolver = ServiceResolver.make((tag, context) =>
-      stackResolver.resolve(tag, context).pipe(Effect.ensuring(Effect.sync(() => this.#publish()))),
+    this.#localResolver = ServiceResolver.make(
+      (tag, context) => stackResolver.resolve(tag, context).pipe(Effect.ensuring(Effect.sync(() => this.#publish()))),
+      { services: localServices },
     );
 
     if (options.upstream) {
       this.#upstreamFiber = Effect.runFork(
-        options.upstream.catalog.services.changes.pipe(
+        options.upstream.resolver.services.changes.pipe(
           Stream.runForEach((services) =>
             Effect.sync(() => {
               this.#upstreamKeys = new Set(services.filter((s) => s.kind === 'contract').map((s) => s.key));
@@ -239,30 +219,16 @@ export class ServiceRuntime {
     }
   }
 
-  /** The host's providers as they stand now. */
-  catalog(): readonly ServiceInfo[] {
-    return Effect.runSync(SubscriptionRef.get(this.#catalog));
-  }
-
-  /** Called whenever the {@link catalog} changes. */
-  subscribe(listener: () => void): () => void {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  }
-
   /**
-   * Serves the host's catalog and every application contract it provides to the host at the other
-   * end of `link`, until the scope closes.
+   * Serves the list of the host's services and every application contract it provides to the host
+   * at the other end of `link`, until the scope closes.
    */
   serve(link: ServiceLink.Link): Effect.Effect<void, never, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
       const scope = yield* Effect.scope;
       const router = yield* RpcRouter.make;
-      yield* this.#serveContract(router, Catalog, {
-        services: {
-          get: SubscriptionRef.get(this.#catalog),
-          changes: SubscriptionRef.changes(this.#catalog),
-        },
+      yield* this.#serveContract(router, ServicesWire, {
+        services: { get: SubscriptionRef.get(this.#services), changes: SubscriptionRef.changes(this.#services) },
       });
       for (const provider of this.#providers) {
         const tag = provider.tag;
@@ -341,7 +307,7 @@ export class ServiceRuntime {
   }
 
   #publish(): void {
-    const services = describe({
+    const services = ServiceResolver.describe({
       hostId: this.#hostId,
       providers: this.#providers,
       built: this.#stack?.materialized() ?? [],
@@ -349,85 +315,9 @@ export class ServiceRuntime {
       upstreamKeys: this.#upstreamKeys,
       calls: this.#calls,
     });
-    Effect.runSync(SubscriptionRef.set(this.#catalog, services));
-    this.#listeners.forEach((listener) => listener());
+    Effect.runSync(SubscriptionRef.set(this.#services, services));
   }
 }
-
-export type DescribeOptions = {
-  readonly hostId: string;
-  readonly providers: readonly Service.AnyProvider[];
-  /** The providers the host has built so far. */
-  readonly built: readonly Service.AnyProvider[];
-  /** Keys the host itself supplies, outside its providers. */
-  readonly hostKeys: ReadonlySet<string>;
-  /** Contract keys an upstream host serves. */
-  readonly upstreamKeys?: ReadonlySet<string>;
-  readonly calls?: ReadonlyMap<string, number>;
-};
-
-/**
- * The catalog of a host's providers. Each requirement is bound in the order a stack binds it: a
- * provider of the same host, then the host itself, then upstream.
- */
-export const describe = ({
-  hostId,
-  providers,
-  built,
-  hostKeys,
-  upstreamKeys = new Set(),
-  calls = new Map(),
-}: DescribeOptions): ServiceInfo[] => {
-  const builtIds = new Set(built.map((provider) => provider.id));
-  const bindingOf = (key: string): Binding =>
-    providers.some((provider) => provider.tag.key === key)
-      ? 'local'
-      : hostKeys.has(key)
-        ? 'host'
-        : upstreamKeys.has(key)
-          ? 'remote'
-          : 'missing';
-  return providers.map((provider) => {
-    const tag = provider.tag;
-    const contract = Service.isContract(tag) ? tag : undefined;
-    return {
-      id: provider.id,
-      key: tag.key,
-      host: hostId,
-      lifecycle: provider.lifecycle,
-      kind: contract ? 'contract' : 'tag',
-      version: contract?.version,
-      methods: contract ? Object.keys(contract.shape.methods) : [],
-      properties: contract ? Object.keys(contract.shape.properties) : [],
-      events: contract ? Object.keys(contract.shape.events) : [],
-      requires: provider.requires.map((required) => ({ key: required.key, binding: bindingOf(required.key) })),
-      built: builtIds.has(provider.id),
-      calls: calls.get(provider.id) ?? 0,
-    };
-  });
-};
-
-/**
- * The {@link Catalog} of a bare {@link LayerStack}, for a host that runs one without a
- * {@link ServiceRuntime}; it follows the stack as providers are added and built.
- */
-export const stackCatalog = (
-  stack: LayerStack.LayerStack,
-  options: { readonly hostId: string },
-): Effect.Effect<CatalogClient, never, Scope.Scope> =>
-  Effect.gen(function* () {
-    const read = () =>
-      describe({
-        hostId: options.hostId,
-        providers: stack.providers(),
-        built: stack.materialized(),
-        hostKeys: stack.ambientKeys(),
-      });
-    const ref = yield* SubscriptionRef.make<readonly ServiceInfo[]>(read());
-    const unsubscribe = stack.subscribe(() => Effect.runSync(SubscriptionRef.set(ref, read())));
-    yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
-    return { services: { get: SubscriptionRef.get(ref), changes: SubscriptionRef.changes(ref) } };
-  });
 
 /** A {@link ServiceRuntime} that is destroyed when the scope closes. */
 export const make = (options: ServiceRuntimeOptions): Effect.Effect<ServiceRuntime, never, Scope.Scope> =>

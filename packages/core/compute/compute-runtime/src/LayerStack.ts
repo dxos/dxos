@@ -13,6 +13,7 @@ import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Option from 'effect/Option';
 import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as Tracer from 'effect/Tracer';
 
 import type * as ComputeService from '@dxos/compute/Service';
@@ -113,7 +114,8 @@ export class LayerStack {
   #services: Context.Context<unknown>;
   #hostId: string;
   #upstream: ServiceResolver.ServiceResolver | undefined;
-  readonly #listeners = new Set<() => void>();
+  /** What the stack's resolver lists as its services, kept current as providers are added and built. */
+  readonly #described = Effect.runSync(SubscriptionRef.make<readonly ServiceResolver.ServiceInfo[]>([]));
 
   constructor(opts: LayerStackOpts) {
     this.#hostId = opts.hostId ?? 'local';
@@ -121,6 +123,7 @@ export class LayerStack {
     // Copied because {@link addLayers} appends, and the caller's array is not ours to mutate.
     this.#layers = [...opts.layers];
     this.#services = (opts.services ?? Context.empty()) as Context.Context<unknown>;
+    this.#notify();
   }
 
   /**
@@ -166,23 +169,18 @@ export class LayerStack {
     );
   }
 
-  /** Called whenever a provider is built or a slice holding built ones is torn down. */
-  subscribe(listener: () => void): () => void {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  }
-
-  #notify = (): void => this.#listeners.forEach((listener) => listener());
-
-  /** Every provider the stack holds, built or not. */
-  providers(): readonly ComputeService.AnyProvider[] {
-    return this.#layers;
-  }
-
-  /** Keys of the services the embedder supplies to every slice. */
-  ambientKeys(): ReadonlySet<string> {
-    return new Set(this.#services.mapUnsafe.keys());
-  }
+  #notify = (): void =>
+    Effect.runSync(
+      SubscriptionRef.set(
+        this.#described,
+        ServiceResolver.describe({
+          hostId: this.#hostId,
+          providers: this.#layers,
+          built: this.materialized(),
+          hostKeys: new Set(this.#services.mapUnsafe.keys()),
+        }),
+      ),
+    );
 
   /** The providers built so far, in every live slice. */
   materialized(): ComputeService.AnyProvider[] {
@@ -190,7 +188,9 @@ export class LayerStack {
   }
 
   getServiceResolver(): ServiceResolver.ServiceResolver {
-    return ServiceResolver.make((tag, context) => this.#resolveService(tag, context) as any);
+    return ServiceResolver.make((tag, context) => this.#resolveService(tag, context) as any, {
+      services: { get: SubscriptionRef.get(this.#described), changes: SubscriptionRef.changes(this.#described) },
+    });
   }
 
   /**
