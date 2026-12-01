@@ -5,6 +5,7 @@
 // @import-as-namespace
 
 import * as Cause from 'effect/Cause';
+import * as EffectConsole from 'effect/Console';
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -28,7 +29,10 @@ export type Options = {
   readonly transpile: Transpile;
   /** The space the script reads and writes: resolves an object source and serves `Database.Service` to the handler. */
   readonly context: Context.Context<Database.Service>;
-  /** Wall-clock bound on one run when the request sets none. */
+  /**
+   * Bound on one run when the request sets none. It ends a run that is waiting (on the database, an operation, a
+   * timer), not one that never yields: the script runs on this thread, so a synchronous loop blocks until it returns.
+   */
   readonly timeout?: Duration.Input;
 };
 
@@ -74,10 +78,13 @@ export const make = (options: Options): Operation.ScriptRunner => ({
 
       const lines: string[] = [];
       const print = (...values: unknown[]) => lines.push(values.map(formatValue).join(' '));
+      // One console for both the module's \`console\` and Effect's \`Console\`, so either reaches the output.
+      const scriptConsole: Console = { ...console, log: print, info: print, warn: print, error: print, debug: print };
       const context = Context.merge(options.context, runtime.context);
       const timeout = request.timeoutMs ?? options.timeout ?? DEFAULT_TIMEOUT;
 
-      const exit = yield* runModule(code, request.input, options, print).pipe(
+      const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
+        Effect.provideService(EffectConsole.Console, scriptConsole),
         Effect.provide(context),
         Effect.timeoutOrElse({
           duration: timeout,
@@ -107,14 +114,14 @@ export class ModuleError extends BaseError.extend('ModuleError', 'Script module 
 
 /** Specifiers the transpiled body requires; esbuild emits each import as one `require("…")` call. */
 export const requiredModules = (body: string): string[] => [
-  ...new Set([...body.matchAll(/\brequire\((["'])([^"']+)\1\)/g)].map((match) => match[2])),
+  ...new Set([...body.matchAll(/(?<![\w$.])require\((["'])([^"']+)\1\)/g)].map((match) => match[2])),
 ];
 
 const runModule = (
   code: string,
   input: unknown,
   options: Options,
-  print: (...values: unknown[]) => void,
+  scriptConsole: Console,
 ): Effect.Effect<unknown, unknown, HandlerServices> =>
   Effect.gen(function* () {
     const body = yield* Effect.tryPromise({
@@ -142,7 +149,7 @@ const runModule = (
     }
 
     const exported = yield* Effect.try({
-      try: () => evaluate(body, (specifier) => loaded.get(specifier), print),
+      try: () => evaluate(body, (specifier) => loaded.get(specifier), scriptConsole),
       catch: (error) => new ModuleError({ message: `The script threw while loading: ${errorText(error)}` }),
     });
     if (!Operation.isOperationWithHandler(exported)) {
@@ -167,13 +174,8 @@ const runModule = (
   });
 
 /** Runs a CommonJS body and answers its default export (or the whole `module.exports` when it has none). */
-const evaluate = (
-  body: string,
-  require: (specifier: string) => unknown,
-  print: (...values: unknown[]) => void,
-): unknown => {
+const evaluate = (body: string, require: (specifier: string) => unknown, scriptConsole: Console): unknown => {
   const module: { exports: Record<string, unknown> } = { exports: {} };
-  const scriptConsole: Console = { ...console, log: print, info: print, warn: print, error: print, debug: print };
   // oxlint-disable-next-line typescript/no-implied-eval -- evaluating the user's compiled script is this runner's purpose.
   const factory = new Function('require', 'module', 'exports', 'console', `'use strict';\n${body}`);
   factory(require, module, module.exports, scriptConsole);

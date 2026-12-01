@@ -65,7 +65,7 @@ export const Inbox: SampleSpace.Partial<InboxResult> = SampleSpace.partial('emai
       if (!feed) {
         return yield* Effect.fail(new SampleSpace.SampleSpaceError({ context: { reason: 'mailbox-incomplete' } }));
       }
-      const now = reference().getTime();
+      const now = (yield* SampleSpace.Clock).now.getTime();
       const messages = EMAIL_SEEDS.map((seed) =>
         Message.make({
           created: new Date(now - seed.minutesAgo * 60_000).toISOString(),

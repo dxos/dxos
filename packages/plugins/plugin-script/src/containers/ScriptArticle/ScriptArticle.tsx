@@ -5,6 +5,7 @@
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { useMemo } from 'react';
 
+import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import type * as Script from '@dxos/compute/Script';
 import { Obj } from '@dxos/echo';
@@ -39,6 +40,7 @@ export const ScriptArticle = ({
   useDeployState({ script, state });
   const source = useResolveRef(script.source);
   const { result } = useAtomValue(state.atom);
+  const { invokePromise } = Hooks.useOperationInvoker();
 
   const extensions = useMemo(() => {
     if (!source) {
@@ -71,7 +73,7 @@ export const ScriptArticle = ({
   return (
     <Panel.Root role={role}>
       <Panel.Header>
-        <ScriptToolbar script={script} attendableId={attendableId} state={state} role={role} />
+        <ScriptToolbar script={script} attendableId={attendableId} state={state} role={role} invoke={invokePromise} />
       </Panel.Header>
       <Panel.Body asChild>
         <TypescriptEditor

@@ -20,6 +20,8 @@ const SCRIPT = 'Count emails';
 const PROMPT =
   'Write this script to go through my email and set the emails count of each person in the Contacts table to the number of messages they sent me.';
 const AGENT_TIMEOUT = 300_000;
+/** What the table must show once the script has run. */
+const COUNTS = { 'Alice Park': 3, 'Bob Okafor': 2, 'Carol Diaz': 1 };
 const BEAT = 1_200;
 
 const PLANK = '[data-testid="deck.plank"]';
@@ -103,7 +105,11 @@ export const steps = [
   {
     name: 'Prep (off camera): create the space with the inbox and the Contacts table',
     setup: true,
-    done: async ({ page }) => (await page.locator('[data-testid="deck.sidebar"] :text-is("Mailboxes")').count()) > 0,
+    // The Email counts space is current: its name heads the sidebar and its People collection is there.
+    done: async ({ page }) =>
+      (await page.locator('[data-testid="deck.sidebar"] :text-is("Email counts")').count()) > 0 &&
+      (await page.locator(TREE_ITEM('Collections')).count()) > 0 &&
+      (await page.locator('[data-testid="deck.sidebar"] :text-is("Mailboxes")').count()) > 0,
     run: async ({ page }) => {
       await invokeWhenReady(page, 'org.dxos.operation.space.create', { name: 'Email counts', template: TEMPLATE });
       await dismissIfVisible(
@@ -220,12 +226,20 @@ export const steps = [
       await openTreeItem(demo, page, ['Collections'], 'People');
       await demo.click({ selector: `${PLANK} :text-is("Contacts") >> nth=0`, label: 'Contacts' });
       await page.locator(GRID).first().waitFor({ timeout: 30_000 });
+      // Each contact's own row holds its count, as CONTENT.md has it: Alice 3, Bob 2, Carol 1.
       await page.waitForFunction(
-        (grid) => {
-          const text = document.querySelector(grid)?.textContent ?? '';
-          return text.includes('Alice Park') && /3/.test(text);
+        ({ grid, expected }) => {
+          const cells = [...document.querySelectorAll(`${grid} [data-dx-grid-plane="grid"] [aria-rowindex]`)];
+          const rows = new Map();
+          for (const cell of cells) {
+            const row = cell.getAttribute('aria-rowindex');
+            rows.set(row, [...(rows.get(row) ?? []), (cell.textContent ?? '').trim()]);
+          }
+          return Object.entries(expected).every(([name, count]) =>
+            [...rows.values()].some((row) => row.includes(name) && row.includes(String(count))),
+          );
         },
-        GRID,
+        { grid: GRID, expected: COUNTS },
         { timeout: 30_000 },
       );
       await page.waitForTimeout(BEAT * 3);

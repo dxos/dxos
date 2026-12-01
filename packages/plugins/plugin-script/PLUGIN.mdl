@@ -4,12 +4,12 @@ name: ScriptPlugin
 version: 0.1.0
 ---
 
-A scripting plugin for `DXOS` Composer that lets users write, deploy, and run custom TypeScript functions as
+A scripting plugin for `DXOS` Composer that lets users write and run custom TypeScript functions as
 ECHO objects inside their spaces.
-Scripts execute on the Cloudflare Workers-based EDGE runtime and can call DXOS SDK packages, Effect-TS,
-and a curated set of third-party libraries.
-An AI assistant skill wires CRUD, deploy, invoke, and inspection operations as tools so an agent can
-scaffold, iterate, and test scripts entirely within a chat session.
+A script is a module that defines an operation and `export default`s it with its handler; "Run once"
+runs it just in time in the app, against its space, and it can still be deployed to the EDGE runtime.
+An AI assistant skill wires writeScript and runScript as tools so an agent can write a script and check
+it entirely within a chat session.
 
 ## Extensions
 
@@ -477,8 +477,7 @@ scenario T-7: Skill tools resolve
   when: AppCapabilities.SkillDefinition is queried for `org.dxos.skill.script`
   then:
     - skill is present
-    - tool set includes create, read, update, delete, deploy, invoke,
-      inspectInvocations, queryDeployedFunctions, and installFunction
+    - tool set is writeScript and runScript
 ```
 
 ```mdl
@@ -661,6 +660,15 @@ decision D-4: The Script skill's tools become WriteScript (replace a Script obje
   for: user:dmaretskyi
   affects: [F-5, writeScript, runScript]
   why: An agent offered Deploy would keep reaching for the path being retired.
+```
+
+```mdl
+decision D-5: The opening description and scenario T-7 state the Script skill's tool set as writeScript and runScript, and the description says scripts run just in time. Fills in [D-4].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [T-7]
+  why: The body still listed the deploy and function-management tools that D-4 removed from the skill.
 ```
 
 ---

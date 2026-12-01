@@ -224,7 +224,32 @@ describe('ModuleRunner', () => {
     }, Effect.provide(testLayer())),
   );
 
+  it.effect(
+    "prints what the handler logs through Effect's Console",
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { DXN } from '@dxos/keys';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.consoleLog') },
+  input: Schema.Struct({}),
+  output: Schema.Void,
+}).pipe(Operation.withHandler(() => Console.log('from effect')));
+`);
+      expect(result.error).toBeUndefined();
+      expect(result.output).toBe('from effect');
+    }, Effect.provide(testLayer())),
+  );
+
   it('lists each required module once', () => {
     expect(ModuleRunner.requiredModules(`require("a"); require('b'); require("a");`)).toEqual(['a', 'b']);
+  });
+
+  it('does not read a method named require as an import', () => {
+    expect(ModuleRunner.requiredModules(`labels.require("label"); require("a");`)).toEqual(['a']);
   });
 });

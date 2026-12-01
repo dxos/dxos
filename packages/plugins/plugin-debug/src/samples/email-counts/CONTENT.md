@@ -1,29 +1,38 @@
 # Email counts
 
-A small inbox beside a "Contacts" table whose email counts are all zero. The script demo (plugin-script
-`PLUGIN.mdl` QA-3) asks the assistant for a script that fills the counts in from the mail, then runs it once.
+A small inbox beside a Contacts table whose email counts are all zero: the script demo asks the assistant for a script
+that fills the counts in from the mail, then runs it once.
+
+- `Code`: `EmailCountsSpace.ts`, `EmailCountsSpace.test.ts`
+- `Requires`: none
+- `Optional`: none
+- `Provides`: none
+- `Clock`: mail from −230m to −20m
+- `Used by`: `org.dxos.plugin-debug.template.email-counts`
 
 ## Contents
 
 ### Mail
 
-Six messages in one mailbox named Inbox, dated minutes to hours before the space is created.
+One `Mailbox` named Inbox; its feed holds 6 `Message.Message`s, each sender an `Actor` with an email.
 
-| From       | Address           | Messages |
-| ---------- | ----------------- | -------- |
-| Alice Park | alice@example.com | 3        |
-| Bob Okafor | bob@example.com   | 2        |
-| Carol Diaz | carol@example.com | 1        |
+| Key           | From       | Address           | Messages |
+| ------------- | ---------- | ----------------- | -------- |
+| `alice`       | Alice Park | alice@example.com | 3        |
+| `bob`         | Bob Okafor | bob@example.com   | 2        |
+| `carol`       | Carol Diaz | carol@example.com | 1        |
 
 ### Contacts
 
-A table named Contacts over a type stored in the space (`com.example.type.contact`), with the columns
-Name, Email and Emails. One row per sender above, every Emails value `0`.
+- One stored type `com.example.type.contact` (label Contact), fields `name`, `email`, `emails` (number).
+- One `Table.Table` named Contacts over that type, columns Name, Email and Emails, in a `Collection` named People.
+- 3 contacts, `alice`, `bob` and `carol` above, every `emails` `0`.
 
 ## Flows
 
-1. Create a script, ask the assistant to count each contact's emails, run it once, and see the counts.
+1. Create a script, ask the assistant to count each contact's emails, run it once, and see the counts
+   (plugin-script `PLUGIN.mdl` QA-3, `autocue/run-once.mjs`).
 
 ## Checks
 
-- After the script runs, Emails reads 3, 2 and 1 for Alice, Bob and Carol.
+- The archive holds 1 mailbox, 6 messages and 1 table.
