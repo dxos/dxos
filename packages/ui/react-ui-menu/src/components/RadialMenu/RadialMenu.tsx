@@ -5,7 +5,6 @@
 // @import-as-namespace
 
 import React, {
-  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   type PropsWithChildren,
@@ -743,17 +742,15 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
 
 RadialMenuContent.displayName = 'RadialMenu.Content';
 
-/** The hue (oklch degrees) each arc level beyond the inner ring is tinted with, in turn: blue, teal, violet, amber. */
+/** The hue (oklch degrees) each arc level's outline takes beyond the inner ring, in turn: blue, teal, violet, amber. */
 const RING_HUES = [250, 180, 300, 70];
 
-/** The chroma of an arc level's tint: enough to tell levels apart, at the popover surface's own lightness. */
-const RING_CHROMA = 0.04;
-
-/** The backdrop colour of a ring level: the popover surface for the inner ring, a hue per arc level beyond it. */
-const ringSurface = (ring: number): string =>
-  ring === 0
-    ? 'var(--color-popover-surface)'
-    : `oklch(from var(--color-popover-surface) l ${RING_CHROMA} ${RING_HUES[(ring - 1) % RING_HUES.length]})`;
+/**
+ * The outline colour of a ring level: the separator for the inner ring, a hue per arc level beyond it, at a mid
+ * lightness that reads on either theme.
+ */
+const ringOutline = (ring: number): string =>
+  ring === 0 ? 'var(--color-separator)' : `oklch(0.65 0.12 ${RING_HUES[(ring - 1) % RING_HUES.length]})`;
 
 /** The width (px) of a solid backdrop's outline. */
 const OUTLINE = 2;
@@ -780,7 +777,7 @@ const RadialMenuWedges = ({
   const hoveredRing = hovered ? rings[hovered.ring] : undefined;
   const arcs = rings.slice(1).map((ring, index) => ({
     key: index,
-    surface: ringSurface(index + 1),
+    outline: ringOutline(index + 1),
     d: arcPath(ring.angles[0] ?? 0, ring.angles[ring.angles.length - 1] ?? 0, ring.radius),
   }));
   // On an arc the lit slot is a disc the band's depth across, matching the arc's rounded ends.
@@ -796,27 +793,32 @@ const RadialMenuWedges = ({
       style={{ left: 0, top: 0, width: 1, height: 1 }}
     >
       {solid && (
-        <g className='fill-[var(--color-separator)] stroke-[var(--color-separator)]' data-part='outline'>
-          <circle r={outer + OUTLINE} stroke='none' />
-          {arcs.map(({ key, d }) => (
-            <path key={key} d={d} fill='none' strokeWidth={(band + OUTLINE) * 2} strokeLinecap='round' />
+        <g data-part='outline'>
+          <circle r={outer + OUTLINE} stroke='none' style={{ fill: ringOutline(0) }} />
+          {arcs.map(({ key, d, outline }) => (
+            <path
+              key={key}
+              d={d}
+              fill='none'
+              strokeWidth={(band + OUTLINE) * 2}
+              strokeLinecap='round'
+              style={{ stroke: outline }}
+            />
           ))}
         </g>
       )}
       {/* One group, so a translucent backdrop is see-through once, not twice where the ring and an arc meet. */}
-      <g className={mx(!solid && 'opacity-80')} data-part='backdrop'>
-        <circle r={outer} stroke='none' style={{ fill: ringSurface(0) }} />
+      <g
+        className={mx(
+          'fill-[var(--color-popover-surface)] stroke-[var(--color-popover-surface)]',
+          !solid && 'opacity-80',
+        )}
+        data-part='backdrop'
+      >
+        <circle r={outer} stroke='none' />
         {/* Each arc is a stroke with round caps, so its ends follow the contours of its end items. */}
-        {arcs.map(({ key, d, surface }) => (
-          <path
-            key={key}
-            d={d}
-            fill='none'
-            strokeWidth={band * 2}
-            strokeLinecap='round'
-            style={{ stroke: surface }}
-            data-part='arc'
-          />
+        {arcs.map(({ key, d }) => (
+          <path key={key} d={d} fill='none' strokeWidth={band * 2} strokeLinecap='round' data-part='arc' />
         ))}
       </g>
       {litWedge && <path d={litWedge} className='fill-[var(--color-accent-bg)] opacity-25' data-part='wedge' />}
@@ -895,14 +897,6 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
   const dot = pointAt({ x: 0, y: 0 }, slot.angle, styles.dot);
   const highlighted = hovered.kind === 'slot' && hovered.ring === slot.ring && hovered.index === slot.index;
   const expanded = expansion[slot.ring] === slot.index && rings.length > slot.ring + 1;
-  // The disc takes its ring's backdrop colour, so it reads as part of the band.
-  const style: CSSProperties & { '--radial-ring-surface': string } = {
-    'left': at.x,
-    'top': at.y,
-    'transform': 'translate(-50%, -50%)',
-    'minWidth': 0,
-    '--radial-ring-surface': ringSurface(slot.ring),
-  };
   const label = slot.item?.label ?? '';
   const icon = slot.item?.icon;
   return (
@@ -923,14 +917,14 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
       data-disabled={slot.item?.disabled ? '' : undefined}
       data-testid={slot.item?.testId}
       className={mx(
-        'absolute grid place-items-center rounded-full dx-popup bg-[var(--radial-ring-surface)]',
+        'absolute grid place-items-center rounded-full dx-popup bg-popover-surface',
         'data-[expanded]:ring-1 data-[expanded]:ring-[var(--color-accent-bg)]',
         'data-[checked]:ring-2 data-[checked]:ring-[var(--color-accent-bg)]',
         'data-[highlighted]:bg-[var(--color-accent-bg)] data-[highlighted]:text-[var(--color-accent-fg)] data-[disabled]:opacity-50',
         icon ? styles.item : [styles.label, 'whitespace-nowrap'],
         classNames,
       )}
-      style={style}
+      style={{ left: at.x, top: at.y, transform: 'translate(-50%, -50%)', minWidth: 0 }}
     >
       {icon ? <Icon.Icon icon={icon} size={styles.icon} /> : label}
       {slot.item?.items && (

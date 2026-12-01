@@ -57,9 +57,9 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
   slice; the open arcs hold for `transitDelay` (300 ms by default, tuned in the `Transit` story) while it does, and a
   pointer still resting on the sibling then opens the sibling's arc. Builder's call: the centre and the keyboard close
   arcs at once.
-- **Ring colours (user):** the inner ring keeps the popover surface; each arc level beyond it, item discs included, is
-  tinted with its own hue (blue, teal, violet, amber, then round again) at the popover surface's lightness and 0.04
-  chroma, so nested arcs read apart. A lightness step per level (0.06 along `--dx-lift`) was tried first.
+- **Ring colours (user):** the backdrop is the popover surface throughout; the inner ring keeps the separator outline,
+  and each arc level's outline takes its own hue (blue, teal, violet, amber, then round again; oklch 0.65 / 0.12), so
+  nested arcs read apart. Tinting the backdrops instead, by a lightness step or a hue per level, was tried first.
 - **Cancel (user):** a click past the outermost band (`band`, 30 px beyond a ring's items) closes the menu without
   selecting; a held stroke still picks by direction however far it goes.
 - **Link ends (user):** right-clicking a link end puts its markers first in the ring as a Start/End submenu, the current
