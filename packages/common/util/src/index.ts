@@ -5,7 +5,6 @@
 export * from './array-to-hex.ts';
 export * from './array.ts';
 export * from './assume.ts';
-export * from './binder.ts';
 export * from './bitfield.ts';
 export * from './browser-storage.ts';
 export * from './callback-collection.ts';
