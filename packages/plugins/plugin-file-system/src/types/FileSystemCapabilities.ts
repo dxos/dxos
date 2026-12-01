@@ -61,14 +61,3 @@ export const isFileSystemDirectory = (entry: unknown): entry is FileSystemDirect
 export const isFileSystemFile = (entry: unknown): entry is FileSystemFile => {
   return typeof entry === 'object' && entry !== null && 'type' in entry && !('children' in entry);
 };
-
-export const isFileSystemWorkspace = (entry: unknown): entry is FileSystemWorkspace => {
-  return (
-    typeof entry === 'object' &&
-    entry !== null &&
-    'id' in entry &&
-    'path' in entry &&
-    'children' in entry &&
-    typeof (entry as FileSystemWorkspace).path === 'string'
-  );
-};

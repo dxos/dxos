@@ -2,9 +2,7 @@
 // Copyright 2023 DXOS.org
 //
 
-import { useEffect, useState } from 'react';
-
-import { type Shell, type ShellDisplay } from '@dxos/client';
+import { type Shell } from '@dxos/client';
 
 import { useClient } from './useClient.ts';
 
@@ -14,14 +12,4 @@ import { useClient } from './useClient.ts';
 export const useShell = (): Shell => {
   const client = useClient();
   return client.shell;
-};
-
-/**
- * Hook to access the shell’s display state.
- */
-export const useShellDisplay = (): ShellDisplay => {
-  const client = useClient();
-  const [display, setDisplay] = useState(client.shell.display);
-  useEffect(() => client.shell.onDisplayChange(setDisplay), [client]);
-  return display;
 };

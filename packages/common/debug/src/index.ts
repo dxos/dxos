@@ -6,7 +6,6 @@ export * from './assert.ts';
 export * from './error-stream.ts';
 export * from './fail.ts';
 export * from './inspect.ts';
-export * from './log-method.ts';
 export * from './raise.ts';
 export * from './snoop.ts';
 export * from './stack-trace.ts';

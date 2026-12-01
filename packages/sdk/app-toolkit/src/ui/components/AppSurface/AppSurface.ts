@@ -683,10 +683,6 @@ export const formInput = (predicate: (data: FormInputData) => boolean): Surface.
   bindings: [{ role: FormInput.role, guard: catching((data) => isFormInputData(data) && predicate(data)) }],
 });
 
-/** Filter FormInput surfaces by a predicate on the field's AST (`fieldPropertyAst`). */
-export const formInputByField = (predicate: (ast: SchemaAST.AST) => boolean): Surface.Filter<FormInputData> =>
-  formInput((data) => data.fieldPropertyAst != null && predicate(data.fieldPropertyAst));
-
 /** Filter FormInput surfaces by a predicate on the schema's root AST. */
 export const formInputBySchema = (predicate: (ast: SchemaAST.AST) => boolean): Surface.Filter<FormInputData> =>
   formInput((data) => predicate(data.schema.ast));
@@ -780,19 +776,3 @@ export type DocumentTitleData<Subject = unknown, Props extends {} = {}> = {
 export type DocumentTitleProps<Subject = unknown, Props extends {} = {}> = DocumentTitleData<Subject, Props> & {
   role?: string;
 };
-
-/**
- * Spy filter: logs the filter's bindings and data to the console.
- */
-export const spyFilter = <TData>(label: string, filter: Surface.Filter<TData>): Surface.Filter<TData> => ({
-  bindings: filter.bindings.map((binding) => ({
-    role: binding.role,
-    guard: (data: unknown) => {
-      const result = binding.guard(data);
-      // Debug-gated and payload-free: this runs on every guard evaluation (hot path) and `data` may
-      // carry sensitive entity content.
-      log.debug(label, { role: binding.role, result, dataType: data == null ? String(data) : typeof data });
-      return result;
-    },
-  })),
-});

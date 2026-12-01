@@ -98,8 +98,6 @@ const CANVAS_KEY = 'canvas';
 export const sceneKey = (id: ViewId) => `scene:${id}`;
 export const nodeKey = (id: string) => `node:${id}`;
 export const linkKey = (id: string) => `link:${id}`;
-
-export const isContentRecord = Schema.is(ContentRecord);
 export const isCanvasRecord = Schema.is(CanvasRecord);
 export const isSceneRecord = Schema.is(SceneRecord);
 export const isNodeRecord = Schema.is(NodeRecord);
