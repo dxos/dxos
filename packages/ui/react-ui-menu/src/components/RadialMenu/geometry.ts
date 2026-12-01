@@ -96,8 +96,8 @@ export const ringAngles = (fixed: readonly (number | undefined)[]): number[] => 
 };
 
 /**
- * The span a slot owns, as `[start, end]` clockwise (end ≥ start, at most 360 apart): from the midpoint with the slot
- * before it round the ring to the midpoint with the one after, the same wedge `nearestSlot` gives it.
+ * The span a slot owns, as `[start, end]` clockwise (end ≥ start, at most 360 apart): towards each neighbour, half the
+ * gap to it but no more than half an even ring's step, so a wide gap (a fixed angle left free) belongs to no slot.
  */
 export const slotSpan = (angles: readonly number[], index: number): [number, number] => {
   const angle = angles[index] ?? 0;
@@ -105,10 +105,15 @@ export const slotSpan = (angles: readonly number[], index: number): [number, num
   if (gaps.length === 0) {
     return [angle - 180, angle + 180];
   }
+  const step = 360 / angles.length;
   const next = Math.min(...gaps.map((gap) => gap || 360));
   const previous = 360 - Math.max(...gaps);
-  return [angle - previous / 2, angle + next / 2];
+  return [angle - Math.min(previous, step) / 2, angle + Math.min(next, step) / 2];
 };
+
+/** Whether `angle` lies within a slot's span. */
+const withinSpan = (angle: number, [start, end]: readonly [number, number]): boolean =>
+  normalizeAngle(angle - start) <= end - start + 1e-9;
 
 /** The radius of ring `ring`: 0 is the inner ring, each arc one `ringGap` further out. */
 export const ringRadius = (ring: number, geometry: Pick<RadialMenuGeometry, 'radius' | 'ringGap'> = DEFAULT_GEOMETRY) =>
@@ -155,6 +160,8 @@ export const withinArc = (angle: number, ring: Ring): boolean =>
 export type RadialTarget =
   | { kind: 'centre' }
   | { kind: 'outside' }
+  /** Within the inner ring, in a direction between slots that no slot owns. */
+  | { kind: 'gap' }
   | { kind: 'slot'; ring: number; index: number; distance: number };
 
 /**
@@ -196,7 +203,12 @@ export const hitTest = (
     return { kind: 'outside' };
   }
   const index = nearestSlot(angle, rings[0].angles);
-  return index === undefined ? { kind: 'centre' } : { kind: 'slot', ring: 0, index, distance: reach };
+  if (index === undefined) {
+    return { kind: 'centre' };
+  }
+  return withinSpan(angle, slotSpan(rings[0].angles, index))
+    ? { kind: 'slot', ring: 0, index, distance: reach }
+    : { kind: 'gap' };
 };
 
 /** Whether a held stroke has travelled far enough from the centre to commit its slice. */

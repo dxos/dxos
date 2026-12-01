@@ -173,8 +173,8 @@ const expansionFor = (rings: readonly RadialRing[], expansion: readonly number[]
   if (target.kind === 'centre') {
     return [];
   }
-  // Past the rings the open arcs stay, so a pointer overshooting an arc does not collapse it.
-  if (target.kind === 'outside') {
+  // Past the rings, or in a free gap, the open arcs stay, so a pointer overshooting an arc does not collapse it.
+  if (target.kind === 'outside' || target.kind === 'gap') {
     return [...expansion];
   }
   const kept = expansion.slice(0, target.ring);
@@ -373,6 +373,9 @@ const RadialMenuRoot = ({
       }
       if (target.kind === 'outside') {
         close();
+        return;
+      }
+      if (target.kind === 'gap') {
         return;
       }
       const current = currentRings();

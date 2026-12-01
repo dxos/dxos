@@ -70,13 +70,17 @@ describe('RadialMenu geometry', () => {
     expect(ringAngles([undefined, 90, 180])).toEqual([315, 90, 180]);
   });
 
-  test('slotSpan runs between the midpoints with the neighbours either side, as nearestSlot selects', ({ expect }) => {
+  test("slotSpan: towards each neighbour half the gap, capped at half an even step; a wide gap is no slot's", ({
+    expect,
+  }) => {
     expect(slotSpan([0], 0)).toEqual([-180, 180]);
     expect(slotSpan([0, 90, 180, 270], 1)).toEqual([45, 135]);
-    // Uneven: slot 0 owns 270° round to 20°, so a pointer at 315° both selects and lights it.
-    expect(slotSpan([0, 40, 180], 0)).toEqual([-90, 20]);
-    expect(nearestSlot(315, [0, 40, 180])).toBe(0);
-    expect(slotSpan([0, 40, 180], 2)).toEqual([110, 270]);
+    // Fixed angles 40° apart with the top left free: Undo at 40° owns 20°–60°, not the empty slot at 0°.
+    const fixed = [40, 80, 120, 160, 200, 240, 280, 320];
+    expect(slotSpan(fixed, 0)).toEqual([17.5, 60]);
+    const rings: Ring[] = [{ angles: fixed, radius: 56 }];
+    expect(hitTest(centre, pointAt(centre, 0, 56), rings)).toEqual({ kind: 'gap' });
+    expect(hitTest(centre, pointAt(centre, 45, 56), rings)).toMatchObject({ kind: 'slot', index: 0 });
   });
 
   test('arcAngles: items centred on the parent direction, clockwise, wrapping through 0', ({ expect }) => {
