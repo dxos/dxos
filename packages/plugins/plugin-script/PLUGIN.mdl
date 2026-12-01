@@ -218,6 +218,20 @@ op runScript
 ```
 
 ```mdl
+op automateScript
+  key: org.dxos.operation.script.runOnNewItems
+  desc: |
+    Makes a Script run by itself on every new item in a feed: adds a routine whose feed trigger fires
+    the Script object directly — a Script is an operation, so no deployed record stands between them.
+  input:
+    script: Ref<Script>
+    source: Ref<object>         # a Feed, or an object holding one (a Mailbox's `feed`)
+    name?: string
+  output: { routine: string }
+  effects: [echo:read, echo:write]
+```
+
+```mdl
 op delete
   key: org.dxos.operation.script.delete
   desc: Permanently removes a Script and its source from the space.
@@ -394,6 +408,18 @@ feat F-8: Run Once
   req F-8.4: What the script printed and returned shows under the editor; a script that fails shows its
              error there rather than failing the action.
   req F-8.5: A run with no input decodes as `{}` when the operation's input does not accept `undefined`.
+```
+
+```mdl
+feat F-9: Run On New Items
+  uses: [automateScript, Script]
+
+  req F-9.1: A trigger's `runnable` may reference a Script object; the trigger dispatcher resolves it with
+             `Operation.toDefinition` to a script operation over that object and spawns it like any other.
+  req F-9.2: automateScript adds a Routine whose action is the Script and whose one feed trigger, enabled,
+             watches the given feed, or the feed of the given object (a Mailbox).
+  req F-9.3: The Script skill offers automateScript, and its instructions say to call it when the user
+             wants the script to run as new items arrive.
 ```
 
 ```mdl
@@ -625,6 +651,31 @@ test QA-3: Ask the assistant for a script and run it once
       expect: alice 3, bob 2, carol 1 in the emails column
 ```
 
+```mdl
+test QA-4: Have the script run on every new email
+  desc: |
+    The second half of the email-counts demo: the script from QA-3 is attached to the mailbox's feed,
+    so a new email updates the Contacts table with no one clicking Run once. The trigger targets the
+    Script object itself.
+  actors: human
+  covers: [F-5, F-9]
+  status: unverified        # driven by autocue/run-once.mjs, after QA-3
+  given:
+    - the end state of QA-3: "Count emails" has run once and Contacts shows alice 3, bob 2, carol 1
+  steps:
+    - name: Ask to automate it
+      do: |
+        In the same chat, type: "Now run this script automatically on every new email in my Inbox." and
+        send it.
+      expect: the agent calls automateScript; a routine whose action is the "Count emails" Script appears in the space
+    - name: A new email arrives
+      do: A message from carol@example.com is delivered to the Inbox.
+      expect: the routine's feed trigger fires the script
+    - name: See the count change
+      do: Open the Contacts table.
+      expect: carol 2; alice and bob unchanged
+```
+
 ## Changelog
 
 Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
@@ -669,6 +720,14 @@ decision D-5: The opening description and scenario T-7 state the Script skill's 
   for: user:dmaretskyi
   affects: [T-7]
   why: The body still listed the deploy and function-management tools that D-4 removed from the skill.
+```
+
+```mdl
+decision D-6: Triggers run scripts by pointing at the Script object: `Trigger.runnable` and a routine's action are refs to `Operation.Operation`, the union of a registry record and a Script, and a new automateScript tool wraps a Script in a routine with a feed trigger. Fills in [D-1].
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [F-9, automateScript, QA-4]
+  rejected: [an Operation record per Script that the trigger points at — a second object to keep in step with the script]
 ```
 
 ---

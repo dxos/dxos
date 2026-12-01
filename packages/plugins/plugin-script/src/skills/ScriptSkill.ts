@@ -8,7 +8,7 @@ import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
 
-import { RunScript, WriteScript } from './functions/index.ts';
+import { AutomateScript, RunScript, WriteScript } from './functions/index.ts';
 
 const SKILL_KEY = 'org.dxos.skill.script';
 
@@ -20,7 +20,7 @@ export const make = (): Skill.Skill =>
     name: 'Script',
     agentCanEnable: true,
     tools: Skill.toolDefinitions({
-      operations: [WriteScript, RunScript],
+      operations: [WriteScript, RunScript, AutomateScript],
     }),
     instructions: Template.make({
       source: trim`
@@ -29,6 +29,8 @@ export const make = (): Skill.Skill =>
         types), then write the whole module into the Script object with WriteScript, following its format exactly.
         Run it once with RunScript to check it; if it fails, fix the source and run it again.
         Then tell the user, in a sentence, what the script does and that "Run once" in the toolbar runs it.
+        When the user wants it to run by itself as new items arrive (e.g. on every new email), call AutomateScript
+        with the script and the feed or mailbox to watch, and tell the user it now runs on each new item.
       `,
     }),
   });

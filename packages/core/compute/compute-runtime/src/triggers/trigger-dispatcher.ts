@@ -669,10 +669,10 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
           return yield* Effect.die(new Error('Trigger has no runnable reference'));
         }
 
-        // Resolve the operation definition from the persistent record.
-        const serializedOperation = yield* Database.load(trigger.runnable).pipe(Effect.orDie);
-        invariant(Obj.instanceOf(Operation.PersistentOperation, serializedOperation));
-        const functionDef = Operation.deserialize(serializedOperation);
+        // Resolve the definition the stored operation (a registry record or a `Script`) stands for.
+        const storedOperation = yield* Database.load(trigger.runnable).pipe(Effect.orDie);
+        invariant(Operation.isStored(storedOperation), 'Trigger target is not an operation.');
+        const functionDef = Operation.toDefinition(storedOperation);
 
         const registry = yield* Registry.AtomRegistry;
         registry.update(
@@ -688,7 +688,8 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
         const inputData = this._prepareInputData(trigger, event);
 
         const manager = yield* ProcessManager.Service;
-        const executable = OperationProcess.make(functionDef);
+        // A script operation is spawned as itself: the manager runs its code.
+        const executable = Operation.isScript(functionDef) ? functionDef : OperationProcess.make(functionDef);
         // Thread the dispatcher's space through `ProcessManager.spawn` so the
         // spawned process resolves space-affinity services (e.g.
         // `Database.Service`) for the same space the dispatcher is bound to.

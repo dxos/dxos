@@ -69,12 +69,11 @@ export const feed = Command.make(
  * @returns The current function (either original or newly assigned)
  */
 const updateFunction = Effect.fn(function* (trigger: Trigger.Trigger, functionIdOption: Option.Option<string>) {
-  let currentFn: Operation.PersistentOperation | undefined = trigger.runnable
-    ? yield* Database.load(trigger.runnable)
+  // The CLI edits registry functions; a trigger that fires a script shows as having none.
+  const loaded = trigger.runnable ? yield* Database.load(trigger.runnable) : undefined;
+  let currentFn: Operation.PersistentOperation | undefined = Obj.instanceOf(Operation.PersistentOperation, loaded)
+    ? loaded
     : undefined;
-  if (currentFn && !Obj.instanceOf(Operation.PersistentOperation, currentFn)) {
-    currentFn = undefined;
-  }
   const currentFunctionName = currentFn ? (currentFn.name ?? currentFn.id) : undefined;
   const shouldChangeFunction = yield* Option.match(functionIdOption, {
     onNone: () =>

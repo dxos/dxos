@@ -30,12 +30,11 @@ const handler: Operation.WithHandler<typeof RoutineOperation.CreateTriggerFromTe
             const operations = yield* Effect.promise(() =>
               db.query(Filter.type(Operation.PersistentOperation, { source: Ref.make(script) })).run(),
             );
+            // A deployed record when there is one (an EDGE trigger runs that); otherwise the script itself.
             const [operation] = operations;
-            if (operation) {
-              Obj.update(trigger, (trigger) => {
-                trigger.runnable = Ref.make(operation);
-              });
-            }
+            Obj.update(trigger, (trigger) => {
+              trigger.runnable = operation ? Ref.make(operation) : Ref.make(script);
+            });
           }
         }
 

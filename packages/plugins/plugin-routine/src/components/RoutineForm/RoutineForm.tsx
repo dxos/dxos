@@ -46,7 +46,7 @@ const GeneralForm = Schema.make<Schema.Codec<GeneralForm, any>>(GeneralFields);
 
 const RunnableActionForm = Schema.Struct({
   kind: Schema.Literal('runnable'),
-  operation: Ref.Ref(Operation.PersistentOperation).pipe(Schema.annotate({ title: 'Operation' }), Schema.optional),
+  operation: Ref.Ref(Operation.Operation).pipe(Schema.annotate({ title: 'Operation' }), Schema.optional),
 });
 
 const InstructionsActionForm = Schema.Struct({
@@ -76,7 +76,7 @@ const RoutineFormSchema = Schema.make<Schema.Codec<RoutineFormValues, any>>(
 /** Flat view of the action union (`Partial` collapses a discriminated union to its common keys). */
 type ActionFormInput = {
   readonly kind?: Routine.Kind;
-  readonly operation?: Ref.Ref<Operation.PersistentOperation>;
+  readonly operation?: Schema.Schema.Type<typeof RunnableActionForm>['operation'];
 };
 
 export type RoutineFormProps = {
@@ -334,10 +334,7 @@ const ActionKindToggle = ({ value, onChange }: { value: Routine.Kind; onChange: 
 };
 
 /** Bind the routine's action to an operation (or clear it). */
-const applyActionOperation = (
-  routine: Routine.Routine,
-  operation: Ref.Ref<Operation.PersistentOperation> | undefined,
-): void => {
+const applyActionOperation = (routine: Routine.Routine, operation: ActionFormInput['operation']): void => {
   Obj.update(routine, (routine) => {
     routine.spec = operation ? { kind: 'runnable', runnable: operation } : undefined;
   });
