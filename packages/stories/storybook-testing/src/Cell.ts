@@ -6,7 +6,7 @@
 
 import { type FC } from 'react';
 
-import { type Obj } from '@dxos/echo';
+import { type Entity } from '@dxos/echo';
 
 import { type ObjectCellSpec, type ResolvedCellProps } from './internal/module-container.tsx';
 
@@ -24,7 +24,7 @@ type ArticleOptions = {
 };
 
 /** Object plank: dispatches the object's real Article surface (or `opts.component` if provided). */
-export const article = (object: Obj.Unknown, opts: ArticleOptions = {}): ObjectCellSpec => ({
+export const article = (object: Entity.Unknown, opts: ArticleOptions = {}): ObjectCellSpec => ({
   object,
   component: opts.component,
   data: {
@@ -38,7 +38,7 @@ export const article = (object: Obj.Unknown, opts: ArticleOptions = {}): ObjectC
  * `extra` carries surface data some companions require beyond the variant (e.g. an attention-linked
  * `variant` field), merged before the base fields so it cannot clobber `subject`/`companionTo`.
  */
-export const companion = (object: Obj.Unknown, variant: string, extra?: Record<string, any>): ObjectCellSpec => ({
+export const companion = (object: Entity.Unknown, variant: string, extra?: Record<string, any>): ObjectCellSpec => ({
   object,
   data: {
     ...extra,

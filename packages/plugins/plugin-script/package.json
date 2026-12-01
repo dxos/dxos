@@ -74,6 +74,11 @@
       "import": "./dist/lib/Notebook.mjs"
     },
     "./package.json": "./package.json",
+    "./Script": {
+      "source": "./src/types/Script.ts",
+      "types": "./dist/types/src/types/Script.d.ts",
+      "import": "./dist/lib/Script.mjs"
+    },
     "./ScriptCapabilities": {
       "source": "./src/types/ScriptCapabilities.ts",
       "types": "./dist/types/src/types/ScriptCapabilities.d.ts",

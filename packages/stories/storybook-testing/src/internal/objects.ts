@@ -5,16 +5,17 @@
 import * as Option from 'effect/Option';
 
 import * as AppAnnotation from '@dxos/app-toolkit/AppAnnotation';
-import { Annotation, Collection, Obj, Ref } from '@dxos/echo';
+import * as ContainerModel from '@dxos/app-toolkit/ContainerModel';
+import { Annotation, Collection, type Entity, Obj, Ref } from '@dxos/echo';
 import { type Space } from '@dxos/react-client/echo';
 
 /**
- * Adds objects to the space's root collection so plugin-space builds app-graph nodes for them —
+ * Adds entities to the space's root collection so plugin-space builds app-graph nodes for them —
  * making object-scoped graph actions (e.g. the comment toolbar) resolvable and the objects
  * navigable. Creates the root collection if the space has none: stories create their space via the
  * raw client API, which skips the space-plugin create flow that would otherwise set it up.
  */
-export const addToRootCollection = (space: Space, objects: Obj.Unknown[]): void => {
+export const addToRootCollection = (space: Space, objects: Entity.Unknown[]): void => {
   const existing = Annotation.get(space.properties, AppAnnotation.RootCollectionAnnotation).pipe(Option.getOrUndefined);
   let collection = existing?.target;
   if (!collection) {
@@ -25,8 +26,8 @@ export const addToRootCollection = (space: Space, objects: Obj.Unknown[]): void 
     collection = created;
   }
 
-  const refs = objects.map((object) => Ref.make(object));
-  Obj.update(collection, (collection) => {
-    collection.objects.push(...refs);
-  });
+  const container = ContainerModel.collection(collection);
+  for (const object of objects) {
+    ContainerModel.link({ container, object });
+  }
 };

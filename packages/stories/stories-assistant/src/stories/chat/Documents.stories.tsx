@@ -15,6 +15,7 @@ import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
 import * as CommentSkill from '@dxos/plugin-review/CommentSkill';
+import * as Script from '@dxos/plugin-script/Script';
 import { Text } from '@dxos/schema';
 import * as Cell from '@dxos/storybook-testing/Cell';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
@@ -202,10 +203,10 @@ export const WithScript: Story = {
         Script.make({
           name: template.name,
           description: 'Function to get the exchange rates between two currencies.',
-          changed: true,
           source: template.source,
         }),
       );
+      Script.setChanged(script, true);
 
       space.db.add(
         Skill.make({
