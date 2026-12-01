@@ -2,18 +2,18 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Operation from '@dxos/compute/Operation';
 import type * as Script from '@dxos/compute/Script';
-import { Obj } from '@dxos/echo';
+import { DXN, Obj, Ref } from '@dxos/echo';
 import { type SpaceId } from '@dxos/keys';
 import { type ActionGraphProps, createMenuAction } from '@dxos/react-ui-menu';
 
 import { ScriptNamespace } from '../namespace.ts';
-import { scriptOperation } from '../util/index.ts';
 import { type ScriptRunResult, type ScriptToolbarStateStore } from './useToolbarState.ts';
 
 /** Invokes an operation the way `Hooks.useOperationInvoker().invokePromise` does. */
 export type InvokeScript = (
-  operation: ReturnType<typeof scriptOperation>,
+  operation: Operation.ScriptDefinition<unknown, Operation.ScriptResult>,
   input: undefined,
   options: { spaceId?: SpaceId },
 ) => Promise<{ data?: { output: string; error?: string }; error?: Error }>;
@@ -32,7 +32,11 @@ export const createRun = ({ state, script, invoke }: CreateRunOptions): ActionGr
     async () => {
       state.set('running', true);
       const spaceId = Obj.getDatabase(script)?.spaceId;
-      const { data, error } = await invoke(scriptOperation(script), undefined, { spaceId });
+      const operation = Operation.makeScript({
+        meta: { key: DXN.make('org.dxos.operation.script.run'), name: script.name },
+        source: Operation.scriptRef(Ref.make(script)),
+      });
+      const { data, error } = await invoke(operation, undefined, { spaceId });
       const result: ScriptRunResult =
         error !== undefined
           ? { output: error.message, failed: true }

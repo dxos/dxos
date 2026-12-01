@@ -5,17 +5,19 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database } from '@dxos/echo';
+import { Database, DXN } from '@dxos/echo';
 
-import { scriptOperation } from '../../util/run.ts';
 import { RunScript } from './definitions.ts';
 
 export default RunScript.pipe(
   Operation.withHandler(
-    Effect.fn(function* ({ script: ref, input }) {
-      const script = yield* Database.load(ref);
+    Effect.fn(function* ({ script, input }) {
       const spaceId = yield* Database.spaceId;
-      return yield* Operation.invoke(scriptOperation(script), input, { spaceId });
+      const operation = Operation.makeScript({
+        meta: { key: DXN.make('org.dxos.operation.script.run') },
+        source: Operation.scriptRef(script),
+      });
+      return yield* Operation.invoke(operation, input, { spaceId });
     }),
   ),
 );
