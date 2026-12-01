@@ -510,6 +510,13 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
     push,
   } = useRadialMenuContext('RadialMenu.Content');
   const menuRef = useRef<HTMLDivElement>(null);
+  // A pending close of the open arcs while the pointer crosses a sibling, keyed by that sibling's slot; a ref, so the
+  // keyboard can cancel what the pointer started.
+  const transitRef = useRef<{ ring: number; index: number; timer: ReturnType<typeof setTimeout> }>(undefined);
+  const cancelTransit = useCallback(() => {
+    clearTimeout(transitRef.current?.timer);
+    transitRef.current = undefined;
+  }, []);
 
   // Focus moves into the ring while it is open and back to where it was once it closes; the capture is a layout effect
   // declared first, so it reads the host's focus before the ring takes it.
@@ -534,12 +541,6 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       return;
     }
     const top = () => levelsRef.current[levelsRef.current.length - 1];
-    // A pending close of the open arcs, while the pointer is over a sibling of the slot that opened them.
-    let transit: ReturnType<typeof setTimeout> | undefined;
-    const cancelTransit = () => {
-      clearTimeout(transit);
-      transit = undefined;
-    };
     const handleMove = (event: PointerEvent) => {
       const current = top();
       if (!current) {
@@ -563,16 +564,24 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       const next = submenuLayout === 'arc' ? expansionFor(ringsNow, arcs, target) : [];
       // Crossing a sibling holds the arcs open for the transit delay; one that is still pointed at then takes over.
       const crossing = transitDelay > 0 && target.kind === 'slot' && !keepsArcs(arcs, next);
-      if (!crossing) {
+      if (!crossing || target.kind !== 'slot') {
         cancelTransit();
-      } else if (transit === undefined) {
-        transit = setTimeout(() => {
-          transit = undefined;
-          setGesture((gesture) => ({
-            ...gesture,
-            expansion: expansionFor(currentRings(), gesture.expansion, gesture.hovered),
-          }));
-        }, transitDelay);
+      } else if (transitRef.current?.ring !== target.ring || transitRef.current.index !== target.index) {
+        // Each sibling gets the whole delay: moving on to another restarts it.
+        cancelTransit();
+        const { ring, index } = target;
+        transitRef.current = {
+          ring,
+          index,
+          timer: setTimeout(() => {
+            transitRef.current = undefined;
+            setGesture((gesture) =>
+              gesture.hovered.kind === 'slot' && gesture.hovered.ring === ring && gesture.hovered.index === index
+                ? { ...gesture, expansion: expansionFor(currentRings(), gesture.expansion, gesture.hovered) }
+                : gesture,
+            );
+          }, transitDelay),
+        };
       }
       const expansion = crossing ? arcs : next;
       setGesture((gesture) => ({
@@ -633,13 +642,27 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       window.removeEventListener('pointerdown', handleDown, true);
       window.removeEventListener('pointerup', handleUp, true);
     };
-  }, [open, geometry, submenuLayout, transitDelay, gestureRef, levelsRef, currentRings, setGesture, activate, push]);
+  }, [
+    open,
+    geometry,
+    submenuLayout,
+    transitDelay,
+    gestureRef,
+    levelsRef,
+    currentRings,
+    setGesture,
+    activate,
+    push,
+    cancelTransit,
+  ]);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (!level) {
         return;
       }
+      // The keyboard takes over from the pointer, so a sibling the pointer was crossing no longer opens its arc.
+      cancelTransit();
       const ring = hovered.kind === 'slot' ? hovered.ring : 0;
       const step = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : STEP_KEYS[event.key];
       const item = itemAt(rings, hovered);
@@ -694,7 +717,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       event.preventDefault();
       event.stopPropagation();
     },
-    [level, rings, hovered, submenuLayout, setGesture, activate, back],
+    [level, rings, hovered, submenuLayout, setGesture, activate, back, cancelTransit],
   );
 
   if (!open || !level || typeof document === 'undefined') {

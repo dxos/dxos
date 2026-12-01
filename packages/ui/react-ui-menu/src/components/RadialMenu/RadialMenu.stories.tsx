@@ -352,6 +352,8 @@ const ARC_FIRST = { angle: GROUP - 1.5 * arcStep(ARC1, DEFAULT_GEOMETRY.arcSpaci
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const TEST_TRANSIT_DELAY = 600;
+
 /** The label of the highlighted item, and the ring it sits on. */
 const lit = () => {
   const item = document.querySelector('[data-part="item"][data-highlighted]');
@@ -368,9 +370,12 @@ const lit = () => {
  * 5. A submenu clicked on an arc keeps the arc's parent in the selection's path.
  * 6. Crossing a sibling (Arrange) on the way to Group's arc keeps the arc open; resting on the sibling for the transit
  *    delay swaps to the sibling's arc.
+ * 7. Moving on to another sibling restarts the delay: Delete then Arrange, together longer than the delay but each
+ *    shorter, keep Group's arc; Arrange's opens a whole delay after the pointer reached it.
  */
 export const ArcTest: Story = {
-  args: { items: ITEMS, submenuLayout: 'arc', size: 'sm' },
+  // A delay long enough that step 7's pauses fall well inside and outside it.
+  args: { items: ITEMS, submenuLayout: 'arc', size: 'sm', transitDelay: TEST_TRANSIT_DELAY },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(document.body);
@@ -477,6 +482,20 @@ export const ArcTest: Story = {
     await hover(ARRANGE, CLICK);
     await expect(await body.findByRole('menuitem', { name: 'Send to back' })).toBeVisible();
     await expect(body.queryByRole('menuitem', { name: 'Ungroup' })).toBeNull();
+    await fireEvent.keyDown(body.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+
+    // 7. Another sibling restarts the delay.
+    await fireEvent.contextMenu(trigger, { ...at, buttons: 0 });
+    await body.findByRole('menu', { name: 'Menu' });
+    await hover(GROUP, CLICK);
+    await body.findByRole('menuitem', { name: 'Ungroup' });
+    await hover(DELETE, CLICK);
+    await pause(TEST_TRANSIT_DELAY / 2);
+    await hover(ARRANGE, CLICK);
+    await pause((TEST_TRANSIT_DELAY * 2) / 3);
+    await expect(body.getByRole('menuitem', { name: 'Ungroup' })).toBeVisible();
+    await expect(await body.findByRole('menuitem', { name: 'Send to back' })).toBeVisible();
     await fireEvent.keyDown(body.getByRole('menu'), { key: 'Escape' });
     await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
   },
