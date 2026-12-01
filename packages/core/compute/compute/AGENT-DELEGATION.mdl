@@ -447,6 +447,38 @@ test QA-2: A support agent picks up the tasks a pipeline left and hands each to 
       do: Look at the Drafts and Tasks columns.
       expect: the new drafts cite "Hyperdrive: MySQL connection pooling" and "Cron Triggers: Local testing", and both
         delegated tasks read "Done by" their session
+
+test QA-3: The support sessions look products up in a catalog service the host provides
+  desc: The scripted story `stories-assistant/support/SupportAgentCatalog`, which is QA-2 with the host's services in
+    a column on the right. The host provides a product catalog as a service, and the support sessions reach it through
+    an operation: each looks its product up before it writes or answers. The services column lists every provider the
+    story's service broker reaches; the catalog's card shows it built once the first lookup resolves it, and the calls
+    made to it.
+  actors: human
+  covers: [F-2.2]
+  status: draft
+  given:
+    - the story `stories/stories-assistant/support/SupportAgentCatalog` Default, with the `supportAgentCatalog` scripted
+      model
+  steps:
+    - name: See the host's services
+      do: Look at the services column on the right.
+      expect: it lists the services of the story's host, the product catalog first, not yet built and with no calls
+    - name: Start the generators
+      do: Click "Start the generators" in the Messages column.
+      expect: twelve messages run through the pipeline; the Drafts column holds seven drafts and the Tasks column six
+        tasks
+    - name: Ask the agent to work the tasks
+      do: Click the chip "Work the open support tasks." in the agent's chat.
+      expect: the agent starts a session for the Hyperdrive question and one for the Cron Trigger question
+    - name: Watch the sessions use the catalog
+      do: Wait.
+      expect: each session looks its product up in the product catalog; the catalog's card shows it built, counts two
+        calls, and lists the lookups of "Hyperdrive" and "Cron Triggers" below the stack
+    - name: Check the drafts
+      do: Look at the Drafts and Tasks columns.
+      expect: the Drafts column holds nine drafts, the new ones citing "Hyperdrive: MySQL connection pooling" and
+        "Cron Triggers: Local testing", and both delegated tasks read "Done by" their session
 ```
 
 ## Changelog
@@ -861,4 +893,19 @@ decision D-47: QA-2 walks intra-agent delegation of tracked tasks on the custome
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-1.2, F-2.2, F-2.3]
+```
+
+```mdl
+decision D-48: The support agent demo gets a variant with the host's services stacked on the right, as in the service-mesh story, with a Product Catalog service that the agents use through an operation to look up product information while they work their tasks.
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [F-2.2]
+```
+
+```mdl
+decision D-49: QA-3 walks [D-48] in a new story, `support/SupportAgentCatalog`, so QA-2's story is unchanged. The catalog is a `Service.make` contract whose provider a plugin contributes through `Capabilities.ServiceProvider`; the `lookup-product` operation lists the contract in its `services`, so the agent's call resolves it through the host's service broker. Each delegated session looks its product up before it writes or answers. The broker counts no calls to a provider in its own host, so the services column takes the catalog's call count from the catalog's own log.
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.2]
 ```

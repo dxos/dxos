@@ -141,7 +141,7 @@ export const config = {
   }),
 };
 
-type DecoratorsProps = Merge<
+export type DecoratorsProps = Merge<
   {
     /** Skill-definition keys to clone into the space and bind into the latest chat's context. */
     skills?: string[];

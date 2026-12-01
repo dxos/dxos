@@ -8,6 +8,7 @@ import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
 import * as Operation from '@dxos/compute/Operation';
 import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
 
+import { LookupProduct } from '../testing/product-catalog.ts';
 import { composerAsides, threadPrompt } from '../testing/scripted.ts';
 import { AnswerSupportTask, ListSupportTasks } from '../testing/support.ts';
 
@@ -16,6 +17,7 @@ const ANSWER_TASK = Operation.toolName(AnswerSupportTask);
 const SESSION_DELEGATE = Operation.toolName(DelegationSkill.Operations.SessionDelegate);
 const UPDATE_TASKS = Operation.toolName(PlanningSkill.Operations.UpdateTasks);
 const CREATE_DOCUMENT = Operation.toolName(MarkdownOperation.Create);
+const LOOKUP_PRODUCT = Operation.toolName(LookupProduct);
 
 /** What the reader asks the support agent once the inbox has run. */
 export const SUPPORT_REQUEST = 'Work the open support tasks.';
@@ -26,12 +28,14 @@ export const SUPPORT_DELEGATED = 'Two sessions are answering the questions I can
 /** Each question the agent hands to a session, as the pipeline titled its task. */
 export const SUPPORT_SESSIONS = {
   hyperdrive: {
+    product: 'Hyperdrive',
     title: 'Does Hyperdrive pool MySQL connections to an Aurora cluster?',
     purpose: 'Research Hyperdrive and Aurora',
     customer: 'Dara Singh',
     cites: 'Hyperdrive: MySQL connection pooling',
   },
   cron: {
+    product: 'Cron Triggers',
     title: 'How do I test a Cron Trigger locally?',
     purpose: 'Retry the Cron Trigger question',
     customer: 'Eli Novak',
@@ -143,53 +147,89 @@ const finish = (key: SupportSessionKey) => [
   ),
 ];
 
-/** No document covers Hyperdrive: the session writes one, then answers from it as the pipeline would. */
-const hyperdrive = ScriptedScene.conversation('hyperdrive session', [
-  ScriptedScene.turn('user', assigned('hyperdrive')),
+/** What a session says before it looks its product up; the story waits for it. */
+export const supportSessionLookup = (key: SupportSessionKey) =>
+  `Looking ${SUPPORT_SESSIONS[key].product} up in the product catalog.`;
+
+/** A session's lookup of its product in the catalog, before it writes or answers anything. */
+const lookup = (key: SupportSessionKey) => [
   ScriptedScene.turn(
     'assistant',
     [
-      ScriptedScene.reasoning(
-        'No canonical document is about Hyperdrive, so the pipeline had nothing to cite. Hyperdrive pools connections to MySQL and PostgreSQL databases, Aurora included. Writing that down as a document answers this question and the next one like it.',
-      ),
-      ScriptedScene.text('Writing a Hyperdrive document, since the space has none.'),
-      ScriptedScene.toolCall(CREATE_DOCUMENT, HYPERDRIVE_DOCUMENT),
-    ],
-    { delay: '2500 millis' },
-  ),
-  ScriptedScene.turn('tool', `"id":"${ScriptedScene.objectId('doc')}"`),
-  ScriptedScene.turn(
-    'assistant',
-    [
-      ScriptedScene.text('Answering from the new document.'),
-      ScriptedScene.toolCall(ANSWER_TASK, { task: ScriptedScene.capture('task') }),
+      ScriptedScene.text(supportSessionLookup(key)),
+      ScriptedScene.toolCall(LOOKUP_PRODUCT, { product: SUPPORT_SESSIONS[key].product }),
     ],
     { delay: '1500 millis' },
   ),
-  ScriptedScene.turn('tool', answered('hyperdrive')),
-  ...finish('hyperdrive'),
-]);
+  ScriptedScene.turn('tool', new RegExp(`${escapeRegExp(SUPPORT_SESSIONS[key].product)}: `)),
+];
+
+type SessionOptions = {
+  /** Whether the session looks its product up in the product catalog first. */
+  readonly catalog: boolean;
+};
+
+/** No document covers Hyperdrive: the session writes one, then answers from it as the pipeline would. */
+const hyperdrive = ({ catalog }: SessionOptions) =>
+  ScriptedScene.conversation('hyperdrive session', [
+    ScriptedScene.turn('user', assigned('hyperdrive')),
+    ...(catalog ? lookup('hyperdrive') : []),
+    ScriptedScene.turn(
+      'assistant',
+      [
+        ScriptedScene.reasoning(
+          catalog
+            ? 'The catalog says Hyperdrive pools connections to PostgreSQL and MySQL databases, Aurora included, but no canonical document is about Hyperdrive, so the pipeline had nothing to cite. Writing down what the catalog says as a document answers this question and the next one like it.'
+            : 'No canonical document is about Hyperdrive, so the pipeline had nothing to cite. Hyperdrive pools connections to MySQL and PostgreSQL databases, Aurora included. Writing that down as a document answers this question and the next one like it.',
+        ),
+        ScriptedScene.text('Writing a Hyperdrive document, since the space has none.'),
+        ScriptedScene.toolCall(CREATE_DOCUMENT, HYPERDRIVE_DOCUMENT),
+      ],
+      { delay: '2500 millis' },
+    ),
+    ScriptedScene.turn('tool', `"id":"${ScriptedScene.objectId('doc')}"`),
+    ScriptedScene.turn(
+      'assistant',
+      [
+        ScriptedScene.text('Answering from the new document.'),
+        ScriptedScene.toolCall(ANSWER_TASK, { task: ScriptedScene.capture('task') }),
+      ],
+      { delay: '1500 millis' },
+    ),
+    ScriptedScene.turn('tool', answered('hyperdrive')),
+    ...finish('hyperdrive'),
+  ]);
 
 /** The search timed out the first time; the Cron Triggers document already answers the question. */
-const cron = ScriptedScene.conversation('cron session', [
-  ScriptedScene.turn('user', assigned('cron')),
-  ScriptedScene.turn(
-    'assistant',
-    [
-      ScriptedScene.reasoning(
-        'The pipeline made this task because its document search timed out, not because nothing answers it. The Cron Triggers document has a section on local testing, so a second search should find it.',
-      ),
-      ScriptedScene.text('Searching the documents again.'),
-      ScriptedScene.toolCall(ANSWER_TASK, { task: ScriptedScene.capture('task') }),
-    ],
-    { delay: '3 seconds' },
-  ),
-  ScriptedScene.turn('tool', answered('cron')),
-  ...finish('cron'),
-]);
+const cron = ({ catalog }: SessionOptions) =>
+  ScriptedScene.conversation('cron session', [
+    ScriptedScene.turn('user', assigned('cron')),
+    ...(catalog ? lookup('cron') : []),
+    ScriptedScene.turn(
+      'assistant',
+      [
+        ScriptedScene.reasoning(
+          catalog
+            ? 'The catalog confirms Cron Triggers run locally with `wrangler dev --test-scheduled`. The pipeline made this task because its document search timed out, not because nothing answers it, so a second search should find the Cron Triggers document.'
+            : 'The pipeline made this task because its document search timed out, not because nothing answers it. The Cron Triggers document has a section on local testing, so a second search should find it.',
+        ),
+        ScriptedScene.text('Searching the documents again.'),
+        ScriptedScene.toolCall(ANSWER_TASK, { task: ScriptedScene.capture('task') }),
+      ],
+      { delay: '3 seconds' },
+    ),
+    ScriptedScene.turn('tool', answered('cron')),
+    ...finish('cron'),
+  ]);
 
 /** The support agent and the two sessions it hands questions to. */
-export const supportAgent = ScriptedScene.make([agent, hyperdrive, cron], {
+export const supportAgent = ScriptedScene.make([agent, hyperdrive({ catalog: false }), cron({ catalog: false })], {
+  asides: composerAsides,
+  promptOf: threadPrompt,
+});
+
+/** {@link supportAgent}, with each session looking its product up in the product catalog before it answers. */
+export const supportAgentCatalog = ScriptedScene.make([agent, hyperdrive({ catalog: true }), cron({ catalog: true })], {
   asides: composerAsides,
   promptOf: threadPrompt,
 });

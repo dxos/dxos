@@ -20,6 +20,7 @@ import { ProjectModule } from './ProjectModule.tsx';
 import { ReplayModule } from './ReplayModule.tsx';
 import { ResearchInputModule } from './ResearchInputModule.tsx';
 import { ResearchOutputModule } from './ResearchOutputModule.tsx';
+import { ServicesModule } from './ServicesModule.tsx';
 import { TasksModule } from './TasksModule.tsx';
 import { TrajectoryGraphModule } from './TrajectoryGraphModule.tsx';
 
@@ -47,6 +48,7 @@ export const StoryRole = {
   Replay: Role.make<Record<string, unknown>>('org.dxos.storybook.role.replay'),
   ResearchInput: Role.make<Record<string, unknown>>('org.dxos.storybook.role.researchInput'),
   ResearchOutput: Role.make<Record<string, unknown>>('org.dxos.storybook.role.researchOutput'),
+  Services: Role.make<Record<string, unknown>>('org.dxos.storybook.role.services'),
   Tasks: Role.make<Record<string, unknown>>('org.dxos.storybook.role.tasks'),
   TrajectoryGraph: Role.make<Record<string, unknown>>('org.dxos.storybook.role.trajectoryGraph'),
 };
@@ -123,6 +125,11 @@ export const moduleSurfaces: Surface.Definition[] = [
     id: 'role.researchOutput',
     filter: Surface.makeFilter(StoryRole.ResearchOutput),
     component: ResearchOutputModule,
+  }),
+  Surface.create({
+    id: 'role.services',
+    filter: Surface.makeFilter(StoryRole.Services),
+    component: ServicesModule,
   }),
   Surface.create({
     id: 'role.tasks',

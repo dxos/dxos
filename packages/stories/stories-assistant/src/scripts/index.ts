@@ -10,7 +10,7 @@ import { hello } from './hello.ts';
 import { launchKitSessions } from './launch-kit-sessions.ts';
 import { launchKit } from './launch-kit.ts';
 import { savingsPlans } from './savings-plans.ts';
-import { supportAgent } from './support-agent.ts';
+import { supportAgent, supportAgentCatalog } from './support-agent.ts';
 
 export * from './build-plugin.ts';
 export * from './crm-agents.ts';
@@ -30,7 +30,8 @@ export type ScriptName =
   | 'launchKit'
   | 'launchKitSessions'
   | 'savingsPlans'
-  | 'supportAgent';
+  | 'supportAgent'
+  | 'supportAgentCatalog';
 
 // Annotated, since the declaration emit cannot name `Scene` through the inferred type.
 export const Scripts: Readonly<Record<ScriptName, ScriptedScene.Scene>> = {
@@ -41,4 +42,5 @@ export const Scripts: Readonly<Record<ScriptName, ScriptedScene.Scene>> = {
   launchKitSessions,
   savingsPlans,
   supportAgent,
+  supportAgentCatalog,
 };
