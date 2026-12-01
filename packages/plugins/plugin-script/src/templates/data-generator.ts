@@ -43,8 +43,10 @@ export default DataGenerator.pipe(
       mutationAmount = 0,
       waitAfterCreation = 10_000,
     }) {
+      let createdObjects = 0;
       for (let index = 0; index < documentAmount; index++) {
         const object = yield* Database.add(Expando.make({ name: 'scriptGenerated', content: randomText(textSize) }));
+        createdObjects++;
         for (let mutation = 0; mutation < mutationAmount; mutation++) {
           Obj.update(object, (object) => {
             object.content = randomText(textSize);
@@ -54,7 +56,7 @@ export default DataGenerator.pipe(
 
       yield* Database.flush();
       yield* Effect.sleep(waitAfterCreation);
-      return { createdObjects: documentAmount };
+      return { createdObjects };
     }),
   ),
 );
