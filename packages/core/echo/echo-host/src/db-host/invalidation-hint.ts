@@ -15,6 +15,11 @@ export type InvalidationHint = {
    */
   typenames?: ReadonlySet<string>;
   objectIds?: ReadonlySet<EntityId>;
+  /**
+   * A change to the blocks of the feed store, on any branch. The index holds only some of them, so only
+   * queries that read one of `queueIds` from the store match, whatever their other dimensions.
+   */
+  storeBlocks?: true;
 };
 
 /**
@@ -53,6 +58,8 @@ export const mergeHints = (a: InvalidationHint, b: InvalidationHint): Invalidati
   queueIds: unionOrUndefined(a.queueIds, b.queueIds),
   typenames: unionOrUndefined(a.typenames, b.typenames),
   objectIds: unionOrUndefined(a.objectIds, b.objectIds),
+  // Merged with any other hint, the change may reach queries that read the index.
+  ...(a.storeBlocks && b.storeBlocks ? { storeBlocks: true } : {}),
 });
 
 const unionOrUndefined = <T>(

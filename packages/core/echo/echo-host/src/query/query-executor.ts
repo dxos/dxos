@@ -557,6 +557,8 @@ type QueryScopes = {
   typenames: Set<string> | null;
   objectIds: Set<EntityId> | null;
   readsFeeds: boolean;
+  /** The feeds the plan walks, which it always reads from the store. */
+  walkedFeeds: Set<EntityId>;
   /**
    * Typenames of the relations a plan ending in a typed relation traversal (`targetOf` / `sourceOf`) selects.
    * Such a plan also re-runs when a relation of one of these types changes, since that never touches its
@@ -581,6 +583,7 @@ const extractScopes = (plan: QueryPlan.Plan): QueryScopes => {
     typenames: null,
     objectIds: null,
     readsFeeds: false,
+    walkedFeeds: new Set(),
     relationTypenames: null,
   };
   // Set by a relation traversal until the typed filter after it names the relations it selects.
@@ -617,6 +620,9 @@ const extractScopes = (plan: QueryPlan.Plan): QueryScopes => {
               const spaceId = EID.getSpaceId(echoUri);
               if (queueId) {
                 derivedQueueIds.add(queueId);
+                if (feedEntry.walk !== undefined) {
+                  scopes.walkedFeeds.add(queueId);
+                }
               }
               if (spaceId) {
                 derivedSpaceIds.add(spaceId);
@@ -1104,6 +1110,12 @@ export class QueryExecutor extends Resource {
    * for any dimension where either the hint or the query is unconstrained.
    */
   matchesHint(hint: InvalidationHint): boolean {
+    if (hint.storeBlocks) {
+      const readsStore = (feedId: string) => this.#scopes.walkedFeeds.has(feedId) || this.#storeFeeds.has(feedId);
+      return hint.queueIds === undefined
+        ? this.#scopes.walkedFeeds.size > 0 || this.#storeFeeds.size > 0
+        : [...hint.queueIds].some(readsStore);
+    }
     if (!this.#scopes.isSimple) {
       return true;
     }

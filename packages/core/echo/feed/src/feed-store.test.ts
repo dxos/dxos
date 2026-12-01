@@ -222,7 +222,7 @@ describe('Feed V2', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
-  it.effect('assigning a position announces a block change, not only a sync state change', () =>
+  it.effect('assigning a position announces a block change of its feed, not only a sync state change', () =>
     Effect.gen(function* () {
       const spaceId = SpaceId.random();
       const feedId = EntityId.random();
@@ -231,8 +231,8 @@ describe('Feed V2', () => {
       const [block] = yield* feed.appendLocal([
         { spaceId, feedId, feedNamespace: WellKnownNamespaces.data, data: new Uint8Array([1]) },
       ]);
-      const notified: string[] = [];
-      feed.onNewBlocks.on((event) => void notified.push(event.spaceId));
+      const notified: unknown[] = [];
+      feed.onNewBlocks.on((event) => void notified.push([event.spaceId, event.feedIds]));
 
       yield* feed.setPosition({
         spaceId,
@@ -248,7 +248,7 @@ describe('Feed V2', () => {
       });
 
       // A feed subscription serves the position, so a push that assigns one has to wake it.
-      expect(notified).toEqual([spaceId]);
+      expect(notified).toEqual([[spaceId, [feedId]]]);
     }).pipe(Effect.provide(TestLayer)),
   );
 

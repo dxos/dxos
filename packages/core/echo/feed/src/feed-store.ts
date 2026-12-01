@@ -170,7 +170,12 @@ export class FeedStore {
    * Emits after successful block append operations, with the space the blocks were written to and,
    * when the change was confined to one namespace, that namespace.
    */
-  readonly onNewBlocks = new Event<{ spaceId: string; feedNamespace?: string }>();
+  readonly onNewBlocks = new Event<{
+    spaceId: string;
+    feedNamespace?: string;
+    /** The feeds whose blocks changed, on any branch; absent when any feed of the space may have. */
+    feedIds?: readonly string[];
+  }>();
 
   /**
    * Emits when a space's sync backlog may have changed: blocks appended, positions assigned or
@@ -1006,7 +1011,11 @@ export class FeedStore {
         }),
       );
       // Notify on the committed blocks, before the cursor token, which is a separate write.
-      this.#emitBlocksChanged(request.spaceId!, request.feedNamespace);
+      this.#emitBlocksChanged(
+        request.spaceId!,
+        request.feedNamespace,
+        request.blocks.map((block) => block.feedId),
+      );
 
       const serverToken = this.#options.assignPositions ? yield* this.#ensureCursorToken(request.spaceId!) : undefined;
       return { requestId: request.requestId, positions, serverToken, displaced, moved, trim };
@@ -1554,8 +1563,9 @@ export class FeedStore {
    * Announces a change to a space's block rows. Positions are part of what `subscribeFeed` serves,
    * so assigning or clearing them is a block change, not only a sync-state change.
    */
-  #emitBlocksChanged(spaceId: string, feedNamespace?: string): void {
-    this.onNewBlocks.emit({ spaceId, feedNamespace });
+  #emitBlocksChanged(spaceId: string, feedNamespace?: string, feedIds?: readonly (string | undefined)[]): void {
+    const named = feedIds?.every((feedId) => feedId !== undefined) ? [...new Set(feedIds)] : undefined;
+    this.onNewBlocks.emit({ spaceId, feedNamespace, ...(named ? { feedIds: named } : {}) });
     this.onSyncStateChanged.emit({ spaceId });
   }
 
@@ -1752,7 +1762,7 @@ export class FeedStore {
         }),
       );
       if (result.deleted > 0) {
-        this.#emitBlocksChanged(message.spaceId, message.feedNamespace);
+        this.#emitBlocksChanged(message.spaceId, message.feedNamespace, [message.feedId]);
       }
       return result;
     }).pipe(Effect.withSpan('FeedStore.appendReplacing'), SpanAttributes.annotateSpace(message.spaceId));
@@ -1804,7 +1814,11 @@ export class FeedStore {
 
       if (request.blocks.length > 0) {
         const namespaces = new Set(request.blocks.map((block) => block.feedNamespace));
-        this.#emitBlocksChanged(request.spaceId, namespaces.size === 1 ? request.blocks[0].feedNamespace : undefined);
+        this.#emitBlocksChanged(
+          request.spaceId,
+          namespaces.size === 1 ? request.blocks[0].feedNamespace : undefined,
+          request.blocks.map((block) => block.feedId),
+        );
       }
       return result;
     }).pipe(Effect.withSpan('FeedStore.setPosition'));
@@ -1846,7 +1860,7 @@ export class FeedStore {
         }),
       );
       if (result.trim.deleted > 0) {
-        this.#emitBlocksChanged(request.spaceId, request.feedNamespace);
+        this.#emitBlocksChanged(request.spaceId, request.feedNamespace, [request.feedId]);
       }
       return result;
     }).pipe(Effect.withSpan('FeedStore.setFeedOptions'), SpanAttributes.annotateSpace(request.spaceId));
@@ -1931,7 +1945,7 @@ export class FeedStore {
         }),
       );
       if (result.deleted > 0) {
-        this.#emitBlocksChanged(feed.spaceId, feed.feedNamespace);
+        this.#emitBlocksChanged(feed.spaceId, feed.feedNamespace, [feed.feedId]);
       }
       return result;
     }).pipe(Effect.withSpan('FeedStore.trim'), SpanAttributes.annotateSpace(feed.spaceId));
