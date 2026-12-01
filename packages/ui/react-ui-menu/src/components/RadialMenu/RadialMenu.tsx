@@ -694,7 +694,13 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
             }));
           }
         } else {
-          cancelTransit();
+          const acts =
+            hovered.kind === 'centre' ||
+            hovered.kind === 'outside' ||
+            (hovered.kind === 'slot' && item !== undefined && !item.disabled);
+          if (acts) {
+            cancelTransit();
+          }
           activate(hovered);
         }
       } else if (event.key === 'Escape' || event.key === 'Backspace') {
