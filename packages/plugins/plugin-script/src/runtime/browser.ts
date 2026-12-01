@@ -15,6 +15,6 @@ export { SCRIPT_MODULES } from './modules.ts';
 /** Transpiles a script module with esbuild's WASM build, which shares its one initialization with the deploy bundler. */
 export const transpile: ModuleRunner.Transpile = async (source) => {
   await initializeBundler({ wasmUrl });
-  const { code } = await transform(source, { loader: 'ts', format: 'cjs', target: 'es2022' });
+  const { code } = await transform(source, ModuleRunner.TRANSFORM_OPTIONS);
   return code;
 };

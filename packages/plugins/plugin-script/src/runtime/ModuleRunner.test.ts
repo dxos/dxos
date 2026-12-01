@@ -35,7 +35,7 @@ const Contact = Type.makeObject(DXN.make('com.example.type.contact', '0.1.0'))(
 );
 
 const transpile: ModuleRunner.Transpile = async (source) =>
-  (await transform(source, { loader: 'ts', format: 'cjs', target: 'es2022' })).code;
+  (await transform(source, ModuleRunner.TRANSFORM_OPTIONS)).code;
 
 /** The runner over the test database, as the app's per-space service provider builds it. */
 const runnerLayer = Layer.effect(
@@ -250,17 +250,56 @@ export default Operation.make({
   });
 
   it.effect(
-    'refuses a dynamic import, which would load outside the module table',
+    'loads a dynamic import from the module table',
     Effect.fnUntraced(function* () {
-      const result = yield* run(`export default () => import('effect/Effect');`);
-      expect(result.error).toMatch(/dynamic `import\(\)`/);
+      const result = yield* run(`
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { DXN } from '@dxos/keys';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.dynamicImport') },
+  input: Schema.Struct({}),
+  output: Schema.String,
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.promise(() => import('effect/Effect')).pipe(Effect.map((module) => typeof module.succeed)),
+  ),
+);
+`);
+      expect(result.error).toBeUndefined();
+      expect(result.output).toBe('function');
     }, Effect.provide(testLayer())),
   );
 
-  it('tells a dynamic import from a static one', () => {
-    expect(ModuleRunner.hasDynamicImport(`var a = require("effect"); const f = () => import("x");`)).toBe(true);
-    expect(ModuleRunner.hasDynamicImport(`var a = require("effect"); obj.import(1);`)).toBe(false);
-  });
+  it.effect(
+    'refuses a dynamic import outside the allowed set',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`export default () => import('node:fs');`);
+      expect(result.error).toMatch(/cannot import 'node:fs'/);
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'reads `import(` inside a string as text',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { DXN } from '@dxos/keys';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.importText') },
+  input: Schema.Struct({}),
+  output: Schema.Void,
+}).pipe(Operation.withHandler(() => Effect.sync(() => console.log('import('))));
+`);
+      expect(result.error).toBeUndefined();
+      expect(result.output).toBe('import(');
+    }, Effect.provide(testLayer())),
+  );
 
   it('does not read a method named require as an import', () => {
     expect(ModuleRunner.requiredModules(`labels.require("label"); require("a");`)).toEqual(['a']);

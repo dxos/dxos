@@ -23,6 +23,17 @@ export type ModuleLoader = () => Promise<unknown>;
 /** Turns a TypeScript module into a CommonJS body whose imports are `require(specifier)` calls. */
 export type Transpile = (source: string) => Promise<string>;
 
+/**
+ * esbuild `transform` options every {@link Transpile} uses: lowering `import()` makes a dynamic import a `require`
+ * too, so it loads from the module table like a static one instead of natively.
+ */
+export const TRANSFORM_OPTIONS = {
+  loader: 'ts',
+  format: 'cjs',
+  target: 'es2022',
+  supported: { 'dynamic-import': false },
+} as const;
+
 export type Options = {
   /** The only modules a script can import, keyed by specifier; an import of anything else fails the script. */
   readonly modules: Readonly<Record<string, ModuleLoader>>;
@@ -116,9 +127,6 @@ export const requiredModules = (body: string): string[] => [
   ...new Set([...body.matchAll(/(?<![\w$.])require\((["'])([^"']+)\1\)/g)].map((match) => match[2])),
 ];
 
-/** Whether the transpiled body calls `import(…)`, which only a static import may replace. */
-export const hasDynamicImport = (body: string): boolean => /(?<![\w$.])import\s*\(/.test(body);
-
 const runModule = (
   code: string,
   input: unknown,
@@ -130,13 +138,6 @@ const runModule = (
       try: () => options.transpile(code),
       catch: (error) => new ModuleError({ message: `The script did not compile: ${errorText(error)}` }),
     });
-
-    // esbuild leaves `import()` as a native dynamic import, which would load outside the module table.
-    if (hasDynamicImport(body)) {
-      return yield* Effect.fail(
-        new ModuleError({ message: 'Scripts cannot use dynamic `import()`; import modules at the top of the script.' }),
-      );
-    }
 
     const specifiers = requiredModules(body);
     const unavailable = specifiers.filter((specifier) => options.modules[specifier] === undefined);
