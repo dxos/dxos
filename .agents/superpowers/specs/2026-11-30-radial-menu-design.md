@@ -57,6 +57,8 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
   slice; the open arcs hold for `transitDelay` (300 ms by default, tuned in the `Transit` story) while it does, and a
   pointer still resting on the sibling then opens the sibling's arc. Builder's call: the centre and the keyboard close
   arcs at once.
+- **Ring shading (user):** each ring level's backdrop, and its item discs, sit 0.06 oklch lightness further off the
+  canvas (`--dx-lift`) than the ring inside it, so nested arcs read apart in either theme.
 - **Cancel (user):** a click past the outermost band (`band`, 30 px beyond a ring's items) closes the menu without
   selecting; a held stroke still picks by direction however far it goes.
 - **Link ends (user):** right-clicking a link end puts its markers first in the ring as a Start/End submenu, the current
