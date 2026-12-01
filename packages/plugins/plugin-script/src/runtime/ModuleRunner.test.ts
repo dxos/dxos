@@ -37,7 +37,7 @@ const Contact = Type.makeObject(DXN.make('com.example.type.contact', '0.1.0'))(
 const transpile: ModuleRunner.Transpile = async (source) =>
   (await transform(source, { loader: 'ts', format: 'cjs', target: 'es2022' })).code;
 
-/** The runner over the test database, as the app's per-space layer spec builds it. */
+/** The runner over the test database, as the app's per-space service provider builds it. */
 const runnerLayer = Layer.effect(
   ScriptRunner.Service,
   Effect.map(Effect.context<Database.Service>(), (context) =>

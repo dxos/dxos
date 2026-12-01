@@ -8,7 +8,7 @@ import * as Layer from 'effect/Layer';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
+import * as Service from '@dxos/compute/Service';
 import { Database } from '@dxos/echo';
 
 /**
@@ -16,15 +16,12 @@ import { Database } from '@dxos/echo';
  * operation invoked locally (`Operation.invoke(Operation.makeScript(…), input, { spaceId })`) lands here.
  *
  * The runner, its module table and the esbuild WASM it transpiles with load on the first run, not at
- * boot, since this spec is collected at startup.
+ * boot, since this provider is collected at startup.
  */
-const ScriptRunnerSpec = LayerSpec.make(
-  {
-    affinity: 'space',
-    requires: [Database.Service],
-    provides: [ScriptRunner.Service],
-  },
-  () =>
+const ScriptRunnerProvider = Service.provide(ScriptRunner.Service, {
+  lifecycle: 'space',
+  requires: [Database.Service],
+  make: () =>
     Layer.effect(
       ScriptRunner.Service,
       Effect.gen(function* () {
@@ -35,8 +32,8 @@ const ScriptRunnerSpec = LayerSpec.make(
         return ModuleRunner.make({ modules: SCRIPT_MODULES, transpile, context });
       }),
     ),
-);
+});
 
 export default Capability.makeModule(() =>
-  Effect.succeed(Capability.contribute(Capabilities.LayerSpec, ScriptRunnerSpec)),
+  Effect.succeed(Capability.contribute(Capabilities.ServiceProvider, ScriptRunnerProvider)),
 );
