@@ -105,12 +105,18 @@ describe('withoutRemoved', () => {
   });
 
   test('an element deleted from every layout leaves the selection; one moved into a group stays', () => {
-    const before = layout('root', ['a', 'b', 'c']);
+    const before = [layout('root', ['a', 'b', 'c'])];
     const after = [layout('root', ['c', 'group']), layout('group', ['b'])];
     expect(withoutRemoved(['a', 'b', 'c'], before, after)).toEqual(['b', 'c']);
   });
 
+  test('a member of a group deleted there leaves the selection', () => {
+    const before = [layout('root', ['group']), layout('group', ['b', 'c'])];
+    const after = [layout('root', ['group']), layout('group', ['c'])];
+    expect(withoutRemoved(['b', 'c'], before, after)).toEqual(['c']);
+  });
+
   test('an id the open layout never held stays, since a gesture selects what it made first', () => {
-    expect(withoutRemoved(['new'], layout('root', []), [layout('root', [])])).toEqual(['new']);
+    expect(withoutRemoved(['new'], [layout('root', [])], [layout('root', [])])).toEqual(['new']);
   });
 });

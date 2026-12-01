@@ -440,4 +440,24 @@ describe('stretchLane', () => {
       { x: 200, y: 40 },
     ]);
   });
+
+  test('points along a straight run are not bends, so the run takes a dogleg rather than tilting', ({ expect }) => {
+    expect(
+      stretchLane(
+        [
+          { x: 0, y: 0 },
+          { x: 40, y: 0 },
+          { x: 160, y: 0 },
+          { x: 200, y: 0 },
+        ],
+        { x: 0, y: 0 },
+        { x: 0, y: 30 },
+      ),
+    ).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 30 },
+      { x: 200, y: 30 },
+    ]);
+  });
 });

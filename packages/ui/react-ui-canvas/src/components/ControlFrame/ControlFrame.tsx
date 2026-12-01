@@ -87,6 +87,8 @@ export type ControlFrameProps = {
   landing?: readonly Bounds[];
   /** The hull a move in flight will put nodes into: its border, as it will be fitted, is outlined. */
   dropHull?: string;
+  /** The scene as the move in flight will land it, which `dropHull`'s border is fitted to. */
+  landed?: RenderList2D;
   /** The gesture in flight would be refused (an overlap on the lattice): its outlines turn red. */
   blocked?: boolean;
   /** The scene's lattice, so a selected smart link's handles sit on its gutter route. */
@@ -153,6 +155,7 @@ export const ControlFrame = memo(
     createFrame,
     landing,
     dropHull,
+    landed,
     blocked,
     lattice,
     grid,
@@ -177,7 +180,7 @@ export const ControlFrame = memo(
     const midpointRadius = 4 * unit;
     // A move in flight shows the shapes themselves: no outlines or handles, just where they will land.
     const chrome = isMoving(drag) ? [] : [...selection];
-    const dropRing = dropHull ? hullRing(fitHulls(scene, lattice, grid).nodes[dropHull]) : undefined;
+    const dropRing = dropHull ? hullRing(fitHulls(landed ?? scene, lattice, grid).nodes[dropHull]) : undefined;
     const selectedNodes = chrome.map((id) => scene.nodes[id]).filter((node) => node !== undefined);
     const selectedLinks = chrome.map((id) => scene.links[id]).filter((link) => link !== undefined);
     const linkUnder = hoveredLink && !selection.has(hoveredLink) ? scene.links[hoveredLink] : undefined;

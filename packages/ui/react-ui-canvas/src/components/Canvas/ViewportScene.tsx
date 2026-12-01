@@ -99,6 +99,7 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
   const frameUnit = 1 / Math.max(camera.zoom, MIN_ZOOM);
   // Handles and ports belong to what is drawn: a hidden layer's elements show none.
   const shownScene = useMemo(() => visibleView(displayScene), [displayScene]);
+  const shownLanded = useMemo(() => landedScene && visibleView(landedScene), [landedScene]);
 
   return (
     <div
@@ -155,6 +156,7 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
           createFrame={createFrame}
           landing={landing}
           dropHull={dropHull}
+          landed={dropHull ? shownLanded : undefined}
           blocked={blocked}
           lattice={draw.lattice}
           grid={grid}

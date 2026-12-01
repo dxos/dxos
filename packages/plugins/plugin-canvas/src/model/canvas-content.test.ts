@@ -97,6 +97,36 @@ describe('CanvasLayoutBuilder', () => {
     expect(rects.map((element) => [element.center, element.dsl?.element])).toEqual([[{ x: -156, y: -72 }, 'rect-1']]);
   });
 
+  test('a link the text cannot say stays on the shape a rebuild redraws', async () => {
+    const canvas = await run(addCanvas());
+    const layout = layoutOf(canvas);
+    Obj.update(layout, (layout) => {
+      layout.elements['rect-1'] = {
+        id: 'rect-1',
+        kind: 'rect',
+        layer: 'layer',
+        z: 'V',
+        center: { x: 0, y: 0 },
+        size: { width: 192, height: 96 },
+      };
+      layout.elements['free'] = {
+        id: 'free',
+        kind: 'link',
+        path: 'ortho',
+        layer: 'layer',
+        z: 'W',
+        source: { node: 'rect-1' },
+        target: { point: { x: 400, y: 0 } },
+      };
+    });
+    const { boxes } = canvasDsl(canvas);
+    expect(rebuildCanvas(canvas, boxes, 'boxes').errors).toEqual([]);
+    const rect = Object.values(layout.elements).find((element) => element.kind === 'rect');
+    const link = layout.elements['free'];
+    expect(rect?.id).toBeDefined();
+    expect(link?.kind === 'link' ? link.source : undefined).toEqual({ node: rect?.id });
+  });
+
   test('applies the scene DSL to the open layout and reads back the objects the legacy canvas holds', async () => {
     const scene = await MermaidEngine.compile(FLOW);
     const canvas = await run(addCanvas());

@@ -34,6 +34,7 @@ import {
   isEllipseNode,
   isHullNode,
   isNoteNode,
+  isPointEndpoint,
   linkPath,
   solveGrids,
 } from '@dxos/scene';
@@ -777,7 +778,7 @@ export const SceneHandler: ContentHandler = {
           } else if (text && !isEllipseNode(node) && isTitled(node)) {
             // A box's text is always centred, so a title is its own small text, which `upsert` folds back into the box.
             elements.push(
-              { kind: 'rect', id: element, ...local },
+              { kind: 'rect', id: element, ...local, ...placedBy(node) },
               {
                 kind: 'text',
                 id: titleId(element),
@@ -906,6 +907,41 @@ export const adoptDrawn = (content: ContentMap): string[] => {
     }
   }
   return adopted;
+};
+
+/** The ids the nodes {@link adoptDrawn} adopted are drawn with once rebuilt from their text: their identity's ids. */
+export const redrawnIds = (content: ContentMap, adopted: readonly string[]): ReadonlyMap<string, string> =>
+  new Map(
+    adopted.flatMap((id) => {
+      const record = content[nodeKey(id)];
+      return isNodeRecord(record) && record.dsl
+        ? [[id, elementId(record.dsl.object, record.dsl.element)] as const]
+        : [];
+    }),
+  );
+
+/**
+ * Moves the ends of the links the text does not say (a link to a free point, or to a shape it cannot) onto the nodes
+ * their shapes were redrawn as (`renamed`, from {@link redrawnIds}), which would otherwise end on nodes that are gone.
+ */
+export const reattachLinks = (content: ContentMap, renamed: ReadonlyMap<string, string>): void => {
+  const moved = (end: Link['source']): Link['source'] => {
+    if (isPointEndpoint(end)) {
+      return end;
+    }
+    const node = renamed.get(end.node);
+    return node !== undefined && content[nodeKey(end.node)] === undefined && isNodeRecord(content[nodeKey(node)])
+      ? { ...end, node }
+      : end;
+  };
+  for (const [key, record] of Object.entries(content)) {
+    if (isLinkRecord(record) && !record.dsl) {
+      const [source, target] = [moved(record.link.source), moved(record.link.target)];
+      if (source !== record.link.source || target !== record.link.target) {
+        content[key] = { ...record, link: { ...record.link, source, target } };
+      }
+    }
+  }
 };
 
 /** A DSL element as a diagram node holds it, and its frame in the element's own units. */

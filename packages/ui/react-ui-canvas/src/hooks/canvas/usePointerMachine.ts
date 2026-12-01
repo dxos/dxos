@@ -343,6 +343,16 @@ export const usePointerMachine = ({
     [cancelAnimation, setDrag, interactedRef, rootRef, registry, atoms.hover, exitEdit],
   );
 
+  /** The edit that inserts a new node; one made inside a hull's border is one of its shapes, as one moved there is. */
+  const insertMade = useCallback(
+    (node: Node): SceneEdit => {
+      const insert = insertNode(node);
+      const hull = hullAt(scene, node.center, [node.id]);
+      return hull === undefined ? insert : (current) => joinHull(insert(current), [node.id], hull, draw.lattice);
+    },
+    [scene, draw.lattice],
+  );
+
   /**
    * Lands a line drawn through `points` as a node of the tool's `kind`, framed by them; fewer than two make nothing.
    * A line placed vertex by vertex is selected and the tool put down. A `stroke` drawn freehand is one of several, so
@@ -371,7 +381,7 @@ export const usePointerMachine = ({
         shut,
       );
       draw.apply(
-        insertNode({
+        insertMade({
           ...node,
           ...(frame.bends.length > 0 ? { bends: frame.bends } : {}),
           layer: activeLayer(scene, registry.get(atoms.layer)),
@@ -382,7 +392,7 @@ export const usePointerMachine = ({
         setTool({ kind: 'select' });
       }
     },
-    [nodeRegistry, minor, scene, draw, registry, atoms.layer, select, setTool],
+    [nodeRegistry, minor, scene, draw, registry, atoms.layer, insertMade, select, setTool],
   );
 
   /** The size of the last shape of each kind a gesture made, which a shape drawn nearly that size takes. */
@@ -425,7 +435,7 @@ export const usePointerMachine = ({
       });
       lastSizeRef.current = { ...lastSizeRef.current, [kind]: size };
       draw.apply(
-        insertNode({
+        insertMade({
           ...node,
           ...(kind === 'polygon' ? { params: { sides: shape === 'triangle' ? 3 : 4 } } : {}),
           ...(rotation !== undefined ? { rotation } : {}),
@@ -434,7 +444,7 @@ export const usePointerMachine = ({
       );
       return true;
     },
-    [nodeRegistry, minor, major, cell, scene, draw, registry, atoms.layer],
+    [nodeRegistry, minor, major, cell, scene, draw, registry, atoms.layer, insertMade],
   );
 
   /**
@@ -460,7 +470,7 @@ export const usePointerMachine = ({
         closed,
       );
       draw.apply(
-        insertNode({
+        insertMade({
           ...node,
           ...(frame.bends.length > 0 ? { bends: frame.bends } : {}),
           layer: activeLayer(scene, registry.get(atoms.layer)),
@@ -468,7 +478,7 @@ export const usePointerMachine = ({
       );
       return true;
     },
-    [nodeRegistry, minor, scene, draw, registry, atoms.layer],
+    [nodeRegistry, minor, scene, draw, registry, atoms.layer, insertMade],
   );
 
   /** The kind the tool in hand draws in one stroke (`NodeDef.freehand`), where it is such a tool and may draw. */
@@ -1361,12 +1371,9 @@ export const usePointerMachine = ({
           },
         });
       }
-      const insert = insertNode({ ...node, layer: activeLayer(scene, registry.get(atoms.layer)) });
-      // A shape made inside a hull's border is one of its shapes, as one moved there is.
-      const hull = hullAt(scene, node.center, [node.id]);
-      return hull === undefined ? insert : (current) => joinHull(insert(current), [node.id], hull, draw.lattice);
+      return insertMade({ ...node, layer: activeLayer(scene, registry.get(atoms.layer)) });
     },
-    [registry, store, scene, atoms.layer, draw.lattice],
+    [registry, store, scene, atoms.layer, insertMade],
   );
 
   /** Adds a new node; a new portal opens onto a fresh scene of its own, whichever path created it. */

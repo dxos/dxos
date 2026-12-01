@@ -151,10 +151,12 @@ const COMMANDS_2D: readonly ExtraCommandDef[] = [
     icon: 'ph--arrow-square-out--regular',
     enabled: ({ selection }) => selection.length > 0,
     run: (context) => {
+      // Each shape's hull is read before any moves, so a selected hull leaving its own hull does not take its members
+      // two levels out.
       editDrawn(context, (view, { lattice }) =>
         context.selection.reduce((next, id) => {
-          const parent = next.nodes[id]?.parent;
-          const holder = parent === undefined ? undefined : next.nodes[parent];
+          const parent = view.nodes[id]?.parent;
+          const holder = parent === undefined ? undefined : view.nodes[parent];
           return holder && isHullNode(holder) ? joinHull(next, [id], holder.parent, lattice) : next;
         }, view),
       );

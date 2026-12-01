@@ -697,6 +697,11 @@ export const stretchLane = (points: readonly Point[], start: Point, end: Point):
   if (start.x === end.x && start.y === end.y) {
     return points.map(({ x, y }) => ({ x: x + end.x, y: y + end.y }));
   }
+  // A point inside a straight run is not a bend: moved with an end it would tilt the run.
+  const lane = points.filter(
+    (point, index) =>
+      index === 0 || index === points.length - 1 || !collinear(points[index - 1], point, points[index + 1]),
+  );
   const stretchEnd = (lane: Point[], delta: Point): Point[] => {
     if (isZero(delta) || lane.length < 2) {
       return lane;
@@ -715,9 +720,13 @@ export const stretchLane = (points: readonly Point[], start: Point, end: Point):
     const bend = level ? { x: before.x, y: before.y + delta.y } : { x: before.x + delta.x, y: before.y };
     return [...lane.slice(0, last - 1), bend, moved];
   };
-  const forward = stretchEnd([...points], end);
+  const forward = stretchEnd(lane, end);
   return stretchEnd(forward.reverse(), start).reverse();
 };
+
+const collinear = (a: Point, b: Point, c: Point): boolean =>
+  (Math.abs(a.x - b.x) < ORTHO_EPSILON && Math.abs(b.x - c.x) < ORTHO_EPSILON) ||
+  (Math.abs(a.y - b.y) < ORTHO_EPSILON && Math.abs(b.y - c.y) < ORTHO_EPSILON);
 
 /** Index at which a new control point at `point` keeps the polyline `ends`+`points` in order. */
 export const insertIndex = (from: Point, points: readonly Point[], to: Point, point: Point): number => {

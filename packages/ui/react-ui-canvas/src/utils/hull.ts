@@ -691,10 +691,11 @@ export const moveToHull = (
 };
 
 /**
- * The free cell of `cell`'s span whose centre is nearest `point`: searched one ring past the first free one, since a
- * lattice's columns and rows are not the same pitch, so the ring a cell is in is not how far away it is.
+ * The free cell of `cell`'s span whose centre is nearest `point`. A lattice's columns and rows are not the same pitch,
+ * so the ring a cell is in is not how far away it is: rings are searched outward until none left can hold a nearer
+ * cell.
  */
-const freeCellNear = (
+export const freeCellNear = (
   cell: LatticeCell,
   point: Point,
   occupied: Occupancy,
@@ -704,17 +705,35 @@ const freeCellNear = (
   if (!first) {
     return undefined;
   }
-  const distance = (candidate: LatticeCell) => {
+  const centre = (candidate: LatticeCell): Point => {
     const { x, y, width, height } = cellBounds(candidate, spec);
-    return Math.hypot(x + width / 2 - point.x, y + height / 2 - point.y);
+    return { x: x + width / 2, y: y + height / 2 };
   };
-  const reach = Math.max(Math.abs(first.col - cell.col), Math.abs(first.row - cell.row)) + 1;
+  const distance = (candidate: LatticeCell) => {
+    const { x, y } = centre(candidate);
+    return Math.hypot(x - point.x, y - point.y);
+  };
+  const origin = centre(cell);
+  const pitch = Math.min(
+    Math.abs(centre({ ...cell, col: cell.col + 1 }).x - origin.x),
+    Math.abs(centre({ ...cell, row: cell.row + 1 }).y - origin.y),
+  );
+  const offset = Math.hypot(origin.x - point.x, origin.y - point.y);
   let best = first;
-  for (let dy = -reach; dy <= reach; dy++) {
-    for (let dx = -reach; dx <= reach; dx++) {
-      const candidate = { ...cell, col: cell.col + dx, row: cell.row + dy };
-      if (!collides(candidate, occupied) && distance(candidate) < distance(best)) {
-        best = candidate;
+  let bestDistance = distance(first);
+  // Every cell of ring `ring` is at least `ring * pitch` from the origin cell's centre.
+  for (let ring = 0; pitch > 0 && ring * pitch - offset < bestDistance; ring++) {
+    for (let dy = -ring; dy <= ring; dy++) {
+      for (let dx = -ring; dx <= ring; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) {
+          continue;
+        }
+        const candidate = { ...cell, col: cell.col + dx, row: cell.row + dy };
+        const candidateDistance = distance(candidate);
+        if (candidateDistance < bestDistance && !collides(candidate, occupied)) {
+          best = candidate;
+          bestDistance = candidateDistance;
+        }
       }
     }
   }

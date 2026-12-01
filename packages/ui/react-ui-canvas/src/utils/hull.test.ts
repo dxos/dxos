@@ -16,6 +16,7 @@ import {
   type Wall,
   enclose,
   fitHulls,
+  freeCellNear,
   hullAt,
   hullMembers,
   hullOutline,
@@ -24,7 +25,7 @@ import {
   joinHull,
   tilesOutline,
 } from './hull.ts';
-import { type LatticeSpec, cellBounds } from './lattice.ts';
+import { type LatticeSpec, cellBounds, coveredCells } from './lattice.ts';
 import { latticeEnds, latticeRoute } from './route.ts';
 import { createNode } from './shapes.ts';
 
@@ -607,5 +608,28 @@ describe('joining a hull', () => {
   test('a node put on a free cell keeps it', ({ expect }) => {
     const dropped = sceneOf(corner().map((node) => (node.id === 'x' ? { ...node, center: centreOf(1, 1) } : node)));
     expect(joinHull(dropped, ['x'], 'h', spec).nodes.x.center).toEqual(centreOf(1, 1));
+  });
+
+  test('the free cell nearest a drop is found by distance, however many rings out it lies', ({ expect }) => {
+    // Columns 384 apart, rows 256: (0,7) is 1792 away and nearer than (5,0) at 1920, though three rings further out.
+    const tall: LatticeSpec = { width: 256, height: 128, gutterX: 128, gutterY: 128 };
+    const one = (col: number, row: number) => ({ col, row, spanX: 1, spanY: 1 });
+    const occupied = new Map<string, string>();
+    for (let row = -6; row <= 6; row++) {
+      for (let col = -6; col <= 6; col++) {
+        if (col !== 5 || row !== 0) {
+          coveredCells(one(col, row)).forEach((key) => occupied.set(key, `n${col},${row}`));
+        }
+      }
+    }
+    for (let col = -7; col <= 7; col++) {
+      coveredCells(one(col, -7)).forEach((key) => occupied.set(key, `n${col},-7`));
+      if (col !== 0) {
+        coveredCells(one(col, 7)).forEach((key) => occupied.set(key, `n${col},7`));
+      }
+    }
+    const { x, y, width, height } = cellBounds(one(0, 0), tall);
+    const centre = { x: x + width / 2, y: y + height / 2 };
+    expect(freeCellNear(one(0, 0), centre, occupied, tall)).toEqual(one(0, 7));
   });
 });

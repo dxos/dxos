@@ -520,6 +520,14 @@ describe('SceneHandler', () => {
       expect(labelOf(content, 'frame')).toBe('Renamed');
     });
 
+    test('a titled box in a grid is printed in it', ({ expect }) => {
+      const grid = { kind: 'grid' as const, id: 'grid', x: 0, y: 0, w: 1000, h: 600, cols: 1 };
+      const content = titled([grid, { ...frame, parent: 'grid' }, label]);
+      expect(nodeOf(content, 'frame').parent).toBeDefined();
+      const [{ elements }] = SceneHandler.read(content).scene.objects;
+      expect(elements.find(({ id }) => id === 'frame')).toMatchObject({ kind: 'rect', parent: 'grid' });
+    });
+
     test('removing a title clears it from its box and keeps the box', ({ expect }) => {
       const content = titled([{ ...frame, color: 'violet' }, label]);
       applyCommands(content, [{ op: 'remove-elements', objectId: 'group', elementIds: ['frame-title'] }], SceneHandler);

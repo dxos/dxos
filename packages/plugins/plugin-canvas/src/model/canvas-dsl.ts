@@ -3,7 +3,7 @@
 //
 
 import { DSL, applyCommands } from '@dxos/diagram';
-import { SceneHandler, adoptDrawn } from '@dxos/react-ui-canvas';
+import { SceneHandler, adoptDrawn, reattachLinks, redrawnIds } from '@dxos/react-ui-canvas';
 
 import { type Canvas } from '#types';
 
@@ -57,7 +57,7 @@ export const rebuildCanvas = (canvas: Canvas.Canvas, text: string, form: DslForm
   let cleared = 0;
   let drawn = 0;
   editCanvasContent(canvas, (content) => {
-    adoptDrawn(content);
+    const renamed = redrawnIds(content, adoptDrawn(content));
     for (const [key, record] of Object.entries(content)) {
       const identity = SceneHandler.identify(record);
       if (identity) {
@@ -68,6 +68,7 @@ export const rebuildCanvas = (canvas: Canvas.Canvas, text: string, form: DslForm
       }
     }
     drawn = applyCommands(content, commands, SceneHandler).upserted.length;
+    reattachLinks(content, renamed);
   });
   return { errors, drawn, cleared };
 };

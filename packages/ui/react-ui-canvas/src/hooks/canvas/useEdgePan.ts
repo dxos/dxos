@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type RefObject, useCallback, useEffect, useRef } from 'react';
+import { type MutableRefObject, type RefObject, useCallback, useEffect, useRef } from 'react';
 
 import { type Point } from '@dxos/scene';
 
@@ -57,6 +57,8 @@ export type UseEdgePanOptions = {
   rootRef: RefObject<HTMLDivElement | null>;
   registry: ReturnType<typeof useRegistry>;
   atoms: Pick<CanvasAtoms, 'drag' | 'camera'>;
+  /** Set once the canvas pans, so the host hears of the camera: a palette drop starts no pointer drag that would. */
+  interactedRef: MutableRefObject<boolean>;
 } & Pick<SceneCamera, 'setCamera'>;
 
 type EdgeState = {
@@ -72,7 +74,7 @@ type EdgeState = {
  * Pans the canvas while a drag holds the pointer near its edge, a frame at a time, re-running the drag under the
  * still pointer each frame so what it carries goes with the view. `track` is called with each pointer position.
  */
-export const useEdgePan = ({ rootRef, registry, atoms, setCamera }: UseEdgePanOptions) => {
+export const useEdgePan = ({ rootRef, registry, atoms, interactedRef, setCamera }: UseEdgePanOptions) => {
   const stateRef = useRef<EdgeState>(undefined);
 
   const stop = useCallback(() => {
@@ -103,11 +105,12 @@ export const useEdgePan = ({ rootRef, registry, atoms, setCamera }: UseEdgePanOp
       }
       const since = state.since ?? time;
       const scale = Math.min(1, (time - since) / EDGE_PAN_RAMP_MS) / registry.get(atoms.camera).zoom;
+      interactedRef.current = true;
       setCamera((camera) => panBy(camera, { x: -velocity.x * scale, y: -velocity.y * scale }));
       state.refresh(state.input);
       stateRef.current = { ...state, since, frame: requestAnimationFrame(tick) };
     },
-    [rootRef, registry, atoms.drag, atoms.camera, setCamera, stop],
+    [rootRef, registry, atoms.drag, atoms.camera, interactedRef, setCamera, stop],
   );
 
   const track = useCallback(

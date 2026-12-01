@@ -576,7 +576,7 @@ const CanvasEngine = ({
   );
 
   // A drag held near the canvas's edge pans it, so a shape can be carried past what is in view.
-  const { track: trackEdge } = useEdgePan({ rootRef, registry, atoms, setCamera });
+  const { track: trackEdge } = useEdgePan({ rootRef, registry, atoms, interactedRef, setCamera });
   const onScenePointerMove = useCallback(
     (event: Parameters<typeof onPointerMove>[0]) => {
       onPointerMove(event);
