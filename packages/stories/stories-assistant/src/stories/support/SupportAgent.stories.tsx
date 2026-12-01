@@ -162,6 +162,13 @@ export const Scripted: Story = {
       for (const { cites } of Object.values(SUPPORT_SESSIONS)) {
         await expect(drafts).toContain(`Cites ${cites}`);
       }
+      // The two delegated tasks are closed by their sessions; the four kept for the team stay open.
+      await waitFor(
+        () => expect(canvas.getByTestId('support.tasks').textContent?.match(/Done by /g)).toHaveLength(2),
+        TIMEOUT,
+      );
+      await expect(canvas.getByTestId('support.tasks').textContent?.match(/Given to /g)).toBeNull();
+      await expect(rows('support.tasks')).toHaveLength(6);
     });
   },
 };

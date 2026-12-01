@@ -16,7 +16,7 @@ import * as EntityExtractor from './EntityExtractor.ts';
 export const Replied = Schema.Struct({
   id: Obj.ID,
   subject: Schema.String,
-  /** When the message was sent; the draft is dated from it, so a re-run writes the same draft. */
+  /** When the message was sent; the draft is dated from it, so its date does not change when the pipeline re-runs. */
   created: Schema.String,
   threadId: Schema.optional(Schema.String),
   sender: EntityExtractor.Sender,

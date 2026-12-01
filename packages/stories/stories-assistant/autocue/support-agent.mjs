@@ -48,6 +48,7 @@ export const steps = [
   },
   {
     name: 'Start the generators',
+    done: async ({ page }) => (await rowCount(page, 'support.messages')) > 0,
     narration:
       'Customers write to a support inbox. Each message runs through a pipeline that records who sent it and what they asked.',
     run: async ({ demo, page }) => {
@@ -78,6 +79,7 @@ export const steps = [
   },
   {
     name: 'Ask the agent to work the tasks',
+    done: async ({ page }) => (await page.locator(COLUMN).getByText('Handing the Hyperdrive question').count()) > 0,
     narration:
       'The support agent reads the open tasks. Account requests and a question that needs the customer’s logs stay with the team.',
     run: async ({ demo, page }) => {

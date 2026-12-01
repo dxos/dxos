@@ -20,7 +20,7 @@ const holderOf = (task: Task.Task): string | undefined => {
   if (task.delegate?.role !== 'assistant') {
     return undefined;
   }
-  const subject = task.delegate.subject?.target;
+  const subject = task.delegate.subject?.peek();
   const who = (subject && Obj.getLabel(subject)) ?? 'an agent';
   return task.status === 'done' ? `Done by ${who}` : `Given to ${who}`;
 };
@@ -45,6 +45,19 @@ const TaskRows = ({ db, taskSet }: TaskRowsProps) => {
     const unsubscribes = tasks.map((task) => Obj.subscribe(task, () => setVersion((value) => value + 1)));
     return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
   }, [tasks]);
+  // A session named as a task's delegate may not be loaded yet; its label shows once it is.
+  useEffect(() => {
+    let active = true;
+    for (const task of tasks) {
+      const subject = task.delegate?.subject;
+      if (subject && !subject.peek()) {
+        void subject.load().then(() => active && setVersion((value) => value + 1));
+      }
+    }
+    return () => {
+      active = false;
+    };
+  }, [tasks, version]);
   const rows = useMemo<ListRow[]>(() => {
     const order = new Map(refs.map((ref, index) => [Task.refEntityId(ref), index]));
     return tasks

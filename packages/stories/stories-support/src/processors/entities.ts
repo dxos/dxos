@@ -8,7 +8,7 @@ import { Obj } from '@dxos/echo';
 import { buildContactGraph, getIdentityIndex } from '@dxos/extractor-lib';
 import { Organization, Person } from '@dxos/types';
 
-import { type EntityExtractor } from '../contracts/index.ts';
+import { Contract, type EntityExtractor } from '../contracts/index.ts';
 import { type SupportCapabilities } from '../plugins/index.ts';
 
 const label = (object: Obj.Unknown): string => Obj.getLabel(object) ?? object.id;
@@ -31,7 +31,11 @@ export const makeEntityExtractor = ({ db }: SupportCapabilities.Host): EntityExt
     }
     if (created.length > 0) {
       // Indexed now, so the next message from the same sender or organization matches what this one made.
-      yield* Effect.promise(() => db.flush({ indexes: true }));
+      yield* Effect.tryPromise({
+        try: () => db.flush({ indexes: true }),
+        catch: (cause) =>
+          new Contract.ProcessorError({ message: 'Could not index the new people and organizations.', cause }),
+      });
     }
 
     const person = contact ?? knownPerson;
