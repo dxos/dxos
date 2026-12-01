@@ -256,8 +256,6 @@ export const addToDatabase = (db: Database.Database) => {
   return <T extends AnyProperties>(obj: T): Obj.OfShape<T> => db.add(obj as any) as any;
 };
 
-export const logObject = (message: string) => (obj: any) => log.info(message, { obj });
-
 export const createObjectArray = <T extends AnyProperties>(n: number): Entity.Properties<T>[] =>
   Array.from({ length: n }, () => ({}) as Entity.Properties<T>);
 

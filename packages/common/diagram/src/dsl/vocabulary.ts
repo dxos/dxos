@@ -30,12 +30,6 @@ export type ElementKind = (typeof ELEMENT_KINDS)[number];
 /** Statements that state intent and leave layout to the engine. */
 export const SEMANTIC_KEYWORDS = ['diagram', 'group', 'node', 'edge'] as const;
 
-/**
- * Sequence-diagram words. Contextual: a keyword where a statement or fragment section starts and a
- * plain name anywhere else, so they are not {@link RESERVED} and ids may use them unquoted.
- */
-export const SEQUENCE_KEYWORDS = ['note', 'fragment', 'else'] as const;
-
 /** Statement keywords the grammar reserves. */
 const RESERVED_STATEMENTS = ['object', 'elements', 'move', 'remove', ...SEMANTIC_KEYWORDS] as const;
 

@@ -9,7 +9,6 @@ import { type IdentityManager, ServiceStack } from '@dxos/client-services';
 import { ServiceContext } from '@dxos/client-services/testing';
 import { Config } from '@dxos/config';
 import { Context } from '@dxos/context';
-import { raise } from '@dxos/debug';
 import { type Database, Filter, Obj } from '@dxos/echo';
 import { TestSchema } from '@dxos/echo/testing';
 import { log } from '@dxos/log';

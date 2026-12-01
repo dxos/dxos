@@ -48,7 +48,6 @@ export * from './range.ts';
 export * from './reducers.ts';
 export * from './remove-undefined-keys.ts';
 export * from './retry.ts';
-export * from './safe-await.ts';
 export * from './safe-fetch.ts';
 export * from './safe-instanceof.ts';
 export * from './safe-parse.ts';

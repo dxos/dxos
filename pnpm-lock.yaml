@@ -5791,9 +5791,6 @@ importers:
       '@dxos/util':
         specifier: workspace:*
         version: link:../../../common/util
-      chalk:
-        specifier: 'catalog:'
-        version: 4.1.2
       effect:
         specifier: 4.1.5
         version: 4.1.5
@@ -18694,9 +18691,6 @@ importers:
 
   packages/plugins/plugin-search:
     dependencies:
-      '@dxos/ai':
-        specifier: workspace:*
-        version: link:../../core/compute/ai
       '@dxos/app-framework':
         specifier: workspace:*
         version: link:../../sdk/app-framework
@@ -18718,9 +18712,6 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
-      '@dxos/echo-protocol':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-protocol
       '@dxos/echo-react':
         specifier: workspace:*
         version: link:../../core/echo/echo-react

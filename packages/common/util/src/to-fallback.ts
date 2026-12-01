@@ -93,8 +93,6 @@ export const stringToFallback = (id: string): FallbackValue => {
 
 export const keyToEmoji = (key: PublicKey) => keyToFallback(key).emoji;
 export const hexToEmoji = (hex: string) => hexToFallback(hex).emoji;
-export const toEmoji = (hash: number) => toFallback(hash).emoji;
-export const keyToHue = (key: PublicKey) => keyToFallback(key).hue;
 export const hexToHue = (hex: string) => hexToFallback(hex).hue;
 export const toHue = (hash: number) => toFallback(hash).hue;
 
