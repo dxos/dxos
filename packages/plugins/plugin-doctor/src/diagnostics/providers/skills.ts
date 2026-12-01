@@ -57,9 +57,9 @@ export const skillToolsDiagnostic: DiagnosticProvider = {
       if (signal.aborted) {
         break;
       }
-      const persisted = await db.query(Filter.type(Operation.PersistentOperation)).run();
+      const persisted = await db.query(Filter.type(Operation.Definition)).run();
       for (const op of persisted) {
-        const opKey = Obj.getMeta(op).key;
+        const opKey: string = op.meta.key;
         if (opKey) {
           knownTools.add(opKey);
         }

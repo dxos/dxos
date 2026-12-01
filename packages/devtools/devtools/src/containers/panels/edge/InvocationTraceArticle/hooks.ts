@@ -7,8 +7,7 @@ import { useCallback, useMemo } from 'react';
 import { getUserFunctionIdInMetadata } from '@dxos/compute-runtime';
 import { type InvocationSpan } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
-import * as Script from '@dxos/compute/Script';
-import { type Database, Filter, Obj } from '@dxos/echo';
+import { type Database, Entity, Filter, type Obj } from '@dxos/echo';
 import { type URI } from '@dxos/keys';
 import { useQuery } from '@dxos/react-client/echo';
 
@@ -18,7 +17,7 @@ import { getUuidFromDXN } from './utils.ts';
  * Maps invocation target identifiers to readable script names.
  */
 export const useFunctionNameResolver = ({ db }: { db?: Database.Database }) => {
-  const functions = useQuery(db, Filter.type(Operation.PersistentOperation));
+  const functions = useQuery(db, Filter.type(Operation.Definition));
 
   return useCallback(
     (invocationTargetId: URI.URI | undefined) => {
@@ -27,29 +26,21 @@ export const useFunctionNameResolver = ({ db }: { db?: Database.Database }) => {
       }
       const uuidPart = getUuidFromDXN(invocationTargetId);
 
-      const matchingFunction = functions.find((fn) => getUserFunctionIdInMetadata(Obj.getMeta(fn)) === uuidPart);
+      const matchingFunction = functions.find((fn) => getUserFunctionIdInMetadata(Entity.getMeta(fn)) === uuidPart);
       return matchingFunction?.name;
     },
     [functions],
   );
 };
 
-export const useInvocationTargetsForScript = (target: Obj.Unknown | undefined) => {
-  const db = Obj.instanceOf(Script.Script, target) ? Obj.getDatabase(target) : undefined;
-  const functions = useQuery(db, Filter.type(Operation.PersistentOperation));
-
-  return useMemo(() => {
-    if (!Obj.instanceOf(Script.Script, target)) {
+/** The EDGE function ids a script definition is deployed as: the one it holds, when it holds one. */
+export const useInvocationTargetsForScript = (target: Entity.Unknown | undefined) =>
+  useMemo(() => {
+    if (!Operation.isScript(target)) {
       return undefined;
     }
-
-    return new Set(
-      functions
-        .filter((fn) => fn.source?.target?.id === target.id)
-        .map((fn) => getUserFunctionIdInMetadata(Obj.getMeta(fn))),
-    );
-  }, [functions, target]);
-};
+    return new Set([target.meta.deployedId]);
+  }, [target]);
 
 // TODO(dmaretskyi): Per-invocation trace event feeds are deprecated and no
 // longer functional; this hook returns an empty span list until a replacement
