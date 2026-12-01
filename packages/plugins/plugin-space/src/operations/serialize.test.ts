@@ -27,7 +27,7 @@ const PROJECTED_KEYS = [
 
 describe('operation serialization', () => {
   // A projected verb whose schema stops rendering as JSON Schema silently leaves the tool surface.
-  test('every projected verb serializes into a PersistentOperation record', async ({ expect }) => {
+  test('every projected verb has a definition that serializes', async ({ expect }) => {
     const handlers = await SpaceOperationHandlerSet.handlers.getHandlers();
     const byKey = new Map(handlers.map((handler) => [DXN.getName(handler.meta.key), handler]));
 

@@ -178,7 +178,7 @@ describe('Operation.Definition is an ECHO entity', () => {
   test('a handler is found for a stored operation by its key', async ({ expect }) => {
     const { db, graph } = await builder.createDatabase();
     graph.registry.add([Operation.Definition]);
-    // A copy of a built-in operation in the space, as `db.add(Operation.serialize(Def))` makes today.
+    // A copy of a built-in operation stored in the space.
     const stored = db.add(
       Operation.make({
         meta: { key: Double.meta.key, version: '0.1.0', name: 'Double' },

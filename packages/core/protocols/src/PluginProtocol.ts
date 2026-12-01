@@ -418,7 +418,7 @@ export type FailureRecord = {
 
 /**
  * What a bundle contributes on EDGE, as JSON: read by the registry, the router and MCP without starting an isolate.
- * Operations are `PersistentOperation` objects in `Obj.toJSON` form; a consumer hydrates them with `Obj.fromJSON`.
+ * Operations are `Operation.Definition` entities in `Entity.toJSON` form; a consumer hydrates them with `Obj.fromJSON`.
  */
 export type Catalog = {
   /** The plugin the bundle publishes; everything else in the catalog is its own. */

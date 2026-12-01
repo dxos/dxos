@@ -333,7 +333,7 @@ const SKILLS = Array.from({ length: Math.ceil(DEALT.length / OPERATIONS_PER_SKIL
 /**
  * Contributes every locksmith skill and its openers the way a real plugin does: `SkillDefinition`s
  * and an `OperationHandler` set, which RoutinePlugin's registry sync turns into the registry's
- * `Skill` objects and `PersistentOperation` records the Skill Manager searches. None is bound to the
+ * `Skill` objects and operation definitions the Skill Manager searches. None is bound to the
  * run, so the agent has to find and enable each one.
  */
 const locksmithPlugin = (): Plugin.Plugin =>

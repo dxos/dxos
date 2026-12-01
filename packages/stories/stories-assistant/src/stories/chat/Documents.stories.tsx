@@ -6,7 +6,6 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { ToolId } from '@dxos/ai';
-import * as Script from '@dxos/compute/Script';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Filter, Query, Ref } from '@dxos/echo';
@@ -184,7 +183,7 @@ export const WithScript: Story = {
         plugins: [MarkdownPlugin.make(), ScriptPlugin.make()],
       };
     },
-    types: [Script.Script, Text.Text],
+    types: [Text.Text],
     onInit: async ({ client, space }) => {
       const [{ getAccessCredential }, { templates }] = await Promise.all([
         import('@dxos/plugin-script/ScriptFunction'),

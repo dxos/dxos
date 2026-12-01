@@ -43,7 +43,7 @@ import { ASSISTANT_COMPANION_VARIANT, SPACE_SETTINGS_ID, SPACE_SETTINGS_TYPE } f
 import { AssistantNamespace } from '../namespace.ts';
 import { currentChatRef } from '../util/current-chat.ts';
 
-/** Operation definitions to seed as `PersistentOperation` records for automation / triggers. */
+/** Operation definitions to store in the space for automation / triggers. */
 const computeOperationsToImport = [AgentOperation.RunInstructions] as const;
 
 /** Match ECHO objects that are neither chats nor agents, whose own article is already a conversation. */
