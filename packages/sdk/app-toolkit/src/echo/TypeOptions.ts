@@ -7,7 +7,7 @@
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
-import { Annotation, type Entity, Filter, Obj, Query, Scope, Type } from '@dxos/echo';
+import { Annotation, Entity, Filter, Obj, Query, Relation, Scope, Type } from '@dxos/echo';
 import { type URI } from '@dxos/keys';
 import { ArchivedAnnotation } from '@dxos/schema';
 
@@ -54,11 +54,18 @@ export const isUserType = (type: Type.AnyEntity, options?: { includeHidden?: boo
 };
 
 /**
+ * Whether a value is an entity a user files and opens: an object, or an entity of a kind declared
+ * outside ECHO (an operation definition); never a relation or a type.
+ */
+export const isUserEntity = (value: unknown): value is Entity.Unknown =>
+  Entity.isEntity(value) && !Relation.isRelation(value) && !Type.isType(value);
+
+/**
  * Whether the object's type is user-facing. An object whose type is not registered reads as user-facing:
  * a persisted type can still be loading, and refusing its objects would fail a drop mid-drag.
  */
-export const isUserObject = (object: Obj.Unknown): boolean => {
-  const type = Obj.getType(object);
+export const isUserObject = (object: Entity.Unknown): boolean => {
+  const type = Entity.getType(object);
   return type === undefined || isUserType(type);
 };
 

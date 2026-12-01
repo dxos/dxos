@@ -20,7 +20,7 @@ import * as Scope from 'effect/Scope';
 import * as Struct from 'effect/Struct';
 import type * as Types from 'effect/Types';
 
-import { Annotation, DXN, Entity, JsonSchema, type Key, Obj, Ref, Type } from '@dxos/echo';
+import { Annotation, Collection, DXN, Entity, JsonSchema, type Key, Obj, Ref, Type } from '@dxos/echo';
 import { getProxyTarget, isProxy } from '@dxos/echo/internal';
 import { BaseError } from '@dxos/errors';
 import { assertArgument, invariant } from '@dxos/invariant';
@@ -1023,7 +1023,12 @@ const Stored = Schema$.Struct({
   updated: Schema$.optional(Schema$.String),
   /** Name a spreadsheet formula calls the operation by. */
   binding: Schema$.optional(Schema$.String),
-});
+}).pipe(
+  Annotation.LabelAnnotation.set(['name']),
+  Annotation.IconAnnotation.set({ icon: 'ph--function--regular', hue: 'blue' }),
+  // A stored operation is something a user files and opens, as a script is.
+  Annotation.UserType.set({ tags: [Collection.ItemTag] }),
+);
 
 /**
  * What a definition declared in code holds beyond its data: the schemas, services, types and metadata

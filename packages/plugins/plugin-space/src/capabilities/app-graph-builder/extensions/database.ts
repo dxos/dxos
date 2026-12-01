@@ -431,7 +431,7 @@ const createSchemaActions = ({
                 // arrives out of band (see `CreateObjectResult.object`).
                 if (result.object) {
                   const { targets } = yield* Operation.invoke(NavigationOperation.ResolveNavigationTargets, {
-                    query: { uri: Obj.getURI(result.object) },
+                    query: { uri: Entity.getURI(result.object) },
                   });
                   const navigationTarget = targets[0];
                   if (navigationTarget) {

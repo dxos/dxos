@@ -25,7 +25,7 @@ import * as UrlPath from '@dxos/app-toolkit/UrlPath';
 import * as UrlResolution from '@dxos/app-toolkit/UrlResolution';
 import { isSpace } from '@dxos/client/echo';
 import * as Operation from '@dxos/compute/Operation';
-import { Annotation, Collection, Database, type Entity, Obj, Ref, Type } from '@dxos/echo';
+import { Annotation, Collection, Database, Entity, Obj, Ref, Type } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -261,10 +261,9 @@ export const createCollectionExtensions = Effect.fnUntraced(function* ({
       id: 'objectActions',
       match: (node, get) => {
         return !get(readOnly) &&
-          node.data != null &&
-          Obj.getDatabase(node.data) &&
-          Obj.isObject(node.data) &&
-          Obj.getTypename(node.data) === node.type
+          TypeOptions.isUserEntity(node.data) &&
+          Entity.getDatabase(node.data) &&
+          Entity.getTypename(node.data) === node.type
           ? Option.some({ object: node.data, nodeId: node.id })
           : Option.none();
       },
@@ -298,10 +297,11 @@ export const createCollectionExtensions = Effect.fnUntraced(function* ({
             shareableLinkOrigin,
             publication: published ? publication : undefined,
             container,
-            parent: container ? get(Obj.parentAtom(object)) : undefined,
-            archived: isArchivable(object)
-              ? Option.getOrElse(get(Annotation.atom(object, ArchivedAnnotation)), () => false)
-              : undefined,
+            parent: container && Obj.isObject(object) ? get(Obj.parentAtom(object)) : undefined,
+            archived:
+              Obj.isObject(object) && isArchivable(object)
+                ? Option.getOrElse(get(Annotation.atom(object, ArchivedAnnotation)), () => false)
+                : undefined,
           }),
         );
       },
@@ -356,7 +356,7 @@ const constructObjectActions = ({
   parent,
   archived,
 }: {
-  object: Obj.Unknown;
+  object: Entity.Unknown;
   nodeId: string;
   shareableLinkOrigin: string;
   publication?: SpaceSchema.PublicationOptions;
@@ -367,9 +367,9 @@ const constructObjectActions = ({
   /** Current archive state; undefined when the object's type is not archivable. */
   archived?: boolean;
 }) => {
-  const db = Obj.getDatabase(object);
+  const db = Entity.getDatabase(object);
   invariant(db, 'Database not found');
-  const typename = Obj.getTypename(object);
+  const typename = Entity.getTypename(object);
   invariant(typename, 'Object has no typename');
   const linkedFrom = container && ContainerModel.isLink(container, parent) ? container : undefined;
   const parentCollection =
@@ -422,7 +422,7 @@ const constructObjectActions = ({
             data: () =>
               Effect.gen(function* () {
                 const { targets } = yield* Operation.invoke(NavigationOperation.ResolveNavigationTargets, {
-                  query: { uri: Obj.getURI(object) },
+                  query: { uri: Entity.getURI(object) },
                 });
                 const target = targets[0];
                 if (target) {
@@ -444,7 +444,7 @@ const constructObjectActions = ({
               Operation.invoke(
                 SpaceOperation.RemoveObjects,
                 { objects: [object], target: parentCollection },
-                { spaceId: Obj.getDatabase(object)?.spaceId },
+                { spaceId: Entity.getDatabase(object)?.spaceId },
               ),
             properties: {
               label: AppNode.getDynamicLabel('delete-object.label', typename, { defaultValue: 'Delete' }),
@@ -455,7 +455,7 @@ const constructObjectActions = ({
             },
           }),
         ]),
-    ...(TypeOptions.isUserObject(object)
+    ...(Obj.isObject(object) && TypeOptions.isUserObject(object)
       ? [
           AppGraphNode.makeAction({
             id: CollectionOperation.OpenAddToCollection.meta.key,
@@ -469,7 +469,7 @@ const constructObjectActions = ({
           }),
         ]
       : []),
-    ...(archived !== undefined
+    ...(archived !== undefined && Obj.isObject(object)
       ? [
           AppGraphNode.makeAction({
             id: SpaceOperation.SetArchived.meta.key,
@@ -497,7 +497,7 @@ const constructObjectActions = ({
                 }
                 // The title lets the Composer Worker give the link a named preview in messengers.
                 const url = LinkAction.withAction(
-                  UrlPath.withTitle(new URL(path.value, shareableLinkOrigin), Obj.getLabel(object)),
+                  UrlPath.withTitle(new URL(path.value, shareableLinkOrigin), Entity.getLabel(object)),
                   yield* Capability.getAll(AppCapabilities.LinkAction),
                   'internal',
                   object,

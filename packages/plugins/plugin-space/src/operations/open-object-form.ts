@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as Operation from '@dxos/compute/Operation';
-import { Collection, Obj, type Ref } from '@dxos/echo';
+import { Collection, type Entity, Obj, type Ref } from '@dxos/echo';
 
 import { SpaceCapabilities, SpaceOperation } from '#types';
 
@@ -38,7 +38,7 @@ const handler: Operation.WithHandler<typeof SpaceOperation.OpenObjectForm> = Spa
           targetNodeId: input.targetNodeId,
           handle,
           shouldNavigate: navigable
-            ? (object: Obj.Unknown) => {
+            ? (object: Entity.Unknown) => {
                 const isCollection = Obj.instanceOf(Collection.Collection, object);
                 return !isCollection || ephemeralState.navigableCollections;
               }
