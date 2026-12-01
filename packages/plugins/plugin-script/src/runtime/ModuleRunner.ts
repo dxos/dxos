@@ -127,61 +127,60 @@ export const requiredModules = (body: string): string[] => [
   ...new Set([...body.matchAll(/(?<![\w$.])require\((["'])([^"']+)\1\)/g)].map((match) => match[2])),
 ];
 
-const runModule = (
+const runModule = Effect.fnUntraced(function* (
   code: string,
   input: unknown,
   options: Options,
   scriptConsole: Console,
-): Effect.Effect<unknown, unknown, HandlerServices> =>
-  Effect.gen(function* () {
-    const body = yield* Effect.tryPromise({
-      try: () => options.transpile(code),
-      catch: (error) => new ModuleError({ message: `The script did not compile: ${errorText(error)}` }),
-    });
-
-    const specifiers = requiredModules(body);
-    const unavailable = specifiers.filter((specifier) => options.modules[specifier] === undefined);
-    if (unavailable.length > 0) {
-      return yield* Effect.fail(
-        new ModuleError({
-          message: `Scripts cannot import ${unavailable.map((name) => `'${name}'`).join(', ')}. Available: ${Object.keys(options.modules).join(', ')}.`,
-        }),
-      );
-    }
-
-    const loaded = new Map<string, unknown>();
-    for (const specifier of specifiers) {
-      const module = yield* Effect.tryPromise({
-        try: () => options.modules[specifier](),
-        catch: (error) => new ModuleError({ message: `Module '${specifier}' did not load: ${errorText(error)}` }),
-      });
-      loaded.set(specifier, module);
-    }
-
-    const exported = yield* Effect.try({
-      try: () => evaluate(body, (specifier) => loaded.get(specifier), scriptConsole),
-      catch: (error) => new ModuleError({ message: `The script threw while loading: ${errorText(error)}` }),
-    });
-    if (!Operation.isOperationWithHandler(exported)) {
-      return yield* Effect.fail(
-        new ModuleError({
-          message: 'A script must `export default` an operation with its handler (`Operation.withHandler`).',
-        }),
-      );
-    }
-
-    const decode = Schema.decodeUnknownEffect(exported.input);
-    // "Run once" passes no input, which a struct of optional fields reads as `{}`.
-    const decoded = yield* decode(input).pipe(
-      Effect.catch((error) => (input === undefined ? decode({}) : Effect.fail(error))),
-      Effect.mapError((error) => new ModuleError({ message: `Invalid input: ${errorText(error)}` })),
-    );
-    const program: Effect.Effect<unknown, unknown, HandlerServices> = Effect.suspend(() => exported.handler(decoded));
-    const output = yield* program;
-    return yield* Schema.encodeUnknownEffect(exported.output)(output).pipe(
-      Effect.mapError((error) => new ModuleError({ message: `Invalid output: ${errorText(error)}` })),
-    );
+): Effect.fn.Return<unknown, unknown, HandlerServices> {
+  const body = yield* Effect.tryPromise({
+    try: () => options.transpile(code),
+    catch: (error) => new ModuleError({ message: `The script did not compile: ${errorText(error)}` }),
   });
+
+  const specifiers = requiredModules(body);
+  const unavailable = specifiers.filter((specifier) => options.modules[specifier] === undefined);
+  if (unavailable.length > 0) {
+    return yield* Effect.fail(
+      new ModuleError({
+        message: `Scripts cannot import ${unavailable.map((name) => `'${name}'`).join(', ')}. Available: ${Object.keys(options.modules).join(', ')}.`,
+      }),
+    );
+  }
+
+  const loaded = new Map<string, unknown>();
+  for (const specifier of specifiers) {
+    const module = yield* Effect.tryPromise({
+      try: () => options.modules[specifier](),
+      catch: (error) => new ModuleError({ message: `Module '${specifier}' did not load: ${errorText(error)}` }),
+    });
+    loaded.set(specifier, module);
+  }
+
+  const exported = yield* Effect.try({
+    try: () => evaluate(body, (specifier) => loaded.get(specifier), scriptConsole),
+    catch: (error) => new ModuleError({ message: `The script threw while loading: ${errorText(error)}` }),
+  });
+  if (!Operation.isOperationWithHandler(exported)) {
+    return yield* Effect.fail(
+      new ModuleError({
+        message: 'A script must `export default` an operation with its handler (`Operation.withHandler`).',
+      }),
+    );
+  }
+
+  const decode = Schema.decodeUnknownEffect(exported.input);
+  // "Run once" passes no input, which a struct of optional fields reads as `{}`.
+  const decoded = yield* decode(input).pipe(
+    Effect.catch((error) => (input === undefined ? decode({}) : Effect.fail(error))),
+    Effect.mapError((error) => new ModuleError({ message: `Invalid input: ${errorText(error)}` })),
+  );
+  const program: Effect.Effect<unknown, unknown, HandlerServices> = Effect.suspend(() => exported.handler(decoded));
+  const output = yield* program;
+  return yield* Schema.encodeUnknownEffect(exported.output)(output).pipe(
+    Effect.mapError((error) => new ModuleError({ message: `Invalid output: ${errorText(error)}` })),
+  );
+});
 
 /** Runs a CommonJS body and answers its default export (or the whole `module.exports` when it has none). */
 const evaluate = (body: string, require: (specifier: string) => unknown, scriptConsole: Console): unknown => {
