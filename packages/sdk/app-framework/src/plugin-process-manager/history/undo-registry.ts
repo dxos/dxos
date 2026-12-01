@@ -14,11 +14,11 @@ import type * as UndoMapping from './undo-mapping.ts';
  * Lookup result from UndoRegistry.
  */
 export type UndoMappingResult = {
-  inverse: Operation.Definition<any, any>;
+  inverse: Operation.Signature<any, any>;
   /** Returns undefined to indicate the operation is not undoable. */
   deriveContext: (input: any, output: any) => any | undefined;
   /** Message provider - may be a static Label or a function. */
-  message?: UndoMapping.MessageProvider<Operation.Definition<any, any>>;
+  message?: UndoMapping.MessageProvider<Operation.Signature<any, any>>;
   scope?: (input: any, output: any) => string | undefined;
   mergeKey?: (input: any, output: any) => string | undefined;
   context?: (input: any, output: any) => unknown;
@@ -30,7 +30,7 @@ export type UndoMappingResult = {
  * UndoRegistry interface - looks up inverse operations.
  */
 export interface UndoRegistry {
-  lookup: (operation: Operation.Definition<any, any>) => UndoMappingResult | undefined;
+  lookup: (operation: Operation.Signature<any, any>) => UndoMappingResult | undefined;
 }
 
 //
@@ -41,7 +41,7 @@ export interface UndoRegistry {
  * Creates an UndoRegistry that looks up inverse operations.
  */
 export const make = (getMappings: () => UndoMapping.UndoMapping[]): UndoRegistry => {
-  const lookup = (operation: Operation.Definition<any, any>): UndoMappingResult | undefined => {
+  const lookup = (operation: Operation.Signature<any, any>): UndoMappingResult | undefined => {
     const mappings = getMappings();
     const mapping = mappings.find((m) => m.operation.meta.key === operation.meta.key);
     if (!mapping) {

@@ -5,7 +5,7 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Filter, JsonSchema, Obj } from '@dxos/echo';
+import { Entity, Filter, JsonSchema } from '@dxos/echo';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 import { log } from '@dxos/log';
 import { isNonNullable } from '@dxos/util';
@@ -33,14 +33,14 @@ export class EdgeFunctionPlugin extends AsyncFunctionPlugin {
           return new CellError(ErrorType.REF, 'Missing space');
         }
 
-        const [fn] = await space.db.query(Filter.type(Operation.PersistentOperation, { binding })).run();
+        const [fn] = await space.db.query(Filter.type(Operation.Definition, { binding })).run();
         if (!fn) {
           log.info('Function not found', { binding });
           return new CellError(ErrorType.REF, 'Function not found');
         }
 
         if (subscribe) {
-          const unsubscribe = Obj.subscribe(fn, () => {
+          const unsubscribe = Entity.subscribe(fn, () => {
             log('function changed', { fn });
             // TODO(wittjosiah): `ttl` should be 0 to force a recalculation when a new version is deployed.
             //  This needs a ttl to prevent a binding change from causing the function not to be found.
@@ -53,7 +53,6 @@ export class EdgeFunctionPlugin extends AsyncFunctionPlugin {
         }
 
         const runtime = this.context.runtime;
-        const functionDef = Operation.deserialize(fn);
         // If input schema exists, construct an object from args using the schema props order, otherwise pass { args }.
         let input: any;
         if (fn.inputSchema) {
@@ -66,7 +65,7 @@ export class EdgeFunctionPlugin extends AsyncFunctionPlugin {
         } else {
           input = { args: args.filter(isNonNullable) };
         }
-        const result = runtime.runPromise(Operation.invoke(functionDef, input).pipe(Effect.orDie));
+        const result = runtime.runPromise(Operation.invoke(fn, input).pipe(Effect.orDie));
         return result as any;
       };
 

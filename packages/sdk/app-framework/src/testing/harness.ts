@@ -71,7 +71,7 @@ export interface TestHarness {
   waitForEvent(event: ActivationEvent.ActivationEvent | string, opts?: { timeout?: number }): Promise<void>;
 
   /** Invokes an operation through the `Capabilities.OperationInvoker` capability. */
-  invoke<I, O>(op: Operation.Definition<I, O>, ...args: void extends I ? [input?: I] : [input: I]): Promise<O>;
+  invoke<I, O>(op: Operation.Signature<I, O>, ...args: void extends I ? [input?: I] : [input: I]): Promise<O>;
 
   /**
    * Waits for `Capabilities.ProcessManagerRuntime` and runs the given effect on it.
@@ -242,7 +242,7 @@ class TestHarnessImpl implements TestHarness {
     return EffectEx.runAndForwardErrors(program);
   }
 
-  async invoke<I, O>(op: Operation.Definition<I, O>, ...args: [input?: I]): Promise<O> {
+  async invoke<I, O>(op: Operation.Signature<I, O>, ...args: [input?: I]): Promise<O> {
     const invoker = await this.waitForCapability(Capabilities.OperationInvoker);
     const result = await invoker.invokePromise(op as any, ...(args as [any]));
     if (result.error) {

@@ -12,23 +12,23 @@ type Label = string | [string, { ns: string | readonly string[]; count?: number;
 /**
  * Extract the input type from an OperationDefinition.
  */
-export type InputOf<T> = T extends Operation.Definition<infer I, any> ? I : never;
+export type InputOf<T> = T extends Operation.Signature<infer I, any> ? I : never;
 
 /**
  * Extract the output type from an OperationDefinition.
  */
-export type OutputOf<T> = T extends Operation.Definition<any, infer O> ? O : never;
+export type OutputOf<T> = T extends Operation.Signature<any, infer O> ? O : never;
 
 /**
  * One invocation of an operation: what {@link UndoMapping.merge} folds.
  */
-export type Invocation<Op extends Operation.Definition<any, any>> = { input: InputOf<Op>; output: OutputOf<Op> };
+export type Invocation<Op extends Operation.Signature<any, any>> = { input: InputOf<Op>; output: OutputOf<Op> };
 
 /**
  * Message provider for undo toast.
  * Can be a static Label or a function that derives the message from input/output.
  */
-export type MessageProvider<Op extends Operation.Definition<any, any>> =
+export type MessageProvider<Op extends Operation.Signature<any, any>> =
   | Label
   | ((input: InputOf<Op>, output: OutputOf<Op>) => Label);
 
@@ -40,8 +40,8 @@ export type MessageProvider<Op extends Operation.Definition<any, any>> =
  * @template Inv - The inverse operation definition type.
  */
 export interface UndoMapping<
-  Op extends Operation.Definition<any, any> = Operation.Definition<any, any>,
-  Inv extends Operation.Definition<any, any> = Operation.Definition<any, any>,
+  Op extends Operation.Signature<any, any> = Operation.Signature<any, any>,
+  Inv extends Operation.Signature<any, any> = Operation.Signature<any, any>,
 > {
   /** The forward operation. */
   readonly operation: Op;
@@ -98,10 +98,7 @@ export interface UndoMapping<
 /**
  * Props for creating an UndoMapping.
  */
-export interface UndoMappingProps<
-  Op extends Operation.Definition<any, any>,
-  Inv extends Operation.Definition<any, any>,
-> {
+export interface UndoMappingProps<Op extends Operation.Signature<any, any>, Inv extends Operation.Signature<any, any>> {
   /** The forward operation. */
   operation: Op;
 
@@ -177,14 +174,14 @@ export interface UndoMappingProps<
  * });
  * ```
  */
-export const make = <Op extends Operation.Definition<any, any>, Inv extends Operation.Definition<any, any>>(
+export const make = <Op extends Operation.Signature<any, any>, Inv extends Operation.Signature<any, any>>(
   props: UndoMappingProps<Op, Inv>,
 ): UndoMapping<Op, Inv> => props;
 
 /**
  * Resolves a message provider to a Label.
  */
-export const resolveMessage = <Op extends Operation.Definition<any, any>>(
+export const resolveMessage = <Op extends Operation.Signature<any, any>>(
   message: MessageProvider<Op> | undefined,
   input: InputOf<Op>,
   output: OutputOf<Op>,

@@ -9,10 +9,10 @@ import { type DID } from 'iso-did/types';
 
 import { type Client } from '@dxos/client';
 import { createEdgeIdentity } from '@dxos/client/edge';
-import { FUNCTIONS_META_KEY, setUserFunctionIdInMetadata } from '@dxos/compute-runtime';
+import { setUserFunctionIdInMetadata } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import { Context } from '@dxos/context';
-import { Obj } from '@dxos/echo';
+import { Entity } from '@dxos/echo';
 import { EdgeHttpClient } from '@dxos/edge-client';
 import { invariant } from '@dxos/invariant';
 import { type PublicKey, type SpaceId } from '@dxos/keys';
@@ -80,21 +80,19 @@ export const getDeployedFunctions = async (
   ctx: Context,
   client: Client,
   dedupe = false,
-): Promise<Operation.PersistentOperation[]> => {
+): Promise<Operation.Definition.Any[]> => {
   const edgeClient = createEdgeClient(client);
   const result = await edgeClient.listFunctions(ctx);
-  const functions: Operation.PersistentOperation[] = result.uploadedFunctions.flatMap((record: any) => {
+  const functions: Operation.Definition.Any[] = result.uploadedFunctions.flatMap((record: any) => {
     // Record shape is determined by EDGE API. We defensively parse.
     const latest = record.latestVersion ?? {};
     const versionMeta = safeParseJson<any>(latest.versionMetaJSON);
     if (!versionMeta) {
       return [];
     }
-    const fn = Obj.make(Operation.PersistentOperation, {
-      [Obj.Meta]: {
-        key: versionMeta.key,
-        version: latest?.version ?? '0.0.0',
-      },
+    const fn = Operation.makeFromJsonSchema({
+      key: versionMeta.key,
+      version: latest?.version ?? '0.0.0',
       name: versionMeta.name ?? versionMeta.key ?? record.id,
       updated: record?.updated !== undefined ? new Date(record.updated).toISOString() : undefined,
       description: versionMeta.description,
@@ -102,17 +100,17 @@ export const getDeployedFunctions = async (
       outputSchema: versionMeta.outputSchema,
     });
 
-    Obj.update(fn, (fn) => setUserFunctionIdInMetadata(Obj.getMeta(fn), record.id));
+    Entity.update(fn, (fn) => setUserFunctionIdInMetadata(Entity.getMeta(fn), record.id));
     return [fn];
   });
 
   if (dedupe) {
     return Function$.pipe(
       functions,
-      Array.filter((_) => Obj.getMeta(_).key !== undefined),
-      Array.sort(Order.flip(Order.mapInput(Order.String, (_: Operation.PersistentOperation) => _.updated ?? ''))),
-      Array.dedupeWith((self, that) => Obj.getMeta(self).key === Obj.getMeta(that).key),
-      Array.sort(Order.mapInput(Order.String, (_: Operation.PersistentOperation) => Obj.getMeta(_).key ?? '')),
+      Array.filter((_) => Entity.getMeta(_).key !== undefined),
+      Array.sort(Order.flip(Order.mapInput(Order.String, (_: Operation.Definition.Any) => _.updated ?? ''))),
+      Array.dedupeWith((self, that) => Entity.getMeta(self).key === Entity.getMeta(that).key),
+      Array.sort(Order.mapInput(Order.String, (_: Operation.Definition.Any) => Entity.getMeta(_).key ?? '')),
     );
   } else {
     return functions;
@@ -125,7 +123,7 @@ export const getDeployedFunctions = async (
 export const invokeFunction = async (
   ctx: Context,
   edgeClient: EdgeHttpClient,
-  fn: Operation.PersistentOperation,
+  fn: Operation.Signature.Any,
   input: unknown,
   {
     spaceId,
@@ -133,7 +131,7 @@ export const invokeFunction = async (
     subrequestsLimit,
   }: { spaceId?: SpaceId; cpuTimeLimit?: number; subrequestsLimit?: number } = {},
 ) => {
-  const functionId = Obj.getMeta(fn).keys.find((key) => key.source === FUNCTIONS_META_KEY)?.id;
+  const functionId = fn.meta.deployedId;
   if (!functionId) {
     throw new Error('No identifier for the function at the EDGE service');
   }

@@ -10,10 +10,10 @@ import { type Label } from '../../common/translations.ts';
  * One forward invocation and the inverse that reverses it.
  */
 export type HistoryStep = {
-  operation: Operation.Definition<any, any>;
+  operation: Operation.Signature<any, any>;
   input: any;
   output: any;
-  inverse: Operation.Definition<any, any>;
+  inverse: Operation.Signature<any, any>;
   inverseInput: any;
 };
 

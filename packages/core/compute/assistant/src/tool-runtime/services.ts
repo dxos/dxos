@@ -45,7 +45,7 @@ export const makeToolResolverFromOperations = <R = never>({
       // Tool names derive from operation keys lossily (`Operation.toolNameFromKey`), so a record is
       // matched by re-deriving its name rather than by reconstructing a key — which rules out the
       // indexed key lookup and would otherwise mean scanning every operation per resolution.
-      let index: Map<string, Operation.PersistentOperation[]> | undefined;
+      let index: Map<string, Operation.Definition.Any[]> | undefined;
       // Dropped on any registry change rather than only on a lookup miss: a hit against a stale index
       // would resolve a name whose second claimant registered after the build, silently picking one
       // of two operations instead of reporting the ambiguity below. The counter carries that signal
@@ -66,13 +66,10 @@ export const makeToolResolverFromOperations = <R = never>({
         // the query is rare and finite, so this settles on the first quiet pass.
         while (true) {
           const seen = generation;
-          const records = yield* Effect.promise(() => registry.query(Filter.type(Operation.PersistentOperation)).run());
-          const built = new Map<string, Operation.PersistentOperation[]>();
+          const records = yield* Effect.promise(() => registry.query(Filter.type(Operation.Definition)).run());
+          const built = new Map<string, Operation.Definition.Any[]>();
           for (const record of records) {
-            const key = Operation.getKey(record);
-            if (key == null) {
-              continue;
-            }
+            const key = String(record.meta.key);
             // Non-throwing: a record's key is untrusted, and one that cannot derive a valid name must
             // cost only its own tool rather than every registry-backed tool in the index.
             const name = Operation.tryToolNameFromKey(key);
@@ -111,7 +108,7 @@ export const makeToolResolverFromOperations = <R = never>({
             invariant(
               matches.length === 1,
               `Tool name "${id}" is claimed by ${matches.length} operations: ${matches
-                .map((record) => Operation.getKey(record))
+                .map((record) => String(record.meta.key))
                 .join(', ')}`,
             );
             // A registry record is untrusted input: its persisted schema may be one the projection
@@ -119,11 +116,11 @@ export const makeToolResolverFromOperations = <R = never>({
             // the whole request, so one unprojectable operation is logged and dropped instead —
             // `resolveToolkit` filters a not-found tool out and the agent runs with the rest.
             try {
-              return projectFunctionToTool(Operation.deserialize(matches[0]));
+              return projectFunctionToTool(matches[0]);
             } catch (err) {
               log.error('operation cannot be projected to a tool; excluded from context', {
                 id,
-                key: Operation.getKey(matches[0]),
+                key: String(matches[0].meta.key),
                 err,
               });
               return yield* Effect.fail(new AiToolNotFoundError(id));

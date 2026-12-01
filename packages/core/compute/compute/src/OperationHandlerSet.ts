@@ -265,7 +265,7 @@ export const getHandler = <const Op extends Operation.Signature.Any>(
  * Promise counterpart of {@link getHandler}: definition-typed {@link OperationHandlerSet.getHandlerFor},
  * resolving `undefined` on a miss instead of failing.
  */
-export const findHandler = <const Op extends Operation.Definition.Any>(
+export const findHandler = <const Op extends Operation.Signature.Any>(
   set: OperationHandlerSet,
   definition: Op,
 ): Promise<Operation.WithHandler<Op> | undefined> =>

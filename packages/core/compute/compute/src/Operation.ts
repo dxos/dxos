@@ -1029,6 +1029,10 @@ const Stored = Schema$.Struct({
   serviceKeys: Schema$.optional(Schema$.Array(Schema$.String)),
   executionMode: Schema$.optional(Schema$.Literals(['sync', 'async'])),
   body: Schema$.optional(Body),
+  /** ISO date of the last deployment to EDGE. */
+  updated: Schema$.optional(Schema$.String),
+  /** Name a spreadsheet formula calls the operation by. */
+  binding: Schema$.optional(Schema$.String),
 });
 
 /**
@@ -1109,6 +1113,39 @@ export const Definition: Type.Kind<Definition.Any> = Type.makeKind<Definition.An
 /** Whether `value` is a {@link Definition} entity, declared in code or loaded from a database. */
 export const isDefinition = (value: unknown): value is Definition.Any =>
   Entity.isEntity(value) && value[Entity.KindId] === KIND;
+
+/** Props {@link makeFromJsonSchema} takes: a definition as data, e.g. as EDGE lists a deployed function. */
+export type JsonSchemaProps = {
+  readonly key: string;
+  readonly version?: string;
+  readonly name?: string;
+  readonly description?: string;
+  readonly icon?: string;
+  readonly deployedId?: string;
+  readonly inputSchema?: JsonSchema.JsonSchema;
+  readonly outputSchema?: JsonSchema.JsonSchema;
+  readonly updated?: string;
+};
+
+/**
+ * Creates a definition from data alone: JSON Schemas and metadata, with no code-level schemas. Its
+ * members are derived as for a definition loaded from a database.
+ */
+export const makeFromJsonSchema = (props: JsonSchemaProps): Definition.Any =>
+  Entity.make(Definition, {
+    [Entity.Meta]: {
+      key: props.key,
+      version: props.version,
+      keys: props.deployedId ? [{ source: FUNCTION_META_KEY, id: props.deployedId }] : [],
+    },
+    name: props.name,
+    description: props.description,
+    icon: props.icon,
+    inputSchema: props.inputSchema,
+    outputSchema: props.outputSchema,
+    executionMode: 'async',
+    updated: props.updated,
+  });
 
 type BuildProps = Props<any, any> & { readonly body?: Body };
 

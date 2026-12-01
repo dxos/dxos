@@ -232,7 +232,7 @@ describe('projectFunctionToTool', () => {
 
 describe('makeToolResolverFromOperations', () => {
   const op = (key: string) =>
-    Operation.serialize(
+    Operation.definitionOf(
       Operation.make({
         meta: { key: DXN.make(key), name: 'Display Copy' },
         input: Schema.Struct({ value: Schema.String }),
