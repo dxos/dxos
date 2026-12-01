@@ -1,13 +1,13 @@
 ---
 branch: claude/plan-advisory-snapshot-mount
-commit: bac159c598ee8d0859cf3dd2d15c605450067d91
+commit: 853f32babd3d024395ded8f81849fcbcb9d10779
 base: a69cb0fc12884366a979cef51f5e49ed94dddad7
 mode: fast
-createdAt: 2026-12-01T17:02:36.329Z
+createdAt: 2026-12-01T18:06:39.335Z
 isFinalized: true
 groups: 2
 rules: [ci-and-tooling-avoid-duplicate-mechanisms, repo-scripts-are-typescript-on-bun]
-reviewId: bac159c598
+reviewId: 853f32babd
 ---
 
 _Clean: no issues._
