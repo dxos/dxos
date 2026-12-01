@@ -113,6 +113,7 @@ export class LayerStack {
   #services: Context.Context<unknown>;
   #hostId: string;
   #upstream: ServiceResolver.ServiceResolver | undefined;
+  readonly #listeners = new Set<() => void>();
 
   constructor(opts: LayerStackOpts) {
     this.#hostId = opts.hostId ?? 'local';
@@ -148,6 +149,7 @@ export class LayerStack {
     for (const slice of this.#slices) {
       slice.addLayers(added.filter((layer) => layer.lifecycle === slice.affinity));
     }
+    this.#notify();
   }
 
   /**
@@ -162,6 +164,24 @@ export class LayerStack {
       Effect.catchTag('LayerDependencyCycleError', (err) => Effect.die(err)),
       Effect.asVoid,
     );
+  }
+
+  /** Called whenever a provider is built or a slice holding built ones is torn down. */
+  subscribe(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #notify = (): void => this.#listeners.forEach((listener) => listener());
+
+  /** Every provider the stack holds, built or not. */
+  providers(): readonly ComputeService.AnyProvider[] {
+    return this.#layers;
+  }
+
+  /** Keys of the services the embedder supplies to every slice. */
+  ambientKeys(): ReadonlySet<string> {
+    return new Set(this.#services.mapUnsafe.keys());
   }
 
   /** The providers built so far, in every live slice. */
@@ -186,7 +206,7 @@ export class LayerStack {
           .splice(0)
           .reverse()
           .map((slice) => slice.destroy()),
-      ),
+      ).pipe(Effect.ensuring(Effect.sync(this.#notify))),
     );
   }
 
@@ -333,6 +353,7 @@ export class LayerStack {
       keepAlive: affinity === 'application' || affinity === 'space',
       hostId: this.#hostId,
       layers: this.#layers.filter((l) => l.lifecycle === affinity),
+      onMaterialized: this.#notify,
     });
     this.#slices.push(slice);
     return slice;
@@ -402,6 +423,7 @@ export class LayerStack {
           this.#slices.splice(index, 1);
         }
         yield* slice.destroy();
+        this.#notify();
       }
     }).pipe(this.#semapphore.withPermits(1));
   }
@@ -495,6 +517,8 @@ interface SliceOpts {
   readonly keepAlive: boolean;
   readonly hostId: string;
   readonly layers: ComputeService.AnyProvider[];
+  /** Called after a batch of providers is built. */
+  readonly onMaterialized?: () => void;
 }
 
 const isInitFailure = <E>(cause: Cause.Cause<E>): boolean => !Cause.hasInterruptsOnly(cause);
@@ -507,6 +531,7 @@ class Slice {
   #context: ComputeService.LifecycleScope;
   #keepAlive: boolean;
   #hostId: string;
+  #onMaterialized: (() => void) | undefined;
   #refCount: number = 0;
   /**
    * Every spec assigned to the slice, in topological order, including those pruned at init.
@@ -563,6 +588,7 @@ class Slice {
     this.#context = opts.context;
     this.#keepAlive = opts.keepAlive;
     this.#hostId = opts.hostId;
+    this.#onMaterialized = opts.onMaterialized;
     this.#allLayers = opts.layers;
     this.#layers = opts.layers;
 
@@ -880,6 +906,7 @@ class Slice {
               this.#materializedLayers.push(layer);
             }
           }
+          this.#onMaterialized?.();
         }),
       ),
     );

@@ -33,10 +33,12 @@ const shortName = (key: string) => {
 
 export type ServiceCardProps = {
   service: ServiceRuntime.ServiceInfo;
+  /** Which side of the mesh the service runs on, as seen by the viewer's host; shown as a tag when given. */
+  location?: 'local' | 'remote';
 };
 
 /** One provider of a host: its contract's methods, and where each of its requirements is bound. */
-export const ServiceCard = ({ service }: ServiceCardProps) => {
+export const ServiceCard = ({ service, location }: ServiceCardProps) => {
   const name = shortName(service.key);
   return (
     <Card.Root grid data-testid='service-card' data-service={name} data-built={service.built}>
@@ -53,7 +55,16 @@ export const ServiceCard = ({ service }: ServiceCardProps) => {
           />
         </Layout.Block>
       </Card.Header>
-      <Card.Row icon='ph--identification-card--regular'>
+      <Card.Row
+        icon='ph--identification-card--regular'
+        trailing={
+          location ? (
+            <Tag.Tag hue={location === 'local' ? 'emerald' : 'sky'} data-testid='service-location'>
+              {location === 'local' ? 'local' : `remote · ${service.host}`}
+            </Tag.Tag>
+          ) : undefined
+        }
+      >
         <Card.Text variant='muted' classNames='font-mono truncate'>
           {service.id}
         </Card.Text>

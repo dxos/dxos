@@ -22,6 +22,7 @@ export const translations = [
         'open-devtools.label': 'Open DevTools',
         'devtools.label': 'DevTools',
         'devtools-overview.label': 'Stats',
+        'devtools-services.label': 'Services',
         'debug-app-graph.label': 'App Graph',
         'debug-tools-explorer.label': 'SDK Explorer',
         'cli.label': 'CLI',

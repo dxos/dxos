@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 
 import { type ServiceRuntime } from '@dxos/compute-runtime';
+import { ServiceCard } from '@dxos/react-ui-trace';
 import * as Button from '@dxos/react-ui/Button';
 import * as Input from '@dxos/react-ui/Input';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -13,7 +14,6 @@ import * as Select from '@dxos/react-ui/Select';
 import * as Tag from '@dxos/react-ui/Tag';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { ServiceCard } from '../components/index.ts';
 import { LANGUAGES, PREBAKED_PHRASES } from '../testing/index.ts';
 import { useServiceMesh } from './ServiceMeshContext.tsx';
 

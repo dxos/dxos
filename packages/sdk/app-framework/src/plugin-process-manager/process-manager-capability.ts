@@ -20,6 +20,7 @@ import {
   RemoteOperationInvoker,
   RemoteProcessManager,
   RemoteTraceMonitor,
+  ServiceRuntime,
   UnifiedProcessManager,
   Verifier,
 } from '@dxos/compute-runtime';
@@ -223,8 +224,15 @@ export default Capability.makeModule(
       ),
     );
 
+    // The host's catalog is itself a service, so a view of the stack reaches it through the resolver like any other.
+    const catalogProvider = Service.provide(ServiceRuntime.Catalog, {
+      id: 'system/catalog',
+      lifecycle: 'application',
+      make: () => Layer.effect(ServiceRuntime.Catalog, ServiceRuntime.stackCatalog(layerStack, { hostId: 'local' })),
+    });
+
     const layerStack = new LayerStack.LayerStack({
-      layers: [processManagerProvider, ProcessManagerSpec, ...providers],
+      layers: [processManagerProvider, catalogProvider, ProcessManagerSpec, ...providers],
       services: Context.merge(fallbacks, ambient),
     });
     const serviceResolver = layerStack.getServiceResolver();

@@ -340,46 +340,94 @@ export class ServiceRuntime {
     };
   }
 
-  #describe(provider: Service.AnyProvider, built: ReadonlySet<string>): ServiceInfo {
+  #publish(): void {
+    const services = describe({
+      hostId: this.#hostId,
+      providers: this.#providers,
+      built: this.#stack?.materialized() ?? [],
+      hostKeys: this.#featureKeys,
+      upstreamKeys: this.#upstreamKeys,
+      calls: this.#calls,
+    });
+    Effect.runSync(SubscriptionRef.set(this.#catalog, services));
+    this.#listeners.forEach((listener) => listener());
+  }
+}
+
+export type DescribeOptions = {
+  readonly hostId: string;
+  readonly providers: readonly Service.AnyProvider[];
+  /** The providers the host has built so far. */
+  readonly built: readonly Service.AnyProvider[];
+  /** Keys the host itself supplies, outside its providers. */
+  readonly hostKeys: ReadonlySet<string>;
+  /** Contract keys an upstream host serves. */
+  readonly upstreamKeys?: ReadonlySet<string>;
+  readonly calls?: ReadonlyMap<string, number>;
+};
+
+/**
+ * The catalog of a host's providers. Each requirement is bound in the order a stack binds it: a
+ * provider of the same host, then the host itself, then upstream.
+ */
+export const describe = ({
+  hostId,
+  providers,
+  built,
+  hostKeys,
+  upstreamKeys = new Set(),
+  calls = new Map(),
+}: DescribeOptions): ServiceInfo[] => {
+  const builtIds = new Set(built.map((provider) => provider.id));
+  const bindingOf = (key: string): Binding =>
+    providers.some((provider) => provider.tag.key === key)
+      ? 'local'
+      : hostKeys.has(key)
+        ? 'host'
+        : upstreamKeys.has(key)
+          ? 'remote'
+          : 'missing';
+  return providers.map((provider) => {
     const tag = provider.tag;
     const contract = Service.isContract(tag) ? tag : undefined;
     return {
       id: provider.id,
       key: tag.key,
-      host: this.#hostId,
+      host: hostId,
       lifecycle: provider.lifecycle,
       kind: contract ? 'contract' : 'tag',
       version: contract?.version,
       methods: contract ? Object.keys(contract.shape.methods) : [],
       properties: contract ? Object.keys(contract.shape.properties) : [],
       events: contract ? Object.keys(contract.shape.events) : [],
-      requires: provider.requires.map((required) => ({ key: required.key, binding: this.#bindingOf(required.key) })),
-      built: built.has(provider.id),
-      calls: this.#calls.get(provider.id) ?? 0,
+      requires: provider.requires.map((required) => ({ key: required.key, binding: bindingOf(required.key) })),
+      built: builtIds.has(provider.id),
+      calls: calls.get(provider.id) ?? 0,
     };
-  }
+  });
+};
 
-  /** Mirrors the order the stack binds in: its own providers, then the host, then upstream. */
-  #bindingOf(key: string): Binding {
-    if (this.#providers.some((provider) => provider.tag.key === key)) {
-      return 'local';
-    }
-    if (this.#featureKeys.has(key)) {
-      return 'host';
-    }
-    if (this.#upstreamKeys.has(key)) {
-      return 'remote';
-    }
-    return 'missing';
-  }
-
-  #publish(): void {
-    const built = new Set(this.#stack?.materialized().map((provider) => provider.id) ?? []);
-    const services = this.#providers.map((provider) => this.#describe(provider, built));
-    Effect.runSync(SubscriptionRef.set(this.#catalog, services));
-    this.#listeners.forEach((listener) => listener());
-  }
-}
+/**
+ * The {@link Catalog} of a bare {@link LayerStack}, for a host that runs one without a
+ * {@link ServiceRuntime}; it follows the stack as providers are added and built.
+ */
+export const stackCatalog = (
+  stack: LayerStack.LayerStack,
+  options: { readonly hostId: string },
+): Effect.Effect<CatalogClient, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const read = () =>
+      describe({
+        hostId: options.hostId,
+        providers: stack.providers(),
+        built: stack.materialized(),
+        hostKeys: stack.ambientKeys(),
+      });
+    const ref = yield* SubscriptionRef.make<readonly ServiceInfo[]>(read());
+    const unsubscribe = stack.subscribe(() => Effect.runSync(SubscriptionRef.set(ref, read())));
+    yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+    return { services: { get: SubscriptionRef.get(ref), changes: SubscriptionRef.changes(ref) } };
+  });
 
 /** A {@link ServiceRuntime} that is destroyed when the scope closes. */
 export const make = (options: ServiceRuntimeOptions): Effect.Effect<ServiceRuntime, never, Scope.Scope> =>

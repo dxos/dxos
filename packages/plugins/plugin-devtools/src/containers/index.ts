@@ -9,4 +9,5 @@ export const DebugGraph: ComponentType<any> = lazy(() => import('./DebugGraph/in
 export const DevtoolsOverviewContainer: ComponentType<any> = lazy(() => import('./DevtoolsOverviewContainer/index.ts'));
 export const GithubPanel: ComponentType<any> = lazy(() => import('./GithubPanel/index.ts'));
 export const RegistryArticle: ComponentType<any> = lazy(() => import('./RegistryArticle/index.ts'));
+export const ServicesPanel: ComponentType<any> = lazy(() => import('./ServicesPanel/index.ts'));
 export const ToolsExplorerContainer: ComponentType<any> = lazy(() => import('./ToolsExplorerContainer/index.ts'));
