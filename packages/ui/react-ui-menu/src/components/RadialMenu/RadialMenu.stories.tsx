@@ -120,17 +120,17 @@ export const Large: Story = {
   args: { items: ITEMS, submenuLayout: 'arc', size: 'lg' },
 };
 
-/** One slot per item plus one at the top for an optional lead (a canvas link end's Start/End), evenly spaced. */
+/** One slot per item plus one after the last for an optional lead (a canvas link end's Start/End), evenly spaced. */
 const FIXED_STEP = 360 / (ITEMS.length + 1);
 
-/** Commands at fixed angles clockwise from one step past the top, which the lead takes when it is there. */
-const FIXED_ITEMS: RadialMenu.ItemData[] = ITEMS.map((item, index) => ({ ...item, angle: FIXED_STEP * (index + 1) }));
+/** Commands at fixed angles clockwise from the top; the slot left of the top is the lead's when it is there. */
+const FIXED_ITEMS: RadialMenu.ItemData[] = ITEMS.map((item, index) => ({ ...item, angle: FIXED_STEP * index }));
 
 const LEAD_ITEM: RadialMenu.ItemData = {
   id: 'ends',
   label: 'Ends',
   icon: 'ph--arrow-right--regular',
-  angle: 0,
+  angle: FIXED_STEP * ITEMS.length,
   items: [
     { id: 'start', label: 'Start', icon: 'ph--arrow-left--regular' },
     { id: 'end', label: 'End', icon: 'ph--arrow-right--regular' },
@@ -142,7 +142,7 @@ const FixedAnglesStory = ({ submenuLayout, size, surface }: RadialMenu.RootProps
   const [selection, setSelection] = useState<string>();
   return (
     <RadialMenu.Root
-      items={lead ? [LEAD_ITEM, ...FIXED_ITEMS] : FIXED_ITEMS}
+      items={lead ? [...FIXED_ITEMS, LEAD_ITEM] : FIXED_ITEMS}
       submenuLayout={submenuLayout}
       size={size}
       surface={surface}
@@ -151,7 +151,7 @@ const FixedAnglesStory = ({ submenuLayout, size, surface }: RadialMenu.RootProps
       <RadialMenu.Trigger classNames='dx-cover grid place-items-center'>
         <div className='flex flex-col items-center gap-2 text-sm'>
           <p className='text-[var(--color-fg-muted)]'>
-            Every command has a fixed angle; toggling the lead adds an item at the top and nothing else moves.
+            Every command has a fixed angle; toggling the lead adds an item left of the top and nothing else moves.
           </p>
           <Button.Root data-testid='toggle-lead' onClick={() => setLead((value) => !value)}>
             {lead ? 'Remove lead' : 'Add lead'}
@@ -166,8 +166,8 @@ const FixedAnglesStory = ({ submenuLayout, size, surface }: RadialMenu.RootProps
 
 /**
  * Items name their own angles (`ItemData.angle`), so adding or removing one leaves the rest where they were.
- * 1. Without the lead the top is empty and Undo sits one step clockwise of it.
- * 2. With the lead, Ends takes the top and Undo has not moved.
+ * 1. Without the lead Undo is at the top and the slot left of it is empty.
+ * 2. With the lead, Ends takes that slot and nothing else has moved.
  */
 export const FixedAngles: Story = {
   args: { items: FIXED_ITEMS, submenuLayout: 'arc' },
@@ -197,17 +197,17 @@ export const FixedAngles: Story = {
 
     // 1. No lead.
     await open();
-    await expect(await angleOfItem('Undo')).toBe(Math.round(FIXED_STEP));
-    await expect(await angleOfItem('Group')).toBe(Math.round(FIXED_STEP * 6));
+    await expect(await angleOfItem('Undo')).toBe(0);
+    await expect(await angleOfItem('Group')).toBe(Math.round(FIXED_STEP * 5));
     await expect(body.queryByRole('menuitem', { name: 'Ends' })).toBeNull();
     await close();
 
     // 2. With the lead.
     await fireEvent.click(canvas.getByTestId('toggle-lead'));
     await open();
-    await expect(await angleOfItem('Ends')).toBe(0);
-    await expect(await angleOfItem('Undo')).toBe(Math.round(FIXED_STEP));
-    await expect(await angleOfItem('Group')).toBe(Math.round(FIXED_STEP * 6));
+    await expect(await angleOfItem('Ends')).toBe(Math.round(FIXED_STEP * 6));
+    await expect(await angleOfItem('Undo')).toBe(0);
+    await expect(await angleOfItem('Group')).toBe(Math.round(FIXED_STEP * 5));
     await close();
   },
 };

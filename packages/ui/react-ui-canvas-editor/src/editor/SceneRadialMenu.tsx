@@ -16,8 +16,9 @@ import { type MenuLeadSection } from './config.ts';
 type RadialEntry = SceneMenuCommand | { id: string; label: string; icon: string; items: readonly SceneMenuCommand[] };
 
 /**
- * The ring's layout, clockwise from 40°; the top is the lead's (a link end's Start/End). A marking menu is learnt by
- * direction, so each entry has a fixed angle (`LAYOUT_STEP` apart) and keeps it whether or not the lead is there.
+ * The ring's layout, clockwise from the top; the slot after the last entry is the lead's (a link end's Start/End). A
+ * marking menu is learnt by direction, so each entry has a fixed angle (`LAYOUT_STEP` apart) and keeps it whether or not
+ * the lead is there.
  */
 const RADIAL_LAYOUT: readonly RadialEntry[] = [
   'undo',
@@ -47,7 +48,7 @@ export const radialMenuItems = (table: CommandTable, offered: readonly SceneMenu
       : { id, label, icon: command?.icon, disabled: item?.disabled ?? true, testId: `radial-${id}` };
   };
   return RADIAL_LAYOUT.flatMap((entry, index) => {
-    const angle = LAYOUT_STEP * (index + 1);
+    const angle = LAYOUT_STEP * index;
     if (typeof entry === 'string') {
       const item = toItem(entry);
       return item ? [{ ...item, angle }] : [];
@@ -68,12 +69,12 @@ export const radialMenuItems = (table: CommandTable, offered: readonly SceneMenu
   });
 };
 
-/** The dimension's own section (a link end's markers) as one submenu, at the top of the ring. */
+/** The dimension's own section (a link end's markers) as one submenu, in the slot left of the top. */
 const leadItem = (lead: MenuLeadSection): RadialMenu.ItemData => ({
   id: 'lead',
   label: lead.label,
   icon: lead.icon,
-  angle: 0,
+  angle: LAYOUT_STEP * RADIAL_LAYOUT.length,
   items: lead.items.map(({ id, label, icon, checked, disabled }) => ({
     id,
     label,
@@ -97,7 +98,7 @@ export const SceneRadialMenu = ({ size }: Pick<RadialMenu.RootProps, 'size'>) =>
   const lead = useMemo(() => (menu ? menuLead?.(menu) : undefined), [menu, menuLead]);
   const items = useMemo(() => {
     const commandItems = menu ? radialMenuItems(table, table.menuItems(menu.kind)) : [];
-    return lead ? [leadItem(lead), ...commandItems] : commandItems;
+    return lead ? [...commandItems, leadItem(lead)] : commandItems;
   }, [menu, table, lead]);
 
   // The ring opens where the right-click was; the editor's anchor is view-relative, so it is only the fallback.

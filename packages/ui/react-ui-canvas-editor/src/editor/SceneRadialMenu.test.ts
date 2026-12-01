@@ -43,8 +43,8 @@ describe('radialMenuItems', () => {
     expect(empty.find((item) => item.id === 'arrange')?.disabled).toBe(true);
   });
 
-  test("every entry has a fixed angle clear of the top, which a link end's lead takes", ({ expect }) => {
+  test("every entry has a fixed angle from the top, leaving the last slot for a link end's lead", ({ expect }) => {
     const items = radialMenuItems(table, table.menuItems('element'));
-    expect(items.map((item) => item.angle)).toEqual([40, 80, 120, 160, 200, 240, 280, 320]);
+    expect(items.map((item) => item.angle)).toEqual([0, 40, 80, 120, 160, 200, 240, 280]);
   });
 });
