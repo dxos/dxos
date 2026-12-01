@@ -841,7 +841,7 @@ const RadialMenuWedges = ({
         : [];
     }),
   );
-  // An open arc is joined to its parent's port across the gap, meeting the arc's inner outline.
+  // An open arc is joined to its parent's port by a line across the gap that ends on the arc's inner outline.
   const links = rings.slice(1).flatMap((ring, index) => {
     const parent = rings[index];
     if (!parent || ring.angle === undefined) {
@@ -907,10 +907,16 @@ const RadialMenuWedges = ({
         />
       )}
       {links.map(({ key, from, to, stroke }) => (
-        <g key={key} style={{ fill: stroke, stroke }} data-part='link'>
-          <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} strokeWidth={OUTLINE} />
-          <circle cx={to.x} cy={to.y} r={PORT} stroke='none' />
-        </g>
+        <line
+          key={key}
+          x1={from.x}
+          y1={from.y}
+          x2={to.x}
+          y2={to.y}
+          strokeWidth={OUTLINE}
+          style={{ stroke }}
+          data-part='link'
+        />
       ))}
       {ports.map(({ key, x, y, fill }) => (
         <circle key={key} cx={x} cy={y} r={PORT} style={{ fill }} data-part='port' />

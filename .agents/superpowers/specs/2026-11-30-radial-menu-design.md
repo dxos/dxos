@@ -61,8 +61,8 @@ looking (a marking menu). First a general primitive; the canvas uses it as its r
   the focus orange for the inner ring and blue, teal, violet, amber (then round again; oklch 0.65 / 0.12) for the arcs,
   so nested arcs read apart. The pointed-at item and an open submenu's ring light in a deeper tone of the level's hue
   (`--color-focus` on the inner ring, oklch 0.55 / 0.16 beyond it); a submenu item's port sits on the middle of its ring's
-  outline in the colour of the ring it opens, and an open arc is joined to that port by a line across the gap to a
-  matching port on the arc's inner outline; the lit item drops the popup's grey ring; the inner ring does not fill the
+  outline in the colour of the ring it opens, and an open arc is joined to that port by a line across the gap that
+  ends on the arc's inner outline, with no port at that end; the lit item drops the popup's grey ring; the inner ring does not fill the
   pointed-at wedge.
   Tinting the backdrops instead, by a lightness step or a hue per level, was tried first.
 - **Cancel (user):** a click past the outermost band (`band`, 30 px beyond a ring's items) closes the menu without
