@@ -7,7 +7,7 @@ import { RegistryContext } from '@effect/atom-react/RegistryContext';
 import * as Atom from 'effect/reactivity/Atom';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-import { type ThemeMode, between, gridPitch, moveWrites } from '@dxos/react-ui-canvas';
+import { type ThemeMode, between, gridPitch, modelIntentOf, moveWrites } from '@dxos/react-ui-canvas';
 import { Form, type FormFieldMap } from '@dxos/react-ui-form';
 import {
   DEFAULT_GRID,
@@ -106,7 +106,7 @@ const useOpenLayout = (consumer: string): Scene.LayoutRecord | undefined => {
 };
 
 /**
- * Properties: the config's form over the one selected element, with the dimension's line above it (3D: the face). The
+ * Properties: the config's form over the one selected element, with the dimension's line above it (3D: the selected parts). The
  * form shows the element as drawn, its object's size, type and look applied, so a field it inherits is not blank.
  */
 export const PropertiesSection = () => {
@@ -117,7 +117,7 @@ export const PropertiesSection = () => {
   const docked = InspectorPanel.useDocked();
   const { atoms: selectionAtoms } = useSceneSelection('SceneEditor.Properties');
   const selection = useAtomValue(selectionAtoms.selection);
-  const face = useAtomValue(selectionAtoms.face);
+  const parts = useAtomValue(selectionAtoms.parts);
   const record = useOpenLayout('SceneEditor.Properties');
   // A form over a whole selection is given the first element; any other shows only for one.
   const id =
@@ -133,7 +133,7 @@ export const PropertiesSection = () => {
   }
   return (
     <InspectorSection section={PROPERTIES_INSPECTOR}>
-      {config.propertyInfo?.({ face })}
+      {config.propertyInfo?.({ parts })}
       <LayersContext.Provider value={layers}>
         <Form
           key={selected.element.id}
@@ -191,7 +191,7 @@ export const ViewsSection = () => {
                       if (write.kind === 'layout') {
                         commands.intent(write.layout, write.intent);
                       } else if (model !== undefined) {
-                        commands.modelIntent({ kind: 'define', model, object: write.object });
+                        commands.modelIntent(modelIntentOf(write, model));
                       }
                     }
                   });
@@ -376,21 +376,21 @@ export const StylesSection = ({ catalogs = [] }: { catalogs?: readonly EditorCat
   const selection = useAtomValue(useSceneSelection('SceneEditor.Styles').atoms.selection);
   const record = useOpenLayout('SceneEditor.Styles');
   const model = document.models[0];
-  const modelStyles: Readonly<Record<string, NamedStyle<{ hue?: string }>>> = model?.styles ?? {};
+  const modelStyles: Readonly<Record<string, NamedStyle<{ color?: string }>>> = model?.styles ?? {};
   const entries = useMemo<StyleEntry[]>(
     () => [
       ...Object.entries(modelStyles).map(([id, style]) => ({
         id,
         name: style.name ?? id,
         source: 'model',
-        hue: style.hue,
+        color: style.color,
       })),
       ...catalogs.flatMap((catalog) =>
         Object.entries(catalog.styles).map(([key, style]) => ({
           id: `${catalog.id}:${key}`,
           name: style.name ?? key,
           source: catalog.name,
-          hue: style.hue,
+          color: style.color,
         })),
       ),
     ],

@@ -49,7 +49,12 @@ const minorLevel = (grid: number, zoom: number): number => {
   return levels.find((size) => size * zoom >= GRID_RANGE[0]) ?? levels[levels.length - 1];
 };
 
-const snapOn = (minor: number, enabled: boolean, detent: number): SceneSnap => {
+export type SceneSnapOptions = {
+  /** A move follows the pointer, held to nothing on the grid: something else places it (a lattice cell). */
+  freeMove?: boolean;
+};
+
+const snapOn = (minor: number, enabled: boolean, detent: number, { freeMove }: SceneSnapOptions = {}): SceneSnap => {
   const major = minor * MAJOR_GRID_RATIO;
   // The finest level drawn, not the major one: a gesture lands on the smallest cell the user can see, so a shape can
   // be put beside another a cell away rather than four.
@@ -61,16 +66,19 @@ const snapOn = (minor: number, enabled: boolean, detent: number): SceneSnap => {
   const moveDelta = (anchor: Point, offset: Point): Point =>
     isClick(offset)
       ? { x: 0, y: 0 }
-      : { x: hold(anchor.x + offset.x) - anchor.x, y: hold(anchor.y + offset.y) - anchor.y };
+      : freeMove
+        ? offset
+        : { x: hold(anchor.x + offset.x) - anchor.x, y: hold(anchor.y + offset.y) - anchor.y };
   return { minor, major, detent, snap, isClick, moveDelta };
 };
 
 /** The snap for a view's grid, zoom and snap toggle. */
-export const sceneSnap = (grid: number, zoom: number, enabled: boolean): SceneSnap =>
-  snapOn(minorLevel(grid, zoom), enabled, DETENT_PX / zoom);
+export const sceneSnap = (grid: number, zoom: number, enabled: boolean, options?: SceneSnapOptions): SceneSnap =>
+  snapOn(minorLevel(grid, zoom), enabled, DETENT_PX / zoom, options);
 
-/** `sceneSnap`, stable while the zoom, the drawn level and the toggle hold. */
-export const useSceneSnap = (grid: number, zoom: number, enabled: boolean): SceneSnap => {
+/** `sceneSnap`, stable while the zoom, the drawn level, the toggle and the options hold. */
+export const useSceneSnap = (grid: number, zoom: number, enabled: boolean, options?: SceneSnapOptions): SceneSnap => {
   const minor = minorLevel(grid, zoom);
-  return useMemo(() => snapOn(minor, enabled, DETENT_PX / zoom), [minor, enabled, zoom]);
+  const freeMove = options?.freeMove;
+  return useMemo(() => snapOn(minor, enabled, DETENT_PX / zoom, { freeMove }), [minor, enabled, zoom, freeMove]);
 };

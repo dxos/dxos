@@ -1,6 +1,6 @@
 {
   "name": "@dxos/compute-runtime",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Compute runtime: process manager, layer stack and runtime-level service resolution.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -72,6 +72,7 @@
     "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/operation": "workspace:*",
+    "@dxos/permission": "workspace:*",
     "@dxos/protocols": "workspace:*",
     "@dxos/util": "workspace:*",
     "@effect/ai-anthropic": "catalog:",
@@ -79,7 +80,6 @@
     "jsonata": "catalog:"
   },
   "devDependencies": {
-    "@dxos/permission": "workspace:*",
     "@dxos/types": "workspace:*",
     "@effect/vitest": "catalog:",
     "vitest": "catalog:"

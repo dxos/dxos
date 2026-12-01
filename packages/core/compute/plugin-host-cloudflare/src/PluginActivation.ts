@@ -16,14 +16,18 @@ import type * as Plugin from '@dxos/app-framework/Plugin';
 import * as PluginManager from '@dxos/app-framework/PluginManager';
 import * as AppActivationEvents from '@dxos/app-toolkit/AppActivationEvents';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import type * as Hook from '@dxos/compute/Hook';
 import type * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Service from '@dxos/compute/Service';
 import type * as Skill from '@dxos/compute/Skill';
 import { Type } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
+import { log } from '@dxos/log';
 
 import * as FileStorage from './FileStorage.ts';
+import * as PluginService from './PluginService.ts';
 
 /** The plugin a bundle publishes. It runs alone on EDGE: plugins share types and definitions, never capabilities. */
 export type Plugins = {
@@ -44,9 +48,15 @@ export type Activation = {
   readonly registeredTypes: readonly Type.AnyEntity[];
   /** Instantiate per invocation: `make()` mints ids with `crypto.getRandomValues()`, allowed only inside a request. */
   readonly skills: readonly Skill.Definition[];
+  /** The primary's lifecycle hooks. */
+  readonly hooks: readonly Hook.Definition[];
   readonly toolkits: readonly OpaqueToolkit.OpaqueToolkit[];
-  /** The primary's operations: the only ones the release serves. */
+  /** The primary's operations, the only ones the release serves. */
   readonly operationHandlers: readonly Operation.WithHandler<Operation.Definition.Any>[];
+  /** The providers of the contracts the primary serves to other plugins. */
+  readonly services: readonly Service.AnyProvider[];
+  /** What runs a call of each of those contracts, by contract key. */
+  readonly serviceHandlers: ReadonlyMap<string, Operation.WithHandler<Operation.Definition.Any>>;
   readonly failures: readonly PluginManager.PluginFailure[];
 };
 
@@ -91,7 +101,24 @@ export const activate = async (release: Plugins): Promise<Activation> => {
       primaryModules.has(moduleId) ? values : [],
     );
 
+  const services = ofPrimary(Capabilities.ServiceProvider).filter((provider) => {
+    const reason = PluginService.unserved(provider);
+    if (reason !== undefined) {
+      log.warn('service provider is not served on EDGE', { provider: provider.id, reason });
+    }
+    return reason === undefined;
+  });
   const operationHandlers = await OperationHandlerSet.merge(...ofPrimary(Capabilities.OperationHandler)).getHandlers();
+  // The first provider of a contract serves it, as the first plugin to publish a contract owns it on EDGE.
+  const serviceHandlers = new Map(
+    services
+      .flatMap((provider) =>
+        Service.isContract(provider.tag)
+          ? [[provider.tag.key, PluginService.handler(provider, provider.tag)] as const]
+          : [],
+      )
+      .reverse(),
+  );
 
   return {
     primary: release.primary,
@@ -102,8 +129,11 @@ export const activate = async (release: Plugins): Promise<Activation> => {
     ),
     // A plugin may contribute one skill twice; the MCP projection rejects a repeated prompt name.
     skills: dedupeBy(ofPrimary(AppCapabilities.SkillDefinition), ({ key }) => String(key)),
+    hooks: dedupeBy(ofPrimary(AppCapabilities.HookDefinition), ({ key }) => key),
     toolkits: manager.capabilities.getAll(AppCapabilities.Toolkit),
     operationHandlers,
+    services,
+    serviceHandlers,
     failures: manager.getFailed(),
   };
 };

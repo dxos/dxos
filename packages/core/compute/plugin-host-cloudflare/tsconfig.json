@@ -33,6 +33,9 @@
       "path": "../../../sdk/app-toolkit"
     },
     {
+      "path": "../../../sdk/types"
+    },
+    {
       "path": "../../echo/blob"
     },
     {
@@ -52,6 +55,9 @@
     },
     {
       "path": "../compute-runtime"
+    },
+    {
+      "path": "../edge-compute"
     },
     {
       "path": "../functions-runtime-cloudflare"

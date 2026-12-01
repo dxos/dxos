@@ -1,6 +1,6 @@
 {
   "name": "@dxos/edge-compute",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "EDGE compute: function deploy, scripts, and Edge implementations of Remote* runtime interfaces.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -22,6 +22,11 @@
       "source": "./src/EdgeProcessControl.ts",
       "types": "./dist/types/src/EdgeProcessControl.d.ts",
       "import": "./dist/lib/process-control.mjs"
+    },
+    "./host-process-manager": {
+      "source": "./src/HostProcessManager.ts",
+      "types": "./dist/types/src/HostProcessManager.d.ts",
+      "import": "./dist/lib/host-process-manager.mjs"
     },
     "./testing": {
       "source": "./src/testing/index.ts",

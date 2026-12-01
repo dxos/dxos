@@ -2,8 +2,10 @@
 // Copyright 2023 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { useMemo } from 'react';
 
+import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import type * as Script from '@dxos/compute/Script';
 import { Obj } from '@dxos/echo';
@@ -14,7 +16,7 @@ import { getSpace } from '@dxos/react-client/echo';
 import * as Panel from '@dxos/react-ui/Panel';
 import { createDataExtensions, editorClassNames, listener } from '@dxos/ui-editor';
 
-import { ScriptToolbar, TypescriptEditor, type TypescriptEditorProps } from '#components';
+import { RunOutput, ScriptToolbar, TypescriptEditor, type TypescriptEditorProps } from '#components';
 import { useDeployState, useToolbarState } from '#hooks';
 import { Settings } from '#types';
 
@@ -37,6 +39,8 @@ export const ScriptArticle = ({
   const state = useToolbarState();
   useDeployState({ script, state });
   const source = useResolveRef(script.source);
+  const { result } = useAtomValue(state.atom);
+  const { invokePromise } = Hooks.useOperationInvoker();
 
   const extensions = useMemo(() => {
     if (!source) {
@@ -69,7 +73,7 @@ export const ScriptArticle = ({
   return (
     <Panel.Root role={role}>
       <Panel.Header>
-        <ScriptToolbar script={script} attendableId={attendableId} state={state} role={role} />
+        <ScriptToolbar script={script} attendableId={attendableId} state={state} role={role} invoke={invokePromise} />
       </Panel.Header>
       <Panel.Body asChild>
         <TypescriptEditor
@@ -82,6 +86,15 @@ export const ScriptArticle = ({
           toolbar
         />
       </Panel.Body>
+      {result && (
+        <Panel.Footer>
+          <RunOutput
+            output={result.output}
+            failed={result.failed}
+            onClear={() => state.update(({ result: _, ...current }) => current)}
+          />
+        </Panel.Footer>
+      )}
     </Panel.Root>
   );
 };

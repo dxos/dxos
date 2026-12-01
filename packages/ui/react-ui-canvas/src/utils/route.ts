@@ -3,7 +3,7 @@
 //
 
 //
-// Link routes as SVG path data in scene coordinates, one per link type: `line` is straight, `curve`
+// Link routes as SVG path data in scene coordinates, one per link path: `line` is straight, `curve`
 // leaves each port along its side's normal and bends toward the other end, `spline` is the polyline
 // through the link's control points with its corners rounded, and `ortho` leaves each port along its side's normal
 // and turns at right angles, as seldom as it can (`orthoRoute`).
@@ -15,6 +15,7 @@ import {
   DEFAULT_GRID,
   type Endpoint,
   type Link,
+  type LinkPath,
   MAJOR_GRID_RATIO,
   type Node,
   type Point,
@@ -25,6 +26,9 @@ import {
   isEllipseNode,
   isHullNode,
   isPointEndpoint,
+  linkPath,
+  portOffset,
+  portSide,
 } from '@dxos/scene';
 
 import { type NodeRegistry, type RenderList2D } from '../model/index.ts';
@@ -35,6 +39,7 @@ import { type LatticeSpec, onLattice, quantize } from './lattice.ts';
 import { orthoRoute } from './ortho-route.ts';
 import {
   type PortTerminal,
+  frameExit,
   nearestPort,
   nodePorts,
   pairPorts,
@@ -137,15 +142,15 @@ export const splinePath = (points: readonly Point[], grid = DEFAULT_GRID): strin
   return segments.join(' ');
 };
 
-/** The path of a link between two resolved ends, by its type; on a lattice a smart link takes the gutters. */
-export const linkPath = (
+/** The route of a link between two resolved ends, by its path; on a lattice a smart link takes the gutters. */
+export const linkRoutePath = (
   link: Link,
   from: RouteEnd,
   to: RouteEnd,
   lattice?: LatticeRoute,
   grid = DEFAULT_GRID,
 ): string => {
-  switch (link.type) {
+  switch (linkPath(link)) {
     case 'line':
       return linePath(from.point, to.point);
     case 'curve':
@@ -153,7 +158,7 @@ export const linkPath = (
     case 'ortho':
       return splinePath(orthoPoints(from, to, grid), grid);
     case 'spline':
-      return splinePath([from.point, ...link.points, to.point], grid);
+      return splinePath([from.point, ...(link.points ?? []), to.point], grid);
     case 'smart':
       // A free end (one being dragged) takes no gutter: the route runs straight to it.
       return splinePath(
@@ -165,7 +170,7 @@ export const linkPath = (
         grid,
       );
     default:
-      // A link type this engine does not know (saved by a newer one) draws as the core base: a straight line.
+      // A path this engine does not know (saved by a newer one) draws as the core base: a straight line.
       return linePath(from.point, to.point);
   }
 };
@@ -215,7 +220,7 @@ const onCells = (scene: RenderList2D, link: Link, spec: LatticeSpec): boolean =>
 /** Two coordinates count as lined up within this, in scene px: a sub-pixel offset is not a bend worth drawing. */
 const ORTHO_EPSILON = 0.5;
 
-const isSideways = (side: Side): boolean => side === 'e' || side === 'w';
+const isSideways = (side: Side): boolean => side === 'right' || side === 'left';
 
 /**
  * The elbow a smart link draws to an end on no port: two turns, halfway between its ends, so the line splits evenly
@@ -245,7 +250,9 @@ export const smartPoints = (from: RouteEnd, to: RouteEnd, grid = DEFAULT_GRID): 
   const length = portStub(grid);
   const stub = (end: RouteEnd): Point => {
     const normal = sideNormal(end.side);
-    return { x: end.point.x + normal.x * length, y: end.point.y + normal.y * length };
+    // A port inside its frame leaves it before its stub starts, so the joining segment stays clear of the shape.
+    const exit = frameExit(end.point, end.side, end.bounds);
+    return { x: exit.x + normal.x * length, y: exit.y + normal.y * length };
   };
   return [from.point, stub(from), stub(to), to.point];
 };
@@ -331,18 +338,23 @@ const diagramGeometry = (scene: RenderList2D, link: Link): LinkGeometry | undefi
 export const sideToward = (from: Point, to: Point): Side => {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
-  return Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'e' : 'w') : dy >= 0 ? 's' : 'n';
+  return Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : dy >= 0 ? 'bottom' : 'top';
 };
 
 /** A node end as the port picker sees it, or nothing when the node is gone. */
-const terminalOf = (scene: RenderList2D, registry: NodeRegistry, end: PortEndpoint): PortTerminal | undefined => {
+const terminalOf = (
+  scene: RenderList2D,
+  registry: NodeRegistry,
+  end: PortEndpoint,
+  grid: number,
+): PortTerminal | undefined => {
   const node = scene.nodes[end.node];
-  return node ? { bounds: nodeBounds(node), ports: nodePorts(registry, node), port: end.port } : undefined;
+  return node ? { bounds: nodeBounds(node), ports: nodePorts(registry, node, grid), port: end.port } : undefined;
 };
 
 const routeEnd = (terminal: PortTerminal, port: Port): RouteEnd => ({
   point: portPoint(terminal.bounds, port),
-  side: port.side,
+  side: portSide(port),
   bounds: terminal.bounds,
 });
 
@@ -383,18 +395,19 @@ export const latticeEnds = (
   registry: NodeRegistry,
   link: Link,
   route: LatticeRoute,
+  grid = DEFAULT_GRID,
 ): { from: RouteEnd; to: RouteEnd; points: Point[] } | undefined => {
-  if (link.type !== 'smart' || isPointEndpoint(link.source) || isPointEndpoint(link.target)) {
+  if (linkPath(link) !== 'smart' || isPointEndpoint(link.source) || isPointEndpoint(link.target)) {
     return undefined;
   }
-  const source = terminalOf(scene, registry, link.source);
-  const target = terminalOf(scene, registry, link.target);
+  const source = terminalOf(scene, registry, link.source, grid);
+  const target = terminalOf(scene, registry, link.target, grid);
   if (!source || !target) {
     return undefined;
   }
   // A side's centre, where a side has one; a pinned port or a custom layout keeps what it offers.
   const centres = (ports: readonly Port[]) => {
-    const middle = ports.filter((port) => port.offset === 0.5);
+    const middle = ports.filter((port) => portOffset(port) === 0.5);
     return middle.length > 0 ? middle : ports;
   };
   const sources = centres(portCandidates(source, 'out'));
@@ -437,7 +450,7 @@ export const latticeEnds = (
 };
 
 /**
- * Resolve a link's ends and route it by its type: two node ends take the automatic (or pinned) port pair,
+ * Resolve a link's ends and route it by its path: two node ends take the automatic (or pinned) port pair,
  * a node end facing a free point takes the port nearest that point, and two free points face each other.
  */
 export const linkGeometry = (
@@ -452,16 +465,16 @@ export const linkGeometry = (
     return diagram;
   }
   const route = lattice && onCells(scene, link, lattice) ? latticeRoute(scene, lattice) : undefined;
-  const routed = route && latticeEnds(scene, registry, link, route);
+  const routed = route && latticeEnds(scene, registry, link, route, grid);
   if (routed) {
     return { link, path: splinePath(routed.points, grid), source: routed.from, target: routed.to };
   }
-  const ends = resolveEnds(scene, registry, link.source, link.target, link.type);
+  const ends = resolveEnds(scene, registry, link.source, link.target, grid, linkPath(link));
   if (!ends) {
     return undefined;
   }
   const [from, to] = ends;
-  return { link, path: linkPath(link, from, to, route, grid), source: from, target: to };
+  return { link, path: linkRoutePath(link, from, to, route, grid), source: from, target: to };
 };
 
 /**
@@ -473,7 +486,7 @@ const centredEnd = (node: Node, toward: Point): RouteEnd => {
   const [halfWidth, halfHeight] = [node.size.width / 2, node.size.height / 2];
   const [dx, dy] = [toward.x - center.x, toward.y - center.y];
   if ((dx === 0 && dy === 0) || halfWidth === 0 || halfHeight === 0) {
-    return { point: center, side: 'e' };
+    return { point: center, side: 'right' };
   }
   const round = isEllipseNode(node) || isCloudNode(node);
   const scale = round
@@ -489,12 +502,12 @@ const centredEnd = (node: Node, toward: Point): RouteEnd => {
  * A plain (non-smart) link's ends: a free point stays where it is, a named port is used as given, and a node end with
  * no port points at the node's centre, from the other end's centre (or port, or point), stopping at its outline.
  */
-const centredEnds = (scene: RenderList2D, registry: NodeRegistry, source: Endpoint, target: Endpoint) => {
+const centredEnds = (scene: RenderList2D, registry: NodeRegistry, source: Endpoint, target: Endpoint, grid: number) => {
   const anchor = (end: Endpoint): Point | undefined => {
     if (isPointEndpoint(end)) {
       return end.point;
     }
-    const terminal = terminalOf(scene, registry, end);
+    const terminal = terminalOf(scene, registry, end, grid);
     const port = end.port === undefined ? undefined : terminal?.ports.find((candidate) => candidate.id === end.port);
     return terminal && port ? portPoint(terminal.bounds, port) : scene.nodes[end.node]?.center;
   };
@@ -510,7 +523,7 @@ const centredEnds = (scene: RenderList2D, registry: NodeRegistry, source: Endpoi
     if (!node) {
       return undefined;
     }
-    const terminal = terminalOf(scene, registry, end);
+    const terminal = terminalOf(scene, registry, end, grid);
     const port = end.port === undefined ? undefined : terminal?.ports.find((candidate) => candidate.id === end.port);
     return terminal && port ? routeEnd(terminal, port) : centredEnd(node, other);
   };
@@ -524,10 +537,11 @@ const resolveEnds = (
   registry: NodeRegistry,
   source: Endpoint,
   target: Endpoint,
-  type?: Link['type'],
+  grid: number,
+  path?: LinkPath,
 ): [RouteEnd, RouteEnd] | undefined => {
-  if (type !== undefined && type !== 'smart' && type !== 'ortho') {
-    return centredEnds(scene, registry, source, target);
+  if (path !== undefined && path !== 'smart' && path !== 'ortho') {
+    return centredEnds(scene, registry, source, target, grid);
   }
   if (isPointEndpoint(source)) {
     if (isPointEndpoint(target)) {
@@ -536,7 +550,7 @@ const resolveEnds = (
         { point: target.point, side: sideToward(target.point, source.point), free: true },
       ];
     }
-    const terminal = terminalOf(scene, registry, target);
+    const terminal = terminalOf(scene, registry, target, grid);
     const port = terminal && nearestPort(terminal, source.point, 'in');
     if (!terminal || !port) {
       return undefined;
@@ -545,7 +559,7 @@ const resolveEnds = (
     return [{ point: source.point, side: sideToward(source.point, to.point), free: true }, to];
   }
   if (isPointEndpoint(target)) {
-    const terminal = terminalOf(scene, registry, source);
+    const terminal = terminalOf(scene, registry, source, grid);
     const port = terminal && nearestPort(terminal, target.point, 'out');
     if (!terminal || !port) {
       return undefined;
@@ -553,8 +567,8 @@ const resolveEnds = (
     const from = routeEnd(terminal, port);
     return [from, { point: target.point, side: sideToward(target.point, from.point), free: true }];
   }
-  const sourceTerminal = terminalOf(scene, registry, source);
-  const targetTerminal = terminalOf(scene, registry, target);
+  const sourceTerminal = terminalOf(scene, registry, source, grid);
+  const targetTerminal = terminalOf(scene, registry, target, grid);
   const pair = sourceTerminal && targetTerminal && pairPorts(sourceTerminal, targetTerminal);
   if (!sourceTerminal || !targetTerminal || !pair) {
     return undefined;
@@ -605,21 +619,21 @@ export const viewLinkGeometry = (
         const geometry = linkGeometry(scene, registry, link, undefined, grid);
         return geometry ? [{ link, from: geometry.source, to: geometry.target, points: undefined }] : [];
       }
-      const chosen = latticeEnds(scene, registry, link, route);
+      const chosen = latticeEnds(scene, registry, link, route, grid);
       if (chosen) {
         return [{ link, from: chosen.from, to: chosen.to, points: chosen.points }];
       }
-      const ends = resolveEnds(scene, registry, link.source, link.target, link.type);
+      const ends = resolveEnds(scene, registry, link.source, link.target, grid, linkPath(link));
       if (!ends) {
         return [];
       }
       const [from, to] = ends;
       // An end on no port stands off the lattice's cells, so its link takes no gutter: it is drawn as it is anywhere.
-      const gutters = link.type === 'smart' && !from.free && !to.free;
-      const points =
-        link.type === 'smart'
-          ? (gutters && gutterRoute(nodes, lattice, from, to, route.walls?.(link))) || smartPoints(from, to, grid)
-          : undefined;
+      const isSmart = linkPath(link) === 'smart';
+      const gutters = isSmart && !from.free && !to.free;
+      const points = isSmart
+        ? (gutters && gutterRoute(nodes, lattice, from, to, route.walls?.(link))) || smartPoints(from, to, grid)
+        : undefined;
       return [{ link, from, to, points }];
     });
   const smart = routed.filter((entry) => entry.points !== undefined);
@@ -640,7 +654,10 @@ export const viewLinkGeometry = (
     routed.map(({ link, from, to }) => {
       const points = lanes.get(link.id);
       if (!points || points.length < 2) {
-        return [link.id, { link, path: linkPath(link, from, to, undefined, grid), source: from, target: to }] as const;
+        return [
+          link.id,
+          { link, path: linkRoutePath(link, from, to, undefined, grid), source: from, target: to },
+        ] as const;
       }
       // A nudged port may slide along its side, so the ends are read back from the lane.
       const source = { point: points[0], side: from.side };

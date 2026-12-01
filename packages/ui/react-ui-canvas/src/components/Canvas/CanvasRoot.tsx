@@ -267,7 +267,12 @@ const CanvasEngine = ({
 
   // Set once the user takes the camera over; a restored camera counts as taken over, so the fit leaves it where it was.
   const interactedRef = useRef(initialCamera !== undefined);
-  const { minor, major, detent, snap, isClick, moveDelta } = useSceneSnap(grid, camera.zoom, snapEnabled);
+  // On the lattice a move lands on a cell, which the preview holds it to, so it follows the pointer rather than the grid;
+  // with no mode to place it, it keeps to the grid.
+  const latticeSnap = useAtomValue(atoms.guides) && draw.lattice !== undefined && preview !== undefined;
+  const { minor, major, detent, snap, isClick, moveDelta } = useSceneSnap(grid, camera.zoom, snapEnabled, {
+    freeMove: latticeSnap,
+  });
   const fitTarget = useMemo(() => frame ?? fitFrame(scene), [frame, scene]);
   const { fitting, enterFit, exitFit } = useSceneView({
     registry,
@@ -420,6 +425,7 @@ const CanvasEngine = ({
     cancelAnimation,
     isNavigating,
     cell,
+    grid,
     minor,
     major,
     snap,

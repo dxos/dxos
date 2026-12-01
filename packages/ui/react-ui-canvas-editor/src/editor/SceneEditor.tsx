@@ -23,6 +23,7 @@ import {
   type ActiveTool,
   CREATE_GROUP,
   FLOATING_BAR,
+  GROUP_LAYOUTS,
   SceneContextMenu,
   type ToolGroup,
   TOOLS_GROUP,
@@ -409,6 +410,7 @@ const SceneEditorTools = ({ classNames = 'top-14 bottom-14 left-2' }: { classNam
     return [...byGroup.entries()].map(([name, { category, defs }]) => ({
       name,
       collapsible: category === 'create',
+      ...(GROUP_LAYOUTS[name] ? { layout: GROUP_LAYOUTS[name] } : {}),
       entries: defs.map((def) => ({
         tool: { id: def.id },
         icon: def.icon,
@@ -709,6 +711,12 @@ const SceneEditorDisplay = ({ classNames = 'bottom-2 right-2' }: { classNames?: 
       dim: config.dim,
       axes,
       onAxesToggle: setDisplay && toggle('axes', axes),
+      debug: display.debug,
+      // 2D's engine offers its own debug overlay as a command; 3D's hidden geometry is the display's.
+      onDebugToggle: setDisplay && config.dim === '3d' ? () => setDisplay({ debug: !display.debug }) : undefined,
+      cursors: display.cursors,
+      onCursorsToggle:
+        setDisplay && display.cursors !== undefined ? () => setDisplay({ cursors: !display.cursors }) : undefined,
       // A lattice's cells are its guides, so only a lattice has any to show.
       guides: options.guides ? guides : undefined,
       onGuidesToggle: options.guides && setDisplay && (!aids || lattice) ? toggle('guides', guides) : undefined,

@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-assistant",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Assistant plugin",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -92,6 +92,11 @@
       "source": "./src/types/AssistantOptions.ts",
       "types": "./dist/types/src/types/AssistantOptions.d.ts",
       "import": "./dist/lib/AssistantOptions.mjs"
+    },
+    "./ChatRequest": {
+      "source": "./src/ChatRequest.ts",
+      "types": "./dist/types/src/ChatRequest.d.ts",
+      "import": "./dist/lib/ns/ChatRequest.mjs"
     },
     "./AssistantPlugin": {
       "source": "./dx.config.ts",
@@ -195,6 +200,9 @@
       "AssistantOptions": [
         "dist/types/src/types/AssistantOptions.d.ts"
       ],
+      "ChatRequest": [
+        "dist/types/src/ChatRequest.d.ts"
+      ],
       "AssistantPreset": [
         "dist/types/src/types/AssistantPreset.d.ts"
       ],
@@ -252,6 +260,7 @@
     "@dxos/log": "workspace:*",
     "@dxos/mcp-client": "workspace:*",
     "@dxos/observability": "workspace:*",
+    "@dxos/permission": "workspace:*",
     "@dxos/plugin-attention": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
     "@dxos/plugin-connector": "workspace:*",

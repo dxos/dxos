@@ -5,8 +5,9 @@
 import type * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
 
+import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import { ABRIDGED_UNION, type FieldDescription, type TypeDescription, renderFields } from '@dxos/assistant/Describe';
-import type * as Operation from '@dxos/compute/Operation';
+import * as Operation from '@dxos/compute/Operation';
 import type { Database } from '@dxos/echo';
 import { trim } from '@dxos/util';
 
@@ -35,6 +36,12 @@ export type SandboxField = FieldDescription;
 /** A type the workspace has registered, as the model is told about it. */
 export type SandboxType = TypeDescription;
 
+/**
+ * Finds an operation the conversation can call now but that was not bound when the evaluation began — one whose skill
+ * the code itself just enabled. Its key is taken with or without `dxn:`; `undefined` when no bound skill provides it.
+ */
+export type LookupOperation = (key: string) => Effect.Effect<Operation.Definition.Any | undefined>;
+
 /** What a dialect is handed to build its bindings: the ECHO runtime, the skills' operations, and the turn's printer. */
 export type BindingsContext = {
   /**
@@ -44,10 +51,20 @@ export type BindingsContext = {
   readonly runtime: Context.Context<Database.Service | Operation.Service>;
   readonly operations: readonly SandboxOperation[];
   /**
+   * Consulted for an operation `operations` does not hold, so code can call one from a skill it enabled earlier in the
+   * same program. Absent where the host cannot re-read the conversation's skills mid-evaluation.
+   */
+  readonly lookupOperation?: LookupOperation;
+  /**
    * Keys of the skills the conversation has bound, so a printed object can say which of the skills its
    * type declares are missing. Absent where the host did not say, in which case none is called missing.
    */
   readonly skills?: readonly string[];
+  /**
+   * Each enabled skill's instructions by skill key, for a dialect that serves them on demand (see
+   * `Dialect.skillInstructions`) rather than in the system prompt.
+   */
+  readonly skillDocs?: Readonly<Record<string, string>>;
   /** Appends a line to this call's output — the only channel back to the model. */
   readonly print: (...values: unknown[]) => void;
 };
@@ -66,14 +83,33 @@ export interface Dialect {
   /** The API reference rendered into the system prompt, ahead of the skills' own instructions. */
   readonly instructions: (context: InstructionsContext) => string;
 
-  /** The entries `instructions` lists for these operations, to announce ones bound after the system prompt was written. */
+  /** Announces operations bound after the system prompt was written. */
   readonly operations: (operations: readonly SandboxOperation[]) => string;
+
+  /**
+   * Where the model's code finds one skill's instructions (an expression, for a skill key). Given, the producer
+   * states each enabled skill by name and description and serves its instructions in `skillDocs`,
+   * keeping long skills out of the system prompt.
+   */
+  readonly skillInstructions?: (key: string) => string;
 
   /** Wraps the model's code into the body the sandbox evaluates. */
   readonly wrap: (code: string) => string;
 
   /** Names bound in the code's scope, built per evaluation. */
   readonly bindings: (context: BindingsContext) => Record<string, unknown>;
+
+  /**
+   * Whether the code reads and changes objects itself, so the operations marked `Operation.hiddenInCodeMode` are left
+   * out of its operations.
+   */
+  readonly database?: boolean;
+
+  /**
+   * Whether its bindings reach an operation through `BindingsContext.lookupOperation`, so the model can be told that a
+   * skill it enables is callable in the same program.
+   */
+  readonly lookupOperations?: boolean;
 }
 
 /** What a dialect is handed to write its instructions: the operations and the types the model may name. */
@@ -88,14 +124,16 @@ export type InstructionsContext = {
 
 /**
  * The types section of the API reference, shared by the dialects. `name` renders the identifier a
- * dialect's code names a type by — its typename, or the DXN it resolves.
+ * dialect's code names a type by — its typename, or the DXN it resolves — and `lookup` how its code
+ * reaches the Skill Manager's type search.
  */
 export const renderTypes = (
   types: readonly SandboxType[] | undefined,
   name: (type: SandboxType) => string = ({ typename }) => typename,
+  lookup: string = `\`${Operation.toolName(SkillManagerSkill.Operations.QueryTypes)}\``,
 ): string =>
   types === undefined
-    ? "### Types\n\nTypes are not listed here: find them, and their fields, with the Skill Manager's `queryTypes`."
+    ? `### Types\n\nTypes are not listed here: find them, and their fields, with the Skill Manager's ${lookup}, which searches every registered type.`
     : types.length === 0
       ? '### Types\n\nNo types are registered.'
       : trim`
@@ -120,16 +158,37 @@ const hasAbridgedUnion = ({ fields }: SandboxType): boolean => fields.some(({ ty
 
 /**
  * One operation's line in the API reference, `call` rendering the dialect's own call syntax.
- * `input` overrides the tool's JSON schema for a dialect whose call does not go through the tool path.
+ * `input` overrides the tool's JSON schema for a dialect whose call does not go through the tool path, `output`,
+ * given, is what the call returns, and `tool`, given, is the tool name the skills' instructions use for it.
  */
 export const renderOperation = (
   operation: SandboxOperation,
   call: (name: string) => string,
   input: string = JSON.stringify(operation.parameters),
-): string => trim`
-  - \`${call(operation.name)}\` — ${operation.description ?? 'No description.'}
-    input: ${input}
-`;
+  output?: string,
+  tool?: string,
+): string =>
+  trim`
+    - \`${call(operation.name)}\`${tool === undefined ? '' : ` (\`${tool}\`)`} — ${operation.description ?? 'No description.'}
+      input: ${input}
+  ` + (output === undefined ? '' : `\n  output: ${output}`);
+
+/**
+ * The `console` bound in the code's scope: its output methods print into the call's output, since the model writes
+ * `console.log` by habit and the host's console is a channel it never reads. Its other methods stay the host's.
+ * A value prints as it is: the Effect dialect's `yield* print` also adds an object's relation hints, which take a query
+ * this synchronous call cannot wait for. `workerd/prelude.mjs` repeats this list, since it cannot import it.
+ */
+export const printingConsole = (print: (...values: unknown[]) => void): Console => ({
+  ...console,
+  log: print,
+  info: print,
+  warn: print,
+  error: print,
+  debug: print,
+  // Only the value: the second argument is the host's formatting options.
+  dir: (value: unknown) => print(value),
+});
 
 /** Shown in place of the operations section when the conversation binds no skills. */
 export const NO_OPERATIONS = '### Operations\n\nNo operations are bound to this conversation.';
