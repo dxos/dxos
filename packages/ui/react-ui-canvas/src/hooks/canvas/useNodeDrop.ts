@@ -10,6 +10,7 @@ import { type NodeKind } from '@dxos/scene';
 import { type Drag } from '../../engine/index.ts';
 import { type Capabilities, type NodeRegistry } from '../../model/index.ts';
 import { nodeDragType, nominalSize } from '../../utils/index.ts';
+import { type EdgeInput } from './useEdgePan.ts';
 import { type PointerMachine } from './usePointerMachine.ts';
 
 export type UseNodeDropOptions = {
@@ -19,6 +20,8 @@ export type UseNodeDropOptions = {
   /** Scene px of one nominal unit (the model's major grid cell), which a new node's default size is counted in. */
   cell: number;
   snap: (value: number) => number;
+  /** Called with the pointer on each drag over the canvas, and how to re-run the drag there (edge panning). */
+  track?: (input: EdgeInput, refresh: (input: EdgeInput) => void) => void;
 } & Pick<PointerMachine, 'toScene' | 'setDrag' | 'cancelDrag' | 'onPointerUp'>;
 
 /** Makes the canvas a drop target for node types dragged in from the palette or a host's draggable. */
@@ -32,6 +35,7 @@ export const useNodeDrop = ({
   setDrag,
   cancelDrag,
   onPointerUp,
+  track,
 }: UseNodeDropOptions) => {
   // A node kind dragged in (from the palette or a host's draggable) previews as a create drag would and
   // lands through the same drop, so what the ghost shows is what is created.
@@ -64,6 +68,7 @@ export const useNodeDrop = ({
         const kind = nodeDragType(source.data);
         if (kind !== undefined) {
           setDrag(dragAt(kind, location.current.input));
+          track?.(location.current.input, (input) => setDrag(dragAt(kind, input)));
         }
       },
       onDragLeave: cancelDrag,
@@ -76,5 +81,5 @@ export const useNodeDrop = ({
         onPointerUpRef.current();
       },
     });
-  }, [capabilities.create, nodeRegistry, cell, toScene, snap, setDrag, cancelDrag]);
+  }, [capabilities.create, nodeRegistry, cell, toScene, snap, setDrag, cancelDrag, track]);
 };

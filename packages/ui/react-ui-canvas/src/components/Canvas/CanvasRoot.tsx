@@ -28,6 +28,7 @@ import {
   useDocumentCommands,
   useDocumentStore,
   useDrawScene,
+  useEdgePan,
   useEditMode,
   useElementHandlers,
   useGeneratorFrames,
@@ -574,7 +575,30 @@ const CanvasEngine = ({
     [registry, atoms.drag, atoms.inside, store, scene, toScene, navigation, finishVertices, onElementDoubleClick],
   );
 
-  useNodeDrop({ rootRef, capabilities, nodeRegistry, cell, toScene, snap, setDrag, cancelDrag, onPointerUp });
+  // A drag held near the canvas's edge pans it, so a shape can be carried past what is in view.
+  const { track: trackEdge } = useEdgePan({ rootRef, registry, atoms, setCamera });
+  const onScenePointerMove = useCallback(
+    (event: Parameters<typeof onPointerMove>[0]) => {
+      onPointerMove(event);
+      if (registry.get(atoms.drag)) {
+        trackEdge(event, () => onPointerMove(event));
+      }
+    },
+    [onPointerMove, registry, atoms.drag, trackEdge],
+  );
+
+  useNodeDrop({
+    rootRef,
+    capabilities,
+    nodeRegistry,
+    cell,
+    toScene,
+    snap,
+    setDrag,
+    cancelDrag,
+    onPointerUp,
+    track: trackEdge,
+  });
 
   // Once per atoms, so the providers' values hold still while the root re-renders.
   const timeAtoms = useMemo(() => ({ time: atoms.clock.time, playing: atoms.clock.playing }), [atoms]);
@@ -664,7 +688,7 @@ const CanvasEngine = ({
                     data-testid='scene-view'
                     data-mode={look.tone === 'theme' ? undefined : look.tone}
                     onPointerDown={onBackgroundPointerDown}
-                    onPointerMove={onPointerMove}
+                    onPointerMove={onScenePointerMove}
                     onPointerUp={onPointerUp}
                     // A cancelled pointer (a touch the browser took over) abandons the gesture rather than landing it.
                     onPointerCancel={cancelDrag}
