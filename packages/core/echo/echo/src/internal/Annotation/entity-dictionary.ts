@@ -109,17 +109,24 @@ const getEntries = (annotations: Readonly<Entries>, annotation: Annotation.Annot
   const entries: Entries = {};
   const record = annotations[annotation.key];
   if (record !== null && typeof record === 'object') {
-    Object.assign(entries, record);
+    for (const [key, value] of Object.entries(record)) {
+      setEntry(entries, key, value);
+    }
   }
 
   const prefix = entryKey(annotation, '');
   for (const key of Object.keys(annotations)) {
     if (key.startsWith(prefix)) {
-      entries[key.slice(prefix.length)] = annotations[key];
+      setEntry(entries, key.slice(prefix.length), annotations[key]);
     }
   }
 
   return entries;
+};
+
+/** Defines an own property, since assigning an entry named `__proto__` would set the prototype. */
+const setEntry = (entries: Entries, key: string, value: unknown): void => {
+  Object.defineProperty(entries, key, { value, enumerable: true, writable: true, configurable: true });
 };
 
 /**
@@ -134,19 +141,19 @@ const writeEntries = (
   after: Readonly<Entries>,
 ): void => {
   for (const [key, value] of Object.entries(after)) {
-    if (before[key] !== value) {
+    if (!Object.hasOwn(before, key) || before[key] !== value) {
       annotations[entryKey(annotation, key)] = value;
     }
   }
 
   for (const key of Object.keys(before)) {
-    if (key in after) {
+    if (Object.hasOwn(after, key)) {
       continue;
     }
 
     delete annotations[entryKey(annotation, key)];
     const record = annotations[annotation.key];
-    if (record !== null && typeof record === 'object' && key in record) {
+    if (record !== null && typeof record === 'object' && Object.hasOwn(record, key)) {
       delete (record as Entries)[key];
     }
   }

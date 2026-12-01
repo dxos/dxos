@@ -567,7 +567,10 @@ export const makeUserAnnotation = <T>(props: MakeAnnoationsProps<T>): Annotation
   if (props.keyed) {
     const ast = props.schema.ast;
     assertArgument(
-      SchemaAST.isObjects(ast) && ast.propertySignatures.length === 0 && ast.indexSignatures.length > 0,
+      SchemaAST.isObjects(ast) &&
+        ast.propertySignatures.length === 0 &&
+        ast.indexSignatures.length > 0 &&
+        ast.indexSignatures.every((signature) => SchemaAST.isStringKeyword(signature.parameter)),
       'keyed',
       'A keyed annotation must have a record schema (Schema.Record(Schema.String, ...)).',
     );

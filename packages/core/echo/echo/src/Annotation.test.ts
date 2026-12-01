@@ -533,6 +533,28 @@ describe('Annotation', () => {
           keyed: true,
         }),
       ).toThrow();
+      expect(() =>
+        Annotation.make({
+          id: 'org.dxos.annotation.numbered',
+          schema: Schema.Record(Schema.Number, Entry),
+          // @ts-expect-error a number-keyed record is not a string-keyed record.
+          keyed: true,
+        }),
+      ).toThrow();
+    });
+
+    test('keeps entries named after Object.prototype members', ({ expect }) => {
+      const player = Obj.make(Player, { name: 'Alice' });
+      const scores = JSON.parse('{ "__proto__": { "score": 1 }, "constructor": { "score": 2 } }');
+      Obj.update(player, (player) => {
+        Annotation.set(player, Scores, scores);
+      });
+      expect(Object.entries(Annotation.get(player, Scores).pipe(Option.getOrThrow))).toEqual(Object.entries(scores));
+
+      Obj.update(player, (player) => {
+        Annotation.set(player, Scores, {});
+      });
+      expect(Object.keys(Obj.getMeta(player).annotations)).toEqual([]);
     });
 
     test('is not queryable', ({ expect }) => {

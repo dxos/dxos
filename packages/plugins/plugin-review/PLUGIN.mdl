@@ -778,7 +778,7 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
     - doc: a Markdown document named "QA Subscriptions Doc" exists in the collection (created via
       plugin-markdown's [op:createDraft], placed with `space.addObject` and opened with
       `appToolkit.open`, per its own QA-1), open in a plank with its Comments companion showing
-    - the document has no `org.dxos.annotation.subscription` annotation and no comment thread — ABORT
+    - the document has no `org.dxos.annotation.subscription` entries and no comment thread — ABORT
       rather than reusing one this test did not create
   steps:
     - name: Comment on the document
@@ -789,7 +789,7 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
       assert: |
         const { Obj, client } = window.__DXOS__;
         const did = client.halo.identity.get().did;
-        const entry = Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription']?.[did];
+        const entry = Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription/' + did];
         const bell = document.querySelector('[data-testid="comments.subscription.toggle"]');
         return !!entry && entry.kinds?.comments !== false && bell?.getAttribute('aria-pressed') === 'true';
 
@@ -800,7 +800,7 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
       assert: |
         const { Obj, client } = window.__DXOS__;
         const did = client.halo.identity.get().did;
-        const entry = Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription']?.[did];
+        const entry = Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription/' + did];
         const bell = document.querySelector('[data-testid="comments.subscription.toggle"]');
         return entry?.kinds?.comments === false && bell?.getAttribute('aria-pressed') === 'false';
 
@@ -812,7 +812,7 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
       assert: |
         const { Obj, client } = window.__DXOS__;
         const did = client.halo.identity.get().did;
-        return Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription']?.[did]?.kinds?.comments === false;
+        return Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription/' + did]?.kinds?.comments === false;
 
     - name: Turn notifications back on
       do: Click the bell again.
@@ -951,4 +951,13 @@ decision D-10: `Subscription` is a keyed annotation, one meta key per subscriber
   by: user:wittjosiah
   supersedes: D-6
   affects: [F-8.1]
+```
+
+```mdl
+decision D-11: QA-2 reads the subscriber at `org.dxos.annotation.subscription/<did>`, the key a keyed annotation writes, instead of the `did` field of one subscription map. Fills in [D-10].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-2]
+  why: Under D-10 a fresh document never gets the single map, so QA-2's asserts read nothing after a successful subscribe.
 ```
