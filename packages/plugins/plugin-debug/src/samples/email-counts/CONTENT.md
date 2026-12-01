@@ -22,6 +22,17 @@ One `Mailbox` named Inbox; its feed holds 6 `Message.Message`s, each sender an `
 | `bob`         | Bob Okafor | bob@example.com   | 2        |
 | `carol`       | Carol Diaz | carol@example.com | 1        |
 
+Messages, newest first:
+
+| Key                  | From    | Subject              | Sent  |
+| -------------------- | ------- | -------------------- | ----- |
+| `launchChecklist`    | `alice` | Launch checklist     | −20m  |
+| `invoice`            | `bob`   | Invoice #1042        | −45m  |
+| `launchChecklistRe`  | `alice` | Re: Launch checklist | −70m  |
+| `coffee`             | `carol` | Coffee next week?    | −110m |
+| `invoiceRe`          | `bob`   | Re: Invoice #1042    | −160m |
+| `boardSlides`        | `alice` | Slides for the board | −230m |
+
 ### Contacts
 
 - One stored type `com.example.type.contact` (label Contact), fields `name`, `email`, `emails` (number).
