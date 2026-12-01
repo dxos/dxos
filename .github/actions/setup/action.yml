@@ -318,8 +318,21 @@ runs:
         path: ${{ steps.pnpm-store.outputs.pnpm-store }}
         key: ${{ steps.pnpm-cache.outputs.cache-primary-key }}
 
-    - name: Save native downloads
+    # geckodriver logs a refused download and lets the install pass, and an exact hit never saves again, so a
+    # cache saved without the driver would stay without it.
+    - name: Check native downloads
+      id: native-complete
       if: ${{ steps.native-cache.outputs.cache-hit != 'true' }}
+      run: |
+        if [ -x "$HOME/.cache/geckodriver/geckodriver" ] && compgen -G "$HOME/.npm/_prebuilds/*node-datachannel-*" >/dev/null; then
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning::Native downloads incomplete; not saving their cache."
+        fi
+      shell: bash
+
+    - name: Save native downloads
+      if: ${{ steps.native-complete.outputs.complete == 'true' }}
       uses: actions/cache/save@v4
       with:
         path: |
