@@ -24,12 +24,10 @@ Claude Code works on Composer tasks in an EDGE sandbox and takes each task to a 
 
 ```mdl
 goal G-1: The runtime support is on main.
-  status: review
+  status: done
   notes:
     - Plugin bundles on EDGE get Process.ManagerService from the compute package.
     - SandboxService starts jobs with a stdin stream, an output stream and a terminate call.
-    - The code is ready. CI passes on the head, and the merge queue has it.
-    - Failed downloads of moon and trunk from GitHub stop the queue runs.
 ```
 
 ```mdl
@@ -78,8 +76,7 @@ pr PR-1: Runtime support for cloud coding (dxos)
   ref: dxos/dxos#14640
   goals: [G-1]
   notes:
-    - It uses the process protocol codec of main and passes CI.
-    - Six queue runs stopped because downloads from GitHub failed. No test of this PR failed.
+    - It is merged.
 ```
 
 ```mdl
@@ -226,5 +223,11 @@ event T-8: Six merge queue runs of dxos#14640 stopped because downloads from Git
 ```mdl
 event T-9: The build job of edge#1535 runs again after a failed download.
   date: 2026-12-01T12:10Z
+  by: agent:claude-code
+```
+
+```mdl
+event T-10: dxos#14640 is merged. edge#1568 is ready for review.
+  date: 2026-12-01T12:30Z
   by: agent:claude-code
 ```
