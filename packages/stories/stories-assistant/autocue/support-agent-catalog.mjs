@@ -109,6 +109,8 @@ export const steps = [
         subtitle: 'an operation, resolved by the host',
       });
       await waitForText(page, COLUMN, 'Looking Hyperdrive up in the product catalog', 90_000);
+      await demo.click({ selector: `${COLUMN} >> text=Research Hyperdrive and Aurora`, label: 'Hyperdrive session' });
+      await demo.sleep({ ms: 1_500 });
       await page.locator(`${CATALOG}[data-built="true"]`).waitFor({ state: 'visible', timeout: 30_000 });
       await demo.hover({ selector: CATALOG, label: 'Built on first lookup' });
       await waitForText(page, CALLS, 'lookup("Cron Triggers")', 90_000);

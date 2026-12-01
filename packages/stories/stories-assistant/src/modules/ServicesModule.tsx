@@ -36,8 +36,8 @@ const useBrokerServices = (): readonly ServiceBroker.ServiceInfo[] => {
 };
 
 /**
- * The service stack of the story's host, the product catalog first with the calls the agents made to it, and the
- * catalog's latest lookups below.
+ * The service stack of the story's host: the product catalog first, with the calls the agents made to it listed under
+ * its card, then every other service the broker reaches.
  */
 export const ServicesModule = () => {
   const services = useBrokerServices();
@@ -46,11 +46,13 @@ export const ServicesModule = () => {
     () => catalogLog.calls,
   );
 
-  const sorted = useMemo(() => {
+  const [catalog, others] = useMemo(() => {
     const isCatalog = (service: ServiceBroker.ServiceInfo) => service.id === ProductCatalogProvider.id;
     // The broker counts no calls to a provider in its own host, so the catalog's own log supplies them.
-    const catalog = services.filter(isCatalog).map((service) => ({ ...service, calls: calls.length }));
-    return [...catalog, ...services.filter((service) => !isCatalog(service))];
+    return [
+      services.filter(isCatalog).map((service) => ({ ...service, calls: calls.length })),
+      services.filter((service) => !isCatalog(service)),
+    ];
   }, [services, calls]);
 
   return (
@@ -63,9 +65,9 @@ export const ServicesModule = () => {
       <Panel.Body>
         <ScrollArea.Root>
           <ScrollArea.Viewport>
-            <ServiceList hostId={HOST_ID} services={sorted} />
+            <ServiceList hostId={HOST_ID} services={catalog} />
             {calls.length > 0 && (
-              <div className='flex flex-col gap-1 px-3 pb-3' data-testid='services-module.calls'>
+              <div className='flex flex-col gap-1 px-3 pb-1' data-testid='services-module.calls'>
                 <span className='text-sm text-fg-muted'>Product catalog calls</span>
                 {calls.map((call, index) => (
                   <p key={index} className='text-sm font-mono' data-testid='services-module.call'>
@@ -77,6 +79,7 @@ export const ServicesModule = () => {
                 ))}
               </div>
             )}
+            <ServiceList hostId={HOST_ID} services={others} />
           </ScrollArea.Viewport>
         </ScrollArea.Root>
       </Panel.Body>

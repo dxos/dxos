@@ -116,6 +116,12 @@ export class CatalogLog {
     this.#listeners.forEach((listener) => listener());
   }
 
+  /** Forgets every call, for a story that mounts again. */
+  reset(): void {
+    this.#calls = [];
+    this.#listeners.forEach((listener) => listener());
+  }
+
   subscribe(listener: () => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
@@ -215,11 +221,14 @@ export const ProductCatalogPlugin = Plugin.define(
     activatesOn: ActivationEvents.Startup,
     provides: [Capabilities.ServiceProvider, AppCapabilities.SkillDefinition, Capabilities.OperationHandler],
     activate: () =>
-      Effect.succeed([
-        Capability.contribute(Capabilities.ServiceProvider, ProductCatalogProvider),
-        Capability.contribute(AppCapabilities.SkillDefinition, ProductCatalogSkill),
-        Capability.contribute(Capabilities.OperationHandler, ProductCatalogHandlers),
-      ]),
+      Effect.sync(() => {
+        catalogLog.reset();
+        return [
+          Capability.contribute(Capabilities.ServiceProvider, ProductCatalogProvider),
+          Capability.contribute(AppCapabilities.SkillDefinition, ProductCatalogSkill),
+          Capability.contribute(Capabilities.OperationHandler, ProductCatalogHandlers),
+        ];
+      }),
   }),
   Plugin.make,
 );
