@@ -105,11 +105,26 @@ export const steps = [
   {
     name: 'Prep (off camera): create the space with the inbox and the Contacts table',
     setup: true,
-    // The Email counts space is current: its name heads the sidebar and its People collection is there.
+    // The Email counts space is current and holds its fixture: a mailbox and the Contacts table.
     done: async ({ page }) =>
       (await page.locator('[data-testid="deck.sidebar"] :text-is("Email counts")').count()) > 0 &&
-      (await page.locator(TREE_ITEM('Collections')).count()) > 0 &&
-      (await page.locator('[data-testid="deck.sidebar"] :text-is("Mailboxes")').count()) > 0,
+      page.evaluate(async () => {
+        try {
+          const { client, DXN, Filter } = globalThis.dxos;
+          for (const space of client.spaces.get()) {
+            const [tables, mailboxes] = await Promise.all([
+              space.db.query(Filter.type(DXN.make('org.dxos.type.table'))).run(),
+              space.db.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run(),
+            ]);
+            if (mailboxes.length > 0 && tables.some((table) => table.name === 'Contacts')) {
+              return true;
+            }
+          }
+          return false;
+        } catch {
+          return false;
+        }
+      }),
     run: async ({ page }) => {
       await invokeWhenReady(page, 'org.dxos.operation.space.create', { name: 'Email counts', template: TEMPLATE });
       await dismissIfVisible(
