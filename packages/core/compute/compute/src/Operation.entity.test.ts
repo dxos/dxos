@@ -132,6 +132,20 @@ describe('Operation.Definition is an ECHO entity', () => {
     }
   });
 
+  test('a ref made from a declaration names its key and leaves it out of the space', async ({ expect }) => {
+    const { db, graph } = await builder.createDatabase();
+    graph.registry.add([Operation.Definition, Trigger, Double]);
+
+    const ref = Ref.make(Double);
+    expect(ref.uri).toBe(Double.meta.key);
+    const trigger = db.add(Obj.make(Trigger, { operation: ref }));
+    await db.flush();
+
+    expect(Entity.getDatabase(Double)).toBeUndefined();
+    expect(trigger.operation.uri).toBe(Double.meta.key);
+    expect(trigger.operation.target).toBe(Double);
+  });
+
   test('a stored script operation holds its own body', async ({ expect }) => {
     await using peer = await builder.createPeer({ types: [Operation.Definition, Text.Text] });
     const db = await peer.createDatabase();

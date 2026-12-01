@@ -31,7 +31,11 @@ import {
 import {
   type AnyEntity,
   type AnyProperties,
+  KindId,
+  MetaId,
+  ObjectDatabaseId,
   type UnknownTypeSchema,
+  getKindSpec,
   getStaticTypeSchema,
 } from '../common/types/index.ts';
 import { type JsonSchemaType } from '../JsonSchema/index.ts';
@@ -333,12 +337,26 @@ Ref.make = <T extends AnyProperties>(obj: T): Ref<T> => {
     throw new TypeError('Expected: ECHO object.');
   }
 
+  const keyUri = registryKeyUri(obj);
+  if (keyUri !== undefined) {
+    return new RefImpl(keyUri, obj, { persistTarget: false });
+  }
+
   // TODO(dmaretskyi): Extract to `getObjectEchoUri` function.
   const id = obj.id;
   invariant(EntityId.isValid(id), 'Invalid object ID');
   const uri = EID.make({ entityId: id });
   const ref = new RefImpl(uri, obj);
   return ref;
+};
+
+/** The key DXN to reference `obj` by, when its kind references unattached entities by key. */
+const registryKeyUri = (obj: AnyProperties): URI.URI | undefined => {
+  if (!getKindSpec(Reflect.get(obj, KindId))?.refByKey || Reflect.get(obj, ObjectDatabaseId) !== undefined) {
+    return undefined;
+  }
+  const key: unknown = Reflect.get(obj, MetaId)?.key;
+  return typeof key === 'string' ? (DXN.tryMake(key) ?? DXN.make(key)) : undefined;
 };
 
 Ref.fromURI = (uri: URI.URI): Ref<any> => {
@@ -591,9 +609,13 @@ export class RefImpl<T> implements Ref<T> {
     this.#resolved.emit();
   };
 
-  constructor(uri: URI.URI, target?: T) {
+  /** False for a target that is resolved by key from the registry and must not be added to a database. */
+  readonly #persistTarget: boolean;
+
+  constructor(uri: URI.URI, target?: T, options?: { persistTarget?: boolean }) {
     this.#uri = uri;
     this.#target = target;
+    this.#persistTarget = options?.persistTarget ?? true;
   }
 
   /**
@@ -754,7 +776,7 @@ export class RefImpl<T> implements Ref<T> {
    * @internal
    */
   _getSavedTarget(): T | undefined {
-    return this.#target;
+    return this.#persistTarget ? this.#target : undefined;
   }
 }
 

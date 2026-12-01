@@ -351,7 +351,7 @@ describe('ref decoding through the input schema', () => {
   // `decodeRefsFromSchema` builds the `Ref` from the URI without loading the target.
   const envelope = () => ({ '/': `echo:///${EntityId.random()}` });
 
-  const invokeWithEnvelope = async (op: Operation.WithHandler<Operation.Definition.Any>, data: unknown) => {
+  const invokeWithEnvelope = async (op: Operation.WithHandler<Operation.Signature.Any>, data: unknown) => {
     const { peer, services } = await openPeer();
     // A db must be reachable from the context: `wrapFunctionHandler` skips ref decoding entirely
     // when `funcContext.db` is unset, which would hide the difference being tested.
@@ -415,7 +415,7 @@ const makeFunctionsService = (calls: { deploymentId: string; input: unknown }[])
 });
 
 const scheduleWith = async (
-  op: Operation.Definition<{ readonly value: string }, void>,
+  op: Operation.Signature<{ readonly value: string }, void>,
   calls: { deploymentId: string; input: unknown }[],
 ) =>
   EffectEx.runPromise(

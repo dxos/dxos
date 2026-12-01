@@ -327,6 +327,18 @@ const bindHandler = <Def extends Signature.Any>(op: Def, handler: Definition.Han
   };
 };
 
+/**
+ * The definition entity of an operation value: the value itself, or the definition a handler-bound
+ * value holds. What a registry, a database or a ref takes.
+ */
+export const definitionOf = (op: Signature.Any): Definition.Any => {
+  if (isDefinition(op)) {
+    return op;
+  }
+  invariant(isWithHandler(op), 'Not an operation definition or a definition with a handler');
+  return op.definition;
+};
+
 /** Whether `value` is a definition with code bound to it by {@link withHandler}. */
 export const isWithHandler = (value: unknown): value is WithHandler<Signature.Any> =>
   isOperationDefinition(value) && !isDefinition(value) && 'definition' in value && 'handler' in value;
@@ -1045,6 +1057,8 @@ export const Definition: Type.Kind<Definition.Any> = Type.makeKind<Definition.An
   DXN.make('org.dxos.type.operation', '0.1.0'),
   {
     kind: KIND,
+    // A declaration is a module-level value shared by every space: referencing it must not add it to one.
+    refByKey: true,
     members: {
       [DefinitionTypeId]: { get: () => ({}) },
       input: {

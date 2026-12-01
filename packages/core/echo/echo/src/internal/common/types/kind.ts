@@ -35,6 +35,12 @@ export type KindSpec = {
   /** Typename of the kind's meta-type: every entity of that type is of this kind. */
   readonly typename: string;
   readonly members: Readonly<Record<string, KindMember>>;
+  /**
+   * An entity of the kind that is in no database is referenced by its key DXN (`dxn:<key>`), as a
+   * static type is by its typename, and resolves through the registry; assigning such a ref never
+   * adds the entity to a database. For kinds whose entities are declared in code.
+   */
+  readonly refByKey?: boolean;
 };
 
 const BUILTIN_KINDS = new Set(['object', 'relation', 'type']);
@@ -47,10 +53,20 @@ const kindsByTypename = new Map<string, KindSpec>();
  * Declares an entity kind. Idempotent for the same spec object; a second, different declaration of
  * one name throws, since two packages would then disagree about what its entities are.
  */
-export const defineKind = (spec: { kind: string; typename: string; members: KindSpec['members'] }): KindSpec => {
+export const defineKind = (spec: {
+  kind: string;
+  typename: string;
+  members: KindSpec['members'];
+  refByKey?: boolean;
+}): KindSpec => {
   invariant(!BUILTIN_KINDS.has(spec.kind), `Entity kind is built in: ${spec.kind}`);
   invariant(!kinds.has(spec.kind), `Entity kind already defined: ${spec.kind}`);
-  const defined: KindSpec = { kind: CustomKind.make(spec.kind), typename: spec.typename, members: spec.members };
+  const defined: KindSpec = {
+    kind: CustomKind.make(spec.kind),
+    typename: spec.typename,
+    members: spec.members,
+    refByKey: spec.refByKey,
+  };
   kinds.set(spec.kind, defined);
   kindsByTypename.set(spec.typename, defined);
   return defined;

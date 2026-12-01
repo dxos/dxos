@@ -66,7 +66,7 @@ const TestLayer = (
     Layer.provideMerge(ServiceResolver.layerRequirements(Database.Service)),
     Layer.provideMerge(
       TestDatabaseLayer({
-        types: [Operation.PersistentOperation, Trigger.Trigger, Person.Person],
+        types: [Operation.Definition, Trigger.Trigger, Person.Person],
       }),
     ),
     Layer.provideMerge(KeyValueStore.layerMemory),
@@ -102,12 +102,12 @@ const recordingRemoteManager = () => {
 /**
  * Store an operation definition in the in-process registry so a trigger's runnable ref resolves.
  */
-const registerOperation = (operation: Operation.Definition.Any) =>
+const registerOperation = (operation: Operation.Signature.Any) =>
   Effect.gen(function* () {
-    const record = Operation.serialize(operation);
+    const definition = Operation.definitionOf(operation);
     const { db } = yield* Database.Service;
-    db.registry.add([record]);
-    return record;
+    db.registry.add([definition]);
+    return definition;
   });
 
 /**

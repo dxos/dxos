@@ -15,7 +15,7 @@ export type Request = {
   /** The principal the refusing authority names, which a granted permission is issued to. */
   readonly principal: Principal.Principal;
   readonly requirement: Requirement.Requirement;
-  readonly op: Operation.Definition.Any;
+  readonly op: Operation.Signature.Any;
   readonly input: unknown;
 };
 

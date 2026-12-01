@@ -446,7 +446,11 @@ export type AnyKind = Kind<unknown>;
  * ```
  */
 export const makeKind =
-  <A>(dxn: DXN.DXN, spec: { kind: string; members: internal.KindSpec['members'] }, options?: { id?: EntityId }) =>
+  <A>(
+    dxn: DXN.DXN,
+    spec: { kind: string; members: internal.KindSpec['members']; refByKey?: boolean },
+    options?: { id?: EntityId },
+  ) =>
   // Boundary cast: the instance type `A` is the caller's, wider than what the stored schema infers.
   (schema: Schema.Struct<any>): Kind<A> =>
     internal.EchoCustomKindSchema(

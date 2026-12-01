@@ -106,7 +106,7 @@ export type BlobBackendRegistration = {
  * Wraps a function handler made with `defineFunction` to a protocol that the functions-runtime expects.
  */
 export const wrapFunctionHandler = (
-  func: Operation.WithHandler<Operation.Definition.Any>,
+  func: Operation.WithHandler<Operation.Signature.Any>,
   opts: FunctionWrappingOptions = {},
 ): FunctionProtocol.Func => {
   if (!Operation.isOperationWithHandler(func)) {
@@ -497,7 +497,7 @@ export const makeOperationServiceLayer = (
   database?: Database.Database,
 ): Layer.Layer<Operation.Service> => {
   const invokeRemote = async (
-    op: Operation.Definition.Any,
+    op: Operation.Signature.Any,
     input: unknown,
     options?: Operation.InvokeOptions,
   ): Promise<{ data?: unknown; error?: Error }> => {
@@ -518,14 +518,14 @@ export const makeOperationServiceLayer = (
   };
 
   return Layer.succeed(Operation.Service, {
-    invoke: ((op: Operation.Definition.Any, input: unknown, options?: Operation.InvokeOptions) =>
+    invoke: ((op: Operation.Signature.Any, input: unknown, options?: Operation.InvokeOptions) =>
       Effect.tryPromise(() => invokeRemote(op, input, options)).pipe(
         Effect.orDie,
         Effect.flatMap((outcome) =>
           outcome.error ? Effect.die(outcome.error) : Effect.succeed(outcome.data as never),
         ),
       )) as Operation.OperationService['invoke'],
-    schedule: ((op: Operation.Definition.Any, input: unknown, _options?: Operation.InvokeOptions) =>
+    schedule: ((op: Operation.Signature.Any, input: unknown, _options?: Operation.InvokeOptions) =>
       Effect.sync(() => {
         // Dropped rather than asserted: `schedule` is typed `Effect<void, never>`, so failing an
         // unroutable followup would take its caller down with it — a handler that imported a
@@ -542,7 +542,7 @@ export const makeOperationServiceLayer = (
           // Swallow errors — schedule is observability-only.
         });
       })) as Operation.OperationService['schedule'],
-    invokePromise: ((op: Operation.Definition.Any, input: unknown, options?: Operation.InvokeOptions) =>
+    invokePromise: ((op: Operation.Signature.Any, input: unknown, options?: Operation.InvokeOptions) =>
       invokeRemote(op, input, options).catch((error: unknown) => ({
         error: error instanceof Error ? error : new Error(String(error)),
       }))) as Operation.OperationService['invokePromise'],
@@ -552,7 +552,7 @@ export const makeOperationServiceLayer = (
 const unavailableOperationServiceLayer = Layer.succeed(Operation.Service, {
   invoke: () => Effect.die('Operation.Service is not available: missing functionsService in EDGE context.'),
   // Warn rather than die, for the same reason the routable variant drops unroutable followups.
-  schedule: (op: Operation.Definition.Any) =>
+  schedule: (op: Operation.Signature.Any) =>
     Effect.sync(() => {
       log.warn('scheduled operation dropped: missing functionsService in EDGE context', {
         key: String(op.meta.key),

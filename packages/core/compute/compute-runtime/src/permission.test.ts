@@ -256,7 +256,7 @@ const authorityFor = Effect.fnUntraced(function* (...permissions: Permission.Def
   return { principal: agent, grants: yield* Effect.forEach(permissions, grantTo) } satisfies Process.Authority;
 });
 
-const run = <I, O>(op: Operation.Definition<I, O>, input: I, options?: Process.SpawnOptions) =>
+const run = <I, O>(op: Operation.Signature<I, O>, input: I, options?: Process.SpawnOptions) =>
   Process.spawn(OperationProcess.make(op), input, options).pipe(Effect.flatMap(Process.awaitOutput), Effect.exit);
 
 /** The refusal's message when the run died with `OperationDeniedError`, else undefined. */

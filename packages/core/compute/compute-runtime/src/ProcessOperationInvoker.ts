@@ -89,7 +89,7 @@ export const make = ({
   // Scheduled invocations are detached: they stay out of the caller's child set, so a parent that does not
   // await them is neither woken by nor kept alive by their exit.
   const spawn = <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Operation.Signature<I, O>,
     input: I,
     options: Operation.InvokeOptions | undefined,
     detached: boolean,
@@ -174,7 +174,7 @@ export const make = ({
    * rather than run without them; `tracing` only groups traces and is not forwarded.
    */
   const refuseUnforwardable = (
-    op: Operation.Definition.Any,
+    op: Operation.Signature.Any,
     options: Operation.InvokeOptions | undefined,
   ): Effect.Effect<void> =>
     goesRemote(options) && (options?.conversation !== undefined || options?.notify !== undefined)
@@ -186,7 +186,7 @@ export const make = ({
    * EDGE hosts under its key. Input and output cross the wire in their encoded form.
    */
   const invokeRemote = <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Operation.Signature<I, O>,
     input: I,
     options: Operation.InvokeOptions & { spaceId: NonNullable<Operation.InvokeOptions['spaceId']> },
     invoker: Effect.Effect<RemoteOperationInvoker.Invoker>,
@@ -213,7 +213,7 @@ export const make = ({
    * EDGE as the operation it hosts under the same key.
    */
   const run = <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Operation.Signature<I, O>,
     input: I,
     options: Operation.InvokeOptions | undefined,
     detached: boolean,
@@ -247,7 +247,7 @@ export const make = ({
       : invokeRemote(op, input, options, remote);
 
   const invoke: Operation.OperationService['invoke'] = <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Operation.Signature<I, O>,
     ...args: any[]
   ): Effect.Effect<O> => {
     const input = args[0] as I;
@@ -269,7 +269,7 @@ export const make = ({
   };
 
   const schedule: Operation.OperationService['schedule'] = <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Operation.Signature<I, O>,
     ...args: any[]
   ): Effect.Effect<void> => {
     const input = args[0] as I;
@@ -301,7 +301,7 @@ export const make = ({
   };
 
   const invokePromise: Operation.OperationService['invokePromise'] = async <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Operation.Signature<I, O>,
     ...args: any[]
   ): Promise<{ data?: O; error?: Error }> => {
     try {

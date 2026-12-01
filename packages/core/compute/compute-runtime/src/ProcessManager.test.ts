@@ -60,7 +60,7 @@ import * as Verifier from './Verifier.ts';
 
 /** Spawns a plain operation as a process. */
 const spawnOperation = <I, O>(
-  op: Operation.Definition<I, O>,
+  op: Operation.Signature<I, O>,
   input: I,
   options?: Process.SpawnOptions & Process.LocationOptions,
 ) => Process.spawn(OperationProcess.make(op), input, options);

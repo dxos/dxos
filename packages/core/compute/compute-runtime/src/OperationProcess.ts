@@ -33,7 +33,7 @@ const OperationStartedCell = StorageService.cell(Schema.fromJsonString(Schema.Bo
  * Runs a (non-durable) operation as a durable one: a single-input process that invokes the operation's handler,
  * found in the handler set of the manager that runs it. Spawn the result with `Process.spawn`.
  */
-export const make = <const Op extends Operation.Definition.Any>(
+export const make = <const Op extends Operation.Signature.Any>(
   op: Op,
 ): Operation.Durable<
   Operation.Definition.Input<Op>,
@@ -157,7 +157,7 @@ export const make = <const Op extends Operation.Definition.Any>(
  * {@link Verifier.Admission}). An operation that declares none is never checked, which is what keeps permissions
  * opt-in; outside a process there is nothing to admit it, so it is refused rather than let through.
  */
-export const admitOperation = (op: Operation.Definition.Any, input: unknown): Effect.Effect<void> =>
+export const admitOperation = (op: Operation.Signature.Any, input: unknown): Effect.Effect<void> =>
   Effect.gen(function* () {
     if (Operation.getRequirements(op).length === 0) {
       return;
@@ -183,7 +183,7 @@ export const admitOperation = (op: Operation.Definition.Any, input: unknown): Ef
  * rejected value and every bad field in the message, since a remote caller cannot see its own
  * payload in our logs.
  */
-const validateOperationInput = <const Op extends Operation.Definition.Any>(
+const validateOperationInput = <const Op extends Operation.Signature.Any>(
   op: Op,
   input: unknown,
 ): Effect.Effect<void> => {

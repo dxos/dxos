@@ -31,7 +31,7 @@ export type Verdict =
 export interface Api {
   readonly check: (params: {
     readonly authority: Process.Authority;
-    readonly op: Operation.Definition.Any;
+    readonly op: Operation.Signature.Any;
     readonly input: unknown;
     /** Positions of requirements already admitted another way, such as a one-time consent, which the check skips. */
     readonly except?: readonly number[];
@@ -82,7 +82,7 @@ export const make = ({ source }: Options = {}): Api => ({
 /** Admits or refuses the calls the running process makes; the process manager provides it to every process. */
 export interface AdmissionApi {
   /** Dies with `Operation.OperationDeniedError` when the process's authorities refuse the call and no consent admits it. */
-  readonly admit: (op: Operation.Definition.Any, input: unknown) => Effect.Effect<void>;
+  readonly admit: (op: Operation.Signature.Any, input: unknown) => Effect.Effect<void>;
 }
 
 export class Admission extends Context.Service<Admission, AdmissionApi>()('@dxos/compute-runtime/Verifier.Admission') {}

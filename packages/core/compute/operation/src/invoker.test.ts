@@ -152,7 +152,7 @@ describe('OperationInvoker', () => {
 
   it.effect('update handlers dynamically', () =>
     Effect.gen(function* () {
-      const handlers: Operation.WithHandler<Operation.Definition.Any>[] = [];
+      const handlers: Operation.WithHandler<Operation.Signature.Any>[] = [];
       const invoker = OperationInvoker.make(() => Effect.succeed(handlers), testRuntime);
 
       // No handler registered.

@@ -46,7 +46,7 @@ describe('Scheduler', () => {
     it.effect('tracks scheduled operations', () =>
       Effect.gen(function* () {
         const executed: string[] = [];
-        const invokeFn = ((_op: Operation.Definition.Any, input: { id: string }) =>
+        const invokeFn = ((_op: Operation.Signature.Any, input: { id: string }) =>
           Effect.sync(() => {
             executed.push(input.id);
           })) as Scheduler.InvokeFn;
@@ -75,7 +75,7 @@ describe('Scheduler', () => {
     it.effect('tracks multiple scheduled operations', () =>
       Effect.gen(function* () {
         const executed: string[] = [];
-        const invokeFn = ((_op: Operation.Definition.Any, input: { id: string }) =>
+        const invokeFn = ((_op: Operation.Signature.Any, input: { id: string }) =>
           Effect.sync(() => {
             executed.push(input.id);
           })) as Scheduler.InvokeFn;
@@ -122,7 +122,7 @@ describe('Scheduler', () => {
     it.effect('handles errors in followups gracefully', () =>
       Effect.gen(function* () {
         const executed: string[] = [];
-        const invokeFn = ((_op: Operation.Definition.Any, input: { id: string }) =>
+        const invokeFn = ((_op: Operation.Signature.Any, input: { id: string }) =>
           Effect.gen(function* () {
             executed.push(input.id);
             if (input.id === 'b') {
@@ -151,7 +151,7 @@ describe('Scheduler', () => {
         const executed: string[] = [];
         const deferred = yield* Deferred.make<void>();
 
-        const invokeFn = ((_op: Operation.Definition.Any, input: { id: string }) =>
+        const invokeFn = ((_op: Operation.Signature.Any, input: { id: string }) =>
           Effect.gen(function* () {
             if (input.id === 'slow') {
               yield* Deferred.await(deferred);

@@ -23,7 +23,7 @@ because the trigger dispatcher rebuilds a plain definition. An instructions rout
 referenced as something that runs: each trigger refs `RunInstructions` and carries the instructions
 in its input.
 
-The target is one type, `Operation` [Operation]. It is an ECHO entity of its own kind, a sibling of
+The target is one type, `Operation.Definition` [Definition]. It is an ECHO entity of its own kind, a sibling of
 object, relation and type. ECHO stores, indexes, queries and references it without knowing what an
 operation is: a kind is declared outside ECHO [F-1]. A declaration in code and a record in a space
 are the same type and answer the same query [F-3]; a ref to either resolves to an operation [F-4].
@@ -136,26 +136,44 @@ feat F-1: Extensible entity kinds
 ## The operation kind
 
 ```mdl
-type Operation
+type Definition
   desc: |
-    An ECHO entity of kind `operation`. The stored fields are data; the members below them are
-    derived. A declaration in code keeps the schemas and service tags it was written with and may
-    hold a handler; an operation loaded from a space derives the same members from its stored data
-    and holds no handler.
+    `Operation.Definition`: an ECHO entity of kind `operation`. The stored fields are data; the
+    members below them are derived. A declaration in code keeps the schemas, service tags and
+    metadata it was written with; a definition loaded from a space derives the same members from its
+    stored data. A definition never holds code.
   fields:
     name?: string
     description?: string
     icon?: string
     inputSchema?: JsonSchema
     outputSchema?: JsonSchema
-    serviceKeys?: string[]             # keys of the services the handler requires
+    serviceKeys?: string[]             # keys of the services the operation's code requires
     executionMode?: sync | async
     body?: Body                        # absent for an operation whose code is a handler
     input: Schema                      # member: the schema as written, or rebuilt from inputSchema
     output: Schema                     # member: as input
     services: ServiceTag[]             # member: the tags as written, or rebuilt from serviceKeys
     meta: OperationMeta                # member: key, version, name, description, icon, deployedId, annotations
-    handler?: Handler                  # member: the code bound in this process, if any
+```
+
+```mdl
+type WithHandler
+  desc: |
+    A definition with the code that runs it, bound in one process. A plain value, never an entity:
+    code cannot be stored or replicated. It has the definition's signature, so it is invoked and put
+    in a handler set as a definition is.
+  fields:
+    definition: Definition             # the entity to store, query or reference
+    handler: Handler
+```
+
+```mdl
+type Signature
+  desc: |
+    The members every operation value has, a [Definition] and a [WithHandler] alike: input, output,
+    services, types, meta and executionMode. Invocation, handler sets, tool names and the annotation
+    readers take a signature.
 ```
 
 ```mdl
@@ -164,149 +182,154 @@ type Body
     What runs when the operation is invoked, when that is data and not code. A handler operation has
     no body: the runtime finds its code by the operation's key.
   variants:
-    script: { dialect: ScriptDialect, code?: string, source?: Ref<Text>, timeout?: number }
-    instructions: { text: Ref<Text> }
+    script: { source: ScriptSource, timeout?: number }
 ```
 
-The entity's `key` and `version` are in its ECHO meta, as for every registry entity. A deployed
-operation's EDGE function id stays a foreign key in that meta. `meta` on the operation is a view of
-those, so code that reads `operation.meta.key` does not change.
+A script's source is a snippet the definition carries (`{ _tag: 'inline', code, dialect }`) or a
+`Text` object that the script editor writes (`{ _tag: 'object', text: Ref<Text> }`). An
+`instructions` variant waits on [Q-2].
+
+The entity's `key` and `version` are in its ECHO meta, as for every registry entity. The key is
+stored as declared, a DXN. A deployed operation's EDGE function id stays a foreign key in that meta.
+`meta` on the definition is a view of those, so code that reads `operation.meta.key` does not change.
 
 ```mdl
 module Operation
   desc: |
-    The `@dxos/compute` Operation module after the refactor. Members not listed (invoke, schedule,
-    the annotations, durable operations) keep their signatures and take an `Operation`.
+    The `@dxos/compute` Operation module. Members not listed (invoke, schedule, prepare, the
+    annotations, durable operations) keep their behaviour and take a [Signature].
   api:
-    Operation: Type.Kind<Operation>                 # the meta-type: what Ref.Ref, Filter.type and Query.type take.
-    make: (props) => Operation                      # declare a handler operation; the result is an entity.
-    makeScript: (props) => Operation                # create an operation whose body is a script.
-    makeInstructions: (props) => Operation          # create an operation whose body is agent instructions.
-    withHandler: (handler) => (op) => Operation     # bind code; returns a new entity with the same key, version and id.
-    annotate: (annotation, value) => (op) => Operation
-    isOperation: (x) => boolean                     # any operation entity.
-    hasHandler / isScript / isInstructions: (op) => boolean
+    Definition: Type.Kind<Definition>               # the meta-type: what Ref.Ref, Filter.type and Query.type take.
+    Signature: type                                 # the shape a definition and a handler-bound value share.
+    WithHandler: type                               # a definition with code, a plain value.
+    make: (props) => Definition                     # declare an operation; the result is an entity.
+    makeScript: (props) => ScriptDefinition         # create a definition whose body is a script.
+    withHandler: (handler) => (def) => WithHandler  # bind code; the definition is unchanged.
+    annotate: (annotation, value) => (op) => op     # a new definition (or handler-bound value) with the same key, version and id.
+    isDefinition: (x) => boolean                    # a definition entity.
+    isWithHandler / isScript: (x) => boolean
 ```
 
 ```mdl
 feat F-2: One operation type
-  status: spike
-  uses: [Operation, Body]
+  status: in-progress
+  uses: [Definition, WithHandler, Signature, Body]
 
   req F-2.1:
     when: an operation is declared in code with `Operation.make`
-    then: the result is an entity of kind `operation` that is also accepted wherever a definition is
-          today: by `Operation.invoke`, a handler set, the tool-name functions and the annotations
+    then: the result is a [Definition] entity, which `Operation.invoke`, a handler set, the tool-name
+          functions and the annotation readers accept
 
   req F-2.2:
     when: an operation is declared at module scope
     then: its id is derived from its key and version, and no JSON Schema is computed until it is read
-          or the operation is stored
+          or the definition is stored
 
   req F-2.3:
-    when: `Operation.withHandler` or `Operation.annotate` is applied to a declaration
-    then: the declaration is unchanged and a new entity with the same key, version and id is returned
+    when: `Operation.withHandler` is applied to a definition
+    then: the result is a [WithHandler] that is not an entity, and the definition is unchanged
 
   req F-2.4:
-    when: a script is created
-    then: it is an operation with a `script` body, and there is no `Script` object and no separate
-          record that points at one
+    when: `Operation.annotate` is applied to a definition or a handler-bound value
+    then: the input is unchanged and a value of the same shape is returned, whose definition has the
+          same key, version and id
 
   req F-2.5:
-    when: a user-authored script is edited
-    then: the editor writes the `Text` that the operation's body points at
+    when: a script is created
+    then: it is a definition with a `script` body, and there is no `Script` object and no separate
+          record that points at one
 
   req F-2.6:
-    when: agent instructions are made runnable
-    then: they are an operation with an `instructions` body [Q-2]
+    when: a user-authored script is edited
+    then: the editor writes the `Text` that the definition's body points at
 ```
 
 ```mdl
-feat F-3: Queries return operations
-  status: spike
-  uses: [Operation]
+feat F-3: Queries return definitions
+  status: in-progress
+  uses: [Definition]
 
   req F-3.1:
-    when: operations are added to a registry
-    then: the registry holds the operations themselves, with their handlers, and no conversion
-          function exists between a stored form and a definition
+    when: definitions are added to a registry
+    then: the registry holds the definitions themselves, and no conversion function exists between
+          a stored form and a definition
 
   req F-3.2:
-    when: a query filters by `Operation.Operation`, over a space, the registry, or both
-    then: every result is an `Operation`
+    when: a query filters by `Operation.Definition`, over a space, the registry, or both
+    then: every result is a [Definition]
 
   req F-3.3:
-    when: an operation is found by a query of the registry
-    then: it can be invoked without a second lookup by key
+    when: a definition found by a query is invoked
+    then: its code is found by its key in the process's handler set, as for any definition
 ```
 
 ```mdl
 feat F-4: Refs to operations
-  status: spike
-  uses: [Operation]
+  status: in-progress
+  uses: [Definition]
 
   req F-4.1:
     when: a type holds something that runs
-    then: the field is `Ref.Ref(Operation.Operation)`: `Trigger.operation`, `Routine.operation`, the
-          conductor function node, and the assistant service binding
+    then: the field is `Ref.Ref(Operation.Definition)`: `Trigger.runnable`, the routine's runnable
+          spec, the conductor function node, and the assistant service binding
 
   req F-4.2:
     when: a trigger refs an operation that is declared in code
-    then: the ref is the operation's key DXN and resolves through the registry, and nothing is
+    then: the ref is the definition's key DXN and resolves through the registry, and nothing is
           copied into the space
 
   req F-4.3:
     when: a trigger refs an operation that is stored in a space
-    then: the ref is the operation's id and resolves through the database
+    then: the ref is the definition's id and resolves through the database
 
   req F-4.4:
     when: the trigger dispatcher fires a trigger
-    then: it loads the ref and runs the operation it gets: a handler found by key, a script through
-          the script runner, instructions through the agent
+    then: it loads the ref and runs the definition it gets: a handler found by key, or a script
+          through the script runner
 ```
 
 ```mdl
 feat F-5: What is removed
-  status: planned
+  status: in-progress
 
   req F-5.1:
     when: the refactor is complete
     then: `Operation.PersistentOperation`, `Operation.serialize`, `serializable`, `deserialize` and
-          `setFrom`, `Runnable`, `OperationRegistry`, `Operation.ScriptDefinition`, `ScriptRef` and
+          `setFrom`, `Runnable`, `OperationRegistry`, the script definition's own type brand and
           the `Script` object type no longer exist
 
   req F-5.2:
     when: a space holds records of type `org.dxos.type.function` or `org.dxos.type.script`
-    then: a migration turns each into an operation, and each `Script` into the body of the operation
-          that pointed at it [Q-3]
+    then: a migration turns each into a definition, and each `Script` into the body of the
+          definition that pointed at it [Q-3]
 ```
 
 ## Acceptance
 
 ```mdl
 scenario T-1: A declaration is the registry entry
-  given: an operation declared with a handler and added to a registry
-  when: the registry is queried by `Filter.type(Operation.Operation)`
+  given: a definition declared in code and added to a registry
+  when: the registry is queried by `Filter.type(Operation.Definition)`
   then:
     - the result is the declared value itself
-    - its handler runs
+    - its handler is found in the handler set by its key and runs
 ```
 
 ```mdl
 scenario T-2: A trigger refs either form
-  given: one operation in the registry and one script operation in the space
+  given: one definition in the registry and one script definition in the space
   when: two triggers ref them, the first by key and the second by id
   then:
-    - both refs load an operation
-    - neither needs a copy of the built-in operation in the space
+    - both refs load a definition
+    - neither needs a copy of the built-in definition in the space
 ```
 
 ```mdl
 scenario T-3: A stored script survives a reload
-  given: a script operation whose body points at a `Text`, stored and flushed
-  when: the peer reloads and queries by `Operation.Operation`
+  given: a script definition whose body points at a `Text`, stored and flushed
+  when: the peer reloads and queries by `Operation.Definition`
   then:
-    - the result is an operation with the same id, key and version
+    - the result is a definition with the same id, key and version
     - its output schema validates as the declared one
     - its body loads the source text
 ```
@@ -502,4 +525,77 @@ question Q-5: How does a process that has not declared a kind treat an entity of
   options:
     - Opaque entity: it loads with its data and kind name, without members, and is excluded from object queries.
     - As an object: it is indistinguishable from an object of the meta-type.
+```
+
+```mdl
+decision D-12: The entity type is named `Operation.Definition`, as before.
+  date: 2026-12-01
+  by: user:dmaretskyi
+  answers: Q-1
+  affects: [Definition, Operation]
+```
+
+```mdl
+decision D-13: Handlers are not ECHO entities.
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [WithHandler, F-2.3]
+```
+
+```mdl
+decision D-14: `Operation.Signature` names the members a definition and a handler-bound value share, and invocation, handler sets, tool names and the annotation readers take it. Fills in [D-13].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Signature, Operation, F-2.1]
+  supersedes: D-8
+  why: Once a handler-bound value is not an entity it is not a `Definition`, yet both must be invocable and go in a handler set; one shared shape keeps those signatures to a single type.
+  rejected:
+    - Union parameters (`Definition | WithHandler`): generic inference of input and output types degrades across a union.
+```
+
+```mdl
+decision D-15: `Operation.withHandler` returns a plain value holding the definition and the handler, and leaves the definition unchanged. Fills in [D-13].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [WithHandler, F-2.3, F-2.4]
+  why: The registry and the database get the definition, the handler set gets the bound value, and the two are joined by the definition's key, as before.
+```
+
+```mdl
+decision D-16: The body has only a `script` variant until [Q-2] is answered. Fills in [D-2].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Body]
+  supersedes: D-9
+  why: An `instructions` variant depends on what happens to the `Instructions` object, which [Q-2] leaves open.
+```
+
+```mdl
+decision D-17: A script's source is a snippet carried in the body or a ref to the `Text` the script editor writes. Fills in [D-2].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Body, F-2.5, F-2.6]
+  why: The `Script` object held a name, a description and a ref to its `Text`; the definition already has the first two.
+```
+
+```mdl
+decision D-18: A definition's key is stored in its ECHO meta as declared, a DXN. Fills in [D-4].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Definition, F-3.2]
+  why: Callers filter the registry with `Filter.key` on the DXN form, which is how the record type stored the key.
+```
+
+```mdl
+decision D-19: `Trigger.runnable` and the routine's runnable spec keep their field names; only the type they ref changes to `Operation.Definition`. Fills in [D-3].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.1]
+  why: Renaming a stored field needs a data migration, which belongs with the typename change that [Q-3] decides.
 ```

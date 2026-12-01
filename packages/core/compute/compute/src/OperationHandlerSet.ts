@@ -255,7 +255,7 @@ const lookup = (
 /**
  * Gets a handler for an operation by definition.
  */
-export const getHandler = <const Op extends Operation.Definition.Any>(
+export const getHandler = <const Op extends Operation.Signature.Any>(
   set: OperationHandlerSet,
   definition: Op,
 ): Effect.Effect<Operation.WithHandler<Op>, NoHandlerError> =>
