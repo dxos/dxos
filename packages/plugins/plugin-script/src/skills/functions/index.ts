@@ -14,12 +14,16 @@ import {
   Invoke,
   QueryDeployedFunctions,
   Read,
+  RunScript,
   Update,
+  WriteScript,
 } from './definitions.ts';
 
 export * from './definitions.ts';
 
 export const ScriptHandlers = OperationHandlerSet.lazy([
+  WriteScript.pipe(Operation.lazyHandler(() => import('./write.ts'))),
+  RunScript.pipe(Operation.lazyHandler(() => import('./run.ts'))),
   Create.pipe(Operation.lazyHandler(() => import('./create.ts'))),
   Read.pipe(Operation.lazyHandler(() => import('./read.ts'))),
   Update.pipe(Operation.lazyHandler(() => import('./update.ts'))),
