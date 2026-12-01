@@ -133,7 +133,7 @@ export const WithPrompt: Story = {
     },
     types: [Text.Text],
     onInit: async ({ space }) => {
-      space.db.add(Operation.definitionOf(AgentOperation.RunInstructions));
+      space.db.add(Operation.copy(AgentOperation.RunInstructions));
       space.db.add(
         Instructions.make({
           name: 'Research',

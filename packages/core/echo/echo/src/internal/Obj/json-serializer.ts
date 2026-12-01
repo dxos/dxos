@@ -30,6 +30,7 @@ import {
   ParentId,
   getKindSpec,
   getKindSpecByTypename,
+  kindPrototype,
   setSchema,
   setType,
 } from '../common/types/index.ts';
@@ -152,13 +153,20 @@ export const objectFromJSON = async (
     // `Type.isType` skip them and the schema registry never picks them up.
     // Mirrors the kind resolution in `createObject` (the in-memory path).
     const annotationKind = schema != null ? getTypeAnnotation(schema)?.kind : undefined;
+    // A custom kind is recovered from the type when no schema resolved: the JSON form carries no kind.
+    const customKind = getKindSpec(annotationKind)?.kind ?? getKindSpecByTypename(typenameOf(type))?.kind;
     defineHiddenProperty(
       obj,
       KindId,
-      annotationKind === EntityKind.Type || getKindSpec(annotationKind) !== undefined
-        ? annotationKind
-        : EntityKind.Object,
+      customKind ?? (annotationKind === EntityKind.Type ? annotationKind : EntityKind.Object),
     );
+    if (customKind !== undefined) {
+      // The restored value is plain data, so the kind's members are attached to its prototype here.
+      Object.setPrototypeOf(
+        obj,
+        kindPrototype(customKind, Object.getPrototypeOf(obj), (self) => self),
+      );
+    }
   }
 
   if (typeof jsonData[ATTR_META] === 'object') {

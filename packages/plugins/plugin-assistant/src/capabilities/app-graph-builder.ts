@@ -231,7 +231,7 @@ export default Capability.makeModule(
                     space.db.query(Filter.and(Filter.type(Operation.Definition), Filter.key(key))).run(),
                   );
                   if (existing.length === 0) {
-                    space.db.add(Operation.definitionOf(definition));
+                    space.db.add(Operation.copy(definition));
                   }
                 }
                 yield* Database.flush();

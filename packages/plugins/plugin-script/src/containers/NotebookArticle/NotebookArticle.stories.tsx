@@ -59,7 +59,7 @@ const meta: Meta<typeof NotebookArticle> = {
 
               defaultSpace.db.add(createNotebook());
               defaultSpace.db.add(Markdown.make({ content: '# Hello World' }));
-              defaultSpace.db.add(Operation.definitionOf(AgentOperation.RunInstructions));
+              defaultSpace.db.add(Operation.copy(AgentOperation.RunInstructions));
             }),
         }),
         AssistantPlugin.make(),

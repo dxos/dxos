@@ -116,7 +116,7 @@ const ensureSyncFeedOperation = async (db: NonNullable<ReturnType<typeof Obj.get
     return existingOperation;
   }
 
-  return db.add(Operation.definitionOf(FeedOperation.SyncFeed));
+  return db.add(Operation.copy(FeedOperation.SyncFeed));
 };
 
 FeedProperties.displayName = 'FeedProperties';

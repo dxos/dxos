@@ -144,7 +144,7 @@ describe('RunRoutine', () => {
  * Returns the trigger alongside so assertions can name its id without re-deriving it from the ref.
  */
 const addRoutine = Effect.fnUntraced(function* (input: Record<string, unknown>, remote?: boolean) {
-  const operation = yield* Database.add(Operation.definitionOf(TestRunnable));
+  const operation = yield* Database.add(Operation.copy(TestRunnable));
   const trigger = Trigger.make({ enabled: true, remote, spec: Trigger.specTimer('*/10 * * * *'), input });
   const routine = makeRoutine({
     name: 'Test',

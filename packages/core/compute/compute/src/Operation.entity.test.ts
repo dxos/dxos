@@ -75,6 +75,16 @@ describe('Operation.Definition is an ECHO entity', () => {
     expect(Double.inputSchema).toMatchObject({ type: 'object' });
   });
 
+  test('a definition survives its JSON form, as a catalog sends it', async ({ expect }) => {
+    const json = Entity.toJSON(Double);
+    const restored = await Obj.fromJSON(json);
+    expect(Operation.isDefinition(restored)).toBe(true);
+    if (Operation.isDefinition(restored)) {
+      expect(String(restored.meta.key)).toBe(String(Double.meta.key));
+      expect(Schema.is(restored.input)({ value: 1 })).toBe(true);
+    }
+  });
+
   test('a definition with a handler is a plain value around the entity', ({ expect }) => {
     expect(Entity.isEntity(DoubleHandler)).toBe(false);
     expect(Operation.isDefinition(DoubleHandler)).toBe(false);

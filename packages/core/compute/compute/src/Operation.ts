@@ -21,7 +21,7 @@ import * as Struct from 'effect/Struct';
 import type * as Types from 'effect/Types';
 
 import { Annotation, DXN, Entity, JsonSchema, type Key, Obj, Ref, Type } from '@dxos/echo';
-import { getProxyTarget } from '@dxos/echo/internal';
+import { getProxyTarget, isProxy } from '@dxos/echo/internal';
 import { BaseError } from '@dxos/errors';
 import { assertArgument, invariant } from '@dxos/invariant';
 import { EntityId, type URI } from '@dxos/keys';
@@ -337,6 +337,26 @@ export const definitionOf = (op: Signature.Any): Definition.Any => {
   }
   invariant(isWithHandler(op), 'Not an operation definition or a definition with a handler');
   return op.definition;
+};
+
+/**
+ * A new definition with the same members as `op` and an id of its own, for storing in a space. A
+ * declaration is shared by every space, so it is copied rather than added to one.
+ */
+export const copy = (op: Signature.Any): Definition.Any => {
+  const definition = definitionOf(op);
+  return build(
+    {
+      input: definition.input,
+      output: definition.output,
+      meta: definition.meta,
+      executionMode: definition.executionMode,
+      types: definition.types,
+      services: definition.services,
+      body: definition.body,
+    },
+    { id: 'random' },
+  );
 };
 
 /** Whether `value` is a definition with code bound to it by {@link withHandler}. */
@@ -1044,7 +1064,9 @@ type Source = Pick<Signature.Any, 'input' | 'output' | 'services' | 'types' | 'm
 
 const sources = new WeakMap<object, Source>();
 
-const sourceOf = (definition: object): Source | undefined => sources.get(getProxyTarget(definition) ?? definition);
+// A definition restored from its JSON form is plain data, not a reactive proxy, and has no source.
+const sourceOf = (definition: object): Source | undefined =>
+  isProxy(definition) ? sources.get(getProxyTarget(definition)) : undefined;
 
 const FUNCTION_META_KEY = 'org.dxos.service.function';
 
