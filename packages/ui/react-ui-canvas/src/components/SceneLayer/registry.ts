@@ -41,6 +41,7 @@ import {
 } from '../../model/index.ts';
 import {
   CONTAINERS_GROUP,
+  CONTENT_GROUP,
   DRAW_FOLD,
   EXTENSIONS_GROUP,
   HULL_STYLE,
@@ -297,7 +298,7 @@ export const defaultNodeTypes: Readonly<Record<NodeKind, NodeDefSpec>> = {
   // A tool rather than a type of its own: the line it draws is a polyline whose every segment is bent.
   spline: {
     ...strokeTool,
-    name: 'Spline',
+    name: 'Smooth line',
     icon: 'ph--bezier-curve--regular',
     key: 'U',
     fold: PATH_FOLD,
@@ -347,6 +348,7 @@ export const defaultNodeTypes: Readonly<Record<NodeKind, NodeDefSpec>> = {
     name: 'Text',
     icon: 'ph--text-t--regular',
     key: 'T',
+    group: CONTENT_GROUP,
     schema: NoteNode,
     component: NoteNodeView,
     parts: [{ field: 'label', multiline: true }],
@@ -458,6 +460,7 @@ export const defaultNodeTypes: Readonly<Record<NodeKind, NodeDefSpec>> = {
     name: 'Icon',
     icon: 'ph--command--regular',
     key: 'G',
+    group: CONTENT_GROUP,
     schema: IconNode,
     create: (props) => ({ kind: 'icon', ...props, icon: { type: 'command' } }),
   },

@@ -91,6 +91,8 @@ export type ExtraCommandDef = {
   label: string;
   icon: string;
   enabled: (state: { selection: readonly string[]; readonly: boolean }) => boolean;
+  /** Offered in a locked scene too, since it changes nothing (a copy). */
+  locked?: boolean;
   run: (context: ExtraCommandContext) => void | Promise<void>;
 };
 

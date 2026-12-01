@@ -7,7 +7,8 @@ import { describe, test } from 'vitest';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import * as DSL from './dsl/index.ts';
-import { PALETTE, colorClass, drawnColor, toSvgFile } from './svg-file.ts';
+import type * as Scene from './scene.ts';
+import { PALETTE, colorClass, drawnColor, resolveScene, toSvgFile } from './svg-file.ts';
 
 /** The marker ids an SVG element references, by attribute, with the per-instance prefix dropped. */
 const markerRefs = (svg: string, element: string, attribute: 'marker-start' | 'marker-end') =>
@@ -190,5 +191,47 @@ describe('strokes and fills', () => {
       ['stroke-current', 'fill-neutral-100 dark:fill-neutral-800'],
       ['stroke-current', 'fill-transparent'],
     ]);
+  });
+});
+
+describe('framing', () => {
+  const far = [
+    {
+      id: 'node',
+      origin: { x: 1000, y: 1000 },
+      elements: [{ kind: 'rect' as const, id: 'box', x: 0, y: 0, w: 100, h: 100 }],
+    },
+  ];
+  const size = (svg: string) => /width="([^"]+)" height="([^"]+)"/.exec(svg)?.slice(1).map(Number);
+
+  test('a file reaches back to the scene origin; a cropped one frames the drawing alone', ({ expect }) => {
+    const [width] = size(toSvgFile(far)) ?? [];
+    const [cropped, croppedHeight] = size(toSvgFile(far, { crop: true })) ?? [];
+    expect(width).toBeGreaterThan(1100);
+    expect(cropped).toBeLessThan(400);
+    expect(croppedHeight).toBe(cropped);
+  });
+
+  test('a cropped frame keeps a circle and a label that lie outside the boxes', ({ expect }) => {
+    const viewBox = (objects: Scene.WorldObject[]) =>
+      resolveScene(objects, { crop: true }).viewBox.split(' ').map(Number);
+    const [boxX, boxY] = viewBox(far);
+    const [circleX, circleY] = viewBox([
+      ...far,
+      { id: 'dot', elements: [{ kind: 'circle', id: 'dot', cx: 500, cy: 500, r: 20 }] },
+    ]);
+    expect(circleX).toBeLessThanOrEqual(480);
+    expect(circleY).toBeLessThanOrEqual(480);
+    const [, labelY, labelW] = viewBox([
+      ...far,
+      {
+        id: 'label',
+        origin: { x: 1000, y: 900 },
+        elements: [{ kind: 'text', id: 'label', x: 0, y: 0, text: 'Storage' }],
+      },
+    ]);
+    expect(labelY).toBeLessThan(boxY);
+    expect(labelW).toBeGreaterThan(0);
+    expect(boxX).toBeGreaterThan(900);
   });
 });
