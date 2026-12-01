@@ -18,6 +18,7 @@ const MESSAGES = '[data-testid="support.messages"]';
 const TASKS = '[data-testid="support.tasks"]';
 const DRAFTS = '[data-testid="support.drafts"]';
 const COLUMN = '[data-testid="chat-plane.column"]';
+const REQUEST = 'Work the open support tasks.';
 
 /** Rows of one of the support columns. */
 const rowCount = (page, list) => page.locator(`[data-testid="${list}"] [data-testid="${list}.item"]`).count();
@@ -48,7 +49,8 @@ export const steps = [
   },
   {
     name: 'Start the generators',
-    done: async ({ page }) => (await rowCount(page, 'support.messages')) > 0,
+    // The step button is disabled while the generators run and once they have sent every message.
+    done: ({ page }) => page.locator('[data-testid="support.step"]').isDisabled(),
     narration:
       'Customers write to a support inbox. Each message runs through a pipeline that records who sent it and what they asked.',
     run: async ({ demo, page }) => {
@@ -79,7 +81,10 @@ export const steps = [
   },
   {
     name: 'Ask the agent to work the tasks',
-    done: async ({ page }) => (await page.locator(COLUMN).getByText('Handing the Hyperdrive question').count()) > 0,
+    // Sent once the request shows in the chat as well as on its suggestion chip.
+    done: async ({ page }) =>
+      (await page.getByText(REQUEST, { exact: true }).count()) >
+      (await page.locator('[data-testid="chat.suggestion"]', { hasText: REQUEST }).count()),
     narration:
       'The support agent reads the open tasks. Account requests and a question that needs the customer’s logs stay with the team.',
     run: async ({ demo, page }) => {
