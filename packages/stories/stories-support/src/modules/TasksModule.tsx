@@ -51,7 +51,12 @@ const TaskRows = ({ db, taskSet }: TaskRowsProps) => {
     for (const task of tasks) {
       const subject = task.delegate?.subject;
       if (subject && !subject.peek()) {
-        void subject.load().then(() => active && setVersion((value) => value + 1));
+        // A session that no longer exists keeps the fallback label instead of rejecting.
+        void subject.tryLoad().then((loaded) => {
+          if (loaded && active) {
+            setVersion((value) => value + 1);
+          }
+        });
       }
     }
     return () => {
