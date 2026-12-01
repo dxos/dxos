@@ -16,9 +16,7 @@ describe('Operation visibility', () => {
   test('operations are hidden by default', ({ expect }) => {
     expect(
       Operation.isVisible(
-        Operation.serialize(
-          Operation.make({ input: Schema.Void, output: Schema.String, meta: { key: KEY, name: 'Test Op' } }),
-        ),
+        Operation.make({ input: Schema.Void, output: Schema.String, meta: { key: KEY, name: 'Test Op' } }),
       ),
     ).toBe(false);
   });
@@ -26,10 +24,8 @@ describe('Operation visibility', () => {
   test('visible combinator marks an operation visible', ({ expect }) => {
     expect(
       Operation.isVisible(
-        Operation.serialize(
-          Operation.make({ input: Schema.Void, output: Schema.String, meta: { key: KEY, name: 'Test Op' } }).pipe(
-            Operation.visible,
-          ),
+        Operation.make({ input: Schema.Void, output: Schema.String, meta: { key: KEY, name: 'Test Op' } }).pipe(
+          Operation.visible,
         ),
       ),
     ).toBe(true);
@@ -38,9 +34,9 @@ describe('Operation visibility', () => {
   test('annotate does not mutate the input definition', ({ expect }) => {
     const op = Operation.make({ input: Schema.Void, output: Schema.String, meta: { key: KEY, name: 'Test Op' } });
     const annotated = op.pipe(Operation.visible);
-    expect(Operation.isVisible(Operation.serialize(annotated))).toBe(true);
+    expect(Operation.isVisible(annotated)).toBe(true);
     // The original definition is untouched — combinators return a fresh value.
-    expect(Operation.isVisible(Operation.serialize(op))).toBe(false);
+    expect(Operation.isVisible(op)).toBe(false);
   });
 
   test('visible preserves the definition type so a handler still attaches', ({ expect }) => {

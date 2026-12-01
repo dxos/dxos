@@ -9,10 +9,7 @@ import {
   Instructions,
   Operation,
   OperationHandlerSet,
-  OperationRegistry,
   Process,
-  Runnable,
-  Script,
   ServiceResolver,
   Skill,
   StorageService,
@@ -27,7 +24,6 @@ describe('umbrella re-exports', () => {
     // Operation primitives.
     expect(Operation).toBeDefined();
     expect(OperationHandlerSet).toBeDefined();
-    expect(OperationRegistry).toBeDefined();
 
     // Skill primitives.
     expect(Skill).toBeDefined();
@@ -37,10 +33,8 @@ describe('umbrella re-exports', () => {
 
     // Function primitives.
     expect(Process).toBeDefined();
-    expect(Runnable).toBeDefined();
     expect(Trigger).toBeDefined();
     expect(TriggerEvent).toBeDefined();
-    expect(Script).toBeDefined();
     expect(Trace).toBeDefined();
     expect(ServiceResolver).toBeDefined();
     expect(StorageService).toBeDefined();

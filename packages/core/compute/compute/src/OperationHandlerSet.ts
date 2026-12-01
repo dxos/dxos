@@ -29,7 +29,7 @@ export interface OperationHandlerSet {
   getHandlers(): Promise<Operation.WithHandler<Operation.Definition.Any>[]>;
 
   /** The operation definitions this set resolves, enumerable WITHOUT loading any handler body. */
-  definitions(): readonly Operation.Definition.Any[];
+  definitions(): readonly Operation.Signature.Any[];
 
   /**
    * Resolves a single operation's handler, loading only that operation's module — the

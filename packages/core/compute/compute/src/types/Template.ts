@@ -98,16 +98,13 @@ export const processTemplate = (
             invariant(input.operation);
             // Normalize to a full DXN key so Filter.key matches the stored meta key.
             const key = DXN.isDXN(input.operation) ? input.operation : `dxn:${input.operation}`;
-            const results = yield* Registry.runQuery(
-              Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(key)),
-            );
+            const results = yield* Registry.runQuery(Filter.and(Filter.type(Operation.Definition), Filter.key(key)));
             if (results.length === 0) {
               return yield* Effect.fail(new FunctionNotFoundError(input.operation));
             }
 
             // NOTE: Operations referenced by template inputs must accept void input — see `Input.operation`.
-            const fn = Operation.deserialize(results[0]);
-            const result = yield* Operation.invoke(fn, undefined).pipe(Effect.orDie);
+            const result = yield* Operation.invoke(results[0], undefined).pipe(Effect.orDie);
             return [input.name, result] as const;
           }
 

@@ -20,10 +20,11 @@ import * as Scope from 'effect/Scope';
 import * as Struct from 'effect/Struct';
 import type * as Types from 'effect/Types';
 
-import { Annotation, DXN, JsonSchema, type Key, Migration, Obj, Ref, Type } from '@dxos/echo';
+import { Annotation, DXN, Entity, JsonSchema, type Key, Obj, Ref, Type } from '@dxos/echo';
+import { getProxyTarget } from '@dxos/echo/internal';
 import { BaseError } from '@dxos/errors';
 import { assertArgument, invariant } from '@dxos/invariant';
-import type { URI } from '@dxos/keys';
+import { EntityId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { Requirement } from '@dxos/permission';
 
@@ -32,7 +33,6 @@ import type { Operation } from './index.ts';
 import type * as Process from './Process.ts';
 import type * as StorageService from './StorageService.ts';
 import type * as Trace from './Trace.ts';
-import type * as Script from './types/Script.ts';
 
 /**
  * Schema type that accepts any Encoded form but requires no Context.
@@ -44,10 +44,12 @@ export const DefinitionTypeId = '~@dxos/operation/OperationDefinition' as const;
 export type DefinitionTypeId = typeof DefinitionTypeId;
 
 /**
- * Serializable definition of an Operation.
- * Contains schema and metadata, but no runtime logic.
+ * What every operation value has: its schemas, its metadata and the services its code requires.
+ *
+ * A {@link Definition} (the ECHO entity) and a {@link WithHandler} (a definition with code bound to
+ * it in this process) are both one, so invocation, handler sets and tool names take a signature.
  */
-export interface Definition<I, O, S = any> extends Pipeable.Pipeable, Definition.Variance<I, O, S> {
+export interface Signature<I, O, S = any> extends Pipeable.Pipeable, Definition.Variance<I, O, S> {
   /**
    * Input schema for the operation.
    */
@@ -105,6 +107,21 @@ export interface Definition<I, O, S = any> extends Pipeable.Pipeable, Definition
   readonly services: readonly Context.Key<S, unknown>[];
 }
 
+export declare namespace Signature {
+  export type Any = Signature<any, any, any>;
+}
+
+/**
+ * The definition of an operation: an ECHO entity of kind `operation`.
+ *
+ * Declared in code with {@link make} it lives in the registry and is addressed by its key DXN; added
+ * to a database it is addressed by id. Both are the same type, and both are what a query for
+ * {@link Definition} returns. Code is not part of it: a handler is bound with {@link withHandler},
+ * which makes a {@link WithHandler}, a plain value that is never stored.
+ */
+export interface Definition<I, O, S = any>
+  extends Signature<I, O, S>, Omit<Schema$.Schema.Type<typeof Stored>, 'executionMode'>, Type.KindInstance {}
+
 /**
  * Namespace for OperationDefinition helper types.
  */
@@ -125,20 +142,20 @@ export declare namespace Definition {
   /**
    * Extract the input type from an operation definition.
    */
-  export type Input<T extends Any> = T extends Variance<infer I, infer _O, infer _S> ? I : never;
+  export type Input<T extends Signature.Any> = T extends Variance<infer I, infer _O, infer _S> ? I : never;
 
   /**
    * Extract the output type from an operation definition.
    */
-  export type Output<T extends Any> = T extends Variance<infer _I, infer O, infer _S> ? O : never;
+  export type Output<T extends Signature.Any> = T extends Variance<infer _I, infer O, infer _S> ? O : never;
 
   /**
    * Extract the service identifier types from an operation's services array.
    * Returns `never` if the operation has no services declared.
    */
-  export type Services<T extends Any> = T extends Variance<infer _I, infer _O, infer S> ? S : never;
+  export type Services<T extends Signature.Any> = T extends Variance<infer _I, infer _O, infer S> ? S : never;
 
-  export type HandlerType<T extends Any> =
+  export type HandlerType<T extends Signature.Any> =
     T extends Variance<infer I, infer O, infer S> ? Handler<I, O, any, S> : never;
 }
 
@@ -147,8 +164,20 @@ export declare namespace Definition {
  */
 export type Handler<I, O, E = Error, R = never> = (input: I) => Effect.Effect<O, E, R>;
 
-export type WithHandler<T extends Definition.Any> = T & {
-  handler: Definition.HandlerType<T>;
+/**
+ * A definition with the code that runs it, bound in this process by {@link withHandler}.
+ *
+ * A plain value, not an entity: code cannot be stored or replicated. It carries the definition's
+ * signature, so it is invoked and put in a handler set like a definition; `definition` is the entity
+ * to store, query or reference.
+ */
+export type WithHandler<T extends Signature.Any> = Signature<
+  Definition.Input<T>,
+  Definition.Output<T>,
+  Definition.Services<T>
+> & {
+  readonly definition: Definition<Definition.Input<T>, Definition.Output<T>, Definition.Services<T>>;
+  readonly handler: Definition.HandlerType<T>;
 };
 
 export const LazyHandlerTypeId = '~@dxos/operation/LazyHandler' as const;
@@ -159,7 +188,7 @@ export type LazyHandlerTypeId = typeof LazyHandlerTypeId;
  * module's default must be `WithHandler<Def>` for the same `Def` — so a definition can no longer be
  * wired to another operation's handler and fail only at dispatch.
  */
-export interface LazyHandler<Def extends Definition.Any = Definition.Any> {
+export interface LazyHandler<Def extends Signature.Any = Signature.Any> {
   readonly [LazyHandlerTypeId]: LazyHandlerTypeId;
   readonly definition: Def;
   readonly load: () => Promise<{ default: WithHandler<Def> }>;
@@ -179,9 +208,9 @@ export const isLazyHandler = (value: unknown): value is LazyHandler =>
  * ```
  */
 export const lazyHandler: {
-  <Def extends Definition<any, any>>(load: () => Promise<{ default: WithHandler<Def> }>): (op: Def) => LazyHandler<Def>;
-  <Def extends Definition<any, any>>(op: Def, load: () => Promise<{ default: WithHandler<Def> }>): LazyHandler<Def>;
-} = (<Def extends Definition<any, any>>(
+  <Def extends Signature<any, any>>(load: () => Promise<{ default: WithHandler<Def> }>): (op: Def) => LazyHandler<Def>;
+  <Def extends Signature<any, any>>(op: Def, load: () => Promise<{ default: WithHandler<Def> }>): LazyHandler<Def>;
+} = (<Def extends Signature<any, any>>(
   opOrLoad: Def | (() => Promise<{ default: WithHandler<Def> }>),
   load?: () => Promise<{ default: WithHandler<Def> }>,
 ) => {
@@ -196,16 +225,16 @@ export const lazyHandler: {
 }) as any;
 
 /**
- * Checks if a value is an operation definition.
+ * Checks if a value carries an operation signature: a {@link Definition} or a {@link WithHandler}.
  */
-export const isOperationDefinition = (value: unknown): value is Definition.Any => {
+export const isOperationDefinition = (value: unknown): value is Signature.Any => {
   return typeof value === 'object' && value !== null && DefinitionTypeId in value;
 };
 
 /**
  * Checks if a value is an operation with a handler.
  */
-export const isOperationWithHandler = (value: unknown): value is WithHandler<Definition.Any> => {
+export const isOperationWithHandler = (value: unknown): value is WithHandler<Signature.Any> => {
   return isOperationDefinition(value) && 'handler' in value;
 };
 
@@ -213,14 +242,15 @@ export const isOperationWithHandler = (value: unknown): value is WithHandler<Def
  * Props for creating an Operation definition.
  * Derived from OperationDefinition with executionMode made optional (defaults to 'async').
  */
-export type Props<I, O> = Omit<Definition<I, O>, DefinitionTypeId | 'pipe' | 'executionMode' | 'types' | 'services'> & {
+export type Props<I, O> = Omit<Signature<I, O>, DefinitionTypeId | 'pipe' | 'executionMode' | 'types' | 'services'> & {
   readonly executionMode?: 'sync' | 'async';
-  readonly types?: Definition<I, O>['types'];
-  readonly services?: Definition<I, O>['services'];
+  readonly types?: Signature<I, O>['types'];
+  readonly services?: Signature<I, O>['services'];
 };
 
 /**
- * Creates a new Operation definition.
+ * Declares an operation. The result is a {@link Definition} entity: add it to a registry to make it
+ * discoverable and referable by key, or to a database to store it.
  * Applies default executionMode of 'async' if not specified.
  * The returned type preserves the literal types of props (including services).
  */
@@ -231,17 +261,8 @@ export const make = <const P extends Types.NoExcessProperties<Props<any, any>, P
   Schema$.Schema.Type<P['output']>,
   Context.Service.Identifier<NonNullable<P['services']>[number]>
 > => {
-  return {
-    [DefinitionTypeId]: {},
-    ...props,
-    executionMode: props.executionMode ?? 'async',
-    types: props.types ?? [],
-    services: props.services ?? [],
-    pipe() {
-      // eslint-disable-next-line prefer-rest-params
-      return Pipeable.pipeArguments(this, arguments);
-    },
-  } as any;
+  // Boundary cast: `build` returns the erased `Definition.Any`; the props carry the precise types.
+  return build(props, { id: 'static' }) as any;
 };
 
 /**
@@ -271,38 +292,44 @@ export const make = <const P extends Types.NoExcessProperties<Props<any, any>, P
  * ```
  */
 export const withHandler: {
-  <Def extends Definition<any, any>, E = never>(
+  <Def extends Signature<any, any>, E = never>(
     handler: Handler<Definition.Input<Def>, Definition.Output<Def>, E, Definition.Services<Def> | Service>,
   ): (op: Def) => WithHandler<Def>;
-  <Def extends Definition<any, any>, E = never>(
+  <Def extends Signature<any, any>, E = never>(
     op: Def,
     handler: Handler<Definition.Input<Def>, Definition.Output<Def>, E, Definition.Services<Def> | Service>,
   ): WithHandler<Def>;
-} = <Def extends Definition<any, any>, E = never>(
+} = <Def extends Signature<any, any>, E = never>(
   opOrHandler: Def | Handler<Definition.Input<Def>, Definition.Output<Def>, E, Definition.Services<Def> | Service>,
   handler?: Handler<Definition.Input<Def>, Definition.Output<Def>, E, Definition.Services<Def> | Service>,
-): WithHandler<Def> => {
-  // If called with just handler (piped usage).
-  if (handler === undefined) {
-    const handlerFn = opOrHandler as Handler<
-      Definition.Input<Def>,
-      Definition.Output<Def>,
-      E,
-      Definition.Services<Def> | Service
-    >;
-    return ((op: Def) => ({
-      ...op,
-      handler: handlerFn,
-    })) as any;
-  }
+): any =>
+  handler === undefined
+    ? (op: Def) => bindHandler(op, opOrHandler as Definition.HandlerType<Def>)
+    : bindHandler(opOrHandler as Def, handler as Definition.HandlerType<Def>);
 
-  // If called with both op and handler (direct usage).
-  const op = opOrHandler as Def;
+const bindHandler = <Def extends Signature.Any>(op: Def, handler: Definition.HandlerType<Def>): WithHandler<Def> => {
+  const definition = isWithHandler(op) ? op.definition : op;
+  invariant(isDefinition(definition), 'withHandler expects an operation made with Operation.make');
   return {
-    ...op,
+    [DefinitionTypeId]: op[DefinitionTypeId],
+    input: op.input,
+    output: op.output,
+    meta: op.meta,
+    executionMode: op.executionMode,
+    types: op.types,
+    services: op.services,
+    pipe() {
+      // eslint-disable-next-line prefer-rest-params
+      return Pipeable.pipeArguments(this, arguments);
+    },
+    definition,
     handler,
-  } as any;
+  };
 };
+
+/** Whether `value` is a definition with code bound to it by {@link withHandler}. */
+export const isWithHandler = (value: unknown): value is WithHandler<Signature.Any> =>
+  isOperationDefinition(value) && !isDefinition(value) && 'definition' in value && 'handler' in value;
 
 /**
  * Helper to make the handler type opaque.
@@ -332,9 +359,9 @@ export const withHandler: {
  * );
  * ```
  */
-export const opaqueHandler = <T extends Operation.Definition.Any>(
+export const opaqueHandler = <T extends Operation.Signature.Any>(
   handler: Operation.WithHandler<T>,
-): Operation.WithHandler<Operation.Definition.Any> => handler;
+): Operation.WithHandler<Operation.Signature.Any> => handler;
 
 //
 // Durable operations.
@@ -727,32 +754,28 @@ export const ScriptDialects = {
   TypeScript: 'typescript',
 } as const satisfies Record<string, ScriptDialect>;
 
-/**
- * A snippet carried by the operation itself, in the dialect it is written in.
- *
- * Declared as a type here and as a schema in `@dxos/compute-runtime/script-runner`, because the schema of a {@link ScriptRef}
- * needs the `Script` object type, whose module reaches the whole `@dxos/schema` barrel: the kind is on
- * every app's boot path through this module, and the schema is not.
- */
-export type InlineScript = {
-  readonly _tag: 'inline';
-  readonly code: string;
-  readonly dialect: ScriptDialect;
-};
+/** A snippet carried by the operation itself, in the dialect it is written in. */
+export const InlineScript = Schema$.Struct({
+  _tag: Schema$.Literal('inline'),
+  code: Schema$.String,
+  dialect: ScriptDialect,
+});
+export type InlineScript = Schema$.Schema.Type<typeof InlineScript>;
 
 /**
- * A script stored in ECHO as a `Script` object.
- *
- * The dialect is the object's own (its editor compiles TypeScript), so unlike {@link InlineScript} it
- * is not restated here — a snippet has no object to ask.
+ * Code held in an ECHO `Text` object, which the script editor writes. Its dialect is TypeScript,
+ * which is what that editor compiles, so unlike {@link InlineScript} it is not restated.
  */
-export type ScriptRef = {
-  readonly _tag: 'object';
-  readonly script: Ref.Ref<Script.Script>;
-};
+// The ref is untyped so this module stays off the `@dxos/schema` barrel, which defines `Text`.
+export const ScriptRef = Schema$.Struct({
+  _tag: Schema$.Literal('object'),
+  text: Ref.Ref(Obj.Unknown),
+});
+export type ScriptRef = Schema$.Schema.Type<typeof ScriptRef>;
 
-/** Where a script operation's code comes from: a snippet it carries, or an ECHO object it points at. */
-export type ScriptSource = InlineScript | ScriptRef;
+/** Where a script operation's code comes from: a snippet it carries, or a `Text` object it points at. */
+export const ScriptSource = Schema$.Union([InlineScript, ScriptRef]);
+export type ScriptSource = Schema$.Schema.Type<typeof ScriptSource>;
 
 /** Options {@link inlineScript} takes. */
 export type InlineScriptOptions = {
@@ -767,8 +790,8 @@ export const inlineScript = (code: string, options?: InlineScriptOptions): Inlin
   dialect: options?.dialect ?? ScriptDialects.TypeScript,
 });
 
-/** A source pointing at a `Script` object. */
-export const scriptRef = (script: Ref.Ref<Script.Script>): ScriptRef => ({ _tag: 'object', script });
+/** A source pointing at a `Text` object that holds the code. */
+export const scriptRef = (text: Ref.Ref<Obj.Unknown>): ScriptRef => ({ _tag: 'object', text });
 
 export const isInlineScript = (source: ScriptSource): source is InlineScript => source._tag === 'inline';
 export const isScriptRef = (source: ScriptSource): source is ScriptRef => source._tag === 'object';
@@ -862,8 +885,8 @@ export interface ScriptRunner {
 }
 
 /**
- * The dialect a source is written in. A {@link ScriptRef} is TypeScript: a `Script` object is what the
- * script editor writes, and it compiles TypeScript.
+ * The dialect a source is written in. A {@link ScriptRef} is TypeScript: its `Text` is what the script
+ * editor writes, and it compiles TypeScript.
  */
 export const scriptDialectOf = (source: ScriptSource): ScriptDialect =>
   isInlineScript(source) ? source.dialect : ScriptDialects.TypeScript;
@@ -875,32 +898,36 @@ export const scriptRequest = (
   options?: Omit<ScriptRequest, 'source' | 'input' | 'timeoutMs'>,
 ): ScriptRequest => ({
   ...options,
-  source: operation.source,
+  source: operation.body.source,
   ...(input !== undefined ? { input } : {}),
-  ...(operation.timeout !== undefined ? { timeoutMs: operation.timeout } : {}),
+  ...(operation.body.timeout !== undefined ? { timeoutMs: operation.body.timeout } : {}),
 });
 
-export const ScriptDefinitionTypeId = '~@dxos/operation/ScriptDefinition' as const;
-export type ScriptDefinitionTypeId = typeof ScriptDefinitionTypeId;
+/**
+ * What runs when the operation is invoked, when that is data and not code: a script. An operation with
+ * a handler has no body; the runtime finds its code by the operation's key.
+ */
+export const ScriptBody = Schema$.Struct({
+  kind: Schema$.Literal('script'),
+  source: ScriptSource,
+  /** Wall-clock bound on one run, in milliseconds; absent leaves the bound to the runtime. */
+  timeout: Schema$.optional(Schema$.Number),
+});
+export type ScriptBody = Schema$.Schema.Type<typeof ScriptBody>;
+
+export const Body = ScriptBody;
+export type Body = ScriptBody;
 
 /**
- * The third kind of operation, beside a non-durable {@link Definition} with a handler and a
- * {@link Durable} one: an operation whose body is a script.
+ * An operation whose body is a script, beside a {@link Definition} with a handler and a
+ * {@link Durable} one.
  *
- * It IS a {@link Definition} — `Operation.invoke(script, input, { on })` is the whole client API —
- * and carries no handler at all. The code is data, so the definition crosses a boundary whole and the
- * runtime that runs it is picked at call time; a runtime that cannot run scripts says so when asked,
- * rather than the caller needing a different verb.
+ * It is a {@link Definition} — `Operation.invoke(script, input, { on })` is the whole client API —
+ * and carries no handler. The code is data, so the operation is stored, replicated and sent whole,
+ * and the runtime that runs it is picked at call time.
  */
 export interface ScriptDefinition<I, O> extends Definition<I, O> {
-  readonly [ScriptDefinitionTypeId]: {
-    readonly _Script: Types.Covariant<ScriptSource>;
-  };
-
-  readonly source: ScriptSource;
-
-  /** Wall-clock bound on one run, in milliseconds; absent leaves the bound to the runtime. */
-  readonly timeout?: number;
+  readonly body: ScriptBody;
 }
 
 export declare namespace ScriptDefinition {
@@ -915,7 +942,7 @@ export declare namespace ScriptDefinition {
  * since a script answers with what it printed and no dialect returns a typed value yet.
  */
 export type ScriptProps = {
-  readonly meta: Definition<any, any>['meta'];
+  readonly meta: Signature<any, any>['meta'];
   readonly source: ScriptSource;
   readonly timeout?: number;
   readonly input?: Schema$.Codec<any, any, never, never>;
@@ -943,20 +970,20 @@ export const makeScript = <const P extends Types.NoExcessProperties<ScriptProps,
   P['input'] extends Schema$.Codec<any, any, any, any> ? Schema$.Schema.Type<P['input']> : unknown,
   P['output'] extends Schema$.Codec<any, any, any, any> ? Schema$.Schema.Type<P['output']> : ScriptResult
 > =>
-  ({
-    [DefinitionTypeId]: {},
-    [ScriptDefinitionTypeId]: {},
-    ...props,
-    input: props.input ?? Schema$.Unknown,
-    output: props.output ?? ScriptResult,
-    executionMode: 'async',
-    types: [],
-    services: [],
-    pipe() {
-      // eslint-disable-next-line prefer-rest-params
-      return Pipeable.pipeArguments(this, arguments);
+  // Boundary cast: `build` returns the erased `Definition.Any`; the body makes it a script.
+  build(
+    {
+      meta: props.meta,
+      input: props.input ?? Schema$.Unknown,
+      output: props.output ?? ScriptResult,
+      body: {
+        kind: 'script',
+        source: props.source,
+        ...(props.timeout !== undefined ? { timeout: props.timeout } : {}),
+      },
     },
-  }) as any;
+    { id: 'random' },
+  ) as any;
 
 /**
  * Whether an operation is the script kind, which a runtime runs rather than looking up a handler for.
@@ -966,15 +993,169 @@ export const makeScript = <const P extends Types.NoExcessProperties<ScriptProps,
  * with a cast.
  */
 export const isScript: {
-  <I, O>(op: Definition<I, O>): op is ScriptDefinition<I, O>;
+  <I, O>(op: Signature<I, O>): op is ScriptDefinition<I, O>;
   <I, O, R, Rpcs extends Rpc.Any>(op: Durable<I, O, R, Rpcs> | ScriptDefinition<I, O>): op is ScriptDefinition<I, O>;
   (value: unknown): value is ScriptDefinition.Any;
-} = (value: unknown): value is ScriptDefinition.Any =>
-  typeof value === 'object' && value !== null && ScriptDefinitionTypeId in value;
+} = (value: unknown): value is ScriptDefinition.Any => isDefinition(value) && value.body?.kind === 'script';
 
 /** Whether `value` names a known {@link ScriptDialect}. */
 export const isScriptDialect = (value: unknown): value is ScriptDialect =>
   typeof value === 'string' && (ScriptDialect.literals as readonly string[]).includes(value);
+
+//
+// The operation entity.
+//
+
+/** The stored form of an operation: everything about it that is data. */
+const Stored = Schema$.Struct({
+  name: Schema$.optional(Schema$.String),
+  description: Schema$.optional(Schema$.String),
+  icon: Schema$.optional(Schema$.String),
+  inputSchema: Schema$.optional(JsonSchema.JsonSchema),
+  outputSchema: Schema$.optional(JsonSchema.JsonSchema),
+  /** Keys of the services the operation's code requires. */
+  serviceKeys: Schema$.optional(Schema$.Array(Schema$.String)),
+  executionMode: Schema$.optional(Schema$.Literals(['sync', 'async'])),
+  body: Schema$.optional(Body),
+});
+
+/**
+ * What a definition declared in code holds beyond its data: the schemas, services, types and metadata
+ * exactly as written. Kept beside the entity and never stored; a definition loaded from a database has
+ * none and derives the same members from its data.
+ */
+type Source = Pick<Signature.Any, 'input' | 'output' | 'services' | 'types' | 'meta'>;
+
+const sources = new WeakMap<object, Source>();
+
+const sourceOf = (definition: object): Source | undefined => sources.get(getProxyTarget(definition) ?? definition);
+
+const FUNCTION_META_KEY = 'org.dxos.service.function';
+
+/** Name of the ECHO entity kind of operations, stored as `system.kind`. */
+export const KIND = 'operation';
+
+type StoredDefinition = Schema$.Schema.Type<typeof Stored> & Entity.Unknown;
+
+/**
+ * The meta-type of operations: what `Ref.Ref(...)`, `Filter.type(...)` and `Query.type(...)` take.
+ * ECHO stores and hydrates its instances; every member below is derived here.
+ */
+export const Definition: Type.Kind<Definition.Any> = Type.makeKind<Definition.Any>(
+  DXN.make('org.dxos.type.operation', '0.1.0'),
+  {
+    kind: KIND,
+    members: {
+      [DefinitionTypeId]: { get: () => ({}) },
+      input: {
+        get: (definition: StoredDefinition) =>
+          sourceOf(definition)?.input ??
+          (definition.inputSchema ? JsonSchema.toEffectSchema(definition.inputSchema) : Schema$.Unknown),
+      },
+      output: {
+        get: (definition: StoredDefinition) =>
+          sourceOf(definition)?.output ??
+          (definition.outputSchema ? JsonSchema.toEffectSchema(definition.outputSchema) : Schema$.Unknown),
+      },
+      services: {
+        get: (definition: StoredDefinition) =>
+          sourceOf(definition)?.services ?? (definition.serviceKeys ?? []).map((key) => Context.Service(key)),
+      },
+      types: { get: (definition: StoredDefinition) => sourceOf(definition)?.types ?? [] },
+      meta: {
+        get: (definition: StoredDefinition): Signature.Any['meta'] => {
+          const source = sourceOf(definition);
+          if (source) {
+            return source.meta;
+          }
+          const meta = Entity.getMeta(definition);
+          const key = meta.key ?? definition.name ?? 'unknown';
+          return {
+            key: DXN.tryMake(key) ?? DXN.make(key),
+            version: meta.version,
+            name: definition.name,
+            description: definition.description,
+            icon: definition.icon,
+            deployedId: meta.keys.find((foreignKey) => foreignKey.source === FUNCTION_META_KEY)?.id,
+            annotations: meta.annotations,
+          };
+        },
+      },
+      pipe: {
+        get: (definition: object) =>
+          function pipe() {
+            // eslint-disable-next-line prefer-rest-params
+            return Pipeable.pipeArguments(definition, arguments);
+          },
+      },
+    },
+  },
+)(Stored);
+
+/** Whether `value` is a {@link Definition} entity, declared in code or loaded from a database. */
+export const isDefinition = (value: unknown): value is Definition.Any =>
+  Entity.isEntity(value) && value[Entity.KindId] === KIND;
+
+type BuildProps = Props<any, any> & { readonly body?: Body };
+
+/**
+ * Creates a definition entity. `static` derives the id from the key and version, as a module-scope
+ * declaration needs (workerd forbids the RNG there); `random` is for one made at run time.
+ */
+const build = (props: BuildProps, options: { id: 'static' | 'random' }): Definition.Any => {
+  // Stored as declared (a DXN), as the record type stored it, so `Filter.key` matches existing callers.
+  const key: string = props.meta.key;
+  const services = props.services ?? [];
+  const definition = Entity.make(Definition, {
+    [Entity.Meta]: {
+      key,
+      version: props.meta.version,
+      keys: props.meta.deployedId ? [{ source: FUNCTION_META_KEY, id: props.meta.deployedId }] : [],
+      annotations: props.meta.annotations ?? {},
+    },
+    id: options.id === 'static' ? EntityId.deterministic(key, props.meta.version ?? '0.0.0') : EntityId.random(),
+    name: props.meta.name,
+    description: props.meta.description,
+    icon: props.meta.icon,
+    serviceKeys: services.map((service) => service.key),
+    executionMode: props.executionMode ?? 'async',
+    body: props.body,
+  });
+  const target = getProxyTarget<object>(definition);
+  sources.set(target, {
+    input: props.input,
+    output: props.output,
+    services,
+    types: props.types ?? [],
+    meta: props.meta,
+  });
+  // The JSON Schemas are part of the stored form but cost a schema walk each, so a declaration pays for
+  // them when they are read or stored, not at module load. A schema JSON Schema cannot express has none.
+  for (const [name, schema] of [
+    ['inputSchema', props.input],
+    ['outputSchema', props.output],
+  ] as const) {
+    let memo: { value: JsonSchema.JsonSchema | undefined } | undefined;
+    Object.defineProperty(target, name, {
+      configurable: true,
+      enumerable: true,
+      get: () => (memo ??= { value: tryToJsonSchema(key, schema) }).value,
+      set: (value: JsonSchema.JsonSchema | undefined) => {
+        memo = { value };
+      },
+    });
+  }
+  return definition;
+};
+
+const tryToJsonSchema = (key: string, schema: Schema$.Top): JsonSchema.JsonSchema | undefined => {
+  try {
+    return JsonSchema.toJsonSchema(schema);
+  } catch (error) {
+    log.verbose('operation schema is not expressible as JSON Schema', { key, error: String(error) });
+    return undefined;
+  }
+};
 
 //
 // Tool projection
@@ -1000,7 +1181,7 @@ const TOOL_NAME_KEY_PREFIX = 'org.dxos.operation.';
  * @example `org.dxos.operation.markdown.create` → `markdown-create`
  * @example `org.dxos.operation.assistantToolkit.addArtifact` → `assistant-toolkit-add-artifact`
  */
-export const toolName = (op: Definition.Any): string => toolNameFromKey(op.meta.key);
+export const toolName = (op: Signature.Any): string => toolNameFromKey(op.meta.key);
 
 /**
  * {@link toolName} for a raw registry key (a DXN or bare NSID), e.g. a persisted record's meta key.
@@ -1039,7 +1220,7 @@ export const tryToolNameFromKey = (key: string): string | undefined => {
  * collide. Call this wherever a complete operation set is assembled — the resolver sees keys one at a
  * time and can only catch a collision once a colliding name is actually requested.
  */
-export const findToolNameCollisions = (operations: readonly Definition.Any[]): Map<string, readonly DXN.DXN[]> => {
+export const findToolNameCollisions = (operations: readonly Signature.Any[]): Map<string, readonly DXN.DXN[]> => {
   // Keyed by key, not by occurrence: one operation bound by two skills is the same tool, not a clash.
   const byName = new Map<string, Set<DXN.DXN>>();
   for (const op of operations) {
@@ -1056,169 +1237,16 @@ export const findToolNameCollisions = (operations: readonly Definition.Any[]): M
 /**
  * Local invocation of an operation.
  */
-export type Invoke = <I, O, E>(op: Definition<I, O>, input: I) => Effect.Effect<O, E>;
+export type Invoke = <I, O, E>(op: Signature<I, O>, input: I) => Effect.Effect<O, E>;
 
 /**
  * Remote invocation of an operation.
  */
 export type InvokeRemote = <I, O, E>(
-  op: Definition<I, O>,
+  op: Signature<I, O>,
   input: I,
   options?: { timeout?: number },
 ) => Effect.Effect<O, E>;
-
-/**
- * Database record of an operation.
- * The registry `key` and `version` live in the object meta — access via
- * `Obj.getMeta(record).key` and `Obj.getMeta(record).version`.
- */
-// TODO(dmaretskyi): Keep typename as 'org.dxos.type.function' (not 'operation') to maintain
-//  backward compatibility with existing data and avoid requiring data migration.
-export class PersistentOperation extends Type.makeObject<PersistentOperation>(
-  DXN.make('org.dxos.type.function', '0.2.0'),
-)(
-  Schema$.Struct({
-    name: Schema$.NonEmptyString,
-
-    description: Schema$.optional(Schema$.String),
-
-    /**
-     * ISO date string of the last deployment.
-     */
-    updated: Schema$.optional(Schema$.String),
-
-    // Reference to a source script if it exists within ECHO.
-    // TODO(burdon): Don't ref ScriptType directly (core).
-    source: Schema$.optional(Ref.Ref(Obj.Unknown)),
-
-    inputSchema: Schema$.optional(JsonSchema.JsonSchema),
-    outputSchema: Schema$.optional(JsonSchema.JsonSchema),
-
-    /**
-     * List of required services.
-     * Match the Context.Tag keys of the services the operation handler declares.
-     */
-    services: Schema$.optional(Schema$.Array(Schema$.String)),
-
-    // Local binding to a function name.
-    // TODO(dmaretskyi): Add this field to Operation.Definition.
-    binding: Schema$.optional(Schema$.String),
-
-    /**
-     * Phosphor icon identifier in `ph--<name>--<variant>` format (e.g. `ph--file-text--regular`).
-     */
-    icon: Schema$.optional(Schema$.String),
-  }).pipe(
-    Annotation.LabelAnnotation.set(['name']),
-    Annotation.IconAnnotation.set({ icon: 'ph--function--regular', hue: 'blue' }),
-  ),
-) {}
-
-const FUNCTION_META_KEY = 'org.dxos.service.function';
-
-/**
- * Get the registry key for a persistent operation record (from the object meta).
- */
-export const getKey = (record: PersistentOperation): string | undefined => Obj.getMeta(record).key;
-
-/**
- * Get the registry version for a persistent operation record (from the object meta).
- */
-export const getVersion = (record: PersistentOperation): string | undefined => Obj.getMeta(record).version;
-
-/**
- * Serialize an operation definition to a persistent operation record.
- */
-export const serialize = (operation: Definition.Any, options?: Obj.MakeOptions): PersistentOperation => {
-  return Obj.make(
-    PersistentOperation,
-    {
-      [Obj.Meta]: {
-        key: operation.meta.key,
-        version: operation.meta.version ?? '0.0.0',
-        keys: operation.meta.deployedId ? [{ source: FUNCTION_META_KEY, id: operation.meta.deployedId }] : [],
-        annotations: operation.meta.annotations,
-      },
-      name: operation.meta.name ?? '',
-      description: operation.meta.description,
-      icon: operation.meta.icon,
-      updated: undefined,
-      source: undefined,
-      inputSchema: JsonSchema.toJsonSchema(operation.input),
-      outputSchema: JsonSchema.toJsonSchema(operation.output),
-      services: operation.services.map((service) => service.key),
-    },
-    options,
-  );
-};
-
-/**
- * Serializes each definition, dropping any whose schema cannot render as JSON Schema, so one
- * unserializable operation (e.g. `space.importSpace`) does not fail registry population for every
- * other.
- */
-export const serializable = (operations: readonly Definition.Any[]): PersistentOperation[] =>
-  operations.flatMap((operation) => {
-    try {
-      return [serialize(operation)];
-    } catch (error) {
-      log.verbose('operation is not serializable; excluded from the registry', {
-        key: String(operation.meta.key),
-        error: String(error),
-      });
-      return [];
-    }
-  });
-
-/**
- * Deserialize a persistent operation record to an operation definition.
- */
-export const deserialize = (record: PersistentOperation): Definition.Any => {
-  const meta = Obj.getMeta(record);
-  // Extract deployed function ID from ECHO meta keys (matches FUNCTIONS_META_KEY in @dxos/functions).
-  const deployedId = meta.keys.find((key) => key.source === FUNCTION_META_KEY)?.id;
-  return make({
-    input: record.inputSchema ? JsonSchema.toEffectSchema(record.inputSchema) : Schema$.Unknown,
-    output: record.outputSchema ? JsonSchema.toEffectSchema(record.outputSchema) : Schema$.Unknown,
-    services: record.services?.map((service) => Context.Service(service)) ?? [],
-    executionMode: 'async',
-    types: [],
-    meta: {
-      key: DXN.tryMake(meta.key ?? record.name) ?? DXN.make(meta.key ?? record.name),
-      name: record.name,
-      version: meta.version ?? '0.0.0',
-      description: record.description,
-      icon: record.icon,
-      deployedId,
-      annotations: meta.annotations ?? {},
-    },
-  });
-};
-
-/**
- * Update properties on the target operation record from the source operation record.
- */
-export const setFrom = (target: PersistentOperation, source: PersistentOperation) => {
-  Obj.update(target, (target) => {
-    target.name = source.name ?? target.name;
-    target.description = source.description;
-    target.icon = source.icon;
-    target.updated = source.updated;
-    // TODO(dmaretskyi): A workaround for an ECHO bug.
-    target.inputSchema = source.inputSchema ? JSON.parse(JSON.stringify(source.inputSchema)) : undefined;
-    target.outputSchema = source.outputSchema ? JSON.parse(JSON.stringify(source.outputSchema)) : undefined;
-    const sourceMeta = Obj.getMeta(source);
-    const targetMeta = Obj.getMeta(target);
-    targetMeta.key = sourceMeta.key ?? targetMeta.key;
-    targetMeta.version = sourceMeta.version;
-    // Only overwrite foreign keys when the source actually carries them; otherwise we'd wipe
-    // bindings (e.g. the deployedId set by `deserialize`) on records produced by `serialize`.
-    if (sourceMeta.keys.length > 0) {
-      targetMeta.keys = JSON.parse(JSON.stringify(sourceMeta.keys));
-    }
-    targetMeta.annotations = sourceMeta.annotations ?? targetMeta.annotations;
-  });
-};
 
 /**
  * Translatable label — a plain string or an i18next-style `[key, options]` tuple.
@@ -1283,7 +1311,7 @@ export interface SerializedInvocation {
  * counterpart to a direct `invoke`, for describing an invocation that must cross a serialization
  * boundary (e.g. a deferred toast action). Resolve it later with `OperationHandlerSet.getHandlerByKey`.
  */
-export const prepare = <I, O>(operation: Definition<I, O>, input: I): SerializedInvocation => ({
+export const prepare = <I, O>(operation: Signature<I, O>, input: I): SerializedInvocation => ({
   operation: operation.meta.key,
   input,
 });
@@ -1332,7 +1360,7 @@ export const IdempotentAnnotation = Annotation.make({
 /**
  * Returns true when the operation is explicitly annotated as idempotent.
  */
-export const isIdempotent = (op: Definition.Any): boolean =>
+export const isIdempotent = (op: Signature.Any): boolean =>
   op.meta.annotations
     ? Option.getOrElse(Annotation.getDictionary(op.meta.annotations, IdempotentAnnotation), () => false)
     : false;
@@ -1348,13 +1376,41 @@ export const isIdempotent = (op: Definition.Any): boolean =>
  */
 export const annotate =
   <T>(annotation: Annotation.Annotation<T>, value: T) =>
-  <Def extends Definition.Any>(op: Def): Def => {
-    const annotations = { ...(op.meta.annotations ?? {}) };
-    Annotation.setDictionary(annotations, annotation, value);
-    // The spread reconstructs the same shape with only `meta.annotations` changed; the checker can't
-    // track the branded variance symbol through the untyped dictionary mutation, so reassert `Def`.
-    return { ...op, meta: { ...op.meta, annotations } } as Def;
-  };
+  <Def extends Signature.Any>(op: Def): Def =>
+    withAnnotation(op, annotation, value);
+
+/**
+ * Returns a value of the shape it is given (a definition entity, a handler-bound value, or a plain
+ * signature) with one annotation set. Overloaded so the typed signature keeps the caller's `Def`.
+ */
+function withAnnotation<Def extends Signature.Any, T>(op: Def, annotation: Annotation.Annotation<T>, value: T): Def;
+function withAnnotation<T>(op: Signature.Any, annotation: Annotation.Annotation<T>, value: T): Signature.Any {
+  const annotations = { ...(op.meta.annotations ?? {}) };
+  Annotation.setDictionary(annotations, annotation, value);
+  const meta = { ...op.meta, annotations };
+  if (isWithHandler(op)) {
+    return bindHandler(rebuild(op.definition, meta), op.handler);
+  }
+  if (isDefinition(op)) {
+    return rebuild(op, meta);
+  }
+  return { ...op, meta };
+}
+
+/** A new definition entity with the same members as `definition` and new metadata. */
+const rebuild = (definition: Definition.Any, meta: Signature.Any['meta']): Definition.Any =>
+  build(
+    {
+      input: definition.input,
+      output: definition.output,
+      meta,
+      executionMode: definition.executionMode,
+      types: definition.types,
+      services: definition.services,
+      body: definition.body,
+    },
+    { id: 'static' },
+  );
 
 /**
  * Marks an operation as visible on user-facing operation surfaces (trigger/automation pickers,
@@ -1386,9 +1442,11 @@ export type Mutation = Schema$.Schema.Type<typeof MutationAnnotation.schema>;
  */
 export const mutation = (value: Mutation) => annotate(MutationAnnotation, value);
 
-/** The operation's mutation class, or undefined when unclassified. Reads from the persisted record. */
-export const getMutation = (op: PersistentOperation): Mutation | undefined =>
-  Option.getOrUndefined(Annotation.get(op, MutationAnnotation));
+/** The operation's mutation class, or undefined when unclassified. */
+export const getMutation = (op: Signature.Any): Mutation | undefined =>
+  op.meta.annotations
+    ? Option.getOrUndefined(Annotation.getDictionary(op.meta.annotations, MutationAnnotation))
+    : undefined;
 
 /**
  * Pipeable combinator that marks an operation visible. Apply at the definition site:
@@ -1398,10 +1456,12 @@ export const visible = annotate(VisibleAnnotation, true);
 
 /**
  * Returns true when an operation is annotated as visible on user-facing surfaces (trigger/automation
- * pickers, manual invocation). Reads from the persisted operation — the form every consumer holds.
+ * pickers, manual invocation).
  */
-export const isVisible = (op: PersistentOperation): boolean =>
-  Option.getOrElse(Annotation.get(op, VisibleAnnotation), () => false);
+export const isVisible = (op: Signature.Any): boolean =>
+  op.meta.annotations
+    ? Option.getOrElse(Annotation.getDictionary(op.meta.annotations, VisibleAnnotation), () => false)
+    : false;
 
 /**
  * Pipeable combinator that marks an operation idempotent — see {@link IdempotentAnnotation}. Apply at
@@ -1426,7 +1486,7 @@ export const RequiresAnnotation = Annotation.make({
  *
  * @experimental
  */
-export const getRequirements = (op: Definition.Any): readonly Requirement.Requirement[] =>
+export const getRequirements = (op: Signature.Any): readonly Requirement.Requirement[] =>
   op.meta.annotations
     ? Option.getOrElse(
         Annotation.getDictionary(op.meta.annotations, RequiresAnnotation),
@@ -1460,7 +1520,7 @@ export const ConsentPreviewAnnotation = Annotation.make({
  * @experimental
  */
 export const getConsentPreview = (
-  op: Definition.Any,
+  op: Signature.Any,
   input: unknown,
 ): { readonly label: string; readonly text: string } | undefined => {
   const preview = op.meta.annotations
@@ -1486,7 +1546,7 @@ export const HiddenInCodeModeAnnotation = Annotation.make({
 export const hiddenInCodeMode = annotate(HiddenInCodeModeAnnotation, true);
 
 /** Whether the operation carries {@link HiddenInCodeModeAnnotation}. */
-export const isHiddenInCodeMode = (op: Definition.Any): boolean =>
+export const isHiddenInCodeMode = (op: Signature.Any): boolean =>
   op.meta.annotations !== undefined &&
   Option.isSome(Annotation.getDictionary(op.meta.annotations, HiddenInCodeModeAnnotation));
 
@@ -1500,7 +1560,7 @@ export interface OperationService {
    * Returns an Effect that resolves to the operation output.
    */
   invoke: <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Operation.Signature<I, O>,
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ) => Effect.Effect<O, NoHandlerError>;
 
@@ -1510,7 +1570,7 @@ export interface OperationService {
    * Returns an Effect that completes immediately after scheduling.
    */
   schedule: <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Operation.Signature<I, O>,
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ) => Effect.Effect<void>;
 
@@ -1519,7 +1579,7 @@ export interface OperationService {
    * Useful for async contexts where Effect is not available.
    */
   invokePromise: <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Operation.Signature<I, O>,
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ) => Promise<{ data?: O; error?: Error }>;
 }
@@ -1556,7 +1616,7 @@ export class Service extends Context.Service<Service, OperationService>()('@dxos
  * ```
  */
 export const invoke = <I, O>(
-  op: Operation.Definition<I, O>,
+  op: Operation.Signature<I, O>,
   ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
 ): Effect.Effect<O, NoHandlerError, Service> =>
   Effect.flatMap(Service, (ops) => ops.invoke(op, ...(args as [I, InvokeOptions?]))).pipe(
@@ -1574,7 +1634,7 @@ export const invoke = <I, O>(
  * ```
  */
 export const schedule = <I, O>(
-  op: Operation.Definition<I, O>,
+  op: Operation.Signature<I, O>,
   ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
 ): Effect.Effect<void, never, Service> =>
   Effect.flatMap(Service, (ops) => ops.schedule(op, ...(args as [I, InvokeOptions?]))).pipe(
@@ -1598,66 +1658,15 @@ export const withInvocationOptions = (options: InvokeOptions): Layer.Layer<Servi
     Effect.gen(function* () {
       const service = yield* Service;
       return Service.of({
-        invoke: ((op: Operation.Definition.Any, input: any, invocationOptions: InvokeOptions) =>
+        invoke: ((op: Operation.Signature.Any, input: any, invocationOptions: InvokeOptions) =>
           service.invoke(op, input, { ...options, ...invocationOptions })) as any,
-        invokePromise: ((op: Operation.Definition.Any, input: any, invocationOptions: InvokeOptions) =>
+        invokePromise: ((op: Operation.Signature.Any, input: any, invocationOptions: InvokeOptions) =>
           service.invokePromise(op, input, { ...options, ...invocationOptions })) as any,
-        schedule: ((op: Operation.Definition.Any, input: any, invocationOptions: InvokeOptions) =>
+        schedule: ((op: Operation.Signature.Any, input: any, invocationOptions: InvokeOptions) =>
           service.schedule(op, input, { ...options, ...invocationOptions })) as any,
       });
     }),
   );
-
-//
-// Legacy schemas and migrations.
-//
-
-/**
- * Persistent operation schema v0.1.0 — `key` and `version` are stored as data properties.
- * @deprecated Use {@link PersistentOperation} (v0.2.0) instead; the `key` and `version` now live in the object meta.
- */
-export class PersistentOperation_v0_1_0 extends Type.makeObject<PersistentOperation_v0_1_0>(
-  DXN.make('org.dxos.type.function', '0.1.0'),
-)(
-  Schema$.Struct({
-    key: Schema$.optional(Schema$.String),
-    name: Schema$.NonEmptyString,
-    version: Schema$.String,
-    description: Schema$.optional(Schema$.String),
-    updated: Schema$.optional(Schema$.String),
-    source: Schema$.optional(Ref.Ref(Obj.Unknown)),
-    inputSchema: Schema$.optional(JsonSchema.JsonSchema),
-    outputSchema: Schema$.optional(JsonSchema.JsonSchema),
-    services: Schema$.optional(Schema$.Array(Schema$.String)),
-    binding: Schema$.optional(Schema$.String),
-  }),
-) {}
-
-/**
- * Migration from {@link PersistentOperation_v0_1_0} (v0.1.0) to {@link PersistentOperation} (v0.2.0).
- * Moves `key` and `version` from the data section into the object meta.
- */
-const _migration = Migration.define({
-  from: PersistentOperation_v0_1_0,
-  to: PersistentOperation,
-  transform: async (from) => ({
-    [Obj.Meta]: { key: from.key, version: from.version },
-    name: from.name,
-    description: from.description,
-    updated: from.updated,
-    source: from.source,
-    inputSchema: from.inputSchema,
-    outputSchema: from.outputSchema,
-    services: from.services,
-    binding: from.binding,
-  }),
-});
-
-/**
- * Schema migrations exported by this module.
- * Exported as an array for extensibility — append future versions here.
- */
-export const migrations = [_migration];
 
 export {
   FunctionError,

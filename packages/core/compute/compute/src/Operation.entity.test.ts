@@ -12,11 +12,8 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
 import { Text } from '@dxos/schema';
 
-// The spike sits beside the module it replaces, so the two cannot share the name.
-// eslint-disable-next-line @dxos/rules/import-as-namespace
-import * as Legacy from '../Operation.ts';
-import * as OperationHandlerSet from '../OperationHandlerSet.ts';
 import * as Operation from './Operation.ts';
+import * as OperationHandlerSet from './OperationHandlerSet.ts';
 
 /** What `Trigger` becomes: it refs an operation, whichever way that operation is defined. */
 class Trigger extends Type.makeObject<Trigger>(DXN.make('org.example.type.spikeTrigger', '0.1.0'))(
@@ -35,12 +32,12 @@ const Double = Operation.make({
 const DoubleHandler = Double.pipe(Operation.withHandler(({ value }) => Effect.succeed({ value: value * 2 })));
 
 /** Handlers may invoke other operations; none of these do. */
-const run = <A>(effect: Effect.Effect<A, unknown, Legacy.Service>): Promise<A> =>
+const run = <A>(effect: Effect.Effect<A, unknown, Operation.Service>): Promise<A> =>
   EffectEx.runPromise(
     effect.pipe(
       Effect.provideService(
-        Legacy.Service,
-        Legacy.Service.of({
+        Operation.Service,
+        Operation.Service.of({
           invoke: () => Effect.die('not available'),
           schedule: () => Effect.die('not available'),
           invokePromise: () => Promise.reject(new Error('not available')),
@@ -50,7 +47,7 @@ const run = <A>(effect: Effect.Effect<A, unknown, Legacy.Service>): Promise<A> =
     ),
   );
 
-describe('operation as an ECHO entity (spike)', () => {
+describe('Operation.Definition is an ECHO entity', () => {
   let builder: EchoTestBuilder;
 
   beforeEach(async () => {
@@ -69,10 +66,10 @@ describe('operation as an ECHO entity (spike)', () => {
     expect(Relation.isRelation(Double)).toBe(false);
 
     // It has the shape a definition has today, so its consumers take it unchanged.
-    expect(Legacy.isOperationDefinition(Double)).toBe(true);
+    expect(Operation.isOperationDefinition(Double)).toBe(true);
     expect(Double.meta.key).toEqual(DXN.make('org.example.operation.double'));
     expect(Double.meta.name).toBe('Double');
-    expect(Legacy.toolName(Double)).toBe('org-example-operation-double');
+    expect(Operation.toolName(Double)).toBe('org-example-operation-double');
     // The schemas are the ones written in code, not a JSON Schema round trip.
     expect(Schema.is(Double.input)({ value: 1 })).toBe(true);
     expect(Double.inputSchema).toMatchObject({ type: 'object' });
@@ -84,11 +81,11 @@ describe('operation as an ECHO entity (spike)', () => {
     expect(Operation.isWithHandler(DoubleHandler)).toBe(true);
     expect(DoubleHandler.definition).toBe(Double);
     // It still reads as a definition, so a handler set and `invoke` take it as they do today.
-    expect(Legacy.isOperationDefinition(DoubleHandler)).toBe(true);
-    expect(Legacy.isOperationWithHandler(DoubleHandler)).toBe(true);
+    expect(Operation.isOperationDefinition(DoubleHandler)).toBe(true);
+    expect(Operation.isOperationWithHandler(DoubleHandler)).toBe(true);
     expect(DoubleHandler.meta.key).toEqual(Double.meta.key);
     // The definition carries no code, so the existing guard tells the two apart.
-    expect(Legacy.isOperationWithHandler(Double)).toBe(false);
+    expect(Operation.isOperationWithHandler(Double)).toBe(false);
   });
 
   test('the registry holds the definition itself, and its code is found by key', async ({ expect }) => {
@@ -101,9 +98,7 @@ describe('operation as an ECHO entity (spike)', () => {
 
     const byKey = await db
       .query(
-        Query.select(Filter.and(Filter.type(Operation.Definition), Filter.key('org.example.operation.double'))).from(
-          Scope.registry(),
-        ),
+        Query.select(Filter.and(Filter.type(Operation.Definition), Filter.key(Double.meta.key))).from(Scope.registry()),
       )
       .run();
     expect(byKey).toEqual([Double]);
@@ -120,8 +115,7 @@ describe('operation as an ECHO entity (spike)', () => {
     const script = db.add(
       Operation.makeScript({
         meta: { key: DXN.make('org.example.operation.report'), name: 'Report' },
-        source: 'print(input.value)',
-        dialect: 'effect',
+        source: Operation.inlineScript('print(input.value)', { dialect: Operation.ScriptDialects.Effect }),
       }),
     );
     const onBuiltin = db.add(Obj.make(Trigger, { operation: Ref.fromURI(Double.meta.key) }));
@@ -134,18 +128,18 @@ describe('operation as an ECHO entity (spike)', () => {
     for (const trigger of [onBuiltin, onStored]) {
       const operation = await trigger.operation.load();
       expect(Operation.isDefinition(operation)).toBe(true);
-      expect(Legacy.isOperationDefinition(operation)).toBe(true);
+      expect(Operation.isOperationDefinition(operation)).toBe(true);
     }
   });
 
-  test('a stored script operation replaces the Script object and its function record', async ({ expect }) => {
+  test('a stored script operation holds its own body', async ({ expect }) => {
     await using peer = await builder.createPeer({ types: [Operation.Definition, Text.Text] });
     const db = await peer.createDatabase();
     const source = db.add(Text.make({ content: 'export default () => 42;' }));
     const { id } = db.add(
       Operation.makeScript({
         meta: { key: DXN.make('org.example.operation.answer'), version: '0.0.1', name: 'Answer' },
-        source: Ref.make(source),
+        source: Operation.scriptRef(Ref.make(source)),
         output: Schema.Number,
       }),
     );
@@ -162,8 +156,9 @@ describe('operation as an ECHO entity (spike)', () => {
     // The live schemas are rebuilt from the stored JSON Schema.
     expect(Schema.is(operation.output)(42)).toBe(true);
     expect(Schema.is(operation.output)('42')).toBe(false);
-    const text = await (operation.body?.kind === 'script' ? operation.body.source : undefined)?.load();
-    expect(text?.content).toBe('export default () => 42;');
+    const body = operation.body?.source;
+    const text = body?._tag === 'object' ? await body.text.load() : undefined;
+    expect(Obj.instanceOf(Text.Text, text) && text.content).toBe('export default () => 42;');
   });
 
   test('a handler is found for a stored operation by its key', async ({ expect }) => {
@@ -187,7 +182,12 @@ describe('operation as an ECHO entity (spike)', () => {
   test('space and registry operations come back from one query', async ({ expect }) => {
     const { db, graph } = await builder.createDatabase();
     graph.registry.add([Operation.Definition, Double]);
-    db.add(Operation.makeScript({ meta: { key: DXN.make('org.example.operation.report') }, source: 'print(1)' }));
+    db.add(
+      Operation.makeScript({
+        meta: { key: DXN.make('org.example.operation.report') },
+        source: Operation.inlineScript('print(1)'),
+      }),
+    );
     await db.flush({ indexes: true });
 
     const operations = await db

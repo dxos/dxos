@@ -7,9 +7,9 @@ import { describe, test } from 'vitest';
 
 import { Ref } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
+import { Text } from '@dxos/schema';
 
 import * as Operation from './Operation.ts';
-import * as Script from './types/Script.ts';
 
 const KEY = DXN.make('com.example.operation.script');
 
@@ -41,9 +41,9 @@ describe('script operations', () => {
   });
 
   test('an inline source carries its dialect; an object source is TypeScript', ({ expect }) => {
-    expect(Operation.isInlineScript(script.source)).toBe(true);
-    expect(Operation.scriptDialectOf(script.source)).toBe('effect');
-    expect(Operation.scriptDialectOf(Operation.scriptRef(Ref.make(Script.make())))).toBe('typescript');
+    expect(Operation.isInlineScript(script.body.source)).toBe(true);
+    expect(Operation.scriptDialectOf(script.body.source)).toBe('effect');
+    expect(Operation.scriptDialectOf(Operation.scriptRef(Ref.make(Text.make())))).toBe('typescript');
     expect(Operation.isScriptDialect('effect')).toBe(true);
     expect(Operation.isScriptDialect('cobol')).toBe(false);
   });
@@ -57,7 +57,7 @@ describe('Operation.scriptRequest', () => {
       timeout: 5_000,
     });
     expect(Operation.scriptRequest(operation, { a: 1 }, { spaceId: 'SPACE' })).toEqual({
-      source: operation.source,
+      source: operation.body.source,
       input: { a: 1 },
       timeoutMs: 5_000,
       spaceId: 'SPACE',
@@ -69,6 +69,6 @@ describe('Operation.scriptRequest', () => {
       meta: { key: KEY },
       source: Operation.inlineScript('print(1)', { dialect: Operation.ScriptDialects.Plain }),
     });
-    expect(Operation.scriptRequest(operation)).toEqual({ source: operation.source });
+    expect(Operation.scriptRequest(operation)).toEqual({ source: operation.body.source });
   });
 });
