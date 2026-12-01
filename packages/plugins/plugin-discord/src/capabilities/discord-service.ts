@@ -8,7 +8,7 @@ import * as Schema from 'effect/Schema';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
+import * as Service from '@dxos/compute/Service';
 import { type EdgeHttpClient, EdgeHttpClientService } from '@dxos/edge-client';
 
 import { DiscordService } from '#types';
@@ -47,15 +47,13 @@ export const makeEdgeDiscordService = (edge: EdgeHttpClient): DiscordService.Ser
   };
 };
 
-const DiscordServiceLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [EdgeHttpClientService],
-    provides: [DiscordService.DiscordService],
-  },
-  () => Layer.effect(DiscordService.DiscordService, EdgeHttpClientService.pipe(Effect.map(makeEdgeDiscordService))),
-);
+const DiscordServiceLayerSpec = Service.provide(DiscordService.DiscordService, {
+  lifecycle: 'application',
+  requires: [EdgeHttpClientService],
+  make: () =>
+    Layer.effect(DiscordService.DiscordService, EdgeHttpClientService.pipe(Effect.map(makeEdgeDiscordService))),
+});
 
 export default Capability.makeModule(() =>
-  Effect.succeed(Capability.contribute(Capabilities.LayerSpec, DiscordServiceLayerSpec)),
+  Effect.succeed(Capability.contribute(Capabilities.ServiceProvider, DiscordServiceLayerSpec)),
 );

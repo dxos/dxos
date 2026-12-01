@@ -3,3 +3,4 @@
 //
 
 export * from './ControlFrame.tsx';
+export * from './Marquee.tsx';

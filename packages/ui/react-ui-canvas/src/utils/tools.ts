@@ -24,8 +24,20 @@ const BASE: ToolEntry[] = [
 /** The group of the fixed tools, which the rail ends with the read-only toggle. */
 export const TOOLS_GROUP = 'Tools';
 
-/** The group of the tools that make elements — the shapes, then the link — in both dimensions' rails. */
+/** The group of the tools that make elements, where a rail does not split them further. */
 export const CREATE_GROUP = 'Create';
+
+/** The group of the closed shapes: the plain ones, then the recipes. */
+export const SHAPES_GROUP = 'Shapes';
+
+/** The group of the link types. */
+export const LINKS_GROUP = 'Links';
+
+/** The group of the tools that draw a line of their own: point by point, or in one stroke. */
+export const DRAW_GROUP = 'Draw';
+
+/** The group of the kinds that carry content rather than a shape: text, an icon, an image. */
+export const CONTENT_GROUP = 'Content';
 
 /** The group of the tools that hold other elements: a hull round shapes, a view onto a scene. */
 export const CONTAINERS_GROUP = 'Containers';
@@ -36,7 +48,7 @@ export const CONTAINERS_GROUP = 'Containers';
  */
 export const EXTENSIONS_GROUP = 'Extensions';
 
-/** The fold the link types share, since a drawing mostly uses one of them. */
+/** The fold the link paths share, since a drawing mostly uses one of them. */
 export const LINK_FOLD = 'Link';
 
 /** The fold the parametric shapes share: each a recipe of its own, dragged out as a box is. */
@@ -46,15 +58,27 @@ export const SHAPE_FOLD = 'Shape';
 export const PATH_FOLD = 'Path';
 
 /** The fold the tools that draw in one stroke share: the line as drawn, and the shape read from it. */
-export const DRAW_FOLD = 'Draw';
+export const DRAW_FOLD = 'Stroke';
+
+/** How a flyout lists its tools: one per row with its name, or a grid of icons. */
+export type ToolLayout = 'list' | 'grid';
 
 /**
- * A run of palette entries; a group of node types may fold into one flyout button when the rail runs out of room, and
- * a `folded` group always does.
+ * A run of palette entries; a group of node kinds may fold into one flyout button when the rail runs out of room, and
+ * a `folded` group always does. `layout` is how its flyouts list their tools, the rail's own when unset.
  */
-export type ToolGroup<T = Tool> = { name: string; entries: ToolEntry<T>[]; collapsible: boolean; folded?: boolean };
+export type ToolGroup<T = Tool> = {
+  name: string;
+  entries: ToolEntry<T>[];
+  collapsible: boolean;
+  folded?: boolean;
+  layout?: ToolLayout;
+};
 
-/** Node types by their `group`, in registry order; types without one share the first, unnamed group. */
+/** How each group's flyouts list their tools, where not as the rail's: the shapes are known by their icons. */
+export const GROUP_LAYOUTS: Readonly<Record<string, ToolLayout>> = { [SHAPES_GROUP]: 'grid' };
+
+/** Node kinds by their `group`, in registry order; kinds without one share the first, unnamed group. */
 const nodeGroups = (nodes: NodeRegistry): ToolGroup[] => {
   const groups = new Map<string, ToolEntry[]>();
   for (const def of Object.values(nodes).filter((def) => def.palette !== false)) {
@@ -62,7 +86,7 @@ const nodeGroups = (nodes: NodeRegistry): ToolGroup[] => {
     groups.set(name, [
       ...(groups.get(name) ?? []),
       {
-        tool: { kind: 'node' as const, type: def.type },
+        tool: { kind: 'node' as const, node: def.type },
         icon: def.icon,
         label: def.name,
         key: def.key,
@@ -74,38 +98,49 @@ const nodeGroups = (nodes: NodeRegistry): ToolGroup[] => {
 };
 
 /**
- * Tool groups: the fixed tools, then the create group (the shapes and the link types), then the other node types by
- * group; a tool the scene does not allow (`create`, `link`) is left out rather than offered and silently dropped.
- * Groups fold into a flyout when the rail runs out of room. In the create group the link types lead the tools that
- * draw a line of their own (a polyline, a stroke), so the lines sit together below the closed shapes.
+ * Tool groups: the fixed tools, the shapes, the link paths, the tools that draw a line of their own (a polyline, a
+ * stroke), the content kinds (text, an icon), then the other node kinds by group; a tool the scene does not allow
+ * (`create`, `link`) is left out rather than offered and silently dropped. Each group folds into a flyout of its own
+ * when the rail runs out of room, so no one flyout holds every tool.
  */
 export const toolGroups = (nodes: NodeRegistry, links: LinkRegistry, capabilities: Capabilities): ToolGroup[] => {
   const linkEntries: ToolEntry[] = capabilities.link
     ? Object.values(links).map((def) => ({
-        tool: { kind: 'link' as const, type: def.type },
+        tool: { kind: 'link' as const, path: def.type },
         icon: def.icon,
         label: def.name,
         key: def.key,
         fold: LINK_FOLD,
       }))
     : [];
-  // The first (unnamed) node group is the shapes: it becomes the create group, which the link tools join.
-  const [shapes, ...others] = capabilities.create ? nodeGroups(nodes) : [];
-  const shapeEntries = shapes?.name === '' ? shapes.entries : [];
-  const lineTypes = new Set(
+  const groups = capabilities.create ? nodeGroups(nodes) : [];
+  // The kinds with no group of their own are the shapes, less the ones that draw a line, which have a group of theirs.
+  const plain = groups.find((group) => group.name === '')?.entries ?? [];
+  const lineKinds = new Set(
     Object.values(nodes)
       .filter((def) => def.createFromPoints !== undefined || def.freehand !== undefined)
       .map((def) => def.type),
   );
-  const firstLine = shapeEntries.findIndex((entry) => entry.tool.kind === 'node' && lineTypes.has(entry.tool.type));
-  const split = firstLine === -1 ? shapeEntries.length : firstLine;
-  const create = [...shapeEntries.slice(0, split), ...linkEntries, ...shapeEntries.slice(split)];
+  const isLine = (entry: ToolEntry) => entry.tool.kind === 'node' && lineKinds.has(entry.tool.node);
+  const group = (name: string, entries: ToolEntry[]): ToolGroup => ({
+    name,
+    entries,
+    collapsible: entries.length > 1,
+    ...(GROUP_LAYOUTS[name] ? { layout: GROUP_LAYOUTS[name] } : {}),
+  });
+  const named = (name: string) => groups.find((next) => next.name === name)?.entries ?? [];
+  const builtin = [SHAPES_GROUP, LINKS_GROUP, DRAW_GROUP, CONTENT_GROUP];
+  // A kind that names one of these groups joins it, after the kinds the rail sorts into it.
   return [
     { name: TOOLS_GROUP, entries: BASE, collapsible: false },
-    { name: CREATE_GROUP, entries: create, collapsible: create.length > 1 },
-    ...(shapes && shapes.name !== '' ? [shapes] : []),
-    ...others,
-  ].filter((group) => group.entries.length > 0);
+    group(SHAPES_GROUP, [...plain.filter((entry) => !isLine(entry)), ...named(SHAPES_GROUP)]),
+    group(LINKS_GROUP, [...linkEntries, ...named(LINKS_GROUP)]),
+    group(DRAW_GROUP, [...plain.filter(isLine), ...named(DRAW_GROUP)]),
+    group(CONTENT_GROUP, named(CONTENT_GROUP)),
+    ...groups
+      .filter(({ name }) => name !== '' && !builtin.includes(name))
+      .map(({ name, entries }) => group(name, entries)),
+  ].filter((next) => next.entries.length > 0);
 };
 
 /** A group's entries as the rail lays them out flat: single tools, and each run of entries sharing a fold as one group. */
@@ -131,7 +166,11 @@ export const toolEntries = (nodes: NodeRegistry, links: LinkRegistry, capabiliti
 export const pressSelects = (tool: Tool): boolean => tool.kind === 'select' || tool.kind === 'node';
 
 export const sameTool = (left: Tool, right: Tool): boolean =>
-  left.kind === right.kind && ('type' in left ? left.type === ('type' in right ? right.type : undefined) : true);
+  left.kind === 'node'
+    ? right.kind === 'node' && left.node === right.node
+    : left.kind === 'link'
+      ? right.kind === 'link' && left.path === right.path
+      : left.kind === right.kind;
 
 /** The tool a key picks, among those the scene allows. */
 export const toolForKey = (

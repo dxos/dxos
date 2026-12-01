@@ -9,10 +9,10 @@ import { type Scene, resolveLayout3D } from '@dxos/scene';
 
 import { type ThemeMode } from '../../model/index.ts';
 import { SNAP_HIGHLIGHT_CLASS } from '../../utils/index.ts';
-import { orbitBy, panBy, zoomBy } from '../camera.ts';
+import { orbitBy, panBy, zoomAt } from '../camera.ts';
 import { loadManifold, manifoldGeometry } from '../manifold.ts';
 import { type GeometrySource, SceneRenderer3D } from '../renderer.ts';
-import { type Theme3D } from '../style.ts';
+import { type Theme3D, isRounded } from '../style.ts';
 import { orbitGesture, wheelGesture } from './orbit-gesture.ts';
 
 export const DEFAULT_CAMERA: Scene.Camera3D = {
@@ -42,7 +42,7 @@ const needsManifold = (doc: Scene.SceneDocument): boolean =>
     (layout) =>
       layout.dim === '3d' &&
       Object.values(resolveLayout3D(doc, layout)).some(
-        (element) => element.type === 'solid' || (element.type === 'cube' && element.overrides?.rounded === true),
+        (element) => element.kind === 'solid' || (element.kind === 'cube' && isRounded(element.overrides)),
       ),
   );
 
@@ -223,9 +223,12 @@ export const useOrbit = (
       // Not passive, so the page does not scroll under a zoom.
       event.preventDefault();
       const gesture = wheelGesture(event);
+      // A pinch and the wheel zoom about the pointer, so what is under it stays there.
+      const rect = container.getBoundingClientRect();
+      const at = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       move((current) =>
         gesture.kind === 'zoom'
-          ? zoomBy(current, gesture.factor)
+          ? zoomAt(current, gesture.factor, at, sizeRef.current)
           : gesture.kind === 'pan'
             ? panBy(current, gesture.delta, sizeRef.current)
             : orbitBy(current, gesture.delta),

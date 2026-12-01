@@ -8,12 +8,17 @@ import {
   Scene,
   type Style3D,
   bounds3D,
+  containerOf,
   findLayout,
   fitChild,
+  isGrouping,
   radiusOf,
   resolveLayout3D,
   rootScene,
 } from '@dxos/scene';
+
+import { scoreOf } from './score.ts';
+import { edgeOf, facePlace } from './sketch.ts';
 
 type Vec3 = Scene.Vec3;
 
@@ -36,7 +41,10 @@ export type RenderItem = {
 
 export type RenderLink = { key: string; from: Vec3; to: Vec3; style?: Style3D };
 
-export type RenderList = { items: RenderItem[]; links: RenderLink[] };
+/** A line scored across a face of a drawn item, in that item's own coordinates, so it is drawn on the item as it stands. */
+export type RenderScore = { key: string; target: string; face: Vec3; points: Vec3[] };
+
+export type RenderList = { items: RenderItem[]; links: RenderLink[]; scores?: RenderScore[] };
 
 /** `world = offset + local * scale`. */
 type Transform = { offset: Vec3; scale: number };
@@ -73,7 +81,7 @@ const drawnElements = (
   return Object.fromEntries(
     Object.entries(elements).flatMap(([key, element]): [string, Resolved3D][] => {
       const parts = element.parts === undefined ? undefined : findLayout(doc, element.parts);
-      if (element.type !== 'group' || parts?.dim !== '3d' || path.includes(parts.id)) {
+      if (!isGrouping(containerOf(doc, layout, element.id)) || parts?.dim !== '3d' || path.includes(parts.id)) {
         return [[key, element]];
       }
       const offset = element.center ?? ZERO;
@@ -87,7 +95,8 @@ const drawnElements = (
 
 /**
  * Everything a document's 3D scene draws, in world space: its layout's elements and links, with each composite's parts
- * layout placed inside its frame (design call 23). Hidden elements, groups and unplaced elements draw nothing; a link
+ * layout placed inside its frame (design call 23), and the lines scored across a drawn element's faces. Hidden elements,
+ * groups and unplaced elements draw nothing; a link
  * whose end is missing is skipped (Review Focus 1); a layout already on the path is not entered again (Review Focus 2).
  */
 export const renderList = (
@@ -97,6 +106,7 @@ export const renderList = (
 ): RenderList => {
   const items: RenderItem[] = [];
   const links: RenderLink[] = [];
+  const scores: RenderScore[] = [];
 
   /** Draws a layout's elements; returns where each was placed, so links to a group's ports find its members. */
   const visit = (
@@ -122,7 +132,7 @@ export const renderList = (
     for (const element of Object.values(elements)) {
       const parts = element.parts === undefined ? undefined : findLayout(doc, element.parts);
       // A group draws only its members, where they are relative to it (fit `none`, decision 18).
-      if (element.type === 'group') {
+      if (isGrouping(containerOf(doc, own, element.id))) {
         if (!element.hidden && parts?.dim === '3d' && !path.includes(parts.id)) {
           const placement = {
             offset: apply(transform, element.center ?? ZERO),
@@ -132,9 +142,16 @@ export const renderList = (
         }
         continue;
       }
+      // A face stands where its edges do: its item is placed at their middle, and none is drawn while they do not
+      // close a flat loop.
+      const face = element.kind === 'face' ? facePlace(elements, element.id) : undefined;
       // A solid's geometry is its operands', placed where they are, so it needs no position of its own.
-      const local = element.center ?? (element.type === 'solid' ? ZERO : undefined);
-      if (element.hidden || !local || element.type === 'link') {
+      const local =
+        element.kind === 'face'
+          ? face?.center
+          : (element.center ?? (element.kind === 'solid' || element.kind === 'edge' ? ZERO : undefined));
+      // An edge with no line to draw would be drawn as a box, which is what a kind with no geometry of its own gets.
+      if (element.hidden || !local || element.kind === 'link' || (element.kind === 'edge' && !edgeOf(element))) {
         continue;
       }
       const center = apply(transform, local);
@@ -144,10 +161,11 @@ export const renderList = (
         key: keyOf(element.id),
         id: element.id,
         elements,
-        type: element.type,
+        type: element.kind,
         center,
-        scale: scaled(element.scale ?? UNIT, transform.scale),
-        rotation: element.rotation ?? ZERO,
+        // A face's size and turn are its edges': any of its own would be applied a second time.
+        scale: scaled(face ? UNIT : (element.scale ?? UNIT), transform.scale),
+        rotation: face ? ZERO : (element.rotation ?? ZERO),
         ...(element.label !== undefined ? { label: element.label } : {}),
         ...(element.overrides ? { style: element.overrides } : {}),
         ...(composite ? { frame: true } : {}),
@@ -159,7 +177,14 @@ export const renderList = (
       }
     }
     for (const element of Object.values(elements)) {
-      if (element.type !== 'link' || element.hidden || !element.source || !element.target) {
+      const score = element.hidden ? undefined : scoreOf(element);
+      // A score lies on its target's face, so it is drawn only where its target is: not on one a solid stands in for.
+      if (score && placed.has(score.target)) {
+        scores.push({ key: keyOf(element.id), target: keyOf(score.target), face: score.face, points: score.points });
+      }
+    }
+    for (const element of Object.values(elements)) {
+      if (element.kind !== 'link' || element.hidden || !element.source || !element.target) {
         continue;
       }
       const at = (end: ElementEndpoint) =>
@@ -181,5 +206,5 @@ export const renderList = (
   if (scene?.dim === '3d' && layout?.dim === '3d') {
     visit(layout, IDENTITY, '', [layout.id]);
   }
-  return { items, links };
+  return { items, links, scores };
 };

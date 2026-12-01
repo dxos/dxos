@@ -22,6 +22,7 @@ export * from './hull-group.ts';
 export * from './inside.ts';
 export * from './lattice.ts';
 export * from './link-ends.ts';
+export * from './marquee.ts';
 export * from './layers.ts';
 export * from './layout.ts';
 export * from './order.ts';
