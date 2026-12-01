@@ -14,7 +14,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { type Space, SpaceState } from '@dxos/client/echo';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database } from '@dxos/echo';
 import { type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -88,7 +88,7 @@ export default Capability.makeModule(
       const key = createSpaceReplicationProgressKey(space.id);
       const apply = (state: Database.SyncState) =>
         applyMonitor(key, toSpaceUpdate(getSpaceName(space), state, baselines.get(key)));
-      const provide = ServiceResolver.provide({ space: space.id }, Database.Service);
+      const provide = ServiceBroker.provide({ space: space.id }, Database.Service);
 
       subscriptions.set(space.id, [
         processManagerRuntime.runFork(

@@ -4,7 +4,7 @@
 
 import React from 'react';
 
-import type * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import type * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Card from '@dxos/react-ui/Card';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
@@ -32,7 +32,7 @@ const shortName = (key: string) => {
 };
 
 export type ServiceCardProps = {
-  service: ServiceResolver.ServiceInfo;
+  service: ServiceBroker.ServiceInfo;
   /** Which side of the mesh the service runs on, as seen by the viewer's host; shown as a tag when given. */
   location?: 'local' | 'remote';
 };

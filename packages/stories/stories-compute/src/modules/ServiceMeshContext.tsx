@@ -20,7 +20,7 @@ import React, {
 } from 'react';
 
 import { ProcessManager, ServiceLink, ServiceRuntime } from '@dxos/compute-runtime';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { useSpaces } from '@dxos/react-client/echo';
@@ -47,9 +47,9 @@ export type TranslateOutcome = {
 export type ServiceMeshValue = {
   ready: boolean;
   busy: boolean;
-  local: readonly ServiceResolver.ServiceInfo[];
+  local: readonly ServiceBroker.ServiceInfo[];
   /** The remote host's services, as it reports them over rpc. */
-  remote: readonly ServiceResolver.ServiceInfo[];
+  remote: readonly ServiceBroker.ServiceInfo[];
   outcome?: TranslateOutcome;
   history: readonly HistoryEntry[];
   /** What resolving a system service through the gateway returned. */
@@ -76,9 +76,9 @@ type Mesh = {
 
 /** Runs `effect` against the gateway, in a scope of its own. */
 const withGateway = <A, E>(
-  resolver: ServiceResolver.ServiceResolver,
-  effect: Effect.Effect<A, E, ServiceResolver.ServiceResolver | Scope.Scope>,
-) => effect.pipe(Effect.provideService(ServiceResolver.ServiceResolver, resolver), Effect.scoped);
+  resolver: ServiceBroker.ServiceBroker,
+  effect: Effect.Effect<A, E, ServiceBroker.ServiceBroker | Scope.Scope>,
+) => effect.pipe(Effect.provideService(ServiceBroker.ServiceBroker, resolver), Effect.scoped);
 
 const errorMessage = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause);
@@ -93,8 +93,8 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
   const [space] = useSpaces();
   const registry = useContext(RegistryContext);
   const [mesh, setMesh] = useState<Mesh>();
-  const [local, setLocal] = useState<readonly ServiceResolver.ServiceInfo[]>([]);
-  const [remote, setRemote] = useState<readonly ServiceResolver.ServiceInfo[]>([]);
+  const [local, setLocal] = useState<readonly ServiceBroker.ServiceInfo[]>([]);
+  const [remote, setRemote] = useState<readonly ServiceBroker.ServiceInfo[]>([]);
   const [outcome, setOutcome] = useState<TranslateOutcome>();
   const [history, setHistory] = useState<readonly HistoryEntry[]>([]);
   const [system, setSystem] = useState<Record<string, string>>({});
@@ -148,7 +148,7 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
         withGateway(
           runtime.resolver,
           Effect.gen(function* () {
-            const history = yield* ServiceResolver.resolve(History, {});
+            const history = yield* ServiceBroker.resolve(History, {});
             return yield* history.list;
           }),
         ),
@@ -167,14 +167,14 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
       const detect = withGateway(
         runtime.resolver,
         Effect.gen(function* () {
-          const detector = yield* ServiceResolver.resolve(Detector, {});
+          const detector = yield* ServiceBroker.resolve(Detector, {});
           return (yield* detector.detect({ text: request.text })).language;
         }),
       );
       const translation = withGateway(
         runtime.route(request.route),
         Effect.gen(function* () {
-          const translator = yield* ServiceResolver.resolve(Translator, {});
+          const translator = yield* ServiceBroker.resolve(Translator, {});
           return yield* translator.translate({ text: request.text, language: request.language });
         }),
       );
@@ -195,7 +195,7 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
             yield* withGateway(
               runtime.resolver,
               Effect.gen(function* () {
-                const history = yield* ServiceResolver.resolve(History, {});
+                const history = yield* ServiceBroker.resolve(History, {});
                 yield* history.record({ source: request.text, text, language: request.language, by });
               }),
             ).pipe(Effect.ignore);
@@ -219,11 +219,11 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
       }
       const describe =
         name === 'ProcessManager'
-          ? ServiceResolver.resolve(ProcessManager.ProcessManagerService, {}).pipe(
+          ? ServiceBroker.resolve(ProcessManager.ProcessManagerService, {}).pipe(
               Effect.flatMap((manager) => manager.list()),
               Effect.map((processes) => `running, ${processes.length} processes`),
             )
-          : ServiceResolver.resolve(Database.Service, {}).pipe(Effect.map(({ db }) => `space ${db.spaceId}`));
+          : ServiceBroker.resolve(Database.Service, {}).pipe(Effect.map(({ db }) => `space ${db.spaceId}`));
       void Effect.runPromiseExit(withGateway(mesh.local.resolver, describe)).then((exit) =>
         setSystem((previous) => ({
           ...previous,

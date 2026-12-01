@@ -16,7 +16,7 @@ import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 
 import * as Service from '@dxos/compute/Service';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { RpcRouter } from '@dxos/rpc';
 
 import * as LayerStack from './LayerStack.ts';
@@ -30,7 +30,7 @@ import * as ServiceLink from './ServiceLink.ts';
 const ServicesWire = Service.make('org.dxos.compute.services', {
   version: '0.1.0',
   methods: {},
-  properties: { services: Schema.Array(ServiceResolver.ServiceInfo) },
+  properties: { services: Schema.Array(ServiceBroker.ServiceInfo) },
   events: {},
 });
 
@@ -45,7 +45,7 @@ export interface Upstream {
    * Resolves a contract the other host serves to an rpc stub; anything else is not available. Its
    * `services` are the other host's, read over rpc.
    */
-  readonly resolver: ServiceResolver.ServiceResolver;
+  readonly resolver: ServiceBroker.ServiceBroker;
 }
 
 /**
@@ -60,7 +60,7 @@ export const connect = (
     const scope = yield* Effect.scope;
     const wire = Service.toStub(ServicesWire, yield* ServiceLink.call(ServicesWire.group, link.open()));
     // A broken link lists nothing rather than failing the reader.
-    const services: ServiceResolver.Services = {
+    const services: ServiceBroker.Services = {
       get: wire.services.get.pipe(Effect.orElseSucceed(() => [])),
       changes: wire.services.changes.pipe(Stream.catchCause(() => Stream.make([]))),
     };
@@ -68,10 +68,10 @@ export const connect = (
     const stubs = new Map<string, unknown>();
     const cached = <I, S>(tag: Context.Key<I, S>) => Context.getOption(Context.makeUnsafe<unknown>(stubs), tag);
 
-    const resolver = ServiceResolver.make(
+    const resolver = ServiceBroker.make(
       (tag) =>
         Effect.gen(function* () {
-          const notAvailable = new ServiceResolver.ServiceNotAvailableError(tag.key);
+          const notAvailable = new ServiceBroker.ServiceNotAvailableError(tag.key);
           const existing = cached(tag);
           if (Option.isSome(existing)) {
             return existing.value;
@@ -130,12 +130,12 @@ export class ServiceRuntime {
   readonly #stack: LayerStack.LayerStack;
   readonly #scope = Effect.runSync(Scope.make());
   readonly #calls = new Map<string, number>();
-  readonly #services = Effect.runSync(SubscriptionRef.make<readonly ServiceResolver.ServiceInfo[]>([]));
+  readonly #services = Effect.runSync(SubscriptionRef.make<readonly ServiceBroker.ServiceInfo[]>([]));
   #upstreamKeys = new Set<string>();
   #upstreamFiber: Fiber.Fiber<void> | undefined;
 
-  readonly #localResolver: ServiceResolver.ServiceResolver;
-  readonly #resolver: ServiceResolver.ServiceResolver;
+  readonly #localResolver: ServiceBroker.ServiceBroker;
+  readonly #resolver: ServiceBroker.ServiceBroker;
 
   constructor(options: ServiceRuntimeOptions) {
     this.#hostId = options.hostId;
@@ -144,27 +144,27 @@ export class ServiceRuntime {
     const features = options.features ?? [];
     const host = options.host ?? Context.empty();
     this.#featureKeys = new Set([
-      ServiceResolver.ServiceResolver.key,
+      ServiceBroker.ServiceBroker.key,
       ...features.map((feature) => feature.key),
       ...host.mapUnsafe.keys(),
     ]);
 
-    const localServices: ServiceResolver.Services = {
+    const localServices: ServiceBroker.Services = {
       get: SubscriptionRef.get(this.#services),
       changes: SubscriptionRef.changes(this.#services),
     };
-    const gateway = ServiceResolver.make((tag, context) => this.#localResolver.resolve(tag, context), {
+    const gateway = ServiceBroker.make((tag, context) => this.#localResolver.resolve(tag, context), {
       services: localServices,
     });
-    const composed = options.upstream ? ServiceResolver.compose(gateway, options.upstream.resolver) : gateway;
-    this.#resolver = ServiceResolver.make(
+    const composed = options.upstream ? ServiceBroker.compose(gateway, options.upstream.resolver) : gateway;
+    this.#resolver = ServiceBroker.make(
       (tag, context) => composed.resolve(tag, context).pipe(Effect.ensuring(Effect.sync(() => this.#publish()))),
       { services: composed.services },
     );
 
     const services = features.reduce(
       (context, feature) => Context.merge(context, feature.context),
-      Context.merge(host, Context.make(ServiceResolver.ServiceResolver, this.#resolver)),
+      Context.merge(host, Context.make(ServiceBroker.ServiceBroker, this.#resolver)),
     );
     this.#stack = new LayerStack.LayerStack({
       hostId: options.hostId,
@@ -172,8 +172,8 @@ export class ServiceRuntime {
       services,
       upstream: options.upstream?.resolver,
     });
-    const stackResolver = this.#stack.getServiceResolver();
-    this.#localResolver = ServiceResolver.make(
+    const stackResolver = this.#stack.getServiceBroker();
+    this.#localResolver = ServiceBroker.make(
       (tag, context) => stackResolver.resolve(tag, context).pipe(Effect.ensuring(Effect.sync(() => this.#publish()))),
       { services: localServices },
     );
@@ -203,19 +203,19 @@ export class ServiceRuntime {
   }
 
   /** The gateway: this host's services first, then the upstream host's contracts. */
-  get resolver(): ServiceResolver.ServiceResolver {
+  get resolver(): ServiceBroker.ServiceBroker {
     return this.#resolver;
   }
 
   /** The gateway narrowed to one side of the mesh. */
-  route(route: Route): ServiceResolver.ServiceResolver {
+  route(route: Route): ServiceBroker.ServiceBroker {
     switch (route) {
       case 'auto':
         return this.#resolver;
       case 'local':
         return this.#localResolver;
       case 'remote':
-        return this.#upstream?.resolver ?? ServiceResolver.empty;
+        return this.#upstream?.resolver ?? ServiceBroker.empty;
     }
   }
 
@@ -307,7 +307,7 @@ export class ServiceRuntime {
   }
 
   #publish(): void {
-    const services = ServiceResolver.describe({
+    const services = ServiceBroker.describe({
       hostId: this.#hostId,
       providers: this.#providers,
       built: this.#stack?.materialized() ?? [],

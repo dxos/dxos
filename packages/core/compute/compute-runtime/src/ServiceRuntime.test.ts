@@ -9,7 +9,7 @@ import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 
 import * as Service from '@dxos/compute/Service';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 
 import * as ServiceLink from './ServiceLink.ts';
 import * as ServiceRuntime from './ServiceRuntime.ts';
@@ -73,8 +73,8 @@ describe('ServiceRuntime', () => {
   it.effect('binds a local provider to a contract the upstream host serves', () =>
     Effect.gen(function* () {
       const { local, remote } = yield* makeMesh;
-      const greeter = yield* ServiceResolver.resolve(Greeter, {}).pipe(
-        Effect.provideService(ServiceResolver.ServiceResolver, local.resolver),
+      const greeter = yield* ServiceBroker.resolve(Greeter, {}).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, local.resolver),
       );
       expect(yield* greeter.greet('mesh')).toEqual('HELLO MESH');
 
@@ -90,8 +90,8 @@ describe('ServiceRuntime', () => {
     Effect.gen(function* () {
       const { local } = yield* makeMesh;
       const resolve = <I, S>(tag: Context.Key<I, S>, route: ServiceRuntime.Route) =>
-        ServiceResolver.resolve(tag, {}).pipe(
-          Effect.provideService(ServiceResolver.ServiceResolver, local.route(route)),
+        ServiceBroker.resolve(tag, {}).pipe(
+          Effect.provideService(ServiceBroker.ServiceBroker, local.route(route)),
           Effect.result,
         );
 

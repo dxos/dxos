@@ -15,7 +15,7 @@ import * as Schema from 'effect/Schema';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, DXN } from '@dxos/echo';
 import { Grant, Permission, Policy, Principal, Requirement, Subject } from '@dxos/permission';
@@ -233,7 +233,7 @@ const TestLayer = ProcessOperationInvoker.layer
     ),
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceResolver.layerRequirements(Database.Service, Consent.Service)),
+    Layer.provide(ServiceBroker.layerRequirements(Database.Service, Consent.Service)),
     Layer.provide(consentLayer),
     Layer.provide(TestDatabaseLayer({ types: [] })),
     Layer.provide(KeyValueStore.layerMemory),

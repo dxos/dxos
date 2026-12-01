@@ -28,7 +28,7 @@ import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import * as Trace from '@dxos/compute/Trace';
@@ -788,7 +788,7 @@ describe('Agent Service', () => {
           const session = yield* AgentService.createSession({ skills: [ResearchSkill] });
           yield* session.submitPrompt(`Research ${JSON.stringify(ResearchService.getTestData().organizations[0])}`);
 
-          const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+          const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
           yield* researchService.waitForTaskToAppear();
           yield* researchService.completeOneTask();
           yield* session.waitForCompletion();
@@ -805,7 +805,7 @@ describe('Agent Service', () => {
         function* (_) {
           let session = yield* AgentService.createSession({ skills: [ResearchSkill] });
           yield* session.submitPrompt(`Research ${JSON.stringify(ResearchService.getTestData().organizations[0])}`);
-          const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+          const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
           yield* researchService.waitForTaskToAppear();
 
           yield* session.terminate();
@@ -823,7 +823,7 @@ describe('Agent Service', () => {
           let session = yield* AgentService.createSession({ skills: [ResearchSkill] });
           yield* session.submitPrompt(`Research ${JSON.stringify(ResearchService.getTestData().organizations[0])}`);
 
-          const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+          const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
           yield* researchService.waitForTaskToAppear();
 
           const processManager = yield* ProcessManager.ProcessManagerService;
@@ -852,7 +852,7 @@ describe('Agent Service', () => {
           let session = yield* AgentService.createSession({ skills: [ResearchSkill] });
           yield* session.submitPrompt(`Research ${JSON.stringify(ResearchService.getTestData().organizations[0])}`);
 
-          const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+          const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
           yield* researchService.waitForTaskToAppear();
           yield* researchService.completeOneTask();
           // Settle the turn before tearing down, so what survives the reload is the queued tool result
@@ -948,7 +948,7 @@ describe('Agent Service', () => {
         function* (_) {
           const session = yield* AgentService.createSession({ skills: [ResearchSkill] });
 
-          const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+          const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
           const taskDrainer = yield* Effect.gen(function* () {
             yield* researchService.waitForTaskToAppear();
             yield* researchService.completeOneTask();
@@ -1245,7 +1245,7 @@ describe('Agent Service', () => {
             const session = yield* AgentService.createSession({ skills: [ResearchSkill] });
             yield* session.submitPrompt(RESEARCH_PROMPT);
 
-            const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+            const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
             yield* researchService.waitForTaskToAppear();
             yield* researchService.completeOneTask();
             yield* session.waitForCompletion();
@@ -1266,7 +1266,7 @@ describe('Agent Service', () => {
           function* (_) {
             const session = yield* AgentService.createSession({ skills: [ResearchSkill] });
             yield* session.submitPrompt(RESEARCH_PROMPT);
-            const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+            const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
             yield* researchService.waitForTaskToAppear();
 
             yield* session.terminate();
@@ -1309,7 +1309,7 @@ describe('Agent Service', () => {
         Effect.fnUntraced(
           function* (_) {
             const session = yield* AgentService.createSession({ skills: [ResearchSkill] });
-            const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+            const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
             const drainer = yield* Effect.gen(function* () {
               yield* researchService.waitForTaskToAppear();
               yield* researchService.completeOneTask();
@@ -1411,7 +1411,7 @@ describe('Agent Service', () => {
           function* (_) {
             let session = yield* AgentService.createSession({ skills: [ResearchSkill] });
             yield* session.submitPrompt(RESEARCH_PROMPT);
-            const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+            const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
             yield* researchService.waitForTaskToAppear();
 
             const processManager = yield* ProcessManager.ProcessManagerService;
@@ -1438,7 +1438,7 @@ describe('Agent Service', () => {
           function* (_) {
             let session = yield* AgentService.createSession({ skills: [ResearchSkill] });
             yield* session.submitPrompt(RESEARCH_PROMPT);
-            const researchService = yield* ServiceResolver.resolve(ResearchService.ResearchService, {});
+            const researchService = yield* ServiceBroker.resolve(ResearchService.ResearchService, {});
             yield* researchService.waitForTaskToAppear();
             yield* researchService.completeOneTask();
             yield* session.waitForCompletion();

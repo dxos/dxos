@@ -29,7 +29,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trace from '@dxos/compute/Trace';
 import { Annotation, Database, DXN } from '@dxos/echo';
@@ -54,11 +54,11 @@ import * as Verifier from './Verifier.ts';
 /** The optional services that resolve; one the runtime cannot provide is left out rather than failing the process. */
 const resolveOptional = (
   tags: readonly Context.Key<any, unknown>[],
-  context: ServiceResolver.ResolutionContext,
-): Effect.Effect<Context.Context<never>, never, Scope.Scope | ServiceResolver.ServiceResolver> =>
+  context: ServiceBroker.ResolutionContext,
+): Effect.Effect<Context.Context<never>, never, Scope.Scope | ServiceBroker.ServiceBroker> =>
   Effect.map(
     Effect.forEach(tags, (tag) =>
-      ServiceResolver.resolveAll([tag], context).pipe(Effect.orElseSucceed(() => Context.empty())),
+      ServiceBroker.resolveAll([tag], context).pipe(Effect.orElseSucceed(() => Context.empty())),
     ),
     (contexts): Context.Context<never> => Context.mergeAll(Context.empty(), ...contexts),
   );
@@ -284,7 +284,7 @@ export interface ImplOpts {
   verifier: Verifier.Api;
   kvStore: KeyValueStore.KeyValueStore;
   traceSink: Trace.Sink;
-  serviceResolver?: ServiceResolver.ServiceResolver;
+  serviceBroker?: ServiceBroker.ServiceBroker;
   handlerSet?: OperationHandlerSet.OperationHandlerSet;
   idGenerator?: ProcessIdGenerator;
 
@@ -335,7 +335,7 @@ export class Impl implements Manager {
   );
   readonly #registry: Registry.AtomRegistry;
   readonly #kvStore: KeyValueStore.KeyValueStore;
-  readonly #serviceResolver: ServiceResolver.ServiceResolver;
+  readonly #serviceBroker: ServiceBroker.ServiceBroker;
   readonly #handlerSet: OperationHandlerSet.OperationHandlerSet | undefined;
   readonly #traceSink: Trace.Sink;
   readonly #runtimeName: Trace.RuntimeName | undefined;
@@ -358,7 +358,7 @@ export class Impl implements Manager {
     this.#registry = opts.registry;
     this.#verifier = opts.verifier;
     this.#kvStore = opts.kvStore;
-    this.#serviceResolver = opts.serviceResolver ?? ServiceResolver.empty;
+    this.#serviceBroker = opts.serviceBroker ?? ServiceBroker.empty;
     this.#handlerSet = opts.handlerSet;
     this.#traceSink = opts.traceSink;
     this.#runtimeName = opts.runtimeName;
@@ -606,7 +606,7 @@ export class Impl implements Manager {
    * refusal of a consentable requirement is put to the process's {@link Consent.Service}, when one resolves; granted
    * permissions are added to the refusing authority's owner, so they hold for later calls too.
    */
-  #admission(pid: Process.ID, scope: Scope.Scope, context: ServiceResolver.ResolutionContext): Verifier.AdmissionApi {
+  #admission(pid: Process.ID, scope: Scope.Scope, context: ServiceBroker.ResolutionContext): Verifier.AdmissionApi {
     const deny = (op: Operation.Definition.Any, message: string, details: Record<string, unknown> = {}) =>
       Effect.die(new Operation.OperationDeniedError({ message, context: { key: op.meta.key, ...details } }));
     return {
@@ -637,8 +637,8 @@ export class Impl implements Manager {
                 return yield* deny(op, verdict.message, refusal);
               }
               asked.add(verdict.index);
-              const consent = yield* ServiceResolver.resolve(Consent.Service, context).pipe(
-                Effect.provideService(ServiceResolver.ServiceResolver, this.#serviceResolver),
+              const consent = yield* ServiceBroker.resolve(Consent.Service, context).pipe(
+                Effect.provideService(ServiceBroker.ServiceBroker, this.#serviceBroker),
                 Effect.provideService(Scope.Scope, scope),
                 Effect.option,
               );
@@ -838,8 +838,8 @@ export class Impl implements Manager {
 
       let serviceCtx: Context.Context<never> = Context.empty() as Context.Context<never>;
       if (externalServices.length > 0) {
-        serviceCtx = yield* ServiceResolver.resolveAll(externalServices, resolutionContext).pipe(
-          Effect.provideService(ServiceResolver.ServiceResolver, this.#serviceResolver),
+        serviceCtx = yield* ServiceBroker.resolveAll(externalServices, resolutionContext).pipe(
+          Effect.provideService(ServiceBroker.ServiceBroker, this.#serviceBroker),
           Effect.provideService(Scope.Scope, scope),
           Effect.orDie,
         );
@@ -847,7 +847,7 @@ export class Impl implements Manager {
       serviceCtx = Context.merge(
         serviceCtx,
         yield* resolveOptional(definition.optionalServices ?? [], resolutionContext).pipe(
-          Effect.provideService(ServiceResolver.ServiceResolver, this.#serviceResolver),
+          Effect.provideService(ServiceBroker.ServiceBroker, this.#serviceBroker),
           Effect.provideService(Scope.Scope, scope),
         ),
       );
@@ -1079,8 +1079,8 @@ export class Impl implements Manager {
 
       let serviceCtx: Context.Context<never> = Context.empty() as Context.Context<never>;
       if (externalServices.length > 0) {
-        serviceCtx = yield* ServiceResolver.resolveAll(externalServices, resolutionContext).pipe(
-          Effect.provideService(ServiceResolver.ServiceResolver, this.#serviceResolver),
+        serviceCtx = yield* ServiceBroker.resolveAll(externalServices, resolutionContext).pipe(
+          Effect.provideService(ServiceBroker.ServiceBroker, this.#serviceBroker),
           Effect.provideService(Scope.Scope, scope),
           Effect.orDie,
         );
@@ -1088,7 +1088,7 @@ export class Impl implements Manager {
       serviceCtx = Context.merge(
         serviceCtx,
         yield* resolveOptional(definition.optionalServices ?? [], resolutionContext).pipe(
-          Effect.provideService(ServiceResolver.ServiceResolver, this.#serviceResolver),
+          Effect.provideService(ServiceBroker.ServiceBroker, this.#serviceBroker),
           Effect.provideService(Scope.Scope, scope),
         ),
       );
@@ -1417,7 +1417,7 @@ class DormantHandle<I, O> implements Process.Process<I, O, any> {
  * {@link UnifiedProcessManager.layer}, which dispatches across this local manager and the remote
  * ({@link RemoteProcessManager.Service}) one.
  *
- * Requires KeyValueStore, ServiceResolver, OperationHandlerSet.OperationHandlerProvider,
+ * Requires KeyValueStore, ServiceBroker, OperationHandlerSet.OperationHandlerProvider,
  * and Registry.AtomRegistry from the environment.
  */
 export const layer = (opts?: {
@@ -1432,7 +1432,7 @@ export const layer = (opts?: {
   never,
   | Verifier.Service
   | KeyValueStore.KeyValueStore
-  | ServiceResolver.ServiceResolver
+  | ServiceBroker.ServiceBroker
   | OperationHandlerSet.OperationHandlerProvider
   | Registry.AtomRegistry
   | Trace.TraceSink
@@ -1440,7 +1440,7 @@ export const layer = (opts?: {
   Layer.effectContext(
     Effect.gen(function* () {
       const kvStore = yield* KeyValueStore.KeyValueStore;
-      const serviceResolver = yield* ServiceResolver.ServiceResolver;
+      const serviceBroker = yield* ServiceBroker.ServiceBroker;
 
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const registry = yield* Registry.AtomRegistry;
@@ -1452,7 +1452,7 @@ export const layer = (opts?: {
         verifier,
         kvStore,
         traceSink,
-        serviceResolver,
+        serviceBroker,
         handlerSet,
         idGenerator: opts?.idGenerator,
         runtimeName: opts?.runtimeName,

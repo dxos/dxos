@@ -91,7 +91,7 @@ describe('WorkerRuntime', () => {
         Effect.tap((runtime) =>
           runtime
             .stack()
-            .getServiceResolver()
+            .getServiceBroker()
             .resolve(EchoHostService, {})
             .pipe(
               Effect.orDie,

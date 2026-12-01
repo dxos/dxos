@@ -8,7 +8,7 @@ import * as Schema from 'effect/Schema';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Filter, Obj } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import { EID, type SpaceId } from '@dxos/keys';
@@ -26,10 +26,10 @@ export type MailboxLayer = (
 /** The app's {@link AgentMailbox.AgentMailboxService}, resolved from the layer specs plugins contribute. */
 export const appMailbox: MailboxLayer = (spaceId) =>
   Layer.unwrap(
-    Capability.get(Capabilities.ServiceResolver).pipe(
+    Capability.get(Capabilities.ServiceBroker).pipe(
       Effect.map((resolver) =>
-        ServiceResolver.provide({ space: spaceId }, AgentMailbox.AgentMailboxService).pipe(
-          Layer.provide(Layer.succeed(ServiceResolver.ServiceResolver, resolver)),
+        ServiceBroker.provide({ space: spaceId }, AgentMailbox.AgentMailboxService).pipe(
+          Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, resolver)),
         ),
       ),
     ),

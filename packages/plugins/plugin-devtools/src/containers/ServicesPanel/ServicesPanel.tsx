@@ -9,7 +9,7 @@ import React, { useEffect, useState } from 'react';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Hooks from '@dxos/app-framework/Hooks';
-import type * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import type * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { ServiceList } from '@dxos/react-ui-trace';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
@@ -20,8 +20,8 @@ const HOST_ID = 'local';
 
 /** The services the app's resolver reaches, in this host's stack and any upstream host, each tagged local or remote. */
 export const ServicesPanel = () => {
-  const resolver = Hooks.useCapability(Capabilities.ServiceResolver);
-  const [services, setServices] = useState<readonly ServiceResolver.ServiceInfo[]>([]);
+  const resolver = Hooks.useCapability(Capabilities.ServiceBroker);
+  const [services, setServices] = useState<readonly ServiceBroker.ServiceInfo[]>([]);
 
   useEffect(() => {
     const fiber = Effect.runFork(

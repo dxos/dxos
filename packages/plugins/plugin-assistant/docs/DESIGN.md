@@ -84,7 +84,7 @@ sequenceDiagram
    (`useChatServices`), and builds an **`ChatModel`** (`useChatModel`): it opens a
    client-side `AiSession.Session` over the chat's `Feed` (used only for context binding /
    system-prompt preview — the turn itself runs elsewhere, see 3) and a _space layer_
-   (`ServiceResolver.provide(Database, Credentials, AiService, AgentService, Registry, OpaqueToolkitProvider)`)
+   (`ServiceBroker.provide(Database, Credentials, AiService, AgentService, Registry, OpaqueToolkitProvider)`)
    that every chat model effect is provided with.
 
 2. **`Chat.Prompt`** (CodeMirror editor) emits `{ type: 'submit', text }` on the `Chat.Root`
@@ -271,7 +271,7 @@ artifact references) appended to the conversation feed.
 
 | Piece                                        | Status                                                                                                                                                                                     |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AssistantTestLayer` (agent-runtime/testing) | Full stack in node: `AgentService` + `ProcessManager` + `ServiceResolver` + ECHO test DB; accepts `agent.delegationStrategy`, `aiService`, `operationHandlers`, `skills`, `extraServices`. |
+| `AssistantTestLayer` (agent-runtime/testing) | Full stack in node: `AgentService` + `ProcessManager` + `ServiceBroker` + ECHO test DB; accepts `agent.delegationStrategy`, `aiService`, `operationHandlers`, `skills`, `extraServices`. |
 | `ScriptedLanguageModel`                      | Deterministic model; sequential **and routed** scripts (see 4.2a); drives real tool execution.                                                                                             |
 | `DelegateTask` op unit test                  | det (`delegate-task.test.ts`).                                                                                                                                                             |
 | Delegation lifecycle test                    | Stub strategy, **memo-gated** (`AgentService.test.ts`).                                                                                                                                    |

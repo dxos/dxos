@@ -37,7 +37,7 @@ describe('connectionTokens', () => {
       db.add(Obj.make(Connection.Connection, { connectorId, accessToken: Ref.make(accessToken) }));
     }
 
-    // No service resolver: the custodied token has no credentials service to ask.
+    // No service broker: the custodied token has no credentials service to ask.
     const tokens = await EffectEx.runPromise(connectionTokens(db, undefined));
 
     expect(tokens).toEqual(['gho_user']);

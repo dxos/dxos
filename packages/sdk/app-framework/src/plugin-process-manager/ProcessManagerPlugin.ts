@@ -28,7 +28,7 @@ const ProcessManagerCapability = Capability.lazyModule(
     ],
     provides: [
       Capabilities.ProcessManagerRuntime,
-      Capabilities.ServiceResolver,
+      Capabilities.ServiceBroker,
       Capabilities.ProcessManager,
       Capabilities.OperationInvoker,
       Capabilities.OperationHandlers,

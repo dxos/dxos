@@ -30,7 +30,7 @@ export type Answer =
 
 /**
  * Asks someone to approve a call a process's authority refused for a consentable requirement. Resolved per process
- * through the process manager's `ServiceResolver`, so a host contributes it (a chat asks the person in the
+ * through the process manager's `ServiceBroker`, so a host contributes it (a chat asks the person in the
  * conversation); a process with none is refused outright.
  */
 export interface Api {

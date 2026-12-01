@@ -7,7 +7,7 @@ import * as Layer from 'effect/Layer';
 import * as SqlClient from 'effect/sql/SqlClient';
 
 import { LayerStack } from '@dxos/compute-runtime';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { type Config, ConfigService } from '@dxos/config';
 import { type QueryExecutorMode } from '@dxos/echo-host';
 import * as Hook from '@dxos/effect/Hook';
@@ -83,13 +83,13 @@ export const runtimePropsFromConfig = (
  * Specs are built on demand — resolving a tag builds what that tag needs and nothing else — except
  * the `eager` ones (rpc registrations, lifecycle subscriptions, replicators), which this layer builds
  * as it is created, since nothing would ever ask for them. Reach a service with
- * `ServiceResolver.resolve`, which this layer provides alongside the stack; emit `Opening` and
+ * `ServiceBroker.resolve`, which this layer provides alongside the stack; emit `Opening` and
  * `StackOpened` to boot the components, and closing the layer's scope tears everything down.
  */
 export const layerClientServices = (
   options: ClientServicesStackOptions = {},
 ): Layer.Layer<
-  LayerStack.Service | ServiceResolver.ServiceResolver,
+  LayerStack.Service | ServiceBroker.ServiceBroker,
   never,
   ClientServicesSqlContext | ConfigService | Hook.Controller
 > => layerBuildEagerSpecs.pipe(Layer.provideMerge(layerSpecsFromConfig(options)));
@@ -110,7 +110,7 @@ export const enableNetworking: Effect.Effect<void, never, Hook.Controller> = Hoo
 const layerSpecsFromConfig = (
   options: ClientServicesStackOptions,
 ): Layer.Layer<
-  LayerStack.Service | ServiceResolver.ServiceResolver,
+  LayerStack.Service | ServiceBroker.ServiceBroker,
   never,
   ClientServicesSqlContext | ConfigService | Hook.Controller
 > =>

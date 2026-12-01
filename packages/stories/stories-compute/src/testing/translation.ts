@@ -13,7 +13,7 @@ import * as Schema from 'effect/Schema';
 import { ProcessManager, Verifier } from '@dxos/compute-runtime';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Service from '@dxos/compute/Service';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, DXN, Filter, Obj, Type } from '@dxos/echo';
 
@@ -298,7 +298,7 @@ export const processManagerProvider = Service.provide(ProcessManager.ProcessMana
   lifecycle: 'application',
   requires: [
     KeyValueStore.KeyValueStore,
-    ServiceResolver.ServiceResolver,
+    ServiceBroker.ServiceBroker,
     OperationHandlerSet.OperationHandlerProvider,
     Registry.AtomRegistry,
     Trace.TraceSink,
