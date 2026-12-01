@@ -23,7 +23,7 @@ import {
   pairLayout,
 } from '@dxos/react-ui-form';
 import * as Icon from '@dxos/react-ui/Icon';
-import { type NodeBase, STYLE_HUES, nodeBase } from '@dxos/scene';
+import { STYLE_HUES, nodeBase } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
 import { useSceneLook } from '../../hooks/index.ts';
@@ -84,8 +84,6 @@ export const CardNode = Schema.Struct({
 });
 export type CardNode = Schema.Schema.Type<typeof CardNode>;
 
-export const isCardNode = (node: NodeBase): node is CardNode => node.kind === 'card';
-
 /**
  * The `icon` kind's schema: a glyph and an optional caption. Declared here rather than in `@dxos/scene` because it
  * is a kind of the 2D editor, not of the scene model — the same place `image` is declared.
@@ -98,8 +96,6 @@ export const IconNode = Schema.Struct({
   label: Schema.optional(Schema.String.annotate({ title: 'Label' })),
 });
 export type IconNode = Schema.Schema.Type<typeof IconNode>;
-
-export const isIconNode = (node: NodeBase): node is IconNode => node.kind === 'icon';
 
 /** The hue a node's colour resolves to in `look`, which an icon draws its glyph in (`STYLE_HUES` are theme hues). */
 const hueOf = (node: NodeViewProps['node'], look: SceneLook): Icon.IconHue | undefined => {

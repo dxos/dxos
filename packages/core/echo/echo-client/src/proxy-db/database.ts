@@ -102,9 +102,6 @@ export interface EchoDatabase extends Database.Database {
   hasUnsavedChanges(): boolean;
 
   /** @deprecated */
-  readonly pendingBatch: ReadOnlyEvent<unknown>;
-
-  /** @deprecated */
   get spaceKey(): PublicKey;
 
   // Overrides interface.
@@ -1559,11 +1556,6 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
   async _loadObjectById(objectId: string, options: LoadObjectOptions = {}): Promise<Entity.Unknown | undefined> {
     return this._entityManager.loadEntityById(objectId, options);
   }
-
-  // ── Deprecated API ───────────────────────────────────────────────────────
-
-  /** @deprecated */
-  readonly pendingBatch = new Event<unknown>();
 }
 
 /**

@@ -59,18 +59,6 @@ export const resolveDropKind = ({
 export const getRearrangeIndex = (sourceIndex: number, insertIndex: number): number =>
   sourceIndex < insertIndex ? insertIndex - 1 : insertIndex;
 
-// TODO(wittjosiah): Move into node implementation?
-export const sortActions = (actions: AppGraphNode.Action[]): AppGraphNode.Action[] =>
-  actions.sort((a, b) => {
-    const aPrimary = AppGraphNode.hasDisposition(a, 'list-item-primary');
-    const bPrimary = AppGraphNode.hasDisposition(b, 'list-item-primary');
-    if (aPrimary === bPrimary) {
-      return 0;
-    }
-
-    return aPrimary ? -1 : 1;
-  });
-
 export const getChildren = (
   graph: AppGraph.ReadableGraph,
   node: NavTreeNode.NavTreeItemGraphNode,

@@ -5,13 +5,7 @@
 // TODO(burdon): See AUDIT.md
 
 export { type Space, SpaceProperties, SpaceSchema, isSpace } from '@dxos/client-protocol';
-export {
-  type ObjectMigration,
-  type Selection,
-  type SubscriptionHandle,
-  createObject,
-  createSubscription,
-} from '@dxos/echo-client';
+export { type Selection, type SubscriptionHandle, createObject, createSubscription } from '@dxos/echo-client';
 
 export { type IndexKind, IndexKind_Kind } from '@dxos/protocols/buf/dxos/echo/indexing_pb';
 export { SpaceState } from '@dxos/protocols/buf/dxos/client/invitation_pb';

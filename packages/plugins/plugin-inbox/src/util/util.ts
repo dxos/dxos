@@ -195,12 +195,6 @@ export const getMessageLabel = (message: Message.Message) =>
     ? (['draft.label', { ns: InboxNamespace.key }] as const)
     : (['message.label', { ns: InboxNamespace.key }] as const));
 
-// TODO(burdon): Factor out sort pattern with getters.
-export const sortByCreated =
-  <T, K extends Extract<keyof T, string>>(prop: K, descending = false) =>
-  (a: T & Record<K, string>, b: T & Record<K, string>) =>
-    descending ? b[prop].localeCompare(a[prop]) : a[prop].localeCompare(b[prop]);
-
 export type FormatDateTimeOptions = { compact?: boolean; time?: boolean };
 
 export const formatDateTime = (date: Date, now: Date, options?: FormatDateTimeOptions) =>

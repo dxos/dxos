@@ -45,5 +45,3 @@ export const createSlide = (options: SlideOptions = {}) => {
     .filter(Boolean)
     .join('\n\r');
 };
-
-export const createSlides = (length = 1) => Array.from({ length }).map((_, i) => createSlide({ number: i + 1 }));

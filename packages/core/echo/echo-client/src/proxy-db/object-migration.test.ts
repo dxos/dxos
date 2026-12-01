@@ -5,12 +5,11 @@
 import * as Schema from 'effect/Schema';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
-import { Filter, Obj, Type } from '@dxos/echo';
+import { Filter, Migration, Obj, Type } from '@dxos/echo';
 import * as SchemaEx from '@dxos/effect/SchemaEx';
 import { DXN } from '@dxos/keys';
 
 import { EchoTestBuilder } from '../testing/index.ts';
-import { defineObjectMigration } from './object-migration.ts';
 
 let builder: EchoTestBuilder;
 
@@ -42,7 +41,7 @@ const ContactV3 = Type.makeObject(DXN.make('com.example.type.person', '0.3.0'))(
   }),
 );
 
-const migrationV2 = defineObjectMigration({
+const migrationV2 = Migration.define({
   from: ContactV1,
   to: ContactV2,
   transform: async (from) => {
@@ -51,7 +50,7 @@ const migrationV2 = defineObjectMigration({
   onMigration: async () => {},
 });
 
-const migrationV3 = defineObjectMigration({
+const migrationV3 = Migration.define({
   from: ContactV2,
   to: ContactV3,
   transform: async (from) => {
@@ -127,7 +126,7 @@ test('migration moves data key/version into meta', async () => {
     }),
   );
 
-  const migration = defineObjectMigration({
+  const migration = Migration.define({
     from: RegistryEntryV1,
     to: RegistryEntryV2,
     transform: async (from) => ({

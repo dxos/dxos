@@ -194,7 +194,3 @@ export class TestPeer {
     await this.signalManager.sendMessage(Context.default(), message);
   }
 }
-
-export const arrayContain = (container: PublicKey[], contained: PublicKey[]) => {
-  return contained.every((v) => container.some((w) => w.equals(v)));
-};

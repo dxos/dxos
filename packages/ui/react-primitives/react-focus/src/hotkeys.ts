@@ -5,7 +5,7 @@
 import { type CommandDefinition, type HotkeyCommand, type HotkeyStore, normalizeHotkey } from '@zag-js/hotkeys';
 import { useCallback, useEffect, useId, useRef, useSyncExternalStore } from 'react';
 
-import { holdHotkeyScope, hotkeyStore } from './hotkey-store.ts';
+import { hotkeyStore } from './hotkey-store.ts';
 
 export * from './hotkey-store.ts';
 
@@ -93,9 +93,6 @@ const useRegistrations = (store: HotkeyStore): HotkeyCommand[] => {
   return Array.from(store.getState().commands.values());
 };
 
-/** Every registered command, whether or not its scope is active. */
-export const useHotkeyRegistrations = (store: HotkeyStore = hotkeyStore): HotkeyCommand[] => useRegistrations(store);
-
 /**
  * The commands that would fire right now: unscoped ones, plus those whose scope is active. This is
  * what a shortcuts list wants — the registry holds every binding in the app, most of them for
@@ -105,20 +102,4 @@ export const useActiveHotkeys = (store: HotkeyStore = hotkeyStore): HotkeyComman
   const commands = useRegistrations(store);
   const active = new Set(store.getActiveScopes());
   return commands.filter(({ scopes }) => !scopes?.length || scopes.some((scope: string) => active.has(scope)));
-};
-
-/**
- * Activate a scope path for as long as the component is mounted and `enabled`.
- *
- * Held rather than simply added: two groups can share an ancestor (`root/a` and `root/a/b` both
- * hold `root`), so one unmounting must not retire a scope the other still needs.
- */
-export const useHotkeyScope = (path?: string, enabled = true, store: HotkeyStore = hotkeyStore): void => {
-  useEffect(() => {
-    if (!enabled || !path) {
-      return;
-    }
-
-    return holdHotkeyScope(path, store);
-  }, [store, path, enabled]);
 };

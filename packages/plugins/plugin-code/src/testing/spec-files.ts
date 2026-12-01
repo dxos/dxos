@@ -22,13 +22,6 @@ const fetchSpecText = (file: SpecFile): Effect.Effect<string> =>
   );
 
 /**
- * The text a story renders for a spec, resolved the way `useSpecTexts` does; a play function compares
- * against it because Storybook runs play functions in a static build too.
- */
-export const resolveSpecText = (file: SpecFile): Effect.Effect<string> =>
-  import.meta.env.DEV ? Effect.succeed(file.text) : fetchSpecText(file);
-
-/**
  * Spec texts for a story: the bundled text under the dev server (which hot-reloads it), and in a static
  * build the published copies, fetched on every mount so a story switch shows a republished spec.
  * Undefined until a static build's fetches settle.

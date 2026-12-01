@@ -55,10 +55,6 @@ const KINDS = new Map(
 /** The class IRIs an entity's kind is typed with; an `rdf:type` to any other class is a statement, not a kind. */
 export const KIND_CLASSES: ReadonlyArray<string> = [...KINDS.keys()];
 
-/** Whether a quad states an entity's kind (an `rdf:type` to a kind class) rather than making a statement. */
-export const isKindQuad = (predicate: string, object: string): boolean =>
-  predicate === Vocab.RDF_TYPE && KINDS.has(object);
-
 /** The class IRI an entity of this kind is typed with. */
 export const classIri = (kind: Fact.EntityKind): string => CLASSES[kind];
 

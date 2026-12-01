@@ -8,7 +8,7 @@ import { Client, type Config } from '@dxos/client';
 import { type Space } from '@dxos/client/echo';
 import { fromHost } from '@dxos/client/local';
 
-import { ClientContext, ClientProvider } from '../client/index.ts';
+import { ClientContext } from '../client/index.ts';
 
 // TODO(burdon): Reconcile with initializeClient.
 export const createClient = async ({
@@ -32,8 +32,4 @@ export const createClient = async ({
 
 export const createClientContextProvider = async (client: Client) => {
   return ({ children }: any) => <ClientContext.Provider value={{ client }}>{children}</ClientContext.Provider>;
-};
-
-export const createClientProvider = async (client: Client) => {
-  return ({ children }: any) => <ClientProvider client={client}>{children}</ClientProvider>;
 };
