@@ -22,7 +22,7 @@ export default Capability.makeModule(
           inputSchema: ScriptOperation.ScriptProps,
           createObject: (props, options) =>
             Effect.gen(function* () {
-              const { object } = yield* Operation.invoke(ScriptOperation.CreateScript, { ...props, db: options.db });
+              const { object } = yield* Operation.invoke(ScriptOperation.CreateScript, props);
               return yield* Operation.invoke(
                 SpaceOperation.AddObject,
                 {

@@ -97,10 +97,6 @@ const AVAILABLE_PACKAGES = trim`
   - \`chess.js\` — Chess game logic, move generation, and validation.
 `;
 
-const ScriptRef = Ref.Ref(Script.Script).annotate({
-  description: 'Reference to the Script object (the script open beside the chat, or one found by query).',
-});
-
 /**
  * How a script that runs in Composer is written. Kept beside the operations that write and run it, since this text is
  * what the model codes against.
@@ -162,7 +158,9 @@ export const WriteScript = Operation.make({
     icon: 'ph--pencil--regular',
   },
   input: Schema.Struct({
-    script: ScriptRef,
+    script: Ref.Ref(Script.Script).annotate({
+      description: 'The Script object to write into (the one open beside the chat, or one found by query).',
+    }),
     source: Schema.String.annotate({ description: 'The complete TypeScript module.' }),
     name: Schema.optional(Schema.String).annotate({ description: 'New name for the script.' }),
   }),
@@ -182,7 +180,7 @@ export const RunScript = Operation.make({
     icon: 'ph--play--regular',
   },
   input: Schema.Struct({
-    script: ScriptRef,
+    script: Ref.Ref(Script.Script).annotate({ description: 'The Script object to run.' }),
     input: Schema.optional(Schema.Unknown).annotate({ description: "Input for the script's operation." }),
   }),
   output: Operation.ScriptResult,

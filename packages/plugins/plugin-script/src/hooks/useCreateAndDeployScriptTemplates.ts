@@ -39,7 +39,6 @@ export const useCreateAndDeployScriptTemplates = (db: Database.Database | undefi
     const deploymentResults = await Promise.all(
       scriptTemplates.map(async (template) => {
         const createResult = await invokePromise(ScriptOperation.CreateScript, {
-          db,
           initialTemplateId: template.id as any,
         });
         invariant(Obj.instanceOf(Script.Script, createResult.data?.object));

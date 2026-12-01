@@ -56,57 +56,56 @@ type HandlerServices = Database.Service | Operation.ScriptRequirements;
  * cannot bring its own. That is also why it is not a sandbox: it is the user's code in the user's app.
  */
 export const make = (options: Options): Operation.ScriptRunner => ({
-  run: (request, runtime) =>
-    Effect.gen(function* () {
-      const { code, dialect } = yield* ScriptRunner.resolveSource(request.source).pipe(Effect.provide(options.context));
-      if (!DIALECTS.includes(dialect)) {
-        return yield* Effect.fail(
-          new Operation.ScriptError({
-            message: `This runner serves modules (${DIALECTS.join(', ')}), not dialect "${dialect}".`,
-            context: { dialect },
-          }),
-        );
-      }
-
-      if (runtime === undefined) {
-        return yield* Effect.fail(
-          new Operation.ScriptError({
-            message: 'A script module runs only as a process, which hands it its operation service.',
-          }),
-        );
-      }
-
-      const lines: string[] = [];
-      const print = (...values: unknown[]) => lines.push(values.map(formatValue).join(' '));
-      // One console for both the module's \`console\` and Effect's \`Console\`, so either reaches the output.
-      const scriptConsole: Console = { ...console, log: print, info: print, warn: print, error: print, debug: print };
-      const context = Context.merge(options.context, runtime.context);
-      const timeout = request.timeoutMs ?? options.timeout ?? DEFAULT_TIMEOUT;
-
-      const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
-        Effect.provideService(EffectConsole.Console, scriptConsole),
-        Effect.provide(context),
-        Effect.timeoutOrElse({
-          duration: timeout,
-          orElse: () =>
-            Effect.fail(
-              new ModuleError({ message: `Timed out after ${Duration.format(Duration.fromInputUnsafe(timeout))}.` }),
-            ),
+  run: Effect.fnUntraced(function* (request, runtime) {
+    const { code, dialect } = yield* ScriptRunner.resolveSource(request.source).pipe(Effect.provide(options.context));
+    if (!DIALECTS.includes(dialect)) {
+      return yield* Effect.fail(
+        new Operation.ScriptError({
+          message: `This runner serves modules (${DIALECTS.join(', ')}), not dialect "${dialect}".`,
+          context: { dialect },
         }),
-        Effect.exit,
       );
+    }
 
-      if (Exit.isSuccess(exit)) {
-        if (exit.value !== undefined) {
-          lines.push(formatValue(exit.value));
-        }
-        return { output: lines.join('\n') };
+    if (runtime === undefined) {
+      return yield* Effect.fail(
+        new Operation.ScriptError({
+          message: 'A script module runs only as a process, which hands it its operation service.',
+        }),
+      );
+    }
+
+    const lines: string[] = [];
+    const print = (...values: unknown[]) => lines.push(values.map(formatValue).join(' '));
+    // One console for both the module's \`console\` and Effect's \`Console\`, so either reaches the output.
+    const scriptConsole: Console = { ...console, log: print, info: print, warn: print, error: print, debug: print };
+    const context = Context.merge(options.context, runtime.context);
+    const timeout = request.timeoutMs ?? options.timeout ?? DEFAULT_TIMEOUT;
+
+    const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
+      Effect.provideService(EffectConsole.Console, scriptConsole),
+      Effect.provide(context),
+      Effect.timeoutOrElse({
+        duration: timeout,
+        orElse: () =>
+          Effect.fail(
+            new ModuleError({ message: `Timed out after ${Duration.format(Duration.fromInputUnsafe(timeout))}.` }),
+          ),
+      }),
+      Effect.exit,
+    );
+
+    if (Exit.isSuccess(exit)) {
+      if (exit.value !== undefined) {
+        lines.push(formatValue(exit.value));
       }
+      return { output: lines.join('\n') };
+    }
 
-      // A script that failed is a result, not a failure of the call: the person who wrote it reads the message.
-      const error = errorMessage(exit.cause);
-      return { output: [...lines, `Error: ${error}`].join('\n'), error };
-    }),
+    // A script that failed is a result, not a failure of the call: the person who wrote it reads the message.
+    const error = errorMessage(exit.cause);
+    return { output: [...lines, `Error: ${error}`].join('\n'), error };
+  }),
 });
 
 /** Why the script itself could not run: it did not compile, imported something unavailable, or exported no handler. */
