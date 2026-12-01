@@ -397,10 +397,10 @@ const operationRecord = (handler: Operation.WithHandler<Operation.Definition.Any
 const withCapabilities = (
   handler: Operation.WithHandler<Operation.Definition.Any>,
   capabilities: CapabilityManager.CapabilityManager,
-): Operation.WithHandler<Operation.Definition.Any> => ({
-  ...handler,
-  handler: (input: unknown) => handler.handler(input).pipe(Effect.provideService(Capability.Service, capabilities)),
-});
+): Operation.WithHandler<Operation.Definition.Any> =>
+  Operation.withHandler(handler, (input: unknown) =>
+    handler.handler(input).pipe(Effect.provideService(Capability.Service, capabilities)),
+  );
 
 const withTimeout = <T>(promise: Promise<T>, timeout: number): Promise<T> =>
   new Promise<T>((resolve, reject) => {
