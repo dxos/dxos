@@ -70,8 +70,9 @@ const plugins = () => [
 
 await Harness.preload({ plugins: plugins() });
 
-describe('Forex deployment', { tags: ['functions-e2e'] }, () => {
-  test(`CLI: bundles every import in place and deploys to EDGE (${edge})`, { timeout: 180_000 }, async () => {
+// Skipped until preview and production EDGE serve the script runtime (dxos/edge#1598).
+describe.skip('Forex deployment', { tags: ['functions-e2e'] }, () => {
+  test(`CLI: bundles every import in place and deploys to EDGE (${edge})`, { timeout: 60_000 }, async () => {
     await using client = await new Client({ config: configPreset({ edge }) }).initialize();
     const identity = await client.halo.createIdentity();
     await using _account = await bindDisposableAccount(client);
@@ -94,7 +95,7 @@ describe('Forex deployment', { tags: ['functions-e2e'] }, () => {
 
   test(
     `Browser: bundles against EDGE's script runtime and deploys to EDGE (${edge})`,
-    { timeout: 180_000 },
+    { timeout: 60_000 },
     async () => {
       await using harness = await Harness.createComposerTestApp({ plugins: plugins() });
       const client = harness.get(ClientCapabilities.Client);
