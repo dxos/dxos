@@ -46,31 +46,3 @@ export const functions = [
     ),
   },
 ];
-
-/**
- * Operations seeded into the registry (not the local space) in stories.
- * Simulates built-in or plugin-provided operations available globally.
- */
-export const registryFunctions = [
-  {
-    key: 'com.example.function.translate',
-    name: 'com.example.function.translate',
-    version: '0.1.0',
-    inputSchema: JsonSchema.toJsonSchema(
-      Schema.Struct({
-        text: Schema.String.annotate({ title: 'Text' }),
-        targetLanguage: Schema.String.annotate({ title: 'Target language' }),
-      }),
-    ),
-  },
-  {
-    key: 'com.example.function.summarize',
-    name: 'com.example.function.summarize',
-    version: '0.1.0',
-    inputSchema: JsonSchema.toJsonSchema(
-      Schema.Struct({
-        content: Schema.String.annotate({ title: 'Content' }),
-      }),
-    ),
-  },
-];

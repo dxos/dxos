@@ -84,8 +84,6 @@ export type KanbanView = Kanban & { spec: KanbanViewSpec };
 
 /** Narrowed items-variant kanban. */
 export type KanbanItems = Kanban & { spec: KanbanItemsSpec };
-
-export const isKanbanView = (kanban: Kanban): kanban is KanbanView => kanban.spec.kind === 'view';
 export const isKanbanItems = (kanban: Kanban): kanban is KanbanItems => kanban.spec.kind === 'items';
 
 type MakeViewProps = {

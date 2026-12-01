@@ -69,14 +69,6 @@ export const afterPatch = (view: HistoryView, context: HistoryContext | undefine
   }
 };
 
-export const isHistoryContext = (value: unknown): value is HistoryContext =>
-  typeof value === 'object' &&
-  value !== null &&
-  'path' in value &&
-  'selection' in value &&
-  Array.isArray(value.path) &&
-  Array.isArray(value.selection);
-
 /**
  * Runs commits for a history: nested commits join the outermost, which reports what it changed, and where the view
  * was when it began, to `record`.
@@ -200,16 +192,3 @@ export const createLocalHistory =
       view: binding.view,
     };
   };
-
-/** A history for a view that edits nothing it should undo (a host that owns its side effects). */
-export const noHistory: CreateHistory = (binding) => {
-  const state = Atom.keepAlive(Atom.make<HistoryState>({ canUndo: false, canRedo: false }));
-  return {
-    commit: createCommitter(binding, () => {}),
-    undo: () => false,
-    redo: () => false,
-    state,
-    connect: () => () => {},
-    view: binding.view,
-  };
-};
