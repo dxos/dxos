@@ -28,9 +28,8 @@ object, relation and type. ECHO stores, indexes, queries and references it witho
 operation is: a kind is declared outside ECHO [F-1]. A declaration in code and a record in a space
 are the same type and answer the same query [F-3]; a ref to either resolves to an operation [F-4].
 
-A spike of this design is in the repository: the ECHO extension point with tests in `echo` and
-`echo-client`, and the operation kind beside the current `Operation` module in `compute`. The
-[Spike findings](#spike-findings) section says what it proved and what it left open.
+The [Implementation status](#implementation-status) section says how far the change has been carried
+through the repository and what it found on the way.
 
 ## Dependencies
 
@@ -98,7 +97,7 @@ module Entity
 
 ```mdl
 feat F-1: Extensible entity kinds
-  status: spike
+  status: in-progress
   uses: [KindSpec, KindMember, Type, Entity]
 
   req F-1.1:
@@ -334,43 +333,47 @@ scenario T-3: A stored script survives a reload
     - its body loads the source text
 ```
 
-## Spike findings
+## Implementation status
 
-The spike is 20 changed files in `echo`, `echo-protocol` and `echo-client` (225 lines added), one
-new ECHO module, and one new module in `compute`. The full test suites of the three ECHO packages
-pass with it, with the 14 new tests.
+The design is implemented in `echo`, `echo-client`, `echo-protocol` and `compute`, and every package
+that named the record type, the `Script` type, `Runnable` or `OperationRegistry` is ported except
+`plugin-script` and the CLI's function-deploy commands, which wait on [Q-6]. The repository builds up
+to `plugin-script`; the packages that depend on it (`cli`, `composer-app` and a few plugins) are not
+built yet.
 
-What it proved:
+What the port added to the module beyond [Operation]:
 
-1. **The extension point is small.** ECHO's proxies already keep per-entity state on a prototype
-   chain, so a kind's members are one more prototype between that state and the shared behaviour.
-   The same code serves the in-memory proxy and the database-backed one.
-2. **Query, registry and ref resolution needed no change.** A registry already holds any keyed
-   entity and resolves a `dxn:` URI by key. Filtering by type matches a custom kind's meta-type as
-   it matches any type.
-3. **Three places recover a kind from a type**: the JSON deserializer, the index-backed snapshot of
-   an entity that a query returns before its document loads, and the behaviour prototype of that
-   entity once the document arrives. The index itself needs no change: it files a custom kind as an
-   object, as it does a stored type today.
-4. **An operation entity passes as a definition.** The current `Operation.Definition` interface is
-   satisfied structurally, so `OperationHandlerSet`, the tool-name functions and `Operation.invoke`
-   take it. The 132 files that name the record type change, but the far larger set that names a
-   definition does not have to.
+| Member                         | Why                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------- |
+| `Operation.definitionOf(op)`   | A registry, a database or a ref takes the entity a handler-bound value holds.          |
+| `Operation.serializable(ops)`  | Registries and catalogs keep only definitions whose schemas render as JSON Schema.     |
+| `Operation.isSerializable(d)`  | The per-definition test `serializable` applies.                                        |
+| `Operation.makeFromJsonSchema` | EDGE lists deployed functions as data, with no code-level schemas.                     |
+| `Operation.setFrom`            | A redeploy updates the stored definition in place.                                     |
+| `updated`, `binding` fields    | The last deploy time, and the spreadsheet formula name; both were on the record.       |
 
-What the refactor must handle that the spike shows but does not solve:
+What the port found:
 
-1. `Operation.withHandler` and `Operation.annotate` spread the definition, which drops an entity's
-   members. They must build a new entity [F-2.3].
-2. `isOperationWithHandler` tests `'handler' in value`, which is always true for an entity.
-3. The stored field for service keys cannot be named `services`: the member with the live tags has
-   that name.
-4. `Ref.make` on a declaration gives an `echo:` URI and, on assignment inside a database, tries to
-   add the declaration to that database. A ref to a declaration must be made from its key [F-4.2].
-5. Adding a declaration to a database would attach a module-level value to one space [Q-4].
-6. The plugin catalog sends operations to EDGE as the JSON form of the record type
-   (`Catalog.operations`), so the stored shape is a wire contract with the EDGE repository [Q-3].
-7. Two writers put a compute graph into `trigger.runnable` with a cast. A graph that a trigger runs
-   needs a body variant of its own, or stays out of triggers.
+1. **A shared signature type was needed** once handler-bound values stopped being definitions
+   [D-14]. About 40 functions across `compute-runtime`, `operation`, `app-framework`, `app-toolkit`
+   and the plugins change their parameter from `Definition` to `Signature`; their callers do not.
+2. **`Ref.make` on a declaration had to change in ECHO** [D-20]: without it, assigning the ref inside
+   a database added the module-level declaration to that space, and the next database could not
+   resolve it.
+3. **`Obj.*` helpers reject custom kinds.** `Obj.getMeta`, `Obj.getURI`, `Obj.subscribe`,
+   `Obj.toJSON` and `Obj.update` take objects only; a definition uses the `Entity.*` ones. The
+   compiler finds every such call.
+4. **An object cannot have a custom-kind parent** (`Obj.Parent`, `Obj.setParent`). Two places parented
+   a stored copy of an operation, or a trigger, to another object; they now ref the operation by key
+   [D-22].
+5. **Composer's UI is object-centric.** Collections hold `Ref<Obj.Unknown>`, and the navtree,
+   create-object dialog and surfaces select by object type. A definition can appear in none of them
+   today, which is what blocks `plugin-script` [Q-6].
+6. **The catalog wire format changed.** `Catalog.operations` now carries definitions in their JSON
+   form under `org.dxos.type.operation`; a plugin host and an app on either side of this change
+   cannot read each other's operations [Q-3].
+7. **Stored data is not migrated.** Spaces hold `org.dxos.type.function` and `org.dxos.type.script`
+   objects, and triggers whose `runnable` refs them by id; none of them resolve to a definition [Q-3].
 
 ## Changelog
 
@@ -598,4 +601,45 @@ decision D-19: `Trigger.runnable` and the routine's runnable spec keep their fie
   for: user:dmaretskyi
   affects: [F-4.1]
   why: Renaming a stored field needs a data migration, which belongs with the typename change that [Q-3] decides.
+```
+
+```mdl
+decision D-20: A kind can ask ECHO to reference its entities by key: `Ref.make` on an entity of such a kind that is in no database gives its key DXN and never adds the entity to a database. The operation kind does. Fills in [D-10].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [KindSpec, F-4.2]
+  why: A declaration is one module-level value shared by every space; an `echo:` ref made from it added it to the first database it was assigned in, and every later database failed to resolve it.
+  rejected:
+    - Callers use `Ref.fromURI(op.meta.key)`: `Ref.make` stays a trap that only a test catches.
+```
+
+```mdl
+decision D-21: The module keeps `serializable`, `setFrom` and a definition-from-data constructor (`makeFromJsonSchema`), and the stored form keeps `updated` and `binding`. Fills in [D-1].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Definition, Operation]
+  why: Registries and catalogs still drop operations whose schemas do not render as JSON Schema, redeploys update a stored definition in place, EDGE lists deployed functions as data, and both fields have readers.
+```
+
+```mdl
+decision D-22: A trigger that runs an operation declared in code refs it by key; `sync-automation` and `plugin-ibkr` no longer store a copy of their operation in the space. Fills in [D-3].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.2]
+  why: An object cannot have a custom-kind parent, and a copy duplicates a definition the registry already holds. This is my reading of [F-4.2] while [Q-4] is open.
+```
+
+```mdl
+question Q-6: How does `plugin-script` present a user-authored script, now that a script is a definition and not an object?
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Definition, F-2.5, F-2.6]
+  context: The script editor, navtree, create-object dialog and space collections are built on the `Script` object; a collection holds `Ref<Obj.Unknown>`, so a definition cannot be in one, and surfaces, the navtree and the dialog select by object type.
+  options:
+    - Keep a document object: a small `Script` object (name, `Text`) stays the thing the user edits and files, and owns the script definition that runs it.
+    - Make custom kinds first-class in Composer: collections, the navtree, surfaces and the create dialog accept any entity, and the definition is the thing the user edits.
 ```
