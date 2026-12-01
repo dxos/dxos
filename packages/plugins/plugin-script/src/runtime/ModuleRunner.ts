@@ -116,6 +116,9 @@ export const requiredModules = (body: string): string[] => [
   ...new Set([...body.matchAll(/(?<![\w$.])require\((["'])([^"']+)\1\)/g)].map((match) => match[2])),
 ];
 
+/** Whether the transpiled body calls `import(…)`, which only a static import may replace. */
+export const hasDynamicImport = (body: string): boolean => /(?<![\w$.])import\s*\(/.test(body);
+
 const runModule = (
   code: string,
   input: unknown,
@@ -127,6 +130,13 @@ const runModule = (
       try: () => options.transpile(code),
       catch: (error) => new ModuleError({ message: `The script did not compile: ${errorText(error)}` }),
     });
+
+    // esbuild leaves `import()` as a native dynamic import, which would load outside the module table.
+    if (hasDynamicImport(body)) {
+      return yield* Effect.fail(
+        new ModuleError({ message: 'Scripts cannot use dynamic `import()`; import modules at the top of the script.' }),
+      );
+    }
 
     const specifiers = requiredModules(body);
     const unavailable = specifiers.filter((specifier) => options.modules[specifier] === undefined);

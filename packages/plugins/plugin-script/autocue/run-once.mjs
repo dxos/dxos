@@ -105,22 +105,23 @@ export const steps = [
   {
     name: 'Prep (off camera): create the space with the inbox and the Contacts table',
     setup: true,
-    // The Email counts space is current and holds its fixture: a mailbox and the Contacts table.
+    // The Email counts space is current and holds its fixture: a mailbox, and the Contacts table in People.
     done: async ({ page }) =>
       (await page.locator('[data-testid="deck.sidebar"] :text-is("Email counts")').count()) > 0 &&
       page.evaluate(async () => {
         try {
           const { client, DXN, Filter } = globalThis.dxos;
-          for (const space of client.spaces.get()) {
-            const [tables, mailboxes] = await Promise.all([
-              space.db.query(Filter.type(DXN.make('org.dxos.type.table'))).run(),
-              space.db.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run(),
-            ]);
-            if (mailboxes.length > 0 && tables.some((table) => table.name === 'Contacts')) {
-              return true;
-            }
+          const space = client.spaces.get().find((space) => space.properties?.name === 'Email counts');
+          if (!space) {
+            return false;
           }
-          return false;
+          const [collections, mailboxes] = await Promise.all([
+            space.db.query(Filter.type(DXN.make('org.dxos.type.collection'))).run(),
+            space.db.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run(),
+          ]);
+          const people = collections.find((collection) => collection.name === 'People');
+          const items = people ? await Promise.all(people.objects.map((ref) => ref.load())) : [];
+          return mailboxes.length > 0 && items.some((item) => item?.name === 'Contacts');
         } catch {
           return false;
         }

@@ -249,6 +249,19 @@ export default Operation.make({
     expect(ModuleRunner.requiredModules(`require("a"); require('b'); require("a");`)).toEqual(['a', 'b']);
   });
 
+  it.effect(
+    'refuses a dynamic import, which would load outside the module table',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`export default () => import('effect/Effect');`);
+      expect(result.error).toMatch(/dynamic `import\(\)`/);
+    }, Effect.provide(testLayer())),
+  );
+
+  it('tells a dynamic import from a static one', () => {
+    expect(ModuleRunner.hasDynamicImport(`var a = require("effect"); const f = () => import("x");`)).toBe(true);
+    expect(ModuleRunner.hasDynamicImport(`var a = require("effect"); obj.import(1);`)).toBe(false);
+  });
+
   it('does not read a method named require as an import', () => {
     expect(ModuleRunner.requiredModules(`labels.require("label"); require("a");`)).toEqual(['a']);
   });
