@@ -47,6 +47,7 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
     createFrame,
     landing,
     dropHull,
+    landedScene,
     handlers,
     opening,
     onHandlePointerDown,
@@ -120,6 +121,7 @@ export const ViewportScene = ({ camera, latticeBounds, focus, liveDepth, overlay
           liveDepth={liveDepth}
           selected={selection}
           plain={isMoving(drag)}
+          landed={isMoving(drag) ? landedScene : undefined}
           hover={hover}
           hoveredLink={linkHover}
           opening={opening}

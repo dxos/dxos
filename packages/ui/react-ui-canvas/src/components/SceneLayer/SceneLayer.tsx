@@ -183,6 +183,8 @@ export type SceneLayerProps = {
   handlers?: ElementHandlers;
   /** The scene's lattice, when it has one: smart links route through its gutters. */
   lattice?: LatticeSpec;
+  /** The scene as a move in flight will land it: links route where its shapes land, stretched to where they are drawn. */
+  landed?: RenderList2D;
   /** Scene px of one nominal unit (the drawing's major grid cell); a nested layer inherits its parent's. */
   cell?: number;
   /** What the scene's generator nodes drew, and when; drawn in a generator layer per scene layer (ANIMATION.md §7.1). */
@@ -211,6 +213,7 @@ export const SceneLayer = memo(
     debug,
     handlers,
     lattice: latticeProp,
+    landed: landedProp,
     cell: cellProp,
     generated,
   }: SceneLayerProps) => {
@@ -228,9 +231,23 @@ export const SceneLayer = memo(
       () => fitHulls(visibleView(sceneProp), lattice, cell / MAJOR_GRID_RATIO),
       [sceneProp, lattice, cell],
     );
+    const landed = useMemo(
+      () => landedProp && fitHulls(visibleView(landedProp), lattice, cell / MAJOR_GRID_RATIO),
+      [landedProp, lattice, cell],
+    );
     const links = useMemo(
-      () => viewLinkGeometry(scene, registry, sortByZ(Object.values(scene.links)), lattice, cell / MAJOR_GRID_RATIO),
-      [scene, registry, lattice, cell],
+      () =>
+        landed
+          ? viewLinkGeometry(
+              landed,
+              registry,
+              sortByZ(Object.values(scene.links)),
+              lattice,
+              cell / MAJOR_GRID_RATIO,
+              scene,
+            )
+          : viewLinkGeometry(scene, registry, sortByZ(Object.values(scene.links)), lattice, cell / MAJOR_GRID_RATIO),
+      [scene, landed, registry, lattice, cell],
     );
     // Paint order is the layers', bottom first, so an upper layer covers a lower one whole. Within a layer it is one
     // order over the nodes and the links together, by `z`: a shape drawn over a link covers it and a link drawn over a

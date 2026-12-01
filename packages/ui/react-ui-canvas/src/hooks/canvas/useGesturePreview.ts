@@ -49,6 +49,8 @@ export type GesturePreview = {
   landing?: Bounds[];
   /** The hull a move in flight will put nodes into, highlighted as the drop target. */
   dropHull?: string;
+  /** The scene as a move in flight will land it; its links are routed there and stretched to the shapes drawn. */
+  landedScene?: RenderList2D;
   /** The bounds a create gesture would land, drawn as a frame whether or not the node itself previews. */
   createFrame: Bounds | undefined;
 };
@@ -59,6 +61,7 @@ type Preview = {
   /** Where a move in flight will land (snapped and constrained), while the nodes follow the pointer. */
   landing?: Bounds[];
   dropHull?: string;
+  landedScene?: RenderList2D;
 };
 
 /**
@@ -125,7 +128,13 @@ export const movePreview = (
   }
   // The box is drawn under the shape as well as away from it: a shape under the pointer hides its own extent, and the
   // frame is what says how much room it will take once it lands.
-  return { displayScene: { ...followed, nodes }, blocked: false, landing, ...(dropHull ? { dropHull } : {}) };
+  return {
+    displayScene: { ...followed, nodes },
+    blocked: false,
+    landing,
+    landedScene: landed,
+    ...(dropHull ? { dropHull } : {}),
+  };
 };
 
 /**
@@ -157,7 +166,7 @@ export const useGesturePreview = ({
   // a link being drawn or re-attached over a drop target looks exactly as it will once dropped. Geometry
   // previews pass through the layout's `constrain`, so a drag shows where the drop will land, and
   // `blocked` says when the drop would be refused (drawn as is, outlined in red).
-  const { displayScene, blocked, landing, dropHull } = useMemo<Preview>(() => {
+  const { displayScene, blocked, landing, dropHull, landedScene } = useMemo<Preview>(() => {
     const preview = (edit: SceneEdit) => {
       const constrained = draw.constrain ? draw.constrain(edit) : edit;
       return { displayScene: (constrained ?? edit)(scene), blocked: constrained === undefined };
@@ -223,5 +232,5 @@ export const useGesturePreview = ({
     return preview ? nodeBounds(preview) : undefined;
   }, [createPreview, displayScene]);
 
-  return { displayScene, blocked, landing, dropHull, createFrame };
+  return { displayScene, blocked, landing, dropHull, landedScene, createFrame };
 };
