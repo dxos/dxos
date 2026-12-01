@@ -12,6 +12,7 @@ export default defineConfig({
     'plugin-loader': 'src/plugin-loader/index.ts',
     'host-process-manager': 'src/HostProcessManager.ts',
     'process-control': 'src/EdgeProcessControl.ts',
+    'script-runtime': 'src/script-runtime/index.ts',
     'testing': 'src/testing/index.ts',
   },
   assetsAsFiles: true,

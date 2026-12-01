@@ -5914,9 +5914,6 @@ importers:
         specifier: 'catalog:'
         version: 1.8.0
     devDependencies:
-      '@aws-sdk/client-s3':
-        specifier: 'catalog:'
-        version: 3.1104.0
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../echo/echo-client
@@ -18658,9 +18655,6 @@ importers:
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../core/echo/echo-client
-      '@dxos/functions-simulator-cloudflare':
-        specifier: workspace:*
-        version: link:../../core/compute/functions-simulator-cloudflare
       '@dxos/plugin-assistant':
         specifier: workspace:*
         version: link:../plugin-assistant

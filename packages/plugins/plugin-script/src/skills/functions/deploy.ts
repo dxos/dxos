@@ -14,7 +14,7 @@ import { Context } from '@dxos/context';
 import { Database, Obj } from '@dxos/echo';
 import { EdgeHttpClientService } from '@dxos/edge-client';
 import { FunctionsServiceClient, incrementSemverPatch } from '@dxos/edge-compute';
-import { bundleFunction, initializeBundler } from '@dxos/edge-compute/bundler';
+import { bundleFunction, getScriptRuntimeUrl, initializeBundler } from '@dxos/edge-compute/bundler';
 import { Identity } from '@dxos/halo';
 import { FunctionRuntimeKind } from '@dxos/protocols';
 
@@ -31,12 +31,16 @@ export default Deploy.pipe(
       const script = (yield* Database.load(loaded.source)) as Script.Script;
 
       const db = Obj.getDatabase(loaded);
-      if (!db || !script.source?.target?.content) {
+      const source = script.source?.target?.content;
+      if (!db || !source) {
         return yield* Effect.fail(new FunctionError({ message: 'Script source or space not available' }));
       }
 
+      const edgeHttpClient = yield* EdgeHttpClientService;
       yield* Effect.promise(() => initializeBundler({ wasmUrl }));
-      const buildResult = yield* Effect.promise(() => bundleFunction({ source: script.source!.target!.content }));
+      const buildResult = yield* Effect.promise(() =>
+        bundleFunction({ source, runtimeUrl: getScriptRuntimeUrl(edgeHttpClient.baseUrl) }),
+      );
       if ('error' in buildResult) {
         return yield* Effect.fail(buildResult.error ?? new Error('Bundle creation failed'));
       }
@@ -49,7 +53,7 @@ export default Deploy.pipe(
         return yield* Effect.fail(new FunctionError({ message: 'Identity not available.' }));
       }
 
-      const functionsService = new FunctionsServiceClient(yield* EdgeHttpClientService);
+      const functionsService = new FunctionsServiceClient(edgeHttpClient);
       const newFunction = yield* Effect.promise(() =>
         functionsService.deploy(Context.default(), {
           ownerUri: identity.did,
