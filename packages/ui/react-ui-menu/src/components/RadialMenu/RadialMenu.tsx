@@ -661,8 +661,6 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       if (!level) {
         return;
       }
-      // The keyboard takes over from the pointer, so a sibling the pointer was crossing no longer opens its arc.
-      cancelTransit();
       const ring = hovered.kind === 'slot' ? hovered.ring : 0;
       const step = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : STEP_KEYS[event.key];
       const item = itemAt(rings, hovered);
@@ -714,6 +712,9 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       } else {
         return;
       }
+      // A handled key takes over from the pointer, so a sibling the pointer was crossing no longer opens its arc; any
+      // other key leaves the pending transit alone.
+      cancelTransit();
       event.preventDefault();
       event.stopPropagation();
     },
