@@ -5721,6 +5721,9 @@ importers:
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../protocols
+      '@dxos/rpc':
+        specifier: workspace:*
+        version: link:../../mesh/rpc
       '@dxos/util':
         specifier: workspace:*
         version: link:../../../common/util

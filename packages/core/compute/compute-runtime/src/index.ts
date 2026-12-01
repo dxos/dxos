@@ -19,6 +19,8 @@ export * as RemoteProcessManager from './RemoteProcessManager.ts';
 export * as RemoteTraceMonitor from './RemoteTraceMonitor.ts';
 export * as RemoteTriggerManager from './RemoteTriggerManager.ts';
 export * as ScriptRunner from './ScriptRunner.ts';
+export * as ServiceLink from './ServiceLink.ts';
+export * as ServiceRuntime from './ServiceRuntime.ts';
 export * as SwarmTraceSink from './SwarmTraceSink.ts';
 export * from './services/index.ts';
 export { layer as storageServiceLayer } from './storage-service-layer.ts';

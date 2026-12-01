@@ -11,3 +11,4 @@ export * from './PermissionConfigurator.tsx';
 export * from './ProcessCard.tsx';
 export * from './ProcessTile.tsx';
 export * from './types.ts';
+export * from './ServiceCard.tsx';

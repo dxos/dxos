@@ -73,3 +73,36 @@ test QA-2: Grant agents permissions and watch the guard admit or refuse their to
     - name: Compare the agents
       do: Look at the five cards side by side.
       expect: local agents held exactly their grants (passes and refusals as above); the EDGE agent was not checked.
+
+test QA-3: Translate through a service mesh of a local host and a remote one
+  desc: |
+    The ServiceMesh story: two hosts of the same compute-runtime ServiceRuntime, a local one and a remote one that
+    models EDGE, joined by an rpc link. The local host's gateway ServiceResolver reaches its own services by
+    reference (ProcessManager, Database, a phrasebook Translator, a Detector, a History) and the remote host's
+    contracts over rpc (an AI Translator, and the platform's Ai). The Detector is local but requires Ai, which only
+    the remote host provides, so it is bound upstream. Every card lists the service's contract methods and where
+    each requirement is bound. The model is a deterministic mock.
+  actors: human
+  status: verified
+  given:
+    - storybook serves `stories/stories-compute/ServiceMesh` `Default`
+  steps:
+    - name: Read the mesh
+      do: Look at the local and remote panels.
+      expect: |
+        Local lists process-manager, database, phrasebook, detector and history; the detector's Ai requirement reads
+        remote, history's Database reads local, and process-manager's ServiceResolver reads host. Remote lists ai and
+        ai-translator, whose Ai requirement reads local. Translator cards show translate() and languages().
+    - name: Translate a prebaked phrase locally
+      do: Click the "good morning" phrase, choose French, keep Local phrasebook and click Translate.
+      expect: the result reads "Bonjour" by phrasebook, detected English; the local translator, detector and history cards turn built, and the remote ai card counts one call.
+    - name: Ask the phrasebook for a phrase it does not know
+      do: Type "the library is open" and click Translate with Local phrasebook.
+      expect: the result reads No prebaked reply for "the library is open".
+    - name: Send the same text to the remote translator
+      do: Choose Remote AI translator and click Translate.
+      expect: the result reads "la bibliothèque est ouverte" by ai-translator (mock-model), and the remote ai-translator card counts one call.
+      note: The remote host builds the contracts it serves when it starts serving them, so its cards are built from the start.
+    - name: Resolve the system services through the gateway
+      do: Click ProcessManager and Database under Resolve through the gateway.
+      expect: ProcessManager reads running, 0 processes, Database names the space, and both local cards turn built.

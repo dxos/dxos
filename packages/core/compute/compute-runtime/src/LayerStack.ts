@@ -41,6 +41,12 @@ interface LayerStackOpts {
    * any other. The lowest slice has no slice below it, so this is the only way into it.
    */
   readonly services?: Context.Context<never>;
+
+  /**
+   * Consulted for a requirement that neither the slices below nor the ambient services supply, so a
+   * provider here can bind to a service another host runs (e.g. a contract served by EDGE).
+   */
+  readonly upstream?: ServiceResolver.ServiceResolver;
 }
 
 /**
@@ -80,6 +86,8 @@ export class Service extends Context.Service<Service, LayerStack>()('@dxos/compu
 export const layer = <const Tags extends readonly Context.Key<any, any>[]>(opts: {
   readonly layers: ComputeService.AnyProvider[];
   readonly services: Tags;
+  /** @see LayerStackOpts.upstream */
+  readonly upstream?: ServiceResolver.ServiceResolver;
 }): Layer.Layer<Service | ServiceResolver.ServiceResolver, never, Context.Service.Identifier<Tags[number]>> =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -88,6 +96,7 @@ export const layer = <const Tags extends readonly Context.Key<any, any>[]>(opts:
         layers: opts.layers,
         // Narrowed to the declared tags so the stack sees what the type promised and nothing else.
         services: context.pipe(Context.pick(...opts.services)),
+        upstream: opts.upstream,
       });
       yield* Effect.addFinalizer(() => stack.destroy());
       return Context.make(Service, stack).pipe(
@@ -103,9 +112,11 @@ export class LayerStack {
   /** Ambient services; `Context` is contravariant, so the internal view is the widened one. */
   #services: Context.Context<unknown>;
   #hostId: string;
+  #upstream: ServiceResolver.ServiceResolver | undefined;
 
   constructor(opts: LayerStackOpts) {
     this.#hostId = opts.hostId ?? 'local';
+    this.#upstream = opts.upstream;
     // Copied because {@link addLayers} appends, and the caller's array is not ours to mutate.
     this.#layers = [...opts.layers];
     this.#services = (opts.services ?? Context.empty()) as Context.Context<unknown>;
@@ -151,6 +162,11 @@ export class LayerStack {
       Effect.catchTag('LayerDependencyCycleError', (err) => Effect.die(err)),
       Effect.asVoid,
     );
+  }
+
+  /** The providers built so far, in every live slice. */
+  materialized(): ComputeService.AnyProvider[] {
+    return [...new Set(this.#slices.flatMap((slice) => slice.materialized))];
   }
 
   getServiceResolver(): ServiceResolver.ServiceResolver {
@@ -245,9 +261,13 @@ export class LayerStack {
         if (resolveAffinity) {
           yield* this.#materializeTags(resolveAffinity, context, target.requires);
         }
-        const requirements = resolveAffinity
-          ? Context.merge(this.#services, this.#resolveServices(resolveAffinity, context, target.requires))
-          : this.#services;
+        const requirements = yield* this.#withUpstream(
+          resolveAffinity
+            ? Context.merge(this.#services, this.#resolveServices(resolveAffinity, context, target.requires))
+            : this.#services,
+          target.requires,
+          context,
+        );
         yield* target.initOnce(requirements, revision).pipe(
           Effect.tapCauseIf(isInitFailure, (cause) =>
             Effect.sync(() => {
@@ -277,6 +297,29 @@ export class LayerStack {
       yield* target.materializeEager();
       return target;
     });
+  }
+
+  /** `services` plus whatever {@link LayerStackOpts.upstream} supplies of the `tags` it lacks. */
+  #withUpstream(
+    services: Context.Context<unknown>,
+    tags: readonly Context.Key<any, any>[],
+    context: ComputeService.LifecycleScope,
+  ): Effect.Effect<Context.Context<unknown>, never, Scope.Scope> {
+    const upstream = this.#upstream;
+    const missing = tags.filter((tag) => Option.isNone(Context.getOption(services, tag)));
+    if (!upstream || missing.length === 0) {
+      return Effect.succeed(services);
+    }
+    return Effect.reduce(
+      missing,
+      () => services,
+      (merged, tag) =>
+        upstream.resolve(tag, context).pipe(
+          Effect.map((service) => Context.add(merged, tag, service)),
+          // A tag upstream lacks too leaves its consumers pruned, as it would with no upstream.
+          Effect.orElseSucceed(() => merged),
+        ),
+    );
   }
 
   #findOrRegisterSlice(affinity: Affinity, context: ComputeService.LifecycleScope): Slice {
@@ -616,6 +659,10 @@ class Slice {
 
   get services(): Context.Context<unknown> {
     return this.#services;
+  }
+
+  get materialized(): readonly ComputeService.AnyProvider[] {
+    return this.#materializedLayers;
   }
 
   incrementRefCount() {
