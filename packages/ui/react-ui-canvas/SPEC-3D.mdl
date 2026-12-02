@@ -12,8 +12,8 @@ materials and the coloured axes.
 The 3D viewport (`Viewport3D`) draws the open scene's 3D layouts with Babylon through `Interaction3D`, which picks
 with a ray against the scene and the ground plane, runs every gesture in memory and reports its end to the editor as
 one `LayoutIntent`. As a picture it is `Scene3DView`: the authored view alone, with no grid and no orbit. The renderer,
-the solids, `Scene3DView` and mesh import and export are react-ui-canvas's `/3d` and `/io` entries; `Viewport3D`,
-`config3d`, `tools3d` and `Interaction3D` are react-ui-canvas-editor's.
+the solids, `Scene3DView`, `Interaction3D` and mesh import and export are react-ui-canvas's `/3d` and `/io` entries;
+`Viewport3D`, `config3d` and `tools3d` are react-ui-canvas-editor's.
 
 ## Dependencies
 

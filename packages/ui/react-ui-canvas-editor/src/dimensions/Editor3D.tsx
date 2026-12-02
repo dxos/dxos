@@ -3,7 +3,7 @@
 //
 
 import * as Schema from 'effect/Schema';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 
 import { Scene } from '@dxos/scene';
 
@@ -37,24 +37,25 @@ const DEFAULT_DISPLAY: EditorDisplay = { theme: 'cad', grid: true, snap: true, g
 const Editor3DRoot = ({ display: initialDisplay, onDisplayChange, onCameraChange, ...props }: Editor3DRootProps) => {
   const scene = props.document.scenes.find((record) => record.id === props.scene);
   const authored = isCamera3D(scene?.camera) ? scene.camera : undefined;
-  // The scene's own look, which a cleared theme pick returns to.
+  // Read each render, so a scene whose theme changes under an open editor draws its new look.
   const sceneTheme = scene?.theme ?? DEFAULT_DISPLAY.theme;
-  const [display, setDisplay] = useState<EditorDisplay>(() => ({
-    ...DEFAULT_DISPLAY,
-    ...initialDisplay,
-    theme: initialDisplay?.themeOverride ?? initialDisplay?.theme ?? sceneTheme,
-  }));
+  // The host's starting look holds until the viewer picks one; a cleared pick then falls back to the scene's.
+  const [startTheme, setStartTheme] = useState(initialDisplay?.theme);
+  const [choices, setChoices] = useState<Partial<EditorDisplay>>(() => ({ ...initialDisplay }));
+  const display = useMemo<EditorDisplay>(
+    () => ({ ...DEFAULT_DISPLAY, ...choices, theme: choices.themeOverride ?? startTheme ?? sceneTheme }),
+    [choices, startTheme, sceneTheme],
+  );
   const [camera, setCamera] = useState<Scene.Camera3D>();
   const handleDisplayChange = useCallback(
     (next: Partial<EditorDisplay>) => {
-      setDisplay((current) => ({
-        ...current,
-        ...next,
-        ...('themeOverride' in next ? { theme: next.themeOverride ?? sceneTheme } : {}),
-      }));
+      setChoices((current) => ({ ...current, ...next }));
+      if ('themeOverride' in next) {
+        setStartTheme(undefined);
+      }
       onDisplayChange?.(next);
     },
-    [onDisplayChange, sceneTheme],
+    [onDisplayChange],
   );
   const handleCameraChange = useCallback(
     (next: Scene.Camera3D) => {

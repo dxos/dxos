@@ -1362,8 +1362,8 @@ task, each verified by the package unit tests, a typecheck, the storybook runner
 - Ruling (agent, 2026-12-02): the modules sit in the subfolder `three/Interaction3D/`, since `three/` already has its
   own `erase.ts` and `parts.ts`; the folder's barrel adds `erase.ts` so the stories reach `freeIds`. Its imports of the
   package become relative (`../../utils`, `../../model`, `../../hooks`, `../../components`, and the
-  `three/` modules by file, not the `three` barrel that now re-exports them). `generate-covent-garden.ts` needed no
-  change: it writes the City fixture, which stays with the stories. SPEC-3D D-90.
+  `three/` modules by file, not the `three` barrel that now re-exports them). `generate-covent-garden.ts` keeps the
+  output path J.2 gave it (`components/Interaction3D/stories/`): the City fixture it writes stays with the stories. SPEC-3D D-90.
 
 ### Task J.4: One dimension model
 
