@@ -101,15 +101,20 @@ export const connect = Effect.fnUntraced(function* (
           if (!listed.some((service) => service.key === tag.key && service.served)) {
             return yield* Effect.fail(notAvailable);
           }
-          // Built in the connection's scope, not the resolution's: a slice keeps the stub after its broker returns.
-          const call = yield* ServiceLink.call(tag.group, link.open()).pipe(Scope.provide(scope));
+          // A child of the connection's scope, not the resolution's: a slice keeps the stub after its broker returns,
+          // while a failed or timed-out attempt closes its own port at once.
+          const attempt = yield* Scope.fork(scope);
+          const call = yield* ServiceLink.call(tag.group, link.open()).pipe(
+            Scope.provide(attempt),
+            Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attempt, exit) : Effect.void)),
+          );
           stubs.set(tag.key, Service.toStubMembers(tag, call));
           return yield* Effect.fromOption(cached(tag)).pipe(Effect.mapError(() => notAvailable));
         }).pipe(
-          // A host that stopped answering fails the resolution rather than holding it open.
+          lock.withPermits(1),
+          // Around the lock too, so a caller queued behind a silent host waits no longer than `timeout`.
           Effect.timeoutOption(timeout),
           Effect.flatMap(Option.match({ onNone: () => Effect.fail(notAvailable), onSome: Effect.succeed })),
-          lock.withPermits(1),
         );
       }),
     { services },
@@ -156,7 +161,7 @@ export class ServiceRuntime {
   /** Providers whose contracts {@link serve} registered for rpc. */
   readonly #servedCounts = new Map<Service.AnyProvider, number>();
   #destroyed = false;
-  readonly #calls = new Map<string, number>();
+  readonly #calls = new Map<Service.AnyProvider, number>();
   readonly #services = Effect.runSync(SubscriptionRef.make<readonly ServiceBroker.ServiceInfo[]>([]));
   #upstreamKeys = new Set<string>();
   #upstreamFiber: Fiber.Fiber<void> | undefined;
@@ -352,11 +357,12 @@ export class ServiceRuntime {
     if (!Service.isContract(tag) || Object.keys(tag.shape.methods).length === 0) {
       return provider;
     }
+    // Keyed by the instrumented provider, the one `describe` sees: two providers of one tag share the default id.
     const count = () => {
-      this.#calls.set(provider.id, (this.#calls.get(provider.id) ?? 0) + 1);
+      this.#calls.set(instrumented, (this.#calls.get(instrumented) ?? 0) + 1);
       this.#publish();
     };
-    return {
+    const instrumented: Service.AnyProvider = {
       ...provider,
       make: (context) =>
         Layer.effectContext(
@@ -387,6 +393,7 @@ export class ServiceRuntime {
           }),
         ).pipe(Layer.provide(provider.make(context))),
     };
+    return instrumented;
   }
 
   #publish(): void {

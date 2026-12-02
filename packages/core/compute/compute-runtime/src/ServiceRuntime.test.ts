@@ -156,6 +156,26 @@ describe('ServiceRuntime', () => {
     }),
   );
 
+  it.live('bounds a queued first resolution by the timeout too', () =>
+    Effect.gen(function* () {
+      const remote = yield* ServiceRuntime.make({ hostId: 'edge', providers: [echoProvider] });
+      const [localLink, remoteLink] = ServiceLink.pair();
+      const serveScope = yield* Scope.make();
+      yield* remote.serve(remoteLink).pipe(Scope.provide(serveScope));
+      const upstream = yield* ServiceRuntime.connect(localLink, { hostId: 'edge', timeout: Duration.millis(200) });
+      yield* Scope.close(serveScope, Exit.void);
+      const resolve = ServiceBroker.resolve(Echo, {}).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, upstream.broker),
+        Effect.result,
+      );
+      const start = Date.now();
+      const results = yield* Effect.all([resolve, resolve, resolve], { concurrency: 'unbounded' });
+      expect(results.map((result) => result._tag)).toEqual(['Failure', 'Failure', 'Failure']);
+      // Queued callers share one window instead of waiting a window each.
+      expect(Date.now() - start).toBeLessThan(500);
+    }),
+  );
+
   it.live('stops serving one link when its scope closes, and keeps serving the others', () =>
     Effect.gen(function* () {
       const remote = yield* ServiceRuntime.make({ hostId: 'edge', providers: [echoProvider] });
@@ -278,9 +298,11 @@ describe('ServiceBroker.describe', () => {
       built: [appEcho],
       hostKeys: new Set(),
       upstreamKeys: new Set([Clock.key]),
+      calls: new Map([[appEcho, 3]]),
     });
-    // Both providers of Echo share the default id; only the one that built reads as built.
+    // Both providers of Echo share the default id; only the one that built reads as built, or was called.
     expect(services.map((service) => service.built)).toEqual([true, false, false, false]);
+    expect(services.map((service) => service.calls)).toEqual([3, 0, 0, 0]);
     // A space provider cannot stand under an application one, so the upstream binding is what counts.
     expect(services[3].requires).toEqual([{ key: Clock.key, binding: 'remote' }]);
   });

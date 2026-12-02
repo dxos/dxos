@@ -95,7 +95,8 @@ export type DescribeOptions = {
   readonly hostKeys: ReadonlySet<string>;
   /** Contract keys an upstream host serves. */
   readonly upstreamKeys?: ReadonlySet<string>;
-  readonly calls?: ReadonlyMap<string, number>;
+  /** Calls per provider, by identity like `built`. */
+  readonly calls?: ReadonlyMap<Service.AnyProvider, number>;
   /** The providers the host serves over rpc. */
   readonly served?: ReadonlySet<Service.AnyProvider>;
 };
@@ -147,7 +148,7 @@ export const describe = ({
       })),
       built: builtProviders.has(provider),
       served: served.has(provider),
-      calls: calls.get(provider.id) ?? 0,
+      calls: calls.get(provider) ?? 0,
     };
   });
 };
