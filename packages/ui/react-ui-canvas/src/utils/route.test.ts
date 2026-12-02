@@ -441,6 +441,25 @@ describe('stretchLane', () => {
     ]);
   });
 
+  test('a run one end collapses is not read as the other axis by the other end', ({ expect }) => {
+    expect(
+      stretchLane(
+        [
+          { x: 0, y: 0 },
+          { x: 0, y: 100 },
+          { x: 100, y: 100 },
+        ],
+        { x: 20, y: 30 },
+        { x: 0, y: -100 },
+      ),
+    ).toEqual([
+      { x: 20, y: 30 },
+      { x: 60, y: 30 },
+      { x: 60, y: 0 },
+      { x: 100, y: 0 },
+    ]);
+  });
+
   test('a repeated corner stays a corner', ({ expect }) => {
     expect(
       stretchLane(

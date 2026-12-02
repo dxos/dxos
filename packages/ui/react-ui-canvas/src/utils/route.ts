@@ -699,17 +699,20 @@ export const stretchLane = (points: readonly Point[], start: Point, end: Point):
   }
   // A repeated point or one inside a straight run is not a bend: moved with an end it would tilt the run. Each point
   // is tested against the bends kept so far, so a repeated corner is kept once rather than taken for a run.
-  const lane: Point[] = [];
-  for (const point of points) {
-    const last = lane.at(-1);
-    if (last && Math.abs(last.x - point.x) < ORTHO_EPSILON && Math.abs(last.y - point.y) < ORTHO_EPSILON) {
-      continue;
+  const bends = (input: readonly Point[]): Point[] => {
+    const kept: Point[] = [];
+    for (const point of input) {
+      const last = kept.at(-1);
+      if (last && Math.abs(last.x - point.x) < ORTHO_EPSILON && Math.abs(last.y - point.y) < ORTHO_EPSILON) {
+        continue;
+      }
+      if (kept.length >= 2 && collinear(kept[kept.length - 2], kept[kept.length - 1], point)) {
+        kept.pop();
+      }
+      kept.push(point);
     }
-    if (lane.length >= 2 && collinear(lane[lane.length - 2], lane[lane.length - 1], point)) {
-      lane.pop();
-    }
-    lane.push(point);
-  }
+    return kept;
+  };
   const stretchEnd = (lane: Point[], delta: Point): Point[] => {
     if (isZero(delta) || lane.length < 2) {
       return lane;
@@ -728,7 +731,8 @@ export const stretchLane = (points: readonly Point[], start: Point, end: Point):
     const bend = level ? { x: before.x, y: before.y + delta.y } : { x: before.x + delta.x, y: before.y };
     return [...lane.slice(0, last - 1), bend, moved];
   };
-  const forward = stretchEnd(lane, end);
+  // Again between the ends: the first may collapse a run, whose zero length the second would read as the wrong axis.
+  const forward = bends(stretchEnd(bends(points), end));
   return stretchEnd(forward.reverse(), start).reverse();
 };
 

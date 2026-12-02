@@ -927,7 +927,8 @@ export const redrawnIds = (content: ContentMap, adopted: readonly string[]): Rea
 /**
  * Moves the ends of the links the text does not say (a link to a free point, or to a shape it cannot) onto the nodes
  * their shapes were redrawn as (`renamed`, from {@link redrawnIds}), which would otherwise end on nodes that are gone.
- * A link whose shape the text left out goes with it, as one does when its shape is deleted on the canvas.
+ * A link whose shape is gone (left out of the text, whether adopted now or by an earlier rebuild) goes with it, as one
+ * does when its shape is deleted on the canvas.
  */
 export const reattachLinks = (content: ContentMap, renamed: ReadonlyMap<string, string>): void => {
   const moved = (end: Link['source']): Link['source'] | undefined => {
@@ -935,10 +936,7 @@ export const reattachLinks = (content: ContentMap, renamed: ReadonlyMap<string, 
       return end;
     }
     const node = renamed.get(end.node);
-    if (node === undefined) {
-      return end;
-    }
-    return isNodeRecord(content[nodeKey(node)]) ? { ...end, node } : undefined;
+    return node !== undefined && isNodeRecord(content[nodeKey(node)]) ? { ...end, node } : undefined;
   };
   for (const [key, record] of Object.entries(content)) {
     if (isLinkRecord(record) && !record.dsl) {
