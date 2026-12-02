@@ -17,8 +17,8 @@ import { makeDatabaseDxnResolver } from './dxn-resolver.ts';
 import { type DxnImportResolver, dxnImportPlugin } from './plugins/dxn-import-plugin.ts';
 
 const SCRIPT = `
-import MyOperation from 'dxn:com.example.operation.addNumbers' with { type: 'operation' };
-import MyType from 'dxn:com.example.type.myType' with { type: 'type' };
+import MyOperation from 'dxn:com.example.operation.addNumbers' with { type: 'dx-operation' };
+import MyType from 'dxn:com.example.type.myType' with { type: 'dx-type' };
 
 export default { MyOperation, MyType };
 `;
@@ -104,7 +104,7 @@ describe('dxn imports', () => {
   test('fails the build when the DXN does not resolve', async ({ expect }) => {
     await expect(
       bundle(
-        `import X from 'dxn:com.example.type.missing' with { type: 'type' }; export default X;`,
+        `import X from 'dxn:com.example.type.missing' with { type: 'dx-type' }; export default X;`,
         async () => undefined,
       ),
     ).rejects.toThrow(/No type found for "dxn:com.example.type.missing"/);
@@ -112,11 +112,14 @@ describe('dxn imports', () => {
 
   test('fails the build when the entity is of another kind', async ({ expect }) => {
     await expect(
-      bundle(`import X from 'dxn:com.example.type.myType' with { type: 'operation' }; export default X;`, async () => ({
-        kind: 'type',
-        typename: 'com.example.type.myType',
-        jsonSchema: {},
-      })),
-    ).rejects.toThrow(/is a type, but was imported with \{ type: 'operation' \}/);
+      bundle(
+        `import X from 'dxn:com.example.type.myType' with { type: 'dx-operation' }; export default X;`,
+        async () => ({
+          kind: 'type',
+          typename: 'com.example.type.myType',
+          jsonSchema: {},
+        }),
+      ),
+    ).rejects.toThrow(/is a type, but was imported with \{ type: 'dx-operation' \}/);
   });
 });

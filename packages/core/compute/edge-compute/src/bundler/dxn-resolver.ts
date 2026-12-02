@@ -12,28 +12,26 @@ import { DXN } from '@dxos/keys';
 import { type DxnImportRequest, type DxnImportResolver, type DxnImportSnapshot } from './plugins/dxn-import-plugin.ts';
 
 /**
- * Looks up the entity a `dxn:` import names in the current database, as `Database.resolve` would at run time.
+ * The entity a `dxn:` import names, as stored in the space.
  */
-export const resolveDxnImport = ({
+export type DxnImportEntity =
+  | { kind: 'type'; entity: Type.AnyEntity }
+  | { kind: 'operation'; entity: Operation.PersistentOperation };
+
+/**
+ * Finds the entity a `dxn:` import names in the current database, as `Database.resolve` would.
+ */
+export const findDxnImport = ({
   dxn,
   kind,
-}: DxnImportRequest): Effect.Effect<DxnImportSnapshot | undefined, never, Database.Service> =>
+}: DxnImportRequest): Effect.Effect<DxnImportEntity | undefined, never, Database.Service> =>
   Effect.gen(function* () {
     const name = DXN.getName(dxn);
     switch (kind) {
       case 'type': {
         const types = yield* Database.query(Filter.type(Type.Type)).run;
-        const type = types.find((type) => Type.getTypename(type) === name);
-        if (!type) {
-          return undefined;
-        }
-        return {
-          kind: 'type',
-          typename: name,
-          version: Type.getMeta(type).version,
-          name: type.name,
-          jsonSchema: type.jsonSchema,
-        } satisfies DxnImportSnapshot;
+        const entity = types.find((type) => Type.getTypename(type) === name);
+        return entity ? { kind, entity } : undefined;
       }
 
       case 'operation': {
@@ -43,26 +41,57 @@ export const resolveDxnImport = ({
         const records = yield* Database.query(
           Query.select(Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(key, { version }))),
         ).run;
-        const record = records[0];
-        if (!record) {
-          return undefined;
-        }
-        const meta = Obj.getMeta(record);
-        return {
-          kind: 'operation',
-          meta: { key: meta.key, version: meta.version, keys: meta.keys, annotations: meta.annotations },
-          data: {
-            name: record.name,
-            description: record.description,
-            icon: record.icon,
-            inputSchema: record.inputSchema,
-            outputSchema: record.outputSchema,
-            services: record.services,
-          },
-        } satisfies DxnImportSnapshot;
+        const entity = records[0];
+        return entity ? { kind, entity } : undefined;
       }
     }
   });
+
+/**
+ * The value a `dxn:` import evaluates to: the Type entity, or the `Operation.Definition` its record describes.
+ */
+export const dxnImportValue = (found: DxnImportEntity): Type.AnyEntity | Operation.Definition.Any =>
+  found.kind === 'type' ? found.entity : Operation.deserialize(found.entity);
+
+/**
+ * Serializable snapshot of the entity a `dxn:` import names, for inlining into a bundle.
+ */
+export const resolveDxnImport = (
+  request: DxnImportRequest,
+): Effect.Effect<DxnImportSnapshot | undefined, never, Database.Service> =>
+  findDxnImport(request).pipe(Effect.map((found) => (found ? toSnapshot(found) : undefined)));
+
+const toSnapshot = (found: DxnImportEntity): DxnImportSnapshot => {
+  switch (found.kind) {
+    case 'type': {
+      const type = found.entity;
+      return {
+        kind: 'type',
+        typename: Type.getTypename(type),
+        version: Type.getMeta(type).version,
+        name: type.name,
+        jsonSchema: type.jsonSchema,
+      };
+    }
+
+    case 'operation': {
+      const record = found.entity;
+      const meta = Obj.getMeta(record);
+      return {
+        kind: 'operation',
+        meta: { key: meta.key, version: meta.version, keys: meta.keys, annotations: meta.annotations },
+        data: {
+          name: record.name,
+          description: record.description,
+          icon: record.icon,
+          inputSchema: record.inputSchema,
+          outputSchema: record.outputSchema,
+          services: record.services,
+        },
+      };
+    }
+  }
+};
 
 /**
  * A {@link DxnImportResolver} over a database, for `bundleFunction`'s `resolveDxn`.

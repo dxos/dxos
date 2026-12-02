@@ -409,6 +409,10 @@ feat F-8: Run Once
   req F-8.4: What the script printed and returned shows under the editor; a script that fails shows its
              error there rather than failing the action.
   req F-8.5: A run with no input decodes as `{}` when the operation's input does not accept `undefined`.
+  req F-8.6: A script may import a type or an operation stored in the space by its DXN with an import
+             attribute, `import X from 'dxn:<nsid>' with { type: 'dx-type' | 'dx-operation' }`; the runner binds
+             it to the Type entity or the `Operation.Definition` the space holds for that DXN, and fails the
+             run when the attribute is missing or the space holds no match.
 ```
 
 ```mdl
@@ -765,6 +769,15 @@ decision D-7: QA-4's flow also runs in storybook as QA-5, in `stories-support` o
   for: user:dmaretskyi
   affects: [QA-5]
   why: The user asked for the demo as a stories-support story reusing that package's code and data; a seeded script keeps the take deterministic.
+```
+
+```mdl
+decision D-8: A script imports a type or an operation stored in the space by DXN with an ES import attribute (`with { type: 'dx-type' | 'dx-operation' }`, prefixed so it cannot collide with a standard module type such as `json`). The local runner transpiles with esbuild `build`, every import external, rewriting each such import to a `dxn-import:<kind>:<dxn>` specifier that it resolves from the space when the script runs; deploy resolves the same imports at build time and inlines them. The writeScript description teaches the form. Fills in [D-3].
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-8.6, F-5.3, writeScript]
+  why: A stored type is otherwise reached by querying every type entity and matching its typename; the import names it directly.
+  rejected: [esbuild `transform`, which drops import attributes when it lowers an import to `require`]
 ```
 
 ---

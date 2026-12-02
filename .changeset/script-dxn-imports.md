@@ -2,4 +2,4 @@
 '@dxos/edge-compute': minor
 ---
 
-Deployed scripts can import a space's types and operations by DXN with an import attribute, such as `import AddNumbers from 'dxn:com.example.operation.addNumbers' with { type: 'operation' }`; the bundler resolves each one from the space at build time and inlines it as the Type entity or `Operation.Definition`. The bundled `esbuild-wasm` is updated to 0.28.2.
+Scripts can import a space's types and operations by DXN with an import attribute, such as `import Contact from 'dxn:com.example.type.contact' with { type: 'dx-type' }` or `with { type: 'dx-operation' }`, which binds the Type entity or the `Operation.Definition` the space holds. A script run in Composer resolves them when it runs; a deployed function resolves them when it is bundled. The bundled `esbuild-wasm` is updated to 0.28.2.

@@ -30,7 +30,7 @@ export type BundleOptions = {
   runtimeUrl: string;
 
   /**
-   * Resolves `import X from 'dxn:…' with { type: 'type' | 'operation' }` at build time; without it such imports fail.
+   * Resolves `import X from 'dxn:…' with { type: 'dx-type' | 'dx-operation' }` at build time; without it such imports fail.
    */
   resolveDxn?: DxnImportResolver;
 };

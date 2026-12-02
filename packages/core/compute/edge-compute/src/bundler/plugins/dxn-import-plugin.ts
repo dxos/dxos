@@ -7,11 +7,20 @@ import type { Plugin } from 'esbuild-wasm';
 import { DXN } from '@dxos/keys';
 
 /**
- * Import-attribute `type` values a `dxn:` import may carry: `import X from 'dxn:…' with { type: 'operation' }`.
+ * Kinds of entity a `dxn:` import can name.
  */
 export const DXN_IMPORT_KINDS = ['type', 'operation'] as const;
 
 export type DxnImportKind = (typeof DXN_IMPORT_KINDS)[number];
+
+/**
+ * The import-attribute `type` that selects each kind: `import X from 'dxn:…' with { type: 'dx-operation' }`.
+ * Prefixed so it cannot collide with a standard module type such as `json` or `css`.
+ */
+export const DXN_IMPORT_ATTRIBUTES: Record<DxnImportKind, string> = {
+  type: 'dx-type',
+  operation: 'dx-operation',
+};
 
 export type DxnImportRequest = {
   dxn: DXN.DXN;
@@ -60,7 +69,7 @@ export type DxnImportResolver = (request: DxnImportRequest) => Promise<DxnImport
 const NAMESPACE = 'dxn-import';
 
 /**
- * Resolves `import X from 'dxn:<nsid>' with { type: 'type' | 'operation' }` by inlining the named entity, looked up at
+ * Resolves `import X from 'dxn:<nsid>' with { type: 'dx-type' | 'dx-operation' }` by inlining the named entity, looked up at
  * build time, as a module whose default export is the Type entity or `Operation.Definition`.
  *
  * Must precede any plugin that claims bare specifiers (e.g. {@link PluginR2VendoredPackages}), since `dxn:…` is one.
@@ -69,24 +78,12 @@ export const dxnImportPlugin = ({ resolve }: { resolve: DxnImportResolver }): Pl
   name: 'dxn-import',
   setup: (build) => {
     build.onResolve({ filter: /^dxn:/ }, (args) => {
-      const kind = args.with.type;
-      if (!isKind(kind)) {
-        return {
-          errors: [
-            {
-              text: `Import of "${args.path}" needs an import attribute: with { type: ${DXN_IMPORT_KINDS.map((kind) => `'${kind}'`).join(' | ')} }.`,
-            },
-          ],
-        };
+      const request = parseRequest(args.path, args.with.type);
+      if ('errors' in request) {
+        return request;
       }
-
-      const dxn = DXN.tryMake(args.path);
-      if (!dxn) {
-        return { errors: [{ text: `Invalid DXN: "${args.path}".` }] };
-      }
-
       // The kind is part of the path so one DXN imported as two kinds yields two modules.
-      return { path: `${kind}/${dxn}`, namespace: NAMESPACE, pluginData: { dxn, kind } satisfies DxnImportRequest };
+      return { path: `${request.kind}/${request.dxn}`, namespace: NAMESPACE, pluginData: request };
     });
 
     build.onLoad({ filter: /.*/, namespace: NAMESPACE }, async ({ pluginData }) => {
@@ -98,7 +95,9 @@ export const dxnImportPlugin = ({ resolve }: { resolve: DxnImportResolver }): Pl
       if (snapshot.kind !== request.kind) {
         return {
           errors: [
-            { text: `"${request.dxn}" is a ${snapshot.kind}, but was imported with { type: '${request.kind}' }.` },
+            {
+              text: `"${request.dxn}" is a ${snapshot.kind}, but was imported with { type: '${DXN_IMPORT_ATTRIBUTES[request.kind]}' }.`,
+            },
           ],
         };
       }
@@ -108,8 +107,21 @@ export const dxnImportPlugin = ({ resolve }: { resolve: DxnImportResolver }): Pl
   },
 });
 
-const isKind = (value: string | undefined): value is DxnImportKind =>
-  value !== undefined && (DXN_IMPORT_KINDS as readonly string[]).includes(value);
+const parseRequest = (path: string, type: string | undefined): DxnImportRequest | { errors: { text: string }[] } => {
+  const kind = DXN_IMPORT_KINDS.find((kind) => DXN_IMPORT_ATTRIBUTES[kind] === type);
+  if (kind === undefined) {
+    const types = DXN_IMPORT_KINDS.map((kind) => `'${DXN_IMPORT_ATTRIBUTES[kind]}'`).join(' | ');
+    return { errors: [{ text: `Import of "${path}" needs an import attribute: with { type: ${types} }.` }] };
+  }
+  const dxn = DXN.tryMake(path);
+  return dxn ? { kind, dxn } : { errors: [{ text: `Invalid DXN: "${path}".` }] };
+};
+
+/**
+ * Whether a string names a kind a `dxn:` import supports.
+ */
+export const isDxnImportKind = (value: string | undefined): value is DxnImportKind =>
+  DXN_IMPORT_KINDS.some((kind) => kind === value);
 
 /**
  * Emits the module source for a snapshot; it imports `@dxos/echo` and `@dxos/compute`, which the script runtime vendors.
@@ -139,3 +151,35 @@ export const generateModule = (snapshot: DxnImportSnapshot): string => {
       ].join('\n');
   }
 };
+
+/**
+ * Specifier a `dxn:` import is rewritten to where its `type` attribute cannot survive, e.g. a CommonJS `require`.
+ */
+export const formatDxnImportSpecifier = ({ kind, dxn }: DxnImportRequest): string => `dxn-import:${kind}:${dxn}`;
+
+/**
+ * Parses a specifier made by {@link formatDxnImportSpecifier}.
+ */
+export const parseDxnImportSpecifier = (specifier: string): DxnImportRequest | undefined => {
+  const match = /^dxn-import:([a-z]+):(dxn:.+)$/.exec(specifier);
+  const kind = match?.[1];
+  const dxn = match ? DXN.tryMake(match[2]) : undefined;
+  return isDxnImportKind(kind) && dxn ? { kind, dxn } : undefined;
+};
+
+/**
+ * Leaves every import external, rewriting each `dxn:` import to {@link formatDxnImportSpecifier}'s form so a host that
+ * loads modules itself (e.g. a CommonJS `require` table) can resolve it at run time with its kind.
+ */
+export const dxnExternalImportPlugin = (): Plugin => ({
+  name: 'dxn-external-import',
+  setup: (build) => {
+    build.onResolve({ filter: /.*/ }, (args) => {
+      if (!args.path.startsWith('dxn:')) {
+        return { path: args.path, external: true };
+      }
+      const request = parseRequest(args.path, args.with.type);
+      return 'errors' in request ? request : { path: formatDxnImportSpecifier(request), external: true };
+    });
+  },
+});
