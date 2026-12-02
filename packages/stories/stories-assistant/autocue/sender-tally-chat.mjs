@@ -82,6 +82,21 @@ const pipelineName = (source) =>
   'Pipeline';
 
 /**
+ * The first line of the script, outside the imports, on which a match of `pattern` starts. The match may run over
+ * several lines, which the editor draws one by one.
+ */
+const lineStarting = (source, pattern) => {
+  for (const match of source.matchAll(new RegExp(pattern.source, `${pattern.flags.replace('g', '')}g`))) {
+    const start = source.lastIndexOf('\n', match.index) + 1;
+    const end = source.indexOf('\n', match.index);
+    const line = source.slice(start, end < 0 ? undefined : end).trim();
+    if (!line.startsWith('import')) {
+      return line;
+    }
+  }
+};
+
+/**
  * Scrolls the script editor to the first line, outside the imports, that matches `pattern`. The agent writes the
  * script, so a missing line fails the step: a take must not caption code the script does not have.
  */
@@ -220,7 +235,11 @@ export const steps = [
       if (!sheetWrite) {
         throw new Error('The script defines no sheet write operation');
       }
-      await showLine(page, new RegExp(`Operation\\.invoke\\(\\s*${sheetWrite}\\b`));
+      const write = lineStarting(source, new RegExp(`Operation\\.invoke\\(\\s*${sheetWrite}\\b`));
+      if (!write) {
+        throw new Error(`The script never invokes ${sheetWrite}`);
+      }
+      await showLine(page, new RegExp(write.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
       await caption(demo, 'and writes the sheet through its operations');
       await page.waitForTimeout(BEAT * 2);
     },

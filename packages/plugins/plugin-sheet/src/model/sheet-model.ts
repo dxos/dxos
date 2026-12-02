@@ -84,10 +84,15 @@ export class SheetModel extends Resource {
 
   /**
    * The value this model last stored in each cell it wrote (`undefined` for a cell it deleted), keyed by cell index.
-   * The engine already holds those cells in its own form (a pasted formula, a cut cell kept until the paste), so the
-   * sync leaves them to it.
+   * The engine already holds those cells in its own form, so the sync leaves them to it.
    */
   private readonly _ownWrites = new Map<string, unknown>();
+
+  /**
+   * The range this model cut and has not pasted. Its cells stay stored until the paste moves them, so a cut that the
+   * engine aborts (on any later write, from this model or another) loses nothing.
+   */
+  private _cut?: CellRange;
 
   constructor(
     private readonly _graph: ComputeGraph,
@@ -169,10 +174,10 @@ export class SheetModel extends Resource {
       if (own || col < 0 || row < 0) {
         continue;
       }
-      // A formula whose function binding is not loaded yet waits for the reset that loading it brings.
-      const native = value === undefined ? null : this._toNative(value as CellScalarValue);
+      // A formula whose function binding is not loaded yet shows empty, as in `reset()`, which loading it brings.
+      const native = value === undefined ? null : (this._toNative(value as CellScalarValue) ?? '');
       const address = { sheet: sheetId, row, col };
-      if (native !== undefined && hf.getCellSerialized(address) !== native) {
+      if (hf.getCellSerialized(address) !== native) {
         hf.setCellContents(address, native);
       }
     }
@@ -200,6 +205,7 @@ export class SheetModel extends Resource {
   reset(): void {
     invariant(this._node);
     this._ownWrites.clear();
+    this._cut = undefined;
     this._synced = this._cellValues();
     this._node.graph.hf.clearSheet(this._node.sheetId);
     Object.entries(this._sheet.cells).forEach(([key, { value }]) => {
@@ -312,6 +318,7 @@ export class SheetModel extends Resource {
    */
   clear(range: CellRange): void {
     invariant(this._node);
+    this._cut = undefined;
     const topLeft = getTopLeft(range);
     const values = this._iterRange(range, () => null);
     this._node.graph.hf.setCellContents(toSimpleCellAddress(this._node.sheetId, topLeft), values);
@@ -327,35 +334,63 @@ export class SheetModel extends Resource {
   cut(range: CellRange): void {
     invariant(this._node);
     this._node.graph.hf.cut(toModelRange(this._node.sheetId, range));
-    Obj.update(this._sheet, (obj) => {
-      this._iterRange(range, (cell) => {
-        const idx = SheetUtil.addressToIndex(this._sheet, cell);
-        this._ownWrites.set(idx, undefined);
-        delete obj.cells[idx];
-      });
-    });
+    this._cut = range;
   }
 
   copy(range: CellRange): void {
     invariant(this._node);
     this._node.graph.hf.copy(toModelRange(this._node.sheetId, range));
+    this._cut = undefined;
   }
 
   paste(cell: CellAddress): void {
     invariant(this._node);
-    if (!this._node.graph.hf.isClipboardEmpty()) {
-      const changes = this._node.graph.hf.paste(toSimpleCellAddress(this._node.sheetId, cell));
-      Obj.update(this._sheet, (obj) => {
-        for (const change of changes) {
-          if (change instanceof ExportedCellChange) {
-            const { address, newValue } = change;
-            const idx = SheetUtil.addressToIndex(this._sheet, { row: address.row, col: address.col });
-            this._ownWrites.set(idx, newValue);
-            obj.cells[idx] = { value: newValue };
-          }
-        }
-      });
+    const cut = this._cut;
+    this._cut = undefined;
+    if (this._node.graph.hf.isClipboardEmpty()) {
+      return;
     }
+    const changes = this._node.graph.hf.paste(toSimpleCellAddress(this._node.sheetId, cell));
+    if (cut) {
+      this._moveStored(cut, cell);
+      return;
+    }
+    Obj.update(this._sheet, (obj) => {
+      for (const change of changes) {
+        if (change instanceof ExportedCellChange) {
+          const { address, newValue } = change;
+          const idx = SheetUtil.addressToIndex(this._sheet, { row: address.row, col: address.col });
+          this._ownWrites.set(idx, newValue);
+          obj.cells[idx] = { value: newValue };
+        }
+      }
+    });
+  }
+
+  /** Moves the stored cells of a cut range to the range starting at `to`, as the engine's paste moved them. */
+  private _moveStored(range: CellRange, to: CellAddress): void {
+    const from = getTopLeft(range);
+    const moved: { source: string; target: string; value: CellScalarValue }[] = [];
+    this._iterRange(range, (cell) => {
+      const source = SheetUtil.addressToIndex(this._sheet, cell);
+      const target = SheetUtil.addressToIndex(this._sheet, {
+        row: to.row + cell.row - from.row,
+        col: to.col + cell.col - from.col,
+      });
+      moved.push({ source, target, value: this._sheet.cells[source]?.value });
+    });
+    Obj.update(this._sheet, (obj) => {
+      for (const { source } of moved) {
+        this._ownWrites.set(source, undefined);
+        delete obj.cells[source];
+      }
+      for (const { target, value } of moved) {
+        if (value !== undefined && value !== null) {
+          this._ownWrites.set(target, value);
+          obj.cells[target] = { value };
+        }
+      }
+    });
   }
 
   // TODO(burdon): Display undo/redo state.
@@ -448,6 +483,8 @@ export class SheetModel extends Resource {
     if (this._options.readonly) {
       throw new SheetUtil.ReadonlyException();
     }
+    // The engine aborts a pending cut on any write.
+    this._cut = undefined;
 
     // Reallocate if > current bounds.
     let refresh = false;

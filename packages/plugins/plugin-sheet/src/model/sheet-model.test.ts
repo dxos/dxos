@@ -115,7 +115,7 @@ describe('SheetModel', () => {
     await expect.poll(() => model.getValue(addressFromA1Notation('B1'))).toBe(0);
   });
 
-  test('a cut formula survives the sync until the paste, and computes where it lands', async () => {
+  test('cut and paste moves a formula in the sheet, and it computes where it lands', async () => {
     const space = await testBuilder.client.spaces.create();
     const graph = testBuilder.registry.createGraph(space);
     await graph.open();
@@ -130,18 +130,45 @@ describe('SheetModel', () => {
 
     model.setValue(addressFromA1Notation('A1'), 1);
     model.setValue(addressFromA1Notation('B1'), '=A1*2');
-    const synced = new Trigger();
-    onTestFinished(Obj.subscribe(sheet, () => synced.wake()));
+    const formula = sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('B1'))].value;
     model.cut({ from: addressFromA1Notation('B1') });
-    await synced.wait();
     model.paste(addressFromA1Notation('C1'));
     expect(model.getValue(addressFromA1Notation('C1'))).toBe(2);
     expect(model.getValue(addressFromA1Notation('B1'))).toBe(null);
+    expect(sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('B1'))]).toBeUndefined();
+    expect(sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('C1'))].value).toBe(formula);
 
-    synced.reset();
+    const synced = new Trigger();
+    onTestFinished(Obj.subscribe(sheet, () => synced.wake()));
     model.setValue(addressFromA1Notation('A1'), 5);
     await synced.wait();
     expect(model.getValue(addressFromA1Notation('C1'))).toBe(10);
+  });
+
+  test('a cut that a later write aborts leaves its cells in place, with a second model on the sheet', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    await graph.open();
+
+    const sheet = Sheet.make({ rows: 5, columns: 5 });
+    const model = new SheetModel(graph, sheet);
+    await model.open();
+    onTestFinished(() => void model.close());
+    const other = new SheetModel(graph, sheet);
+    await other.open();
+    onTestFinished(() => void other.close());
+    await sleep(100);
+
+    model.setValue(addressFromA1Notation('A1'), 7);
+    model.cut({ from: addressFromA1Notation('A1') });
+    Obj.update(sheet, (sheet) => {
+      sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('B1'))] = { value: 9 };
+    });
+    await expect.poll(() => model.getValue(addressFromA1Notation('B1'))).toBe(9);
+    model.paste(addressFromA1Notation('C1'));
+    expect(model.getValue(addressFromA1Notation('A1'))).toBe(7);
+    expect(sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('A1'))].value).toBe(7);
+    expect(model.getValue(addressFromA1Notation('C1'))).toBe(null);
   });
 
   test('a cut cell that another writer then changes follows the sheet', async () => {
