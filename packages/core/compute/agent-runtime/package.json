@@ -62,6 +62,7 @@
     "@dxos/echo": "workspace:*",
     "@dxos/echo-client": "workspace:*",
     "@dxos/effect": "workspace:*",
+    "@dxos/errors": "workspace:*",
     "@dxos/keys": "workspace:*",
     "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
@@ -75,7 +76,6 @@
   "devDependencies": {
     "@dxos/assistant": "workspace:*",
     "@dxos/client-protocol": "workspace:*",
-    "@dxos/errors": "workspace:*",
     "@dxos/permission": "workspace:*",
     "@effect/vitest": "catalog:",
     "vitest": "catalog:"

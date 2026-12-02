@@ -65,8 +65,9 @@ goal G-5: Unit tests cover the job calls of SandboxClient.
 
 ```mdl
 goal G-6: The diff of edge#1537 shows only its own changes.
-  status: blocked
-  blockedBy: [Q-2]
+  status: cancelled
+  notes:
+    - edge#1537 is closed. The sandbox shell and the hosted Claude Code process replace it.
 ```
 
 ## Pull requests
@@ -229,5 +230,11 @@ event T-9: The build job of edge#1535 runs again after a failed download.
 ```mdl
 event T-10: dxos#14640 is merged. edge#1568 is ready for review.
   date: 2026-12-01T12:30Z
+  by: agent:claude-code
+```
+
+```mdl
+event T-11: dxos#14557 and edge#1537 are closed. Claude Code runs on EDGE as the session process from agent-runtime.
+  date: 2026-12-02T12:24Z
   by: agent:claude-code
 ```
