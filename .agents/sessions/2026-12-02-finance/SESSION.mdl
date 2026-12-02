@@ -84,14 +84,26 @@ goal G-11: The stock page shows the position.
 
 ```mdl
 goal G-12: Import a statement file into a portfolio.
-  status: started
-  notes: A CSV import operation and a toolbar button are in progress.
+  status: done
+  notes: The portfolio toolbar imports a CSV file. A second import of the same rows adds nothing.
 ```
 
 ```mdl
 goal G-13: The email script runs on real Gmail.
+  status: done
+  notes: The script reads Gmail credentials, has a dry run, and writes a CSV for the import. A real mailbox is not tested.
+```
+
+```mdl
+goal G-14: A company dashboard from filings and prices.
+  status: done
+  notes: The stock page shows ten years of SEC figures and five years of prices, with charts and a table.
+```
+
+```mdl
+goal G-15: SEC EDGAR and Yahoo Finance are separate plugins.
   status: started
-  notes: Credentials, a dry run, a CSV export and more bank formats are in progress.
+  notes: The finance plugin keeps the model and the operation contracts. The new plugins supply the data.
 ```
 
 ```mdl
@@ -168,4 +180,9 @@ event T-9: Time-weighted return now waits for a measured value. Weekly statement
 ```mdl
 event T-10: The user asked for work that they can try first, and polish after. The template and the stock page are done.
   date: 2026-12-02T14:20Z
+```
+
+```mdl
+event T-11: The statement import, the email script and the company dashboard are pushed. The user asked for separate EDGAR and Yahoo plugins.
+  date: 2026-12-02T15:00Z
 ```
