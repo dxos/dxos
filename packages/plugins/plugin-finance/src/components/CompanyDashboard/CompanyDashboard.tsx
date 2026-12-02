@@ -125,7 +125,7 @@ export const CompanyDashboard = ({ financials, prices, loading, error, onRefresh
           </Kpi>
         </Dashboard.Stats>
       </Dashboard.Root>
-      <div className='grid grid-cols-1 lg:grid-cols-2 gap-3'>
+      <Layout.Grid gap='md' classNames='grid-cols-1 lg:grid-cols-2'>
         <ChartCard title={t('company.chart.price.title')} testId='finance.company.price'>
           {charts.priceData.rows.length > 0 && (
             <Plot classNames='dx-cover' data={charts.priceData} options={{ type: 'line', grid: true }} />
@@ -153,7 +153,7 @@ export const CompanyDashboard = ({ financials, prices, loading, error, onRefresh
             options={{ type: 'bar', grid: true }}
           />
         </ChartCard>
-      </div>
+      </Layout.Grid>
       <div className='relative h-[26rem]' data-testid='finance.company.table'>
         <DynamicTable
           name='org.dxos.plugin.finance.company.annual'

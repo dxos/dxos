@@ -94,8 +94,8 @@ const received: unknown[] = [];
 
 /** plugin-finance's AddTransactions, registered under its real key, recording through the same Ledger helpers. */
 const addTransactions = FinanceOperation.AddTransactions.pipe(
-  Operation.withHandler((input) =>
-    Effect.gen(function* () {
+  Operation.withHandler(
+    Effect.fnUntraced(function* (input) {
       received.push(input);
       const portfolio = input.portfolio ? yield* Database.load(input.portfolio) : undefined;
       const feed = portfolio ? yield* Database.load(portfolio.feed) : undefined;

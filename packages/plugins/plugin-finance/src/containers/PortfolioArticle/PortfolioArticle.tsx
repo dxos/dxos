@@ -51,6 +51,39 @@ const writePreference = (key: string, value: string) => {
   }
 };
 
+/** A per-viewer string preference, held in state and stored on every change. */
+const usePreference = (key: string, fallback: string): [string, (next: string) => void] => {
+  const [value, setValue] = useState(() => readPreference(key, fallback));
+  const update = useCallback(
+    (next: string) => {
+      setValue(next);
+      writePreference(key, next);
+    },
+    [key],
+  );
+  return [value, update];
+};
+
+/** Privacy mode, stored per viewer and toggled with ⌘/Ctrl-Shift-H. */
+const usePrivacyMode = (): [boolean, (next: boolean) => void] => {
+  const [stored, setStored] = usePreference(PRIVACY_KEY, 'false');
+  const privacy = stored === 'true';
+  const setPrivacy = useCallback((next: boolean) => setStored(String(next)), [setStored]);
+
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'h') {
+        event.preventDefault();
+        setPrivacy(!privacy);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [privacy, setPrivacy]);
+
+  return [privacy, setPrivacy];
+};
+
 /**
  * The portfolio dashboard: reads the portfolio's accounts, lots, instruments, transactions and valuations and renders
  * {@link PortfolioDashboard}. The toolbar carries the actions other plugins contribute to the portfolio (a connector's
@@ -153,27 +186,8 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
   const [view, setView] = useState<DashboardView>(DEFAULT_VIEW);
   const model = useMemo(() => buildDashboard(input, view), [input, view]);
 
-  const [privacy, setPrivacyState] = useState(() => readPreference(PRIVACY_KEY, 'false') === 'true');
-  const setPrivacy = useCallback((next: boolean) => {
-    setPrivacyState(next);
-    writePreference(PRIVACY_KEY, String(next));
-  }, []);
-  const [displayCurrency, setDisplayCurrencyState] = useState(() => readPreference(CURRENCY_KEY, ''));
-  const setDisplayCurrency = useCallback((next: string) => {
-    setDisplayCurrencyState(next);
-    writePreference(CURRENCY_KEY, next);
-  }, []);
-
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'h') {
-        event.preventDefault();
-        setPrivacy(!privacy);
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [privacy, setPrivacy]);
+  const [privacy, setPrivacy] = usePrivacyMode();
+  const [displayCurrency, setDisplayCurrency] = usePreference(CURRENCY_KEY, '');
 
   const { invokePromise } = Hooks.useOperationInvoker();
   const handleHoldingClick = useCallback(

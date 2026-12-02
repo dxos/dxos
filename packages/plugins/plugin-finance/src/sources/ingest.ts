@@ -77,50 +77,47 @@ const daysAgo = (days: number): string => new Date(Date.now() - days * 24 * 60 *
 /** News, press-release, central-bank, Reddit and crypto feeds, as magazine posts. */
 export const textSource = (options: FeedSpecsOptions = {}): ResearchSource => ({
   group: 'text',
-  ingest: ({ run }) =>
-    Effect.gen(function* () {
-      const fetchedAt = new Date().toISOString();
-      for (const spec of feedSpecs(options)) {
-        yield* run<typeof Subscription.Post>(
-          spec.family satisfies TextFamily,
-          spec.id,
-          Subscription.Post,
-          fetchFeed(spec, fetchedAt),
-          (post) => [storyKey({ title: post.title ?? '', publisher: post.author ?? '' })],
-        );
-        // Google News throttles bursts; Reddit allows an unauthenticated client about one feed a minute.
-        yield* Effect.sleep(spec.family === 'reddit' ? '65 seconds' : '300 millis');
-      }
-    }),
+  ingest: Effect.fn('textSource.ingest')(function* ({ run }: IngestContext) {
+    const fetchedAt = new Date().toISOString();
+    for (const spec of feedSpecs(options)) {
+      yield* run<typeof Subscription.Post>(
+        spec.family satisfies TextFamily,
+        spec.id,
+        Subscription.Post,
+        fetchFeed(spec, fetchedAt),
+        (post) => [storyKey({ title: post.title ?? '', publisher: post.author ?? '' })],
+      );
+      // Google News throttles bursts; Reddit allows an unauthenticated client about one feed a minute.
+      yield* Effect.sleep(spec.family === 'reddit' ? '65 seconds' : '300 millis');
+    }
+  }),
 });
 
 /** FINRA's daily short-sale volume files. */
 export const finraSource: ResearchSource = {
   group: 'finra',
-  ingest: ({ since, run }) =>
-    Effect.gen(function* () {
-      // FINRA publishes trading days only.
-      const days = Array.from({ length: 45 }, (_, index) => daysAgo(index + 1)).filter(
-        (day) => day >= since && ![0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay()),
-      );
-      for (const day of days) {
-        yield* run('finra-short-volume', day, Finance.Observation, shortVolume(day));
-      }
-    }),
+  ingest: Effect.fn('finraSource.ingest')(function* ({ since, run }: IngestContext) {
+    // FINRA publishes trading days only.
+    const days = Array.from({ length: 45 }, (_, index) => daysAgo(index + 1)).filter(
+      (day) => day >= since && ![0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay()),
+    );
+    for (const day of days) {
+      yield* run('finra-short-volume', day, Finance.Observation, shortVolume(day));
+    }
+  }),
 };
 
 /** House periodic transaction reports. */
 export const houseSource: ResearchSource = {
   group: 'house',
-  ingest: ({ since, run }) =>
-    Effect.gen(function* () {
-      // Each year's reports are in that year's archive, so a lookback across New Year reads every year it spans.
-      const last = new Date().getUTCFullYear();
-      const first = Number(since.slice(0, 4));
-      for (let year = Number.isInteger(first) ? Math.min(first, last) : last; year <= last; year++) {
-        yield* run('house-disclosures', `${year}FD.zip`, Finance.Observation, houseFilings(year, since));
-      }
-    }),
+  ingest: Effect.fn('houseSource.ingest')(function* ({ since, run }: IngestContext) {
+    // Each year's reports are in that year's archive, so a lookback across New Year reads every year it spans.
+    const last = new Date().getUTCFullYear();
+    const first = Number(since.slice(0, 4));
+    for (let year = Number.isInteger(first) ? Math.min(first, last) : last; year <= last; year++) {
+      yield* run('house-disclosures', `${year}FD.zip`, Finance.Observation, houseFilings(year, since));
+    }
+  }),
 };
 
 /** The sources this plugin owns. */

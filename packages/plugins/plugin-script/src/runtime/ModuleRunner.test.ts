@@ -154,22 +154,23 @@ export default Operation.make({
 );
 `;
 
-/** What the stub handler of {@link Double} was called with. */
-const doubled: unknown[] = [];
-
-/** An operation another plugin would own: the script reaches it by key alone, without importing it. */
-const Double = Operation.make({
-  meta: { key: DXN.make('com.example.operation.double'), name: 'Double' },
-  input: Schema.Struct({ value: Schema.Number }),
-  output: Schema.Struct({ value: Schema.Number }),
-}).pipe(
-  Operation.withHandler((input) =>
-    Effect.sync(() => {
-      doubled.push(input);
-      return { value: input.value * 2 };
-    }),
-  ),
-);
+/**
+ * An operation another plugin would own: the script reaches it by key alone, without importing it.
+ * Its stub handler records each input in `calls`.
+ */
+const makeDouble = (calls: unknown[]) =>
+  Operation.make({
+    meta: { key: DXN.make('com.example.operation.double'), name: 'Double' },
+    input: Schema.Struct({ value: Schema.Number }),
+    output: Schema.Struct({ value: Schema.Number }),
+  }).pipe(
+    Operation.withHandler((input) =>
+      Effect.sync(() => {
+        calls.push(input);
+        return { value: input.value * 2 };
+      }),
+    ),
+  );
 
 const RESOLVE = `
 import * as Effect from 'effect/Effect';
@@ -286,19 +287,15 @@ export default Operation.make({
     }, Effect.provide(testLayer())),
   );
 
-  it.effect(
-    "resolves another plugin's operation with Database.resolve and invokes it",
-    Effect.fnUntraced(
-      function* () {
-        doubled.length = 0;
-        const result = yield* run(RESOLVE, { key: 'dxn:com.example.operation.double' });
-        expect(result.error).toBeUndefined();
-        expect(doubled).toEqual([{ value: 21 }]);
-        expect(result.output).toBe('42');
-      },
-      Effect.provide(testLayer([], OperationHandlerSet.make(Double))),
-    ),
-  );
+  it.effect("resolves another plugin's operation with Database.resolve and invokes it", () => {
+    const calls: unknown[] = [];
+    return Effect.gen(function* () {
+      const result = yield* run(RESOLVE, { key: 'dxn:com.example.operation.double' });
+      expect(result.error).toBeUndefined();
+      expect(calls).toEqual([{ value: 21 }]);
+      expect(result.output).toBe('42');
+    }).pipe(Effect.provide(testLayer([], OperationHandlerSet.make(makeDouble(calls)))));
+  });
 
   it.effect(
     'fails the script when Database.resolve finds no operation or object by the key',
@@ -307,7 +304,7 @@ export default Operation.make({
         const result = yield* run(RESOLVE, { key: 'dxn:com.example.operation.missing' });
         expect(result.error).toMatch(/com\.example\.operation\.missing/);
       },
-      Effect.provide(testLayer([], OperationHandlerSet.make(Double))),
+      Effect.provide(testLayer([], OperationHandlerSet.make(makeDouble([])))),
     ),
   );
 
