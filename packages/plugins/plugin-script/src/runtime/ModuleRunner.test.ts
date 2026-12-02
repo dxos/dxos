@@ -201,11 +201,17 @@ import * as Schema from 'effect/Schema';
 import * as Operation from '@dxos/compute/Operation';
 import { DXN } from '@dxos/echo';
 
+const Shout = Operation.make({
+  meta: { key: DXN.make('com.example.operation.shout') },
+  input: Schema.Any,
+  output: Schema.Any,
+});
+
 export default Operation.make({
   meta: { key: DXN.make('com.example.operation.script.byKey') },
   input: Schema.Struct({}),
   output: Schema.String,
-}).pipe(Operation.withHandler(() => Operation.invoke('dxn:com.example.operation.shout', { text: 'hi' })));
+}).pipe(Operation.withHandler(() => Operation.invoke(Shout, { text: 'hi' })));
 `;
 
 describe('ModuleRunner', () => {
@@ -302,7 +308,7 @@ export default Operation.make({
   );
 
   it.effect(
-    "invokes an app operation by its DXN, which the host runs from the process's handlers",
+    "invokes an app operation it names by key, which the host runs from the process's handlers",
     Effect.fnUntraced(
       function* () {
         const result = yield* run(BY_KEY);

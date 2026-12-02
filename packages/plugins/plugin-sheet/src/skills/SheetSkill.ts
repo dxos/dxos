@@ -42,9 +42,11 @@ export const make = () =>
 
         ## In a script
 
-        A script reads and writes cells through the same operations, invoked by DXN:
-        \`yield* Operation.invoke('${SheetOperation.SetValues.meta.key}', { sheet: Ref.make(sheet), cells })\`,
-        and \`${SheetOperation.GetValues.meta.key}\` with \`{ sheet: Ref.make(sheet), range }\` to read.
+        A script reads and writes cells through the same operations. It declares each by key alone, since the host
+        runs the real one:
+        \`const SetRange = Operation.make({ meta: { key: DXN.make('${SheetOperation.SetValues.meta.key.replace(/^dxn:/, '')}') }, input: Schema.Any, output: Schema.Any })\`,
+        then calls \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells })\`; read with
+        \`${SheetOperation.GetValues.meta.key.replace(/^dxn:/, '')}\` and \`{ sheet: Ref.make(sheet), range }\`.
         When the user asks for a script that fills a sheet, write that script rather than setting the cells yourself.
 
         ## Charts

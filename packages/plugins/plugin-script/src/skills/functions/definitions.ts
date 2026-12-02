@@ -141,8 +141,10 @@ const SCRIPT_FORMAT = trim`
     \`const contacts = yield* Database.query(Filter.type(contactType)).run;\`
   - Follow a reference with \`const target = yield* Database.load(ref)\`.
   - Change an object only inside \`Obj.update(object, (object) => { object.field = value; })\`.
-  - Run any of the app's operations by the DXN its skill names (e.g. a sheet's \`org.dxos.operation.sheet.setRange\`):
-    \`yield* Operation.invoke('dxn:org.dxos.operation.sheet.setRange', { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } });\`
+  - Run any of the app's operations by the DXN its skill names (e.g. a sheet's \`org.dxos.operation.sheet.setRange\`).
+    Declare it by key alone, since the host runs the real one, then invoke it:
+    \`const SetRange = Operation.make({ meta: { key: DXN.make('org.dxos.operation.sheet.setRange') }, input: Schema.Any, output: Schema.Any });\`
+    \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } });\`
     Pass an object as \`Ref.make(object)\` where the operation takes a reference.
   - Every script can run again: by hand, or by a routine on each new item. So a script that reads a feed (e.g. a
     mailbox's messages, whose sender is \`message.sender.email\`) always reads it from a cursor: it keeps the cursor of

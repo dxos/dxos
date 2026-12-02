@@ -30,6 +30,18 @@ const CountEmails = Operation.make({
   services: [Database.Service],
 });
 
+// The sheet's operations, named by key only: the host runs the real ones.
+const GetRange = Operation.make({
+  meta: { key: DXN.make('org.dxos.operation.sheet.getRange') },
+  input: Schema.Any,
+  output: Schema.Any,
+});
+const SetRange = Operation.make({
+  meta: { key: DXN.make('org.dxos.operation.sheet.setRange') },
+  input: Schema.Any,
+  output: Schema.Any,
+});
+
 export default CountEmails.pipe(
   Operation.withHandler(() =>
     Effect.gen(function* () {
@@ -49,7 +61,7 @@ export default CountEmails.pipe(
       }
 
       // Add the new counts to the ones the sheet holds (row 1 is the header).
-      const { values } = yield* Operation.invoke('dxn:org.dxos.operation.sheet.getRange', { sheet: Ref.make(sheet) });
+      const { values } = yield* Operation.invoke(GetRange, { sheet: Ref.make(sheet) });
       const counted = pipe(
         values.slice(1),
         Array.filter(([email]) => typeof email === 'string' && email !== ''),
@@ -76,7 +88,7 @@ export default CountEmails.pipe(
         ]),
         Record.fromEntries,
       );
-      yield* Operation.invoke('dxn:org.dxos.operation.sheet.setRange', {
+      yield* Operation.invoke(SetRange, {
         sheet: Ref.make(sheet),
         cells: { A1: 'Email', B1: 'Count', ...cells },
       });

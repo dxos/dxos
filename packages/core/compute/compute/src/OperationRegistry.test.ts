@@ -23,6 +23,9 @@ const Shout = Operation.withHandler(
   ({ text }) => Effect.succeed(text.toUpperCase()),
 );
 
+/** What a caller such as a script holds: a definition that names the operation by key, with no schema of its own. */
+const standIn = (key: DXN.DXN) => Operation.make({ meta: { key }, input: Schema.Any, output: Schema.Any });
+
 const registry: OperationRegistry.OperationRegistry = {
   resolve: (key) => OperationHandlerSet.getHandlerByKey(OperationHandlerSet.make(Shout), key).pipe(Effect.option),
 };
@@ -41,7 +44,7 @@ describe('OperationRegistry.host', () => {
     const received: Operation.Definition.Any[] = [];
     const operations = OperationRegistry.forward(OperationRegistry.host(registry, recordingInvoker(received)));
     const output = await EffectEx.runPromise(
-      Operation.invoke('dxn:com.example.operation.shout', { text: 'hi' }).pipe(
+      Operation.invoke(standIn(Shout.meta.key), { text: 'hi' }).pipe(
         Effect.provideService(Operation.Service, operations),
       ),
     );
@@ -52,7 +55,7 @@ describe('OperationRegistry.host', () => {
   test('fails a key no operation has', async ({ expect }) => {
     const operations = OperationRegistry.forward(OperationRegistry.host(registry, recordingInvoker([])));
     const error = await EffectEx.runPromise(
-      Operation.invoke('dxn:com.example.operation.missing').pipe(
+      Operation.invoke(standIn(DXN.make('com.example.operation.missing')), {}).pipe(
         Effect.provideService(Operation.Service, operations),
         Effect.flip,
       ),

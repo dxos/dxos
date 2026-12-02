@@ -154,7 +154,7 @@ export const steps = [
       await showLine(page, 'statsStage,');
       await caption(demo, "tallies the new mail with the email pipeline's stats stage");
       await page.waitForTimeout(BEAT * 3);
-      await showLine(page, 'setRange');
+      await showLine(page, 'invoke(SetRange');
       await caption(demo, 'and writes the sheet through its operations');
       await page.waitForTimeout(BEAT * 2);
     },

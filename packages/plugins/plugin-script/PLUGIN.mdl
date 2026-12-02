@@ -411,8 +411,8 @@ feat F-8: Run Once
   req F-8.4: What the script printed and returned shows under the editor; a script that fails shows its
              error there rather than failing the action.
   req F-8.5: A run with no input decodes as `{}` when the operation's input does not accept `undefined`.
-  req F-8.6: A script calls an app operation by its key (`Operation.invoke('dxn:…', input)`) and holds
-             neither its definition nor its handler: its `Operation.Service` sends the key and input to
+  req F-8.6: A script calls an app operation through a definition that names only its key, and holds
+             neither the real definition nor its handler: its `Operation.Service` sends the key and input to
              the host, which finds the operation (a stored one first, then the process's handlers) and
              runs that definition, so its own input schema, services and permissions apply.
 ```
@@ -878,6 +878,16 @@ decision D-14: A script may also import `effect/Stream`, `@dxos/pipeline` and `@
   affects: [F-8.3]
   why: The user asked for scripts to process the email feed with the DXOS pipeline and its existing email modules rather than with effect's `pipe` alone.
   rejected: [the AI stages of `@dxos/pipeline-email` (summarize, extract) as the example — they need a language model service the script runtime does not provide]
+```
+
+```mdl
+decision D-15: A script names an app operation with a definition that carries only its key (`Operation.make({ meta: { key }, input: Schema.Any, output: Schema.Any })`) and invokes that; `Operation.invoke` takes no bare key. The host still runs the real definition it resolves, as code mode's sandbox does with its stand-ins. Revises [D-12].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-8.6]
+  why: The user chose stand-ins over a string overload of `Operation.invoke`, which changed a shared compute API that the host/forward split does not need.
+  rejected: [`Operation.invoke('dxn:…', input)` — a convenience that widens `@dxos/compute`'s API for scripts alone]
 ```
 
 ---
