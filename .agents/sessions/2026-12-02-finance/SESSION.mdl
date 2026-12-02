@@ -1,0 +1,120 @@
+---
+id: org.dxos.session.2026-12-02-finance
+name: Finance model and portfolio dashboard
+version: 1.0
+extends:
+  - org.dxos.spec.session
+---
+
+# Finance model and portfolio dashboard
+
+One finance model for all sources, a portfolio dashboard, and finance stories, in one pull request.
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `question` | `org.dxos.mdl.question@1.0` |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `goal`     | `org.dxos.mdl.goal@1.0`     |
+| `pr`       | `org.dxos.mdl.pr@1.0`       |
+| `event`    | `org.dxos.mdl.event@1.0`    |
+
+## Goals
+
+```mdl
+goal G-1: One finance model in plugin-finance.
+  status: done
+  notes: Instrument, account, portfolio, lot, transaction and valuation types. IBKR types migrate with their ids.
+```
+
+```mdl
+goal G-2: IBKR writes the finance model with correct keys.
+  status: done
+  notes: Real exchange, conid and ISIN keys. Lot keys stay stable after a partial sale. Each portfolio has its own feed.
+```
+
+```mdl
+goal G-3: Portfolio dashboard from the dashboard brief.
+  status: review
+  notes: Value chart, returns, composition, holdings, profit and loss, quarters, fees and ledger. Filters, privacy mode and display currency.
+```
+
+```mdl
+goal G-4: Bank notification emails become transactions.
+  status: done
+  notes: A script reads Gmail directly through a service. The story uses a mock mailbox.
+```
+
+```mdl
+goal G-5: The assistant records a PDF broker statement.
+  status: done
+  notes: The scripted story runs offline. The live story uses the real model.
+```
+
+```mdl
+goal G-6: Record demos of the main scenarios.
+  status: done
+  notes: Seven recordings, T-3 to T-9, are in the pull request.
+```
+
+```mdl
+goal G-7: Fix the review findings and make CI green.
+  status: started
+  notes: The agentic review found 52 items on the pull request diff. An agent fixes or dismisses each item.
+```
+
+```mdl
+goal G-8: Later items of the dashboard brief.
+  status: backlog
+  notes: Other importers, price history, benchmarks, tax views and reconciliation. The spec has them as F-7.
+```
+
+## Pull requests
+
+```mdl
+pr PR-1: Finance model, portfolio dashboard, IBKR as a connector.
+  ref: dxos/dxos#14740
+  goals: [G-1, G-2, G-3, G-4, G-5, G-6, G-7]
+```
+
+## Changelog
+
+## Timeline
+
+```mdl
+event T-1: The session started with an audit of the finance plugins.
+  date: 2026-12-02T10:40Z
+```
+
+```mdl
+event T-2: The user asked for all fixes in one pull request, and for portfolio surfaces in plugin-finance.
+  date: 2026-12-02T10:55Z
+  by: user:dmaretskyi
+```
+
+```mdl
+event T-3: The user added the bank email story, the broker statement story and the dashboard brief.
+  date: 2026-12-02T11:20Z
+  by: user:dmaretskyi
+```
+
+```mdl
+event T-4: The IBKR connector work is complete. All 41 IBKR tests pass.
+  date: 2026-12-02T12:00Z
+```
+
+```mdl
+event T-5: The stories-finance package is complete. Its tests and play tests pass.
+  date: 2026-12-02T12:10Z
+```
+
+```mdl
+event T-6: Draft pull request 14740 is open with seven scenario demos.
+  date: 2026-12-02T12:30Z
+```
+
+```mdl
+event T-7: The agentic review found 52 items. An agent fixes or dismisses each item.
+  date: 2026-12-02T12:32Z
+```
