@@ -28,7 +28,7 @@ import * as Cancellation from '@dxos/compute/Cancellation';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trace from '@dxos/compute/Trace';
 import { Annotation, Database, DXN, Key } from '@dxos/echo';
@@ -434,7 +434,7 @@ const TestLayer = ProcessOperationInvoker.layer.pipe(Layer.provideMerge(UnifiedP
   ),
   Layer.provideMerge(RemoteProcessManager.layerNoop),
   Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-  Layer.provide(ServiceResolver.layerRequirements(Database.Service)),
+  Layer.provide(ServiceBroker.layerRequirements(Database.Service)),
   Layer.provide(
     TestDatabaseLayer({
       types: [Organization.Organization],
@@ -458,7 +458,7 @@ const CapturingTraceTestLayer = ProcessOperationInvoker.layer.pipe(
   ),
   Layer.provideMerge(RemoteProcessManager.layerNoop),
   Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-  Layer.provide(ServiceResolver.layerRequirements(Database.Service)),
+  Layer.provide(ServiceBroker.layerRequirements(Database.Service)),
   Layer.provide(TestDatabaseLayer({ types: [Organization.Organization] })),
   Layer.provide(KeyValueStore.layerMemory),
   Layer.provideMerge(OperationHandlerSet.provide(handlers)),
@@ -1657,25 +1657,25 @@ describe('ProcessOperationInvoker environment inheritance', () => {
   );
 
   /**
-   * Build a `ServiceResolver` that mirrors the production `LayerStack`:
+   * Build a `ServiceBroker` that mirrors the production `LayerStack`:
    * `Database.Service` materialises only when the caller supplies a `space`
-   * in the {@link ServiceResolver.ResolutionContext}. Spawns without a space
+   * in the {@link ServiceBroker.ResolutionContext}. Spawns without a space
    * fail with the exact `ServiceNotAvailable` shape the live runtime emits.
    *
    * Closed over the live test database so the resolved service is the same
    * one the outer test fiber already holds.
    */
   const SpaceAwareResolverLayer = Layer.effect(
-    ServiceResolver.ServiceResolver,
+    ServiceBroker.ServiceBroker,
     Effect.gen(function* () {
       const dbService = yield* Database.Service;
       // `succeed` ties the tag to `getService`'s return type, so `dbService` (already typed as
       // `Database.Service`'s shape) needs no cast to satisfy it.
-      return ServiceResolver.succeed(Database.Service, (context) =>
+      return ServiceBroker.succeed(Database.Service, (context) =>
         Effect.gen(function* () {
           if (context.space !== dbService.db.spaceId) {
             return yield* Effect.fail(
-              new ServiceResolver.ServiceNotAvailableError(
+              new ServiceBroker.ServiceNotAvailableError(
                 `Database.Service requires space context (got ${context.space ?? 'none'}, want ${dbService.db.spaceId})`,
               ),
             );
@@ -1915,7 +1915,7 @@ const IdleParent = Operation.makeDurable({
 );
 
 const DurabilityTestLayer = Layer.mergeAll(
-  Layer.succeed(ServiceResolver.ServiceResolver, ServiceResolver.empty),
+  Layer.succeed(ServiceBroker.ServiceBroker, ServiceBroker.empty),
   KeyValueStore.layerMemory,
   OperationHandlerSet.provide(handlers),
   Registry.layer,
@@ -2183,7 +2183,7 @@ describe('durability', () => {
   const mkManager = (deps: {
     kv: KeyValueStore.KeyValueStore;
     registry: Registry.AtomRegistry;
-    resolver: ServiceResolver.ServiceResolver;
+    resolver: ServiceBroker.ServiceBroker;
     handlerSet: OperationHandlerSet.OperationHandlerSet;
     traceSink: Trace.Sink;
   }) =>
@@ -2192,7 +2192,7 @@ describe('durability', () => {
       registry: deps.registry,
       kvStore: deps.kv,
       traceSink: deps.traceSink,
-      serviceResolver: deps.resolver,
+      serviceBroker: deps.resolver,
       handlerSet: deps.handlerSet,
       idGenerator: ProcessManager.UUIDProcessIdGenerator,
     });
@@ -2202,7 +2202,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2229,7 +2229,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2264,7 +2264,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2328,7 +2328,7 @@ describe('durability', () => {
       function* ({ expect }) {
         const kv = yield* KeyValueStore.KeyValueStore;
         const registry = yield* Registry.AtomRegistry;
-        const resolver = yield* ServiceResolver.ServiceResolver;
+        const resolver = yield* ServiceBroker.ServiceBroker;
         const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
         const traceSink = yield* Trace.TraceSink;
 
@@ -2355,7 +2355,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2397,7 +2397,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2453,7 +2453,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2510,7 +2510,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2563,7 +2563,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const traceSink = yield* Trace.TraceSink;
 
       const Blocked = Operation.make({
@@ -2589,7 +2589,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const traceSink = yield* Trace.TraceSink;
 
       let gate = true;
@@ -2638,7 +2638,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2695,7 +2695,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2736,7 +2736,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2766,7 +2766,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2796,7 +2796,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2827,7 +2827,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 

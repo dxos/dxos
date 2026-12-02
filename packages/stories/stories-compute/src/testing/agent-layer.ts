@@ -26,7 +26,7 @@ import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, DXN, Registry as EchoRegistry, Hypergraph } from '@dxos/echo';
 import { registryLayer } from '@dxos/echo-client';
@@ -57,15 +57,15 @@ const captureProcessManager = (holder: ProcessManagerHolder): Layer.Layer<never,
   );
 
 /** What operations and the agent process resolve: the space's database and the model. */
-const serviceResolverLayer = (holder: ProcessManagerHolder) =>
+const serviceBrokerLayer = (holder: ProcessManagerHolder) =>
   Layer.effect(
-    ServiceResolver.ServiceResolver,
+    ServiceBroker.ServiceBroker,
     Effect.gen(function* () {
       const runtime = yield* Effect.context<Database.Service>().pipe(Effect.map(Context.pick(Database.Service)));
       const { db } = yield* Database.Service;
-      return ServiceResolver.compose(
-        ServiceResolver.succeed(Hypergraph.Service, () => Effect.succeed(Hypergraph.makeService(db.graph))),
-        yield* ServiceResolver.fromRequirements(
+      return ServiceBroker.compose(
+        ServiceBroker.succeed(Hypergraph.Service, () => Effect.succeed(Hypergraph.makeService(db.graph))),
+        yield* ServiceBroker.fromRequirements(
           Database.Service,
           OpaqueToolkit.OpaqueToolkitProvider,
           AiService.AiService,
@@ -108,7 +108,7 @@ export const makeAgentLayer = ({
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
     Layer.provideMerge(captureProcessManager(holder)),
     Layer.provideMerge(ProcessManager.layer().pipe(Layer.provide(Verifier.layer()))),
-    Layer.provideMerge(serviceResolverLayer(holder)),
+    Layer.provideMerge(serviceBrokerLayer(holder)),
     Layer.provideMerge(operationRegistryLayer),
     Layer.provideMerge(OperationHandlerSet.provide(PermissionHandlers)),
     Layer.provideMerge(OpaqueToolkit.providerLayer(OpaqueToolkit.empty)),

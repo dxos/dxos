@@ -62,6 +62,13 @@ export default Capability.makeModule(
               data: 'devtoolsOverview' as const,
               position: Position.last,
             }),
+            AppNode.makeDeckCompanion({
+              id: 'devtoolsServices',
+              label: ['devtools-services.label', { ns: DevtoolsNamespace.key }],
+              icon: 'ph--plugs-connected--regular',
+              data: 'devtoolsServices' as const,
+              position: Position.last,
+            }),
           ]),
       }),
     ]);
