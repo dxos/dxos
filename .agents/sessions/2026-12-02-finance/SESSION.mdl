@@ -108,7 +108,7 @@ goal G-15: SEC EDGAR and Yahoo Finance are separate plugins.
 
 ```mdl
 goal G-16: A Composer script with a pipeline records bank transfers.
-  status: review
+  status: started
   notes: The script runs pipeline stages over new mail and records transfers only. A story and a demo show it.
 ```
 
@@ -216,4 +216,9 @@ event T-15: The bank transfers script runs pipeline stages over new mail. Its st
 ```mdl
 event T-16: The bank transfers demo is on dx.pub. It shows nine transfers recorded and no retail transactions.
   date: 2026-12-02T16:40Z
+```
+
+```mdl
+event T-17: The user asked to put the bank stages in the script and to find the operation by its key.
+  date: 2026-12-02T16:55Z
 ```
