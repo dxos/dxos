@@ -218,6 +218,21 @@ op runScript
 ```
 
 ```mdl
+op automateScript
+  key: org.dxos.operation.script.runOnNewItems
+  desc: |
+    Makes a Script run by itself on every new item in a feed: adds a routine whose trigger, a
+    subscription to the feed's items, fires the Script object directly — a Script is an operation, so
+    no deployed record stands between them.
+  input:
+    script: Ref<Script>
+    source: Ref<object>         # a Feed, or an object holding one (a Mailbox's `feed`)
+    name?: string
+  output: { routine: string }
+  effects: [echo:read, echo:write]
+```
+
+```mdl
 op delete
   key: org.dxos.operation.script.delete
   desc: Permanently removes a Script and its source from the space.
@@ -394,6 +409,18 @@ feat F-8: Run Once
   req F-8.4: What the script printed and returned shows under the editor; a script that fails shows its
              error there rather than failing the action.
   req F-8.5: A run with no input decodes as `{}` when the operation's input does not accept `undefined`.
+```
+
+```mdl
+feat F-9: Run On New Items
+  uses: [automateScript, Script]
+
+  req F-9.1: A trigger's `runnable` may reference a Script object; the trigger dispatcher resolves it with
+             `Operation.toDefinition` to a script operation over that object and spawns it like any other.
+  req F-9.2: automateScript adds a Routine whose action is the Script and whose one trigger, enabled, is a
+             subscription to the items of the given feed, or of the feed the given object holds (a Mailbox).
+  req F-9.3: The Script skill offers automateScript, and its instructions say to call it when the user
+             wants the script to run as new items arrive.
 ```
 
 ```mdl
@@ -625,6 +652,57 @@ test QA-3: Ask the assistant for a script and run it once
       expect: alice 3, bob 2, carol 1 in the emails column
 ```
 
+```mdl
+test QA-4: Have the script run on every new email
+  desc: |
+    The second half of the email-counts demo: the script from QA-3 is attached to the mailbox's feed,
+    so a new email updates the Contacts table with no one clicking Run once. The trigger targets the
+    Script object itself.
+  actors: human
+  covers: [F-5, F-9]
+  status: unverified        # driven by autocue/run-once.mjs, after QA-3
+  given:
+    - the end state of QA-3: "Count emails" has run once and Contacts shows alice 3, bob 2, carol 1
+  steps:
+    - name: Ask to automate it
+      do: |
+        In the chat beside the table, type: "Now run the Count emails script automatically on every new email in my Inbox." and
+        send it.
+      expect: the agent calls automateScript; a routine whose action is the "Count emails" Script appears in the space
+    - name: A new email arrives
+      do: A message from carol@example.com is delivered to the Inbox.
+      expect: the routine's trigger fires the script
+    - name: See the count change
+      do: Open the Contacts table.
+      expect: carol 2; alice and bob unchanged
+```
+
+```mdl
+test QA-5: Run a script on new mail in the support story
+  desc: |
+    QA-4's flow in storybook, over the support demo's data: the stories-support generators send mail,
+    the "Tally senders" Script tallies it into a Senders table, and automateScript makes it run on
+    every new message. No agent writes the script; the story seeds it, so the flow is deterministic.
+  actors: human
+  covers: [F-8, F-9]
+  status: unverified        # driven by stories-support/autocue/sender-tally.mjs
+  given:
+    - the story `stories/stories-support/SenderTally` RunOnNewMail, opened in isolation mode
+  steps:
+    - name: Send a few messages
+      do: Click "Send next message" three times.
+      expect: three messages from Ada, Chen and Ben; the Senders table stays empty and Routines lists none
+    - name: Run the script once
+      do: Click Run once in the script's toolbar.
+      expect: the Senders table holds Ada, Chen and Ben with one message each
+    - name: Run it on new mail
+      do: Click "Run the script on new mail" in the Routines column.
+      expect: Routines lists "Tally senders on new mail" with one trigger
+    - name: Send more messages
+      do: Click "Send next message" three times.
+      expect: the table updates with no Run once: Chen 2 and Ben 2, and a row for Dara
+```
+
 ## Changelog
 
 Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
@@ -669,6 +747,24 @@ decision D-5: The opening description and scenario T-7 state the Script skill's 
   for: user:dmaretskyi
   affects: [T-7]
   why: The body still listed the deploy and function-management tools that D-4 removed from the skill.
+```
+
+```mdl
+decision D-6: Triggers run scripts by pointing at the Script object: `Trigger.runnable` and a routine's action are refs to `Operation.Operation`, the union of a registry record and a Script, and a new automateScript tool wraps a Script in a routine whose trigger subscribes to a feed's items. Fills in [D-1].
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [F-9, automateScript, QA-4]
+  why: A subscription to the feed's items fires on a new item at once; a `feed` trigger dispatches only items EDGE has sequenced, so in a space whose feed EDGE has not sequenced it never fires.
+  rejected: [an Operation record per Script that the trigger points at — a second object to keep in step with the script, a `feed` trigger — it waits on EDGE to sequence the feed]
+```
+
+```mdl
+decision D-7: QA-4's flow also runs in storybook as QA-5, in `stories-support` over the support demo's generated mail, with the script seeded instead of written by an agent. Fills in [D-6].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-5]
+  why: The user asked for the demo as a stories-support story reusing that package's code and data; a seeded script keeps the take deterministic.
 ```
 
 ---

@@ -19,7 +19,6 @@ export default defineConfig({
     'OperationHandlerSet': 'src/OperationHandlerSet.ts',
     'OperationRegistry': 'src/OperationRegistry.ts',
     'Process': 'src/Process.ts',
-    'Runnable': 'src/Runnable.ts',
     'Service': 'src/Service.ts',
     'ServiceBroker': 'src/ServiceBroker.ts',
     'ShellService': 'src/ShellService.ts',
