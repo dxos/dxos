@@ -19,7 +19,7 @@ import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as OperationRegistry from '@dxos/compute/OperationRegistry';
-import type { Database } from '@dxos/echo';
+import * as Echo from '@dxos/echo';
 import {
   dxnExternalImportPlugin,
   dxnImportValue,
@@ -61,7 +61,12 @@ export type Options = {
   readonly modules: Readonly<Record<string, ModuleLoader>>;
   readonly transpile: Transpile;
   /** The space the script reads and writes: resolves an object source and serves `Database.Service` to the handler. */
-  readonly context: Context.Context<Database.Service>;
+  readonly context: Context.Context<Echo.Database.Service>;
+  /**
+   * The operations a script may resolve by key with `Database.resolve('dxn:<key>')`: the set its process invokes
+   * against. An operation is code beside its handler, not an object the space holds, so the database cannot resolve it.
+   */
+  readonly operations?: OperationHandlerSet.OperationHandlerSet;
   /**
    * Bound on one run when the request sets none. It ends a run that is waiting (on the database, an operation, a
    * timer), not one that never yields: the script runs on this thread, so a synchronous loop blocks until it returns.
@@ -78,7 +83,7 @@ export const DIALECTS: readonly Operation.ScriptDialect[] = [
 const DEFAULT_TIMEOUT: Duration.Input = '60 seconds';
 
 /** What a script's handler runs against: the space's database, and the invoker and process manager of its own process. */
-type HandlerServices = Database.Service | Operation.ScriptRequirements;
+type HandlerServices = Echo.Database.Service | Operation.ScriptRequirements;
 
 /**
  * A {@link Operation.ScriptRunner} for the operation-module dialect: the script is a whole module that
@@ -149,7 +154,7 @@ export const make = (options: Options): Operation.ScriptRunner => ({
  * read from the context rather than required.
  */
 const operationService = (
-  context: Context.Context<Database.Service | Operation.ScriptRequirements>,
+  context: Context.Context<Echo.Database.Service | Operation.ScriptRequirements>,
 ): Layer.Layer<Operation.Service> =>
   Layer.effect(
     Operation.Service,
@@ -220,7 +225,10 @@ const runModule = Effect.fnUntraced(function* (
       try: () => options.modules[specifier](),
       catch: (error) => new ModuleError({ message: `Module '${specifier}' did not load: ${errorText(error)}` }),
     });
-    loaded.set(specifier, module);
+    loaded.set(
+      specifier,
+      specifier === '@dxos/echo' && options.operations ? withOperations(options.operations) : module,
+    );
   }
 
   const exported = yield* Effect.try({
@@ -247,6 +255,22 @@ const runModule = Effect.fnUntraced(function* (
     Effect.mapError((error) => new ModuleError({ message: `Invalid output: ${errorText(error)}` })),
   );
 });
+
+/** `@dxos/echo` whose `Database.resolve` answers an operation key from `operations` before asking the database. */
+const withOperations = (operations: OperationHandlerSet.OperationHandlerSet) => {
+  const resolve = (ref: Parameters<typeof Echo.Database.resolve>[0], schema?: Echo.Type.AnyEntity) =>
+    Effect.gen(function* () {
+      const operation =
+        typeof ref === 'string' && schema === undefined
+          ? yield* Effect.promise(() => operations.getHandlerFor(ref))
+          : undefined;
+      if (operation !== undefined) {
+        return operation;
+      }
+      return yield* schema === undefined ? Echo.Database.resolve(ref) : Echo.Database.resolve(ref, schema);
+    });
+  return { ...Echo, Database: { ...Echo.Database, resolve } };
+};
 
 /** Runs a CommonJS body and answers its default export (or the whole `module.exports` when it has none). */
 const evaluate = (body: string, require: (specifier: string) => unknown, scriptConsole: Console): unknown => {

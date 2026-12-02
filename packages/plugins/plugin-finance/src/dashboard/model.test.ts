@@ -1,0 +1,144 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, test } from 'vitest';
+
+import { makeSamplePortfolio } from '../testing/sample.ts';
+import { DEFAULT_VIEW, type TransactionInfo, buildDashboard } from './model.ts';
+
+describe('buildDashboard', () => {
+  const sample = makeSamplePortfolio();
+
+  test('default view leaves the bank account out and fills every panel', ({ expect }) => {
+    const model = buildDashboard(sample, DEFAULT_VIEW);
+    expect(model.accountOptions.map((option) => [option.id, option.selected])).toEqual([
+      ['brokerage', true],
+      ['retirement', true],
+      ['checking', false],
+    ]);
+    expect(model.filtered).toBe(false);
+    expect(model.hero.value).toBeGreaterThan(50_000);
+    expect(model.hero.equity + model.hero.cash).toBeCloseTo(model.hero.value);
+    expect(model.hero.mwr).toBeDefined();
+    expect(model.chart.rows.length).toBeGreaterThan(300);
+    expect(model.chart.rows[0].deposits).toBeDefined();
+    expect(model.holdings.map((row) => row.symbol)).toContain('IWDA');
+    expect(model.holdings.reduce((total, row) => total + row.weight, 0)).toBeCloseTo(1);
+    expect(model.composition.map((slice) => slice.group)).toEqual(
+      expect.arrayContaining(['etf', 'stock', 'bond', 'crypto', 'cash']),
+    );
+    expect(model.cashAndPnl.find((figure) => figure.id === 'dividends')?.value).toBeGreaterThan(0);
+    expect(model.cashAndPnl.find((figure) => figure.id === 'realized')?.value).not.toBe(0);
+    expect(model.quarters.length).toBeGreaterThan(8);
+    expect(model.ledger.every((row) => row.account !== 'Checking')).toBe(true);
+  });
+
+  test('account filter narrows every panel and drops MWR', ({ expect }) => {
+    const all = buildDashboard(sample, DEFAULT_VIEW);
+    const retirement = buildDashboard(sample, { ...DEFAULT_VIEW, accounts: new Set(['retirement']) });
+    expect(retirement.filtered).toBe(true);
+    expect(retirement.hero.value).toBeLessThan(all.hero.value);
+    expect(retirement.hero.mwr).toBeUndefined();
+    expect(retirement.holdings.map((row) => row.symbol)).toEqual(['IWDA']);
+    expect(new Set(retirement.ledger.map((row) => row.account))).toEqual(new Set(['Retirement']));
+  });
+
+  test('asset-class filter narrows holdings, composition and the hero value', ({ expect }) => {
+    const stocks = buildDashboard(sample, { ...DEFAULT_VIEW, classes: new Set(['stock']) });
+    expect(stocks.holdings.map((row) => row.symbol).sort()).toEqual(['AAPL', 'MSFT', 'NVDA']);
+    expect(stocks.composition.map((slice) => slice.group)).toEqual(['stock']);
+    expect(stocks.hero.cash).toBe(0);
+    expect(stocks.hero.value).toBeCloseTo(stocks.holdings.reduce((total, row) => total + row.value, 0));
+  });
+
+  test('ledger tabs and composition groups', ({ expect }) => {
+    const trades = buildDashboard(sample, { ...DEFAULT_VIEW, ledger: 'trades', composition: 'currency' });
+    expect(new Set(trades.ledger.map((row) => row.kind))).toEqual(new Set(['buy', 'sell']));
+    expect(trades.composition.map((slice) => slice.group).sort()).toEqual(['EUR', 'USD']);
+    const twr = buildDashboard(sample, { ...DEFAULT_VIEW, mode: 'twr', range: 'ytd' });
+    expect(twr.chart.start).toBe('2026-01-01');
+    expect(twr.chart.rows[0].portfolio).toBe(0);
+  });
+
+  test('weekly valuations give about the same time-weighted return as daily ones', ({ expect }) => {
+    const daily = buildDashboard(sample, { ...DEFAULT_VIEW, range: 'all' });
+    const weekly = buildDashboard(
+      {
+        ...sample,
+        valuations: sample.valuations.filter((valuation) => new Date(`${valuation.date}T00:00:00Z`).getUTCDay() === 5),
+      },
+      { ...DEFAULT_VIEW, range: 'all' },
+    );
+    const twr = (model: typeof daily) => model.returns.find((figure) => figure.id === 'twr')?.value ?? Number.NaN;
+    expect(twr(daily)).toBeGreaterThan(0);
+    expect(Math.abs(twr(weekly) - twr(daily))).toBeLessThan(0.05);
+  });
+
+  test('a portfolio with no valuations is valued from its holdings and the cash its ledger leaves', ({ expect }) => {
+    const model = buildDashboard({ ...sample, valuations: [] }, DEFAULT_VIEW);
+    const holdings = model.holdings.reduce((total, row) => total + row.value, 0);
+    expect(model.hero.cash).not.toBe(0);
+    expect(model.hero.value).toBeCloseTo(holdings + model.hero.cash);
+  });
+
+  test('a portfolio recorded from a statement derives positions and cash from its trades', ({ expect }) => {
+    const transactions: TransactionInfo[] = [
+      { id: '1', date: '2026-11-03', kind: 'deposit', amount: 10_000, currency: 'USD', account: 'a' },
+      {
+        id: '2',
+        date: '2026-11-04',
+        kind: 'buy',
+        amount: -4_501,
+        currency: 'USD',
+        account: 'a',
+        symbol: 'MSFT',
+        quantity: 10,
+        price: 450,
+        commission: 1,
+      },
+      {
+        id: '3',
+        date: '2026-11-10',
+        kind: 'buy',
+        amount: -2_401,
+        currency: 'USD',
+        account: 'a',
+        symbol: 'MSFT',
+        quantity: 5,
+        price: 480,
+        commission: 1,
+      },
+      {
+        id: '4',
+        date: '2026-11-20',
+        kind: 'sell',
+        amount: 2_399,
+        currency: 'USD',
+        account: 'a',
+        symbol: 'MSFT',
+        quantity: 5,
+        price: 480,
+        commission: 1,
+      },
+    ];
+    const model = buildDashboard(
+      {
+        baseCurrency: 'USD',
+        accounts: [{ id: 'a', name: 'Brokerage', institution: 'Example Securities', kind: 'brokerage' }],
+        lots: [],
+        transactions,
+        valuations: [],
+        today: '2026-11-30',
+      },
+      DEFAULT_VIEW,
+    );
+    const [msft] = model.holdings;
+    expect(msft).toMatchObject({ symbol: 'MSFT', quantity: 10, value: 4_800 });
+    expect(msft.cost).toBeCloseTo(4_600);
+    // Cash: 10,000 − 4,501 − 2,401 + 2,399.
+    expect(model.hero.cash).toBeCloseTo(5_497);
+    expect(model.hero.value).toBeCloseTo(10_297);
+    expect(model.hero.pnl).toBeCloseTo(297);
+  });
+});

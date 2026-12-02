@@ -5,9 +5,9 @@
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import { describe, expect, test } from 'vitest';
 
-import { type LayoutIntent } from '@dxos/scene';
+import { type LayoutIntent, type Scene } from '@dxos/scene';
 
-import { createEditorStore, createViewState, drillPath } from './store.ts';
+import { createEditorStore, createViewState, drillPath, withoutRemoved } from './store.ts';
 
 describe('createViewState', () => {
   test('selection, tool and drill path are atoms the panels and viewport share', () => {
@@ -93,5 +93,30 @@ describe('drillPath', () => {
     expect(drillPath(['root', 'b', 'e'], 'root', 'b')).toEqual(['root', 'b']);
     expect(drillPath(['root', 'b', 'e'], 'root', 'root')).toEqual([]);
     expect(drillPath(['root', 'b'], 'root', undefined)).toEqual([]);
+  });
+});
+
+describe('withoutRemoved', () => {
+  const box = (id: string) => ({ id, kind: 'cube', center: { x: 0, y: 0, z: 0 } });
+  const layout = (id: string, ids: readonly string[]): Scene.LayoutRecord3D => ({
+    id,
+    dim: '3d',
+    elements: Object.fromEntries(ids.map((element) => [element, box(element)])),
+  });
+
+  test('an element deleted from every layout leaves the selection; one moved into a group stays', () => {
+    const before = [layout('root', ['a', 'b', 'c'])];
+    const after = [layout('root', ['c', 'group']), layout('group', ['b'])];
+    expect(withoutRemoved(['a', 'b', 'c'], before, after)).toEqual(['b', 'c']);
+  });
+
+  test('a member of a group deleted there leaves the selection', () => {
+    const before = [layout('root', ['group']), layout('group', ['b', 'c'])];
+    const after = [layout('root', ['group']), layout('group', ['c'])];
+    expect(withoutRemoved(['b', 'c'], before, after)).toEqual(['c']);
+  });
+
+  test('an id the open layout never held stays, since a gesture selects what it made first', () => {
+    expect(withoutRemoved(['new'], [layout('root', [])], [layout('root', [])])).toEqual(['new']);
   });
 });

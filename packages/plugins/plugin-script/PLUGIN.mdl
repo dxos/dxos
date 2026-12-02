@@ -415,7 +415,9 @@ feat F-8: Run Once
              attribute, `import X from 'dxn:<nsid>' with { type: 'dx-type' | 'dx-operation' }`; the runner binds
              it to the Type entity or the `Operation.Definition` the space holds for that DXN, and fails the
              run when the attribute is missing or the space holds no match.
-  req F-8.7: A script calls an app operation through a definition that names only its key, and holds
+  req F-8.7: `Database.resolve('dxn:<key>')` in a script answers the app's operation with that key, which
+             the script runs with `Operation.invoke`; any other DXN or URI resolves in the space's database.
+  req F-8.8: A script calls an app operation through a definition that names only its key, and holds
              neither the real definition nor its handler: its `Operation.Service` sends the key and input to
              the host, which finds the operation (a stored one first, then the process's handlers) and
              runs that definition, so its own input schema, services and permissions apply.
@@ -716,7 +718,32 @@ test QA-5: Run a script on new mail in the support story
 ```
 
 ```mdl
-test QA-6: Ask the agent in the support story for a script that counts email into a sheet
+test QA-6: Import bank transfers from mail with a pipeline script
+  desc: |
+    A Script runs @dxos/pipeline stages written in its own source over a mailbox of bank mail and records
+    only the bank transfers, in and out, in the Bank portfolio through plugin-finance's AddTransactions,
+    which it resolves by key; card payments, refunds, cash withdrawals, statements, codes and offers are
+    skipped. Run once imports the mail so far, and automateScript makes the script run on each new message.
+    The story seeds the script and stories-finance's fictional bank mail, so the flow is deterministic.
+  actors: human
+  covers: [F-8, F-9]
+  status: unverified        # driven by stories-finance/autocue/bank-transfers-script.mjs
+  given:
+    - the story `stories/stories-finance/BankTransfersScript` Default, opened in isolation mode
+  steps:
+    - name: Run the script once
+      do: Click Run once in the script's toolbar.
+      expect: the Bank portfolio lists 7 transactions, each a deposit or a transfer; no card payment, refund or withdrawal
+    - name: Run it on new mail
+      do: Click "Run on new mail" in the portfolio column.
+      expect: the button reads "Runs on new mail"
+    - name: Deliver the rest of the mail
+      do: Click "Deliver next mail" until none is left.
+      expect: with no Run once, the portfolio gains the transfers to JAN PRZYKLADOWY and Mark Example, 9 in all; the payments, refund and statement delivered with them add nothing
+```
+
+```mdl
+test QA-7: Ask the agent in the support story for a script that counts email into a sheet
   desc: |
     QA-3's flow in storybook, over the support demo's data: the chat asks for a script, and the agent
     writes it from WriteScript's guidance, whose one example script over a feed files follow-up tasks, so
@@ -832,7 +859,58 @@ decision D-8: A script imports a type or an operation stored in the space by DXN
 ```
 
 ```mdl
-decision D-9: QA-5 moves to the `SenderTally` story in `stories-assistant`, beside a chat variant where the agent writes the script; its seeded script is the Script skill's worked example, which counts each sender's email into a sheet through the sheet operations and reads the mailbox from a cursor. Fills in [D-7].
+decision D-9: Scripts are where a user writes and runs an importer, and a script extracts with `@dxos/pipeline` stages, as pipeline-email, pipeline-discord and pipeline-rdf do; the script runtime offers `@dxos/pipeline` to scripts.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-8.3, F-5.3]
+```
+
+```mdl
+decision D-10: The module list of [D-3] adds `effect/Stream` and `@dxos/pipeline`, and the writeScript description shows a pipeline over Stream with `Stage.map`, `Stage.filter` and `Stage.batch`. Fills in [D-9].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.3, F-5.3]
+  why: A pipeline's source is an Effect Stream, and a stage is built from `@dxos/pipeline`'s `Stage` constructors.
+  rejected: [adding them to the EDGE runtime's `SCRIPT_RUNTIME_PACKAGES` now — EDGE's next catalog bump fails until compute-service declares each package]
+```
+
+```mdl
+decision D-11: A one-off extraction, such as reading bank transfers from mail, is written as stages inside the script rather than as a new package the script imports.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-8.3, QA-6]
+```
+
+```mdl
+decision D-12: A script invokes another plugin's operation by resolving it with `Database.resolve('dxn:<key>')` and passing the result to `Operation.invoke`, the pattern agent code mode documents.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-8.7, F-5.3]
+  rejected: [declaring a copy of the operation with `Operation.make` under its key, `OperationRegistry.resolve`]
+```
+
+```mdl
+decision D-13: The runner binds `@dxos/echo` for a script with a `Database.resolve` that answers an operation key from the app's `Capabilities.OperationHandlers`, the set the invoker runs, before it asks the database; the writeScript description shows the call. Fills in [D-12].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.7, F-5.3]
+  why: An operation definition is code beside its handler, not an entity the space holds, so the database's ref resolver answers `Entity not found`, and a `dx-operation` import ([D-8]) binds only an operation record the space holds; code mode's Effect dialect wraps `Database.resolve` the same way for its bound operations.
+  rejected: [adding the handler set to `Operation.ScriptRequirements` — it changes the compute contract every script backend serves]
+```
+
+```mdl
+decision D-14: QA-6 runs the bank-transfers script in storybook, in `stories-finance` over its fictional bank mail, with the script seeded. Fills in [D-9].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-6]
+  why: The user asked for the importer's demo to be recorded with autocue; a seeded script and fixed mail keep the take deterministic.
+```
+
+```mdl
+decision D-15: QA-5 moves to the `SenderTally` story in `stories-assistant`, beside a chat variant where the agent writes the script; its seeded script is the Script skill's worked example, which counts each sender's email into a sheet through the sheet operations and reads the mailbox from a cursor. Fills in [D-7].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -841,35 +919,35 @@ decision D-9: QA-5 moves to the `SenderTally` story in `stories-assistant`, besi
 ```
 
 ```mdl
-decision D-10: The SenderTally chat variant gets its own storybook test, QA-6, mirroring QA-3 over the support demo's data, so its demo has a spec to bind.
+decision D-16: The SenderTally chat variant gets its own storybook test, QA-7, mirroring QA-3 over the support demo's data, so its demo has a spec to bind.
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
-  affects: [QA-6]
+  affects: [QA-7]
   why: The user asked for the tally demo recorded with the chat variant; a flow binds a test, and QA-5 covers only the seeded script.
 ```
 
 ```mdl
-decision D-11: QA-6 ends by asking the chat to run the script on every new email, and the SenderTally chat story shows Routines under the script, beside the sheet. Fills in [D-10].
+decision D-17: QA-7 ends by asking the chat to run the script on every new email, and the SenderTally chat story shows Routines under the script, beside the sheet. Fills in [D-16].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
-  affects: [QA-6]
+  affects: [QA-7]
   why: The user asked for the demo to finish with the routine that runs the script on each new message, placed in the script's column beside the sheet.
 ```
 
 ```mdl
-decision D-12: A script over a feed keeps the EDGE cursor (`Feed.CursorAnnotation`, read with `Filter.feedCursor`), and automateScript's trigger is a `feed` trigger; the SenderTally stories replicate their space to dev EDGE so the mailbox's items get positions. Revises [D-6].
+decision D-18: A script over a feed keeps the EDGE cursor (`Feed.CursorAnnotation`, read with `Filter.feedCursor`), and automateScript's trigger is a `feed` trigger; the SenderTally stories replicate their space to dev EDGE so the mailbox's items get positions. Revises [D-6].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
-  affects: [automateScript, F-9, QA-5, QA-6]
+  affects: [automateScript, F-9, QA-5, QA-7]
   why: The user chose to connect the stories to EDGE so the script reads global positions with the existing cursor annotation rather than a new local one. A subscription fires on the local write, before EDGE positions the item, so a cursor query in that run misses it; a feed trigger fires once the item has its position.
   rejected: [a `Feed.LocalCursorAnnotation` read with `Feed.walk` — a second annotation for the same checkpoint, keeping the subscription trigger — its runs precede the positions the script reads]
 ```
 
 ```mdl
-decision D-13: A script calls operations by key through a forwarding `Operation.Service`; the host resolves the key with `OperationRegistry` and runs the real definition. The script's `@dxos/echo` is the real module, unwrapped.
+decision D-19: A script calls operations by key through a forwarding `Operation.Service`; the host resolves the key with `OperationRegistry` and runs the real definition. The script's `@dxos/echo` is the real module, unwrapped.
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -879,7 +957,7 @@ decision D-13: A script calls operations by key through a forwarding `Operation.
 ```
 
 ```mdl
-decision D-14: The script editor highlights TypeScript syntax but runs no TypeScript environment, so it shows no type errors, hover or type-aware completion. ScriptArticle keeps its `env` prop; its surface passes none for now. The notebook editor keeps its environment.
+decision D-20: The script editor highlights TypeScript syntax but runs no TypeScript environment, so it shows no type errors, hover or type-aware completion. ScriptArticle keeps its `env` prop; its surface passes none for now. The notebook editor keeps its environment.
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -888,7 +966,7 @@ decision D-14: The script editor highlights TypeScript syntax but runs no TypeSc
 ```
 
 ```mdl
-decision D-15: A script may also import `effect/Stream`, `@dxos/pipeline` and `@dxos/pipeline-email`, so it processes a feed as a pipeline and reuses the email stages. The Script skill's example streams the new mail through `statsStage` and adds its sender tally to the sheet. Extends [D-3].
+decision D-21: A script may also import `effect/Stream`, `@dxos/pipeline` and `@dxos/pipeline-email`, so it processes a feed as a pipeline and reuses the email stages. The Script skill's example streams the new mail through `statsStage` and adds its sender tally to the sheet. Extends [D-3].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -898,50 +976,50 @@ decision D-15: A script may also import `effect/Stream`, `@dxos/pipeline` and `@
 ```
 
 ```mdl
-decision D-16: A script names an app operation with a definition that carries only its key (`Operation.make({ meta: { key }, input: Schema.Any, output: Schema.Any })`) and invokes that; `Operation.invoke` takes no bare key. The host still runs the real definition it resolves, as code mode's sandbox does with its stand-ins. Revises [D-13].
+decision D-22: A script names an app operation with a definition that carries only its key (`Operation.make({ meta: { key }, input: Schema.Any, output: Schema.Any })`) and invokes that; `Operation.invoke` takes no bare key. The host still runs the real definition it resolves, as code mode's sandbox does with its stand-ins. Revises [D-19].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
-  affects: [F-8.7]
+  affects: [F-8.8]
   why: The user chose stand-ins over a string overload of `Operation.invoke`, which changed a shared compute API that the host/forward split does not need.
   rejected: [`Operation.invoke('dxn:…', input)` — a convenience that widens `@dxos/compute`'s API for scripts alone]
 ```
 
 ```mdl
-decision D-17: The example script is a TypeScript module of the plugin (`skills/examples/count-emails.script.ts`), type-checked with the package and imported as text with `?raw`; stories and tests seed that text. The Script skill no longer carries it, so the agent writes its script from WriteScript's guidance alone; for a script over a feed, the skill's instructions recommend reading from a cursor, processing with the pipeline and adding to what the object holds as the best way, unless the user asks for something else, and point to WriteScript for the code. Revises [D-9], [D-15].
+decision D-23: The example script is a TypeScript module of the plugin (`skills/examples/count-emails.script.ts`), type-checked with the package and imported as text with `?raw`; stories and tests seed that text. The Script skill no longer carries it, so the agent writes its script from WriteScript's guidance alone; for a script over a feed, the skill's instructions recommend reading from a cursor, processing with the pipeline and adding to what the object holds as the best way, unless the user asks for something else, and point to WriteScript for the code. Revises [D-15], [D-21].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
-  affects: [ScriptSkill, QA-5, QA-6]
+  affects: [ScriptSkill, QA-5, QA-7]
   why: The user asked for the example to be a source file with a compilation check, and for the chat to write a working script without seeing it, so the demo shows the agent writing the script rather than copying it.
   rejected: [the example as a template string in the skill's instructions — nothing type-checks it, and the agent copies it verbatim, rules in the skill that every script over a feed must keep a cursor and use a pipeline — a policy the user's request should set, not the skill]
 ```
 
 ```mdl
-decision D-18: The SenderTally Default story has no play: it opens with an empty inbox and chat, and QA-6 sends the first mail and the prompt as steps. Revises QA-6's given.
+decision D-24: The SenderTally Default story has no play: it opens with an empty inbox and chat, and QA-7 sends the first mail and the prompt as steps. Revises QA-7's given.
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
-  affects: [QA-6]
+  affects: [QA-7]
   why: The user saw the story's play send the prompt while the demo was still being set up off camera; asking for the script is part of what the demo shows, and every other demo starts after the countdown.
   rejected: [keeping the play and recording from the first frame — the setup it does (loading the story, waiting for EDGE) would be on camera]
 ```
 
 ```mdl
-decision D-19: WriteScript's guidance puts the shape of a script over a feed straight after its first example, as four numbered steps (read from a cursor, process with a pipeline, add to what the object holds, save the cursor) and a whole script that follows them (`skills/examples/file-follow-ups.script.ts`: it files a task for each new message that asks a question). The script is type-checked with the package, imported as text and run by the module runner's tests. The rules follow it. WriteScript also returns advice when a script that queries a feed reads no cursor or runs no pipeline, and the Script skill tells the agent to act on it before running the script. Revises [D-17].
+decision D-25: WriteScript's guidance puts the shape of a script over a feed straight after its first example, as four numbered steps (read from a cursor, process with a pipeline, add to what the object holds, save the cursor) and a whole script that follows them (`skills/examples/file-follow-ups.script.ts`: it files a task for each new message that asks a question). The script is type-checked with the package, imported as text and run by the module runner's tests. The rules follow it. WriteScript also returns advice when a script that queries a feed reads no cursor or runs no pipeline, and the Script skill tells the agent to act on it before running the script. Revises [D-23].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
-  affects: [WriteScript, QA-6]
+  affects: [WriteScript, QA-7]
   why: With the advice as fragments in the rules, the agent followed the one-shot example's shape and recounted the whole mailbox in about half the demo takes (demo9 and demo11 of five). The user asked for the advice to be more prominent, with a generic example unlike the story's job.
   rejected: [the count-emails example — it is the story's answer, so the agent would copy it rather than show it can write one, the cursor and pipeline as rules every script must follow — the user wants the best way recommended, not mandated, the example alone — in four takes the agent copied its structure and still dropped the cursor or the pipeline]
 ```
 
 ```mdl
-decision D-20: The Script skill and WriteScript's guidance name no domain's stages: they recommend a `@dxos/pipeline` pipeline and leave out `@dxos/pipeline-email` and its `statsStage`, which scripts may still import. A script that tallies with its own stage instead of `statsStage` follows the recommended shape. Revises [D-15].
+decision D-26: The Script skill and WriteScript's guidance name no domain's stages: they recommend a `@dxos/pipeline` pipeline and leave out `@dxos/pipeline-email` and its `statsStage`, which scripts may still import. A script that tallies with its own stage instead of `statsStage` follows the recommended shape. Revises [D-21].
   date: 2026-12-02
   by: user:wittjosiah
-  affects: [WriteScript, QA-6]
+  affects: [WriteScript, QA-7]
   why: Using an email stage is an optimization, not part of the shape that matters (the cursor and the pipeline), and the Script skill is not about mail.
   rejected: [advice that points a script tallying mail senders to `statsStage` — it teaches one domain's stage in a general skill]
 ```

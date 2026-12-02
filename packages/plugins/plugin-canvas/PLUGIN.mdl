@@ -90,7 +90,7 @@ feat F-3: DSL companion
 
   req F-3.1: A Canvas drawing has a `DSL` companion beside its article that shows the drawing's open scene as text. It shows the grid diagram the drawing says (`diagram kind=grid`) where there is one, and the drawing's boxes where there is not, with the reason in its footer. A drawing with both can switch between them.
   req F-3.2: The text is printed again whenever the scene changes. An edit holds while the drawing is still the one it was typed over.
-  req F-3.3: The text can be edited. `Rebuild` makes the drawing what the text says: it clears the elements the DSL manages and draws the text, as one edit. Text that does not parse changes nothing and its errors show in the footer. `Discard edits` shows the drawing's text again.
+  req F-3.3: The text can be edited. `Rebuild` makes the drawing what the text says: it clears the elements the DSL manages and draws the text, as one edit. It is offered whether or not the text has been edited. Text that does not parse changes nothing and its errors show in the footer. `Discard edits` shows the drawing's text again.
   req F-3.4: When the host contributes `ReadOnly`, the text can be read and switched between its two readings, and cannot be edited: `Rebuild` and `Discard edits` are withheld.
 ```
 
@@ -714,4 +714,12 @@ decision D-52: A contributed kind's element schema names its kind in `kind` (`Sc
   for: user:richburdon
   affects: [CanvasPlugin]
   why: A stored element is told apart by `kind` in the scene model, and a kind's schema is the schema of its stored element.
+```
+
+```mdl
+decision D-53: The DSL companion's `Rebuild` is enabled whether or not the text has been edited; `Discard edits` still waits for an edit. Amends [F-3.3].
+  date: 2026-12-02
+  by: user:richburdon
+  affects: [F-3.3]
+  why: The toolbar read as greyed out before any edit, and rebuilding the printed text is useful on its own: it brings the shapes drawn by hand under the DSL.
 ```

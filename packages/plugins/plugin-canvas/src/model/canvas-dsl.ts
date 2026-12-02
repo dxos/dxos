@@ -3,11 +3,11 @@
 //
 
 import { DSL, applyCommands } from '@dxos/diagram';
-import { SceneHandler } from '@dxos/react-ui-canvas';
+import { SceneHandler, adoptDrawn, reattachLinks, redrawnIds } from '@dxos/react-ui-canvas';
 
 import { type Canvas } from '#types';
 
-import { CanvasLayoutBuilder, editCanvasContent } from './canvas-content.ts';
+import { editCanvasContent, readCanvasContent } from './canvas-content.ts';
 
 /**
  * The two texts a drawing has. `intent` is what an author writes (`diagram kind=grid`), and a drawing has one only
@@ -23,9 +23,11 @@ export type CanvasDsl = {
   boxes: string;
 };
 
-/** The canvas's open scene as text, in both forms. */
+/** The canvas's open scene as text, in both forms; shapes drawn by hand print too, where the DSL can say them. */
 export const canvasDsl = (canvas: Canvas.Canvas): CanvasDsl => {
-  const { scene } = CanvasLayoutBuilder.read(canvas);
+  const content = readCanvasContent(canvas);
+  adoptDrawn(content);
+  const { scene } = SceneHandler.read(content);
   const { text, reasons } = DSL.printIntent(scene);
   return { boxes: DSL.print(scene), reasons: reasons ?? [], ...(text === undefined ? {} : { intent: text }) };
 };
@@ -40,8 +42,9 @@ export type RebuildResult = {
 /**
  * Makes the drawing what `text` says. The canvas is cleared first, because the text IS the drawing: `applyCommands`
  * touches only the objects its commands name, so an object deleted from the text would otherwise stay on screen.
- * Only records the DSL manages go, since a shape drawn by hand is in no text and clearing it could not be undone
- * from here; both halves are one edit, so the canvas is never written empty.
+ * Only records the text was printed from go (those the DSL manages, and the shapes drawn by hand it adopted), since
+ * any other shape is in no text and clearing it could not be undone from here; both halves are one edit, so the
+ * canvas is never written empty.
  */
 export const rebuildCanvas = (canvas: Canvas.Canvas, text: string, form: DslForm): RebuildResult => {
   // Intent has no commands until its diagram is laid out. Box text carries its own coordinates, and solving a
@@ -54,6 +57,7 @@ export const rebuildCanvas = (canvas: Canvas.Canvas, text: string, form: DslForm
   let cleared = 0;
   let drawn = 0;
   editCanvasContent(canvas, (content) => {
+    const renamed = redrawnIds(content, adoptDrawn(content));
     for (const [key, record] of Object.entries(content)) {
       const identity = SceneHandler.identify(record);
       if (identity) {
@@ -64,6 +68,7 @@ export const rebuildCanvas = (canvas: Canvas.Canvas, text: string, form: DslForm
       }
     }
     drawn = applyCommands(content, commands, SceneHandler).upserted.length;
+    reattachLinks(content, renamed);
   });
   return { errors, drawn, cleared };
 };

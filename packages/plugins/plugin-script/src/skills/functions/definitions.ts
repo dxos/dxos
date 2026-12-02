@@ -178,6 +178,9 @@ const SCRIPT_FORMAT = [
     effect/Console), @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/pipeline, @dxos/pipeline-email,
     @dxos/types, and \`dxn:\` imports of the space's types and operations. No network access is implied; no other
     packages.
+  - A pipeline is built from \`@dxos/pipeline\`'s stages:
+    \`yield* Stream.fromIterable(items).pipe(Stage.map('name', fn), Stage.filter('name', pred), Pipeline.run({ sink }))\`
+    (\`import { Pipeline, Stage } from '@dxos/pipeline'\`); \`Stage.batch('name', { size }, fn)\` groups items.
   `,
 ].join('\n');
 
