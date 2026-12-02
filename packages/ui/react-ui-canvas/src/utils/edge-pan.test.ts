@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { EDGE_PAN_SPEED, EDGE_PAN_ZONE, edgeVelocity } from './useEdgePan.ts';
+import { EDGE_PAN_SPEED, EDGE_PAN_ZONE, edgeVelocity } from './edge-pan.ts';
 
 const rect = { left: 100, top: 50, width: 800, height: 600 };
 
