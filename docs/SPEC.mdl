@@ -56,6 +56,10 @@ uses org.dxos.echo.query: The query guarantees that the argument for ECHO rests 
 uses org.dxos.app.composer: The app that the PLEX section uses as its host, and teaches the reader to extend.
 ```
 
+```mdl
+uses org.dxos.ui.react-ui-canvas.2d: The standalone 2D editor whose parts the canvas editor's API page documents.
+```
+
 ## Extensions
 
 | Term       | URI                                 |
@@ -7312,7 +7316,7 @@ decision D-381: The canvas editor's API page documents `Editor2D`, the name reac
   by: agent:claude-code
   for: user:richburdon
   affects: [tile-api-canvas-editor-canvas-editor]
-  why: The page names the component a reader imports, and the package renamed it (react-ui-canvas SPEC-2D D-89).
+  why: The page names the component a reader imports, and the package renamed it ([org.dxos.ui.react-ui-canvas.2d#D-89]).
 ```
 
 ## Appendix: Extension Definitions

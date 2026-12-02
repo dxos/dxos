@@ -26,7 +26,7 @@ type StoryArgs = {
   docked?: boolean;
 };
 
-const DefaultStory = ({ readonly: initialReadonly = false, docked: initialDocked = true }: StoryArgs) => {
+const Editor = ({ readonly: initialReadonly = false, docked: initialDocked = true }: StoryArgs) => {
   const { document, onIntent, onModelIntent } = useDocumentHost(DOCUMENT_3D);
   const [readonly, setReadonly] = useState(initialReadonly);
   const [docked, setDocked] = useState(initialDocked);
@@ -54,12 +54,18 @@ const DefaultStory = ({ readonly: initialReadonly = false, docked: initialDocked
   );
 };
 
+/** Keyed on the args, so a changed control opens a new editor there; the in-editor toggles change it from there. */
+const DefaultStory = ({ readonly = false, docked = true }: StoryArgs) => (
+  <Editor key={`${readonly}:${docked}`} readonly={readonly} docked={docked} />
+);
+
 const meta: Meta<StoryArgs> = {
   title: 'ui/react-ui-canvas-editor/components/3d/Editor3D',
   render: DefaultStory,
   decorators: [withRegistry, withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: { layout: 'fullscreen', translations: [...uiTranslations, ...formTranslations, ...menuTranslations] },
   argTypes: {
+    readonly: { control: 'boolean', description: 'The scene locked, so only select and orbit work' },
     docked: { control: 'boolean', description: 'The inspector docked beside the viewport, or floating over it' },
   },
 };
