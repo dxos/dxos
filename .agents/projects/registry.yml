@@ -14,8 +14,8 @@ projects:
     summary: 'One finance model in plugin-finance (instruments, accounts, portfolios, lots, transactions, valuations) that plugin-ibkr, PDF statements via the assistant and bank emails feed; a portfolio dashboard built from the Kura dashboard brief; stories-finance.'
     tasks: .agents/projects/finance/TASKS.md
     design: .agents/projects/finance/DESIGN.md
-    prs: []
-    resume: 'One PR on dm/eloquent-darwin-n9x3ud. See TASKS.md.'
+    prs: [14740]
+    resume: 'Draft PR #14740 open on dm/eloquent-darwin-n9x3ud. Next: Phase 6 (F-7). See TASKS.md.'
   - name: diagram-dsl
     status: active
     user: burdon
