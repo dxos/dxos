@@ -6,10 +6,10 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { XMLParser } from 'fast-xml-parser';
 
-import { Finance } from '#types';
+import * as Finance from '@dxos/plugin-finance/Finance';
+import * as Research from '@dxos/plugin-finance/Research';
 
-import { TICKERS, canonicalTicker } from '../pipeline/tickers.ts';
-import { SEC_USER_AGENT, SourceError, getText } from './http.ts';
+import { SEC_RESEARCH_USER_AGENT } from '../constants.ts';
 
 /** The foreign-key source of everything read from EDGAR. */
 export const SEC_SOURCE = 'sec.gov';
@@ -18,7 +18,7 @@ export const SEC_SOURCE = 'sec.gov';
 const polite = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
   effect.pipe(Effect.tap(() => Effect.sleep('250 millis')));
 
-const secText = (url: string) => polite(getText(url, SEC_USER_AGENT));
+const secText = (url: string) => polite(Research.getText(url, SEC_RESEARCH_USER_AGENT));
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -70,18 +70,18 @@ const CompanyTickers = Schema.Record(
 );
 
 /** Ticker → zero-padded CIK, from EDGAR's company ticker list. */
-export const loadCiks = (): Effect.Effect<Map<string, string>, SourceError> =>
+export const loadCiks = (): Effect.Effect<Map<string, string>, Research.SourceError> =>
   secText('https://www.sec.gov/files/company_tickers.json').pipe(
     Effect.flatMap((json) =>
       Schema.decodeUnknownEffect(Schema.fromJsonString(CompanyTickers))(json).pipe(
-        Effect.mapError((cause) => new SourceError({ message: 'Unrecognized EDGAR ticker list', cause })),
+        Effect.mapError((cause) => new Research.SourceError({ message: 'Unrecognized EDGAR ticker list', cause })),
       ),
     ),
     Effect.map(
       (entries) =>
         new Map(
           Object.values(entries).map(({ ticker, cik_str }) => [
-            canonicalTicker(ticker),
+            Research.canonicalTicker(ticker),
             String(cik_str).padStart(10, '0'),
           ]),
         ),
@@ -145,7 +145,12 @@ export const collectFilings = <E>(
   });
 
 /** One page of a company's filings of one form type (Form 4 lists the insiders' filings about the issuer). */
-const filingsPage = (cik: string, form: string, count: number, start = 0): Effect.Effect<FilingEntry[], SourceError> =>
+const filingsPage = (
+  cik: string,
+  form: string,
+  count: number,
+  start = 0,
+): Effect.Effect<FilingEntry[], Research.SourceError> =>
   secText(
     `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}&type=${encodeURIComponent(form)}&dateb=&owner=${form === '4' ? 'include' : 'exclude'}&start=${start}&count=${count}&output=atom`,
   ).pipe(Effect.map(parseFilingFeed));
@@ -156,7 +161,7 @@ export const companyFilings = (
   form: string,
   since: string,
   count = 40,
-): Effect.Effect<FilingEntry[], SourceError> =>
+): Effect.Effect<FilingEntry[], Research.SourceError> =>
   collectFilings((start) => filingsPage(cik, form, count, start), since, count);
 
 const IndexJson = Schema.Struct({
@@ -164,12 +169,14 @@ const IndexJson = Schema.Struct({
 });
 
 /** The XML documents of a filing, from its folder's `index.json`. */
-const filingXmlFiles = (indexLink: string): Effect.Effect<{ folder: string; files: string[] }, SourceError> => {
+const filingXmlFiles = (
+  indexLink: string,
+): Effect.Effect<{ folder: string; files: string[] }, Research.SourceError> => {
   const folder = indexLink.replace(/\/[^/]*$/, '');
   return secText(`${folder}/index.json`).pipe(
     Effect.flatMap((json) =>
       Schema.decodeUnknownEffect(Schema.fromJsonString(IndexJson))(json).pipe(
-        Effect.mapError((cause) => new SourceError({ message: `Unrecognized filing index ${folder}`, cause })),
+        Effect.mapError((cause) => new Research.SourceError({ message: `Unrecognized filing index ${folder}`, cause })),
       ),
     ),
     Effect.map(({ directory }) => ({
@@ -219,7 +226,7 @@ export const parseForm4 = (xml: string, filing: Pick<FilingEntry, 'accession' | 
       Finance.makeObservation({
         key: { source: SEC_SOURCE, id: `${filing.accession}#${index + 1}` },
         kind: 'insider-trade',
-        ...(symbol ? { symbol: canonicalTicker(symbol) } : {}),
+        ...(symbol ? { symbol: Research.canonicalTicker(symbol) } : {}),
         ...(issuer ? { issuer } : {}),
         date: date.slice(0, 10),
         link: filing.link,
@@ -242,7 +249,7 @@ export const insiderTrades = (
   cik: string,
   since: string,
   isStored: (accession: string) => boolean = () => false,
-): Effect.Effect<Finance.Observation[], SourceError> =>
+): Effect.Effect<Finance.Observation[], Research.SourceError> =>
   Effect.gen(function* () {
     const filings = (yield* companyFilings(cik, '4', since)).filter(
       ({ accession, form }) => form === '4' && !isStored(accession),
@@ -263,7 +270,7 @@ export const companyReports = (
   cik: string,
   ticker: string,
   since: string,
-): Effect.Effect<Finance.Observation[], SourceError> =>
+): Effect.Effect<Finance.Observation[], Research.SourceError> =>
   Effect.gen(function* () {
     const filings: FilingEntry[] = [];
     for (const form of ['8-K', '10-Q', '10-K', 'S-1']) {
@@ -295,7 +302,7 @@ const issuerKey = (name: string): string =>
     .trim();
 
 const ISSUERS = new Map(
-  TICKERS.flatMap(({ ticker, name, aliases }) =>
+  Research.TICKERS.flatMap(({ ticker, name, aliases }) =>
     [name, ...(aliases ?? [])].map((alias) => [issuerKey(alias), ticker] as const),
   ),
 );
@@ -377,7 +384,7 @@ export const FILERS: ReadonlyArray<{ readonly cik: string; readonly name: string
 export const latestHoldings = (filer: {
   cik: string;
   name: string;
-}): Effect.Effect<Finance.Observation[], SourceError> =>
+}): Effect.Effect<Finance.Observation[], Research.SourceError> =>
   Effect.gen(function* () {
     const [filing] = (yield* filingsPage(filer.cik, '13F-HR', 2)).filter(({ form }) => form === '13F-HR');
     if (!filing) {

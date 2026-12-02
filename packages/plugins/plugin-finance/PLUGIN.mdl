@@ -13,6 +13,11 @@ connector and fills their accounts, lots, transactions and valuations from Flex 
 transactions read from broker statements through `op:AddTransactions`; a bank-notification pipeline outside the plugin
 writes card payments read from email.
 
+Data plugins answer the questions the plugin asks about an instrument and never own the model either. The plugin
+defines the operation contracts — `op:GetInstrumentFundamentals`, `op:GetCompanyFinancials` and `op:GetPriceHistory` —
+and the `FundamentalsSnapshot` type with its SEC EDGAR concept mapping; plugin-edgar handles the first two from SEC
+EDGAR company facts and plugin-yahoo the third from Yahoo Finance. Without a data plugin an operation has no handler.
+
 The research pipeline follows one shape for every public source: **external source → ECHO feed → extract**. An ingest
 reads a source and appends its items to an ECHO `Feed` of their own, each carrying a foreign key to its origin
 (`Obj.Meta.keys`, e.g. `{ source: 'sec.gov', id: <accession> }`, `{ source: 'news.google.com', id: <guid> }`), deduped
@@ -25,7 +30,9 @@ extraction with a finance vocabulary pack, a ticker mention index, sentiment and
 — daily prices, FINRA short volume, SEC Form 4 insider trades, 13F holdings, company filings, House disclosure filings
 — are `Observation` objects and become facts deterministically, with no model calls, on the same predicates and the
 same company entities, so one query joins a company's news sentiment with its prices and insider trades. The pipeline
-runs as the opt-in `plugin-finance:run` moon task against a local, persistent client.
+runs as the opt-in `plugin-finance:run` moon task against a local, persistent client. A `ResearchSource` is one group
+of upstream sources an ingest runs: this plugin owns the text, FINRA and House groups, and plugin-edgar and plugin-yahoo
+contribute the SEC EDGAR and price groups through their own ingest tasks into the same feeds.
 
 ## Dependencies
 
@@ -74,10 +81,10 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `central-banks`      | Federal Reserve press and speeches, ECB, Bank of England, BEA           | `Post`        | LLM           |
 | `reddit`             | r/investing, r/stocks, r/SecurityAnalysis, r/wallstreetbets             | `Post`        | LLM           |
 | `crypto`             | CoinDesk, The Block                                                     | `Post`        | LLM           |
-| `sec-filings`        | EDGAR company feeds: 8-K, 10-Q, 10-K, S-1                               | `Observation` | deterministic |
-| `sec-insider-trades` | EDGAR Form 4 XML                                                        | `Observation` | deterministic |
-| `sec-13f`            | EDGAR 13F information tables of a few well-known filers                 | `Observation` | deterministic |
-| `prices`             | Yahoo Finance chart endpoint, daily bars                                | `Observation` | deterministic |
+| `sec-filings`        | EDGAR company feeds: 8-K, 10-Q, 10-K, S-1 (plugin-edgar)                | `Observation` | deterministic |
+| `sec-insider-trades` | EDGAR Form 4 XML (plugin-edgar)                                         | `Observation` | deterministic |
+| `sec-13f`            | EDGAR 13F information tables of a few well-known filers (plugin-edgar)  | `Observation` | deterministic |
+| `prices`             | Yahoo Finance chart endpoint, daily bars (plugin-yahoo)                 | `Observation` | deterministic |
 | `finra-short-volume` | FINRA daily short-sale volume files                                     | `Observation` | deterministic |
 | `house-disclosures`  | House Clerk financial-disclosure index (periodic transaction reports)   | `Observation` | deterministic |
 
@@ -235,11 +242,45 @@ op GetInstrumentFundamentals
   key: org.dxos.operation.finance.getInstrumentFundamentals
   desc: |
     Fetches filing-based fundamentals from SEC EDGAR company facts; with a price, also market cap (shares outstanding
-    from dei or us-gaap), P/E (diluted EPS) and P/B (stockholders' equity).
+    from dei or us-gaap), P/E (diluted EPS) and P/B (stockholders' equity). A contract: plugin-edgar handles it.
   input:
     instrument: Ref<Instrument>
     price?: number
   output: FundamentalsSnapshot
+  effects: [http, echo:read]
+```
+
+```mdl
+op GetCompanyFinancials
+  key: org.dxos.operation.finance.getCompanyFinancials
+  desc: |
+    A company's annual income statement, cash flow and balance sheet figures over its recent fiscal years, oldest
+    first, with its registered name and latest shares outstanding. A contract: plugin-edgar handles it for SEC filers.
+  input:
+    instrument: Ref<Instrument>
+    years?: number                     # default 10
+  output:
+    name?: string
+    currency: string
+    sharesOutstanding?: number
+    years: AnnualFinancials[]          # fiscalYear, end, revenue?, grossProfit?, operatingIncome?, netIncome?, eps?, operatingCashFlow?, capex?, freeCashFlow?, dividendsPaid?, dilutedShares?, cash?, longTermDebt?, equity?, assets?, liabilities?
+    source: string
+  effects: [http, echo:read]
+```
+
+```mdl
+op GetPriceHistory
+  key: org.dxos.operation.finance.getPriceHistory
+  desc: |
+    An instrument's closing prices over a range: daily for a year, weekly for five and ten years, monthly for its whole
+    history. A contract: plugin-yahoo handles it.
+  input:
+    instrument: Ref<Instrument>
+    range?: '1y' | '5y' | '10y' | 'max'
+  output:
+    currency?: string
+    prices: { date, close }[]
+    source: string
   effects: [http, echo:read]
 ```
 
@@ -792,4 +833,31 @@ decision D-26: The finance space template lives in plugin-finance and is contrib
   affects: [F-8.1]
   why: plugin-finance is private, and the public plugin that holds most templates cannot depend on a private package.
   rejected: A template in plugin-debug, which fails the public-dependency check.
+```
+
+```mdl
+decision D-27: SEC EDGAR and Yahoo Finance move out of plugin-finance into separate plugins, plugin-edgar and plugin-yahoo.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [GetInstrumentFundamentals, GetCompanyFinancials, GetPriceHistory]
+```
+
+```mdl
+decision D-28: plugin-finance keeps the operation contracts — GetInstrumentFundamentals, GetCompanyFinancials, GetPriceHistory — and `FundamentalsSnapshot` with its EDGAR concept mapping; plugin-edgar and plugin-yahoo contribute the handlers. Fills in [D-27].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [GetInstrumentFundamentals, GetCompanyFinancials, GetPriceHistory, FundamentalsSnapshot]
+  why: The instrument surfaces and the finance skill invoke the operations by contract, so they keep working with whichever data plugin is enabled.
+  rejected: Contracts in each data plugin, which would make plugin-finance depend on plugins that depend on it.
+```
+
+```mdl
+decision D-29: The research ingest runs a list of `ResearchSource`s, defaulting to this plugin's text, FINRA and House groups; plugin-edgar and plugin-yahoo contribute the SEC EDGAR and price groups and ingest them into the same feeds through their own `ingest` tasks. Fills in [D-27].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.1, F-1.3]
+  why: The data plugins depend on plugin-finance, so its ingest cannot import their sources; the shared feeds are the interface extraction already reads.
+  rejected: A runner in a package depending on all three plugins, which moves the pipeline's runner out of the plugin it exercises.
 ```

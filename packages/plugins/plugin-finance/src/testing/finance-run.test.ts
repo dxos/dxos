@@ -40,7 +40,7 @@ import { Finance } from '#types';
 import * as Ledger from '../ledger/Ledger.ts';
 import * as FinancePipeline from '../pipeline/pipeline.ts';
 import { companyIri, ontology } from '../pipeline/vocabulary.ts';
-import { DATA_FEEDS, type SourceResult, TEXT_FEEDS, ingest } from '../sources/ingest.ts';
+import { DATA_FEEDS, TEXT_FEEDS, formatResult, ingest } from '../sources/ingest.ts';
 import { type TextItem, fromPost } from '../sources/text-item.ts';
 import * as FinanceSpace from '../store/finance-space.ts';
 import { costReport, meter } from './metering.ts';
@@ -112,10 +112,7 @@ describe('finance pipeline', () => {
           if (steps.has('ingest')) {
             const results = yield* ingest({
               ...(process.env.FINANCE_SOURCES ? { only: process.env.FINANCE_SOURCES.split(',') } : {}),
-              onResult: ({ feed, source, fetched, added, error }: SourceResult) =>
-                log(
-                  `  ${feed.padEnd(20)} ${source.padEnd(46)} ${error ? `FAILED ${error}` : `${String(fetched).padStart(5)} fetched ${String(added).padStart(5)} new`}`,
-                ),
+              onResult: (result) => log(formatResult(result)),
             });
             const failed = results.filter(({ error }) => error);
             log(

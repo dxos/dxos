@@ -3,12 +3,18 @@
 //
 
 import { proxyFetchLegacy } from '@dxos/edge-client';
-
-import { Finance } from '#types';
+import type * as CompanyOperation from '@dxos/plugin-finance/CompanyOperation';
+import * as Finance from '@dxos/plugin-finance/Finance';
 
 import { SEC_COMPANY_FACTS_URL, SEC_COMPANY_TICKERS_URL, SEC_EDGAR_USER_AGENT } from '../constants.ts';
 import { EdgarFetchError, EdgarTickerNotFoundError } from '../errors.ts';
-import { type GaapFacts, computeValuation, extractFundamentalsFromEdgar } from './extract-edgar-fundamentals.ts';
+import { extractAnnualHistory } from './edgar-history.ts';
+import {
+  type GaapFacts,
+  computeValuation,
+  extractFundamentalsFromEdgar,
+  pickLatestFact,
+} from './extract-edgar-fundamentals.ts';
 
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -72,6 +78,16 @@ export const resolveCik = async (ticker: string, fetchImpl: FetchImpl = defaultF
   return String(cik).padStart(10, '0');
 };
 
+/** A ticker's company facts (XBRL), the source of both the snapshot and the annual history. */
+const fetchCompanyFacts = async (ticker: string, fetchImpl: FetchImpl): Promise<CompanyFactsResponse> => {
+  const cik = await resolveCik(ticker, fetchImpl);
+  const response = await fetchImpl(SEC_COMPANY_FACTS_URL(cik));
+  if (!response.ok) {
+    throw new EdgarFetchError(`SEC company facts request failed (${response.status}).`);
+  }
+  return (await response.json()) as CompanyFactsResponse;
+};
+
 export type FetchEdgarFundamentalsOptions = {
   ticker: string;
   /** Market price per share; when given, the snapshot carries valuation multiples. */
@@ -85,12 +101,7 @@ export const fetchEdgarFundamentals = async ({
   price,
   fetchImpl = defaultFetch,
 }: FetchEdgarFundamentalsOptions): Promise<Finance.FundamentalsSnapshot> => {
-  const cik = await resolveCik(ticker, fetchImpl);
-  const response = await fetchImpl(SEC_COMPANY_FACTS_URL(cik));
-  if (!response.ok) {
-    throw new EdgarFetchError(`SEC company facts request failed (${response.status}).`);
-  }
-  const payload = (await response.json()) as CompanyFactsResponse;
+  const payload = await fetchCompanyFacts(ticker, fetchImpl);
   const gaap = payload.facts?.['us-gaap'];
   const snapshot = extractFundamentalsFromEdgar(Finance.FundamentalsSnapshot, gaap);
   const valuation =
@@ -98,4 +109,28 @@ export const fetchEdgarFundamentals = async ({
       ? computeValuation({ ...gaap, ...payload.facts?.dei }, price, snapshot.performance?.eps)
       : undefined;
   return valuation ? { ...snapshot, valuation } : snapshot;
+};
+
+export type FetchEdgarFinancialsOptions = {
+  ticker: string;
+  /** Fiscal years to return (default 10). */
+  years?: number;
+  fetchImpl?: FetchImpl;
+};
+
+/** Fetches a company's annual financials, in USD, from SEC EDGAR company facts (XBRL). */
+export const fetchEdgarFinancials = async ({
+  ticker,
+  years,
+  fetchImpl = defaultFetch,
+}: FetchEdgarFinancialsOptions): Promise<CompanyOperation.CompanyFinancials> => {
+  const payload = await fetchCompanyFacts(ticker, fetchImpl);
+  const sharesOutstanding = pickLatestFact(payload.facts?.dei, ['EntityCommonStockSharesOutstanding'], ['shares'])?.val;
+  return {
+    ...(payload.entityName ? { name: payload.entityName } : {}),
+    currency: 'USD',
+    ...(sharesOutstanding !== undefined ? { sharesOutstanding } : {}),
+    years: extractAnnualHistory(payload.facts?.['us-gaap'], years !== undefined ? { years } : {}),
+    source: 'SEC EDGAR company facts',
+  };
 };

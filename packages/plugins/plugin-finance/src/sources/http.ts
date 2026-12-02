@@ -21,12 +21,6 @@ export const BROWSER_USER_AGENT =
 /** Names the tool to sites that ask bots to identify themselves (Reddit). */
 export const TOOL_USER_AGENT = 'dxos-finance-research/0.1 (+https://dxos.org)';
 
-/**
- * SEC EDGAR's fair-access policy refuses a user agent without a contact address; this is the DXOS project's public
- * contact (the one plugin-ibkr's EDGAR client already sends), not a person's.
- */
-export const SEC_USER_AGENT = 'dxos-finance-research contact@dxos.org';
-
 const get = (url: string, userAgent: string) =>
   HttpClientRequest.get(url).pipe(
     HttpClientRequest.setHeader('user-agent', userAgent),

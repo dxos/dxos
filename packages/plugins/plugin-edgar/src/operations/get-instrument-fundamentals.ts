@@ -6,8 +6,8 @@ import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Database } from '@dxos/echo';
-
-import { Finance, FinanceOperation } from '#types';
+import * as Finance from '@dxos/plugin-finance/Finance';
+import * as FinanceOperation from '@dxos/plugin-finance/FinanceOperation';
 
 import { EdgarFetchError, EdgarTickerNotFoundError, InstrumentMissingSymbolError } from '../errors.ts';
 import { fetchEdgarFundamentals } from '../services/index.ts';

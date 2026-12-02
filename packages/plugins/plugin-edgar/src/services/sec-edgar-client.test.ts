@@ -7,7 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, test } from 'vitest';
 
 import { SEC_COMPANY_FACTS_URL, SEC_COMPANY_TICKERS_URL } from '../constants.ts';
-import { fetchEdgarFundamentals, resetSecEdgarCacheForTests, resolveCik } from './sec-edgar-client.ts';
+import {
+  fetchEdgarFinancials,
+  fetchEdgarFundamentals,
+  resetSecEdgarCacheForTests,
+  resolveCik,
+} from './sec-edgar-client.ts';
 
 const tickersFixture = readFileSync(
   fileURLToPath(new URL('./__fixtures__/sec-company-tickers.json', import.meta.url)),
@@ -15,6 +20,10 @@ const tickersFixture = readFileSync(
 );
 const factsFixture = readFileSync(
   fileURLToPath(new URL('./__fixtures__/sec-companyfacts-aapl.json', import.meta.url)),
+  'utf8',
+);
+const annualFixture = readFileSync(
+  fileURLToPath(new URL('./__fixtures__/sec-companyfacts-aapl-annual.json', import.meta.url)),
   'utf8',
 );
 
@@ -73,5 +82,28 @@ describe('sec-edgar-client', () => {
     // Without a price there is nothing to value against.
     const unpriced = await fetchEdgarFundamentals({ ticker: 'AAPL', fetchImpl });
     expect(unpriced.valuation).toBeUndefined();
+  });
+
+  test('fetchEdgarFinancials names the filer and its latest cover-page shares beside the annual history', async ({
+    expect,
+  }) => {
+    const fetchImpl = async (url: string) => {
+      if (url === SEC_COMPANY_TICKERS_URL) {
+        return new Response(tickersFixture, { status: 200 });
+      }
+      if (url === SEC_COMPANY_FACTS_URL('0000320193')) {
+        return new Response(annualFixture, { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const financials = await fetchEdgarFinancials({ ticker: 'aapl', years: 5, fetchImpl });
+    expect(financials).toMatchObject({
+      name: 'Apple Inc.',
+      currency: 'USD',
+      sharesOutstanding: 14_532_182_000,
+      source: 'SEC EDGAR company facts',
+    });
+    expect(financials.years.map(({ fiscalYear }) => fiscalYear)).toEqual([2022, 2023, 2024, 2025, 2026]);
   });
 });

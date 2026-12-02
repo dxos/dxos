@@ -5,15 +5,7 @@
 import * as Option from 'effect/Option';
 
 import * as SchemaAST from '@dxos/effect/SchemaAST';
-
-import { Finance } from '#types';
-
-import {
-  EdgarAdditionalFactsAnnotation,
-  EdgarAsOfConceptsAnnotation,
-  EdgarFieldAnnotation,
-  type EdgarFieldSource,
-} from '../annotations/index.ts';
+import * as Finance from '@dxos/plugin-finance/Finance';
 
 type EdgarFact = {
   end: string;
@@ -110,7 +102,7 @@ const registerConcepts = (mappedConcepts: Set<string>, concepts: readonly string
 
 const extractConceptValue = (
   gaap: GaapFacts | undefined,
-  source: Extract<EdgarFieldSource, { type: 'concept' }>,
+  source: Extract<Finance.EdgarFieldSource, { type: 'concept' }>,
   mappedConcepts: Set<string>,
 ): number | undefined => {
   registerConcepts(mappedConcepts, source.concepts);
@@ -119,7 +111,7 @@ const extractConceptValue = (
 
 const extractRatioValue = (
   gaap: GaapFacts | undefined,
-  source: Extract<EdgarFieldSource, { type: 'ratio' }>,
+  source: Extract<Finance.EdgarFieldSource, { type: 'ratio' }>,
   mappedConcepts: Set<string>,
 ): number | undefined => {
   registerConcepts(mappedConcepts, source.numerator.concepts);
@@ -135,7 +127,7 @@ const extractRatioValue = (
 
 const extractFieldValue = (
   gaap: GaapFacts | undefined,
-  source: EdgarFieldSource,
+  source: Finance.EdgarFieldSource,
   mappedConcepts: Set<string>,
 ): number | undefined => {
   switch (source.type) {
@@ -195,7 +187,7 @@ const extractObject = (
     const propertyType = unwrapOptionalType(property.type);
     const baseType = propertyBaseType(property);
 
-    if (EdgarAdditionalFactsAnnotation.getFromAst(baseType).pipe(Option.getOrElse(() => false))) {
+    if (Finance.EdgarAdditionalFactsAnnotation.getFromAst(baseType).pipe(Option.getOrElse(() => false))) {
       const additionalFacts = collectAdditionalFacts(gaap, mappedConcepts);
       if (Object.keys(additionalFacts).length > 0) {
         result[name] = additionalFacts;
@@ -203,7 +195,7 @@ const extractObject = (
       continue;
     }
 
-    const mapping = EdgarFieldAnnotation.getFromAst(baseType);
+    const mapping = Finance.EdgarFieldAnnotation.getFromAst(baseType);
     if (Option.isSome(mapping)) {
       const value = extractFieldValue(gaap, mapping.value, mappedConcepts);
       if (value != null) {
@@ -230,7 +222,7 @@ export const extractFundamentalsFromEdgar = (
 ): Finance.FundamentalsSnapshot => {
   const mappedConcepts = new Set<string>();
   const extracted = extractObject(schema.ast, gaap, mappedConcepts) ?? {};
-  const asOfConceptGroups = EdgarAsOfConceptsAnnotation.get(schema).pipe(Option.getOrElse(() => []));
+  const asOfConceptGroups = Finance.EdgarAsOfConceptsAnnotation.get(schema).pipe(Option.getOrElse(() => []));
   const asOf = resolveAsOf(gaap, asOfConceptGroups);
 
   return {

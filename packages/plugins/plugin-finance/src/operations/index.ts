@@ -7,12 +7,9 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 
 import { FinanceOperation } from '#types';
 
-/** Handlers for every finance operation; provided to the Composer operation registry. */
+/** Handlers for the finance operations this plugin implements; data plugins (plugin-edgar, plugin-yahoo) handle the rest. */
 export const FinanceOperationHandlerSet = OperationHandlerSet.lazy([
   FinanceOperation.MaterializeInstrument.pipe(Operation.lazyHandler(() => import('./materialize-instrument.ts'))),
-  FinanceOperation.GetInstrumentFundamentals.pipe(
-    Operation.lazyHandler(() => import('./get-instrument-fundamentals.ts')),
-  ),
   FinanceOperation.AddTransactions.pipe(Operation.lazyHandler(() => import('./add-transactions.ts'))),
   FinanceOperation.ImportStatement.pipe(Operation.lazyHandler(() => import('./import-statement.ts'))),
   FinanceOperation.GetPortfolioSummary.pipe(Operation.lazyHandler(() => import('./get-portfolio-summary.ts'))),

@@ -34,14 +34,9 @@ import * as Finance from '@dxos/plugin-finance/Finance';
 import * as Gmail from '@dxos/plugin-google/Gmail';
 
 import { findSecretsDir, readGoogleOAuth, resolveAccessToken } from './credentials.ts';
-import { toCsv, toCsvRows, toTable } from './export.ts';
-import {
-  type Stage,
-  type Summary,
-  importBankNotifications,
-  parsedMessages,
-  scanBankNotifications,
-} from './pipeline.ts';
+import { toCsv } from './export.ts';
+import { type Stage, type Summary, importBankNotifications, scanBankNotifications } from './pipeline.ts';
+import { progressLine, reportLines } from './report.ts';
 
 class SpaceNotLoaded extends BaseError.extend('SpaceNotLoaded', 'Space did not load') {}
 class UsageError extends BaseError.extend('UsageError', 'Invalid arguments; run with --help') {}
@@ -175,26 +170,11 @@ const gmailLayer = (token: string) =>
     Layer.provide(credentialsLayerConfig([{ service: 'com.google', apiKey: Config.succeed(Redacted.make(token)) }])),
   );
 
-const onProgress = (stage: Stage, { scanned, matched, added }: Summary) =>
-  print(`${stage}: scanned ${scanned}, matched ${matched}${stage === 'written' ? `, added ${added}` : ''}`);
+const onProgress = (stage: Stage, summary: Summary) => print(progressLine(stage, summary));
 
 const report = (summary: Summary, verbose: boolean) => {
-  if (verbose) {
-    print();
-    for (const { category, from, subject, notification } of summary.messages) {
-      print(`${notification ? 'parsed' : category.padEnd(11)}  ${from}  ${subject}`);
-    }
-  }
-  const rows = toCsvRows(parsedMessages(summary));
-  print();
-  print(rows.length > 0 ? toTable(rows) : 'No transaction notifications parsed.');
-  if (summary.unparsed.length > 0) {
-    print();
-    print(`Looked like transactions but no wording matched (${summary.unparsed.length}):`);
-    for (const subject of summary.unparsed) {
-      print(`  ${subject}`);
-    }
-  }
+  const { lines, rows } = reportLines(summary, verbose);
+  lines.forEach((line) => print(line));
   return rows;
 };
 

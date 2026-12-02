@@ -17,6 +17,14 @@ import {
   EdgarFieldAnnotation,
 } from '../annotations/index.ts';
 
+// The SEC EDGAR concept mapping on `FundamentalsSnapshot`, which plugin-edgar reads to extract a snapshot.
+export {
+  EdgarAdditionalFactsAnnotation,
+  EdgarAsOfConceptsAnnotation,
+  EdgarFieldAnnotation,
+  type EdgarFieldSource,
+} from '../annotations/index.ts';
+
 /** A foreign key naming an object's origin (`Obj.Meta.keys` entry). */
 export const ForeignKey = Schema.Struct({
   source: Schema.String,

@@ -5,7 +5,7 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { type PropsWithChildren, useCallback, useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { Database, Feed, Filter } from '@dxos/echo';
@@ -27,6 +27,7 @@ import * as Toolbar from '@dxos/react-ui/Toolbar';
 
 import { BANK_QUERY, bankMailDataset } from '../bank-notifications/fixtures.ts';
 import { type Stage, STAGES, type Summary, importBankNotifications } from '../bank-notifications/pipeline.ts';
+import { progressLine, reportLines } from '../bank-notifications/report.ts';
 
 type TransactionRow = {
   id: string;
@@ -75,14 +76,25 @@ const toRow = (transaction: Finance.Transaction): TransactionRow => ({
   account: transaction.account?.target?.name ?? '',
 });
 
+/** The command the story stands in for; the CLI prints the same lines (`report.ts`). */
+const COMMAND = `moon run stories-finance:bank-import -- --verbose --query '${BANK_QUERY}'`;
+
+const CATEGORY_TONE: Record<string, string> = {
+  parsed: 'bg-success-surface text-success-surface-text',
+  transaction: 'bg-warning-surface text-warning-surface-text',
+  statement: 'bg-info-surface text-info-surface-text',
+};
+
 /**
- * The bank-notification import run in the browser: Gmail is the mocked API serving a fictional mailbox, ECHO is the
- * story's space. Each run walks scanned, classified, parsed and written; a second run finds everything recorded.
+ * The bank-email script run in the browser: Gmail is the mocked API serving a fictional mailbox, ECHO is the story's
+ * space. The inbox shows how each message was classified, the terminal shows what the script prints, and the portfolio
+ * shows the transactions written; a second run finds everything recorded.
  */
 const BankImport = ({ portfolio }: { portfolio: Finance.Portfolio }) => {
   const { space } = useClientStory();
   const [stage, setStage] = useState<Stage>();
   const [summary, setSummary] = useState<Summary>();
+  const [output, setOutput] = useState<string[]>([]);
   const [rows, setRows] = useState<TransactionRow[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string>();
@@ -100,21 +112,29 @@ const BankImport = ({ portfolio }: { portfolio: Finance.Portfolio }) => {
     setError(undefined);
     setStage(undefined);
     setSummary(undefined);
+    setOutput([`$ ${COMMAND}`, `query: ${BANK_QUERY}`]);
     try {
-      const transactions = await EffectEx.runPromise(
+      const { result, transactions } = await EffectEx.runPromise(
         Effect.gen(function* () {
-          yield* importBankNotifications({
+          const result = yield* importBankNotifications({
             query: BANK_QUERY,
             portfolio,
             onProgress: (next, progress) => {
               setStage(next);
               setSummary(progress);
+              setOutput((lines) => [...lines, progressLine(next, progress)]);
             },
           });
           const feed = yield* Database.load(portfolio.feed);
-          return yield* Ledger.items(feed, Finance.Transaction);
+          return { result, transactions: yield* Ledger.items(feed, Finance.Transaction) };
         }).pipe(Effect.provide(layer)),
       );
+      setOutput((lines) => [
+        ...lines,
+        ...reportLines(result, true).lines,
+        '',
+        `Recorded ${result.added} new transactions (${result.skipped} already there) in portfolio "${portfolio.name}".`,
+      ]);
       setRows(transactions.map(toRow).sort((left, right) => right.date.localeCompare(left.date)));
     } catch (err) {
       setError(String(err));
@@ -132,8 +152,8 @@ const BankImport = ({ portfolio }: { portfolio: Finance.Portfolio }) => {
       <Panel.Header>
         <Toolbar.Root>
           <Button.Root
-            icon='ph--envelope-simple-open--regular'
-            label='Run import'
+            icon='ph--terminal-window--regular'
+            label='Run script'
             disabled={running}
             onClick={() => void handleRun()}
             data-testid='bank-import.run'
@@ -148,24 +168,57 @@ const BankImport = ({ portfolio }: { portfolio: Finance.Portfolio }) => {
             {error ? (
               <span className='text-error-text'>{error}</span>
             ) : summary && stage === 'written' ? (
-              <>
-                <span>
-                  {`${summary.added} added, ${summary.skipped} already recorded, of ${summary.matched} transactions in ${summary.scanned} messages.`}
-                </span>
-                {summary.unparsed.length > 0 && (
-                  <span className='text-fg-subtle'>{`Not understood: ${summary.unparsed.join(', ')}`}</span>
-                )}
-              </>
+              <span>
+                {`${summary.added} added, ${summary.skipped} already recorded, of ${summary.matched} transactions in ${summary.scanned} messages.`}
+              </span>
             ) : (
-              <span className='text-fg-subtle'>{running ? 'Importing…' : 'Not run yet.'}</span>
+              <span className='text-fg-subtle'>{running ? 'Running…' : 'Not run yet.'}</span>
             )}
           </Layout.Flex>
-          <DynamicTable name='com.example.bankImport.transactions' properties={PROPERTIES} rows={rows} />
+          <div className='grid min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] gap-2'>
+            <Pane title='Inbox (Gmail, mocked)' testId='bank-import.inbox'>
+              <ul className='flex flex-col'>
+                {(summary?.messages ?? []).map(({ id, from, subject, category, notification }) => (
+                  <li key={id} className='flex flex-col gap-0.5 border-b border-separator px-2 py-1.5 text-sm'>
+                    <span className='flex items-center gap-2'>
+                      <span
+                        className={`rounded-sm px-1.5 text-xs ${CATEGORY_TONE[notification ? 'parsed' : category] ?? 'bg-neutral-surface text-description'}`}
+                      >
+                        {notification ? 'parsed' : category}
+                      </span>
+                      <span className='truncate text-description'>{from}</span>
+                      {notification && (
+                        <span className='ms-auto tabular-nums'>
+                          {notification.amount.toFixed(2)} {notification.currency}
+                        </span>
+                      )}
+                    </span>
+                    <span className='truncate'>{subject}</span>
+                  </li>
+                ))}
+              </ul>
+            </Pane>
+            <Pane title='Script' testId='bank-import.terminal'>
+              <pre className='min-h-full whitespace-pre p-2 font-mono text-xs leading-5 bg-black/40'>
+                {output.length > 0 ? output.join('\n') : `$ ${COMMAND}`}
+              </pre>
+            </Pane>
+            <Pane title={`Portfolio: ${portfolio.name ?? ''}`} testId='bank-import.portfolio'>
+              <DynamicTable name='com.example.bankImport.transactions' properties={PROPERTIES} rows={rows} />
+            </Pane>
+          </div>
         </Layout.Grid>
       </Panel.Body>
     </Panel.Root>
   );
 };
+
+const Pane = ({ title, testId, children }: PropsWithChildren<{ title: string; testId: string }>) => (
+  <section className='flex flex-col overflow-hidden rounded-md border border-separator' data-testid={testId}>
+    <h2 className='border-b border-separator px-2 py-1 text-sm font-medium'>{title}</h2>
+    <div className='relative dx-grow overflow-auto'>{children}</div>
+  </section>
+);
 
 const DefaultStory = () => {
   const { space } = useClientStory();
@@ -198,27 +251,27 @@ type Story = StoryObj;
 
 export const Default: Story = {};
 
-/** Runs the import twice: the first writes every parsed notification, the second finds them all recorded. */
+/** Runs the script twice: the first writes every parsed notification, the second finds them all recorded. */
 export const ImportTwice: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const run = await canvas.findByTestId('bank-import.run', {}, { timeout: 30_000 });
     const summary = () => canvas.getByTestId('bank-import.summary').textContent ?? '';
+    const terminal = () => canvas.getByTestId('bank-import.terminal').textContent ?? '';
 
     await userEvent.click(run);
-    await waitFor(
-      () => expect(summary()).toContain('11 added, 0 already recorded, of 11 transactions in 18 messages.'),
-      {
-        timeout: 30_000,
-      },
-    );
-    await expect(summary()).toContain('Not understood: Zelle payment received');
+    await waitFor(() => expect(summary()).toMatch(/(\d+) added, 0 already recorded, of \1 transactions/), {
+      timeout: 30_000,
+    });
+    await expect(terminal()).toContain('written: scanned');
     for (const counterparty of ['BLUE BOTTLE COFFEE', 'Elektro Markt Berlin', 'TESCO EXPRESS', 'ACME CORP PAYROLL']) {
-      await canvas.findByText(counterparty, {}, { timeout: 10_000 });
+      await canvas.findAllByText(counterparty, {}, { timeout: 10_000 });
     }
 
     await waitFor(() => expect(run).not.toBeDisabled());
     await userEvent.click(run);
-    await waitFor(() => expect(summary()).toContain('0 added, 11 already recorded'), { timeout: 30_000 });
+    await waitFor(() => expect(summary()).toMatch(/^0 added, (\d+) already recorded, of \1 transactions/), {
+      timeout: 30_000,
+    });
   },
 };

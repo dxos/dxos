@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, test } from 'vitest';
 
-import { Finance } from '#types';
+import * as Finance from '@dxos/plugin-finance/Finance';
 
 import { extractFundamentalsFromEdgar } from './extract-edgar-fundamentals.ts';
 

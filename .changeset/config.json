@@ -299,6 +299,7 @@
       "@dxos/plugin-discord",
       "@dxos/plugin-doctor",
       "@dxos/plugin-duffel",
+      "@dxos/plugin-edgar",
       "@dxos/plugin-excalidraw",
       "@dxos/plugin-explorer",
       "@dxos/plugin-file",
@@ -389,6 +390,7 @@
       "@dxos/plugin-video",
       "@dxos/plugin-voxel",
       "@dxos/plugin-wnfs",
+      "@dxos/plugin-yahoo",
       "@dxos/plugin-zen"
     ]
   ],
