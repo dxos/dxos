@@ -59,6 +59,8 @@ export type UseEdgePanOptions = {
   atoms: Pick<CanvasAtoms, 'drag' | 'camera'>;
   /** Set once the canvas pans, so the host hears of the camera: a palette drop starts no pointer drag that would. */
   interactedRef: MutableRefObject<boolean>;
+  /** Leaves fit mode once the canvas pans, as a wheel pan does, so a resize does not refit over it. */
+  exitFit: () => void;
 } & Pick<SceneCamera, 'setCamera'>;
 
 type EdgeState = {
@@ -74,7 +76,7 @@ type EdgeState = {
  * Pans the canvas while a drag holds the pointer near its edge, a frame at a time, re-running the drag under the
  * still pointer each frame so what it carries goes with the view. `track` is called with each pointer position.
  */
-export const useEdgePan = ({ rootRef, registry, atoms, interactedRef, setCamera }: UseEdgePanOptions) => {
+export const useEdgePan = ({ rootRef, registry, atoms, interactedRef, exitFit, setCamera }: UseEdgePanOptions) => {
   const stateRef = useRef<EdgeState>(undefined);
 
   const stop = useCallback(() => {
@@ -106,11 +108,12 @@ export const useEdgePan = ({ rootRef, registry, atoms, interactedRef, setCamera 
       const since = state.since ?? time;
       const scale = Math.min(1, (time - since) / EDGE_PAN_RAMP_MS) / registry.get(atoms.camera).zoom;
       interactedRef.current = true;
+      exitFit();
       setCamera((camera) => panBy(camera, { x: -velocity.x * scale, y: -velocity.y * scale }));
       state.refresh(state.input);
       stateRef.current = { ...state, since, frame: requestAnimationFrame(tick) };
     },
-    [rootRef, registry, atoms.drag, atoms.camera, interactedRef, setCamera, stop],
+    [rootRef, registry, atoms.drag, atoms.camera, interactedRef, exitFit, setCamera, stop],
   );
 
   const track = useCallback(

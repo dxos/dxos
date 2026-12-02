@@ -697,11 +697,19 @@ export const stretchLane = (points: readonly Point[], start: Point, end: Point):
   if (start.x === end.x && start.y === end.y) {
     return points.map(({ x, y }) => ({ x: x + end.x, y: y + end.y }));
   }
-  // A point inside a straight run is not a bend: moved with an end it would tilt the run.
-  const lane = points.filter(
-    (point, index) =>
-      index === 0 || index === points.length - 1 || !collinear(points[index - 1], point, points[index + 1]),
-  );
+  // A repeated point or one inside a straight run is not a bend: moved with an end it would tilt the run. Each point
+  // is tested against the bends kept so far, so a repeated corner is kept once rather than taken for a run.
+  const lane: Point[] = [];
+  for (const point of points) {
+    const last = lane.at(-1);
+    if (last && Math.abs(last.x - point.x) < ORTHO_EPSILON && Math.abs(last.y - point.y) < ORTHO_EPSILON) {
+      continue;
+    }
+    if (lane.length >= 2 && collinear(lane[lane.length - 2], lane[lane.length - 1], point)) {
+      lane.pop();
+    }
+    lane.push(point);
+  }
   const stretchEnd = (lane: Point[], delta: Point): Point[] => {
     if (isZero(delta) || lane.length < 2) {
       return lane;

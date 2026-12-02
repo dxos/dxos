@@ -868,6 +868,8 @@ const isExpressible = (node: Node): boolean =>
  * parent does (a shape in a hull), and a link while either end does. Returns the ids adopted.
  */
 export const adoptDrawn = (content: ContentMap): string[] => {
+  // Only the root scene's shapes: a rebuild draws the text there, so a part's shape would move out of its part.
+  const root = canvasRecordOf(content)?.root;
   const records = managed(content);
   const objects = new Set(records.flatMap((record) => (record.dsl ? [record.dsl.object] : [])));
   let object = DRAWN_OBJECT;
@@ -877,7 +879,9 @@ export const adoptDrawn = (content: ContentMap): string[] => {
   const identified = new Set(records.flatMap((record) => (isNodeRecord(record) && record.dsl ? [record.node.id] : [])));
   const candidates = new Map(
     records.flatMap((record) =>
-      isNodeRecord(record) && !record.dsl && isExpressible(record.node) ? [[record.node.id, record] as const] : [],
+      isNodeRecord(record) && !record.dsl && (root === undefined || record.scene === root) && isExpressible(record.node)
+        ? [[record.node.id, record] as const]
+        : [],
     ),
   );
   // Until no more drop out: a child whose parent stays out stays out with it.
@@ -898,7 +902,7 @@ export const adoptDrawn = (content: ContentMap): string[] => {
   }
   const ended = new Set([...identified, ...candidates.keys()]);
   for (const record of records) {
-    if (isLinkRecord(record) && !record.dsl) {
+    if (isLinkRecord(record) && !record.dsl && (root === undefined || record.scene === root)) {
       const [source, target] = [endpointNode(record.link.source), endpointNode(record.link.target)];
       if (source !== undefined && target !== undefined && ended.has(source) && ended.has(target)) {
         content[linkKey(record.link.id)] = { ...record, dsl: { object, element: record.link.id } };
@@ -923,21 +927,25 @@ export const redrawnIds = (content: ContentMap, adopted: readonly string[]): Rea
 /**
  * Moves the ends of the links the text does not say (a link to a free point, or to a shape it cannot) onto the nodes
  * their shapes were redrawn as (`renamed`, from {@link redrawnIds}), which would otherwise end on nodes that are gone.
+ * A link whose shape the text left out goes with it, as one does when its shape is deleted on the canvas.
  */
 export const reattachLinks = (content: ContentMap, renamed: ReadonlyMap<string, string>): void => {
-  const moved = (end: Link['source']): Link['source'] => {
-    if (isPointEndpoint(end)) {
+  const moved = (end: Link['source']): Link['source'] | undefined => {
+    if (isPointEndpoint(end) || content[nodeKey(end.node)] !== undefined) {
       return end;
     }
     const node = renamed.get(end.node);
-    return node !== undefined && content[nodeKey(end.node)] === undefined && isNodeRecord(content[nodeKey(node)])
-      ? { ...end, node }
-      : end;
+    if (node === undefined) {
+      return end;
+    }
+    return isNodeRecord(content[nodeKey(node)]) ? { ...end, node } : undefined;
   };
   for (const [key, record] of Object.entries(content)) {
     if (isLinkRecord(record) && !record.dsl) {
       const [source, target] = [moved(record.link.source), moved(record.link.target)];
-      if (source !== record.link.source || target !== record.link.target) {
+      if (source === undefined || target === undefined) {
+        delete content[key];
+      } else if (source !== record.link.source || target !== record.link.target) {
         content[key] = { ...record, link: { ...record.link, source, target } };
       }
     }

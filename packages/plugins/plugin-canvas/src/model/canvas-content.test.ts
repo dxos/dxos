@@ -125,6 +125,15 @@ describe('CanvasLayoutBuilder', () => {
     const link = layout.elements['free'];
     expect(rect?.id).toBeDefined();
     expect(link?.kind === 'link' ? link.source : undefined).toEqual({ node: rect?.id });
+
+    // A rebuild from text that leaves the shape out takes the link the text cannot say with it.
+    const without = canvasDsl(canvas)
+      .boxes.split('\n')
+      .filter((line) => !line.trim().startsWith('rect '))
+      .join('\n');
+    expect(rebuildCanvas(canvas, without, 'boxes').errors).toEqual([]);
+    expect(Object.values(layout.elements).map((element) => element.kind)).not.toContain('rect');
+    expect(layout.elements['free']).toBeUndefined();
   });
 
   test('applies the scene DSL to the open layout and reads back the objects the legacy canvas holds', async () => {

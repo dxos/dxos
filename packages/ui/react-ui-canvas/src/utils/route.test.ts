@@ -441,6 +441,29 @@ describe('stretchLane', () => {
     ]);
   });
 
+  test('a repeated corner stays a corner', ({ expect }) => {
+    expect(
+      stretchLane(
+        [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+          { x: 100, y: 0 },
+          { x: 100, y: 100 },
+          { x: 200, y: 100 },
+          { x: 200, y: 200 },
+        ],
+        { x: 0, y: 30 },
+        { x: 0, y: 0 },
+      ),
+    ).toEqual([
+      { x: 0, y: 30 },
+      { x: 100, y: 30 },
+      { x: 100, y: 100 },
+      { x: 200, y: 100 },
+      { x: 200, y: 200 },
+    ]);
+  });
+
   test('points along a straight run are not bends, so the run takes a dogleg rather than tilting', ({ expect }) => {
     expect(
       stretchLane(
