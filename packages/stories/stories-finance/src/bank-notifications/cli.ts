@@ -30,7 +30,6 @@ import { Config as ClientConfig } from '@dxos/config';
 import { Database, Feed, Filter } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { BaseError } from '@dxos/errors';
-import { type TransactionKind } from '@dxos/pipeline-bank';
 import * as Finance from '@dxos/plugin-finance/Finance';
 import * as Gmail from '@dxos/plugin-google/Gmail';
 
@@ -44,6 +43,7 @@ import {
   scanBankNotifications,
 } from './pipeline.ts';
 import { progressLine, reportLines } from './report.ts';
+import { type TransactionKind } from './types.ts';
 
 class SpaceNotLoaded extends BaseError.extend('SpaceNotLoaded', 'Space did not load') {}
 class UsageError extends BaseError.extend('UsageError', 'Invalid arguments; run with --help') {}

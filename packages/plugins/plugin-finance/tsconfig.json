@@ -43,9 +43,6 @@
       "path": "../../core/compute/compute"
     },
     {
-      "path": "../../core/compute/pipeline-bank"
-    },
-    {
       "path": "../../core/compute/pipeline-rdf"
     },
     {
@@ -116,9 +113,6 @@
     },
     {
       "path": "../plugin-magazine"
-    },
-    {
-      "path": "../plugin-script"
     },
     {
       "path": "../plugin-space"

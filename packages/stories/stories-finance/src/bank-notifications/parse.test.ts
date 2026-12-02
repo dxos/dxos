@@ -5,9 +5,9 @@
 import { describe, test } from 'vitest';
 
 import { classify } from './classify.ts';
+import { BANK_MAILS, toMessage } from './inbox.ts';
 import { htmlToText, toMailText } from './mail.ts';
 import { institutionOf, parseDate, parseMoney, parseNotification, parseNumber } from './parse.ts';
-import { BANK_MAILS, toMessage } from './testing/index.ts';
 
 const received = new Date('2026-11-30T00:00:00Z');
 

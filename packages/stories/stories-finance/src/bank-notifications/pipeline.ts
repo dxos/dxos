@@ -8,14 +8,17 @@ import * as Stream from 'effect/Stream';
 import { Database, Ref } from '@dxos/echo';
 import type * as EchoError from '@dxos/echo/Error';
 import { Pipeline } from '@dxos/pipeline';
-import { BankStage, type Category, type Notification, type TransactionKind } from '@dxos/pipeline-bank';
 import * as Finance from '@dxos/plugin-finance/Finance';
 import * as Ledger from '@dxos/plugin-finance/Ledger';
 import * as Gmail from '@dxos/plugin-google/Gmail';
 
+import * as BankStage from './BankStage.ts';
+import { type Category } from './classify.ts';
 import { toMessage } from './gmail.ts';
+import { type Notification } from './parse.ts';
+import { type TransactionKind } from './types.ts';
 
-export { TRANSFER_KINDS } from '@dxos/pipeline-bank';
+export { TRANSFER_KINDS } from './types.ts';
 
 /** Foreign-key source of a transaction read from a Gmail notification; the key's id is the Gmail message id. */
 export const GMAIL_SOURCE = 'gmail';
@@ -84,7 +87,7 @@ const accountId = (notification: Notification) => `${notification.institution}|$
 
 /**
  * Searches Gmail and reads the matching messages in memory — no mailbox synced, nothing written — as the `Message`s
- * mail sync would store, then runs pipeline-bank's classify and parse stages over them. Reports the `scanned`,
+ * mail sync would store, then runs the classify and parse stages over them. Reports the `scanned`,
  * `classified` and `parsed` stages.
  */
 export const scanBankNotifications = Effect.fnUntraced(function* ({

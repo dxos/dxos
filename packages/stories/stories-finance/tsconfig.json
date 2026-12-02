@@ -49,9 +49,6 @@
       "path": "../../core/compute/pipeline"
     },
     {
-      "path": "../../core/compute/pipeline-bank"
-    },
-    {
       "path": "../../core/echo/echo"
     },
     {

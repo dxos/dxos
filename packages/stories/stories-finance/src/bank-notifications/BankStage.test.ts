@@ -10,7 +10,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { Pipeline } from '@dxos/pipeline';
 
 import * as BankStage from './BankStage.ts';
-import { bankMessages } from './testing/index.ts';
+import { bankMessages } from './inbox.ts';
 
 /** Runs every fixture message through `stages` and collects what reaches the sink. */
 const collect = async <Out>(

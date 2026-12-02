@@ -877,11 +877,25 @@ decision D-31: The bank-mail importer is a Script that plugin-script writes and 
 ```
 
 ```mdl
-decision D-32: The Script's stages live in a core package, pipeline-bank, that reads ECHO Messages, and it records each account's transfers through `op:AddTransactions`, keyed by the message's Gmail id. Fills in [D-30] and [D-31].
+decision D-32: The Script writes its stages in its own source rather than importing a package of them: bank extraction is one-off and gets no package of its own.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [T-9]
+```
+
+```mdl
+decision D-33: The Script resolves `op:AddTransactions` by key with `Database.resolve('dxn:org.dxos.operation.finance.addTransactions')` and records each account's transfers through it.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [T-9, AddTransactions]
+```
+
+```mdl
+decision D-34: The Script reads only transfer mail of the banks it knows, with one pattern per bank wording in English and Polish, keys each transaction by the message's Gmail id, and groups each run's transfers by account. Fills in [D-30], [D-32] and [D-33].
   date: 2026-12-02
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [T-9, AddTransactions]
-  why: Synced mail is a Message, so the Script and the offline Gmail CLI share one extraction; AddTransactions already finds or creates the account and skips rows recorded before, and a core package can be offered to scripts without offering a plugin.
-  rejected: [the parsers inside stories-finance — a script imports only modules the runtime lists, a script that writes Finance.Transaction objects itself — it would duplicate AddTransactions' account matching and dedupe]
+  why: Transfers are all the Script keeps, so it needs no classifier of other mail; AddTransactions already finds or creates the account and skips rows recorded before, so the Gmail id makes a rerun add nothing. The fuller classifier and parser stay in stories-finance's offline Gmail CLI.
+  rejected: [a script that writes Finance.Transaction objects itself — it would duplicate AddTransactions' account matching and dedupe]
 ```

@@ -4,14 +4,13 @@
 
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Service from '@dxos/compute/Service';
 import { Database } from '@dxos/echo';
-
-import { ScriptCapabilities } from '#types';
 
 /**
  * Runs `Script` objects in this app, just in time, against the space the run was asked for: a script
@@ -32,15 +31,16 @@ const makeProvider = (capabilities: Capability.Service['Service']) =>
           const { ModuleRunner, SCRIPT_MODULES, transpile } = yield* Effect.promise(
             () => import('../runtime/browser.ts'),
           );
-          // Read at the first run rather than at boot, so modules from plugins activated later are included.
-          const contributed = yield* Capability.getAll(ScriptCapabilities.Module).pipe(
+          // The set the app's invoker runs, so a script resolves by key exactly the operations it can invoke.
+          const operations = yield* Capability.getOption(Capabilities.OperationHandlers).pipe(
             Effect.provideService(Capability.Service, capabilities),
           );
-          const modules = {
-            ...Object.fromEntries(contributed.map(({ specifier, load }) => [specifier, load])),
-            ...SCRIPT_MODULES,
-          };
-          return ModuleRunner.make({ modules, transpile, context });
+          return ModuleRunner.make({
+            modules: SCRIPT_MODULES,
+            transpile,
+            context,
+            operations: Option.getOrUndefined(operations),
+          });
         }),
       ),
   });

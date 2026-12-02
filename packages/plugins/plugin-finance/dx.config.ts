@@ -3,11 +3,9 @@
 //
 
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
-import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import * as ScriptCapabilities from '@dxos/plugin-script/ScriptCapabilities';
 import * as SpaceCapability from '@dxos/plugin-space/SpaceCapability';
 import { trim } from '@dxos/util';
 
@@ -58,11 +56,6 @@ const config: Plugin.PluginConfig = Plugin.config({
       () => import('./src/capabilities/space-templates.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.translations(() => import('./src/translations.ts', { with: { type: 'module-url' } })),
-    Capability.lazyModule(
-      'ScriptModules',
-      { provides: [ScriptCapabilities.Module] },
-      () => import('./src/capabilities/script-modules.ts', { with: { type: 'module-url' } }),
-    ),
   ],
 });
 

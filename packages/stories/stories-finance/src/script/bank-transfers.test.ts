@@ -26,27 +26,46 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import * as Echo from '@dxos/echo';
-import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { Database, Feed, Filter, Obj, Ref, URI } from '@dxos/echo';
 import * as PipelineModule from '@dxos/pipeline';
-import * as PipelineBank from '@dxos/pipeline-bank';
-import { bankMessages } from '@dxos/pipeline-bank/testing';
 import * as Finance from '@dxos/plugin-finance/Finance';
 import * as FinanceOperation from '@dxos/plugin-finance/FinanceOperation';
 import * as Ledger from '@dxos/plugin-finance/Ledger';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { Message } from '@dxos/types';
 
+import { classify } from '../bank-notifications/classify.ts';
+import { bankMessages } from '../bank-notifications/inbox.ts';
+import { toMailText } from '../bank-notifications/mail.ts';
+import { parseNotification } from '../bank-notifications/parse.ts';
+import { TRANSFER_KINDS } from '../bank-notifications/types.ts';
 import { BANK_PORTFOLIO, BANK_TRANSFERS_SCRIPT } from './bank-transfers.ts';
 
-/** The modules the script imports, bound as plugin-script's runtime binds them: to this process's own instances. */
+/**
+ * `@dxos/echo` as plugin-script's module runner binds it (its own test covers that binding): `Database.resolve` finds
+ * an operation by key in the handlers the run can reach before it asks the database.
+ */
+const echo = {
+  ...Echo,
+  Database: {
+    ...Database,
+    resolve: (key: string) =>
+      Effect.promise(() => handlers.getHandlerFor(key)).pipe(
+        Effect.flatMap((operation): Effect.Effect<unknown, never, Database.Service> =>
+          operation ? Effect.succeed(operation) : Database.resolve(URI.make(key)),
+        ),
+      ),
+  },
+};
+
+/** The modules the script imports, bound to this process's own instances as plugin-script's runtime binds them. */
 const MODULES: Record<string, unknown> = {
   'effect/Effect': Effect,
   'effect/Schema': Schema,
   'effect/Stream': Stream,
   '@dxos/compute/Operation': Operation,
-  '@dxos/echo': Echo,
+  '@dxos/echo': echo,
   '@dxos/pipeline': PipelineModule,
-  '@dxos/pipeline-bank': PipelineBank,
 };
 
 /** Transpiles the script to CommonJS and evaluates it, answering its default export. */
@@ -96,6 +115,8 @@ const addTransactions = FinanceOperation.AddTransactions.pipe(
   ),
 );
 
+const handlers = OperationHandlerSet.make(addTransactions, script);
+
 const TYPES = [
   Feed.Feed,
   Mailbox.Mailbox,
@@ -115,11 +136,30 @@ const testLayer = ProcessOperationInvoker.layer.pipe(
   Layer.provideMerge(RemoteTraceMonitor.layerNoop),
   Layer.provide(ServiceBroker.layerRequirements(Database.Service)),
   Layer.provide(KeyValueStore.layerMemory),
-  Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.make(addTransactions, script))),
+  Layer.provideMerge(OperationHandlerSet.provide(handlers)),
   Layer.provideMerge(Registry.layer),
   Layer.provide(Trace.layerNoop),
   Layer.provideMerge(TestDatabaseLayer({ types: TYPES })),
 );
+
+/** The transfers the CLI's classifier and parser read from the same mail, as AddTransactions receives them. */
+const expectedTransfers = () =>
+  bankMessages().flatMap((message) => {
+    const mail = toMailText(message);
+    const notification = mail && classify(mail) === 'transaction' ? parseNotification(mail) : undefined;
+    return mail && notification && TRANSFER_KINDS.includes(notification.kind)
+      ? [
+          {
+            id: mail.id,
+            kind: notification.kind,
+            date: notification.date.slice(0, 10),
+            amount: notification.amount,
+            currency: notification.currency,
+            counterparty: notification.counterparty,
+          },
+        ]
+      : [];
+  });
 
 describe('BANK_TRANSFERS_SCRIPT', () => {
   it.effect(
@@ -133,19 +173,33 @@ describe('BANK_TRANSFERS_SCRIPT', () => {
 
       const first = yield* Operation.invoke(script, {});
       expect(first.messages).toBe(bankMessages().length);
+      expect(first.transfers).toBe(9);
       expect(first.added).toBe(first.transfers);
-      expect(first.transfers).toBeGreaterThan(0);
 
       const feed = yield* Database.load(portfolio.feed);
       const transactions = yield* Ledger.items(feed, Finance.Transaction);
       expect(transactions).toHaveLength(first.transfers);
       expect(new Set(transactions.map(({ kind }) => kind))).toEqual(new Set(['deposit', 'transfer']));
       // What the script sent is a valid AddTransactions input, by plugin-finance's own schema.
-      const isInput = Schema.is(FinanceOperation.AddTransactions.input);
-      expect(received.every(isInput)).toBe(true);
-      expect(received.every((input) => isInput(input) && input.portfolio !== undefined)).toBe(true);
+      const inputs = received.filter(Schema.is(FinanceOperation.AddTransactions.input));
+      expect(inputs).toHaveLength(received.length);
+      expect(inputs.every(({ portfolio }) => portfolio !== undefined)).toBe(true);
       const accounts = yield* Database.query(Filter.type(Finance.Account)).run;
       expect(accounts.length).toBe(received.length);
+
+      // The script's inline stages read the same transfers as the CLI's full parser, keyed by the Gmail id.
+      const sent = inputs.flatMap(({ transactions }) =>
+        transactions.map(({ id, kind, date, amount, currency, counterparty }) => ({
+          id,
+          kind,
+          date,
+          amount,
+          currency,
+          counterparty,
+        })),
+      );
+      const byId = (left: { id?: string }, right: { id?: string }) => String(left.id).localeCompare(String(right.id));
+      expect(sent.sort(byId)).toEqual(expectedTransfers().sort(byId));
 
       // A second run finds every transfer recorded.
       const second = yield* Operation.invoke(script, {});

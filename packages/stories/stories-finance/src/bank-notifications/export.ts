@@ -2,8 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { accountName } from '@dxos/pipeline-bank';
-
+import { accountName } from './parse.ts';
 import { type ParsedMessage } from './pipeline.ts';
 
 /** The statement-import columns, in order; a bank transaction leaves the securities columns empty. */

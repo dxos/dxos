@@ -2,9 +2,10 @@
 // Copyright 2026 DXOS.org
 //
 
-import { encodeBase64Url } from '@dxos/pipeline-bank';
-import { BANK_MAILS, type BankMail } from '@dxos/pipeline-bank/testing';
 import type * as Gmail from '@dxos/plugin-google/Gmail';
+
+import { BANK_MAILS, type BankMail } from './inbox.ts';
+import { encodeBase64Url } from './mail.ts';
 
 const toGmailMessage = ({ id, at, from, subject, body }: BankMail): Gmail.Message => {
   const data = encodeBase64Url(body.content);
@@ -26,7 +27,7 @@ const toGmailMessage = ({ id, at, from, subject, body }: BankMail): Gmail.Messag
   };
 };
 
-/** pipeline-bank's fictional mailbox of bank mail, served by `Gmail.Api.mock`: newest last, as the mock expects. */
+/** The fictional mailbox of bank mail in `inbox.ts` of bank mail, served by `Gmail.Api.mock`: newest last, as the mock expects. */
 export const bankMailDataset: Gmail.Dataset = {
   labels: [{ id: 'INBOX', type: 'system', name: 'INBOX' }],
   messages: BANK_MAILS.map(toGmailMessage),

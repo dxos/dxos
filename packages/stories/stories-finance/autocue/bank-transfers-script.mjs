@@ -3,8 +3,8 @@
 //
 
 /**
- * Bank mail into a portfolio with a script: the Script runs @dxos/pipeline-bank's stages over the mailbox and records
- * only the bank transfers, in and out, through plugin-finance's AddTransactions. Run once imports the mail so far, then
+ * Bank mail into a portfolio with a script: the Script runs its own @dxos/pipeline stages over the mailbox and records
+ * only the bank transfers, in and out, through plugin-finance's AddTransactions, resolved by key. Run once imports the mail so far, then
  * a routine runs the script on each new message.
  *
  * @title Finance: bank transfers from mail, with a pipeline script
@@ -57,7 +57,7 @@ export const steps = [
     name: 'Run the script once',
     done: async ({ page }) => (await page.locator(TRANSFERS).count()) >= INITIAL_TRANSFERS,
     narration:
-      'Bank mail sits in a mailbox. The script beside it runs a pipeline over the messages: classify, parse, keep only bank transfers, and record them in the Bank portfolio.',
+      'Bank mail sits in a mailbox. The script beside it runs a pipeline over the messages: keep the bank transfers, parse them, and record them in the Bank portfolio.',
     run: async ({ demo, page }) => {
       await demo.title({ value: 'Bank transfers from mail', subtitle: 'A pipeline in a script', hold: 3_000 });
       await caption(demo, 'Bank mail: transfers, card payments, codes, statements, offers');

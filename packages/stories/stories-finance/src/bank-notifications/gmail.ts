@@ -3,9 +3,10 @@
 //
 
 import { Obj } from '@dxos/echo';
-import { decodeBase64Url } from '@dxos/pipeline-bank';
 import type * as Gmail from '@dxos/plugin-google/Gmail';
 import { Message } from '@dxos/types';
+
+import { decodeBase64Url } from './mail.ts';
 
 /** Foreign-key source Gmail sync keys a synced message by; the CLI keys its messages the same way. */
 export const GMAIL_MESSAGE_SOURCE = 'com.google.mail';

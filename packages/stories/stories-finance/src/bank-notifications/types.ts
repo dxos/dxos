@@ -3,8 +3,8 @@
 //
 
 /**
- * What a bank notification reports. The names and signs match `Finance.TransactionKind` in plugin-finance, which this
- * core package cannot depend on, so a parsed kind passes to the finance operations unchanged.
+ * What a bank notification reports. The names and signs match `Finance.TransactionKind` in plugin-finance, so a parsed
+ * kind passes to the finance operations unchanged.
  */
 export type TransactionKind = 'deposit' | 'withdrawal' | 'transfer' | 'payment' | 'refund';
 

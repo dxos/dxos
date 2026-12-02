@@ -135,7 +135,6 @@
       "@dxos/permission",
       "@dxos/phoenix",
       "@dxos/pipeline",
-      "@dxos/pipeline-bank",
       "@dxos/pipeline-discord",
       "@dxos/pipeline-email",
       "@dxos/pipeline-rdf",

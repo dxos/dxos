@@ -16,8 +16,6 @@ import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Feed, Filter, Obj, Order, Query, Ref, Scope } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { TRANSFER_KINDS, classify, parseNotification, toMailText } from '@dxos/pipeline-bank';
-import { BANK_MAILS, toMessage } from '@dxos/pipeline-bank/testing';
 import * as Finance from '@dxos/plugin-finance/Finance';
 import * as Ledger from '@dxos/plugin-finance/Ledger';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
@@ -38,6 +36,11 @@ import * as ModuleSurfacesPlugin from '@dxos/storybook-testing/ModuleSurfacesPlu
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import { Message } from '@dxos/types';
 
+import { classify } from '../bank-notifications/classify.ts';
+import { BANK_MAILS, toMessage } from '../bank-notifications/inbox.ts';
+import { toMailText } from '../bank-notifications/mail.ts';
+import { parseNotification } from '../bank-notifications/parse.ts';
+import { TRANSFER_KINDS } from '../bank-notifications/types.ts';
 import { BANK_PORTFOLIO, seedBankTransfers } from '../script/bank-transfers.ts';
 
 /** The mail already in the mailbox when the story opens; the rest arrives as the viewer delivers it. */
@@ -70,7 +73,7 @@ const BankRole = {
   Transfers: Role.make<Record<string, unknown>>('org.dxos.stories.finance.role.transfers'),
 };
 
-/** How pipeline-bank's stages read a message: the badge a mail row carries. */
+/** How the CLI's full classifier and parser read a message: the badge a mail row carries (transfer, retail or other). */
 const labelOf = (message: Message.Message): string => {
   const mail = toMailText(message);
   if (!mail) {
@@ -320,10 +323,10 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * Bank mail → Script → portfolio, the Composer way: the Script's source runs pipeline-bank's stages
- * (classify → parse → transfersOnly → toTransactionInput → byAccount) over the mailbox's messages and records each
- * account's transfers with plugin-finance's AddTransactions. Card payments, refunds and cash withdrawals are retail and
- * left out.
+ * Bank mail → Script → portfolio, the Composer way: the Script's source runs its own `@dxos/pipeline` stages
+ * (mail → transfers → parse → byAccount) over the space's messages and records each account's transfers with
+ * plugin-finance's AddTransactions, which it resolves by key with `Database.resolve`. Card payments, refunds and cash
+ * withdrawals are retail and left out.
  *
  * 1. Click Run once in the script's toolbar: the transfers in the mail so far appear in the portfolio.
  * 2. Click "Run on new mail": the `AutomateScript` operation adds a routine whose trigger fires the Script on each new
