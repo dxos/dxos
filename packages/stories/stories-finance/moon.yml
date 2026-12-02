@@ -1,0 +1,15 @@
+layer: library
+language: typescript
+tags:
+  - ts-vite-build
+  - ts-test
+  - ts-test-storybook
+  - storybook
+tasks:
+  # Imports bank transaction notifications from a real Gmail account into a local ECHO space (no mailbox sync).
+  # Needs GOOGLE_ACCESS_TOKEN (an OAuth token with the gmail.readonly scope); see src/bank-notifications/cli.ts.
+  bank-import:
+    command: 'vite-node src/bank-notifications/cli.ts'
+    options:
+      runInCI: false
+      cache: false

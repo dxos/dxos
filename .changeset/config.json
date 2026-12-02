@@ -216,6 +216,7 @@
       "@dxos/stories-brain",
       "@dxos/stories-compute",
       "@dxos/stories-echo",
+      "@dxos/stories-finance",
       "@dxos/stories-inbox",
       "@dxos/stories-lens",
       "@dxos/stories-projects",

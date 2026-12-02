@@ -1009,6 +1009,9 @@
       "path": "packages/stories/stories-echo/tsconfig.json"
     },
     {
+      "path": "packages/stories/stories-finance/tsconfig.json"
+    },
+    {
       "path": "packages/stories/stories-inbox/tsconfig.json"
     },
     {
