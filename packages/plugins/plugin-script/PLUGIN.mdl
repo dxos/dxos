@@ -677,6 +677,32 @@ test QA-4: Have the script run on every new email
       expect: carol 2; alice and bob unchanged
 ```
 
+```mdl
+test QA-5: Run a script on new mail in the support story
+  desc: |
+    QA-4's flow in storybook, over the support demo's data: the stories-support generators send mail,
+    the "Tally senders" Script tallies it into a Senders table, and automateScript makes it run on
+    every new message. No agent writes the script; the story seeds it, so the flow is deterministic.
+  actors: human
+  covers: [F-8, F-9]
+  status: unverified        # driven by stories-support/autocue/sender-tally.mjs
+  given:
+    - the story `stories/stories-support/SenderTally` RunOnNewMail, opened in isolation mode
+  steps:
+    - name: Send a few messages
+      do: Click "Send next message" three times.
+      expect: three messages from Ada, Chen and Ben; the Senders table stays empty and Routines lists none
+    - name: Run the script once
+      do: Click Run once in the script's toolbar.
+      expect: the Senders table holds Ada, Chen and Ben with one message each
+    - name: Run it on new mail
+      do: Click "Run the script on new mail" in the Routines column.
+      expect: Routines lists "Tally senders on new mail" with one trigger
+    - name: Send more messages
+      do: Click "Send next message" three times.
+      expect: the table updates with no Run once: Chen 2 and Ben 2, and a row for Dara
+```
+
 ## Changelog
 
 Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
@@ -730,6 +756,15 @@ decision D-6: Triggers run scripts by pointing at the Script object: `Trigger.ru
   affects: [F-9, automateScript, QA-4]
   why: A subscription to the feed's items fires on a new item at once; a `feed` trigger dispatches only items EDGE has sequenced, so in a space whose feed EDGE has not sequenced it never fires.
   rejected: [an Operation record per Script that the trigger points at — a second object to keep in step with the script, a `feed` trigger — it waits on EDGE to sequence the feed]
+```
+
+```mdl
+decision D-7: QA-4's flow also runs in storybook as QA-5, in `stories-support` over the support demo's generated mail, with the script seeded instead of written by an agent. Fills in [D-6].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-5]
+  why: The user asked for the demo as a stories-support story reusing that package's code and data; a seeded script keeps the take deterministic.
 ```
 
 ---

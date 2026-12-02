@@ -84,14 +84,25 @@ export default TallySenders.pipe(
 export type Tally = {
   readonly table: Table.Table;
   readonly script: Script.Script;
-  readonly routine: Routine.Routine;
+  /** Absent when the story leaves automating the script to the viewer. */
+  readonly routine?: Routine.Routine;
+};
+
+export type SeedTallyOptions = {
+  /** Whether to add the routine that runs the script on new mail; without it, the viewer adds it. */
+  readonly routine?: boolean;
 };
 
 /**
- * Seeds the routine story: the Senders table, the script that fills it, and a routine whose trigger fires the script —
- * the `Script` itself, with no registry record between — on every message the mailbox's feed receives.
+ * Seeds the routine stories: the Senders table, the script that fills it, and (unless left out) a routine whose trigger
+ * fires the script — the `Script` itself, with no registry record between — on every message the mailbox's feed
+ * receives.
  */
-export const seedTally = async (db: Database.Database, feed: Feed.Feed): Promise<Tally> => {
+export const seedTally = async (
+  db: Database.Database,
+  feed: Feed.Feed,
+  { routine: withRoutine = true }: SeedTallyOptions = {},
+): Promise<Tally> => {
   const type = await db.addType(Sender);
   Type.update(type, (type) => {
     type.name = 'Sender';
@@ -103,6 +114,10 @@ export const seedTally = async (db: Database.Database, feed: Feed.Feed): Promise
   });
   const table = db.add(Table.make({ name: 'Senders', view, jsonSchema }));
   const script = db.add(Script.make({ name: 'Tally senders', source: TALLY_SCRIPT }));
+  if (!withRoutine) {
+    await db.flush({ indexes: true });
+    return { table, script };
+  }
   // A subscription on the feed's messages rather than a feed trigger: a feed trigger reads items by the position sync
   // assigns them, and the story's client has no EDGE to sequence its feed.
   const trigger = Trigger.make({

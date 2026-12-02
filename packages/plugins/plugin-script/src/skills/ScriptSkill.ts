@@ -10,6 +10,9 @@ import { trim } from '@dxos/util';
 
 import { AutomateScript, RunScript, WriteScript } from './functions/index.ts';
 
+/** The skill's tools, for a caller that invokes one directly rather than through an agent. */
+export { AutomateScript, RunScript, WriteScript };
+
 const SKILL_KEY = 'org.dxos.skill.script';
 
 export const key = SKILL_KEY;

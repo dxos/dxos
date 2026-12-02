@@ -39,10 +39,12 @@ const DefaultStory = () => (
   </SupportProvider>
 );
 
-const meta = {
-  title: 'stories/stories-support/SenderTally',
-  render: DefaultStory,
-  decorators: StoryHarness.decorators({
+/**
+ * The harness for both variants: the support mailbox and its generators, the Senders table and the script; `routine`
+ * says whether the routine that runs it on new mail is there from the start or left to the viewer to add.
+ */
+const decorators = ({ routine: withRoutine }: { routine: boolean }) =>
+  StoryHarness.decorators({
     types: [
       Feed.Feed,
       Mailbox.Mailbox,
@@ -74,10 +76,18 @@ const meta = {
     onInit: async ({ space }) => {
       const { mailbox } = await seed(space.db);
       const feed = await mailbox.feed.load();
-      const { table, script, routine } = await seedTally(space.db, feed);
-      return [[StoryRole.Messages, Cell.article(routine)], [Cell.article(script)], [Cell.article(table)]];
+      const { table, script, routine } = await seedTally(space.db, feed, { routine: withRoutine });
+      return [
+        [StoryRole.Messages, routine ? Cell.article(routine) : StoryRole.Routines],
+        [Cell.article(script)],
+        [Cell.article(table)],
+      ];
     },
-  }),
+  });
+
+const meta = {
+  title: 'stories/stories-support/SenderTally',
+  render: DefaultStory,
   parameters: {
     layout: 'fullscreen',
     controls: { disable: true },
@@ -100,12 +110,13 @@ type Story = StoryObj<typeof meta>;
  * 1. Send the next message: Ada's row appears in Senders with one message.
  * 2. Start the generators: rows appear and their counts climb as each message lands.
  */
-export const Default: Story = {};
+export const Default: Story = { decorators: decorators({ routine: true }) };
 
 const TIMEOUT = { timeout: 60_000 };
 
 /** The trigger fires the script on each new message, and the script fills the table. */
 export const Flow: Story = {
+  decorators: decorators({ routine: true }),
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const send = async () => userEvent.click(await canvas.findByTestId('support.step', {}, TIMEOUT));
@@ -122,3 +133,14 @@ export const Flow: Story = {
     });
   },
 };
+
+/**
+ * The Composer demo's order, here: the script exists before anything runs it.
+ *
+ * 1. Send a few messages: nothing happens, since no routine watches the mailbox yet.
+ * 2. Click Run once in the script's toolbar: it tallies the messages so far into the Senders table.
+ * 3. Click "Run the script on new mail": the `AutomateScript` operation the assistant calls adds a routine whose
+ *    trigger, a subscription to the mailbox feed, fires the Script.
+ * 4. Send more messages: each one updates the table with no one clicking Run once.
+ */
+export const RunOnNewMail: Story = { decorators: decorators({ routine: false }) };
