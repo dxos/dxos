@@ -115,7 +115,7 @@ describe('SheetModel', () => {
     await expect.poll(() => model.getValue(addressFromA1Notation('B1'))).toBe(0);
   });
 
-  test('cut and paste moves a formula, and the moved formula still computes', async () => {
+  test('a cut formula survives the sync until the paste, and computes where it lands', async () => {
     const space = await testBuilder.client.spaces.create();
     const graph = testBuilder.registry.createGraph(space);
     await graph.open();
