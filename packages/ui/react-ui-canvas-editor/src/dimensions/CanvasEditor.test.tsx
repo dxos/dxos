@@ -92,7 +92,7 @@ describe('CanvasEditor on the shared parts', () => {
     );
     expect(groups.slice(0, 3)).toEqual([
       ['cut', 'copy', 'copy-image', 'paste', 'duplicate', 'delete'],
-      ['group', 'ungroup', 'hull', 'make-object'],
+      ['group', 'ungroup', 'hull', 'hull-add', 'hull-remove', 'make-object'],
       ['join', 'subtract'],
     ]);
     expect(groups[groups.length - 1]).toEqual(['undo', 'redo']);

@@ -71,15 +71,19 @@ export const createViewState = (registry: Registry.AtomRegistry): ViewState => {
 };
 
 /**
- * `selection` without the elements `before` held and `after` does not; an id neither holds stays, since a gesture
- * selects what it made before the host's document holds it.
+ * `selection` without the elements some layout held `before` and no layout holds `after`; an id no layout held `before`
+ * stays, since a gesture selects what it made before the host's document holds it. A shape that went into a hull is
+ * stored in the hull's group and still drawn in the open layout, so it stays selected, and leaves once deleted there.
  */
 export const withoutRemoved = (
   selection: readonly string[],
-  before: Scene.LayoutRecord | undefined,
-  after: Scene.LayoutRecord | undefined,
-): readonly string[] =>
-  selection.filter((id) => before?.elements[id] === undefined || after?.elements[id] !== undefined);
+  before: readonly Scene.LayoutRecord[],
+  after: readonly Scene.LayoutRecord[],
+): readonly string[] => {
+  const held = (layouts: readonly Scene.LayoutRecord[], id: string) =>
+    layouts.some((layout) => layout.elements[id] !== undefined);
+  return selection.filter((id) => !held(before, id) || held(after, id));
+};
 
 /** The editor's own state beside the dimension's: gesture previews, the context menu, notices and the playhead. */
 export type EditorAtoms = {

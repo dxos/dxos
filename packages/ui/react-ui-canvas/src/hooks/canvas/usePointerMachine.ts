@@ -82,14 +82,17 @@ import {
   handlePoint,
   hasVertices,
   hitTest,
+  hullAt,
   insertIndex,
   insertLink,
   insertNode,
+  joinHull,
   linkEndAt,
   linkGeometry,
   marqueeMode,
   marqueeSelection,
   minPolylineVertices,
+  moveIntoHull,
   moveNodes,
   nearestSize,
   nodeBounds,
@@ -340,6 +343,16 @@ export const usePointerMachine = ({
     [cancelAnimation, setDrag, interactedRef, rootRef, registry, atoms.hover, exitEdit],
   );
 
+  /** The edit that inserts a new node; one made inside a hull's border is one of its shapes, as one moved there is. */
+  const insertMade = useCallback(
+    (node: Node): SceneEdit => {
+      const insert = insertNode(node);
+      const hull = hullAt(scene, node.center, [node.id]);
+      return hull === undefined ? insert : (current) => joinHull(insert(current), [node.id], hull, draw.lattice);
+    },
+    [scene, draw.lattice],
+  );
+
   /**
    * Lands a line drawn through `points` as a node of the tool's `kind`, framed by them; fewer than two make nothing.
    * A line placed vertex by vertex is selected and the tool put down. A `stroke` drawn freehand is one of several, so
@@ -368,7 +381,7 @@ export const usePointerMachine = ({
         shut,
       );
       draw.apply(
-        insertNode({
+        insertMade({
           ...node,
           ...(frame.bends.length > 0 ? { bends: frame.bends } : {}),
           layer: activeLayer(scene, registry.get(atoms.layer)),
@@ -379,7 +392,7 @@ export const usePointerMachine = ({
         setTool({ kind: 'select' });
       }
     },
-    [nodeRegistry, minor, scene, draw, registry, atoms.layer, select, setTool],
+    [nodeRegistry, minor, scene, draw, registry, atoms.layer, insertMade, select, setTool],
   );
 
   /** The size of the last shape of each kind a gesture made, which a shape drawn nearly that size takes. */
@@ -422,7 +435,7 @@ export const usePointerMachine = ({
       });
       lastSizeRef.current = { ...lastSizeRef.current, [kind]: size };
       draw.apply(
-        insertNode({
+        insertMade({
           ...node,
           ...(kind === 'polygon' ? { params: { sides: shape === 'triangle' ? 3 : 4 } } : {}),
           ...(rotation !== undefined ? { rotation } : {}),
@@ -431,7 +444,7 @@ export const usePointerMachine = ({
       );
       return true;
     },
-    [nodeRegistry, minor, major, cell, scene, draw, registry, atoms.layer],
+    [nodeRegistry, minor, major, cell, scene, draw, registry, atoms.layer, insertMade],
   );
 
   /**
@@ -457,7 +470,7 @@ export const usePointerMachine = ({
         closed,
       );
       draw.apply(
-        insertNode({
+        insertMade({
           ...node,
           ...(frame.bends.length > 0 ? { bends: frame.bends } : {}),
           layer: activeLayer(scene, registry.get(atoms.layer)),
@@ -465,7 +478,7 @@ export const usePointerMachine = ({
       );
       return true;
     },
-    [nodeRegistry, minor, scene, draw, registry, atoms.layer],
+    [nodeRegistry, minor, scene, draw, registry, atoms.layer, insertMade],
   );
 
   /** The kind the tool in hand draws in one stroke (`NodeDef.freehand`), where it is such a tool and may draw. */
@@ -1134,6 +1147,8 @@ export const usePointerMachine = ({
             delta: moveDelta(current.anchor, raw),
             // Read on every move, so pressing or releasing ⌘ mid-drag switches between moving and copying.
             copy: event.metaKey && capabilities.create === true,
+            // The hull the pointer is over takes the nodes on release; ⌥ moves them without changing hull.
+            into: event.altKey || event.metaKey ? undefined : { hull: hullAt(scene, point, current.ids) },
           });
           break;
         }
@@ -1356,9 +1371,9 @@ export const usePointerMachine = ({
           },
         });
       }
-      return insertNode({ ...node, layer: activeLayer(scene, registry.get(atoms.layer)) });
+      return insertMade({ ...node, layer: activeLayer(scene, registry.get(atoms.layer)) });
     },
-    [registry, store, scene, atoms.layer],
+    [registry, store, scene, atoms.layer, insertMade],
   );
 
   /** Adds a new node; a new portal opens onto a fresh scene of its own, whichever path created it. */
@@ -1410,7 +1425,11 @@ export const usePointerMachine = ({
           }
           // ⌘-drag leaves the selection where it was and drops a copy, which becomes the selection.
           if (!current.copy || !duplicate(current.ids, current.delta)) {
-            draw.apply(moveNodes(current.ids, current.delta));
+            draw.apply(
+              current.into
+                ? moveIntoHull(current.ids, current.delta, current.into.hull, draw.lattice)
+                : moveNodes(current.ids, current.delta),
+            );
           }
           break;
         }
