@@ -49,8 +49,9 @@ export const steps = [
   },
   {
     name: 'Translate a prebaked phrase locally',
+    // Each translation appends to the space's history, so a replay checks for it rather than translating again.
     done: async ({ page }) =>
-      (await page.locator('[data-testid="translate-result"]', { hasText: 'Bonjour' }).count()) > 0,
+      (await page.locator('[data-testid="translate-history"]', { hasText: 'Bonjour' }).count()) > 0,
     run: async ({ demo, page }) => {
       await demo.caption({
         value: 'Translate "good morning" into French with the local phrasebook',
@@ -76,6 +77,8 @@ export const steps = [
       await demo.caption({ value: 'The phrasebook has no reply for new text', subtitle: SUBTITLE });
       await demo.fill({ selector: '[data-testid="translate-text"]', value: '' });
       await demo.type({ selector: '[data-testid="translate-text"]', value: 'the library is open', delay: 50 });
+      // Chosen here too, since a replay that skips the first translation keeps the route an earlier run left.
+      await pickSelect(demo, 'translate-route', 'Local phrasebook');
       await translate(demo, page);
       await page.locator('[data-testid="translate-error"]', { hasText: 'No prebaked reply' }).waitFor();
       await demo.sleep({ ms: 2_500 });
@@ -84,7 +87,7 @@ export const steps = [
   {
     name: 'Send the same text to the remote translator',
     done: async ({ page }) =>
-      (await page.locator('[data-testid="translate-result"]', { hasText: 'bibliothèque' }).count()) > 0,
+      (await page.locator('[data-testid="translate-history"]', { hasText: 'bibliothèque' }).count()) > 0,
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Route the same text to the remote AI translator, over rpc', subtitle: SUBTITLE });
       await pickSelect(demo, 'translate-route', 'Remote AI translator');
