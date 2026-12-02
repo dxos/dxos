@@ -11,6 +11,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { ServiceList } from '@dxos/react-ui-trace';
+import * as Collapsible from '@dxos/react-ui/Collapsible';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
@@ -37,7 +38,7 @@ const useBrokerServices = (): readonly ServiceBroker.ServiceInfo[] => {
 
 /**
  * The service stack of the story's host: the product catalog first, with the calls the agents made to it listed under
- * its card, then every other service the broker reaches.
+ * its card, then every other service the broker reaches, folded until opened.
  */
 export const ServicesModule = () => {
   const services = useBrokerServices();
@@ -78,7 +79,15 @@ export const ServicesModule = () => {
                 </p>
               ))}
             </div>
-            <ServiceList hostId={HOST_ID} services={others} />
+            {/* Unmounted while closed: every card beside the chat slows the page the agents run in. */}
+            <Collapsible.Root lazyMount unmountOnExit classNames='px-3 pb-2' data-testid='services-module.others'>
+              <Collapsible.Trigger classNames='text-sm text-fg-muted'>
+                Other services: {others.length}
+              </Collapsible.Trigger>
+              <Collapsible.Content>
+                <ServiceList hostId={HOST_ID} services={others} />
+              </Collapsible.Content>
+            </Collapsible.Root>
           </ScrollArea.Viewport>
         </ScrollArea.Root>
       </Panel.Body>

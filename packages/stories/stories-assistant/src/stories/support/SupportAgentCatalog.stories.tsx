@@ -22,8 +22,8 @@ import { renderSupport, supportAgentStory, supportChats, supportColumns } from '
 /**
  * {@link SupportAgent} with the host's services on the right. The host provides a product catalog as a service, and
  * the support sessions reach it through an operation: each looks its product up before it writes or answers. The
- * services column lists every provider the story's service broker reaches; the catalog's card fills in once the first
- * lookup builds it, and counts the calls the sessions make.
+ * services column shows the catalog's card, which fills in once the first lookup builds it and counts the calls the
+ * sessions make, then folds every other provider the story's service broker reaches.
  */
 const meta: Meta<typeof ModuleContainer.Root> = {
   title: 'stories/stories-assistant/support/SupportAgentCatalog',
