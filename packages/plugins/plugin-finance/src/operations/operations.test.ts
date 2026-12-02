@@ -4,6 +4,7 @@
 
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import { readFileSync } from 'node:fs';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
@@ -59,6 +60,8 @@ const statement: FinanceOperation.TransactionInput[] = [
   { kind: 'fee', date: '2026-11-30', amount: -5, currency: 'USD', description: 'Custody fee' },
 ];
 
+const sampleStatement = readFileSync(new URL('../import/testing/sample-statement.csv', import.meta.url), 'utf8');
+
 const account: FinanceOperation.AccountInput = {
   name: 'Brokerage',
   institution: 'Example Securities',
@@ -100,6 +103,51 @@ describe('Finance operations', () => {
           expect(instruments.map((instrument) => instrument.symbol)).toEqual(['MSFT']);
           const linked = stored.filter((transaction) => transaction.instrument !== undefined);
           expect(linked).toHaveLength(3);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+  });
+
+  describe('ImportStatement', () => {
+    it.effect(
+      'imports a CSV statement once, reporting unreadable rows',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Brokerage', baseCurrency: 'USD' }));
+          const input = {
+            portfolio: Ref.make(portfolio),
+            account: 'Brokerage',
+            fileName: 'sample-statement.csv',
+            content: sampleStatement,
+          };
+          const first = yield* Operation.invoke(FinanceOperation.ImportStatement, input);
+          expect(first).toEqual({
+            added: 7,
+            skipped: 0,
+            errors: [{ line: 9, reason: 'Unreadable date "2026-11-31".' }],
+          });
+
+          const again = yield* Operation.invoke(FinanceOperation.ImportStatement, input);
+          expect(again).toMatchObject({ added: 0, skipped: 7 });
+
+          const feed = yield* Database.load(portfolio.feed);
+          const stored = yield* Ledger.items(feed, Finance.Transaction);
+          expect(stored).toHaveLength(7);
+          expect(stored.map((transaction) => transaction.amount).sort((a, b) => a - b)).toEqual([
+            -4_501, -4_501, -5, -2.49, 16.6, 2_349, 10_000,
+          ]);
+          expect(Obj.getMeta(stored[0]).keys[0].source).toBe('statement.csv');
+
+          const accounts = yield* Database.query(Filter.type(Finance.Account)).run;
+          expect(accounts.map((entry) => entry.name)).toEqual(['Brokerage']);
+          expect(stored.every((transaction) => transaction.account?.target?.id === accounts[0].id)).toBe(true);
+
+          // The ISIN keys the instrument, so every MSFT row links to one.
+          const instruments = yield* Database.query(Filter.type(Finance.Instrument)).run;
+          expect(instruments.map((instrument) => instrument.symbol)).toEqual(['MSFT']);
+          expect(stored.filter((transaction) => transaction.instrument !== undefined)).toHaveLength(5);
         },
         Effect.provide(TestLayer),
         TestHelpers.provideTestContext,

@@ -110,6 +110,39 @@ export const AddTransactions = Operation.make({
   services: [Database.Service, Operation.Service],
 });
 
+/** A row of an imported statement that could not be read. */
+export const StatementError = Schema.Struct({
+  line: Schema.Number.annotate({ description: '1-based line in the file.' }),
+  reason: Schema.String,
+});
+export type StatementError = Schema.Schema.Type<typeof StatementError>;
+
+/** Imports a broker or bank CSV statement into a portfolio; re-importing the same file adds nothing. */
+export const ImportStatement = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.finance.importStatement'),
+    name: 'Import statement',
+    description:
+      'Import a broker or bank CSV statement into a portfolio, under an account. Rows already imported are skipped; unreadable rows are reported by line.',
+    icon: 'ph--file-csv--regular',
+  },
+  input: Schema.Struct({
+    portfolio: Ref.Ref(Finance.Portfolio),
+    account: Schema.optional(Schema.String).annotate({
+      description: "Account name for every row; omitted, the file's account column names it, else rows have none.",
+    }),
+    fileName: Schema.String,
+    content: Schema.String.annotate({ description: 'The CSV text.' }),
+  }),
+  output: Schema.Struct({
+    added: Schema.Number,
+    skipped: Schema.Number,
+    errors: Schema.Array(StatementError),
+  }),
+  types: [Finance.Transaction, Finance.Account, Finance.Instrument, Finance.Portfolio],
+  services: [Database.Service, Operation.Service],
+});
+
 /** Summarizes a portfolio: holdings by instrument, cash, allocation and the latest valuation, in base currency. */
 export const GetPortfolioSummary = Operation.make({
   meta: {

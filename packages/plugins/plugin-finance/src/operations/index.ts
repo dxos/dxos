@@ -14,5 +14,6 @@ export const FinanceOperationHandlerSet = OperationHandlerSet.lazy([
     Operation.lazyHandler(() => import('./get-instrument-fundamentals.ts')),
   ),
   FinanceOperation.AddTransactions.pipe(Operation.lazyHandler(() => import('./add-transactions.ts'))),
+  FinanceOperation.ImportStatement.pipe(Operation.lazyHandler(() => import('./import-statement.ts'))),
   FinanceOperation.GetPortfolioSummary.pipe(Operation.lazyHandler(() => import('./get-portfolio-summary.ts'))),
 ]);
