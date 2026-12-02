@@ -16,6 +16,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 
@@ -23,6 +24,7 @@ import { ProcessManager, ServiceLink, ServiceRuntime } from '@dxos/compute-runti
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { log } from '@dxos/log';
 import { useSpaces } from '@dxos/react-client/echo';
 
 import {
@@ -93,6 +95,8 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
   const [space] = useSpaces();
   const registry = useContext(RegistryContext);
   const [mesh, setMesh] = useState<Mesh>();
+  // Set where the mesh is installed and cleared where it is torn down, so async completions never see a replaced mesh.
+  const currentMesh = useRef<Mesh | undefined>(undefined);
   const [local, setLocal] = useState<readonly ServiceBroker.ServiceInfo[]>([]);
   const [remote, setRemote] = useState<readonly ServiceBroker.ServiceInfo[]>([]);
   const [outcome, setOutcome] = useState<TranslateOutcome>();
@@ -106,9 +110,18 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
       return;
     }
     const scope = Effect.runSync(Scope.make());
+    // A remount can land before this build finishes; only the current effect's mesh is kept.
+    let current = true;
     void EffectEx.runPromise(
       Effect.gen(function* () {
         const [localLink, remoteLink] = ServiceLink.pair();
+        // Added first, so it runs last: the links outlive the runtimes that use them.
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            localLink.close();
+            remoteLink.close();
+          }),
+        );
         const remoteHost = yield* ServiceRuntime.make({ hostId: 'edge', providers: remoteProviders });
         yield* remoteHost.serve(remoteLink);
 
@@ -133,10 +146,15 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
         return { local: localHost, remote: remoteHost, scope };
       }).pipe(Scope.provide(scope)),
     ).then((next) => {
-      setMesh(next);
+      if (current) {
+        currentMesh.current = next;
+        setMesh(next);
+      }
     });
 
     return () => {
+      current = false;
+      currentMesh.current = undefined;
       setMesh(undefined);
       void EffectEx.runPromise(Scope.close(scope, Exit.void));
     };
@@ -152,9 +170,26 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
             return yield* history.list;
           }),
         ),
-      ).then(setHistory),
+      ),
     [],
   );
+
+  // The space keeps the history across reloads, so a mounted mesh shows it before any translation.
+  useEffect(() => {
+    if (!mesh) {
+      return;
+    }
+    // A read for a mesh the space has since replaced must not overwrite the current history.
+    let current = true;
+    void refreshHistory(mesh.local).then((next) => {
+      if (current) {
+        setHistory(next);
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [mesh, refreshHistory]);
 
   const translate = useCallback(
     (request: TranslateRequest) => {
@@ -204,9 +239,17 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
         }),
       )
         .then((next) => {
+          if (currentMesh.current !== mesh) {
+            return;
+          }
           setOutcome(next);
-          return refreshHistory(runtime);
+          return refreshHistory(runtime).then((entries) => {
+            if (currentMesh.current === mesh) {
+              setHistory(entries);
+            }
+          });
         })
+        .catch((error) => log.catch(error))
         .finally(() => setBusy(false));
     },
     [mesh, refreshHistory],
