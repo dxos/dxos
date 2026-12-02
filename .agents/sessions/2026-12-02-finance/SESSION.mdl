@@ -212,3 +212,8 @@ event T-14: Main is merged. The email script now keeps transfers only. The user 
 event T-15: The bank transfers script runs pipeline stages over new mail. Its story passes, and the demo records now.
   date: 2026-12-02T16:20Z
 ```
+
+```mdl
+event T-16: The bank transfers demo is on dx.pub. It shows nine transfers recorded and no retail transactions.
+  date: 2026-12-02T16:40Z
+```
