@@ -211,7 +211,7 @@ const TooltipContent = forwardRef<HTMLDivElement, TooltipContentProps>(
     const popupSize = usePopupSize(size, tooltip.open, [tooltip.getTriggerProps().id], 'sm');
     return (
       <Portal container={container}>
-        <TooltipPrimitive.Positioner>
+        <TooltipPrimitive.Positioner className={recipes.tooltipPositioner()}>
           <TooltipPrimitive.Content
             {...props}
             data-size={popupSize}
