@@ -9,6 +9,9 @@ import { assert, beforeAll, describe, expect, test } from 'vitest';
 import { isNode, trim } from '@dxos/util';
 
 import { bundleFunction, initializeBundler } from './bundler.ts';
+import { getScriptRuntimeUrl } from './runtime-url.ts';
+
+const RUNTIME_URL = getScriptRuntimeUrl('https://dev.dxos.network');
 
 // SKipped because requies CDN
 describe.skip('Bundler', () => {
@@ -20,6 +23,7 @@ describe.skip('Bundler', () => {
 
   test('Basic', async () => {
     const result = await bundleFunction({
+      runtimeUrl: RUNTIME_URL,
       source: `
       export default function handler () {
         return 100;
@@ -32,6 +36,7 @@ describe.skip('Bundler', () => {
 
   test('Import', async () => {
     const result = await bundleFunction({
+      runtimeUrl: RUNTIME_URL,
       source: `
       import { Filter } from './runtime.js';
 
@@ -47,6 +52,7 @@ describe.skip('Bundler', () => {
   // TODO(dmaretskyi): Flaky on CI.
   test.skip('HTTPS Import', async () => {
     const result = await bundleFunction({
+      runtimeUrl: RUNTIME_URL,
       source: `
       import { invariant } from 'https://esm.sh/@dxos/invariant';
       invariant(true);
@@ -58,6 +64,7 @@ describe.skip('Bundler', () => {
 
   test('Error', async () => {
     const result = await bundleFunction({
+      runtimeUrl: RUNTIME_URL,
       source: "import missing from './module'; export default () => missing();",
     });
     assert('error' in result, 'error should exist');
@@ -65,6 +72,7 @@ describe.skip('Bundler', () => {
 
   test('forex-effect', { timeout: 60_000 }, async () => {
     const result = await bundleFunction({
+      runtimeUrl: RUNTIME_URL,
       source: trim`
         //
         // Copyright 2025 DXOS.org

@@ -31,7 +31,6 @@ export type Move = {
 };
 
 export const locationToString = (location: Location): string => location.join('-');
-export const stringToLocation = (str: string): Location => str.split('-').map(Number) as Location;
 
 // Type guard.
 export const isPiece = (piece: unknown): piece is PieceRecord =>

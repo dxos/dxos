@@ -17,6 +17,7 @@ const PLOT_ICONS: Record<PlotType, string> = {
   bar: 'ph--chart-bar--regular',
   pie: 'ph--chart-pie--regular',
   xy: 'ph--chart-line--regular',
+  line: 'ph--chart-line-up--regular',
   scatter: 'ph--chart-scatter--regular',
   heatmap: 'ph--squares-four--regular',
   radar: 'ph--chart-polar--regular',

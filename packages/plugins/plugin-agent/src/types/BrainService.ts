@@ -187,21 +187,6 @@ export const toSubscription = (trigger: Trigger.Trigger): { id: string; rules: s
   createdAt: trigger.createdAt,
 });
 
-/** An evaluator event as a queued {@link Event}. */
-export const fromEvaluator = (event: {
-  readonly id: string;
-  readonly subscription: string;
-  readonly label: string;
-  readonly facts: ReadonlyArray<Fact.Fact>;
-  readonly at: number;
-}): Event => ({
-  id: event.id,
-  subscription: event.subscription,
-  label: event.label,
-  facts: [...event.facts],
-  at: new Date(event.at).toISOString(),
-});
-
 /** The text of a fact's subject or object. */
 export const termText = (term: Fact.Term): string =>
   term.kind === 'entity' ? (term.label ?? term.entity) : term.literal;

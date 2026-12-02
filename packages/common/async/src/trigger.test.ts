@@ -5,19 +5,9 @@
 import { describe, expect, test } from 'vitest';
 
 import { sleep } from './timeout.ts';
-import { Trigger, TriggerState, trigger } from './trigger.ts';
+import { Trigger, TriggerState } from './trigger.ts';
 
 describe('trigger', () => {
-  test('trigger', async () => {
-    const [value, setValue] = trigger<any>();
-
-    const t = setTimeout(() => setValue('test'), 10);
-
-    const result = await value();
-    expect(result).to.equal('test');
-    clearTimeout(t);
-  });
-
   test('throw with not listeners does not cause unhandled rejection', async () => {
     const trigger = new Trigger();
     trigger.wake();

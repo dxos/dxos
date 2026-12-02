@@ -131,17 +131,6 @@ export const savePlugins = Effect.fn(function* ({
 });
 
 /**
- * Load a profile's enabled plugin ids.
- *
- * Kept alongside {@link loadPlugins} because the enabled set is what the plugin manager takes, and
- * every caller that only needs it would otherwise repeat the same filter.
- */
-export const loadEnabledPlugins = Effect.fn(function* ({ profile }: { profile: string }) {
-  const records = yield* loadPlugins({ profile });
-  return records?.filter(isRecordEnabled).map((record) => record.id);
-});
-
-/**
  * Rewrite a profile's records so exactly `enabled` are enabled, preserving install state.
  *
  * Takes the manager's enabled set rather than a single id so the caller does not have to reason

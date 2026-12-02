@@ -8,7 +8,7 @@ import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
-import { transform } from 'esbuild-wasm';
+import { build } from 'esbuild-wasm';
 import { expect } from 'vitest';
 
 import {
@@ -23,7 +23,7 @@ import {
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, DXN, Obj, Type } from '@dxos/echo';
 
@@ -34,19 +34,20 @@ const Contact = Type.makeObject(DXN.make('com.example.type.contact', '0.1.0'))(
   Schema.Struct({ email: Schema.String, count: Schema.Number }),
 );
 
-const transpile: ModuleRunner.Transpile = async (source) =>
-  (await transform(source, ModuleRunner.TRANSFORM_OPTIONS)).code;
+const transpile = ModuleRunner.makeTranspile(build);
 
-/** The runner over the test database, as the app's per-space service provider builds it. */
+/** The runner over the test database and handler set, as the app's per-space service provider builds it. */
 const runnerLayer = Layer.effect(
   ScriptRunner.Service,
-  Effect.map(Effect.context<Database.Service>(), (context) =>
-    ModuleRunner.make({ modules: SCRIPT_MODULES, transpile, context }),
-  ),
+  Effect.gen(function* () {
+    const context = yield* Effect.context<Database.Service>();
+    const operations = yield* OperationHandlerSet.OperationHandlerProvider;
+    return ModuleRunner.make({ modules: SCRIPT_MODULES, transpile, context, operations });
+  }),
 );
 
 /** A local runtime whose script backend is the module runner: what `Operation.invoke` of a script reaches in the app. */
-const testLayer = (types: Type.AnyEntity[] = []) =>
+const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.make()) =>
   ProcessOperationInvoker.layer.pipe(
     Layer.provideMerge(UnifiedProcessManager.layer),
     Layer.provideMerge(
@@ -54,10 +55,10 @@ const testLayer = (types: Type.AnyEntity[] = []) =>
     ),
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceResolver.layerRequirements(ScriptRunner.Service)),
+    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service)),
     Layer.provide(runnerLayer),
     Layer.provide(KeyValueStore.layerMemory),
-    Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.make())),
+    Layer.provideMerge(OperationHandlerSet.provide(handlers)),
     Layer.provideMerge(Registry.layer),
     Layer.provide(Trace.layerNoop),
     Layer.provideMerge(TestDatabaseLayer({ types })),
@@ -152,6 +153,74 @@ export default Operation.make({
 );
 `;
 
+/**
+ * An operation another plugin would own: the script reaches it by key alone, without importing it.
+ * Its stub handler records each input in `calls`.
+ */
+const makeDouble = (calls: unknown[]) =>
+  Operation.make({
+    meta: { key: DXN.make('com.example.operation.double'), name: 'Double' },
+    input: Schema.Struct({ value: Schema.Number }),
+    output: Schema.Struct({ value: Schema.Number }),
+  }).pipe(
+    Operation.withHandler((input) =>
+      Effect.sync(() => {
+        calls.push(input);
+        return { value: input.value * 2 };
+      }),
+    ),
+  );
+
+const RESOLVE = `
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN } from '@dxos/echo';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.resolve') },
+  input: Schema.Struct({ key: Schema.String }),
+  output: Schema.Number,
+  services: [Database.Service],
+}).pipe(
+  Operation.withHandler(({ key }) =>
+    Effect.gen(function* () {
+      const Double = yield* Database.resolve(key);
+      const { value } = yield* Operation.invoke(Double, { value: 21 }, { spaceId: yield* Database.spaceId });
+      return value;
+    }),
+  ),
+);
+`;
+
+const COUNT_DXN = `
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN, Filter, Obj } from '@dxos/echo';
+import StoredContact from 'dxn:com.example.type.storedContact' with { type: 'dx-type' };
+import AddNumbers from 'dxn:com.example.operation.addNumbers' with { type: 'dx-operation' };
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.countDxn') },
+  input: Schema.Struct({}),
+  output: Schema.Struct({ counts: Schema.Array(Schema.Number), operation: Schema.String }),
+  services: [Database.Service],
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      const contacts = yield* Database.query(Filter.type(StoredContact)).run;
+      for (const contact of contacts) {
+        Obj.update(contact, (contact) => {
+          contact.count = 3;
+        });
+      }
+      return { counts: contacts.map((contact) => contact.count), operation: AddNumbers.meta.name };
+    }),
+  ),
+);
+`;
+
 describe('ModuleRunner', () => {
   it.effect(
     'runs the default-exported operation and prints its output',
@@ -189,6 +258,44 @@ describe('ModuleRunner', () => {
       const result = yield* run(COUNT_STORED);
       expect(result.error).toBeUndefined();
       expect(JSON.parse(result.output)).toEqual([7]);
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'resolves a dxn: import of a stored type and an operation from the space',
+    Effect.fnUntraced(
+      function* () {
+        const StoredContact = Type.makeObject(DXN.make('com.example.type.storedContact', '0.1.0'))(
+          Schema.Struct({ email: Schema.String, count: Schema.Number }),
+        );
+        const type = yield* Database.addType(StoredContact);
+        yield* Database.add(Obj.make(Type.assertObject(type), { email: 'alice@example.com', count: 0 }));
+        yield* Database.add(
+          Operation.serialize(
+            Operation.make({
+              meta: { key: DXN.make('com.example.operation.addNumbers'), name: 'Add numbers' },
+              input: Schema.Struct({ a: Schema.Number, b: Schema.Number }),
+              output: Schema.Number,
+            }),
+          ),
+        );
+        const result = yield* run(COUNT_DXN);
+        expect(result.error).toBeUndefined();
+        expect(JSON.parse(result.output)).toEqual({ counts: [3], operation: 'Add numbers' });
+      },
+      Effect.provide(testLayer([Operation.PersistentOperation])),
+    ),
+  );
+
+  it.effect(
+    'fails a dxn: import with no type attribute or no match in the space',
+    Effect.fnUntraced(function* () {
+      const untyped = yield* run(`import X from 'dxn:com.example.type.storedContact';\nexport default X;`);
+      expect(untyped.error).toMatch(/needs an import attribute/);
+      const missing = yield* run(
+        `import X from 'dxn:com.example.type.missing' with { type: 'dx-type' };\nexport default X;`,
+      );
+      expect(missing.error).toMatch(/No type found for "dxn:com.example.type.missing"/);
     }, Effect.provide(testLayer())),
   );
 
@@ -243,6 +350,27 @@ export default Operation.make({
       expect(result.error).toBeUndefined();
       expect(result.output).toBe('from effect');
     }, Effect.provide(testLayer())),
+  );
+
+  it.effect("resolves another plugin's operation with Database.resolve and invokes it", () => {
+    const calls: unknown[] = [];
+    return Effect.gen(function* () {
+      const result = yield* run(RESOLVE, { key: 'dxn:com.example.operation.double' });
+      expect(result.error).toBeUndefined();
+      expect(calls).toEqual([{ value: 21 }]);
+      expect(result.output).toBe('42');
+    }).pipe(Effect.provide(testLayer([], OperationHandlerSet.make(makeDouble(calls)))));
+  });
+
+  it.effect(
+    'fails the script when Database.resolve finds no operation or object by the key',
+    Effect.fnUntraced(
+      function* () {
+        const result = yield* run(RESOLVE, { key: 'dxn:com.example.operation.missing' });
+        expect(result.error).toMatch(/com\.example\.operation\.missing/);
+      },
+      Effect.provide(testLayer([], OperationHandlerSet.make(makeDouble([])))),
+    ),
   );
 
   it('lists each required module once', () => {

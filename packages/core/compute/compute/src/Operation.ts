@@ -28,11 +28,10 @@ import { log } from '@dxos/log';
 import { Requirement } from '@dxos/permission';
 
 import { type NoHandlerError, RunAgainError } from './errors.ts';
-import type { Operation } from './index.ts';
 import type * as Process from './Process.ts';
 import type * as StorageService from './StorageService.ts';
 import type * as Trace from './Trace.ts';
-import type * as Script from './types/Script.ts';
+import * as Script from './types/Script.ts';
 
 /**
  * Schema type that accepts any Encoded form but requires no Context.
@@ -164,10 +163,6 @@ export interface LazyHandler<Def extends Definition.Any = Definition.Any> {
   readonly definition: Def;
   readonly load: () => Promise<{ default: WithHandler<Def> }>;
 }
-
-/** Whether a value is a {@link LazyHandler}. */
-export const isLazyHandler = (value: unknown): value is LazyHandler =>
-  typeof value === 'object' && value !== null && LazyHandlerTypeId in value;
 
 /**
  * Pairs a definition with a lazily-imported handler module, keeping the handler body out of the
@@ -332,9 +327,8 @@ export const withHandler: {
  * );
  * ```
  */
-export const opaqueHandler = <T extends Operation.Definition.Any>(
-  handler: Operation.WithHandler<T>,
-): Operation.WithHandler<Operation.Definition.Any> => handler;
+export const opaqueHandler = <T extends Definition.Any>(handler: WithHandler<T>): WithHandler<Definition.Any> =>
+  handler;
 
 //
 // Durable operations.
@@ -558,9 +552,6 @@ export interface Durable<_Input, _Output, _Requirements = never, _Rpcs extends R
     _Requirements | BaseServices | Scope.Scope
   >;
 }
-
-export const isDurableDefinition = (value: unknown): value is DurableDefinition.Any =>
-  typeof value === 'object' && value !== null && DurableDefinitionTypeId in value;
 
 export const isDurable = (executable: unknown): executable is Durable.Any =>
   typeof executable === 'object' && executable !== null && DurableTypeId in executable;
@@ -1059,15 +1050,6 @@ export const findToolNameCollisions = (operations: readonly Definition.Any[]): M
 export type Invoke = <I, O, E>(op: Definition<I, O>, input: I) => Effect.Effect<O, E>;
 
 /**
- * Remote invocation of an operation.
- */
-export type InvokeRemote = <I, O, E>(
-  op: Definition<I, O>,
-  input: I,
-  options?: { timeout?: number },
-) => Effect.Effect<O, E>;
-
-/**
  * Database record of an operation.
  * The registry `key` and `version` live in the object meta — access via
  * `Obj.getMeta(record).key` and `Obj.getMeta(record).version`.
@@ -1218,6 +1200,49 @@ export const setFrom = (target: PersistentOperation, source: PersistentOperation
     }
     targetMeta.annotations = sourceMeta.annotations ?? targetMeta.annotations;
   });
+};
+
+//
+// Operation: any of the things `invoke` runs.
+//
+
+/**
+ * Anything {@link invoke} runs: an in-memory definition (with or without a handler, a script
+ * definition included), or an ECHO object that stands for one — a registry record or a `Script`.
+ */
+export type Operation = Definition.Any | PersistentOperation | Script.Script;
+
+/**
+ * The ECHO-storable operations: what a trigger or a routine points at.
+ *
+ * A `Script` is its own operation, so a trigger can fire it without a registry record in between.
+ */
+export const Operation = Schema$.Union([Type.getSchema(PersistentOperation), Type.getSchema(Script.Script)]);
+
+/**
+ * Key every `Script` object runs under: the object, not the key, identifies which script runs.
+ */
+export const SCRIPT_OBJECT_KEY = DXN.make('org.dxos.operation.script.run');
+
+/** Whether `value` is an ECHO-storable operation, as {@link Operation} decodes it. */
+export const isStored = (value: unknown): value is PersistentOperation | Script.Script =>
+  Obj.instanceOf(PersistentOperation, value) || Obj.instanceOf(Script.Script, value);
+
+/**
+ * The definition an {@link Operation} stands for: a definition as is, a registry record deserialized,
+ * and a `Script` object as a script operation over that object.
+ */
+export const toDefinition = (operation: Operation): Definition.Any => {
+  if (Obj.instanceOf(Script.Script, operation)) {
+    return makeScript({
+      meta: { key: SCRIPT_OBJECT_KEY, name: operation.name },
+      source: scriptRef(Ref.make(operation)),
+    });
+  }
+  if (Obj.instanceOf(PersistentOperation, operation)) {
+    return deserialize(operation);
+  }
+  return operation;
 };
 
 /**
@@ -1500,7 +1525,7 @@ export interface OperationService {
    * Returns an Effect that resolves to the operation output.
    */
   invoke: <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Definition<I, O>,
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ) => Effect.Effect<O, NoHandlerError>;
 
@@ -1510,7 +1535,7 @@ export interface OperationService {
    * Returns an Effect that completes immediately after scheduling.
    */
   schedule: <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Definition<I, O>,
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ) => Effect.Effect<void>;
 
@@ -1519,7 +1544,7 @@ export interface OperationService {
    * Useful for async contexts where Effect is not available.
    */
   invokePromise: <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Definition<I, O>,
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ) => Promise<{ data?: O; error?: Error }>;
 }
@@ -1550,16 +1575,27 @@ export class Service extends Context.Service<Service, OperationService>()('@dxos
  * Invoke an operation as an Effect.
  * Yields the Operation.Service internally.
  *
+ * Takes any {@link Operation}: a stored record or a `Script` object is resolved to the definition it
+ * stands for ({@link toDefinition}), and answers untyped since its schema is only known at run time.
+ *
  * @example
  * ```ts
  * yield* Operation.invoke(MyOperation, { data: 'test' });
+ * yield* Operation.invoke(scriptObject);
  * ```
  */
-export const invoke = <I, O>(
-  op: Operation.Definition<I, O>,
-  ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
-): Effect.Effect<O, NoHandlerError, Service> =>
-  Effect.flatMap(Service, (ops) => ops.invoke(op, ...(args as [I, InvokeOptions?]))).pipe(
+export const invoke: {
+  <I, O>(
+    op: Definition<I, O>,
+    ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
+  ): Effect.Effect<O, NoHandlerError, Service>;
+  (
+    op: PersistentOperation | Script.Script,
+    input?: unknown,
+    options?: InvokeOptions,
+  ): Effect.Effect<unknown, NoHandlerError, Service>;
+} = (op: Operation, input?: unknown, options?: InvokeOptions): Effect.Effect<any, NoHandlerError, Service> =>
+  Effect.flatMap(Service, (ops) => ops.invoke(toDefinition(op), input, options)).pipe(
     Effect.withSpan('Operation.invoke'),
   );
 
@@ -1574,7 +1610,7 @@ export const invoke = <I, O>(
  * ```
  */
 export const schedule = <I, O>(
-  op: Operation.Definition<I, O>,
+  op: Definition<I, O>,
   ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
 ): Effect.Effect<void, never, Service> =>
   Effect.flatMap(Service, (ops) => ops.schedule(op, ...(args as [I, InvokeOptions?]))).pipe(
@@ -1598,11 +1634,11 @@ export const withInvocationOptions = (options: InvokeOptions): Layer.Layer<Servi
     Effect.gen(function* () {
       const service = yield* Service;
       return Service.of({
-        invoke: ((op: Operation.Definition.Any, input: any, invocationOptions: InvokeOptions) =>
+        invoke: ((op: Definition.Any, input: any, invocationOptions: InvokeOptions) =>
           service.invoke(op, input, { ...options, ...invocationOptions })) as any,
-        invokePromise: ((op: Operation.Definition.Any, input: any, invocationOptions: InvokeOptions) =>
+        invokePromise: ((op: Definition.Any, input: any, invocationOptions: InvokeOptions) =>
           service.invokePromise(op, input, { ...options, ...invocationOptions })) as any,
-        schedule: ((op: Operation.Definition.Any, input: any, invocationOptions: InvokeOptions) =>
+        schedule: ((op: Definition.Any, input: any, invocationOptions: InvokeOptions) =>
           service.schedule(op, input, { ...options, ...invocationOptions })) as any,
       });
     }),

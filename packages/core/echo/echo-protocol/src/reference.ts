@@ -5,9 +5,6 @@
 import { assertArgument } from '@dxos/invariant';
 import { DXN, EID, URI } from '@dxos/keys';
 
-// TODO(dmaretskyi): Is this used anywhere?
-export const REFERENCE_TYPE_TAG = 'dxos.echo.model.document.Reference';
-
 /**
  * Reference as it is stored in Automerge document.
  */

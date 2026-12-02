@@ -27,13 +27,6 @@ export class Migrations {
   private static _registry = AtomRegistry.make();
   private static _stateAtom = Atom.make<{ running: string[] }>({ running: [] }).pipe(Atom.keepAlive);
 
-  /**
-   * @deprecated Use `MigrationVersionAnnotation` via `Annotation.get/set` on space properties.
-   */
-  static get versionProperty() {
-    return this.namespace && `${this.namespace}.version`;
-  }
-
   static get targetVersion() {
     return this.migrations[this.migrations.length - 1]?.version;
   }

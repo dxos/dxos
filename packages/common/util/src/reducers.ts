@@ -118,21 +118,6 @@ export const reduceSeries = <T, S>(reducer: Reducer<T, S>, events: T[]): S => {
   return state;
 };
 
-/**
- * Reducer to group values.
- */
-export const createGroupReducer = <T, S>(
-  groupBy: (value: T) => string,
-  sub: Reducer<T, S>,
-): Reducer<T, Record<string, S>> => ({
-  initialState: () => ({}),
-  reduce: (state: Record<string, S>, event: T) => {
-    const key = groupBy(event);
-    state[key] = sub.reduce(state[key] ?? sub.initialState(), event);
-    return state;
-  },
-});
-
 export type TimeRecord = { timestamp: Date | number | string };
 export type TimeBucket = { start: number; period: number; count: number };
 

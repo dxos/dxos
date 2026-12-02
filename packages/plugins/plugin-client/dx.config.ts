@@ -199,7 +199,7 @@ const config: Plugin.PluginConfig<ClientOptions.ClientPluginOptions> = Plugin.co
         'TraceProgress',
         {
           // ProgressRegistry is resolved lazily per message (a host without it degrades to a no-op sink).
-          requires: [Capabilities.ProcessManager, Capabilities.ProcessManagerRuntime, Capabilities.ServiceResolver],
+          requires: [Capabilities.ProcessManager, Capabilities.ProcessManagerRuntime, Capabilities.ServiceBroker],
           provides: [],
           // Same activation as SpaceReplicationProgress: process-manager runtime, monitor, and
           // registry are all available by the time spaces are observed.

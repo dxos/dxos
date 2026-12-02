@@ -11,12 +11,13 @@ import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Option from 'effect/Option';
-import type * as Scope from 'effect/Scope';
+import * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as Tracer from 'effect/Tracer';
 
 import type * as ComputeService from '@dxos/compute/Service';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as SpanAttributes from '@dxos/effect/SpanAttributes';
 import { assertArgument } from '@dxos/invariant';
 import { log } from '@dxos/log';
@@ -41,6 +42,12 @@ interface LayerStackOpts {
    * any other. The lowest slice has no slice below it, so this is the only way into it.
    */
   readonly services?: Context.Context<never>;
+
+  /**
+   * Consulted for a requirement that neither the slices below nor the ambient services supply, so a
+   * provider here can bind to a service another host runs (e.g. a contract served by EDGE).
+   */
+  readonly upstream?: ServiceBroker.ServiceBroker;
 }
 
 /**
@@ -72,15 +79,17 @@ export class Service extends Context.Service<Service, LayerStack>()('@dxos/compu
  * opaque {@link Context.Context}: the returned layer requires exactly those tags, so an embedder
  * that fails to provide one is a compile error rather than a spec silently pruned at runtime.
  *
- * Provides the stack's {@link ServiceResolver.ServiceResolver} alongside it, so a consumer can
- * `ServiceResolver.resolve` a tag without reaching through the stack for its resolver.
+ * Provides the stack's {@link ServiceBroker.ServiceBroker} alongside it, so a consumer can
+ * `ServiceBroker.resolve` a tag without reaching through the stack for its resolver.
  *
  * The stack is destroyed when the layer's scope closes.
  */
 export const layer = <const Tags extends readonly Context.Key<any, any>[]>(opts: {
   readonly layers: ComputeService.AnyProvider[];
   readonly services: Tags;
-}): Layer.Layer<Service | ServiceResolver.ServiceResolver, never, Context.Service.Identifier<Tags[number]>> =>
+  /** @see LayerStackOpts.upstream */
+  readonly upstream?: ServiceBroker.ServiceBroker;
+}): Layer.Layer<Service | ServiceBroker.ServiceBroker, never, Context.Service.Identifier<Tags[number]>> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const context = yield* Effect.context<Context.Service.Identifier<Tags[number]>>();
@@ -88,11 +97,10 @@ export const layer = <const Tags extends readonly Context.Key<any, any>[]>(opts:
         layers: opts.layers,
         // Narrowed to the declared tags so the stack sees what the type promised and nothing else.
         services: context.pipe(Context.pick(...opts.services)),
+        upstream: opts.upstream,
       });
       yield* Effect.addFinalizer(() => stack.destroy());
-      return Context.make(Service, stack).pipe(
-        Context.add(ServiceResolver.ServiceResolver, stack.getServiceResolver()),
-      );
+      return Context.make(Service, stack).pipe(Context.add(ServiceBroker.ServiceBroker, stack.getServiceBroker()));
     }),
   );
 
@@ -103,12 +111,21 @@ export class LayerStack {
   /** Ambient services; `Context` is contravariant, so the internal view is the widened one. */
   #services: Context.Context<unknown>;
   #hostId: string;
+  #upstream: ServiceBroker.ServiceBroker | undefined;
+  /** Keys {@link LayerStackOpts.upstream} has supplied, which the stack's description lists as remote. */
+  readonly #upstreamKeys = new Set<string>();
+  /** Owns what upstream resolves, so a keep-alive slice's upstream services outlive the call that bound them. */
+  #upstreamScope = Scope.makeUnsafe();
+  /** What the stack's resolver lists as its services, kept current as providers are added and built. */
+  readonly #described = Effect.runSync(SubscriptionRef.make<readonly ServiceBroker.ServiceInfo[]>([]));
 
   constructor(opts: LayerStackOpts) {
     this.#hostId = opts.hostId ?? 'local';
+    this.#upstream = opts.upstream;
     // Copied because {@link addLayers} appends, and the caller's array is not ours to mutate.
     this.#layers = [...opts.layers];
     this.#services = (opts.services ?? Context.empty()) as Context.Context<unknown>;
+    this.#notify();
   }
 
   /**
@@ -137,6 +154,7 @@ export class LayerStack {
     for (const slice of this.#slices) {
       slice.addLayers(added.filter((layer) => layer.lifecycle === slice.affinity));
     }
+    this.#notify();
   }
 
   /**
@@ -146,15 +164,36 @@ export class LayerStack {
    */
   init(
     context: ComputeService.LifecycleScope = {},
-  ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError, Scope.Scope> {
+  ): Effect.Effect<void, ServiceBroker.ServiceNotAvailableError, Scope.Scope> {
     return this.#getOrInitSlice('application', contextForAffinity('application', context)).pipe(
       Effect.catchTag('LayerDependencyCycleError', (err) => Effect.die(err)),
       Effect.asVoid,
     );
   }
 
-  getServiceResolver(): ServiceResolver.ServiceResolver {
-    return ServiceResolver.make((tag, context) => this.#resolveService(tag, context) as any);
+  #notify = (): void =>
+    Effect.runSync(
+      SubscriptionRef.set(
+        this.#described,
+        ServiceBroker.describe({
+          hostId: this.#hostId,
+          providers: this.#layers,
+          built: this.materialized(),
+          hostKeys: new Set(this.#services.mapUnsafe.keys()),
+          upstreamKeys: this.#upstreamKeys,
+        }),
+      ),
+    );
+
+  /** The providers built so far, in every live slice. */
+  materialized(): ComputeService.AnyProvider[] {
+    return [...new Set(this.#slices.flatMap((slice) => slice.materialized))];
+  }
+
+  getServiceBroker(): ServiceBroker.ServiceBroker {
+    return ServiceBroker.make((tag, context) => this.#resolveService(tag, context) as any, {
+      services: { get: SubscriptionRef.get(this.#described), changes: SubscriptionRef.changes(this.#described) },
+    });
   }
 
   /**
@@ -170,6 +209,18 @@ export class LayerStack {
           .splice(0)
           .reverse()
           .map((slice) => slice.destroy()),
+      ).pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            // Closed after the slices that use it; a fresh one serves the stack if it is used again.
+            const scope = this.#upstreamScope;
+            this.#upstreamScope = Scope.makeUnsafe();
+            // What the closed scope held is no longer bound, so the description stops listing it as remote.
+            this.#upstreamKeys.clear();
+            return Scope.close(scope, Exit.void);
+          }),
+        ),
+        Effect.ensuring(Effect.sync(this.#notify)),
       ),
     );
   }
@@ -177,7 +228,7 @@ export class LayerStack {
   #resolveService(
     tag: Context.Key<any, any>,
     context: ComputeService.LifecycleScope,
-  ): Effect.Effect<unknown, ServiceResolver.ServiceNotAvailableError, Scope.Scope> {
+  ): Effect.Effect<unknown, ServiceBroker.ServiceNotAvailableError, Scope.Scope> {
     // Cycle errors from slice initialisation are a configuration bug, not a
     // recoverable resolver failure; surface them as defects so the typed error
     // channel stays narrowed to `ServiceNotAvailableError`.
@@ -189,7 +240,7 @@ export class LayerStack {
   #resolveServiceInner(
     tag: Context.Key<any, any>,
     context: ComputeService.LifecycleScope,
-  ): Effect.Effect<unknown, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
+  ): Effect.Effect<unknown, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
       // Initialise slices top-down (dependencies first) so that higher-affinity slices
       // can use the services provided by lower-affinity ones.
@@ -214,7 +265,7 @@ export class LayerStack {
       );
       if (Option.isNone(service)) {
         return yield* Effect.fail(
-          new ServiceResolver.ServiceNotAvailableError(tag.key, {
+          new ServiceBroker.ServiceNotAvailableError(tag.key, {
             message: this.#formatMissingServiceMessage(tag.key, topAffinity, context),
           }),
         );
@@ -226,7 +277,7 @@ export class LayerStack {
   #getOrInitSlice(
     affinity: Affinity,
     context: ComputeService.LifecycleScope,
-  ): Effect.Effect<Slice, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
+  ): Effect.Effect<Slice, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
       const target = this.#findOrRegisterSlice(affinity, context);
       target.incrementRefCount();
@@ -245,9 +296,10 @@ export class LayerStack {
         if (resolveAffinity) {
           yield* this.#materializeTags(resolveAffinity, context, target.requires);
         }
-        const requirements = resolveAffinity
+        const local = resolveAffinity
           ? Context.merge(this.#services, this.#resolveServices(resolveAffinity, context, target.requires))
           : this.#services;
+        const { services: requirements, unbound } = yield* this.#withUpstream(target, local, context);
         yield* target.initOnce(requirements, revision).pipe(
           Effect.tapCauseIf(isInitFailure, (cause) =>
             Effect.sync(() => {
@@ -271,12 +323,61 @@ export class LayerStack {
             }),
           ),
         );
+        // A requirement upstream could not supply now may be supplied later, so the next resolution tries again;
+        // what the slice already built is kept.
+        if (unbound) {
+          target.markStale();
+        }
       }
       // Eager specs have no tag anyone asks for, so the slice builds them itself once its
       // requirements are in place.
       yield* target.materializeEager();
       return target;
     });
+  }
+
+  /**
+   * `local` plus whatever the slice holds from {@link LayerStackOpts.upstream}, binding upstream any
+   * requirement neither supplies, and whether any of them stayed unbound.
+   */
+  #withUpstream(
+    target: Slice,
+    local: Context.Context<unknown>,
+    context: ComputeService.LifecycleScope,
+  ): Effect.Effect<{ services: Context.Context<unknown>; unbound: boolean }, never, Scope.Scope> {
+    const upstream = this.#upstream;
+    if (!upstream) {
+      return Effect.succeed({ services: local, unbound: false });
+    }
+    return Effect.suspend(() => {
+      // Read under the lock: a concurrent caller may have bound a requirement meanwhile. Local services win.
+      const services = Context.merge(target.upstream, local);
+      const missing = target.requires.filter((tag) => Option.isNone(Context.getOption(services, tag)));
+      return Effect.reduce(
+        missing,
+        () => ({ services, unbound: false }),
+        (acc, tag) =>
+          Effect.gen({ self: this }, function* () {
+            // Per attempt, so a failed one releases what it acquired; a bound one lives until the stack is destroyed.
+            const attempt = yield* Scope.fork(this.#upstreamScope);
+            return yield* upstream.resolve(tag, context).pipe(
+              Scope.provide(attempt),
+              Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attempt, exit) : Effect.void)),
+            );
+          }).pipe(
+            Effect.map((service) => {
+              this.#upstreamKeys.add(tag.key);
+              target.holdUpstream(tag, service);
+              return { services: Context.add(acc.services, tag, service), unbound: acc.unbound };
+            }),
+            // A tag upstream lacks too leaves its consumers pruned, as it would with no upstream.
+            Effect.orElseSucceed(() => ({ services: acc.services, unbound: true })),
+          ),
+      );
+    }).pipe(
+      target.upstreamLock.withPermits(1),
+      Effect.tap(() => Effect.sync(this.#notify)),
+    );
   }
 
   #findOrRegisterSlice(affinity: Affinity, context: ComputeService.LifecycleScope): Slice {
@@ -290,6 +391,7 @@ export class LayerStack {
       keepAlive: affinity === 'application' || affinity === 'space',
       hostId: this.#hostId,
       layers: this.#layers.filter((l) => l.lifecycle === affinity),
+      onMaterialized: this.#notify,
     });
     this.#slices.push(slice);
     return slice;
@@ -324,7 +426,7 @@ export class LayerStack {
     tag: Context.Key<any, any>,
     context: ComputeService.LifecycleScope,
     topAffinity: Affinity,
-  ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
+  ): Effect.Effect<void, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
     return this.#materializeTags(topAffinity, context, [tag]);
   }
 
@@ -332,7 +434,7 @@ export class LayerStack {
     affinity: Affinity,
     context: ComputeService.LifecycleScope,
     tags: Context.Key<any, any>[],
-  ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
+  ): Effect.Effect<void, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
       let currentAffinity: Affinity | undefined = affinity;
       while (currentAffinity) {
@@ -359,6 +461,7 @@ export class LayerStack {
           this.#slices.splice(index, 1);
         }
         yield* slice.destroy();
+        this.#notify();
       }
     }).pipe(this.#semapphore.withPermits(1));
   }
@@ -452,6 +555,8 @@ interface SliceOpts {
   readonly keepAlive: boolean;
   readonly hostId: string;
   readonly layers: ComputeService.AnyProvider[];
+  /** Called after a batch of providers is built. */
+  readonly onMaterialized?: () => void;
 }
 
 const isInitFailure = <E>(cause: Cause.Cause<E>): boolean => !Cause.hasInterruptsOnly(cause);
@@ -464,6 +569,7 @@ class Slice {
   #context: ComputeService.LifecycleScope;
   #keepAlive: boolean;
   #hostId: string;
+  #onMaterialized: (() => void) | undefined;
   #refCount: number = 0;
   /**
    * Every spec assigned to the slice, in topological order, including those pruned at init.
@@ -510,6 +616,8 @@ class Slice {
   #sortError: LayerDependencyCycleError | undefined;
 
   readonly #buildLock = Effect.runSync(Semaphore.make(1));
+  readonly #upstreamLock = Effect.runSync(Semaphore.make(1));
+  #upstream: Context.Context<unknown> = Context.empty() as Context.Context<unknown>;
   #initialized = false;
   /** Bumped by {@link addLayers}; the slice is stale while it is ahead of {@link #appliedRevision}. */
   #revision = 0;
@@ -520,6 +628,7 @@ class Slice {
     this.#context = opts.context;
     this.#keepAlive = opts.keepAlive;
     this.#hostId = opts.hostId;
+    this.#onMaterialized = opts.onMaterialized;
     this.#allLayers = opts.layers;
     this.#layers = opts.layers;
 
@@ -578,6 +687,11 @@ class Slice {
     }
   }
 
+  /** Re-prunes the slice on its next {@link initOnce}, keeping every service it already holds. */
+  markStale(): void {
+    this.#revision++;
+  }
+
   get affinity(): Affinity {
     return this.#affinity;
   }
@@ -618,6 +732,10 @@ class Slice {
     return this.#services;
   }
 
+  get materialized(): readonly ComputeService.AnyProvider[] {
+    return this.#materializedLayers;
+  }
+
   incrementRefCount() {
     this.#refCount++;
   }
@@ -628,7 +746,7 @@ class Slice {
 
   init(
     requirements: Context.Context<unknown>,
-  ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError> {
+  ): Effect.Effect<void, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError> {
     if (this.#sortError) {
       return Effect.fail(this.#sortError);
     }
@@ -650,7 +768,7 @@ class Slice {
    */
   #extend(
     requirements: Context.Context<unknown>,
-  ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError> {
+  ): Effect.Effect<void, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError> {
     if (this.#sortError) {
       return Effect.fail(this.#sortError);
     }
@@ -658,8 +776,13 @@ class Slice {
     const merged = Context.merge(this.#requirements, requirements);
     this.#prune(merged);
     this.#requirements = merged;
-    // Existing entries win, so a service already handed out is never swapped underneath its users.
-    this.#services = Context.merge(this.#withoutOwnProvides(requirements), this.#services);
+    // A binding held from upstream yields to whatever supplies its tag now, e.g. a provider added since;
+    // compared by identity, so a service this slice built itself under the same key is kept.
+    const existing = Context.makeUnsafe<unknown>(
+      new Map([...this.#services.mapUnsafe].filter(([key, service]) => this.#upstream.mapUnsafe.get(key) !== service)),
+    );
+    // Otherwise existing entries win, so a service already handed out is never swapped underneath its users.
+    this.#services = Context.merge(this.#withoutOwnProvides(requirements), existing);
 
     return Effect.void;
   }
@@ -736,6 +859,20 @@ class Slice {
     return !this.#initialized || this.#appliedRevision < this.#revision;
   }
 
+  /** What upstream has supplied to this slice; held for its lifetime so a retry never resolves it again. */
+  get upstream(): Context.Context<unknown> {
+    return this.#upstream;
+  }
+
+  /** Serializes upstream resolution, so concurrent first resolutions bind each requirement once. */
+  get upstreamLock(): Semaphore.Semaphore {
+    return this.#upstreamLock;
+  }
+
+  holdUpstream(tag: Context.Key<any, any>, service: unknown): void {
+    this.#upstream = Context.add(this.#upstream, tag, service);
+  }
+
   get revision(): number {
     return this.#revision;
   }
@@ -747,7 +884,7 @@ class Slice {
   initOnce(
     requirements: Context.Context<unknown>,
     revision: number,
-  ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError> {
+  ): Effect.Effect<void, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError> {
     return this.#buildLock.withPermits(1)(
       Effect.suspend(() => {
         if (this.#initialized && this.#appliedRevision >= revision) {
@@ -772,7 +909,7 @@ class Slice {
    */
   materialize(
     tags: Context.Key<any, any>[],
-  ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError> {
+  ): Effect.Effect<void, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError> {
     return Effect.suspend(() =>
       this.#hasBuilt(tags)
         ? Effect.void
@@ -784,7 +921,7 @@ class Slice {
    * Builds every {@link Service$.AnyProvider.eager} spec that survived pruning, with whatever
    * provides its requirements.
    */
-  materializeEager(): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError> {
+  materializeEager(): Effect.Effect<void, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError> {
     return Effect.suspend(() => {
       const pending = this.#layers.filter((layer) => layer.eager && !this.#materializedLayers.includes(layer));
       return pending.length === 0
@@ -799,7 +936,7 @@ class Slice {
 
   #materializePending(
     tags: Context.Key<any, any>[],
-  ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError> {
+  ): Effect.Effect<void, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError> {
     if (this.#sortError) {
       return Effect.fail(this.#sortError);
     }
@@ -815,7 +952,7 @@ class Slice {
   /** Builds `specs` and their dependency providers, skipping whatever is already materialized. */
   #materializeSpecs(
     specs: ComputeService.AnyProvider[],
-  ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError> {
+  ): Effect.Effect<void, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError> {
     if (this.#sortError) {
       return Effect.fail(this.#sortError);
     }
@@ -833,6 +970,7 @@ class Slice {
               this.#materializedLayers.push(layer);
             }
           }
+          this.#onMaterialized?.();
         }),
       ),
     );
@@ -887,7 +1025,7 @@ class Slice {
 
   #materializeLayers(
     newLayers: ComputeService.AnyProvider[],
-  ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError> {
+  ): Effect.Effect<void, ServiceBroker.ServiceNotAvailableError> {
     return Effect.gen({ self: this }, function* () {
       // `ManagedRuntime.make` starts from an empty context, so the slice would otherwise trace to
       // Effect's default, which exports nothing.
@@ -917,15 +1055,15 @@ class Slice {
       if (Exit.isFailure(exit)) {
         yield* Effect.tryPromise(() => runtime.dispose()).pipe(Effect.orDie);
         const failure = Cause.findErrorOption(exit.cause);
-        if (Option.isSome(failure) && failure.value instanceof ServiceResolver.ServiceNotAvailableError) {
+        if (Option.isSome(failure) && failure.value instanceof ServiceBroker.ServiceNotAvailableError) {
           return yield* Effect.fail(failure.value);
         }
         const defect = Option.fromNullishOr(exit.cause.reasons.find(Cause.isDieReason)?.defect);
-        if (Option.isSome(defect) && defect.value instanceof ServiceResolver.ServiceNotAvailableError) {
+        if (Option.isSome(defect) && defect.value instanceof ServiceBroker.ServiceNotAvailableError) {
           return yield* Effect.fail(defect.value);
         }
         return yield* Effect.fail(
-          new ServiceResolver.ServiceNotAvailableError('layer materialization failed', {
+          new ServiceBroker.ServiceNotAvailableError('layer materialization failed', {
             message: `Layer materialization failed: ${Cause.pretty(exit.cause)}`,
           }),
         );

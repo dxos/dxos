@@ -12,7 +12,7 @@ import {
 } from '@codemirror/state';
 import { Decoration, EditorView, RectangleMarker, hoverTooltip, layer } from '@codemirror/view';
 
-import { type Range, type Segment, type Segmentation, segmentAt, sourceHash } from '@dxos/nlp';
+import { type Range, type Segment, segmentAt, sourceHash } from '@dxos/nlp';
 import { type RenderCallback } from '@dxos/ui-editor/types';
 
 /**
@@ -331,16 +331,6 @@ export const segments = (options: SegmentsOptions = {}): Extension => {
   }
 
   return extensions;
-};
-
-/** Applies a whole segmentation to an editor, choosing the side's hash for divergence. */
-export const applySegmentation = (view: EditorView, segmentation: Segmentation, side: SegmentSide = 'source'): void => {
-  view.dispatch({
-    effects: setSegments.of({
-      segments: segmentation.segments,
-      hash: (side === 'source' ? segmentation.sourceHash : segmentation.targetHash) ?? '',
-    }),
-  });
 };
 
 const segmentTheme = EditorView.theme({
