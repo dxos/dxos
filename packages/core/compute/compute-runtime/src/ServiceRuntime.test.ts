@@ -55,6 +55,32 @@ const clockProvider = Service.provide(Clock, {
   make: () => Layer.succeed(Clock, { now: () => 42 }),
 });
 
+/** A provider whose implementation is a class instance, so its methods live on the prototype. */
+class LoudEcho {
+  shout(text: string) {
+    return Effect.succeed(text.toUpperCase());
+  }
+}
+
+const classEchoProvider = Service.provide(Echo, {
+  lifecycle: 'application',
+  make: () => Layer.succeed(Echo, new LoudEcho()),
+});
+
+/** Requires a plain tag no host here provides, so it can never be built. */
+const clockedGreeterProvider = Service.provide(Greeter, {
+  lifecycle: 'application',
+  requires: [Clock],
+  make: () =>
+    Layer.effect(
+      Greeter,
+      Effect.gen(function* () {
+        const clock = yield* Clock;
+        return { greet: (name) => Effect.succeed(`${name} at ${clock.now()}`) };
+      }),
+    ),
+});
+
 /** A remote host serving `Echo`, and a local one bound to it as upstream. */
 const makeMesh = Effect.gen(function* () {
   const [localLink, remoteLink] = ServiceLink.pair();
@@ -113,6 +139,34 @@ describe('ServiceRuntime', () => {
         ['local', Clock.key],
         ['edge', Echo.key],
       ]);
+    }),
+  );
+
+  it.effect('counts calls to a provider whose methods are on its prototype', () =>
+    Effect.gen(function* () {
+      const runtime = yield* ServiceRuntime.make({ hostId: 'local', providers: [classEchoProvider] });
+      const echo = yield* ServiceBroker.resolve(Echo, {}).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, runtime.resolver),
+      );
+      expect(yield* echo.shout('hi')).toEqual('HI');
+      expect((yield* runtime.resolver.services.get).find((service) => service.key === Echo.key)?.calls).toBe(1);
+    }),
+  );
+
+  it.effect('does not bind to a contract the upstream host lists but cannot serve', () =>
+    Effect.gen(function* () {
+      const [localLink, remoteLink] = ServiceLink.pair();
+      const remote = yield* ServiceRuntime.make({ hostId: 'edge', providers: [clockedGreeterProvider] });
+      yield* remote.serve(remoteLink);
+      const upstream = yield* ServiceRuntime.connect(localLink, { hostId: 'edge' });
+
+      const listed = yield* upstream.resolver.services.get;
+      expect(listed.map((service) => [service.key, service.built])).toEqual([[Greeter.key, false]]);
+      const result = yield* ServiceBroker.resolve(Greeter, {}).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, upstream.resolver),
+        Effect.result,
+      );
+      expect(result._tag).toEqual('Failure');
     }),
   );
 

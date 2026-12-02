@@ -5,6 +5,7 @@
 // @import-as-namespace
 
 import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
@@ -38,6 +39,16 @@ const ServicesWire = Service.make('org.dxos.compute.services', {
 // Upstream
 //
 
+/** How long a read of the other host's services waits before it lists nothing. */
+const LIST_TIMEOUT = Duration.seconds(5);
+
+/**
+ * Whether the host that lists `service` serves it over rpc: `serve` registers only the application
+ * contracts it could build, so an inactive or scoped one is listed but not reachable.
+ */
+const isServed = (service: ServiceBroker.ServiceInfo): boolean =>
+  service.kind === 'contract' && service.lifecycle === 'application' && service.built;
+
 /** Another host, reached over a link. */
 export interface Upstream {
   readonly hostId: string;
@@ -59,9 +70,12 @@ export const connect = (
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const wire = Service.toStub(ServicesWire, yield* ServiceLink.call(ServicesWire.group, link.open()));
-    // A broken link lists nothing rather than failing the reader.
+    // A broken link lists nothing rather than failing the reader; the port reports no closure, so a read is bounded.
     const services: ServiceBroker.Services = {
-      get: wire.services.get.pipe(Effect.orElseSucceed(() => [])),
+      get: wire.services.get.pipe(
+        Effect.timeout(LIST_TIMEOUT),
+        Effect.orElseSucceed(() => []),
+      ),
       changes: wire.services.changes.pipe(Stream.catchCause(() => Stream.make([]))),
     };
     // Keyed like a context so a lookup returns the type the requested tag names.
@@ -81,7 +95,7 @@ export const connect = (
           }
           // A stub for a contract the other host lacks would bind and then fail on every call.
           const listed = yield* services.get;
-          if (!listed.some((service) => service.key === tag.key && service.kind === 'contract')) {
+          if (!listed.some((service) => service.key === tag.key && isServed(service))) {
             return yield* Effect.fail(notAvailable);
           }
           // Built in the connection's scope, not the resolution's: a slice keeps the stub after its resolver returns.
@@ -183,7 +197,7 @@ export class ServiceRuntime {
         options.upstream.resolver.services.changes.pipe(
           Stream.runForEach((services) =>
             Effect.sync(() => {
-              this.#upstreamKeys = new Set(services.filter((s) => s.kind === 'contract').map((s) => s.key));
+              this.#upstreamKeys = new Set(services.filter(isServed).map((service) => service.key));
               this.#publish();
             }),
           ),
@@ -292,7 +306,11 @@ export class ServiceRuntime {
             const implementation = Option.getOrUndefined(built);
             const counted: Record<string, unknown> = { ...asRecord(implementation) };
             for (const name of Object.keys(tag.shape.methods)) {
-              const fn = counted[name];
+              // Read through the prototype too, so a class instance's methods are counted and kept.
+              const fn =
+                typeof implementation === 'object' && implementation !== null
+                  ? Reflect.get(implementation, name)
+                  : undefined;
               if (typeof fn === 'function') {
                 counted[name] = (payload: unknown) => {
                   count();

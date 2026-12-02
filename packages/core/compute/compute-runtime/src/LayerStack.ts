@@ -112,6 +112,8 @@ export class LayerStack {
   #services: Context.Context<unknown>;
   #hostId: string;
   #upstream: ServiceBroker.ServiceBroker | undefined;
+  /** Keys {@link #upstream} has supplied, so the description shows them bound upstream rather than missing. */
+  readonly #upstreamResolved = new Set<string>();
   /** What the stack's resolver lists as its services, kept current as providers are added and built. */
   readonly #described = Effect.runSync(SubscriptionRef.make<readonly ServiceBroker.ServiceInfo[]>([]));
 
@@ -176,6 +178,7 @@ export class LayerStack {
           providers: this.#layers,
           built: this.materialized(),
           hostKeys: new Set(this.#services.mapUnsafe.keys()),
+          upstreamKeys: this.#upstreamResolved,
         }),
       ),
     );
@@ -333,7 +336,10 @@ export class LayerStack {
       () => services,
       (merged, tag) =>
         upstream.resolve(tag, context).pipe(
-          Effect.map((service) => Context.add(merged, tag, service)),
+          Effect.map((service) => {
+            this.#upstreamResolved.add(tag.key);
+            return Context.add(merged, tag, service);
+          }),
           // A tag upstream lacks too leaves its consumers pruned, as it would with no upstream.
           Effect.orElseSucceed(() => merged),
         ),

@@ -106,9 +106,18 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
       return;
     }
     const scope = Effect.runSync(Scope.make());
+    // A remount can land before this build finishes; only the current effect's mesh is kept.
+    let current = true;
     void EffectEx.runPromise(
       Effect.gen(function* () {
         const [localLink, remoteLink] = ServiceLink.pair();
+        // Added first, so it runs last: the links outlive the runtimes that use them.
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            localLink.close();
+            remoteLink.close();
+          }),
+        );
         const remoteHost = yield* ServiceRuntime.make({ hostId: 'edge', providers: remoteProviders });
         yield* remoteHost.serve(remoteLink);
 
@@ -133,10 +142,13 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
         return { local: localHost, remote: remoteHost, scope };
       }).pipe(Scope.provide(scope)),
     ).then((next) => {
-      setMesh(next);
+      if (current) {
+        setMesh(next);
+      }
     });
 
     return () => {
+      current = false;
       setMesh(undefined);
       void EffectEx.runPromise(Scope.close(scope, Exit.void));
     };

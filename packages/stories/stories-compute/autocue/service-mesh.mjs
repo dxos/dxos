@@ -49,6 +49,9 @@ export const steps = [
   },
   {
     name: 'Translate a prebaked phrase locally',
+    // Each translation appends to the space's history, so a replay checks for it rather than translating again.
+    done: async ({ page }) =>
+      (await page.locator('[data-testid="translate-history"]', { hasText: 'Bonjour' }).count()) > 0,
     run: async ({ demo, page }) => {
       await demo.caption({
         value: 'Translate "good morning" into French with the local phrasebook',
@@ -79,6 +82,8 @@ export const steps = [
   },
   {
     name: 'Send the same text to the remote translator',
+    done: async ({ page }) =>
+      (await page.locator('[data-testid="translate-history"]', { hasText: 'bibliothèque' }).count()) > 0,
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Route the same text to the remote AI translator, over rpc', subtitle: SUBTITLE });
       await pickSelect(demo, 'translate-route', 'Remote AI translator');
