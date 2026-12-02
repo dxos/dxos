@@ -52,48 +52,47 @@ export interface Upstream {
  * Connects to the host serving the other end of `link`. Each contract gets its own rpc client the
  * first time it is resolved, which lives until the scope closes.
  */
-export const connect = (
+export const connect = Effect.fnUntraced(function* (
   link: ServiceLink.Link,
   options: { readonly hostId: string },
-): Effect.Effect<Upstream, never, Scope.Scope> =>
-  Effect.gen(function* () {
-    const scope = yield* Effect.scope;
-    const wire = Service.toStub(ServicesWire, yield* ServiceLink.call(ServicesWire.group, link.open()));
-    // A broken link lists nothing rather than failing the reader.
-    const services: ServiceBroker.Services = {
-      get: wire.services.get.pipe(Effect.orElseSucceed(() => [])),
-      changes: wire.services.changes.pipe(Stream.catchCause(() => Stream.make([]))),
-    };
-    // Keyed like a context so a lookup returns the type the requested tag names.
-    const stubs = new Map<string, unknown>();
-    const cached = <I, S>(tag: Context.Key<I, S>) => Context.getOption(Context.makeUnsafe<unknown>(stubs), tag);
+): Effect.fn.Return<Upstream, never, Scope.Scope> {
+  const scope = yield* Effect.scope;
+  const wire = Service.toStub(ServicesWire, yield* ServiceLink.call(ServicesWire.group, link.open()));
+  // A broken link lists nothing rather than failing the reader.
+  const services: ServiceBroker.Services = {
+    get: wire.services.get.pipe(Effect.orElseSucceed(() => [])),
+    changes: wire.services.changes.pipe(Stream.catchCause(() => Stream.make([]))),
+  };
+  // Keyed like a context so a lookup returns the type the requested tag names.
+  const stubs = new Map<string, unknown>();
+  const cached = <I, S>(tag: Context.Key<I, S>) => Context.getOption(Context.makeUnsafe<unknown>(stubs), tag);
 
-    const resolver = ServiceBroker.make(
-      (tag) =>
-        Effect.gen(function* () {
-          const notAvailable = new ServiceBroker.ServiceNotAvailableError(tag.key);
-          const existing = cached(tag);
-          if (Option.isSome(existing)) {
-            return existing.value;
-          }
-          if (!Service.isContract(tag)) {
-            return yield* Effect.fail(notAvailable);
-          }
-          // A stub for a contract the other host lacks would bind and then fail on every call.
-          const listed = yield* services.get;
-          if (!listed.some((service) => service.key === tag.key && service.kind === 'contract')) {
-            return yield* Effect.fail(notAvailable);
-          }
-          // Built in the connection's scope, not the resolution's: a slice keeps the stub after its resolver returns.
-          const call = yield* ServiceLink.call(tag.group, link.open()).pipe(Scope.provide(scope));
-          stubs.set(tag.key, Service.toStubMembers(tag, call));
-          return yield* Effect.fromOption(cached(tag)).pipe(Effect.mapError(() => notAvailable));
-        }),
-      { services },
-    );
+  const resolver = ServiceBroker.make(
+    (tag) =>
+      Effect.gen(function* () {
+        const notAvailable = new ServiceBroker.ServiceNotAvailableError(tag.key);
+        const existing = cached(tag);
+        if (Option.isSome(existing)) {
+          return existing.value;
+        }
+        if (!Service.isContract(tag)) {
+          return yield* Effect.fail(notAvailable);
+        }
+        // A stub for a contract the other host lacks would bind and then fail on every call.
+        const listed = yield* services.get;
+        if (!listed.some((service) => service.key === tag.key && service.kind === 'contract')) {
+          return yield* Effect.fail(notAvailable);
+        }
+        // Built in the connection's scope, not the resolution's: a slice keeps the stub after its resolver returns.
+        const call = yield* ServiceLink.call(tag.group, link.open()).pipe(Scope.provide(scope));
+        stubs.set(tag.key, Service.toStubMembers(tag, call));
+        return yield* Effect.fromOption(cached(tag)).pipe(Effect.mapError(() => notAvailable));
+      }),
+    { services },
+  );
 
-    return { hostId: options.hostId, resolver };
-  });
+  return { hostId: options.hostId, resolver };
+});
 
 //
 // Runtime
