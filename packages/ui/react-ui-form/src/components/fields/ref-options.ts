@@ -28,10 +28,13 @@ export const defaultUseResults: NonNullable<RefFieldDataProps['useResults']> = (
   const results = useQuery(
     db,
     targets && targets.length > 0
-      ? Query.select(Filter.or(...targets.map((target) => Filter.type(DXN.make(target))))).from(
-          Scope.space(),
-          Scope.registry(),
-        )
+      ? Query.select(
+          Filter.or(
+            ...targets.map((target) =>
+              target === ANY_OBJECT_TYPENAME ? Filter.everything() : Filter.type(DXN.make(target)),
+            ),
+          ),
+        ).from(Scope.space(), Scope.registry())
       : !typename
         ? Query.select(Filter.nothing())
         : typename === ANY_OBJECT_TYPENAME

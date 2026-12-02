@@ -342,6 +342,22 @@ export const steps = [
   {
     name: 'A new email arrives',
     narration: 'An email from Carol lands in the Inbox. Nobody clicks Run once.',
+    // Delivered once: a replay that appended it again would make Carol's count 3.
+    done: ({ page }) =>
+      page.evaluate(async (subject) => {
+        try {
+          const { client, DXN, Filter, Query } = globalThis.dxos;
+          const space = client.spaces.get().find((space) => space.properties?.name === 'Email counts');
+          const [mailbox] = await space.db.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run();
+          const feed = await mailbox.feed.load();
+          const messages = await space.db
+            .query(Query.select(Filter.type(DXN.make('org.dxos.type.message'))).from(feed))
+            .run();
+          return messages.some((message) => message.properties?.subject === subject);
+        } catch {
+          return false;
+        }
+      }, NEW_EMAIL.subject),
     run: async ({ demo, page }) => {
       await caption(demo, 'A new email arrives from Carol', 'middle', SUBTITLE_AUTOMATE);
       // Delivered as a sync would: appended to the mailbox's feed, which is what the routine's trigger watches.

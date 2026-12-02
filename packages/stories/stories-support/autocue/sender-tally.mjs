@@ -69,6 +69,7 @@ export const steps = [
   },
   {
     name: 'Send a few messages',
+    done: async ({ page }) => (await page.locator(MESSAGES).count()) >= 3,
     narration: 'Support mail arrives. The script beside it would tally senders, but nothing runs it yet.',
     run: async ({ demo, page }) => {
       await demo.title({ value: 'Support', subtitle: 'A script on every new message', hold: 3_000 });
@@ -82,6 +83,7 @@ export const steps = [
   },
   {
     name: 'Run the script once',
+    done: async ({ page }) => (await page.locator(`${GRID} :text-is("Ada Okafor")`).count()) > 0,
     narration: 'Run once runs the script here, in the page, against this space: it tallies the mail so far.',
     run: async ({ demo, page }) => {
       await caption(demo, 'Run once: the script tallies the mail so far', 'middle');
@@ -92,6 +94,7 @@ export const steps = [
   },
   {
     name: 'Run it on new mail',
+    done: async ({ page }) => (await page.locator(ROUTINES).count()) > 0,
     narration:
       'Now have it run by itself. The same operation the assistant calls adds a routine whose trigger, on the mailbox feed, fires the Script.',
     run: async ({ demo, page }) => {
@@ -104,6 +107,7 @@ export const steps = [
   },
   {
     name: 'Send more messages',
+    done: async ({ page }) => (await page.locator(MESSAGES).count()) >= 6,
     narration: 'Each new message fires the routine, and the table updates with no one clicking Run once.',
     run: async ({ demo, page }) => {
       await caption(demo, 'New mail updates the table by itself', 'middle');

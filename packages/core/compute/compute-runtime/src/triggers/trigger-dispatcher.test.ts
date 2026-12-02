@@ -201,11 +201,13 @@ const TestHanlers = OperationHandlerSet.make(
 
 /** Script runs the test backend received: it echoes each request rather than evaluating it. */
 const scriptRequests: Operation.ScriptRequest[] = [];
+/** What the test backend answers; a test that needs a failing script sets it and restores it. */
+let scriptResult: Operation.ScriptResult = { output: 'ran' };
 const scriptRunner: Operation.ScriptRunner = {
   run: (request) =>
     Effect.sync(() => {
       scriptRequests.push(request);
-      return { output: 'ran' };
+      return scriptResult;
     }),
 };
 
@@ -311,6 +313,22 @@ describe('TriggerDispatcher', () => {
         expect(request && Operation.isScriptRef(request.source) && request.source.script.uri).toBe(
           Ref.make(script).uri,
         );
+      }, Effect.provide(TestLayer())),
+    );
+
+    it.effect(
+      'a script that reports a failure fails the trigger invocation',
+      Effect.fnUntraced(function* ({ expect }) {
+        const script = yield* Database.add(Script.make({ name: 'Broken', source: "throw new Error('no')" }));
+        const trigger = Trigger.make({ runnable: Ref.make(script), enabled: true, spec: Trigger.specDirect() });
+        yield* Database.add(trigger);
+        const dispatcher = yield* TriggerDispatcher;
+        scriptResult = { output: '', error: 'no' };
+        const { result } = yield* dispatcher
+          .invokeTrigger({ trigger, event: { data: {} } satisfies TriggerEvent.DirectEvent })
+          .pipe(Effect.ensuring(Effect.sync(() => (scriptResult = { output: 'ran' }))));
+
+        expect(Exit.isFailure(result)).toBe(true);
       }, Effect.provide(TestLayer())),
     );
 
