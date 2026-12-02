@@ -15,7 +15,7 @@ import { OptionsAnnotationId } from '@dxos/echo/Format';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 
 import type { TriggerDisabledError, TriggerNotResettableError } from '../errors.ts';
-import * as Runnable from '../Runnable.ts';
+import * as Operation from '../Operation.ts';
 import type * as TriggerEvent from './TriggerEvent.ts';
 
 /**
@@ -204,10 +204,10 @@ export const InputTemplate = Schema.Record(Schema.String, Schema.Any);
 export class Trigger extends Type.makeObject<Trigger>(DXN.make('org.dxos.type.trigger', '0.1.0'))(
   Schema.Struct({
     /**
-     * Runnable (operation or workflow) to invoke.
+     * Operation to invoke: a registry record or a `Script` object ({@link Operation.Operation}).
      * Wired programmatically (see plugin-routine's `wireTriggers`); not user-editable, so hidden from forms.
      */
-    runnable: Ref.Ref(Runnable.Runnable).pipe(
+    runnable: Ref.Ref(Operation.Operation).pipe(
       Schema.annotate({ title: 'Runnable' }),
       Annotation.FormInputAnnotation.set(false),
       Schema.optional,

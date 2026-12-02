@@ -7,7 +7,7 @@ import * as Schema from 'effect/Schema';
 import * as Operation from '@dxos/compute/Operation';
 import * as Script from '@dxos/compute/Script';
 import { ConfigService } from '@dxos/config';
-import { Database, DXN, Hypergraph, Ref } from '@dxos/echo';
+import { Database, DXN, Hypergraph, Obj, Ref } from '@dxos/echo';
 import { EdgeHttpClientService } from '@dxos/edge-client';
 import { Identity } from '@dxos/halo';
 import { trim } from '@dxos/util';
@@ -184,6 +184,29 @@ export const RunScript = Operation.make({
     input: Schema.optional(Schema.Unknown).annotate({ description: "Input for the script's operation." }),
   }),
   output: Operation.ScriptResult,
+  services: [Database.Service],
+});
+
+export const AutomateScript = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.script.runOnNewItems'),
+    name: 'Automate script',
+    description:
+      'Runs a Script object automatically on every new item in a feed — for a mailbox, on every new email. ' +
+      'Creates a routine whose trigger, on the feed, fires the script itself; the script runs in this app, against its space. ' +
+      'Write and check the script with WriteScript and RunScript first.',
+    icon: 'ph--lightning--regular',
+  },
+  input: Schema.Struct({
+    script: Ref.Ref(Script.Script).annotate({ description: 'The Script object to run.' }),
+    source: Ref.Ref(Obj.Unknown).annotate({
+      description: 'The feed to watch, or an object that has one (a Mailbox, whose feed holds its messages).',
+    }),
+    name: Schema.optional(Schema.String).annotate({ description: 'Name of the routine.' }),
+  }),
+  output: Schema.Struct({
+    routine: Schema.String.annotate({ description: 'URI of the routine that was created.' }),
+  }),
   services: [Database.Service],
 });
 

@@ -13,9 +13,10 @@ import { expect } from 'vitest';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
+import * as Script from '@dxos/compute/Script';
 import * as ServiceResolver from '@dxos/compute/ServiceResolver';
 import * as Trace from '@dxos/compute/Trace';
-import { DXN } from '@dxos/echo';
+import { DXN, Ref } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
 import { Permission, Requirement } from '@dxos/permission';
 
@@ -122,6 +123,18 @@ describe('script operations', () => {
       expect(echo.requests).toHaveLength(1);
       expect(echo.requests[0]?.source).toEqual(Greet.source);
       expect(echo.requests[0]?.input).toEqual({ name: 'world' });
+    }).pipe(Effect.provide(testLayer(echo.runner)));
+  });
+
+  it.effect('a Script object is an operation: invoking it runs the object as a script', () => {
+    const echo = makeEchoRunner();
+    const script = Script.make({ name: 'Count', source: "print('counted')" });
+    return Effect.gen(function* () {
+      const result = yield* Operation.invoke(script, { name: 'world' }, { on: 'local' });
+      expect(result).toEqual({ output: 'object' });
+      const [request] = echo.requests;
+      expect(request && Operation.isScriptRef(request.source) && request.source.script.uri).toBe(Ref.make(script).uri);
+      expect(request?.input).toEqual({ name: 'world' });
     }).pipe(Effect.provide(testLayer(echo.runner)));
   });
 

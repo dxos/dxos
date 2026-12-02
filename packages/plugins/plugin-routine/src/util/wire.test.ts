@@ -2,12 +2,13 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
-import * as Runnable from '@dxos/compute/Runnable';
+import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { DXN, Obj, Ref } from '@dxos/echo';
 
@@ -25,9 +26,20 @@ describe('wire', () => {
     expect(routine.spec).toBeUndefined();
   });
 
-  test('Runnable seam is currently the Operation type', ({ expect }) => {
-    // MVP: Runnable === Operation. Widening this to a union is the documented next step.
-    expect(Runnable.Runnable).toBe(Operation.PersistentOperation);
+  test('a routine action is any stored operation: a registry record or a script', ({ expect }) => {
+    const record = Operation.serialize(
+      Operation.make({
+        meta: { key: DXN.make('com.example.operation.noop'), name: 'Noop' },
+        input: Schema.Void,
+        output: Schema.Void,
+      }),
+    );
+    const script = Script.make({ name: 'Count' });
+    for (const target of [record, script]) {
+      const routine = makeRoutine({ name: 'R', spec: { kind: 'runnable', runnable: Ref.make(target) } });
+      expect(Routine.runnableRef(routine)?.target).toBe(target);
+      expect(Operation.isStored(target)).toBe(true);
+    }
   });
 
   test('makeRoutine wires an instructions action so a single add yields a runnable routine', ({ expect }) => {

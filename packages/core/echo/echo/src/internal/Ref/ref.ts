@@ -29,6 +29,8 @@ import {
   getTypeIdentifierAnnotation,
 } from '../Annotation/annotations.ts';
 import {
+  ANY_OBJECT_TYPENAME,
+  ANY_OBJECT_VERSION,
   type AnyEntity,
   type AnyProperties,
   type UnknownTypeSchema,
@@ -43,9 +45,21 @@ import { isTargetDeleted } from './utils.ts';
  */
 export const JSON_SCHEMA_ECHO_REF_ID = '/schemas/echo/ref';
 
+/**
+ * The `$ref` a reference property points at; a union reference, which names several types, points
+ * at any object.
+ */
+const getReferenceRef = (property: JsonSchemaType): string | undefined => {
+  const { $id, reference: { schema: { $ref, anyOf } = {} } = {} } = property;
+  if ($id !== JSON_SCHEMA_ECHO_REF_ID) {
+    return undefined;
+  }
+  return $ref ?? (anyOf !== undefined ? DXN.make(ANY_OBJECT_TYPENAME, ANY_OBJECT_VERSION) : undefined);
+};
+
 export const getSchemaReference = (property: JsonSchemaType): { typename: string } | undefined => {
-  const { $id, reference: { schema: { $ref } = {} } = {} } = property;
-  if ($id === JSON_SCHEMA_ECHO_REF_ID && $ref) {
+  const $ref = getReferenceRef(property);
+  if ($ref) {
     const parsed = DXN.tryMake($ref);
     const typename = parsed ? DXN.getName(parsed) : undefined;
     return typename ? { typename } : undefined;
@@ -56,8 +70,19 @@ export const getSchemaReference = (property: JsonSchemaType): { typename: string
  * The reference target as a DXN, preserving the version that {@link getSchemaReference} drops.
  */
 export const getSchemaReferenceDXN = (property: JsonSchemaType): DXN.DXN | undefined => {
-  const { $id, reference: { schema: { $ref } = {} } = {} } = property;
-  return $id === JSON_SCHEMA_ECHO_REF_ID && $ref ? DXN.tryMake($ref) : undefined;
+  const $ref = getReferenceRef(property);
+  return $ref ? DXN.tryMake($ref) : undefined;
+};
+
+/**
+ * The types a union reference property names, or undefined for a reference to a single type.
+ */
+export const getSchemaReferenceTargets = (property: JsonSchemaType): DXN.DXN[] | undefined => {
+  const { $id, reference: { schema: { anyOf } = {} } = {} } = property;
+  if ($id !== JSON_SCHEMA_ECHO_REF_ID || anyOf === undefined) {
+    return undefined;
+  }
+  return anyOf.flatMap(({ $ref }) => ($ref !== undefined ? (DXN.tryMake($ref) ?? []) : []));
 };
 
 export const createSchemaReference = (typename: string): Types.DeepMutable<JsonSchemaType> => {
@@ -94,6 +119,13 @@ export const getReferenceAst = (ast: SchemaAST.AST): RefereneAST | undefined => 
   return { typename: reference.typename, version: reference.version };
 };
 
+/**
+ * The types a union reference schema names, or undefined for a reference to a single type (whose
+ * one target {@link getReferenceAst} reports).
+ */
+export const getReferenceTargetsAst = (ast: SchemaAST.AST): readonly RefereneAST[] | undefined =>
+  SchemaAST.getAnnotation<{ targets?: readonly RefereneAST[] }>(ast, ReferenceAnnotationId)?.targets;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const RefTypeId: unique symbol = Symbol.for('@dxos/echo/internal/Ref') as any;
 
@@ -116,6 +148,14 @@ export interface RefFn {
   // entity (`Type.AnyEntity`), since a stored object/relation schema is itself a
   // `Type.Type` record. Referencing an object/relation type yields a reference
   // to an instance of that type.
+  /**
+   * A reference to an instance of any of several object types, built from the union of their
+   * schemas (`Schema.Union([Type.getSchema(A), Type.getSchema(B)])`): the decoded ref is typed as the
+   * union of instances, and which one it is, is the target's own type.
+   */
+  <const Members extends ReadonlyArray<Schema.Top>>(
+    schema: Schema.Union<Members>,
+  ): RefSchema<Extract<Members[number]['Type'], AnyEntity>>;
   <S extends Type.AnyEntity | UnknownTypeSchema<any, any> = Type.AnyEntity>(
     schema: S,
   ): RefSchema<
@@ -165,6 +205,18 @@ export interface RefFn {
  * Schema builder for references.
  */
 export const Ref: RefFn = (input: any): RefSchema<any> => {
+  if (Schema.isSchema(input) && SchemaAST.isUnion(input.ast) && 'members' in input && Array.isArray(input.members)) {
+    return createEchoUnionReferenceSchema(
+      input.members.map((member: unknown) => {
+        const schema = getStaticTypeSchema(member) ?? member;
+        assertArgument(Schema.isSchema(schema), 'schema', 'Union members must be ECHO schemas');
+        const annotation = getTypeAnnotation(schema);
+        assertArgument(annotation != null, 'schema', 'Union members must be ECHO schemas');
+        return { typename: annotation.typename, version: annotation.version };
+      }),
+    );
+  }
+
   // `Type.Type` entities carry their source schema on the hidden slot; the
   // branded `Obj.Unknown` / `Relation.Unknown` schemas are used directly.
   const schema = getStaticTypeSchema(input) ?? input;
@@ -350,7 +402,8 @@ Ref.fromURI = (uri: URI.URI): Ref<any> => {
  * `reference` field on the schema object.
  */
 export type JsonSchemaReferenceInfo = {
-  schema: { $ref: string };
+  /** One type (`$ref`), or several (`anyOf`) for a union reference. */
+  schema: { $ref: string } | { anyOf: ReadonlyArray<{ $ref: string }> };
   schemaVersion?: string;
 };
 
@@ -398,7 +451,37 @@ export const createEchoReferenceSchema = (
     },
     schemaVersion: version,
   };
+  return makeReferenceSchema(refIdentifier(echoUri ?? DXN.make(typename!)), referenceInfo, {
+    typename: typename ?? '',
+    version,
+  });
+};
 
+/**
+ * A reference to an instance of any of `targets`.
+ *
+ * Its annotation names any object as the target, so a reader that knows one type per reference
+ * (forms, queries) treats it as a reference to any object; `targets` names the members exactly.
+ *
+ * @internal
+ */
+export const createEchoUnionReferenceSchema = (
+  targets: ReadonlyArray<RefereneAST>,
+): Schema.Codec<Ref<any>, EncodedReference> => {
+  assertArgument(targets.length > 0, 'targets', 'A union reference needs at least one target.');
+  const refs = targets.map(({ typename, version }) => DXN.make(typename, version || undefined));
+  return makeReferenceSchema(
+    refIdentifier(refs.join(' | ')),
+    { schema: { anyOf: refs.map(($ref) => ({ $ref })) } },
+    { typename: ANY_OBJECT_TYPENAME, version: ANY_OBJECT_VERSION, targets },
+  );
+};
+
+const makeReferenceSchema = (
+  identifier: string,
+  referenceInfo: JsonSchemaReferenceInfo,
+  annotation: { typename: string; version: string | undefined; targets?: ReadonlyArray<RefereneAST> },
+): Schema.Codec<Ref<any>, EncodedReference> => {
   // Effect 4 splits what v3's three-parameter `declare` did into two steps: `declare` states the
   // decoded type, `encodeTo` attaches the wire form and the transformation between them.
   const refSchema = Schema.declare<Ref<any>>(Ref.isRef)
@@ -410,7 +493,7 @@ export const createEchoReferenceSchema = (
       // and would overwrite whatever the field's own annotations say. Built from the same value as
       // `$ref` so it survives a JSON-schema round trip, which reconstructs the schema from `echoUri`
       // where the original had only a typename.
-      identifier: refIdentifier(referenceInfo.schema.$ref),
+      identifier,
     })
     .pipe(
       Schema.encodeTo(
@@ -460,10 +543,7 @@ export const createEchoReferenceSchema = (
       ),
     )
     .annotate({
-      [ReferenceAnnotationId]: {
-        typename: typename ?? '',
-        version,
-      },
+      [ReferenceAnnotationId]: annotation,
     });
 
   return refSchema;
