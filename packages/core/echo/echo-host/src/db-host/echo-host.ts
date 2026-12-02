@@ -2126,7 +2126,7 @@ export class EchoHost extends Resource {
         _mergeInto(combinedResult, result);
 
         const report = this._feedDataSource.takeReport();
-        for (const [spaceId, feedIds] of [...report.skippedFeeds, ...report.repositionedFeeds]) {
+        for (const [spaceId, feedIds] of report.skippedFeeds) {
           feedChanges.spaceIds.add(spaceId);
           for (const feedId of feedIds) {
             if (EntityId.isValid(feedId)) {

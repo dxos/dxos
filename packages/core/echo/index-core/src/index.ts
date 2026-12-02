@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-export { type DataSourceCursor, type FeedPositionUpdate, type IndexDataSource } from './data-source.ts';
+export { type DataSourceCursor, type IndexDataSource } from './data-source.ts';
 export {
   IndexEngine,
   type IndexEngineOptions,

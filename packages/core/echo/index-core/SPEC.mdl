@@ -210,17 +210,6 @@ feat F-4: Retention in the index
     then: items whose block timestamp is older than now - maxAge are left out, before any trim
 ```
 
-```mdl
-feat F-5: Positions assigned after indexing
-
-  req F-5.1:
-    when: the authority assigns a position to a block the index already holds without one (a local
-          write acknowledged by a push, or pulled back)
-    then: the next index pass gives the block's row (objectMeta.queuePosition) and its snapshot that
-          position, so a cursor read (Filter.feedCursor) returns the item and its reader gets its
-          cursor; a row since written from a newer block of the same object keeps that block's position
-```
-
 ## Acceptance
 
 ```mdl
@@ -379,16 +368,6 @@ decision D-13: record() deletes the feed's pending row before inserting the new 
   for: user:dmaretskyi
   affects: [feedOptionsIntents, FeedOptionsIntentStore, F-2.2]
   why: A row per indexing grows with the object's edit history while applies keep failing; the replacement row takes a new AUTOINCREMENT id, so the race D-8 rejected an upsert for cannot erase it.
-```
-
-```mdl
-decision D-14: The feed source keeps a second cursor per namespace (`positions/<namespace>`) at the highest position the index has caught up with, and reports the positions assigned above it to blocks at or before its namespace cursor; the engine writes them to the rows still holding those blocks (matched by queueInsertionId) and to their snapshots.
-  date: 2026-12-02
-  by: agent:claude-code
-  for: user:wittjosiah
-  affects: [F-5.1]
-  why: The namespace cursor follows insertion order, and a position arrives in place on a block it has already passed, so a locally written item stayed unpositioned in the index for good and no cursor read or feed trigger ever saw it.
-  rejected: [re-emitting the positioned block as an object — an older block of an object would overwrite the newer row, reading the position from the blocks table at query time — couples the index to the feed store's tables]
 ```
 
 ---

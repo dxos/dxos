@@ -21,7 +21,6 @@ import {
 import { invariant } from '@dxos/invariant';
 import { DXN, EID, EntityId, SpaceId, URI } from '@dxos/keys';
 
-import { type FeedPositionUpdate } from '../data-source.ts';
 import { localEntityId } from '../entity-ids.ts';
 import { MIGRATIONS, MIGRATIONS_TABLE } from '../migrations/entity-meta/index.ts';
 import {
@@ -983,24 +982,6 @@ export class EntityMetaIndex implements Index {
    * Record ids of a feed's rows whose current block is one of `blocks`. A row written before
    * `queueInsertionId` existed is matched by its block's position instead, which is unique per feed.
    */
-  /**
-   * Gives feed rows the positions their blocks were assigned after being indexed, and returns the
-   * rows it changed. A row that has since moved on to a newer block of its object keeps that block's position.
-   */
-  setQueuePositions = Effect.fn('EntityMetaIndex.setQueuePositions')(
-    (
-      updates: readonly FeedPositionUpdate[],
-    ): Effect.Effect<readonly { recordId: number; position: number }[], SqlError.SqlError> =>
-      Effect.map(
-        Effect.forEach(updates, ({ spaceId, queueId, insertionId, position }) =>
-          this.#sql<{ recordId: number }>`UPDATE objectMeta SET queuePosition = ${position}
-            WHERE spaceId = ${spaceId} AND queueId = ${queueId} AND queueInsertionId = ${insertionId}
-            RETURNING recordId`.pipe(Effect.map((rows) => rows.map(({ recordId }) => ({ recordId, position })))),
-        ),
-        (rows) => rows.flat(),
-      ),
-  );
-
   selectRecordIdsForBlocks = Effect.fn('EntityMetaIndex.selectRecordIdsForBlocks')(
     (query: {
       spaceId: SpaceId;
