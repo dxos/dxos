@@ -71,4 +71,13 @@ describe('sceneSnap', () => {
     const { moveDelta } = sceneSnap(DEFAULT_GRID, ZOOM, false);
     expect(moveDelta({ x: MAJOR_GRID, y: MAJOR_GRID }, { x: 37, y: 23 })).toEqual({ x: 37, y: 23 });
   });
+
+  test('a free move (on the lattice) follows the pointer off the grid, and a click still moves nothing', ({
+    expect,
+  }) => {
+    const { moveDelta, minor } = sceneSnap(DEFAULT_GRID, ZOOM, true, { freeMove: true });
+    const anchor = { x: DEFAULT_GRID, y: DEFAULT_GRID };
+    expect(moveDelta(anchor, { x: minor * 4 - 2, y: 3 })).toEqual({ x: minor * 4 - 2, y: 3 });
+    expect(moveDelta(anchor, { x: 1, y: 1 })).toEqual({ x: 0, y: 0 });
+  });
 });

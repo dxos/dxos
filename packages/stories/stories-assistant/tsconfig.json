@@ -35,6 +35,9 @@
       "path": "../../common/log"
     },
     {
+      "path": "../../common/permission"
+    },
+    {
       "path": "../../common/sql-sqlite"
     },
     {
@@ -72,6 +75,9 @@
     },
     {
       "path": "../../core/echo/echo-query"
+    },
+    {
+      "path": "../../core/protocols"
     },
     {
       "path": "../../plugins/plugin-agent"
@@ -243,6 +249,9 @@
     },
     {
       "path": "../../ui/ui-theme"
+    },
+    {
+      "path": "../stories-support"
     },
     {
       "path": "../storybook-testing"

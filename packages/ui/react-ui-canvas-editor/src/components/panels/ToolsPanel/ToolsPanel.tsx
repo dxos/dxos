@@ -23,6 +23,7 @@ import {
   type Tool,
   type ToolEntry,
   type ToolGroup,
+  type ToolLayout,
   TOOLS_GROUP,
   foldRuns,
   nodeDragData,
@@ -48,7 +49,7 @@ export type ToolRailProps<T> = PanelProps & {
    */
   collapse?: 'auto' | boolean;
   /** How a folded group lists its tools: one per row with its name (the default), or a grid of icons. */
-  flyout?: 'list' | 'grid';
+  flyout?: ToolLayout;
   /** What a tool's button carries when dragged onto the view (e.g. a node type to create where it drops). */
   dragData?: (tool: T) => Record<string, unknown> | undefined;
   /** The test id of a tool's button. */
@@ -152,14 +153,20 @@ export const ToolRail = <T,>({
       {groups.map((group) =>
         group.folded || (collapsed && group.collapsible) ? (
           <Layout.Flex key={group.name} column classNames='gap-1 p-1'>
-            <ToolsFlyout group={group} tool={tool} layout={flyout} {...button} />
+            <ToolsFlyout group={group} tool={tool} layout={group.layout ?? flyout} {...button} />
             {groupEnd?.[group.name]}
           </Layout.Flex>
         ) : (
           <div key={group.name} className='flex flex-col gap-1 p-1'>
             {foldRuns(group.entries).map((run) =>
               'fold' in run ? (
-                <ToolsFlyout key={run.fold.name} group={run.fold} tool={tool} layout={flyout} {...button} />
+                <ToolsFlyout
+                  key={run.fold.name}
+                  group={run.fold}
+                  tool={tool}
+                  layout={group.layout ?? flyout}
+                  {...button}
+                />
               ) : (
                 <ToolButton key={run.entry.label} entry={run.entry} active={same(tool, run.entry.tool)} {...button} />
               ),
@@ -193,7 +200,7 @@ export const ToolsPanel = ({
   // A type drawn point by point or in a stroke has no shape to drop: its tool is picked, not dragged.
   const dragData = useCallback(
     (tool: Tool): Record<string, unknown> | undefined =>
-      tool.kind === 'node' && !nodes[tool.type]?.createFromPoints ? nodeDragData(tool.type) : undefined,
+      tool.kind === 'node' && !nodes[tool.node]?.createFromPoints ? nodeDragData(tool.node) : undefined,
     [nodes],
   );
   // Read-only leaves only select and pan, so the toggle sits with them.
@@ -235,8 +242,8 @@ export const ReadonlyToggle = ({ readonly, onReadonlyChange }: ReadonlyTogglePro
   />
 );
 
-const paletteTestId = (entry: ToolEntry): string =>
-  `palette-${entry.key ?? ('type' in entry.tool ? entry.tool.type : entry.tool.kind)}`;
+const paletteTestId = ({ key, tool }: ToolEntry): string =>
+  `palette-${key ?? (tool.kind === 'node' ? tool.node : tool.kind === 'link' ? tool.path : tool.kind)}`;
 
 /** How long the pointer rests on a folded group before its tools open. */
 const HOVER_OPEN_MS = 500;

@@ -4,6 +4,7 @@
 
 import React, { type ComponentType } from 'react';
 
+import * as EffectEx from '@dxos/effect/EffectEx';
 import {
   type Camera,
   type CanvasServices,
@@ -13,6 +14,7 @@ import {
   drawnWrites,
   enclose,
   gridPitch,
+  modelIntentOf,
   useCanvasServices,
 } from '@dxos/react-ui-canvas';
 import { DEFAULT_GRID, MAJOR_GRID, findLayout } from '@dxos/scene';
@@ -24,6 +26,7 @@ import {
   type LibraryItem,
   type PropertyFormProps,
 } from '../editor/index.ts';
+import { copySvgAsImage, layoutSvg } from './copy-image.ts';
 import { type Dimension2DOptions, createDimension2D } from './dimension2d.tsx';
 import { SOLID_COMMANDS } from './solid-commands.ts';
 import { toolDragData2D, tools2D, typeIcons2D } from './tools2d.ts';
@@ -44,6 +47,18 @@ const createPropertyForm2D = (useProperties?: UseProperties2D): ComponentType<Pr
 
 /** The 2D editor's commands on a selection: its own, and the solid booleans it shares with 3D. */
 const COMMANDS_2D: readonly ExtraCommandDef[] = [
+  {
+    // An image rather than the `.dx` text Copy writes, so a chat or a document pastes the drawing as it looks.
+    id: 'copy-image',
+    label: 'Copy as image',
+    icon: 'ph--image--regular',
+    enabled: () => true,
+    locked: true,
+    run: ({ document, layout, selection }) => {
+      const svg = layoutSvg(document, layout, selection);
+      return svg === undefined ? undefined : EffectEx.runPromise(copySvgAsImage(svg));
+    },
+  },
   {
     // The Hull tool's own name and icon: the tool draws a hull round shapes and this makes one of the selection, and
     // both are the one operation (`encloseIn`), so they hold the same shapes the same way.
@@ -79,7 +94,7 @@ const COMMANDS_2D: readonly ExtraCommandDef[] = [
         if (write.kind === 'layout') {
           onIntent(write.layout, write.intent);
         } else if (model !== undefined) {
-          onModelIntent({ kind: 'define', model, object: write.object });
+          onModelIntent(modelIntentOf(write, model));
         }
       }
       select([id]);

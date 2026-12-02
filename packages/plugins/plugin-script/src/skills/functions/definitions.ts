@@ -5,8 +5,9 @@
 import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
+import * as Script from '@dxos/compute/Script';
 import { ConfigService } from '@dxos/config';
-import { Database, DXN, Hypergraph, Ref } from '@dxos/echo';
+import { Database, DXN, Hypergraph, Obj, Ref } from '@dxos/echo';
 import { EdgeHttpClientService } from '@dxos/edge-client';
 import { Identity } from '@dxos/halo';
 import { trim } from '@dxos/util';
@@ -95,6 +96,119 @@ const AVAILABLE_PACKAGES = trim`
   - \`@automerge/automerge\` — CRDT library for conflict-free collaborative data structures.
   - \`chess.js\` — Chess game logic, move generation, and validation.
 `;
+
+/**
+ * How a script that runs in Composer is written. Kept beside the operations that write and run it, since this text is
+ * what the model codes against.
+ */
+const SCRIPT_FORMAT = trim`
+  A script is a TypeScript module that defines one operation and \`export default\`s it with its handler.
+  It runs in Composer, in the user's own space, when the user clicks "Run once" (or when you call RunScript).
+
+  \`\`\`typescript
+  import * as Effect from 'effect/Effect';
+  import * as Schema from 'effect/Schema';
+  import * as Operation from '@dxos/compute/Operation';
+  import { DXN, Database, Filter, Obj, Query, Type } from '@dxos/echo';
+
+  const CountTasks = Operation.make({
+    meta: { key: DXN.make('com.example.operation.countTasks'), name: 'Count tasks' },
+    input: Schema.Struct({}),
+    output: Schema.Struct({ count: Schema.Number }),
+    services: [Database.Service],
+  });
+
+  export default CountTasks.pipe(
+    Operation.withHandler(() =>
+      Effect.gen(function* () {
+        const tasks = yield* Database.query(Filter.type(DXN.make('org.dxos.type.task'))).run;
+        console.log('found', tasks.length);
+        return { count: tasks.length };
+      }),
+    ),
+  );
+  \`\`\`
+
+  Rules:
+  - Exactly one \`export default\`: an \`Operation.make({...})\` piped through \`Operation.withHandler(...)\`.
+  - The key is a DXN whose last segment is camelCase (\`com.example.operation.countEmails\`, never hyphens).
+  - Declare \`services: [Database.Service]\` to read or write the space; the handler returns an \`Effect\`.
+  - Input defaults to \`{}\` when the user runs the script with no input, so give every input field a default or make it optional.
+  - Read objects of a built-in type with \`yield* Database.query(Filter.type(DXN.make('<typename>'))).run\`.
+  - A type stored in the space (e.g. one a table made) is not found by its DXN: look up its type entity, then filter by it:
+    \`const types = yield* Database.query(Filter.type(Type.Type)).run;\`
+    \`const contactType = types.find((type) => Type.getTypename(type) === '<typename>');\`
+    \`const contacts = yield* Database.query(Filter.type(contactType)).run;\`
+  - Follow a reference with \`const target = yield* Database.load(ref)\`. A feed's items (e.g. a mailbox's messages, whose
+    sender is \`message.sender.email\`) are read from the LOADED feed:
+    \`const feed = yield* Database.load(mailbox.feed);\`
+    \`const messages = yield* Database.query(Query.select(Filter.type(DXN.make('org.dxos.type.message'))).from(feed)).run;\`
+  - Change an object only inside \`Obj.update(object, (object) => { object.field = value; })\`.
+  - \`console.log\` output is shown to the user under the editor, followed by the operation's return value.
+  - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,
+    effect/Record, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data, effect/Console),
+    @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/types. No network access is implied; no other packages.
+`;
+
+export const WriteScript = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.script.write'),
+    name: 'Write script',
+    description: `Replaces the whole source of a Script object (and optionally its name). ${SCRIPT_FORMAT}`,
+    icon: 'ph--pencil--regular',
+  },
+  input: Schema.Struct({
+    script: Ref.Ref(Script.Script).annotate({
+      description: 'The Script object to write into (the one open beside the chat, or one found by query).',
+    }),
+    source: Schema.String.annotate({ description: 'The complete TypeScript module.' }),
+    name: Schema.optional(Schema.String).annotate({ description: 'New name for the script.' }),
+  }),
+  output: Schema.Struct({
+    script: Schema.String.annotate({ description: 'URI of the script that was written.' }),
+  }),
+  services: [Database.Service],
+});
+
+export const RunScript = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.script.runOnce'),
+    name: 'Run script',
+    description:
+      'Runs a Script object once, here in Composer against its space, and returns what it printed and returned. ' +
+      'Use it to check a script you wrote; when it fails, read the error, fix the source with WriteScript, and run again.',
+    icon: 'ph--play--regular',
+  },
+  input: Schema.Struct({
+    script: Ref.Ref(Script.Script).annotate({ description: 'The Script object to run.' }),
+    input: Schema.optional(Schema.Unknown).annotate({ description: "Input for the script's operation." }),
+  }),
+  output: Operation.ScriptResult,
+  services: [Database.Service],
+});
+
+export const AutomateScript = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.script.runOnNewItems'),
+    name: 'Automate script',
+    description:
+      'Runs a Script object automatically on every new item in a feed — for a mailbox, on every new email. ' +
+      'Creates a routine whose trigger, on the feed, fires the script itself; the script runs in this app, against its space. ' +
+      'Write and check the script with WriteScript and RunScript first.',
+    icon: 'ph--lightning--regular',
+  },
+  input: Schema.Struct({
+    script: Ref.Ref(Script.Script).annotate({ description: 'The Script object to run.' }),
+    source: Ref.Ref(Obj.Unknown).annotate({
+      description: 'The feed to watch, or an object that has one (a Mailbox, whose feed holds its messages).',
+    }),
+    name: Schema.optional(Schema.String).annotate({ description: 'Name of the routine.' }),
+  }),
+  output: Schema.Struct({
+    routine: Schema.String.annotate({ description: 'URI of the routine that was created.' }),
+  }),
+  services: [Database.Service],
+});
 
 export const Create = Operation.make({
   meta: {

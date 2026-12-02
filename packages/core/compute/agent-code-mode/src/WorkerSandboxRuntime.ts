@@ -96,9 +96,11 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
       await echo.graph.registry.add(types);
     });
     // Types the host serves on demand (EDGE's published ones) are asked for when the code names one.
-    echo.graph.registerTypeSource(async (uri) => {
-      const type = await EffectEx.runPromise(client['Sandbox.resolveType']({ uri }));
-      return type === null ? undefined : rebuildType(type);
+    echo.graph.registerRegistrySource({
+      resolve: async (uri) => {
+        const type = await EffectEx.runPromise(client['Sandbox.resolveType']({ uri }));
+        return type === null ? undefined : rebuildType(type);
+      },
     });
 
     const db = echo.constructDatabase({
@@ -169,6 +171,15 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
       runtime,
       operations,
       skills: init.skills,
+      skillDocs: init.skillDocs,
+      // Asked of the host, which re-reads the conversation's skills; the definition is a stand-in like the bound ones.
+      lookupOperation: (key: string) =>
+        client['Sandbox.lookupOperation']({ key }).pipe(
+          Effect.map((found) =>
+            found === null ? undefined : standInDefinition(found.key, found.name, found.description),
+          ),
+          Effect.orDie,
+        ),
       // Sent as it happens rather than batched with the result, so output survives a worker that is
       // killed for outrunning its budget; sent formatted, since a live object cannot cross the port.
       print: (...values: unknown[]) => {

@@ -36,6 +36,7 @@ import * as SpanAttributes from '@dxos/effect/SpanAttributes';
 import { makeRecordingTracer } from '@dxos/effect/testing';
 import { invariant } from '@dxos/invariant';
 import { type LogEntry, LogLevel, type LogProcessor, log } from '@dxos/log';
+import { Grant, Permission, Principal, Requirement, Subject } from '@dxos/permission';
 import { Organization } from '@dxos/types';
 
 import * as OperationProcess from './OperationProcess.ts';
@@ -47,6 +48,7 @@ import * as RemoteProcessManager from './RemoteProcessManager.ts';
 import * as RemoteTraceMonitor from './RemoteTraceMonitor.ts';
 import { TestDatabaseLayer } from './testing/index.ts';
 import * as UnifiedProcessManager from './UnifiedProcessManager.ts';
+import * as Verifier from './Verifier.ts';
 
 //
 // Test services (for unit tests without full ECHO stack).
@@ -73,6 +75,12 @@ const Traced = Operation.make({
   meta: { key: DXN.make('com.example.operation.test.traced'), name: 'Traced' },
   input: Schema.Void,
   output: Schema.Void,
+});
+
+const WhoAmI = Operation.make({
+  meta: { key: DXN.make('com.example.operation.test.whoAmI'), name: 'WhoAmI' },
+  input: Schema.Void,
+  output: Schema.Struct({ pid: Schema.optional(Schema.String), space: Schema.optional(Schema.String) }),
 });
 
 const Failing = Operation.make({
@@ -162,6 +170,17 @@ const handlers = OperationHandlerSet.make(
     Operation.withHandler(
       Effect.fn(function* () {
         yield* Effect.void.pipe(Effect.withSpan('Handler.span'));
+      }),
+    ),
+  ),
+  WhoAmI.pipe(
+    Operation.withHandler(
+      Effect.fn(function* () {
+        const current = yield* Process.CurrentProcess;
+        return Option.match(current, {
+          onNone: () => ({}),
+          onSome: ({ pid, environment }) => ({ pid, space: environment.space }),
+        });
       }),
     ),
   ),
@@ -410,7 +429,9 @@ const ProcessWithRpcs = Operation.makeDurable({
 );
 
 const TestLayer = ProcessOperationInvoker.layer.pipe(Layer.provideMerge(UnifiedProcessManager.layer)).pipe(
-  Layer.provideMerge(ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator })),
+  Layer.provideMerge(
+    ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
+  ),
   Layer.provideMerge(RemoteProcessManager.layerNoop),
   Layer.provideMerge(RemoteTraceMonitor.layerNoop),
   Layer.provide(ServiceResolver.layerRequirements(Database.Service)),
@@ -432,7 +453,9 @@ const capturedTraceMessages: Trace.Message[] = [];
 // Variant of {@link TestLayer} whose {@link Trace.TraceSink} records every message for assertions.
 const CapturingTraceTestLayer = ProcessOperationInvoker.layer.pipe(
   Layer.provideMerge(UnifiedProcessManager.layer),
-  Layer.provideMerge(ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator })),
+  Layer.provideMerge(
+    ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
+  ),
   Layer.provideMerge(RemoteProcessManager.layerNoop),
   Layer.provideMerge(RemoteTraceMonitor.layerNoop),
   Layer.provide(ServiceResolver.layerRequirements(Database.Service)),
@@ -469,6 +492,9 @@ const runtimeSpans: Tracer.Span[] = [];
 const callerSpans: Tracer.Span[] = [];
 const unusedRuntimeSpans: Tracer.Span[] = [];
 
+/** Running a command in the sandbox. */
+const SandboxExec = Permission.define({ command: '/sandbox/exec', name: 'Run sandbox commands' });
+
 describe('ManagerImpl', () => {
   it.effect(
     'spawns a process and produces output',
@@ -486,6 +512,20 @@ describe('ManagerImpl', () => {
 
       const outputs = yield* Fiber.join(outputFiber);
       expect(outputs).toEqual([10]);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
+    'a process reads itself from Process.CurrentProcess',
+    Effect.fn(function* ({ expect }) {
+      const manager = yield* ProcessManager.Service;
+      const space = Key.SpaceId.random();
+      const handle = yield* manager.spawn(OperationProcess.make(WhoAmI), { environment: { space } });
+      const outputs = yield* handle.runAndExit({ inputs: [undefined] }).pipe(Stream.runCollect);
+      expect(outputs).toEqual([{ pid: handle.pid, space }]);
+
+      // Outside a process the reference reads as none.
+      expect(Option.isNone(yield* Process.CurrentProcess)).toBe(true);
     }, Effect.provide(TestLayer)),
   );
 
@@ -1649,7 +1689,11 @@ describe('ProcessOperationInvoker environment inheritance', () => {
   const makeInheritanceTestLayer = (invokerLayer: typeof ProcessOperationInvoker.layer) =>
     invokerLayer.pipe(
       Layer.provideMerge(UnifiedProcessManager.layer),
-      Layer.provideMerge(ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator })),
+      Layer.provideMerge(
+        ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(
+          Layer.provide(Verifier.layer()),
+        ),
+      ),
       Layer.provideMerge(RemoteProcessManager.layerNoop),
       Layer.provideMerge(RemoteTraceMonitor.layerNoop),
       Layer.provideMerge(SpaceAwareResolverLayer),
@@ -2077,6 +2121,62 @@ describe('reentrancy', () => {
       expect(seen).toEqual(['user', 'user']);
     }, Effect.provide(TestLayer)),
   );
+
+  it.effect(
+    'a rehydrated process is held to the authority it was spawned with',
+    Effect.fn(function* ({ expect }) {
+      const manager = yield* ProcessManager.Service;
+      const Exec = Operation.make({
+        meta: { key: DXN.make('com.example.operation.test.authorityRehydrate.exec'), name: 'Exec' },
+        input: Schema.Void,
+        output: Schema.Void,
+      }).pipe(Operation.requires(Requirement.make(SandboxExec)));
+      const seen: string[] = [];
+      const executable = Operation.makeDurable({
+        key: 'test.authority-rehydrate',
+        input: Schema.Number,
+        output: Schema.Void,
+        services: [],
+      }).pipe(
+        Operation.withDurableHandler(() =>
+          Effect.succeed({
+            onSpawn: () => Effect.void,
+            onInput: () =>
+              Effect.gen(function* () {
+                const admission = yield* Effect.serviceOption(Verifier.Admission);
+                if (Option.isNone(admission)) {
+                  seen.push('no admission');
+                  return;
+                }
+                const exit = yield* admission.value.admit(Exec, undefined).pipe(Effect.exit);
+                seen.push(Exit.isSuccess(exit) ? 'admitted' : 'refused');
+              }),
+            onAlarm: () => Effect.void,
+            onChildEvent: () => Effect.void,
+          }),
+        ),
+      );
+
+      const principal = Principal.process('process://local/agent');
+      const grant = yield* Grant.make({
+        issuer: Principal.identity('did:halo:ALICE'),
+        audience: principal,
+        permissions: [Permission.make({ subject: Subject.any(), command: SandboxExec.command })],
+      });
+      const handle = yield* manager.spawn(executable, { authority: { principal, grants: [grant] } });
+      yield* handle.submitInput(1);
+      yield* handle.runToCompletion();
+
+      yield* manager.shutdown();
+      yield* manager.startup();
+      const dormant = yield* manager.list({ key: executable.key });
+      const restored = yield* dormant[0].hydrate(executable);
+      yield* restored.submitInput(2);
+      yield* restored.runToCompletion();
+
+      expect(seen).toEqual(['admitted', 'admitted']);
+    }, Effect.provide(TestLayer)),
+  );
 });
 
 describe('durability', () => {
@@ -2088,6 +2188,7 @@ describe('durability', () => {
     traceSink: Trace.Sink;
   }) =>
     new ProcessManager.Impl({
+      verifier: Verifier.make(),
       registry: deps.registry,
       kvStore: deps.kv,
       traceSink: deps.traceSink,

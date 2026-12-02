@@ -19,6 +19,7 @@ import {
   useDocumentHost,
 } from '@dxos/react-ui-canvas/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
+import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { translations as uiTranslations } from '@dxos/react-ui/translations';
 import { type Scene } from '@dxos/scene';
@@ -69,6 +70,9 @@ type StoryArgs = {
   readonly?: boolean;
   fixture?: Fixture;
   inspectors?: InspectorMode;
+  contextMenu?: 'list' | 'radial';
+  /** The grid the view starts with; the theme's own when unset. */
+  grid?: BackgroundGrid;
 };
 
 type EditorProps = {
@@ -77,6 +81,8 @@ type EditorProps = {
   readonly?: boolean;
   lattice?: boolean;
   inspectors?: InspectorMode;
+  contextMenu?: 'list' | 'radial';
+  grid?: BackgroundGrid;
 };
 
 const Editor = ({
@@ -85,12 +91,14 @@ const Editor = ({
   readonly: initialReadonly = false,
   lattice,
   inspectors: initialInspectors = 'floating',
+  contextMenu,
+  grid,
 }: EditorProps) => {
   // The args are where the view starts; the palette's toggle and the inspectors' menus change it from there.
   const [readonly, setReadonly] = useState(initialReadonly);
   const [inspectors, setInspectors] = useState(initialInspectors);
   const [theme, setTheme] = useState<string>();
-  const [backgroundGrid, setBackgroundGrid] = useState<BackgroundGrid>();
+  const [backgroundGrid, setBackgroundGrid] = useState<BackgroundGrid | undefined>(grid);
   const { document, onIntent, onModelIntent } = useDocumentHost(lattice ? () => onLattice(initial) : initial);
   return (
     <CanvasEditor.Root
@@ -105,6 +113,7 @@ const Editor = ({
       onThemeChange={setTheme}
       backgroundGrid={backgroundGrid}
       onBackgroundGridChange={setBackgroundGrid}
+      contextMenu={contextMenu}
     >
       <CanvasEditor.Viewport liveDepth={liveDepth} />
       <CanvasEditor.Navigation />
@@ -116,11 +125,20 @@ const Editor = ({
       <CanvasEditor.Views />
       <CanvasEditor.Layers />
       <CanvasEditor.Objects />
+      {contextMenu === 'radial' && <CanvasEditor.RadialMenu />}
     </CanvasEditor.Root>
   );
 };
 
-const DefaultStory = ({ depth, liveDepth, readonly, fixture = 'elements', inspectors }: StoryArgs) => {
+const DefaultStory = ({
+  depth,
+  liveDepth,
+  readonly,
+  fixture = 'elements',
+  inspectors,
+  contextMenu,
+  grid,
+}: StoryArgs) => {
   const { initial, root } = useMemo(() => {
     const tree = FIXTURES[fixture](depth);
     return { initial: fromRenderLists2D(tree.views, { root: tree.root }), root: tree.root };
@@ -135,6 +153,8 @@ const DefaultStory = ({ depth, liveDepth, readonly, fixture = 'elements', inspec
       readonly={readonly}
       lattice={fixture === 'lattice'}
       inspectors={inspectors}
+      contextMenu={contextMenu}
+      grid={grid}
     />
   );
 };
@@ -144,8 +164,18 @@ const meta: Meta<StoryArgs> = {
   render: DefaultStory,
   decorators: [withRegistry, withTheme(), withLayout({ layout: 'fullscreen' })],
   // The properties panel is a react-ui-form form; its strings (e.g. "Mixed") and its controls' come from their bundles.
-  parameters: { translations: [...uiTranslations, ...formTranslations] },
+  parameters: { translations: [...uiTranslations, ...formTranslations, ...menuTranslations] },
   argTypes: {
+    contextMenu: {
+      control: { type: 'inline-radio' },
+      options: ['list', 'radial'],
+      description: 'The right-click menu: the list, or the radial (pie) menu',
+    },
+    grid: {
+      control: { type: 'inline-radio' },
+      options: ['none', 'dots', 'lines'],
+      description: 'The grid the view starts with',
+    },
     inspectors: {
       control: { type: 'inline-radio' },
       options: ['docked', 'floating'],
@@ -168,7 +198,7 @@ type Story = StoryObj<typeof meta>;
 
 /** A square at the origin between a circle and a polygon: select one to style it, or draw more nodes and link them. */
 export const Default: Story = {
-  args: { depth: 0, liveDepth: 1, fixture: 'basic' },
+  args: { depth: 0, liveDepth: 1, fixture: 'basic', grid: 'lines' },
 };
 
 /** The same scene to look at: select, pan, zoom and drill, but no handle, port, tool or key changes it. */

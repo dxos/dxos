@@ -7,7 +7,7 @@ import type * as Registry from 'effect/reactivity/AtomRegistry';
 
 import { type Timeline } from '@dxos/animation';
 import { createContext } from '@dxos/react-hooks';
-import { type ActiveTool, type BackgroundGrid, type FaceSelection, type ViewPlace } from '@dxos/react-ui-canvas';
+import { type ActiveTool, type BackgroundGrid, type PartSelection, type ViewPlace } from '@dxos/react-ui-canvas';
 import { type Layer, type LayoutIntent, type ModelIntent, type Scene } from '@dxos/scene';
 
 import { type SceneChoice } from '../../components/index.ts';
@@ -16,7 +16,10 @@ import { type Dimension, type DimensionConfig, type DisplayOptions } from '../co
 import { type MenuAnchor } from '../store.ts';
 import { type EditorShot } from '../timeline.ts';
 
-/** What the display panel shows and sets: this viewer's look, grid, snapping, guides and axes. */
+/**
+ * What the display panel shows and sets: this viewer's look, grid, snapping, guides, axes, the debugging aid and
+ * collaborators' cursors.
+ */
 export type EditorDisplay = {
   /** The look's id: the viewer's pick over the scene's own. */
   theme: string;
@@ -29,6 +32,10 @@ export type EditorDisplay = {
   guides?: boolean;
   /** The axes through the origin drawn. */
   axes?: boolean;
+  /** The hidden geometry drawn, a debugging aid; 3D's alone, since 2D's engine has a debug overlay of its own. */
+  debug?: boolean;
+  /** Collaborators' pointers drawn; unset where the host draws none, and then the panel offers no toggle. */
+  cursors?: boolean;
 };
 
 /** The config's parts beside its dimension's aspects, which the parts read through the services. */
@@ -114,13 +121,13 @@ export type EditorNavigation = SceneAspect<NavigationAtoms, NavigationCommands>;
 
 export type SelectionAtoms = {
   selection: Atom.Atom<readonly string[]>;
-  /** Dimension-specific: only 3D selects a face. */
-  face: Atom.Atom<FaceSelection | undefined>;
+  /** Dimension-specific: only 3D opens an element to its faces, edges and points. */
+  parts: Atom.Atom<PartSelection | undefined>;
 };
 
 export type SelectionCommands = {
   select: (ids: readonly string[]) => void;
-  setFace: (face: FaceSelection | undefined) => void;
+  setParts: (parts: PartSelection | undefined) => void;
 };
 
 export type EditorSelection = SceneAspect<SelectionAtoms, SelectionCommands>;
@@ -182,7 +189,7 @@ export type SceneEditorServices = {
   tools: EditorTools;
   commands: EditorCommands;
   time: EditorTime;
-} & Pick<Dimension, 'Root' | 'Viewport' | 'shortcuts' | 'aids' | 'inspector' | 'MenuLead'>;
+} & Pick<Dimension, 'Root' | 'Viewport' | 'shortcuts' | 'aids' | 'inspector' | 'MenuLead' | 'menuLead'>;
 
 export const [SceneEditorServicesProvider, useSceneServices] = createContext<SceneEditorServices>('SceneEditor.Root');
 

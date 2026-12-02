@@ -50,8 +50,6 @@ export type PlotDatum = {
 export const TimelineVariant = Schema.Literals(['spine']);
 export type TimelineVariant = Schema.Schema.Type<typeof TimelineVariant>;
 
-export const TIMELINE_VARIANTS: readonly TimelineVariant[] = TimelineVariant.literals;
-
 /** Where the spine runs: on the left with events to its right, centered with columns alternating sides, or on the right. */
 export const TimelineSpine = Schema.Literals(['left', 'center', 'right']);
 export type TimelineSpine = Schema.Schema.Type<typeof TimelineSpine>;
@@ -68,8 +66,6 @@ export const TIMELINE_SCALES: readonly TimelineScale[] = TimelineScale.literals;
 /** Text size, or `auto` to follow the timeline's width; spacing scales with it. */
 export const TimelineFontSize = Schema.Literals(['auto', 'xs', 'sm', 'md', 'lg', 'xl']);
 export type TimelineFontSize = Schema.Schema.Type<typeof TimelineFontSize>;
-
-export const TIMELINE_FONT_SIZES: readonly TimelineFontSize[] = TimelineFontSize.literals;
 
 /** Presentation options for a timeline; persisted alongside the data source by the host. */
 export const TimelineOptions = Schema.Struct({

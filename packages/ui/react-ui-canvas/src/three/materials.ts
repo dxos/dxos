@@ -142,6 +142,14 @@ export const setSurface = (material: Material, color: Color3, opacity: number): 
   material.transparencyMode = opacity < 1 ? Material.MATERIAL_ALPHABLEND : Material.MATERIAL_OPAQUE;
 };
 
+/** Draws both sides of a surface, each lit from its own side, or the outside alone: an open solid shows its inside. */
+export const setOpen = (material: Material, open: boolean): void => {
+  material.backFaceCulling = !open;
+  if (material instanceof PBRMaterial || material instanceof StandardMaterial) {
+    material.twoSidedLighting = open;
+  }
+};
+
 /** Wire edges of a geodesic sphere in a darkened colour: the lattice that makes a shell's curvature read. */
 export const createLatticeMaterial = (scene: Scene, name: string): StandardMaterial => {
   const material = new StandardMaterial(name, scene);

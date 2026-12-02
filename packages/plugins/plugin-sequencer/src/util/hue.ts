@@ -44,16 +44,6 @@ export const hueToHex = (hue: string | undefined): string => {
 };
 
 /**
- * Pick a hue from the design system palette by zero-based index (round-robin).
- * Useful when assigning a default color to a new track.
- */
-export const hueAtIndex = (index: number): string => {
-  return hues[((index % hues.length) + hues.length) % hues.length];
-};
-
-export const ALL_HUES = hues;
-
-/**
  * Resolve the visible hue for a track: prefer the track's explicit
  * `hue`, falling back to a stable hash of its `id` so a track without
  * a configured color gets a deterministic random-looking color that

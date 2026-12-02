@@ -77,7 +77,7 @@ export const EdgeTestingSurface = ({ role }: { role?: string }) => {
   const onScriptPluginOpen = useCallback(
     async (space: Space) => {
       await space.waitUntilReady();
-      const createResult = await invokePromise(ScriptOperation.CreateScript, { db: space.db });
+      const createResult = await invokePromise(ScriptOperation.CreateScript, {});
       if (createResult.data?.object) {
         await invokePromise(
           SpaceOperation.AddObject,

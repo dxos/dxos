@@ -15,7 +15,7 @@ import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import * as Tracer from 'effect/Tracer';
 
-import type * as LayerSpec from '@dxos/compute/LayerSpec';
+import type * as ComputeService from '@dxos/compute/Service';
 import * as ServiceResolver from '@dxos/compute/ServiceResolver';
 import * as SpanAttributes from '@dxos/effect/SpanAttributes';
 import { assertArgument } from '@dxos/invariant';
@@ -23,8 +23,17 @@ import { log } from '@dxos/log';
 
 import { LayerDependencyCycleError } from './errors.ts';
 
+/** The lifecycles a stack builds; a `call` provider is another host's to serve, so the stack never builds one. */
+type Affinity = Exclude<ComputeService.Lifecycle, 'call'>;
+
 interface LayerStackOpts {
-  readonly layers: LayerSpec.LayerSpec[];
+  readonly layers: ComputeService.AnyProvider[];
+
+  /**
+   * Names this host to the providers it builds.
+   * @default 'local'
+   */
+  readonly hostId?: string;
 
   /**
    * Services the embedder supplies, available to every slice as if a lower-affinity one provided
@@ -69,7 +78,7 @@ export class Service extends Context.Service<Service, LayerStack>()('@dxos/compu
  * The stack is destroyed when the layer's scope closes.
  */
 export const layer = <const Tags extends readonly Context.Key<any, any>[]>(opts: {
-  readonly layers: LayerSpec.LayerSpec[];
+  readonly layers: ComputeService.AnyProvider[];
   readonly services: Tags;
 }): Layer.Layer<Service | ServiceResolver.ServiceResolver, never, Context.Service.Identifier<Tags[number]>> =>
   Layer.effectContext(
@@ -90,11 +99,13 @@ export const layer = <const Tags extends readonly Context.Key<any, any>[]>(opts:
 export class LayerStack {
   #slices: Slice[] = [];
   #semapphore = Effect.runSync(Semaphore.make(1));
-  #layers: LayerSpec.LayerSpec[];
+  #layers: ComputeService.AnyProvider[];
   /** Ambient services; `Context` is contravariant, so the internal view is the widened one. */
   #services: Context.Context<unknown>;
+  #hostId: string;
 
   constructor(opts: LayerStackOpts) {
+    this.#hostId = opts.hostId ?? 'local';
     // Copied because {@link addLayers} appends, and the caller's array is not ours to mutate.
     this.#layers = [...opts.layers];
     this.#services = (opts.services ?? Context.empty()) as Context.Context<unknown>;
@@ -111,20 +122,20 @@ export class LayerStack {
    * @throws {LayerDependencyCycleError} if the specs would close a requires/provides cycle; the
    *   stack is left unchanged.
    */
-  addLayers(layers: readonly LayerSpec.LayerSpec[]): void {
+  addLayers(layers: readonly ComputeService.AnyProvider[]): void {
     const added = [...new Set(layers)].filter((layer) => !this.#layers.includes(layer));
     if (added.length === 0) {
       return;
     }
 
     // Checked before anything is committed, so a bad contribution cannot poison slices built later.
-    for (const affinity of new Set(added.map((layer) => layer.affinity))) {
-      sortLayers([...this.#layers, ...added].filter((layer) => layer.affinity === affinity));
+    for (const affinity of new Set(added.map((layer) => layer.lifecycle))) {
+      sortLayers([...this.#layers, ...added].filter((layer) => layer.lifecycle === affinity));
     }
 
     this.#layers.push(...added);
     for (const slice of this.#slices) {
-      slice.addLayers(added.filter((layer) => layer.affinity === slice.affinity));
+      slice.addLayers(added.filter((layer) => layer.lifecycle === slice.affinity));
     }
   }
 
@@ -134,7 +145,7 @@ export class LayerStack {
    * nothing to resolve, so this is how an embedder starts it.
    */
   init(
-    context: LayerSpec.LayerContext = {},
+    context: ComputeService.LifecycleScope = {},
   ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError, Scope.Scope> {
     return this.#getOrInitSlice('application', contextForAffinity('application', context)).pipe(
       Effect.catchTag('LayerDependencyCycleError', (err) => Effect.die(err)),
@@ -165,7 +176,7 @@ export class LayerStack {
 
   #resolveService(
     tag: Context.Key<any, any>,
-    context: LayerSpec.LayerContext,
+    context: ComputeService.LifecycleScope,
   ): Effect.Effect<unknown, ServiceResolver.ServiceNotAvailableError, Scope.Scope> {
     // Cycle errors from slice initialisation are a configuration bug, not a
     // recoverable resolver failure; surface them as defects so the typed error
@@ -177,7 +188,7 @@ export class LayerStack {
 
   #resolveServiceInner(
     tag: Context.Key<any, any>,
-    context: LayerSpec.LayerContext,
+    context: ComputeService.LifecycleScope,
   ): Effect.Effect<unknown, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
       // Initialise slices top-down (dependencies first) so that higher-affinity slices
@@ -189,7 +200,7 @@ export class LayerStack {
       }
 
       // Only init a process slice if we actually have process context.
-      const topAffinity: LayerSpec.Affinity = context.process ? 'process' : context.space ? 'space' : 'application';
+      const topAffinity: Affinity = context.process ? 'process' : context.space ? 'space' : 'application';
 
       if (topAffinity === 'process') {
         yield* this.#getOrInitSlice('process', contextForAffinity('process', context));
@@ -213,8 +224,8 @@ export class LayerStack {
   }
 
   #getOrInitSlice(
-    affinity: LayerSpec.Affinity,
-    context: LayerSpec.LayerContext,
+    affinity: Affinity,
+    context: ComputeService.LifecycleScope,
   ): Effect.Effect<Slice, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
       const target = this.#findOrRegisterSlice(affinity, context);
@@ -248,7 +259,7 @@ export class LayerStack {
               const offendingLayers = missingKey
                 ? target.layers
                     .filter((l) => l.requires.some((r) => r.key === missingKey))
-                    .map((l) => ({ provides: l.provides.map((p) => p.key), requires: l.requires.map((r) => r.key) }))
+                    .map((l) => ({ provides: l.tag.key, requires: l.requires.map((r) => r.key) }))
                 : undefined;
               log.error('LayerStack slice init failed', {
                 affinity,
@@ -268,7 +279,7 @@ export class LayerStack {
     });
   }
 
-  #findOrRegisterSlice(affinity: LayerSpec.Affinity, context: LayerSpec.LayerContext): Slice {
+  #findOrRegisterSlice(affinity: Affinity, context: ComputeService.LifecycleScope): Slice {
     const existing = this.#slices.find((s) => s.affinity === affinity && layerContextEquals(s.context, context));
     if (existing) {
       return existing;
@@ -277,18 +288,19 @@ export class LayerStack {
       affinity,
       context,
       keepAlive: affinity === 'application' || affinity === 'space',
-      layers: this.#layers.filter((l) => l.affinity === affinity),
+      hostId: this.#hostId,
+      layers: this.#layers.filter((l) => l.lifecycle === affinity),
     });
     this.#slices.push(slice);
     return slice;
   }
 
   #resolveServices(
-    affinity: LayerSpec.Affinity,
-    context: LayerSpec.LayerContext,
+    affinity: Affinity,
+    context: ComputeService.LifecycleScope,
     tags: Context.Key<any, any>[],
   ): Context.Context<unknown> {
-    let currentAffinity: LayerSpec.Affinity | undefined = affinity,
+    let currentAffinity: Affinity | undefined = affinity,
       resolved: Context.Context<unknown> = Context.empty() as Context.Context<unknown>,
       tagsNeeded = new Set(tags);
 
@@ -310,19 +322,19 @@ export class LayerStack {
 
   #materializeTag(
     tag: Context.Key<any, any>,
-    context: LayerSpec.LayerContext,
-    topAffinity: LayerSpec.Affinity,
+    context: ComputeService.LifecycleScope,
+    topAffinity: Affinity,
   ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
     return this.#materializeTags(topAffinity, context, [tag]);
   }
 
   #materializeTags(
-    affinity: LayerSpec.Affinity,
-    context: LayerSpec.LayerContext,
+    affinity: Affinity,
+    context: ComputeService.LifecycleScope,
     tags: Context.Key<any, any>[],
   ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
-      let currentAffinity: LayerSpec.Affinity | undefined = affinity;
+      let currentAffinity: Affinity | undefined = affinity;
       while (currentAffinity) {
         const affinityContext = contextForAffinity(currentAffinity, context);
         const slice = this.#slices.find(
@@ -351,11 +363,7 @@ export class LayerStack {
     }).pipe(this.#semapphore.withPermits(1));
   }
 
-  #formatMissingServiceMessage(
-    tagKey: string,
-    topAffinity: LayerSpec.Affinity,
-    context: LayerSpec.LayerContext,
-  ): string {
+  #formatMissingServiceMessage(tagKey: string, topAffinity: Affinity, context: ComputeService.LifecycleScope): string {
     const contextSummary = [
       context.space !== undefined ? `space=${context.space}` : 'space=<missing>',
       context.conversation !== undefined ? `conversation=${context.conversation}` : 'conversation=<missing>',
@@ -364,12 +372,12 @@ export class LayerStack {
 
     const hints: string[] = [];
 
-    if (context.space === undefined && this.#layers.some((l) => l.affinity === 'space' || l.affinity === 'process')) {
+    if (context.space === undefined && this.#layers.some((l) => l.lifecycle === 'space' || l.lifecycle === 'process')) {
       hints.push('spawn environment is missing `space` (required for space/process-affinity services)');
     }
     if (
       context.conversation === undefined &&
-      this.#layers.some((l) => l.provides.some((p) => p.key === tagKey) && l.affinity === 'process')
+      this.#layers.some((l) => l.tag.key === tagKey && l.lifecycle === 'process')
     ) {
       hints.push(
         'spawn environment is missing `conversation` (set via Operation.withInvocationOptions or ProcessManager.spawn)',
@@ -389,13 +397,13 @@ export class LayerStack {
       }
     }
 
-    const providers = this.#layers.filter((l) => l.provides.some((p) => p.key === tagKey));
+    const providers = this.#layers.filter((l) => l.tag.key === tagKey);
     if (providers.length === 0) {
       hints.push(
-        'no LayerSpec contributes this service, and the embedder did not supply it ambiently — is the providing plugin activated on SetupProcessManager?',
+        'no provider contributes this service, and the embedder did not supply it ambiently — is the providing plugin activated on SetupProcessManager?',
       );
     } else if (hints.length === 0) {
-      const affinities = [...new Set(providers.map((l) => l.affinity))].join(', ');
+      const affinities = [...new Set(providers.map((l) => l.lifecycle))].join(', ');
       hints.push(`registered at affinity=[${affinities}] but not resolved in current context`);
     }
 
@@ -404,7 +412,7 @@ export class LayerStack {
   }
 }
 
-const lowerAffinity = (affinity: LayerSpec.Affinity): LayerSpec.Affinity | undefined => {
+const lowerAffinity = (affinity: Affinity): Affinity | undefined => {
   switch (affinity) {
     case 'process':
       return 'space';
@@ -415,7 +423,10 @@ const lowerAffinity = (affinity: LayerSpec.Affinity): LayerSpec.Affinity | undef
   }
 };
 
-const contextForAffinity = (affinity: LayerSpec.Affinity, context: LayerSpec.LayerContext): LayerSpec.LayerContext => {
+const contextForAffinity = (
+  affinity: Affinity,
+  context: ComputeService.LifecycleScope,
+): ComputeService.LifecycleScope => {
   switch (affinity) {
     case 'application':
       return {};
@@ -429,17 +440,18 @@ const contextForAffinity = (affinity: LayerSpec.Affinity, context: LayerSpec.Lay
 };
 
 /**
- * Shallow structural equality over the fields of {@link LayerSpec.LayerContext}.
+ * Shallow structural equality over the fields of {@link Service$.LifecycleScope}.
  * Plain objects don't participate in Effect's {@link Equal.equals}, so we compare field-by-field.
  */
-const layerContextEquals = (a: LayerSpec.LayerContext, b: LayerSpec.LayerContext): boolean =>
+const layerContextEquals = (a: ComputeService.LifecycleScope, b: ComputeService.LifecycleScope): boolean =>
   a.space === b.space && a.conversation === b.conversation && a.process === b.process;
 
 interface SliceOpts {
-  readonly affinity: LayerSpec.Affinity;
-  readonly context: LayerSpec.LayerContext;
+  readonly affinity: Affinity;
+  readonly context: ComputeService.LifecycleScope;
   readonly keepAlive: boolean;
-  readonly layers: LayerSpec.LayerSpec[];
+  readonly hostId: string;
+  readonly layers: ComputeService.AnyProvider[];
 }
 
 const isInitFailure = <E>(cause: Cause.Cause<E>): boolean => !Cause.hasInterruptsOnly(cause);
@@ -448,18 +460,19 @@ const isInitFailure = <E>(cause: Cause.Cause<E>): boolean => !Cause.hasInterrupt
  * Collection of layers of a specific affinity.
  */
 class Slice {
-  #affinity: LayerSpec.Affinity;
-  #context: LayerSpec.LayerContext;
+  #affinity: Affinity;
+  #context: ComputeService.LifecycleScope;
   #keepAlive: boolean;
+  #hostId: string;
   #refCount: number = 0;
   /**
    * Every spec assigned to the slice, in topological order, including those pruned at init.
    */
-  #allLayers: LayerSpec.LayerSpec[];
+  #allLayers: ComputeService.AnyProvider[];
   /**
    * The specs that survived pruning (all of them until the slice is initialized).
    */
-  #layers: LayerSpec.LayerSpec[];
+  #layers: ComputeService.AnyProvider[];
   /**
    * Requirements that are not satisfied by the layers in the slice.
    */
@@ -474,7 +487,7 @@ class Slice {
    * satisfied. Indexed by each tag they would have provided, so resolve-time failures can
    * surface the upstream missing dependency in the error message.
    */
-  #droppedProviders: Map<string, { provides: readonly string[]; missing: readonly string[] }[]> = new Map();
+  #droppedProviders: Map<string, { provides: string; missing: readonly string[] }[]> = new Map();
 
   /**
    * Externally supplied services from lower-affinity slices, set during {@link init}.
@@ -484,7 +497,7 @@ class Slice {
   /**
    * Layer specs whose factories have been executed for this slice.
    */
-  #materializedLayers: LayerSpec.LayerSpec[] = [];
+  #materializedLayers: ComputeService.AnyProvider[] = [];
 
   /**
    * One managed runtime per incremental materialisation batch. Kept alive so scoped
@@ -506,6 +519,7 @@ class Slice {
     this.#affinity = opts.affinity;
     this.#context = opts.context;
     this.#keepAlive = opts.keepAlive;
+    this.#hostId = opts.hostId;
     this.#allLayers = opts.layers;
     this.#layers = opts.layers;
 
@@ -546,7 +560,7 @@ class Slice {
    * Assign more specs to the slice. A built slice keeps its services and folds the specs in on its
    * next {@link initOnce}, which the owning stack triggers through {@link needsInit}.
    */
-  addLayers(layers: readonly LayerSpec.LayerSpec[]): void {
+  addLayers(layers: readonly ComputeService.AnyProvider[]): void {
     const added = layers.filter((layer) => !this.#allLayers.includes(layer));
     if (added.length === 0) {
       return;
@@ -564,11 +578,11 @@ class Slice {
     }
   }
 
-  get affinity(): LayerSpec.Affinity {
+  get affinity(): Affinity {
     return this.#affinity;
   }
 
-  get context(): LayerSpec.LayerContext {
+  get context(): ComputeService.LifecycleScope {
     return this.#context;
   }
 
@@ -588,7 +602,7 @@ class Slice {
     return this.#requires;
   }
 
-  get layers(): readonly LayerSpec.LayerSpec[] {
+  get layers(): readonly ComputeService.AnyProvider[] {
     return this.#layers;
   }
 
@@ -596,7 +610,7 @@ class Slice {
    * Specs that previously offered `tagKey` but were dropped at slice init. Empty if no spec
    * ever advertised the tag at this affinity, or if all such specs survived pruning.
    */
-  droppedProvidersFor(tagKey: string): ReadonlyArray<{ provides: readonly string[]; missing: readonly string[] }> {
+  droppedProvidersFor(tagKey: string): ReadonlyArray<{ provides: string; missing: readonly string[] }> {
     return this.#droppedProviders.get(tagKey) ?? [];
   }
 
@@ -678,28 +692,21 @@ class Slice {
         availableKeys.add(tag.key);
       }
     }
-    const survivingLayers: LayerSpec.LayerSpec[] = [];
-    const droppedLayers: { provides: string[]; missing: string[] }[] = [];
+    const survivingLayers: ComputeService.AnyProvider[] = [];
+    const droppedLayers: { provides: string; missing: string[] }[] = [];
     this.#droppedProviders.clear();
     for (const layer of this.#allLayers) {
       const missing = layer.requires.filter((r) => !availableKeys.has(r.key));
       // A built spec stays whatever the re-prune says: its services are live and handed out.
       if (missing.length === 0 || this.#materializedLayers.includes(layer)) {
         survivingLayers.push(layer);
-        for (const p of layer.provides) {
-          availableKeys.add(p.key);
-        }
+        availableKeys.add(layer.tag.key);
       } else {
-        const dropped = {
-          provides: layer.provides.map((p) => p.key),
-          missing: missing.map((m) => m.key),
-        };
+        const dropped = { provides: layer.tag.key, missing: missing.map((m) => m.key) };
         droppedLayers.push(dropped);
-        for (const provided of dropped.provides) {
-          const bucket = this.#droppedProviders.get(provided) ?? [];
-          bucket.push(dropped);
-          this.#droppedProviders.set(provided, bucket);
-        }
+        const bucket = this.#droppedProviders.get(dropped.provides) ?? [];
+        bucket.push(dropped);
+        this.#droppedProviders.set(dropped.provides, bucket);
       }
     }
     if (droppedLayers.length > 0) {
@@ -715,9 +722,7 @@ class Slice {
     // fall through to the `ServiceNotAvailable` branch in `#resolveService`.
     const provides = new Map<string, Context.Key<any, any>>();
     for (const layer of survivingLayers) {
-      for (const p of layer.provides) {
-        provides.set(p.key, p);
-      }
+      provides.set(layer.tag.key, layer.tag);
     }
     this.#provides = [...provides.values()];
   }
@@ -776,7 +781,7 @@ class Slice {
   }
 
   /**
-   * Builds every {@link LayerSpec.LayerSpec.eager} spec that survived pruning, with whatever
+   * Builds every {@link Service$.AnyProvider.eager} spec that survived pruning, with whatever
    * provides its requirements.
    */
   materializeEager(): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError> {
@@ -809,7 +814,7 @@ class Slice {
 
   /** Builds `specs` and their dependency providers, skipping whatever is already materialized. */
   #materializeSpecs(
-    specs: LayerSpec.LayerSpec[],
+    specs: ComputeService.AnyProvider[],
   ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError | LayerDependencyCycleError> {
     if (this.#sortError) {
       return Effect.fail(this.#sortError);
@@ -833,18 +838,16 @@ class Slice {
     );
   }
 
-  #layersNeededFor(tags: Context.Key<any, any>[]): LayerSpec.LayerSpec[] {
-    return this.#expand(
-      this.#layers.filter((layer) => tags.some((tag) => layer.provides.some((provided) => provided.key === tag.key))),
-    );
+  #layersNeededFor(tags: Context.Key<any, any>[]): ComputeService.AnyProvider[] {
+    return this.#expand(this.#layers.filter((layer) => tags.some((tag) => layer.tag.key === tag.key)));
   }
 
   /** `seed` plus the specs providing their requirements, in slice (topological) order. */
-  #expand(seed: LayerSpec.LayerSpec[]): LayerSpec.LayerSpec[] {
-    const needed = new Set<LayerSpec.LayerSpec>();
+  #expand(seed: ComputeService.AnyProvider[]): ComputeService.AnyProvider[] {
+    const needed = new Set<ComputeService.AnyProvider>();
     const availableKeys = this.#availableServiceKeys();
 
-    const addLayer = (layer: LayerSpec.LayerSpec) => {
+    const addLayer = (layer: ComputeService.AnyProvider) => {
       if (needed.has(layer)) {
         return;
       }
@@ -853,9 +856,7 @@ class Slice {
         if (availableKeys.has(required.key)) {
           continue;
         }
-        const provider = this.#layers.find((candidate) =>
-          candidate.provides.some((provided) => provided.key === required.key),
-        );
+        const provider = this.#layers.find((candidate) => candidate.tag.key === required.key);
         if (provider) {
           addLayer(provider);
         }
@@ -884,7 +885,9 @@ class Slice {
     return keys;
   }
 
-  #materializeLayers(newLayers: LayerSpec.LayerSpec[]): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError> {
+  #materializeLayers(
+    newLayers: ComputeService.AnyProvider[],
+  ): Effect.Effect<void, ServiceResolver.ServiceNotAvailableError> {
     return Effect.gen({ self: this }, function* () {
       // `ManagedRuntime.make` starts from an empty context, so the slice would otherwise trace to
       // Effect's default, which exports nothing.
@@ -894,7 +897,7 @@ class Slice {
         withDefaultTracer(this.#services),
       ) as any;
       const combinedLayer = newLayers.reduce<Layer.Layer<unknown, unknown, unknown>>(
-        (acc, spec) => Layer.provideMerge(spec.make(this.#context) as Layer.Layer<unknown, unknown, unknown>, acc),
+        (acc, spec) => Layer.provideMerge(spec.make({ hostId: this.#hostId, ...this.#context }), acc),
         baseLayer,
       );
 
@@ -902,7 +905,7 @@ class Slice {
 
       const exit = yield* Effect.gen({ self: this }, function* () {
         const rt = yield* runtime.contextEffect;
-        const providedTags = newLayers.flatMap((layer) => layer.provides);
+        const providedTags = newLayers.map((layer) => layer.tag);
         const materialized = yield* Effect.context().pipe(
           Effect.map(Context.pick(...providedTags)),
           Effect.provide(rt),
@@ -930,7 +933,7 @@ class Slice {
     }).pipe(
       Effect.withSpan('LayerStack.materializeLayers', {
         attributes: {
-          [SpanAttributes.LAYER.provides]: newLayers.flatMap((layer) => layer.provides.map((tag) => tag.key)),
+          [SpanAttributes.LAYER.provides]: newLayers.map((layer) => layer.tag.key),
         },
       }),
     );
@@ -970,9 +973,9 @@ class Slice {
  * @throws {LayerDependencyCycleError} if the requires/provides graph has a cycle.
  */
 const sortLayers = (
-  layers: readonly LayerSpec.LayerSpec[],
+  layers: readonly ComputeService.AnyProvider[],
 ): {
-  sorted: LayerSpec.LayerSpec[];
+  sorted: ComputeService.AnyProvider[];
   provides: Context.Key<any, any>[];
   requires: Context.Key<any, any>[];
 } => {
@@ -981,9 +984,7 @@ const sortLayers = (
   const providesByKey = new Map<string, Context.Key<any, any>>();
   const requireTagByKey = new Map<string, Context.Key<any, any>>();
   for (const layer of unique) {
-    for (const tag of layer.provides) {
-      providesByKey.set(tag.key, tag);
-    }
+    providesByKey.set(layer.tag.key, layer.tag);
     for (const tag of layer.requires) {
       requireTagByKey.set(tag.key, tag);
     }
@@ -992,21 +993,20 @@ const sortLayers = (
   const requires = [...requireTagByKey].filter(([key]) => !providesByKey.has(key)).map(([, tag]) => tag);
 
   // Kahn's algorithm, always taking the earliest ready spec so independent specs keep their order.
-  const inDegree = new Map<LayerSpec.LayerSpec, number>(unique.map((layer) => [layer, 0]));
-  const dependents = new Map<LayerSpec.LayerSpec, LayerSpec.LayerSpec[]>(unique.map((layer) => [layer, []]));
+  const inDegree = new Map<ComputeService.AnyProvider, number>(unique.map((layer) => [layer, 0]));
+  const dependents = new Map<ComputeService.AnyProvider, ComputeService.AnyProvider[]>(
+    unique.map((layer) => [layer, []]),
+  );
   for (const dependent of unique) {
     for (const provider of unique) {
-      if (
-        dependent !== provider &&
-        dependent.requires.some((required) => provider.provides.some((provided) => provided.key === required.key))
-      ) {
+      if (dependent !== provider && dependent.requires.some((required) => provider.tag.key === required.key)) {
         dependents.get(provider)?.push(dependent);
         inDegree.set(dependent, (inDegree.get(dependent) ?? 0) + 1);
       }
     }
   }
 
-  const sorted: LayerSpec.LayerSpec[] = [];
+  const sorted: ComputeService.AnyProvider[] = [];
   const remaining = [...unique];
   while (remaining.length > 0) {
     const index = remaining.findIndex((layer) => inDegree.get(layer) === 0);

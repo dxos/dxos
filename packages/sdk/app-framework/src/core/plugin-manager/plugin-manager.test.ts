@@ -1563,7 +1563,7 @@ describe('PluginManager', () => {
         // Regression: multi requires never gate, so a consumer registered in the first streaming
         // batch would activate against whatever had contributed so far. In dev (one request per
         // plugin definition) that window is wide enough for the process manager to snapshot
-        // `Capabilities.LayerSpec` without the client's specs — identity creation then failed with
+        // `Capabilities.ServiceProvider` without the client's specs — identity creation then failed with
         // `ServiceNotAvailable`.
         let releaseLoader!: () => void;
         const gate = new Promise<void>((resolve) => {
@@ -2650,7 +2650,7 @@ describe('PluginManager', () => {
         // Regression: an event fired while the startup dependency round is still activating pulls
         // its providers into a *separate* scoped round. A multi provider mid-load in the startup
         // round is dropped from that round's candidates (memoized load), taking its soft edge with
-        // it — so a snapshot consumer (e.g. the process manager reading `Capabilities.LayerSpec`)
+        // it — so a snapshot consumer (e.g. the process manager reading `Capabilities.ServiceProvider`)
         // could take its one-shot `.get()` before the provider contributed.
         const EventX = ActivationEvent.make('org.dxos.test.snapshotRace');
         const providerStarted = yield* Deferred.make<void>();

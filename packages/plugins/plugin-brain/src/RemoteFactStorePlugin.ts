@@ -11,7 +11,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
+import * as Service from '@dxos/compute/Service';
 import { Fact } from '@dxos/echo-memory';
 import * as MemoryService from '@dxos/echo-memory/MemoryService';
 import { DXN } from '@dxos/keys';
@@ -52,7 +52,7 @@ export const make = (url: string, { onOperationFacts }: Options = {}) =>
   ).pipe(
     Plugin.addModule({
       id: 'remote-fact-store',
-      provides: [BrainCapabilities.FactStoreRegistry, Capabilities.LayerSpec],
+      provides: [BrainCapabilities.FactStoreRegistry, Capabilities.ServiceProvider],
       activate: Capability.makeModule(
         Effect.fnUntraced(function* () {
           const store = FactStoreHttp.make(url);
@@ -70,18 +70,20 @@ export const make = (url: string, { onOperationFacts }: Options = {}) =>
             }),
             // The remote store ignores the space, so every space's operations share it.
             Capability.contribute(
-              Capabilities.LayerSpec,
-              LayerSpec.make({ affinity: 'space', requires: [], provides: [FactStore] }, () =>
-                Layer.succeed(FactStore, operationStore),
-              ),
+              Capabilities.ServiceProvider,
+              Service.provide(FactStore, {
+                lifecycle: 'space',
+                make: () => Layer.succeed(FactStore, operationStore),
+              }),
             ),
             // Brain's operations read MemoryService; a process-affinity spec outranks the client's space memory, so
             // they read the remote store instead.
             Capability.contribute(
-              Capabilities.LayerSpec,
-              LayerSpec.make({ affinity: 'process', requires: [], provides: [MemoryService.MemoryService] }, () =>
-                Layer.succeed(MemoryService.MemoryService, FactStoreMemory.toMemory(operationStore)),
-              ),
+              Capabilities.ServiceProvider,
+              Service.provide(MemoryService.MemoryService, {
+                lifecycle: 'process',
+                make: () => Layer.succeed(MemoryService.MemoryService, FactStoreMemory.toMemory(operationStore)),
+              }),
             ),
           ];
         }),

@@ -41,28 +41,3 @@ export const normal = (p1: Point, p2: Point): Point => {
   const len = Math.hypot(dx, dy);
   return [dy / len, -dx / len]; // rotated +90°
 };
-
-// Average adjacent normals.
-export const offsetPoints = (points: Point[], distance: number, closed: boolean): Point[] => {
-  const len = points.length;
-  const out: Point[] = [];
-
-  for (let i = 0; i < len; i++) {
-    const p0 = points[(i - 1 + len) % len];
-    const p1 = points[i];
-    const p2 = points[(i + 1) % len];
-
-    const n1 = normal(p0, p1);
-    const n2 = normal(p1, p2);
-    const nx = (n1[0] + n2[0]) / 2;
-    const ny = (n1[1] + n2[1]) / 2;
-    const norm = Math.hypot(nx, ny) || 1;
-    out.push([p1[0] + (distance * nx) / norm, p1[1] + (distance * ny) / norm]);
-
-    if (!closed && (i === 0 || i === len - 1)) {
-      out[i] = [p1[0] + distance * normal(p0, p1)[0], p1[1] + distance * normal(p0, p1)[1]];
-    }
-  }
-
-  return out;
-};

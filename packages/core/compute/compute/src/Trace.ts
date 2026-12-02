@@ -490,15 +490,6 @@ export const testTraceService = (
     }),
   );
 
-//
-// Operation Trace Events
-//
-
-/**
- * Outcome of an operation invocation.
- */
-export type OperationOutcome = 'success' | 'failure';
-
 /**
  * Operation invocation started.
  */

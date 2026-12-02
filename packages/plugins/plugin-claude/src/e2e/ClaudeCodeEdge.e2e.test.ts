@@ -6,10 +6,10 @@ import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import { expect } from 'vitest';
 
+import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { AiAssistantError } from '@dxos/assistant';
-import * as Chat from '@dxos/assistant/Chat';
-import * as AgentService from '@dxos/compute/AgentService';
+import * as Agent from '@dxos/compute/Agent';
 import * as Process from '@dxos/compute/Process';
 import * as Project from '@dxos/compute/Project';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
@@ -20,7 +20,7 @@ import { AccessToken } from '@dxos/link';
 import { Message, Outline, Repo, TaskSet } from '@dxos/types';
 
 import * as EdgeAgent from '../agents/EdgeAgent.ts';
-import * as EdgeCredentials from '../agents/EdgeCredentials.ts';
+import { credentials } from '../capabilities/claude-code-edge-agent.ts';
 import { CLAUDE_CODE_EDGE_AGENT, CLAUDE_CODE_TOKEN_SOURCE } from '../constants.ts';
 import { OAUTH_TOKEN, TURN_TIMEOUT, turn } from './harness.ts';
 
@@ -48,7 +48,7 @@ const options: EdgeAgent.Options = {
     id: CLAUDE_CODE_EDGE_AGENT,
     label: 'Claude Code (cloud)',
     icon: 'px--anthropic--regular',
-    credentials: EdgeCredentials.credentials,
+    credentials,
   },
   control: () => control,
 };
@@ -82,13 +82,15 @@ const setup = Effect.fnUntraced(function* () {
     yield* Database.add(Obj.make(AccessToken.AccessToken, { source: CLAUDE_CODE_TOKEN_SOURCE, token: OAUTH_TOKEN }));
   }
   const feed = yield* Database.add(Feed.make());
-  const chat = yield* Database.add(Chat.make({ feed: Ref.make(feed), session: { harness: CLAUDE_CODE_EDGE_AGENT } }));
-  const session = yield* AgentService.getSession(chat);
+  const chat = yield* Database.add(
+    Agent.makeSession({ feed: Ref.make(feed), session: { harness: CLAUDE_CODE_EDGE_AGENT } }),
+  );
+  const session = yield* AgentService.bindSession(chat);
   return { chat, session };
 });
 
 /** The EDGE process the chat recorded, and its control RPCs. */
-const processOf = Effect.fnUntraced(function* (chat: Chat.Chat) {
+const processOf = Effect.fnUntraced(function* (chat: Agent.Session) {
   const [key] = Obj.getKeys(chat, EdgeAgent.processKeySource(CLAUDE_CODE_EDGE_AGENT));
   const spaceId = Obj.getDatabase(chat)?.spaceId;
   if (!key || !spaceId) {

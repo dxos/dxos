@@ -264,7 +264,7 @@ export class DevtoolsHostService extends EffectContext.Service<DevtoolsHostServi
   '@dxos/client-services/DevtoolsHost',
 ) {}
 
-const devtoolsImplLayer: Layer.Layer<
+export const DevtoolsHostImplLayer: Layer.Layer<
   DevtoolsHostService,
   never,
   | ConfigService
@@ -307,6 +307,4 @@ const devtoolsImplLayer: Layer.Layer<
   }),
 );
 
-export const DevtoolsHostLayer = Layer.effect(DevtoolsHost.Tag, DevtoolsHostService).pipe(
-  Layer.provideMerge(devtoolsImplLayer),
-);
+export const DevtoolsHostLayer = Layer.effect(DevtoolsHost.Tag, DevtoolsHostService);

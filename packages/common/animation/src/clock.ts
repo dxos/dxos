@@ -44,9 +44,6 @@ export type ExposedClock = {
 /** The global a frame renderer reads the exposed clock from. */
 export const EXPOSED_CLOCK_KEY = '__DX_SCENE_CLOCK__';
 
-/** The attribute every drawn layer carries with the time it last drew; export waits until all of them match. */
-export const FRAME_TIME_ATTRIBUTE = 'data-frame-time';
-
 /** Formats a time for `data-frame-time`, so a seek and the layers that drew it compare as strings. */
 export const frameTimeAttribute = (t: number): string => t.toFixed(4);
 

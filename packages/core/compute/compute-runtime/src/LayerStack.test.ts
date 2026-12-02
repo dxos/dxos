@@ -12,8 +12,8 @@ import * as Layer from 'effect/Layer';
 import * as Scope from 'effect/Scope';
 import * as Tracer from 'effect/Tracer';
 
-import * as LayerSpec from '@dxos/compute/LayerSpec';
 import * as Process from '@dxos/compute/Process';
+import * as Service from '@dxos/compute/Service';
 import * as ServiceResolver from '@dxos/compute/ServiceResolver';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { makeRecordingTracer } from '@dxos/effect/testing';
@@ -44,9 +44,10 @@ describe('LayerStack', () => {
     'builds service layers under the ambient tracer',
     Effect.fn(
       function* ({ expect }) {
-        const layer = LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceA] }, () =>
-          Layer.effect(ServiceA, Effect.succeed({ value: 'a' }).pipe(Effect.withSpan('Slice.build'))),
-        );
+        const layer = Service.provide(ServiceA, {
+          lifecycle: 'application',
+          make: () => Layer.effect(ServiceA, Effect.succeed({ value: 'a' }).pipe(Effect.withSpan('Slice.build'))),
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [layer] });
         yield* resolveWithScope(stack.getServiceResolver().resolve(ServiceA, {}));
@@ -64,12 +65,15 @@ describe('LayerStack', () => {
         const stack = new LayerStack.LayerStack({
           services: Context.make(ServiceA, { value: 'ambient' }),
           layers: [
-            LayerSpec.make({ affinity: 'application', requires: [ServiceA], provides: [ServiceB] }, () =>
-              Layer.effect(
-                ServiceB,
-                Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
-              ),
-            ),
+            Service.provide(ServiceB, {
+              lifecycle: 'application',
+              requires: [ServiceA],
+              make: () =>
+                Layer.effect(
+                  ServiceB,
+                  Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
+                ),
+            }),
           ],
         });
 
@@ -84,15 +88,19 @@ describe('LayerStack', () => {
         const stack = new LayerStack.LayerStack({
           services: Context.make(ServiceA, { value: 'ambient' }),
           layers: [
-            LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceA] }, () =>
-              Layer.succeed(ServiceA, { value: 'spec' }),
-            ),
-            LayerSpec.make({ affinity: 'application', requires: [ServiceA], provides: [ServiceB] }, () =>
-              Layer.effect(
-                ServiceB,
-                Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
-              ),
-            ),
+            Service.provide(ServiceA, {
+              lifecycle: 'application',
+              make: () => Layer.succeed(ServiceA, { value: 'spec' }),
+            }),
+            Service.provide(ServiceB, {
+              lifecycle: 'application',
+              requires: [ServiceA],
+              make: () =>
+                Layer.effect(
+                  ServiceB,
+                  Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
+                ),
+            }),
           ],
         });
 
@@ -122,12 +130,15 @@ describe('LayerStack', () => {
         const stack = new LayerStack.LayerStack({
           services: Context.make(ServiceA, { value: 'ambient' }),
           layers: [
-            LayerSpec.make({ affinity: 'space', requires: [ServiceA], provides: [ServiceB] }, () =>
-              Layer.effect(
-                ServiceB,
-                Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
-              ),
-            ),
+            Service.provide(ServiceB, {
+              lifecycle: 'space',
+              requires: [ServiceA],
+              make: () =>
+                Layer.effect(
+                  ServiceB,
+                  Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
+                ),
+            }),
           ],
         });
 
@@ -143,15 +154,19 @@ describe('LayerStack', () => {
       Effect.fn(function* ({ expect }) {
         const stack = new LayerStack.LayerStack({
           layers: [
-            LayerSpec.make({ affinity: 'application', requires: [ServiceA], provides: [ServiceB] }, () =>
-              Layer.effect(
-                ServiceB,
-                Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
-              ),
-            ),
-            LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceC] }, () =>
-              Layer.succeed(ServiceC, { value: 'c' }),
-            ),
+            Service.provide(ServiceB, {
+              lifecycle: 'application',
+              requires: [ServiceA],
+              make: () =>
+                Layer.effect(
+                  ServiceB,
+                  Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
+                ),
+            }),
+            Service.provide(ServiceC, {
+              lifecycle: 'application',
+              make: () => Layer.succeed(ServiceC, { value: 'c' }),
+            }),
           ],
         });
 
@@ -169,22 +184,26 @@ describe('LayerStack', () => {
         const released: string[] = [];
         const stack = new LayerStack.LayerStack({
           layers: [
-            LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceA] }, () =>
-              Layer.effect(
-                ServiceA,
-                Effect.acquireRelease(Effect.succeed({ value: 'a' }), () =>
-                  Effect.sync(() => {
-                    released.push('a');
-                  }),
+            Service.provide(ServiceA, {
+              lifecycle: 'application',
+              make: () =>
+                Layer.effect(
+                  ServiceA,
+                  Effect.acquireRelease(Effect.succeed({ value: 'a' }), () =>
+                    Effect.sync(() => {
+                      released.push('a');
+                    }),
+                  ),
                 ),
-              ),
-            ),
-            LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceB] }, () =>
-              Layer.effect(
-                ServiceB,
-                Effect.acquireRelease(Effect.succeed({ value: 'b' }), () => Effect.die(new Error('teardown failed'))),
-              ),
-            ),
+            }),
+            Service.provide(ServiceB, {
+              lifecycle: 'application',
+              make: () =>
+                Layer.effect(
+                  ServiceB,
+                  Effect.acquireRelease(Effect.succeed({ value: 'b' }), () => Effect.die(new Error('teardown failed'))),
+                ),
+            }),
           ],
         });
 
@@ -207,12 +226,15 @@ describe('LayerStack', () => {
         const stackLayer = LayerStack.layer({
           services: [ServiceA],
           layers: [
-            LayerSpec.make({ affinity: 'application', requires: [ServiceA], provides: [ServiceB] }, () =>
-              Layer.effect(
-                ServiceB,
-                Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
-              ),
-            ),
+            Service.provide(ServiceB, {
+              lifecycle: 'application',
+              requires: [ServiceA],
+              make: () =>
+                Layer.effect(
+                  ServiceB,
+                  Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
+                ),
+            }),
           ],
         });
 
@@ -230,9 +252,10 @@ describe('LayerStack', () => {
         const stackLayer = LayerStack.layer({
           services: [],
           layers: [
-            LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceA] }, () =>
-              Layer.succeed(ServiceA, { value: 'a' }),
-            ),
+            Service.provide(ServiceA, {
+              lifecycle: 'application',
+              make: () => Layer.succeed(ServiceA, { value: 'a' }),
+            }),
           ],
         });
 
@@ -248,16 +271,18 @@ describe('LayerStack', () => {
         const stackLayer = LayerStack.layer({
           services: [],
           layers: [
-            LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceA] }, () =>
-              Layer.effect(
-                ServiceA,
-                Effect.acquireRelease(Effect.succeed({ value: 'a' }), () =>
-                  Effect.sync(() => {
-                    released.push('a');
-                  }),
+            Service.provide(ServiceA, {
+              lifecycle: 'application',
+              make: () =>
+                Layer.effect(
+                  ServiceA,
+                  Effect.acquireRelease(Effect.succeed({ value: 'a' }), () =>
+                    Effect.sync(() => {
+                      released.push('a');
+                    }),
+                  ),
                 ),
-              ),
-            ),
+            }),
           ],
         });
 
@@ -278,13 +303,16 @@ describe('LayerStack', () => {
         const built: string[] = [];
         const stack = new LayerStack.LayerStack({
           layers: [
-            LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceA] }, () =>
-              Layer.succeed(ServiceA, { value: 'a' }),
-            ),
+            Service.provide(ServiceA, {
+              lifecycle: 'application',
+              make: () => Layer.succeed(ServiceA, { value: 'a' }),
+            }),
             // Provides nothing, so only `eager` can pull it in.
-            LayerSpec.make({ affinity: 'application', requires: [ServiceA], provides: [], eager: true }, () =>
-              Layer.effectDiscard(Effect.map(ServiceA, (service) => built.push(service.value))),
-            ),
+            Service.sideEffect('test.sideEffect', {
+              lifecycle: 'application',
+              requires: [ServiceA],
+              make: () => Layer.effectDiscard(Effect.map(ServiceA, (service) => built.push(service.value))),
+            }),
           ],
         });
 
@@ -299,18 +327,21 @@ describe('LayerStack', () => {
         const built: string[] = [];
         const stack = new LayerStack.LayerStack({
           layers: [
-            LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceA] }, () =>
-              Layer.succeed(ServiceA, { value: 'a' }),
-            ),
-            LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceB] }, () =>
-              Layer.effect(
-                ServiceB,
-                Effect.sync(() => {
-                  built.push('b');
-                  return { value: 'b' };
-                }),
-              ),
-            ),
+            Service.provide(ServiceA, {
+              lifecycle: 'application',
+              make: () => Layer.succeed(ServiceA, { value: 'a' }),
+            }),
+            Service.provide(ServiceB, {
+              lifecycle: 'application',
+              make: () =>
+                Layer.effect(
+                  ServiceB,
+                  Effect.sync(() => {
+                    built.push('b');
+                    return { value: 'b' };
+                  }),
+                ),
+            }),
           ],
         });
 
@@ -328,12 +359,14 @@ describe('LayerStack', () => {
         let builds = 0;
         const stack = new LayerStack.LayerStack({
           layers: [
-            LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceA] }, () =>
-              Layer.succeed(ServiceA, { value: 'a' }),
-            ),
-            LayerSpec.make({ affinity: 'application', requires: [], provides: [], eager: true }, () =>
-              Layer.effectDiscard(Effect.sync(() => void builds++)),
-            ),
+            Service.provide(ServiceA, {
+              lifecycle: 'application',
+              make: () => Layer.succeed(ServiceA, { value: 'a' }),
+            }),
+            Service.sideEffect('test.sideEffect', {
+              lifecycle: 'application',
+              make: () => Layer.effectDiscard(Effect.sync(() => void builds++)),
+            }),
           ],
         });
 
@@ -351,22 +384,28 @@ describe('LayerStack', () => {
       const stack = new LayerStack.LayerStack({
         layers: [
           // Eager, so it lands in the slice's first batch.
-          LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceA], eager: true }, () =>
-            Layer.effect(
-              ServiceA,
-              Effect.acquireRelease(Effect.succeed({ value: 'a' }), () => Effect.sync(() => closed.push('a'))),
-            ),
-          ),
-          // Lazy and dependent, so it is materialized into a later batch.
-          LayerSpec.make({ affinity: 'application', requires: [ServiceA], provides: [ServiceB] }, () =>
-            Layer.effect(
-              ServiceB,
-              Effect.acquireRelease(
-                Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
-                () => Effect.sync(() => closed.push('b')),
+          Service.provide(ServiceA, {
+            lifecycle: 'application',
+            eager: true,
+            make: () =>
+              Layer.effect(
+                ServiceA,
+                Effect.acquireRelease(Effect.succeed({ value: 'a' }), () => Effect.sync(() => closed.push('a'))),
               ),
-            ),
-          ),
+          }),
+          // Lazy and dependent, so it is materialized into a later batch.
+          Service.provide(ServiceB, {
+            lifecycle: 'application',
+            requires: [ServiceA],
+            make: () =>
+              Layer.effect(
+                ServiceB,
+                Effect.acquireRelease(
+                  Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
+                  () => Effect.sync(() => closed.push('b')),
+                ),
+              ),
+          }),
         ],
       });
 
@@ -380,14 +419,10 @@ describe('LayerStack', () => {
     it.effect(
       'resolves a single service provided by an application-affinity layer',
       Effect.fn(function* ({ expect }) {
-        const layer = LayerSpec.make(
-          {
-            affinity: 'application',
-            requires: [],
-            provides: [ServiceA],
-          },
-          () => Layer.succeed(ServiceA, { value: 'a' }),
-        );
+        const layer = Service.provide(ServiceA, {
+          lifecycle: 'application',
+          make: () => Layer.succeed(ServiceA, { value: 'a' }),
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [layer] });
         const resolver = stack.getServiceResolver();
@@ -420,21 +455,14 @@ describe('LayerStack', () => {
       'resolves layers with cross-dependencies within the same affinity',
       Effect.fn(function* ({ expect }) {
         // ServiceB depends on ServiceA (both application-affinity).
-        const layerA = LayerSpec.make(
-          {
-            affinity: 'application',
-            requires: [],
-            provides: [ServiceA],
-          },
-          () => Layer.succeed(ServiceA, { value: 'a' }),
-        );
-        const layerB = LayerSpec.make(
-          {
-            affinity: 'application',
-            requires: [ServiceA],
-            provides: [ServiceB],
-          },
-          () =>
+        const layerA = Service.provide(ServiceA, {
+          lifecycle: 'application',
+          make: () => Layer.succeed(ServiceA, { value: 'a' }),
+        });
+        const layerB = Service.provide(ServiceB, {
+          lifecycle: 'application',
+          requires: [ServiceA],
+          make: () =>
             Layer.effect(
               ServiceB,
               Effect.gen(function* () {
@@ -442,7 +470,7 @@ describe('LayerStack', () => {
                 return { value: `b(${a.value})` };
               }),
             ),
-        );
+        });
 
         // Intentionally register layerB before layerA: the topological sort should reorder them.
         const stack = new LayerStack.LayerStack({ layers: [layerB, layerA] });
@@ -457,13 +485,9 @@ describe('LayerStack', () => {
       'caches application slice across resolutions (layer runs once)',
       Effect.fn(function* ({ expect }) {
         let constructions = 0;
-        const layer = LayerSpec.make(
-          {
-            affinity: 'application',
-            requires: [],
-            provides: [ServiceA],
-          },
-          () =>
+        const layer = Service.provide(ServiceA, {
+          lifecycle: 'application',
+          make: () =>
             Layer.effect(
               ServiceA,
               Effect.sync(() => {
@@ -471,7 +495,7 @@ describe('LayerStack', () => {
                 return { value: `a#${constructions}` };
               }),
             ),
-        );
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [layer] });
         const resolver = stack.getServiceResolver();
@@ -489,14 +513,10 @@ describe('LayerStack', () => {
     it.effect(
       'resolves a space-affinity service when space context is provided',
       Effect.fn(function* ({ expect }) {
-        const layer = LayerSpec.make(
-          {
-            affinity: 'space',
-            requires: [],
-            provides: [ServiceA],
-          },
-          (ctx) => Layer.succeed(ServiceA, { value: `space:${ctx.space}` }),
-        );
+        const layer = Service.provide(ServiceA, {
+          lifecycle: 'space',
+          make: (ctx) => Layer.succeed(ServiceA, { value: `space:${ctx.space}` }),
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [layer] });
         const resolver = stack.getServiceResolver();
@@ -511,13 +531,9 @@ describe('LayerStack', () => {
       'creates separate slices per space',
       Effect.fn(function* ({ expect }) {
         let constructions = 0;
-        const layer = LayerSpec.make(
-          {
-            affinity: 'space',
-            requires: [],
-            provides: [ServiceA],
-          },
-          (ctx) =>
+        const layer = Service.provide(ServiceA, {
+          lifecycle: 'space',
+          make: (ctx) =>
             Layer.effect(
               ServiceA,
               Effect.sync(() => {
@@ -525,7 +541,7 @@ describe('LayerStack', () => {
                 return { value: `space:${ctx.space}` };
               }),
             ),
-        );
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [layer] });
         const resolver = stack.getServiceResolver();
@@ -544,21 +560,14 @@ describe('LayerStack', () => {
     it.effect(
       'resolves a space-affinity service that depends on an application-affinity service',
       Effect.fn(function* ({ expect }) {
-        const appLayer = LayerSpec.make(
-          {
-            affinity: 'application',
-            requires: [],
-            provides: [ServiceA],
-          },
-          () => Layer.succeed(ServiceA, { value: 'shared' }),
-        );
-        const spaceLayer = LayerSpec.make(
-          {
-            affinity: 'space',
-            requires: [ServiceA],
-            provides: [ServiceB],
-          },
-          (ctx) =>
+        const appLayer = Service.provide(ServiceA, {
+          lifecycle: 'application',
+          make: () => Layer.succeed(ServiceA, { value: 'shared' }),
+        });
+        const spaceLayer = Service.provide(ServiceB, {
+          lifecycle: 'space',
+          requires: [ServiceA],
+          make: (ctx) =>
             Layer.effect(
               ServiceB,
               Effect.gen(function* () {
@@ -566,7 +575,7 @@ describe('LayerStack', () => {
                 return { value: `${a.value}:${ctx.space}` };
               }),
             ),
-        );
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [appLayer, spaceLayer] });
         const resolver = stack.getServiceResolver();
@@ -581,12 +590,14 @@ describe('LayerStack', () => {
       'resolves an application service while a space layer is still building',
       Effect.fn(function* ({ expect }) {
         const building = yield* Deferred.make<void>();
-        const appLayer = LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceA] }, () =>
-          Layer.succeed(ServiceA, { value: 'app' }),
-        );
-        const spaceLayer = LayerSpec.make({ affinity: 'space', requires: [], provides: [ServiceB] }, () =>
-          Layer.effect(ServiceB, Deferred.succeed(building, undefined).pipe(Effect.andThen(Effect.never))),
-        );
+        const appLayer = Service.provide(ServiceA, {
+          lifecycle: 'application',
+          make: () => Layer.succeed(ServiceA, { value: 'app' }),
+        });
+        const spaceLayer = Service.provide(ServiceB, {
+          lifecycle: 'space',
+          make: () => Layer.effect(ServiceB, Deferred.succeed(building, undefined).pipe(Effect.andThen(Effect.never))),
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [appLayer, spaceLayer] });
         const resolver = stack.getServiceResolver();
@@ -605,12 +616,14 @@ describe('LayerStack', () => {
       'resolves a built space service while another layer in its slice is still building',
       Effect.fn(function* ({ expect }) {
         const building = yield* Deferred.make<void>();
-        const builtLayer = LayerSpec.make({ affinity: 'space', requires: [], provides: [ServiceA] }, () =>
-          Layer.succeed(ServiceA, { value: 'built' }),
-        );
-        const slowLayer = LayerSpec.make({ affinity: 'space', requires: [], provides: [ServiceB] }, () =>
-          Layer.effect(ServiceB, Deferred.succeed(building, undefined).pipe(Effect.andThen(Effect.never))),
-        );
+        const builtLayer = Service.provide(ServiceA, {
+          lifecycle: 'space',
+          make: () => Layer.succeed(ServiceA, { value: 'built' }),
+        });
+        const slowLayer = Service.provide(ServiceB, {
+          lifecycle: 'space',
+          make: () => Layer.effect(ServiceB, Deferred.succeed(building, undefined).pipe(Effect.andThen(Effect.never))),
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [builtLayer, slowLayer] });
         const resolver = stack.getServiceResolver();
@@ -631,17 +644,19 @@ describe('LayerStack', () => {
         const building = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         let constructions = 0;
-        const spaceLayer = LayerSpec.make({ affinity: 'space', requires: [], provides: [ServiceB] }, () =>
-          Layer.effect(
-            ServiceB,
-            Effect.gen(function* () {
-              constructions++;
-              yield* Deferred.succeed(building, undefined);
-              yield* Deferred.await(release);
-              return { value: 'b' };
-            }),
-          ),
-        );
+        const spaceLayer = Service.provide(ServiceB, {
+          lifecycle: 'space',
+          make: () =>
+            Layer.effect(
+              ServiceB,
+              Effect.gen(function* () {
+                constructions++;
+                yield* Deferred.succeed(building, undefined);
+                yield* Deferred.await(release);
+                return { value: 'b' };
+              }),
+            ),
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [spaceLayer] });
         const resolver = stack.getServiceResolver();
@@ -663,27 +678,32 @@ describe('LayerStack', () => {
       'initializes a slice on the next resolution after its first initialization failed',
       Effect.fn(function* ({ expect }) {
         let attempts = 0;
-        const appLayer = LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceA] }, () =>
-          Layer.effect(
-            ServiceA,
-            Effect.suspend(() =>
-              attempts++ === 0
-                ? Effect.die(
-                    new ServiceResolver.ServiceNotAvailableError('test/ServiceA', { message: 'first build fails' }),
-                  )
-                : Effect.succeed({ value: 'a' }),
+        const appLayer = Service.provide(ServiceA, {
+          lifecycle: 'application',
+          make: () =>
+            Layer.effect(
+              ServiceA,
+              Effect.suspend(() =>
+                attempts++ === 0
+                  ? Effect.die(
+                      new ServiceResolver.ServiceNotAvailableError('test/ServiceA', { message: 'first build fails' }),
+                    )
+                  : Effect.succeed({ value: 'a' }),
+              ),
             ),
-          ),
-        );
-        const spaceLayer = LayerSpec.make({ affinity: 'space', requires: [ServiceA], provides: [ServiceB] }, () =>
-          Layer.effect(
-            ServiceB,
-            Effect.gen(function* () {
-              const a = yield* ServiceA;
-              return { value: `space:${a.value}` };
-            }),
-          ),
-        );
+        });
+        const spaceLayer = Service.provide(ServiceB, {
+          lifecycle: 'space',
+          requires: [ServiceA],
+          make: () =>
+            Layer.effect(
+              ServiceB,
+              Effect.gen(function* () {
+                const a = yield* ServiceA;
+                return { value: `space:${a.value}` };
+              }),
+            ),
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [appLayer, spaceLayer] });
         const resolver = stack.getServiceResolver();
@@ -700,21 +720,14 @@ describe('LayerStack', () => {
     it.effect(
       'resolves a process-affinity service that depends on a space-affinity service',
       Effect.fn(function* ({ expect }) {
-        const spaceLayer = LayerSpec.make(
-          {
-            affinity: 'space',
-            requires: [],
-            provides: [ServiceA],
-          },
-          (ctx) => Layer.succeed(ServiceA, { value: `space:${ctx.space}` }),
-        );
-        const processLayer = LayerSpec.make(
-          {
-            affinity: 'process',
-            requires: [ServiceA],
-            provides: [ServiceB],
-          },
-          (ctx) =>
+        const spaceLayer = Service.provide(ServiceA, {
+          lifecycle: 'space',
+          make: (ctx) => Layer.succeed(ServiceA, { value: `space:${ctx.space}` }),
+        });
+        const processLayer = Service.provide(ServiceB, {
+          lifecycle: 'process',
+          requires: [ServiceA],
+          make: (ctx) =>
             Layer.effect(
               ServiceB,
               Effect.gen(function* () {
@@ -722,7 +735,7 @@ describe('LayerStack', () => {
                 return { value: `process(${a.value}):${ctx.process}` };
               }),
             ),
-        );
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [spaceLayer, processLayer] });
         const resolver = stack.getServiceResolver();
@@ -740,14 +753,10 @@ describe('LayerStack', () => {
         // Self-sufficient spec — provides ServiceA without requiring anything
         // from a lower-affinity slice. This stands in for an op like
         // `update-complementary` that needs nothing space-scoped.
-        const selfSufficient = LayerSpec.make(
-          {
-            affinity: 'process',
-            requires: [],
-            provides: [ServiceA],
-          },
-          () => Layer.succeed(ServiceA, { value: 'self-sufficient' }),
-        );
+        const selfSufficient = Service.provide(ServiceA, {
+          lifecycle: 'process',
+          make: () => Layer.succeed(ServiceA, { value: 'self-sufficient' }),
+        });
 
         // Spec that requires a space-affinity service (ServiceC). When the
         // resolver is invoked for a process context with no `space`, the
@@ -755,13 +764,10 @@ describe('LayerStack', () => {
         // the entire process slice init — including the unrelated
         // `selfSufficient` spec. Now the LayerStack must drop just this spec
         // so the slice still serves other tags.
-        const spaceDependent = LayerSpec.make(
-          {
-            affinity: 'process',
-            requires: [ServiceC],
-            provides: [ServiceB],
-          },
-          () =>
+        const spaceDependent = Service.provide(ServiceB, {
+          lifecycle: 'process',
+          requires: [ServiceC],
+          make: () =>
             Layer.effect(
               ServiceB,
               Effect.gen(function* () {
@@ -769,16 +775,12 @@ describe('LayerStack', () => {
                 return { value: `space-dependent:${c.value}` };
               }),
             ),
-        );
+        });
 
-        const spaceService = LayerSpec.make(
-          {
-            affinity: 'space',
-            requires: [],
-            provides: [ServiceC],
-          },
-          (ctx) => Layer.succeed(ServiceC, { value: `space:${ctx.space}` }),
-        );
+        const spaceService = Service.provide(ServiceC, {
+          lifecycle: 'space',
+          make: (ctx) => Layer.succeed(ServiceC, { value: `space:${ctx.space}` }),
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [selfSufficient, spaceDependent, spaceService] });
         const resolver = stack.getServiceResolver();
@@ -819,13 +821,10 @@ describe('LayerStack', () => {
         let conversationSpecConstructions = 0;
 
         // Mirrors `sync-triggers`: process op that only needs a space-affinity service.
-        const opLayer = LayerSpec.make(
-          {
-            affinity: 'process',
-            requires: [ServiceC],
-            provides: [ServiceA],
-          },
-          () =>
+        const opLayer = Service.provide(ServiceA, {
+          lifecycle: 'process',
+          requires: [ServiceC],
+          make: () =>
             Layer.effect(
               ServiceA,
               Effect.gen(function* () {
@@ -833,16 +832,13 @@ describe('LayerStack', () => {
                 return { value: `op:${spaceService.value}` };
               }),
             ),
-        );
+        });
 
         // Mirrors `AiContextSpec`: same space deps, but only valid with `conversation`.
-        const conversationScoped = LayerSpec.make(
-          {
-            affinity: 'process',
-            requires: [ServiceC],
-            provides: [ServiceB],
-          },
-          (context) =>
+        const conversationScoped = Service.provide(ServiceB, {
+          lifecycle: 'process',
+          requires: [ServiceC],
+          make: (context) =>
             Layer.effect(
               ServiceB,
               Effect.gen(function* () {
@@ -858,16 +854,12 @@ describe('LayerStack', () => {
                 return { value: `conversation:${spaceService.value}:${context.conversation}` };
               }),
             ),
-        );
+        });
 
-        const spaceService = LayerSpec.make(
-          {
-            affinity: 'space',
-            requires: [],
-            provides: [ServiceC],
-          },
-          (ctx) => Layer.succeed(ServiceC, { value: `space:${ctx.space}` }),
-        );
+        const spaceService = Service.provide(ServiceC, {
+          lifecycle: 'space',
+          make: (ctx) => Layer.succeed(ServiceC, { value: `space:${ctx.space}` }),
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [opLayer, conversationScoped, spaceService] });
         const resolver = stack.getServiceResolver();
@@ -915,33 +907,39 @@ describe('LayerStack', () => {
         let serviceBConstructions = 0;
         let serviceCConstructions = 0;
 
-        const layerA = LayerSpec.make({ affinity: 'process', requires: [], provides: [ServiceA] }, () =>
-          Layer.effect(
-            ServiceA,
-            Effect.sync(() => {
-              serviceAConstructions++;
-              return { value: 'a' };
-            }),
-          ),
-        );
-        const layerB = LayerSpec.make({ affinity: 'process', requires: [], provides: [ServiceB] }, () =>
-          Layer.effect(
-            ServiceB,
-            Effect.sync(() => {
-              serviceBConstructions++;
-              return { value: 'b' };
-            }),
-          ),
-        );
-        const layerC = LayerSpec.make({ affinity: 'process', requires: [], provides: [ServiceC] }, () =>
-          Layer.effect(
-            ServiceC,
-            Effect.sync(() => {
-              serviceCConstructions++;
-              return { value: 'c' };
-            }),
-          ),
-        );
+        const layerA = Service.provide(ServiceA, {
+          lifecycle: 'process',
+          make: () =>
+            Layer.effect(
+              ServiceA,
+              Effect.sync(() => {
+                serviceAConstructions++;
+                return { value: 'a' };
+              }),
+            ),
+        });
+        const layerB = Service.provide(ServiceB, {
+          lifecycle: 'process',
+          make: () =>
+            Layer.effect(
+              ServiceB,
+              Effect.sync(() => {
+                serviceBConstructions++;
+                return { value: 'b' };
+              }),
+            ),
+        });
+        const layerC = Service.provide(ServiceC, {
+          lifecycle: 'process',
+          make: () =>
+            Layer.effect(
+              ServiceC,
+              Effect.sync(() => {
+                serviceCConstructions++;
+                return { value: 'c' };
+              }),
+            ),
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [layerA, layerB, layerC] });
         const resolver = stack.getServiceResolver();
@@ -964,13 +962,9 @@ describe('LayerStack', () => {
         let spaceConstructions = 0;
         let processConstructions = 0;
 
-        const appLayer = LayerSpec.make(
-          {
-            affinity: 'application',
-            requires: [],
-            provides: [ServiceA],
-          },
-          () =>
+        const appLayer = Service.provide(ServiceA, {
+          lifecycle: 'application',
+          make: () =>
             Layer.effect(
               ServiceA,
               Effect.sync(() => {
@@ -978,14 +972,10 @@ describe('LayerStack', () => {
                 return { value: 'a' };
               }),
             ),
-        );
-        const spaceLayer = LayerSpec.make(
-          {
-            affinity: 'space',
-            requires: [],
-            provides: [ServiceB],
-          },
-          (ctx) =>
+        });
+        const spaceLayer = Service.provide(ServiceB, {
+          lifecycle: 'space',
+          make: (ctx) =>
             Layer.effect(
               ServiceB,
               Effect.sync(() => {
@@ -993,14 +983,10 @@ describe('LayerStack', () => {
                 return { value: `space:${ctx.space}` };
               }),
             ),
-        );
-        const processLayer = LayerSpec.make(
-          {
-            affinity: 'process',
-            requires: [],
-            provides: [ServiceC],
-          },
-          (ctx) =>
+        });
+        const processLayer = Service.provide(ServiceC, {
+          lifecycle: 'process',
+          make: (ctx) =>
             Layer.effect(
               ServiceC,
               Effect.sync(() => {
@@ -1008,7 +994,7 @@ describe('LayerStack', () => {
                 return { value: `process:${ctx.process}` };
               }),
             ),
-        );
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [appLayer, spaceLayer, processLayer] });
         const resolver = stack.getServiceResolver();
@@ -1034,13 +1020,10 @@ describe('LayerStack', () => {
   describe('layer sorting and validation', () => {
     it('throws on a dependency cycle within a single affinity', ({ expect }) => {
       // ServiceA requires ServiceB and vice versa — cycle at sort time.
-      const layerA = LayerSpec.make(
-        {
-          affinity: 'application',
-          requires: [ServiceB],
-          provides: [ServiceA],
-        },
-        () =>
+      const layerA = Service.provide(ServiceA, {
+        lifecycle: 'application',
+        requires: [ServiceB],
+        make: () =>
           Layer.effect(
             ServiceA,
             Effect.gen(function* () {
@@ -1048,14 +1031,11 @@ describe('LayerStack', () => {
               return { value: `a(${b.value})` };
             }),
           ),
-      );
-      const layerB = LayerSpec.make(
-        {
-          affinity: 'application',
-          requires: [ServiceA],
-          provides: [ServiceB],
-        },
-        () =>
+      });
+      const layerB = Service.provide(ServiceB, {
+        lifecycle: 'application',
+        requires: [ServiceA],
+        make: () =>
           Layer.effect(
             ServiceB,
             Effect.gen(function* () {
@@ -1063,7 +1043,7 @@ describe('LayerStack', () => {
               return { value: `b(${a.value})` };
             }),
           ),
-      );
+      });
 
       const stack = new LayerStack.LayerStack({ layers: [layerA, layerB] });
       const resolver = stack.getServiceResolver();
@@ -1080,21 +1060,14 @@ describe('LayerStack', () => {
       'resolves layers declared in arbitrary order via topological sort',
       Effect.fn(function* ({ expect }) {
         // Dependency chain: A -> B -> C -> D (D depends on C, C on B, B on A).
-        const layerA = LayerSpec.make(
-          {
-            affinity: 'application',
-            requires: [],
-            provides: [ServiceA],
-          },
-          () => Layer.succeed(ServiceA, { value: 'a' }),
-        );
-        const layerB = LayerSpec.make(
-          {
-            affinity: 'application',
-            requires: [ServiceA],
-            provides: [ServiceB],
-          },
-          () =>
+        const layerA = Service.provide(ServiceA, {
+          lifecycle: 'application',
+          make: () => Layer.succeed(ServiceA, { value: 'a' }),
+        });
+        const layerB = Service.provide(ServiceB, {
+          lifecycle: 'application',
+          requires: [ServiceA],
+          make: () =>
             Layer.effect(
               ServiceB,
               Effect.gen(function* () {
@@ -1102,14 +1075,11 @@ describe('LayerStack', () => {
                 return { value: `b(${a.value})` };
               }),
             ),
-        );
-        const layerC = LayerSpec.make(
-          {
-            affinity: 'application',
-            requires: [ServiceB],
-            provides: [ServiceC],
-          },
-          () =>
+        });
+        const layerC = Service.provide(ServiceC, {
+          lifecycle: 'application',
+          requires: [ServiceB],
+          make: () =>
             Layer.effect(
               ServiceC,
               Effect.gen(function* () {
@@ -1117,14 +1087,11 @@ describe('LayerStack', () => {
                 return { value: `c(${b.value})` };
               }),
             ),
-        );
-        const layerD = LayerSpec.make(
-          {
-            affinity: 'application',
-            requires: [ServiceC],
-            provides: [ServiceD],
-          },
-          () =>
+        });
+        const layerD = Service.provide(ServiceD, {
+          lifecycle: 'application',
+          requires: [ServiceC],
+          make: () =>
             Layer.effect(
               ServiceD,
               Effect.gen(function* () {
@@ -1132,7 +1099,7 @@ describe('LayerStack', () => {
                 return { value: `d(${c.value})` };
               }),
             ),
-        );
+        });
 
         // Shuffle the order: D, B, A, C.
         const stack = new LayerStack.LayerStack({ layers: [layerD, layerB, layerA, layerC] });
@@ -1148,14 +1115,10 @@ describe('LayerStack', () => {
     it.effect(
       'fails when a space-affinity service is requested without a space context',
       Effect.fn(function* ({ expect }) {
-        const layer = LayerSpec.make(
-          {
-            affinity: 'space',
-            requires: [],
-            provides: [ServiceA],
-          },
-          (ctx) => Layer.succeed(ServiceA, { value: `space:${ctx.space}` }),
-        );
+        const layer = Service.provide(ServiceA, {
+          lifecycle: 'space',
+          make: (ctx) => Layer.succeed(ServiceA, { value: `space:${ctx.space}` }),
+        });
 
         const stack = new LayerStack.LayerStack({ layers: [layer] });
         const resolver = stack.getServiceResolver();
@@ -1170,14 +1133,10 @@ describe('LayerStack', () => {
   it.effect(
     'returns failure for a tag that is not provided by any layer',
     Effect.fn(function* ({ expect }) {
-      const layer = LayerSpec.make(
-        {
-          affinity: 'application',
-          requires: [],
-          provides: [ServiceA],
-        },
-        () => Layer.succeed(ServiceA, { value: 'a' }),
-      );
+      const layer = Service.provide(ServiceA, {
+        lifecycle: 'application',
+        make: () => Layer.succeed(ServiceA, { value: 'a' }),
+      });
 
       const stack = new LayerStack.LayerStack({ layers: [layer] });
       const resolver = stack.getServiceResolver();
@@ -1191,12 +1150,13 @@ describe('LayerStack', () => {
     /** A spec whose factory counts how often it is built and how often its scope is torn down. */
     const countedSpec = <Id>(
       tag: Context.Key<Id, { readonly value: string }>,
-      opts: { affinity?: LayerSpec.Affinity; requires?: Context.Key<any, any>[]; value?: string } = {},
+      opts: { affinity?: Service.Lifecycle; requires?: Context.Key<any, any>[]; value?: string } = {},
     ) => {
       const counts = { builds: 0, releases: 0 };
-      const spec = LayerSpec.make(
-        { affinity: opts.affinity ?? 'application', requires: opts.requires ?? [], provides: [tag] },
-        () =>
+      const spec = Service.provide(tag, {
+        lifecycle: opts.affinity ?? 'application',
+        requires: opts.requires ?? [],
+        make: () =>
           Layer.effect(
             tag,
             Effect.acquireRelease(
@@ -1210,7 +1170,7 @@ describe('LayerStack', () => {
                 }),
             ),
           ),
-      );
+      });
       return { spec, counts };
     };
 
@@ -1257,12 +1217,15 @@ describe('LayerStack', () => {
         yield* resolveWithScope(resolver.resolve(ServiceA, {}));
 
         stack.addLayers([
-          LayerSpec.make({ affinity: 'application', requires: [ServiceA], provides: [ServiceB] }, () =>
-            Layer.effect(
-              ServiceB,
-              Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
-            ),
-          ),
+          Service.provide(ServiceB, {
+            lifecycle: 'application',
+            requires: [ServiceA],
+            make: () =>
+              Layer.effect(
+                ServiceB,
+                Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
+              ),
+          }),
         ]);
 
         expect(yield* resolveWithScope(resolver.resolve(ServiceB, {}))).toEqual({ value: 'b:a' });
@@ -1273,12 +1236,15 @@ describe('LayerStack', () => {
     it.effect(
       're-admits a spec pruned for a dependency that a late spec provides',
       Effect.fn(function* ({ expect }) {
-        const dependent = LayerSpec.make({ affinity: 'application', requires: [ServiceA], provides: [ServiceB] }, () =>
-          Layer.effect(
-            ServiceB,
-            Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
-          ),
-        );
+        const dependent = Service.provide(ServiceB, {
+          lifecycle: 'application',
+          requires: [ServiceA],
+          make: () =>
+            Layer.effect(
+              ServiceB,
+              Effect.map(ServiceA, (service) => ({ value: `b:${service.value}` })),
+            ),
+        });
         const stack = new LayerStack.LayerStack({ layers: [dependent, countedSpec(ServiceC).spec] });
         const resolver = stack.getServiceResolver();
 
@@ -1304,12 +1270,15 @@ describe('LayerStack', () => {
         // The space slice never required ServiceB, so extending it must resolve it from below.
         stack.addLayers([
           countedSpec(ServiceB, { value: 'app' }).spec,
-          LayerSpec.make({ affinity: 'space', requires: [ServiceB], provides: [ServiceC] }, (context) =>
-            Layer.effect(
-              ServiceC,
-              Effect.map(ServiceB, (service) => ({ value: `c:${service.value}:${context.space}` })),
-            ),
-          ),
+          Service.provide(ServiceC, {
+            lifecycle: 'space',
+            requires: [ServiceB],
+            make: (context) =>
+              Layer.effect(
+                ServiceC,
+                Effect.map(ServiceB, (service) => ({ value: `c:${service.value}:${context.space}` })),
+              ),
+          }),
         ]);
 
         expect(yield* resolveWithScope(resolver.resolve(ServiceC, { space }))).toEqual({
@@ -1329,9 +1298,10 @@ describe('LayerStack', () => {
         yield* resolveWithScope(resolver.resolve(ServiceA, { space: first })).pipe(Effect.exit);
 
         stack.addLayers([
-          LayerSpec.make({ affinity: 'space', requires: [], provides: [ServiceA] }, (context) =>
-            Layer.succeed(ServiceA, { value: `a:${context.space}` }),
-          ),
+          Service.provide(ServiceA, {
+            lifecycle: 'space',
+            make: (context) => Layer.succeed(ServiceA, { value: `a:${context.space}` }),
+          }),
         ]);
 
         const second = SpaceId.random();
@@ -1351,12 +1321,15 @@ describe('LayerStack', () => {
         yield* resolveWithScope(resolver.resolve(ServiceA, { space, process: Process.ID.make('p1') }));
 
         stack.addLayers([
-          LayerSpec.make({ affinity: 'process', requires: [ServiceA], provides: [ServiceB] }, (context) =>
-            Layer.effect(
-              ServiceB,
-              Effect.map(ServiceA, (service) => ({ value: `${service.value}:${context.process}` })),
-            ),
-          ),
+          Service.provide(ServiceB, {
+            lifecycle: 'process',
+            requires: [ServiceA],
+            make: (context) =>
+              Layer.effect(
+                ServiceB,
+                Effect.map(ServiceA, (service) => ({ value: `${service.value}:${context.process}` })),
+              ),
+          }),
         ]);
 
         expect(yield* resolveWithScope(resolver.resolve(ServiceB, { space, process: Process.ID.make('p2') }))).toEqual({
@@ -1422,18 +1395,22 @@ describe('LayerStack', () => {
       Effect.fn(function* ({ expect }) {
         const stack = new LayerStack.LayerStack({
           layers: [
-            LayerSpec.make({ affinity: 'application', requires: [ServiceB], provides: [ServiceA] }, () =>
-              Layer.succeed(ServiceA, { value: 'a' }),
-            ),
+            Service.provide(ServiceA, {
+              lifecycle: 'application',
+              requires: [ServiceB],
+              make: () => Layer.succeed(ServiceA, { value: 'a' }),
+            }),
             countedSpec(ServiceC).spec,
           ],
         });
         const resolver = stack.getServiceResolver();
         yield* resolveWithScope(resolver.resolve(ServiceC, {}));
 
-        const cyclic = LayerSpec.make({ affinity: 'application', requires: [ServiceA], provides: [ServiceB] }, () =>
-          Layer.succeed(ServiceB, { value: 'b' }),
-        );
+        const cyclic = Service.provide(ServiceB, {
+          lifecycle: 'application',
+          requires: [ServiceA],
+          make: () => Layer.succeed(ServiceB, { value: 'b' }),
+        });
         const innocent = countedSpec(ServiceD).spec;
         expect(() => stack.addLayers([innocent, cyclic])).toThrow(LayerDependencyCycleError);
 
@@ -1451,21 +1428,25 @@ describe('LayerStack', () => {
         const space = SpaceId.random();
         const started = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
-        const blocking = LayerSpec.make({ affinity: 'application', requires: [], provides: [ServiceA] }, () =>
-          Layer.effect(
-            ServiceA,
-            Deferred.succeed(started, undefined).pipe(
-              Effect.andThen(Deferred.await(release)),
-              Effect.as({ value: 'a' }),
+        const blocking = Service.provide(ServiceA, {
+          lifecycle: 'application',
+          make: () =>
+            Layer.effect(
+              ServiceA,
+              Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+                Effect.as({ value: 'a' }),
+              ),
             ),
-          ),
-        );
+        });
         const stack = new LayerStack.LayerStack({
           layers: [
             blocking,
-            LayerSpec.make({ affinity: 'space', requires: [ServiceA], provides: [ServiceB] }, () =>
-              Layer.succeed(ServiceB, { value: 'b' }),
-            ),
+            Service.provide(ServiceB, {
+              lifecycle: 'space',
+              requires: [ServiceA],
+              make: () => Layer.succeed(ServiceB, { value: 'b' }),
+            }),
           ],
         });
         const resolver = stack.getServiceResolver();
@@ -1477,12 +1458,15 @@ describe('LayerStack', () => {
         // Lands after the slice read its requirements but before it applied them.
         stack.addLayers([
           countedSpec(ServiceC, { value: 'c' }).spec,
-          LayerSpec.make({ affinity: 'space', requires: [ServiceC], provides: [ServiceD] }, () =>
-            Layer.effect(
-              ServiceD,
-              Effect.map(ServiceC, (service) => ({ value: `d:${service.value}` })),
-            ),
-          ),
+          Service.provide(ServiceD, {
+            lifecycle: 'space',
+            requires: [ServiceC],
+            make: () =>
+              Layer.effect(
+                ServiceD,
+                Effect.map(ServiceC, (service) => ({ value: `d:${service.value}` })),
+              ),
+          }),
         ]);
         yield* Deferred.succeed(release, undefined);
 

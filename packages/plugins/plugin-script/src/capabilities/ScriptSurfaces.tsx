@@ -61,7 +61,9 @@ export const ScriptArticleSurface = ({ role, subject, attendableId }: ScriptArti
   const settings = Hooks.useAtomCapability(ScriptCapabilities.Settings);
 
   return (
+    // Keyed by the Script, so a run that finishes after switching scripts cannot land in the next one's output.
     <ScriptArticle
+      key={subject.id}
       role={role}
       subject={subject}
       attendableId={attendableId}

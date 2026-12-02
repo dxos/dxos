@@ -204,9 +204,3 @@ export abstract class Resource implements Lifecycle {
     return new Context({ name: this.#name });
   }
 }
-
-export const openInContext = async <T extends Lifecycle>(ctx: Context, resource: T): Promise<T> => {
-  await resource.open?.(ctx);
-  ctx.onDispose(() => resource.close?.());
-  return resource;
-};

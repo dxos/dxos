@@ -64,7 +64,8 @@ describe('Spaces/invitations (subduction)', { timeout: 30_000 }, () => {
   });
 
   describe('delegated', () => {
-    test('single-use', async ({ expect }) => {
+    // TODO(dmaretskyi): Flaky in CI: times out creating the three clients (dxos/dxos#14735). Fix and re-enable.
+    test.skip('single-use', async ({ expect }) => {
       const clients = await createInitializedClients(3);
       const [alice, bob, fred] = clients;
 

@@ -4,6 +4,7 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
+import * as Schema from 'effect/Schema';
 import React, {
   type ComponentType,
   type PropsWithChildren,
@@ -27,27 +28,33 @@ import {
   type CanvasServices,
   type Capabilities,
   type ConstrainIntent,
-  type FaceSelection,
   type GeneratorSource,
   type KeyAction,
   type Kinds,
+  MARKER_ITEMS,
   type MenuLinkEnd,
+  NO_MARKER,
   type NodeRegistry,
+  type PartSelection,
   SceneLayer,
   type ViewPlace,
   chainEdits,
   compositeBounds,
   compositeViews,
   createCanvasAtoms,
+  endMarker,
   fromViewportIntent,
   getElement,
+  groupIntent2D,
   instanceCounts,
   isAnonymous,
   mergeLayers,
   putLayer,
   removeLayer,
   rootLayoutOf,
+  toRenderLists2D,
   toViewportDocument,
+  ungroupIntent2D,
   useCanvasDocument,
   useCanvasGesture,
   useCanvasServices,
@@ -56,12 +63,14 @@ import {
 import {
   type Layer,
   type LayoutIntent,
+  Marker,
   type Scene,
   type Size,
   type ViewId,
   findLayout,
   isInstanceNode,
   isLink,
+  linkMarkers,
 } from '@dxos/scene';
 
 import { type ObjectEntry } from '../components/index.ts';
@@ -73,6 +82,7 @@ import {
   type EditorNavigation,
   type EngineEdit,
   type MenuAnchor,
+  type MenuLeadSection,
   drawnGrid,
   keep,
   useSceneLook,
@@ -171,6 +181,11 @@ export type Dimension2DOptions = {
    * codec (`CanvasEditor`).
    */
   standalone?: boolean;
+  /**
+   * A standalone engine still hands its right-click to the editor (`SceneEditor`'s menu atom), so a host part such as
+   * `SceneRadialMenu` shows the menu instead of the engine's list.
+   */
+  hostMenu?: boolean;
   /** The plugin element kinds among `nodes`, whose elements keep their own fields at their top (decision 13). */
   kinds?: Kinds;
   /** The layout's mode, which the editor applies to every write; a refused or rewritten drag is redrawn as stored. */
@@ -200,6 +215,8 @@ const NO_PATH: readonly string[] = [];
 
 /** The context menu's section for what was pressed: a link end's marker, set by the engine the link is drawn by. */
 const MenuLead = ({ anchor }: { anchor: MenuAnchor }) => (anchor.end ? <CanvasLinkEndMenu {...anchor.end} /> : null);
+
+const isMarker = Schema.is(Marker);
 
 const useStoredDocument = (document: Scene.SceneDocument) => document;
 
@@ -241,7 +258,8 @@ export const createDimension2D =
         (ctx, next) => ctx.set(canvas.tool, toTool2D(next)),
       ),
     );
-    const face = keep<FaceSelection | undefined>(undefined);
+    // 2D has no parts: the atom is here for the selection aspect's shape, and nothing sets it.
+    const parts = keep<PartSelection | undefined>(undefined);
     // An isolated composite is opened on its own, past the place it was opened from, so a crumb leads back out.
     const path = Atom.keepAlive(
       Atom.make((get) => {
@@ -473,6 +491,34 @@ export const createDimension2D =
     };
     // The engine restores only the camera it opened with; a picture opens fitted, under its own zoom bar.
     const initialCamera = registry.get(atoms.picture) ? undefined : registry.get(camera.host);
+    /** `MenuLead`'s marker choice as data, read from the mounted engine when the menu opens. */
+    const menuLead = (anchor: MenuAnchor): MenuLeadSection | undefined => {
+      const canvasServices = registry.get(services);
+      const pressed = anchor.end;
+      const link = pressed && canvasServices && registry.get(canvasServices.draw.scene).links[pressed.link];
+      if (!pressed || !canvasServices || !link) {
+        return undefined;
+      }
+      const marker = endMarker(linkMarkers(link), pressed.end) ?? NO_MARKER;
+      const disabled = !canvasServices.capabilities.update || link.locked === true;
+      return {
+        label: pressed.end === 'source' ? 'Start' : 'End',
+        icon: MARKER_ITEMS.find((item) => item.value === marker)?.icon,
+        items: MARKER_ITEMS.map((item) => ({
+          id: `end-${item.value}`,
+          label: item.label,
+          icon: item.icon,
+          checked: item.value === marker,
+          disabled,
+          run: () =>
+            canvasServices.controller.document.setEndMarker(
+              pressed.link,
+              pressed.end,
+              isMarker(item.value) ? item.value : undefined,
+            ),
+        })),
+      };
+    };
     const onContextMenu = (at: { x: number; y: number }, kind: 'element' | 'canvas', end?: MenuLinkEnd) =>
       setMenu({ at, kind, ...(end ? { end } : {}) });
 
@@ -586,7 +632,7 @@ export const createDimension2D =
           initialCamera={initialCamera}
           onCameraChange={report}
           hostKeys={options.standalone ? undefined : HOST_KEYS}
-          onContextMenu={picture || options.standalone ? undefined : onContextMenu}
+          onContextMenu={picture || (options.standalone && !options.hostMenu) ? undefined : onContextMenu}
           shell={Frame}
           generators={options.generators}
           compileGenerator={options.compileGenerator}
@@ -613,10 +659,10 @@ export const createDimension2D =
     return {
       navigation,
       selection: {
-        atoms: { selection, face },
+        atoms: { selection, parts },
         commands: {
           select: (ids) => registry.set(selection, ids),
-          setFace: (next) => registry.set(face, next),
+          setParts: (next) => registry.set(parts, next),
         },
       },
       tools: {
@@ -630,8 +676,20 @@ export const createDimension2D =
       shortcuts: !options.standalone,
       commands,
       edits,
+      // A group stands over its members' bounds and they follow its frame, as the engine draws one.
+      grouping: {
+        group: ({ document, model, layout, selection, id }) => {
+          const list = toRenderLists2D(document).lists.find((candidate) => candidate.id === layout);
+          return list && groupIntent2D(list, selection, model, { id, parts: `${layout}/${id}` });
+        },
+        ungroup: ({ document, model, layout, id }) => {
+          const lists = Object.fromEntries(toRenderLists2D(document).lists.map((list) => [list.id, list]));
+          return ungroupIntent2D(lists, layout, id, model) ?? { kind: 'ungroup', model, layout, id };
+        },
+      },
       inspector,
       MenuLead,
+      menuLead,
       aids: {
         snap: canvas.snap,
         guides: canvas.guides,

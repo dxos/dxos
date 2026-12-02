@@ -34,8 +34,8 @@ describe('renderList', () => {
       scenes: [scene],
       layouts: [
         layout('a', [
-          { id: 'a', type: 'sphere', center: { x: 0, y: 0, z: 0 } },
-          { id: 'ab', type: 'link', source: { node: 'a' }, target: { node: 'b' } },
+          { id: 'a', kind: 'sphere', center: { x: 0, y: 0, z: 0 } },
+          { id: 'ab', kind: 'link', source: { node: 'a' }, target: { node: 'b' } },
         ]),
       ],
       models: [],
@@ -59,8 +59,8 @@ describe('renderList', () => {
           id: 'm',
           dim: '3d',
           objects: {
-            'of-a': { id: 'of-a', type: 'sphere', parts: 'a' },
-            'of-b': { id: 'of-b', type: 'sphere', parts: 'b' },
+            'of-a': { id: 'of-a', kind: 'sphere', parts: 'a' },
+            'of-b': { id: 'of-b', kind: 'sphere', parts: 'b' },
           },
         },
       ],
@@ -73,7 +73,7 @@ describe('renderList', () => {
     const list = renderList(
       {
         scenes: [scene],
-        layouts: [layout('a', [{ id: 'a', type: 'sphere', center: { x: 0, y: 0, z: 0 } }])],
+        layouts: [layout('a', [{ id: 'a', kind: 'sphere', center: { x: 0, y: 0, z: 0 } }])],
         models: [],
       },
       scene,
@@ -91,6 +91,36 @@ describe('renderList', () => {
     expect(s1 && s1.center.x).toBeGreaterThan(0);
     expect(s1 && s1.center.x).toBeLessThan(3.2);
     expect(list.links.map((link) => link.key)).toContain('shell/l1');
+  });
+
+  test('a score is drawn on its target, and not on one a solid stands in for or that is gone', () => {
+    const score = (id: string, target: string): Scene.Element3D => ({
+      id,
+      kind: 'score',
+      props: { target, face: { x: 0, y: 1, z: 0 }, along: '0,0.5,0.5 0.5,0.5,0' },
+    });
+    const elements: Scene.Element3D[] = [
+      { id: 'box', kind: 'cube', center: { x: 0, y: 0, z: 0 } },
+      { id: 'under', kind: 'cube', center: { x: 3, y: 0, z: 0 }, hidden: true },
+      score('s1', 'box'),
+      score('s2', 'under'),
+      score('s3', 'missing'),
+      { id: 's4', kind: 'score', props: { target: 'box', along: '0,0.5,0.5' } },
+    ];
+    const list = renderList({ scenes: [scene], layouts: [layout('a', elements)], models: [] });
+    // A score is no body: it has no item of its own.
+    expect(list.items.map((item) => item.id)).toEqual(['box']);
+    expect(list.scores).toEqual([
+      {
+        key: 's1',
+        target: 'box',
+        face: { x: 0, y: 1, z: 0 },
+        points: [
+          { x: 0, y: 0.5, z: 0.5 },
+          { x: 0.5, y: 0.5, z: 0 },
+        ],
+      },
+    ]);
   });
 
   test('leaves hidden elements out', () => {

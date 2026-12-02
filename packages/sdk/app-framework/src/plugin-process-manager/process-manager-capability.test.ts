@@ -12,9 +12,9 @@ import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 
 import { RemoteOperationInvoker, RemoteProcessManager } from '@dxos/compute-runtime';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
+import * as Service from '@dxos/compute/Service';
 import * as ServiceResolver from '@dxos/compute/ServiceResolver';
 import * as Trace from '@dxos/compute/Trace';
 import { Obj } from '@dxos/echo';
@@ -76,8 +76,8 @@ const captureErrors = () => {
   return { errors, remove };
 };
 
-describe('process manager late LayerSpecs', () => {
-  it.effect('resolves a LayerSpec contributed after the runtime was built', () =>
+describe('process manager late providers', () => {
+  it.effect('resolves a provider contributed after the runtime was built', () =>
     Effect.gen(function* () {
       const { errors, remove } = captureErrors();
       let builds = 0;
@@ -88,17 +88,19 @@ describe('process manager late LayerSpecs', () => {
           Plugin.addModule({
             id: 'late-layer-spec',
             activatesOn: LateEvent,
-            provides: [Capabilities.LayerSpec],
+            provides: [Capabilities.ServiceProvider],
             activate: () =>
               Effect.succeed([
                 Capability.contribute(
-                  Capabilities.LayerSpec,
-                  LayerSpec.make({ affinity: 'application', requires: [], provides: [TestService] }, () =>
-                    Layer.sync(TestService, () => {
-                      builds++;
-                      return { value: 'late' };
-                    }),
-                  ),
+                  Capabilities.ServiceProvider,
+                  Service.provide(TestService, {
+                    lifecycle: 'application',
+                    make: () =>
+                      Layer.sync(TestService, () => {
+                        builds++;
+                        return { value: 'late' };
+                      }),
+                  }),
                 ),
               ]),
           }),
@@ -130,26 +132,27 @@ describe('process manager late LayerSpecs', () => {
     Effect.gen(function* () {
       const { errors, remove } = captureErrors();
 
-      // Same gating as `AppCapability.layerSpec`, on a plugin that is only enabled once the app runs.
+      // Same gating as `AppCapability.serviceProvider`, on a plugin that is only enabled once the app runs.
       const Other = Plugin.make(
         Plugin.define(otherMeta).pipe(
           Plugin.addModule({
             id: 'other-layer-spec',
             activatesOn: ActivationEvents.Startup,
-            provides: [Capabilities.LayerSpec],
+            provides: [Capabilities.ServiceProvider],
             activate: () =>
               Effect.succeed([
                 Capability.contribute(
-                  Capabilities.LayerSpec,
+                  Capabilities.ServiceProvider,
                   // Requires a framework service, as plugin-sandbox's SandboxService spec does.
-                  LayerSpec.make(
-                    { affinity: 'application', requires: [Capability.Service], provides: [OtherService] },
-                    () =>
+                  Service.provide(OtherService, {
+                    lifecycle: 'application',
+                    requires: [Capability.Service],
+                    make: () =>
                       Layer.effect(
                         OtherService,
                         Effect.map(Capability.Service, () => ({ value: 'enabled' })),
                       ),
-                  ),
+                  }),
                 ),
               ]),
           }),
@@ -170,7 +173,7 @@ describe('process manager late LayerSpecs', () => {
     }),
   );
 
-  it.effect('rejects a late LayerSpec that closes a cycle and keeps admitting the others', () =>
+  it.effect('rejects a late provider that closes a cycle and keeps admitting the others', () =>
     Effect.gen(function* () {
       const { errors, remove } = captureErrors();
 
@@ -179,20 +182,24 @@ describe('process manager late LayerSpecs', () => {
           Plugin.addModule({
             id: 'late-layer-spec',
             activatesOn: LateEvent,
-            provides: [Capabilities.LayerSpec],
+            provides: [Capabilities.ServiceProvider],
             activate: () =>
               Effect.succeed([
                 Capability.contribute(
-                  Capabilities.LayerSpec,
-                  LayerSpec.make({ affinity: 'application', requires: [OtherService], provides: [TestService] }, () =>
-                    Layer.succeed(TestService, { value: 'cyclic' }),
-                  ),
+                  Capabilities.ServiceProvider,
+                  Service.provide(TestService, {
+                    lifecycle: 'application',
+                    requires: [OtherService],
+                    make: () => Layer.succeed(TestService, { value: 'cyclic' }),
+                  }),
                 ),
                 Capability.contribute(
-                  Capabilities.LayerSpec,
-                  LayerSpec.make({ affinity: 'application', requires: [TestService], provides: [OtherService] }, () =>
-                    Layer.succeed(OtherService, { value: 'cyclic' }),
-                  ),
+                  Capabilities.ServiceProvider,
+                  Service.provide(OtherService, {
+                    lifecycle: 'application',
+                    requires: [TestService],
+                    make: () => Layer.succeed(OtherService, { value: 'cyclic' }),
+                  }),
                 ),
               ]),
           }),
@@ -203,14 +210,15 @@ describe('process manager late LayerSpecs', () => {
           Plugin.addModule({
             id: 'other-layer-spec',
             activatesOn: LateEvent,
-            provides: [Capabilities.LayerSpec],
+            provides: [Capabilities.ServiceProvider],
             activate: () =>
               Effect.succeed([
                 Capability.contribute(
-                  Capabilities.LayerSpec,
-                  LayerSpec.make({ affinity: 'application', requires: [], provides: [ProbeService] }, () =>
-                    Layer.succeed(ProbeService, { value: 'fine' }),
-                  ),
+                  Capabilities.ServiceProvider,
+                  Service.provide(ProbeService, {
+                    lifecycle: 'application',
+                    make: () => Layer.succeed(ProbeService, { value: 'fine' }),
+                  }),
                 ),
               ]),
           }),
@@ -229,7 +237,7 @@ describe('process manager late LayerSpecs', () => {
       expect(yield* resolveWith(manager, ProbeService)).toEqual({ value: 'fine' });
       expect(yield* resolveWith(manager, Capability.Service)).toBe(before);
       // The second cyclic spec is the one that closes the cycle; the first is admitted on its own.
-      const rejected = errors.filter((entry) => String(entry.message).includes('LayerSpec rejected'));
+      const rejected = errors.filter((entry) => String(entry.message).includes('service provider rejected'));
       expect(rejected).toHaveLength(1);
 
       remove();
@@ -300,18 +308,15 @@ describe('one process manager', () => {
         Plugin.addModule({
           id: 'remote-process-manager',
           activatesOn: ActivationEvents.Startup,
-          provides: [Capabilities.LayerSpec],
+          provides: [Capabilities.ServiceProvider],
           activate: () =>
             Effect.succeed([
               Capability.contribute(
-                Capabilities.LayerSpec,
-                LayerSpec.make(
-                  {
-                    affinity: 'application',
-                    requires: [Registry.AtomRegistry],
-                    provides: [RemoteProcessManager.Service],
-                  },
-                  () =>
+                Capabilities.ServiceProvider,
+                Service.provide(RemoteProcessManager.Service, {
+                  lifecycle: 'application',
+                  requires: [Registry.AtomRegistry],
+                  make: () =>
                     Layer.effect(
                       RemoteProcessManager.Service,
                       Effect.gen(function* () {
@@ -326,7 +331,7 @@ describe('one process manager', () => {
                         };
                       }),
                     ).pipe(Layer.provide(RemoteProcessManager.layerNoop)),
-                ),
+                }),
               ),
             ]),
         }),
@@ -361,14 +366,14 @@ describe('one process manager', () => {
         Plugin.addModule({
           id: 'remote-operation-invoker',
           activatesOn: ActivationEvents.Startup,
-          provides: [Capabilities.LayerSpec],
+          provides: [Capabilities.ServiceProvider],
           activate: () =>
             Effect.succeed([
               Capability.contribute(
-                Capabilities.LayerSpec,
-                LayerSpec.make(
-                  { affinity: 'application', requires: [], provides: [RemoteOperationInvoker.Service] },
-                  () =>
+                Capabilities.ServiceProvider,
+                Service.provide(RemoteOperationInvoker.Service, {
+                  lifecycle: 'application',
+                  make: () =>
                     Layer.succeed(RemoteOperationInvoker.Service, {
                       invoke: (_ctx, deployedId, input, options) =>
                         Effect.sync(() => {
@@ -376,7 +381,7 @@ describe('one process manager', () => {
                           return Schema.decodeUnknownSync(Double.input)(input).value * 2;
                         }),
                     }),
-                ),
+                }),
               ),
             ]),
         }),
