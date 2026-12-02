@@ -22,11 +22,13 @@ import { GitHubNamespace } from '../../namespace.ts';
 import { newestWalkthrough } from '../../walkthrough/index.ts';
 
 const WALKTHROUGH_ICON = 'ph--path--regular';
+const OPEN_ICON = 'ph--arrow-square-out--regular';
 
 export type PullRequestCardMenuProps = AppSurface.CardMenuData<PullRequest.PullRequest>;
 
 /**
- * Adds "Open walkthrough" or "Generate walkthrough" to a pull request card's menu, whichever applies.
+ * Adds "Open in Composer" and "Open walkthrough" or "Generate walkthrough" to a pull request card's menu, whichever
+ * applies.
  *
  * Either way what opens is the pull request: the walkthrough is what its article renders, so a
  * generation that is still running does not leave the reader with nothing to open. A preview card
@@ -82,11 +84,23 @@ export const PullRequestCardMenu = ({ subject, menu }: PullRequestCardMenuProps)
     });
   }, [db, stored, subject, invokePromise, openObject]);
 
+  // A card minted in memory from a URL has no stored pull request to open, so opening it stores one first.
+  const openInComposer = useCallback(async () => {
+    if (!db) {
+      return;
+    }
+    await openObject(stored ?? db.add(PullRequest.make(toStoredFields(subject))));
+  }, [db, stored, subject, openObject]);
+
   const items = useMemo(() => {
     if (!db) {
       return [];
     }
     return [
+      createMenuAction('open-in-composer', () => void openInComposer(), {
+        label: t('open-in-composer.label'),
+        icon: OPEN_ICON,
+      }),
       walkthrough && stored
         ? createMenuAction('open-walkthrough', () => void openObject(stored), {
             label: t('open-walkthrough.label'),
@@ -97,7 +111,7 @@ export const PullRequestCardMenu = ({ subject, menu }: PullRequestCardMenuProps)
             icon: WALKTHROUGH_ICON,
           }),
     ];
-  }, [db, stored, walkthrough, openObject, generateWalkthrough, t]);
+  }, [db, stored, walkthrough, openObject, openInComposer, generateWalkthrough, t]);
 
   useMenuContribution(menu, { id: `${GitHubNamespace.key}.walkthrough`, mode: 'additive', items });
 
