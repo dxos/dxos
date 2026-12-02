@@ -42,6 +42,8 @@ export type TransactionInfo = {
   readonly currency: string;
   readonly fxRate?: number;
   readonly account?: string;
+  /** Id of the instrument the transaction names, when linked. */
+  readonly instrument?: string;
   readonly symbol?: string;
   readonly quantity?: number;
   readonly price?: number;
@@ -159,8 +161,64 @@ export type DashboardModel = {
 
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 
+/**
+ * Open positions implied by the trades, for a portfolio filled from documents that has no lots: per account and
+ * instrument, the net quantity at average cost, marked at the last trade price.
+ */
+export const lotsFromTransactions = (transactions: readonly TransactionInfo[]): LotInfo[] => {
+  const positions = new Map<string, { trades: TransactionInfo[] }>();
+  for (const transaction of transactions) {
+    if ((transaction.kind !== 'buy' && transaction.kind !== 'sell') || !transaction.symbol || !transaction.quantity) {
+      continue;
+    }
+    const id = `${transaction.account ?? ''}|${transaction.instrument ?? transaction.symbol}`;
+    positions.set(id, { trades: [...(positions.get(id)?.trades ?? []), transaction] });
+  }
+  return [...positions.values()].flatMap(({ trades }) => {
+    const sorted = [...trades].sort((left, right) => left.date.localeCompare(right.date));
+    let quantity = 0;
+    let cost = 0;
+    for (const trade of sorted) {
+      const shares = Math.abs(trade.quantity ?? 0);
+      const price = trade.price ?? Math.abs(trade.amount) / shares;
+      if (trade.kind === 'buy') {
+        quantity += shares;
+        cost += shares * price;
+      } else if (quantity > 0) {
+        // Average cost: a sale removes its share of the cost basis.
+        cost -= (cost / quantity) * Math.min(shares, quantity);
+        quantity = Math.max(0, quantity - shares);
+      }
+    }
+    const last = sorted[sorted.length - 1];
+    const markPrice = last.price ?? Math.abs(last.amount) / Math.abs(last.quantity ?? 1);
+    if (quantity <= 1e-9) {
+      return [];
+    }
+    const value = quantity * markPrice;
+    return [
+      {
+        instrument: last.instrument ?? last.symbol ?? '',
+        symbol: last.symbol ?? '',
+        account: last.account,
+        quantity,
+        markPrice,
+        value,
+        costBasis: cost,
+        unrealizedPnl: value - cost,
+        currency: last.currency,
+        fxRate: last.fxRate,
+      },
+    ];
+  });
+};
+
 /** Computes every panel of the dashboard from its input and the viewer's choices. */
-export const buildDashboard = (input: DashboardInput, view: DashboardView): DashboardModel => {
+export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardView): DashboardModel => {
+  const input =
+    dashboardInput.lots.length > 0
+      ? dashboardInput
+      : { ...dashboardInput, lots: lotsFromTransactions(dashboardInput.transactions) };
   const base = input.baseCurrency;
   const rates = Analytics.latestRates([
     ...input.lots.map((lot) => ({ ...lot, date: input.today })),
@@ -221,6 +279,20 @@ export const buildDashboard = (input: DashboardInput, view: DashboardView): Dash
     }));
   const flows = Analytics.flowsOf(entries.map(({ entry }) => entry));
 
+  /** Today's value per account without valuations: its holdings plus the cash its ledger leaves. */
+  const valueFromLedger = (): Analytics.NavPoint[] => {
+    const cashByAccount = new Map<string, number>();
+    for (const { entry } of entries) {
+      cashByAccount.set(entry.account, (cashByAccount.get(entry.account) ?? 0) + entry.amount);
+    }
+    const accounts = new Set([...cashByAccount.keys(), ...accountValues.map((slice) => slice.group)]);
+    return [...accounts].map((account) => {
+      const cash = cashByAccount.get(account) ?? 0;
+      const holdings = accountValues.find((slice) => slice.group === account)?.value ?? 0;
+      return { date: input.today, account, total: holdings + cash, cash };
+    });
+  };
+
   // NAV: valuations where there are any; otherwise today's holdings, so a portfolio without statements still has a value.
   const navPoints: Analytics.NavPoint[] =
     input.valuations.length > 0
@@ -230,7 +302,7 @@ export const buildDashboard = (input: DashboardInput, view: DashboardView): Dash
           total: toBase(valuation.total, valuation.currency),
           cash: valuation.cash === undefined ? undefined : toBase(valuation.cash, valuation.currency),
         }))
-      : accountValues.map((slice) => ({ date: input.today, account: slice.group, total: slice.value }));
+      : valueFromLedger();
   const nav = Analytics.navWalk(navPoints, { accounts: selectedAccounts, until: input.today });
   const navSeries = nav.map((entry) => ({ date: entry.date, value: entry.total }));
   const last = nav.at(-1);

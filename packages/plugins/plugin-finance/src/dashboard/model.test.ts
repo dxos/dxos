@@ -5,7 +5,7 @@
 import { describe, test } from 'vitest';
 
 import { makeSamplePortfolio } from '../testing/sample.ts';
-import { DEFAULT_VIEW, buildDashboard } from './model.ts';
+import { DEFAULT_VIEW, type TransactionInfo, buildDashboard } from './model.ts';
 
 describe('buildDashboard', () => {
   const sample = makeSamplePortfolio();
@@ -61,8 +61,70 @@ describe('buildDashboard', () => {
     expect(twr.chart.rows[0].portfolio).toBe(0);
   });
 
-  test('a portfolio with no valuations is valued from its holdings', ({ expect }) => {
+  test('a portfolio with no valuations is valued from its holdings and the cash its ledger leaves', ({ expect }) => {
     const model = buildDashboard({ ...sample, valuations: [] }, DEFAULT_VIEW);
-    expect(model.hero.value).toBeCloseTo(model.holdings.reduce((total, row) => total + row.value, 0));
+    const holdings = model.holdings.reduce((total, row) => total + row.value, 0);
+    expect(model.hero.cash).not.toBe(0);
+    expect(model.hero.value).toBeCloseTo(holdings + model.hero.cash);
+  });
+
+  test('a portfolio recorded from a statement derives positions and cash from its trades', ({ expect }) => {
+    const transactions: TransactionInfo[] = [
+      { id: '1', date: '2026-11-03', kind: 'deposit', amount: 10_000, currency: 'USD', account: 'a' },
+      {
+        id: '2',
+        date: '2026-11-04',
+        kind: 'buy',
+        amount: -4_501,
+        currency: 'USD',
+        account: 'a',
+        symbol: 'MSFT',
+        quantity: 10,
+        price: 450,
+        commission: 1,
+      },
+      {
+        id: '3',
+        date: '2026-11-10',
+        kind: 'buy',
+        amount: -2_401,
+        currency: 'USD',
+        account: 'a',
+        symbol: 'MSFT',
+        quantity: 5,
+        price: 480,
+        commission: 1,
+      },
+      {
+        id: '4',
+        date: '2026-11-20',
+        kind: 'sell',
+        amount: 2_399,
+        currency: 'USD',
+        account: 'a',
+        symbol: 'MSFT',
+        quantity: 5,
+        price: 480,
+        commission: 1,
+      },
+    ];
+    const model = buildDashboard(
+      {
+        baseCurrency: 'USD',
+        accounts: [{ id: 'a', name: 'Brokerage', institution: 'Example Securities', kind: 'brokerage' }],
+        lots: [],
+        transactions,
+        valuations: [],
+        today: '2026-11-30',
+      },
+      DEFAULT_VIEW,
+    );
+    const [msft] = model.holdings;
+    expect(msft).toMatchObject({ symbol: 'MSFT', quantity: 10, value: 4_800 });
+    expect(msft.cost).toBeCloseTo(4_600);
+    // Cash: 10,000 − 4,501 − 2,401 + 2,399.
+    expect(model.hero.cash).toBeCloseTo(5_497);
+    expect(model.hero.value).toBeCloseTo(10_297);
+    expect(model.hero.pnl).toBeCloseTo(297);
   });
 });

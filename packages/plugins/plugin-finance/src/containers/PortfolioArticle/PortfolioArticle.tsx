@@ -122,6 +122,7 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
         currency: transaction.currency,
         fxRate: transaction.fxRate,
         account: accountId(transaction.account),
+        instrument: transaction.instrument ? Ledger.targetId(transaction.instrument) : undefined,
         symbol: transaction.symbol,
         quantity: transaction.quantity,
         price: transaction.price,

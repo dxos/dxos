@@ -414,7 +414,8 @@ feat F-6: Portfolio dashboard
     day: TWR as (1+T_i)/(1+T_start) − 1, return against the value at the start plus the flows since.
 
   req F-6.3: Daily NAV is walked from the first valuation to today, carrying each account's last valuation over days
-    without one. Without valuations, today's holdings value the portfolio.
+    without one. Without valuations, each account is valued today at its holdings plus the cash its ledger leaves; a
+    portfolio without lots holds the net quantity of its trades at average cost, marked at the last trade price.
 
   req F-6.4: Time-weighted return chains daily returns (V_t − cf_t − V_{t−1}) / V_{t−1}, where cf is the day's
     deposits, withdrawals and transfers; the leading near-zero ramp is skipped and single-day moves above 50% are
@@ -721,4 +722,14 @@ decision D-20: Privacy mode and display currency are remembered per viewer in br
   for: user:dmaretskyi
   affects: [F-6.3, F-6.11, F-6.12]
   why: They are viewing preferences, not portfolio data; holdings are the only value a portfolio filled from documents has.
+```
+
+```mdl
+decision D-21: A portfolio without lots — one recorded from statements — holds the net quantity of its trades at average cost, marked at the last trade price, and an account without valuations is worth its holdings plus the cash its ledger leaves. Fills in [D-20].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.3]
+  why: The broker-statement scenario otherwise showed a value of zero and a loss of every deposit.
+  rejected: Waiting for the full FIFO replay of [F-7.2], which leaves statement-fed portfolios unreadable until then.
 ```
