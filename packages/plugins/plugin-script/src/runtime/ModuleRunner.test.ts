@@ -8,7 +8,7 @@ import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
-import { transform } from 'esbuild-wasm';
+import { build } from 'esbuild-wasm';
 import { expect } from 'vitest';
 
 import {
@@ -69,8 +69,7 @@ const Contact = Type.makeObject(DXN.make('com.example.type.contact', '0.1.0'))(
   Schema.Struct({ email: Schema.String, count: Schema.Number }),
 );
 
-const transpile: ModuleRunner.Transpile = async (source) =>
-  (await transform(source, ModuleRunner.TRANSFORM_OPTIONS)).code;
+const transpile = ModuleRunner.makeTranspile(build);
 
 /** The runner over the test database, as the app's per-space service provider builds it. */
 const runnerLayer = Layer.effect(
@@ -214,6 +213,34 @@ export default Operation.make({
 }).pipe(Operation.withHandler(() => Operation.invoke(Shout, { text: 'hi' })));
 `;
 
+const COUNT_DXN = `
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN, Filter, Obj } from '@dxos/echo';
+import StoredContact from 'dxn:com.example.type.storedContact' with { type: 'dx-type' };
+import AddNumbers from 'dxn:com.example.operation.addNumbers' with { type: 'dx-operation' };
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.countDxn') },
+  input: Schema.Struct({}),
+  output: Schema.Struct({ counts: Schema.Array(Schema.Number), operation: Schema.String }),
+  services: [Database.Service],
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      const contacts = yield* Database.query(Filter.type(StoredContact)).run;
+      for (const contact of contacts) {
+        Obj.update(contact, (contact) => {
+          contact.count = 3;
+        });
+      }
+      return { counts: contacts.map((contact) => contact.count), operation: AddNumbers.meta.name };
+    }),
+  ),
+);
+`;
+
 describe('ModuleRunner', () => {
   it.effect(
     'runs the default-exported operation and prints its output',
@@ -251,6 +278,44 @@ describe('ModuleRunner', () => {
       const result = yield* run(COUNT_STORED);
       expect(result.error).toBeUndefined();
       expect(JSON.parse(result.output)).toEqual([7]);
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'resolves a dxn: import of a stored type and an operation from the space',
+    Effect.fnUntraced(
+      function* () {
+        const StoredContact = Type.makeObject(DXN.make('com.example.type.storedContact', '0.1.0'))(
+          Schema.Struct({ email: Schema.String, count: Schema.Number }),
+        );
+        const type = yield* Database.addType(StoredContact);
+        yield* Database.add(Obj.make(Type.assertObject(type), { email: 'alice@example.com', count: 0 }));
+        yield* Database.add(
+          Operation.serialize(
+            Operation.make({
+              meta: { key: DXN.make('com.example.operation.addNumbers'), name: 'Add numbers' },
+              input: Schema.Struct({ a: Schema.Number, b: Schema.Number }),
+              output: Schema.Number,
+            }),
+          ),
+        );
+        const result = yield* run(COUNT_DXN);
+        expect(result.error).toBeUndefined();
+        expect(JSON.parse(result.output)).toEqual({ counts: [3], operation: 'Add numbers' });
+      },
+      Effect.provide(testLayer([Operation.PersistentOperation])),
+    ),
+  );
+
+  it.effect(
+    'fails a dxn: import with no type attribute or no match in the space',
+    Effect.fnUntraced(function* () {
+      const untyped = yield* run(`import X from 'dxn:com.example.type.storedContact';\nexport default X;`);
+      expect(untyped.error).toMatch(/needs an import attribute/);
+      const missing = yield* run(
+        `import X from 'dxn:com.example.type.missing' with { type: 'dx-type' };\nexport default X;`,
+      );
+      expect(missing.error).toMatch(/No type found for "dxn:com.example.type.missing"/);
     }, Effect.provide(testLayer())),
   );
 

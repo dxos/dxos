@@ -58,6 +58,9 @@ const FUNCTION_FORMAT = trim`
   - Use \`Effect.fn(function* (...) { ... })\` for the handler body.
   - Wrap async calls with \`yield* Effect.promise(() => ...)\`.
   - Do NOT use top-level await; do NOT export named functions; do NOT use module.exports.
+  - Import a type or operation stored in the space by DXN with an import attribute, resolved when the function deploys:
+    \`import Contact from 'dxn:<typename>' with { type: 'dx-type' };\` or
+    \`import AddNumbers from 'dxn:<operation key>' with { type: 'dx-operation' };\`.
 `;
 
 const AVAILABLE_PACKAGES = trim`
@@ -135,10 +138,13 @@ const SCRIPT_FORMAT = trim`
   - Declare \`services: [Database.Service]\` to read or write the space; the handler returns an \`Effect\`.
   - Input defaults to \`{}\` when the user runs the script with no input, so give every input field a default or make it optional.
   - Read objects of a built-in type with \`yield* Database.query(Filter.type(DXN.make('<typename>'))).run\`.
-  - A type stored in the space (e.g. one a table made) is not found by its DXN: look up its type entity, then filter by it:
-    \`const types = yield* Database.query(Filter.type(Type.Type)).run;\`
-    \`const contactType = types.find((type) => Type.getTypename(type) === '<typename>');\`
-    \`const contacts = yield* Database.query(Filter.type(contactType)).run;\`
+  - A type stored in the space (e.g. one a table made) is not found by \`Filter.type(DXN.make(...))\`: import its type
+    entity by DXN with an import attribute, then filter by it:
+    \`import Contact from 'dxn:<typename>' with { type: 'dx-type' };\`
+    \`const contacts = yield* Database.query(Filter.type(Contact)).run;\`
+  - An operation stored in the space imports the same way, as its \`Operation.Definition\` (its \`meta\`, \`input\` and
+    \`output\` schemas): \`import AddNumbers from 'dxn:<operation key>' with { type: 'dx-operation' };\`.
+    The \`with { type: ... }\` attribute is required on every \`dxn:\` import; the run fails if the space holds no match.
   - Follow a reference with \`const target = yield* Database.load(ref)\`.
   - Change an object only inside \`Obj.update(object, (object) => { object.field = value; })\`.
   - Run any of the app's operations by the DXN its skill names (e.g. a sheet's \`org.dxos.operation.sheet.setRange\`).
@@ -173,7 +179,8 @@ const SCRIPT_FORMAT = trim`
   - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,
     effect/Record, effect/Stream, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data,
     effect/Console), @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/pipeline, @dxos/pipeline-email,
-    @dxos/types. No network access is implied; no other packages.
+    @dxos/types, and \`dxn:\` imports of the space's types and operations. No network access is implied; no other
+    packages.
 `;
 
 export const WriteScript = Operation.make({

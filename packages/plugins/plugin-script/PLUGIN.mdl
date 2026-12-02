@@ -411,7 +411,11 @@ feat F-8: Run Once
   req F-8.4: What the script printed and returned shows under the editor; a script that fails shows its
              error there rather than failing the action.
   req F-8.5: A run with no input decodes as `{}` when the operation's input does not accept `undefined`.
-  req F-8.6: A script calls an app operation through a definition that names only its key, and holds
+  req F-8.6: A script may import a type or an operation stored in the space by its DXN with an import
+             attribute, `import X from 'dxn:<nsid>' with { type: 'dx-type' | 'dx-operation' }`; the runner binds
+             it to the Type entity or the `Operation.Definition` the space holds for that DXN, and fails the
+             run when the attribute is missing or the space holds no match.
+  req F-8.7: A script calls an app operation through a definition that names only its key, and holds
              neither the real definition nor its handler: its `Operation.Service` sends the key and input to
              the host, which finds the operation (a stored one first, then the process's handlers) and
              runs that definition, so its own input schema, services and permissions apply.
@@ -818,7 +822,16 @@ decision D-7: QA-4's flow also runs in storybook as QA-5, in `stories-support` o
 ```
 
 ```mdl
-decision D-8: QA-5 moves to the `SenderTally` story in `stories-assistant`, beside a chat variant where the agent writes the script; its seeded script is the Script skill's worked example, which counts each sender's email into a sheet through the sheet operations and reads the mailbox from a cursor. Fills in [D-7].
+decision D-8: A script imports a type or an operation stored in the space by DXN with an ES import attribute (`with { type: 'dx-type' | 'dx-operation' }`, prefixed so it cannot collide with a standard module type such as `json`). The local runner transpiles with esbuild `build`, every import external, rewriting each such import to a `dxn-import:<kind>:<dxn>` specifier that it resolves from the space when the script runs; deploy resolves the same imports at build time and inlines them. The writeScript description teaches the form. Fills in [D-3].
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-8.6, F-5.3, writeScript]
+  why: A stored type is otherwise reached by querying every type entity and matching its typename; the import names it directly.
+  rejected: [esbuild `transform`, which drops import attributes when it lowers an import to `require`]
+```
+
+```mdl
+decision D-9: QA-5 moves to the `SenderTally` story in `stories-assistant`, beside a chat variant where the agent writes the script; its seeded script is the Script skill's worked example, which counts each sender's email into a sheet through the sheet operations and reads the mailbox from a cursor. Fills in [D-7].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -827,7 +840,7 @@ decision D-8: QA-5 moves to the `SenderTally` story in `stories-assistant`, besi
 ```
 
 ```mdl
-decision D-9: The SenderTally chat variant gets its own storybook test, QA-6, mirroring QA-3 over the support demo's data, so its demo has a spec to bind.
+decision D-10: The SenderTally chat variant gets its own storybook test, QA-6, mirroring QA-3 over the support demo's data, so its demo has a spec to bind.
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -836,7 +849,7 @@ decision D-9: The SenderTally chat variant gets its own storybook test, QA-6, mi
 ```
 
 ```mdl
-decision D-10: QA-6 ends by asking the chat to run the script on every new email, and the SenderTally chat story shows Routines under the script, beside the sheet. Fills in [D-9].
+decision D-11: QA-6 ends by asking the chat to run the script on every new email, and the SenderTally chat story shows Routines under the script, beside the sheet. Fills in [D-10].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -845,7 +858,7 @@ decision D-10: QA-6 ends by asking the chat to run the script on every new email
 ```
 
 ```mdl
-decision D-11: A script over a feed keeps the EDGE cursor (`Feed.CursorAnnotation`, read with `Filter.feedCursor`), and automateScript's trigger is a `feed` trigger; the SenderTally stories replicate their space to dev EDGE so the mailbox's items get positions. Revises [D-6].
+decision D-12: A script over a feed keeps the EDGE cursor (`Feed.CursorAnnotation`, read with `Filter.feedCursor`), and automateScript's trigger is a `feed` trigger; the SenderTally stories replicate their space to dev EDGE so the mailbox's items get positions. Revises [D-6].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -855,7 +868,7 @@ decision D-11: A script over a feed keeps the EDGE cursor (`Feed.CursorAnnotatio
 ```
 
 ```mdl
-decision D-12: A script calls operations by key through a forwarding `Operation.Service`; the host resolves the key with `OperationRegistry` and runs the real definition. The script's `@dxos/echo` is the real module, unwrapped.
+decision D-13: A script calls operations by key through a forwarding `Operation.Service`; the host resolves the key with `OperationRegistry` and runs the real definition. The script's `@dxos/echo` is the real module, unwrapped.
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -865,7 +878,7 @@ decision D-12: A script calls operations by key through a forwarding `Operation.
 ```
 
 ```mdl
-decision D-13: The script editor highlights TypeScript syntax but runs no TypeScript environment, so it shows no type errors, hover or type-aware completion. ScriptArticle keeps its `env` prop; its surface passes none for now. The notebook editor keeps its environment.
+decision D-14: The script editor highlights TypeScript syntax but runs no TypeScript environment, so it shows no type errors, hover or type-aware completion. ScriptArticle keeps its `env` prop; its surface passes none for now. The notebook editor keeps its environment.
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -874,7 +887,7 @@ decision D-13: The script editor highlights TypeScript syntax but runs no TypeSc
 ```
 
 ```mdl
-decision D-14: A script may also import `effect/Stream`, `@dxos/pipeline` and `@dxos/pipeline-email`, so it processes a feed as a pipeline and reuses the email stages. The Script skill's example streams the new mail through `statsStage` and adds its sender tally to the sheet. Extends [D-3].
+decision D-15: A script may also import `effect/Stream`, `@dxos/pipeline` and `@dxos/pipeline-email`, so it processes a feed as a pipeline and reuses the email stages. The Script skill's example streams the new mail through `statsStage` and adds its sender tally to the sheet. Extends [D-3].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -884,17 +897,17 @@ decision D-14: A script may also import `effect/Stream`, `@dxos/pipeline` and `@
 ```
 
 ```mdl
-decision D-15: A script names an app operation with a definition that carries only its key (`Operation.make({ meta: { key }, input: Schema.Any, output: Schema.Any })`) and invokes that; `Operation.invoke` takes no bare key. The host still runs the real definition it resolves, as code mode's sandbox does with its stand-ins. Revises [D-12].
+decision D-16: A script names an app operation with a definition that carries only its key (`Operation.make({ meta: { key }, input: Schema.Any, output: Schema.Any })`) and invokes that; `Operation.invoke` takes no bare key. The host still runs the real definition it resolves, as code mode's sandbox does with its stand-ins. Revises [D-13].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
-  affects: [F-8.6]
+  affects: [F-8.7]
   why: The user chose stand-ins over a string overload of `Operation.invoke`, which changed a shared compute API that the host/forward split does not need.
   rejected: [`Operation.invoke('dxn:…', input)` — a convenience that widens `@dxos/compute`'s API for scripts alone]
 ```
 
 ```mdl
-decision D-16: The example script is a TypeScript module of the plugin (`skills/examples/count-emails.script.ts`), type-checked with the package and imported as text with `?raw`; stories and tests seed that text. The Script skill no longer carries it, so the agent writes its script from WriteScript's guidance alone; for a script over a feed, the skill's instructions recommend reading from a cursor, processing with the pipeline and adding to what the object holds as the best way, unless the user asks for something else, and point to WriteScript for the code. Revises [D-8], [D-14].
+decision D-17: The example script is a TypeScript module of the plugin (`skills/examples/count-emails.script.ts`), type-checked with the package and imported as text with `?raw`; stories and tests seed that text. The Script skill no longer carries it, so the agent writes its script from WriteScript's guidance alone; for a script over a feed, the skill's instructions recommend reading from a cursor, processing with the pipeline and adding to what the object holds as the best way, unless the user asks for something else, and point to WriteScript for the code. Revises [D-9], [D-15].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -904,7 +917,7 @@ decision D-16: The example script is a TypeScript module of the plugin (`skills/
 ```
 
 ```mdl
-decision D-17: The SenderTally Default story has no play: it opens with an empty inbox and chat, and QA-6 sends the first mail and the prompt as steps. Revises QA-6's given.
+decision D-18: The SenderTally Default story has no play: it opens with an empty inbox and chat, and QA-6 sends the first mail and the prompt as steps. Revises QA-6's given.
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah

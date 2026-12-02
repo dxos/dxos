@@ -13,12 +13,19 @@ import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import type { build as esbuildBuild } from 'esbuild-wasm';
 
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as OperationRegistry from '@dxos/compute/OperationRegistry';
 import type { Database } from '@dxos/echo';
+import {
+  dxnExternalImportPlugin,
+  dxnImportValue,
+  findDxnImport,
+  parseDxnImportSpecifier,
+} from '@dxos/edge-compute/bundler';
 import { BaseError } from '@dxos/errors';
 
 /** Loads one module a script may import, by its specifier. */
@@ -28,15 +35,26 @@ export type ModuleLoader = () => Promise<unknown>;
 export type Transpile = (source: string) => Promise<string>;
 
 /**
- * esbuild `transform` options every {@link Transpile} uses: lowering `import()` makes a dynamic import a `require`
- * too, so it loads from the module table like a static one instead of natively.
+ * A {@link Transpile} over esbuild's `build`, with every import left external.
+ * Lowering `import()` makes a dynamic import a `require` too, so it loads from the module table like a static one;
+ * a `dxn:` import keeps its `type` attribute by being rewritten to a `dxn-import:<kind>:<dxn>` specifier.
  */
-export const TRANSFORM_OPTIONS = {
-  loader: 'ts',
-  format: 'cjs',
-  target: 'es2022',
-  supported: { 'dynamic-import': false },
-} as const;
+export const makeTranspile =
+  (build: typeof esbuildBuild): Transpile =>
+  async (source) => {
+    const result = await build({
+      stdin: { contents: source, loader: 'ts', sourcefile: 'script.ts' },
+      bundle: true,
+      write: false,
+      format: 'cjs',
+      target: 'es2022',
+      platform: 'neutral',
+      logLevel: 'silent',
+      supported: { 'dynamic-import': false },
+      plugins: [dxnExternalImportPlugin()],
+    });
+    return result.outputFiles[0].text;
+  };
 
 export type Options = {
   /** The only modules a script can import, keyed by specifier; an import of anything else fails the script. */
@@ -175,7 +193,9 @@ const runModule = Effect.fnUntraced(function* (
   });
 
   const specifiers = requiredModules(body);
-  const unavailable = specifiers.filter((specifier) => options.modules[specifier] === undefined);
+  const unavailable = specifiers.filter(
+    (specifier) => options.modules[specifier] === undefined && parseDxnImportSpecifier(specifier) === undefined,
+  );
   if (unavailable.length > 0) {
     return yield* Effect.fail(
       new ModuleError({
@@ -186,6 +206,16 @@ const runModule = Effect.fnUntraced(function* (
 
   const loaded = new Map<string, unknown>();
   for (const specifier of specifiers) {
+    const request = parseDxnImportSpecifier(specifier);
+    if (request !== undefined) {
+      const found = yield* findDxnImport(request);
+      if (found === undefined) {
+        return yield* Effect.fail(new ModuleError({ message: `No ${request.kind} found for "${request.dxn}".` }));
+      }
+      loaded.set(specifier, { __esModule: true, default: dxnImportValue(found) });
+      continue;
+    }
+
     const module = yield* Effect.tryPromise({
       try: () => options.modules[specifier](),
       catch: (error) => new ModuleError({ message: `Module '${specifier}' did not load: ${errorText(error)}` }),
