@@ -5,6 +5,7 @@
 import * as Instructions from '@dxos/compute/Instructions';
 import type * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
+import type * as Script from '@dxos/compute/Script';
 import type * as Trigger from '@dxos/compute/Trigger';
 import { Obj, Ref } from '@dxos/echo';
 
@@ -19,7 +20,7 @@ type TriggerInputs = Record<string, Trigger.Trigger['input']>;
 export type ActionStash = {
   routine?: Routine.Routine;
   instructions?: Ref.Ref<Instructions.Instructions>;
-  operation?: Ref.Ref<Operation.PersistentOperation>;
+  operation?: Ref.Ref<Operation.PersistentOperation | Script.Script>;
   inputs?: Partial<Record<Routine.Kind, TriggerInputs>>;
 };
 

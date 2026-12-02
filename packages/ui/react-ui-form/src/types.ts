@@ -238,7 +238,8 @@ export type RefOption = {
 export type RefFieldDataProps = {
   // TODO(burdon): Replace hooks with callbacks?
   useType?: (db?: Database.Database, typeUri?: URI.URI) => Type.AnyEntity;
-  useResults?: (db?: Database.Database, typename?: string) => Entity.Any[];
+  /** `targets` names the member types of a union ref (whose `typename` is any object). */
+  useResults?: (db?: Database.Database, typename?: string, targets?: readonly string[]) => Entity.Any[];
   getOptions?: (
     objects: Entity.Any[],
     options?: { parentLabel?: boolean; getTypePlaceholder?: (typename: string) => string },

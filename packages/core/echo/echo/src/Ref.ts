@@ -72,6 +72,12 @@ export const Ref: {
   // Other raw `Schema.Schema` values are intentionally rejected — callers should
   // pass a `Type.Type` entity instead.
   <S extends internal.UnknownTypeSchema<any, any>>(schema: S): RefSchema<Schema.Schema.Type<S> & Obj.Unknown>;
+
+  // A union of object types' schemas: a ref to an instance of any member, e.g.
+  // `Ref.Ref(Schema.Union([Type.getSchema(Task), Type.getSchema(Note)]))`.
+  <const Members extends ReadonlyArray<Schema.Codec<Obj.Unknown, unknown>>>(
+    schema: Schema.Union<Members>,
+  ): RefSchema<Schema.Schema.Type<Members[number]>>;
 } = refInternal.Ref as any;
 
 /**

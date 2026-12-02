@@ -11,7 +11,6 @@ import {
   OperationHandlerSet,
   OperationRegistry,
   Process,
-  Runnable,
   Script,
   ServiceBroker,
   Skill,
@@ -37,7 +36,6 @@ describe('umbrella re-exports', () => {
 
     // Function primitives.
     expect(Process).toBeDefined();
-    expect(Runnable).toBeDefined();
     expect(Trigger).toBeDefined();
     expect(TriggerEvent).toBeDefined();
     expect(Script).toBeDefined();

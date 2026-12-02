@@ -31,6 +31,9 @@
       "path": "../../common/util"
     },
     {
+      "path": "../../core/compute/compute"
+    },
+    {
       "path": "../../core/compute/extractor-lib"
     },
     {
@@ -58,7 +61,16 @@
       "path": "../../plugins/plugin-markdown"
     },
     {
+      "path": "../../plugins/plugin-routine"
+    },
+    {
+      "path": "../../plugins/plugin-script"
+    },
+    {
       "path": "../../plugins/plugin-space"
+    },
+    {
+      "path": "../../plugins/plugin-table"
     },
     {
       "path": "../../sdk/app-framework"
@@ -79,10 +91,16 @@
       "path": "../../ui/react-ui"
     },
     {
+      "path": "../../ui/react-ui-form"
+    },
+    {
       "path": "../../ui/react-ui-list"
     },
     {
       "path": "../../ui/react-ui-menu"
+    },
+    {
+      "path": "../../ui/react-ui-table"
     },
     {
       "path": "../storybook-testing"

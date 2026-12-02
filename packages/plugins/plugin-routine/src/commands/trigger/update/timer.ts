@@ -13,6 +13,7 @@ import { CommandConfig } from '@dxos/cli-util';
 import { flushAndSync, print, spaceLayer, withTypes } from '@dxos/cli-util';
 import { Common } from '@dxos/cli-util';
 import * as Operation from '@dxos/compute/Operation';
+import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Filter, JsonSchema, Obj, Ref } from '@dxos/echo';
 import { EID } from '@dxos/keys';
@@ -61,7 +62,7 @@ export const timer = Command.make(
 ).pipe(
   Command.withDescription('Update a timer trigger.'),
   Command.provide(({ spaceId }) => spaceLayer(spaceId, true)),
-  Command.provideEffectDiscard(() => withTypes(Operation.PersistentOperation, Trigger.Trigger)),
+  Command.provideEffectDiscard(() => withTypes(Operation.PersistentOperation, Script.Script, Trigger.Trigger)),
 );
 
 /**
@@ -70,12 +71,11 @@ export const timer = Command.make(
  * @returns The current function (either original or newly assigned)
  */
 const updateFunction = Effect.fn(function* (trigger: Trigger.Trigger, functionIdOption: Option.Option<string>) {
-  let currentFn: Operation.PersistentOperation | undefined = trigger.runnable
-    ? yield* Database.load(trigger.runnable)
+  // A registry function or a Script: either is a valid target to keep when no replacement is asked for.
+  const loaded = trigger.runnable ? yield* Database.load(trigger.runnable) : undefined;
+  let currentFn: Operation.PersistentOperation | Script.Script | undefined = Operation.isStored(loaded)
+    ? loaded
     : undefined;
-  if (currentFn && !Obj.instanceOf(Operation.PersistentOperation, currentFn)) {
-    currentFn = undefined;
-  }
   const currentFunctionName = currentFn ? (currentFn.name ?? currentFn.id) : undefined;
   const shouldChangeFunction = yield* Option.match(functionIdOption, {
     onNone: () =>
@@ -145,7 +145,7 @@ const updateCron = Effect.fn(function* (trigger: Trigger.Trigger, cronOption: Op
  */
 const updateInput = Effect.fn(function* (
   trigger: Trigger.Trigger,
-  fn: Operation.PersistentOperation,
+  fn: Operation.PersistentOperation | Script.Script,
   inputOption: Option.Option<Record<string, any>>,
 ) {
   const currentInput = trigger.input as Record<string, any> | undefined;
@@ -162,9 +162,19 @@ const updateInput = Effect.fn(function* (
     onSome: () => Effect.succeed(true),
   });
   if (shouldChangeInput) {
+    // A Script's input is free-form, so there is no schema to prompt from: keep it unless `--input` names one.
+    if (Option.isNone(inputOption) && !Obj.instanceOf(Operation.PersistentOperation, fn)) {
+      yield* Console.log('A script has no input schema; pass --input to set its input.');
+      return;
+    }
     const inputObj = yield* Option.match(inputOption, {
       onNone: () =>
-        promptForSchemaInput(fn.inputSchema ? JsonSchema.toEffectSchema(fn.inputSchema) : undefined, currentInput),
+        promptForSchemaInput(
+          Obj.instanceOf(Operation.PersistentOperation, fn) && fn.inputSchema
+            ? JsonSchema.toEffectSchema(fn.inputSchema)
+            : undefined,
+          currentInput,
+        ),
       onSome: (value) => Effect.succeed(value as Record<string, any>),
     });
     Obj.update(trigger, (trigger) => {

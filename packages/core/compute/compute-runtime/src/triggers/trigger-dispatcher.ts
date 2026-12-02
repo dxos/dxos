@@ -18,6 +18,7 @@ import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
 import * as Schedule from 'effect/Schedule';
+import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import * as Struct from 'effect/Struct';
@@ -669,10 +670,10 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
           return yield* Effect.die(new Error('Trigger has no runnable reference'));
         }
 
-        // Resolve the operation definition from the persistent record.
-        const serializedOperation = yield* Database.load(trigger.runnable).pipe(Effect.orDie);
-        invariant(Obj.instanceOf(Operation.PersistentOperation, serializedOperation));
-        const functionDef = Operation.deserialize(serializedOperation);
+        // Resolve the definition the stored operation (a registry record or a `Script`) stands for.
+        const storedOperation = yield* Database.load(trigger.runnable).pipe(Effect.orDie);
+        invariant(Operation.isStored(storedOperation), 'Trigger target is not an operation.');
+        const functionDef = Operation.toDefinition(storedOperation);
 
         const registry = yield* Registry.AtomRegistry;
         registry.update(
@@ -688,7 +689,8 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
         const inputData = this._prepareInputData(trigger, event);
 
         const manager = yield* ProcessManager.Service;
-        const executable = OperationProcess.make(functionDef);
+        // A script operation is spawned as itself: the manager runs its code.
+        const executable = Operation.isScript(functionDef) ? functionDef : OperationProcess.make(functionDef);
         // Thread the dispatcher's space through `ProcessManager.spawn` so the
         // spawned process resolves space-affinity services (e.g.
         // `Database.Service`) for the same space the dispatcher is bound to.
@@ -709,6 +711,13 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
           Effect.map(Array.head),
           Effect.flatMap((result) => Effect.fromOption(result)),
           Effect.catchTag('NoSuchElementError', () => Effect.die(new Error('Trigger invocation produced no output'))),
+          // A script reports its own failure in its result rather than failing the run, so a caller can read it; a
+          // trigger must treat it as failed, or a feed cursor moves past the item and it is never retried.
+          Effect.flatMap((output) =>
+            Operation.isScript(functionDef) && isFailedScriptResult(output)
+              ? Effect.die(new Error(`Script failed: ${output.error}`))
+              : Effect.succeed(output),
+          ),
         );
       }).pipe(this._concurrencyLimiter.withPermits(1), Effect.exit);
 
@@ -1455,6 +1464,10 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
  * instead of re-dispatching its whole feed; dropped the first time the cursor advances.
  */
 export const LEGACY_KEY_FEED_CURSOR = 'org.dxos.key.local-trigger-dispatcher.feed-cursor';
+
+/** Whether a script run's output is a {@link Operation.ScriptResult} that reports the script failed. */
+const isFailedScriptResult = (output: unknown): output is Operation.ScriptResult & { error: string } =>
+  Schema.is(Operation.ScriptResult)(output) && output.error !== undefined;
 
 /**
  * Rewinds a feed trigger to the start of its feed; the dispatcher's live query is keyed on the cursor,

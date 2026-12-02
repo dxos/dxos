@@ -109,11 +109,6 @@
       "types": "./dist/types/src/types/SpecReview.d.ts",
       "import": "./dist/lib/types/SpecReview.mjs"
     },
-    "./Runnable": {
-      "source": "./src/Runnable.ts",
-      "types": "./dist/types/src/Runnable.d.ts",
-      "import": "./dist/lib/Runnable.mjs"
-    },
     "./Script": {
       "source": "./src/types/Script.ts",
       "types": "./dist/types/src/types/Script.d.ts",

@@ -19,7 +19,7 @@ import * as Tracer from 'effect/Tracer';
 import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as Runnable from '@dxos/compute/Runnable';
+import * as Script from '@dxos/compute/Script';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { ExampleHandlers, Reply } from '@dxos/compute/testing';
 import * as Trace from '@dxos/compute/Trace';
@@ -33,6 +33,7 @@ import { URI } from '@dxos/keys';
 import { Person, Task } from '@dxos/types';
 
 import * as ProcessManager from '../ProcessManager.ts';
+import * as ScriptRunner from '../ScriptRunner.ts';
 import { credentialsLayerConfig } from '../services/credentials.ts';
 import * as Verifier from '../Verifier.ts';
 import { LEGACY_KEY_FEED_CURSOR, TriggerDispatcher, resetFeedCursor } from './trigger-dispatcher.ts';
@@ -198,6 +199,18 @@ const TestHanlers = OperationHandlerSet.make(
   ),
 );
 
+/** Script runs the test backend received: it echoes each request rather than evaluating it. */
+const scriptRequests: Operation.ScriptRequest[] = [];
+/** What the test backend answers; a test that needs a failing script sets it and restores it. */
+let scriptResult: Operation.ScriptResult = { output: 'ran' };
+const scriptRunner: Operation.ScriptRunner = {
+  run: (request) =>
+    Effect.sync(() => {
+      scriptRequests.push(request);
+      return scriptResult;
+    }),
+};
+
 /** Full environment for trigger tests; cast so `it.effect` accepts the provided service union. */
 const TestLayer = (
   options: {
@@ -228,11 +241,15 @@ const TestLayer = (
       ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
     ),
     Layer.provideMerge(
-      options.spaceAwareResolver ? SpaceAwareResolverLayer : ServiceBroker.layerRequirements(Database.Service),
+      options.spaceAwareResolver
+        ? SpaceAwareResolverLayer
+        : ServiceBroker.layerRequirements(Database.Service, ScriptRunner.Service),
     ),
+    // Records each script run, so a test can see a trigger reach a `Script` target.
+    Layer.provideMerge(ScriptRunner.layer(scriptRunner)),
     Layer.provideMerge(
       TestDatabaseLayer({
-        types: [Operation.PersistentOperation, Trigger.Trigger, Person.Person, Task.Task, RetryCounter],
+        types: [Operation.PersistentOperation, Script.Script, Trigger.Trigger, Person.Person, Task.Task, RetryCounter],
       }),
     ),
     Layer.provideMerge(KeyValueStore.layerMemory),
@@ -278,6 +295,43 @@ describe('TriggerDispatcher', () => {
   });
 
   describe('Manual Invocation', () => {
+    it.effect(
+      'a trigger whose target is a Script object runs the script',
+      Effect.fnUntraced(function* ({ expect }) {
+        const script = yield* Database.add(Script.make({ name: 'Count', source: "print('counted')" }));
+        const trigger = Trigger.make({ runnable: Ref.make(script), enabled: true, spec: Trigger.specDirect() });
+        yield* Database.add(trigger);
+        const dispatcher = yield* TriggerDispatcher;
+        scriptRequests.length = 0;
+        const { result } = yield* dispatcher.invokeTrigger({
+          trigger,
+          event: { data: { tick: 1 } } satisfies TriggerEvent.DirectEvent,
+        });
+
+        expect(result).toEqual(Exit.succeed({ output: 'ran' }));
+        const [request] = scriptRequests;
+        expect(request && Operation.isScriptRef(request.source) && request.source.script.uri).toBe(
+          Ref.make(script).uri,
+        );
+      }, Effect.provide(TestLayer())),
+    );
+
+    it.effect(
+      'a script that reports a failure fails the trigger invocation',
+      Effect.fnUntraced(function* ({ expect }) {
+        const script = yield* Database.add(Script.make({ name: 'Broken', source: "throw new Error('no')" }));
+        const trigger = Trigger.make({ runnable: Ref.make(script), enabled: true, spec: Trigger.specDirect() });
+        yield* Database.add(trigger);
+        const dispatcher = yield* TriggerDispatcher;
+        scriptResult = { output: '', error: 'no' };
+        const { result } = yield* dispatcher
+          .invokeTrigger({ trigger, event: { data: {} } satisfies TriggerEvent.DirectEvent })
+          .pipe(Effect.ensuring(Effect.sync(() => (scriptResult = { output: 'ran' }))));
+
+        expect(Exit.isFailure(result)).toBe(true);
+      }, Effect.provide(TestLayer())),
+    );
+
     it.effect(
       'should invoke manual trigger with caller-provided data',
       Effect.fnUntraced(function* ({ expect }) {
@@ -597,13 +651,14 @@ describe('TriggerDispatcher', () => {
       Effect.fnUntraced(
         function* ({ expect }) {
           // Use a Person object as the function ref so trigger invocation fails the
-          // `Obj.instanceOf(Operation.PersistentOperation, ...)` invariant.
+          // `Operation.isStored` invariant.
           const badFn = Obj.make(Person.Person, { fullName: 'not-an-operation' });
           const { db } = yield* Database.Service;
-          db.registry.add([badFn]);
+          yield* Database.add(badFn);
 
+          // A ref minted from the URI is untyped, which is how a trigger comes to point at something not runnable.
           const trigger = Trigger.make({
-            runnable: Ref.make(badFn as Runnable.Runnable),
+            runnable: db.makeRef(Obj.getURI(badFn)),
             enabled: true,
             spec: Trigger.specTimer('* * * * *'),
           });
@@ -1657,10 +1712,11 @@ describe('TriggerDispatcher', () => {
           // invariant -- a genuine failure, distinct from a RunAgainError re-invocation request.
           const badFn = Obj.make(Person.Person, { fullName: 'not-an-operation' });
           const { db } = yield* Database.Service;
-          db.registry.add([badFn]);
+          yield* Database.add(badFn);
 
+          // A ref minted from the URI is untyped, which is how a trigger comes to point at something not runnable.
           const trigger = Trigger.make({
-            runnable: Ref.make(badFn as Runnable.Runnable),
+            runnable: db.makeRef(Obj.getURI(badFn)),
             enabled: true,
             spec: Trigger.specDirect(),
           });
