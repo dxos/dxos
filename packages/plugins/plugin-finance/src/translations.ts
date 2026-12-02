@@ -33,6 +33,9 @@ export const translations = [
       [FinanceNamespace.key]: {
         'plugin.name': 'Finance',
         'portfolio-toolbar.menu': 'Portfolio toolbar',
+        'import-statement.label': 'Import statement (CSV)',
+        'import-statement.done.label': 'Statement imported',
+        'import-statement.error.label': 'Import failed',
 
         'filter.accounts.label': 'Accounts',
         'filter.classes.label': 'Asset classes',
@@ -170,6 +173,20 @@ export const translations = [
         'kind.payment.label': 'Payment',
         'kind.refund.label': 'Refund',
         'kind.other.label': 'Other',
+
+        'position.title': 'Your position',
+        'position.empty.label': 'No holdings or transactions in this space name this instrument.',
+        'position.quantity.label': 'Quantity',
+        'position.last-price.label': 'Last',
+        'position.value.label': 'Market value',
+        'position.cost.label': 'Cost',
+        'position.unrealized.label': 'Unrealized P&L',
+        'position.realized.label': 'Realized P&L',
+        'position.income.label': 'Income',
+        'position.total-return.label': 'Total return',
+        'position.total-return.description': 'Price and income over all buys',
+        'position.chart.value.label': 'Position value',
+        'position.chart.cost.label': 'Cost basis',
 
         'fundamentals.heading': 'Fundamentals',
         'fundamentals.refresh.label': 'Refresh',
