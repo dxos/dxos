@@ -7,10 +7,8 @@ Storybook demos for the compute service: processes spawned locally and on EDGE t
 
 | Term       | URI                         |
 | ---------- | --------------------------- |
-| `decision` | `org.dxos.mdl.decision@1.0` |
 | `test`     | `org.dxos.mdl.test@1.0`     |
-
-## QA
+| `decision` | `org.dxos.mdl.decision@1.0` |
 
 test QA-1: Prompt background agents locally and on EDGE
   desc: |
