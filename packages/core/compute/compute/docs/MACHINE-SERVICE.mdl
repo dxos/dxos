@@ -353,3 +353,11 @@ question Q-1: Does a compute process on EDGE have a host machine of its own?
     - No host: EDGE processes run commands only in EDGE sandboxes.
     - A container host: each EDGE process gets a container as its host machine.
 ```
+
+```mdl
+decision D-9: No host: a compute process on EDGE runs commands only in EDGE sandboxes.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  answers: Q-1
+  affects: [F-5.4]
+```
