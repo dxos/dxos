@@ -4,8 +4,8 @@
 
 /**
  * The support inbox, automated with a script: mail arrives, the script runs once and counts each sender's email into a
- * sheet, then a routine runs it on every new message — its trigger fires the Script object itself. The script reads the
- * mailbox from a cursor it keeps on the sheet, so each run adds only the mail since the last.
+ * sheet, then a routine runs it on every new message — its trigger fires the Script object itself. Each run counts the
+ * whole mailbox and replaces the sheet's table.
  *
  * @title Support: a script on every new message
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-5
@@ -116,7 +116,7 @@ export const steps = [
     name: 'Send more messages',
     done: async ({ page }) => (await page.locator(MESSAGES).count()) >= 6,
     narration:
-      'Each new message fires the routine, and the script adds only that message to the sheet, with no one clicking Run once.',
+      'Each new message fires the routine, and the script counts it into the sheet, with no one clicking Run once.',
     run: async ({ demo, page }) => {
       await caption(demo, 'New mail updates the sheet by itself', 'middle');
       await sendUntil(demo, page, 6);

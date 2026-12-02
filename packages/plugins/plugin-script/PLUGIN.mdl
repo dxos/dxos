@@ -221,9 +221,9 @@ op runScript
 op automateScript
   key: org.dxos.operation.script.runOnNewItems
   desc: |
-    Makes a Script run by itself on every new item in a feed: adds a routine whose trigger, a feed
-    trigger on that feed, fires the Script object directly once EDGE has positioned the new items — a
-    Script is an operation, so no deployed record stands between them.
+    Makes a Script run by itself on every new item in a feed: adds a routine whose trigger, a
+    subscription to the feed's items, fires the Script object directly — a Script is an operation, so
+    no deployed record stands between them.
   input:
     script: Ref<Script>
     source: Ref<object>         # a Feed, or an object holding one (a Mailbox's `feed`)
@@ -426,7 +426,7 @@ feat F-9: Run On New Items
   req F-9.1: A trigger's `runnable` may reference a Script object; the trigger dispatcher resolves it with
              `Operation.toDefinition` to a script operation over that object and spawns it like any other.
   req F-9.2: automateScript adds a Routine whose action is the Script and whose one trigger, enabled, is a
-             feed trigger on the given feed, or on the feed the given object holds (a Mailbox).
+             subscription to the items of the given feed, or of the feed the given object holds (a Mailbox).
   req F-9.3: The Script skill offers automateScript, and its instructions say to call it when the user
              wants the script to run as new items arrive.
 ```
@@ -690,8 +690,8 @@ test QA-5: Run a script on new mail in the support story
   desc: |
     QA-4's flow in storybook, over the support demo's data: the stories-support generators send mail,
     the "Count emails" Script counts each sender's email into the "Email counts" sheet, and
-    automateScript makes it run on every new message. The script reads the mailbox from a cursor it
-    keeps on the sheet, so each run adds only the new mail. No agent writes the script; the story
+    automateScript makes it run on every new message. Each run counts the whole mailbox and replaces
+    the sheet's table. No agent writes the script; the story
     seeds the plugin's example script, so the flow is deterministic.
   actors: human
   covers: [F-8, F-9]
@@ -743,10 +743,9 @@ test QA-7: Ask the agent in the support story for a script that counts email int
   desc: |
     QA-3's flow in storybook, over the support demo's data: the chat asks for a script, and the agent
     writes it from WriteScript's guidance, whose one example script over a feed files follow-up tasks, so
-    nothing in view counts mail: it reads the mailbox from a cursor kept on the sheet, tallies senders by
-    streaming the new mail through a `@dxos/pipeline` pipeline and writes the sheet through its
-    operations. It runs the script
-    once; a later Run once adds only the mail that arrived since. Then the chat asks for it to run on
+    nothing in view counts mail: it tallies senders by streaming the mailbox through a `@dxos/pipeline`
+    pipeline and writes the sheet through its operations. It runs the script once; a later Run once
+    counts the mail that arrived since. Then the chat asks for it to run on
     every new email: the agent adds a routine, and new mail updates the sheet by itself.
   actors: human
   covers: [F-5, F-8, F-9]
@@ -764,8 +763,8 @@ test QA-7: Ask the agent in the support story for a script that counts email int
       expect: the prompt in the chat
     - name: The agent writes the script and runs it
       do: Wait for the agent to finish.
-      expect: the Count emails script queries the mailbox feed from the EDGE cursor on the sheet and
-        writes it with setRange; the sheet holds ada 1, chen 2, ben 2 and dara 1
+      expect: the Count emails script counts the mailbox feed in a pipeline and writes the sheet with
+        setRange; the sheet holds ada 1, chen 2, ben 2 and dara 1
     - name: Send more messages
       do: Click "Send next message" twice.
       expect: messages from Ada and Dara; the sheet is unchanged
@@ -1027,6 +1026,15 @@ decision D-27: A script calls an app operation the way [D-12] has it: it resolve
   affects: [F-8.7, WriteScript, QA-7]
   why: Main's `Database.resolve` reaches the same operations, since the runner binds it to the app's `Capabilities.OperationHandlers` on every local run, so the forwarding was a second way to do one thing.
   rejected: [keeping both ways — the agent's guidance would teach two, and the spec held two decisions that rejected each other]
+```
+
+```mdl
+decision D-28: A script over a feed reads the whole feed on every run and makes a second run give the same result, replacing what the last run wrote or skipping what it already did; the EDGE cursor leaves the Script skill, WriteScript's guidance and advice, and both example scripts. automateScript's trigger is a subscription to the feed's items again, and the SenderTally stories no longer replicate to dev EDGE. Revises [D-18], [D-25].
+  date: 2026-12-02
+  by: user:wittjosiah
+  affects: [automateScript, F-9.2, WriteScript, QA-5, QA-7]
+  why: Reading from the cursor is an optimization, and it depends on EDGE positioning items written on this device, which waits on #14747; without it the agent's cursor query found no mail and the takes ran out of time debugging it. A subscription fires on every new item offline, which stories-finance's BankTransfersScript Flow needs. The cursor comes back later.
+  rejected: [keeping the cursor until #14747 lands — the agent's script still finds no mail in any space that does not replicate to EDGE]
 ```
 
 ---

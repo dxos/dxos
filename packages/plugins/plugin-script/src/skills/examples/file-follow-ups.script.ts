@@ -4,12 +4,11 @@
 /* eslint-disable @dxos/rules/operation-key-shape -- a script's operation belongs to the user, not to a package. */
 
 import * as Effect from 'effect/Effect';
-import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Annotation, Database, DXN, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { Database, DXN, Feed, Filter, Ref } from '@dxos/echo';
 import { Pipeline, Stage } from '@dxos/pipeline';
 import { Message, TaskSet } from '@dxos/types';
 
@@ -35,25 +34,22 @@ export default FileFollowUps.pipe(
       }
       const feed = yield* Database.load(mailbox.feed);
 
-      // 1. Read from a cursor: only the items after the last one processed, whose cursor is kept on the object
-      // this script writes.
-      const begin = Annotation.get(followUps, Feed.CursorAnnotation).pipe(Option.getOrElse(() => Feed.START));
-      const messages = yield* Feed.query(feed, Filter.and(Filter.type(Message.Message), Filter.feedCursor({ begin })))
-        .run;
-      const last = messages.at(-1);
-      if (last === undefined) {
-        return { filed: 0 };
-      }
+      // 1. Read the feed.
+      const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
 
       // 2. Process the items with a pipeline: each stage one step, the sink the one place that writes.
+      // 3. Skip what an earlier run already did: a follow-up already in the list is not filed again.
+      const listed = new Set(TaskSet.resolveTasks(followUps).map((task) => task.title));
       const filed: string[] = [];
       yield* Stream.fromIterable(messages).pipe(
         Stage.filter('asks-a-question', (message: Message.Message) => Message.extractText(message).includes('?')),
         Stage.map('title', (message: Message.Message) =>
-          Effect.succeed(`Reply to ${message.sender.name ?? message.sender.email ?? 'sender'}`),
+          Effect.succeed(
+            `Reply to ${message.sender.name ?? message.sender.email ?? 'sender'}: ${Message.extractText(message).split('\n')[0]}`,
+          ),
         ),
+        Stage.filter('not-filed', (title: string) => !listed.has(title)),
         Pipeline.run({
-          // 3. Add to what the object already holds: addTask appends to the list.
           sink: (title) =>
             Effect.sync(() => {
               TaskSet.addTask(db, followUps, title);
@@ -61,14 +57,6 @@ export default FileFollowUps.pipe(
             }),
         }),
       );
-
-      // 4. Save the cursor, so the next run starts after the last item read here.
-      const cursor = Feed.getCursor(last);
-      if (cursor) {
-        Obj.update(followUps, (followUps) => {
-          Annotation.set(followUps, Feed.CursorAnnotation, cursor);
-        });
-      }
 
       console.log('filed', filed.length, 'follow-ups');
       return { filed: filed.length };

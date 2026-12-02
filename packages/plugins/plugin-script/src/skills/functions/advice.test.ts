@@ -16,21 +16,11 @@ describe('adviseScript', () => {
     expect(adviseScript(`const tasks = yield* Database.query(Filter.type(Task.Task)).run;`)).toBeUndefined();
   });
 
-  test('names each part of the recommended shape a script over a feed leaves out', () => {
-    const recount = `
-      const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
-      yield* Stream.fromIterable(messages).pipe(Stage.map('sender', toSender), Pipeline.run({ sink }));
-    `;
-    expect(adviseScript(recount)).toMatch(/reads the whole feed on every run/);
-    expect(adviseScript(recount)).not.toMatch(/processes the items by hand/);
-
+  test('advises a pipeline for a script over a feed that loops by hand', () => {
     const loop = `
-      const begin = Annotation.get(sheet, Feed.CursorAnnotation).pipe(Option.getOrElse(() => Feed.START));
-      const messages = yield* Feed.query(feed, Filter.feedCursor({ begin })).run;
+      const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
       for (const message of messages) { counts[message.sender.email] += 1; }
-      const cursor = Feed.getCursor(messages.at(-1));
     `;
     expect(adviseScript(loop)).toMatch(/processes the items by hand/);
-    expect(adviseScript(loop)).not.toMatch(/whole feed/);
   });
 });

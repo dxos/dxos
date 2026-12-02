@@ -4,16 +4,14 @@
 
 /**
  * Support mail arrives and the chat is asked for a script that counts each sender's email into a sheet. The agent writes
- * it the way the Script skill teaches: it reads the mailbox from a cursor kept on the sheet, counts with a pipeline and
- * writes the sheet through its operations. Run once later adds only the mail that arrived since. Then the chat asks for
- * it to run on every new email: the agent adds a routine, and new mail updates the sheet by itself.
+ * it the way the Script skill teaches: it counts the mailbox with a pipeline and writes the sheet through its
+ * operations. Run once later counts the mail that arrived since. Then the chat asks for it to run on every new email:
+ * the agent adds a routine, and new mail updates the sheet by itself.
  *
  * @title Support: the agent writes a script over the inbox
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-7
  * @app storybook via `DX_STORIES=stories/stories-assistant,stories/stories-support VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve`
- *   on :9009, story `stories-stories-assistant-chat-sendertally--default` in isolation mode. Run once and the routine
- *   pick up mail written on this device only with #14747 (EDGE positions for local feed items); until it lands, the
- *   take stops at "Run it once" waiting for the new counts.
+ *   on :9009, story `stories-stories-assistant-chat-sendertally--default` in isolation mode
  * @driver `run` with `"countdown": false`: the countdown cues a person recording by hand, and the take opens on its
  *   title instead
  */
@@ -59,9 +57,10 @@ const inThread = (text) =>
   );
 
 /**
- * Installs `window.demoFindScript` in the page: it finds the script editor, the one whose whole document defines an
- * operation (read from CodeMirror's view, since it draws only the lines in view), marks it, and returns its content
- * element and document.
+ * Installs `window.demoFindScript` in the page: it finds the script editor, the one whose whole document is a module
+ * that defines an operation (read from CodeMirror's view, since it draws only the lines in view), marks it, and
+ * returns its content element and document. The chat thread's tool calls hold the same source as escaped JSON, so
+ * the document must start with an import.
  */
 const installFindScript = (page) =>
   page.evaluate(() => {
@@ -75,7 +74,10 @@ const installFindScript = (page) =>
     window.demoFindScript = () => {
       const content =
         document.querySelector('.cm-content[data-demo-script]') ??
-        [...document.querySelectorAll('.cm-content')].find((content) => docOf(content).includes('Operation.make'));
+        [...document.querySelectorAll('.cm-content')].find((content) => {
+          const doc = docOf(content);
+          return /^\s*import\b/.test(doc) && doc.includes('Operation.make');
+        });
       content?.setAttribute('data-demo-script', '');
       return { content, doc: docOf(content) };
     };
@@ -233,16 +235,12 @@ export const steps = [
     },
   },
   {
-    name: 'Read it from a cursor',
-    narration:
-      'It reads the mailbox from a cursor it keeps on the sheet, so the next run starts where this one stopped.',
+    name: 'Count in a pipeline',
+    narration: 'It counts the mailbox in a pipeline and writes the sheet through its operations.',
     run: async ({ demo, page }) => {
-      await showLine(page, /Feed\.CursorAnnotation/);
-      await caption(demo, 'It reads the mailbox from a cursor kept on the sheet');
-      await page.waitForTimeout(BEAT * 3);
       const source = await scriptSource(page);
       await showLine(page, new RegExp(`\\b${pipelineName(source)}\\.run\\(`));
-      await caption(demo, 'tallies the new mail in a pipeline');
+      await caption(demo, 'It counts the mail in a pipeline');
       await page.waitForTimeout(BEAT * 3);
       const sheetWrite = sheetWriteName(source);
       if (!sheetWrite) {
@@ -269,9 +267,9 @@ export const steps = [
   {
     name: 'Run it once',
     done: async ({ page }) => hasCounts(page, SECOND_COUNTS),
-    narration: 'Run once adds only the two new messages: Ada and Dara go to two, the others stay as they were.',
+    narration: 'Run once counts the mailbox again: Ada and Dara go to two, the others stay as they were.',
     run: async ({ demo, page }) => {
-      await caption(demo, 'Run once adds only the new mail');
+      await caption(demo, 'Run once counts the new mail too');
       await demo.click({ selector: RUN_ONCE, label: 'Run once' });
       await waitForCounts(page, SECOND_COUNTS, 60_000);
       await page.waitForTimeout(BEAT * 2);
@@ -281,7 +279,7 @@ export const steps = [
     name: 'Ask the chat to run it on every new email',
     done: async ({ page }) => (await page.locator(ROUTINES).count()) > 0,
     narration:
-      'Now the chat asks for it to run by itself. The agent adds a routine whose trigger, on the mailbox feed, fires the script.',
+      'Now the chat asks for it to run by itself. The agent adds a routine whose trigger, a subscription to the mailbox feed, fires the script.',
     run: async ({ demo, page }) => {
       await caption(demo, 'Ask for it to run on every new email');
       await demo.click({ selector: COMPOSER, label: 'Prompt' });

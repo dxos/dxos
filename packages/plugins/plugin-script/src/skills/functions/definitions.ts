@@ -136,15 +136,13 @@ const SCRIPT_FORMAT = [
   \`\`\`
 
   A script over a feed (a mailbox's messages, a channel's posts) runs again and again, by hand or from a routine on
-  each new item. Unless the user asks for something else, write it in this shape, which is the best way to do it and
-  what the feed cursor and @dxos/pipeline are for:
-  1. Read from a cursor. Keep the cursor of the last item processed on the object the script writes, and query only
-     the items after it. Return early when there are none: \`Feed.getCursor\` takes an item, never \`undefined\`.
+  each new item. Unless the user asks for something else, write it in this shape:
+  1. Read the feed with \`Feed.query(feed, filter).run\`.
   2. Process the items with a pipeline: \`Stream.fromIterable(items)\` through \`Stage.filter\` / \`Stage.map\` stages,
      drained by \`Pipeline.run({ sink })\`, rather than a hand-written loop.
-  3. Add to what the object already holds instead of recounting or overwriting it.
-  4. Save the new cursor on the object.
-  This script files a task for each new message that asks a question:
+  3. Make a second run give the same result: replace what the last run wrote (a sheet's whole table), or skip what it
+     already did (a task already filed).
+  This script files a task for each message that asks a question:
   `,
   `\`\`\`typescript\n${FILE_FOLLOW_UPS}\`\`\``,
   trim`

@@ -9,7 +9,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
-import { type Database, Feed, Filter, Ref, Tag } from '@dxos/echo';
+import { type Database, Feed, Filter, Query, Ref, Tag } from '@dxos/echo';
 import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
@@ -30,14 +30,13 @@ import * as ModuleSurfacesPlugin from '@dxos/storybook-testing/ModuleSurfacesPlu
 import { Message, Organization, Person } from '@dxos/types';
 
 import { StoryRole } from '../../modules/index.ts';
-import { config, createDecorators, storyParameters } from '../../testing/index.ts';
+import { createDecorators, storyParameters } from '../../testing/index.ts';
 
 const TIMEOUT = { timeout: 60_000 };
 
 /**
  * The support inbox of `stories-support` (its generators, without its pipeline) beside the Email counts sheet and the
- * Count emails script. The script reads the mailbox's feed from a cursor it keeps on the sheet, so each run adds only
- * the mail that arrived since the last.
+ * Count emails script. Each run counts the whole mailbox and replaces the sheet's table.
  */
 const meta: Meta<typeof ModuleContainer.Root> = {
   title: 'stories/stories-assistant/chat/SenderTally',
@@ -84,7 +83,7 @@ const seedSpace = async (db: Database.Database, { source, routine: withRoutine }
   const feed = await mailbox.feed.load();
   const trigger = Trigger.make({
     runnable: Ref.make(script),
-    spec: Trigger.specFeed(feed),
+    spec: Trigger.specSubscription(Query.select(Filter.everything()).from(feed)),
     enabled: true,
   });
   const routine = db.add(
@@ -100,8 +99,6 @@ const seedSpace = async (db: Database.Database, { source, routine: withRoutine }
 
 const decorators = (options: SeedOptions, layout: (seeded: Seeded) => ModuleContainer.Layout, skills?: string[]) =>
   createDecorators({
-    // Replicated to EDGE, so the mailbox's items get the positions the script's cursor and feed triggers read.
-    config: config.edgeDev,
     types: [
       Feed.Feed,
       Mailbox.Mailbox,
@@ -139,7 +136,7 @@ const decorators = (options: SeedOptions, layout: (seeded: Seeded) => ModuleCont
  *
  * 1. Send six messages, then ask the chat: "Write a script that counts the emails from each sender into the Email
  *    counts sheet, and run it." The agent writes the script and runs it: the sheet fills with one row per sender.
- * 2. Send more messages, then click Run once on the script: only the new mail is added.
+ * 2. Send more messages, then click Run once on the script: the counts include the new mail.
  * 3. Ask the chat to run it on every new email: a routine appears under the script, and each message sent after that
  *    updates the sheet by itself.
  */
@@ -164,8 +161,8 @@ export const Default: Story = {
  * 1. Send a few messages: nothing happens, since no routine watches the mailbox yet.
  * 2. Click Run once in the script's toolbar: it counts the mail so far into the sheet.
  * 3. Click "Run the script on new mail": the `AutomateScript` operation the assistant calls adds a routine whose
- *    trigger, on the mailbox feed, fires the Script once EDGE has positioned the new mail.
- * 4. Send more messages: each one adds to the sheet with no one clicking Run once.
+ *    trigger, a subscription to the mailbox feed, fires the Script on each new message.
+ * 4. Send more messages: each one updates the sheet with no one clicking Run once.
  */
 export const RunOnNewMail: Story = {
   decorators: decorators({ source: 'example' }, ({ sheet, script }) => [
@@ -182,8 +179,6 @@ export const Flow: Story = {
     [Cell.article(sheet)],
     [Cell.article(script)],
   ]),
-  // The routine fires only once dev EDGE positions the mail, so the play needs the network and stays out of CI.
-  tags: ['!test'],
   play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const send = async () => userEvent.click(await canvas.findByTestId('support.step', {}, TIMEOUT));

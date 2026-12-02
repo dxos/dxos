@@ -389,7 +389,7 @@ export default Operation.make({
 
   const cells: Record<string, string | number> = {};
   it.effect(
-    "counts each sender with the email pipeline's stats stage, and the next run adds only the new mail",
+    "counts each sender with the email pipeline's stats stage, and the next run recounts the mailbox",
     Effect.fnUntraced(
       function* () {
         const feed = yield* Database.add(Feed.make());
@@ -406,7 +406,7 @@ export default Operation.make({
         yield* Database.flush({ indexes: true });
         const second = yield* run(COUNT_EMAILS);
         expect(second.error).toBeUndefined();
-        expect(second.output).toContain('counted 2 new messages');
+        expect(second.output).toContain('counted 5 messages');
         expect(cells).toMatchObject({ B2: 2, B3: 2, A4: 'cy@example.com', B4: 1 });
       },
       Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Sheet], sheetOperations(cells))),
@@ -414,7 +414,7 @@ export default Operation.make({
   );
 
   it.effect(
-    'files a task for each new message that asks a question, and the next run files only the new ones',
+    'files a task for each message that asks a question, and the next run files only the new ones',
     Effect.fnUntraced(
       function* () {
         const feed = yield* Database.add(Feed.make());
@@ -428,7 +428,9 @@ export default Operation.make({
 
         const first = yield* run(FILE_FOLLOW_UPS);
         expect(first.error).toBeUndefined();
-        expect(followUps.tasks.map((ref) => ref.peek()?.title)).toEqual(['Reply to ada@example.com']);
+        expect(followUps.tasks.map((ref) => ref.peek()?.title)).toEqual([
+          'Reply to ada@example.com: Can you resend the invoice?',
+        ]);
 
         yield* Feed.append(feed, [message('cy@example.com', 'When is the next release?')]);
         yield* Database.flush({ indexes: true });
