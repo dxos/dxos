@@ -148,7 +148,7 @@ export const steps = [
     narration:
       'It reads the mailbox from a cursor it keeps on the sheet, so the next run starts where this one stopped.',
     run: async ({ demo, page }) => {
-      await showLine(page, 'LocalCursorAnnotation');
+      await showLine(page, 'CursorAnnotation');
       await caption(demo, 'It reads the mailbox from a cursor kept on the sheet');
       await page.waitForTimeout(BEAT * 3);
       await showLine(page, 'setRange');

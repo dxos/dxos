@@ -84,15 +84,15 @@ type DeployedFunction
 component ScriptArticle
   desc: |
     Primary editor surface for a Script object. Rendered for the Article and
-    Section roles. Shows a TypeScript CodeMirror editor with syntax highlight,
-    lint, and completion. Companion panels (Execute and Logs) are available
-    via the app graph for running and inspecting the script.
+    Section roles. Shows a CodeMirror editor with TypeScript syntax highlighting
+    but no type checking, so a script's imports are not marked as errors.
+    Companion panels (Execute and Logs) are available via the app graph for
+    running and inspecting the script.
   props:
     role: string
     subject: Script
     attendableId?: string
     settings?: Settings
-    env?: CompilerEnvironment
   layout: |
     ┌──────────────────────────────────────┐
     │ ScriptToolbar (run, deploy, …)       │
@@ -221,9 +221,9 @@ op runScript
 op automateScript
   key: org.dxos.operation.script.runOnNewItems
   desc: |
-    Makes a Script run by itself on every new item in a feed: adds a routine whose trigger, a
-    subscription to the feed's items, fires the Script object directly — a Script is an operation, so
-    no deployed record stands between them.
+    Makes a Script run by itself on every new item in a feed: adds a routine whose trigger, a feed
+    trigger on that feed, fires the Script object directly once EDGE has positioned the new items — a
+    Script is an operation, so no deployed record stands between them.
   input:
     script: Ref<Script>
     source: Ref<object>         # a Feed, or an object holding one (a Mailbox's `feed`)
@@ -350,7 +350,9 @@ feat F-1: Script ECHO Object
 feat F-2: Script Editor
   uses: [Script, ScriptArticle]
 
-  req F-2.1: ScriptArticle renders a TypeScript-aware CodeMirror editor for the Article role.
+  req F-2.1: ScriptArticle renders a CodeMirror editor with TypeScript syntax highlighting for the
+             Article role. It does not type-check the source: the runtime binds a script's imports
+             to host modules the editor's TypeScript environment cannot see.
   req F-2.2: Editor keybinding mode (default/vim/emacs) is configurable via plugin settings.
   req F-2.3: Changes to source are persisted to the Script ECHO object reactively.
   req F-2.4:
@@ -409,6 +411,10 @@ feat F-8: Run Once
   req F-8.4: What the script printed and returned shows under the editor; a script that fails shows its
              error there rather than failing the action.
   req F-8.5: A run with no input decodes as `{}` when the operation's input does not accept `undefined`.
+  req F-8.6: A script calls an app operation by its key (`Operation.invoke('dxn:…', input)`) and holds
+             neither its definition nor its handler: its `Operation.Service` sends the key and input to
+             the host, which finds the operation (a stored one first, then the process's handlers) and
+             runs that definition, so its own input schema, services and permissions apply.
 ```
 
 ```mdl
@@ -418,7 +424,7 @@ feat F-9: Run On New Items
   req F-9.1: A trigger's `runnable` may reference a Script object; the trigger dispatcher resolves it with
              `Operation.toDefinition` to a script operation over that object and spawns it like any other.
   req F-9.2: automateScript adds a Routine whose action is the Script and whose one trigger, enabled, is a
-             subscription to the items of the given feed, or of the feed the given object holds (a Mailbox).
+             feed trigger on the given feed, or on the feed the given object holds (a Mailbox).
   req F-9.3: The Script skill offers automateScript, and its instructions say to call it when the user
              wants the script to run as new items arrive.
 ```
@@ -710,7 +716,8 @@ test QA-6: Ask the agent in the support story for a script that counts email int
   desc: |
     QA-3's flow in storybook, over the support demo's data: the chat asks for a script, and the agent
     writes it the way the Script skill's example does: it reads the mailbox from a cursor kept on the
-    sheet, counts with a pipeline and writes the sheet through its operations. It runs the script
+    sheet, tallies senders by streaming the new mail through `@dxos/pipeline-email`'s stats stage and
+    writes the sheet through its operations. It runs the script
     once; a later Run once adds only the mail that arrived since. Then the chat asks for it to run on
     every new email: the agent adds a routine, and new mail updates the sheet by itself.
   actors: human
@@ -726,8 +733,8 @@ test QA-6: Ask the agent in the support story for a script that counts email int
         that counts the emails from each sender into the Email counts sheet, and run it." in the chat
     - name: The agent writes the script and runs it
       do: Wait for the agent to finish.
-      expect: the Count emails script walks the mailbox feed from a cursor on the sheet and writes it
-        with setRange; the sheet holds ada 1, chen 2, ben 2 and dara 1
+      expect: the Count emails script queries the mailbox feed from the EDGE cursor on the sheet and
+        writes it with setRange; the sheet holds ada 1, chen 2, ben 2 and dara 1
     - name: Send more messages
       do: Click "Send next message" twice.
       expect: messages from Ada and Dara; the sheet is unchanged
@@ -832,6 +839,45 @@ decision D-10: QA-6 ends by asking the chat to run the script on every new email
   for: user:wittjosiah
   affects: [QA-6]
   why: The user asked for the demo to finish with the routine that runs the script on each new message, placed in the script's column beside the sheet.
+```
+
+```mdl
+decision D-11: A script over a feed keeps the EDGE cursor (`Feed.CursorAnnotation`, read with `Filter.feedCursor`), and automateScript's trigger is a `feed` trigger; the SenderTally stories replicate their space to dev EDGE so the mailbox's items get positions. Revises [D-6].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [automateScript, F-9, QA-5, QA-6]
+  why: The user chose to connect the stories to EDGE so the script reads global positions with the existing cursor annotation rather than a new local one. A subscription fires on the local write, before EDGE positions the item, so a cursor query in that run misses it; a feed trigger fires once the item has its position.
+  rejected: [a `Feed.LocalCursorAnnotation` read with `Feed.walk` — a second annotation for the same checkpoint, keeping the subscription trigger — its runs precede the positions the script reads]
+```
+
+```mdl
+decision D-12: A script calls operations by key through a forwarding `Operation.Service`; the host resolves the key with `OperationRegistry` and runs the real definition. The script's `@dxos/echo` is the real module, unwrapped.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-8]
+  why: The user ruled that resolving an operation's handler is a service concern: the echo module stays unchanged, the script needs no operation implementation, and calls go out to the host, which resolves the handler and runs it.
+  rejected: [a `Database.resolve` that also answers operation DXNs — it patches the echo module to do the invoker's job, the caller-held key-only definition — the process reads input schema, services and permissions off the definition it is handed]
+```
+
+```mdl
+decision D-13: The script editor highlights TypeScript syntax but runs no TypeScript environment, so it shows no type errors, hover or type-aware completion. The notebook editor keeps its environment.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [ScriptArticle, F-2]
+  why: The user asked to stop type evaluation in the script editor, which marked a script's imports as errors since they resolve only to the runtime's host modules.
+```
+
+```mdl
+decision D-14: A script may also import `effect/Stream`, `@dxos/pipeline` and `@dxos/pipeline-email`, so it processes a feed as a pipeline and reuses the email stages. The Script skill's example streams the new mail through `statsStage` and adds its sender tally to the sheet. Extends [D-3].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-8.3]
+  why: The user asked for scripts to process the email feed with the DXOS pipeline and its existing email modules rather than with effect's `pipe` alone.
+  rejected: [the AI stages of `@dxos/pipeline-email` (summarize, extract) as the example — they need a language model service the script runtime does not provide]
 ```
 
 ---

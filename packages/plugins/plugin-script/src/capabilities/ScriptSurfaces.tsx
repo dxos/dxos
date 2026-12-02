@@ -55,21 +55,13 @@ export type ScriptArticleSurfaceProps = {
   attendableId?: string;
 };
 
-/** The compiler environment and settings are ambient, so they are resolved here rather than mapped. */
+/** The settings are ambient, so they are resolved here rather than mapped. */
 export const ScriptArticleSurface = ({ role, subject, attendableId }: ScriptArticleSurfaceProps) => {
-  const compiler = useCompiler();
   const settings = Hooks.useAtomCapability(ScriptCapabilities.Settings);
 
   return (
     // Keyed by the Script, so a run that finishes after switching scripts cannot land in the next one's output.
-    <ScriptArticle
-      key={subject.id}
-      role={role}
-      subject={subject}
-      attendableId={attendableId}
-      settings={settings}
-      env={compiler?.environment}
-    />
+    <ScriptArticle key={subject.id} role={role} subject={subject} attendableId={attendableId} settings={settings} />
   );
 };
 

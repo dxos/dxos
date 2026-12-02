@@ -42,8 +42,8 @@ export const make = () =>
 
         ## In a script
 
-        A script reads and writes cells through the same operations, resolved by DXN:
-        \`yield* Operation.invoke(yield* Database.resolve('${SheetOperation.SetValues.meta.key}'), { sheet: Ref.make(sheet), cells })\`,
+        A script reads and writes cells through the same operations, invoked by DXN:
+        \`yield* Operation.invoke('${SheetOperation.SetValues.meta.key}', { sheet: Ref.make(sheet), cells })\`,
         and \`${SheetOperation.GetValues.meta.key}\` with \`{ sheet: Ref.make(sheet), range }\` to read.
         When the user asks for a script that fills a sheet, write that script rather than setting the cells yourself.
 

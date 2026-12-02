@@ -99,7 +99,7 @@ export const make = (options: Options): Operation.ScriptRunner => ({
 
     const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
       Effect.provideService(EffectConsole.Console, scriptConsole),
-      Effect.provide(operationRegistry(context)),
+      Effect.provide(operationService(context)),
       Effect.provide(context),
       Effect.timeoutOrElse({
         duration: timeout,
@@ -125,16 +125,30 @@ export const make = (options: Options): Operation.ScriptRunner => ({
 });
 
 /**
- * What a script's `Database.resolve` finds operations in: the space's stored operations and the handlers of the
- * process that runs it. A process always carries its handler set, though `Operation.ScriptRequirements` does not name
- * it, so it is read from the context rather than required.
+ * The `Operation.Service` a script calls: it hands each call to the host by key, and the host finds the operation in
+ * the space's stored operations and the handlers of the process that runs the script, then runs it with that process's
+ * invoker. A process always carries its handler set, though `Operation.ScriptRequirements` does not name it, so it is
+ * read from the context rather than required.
  */
-const operationRegistry = (context: Context.Context<Database.Service>): Layer.Layer<OperationRegistry.Service> =>
-  OperationRegistry.layer.pipe(
+const operationService = (
+  context: Context.Context<Database.Service | Operation.ScriptRequirements>,
+): Layer.Layer<Operation.Service> =>
+  Layer.effect(
+    Operation.Service,
+    Effect.gen(function* () {
+      const registry = yield* OperationRegistry.Service;
+      const invoker = yield* Operation.Service;
+      return OperationRegistry.forward(OperationRegistry.host(registry, invoker));
+    }),
+  ).pipe(
     Layer.provide(
-      OperationHandlerSet.provide(
-        Context.getOption(context, OperationHandlerSet.OperationHandlerProvider).pipe(
-          Option.getOrElse(() => OperationHandlerSet.make()),
+      OperationRegistry.layer.pipe(
+        Layer.provide(
+          OperationHandlerSet.provide(
+            Context.getOption(context, OperationHandlerSet.OperationHandlerProvider).pipe(
+              Option.getOrElse(() => OperationHandlerSet.make()),
+            ),
+          ),
         ),
       ),
     ),

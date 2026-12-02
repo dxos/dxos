@@ -25,10 +25,45 @@ import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { Database, DXN, Obj, Type } from '@dxos/echo';
+import { Database, DXN, Feed, Obj, Ref, Type } from '@dxos/echo';
+import { Message } from '@dxos/types';
 
+import { COUNT_EMAILS, COUNT_EMAILS_SHEET } from '../skills/examples/count-emails.ts';
 import * as ModuleRunner from './ModuleRunner.ts';
 import { SCRIPT_MODULES } from './modules.ts';
+
+// Stand-ins for the inbox's mailbox and the sheet: the example script finds both by typename.
+const Mailbox = Type.makeObject(DXN.make('org.dxos.type.mailbox', '0.1.0'))(
+  Schema.Struct({ feed: Ref.Ref(Feed.Feed) }),
+);
+const Sheet = Type.makeObject(DXN.make('org.dxos.type.sheet', '0.1.0'))(Schema.Struct({ name: Schema.String }));
+
+/** The sheet operations the example calls by key, over one in-memory grid. */
+const sheetOperations = (cells: Record<string, string | number>) =>
+  OperationHandlerSet.make(
+    Operation.make({
+      // eslint-disable-next-line @dxos/rules/operation-key-shape -- the sheet's own key, which the example calls.
+      meta: { key: DXN.make('org.dxos.operation.sheet.getRange') },
+      input: Schema.Any,
+      output: Schema.Any,
+    }).pipe(
+      Operation.withHandler(() =>
+        Effect.sync(() => {
+          const rows = Math.max(1, ...Object.keys(cells).map((cell) => Number(cell.slice(1))));
+          return { values: Array.from({ length: rows }, (_, row) => [cells[`A${row + 1}`], cells[`B${row + 1}`]]) };
+        }),
+      ),
+    ),
+    Operation.make({
+      // eslint-disable-next-line @dxos/rules/operation-key-shape -- the sheet's own key, which the example calls.
+      meta: { key: DXN.make('org.dxos.operation.sheet.setRange') },
+      input: Schema.Any,
+      output: Schema.Void,
+    }).pipe(Operation.withHandler((input) => Effect.sync(() => void Object.assign(cells, input.cells)))),
+  );
+
+const message = (email: string) =>
+  Message.make({ created: new Date().toISOString(), sender: { email }, blocks: [{ _tag: 'text', text: 'Hi' }] });
 
 const Contact = Type.makeObject(DXN.make('com.example.type.contact', '0.1.0'))(
   Schema.Struct({ email: Schema.String, count: Schema.Number }),
@@ -152,7 +187,7 @@ export default Operation.make({
 );
 `;
 
-/** An operation of the app's, with no stored record: a script reaches it only through its handler set. */
+/** An operation of the app's, with no stored record: the host finds it for a script in the process's handler set. */
 const Shout = Operation.make({
   meta: { key: DXN.make('com.example.operation.shout'), name: 'Shout' },
   input: Schema.Struct({ text: Schema.String }),
@@ -161,25 +196,16 @@ const Shout = Operation.make({
 
 const ShoutHandler = Shout.pipe(Operation.withHandler(({ text }) => Effect.succeed(text.toUpperCase())));
 
-const RESOLVE = `
-import * as Effect from 'effect/Effect';
+const BY_KEY = `
 import * as Schema from 'effect/Schema';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN } from '@dxos/echo';
+import { DXN } from '@dxos/echo';
 
 export default Operation.make({
-  meta: { key: DXN.make('com.example.operation.script.resolve') },
+  meta: { key: DXN.make('com.example.operation.script.byKey') },
   input: Schema.Struct({}),
   output: Schema.String,
-  services: [Database.Service],
-}).pipe(
-  Operation.withHandler(() =>
-    Effect.gen(function* () {
-      const Shout = yield* Database.resolve('dxn:com.example.operation.shout');
-      return yield* Operation.invoke(Shout, { text: 'hi' });
-    }),
-  ),
-);
+}).pipe(Operation.withHandler(() => Operation.invoke('dxn:com.example.operation.shout', { text: 'hi' })));
 `;
 
 describe('ModuleRunner', () => {
@@ -276,14 +302,40 @@ export default Operation.make({
   );
 
   it.effect(
-    "resolves an app operation by its DXN and invokes it, as code mode's Database.resolve does",
+    "invokes an app operation by its DXN, which the host runs from the process's handlers",
     Effect.fnUntraced(
       function* () {
-        const result = yield* run(RESOLVE);
+        const result = yield* run(BY_KEY);
         expect(result.error).toBeUndefined();
         expect(result.output).toBe('HI');
       },
       Effect.provide(testLayer([], OperationHandlerSet.make(ShoutHandler))),
+    ),
+  );
+
+  const cells: Record<string, string | number> = {};
+  it.effect(
+    "counts each sender with the email pipeline's stats stage, and the next run adds only the new mail",
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* Feed.append(feed, [message('ada@example.com'), message('ben@example.com'), message('ada@example.com')]);
+        yield* Database.flush({ indexes: true });
+
+        const first = yield* run(COUNT_EMAILS);
+        expect(first.error).toBeUndefined();
+        expect(cells).toMatchObject({ A2: 'ada@example.com', B2: 2, A3: 'ben@example.com', B3: 1 });
+
+        yield* Feed.append(feed, [message('ben@example.com'), message('cy@example.com')]);
+        yield* Database.flush({ indexes: true });
+        const second = yield* run(COUNT_EMAILS);
+        expect(second.error).toBeUndefined();
+        expect(second.output).toContain('counted 2 new messages');
+        expect(cells).toMatchObject({ B2: 2, B3: 2, A4: 'cy@example.com', B4: 1 });
+      },
+      Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Sheet], sheetOperations(cells))),
     ),
   );
 

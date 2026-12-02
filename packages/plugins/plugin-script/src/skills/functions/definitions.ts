@@ -142,25 +142,30 @@ const SCRIPT_FORMAT = trim`
   - Follow a reference with \`const target = yield* Database.load(ref)\`.
   - Change an object only inside \`Obj.update(object, (object) => { object.field = value; })\`.
   - Run any of the app's operations by the DXN its skill names (e.g. a sheet's \`org.dxos.operation.sheet.setRange\`):
-    \`const SetRange = yield* Database.resolve('dxn:org.dxos.operation.sheet.setRange');\`
-    \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } });\`
+    \`yield* Operation.invoke('dxn:org.dxos.operation.sheet.setRange', { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } });\`
     Pass an object as \`Ref.make(object)\` where the operation takes a reference.
   - Every script can run again: by hand, or by a routine on each new item. So a script that reads a feed (e.g. a
     mailbox's messages, whose sender is \`message.sender.email\`) always reads it from a cursor: it keeps the cursor of
-    the last item it processed on the object it writes to, walks the LOADED feed after that cursor, and adds what is
+    the last item it processed on the object it writes to, queries the LOADED feed after that cursor, and adds what is
     new to what the object already holds (read it first) instead of recounting everything:
     \`const feed = yield* Database.load(mailbox.feed);\`
-    \`const begin = Annotation.get(target, Feed.LocalCursorAnnotation).pipe(Option.getOrUndefined);\`
-    \`const messages = yield* Feed.walk(feed, Filter.type(DXN.make('org.dxos.type.message')), { begin }).run;\`
-    \`const last = messages.at(-1);\`
-    \`if (last) { Obj.update(target, (target) => Annotation.set(target, Feed.LocalCursorAnnotation, Feed.getLocalCursor(last))); }\`
-  - Shape data as a pipeline over effect's modules rather than with loops and mutable maps:
-    \`pipe(messages, Array.groupBy((message) => message.sender.email), Record.map((group) => group.length))\`
-    (\`pipe\` from effect/Function, \`Array\` from effect/Array, \`Record\` from effect/Record).
+    \`const begin = Annotation.get(target, Feed.CursorAnnotation).pipe(Option.getOrElse(() => Feed.START));\`
+    \`const messages = yield* Feed.query(feed, Filter.and(Filter.type(DXN.make('org.dxos.type.message')), Filter.feedCursor({ begin }))).run;\`
+    \`const cursor = Feed.getCursor(messages.at(-1));\`
+    \`if (cursor) { Obj.update(target, (target) => Annotation.set(target, Feed.CursorAnnotation, cursor)); }\`
+  - Process feed items with a @dxos/pipeline pipeline: stream them through stages and drain the result with
+    \`Pipeline.run({ sink })\`. Reuse the email stages @dxos/pipeline-email exports for mail; its \`statsStage\`
+    tallies each sender into \`stats.from\` (a Map of email to count):
+    \`const { db } = yield* Database.Service; const stats = emptyStats();\`
+    \`yield* Stream.fromIterable(messages).pipe(statsStage, Pipeline.run({ sink: () => Effect.void }), Effect.provideService(EmailPipelineCtx, { db, stats, summaries: [] }));\`
+    (\`Stream\` from effect/Stream, \`Pipeline\` and \`Stage\` from @dxos/pipeline, \`EmailPipelineCtx\`, \`emptyStats\` and
+    \`statsStage\` from @dxos/pipeline-email). Shape the rest with effect's modules rather than loops and mutable maps:
+    \`pipe\` from effect/Function, \`Array\` from effect/Array, \`Record\` from effect/Record.
   - \`console.log\` output is shown to the user under the editor, followed by the operation's return value.
   - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,
-    effect/Record, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data, effect/Console),
-    @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/types. No network access is implied; no other packages.
+    effect/Record, effect/Stream, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data,
+    effect/Console), @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/pipeline, @dxos/pipeline-email,
+    @dxos/types. No network access is implied; no other packages.
 `;
 
 export const WriteScript = Operation.make({

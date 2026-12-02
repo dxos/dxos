@@ -16,7 +16,7 @@ import { getSpace } from '@dxos/react-client/echo';
 import * as Panel from '@dxos/react-ui/Panel';
 import { createDataExtensions, editorClassNames, listener } from '@dxos/ui-editor';
 
-import { RunOutput, ScriptToolbar, TypescriptEditor, type TypescriptEditorProps } from '#components';
+import { RunOutput, ScriptToolbar, TypescriptEditor } from '#components';
 import { useDeployState, useToolbarState } from '#hooks';
 import { Settings } from '#types';
 
@@ -24,7 +24,7 @@ export type ScriptEditorProps = AppSurface.ObjectArticleProps<
   Script.Script,
   {
     settings?: Settings.Settings;
-  } & Pick<TypescriptEditorProps, 'env'>
+  }
 >;
 
 export const ScriptArticle = ({
@@ -32,7 +32,6 @@ export const ScriptArticle = ({
   attendableId,
   subject: script,
   settings = { editorInputMode: 'vscode' },
-  env,
 }: ScriptEditorProps) => {
   const identity = useIdentity();
   const space = getSpace(script);
@@ -79,7 +78,6 @@ export const ScriptArticle = ({
         <TypescriptEditor
           classNames={editorClassNames(role)}
           id={script.id}
-          env={env}
           initialValue={source?.content}
           extensions={extensions}
           inputMode={settings.editorInputMode}

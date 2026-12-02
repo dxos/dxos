@@ -7,7 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { Database, Feed, Obj, Ref } from '@dxos/echo';
 
 import { AutomateScript } from './definitions.ts';
 
@@ -31,12 +31,11 @@ export default AutomateScript.pipe(
     Effect.fn(function* ({ script: scriptRef, source: sourceRef, name }) {
       const script = yield* Database.load(scriptRef);
       const feed = yield* resolveFeed(yield* Database.load(sourceRef));
-      // The trigger fires the script itself: a `Script` is an operation, so no registry record stands between. It
-      // subscribes to the feed's items rather than being a `feed` trigger, which dispatches only items EDGE has
-      // sequenced, so the script also runs on mail that has not reached EDGE yet.
+      // The trigger fires the script itself: a `Script` is an operation, so no registry record stands between. A feed
+      // trigger fires once EDGE has positioned the new items, which is when a script reading from a cursor sees them.
       const trigger = Trigger.make({
         runnable: Ref.make(script),
-        spec: Trigger.specSubscription(Query.select(Filter.everything()).from(feed)),
+        spec: Trigger.specFeed(feed),
         enabled: true,
       });
       const routine = Routine.make({

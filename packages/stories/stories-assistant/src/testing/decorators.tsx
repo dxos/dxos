@@ -116,6 +116,22 @@ export const config = {
       },
     },
   }),
+  /** Dev EDGE with the space replicated, so feed items get EDGE positions; the AI service is `remote`'s. */
+  edgeDev: new Config({
+    runtime: {
+      client: {
+        edgeFeatures: {
+          signaling: true,
+          subductionReplicator: true,
+          feedReplicator: true,
+        },
+      },
+      services: {
+        edge: { url: 'https://dev.dxos.network' },
+        ai: SERVICES_CONFIG.REMOTE.ai,
+      },
+    },
+  }),
   /**
    * Persistent OPFS storage with no EDGE: the client gates every EDGE layer on an edge URL, so
    * leaving it out keeps replication, signaling and agents off and a perf run measures only the
