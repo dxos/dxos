@@ -26,9 +26,9 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, DXN, Feed, Obj, Ref, Type } from '@dxos/echo';
-import { Message } from '@dxos/types';
+import { Message, Task, TaskSet } from '@dxos/types';
 
-import { COUNT_EMAILS, COUNT_EMAILS_SHEET } from '../skills/examples/index.ts';
+import { COUNT_EMAILS, COUNT_EMAILS_SHEET, FILE_FOLLOW_UPS, FILE_FOLLOW_UPS_LIST } from '../skills/examples/index.ts';
 import * as ModuleRunner from './ModuleRunner.ts';
 import { SCRIPT_MODULES } from './modules.ts';
 
@@ -62,8 +62,8 @@ const sheetOperations = (cells: Record<string, string | number>) =>
     }).pipe(Operation.withHandler((input) => Effect.sync(() => void Object.assign(cells, input.cells)))),
   );
 
-const message = (email: string) =>
-  Message.make({ created: new Date().toISOString(), sender: { email }, blocks: [{ _tag: 'text', text: 'Hi' }] });
+const message = (email: string, text = 'Hi') =>
+  Message.make({ created: new Date().toISOString(), sender: { email }, blocks: [{ _tag: 'text', text }] });
 
 const Contact = Type.makeObject(DXN.make('com.example.type.contact', '0.1.0'))(
   Schema.Struct({ email: Schema.String, count: Schema.Number }),
@@ -407,6 +407,34 @@ export default Operation.make({
         expect(cells).toMatchObject({ B2: 2, B3: 2, A4: 'cy@example.com', B4: 1 });
       },
       Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Sheet], sheetOperations(cells))),
+    ),
+  );
+
+  it.effect(
+    'files a task for each new message that asks a question, and the next run files only the new ones',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        const followUps = yield* Database.add(TaskSet.make({ name: FILE_FOLLOW_UPS_LIST }));
+        yield* Feed.append(feed, [
+          message('ada@example.com', 'Can you resend the invoice?'),
+          message('ben@example.com', 'Thanks, all sorted.'),
+        ]);
+        yield* Database.flush({ indexes: true });
+
+        const first = yield* run(FILE_FOLLOW_UPS);
+        expect(first.error).toBeUndefined();
+        expect(followUps.tasks.map((ref) => ref.peek()?.title)).toEqual(['Reply to ada@example.com']);
+
+        yield* Feed.append(feed, [message('cy@example.com', 'When is the next release?')]);
+        yield* Database.flush({ indexes: true });
+        const second = yield* run(FILE_FOLLOW_UPS);
+        expect(second.error).toBeUndefined();
+        expect(second.output).toContain('filed 1 follow-ups');
+        expect(followUps.tasks).toHaveLength(2);
+      },
+      Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Task.Task, TaskSet.TaskSet])),
     ),
   );
 

@@ -12,6 +12,8 @@ import { EdgeHttpClientService } from '@dxos/edge-client';
 import { Identity } from '@dxos/halo';
 import { trim } from '@dxos/util';
 
+import { FILE_FOLLOW_UPS } from '../examples/index.ts';
+
 const FunctionRef = Ref.Ref(Operation.PersistentOperation).annotate({
   description: 'The ID of the function.',
 });
@@ -104,7 +106,8 @@ const AVAILABLE_PACKAGES = trim`
  * How a script that runs in Composer is written. Kept beside the operations that write and run it, since this text is
  * what the model codes against.
  */
-const SCRIPT_FORMAT = trim`
+const SCRIPT_FORMAT = [
+  trim`
   A script is a TypeScript module that defines one operation and \`export default\`s it with its handler.
   It runs in Composer, in the user's own space, when the user clicks "Run once" (or when you call RunScript).
 
@@ -132,6 +135,23 @@ const SCRIPT_FORMAT = trim`
   );
   \`\`\`
 
+  A script over a feed (a mailbox's messages, a channel's posts) runs again and again, by hand or from a routine on
+  each new item. Unless the user asks for something else, write it in this shape, which is the best way to do it and
+  what the feed cursor and @dxos/pipeline are for:
+  1. Read from a cursor. Keep the cursor of the last item processed on the object the script writes, and query only
+     the items after it. Return early when there are none: \`Feed.getCursor\` takes an item, never \`undefined\`.
+  2. Process the items with a pipeline: \`Stream.fromIterable(items)\` through \`Stage.filter\` / \`Stage.map\` stages,
+     drained by \`Pipeline.run({ sink })\`, rather than a hand-written loop.
+  3. Add to what the object already holds instead of recounting or overwriting it.
+  4. Save the new cursor on the object.
+  This script files a task for each new message that asks a question:
+  `,
+  `\`\`\`typescript\n${FILE_FOLLOW_UPS}\`\`\``,
+  trim`
+
+  A mailbox message's sender is \`message.sender.email\`. Shape the rest with effect's modules rather than loops and mutable maps: \`pipe\` from
+  effect/Function, \`Array\` from effect/Array, \`Record\` from effect/Record.
+
   Rules:
   - Exactly one \`export default\`: an \`Operation.make({...})\` piped through \`Operation.withHandler(...)\`.
   - The key is a DXN whose last segment is camelCase (\`com.example.operation.countTasks\`, never hyphens).
@@ -152,36 +172,14 @@ const SCRIPT_FORMAT = trim`
     \`const SetRange = Operation.make({ meta: { key: DXN.make('org.dxos.operation.sheet.setRange') }, input: Schema.Any, output: Schema.Any });\`
     \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } });\`
     Pass an object as \`Ref.make(object)\` where the operation takes a reference.
-  - A script that reads a feed (e.g. a mailbox's messages, whose sender is \`message.sender.email\`) should read it
-    from a cursor, unless the user wants something else: it runs again, by hand or from a routine on each new item,
-    and this is the best way to handle that. Keep the cursor of the last item processed on the object the script
-    writes, query the LOADED feed after that cursor, and add what is new to what the object already holds (read it
-    first) instead of recounting everything:
-    \`const feed = yield* Database.load(mailbox.feed);\`
-    \`const begin = Annotation.get(target, Feed.CursorAnnotation).pipe(Option.getOrElse(() => Feed.START));\`
-    \`const messages = yield* Feed.query(feed, Filter.and(Filter.type(DXN.make('org.dxos.type.message')), Filter.feedCursor({ begin }))).run;\`
-    A routine also runs it for items an earlier run already processed, so the query can return none; then there is
-    nothing to add and no cursor to move (\`Feed.getCursor\` takes an item, never \`undefined\`):
-    \`const last = messages.at(-1);\`
-    \`if (last === undefined) { return { added: 0 }; }\`
-    \`const cursor = Feed.getCursor(last);\`
-    \`if (cursor) { Obj.update(target, (target) => Annotation.set(target, Feed.CursorAnnotation, cursor)); }\`
-  - Process feed items with a @dxos/pipeline pipeline rather than a hand-written loop; that is what it is for. Stream
-    the items through stages and drain the result with \`Pipeline.run({ sink })\`. For mail, reuse the stages
-    @dxos/pipeline-email exports; its \`statsStage\` tallies each sender into \`stats.from\` (a Map of email to
-    count):
-    \`const { db } = yield* Database.Service; const stats = emptyStats();\`
-    \`yield* Stream.fromIterable(messages).pipe(statsStage, Pipeline.run({ sink: () => Effect.void }), Effect.provideService(EmailPipelineCtx, { db, stats, summaries: [] }));\`
-    (\`Stream\` from effect/Stream, \`Pipeline\` and \`Stage\` from @dxos/pipeline, \`EmailPipelineCtx\`, \`emptyStats\` and
-    \`statsStage\` from @dxos/pipeline-email). Shape the rest with effect's modules rather than loops and mutable maps:
-    \`pipe\` from effect/Function, \`Array\` from effect/Array, \`Record\` from effect/Record.
   - \`console.log\` output is shown to the user under the editor, followed by the operation's return value.
   - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,
     effect/Record, effect/Stream, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data,
     effect/Console), @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/pipeline, @dxos/pipeline-email,
     @dxos/types, and \`dxn:\` imports of the space's types and operations. No network access is implied; no other
     packages.
-`;
+  `,
+].join('\n');
 
 export const WriteScript = Operation.make({
   meta: {
@@ -199,6 +197,9 @@ export const WriteScript = Operation.make({
   }),
   output: Schema.Struct({
     script: Schema.String.annotate({ description: 'URI of the script that was written.' }),
+    advice: Schema.optional(Schema.String).annotate({
+      description: 'How the script differs from the recommended way to write it; read it before running the script.',
+    }),
   }),
   services: [Database.Service],
 });

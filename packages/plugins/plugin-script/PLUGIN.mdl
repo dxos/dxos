@@ -719,9 +719,10 @@ test QA-5: Run a script on new mail in the support story
 test QA-6: Ask the agent in the support story for a script that counts email into a sheet
   desc: |
     QA-3's flow in storybook, over the support demo's data: the chat asks for a script, and the agent
-    writes it from WriteScript's guidance alone, with no example script in view: it reads the mailbox
-    from a cursor kept on the sheet, tallies senders by streaming the new mail through `@dxos/pipeline-email`'s stats stage and
-    writes the sheet through its operations. It runs the script
+    writes it from WriteScript's guidance, whose one example script over a feed files follow-up tasks, so
+    nothing in view counts mail: it reads the mailbox from a cursor kept on the sheet, tallies senders by
+    streaming the new mail through a `@dxos/pipeline` pipeline and writes the sheet through its
+    operations. It runs the script
     once; a later Run once adds only the mail that arrived since. Then the chat asks for it to run on
     every new email: the agent adds a routine, and new mail updates the sheet by itself.
   actors: human
@@ -924,6 +925,25 @@ decision D-18: The SenderTally Default story has no play: it opens with an empty
   affects: [QA-6]
   why: The user saw the story's play send the prompt while the demo was still being set up off camera; asking for the script is part of what the demo shows, and every other demo starts after the countdown.
   rejected: [keeping the play and recording from the first frame — the setup it does (loading the story, waiting for EDGE) would be on camera]
+```
+
+```mdl
+decision D-19: WriteScript's guidance puts the shape of a script over a feed straight after its first example, as four numbered steps (read from a cursor, process with a pipeline, add to what the object holds, save the cursor) and a whole script that follows them (`skills/examples/file-follow-ups.script.ts`: it files a task for each new message that asks a question). The script is type-checked with the package, imported as text and run by the module runner's tests. The rules follow it. WriteScript also returns advice when a script that queries a feed reads no cursor or runs no pipeline, and the Script skill tells the agent to act on it before running the script. Revises [D-17].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [WriteScript, QA-6]
+  why: With the advice as fragments in the rules, the agent followed the one-shot example's shape and recounted the whole mailbox in about half the demo takes (demo9 and demo11 of five). The user asked for the advice to be more prominent, with a generic example unlike the story's job.
+  rejected: [the count-emails example — it is the story's answer, so the agent would copy it rather than show it can write one, the cursor and pipeline as rules every script must follow — the user wants the best way recommended, not mandated, the example alone — in four takes the agent copied its structure and still dropped the cursor or the pipeline]
+```
+
+```mdl
+decision D-20: The Script skill and WriteScript's guidance name no domain's stages: they recommend a `@dxos/pipeline` pipeline and leave out `@dxos/pipeline-email` and its `statsStage`, which scripts may still import. A script that tallies with its own stage instead of `statsStage` follows the recommended shape. Revises [D-15].
+  date: 2026-12-02
+  by: user:wittjosiah
+  affects: [WriteScript, QA-6]
+  why: Using an email stage is an optimization, not part of the shape that matters (the cursor and the pipeline), and the Script skill is not about mail.
+  rejected: [advice that points a script tallying mail senders to `statsStage` — it teaches one domain's stage in a general skill]
 ```
 
 ---

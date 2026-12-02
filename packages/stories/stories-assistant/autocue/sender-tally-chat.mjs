@@ -56,24 +56,30 @@ const inThread = (text) =>
     (line) => !line.closest('[data-testid="assistant.prompt"]') && line.textContent?.includes(text),
   );
 
-/**
- * The name the agent's script binds to the sheet operation it writes cells with, read from the editor's document,
- * since CodeMirror draws only the lines in view.
- */
-const sheetWriteName = (page) =>
+/** The agent's script, read from the editor's document, since CodeMirror draws only the lines in view. */
+const scriptSource = (page) =>
   page.evaluate(() => {
     const content = document.querySelector('.cm-content[data-demo-script]');
     let tile = content?.cmTile;
     for (let i = 0; i < 6 && tile && !tile.view; i++) {
       tile = tile.parent;
     }
-    const source = tile?.view?.state.doc.toString() ?? '';
-    const definitions = [...source.matchAll(/(?:const|let)\s+(\w+)\s*=\s*Operation\.make\(/g)];
-    const sheetWrite = definitions.find((match, i) =>
-      /org\.dxos\.operation\.sheet\.set/.test(source.slice(match.index, definitions[i + 1]?.index)),
-    );
-    return sheetWrite?.[1];
+    return tile?.view?.state.doc.toString() ?? '';
   });
+
+/** The name the script binds to the sheet operation it writes cells with. */
+const sheetWriteName = (source) => {
+  const definitions = [...source.matchAll(/(?:const|let)\s+(\w+)\s*=\s*Operation\.make\(/g)];
+  const sheetWrite = definitions.find((match, i) =>
+    /org\.dxos\.operation\.sheet\.set/.test(source.slice(match.index, definitions[i + 1]?.index)),
+  );
+  return sheetWrite?.[1];
+};
+
+/** The name the script imports `Pipeline` from @dxos/pipeline as. */
+const pipelineName = (source) =>
+  source.match(/import\s*\{[^}]*\bPipeline(?:\s+as\s+(\w+))?[^}]*\}\s*from\s*['"]@dxos\/pipeline['"]/)?.[1] ??
+  'Pipeline';
 
 /**
  * Scrolls the script editor to the first line, outside the imports, that matches `pattern`. The agent writes the
@@ -206,10 +212,11 @@ export const steps = [
       await showLine(page, /Feed\.CursorAnnotation/);
       await caption(demo, 'It reads the mailbox from a cursor kept on the sheet');
       await page.waitForTimeout(BEAT * 3);
-      await showLine(page, /Pipeline\.run\(/);
+      const source = await scriptSource(page);
+      await showLine(page, new RegExp(`\\b${pipelineName(source)}\\.run\\(`));
       await caption(demo, 'tallies the new mail in a pipeline');
       await page.waitForTimeout(BEAT * 3);
-      const sheetWrite = await sheetWriteName(page);
+      const sheetWrite = sheetWriteName(source);
       if (!sheetWrite) {
         throw new Error('The script defines no sheet write operation');
       }

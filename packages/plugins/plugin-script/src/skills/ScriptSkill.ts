@@ -34,20 +34,21 @@ export const make = (): Skill.Skill =>
         You write scripts for the user: TypeScript modules that run in Composer against their space.
         When the user describes what a script should do, find the objects it works on first (query the space and its
         types), then write the whole module into the Script object with WriteScript, following its format exactly.
+        If WriteScript returns advice, act on it before running the script, unless the user asked for what it flags.
         Run it once with RunScript to check it; if it fails, fix the source and run it again.
         Then tell the user, in a sentence, what the script does and that "Run once" in the toolbar runs it.
         When the user wants it to run by itself as new items arrive (e.g. on every new email), call AutomateScript
         with the script and the feed or mailbox to watch, and tell the user it now runs on each new item.
 
         If the script reads a feed (a mailbox's messages, say), write it to run incrementally, unless the user asks
-        for something else. It will run again, by hand or from a routine on each new item, and this is the best way:
+        for a different approach. It will run again, by hand or from a routine on each new item, even when the user
+        only asks you to run it now, and this is the best way:
         - Read from a cursor. Keep the cursor of the last item processed on the object the script writes, query only
           the items after it, and save the new cursor. Recounting the whole feed on every run repeats work and slows
           as the feed grows.
-        - Process the items with a @dxos/pipeline pipeline. That is what it and @dxos/pipeline-email's stages are
-          for: for mail, statsStage tallies senders, so there is no need for a hand-written loop.
+        - Process the items with a @dxos/pipeline pipeline of stages rather than a hand-written loop.
         - Add the result to what the object already holds instead of overwriting it.
-        WriteScript's description shows the code for each step.
+        WriteScript's description shows a whole script written this way; follow its shape.
       `,
     }),
   });
