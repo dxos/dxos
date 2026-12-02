@@ -17,7 +17,7 @@ import {
   ElementForm,
   elementFormIntents,
   elementFormValues,
-} from './element-form.ts';
+} from './element-form3d.ts';
 
 const cube: Scene.Element3D = { id: 'box', kind: 'cube', label: 'Cube' };
 

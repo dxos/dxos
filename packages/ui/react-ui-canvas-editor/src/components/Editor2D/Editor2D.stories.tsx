@@ -24,7 +24,7 @@ import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { translations as uiTranslations } from '@dxos/react-ui/translations';
 import { type Scene } from '@dxos/scene';
 
-import { CanvasEditor } from '../../dimensions/index.ts';
+import { Editor2D } from '../../dimensions/index.ts';
 import { type InspectorMode } from './CanvasInspectors.tsx';
 
 /**
@@ -101,7 +101,7 @@ const Editor = ({
   const [backgroundGrid, setBackgroundGrid] = useState<BackgroundGrid | undefined>(grid);
   const { document, onIntent, onModelIntent } = useDocumentHost(lattice ? () => onLattice(initial) : initial);
   return (
-    <CanvasEditor.Root
+    <Editor2D.Root
       document={document}
       onIntent={onIntent}
       onModelIntent={onModelIntent}
@@ -115,18 +115,18 @@ const Editor = ({
       onBackgroundGridChange={setBackgroundGrid}
       contextMenu={contextMenu}
     >
-      <CanvasEditor.Viewport liveDepth={liveDepth} />
-      <CanvasEditor.Navigation />
-      <CanvasEditor.Actions />
-      <CanvasEditor.Camera />
-      <CanvasEditor.Display />
-      <CanvasEditor.Tools />
-      <CanvasEditor.Properties />
-      <CanvasEditor.Views />
-      <CanvasEditor.Layers />
-      <CanvasEditor.Objects />
-      {contextMenu === 'radial' && <CanvasEditor.RadialMenu />}
-    </CanvasEditor.Root>
+      <Editor2D.Viewport liveDepth={liveDepth} />
+      <Editor2D.Navigation />
+      <Editor2D.Actions />
+      <Editor2D.Camera />
+      <Editor2D.Display />
+      <Editor2D.Tools />
+      <Editor2D.Properties />
+      <Editor2D.Views />
+      <Editor2D.Layers />
+      <Editor2D.Objects />
+      {contextMenu === 'radial' && <Editor2D.RadialMenu />}
+    </Editor2D.Root>
   );
 };
 
@@ -160,7 +160,7 @@ const DefaultStory = ({
 };
 
 const meta: Meta<StoryArgs> = {
-  title: 'ui/react-ui-canvas-editor/components/2d/CanvasEditor',
+  title: 'ui/react-ui-canvas-editor/components/2d/Editor2D',
   render: DefaultStory,
   decorators: [withRegistry, withTheme(), withLayout({ layout: 'fullscreen' })],
   // The properties panel is a react-ui-form form; its strings (e.g. "Mixed") and its controls' come from their bundles.
@@ -253,12 +253,12 @@ const DocsStory = () => {
   const { document, onIntent, onModelIntent } = useDocumentHost(initial);
   return (
     // A fit stops at half size, so a wide card shows the model with room round it and not a few large boxes.
-    <CanvasEditor.Root document={document} onIntent={onIntent} onModelIntent={onModelIntent} fitZoom={0.5}>
-      <CanvasEditor.Viewport liveDepth={1} />
-      <CanvasEditor.Navigation />
-      <CanvasEditor.Tools />
-      <CanvasEditor.Camera />
-    </CanvasEditor.Root>
+    <Editor2D.Root document={document} onIntent={onIntent} onModelIntent={onModelIntent} fitZoom={0.5}>
+      <Editor2D.Viewport liveDepth={1} />
+      <Editor2D.Navigation />
+      <Editor2D.Tools />
+      <Editor2D.Camera />
+    </Editor2D.Root>
   );
 };
 

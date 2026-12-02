@@ -1325,15 +1325,20 @@ task, each verified by the package unit tests, a typecheck, the storybook runner
 
 ### Task J.1: One naming rule, `<Thing>2D` / `<Thing>3D`
 
-- [ ] Rename `CanvasEditor` to `Editor2D` and update its 13 importers, including `docs/src/tile/ApiStory.tsx`, the
+- [x] Rename `CanvasEditor` to `Editor2D` and update its importers, including `docs/src/tile/ApiStory.tsx`, the
       docs api page and plugin-canvas `DataFlowView`.
-- [ ] Add `Editor3D`: `SceneEditor` over `config3d`, the 3D counterpart of `Editor2D`. Its default story moves from
-      `components/3d/Scene3DEditor` to `components/3d/Editor3D`; `Editor2D`'s is `components/2d/Editor2D`.
-- [ ] Rename `dimensions/element-form.ts` to `element-form3d.ts` (4 importers).
-- [ ] Merge `Tool3D` from `components/Scene3DEditor/tools.ts` into `dimensions/tools3d.ts` (5 files), so 3D has one
-      tool module as 2D does.
-- [ ] Move `SNAP` out of `three/renderer.ts` into `three/snap.ts` (4 files): the editor's snap step should not come
-      from the renderer.
+- [x] Add `Editor3D`: `SceneEditor` over `config3d`, the 3D counterpart of `Editor2D`, with its default story at
+      `components/3d/Editor3D`; `Editor2D`'s is `components/2d/Editor2D`.
+- [x] Rename `dimensions/element-form.ts` to `element-form3d.ts`, beside `element-form2d.ts`.
+- [x] Move `SNAP` out of `three/renderer.ts` into `three/snap.ts`.
+- Ruling (agent, 2026-12-02): `Editor2D`'s files follow its name (`dimensions/Editor2D.tsx`, `components/Editor2D/`,
+  `Editor2D.stories.tsx`), and the e2e story ids are `…-2d-editor2d--*`; the docs page keeps its route
+  (`/canvas-editor/`) so links still resolve (docs SPEC D-381, SPEC-2D D-89). `Editor3D.Root` holds the display and
+  camera itself, as `Editor2D.Root` does, opening on the scene's own camera and theme; history and codec pass through.
+  The interaction layer's own story stays `components/3d/Scene3DEditor` until J.2 renames the component. The planned
+  merge of `Tool3D` into `dimensions/tools3d.ts` is dropped: the modules already pair up (`tools2d.ts` maps an
+  `ActiveTool` to react-ui-canvas's `Tool`, `tools3d.ts` to the interaction layer's `Tool3D`), and the merge would
+  point the interaction layer at `dimensions/`, the wrong way for J.3, which moves `Tool3D` with it.
 
 ### Task J.2: "Editor" names only a whole editor
 

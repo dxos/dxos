@@ -14,9 +14,9 @@ import { test } from '@playwright/test';
 import { storybookUrl } from '@dxos/test-utils/playwright';
 
 const PORT = 9006;
-const DEFAULT_URL = storybookUrl('ui-react-ui-canvas-editor-components-2d-canvaseditor--default', PORT);
+const DEFAULT_URL = storybookUrl('ui-react-ui-canvas-editor-components-2d-editor2d--default', PORT);
 // The Readonly story's fixture with editing on: Storybook's `args` URL override, so the suite needs no story of its own.
-const FREEHAND_URL = `${storybookUrl('ui-react-ui-canvas-editor-components-2d-canvaseditor--readonly', PORT)}&args=readonly:!false`;
+const FREEHAND_URL = `${storybookUrl('ui-react-ui-canvas-editor-components-2d-editor2d--readonly', PORT)}&args=readonly:!false`;
 
 /** Long enough to read on playback; the recording is for a person, not a machine. */
 const BEAT = 900;

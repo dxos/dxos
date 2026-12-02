@@ -489,10 +489,10 @@ packages/ui/react-ui-canvas/src/          the SURFACE (2D engine, 3D renderer, r
 packages/ui/react-ui-canvas-editor/src/   the APPLICATION (depends on react-ui-canvas; never the reverse)
   editor/                  SceneEditor, the config contract, store, commands, history, clipboard, timeline, sections
   dimensions/              config2d / config3d, tools2d / tools3d, Viewport2D / Viewport3D, the canvas bridge, element forms
-  components/              panels, inspectors, Toolbar, Breadcrumbs, StyleGrid, Scene3DEditor, CanvasEditor (the
+  components/              panels, inspectors, Toolbar, Breadcrumbs, StyleGrid, Scene3DEditor, Editor2D (the
                            engine's own chrome over Canvas.Root, for stories and the e2e suites)
   views/                   Graph2DView
-  testing/, playwright/    fixtures; e2e over the CanvasEditor stories
+  testing/, playwright/    fixtures; e2e over the Editor2D stories
 ```
 
 `.oxlintrc.json` forbids react-ui-canvas from importing the editor package, and `src/entries.test.ts` checks the same

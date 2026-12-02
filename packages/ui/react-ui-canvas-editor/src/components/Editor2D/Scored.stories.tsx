@@ -27,7 +27,7 @@ import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { type Scene, Shape, type ViewId, findLayout } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
-import { CanvasEditor } from '../../dimensions/index.ts';
+import { Editor2D } from '../../dimensions/index.ts';
 
 /**
  * Test:
@@ -317,11 +317,11 @@ const Editor = ({ initial, root, engine }: EditorProps) => {
   }, [document, root]);
   return (
     <Layout.Grid cols={['fill', '24rem']} classNames='dx-fill'>
-      <CanvasEditor.Root document={document} onIntent={onIntent} onModelIntent={onModelIntent} atoms={atoms}>
-        <CanvasEditor.Viewport liveDepth={0} />
-        <CanvasEditor.Actions />
-        <CanvasEditor.Tools />
-      </CanvasEditor.Root>
+      <Editor2D.Root document={document} onIntent={onIntent} onModelIntent={onModelIntent} atoms={atoms}>
+        <Editor2D.Viewport liveDepth={0} />
+        <Editor2D.Actions />
+        <Editor2D.Tools />
+      </Editor2D.Root>
       <Scorecard scene={scene} atoms={atoms} engine={engine} />
     </Layout.Grid>
   );

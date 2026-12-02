@@ -24,7 +24,7 @@ import {
   ElementForm,
   elementFormIntents,
   elementFormValues,
-} from './element-form.ts';
+} from './element-form3d.ts';
 import { SOLID_COMMANDS, freeId } from './solid-commands.ts';
 import { TOOLS_3D } from './tools3d.ts';
 import { Viewport3D } from './Viewport3D.tsx';

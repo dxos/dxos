@@ -178,7 +178,7 @@ export type Dimension2DOptions = {
   atoms?: CanvasAtoms;
   /**
    * The engine keeps its own shortcuts, undo, clipboard and context menu, for a host that gives the editor no history or
-   * codec (`CanvasEditor`).
+   * codec (`Editor2D`).
    */
   standalone?: boolean;
   /**

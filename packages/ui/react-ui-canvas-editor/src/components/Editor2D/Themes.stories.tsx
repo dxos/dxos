@@ -11,7 +11,7 @@ import { translations as formTranslations } from '@dxos/react-ui-form/translatio
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { translations as uiTranslations } from '@dxos/react-ui/translations';
 
-import { CanvasEditor } from '../../dimensions/index.ts';
+import { Editor2D } from '../../dimensions/index.ts';
 
 const cell = (x: number, y: number, width = 4, height = 2) => ({
   x: x * 64,
@@ -107,7 +107,7 @@ const ThemeView = ({ theme: initialTheme, defaultTheme, sample = 'elements' }: S
   const [grid, setGrid] = useState<BackgroundGrid>();
   const { document, onIntent, onModelIntent } = useDocumentHost(initial);
   return (
-    <CanvasEditor.Root
+    <Editor2D.Root
       key={sample}
       document={document}
       onIntent={onIntent}
@@ -119,12 +119,12 @@ const ThemeView = ({ theme: initialTheme, defaultTheme, sample = 'elements' }: S
       onBackgroundGridChange={setGrid}
       inspectors='floating'
     >
-      <CanvasEditor.Viewport />
-      <CanvasEditor.Navigation />
-      <CanvasEditor.Actions />
-      <CanvasEditor.Camera />
-      <CanvasEditor.Display />
-    </CanvasEditor.Root>
+      <Editor2D.Viewport />
+      <Editor2D.Navigation />
+      <Editor2D.Actions />
+      <Editor2D.Camera />
+      <Editor2D.Display />
+    </Editor2D.Root>
   );
 };
 

@@ -12,7 +12,7 @@ import { translations as formTranslations } from '@dxos/react-ui-form/translatio
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { translations as uiTranslations } from '@dxos/react-ui/translations';
 
-import { CanvasEditor } from '../../dimensions/index.ts';
+import { Editor2D } from '../../dimensions/index.ts';
 
 /** Commits per part, keyed by the Profiler id; read by the play function. */
 const commits = new Map<string, number>();
@@ -53,33 +53,33 @@ const DefaultStory = () => {
   // Selects as a click does, through the selection atom.
   Reflect.set(window, '__canvasSelect', (ids: string[]) => registry.set(atoms.selection, new Set(ids)));
   return (
-    <CanvasEditor.Root document={document} onIntent={onIntent} onModelIntent={onModelIntent} atoms={atoms}>
-      <CanvasEditor.Viewport />
+    <Editor2D.Root document={document} onIntent={onIntent} onModelIntent={onModelIntent} atoms={atoms}>
+      <Editor2D.Viewport />
       <Counted id='navigation'>
-        <CanvasEditor.Navigation />
+        <Editor2D.Navigation />
       </Counted>
       <Counted id='actions'>
-        <CanvasEditor.Actions />
+        <Editor2D.Actions />
       </Counted>
-      <CanvasEditor.Camera />
+      <Editor2D.Camera />
       <Counted id='theme'>
-        <CanvasEditor.Display />
+        <Editor2D.Display />
       </Counted>
       <Counted id='tools'>
-        <CanvasEditor.Tools />
+        <Editor2D.Tools />
       </Counted>
       <Counted id='properties'>
-        <CanvasEditor.Properties />
+        <Editor2D.Properties />
       </Counted>
       <Counted id='layers'>
-        <CanvasEditor.Layers />
+        <Editor2D.Layers />
       </Counted>
-    </CanvasEditor.Root>
+    </Editor2D.Root>
   );
 };
 
 const meta: Meta = {
-  title: 'ui/react-ui-canvas-editor/components/2d/CanvasEditor/Renders',
+  title: 'ui/react-ui-canvas-editor/components/2d/Editor2D/Renders',
   render: DefaultStory,
   decorators: [withRegistry, withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: { translations: [...uiTranslations, ...formTranslations] },

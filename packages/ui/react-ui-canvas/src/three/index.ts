@@ -21,3 +21,4 @@ export * from './solid.ts';
 export * from './style.ts';
 export * from './loops.ts';
 export * from './sketch.ts';
+export * from './snap.ts';

@@ -3,7 +3,7 @@
 //
 
 export * from './Breadcrumbs/index.ts';
-export * from './CanvasEditor/index.ts';
+export * from './Editor2D/index.ts';
 export * from './inspectors/index.ts';
 export * from './panels/index.ts';
 export * from './Scene3DEditor/index.ts';

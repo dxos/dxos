@@ -11,7 +11,7 @@ import { createNodeRegistry, defaultNodePrototypes, defaultNodeTypes } from '@dx
 import { type LayoutIntent, type Scene, applyIntent } from '@dxos/scene';
 
 import { useSceneSelection } from '../editor/index.ts';
-import { CanvasEditor } from './CanvasEditor.tsx';
+import { Editor2D } from './Editor2D.tsx';
 
 const DOCUMENT: Scene.SceneDocument = {
   scenes: [{ id: 's', dim: '2d', layout: 'root', camera: { center: { x: 0, y: 0 }, zoom: 1 } }],
@@ -35,7 +35,7 @@ const Select = ({ ids }: { ids: readonly string[] }) => {
   return null;
 };
 
-/** A host with no history or codec of its own, as `CanvasEditor`'s are: it applies each intent to its document. */
+/** A host with no history or codec of its own, as `Editor2D`'s are: it applies each intent to its document. */
 const Host = ({ children, nodes }: { children: React.ReactNode; nodes?: ReturnType<typeof createNodeRegistry> }) => {
   const [document, setDocument] = useState(DOCUMENT);
   const onIntent = (layout: string, intent: LayoutIntent) =>
@@ -44,16 +44,16 @@ const Host = ({ children, nodes }: { children: React.ReactNode; nodes?: ReturnTy
       layouts: current.layouts.map((record) => (record.id === layout ? applyIntent(record, intent) : record)),
     }));
   return (
-    <CanvasEditor.Root document={document} nodes={nodes} onIntent={onIntent}>
+    <Editor2D.Root document={document} nodes={nodes} onIntent={onIntent}>
       {children}
-    </CanvasEditor.Root>
+    </Editor2D.Root>
   );
 };
 
 /** happy-dom lays nothing out, so the viewport is given a size for the engine to fit and zoom in. */
 const SIZE = { clientWidth: 800, clientHeight: 600 };
 
-describe('CanvasEditor on the shared parts', () => {
+describe('Editor2D on the shared parts', () => {
   const saved = Object.fromEntries(
     Object.keys(SIZE).map((key) => [key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)]),
   );
@@ -73,8 +73,8 @@ describe('CanvasEditor on the shared parts', () => {
     render(
       <Host>
         <Select ids={['b']} />
-        <CanvasEditor.Viewport />
-        <CanvasEditor.Actions />
+        <Editor2D.Viewport />
+        <Editor2D.Actions />
       </Host>,
     );
     await waitFor(() => expect(document.querySelector('[data-node-id="b"]')).not.toBeNull());
@@ -115,8 +115,8 @@ describe('CanvasEditor on the shared parts', () => {
   test('the shared Layers section writes the layers its engine keeps for a host that hears none', async () => {
     render(
       <Host>
-        <CanvasEditor.Viewport />
-        <CanvasEditor.Layers />
+        <Editor2D.Viewport />
+        <Editor2D.Layers />
       </Host>,
     );
     await waitFor(() => expect(document.querySelector('[data-node-id="b"]')).not.toBeNull());
@@ -136,8 +136,8 @@ describe('CanvasEditor on the shared parts', () => {
     );
     render(
       <Host nodes={nodes}>
-        <CanvasEditor.Viewport />
-        <CanvasEditor.Tools />
+        <Editor2D.Viewport />
+        <Editor2D.Tools />
       </Host>,
     );
     expect(await screen.findByTestId('canvas.tool.node:image')).not.toBeNull();

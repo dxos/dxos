@@ -27,7 +27,7 @@ type LookProps = Pick<
   'theme' | 'defaultTheme' | 'backgroundGrid' | 'onThemeChange' | 'onBackgroundGridChange'
 >;
 
-export type CanvasEditorRootProps = PropsWithChildren<
+export type Editor2DRootProps = PropsWithChildren<
   Pick<
     CanvasRootProps,
     | 'document'
@@ -55,7 +55,7 @@ export type CanvasEditorRootProps = PropsWithChildren<
       onInspectorsChange?: (mode: InspectorMode) => void;
       /**
        * The right-click menu: the engine's list (the default), or the editor's, which the host shows by composing
-       * `CanvasEditor.RadialMenu`.
+       * `Editor2D.RadialMenu`.
        */
       contextMenu?: 'list' | 'radial';
     }
@@ -70,7 +70,7 @@ const ignoreIntent = () => {};
  * The shared scene editor with the 2D config, for a host with no history or codec of its own: the engine keeps its undo,
  * clipboard and context menu, and the host's look and motion props reach the engine as they change.
  */
-const CanvasEditorRoot = ({
+const Editor2DRoot = ({
   document,
   scene,
   onIntent = ignoreIntent,
@@ -99,7 +99,7 @@ const CanvasEditorRoot = ({
   frame,
   fitZoom,
   children,
-}: CanvasEditorRootProps) => {
+}: Editor2DRootProps) => {
   const config = useMemo(
     () =>
       createConfig2D({
@@ -174,15 +174,15 @@ const CanvasEditorRoot = ({
   );
 };
 
-CanvasEditorRoot.displayName = 'CanvasEditor.Root';
+Editor2DRoot.displayName = 'Editor2D.Root';
 
 /**
  * The standalone 2D canvas editor: `SceneEditor` with the 2D config (COMMON-CORE H.4), for hosts that draw a canvas with
  * no history or codec (its e2e suites, samples). Every part is the shared editor's; the engine keeps what
  * its host gives no history or codec for (undo, the clipboard, layers and composites) behind them.
  */
-export const CanvasEditor = {
-  Root: CanvasEditorRoot,
+export const Editor2D = {
+  Root: Editor2DRoot,
   Viewport: Canvas.Viewport,
   Navigation: SceneEditor.Navigation,
   Actions: SceneEditor.Actions,

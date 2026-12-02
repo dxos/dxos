@@ -3267,7 +3267,7 @@ page tile-api-plot-plot: Plot
     - `Plot` over `toPlotData`, its chart types and options, and when it draws a legend; the Overview grid's Chart card links here [D-298]
 ```
 ```mdl
-page tile-api-canvas-editor-canvas-editor: CanvasEditor
+page tile-api-canvas-editor-canvas-editor: Editor2D
   An editor for drawings of shapes and links on a canvas that pans, zooms and opens nested views.
   section: TILE
   route: /docs/tile/api/react-ui-canvas-editor/canvas-editor/
@@ -3278,7 +3278,7 @@ page tile-api-canvas-editor-canvas-editor: CanvasEditor
   status: spike
   covers:
     - The package's `Docs` story, the one the Overview's Canvas card runs, live at the top [D-307] [D-362]
-    - Every part of `CanvasEditor` and the props of `CanvasEditor.Root` [D-307]
+    - Every part of `Editor2D` and the props of `Editor2D.Root` [D-307] [D-381]
 ```
 ```mdl
 page tile-api-geo-globe: Globe
@@ -7304,6 +7304,15 @@ decision D-380: The page of [D-378] shows the stored drawing's types in one set 
   date: 2026-11-24
   by: user:richburdon
   affects: [tile-scene-schema]
+```
+
+```mdl
+decision D-381: The canvas editor's API page documents `Editor2D`, the name react-ui-canvas-editor now gives the standalone 2D editor that was `CanvasEditor`. The page keeps its route, so links to it still resolve. Amends [D-307].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [tile-api-canvas-editor-canvas-editor]
+  why: The page names the component a reader imports, and the package renamed it (react-ui-canvas SPEC-2D D-89).
 ```
 
 ## Appendix: Extension Definitions
