@@ -189,7 +189,10 @@ const MessageItem = ({ classNames, message }: Util.ThemedClassName<{ message: Me
         <div className={mx(wrapper, type === 'request' && 'bg-primary-bg')}>{text || '\u00D8'}</div>
       )}
 
-      {data && <JsonHighlighter data={data} classNames={mx(wrapper, 'text-xs')} />}
+      {/* A scroll area takes its width from its parent, so in this content-sized bubble it would collapse to nothing. */}
+      {data && (
+        <JsonHighlighter data={data} scroll={false} classNames={mx(wrapper, 'text-xs')} testId='test-panel.response' />
+      )}
     </Layout.Flex>
   );
 };
