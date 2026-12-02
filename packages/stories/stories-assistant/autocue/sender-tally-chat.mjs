@@ -134,10 +134,12 @@ const THIRD_COUNTS = {
   'eli.novak@gmail.com': 1,
 };
 
-/** Clicks "Send next message" `count` times, waiting for each message to land. */
-const sendMessages = async (demo, page, count, beat = BEAT) => {
-  for (let sent = 0; sent < count; sent++) {
-    const before = await page.locator(MESSAGES).count();
+/**
+ * Clicks "Send next message" until the inbox holds `total` messages, waiting for each to land, so a step that
+ * restarts partway sends only the rest.
+ */
+const sendMessages = async (demo, page, total, beat = BEAT) => {
+  for (let before = await page.locator(MESSAGES).count(); before < total; before++) {
     await demo.click({ selector: STEP, label: 'Send next message' });
     await page.waitForFunction(
       ({ selector, before }) => document.querySelectorAll(selector).length > before,
@@ -204,8 +206,8 @@ export const steps = [
       await showLine(page, /Feed\.CursorAnnotation/);
       await caption(demo, 'It reads the mailbox from a cursor kept on the sheet');
       await page.waitForTimeout(BEAT * 3);
-      await showLine(page, /statsStage/);
-      await caption(demo, "tallies the new mail with the email pipeline's stats stage");
+      await showLine(page, /Pipeline\.run\(/);
+      await caption(demo, 'tallies the new mail in a pipeline');
       await page.waitForTimeout(BEAT * 3);
       const sheetWrite = await sheetWriteName(page);
       if (!sheetWrite) {
@@ -222,7 +224,7 @@ export const steps = [
     narration: 'Two more messages arrive. Nothing runs the script yet, so the sheet stays as it was.',
     run: async ({ demo, page }) => {
       await caption(demo, 'Two more messages arrive');
-      await sendMessages(demo, page, 2);
+      await sendMessages(demo, page, 8);
     },
   },
   {
@@ -257,11 +259,12 @@ export const steps = [
   },
   {
     name: 'New mail updates the sheet by itself',
+    done: async ({ page }) => (await page.locator(MESSAGES).count()) >= 10 && hasCounts(page, THIRD_COUNTS),
     narration:
       'Each new message fires the routine. Eli gets a row and Dara goes to three, with no one clicking Run once.',
     run: async ({ demo, page }) => {
       await caption(demo, 'New mail updates the sheet by itself');
-      await sendMessages(demo, page, 2);
+      await sendMessages(demo, page, 10);
       await waitForCounts(page, THIRD_COUNTS, 60_000);
       await page.waitForTimeout(BEAT * 2);
     },

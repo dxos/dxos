@@ -11,7 +11,6 @@ import {
   type ComputeNode,
   type ComputeNodeEvent,
   DetailedCellError,
-  ExportedCellChange,
   type SimpleCellAddress,
   type SimpleCellRange,
   type SimpleDate,
@@ -19,7 +18,6 @@ import {
   addressFromA1Notation,
   addressToA1Notation,
   createSheetName,
-  inRange,
   isFormula,
 } from '@dxos/compute-hyperformula';
 import { Resource } from '@dxos/context';
@@ -57,6 +55,11 @@ const toSimpleCellAddress = (sheet: number, cell: CellAddress): SimpleCellAddres
   col: cell.col,
 });
 
+const rangeSize = (range: CellRange): { rows: number; cols: number } => {
+  const to = range.to ?? range.from;
+  return { rows: Math.abs(to.row - range.from.row) + 1, cols: Math.abs(to.col - range.from.col) + 1 };
+};
+
 const toModelRange = (sheet: number, range: CellRange): SimpleCellRange => ({
   start: toSimpleCellAddress(sheet, range.from),
   end: toSimpleCellAddress(sheet, range.to ?? range.from),
@@ -80,8 +83,15 @@ export class SheetModel extends Resource {
 
   private _node?: ComputeNode;
 
-  /** The range cut and not yet pasted: the engine holds its values until the paste moves them. */
-  private _pendingCut?: CellRange;
+  /**
+   * The value this model last stored in each cell it wrote (`undefined` for a cell it deleted), keyed by cell index.
+   * The engine already holds those cells in its own form (a pasted formula, a cut cell kept until the paste), so the
+   * sync leaves them alone until another writer stores something else there.
+   */
+  private readonly _ownWrites = new Map<string, CellScalarValue | undefined>();
+
+  /** The size of the range last cut or copied, which a paste fills. */
+  private _clipboard?: { rows: number; cols: number };
 
   constructor(
     private readonly _graph: ComputeGraph,
@@ -144,8 +154,8 @@ export class SheetModel extends Resource {
   }
 
   /**
-   * Writes into the engine each stored cell whose value the engine does not already hold, and clears the cells the
-   * sheet no longer has. The model's own edits reach the engine first, so they match and leave its undo history alone.
+   * Writes into the engine each cell another writer stored or deleted, so the model's own edits keep the form the engine
+   * gave them and its undo history.
    */
   private _syncCells(): void {
     invariant(this._node);
@@ -153,12 +163,16 @@ export class SheetModel extends Resource {
     const sheetId = this._node.sheetId;
     const stored = new Set<string>();
     for (const [key, { value }] of Object.entries(this._sheet.cells)) {
+      stored.add(key);
+      if (this._ownWrites.has(key) && this._ownWrites.get(key) === value) {
+        continue;
+      }
+      this._ownWrites.delete(key);
       const { col, row } = SheetUtil.addressFromIndex(this._sheet, key);
       const native = this._toNative(value);
       if (col < 0 || row < 0 || native === undefined) {
         continue;
       }
-      stored.add(`${col}:${row}`);
       const address = { sheet: sheetId, row, col };
       if (hf.getCellSerialized(address) !== native) {
         hf.setCellContents(address, native);
@@ -166,8 +180,12 @@ export class SheetModel extends Resource {
     }
     hf.getSheetSerialized(sheetId).forEach((cells, row) =>
       cells.forEach((value, col) => {
-        const kept = stored.has(`${col}:${row}`) || inRange(this._pendingCut, { col, row });
-        if (value !== null && value !== undefined && value !== '' && !kept) {
+        if (value === null || value === undefined || value === '') {
+          return;
+        }
+        const key = SheetUtil.addressToIndex(this._sheet, { col, row });
+        const deletedHere = this._ownWrites.has(key) && this._ownWrites.get(key) === undefined;
+        if (!stored.has(key) && !deletedHere) {
           hf.setCellContents({ sheet: sheetId, row, col }, null);
         }
       }),
@@ -190,6 +208,7 @@ export class SheetModel extends Resource {
    */
   reset(): void {
     invariant(this._node);
+    this._ownWrites.clear();
     this._node.graph.hf.clearSheet(this._node.sheetId);
     Object.entries(this._sheet.cells).forEach(([key, { value }]) => {
       invariant(this._node);
@@ -301,13 +320,13 @@ export class SheetModel extends Resource {
    */
   clear(range: CellRange): void {
     invariant(this._node);
-    this._pendingCut = undefined;
     const topLeft = getTopLeft(range);
     const values = this._iterRange(range, () => null);
     this._node.graph.hf.setCellContents(toSimpleCellAddress(this._node.sheetId, topLeft), values);
     Obj.update(this._sheet, (obj) => {
       this._iterRange(range, (cell) => {
         const idx = SheetUtil.addressToIndex(this._sheet, cell);
+        this._ownWrites.set(idx, undefined);
         delete obj.cells[idx];
       });
     });
@@ -316,10 +335,11 @@ export class SheetModel extends Resource {
   cut(range: CellRange): void {
     invariant(this._node);
     this._node.graph.hf.cut(toModelRange(this._node.sheetId, range));
-    this._pendingCut = range;
+    this._clipboard = rangeSize(range);
     Obj.update(this._sheet, (obj) => {
       this._iterRange(range, (cell) => {
         const idx = SheetUtil.addressToIndex(this._sheet, cell);
+        this._ownWrites.set(idx, undefined);
         delete obj.cells[idx];
       });
     });
@@ -328,24 +348,44 @@ export class SheetModel extends Resource {
   copy(range: CellRange): void {
     invariant(this._node);
     this._node.graph.hf.copy(toModelRange(this._node.sheetId, range));
-    this._pendingCut = undefined;
+    this._clipboard = rangeSize(range);
   }
 
+  /**
+   * Pastes the clipboard at `cell` and stores the pasted cells as the engine now holds them; the engine reports no
+   * change for cells a cut moved.
+   */
   paste(cell: CellAddress): void {
     invariant(this._node);
-    if (!this._node.graph.hf.isClipboardEmpty()) {
-      const changes = this._node.graph.hf.paste(toSimpleCellAddress(this._node.sheetId, cell));
-      this._pendingCut = undefined;
-      Obj.update(this._sheet, (obj) => {
-        for (const change of changes) {
-          if (change instanceof ExportedCellChange) {
-            const { address, newValue } = change;
-            const idx = SheetUtil.addressToIndex(this._sheet, { row: address.row, col: address.col });
-            obj.cells[idx] = { value: newValue };
+    const { hf } = this._node.graph;
+    if (hf.isClipboardEmpty() || !this._clipboard) {
+      return;
+    }
+    const sheetId = this._node.sheetId;
+    hf.paste(toSimpleCellAddress(sheetId, cell));
+    const { rows, cols } = this._clipboard;
+    Obj.update(this._sheet, (obj) => {
+      for (let row = cell.row; row < cell.row + rows; row++) {
+        for (let col = cell.col; col < cell.col + cols; col++) {
+          const idx = SheetUtil.addressToIndex(this._sheet, { row, col });
+          const native = hf.getCellSerialized({ sheet: sheetId, row, col });
+          const value: CellScalarValue | undefined =
+            native === null || native === undefined || native === ''
+              ? undefined
+              : isFormula(native)
+                ? this._graph.mapFunctionBindingToId(SheetUtil.mapFormulaRefsToIndices(this._sheet, native))
+                : typeof native === 'object'
+                  ? undefined
+                  : native;
+          this._ownWrites.set(idx, value);
+          if (value === undefined) {
+            delete obj.cells[idx];
+          } else {
+            obj.cells[idx] = { value };
           }
         }
-      });
-    }
+      }
+    });
   }
 
   // TODO(burdon): Display undo/redo state.
@@ -467,6 +507,7 @@ export class SheetModel extends Resource {
     // Insert into sheet.
     const idx = SheetUtil.addressToIndex(this._sheet, cell);
     if (value === undefined || value === null) {
+      this._ownWrites.set(idx, undefined);
       Obj.update(this._sheet, (obj) => {
         delete obj.cells[idx];
       });
@@ -475,6 +516,7 @@ export class SheetModel extends Resource {
         value = this._graph.mapFunctionBindingToId(SheetUtil.mapFormulaRefsToIndices(this._sheet, value));
       }
 
+      this._ownWrites.set(idx, value);
       Obj.update(this._sheet, (obj) => {
         obj.cells[idx] = { value };
       });
