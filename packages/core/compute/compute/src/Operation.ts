@@ -165,10 +165,6 @@ export interface LazyHandler<Def extends Definition.Any = Definition.Any> {
   readonly load: () => Promise<{ default: WithHandler<Def> }>;
 }
 
-/** Whether a value is a {@link LazyHandler}. */
-export const isLazyHandler = (value: unknown): value is LazyHandler =>
-  typeof value === 'object' && value !== null && LazyHandlerTypeId in value;
-
 /**
  * Pairs a definition with a lazily-imported handler module, keeping the handler body out of the
  * static graph while checking that it implements THIS definition.
@@ -558,9 +554,6 @@ export interface Durable<_Input, _Output, _Requirements = never, _Rpcs extends R
     _Requirements | BaseServices | Scope.Scope
   >;
 }
-
-export const isDurableDefinition = (value: unknown): value is DurableDefinition.Any =>
-  typeof value === 'object' && value !== null && DurableDefinitionTypeId in value;
 
 export const isDurable = (executable: unknown): executable is Durable.Any =>
   typeof executable === 'object' && executable !== null && DurableTypeId in executable;
@@ -1057,15 +1050,6 @@ export const findToolNameCollisions = (operations: readonly Definition.Any[]): M
  * Local invocation of an operation.
  */
 export type Invoke = <I, O, E>(op: Definition<I, O>, input: I) => Effect.Effect<O, E>;
-
-/**
- * Remote invocation of an operation.
- */
-export type InvokeRemote = <I, O, E>(
-  op: Definition<I, O>,
-  input: I,
-  options?: { timeout?: number },
-) => Effect.Effect<O, E>;
 
 /**
  * Database record of an operation.

@@ -24,8 +24,6 @@ import {
   type ShapeProps,
 } from './RecordBuilder.ts';
 
-export const DEFAULT_SCALE = 1;
-
 /** Canvas-px bounding box of an existing element another object's arrow may bind to. */
 export type ExternalBox = { x: number; y: number; w: number; h: number };
 

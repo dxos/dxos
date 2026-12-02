@@ -9,4 +9,3 @@ export { GlobalFilterProvider, useGlobalFilteredObjects } from '@dxos/react-ui-s
 export { useGlobalSearch, useGlobalSearchResults } from './SearchContext.ts';
 export * from './useGlobalSearch.tsx';
 export * from './useSearchResults.ts';
-export * from './useWebSearch.ts';

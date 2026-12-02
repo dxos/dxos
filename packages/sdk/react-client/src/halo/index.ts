@@ -21,4 +21,3 @@ export * from './useDevices.ts';
 export * from './useHaloInvitations.ts';
 export * from './useIdentity.ts';
 export * from './useInboxMessages.ts';
-export * from './useKeyStore.ts';

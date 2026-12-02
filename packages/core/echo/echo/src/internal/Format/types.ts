@@ -4,8 +4,6 @@
 
 import type * as JSONSchema from 'effect/JsonSchema';
 
-import * as SchemaAST from '@dxos/effect/SchemaAST';
-
 import { createAnnotationHelper } from '../Annotation/index.ts';
 import { type JsonSchemaType } from '../JsonSchema/index.ts';
 
@@ -49,10 +47,6 @@ export const getTypeEnum = (property: JsonSchemaType): TypeEnum | undefined => {
 export const FormatAnnotationId = '@dxos/schema/annotation/Format';
 
 export const FormatAnnotation = createAnnotationHelper<TypeFormat>(FormatAnnotationId);
-
-/** @deprecated */
-export const getFormatAnnotation = (node: SchemaAST.AST): TypeFormat | undefined =>
-  SchemaAST.getAnnotation<TypeFormat>(node, FormatAnnotationId);
 
 // TODO(burdon): Rename Format; Change to discriminated union?
 export enum TypeFormat {
@@ -180,7 +174,3 @@ export const OptionsAnnotationId = '@dxos/schema/annotation/Options';
 // TODO(wittjosiah): Reconcile with `SelectOption`.
 export type Options = string | number;
 export const OptionsAnnotation = createAnnotationHelper<Options[]>(OptionsAnnotationId);
-
-/** @deprecated */
-export const getOptionsAnnotation = (node: SchemaAST.AST): Options[] | undefined =>
-  SchemaAST.getAnnotation<Options[]>(node, OptionsAnnotationId);

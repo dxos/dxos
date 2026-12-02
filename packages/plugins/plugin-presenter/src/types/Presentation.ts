@@ -9,7 +9,7 @@ import * as Skill from '@dxos/compute/Skill';
 import { Annotation, Collection, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 import * as MediaArtifact from '@dxos/plugin-studio/MediaArtifact';
 import * as Variant from '@dxos/plugin-studio/Variant';
-import { SlideFooter, SlideTheme, splitSlides } from '@dxos/react-ui-slides/dialect';
+import { SlideFooter, SlideTheme } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
 import { PresenterNamespace } from '../namespace.ts';
@@ -129,12 +129,6 @@ export const make = ({
   }
   return presentation;
 };
-
-/**
- * A presentation from one Slidev markdown document: a slide per `---`, each keeping its own frontmatter.
- */
-export const makeFromMarkdown = ({ markdown, ...props }: MakeProps & { markdown: string }): Presentation =>
-  make({ ...props, slides: splitSlides(markdown) });
 
 /**
  * Whether a slide's content is its own markdown `Text`, rather than a linked object.
