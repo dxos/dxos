@@ -1,6 +1,6 @@
 # Finance — Tasks
 
-_Resume: one PR on `dm/eloquent-darwin-n9x3ud`; phases 1–5 done. Next: Phase 6 — the dashboard brief's later items, specified as F-7 in plugin-finance's PLUGIN.mdl. DESIGN.md beside this file maps the packages._
+_Resume: one PR on `dm/eloquent-darwin-n9x3ud`; phases 1–5 done, Phase 7 (good enough to try) in progress, then polish. Phase 6 is the brief's later items (F-7 in plugin-finance's PLUGIN.mdl). DESIGN.md beside this file maps the packages._
 
 ## Phase 1: One finance model
 
@@ -64,6 +64,16 @@ plugin-finance owns the domain model; plugin-ibkr becomes a connector that write
 - [ ] **Replay** — FIFO, split-adjusted holdings; position snapshots authoritative; inferred in-kind transfers.
 - [ ] **Prices, FX, benchmarks** — daily closes and FX history; SPY and MSCI World with the portfolio's flows.
 - [ ] **Country exposure, bank flows, tax views (PIT-38, IKE/IKZE), reconciliation, drag-to-zoom.**
+
+## Phase 7: Good enough to try
+
+- [x] **Tile controls in headers** — chart mode/range, grouping and ledger tabs beside the tile title; content aligned
+      with the title; tables on the card surface.
+- [x] **Finance space template** — household portfolio, statement-only trading account, instruments (F-8).
+- [x] **Single-stock page** — the instrument article shows the viewer's position: KPIs, value vs cost over time, trades.
+- [ ] **Statement import** — CSV statement → portfolio, from the portfolio toolbar (`ImportStatement`).
+- [ ] **Email script, live** — Gmail credentials, dry run, CSV export the statement import reads; more bank formats.
+- [ ] **Polish** — instrument header above the position; live prices; per-file import provenance.
 
 ## Land
 
