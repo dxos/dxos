@@ -168,6 +168,13 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
     [],
   );
 
+  // The space keeps the history across reloads, so a mounted mesh shows it before any translation.
+  useEffect(() => {
+    if (mesh) {
+      void refreshHistory(mesh.local);
+    }
+  }, [mesh, refreshHistory]);
+
   const translate = useCallback(
     (request: TranslateRequest) => {
       if (!mesh) {

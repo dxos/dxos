@@ -44,10 +44,9 @@ const LIST_TIMEOUT = Duration.seconds(5);
 
 /**
  * Whether the host that lists `service` serves it over rpc: `serve` registers only the application
- * contracts it could build, so an inactive or scoped one is listed but not reachable.
+ * contracts it could build then, so one built later, or scoped, is listed but not reachable.
  */
-const isServed = (service: ServiceBroker.ServiceInfo): boolean =>
-  service.kind === 'contract' && service.lifecycle === 'application' && service.built;
+const isServed = (service: ServiceBroker.ServiceInfo): boolean => service.served === true;
 
 /** Another host, reached over a link. */
 export interface Upstream {
@@ -146,6 +145,8 @@ export class ServiceRuntime {
   readonly #calls = new Map<string, number>();
   readonly #services = Effect.runSync(SubscriptionRef.make<readonly ServiceBroker.ServiceInfo[]>([]));
   #upstreamKeys = new Set<string>();
+  /** Providers registered with a router by {@link serve}, the only ones a connected host can call. */
+  readonly #served = new Set<string>();
   #upstreamFiber: Fiber.Fiber<void> | undefined;
 
   readonly #localResolver: ServiceBroker.ServiceBroker;
@@ -255,8 +256,16 @@ export class ServiceRuntime {
           .pipe(Scope.provide(this.#scope), Effect.option);
         if (Option.isSome(implementation)) {
           yield* this.#serveContract(router, tag, implementation.value);
+          this.#served.add(provider.id);
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              this.#served.delete(provider.id);
+              this.#publish();
+            }),
+          );
         }
       }
+      this.#publish();
       link.onServe((port) => {
         Effect.runFork(ServiceLink.serve(router, port).pipe(Scope.provide(scope)));
       });
@@ -332,7 +341,7 @@ export class ServiceRuntime {
       hostKeys: this.#featureKeys,
       upstreamKeys: this.#upstreamKeys,
       calls: this.#calls,
-    });
+    }).map((service) => ({ ...service, served: this.#served.has(service.id) }));
     Effect.runSync(SubscriptionRef.set(this.#services, services));
   }
 }

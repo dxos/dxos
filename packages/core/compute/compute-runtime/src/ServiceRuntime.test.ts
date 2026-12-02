@@ -161,7 +161,9 @@ describe('ServiceRuntime', () => {
       const upstream = yield* ServiceRuntime.connect(localLink, { hostId: 'edge' });
 
       const listed = yield* upstream.resolver.services.get;
-      expect(listed.map((service) => [service.key, service.built])).toEqual([[Greeter.key, false]]);
+      expect(listed.map((service) => [service.key, service.built, service.served])).toEqual([
+        [Greeter.key, false, false],
+      ]);
       const result = yield* ServiceBroker.resolve(Greeter, {}).pipe(
         Effect.provideService(ServiceBroker.ServiceBroker, upstream.resolver),
         Effect.result,
@@ -174,8 +176,8 @@ describe('ServiceRuntime', () => {
     Effect.gen(function* () {
       const { upstream } = yield* makeMesh;
       const services = yield* upstream.resolver.services.get;
-      expect(services.map((service) => [service.key, service.kind, service.methods])).toEqual([
-        [Echo.key, 'contract', ['shout']],
+      expect(services.map((service) => [service.key, service.kind, service.methods, service.served])).toEqual([
+        [Echo.key, 'contract', ['shout'], true],
       ]);
     }),
   );

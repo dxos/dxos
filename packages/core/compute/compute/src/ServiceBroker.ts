@@ -79,6 +79,8 @@ export const ServiceInfo = Schema.Struct({
   requires: Schema.Array(Requirement),
   /** Whether the host has built it, which it does on first resolution. */
   built: Schema.Boolean,
+  /** Whether the host serves it over rpc to hosts that connect; absent where the host serves nothing. */
+  served: Schema.optional(Schema.Boolean),
   /** Calls to its contract methods, where the host counts them. */
   calls: Schema.Number,
 });
