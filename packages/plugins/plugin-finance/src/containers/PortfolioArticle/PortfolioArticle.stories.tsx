@@ -19,10 +19,17 @@ import { Loading, withTheme } from '@dxos/react-ui/testing';
 import { translations } from '#translations';
 import { Finance } from '#types';
 
+import { makeSamplePortfolio } from '../../testing/sample.ts';
 import { seedSamplePortfolio } from '../../testing/seed.ts';
 import { PortfolioArticle } from './PortfolioArticle.tsx';
 
-// A generated portfolio of fictional accounts, written to the space as Finance objects.
+// A generated portfolio of fictional accounts, written to the space as Finance objects. Weekly valuations (the
+// dashboard carries each forward) keep the seed small enough to load inside the play-test timeout.
+const sample = makeSamplePortfolio();
+const weekly = {
+  ...sample,
+  valuations: sample.valuations.filter((valuation) => new Date(`${valuation.date}T00:00:00Z`).getUTCDay() === 5),
+};
 const DefaultStory = () => {
   const [space] = useSpaces();
   const [portfolio] = useQuery(space?.db, Filter.type(Finance.Portfolio));
@@ -59,8 +66,7 @@ const meta = {
               yield* initializeIdentity(client);
               const [space] = client.spaces.get();
               yield* Effect.promise(() => space.waitUntilReady());
-              yield* Effect.promise(() => seedSamplePortfolio(space.db, undefined, { name: 'Household' }));
-              yield* Effect.promise(() => space.db.flush({ indexes: true }));
+              yield* Effect.promise(() => seedSamplePortfolio(space.db, weekly, { name: 'Household' }));
             }),
         }),
       ],

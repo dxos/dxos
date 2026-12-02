@@ -21,5 +21,6 @@ export default defineConfig({
     types: 'src/types/index.ts',
   },
   jsx: 'react',
-  test: { node: true, storybook: true },
+  // The portfolio article boots a client and seeds a space before its play test, which runs past the 15s default.
+  test: { node: true, storybook: { timeout: 45_000 } },
 });
