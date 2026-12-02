@@ -66,19 +66,18 @@ export const ServicesModule = () => {
         <ScrollArea.Root>
           <ScrollArea.Viewport>
             <ServiceList hostId={HOST_ID} services={catalog} />
-            {calls.length > 0 && (
-              <div className='flex flex-col gap-1 px-3 pb-1' data-testid='services-module.calls'>
-                <span className='text-sm text-fg-muted'>Product catalog calls</span>
-                {calls.map((call, index) => (
-                  <p key={index} className='text-sm font-mono' data-testid='services-module.call'>
-                    {call.method}({call.query ? JSON.stringify(call.query) : ''}){' '}
-                    <span className={call.found ? 'text-success-text' : 'text-error-text'}>
-                      {call.found ? 'found' : 'not found'}
-                    </span>
-                  </p>
-                ))}
-              </div>
-            )}
+            <div className='flex flex-col gap-1 px-3 pb-1' data-testid='services-module.calls'>
+              <span className='text-sm text-fg-muted'>Product catalog calls</span>
+              {calls.length === 0 && <p className='text-sm text-fg-muted'>None yet.</p>}
+              {calls.map((call, index) => (
+                <p key={index} className='text-sm font-mono' data-testid='services-module.call'>
+                  {call.method}({call.query ? JSON.stringify(call.query) : ''}){' '}
+                  <span className={call.found ? 'text-success-text' : 'text-error-text'}>
+                    {call.found ? 'found' : 'not found'}
+                  </span>
+                </p>
+              ))}
+            </div>
             <ServiceList hostId={HOST_ID} services={others} />
           </ScrollArea.Viewport>
         </ScrollArea.Root>

@@ -17,7 +17,7 @@ import {
   supportSessionDone,
 } from '../../scripts/index.ts';
 import { ProductCatalogPlugin, ProductCatalogSkill, storyParameters } from '../../testing/index.ts';
-import { renderSupport, supportAgentStory, supportChats, supportColumns } from './support-story.tsx';
+import { renderSupport, supportAgentStory, supportChats, supportColumns } from './SupportStory.tsx';
 
 /**
  * {@link SupportAgent} with the host's services on the right. The host provides a product catalog as a service, and

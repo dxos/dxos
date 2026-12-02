@@ -16,7 +16,7 @@ import {
   supportSessionDone,
 } from '../../scripts/index.ts';
 import { storyParameters } from '../../testing/index.ts';
-import { renderSupport, supportAgentStory, supportChats, supportColumns } from './support-story.tsx';
+import { renderSupport, supportAgentStory, supportChats, supportColumns } from './SupportStory.tsx';
 
 /**
  * The support inbox of `stories-support`, with an agent working the tasks its pipeline leaves for people. Messages from
