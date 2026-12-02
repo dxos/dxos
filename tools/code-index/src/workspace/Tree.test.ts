@@ -334,28 +334,4 @@ describe('Tree', () => {
     // The members belong to the declaration, so each one's source is read from Box.ts.
     expect(await withTree((tree) => tree.source(box.children[1].id))).toMatchObject({ title: 'Box.grow', line: 4 });
   });
-
-  // Last, since it commits the fixture and changes a file: the tests above read it as indexed.
-  test('diff mode keeps only what leads to a change against the base, and the root names branch and base', async ({
-    expect,
-  }) => {
-    const identity = ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.com'];
-    await git(root, 'add', '-A');
-    await git(root, ...identity, 'commit', '--quiet', '-m', 'base');
-    await git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-    await writeFile(join(root, 'packages', 'lib', 'src', 'Obj.ts'), '// changed\n', { flag: 'a' });
-
-    const diff = (id: string) =>
-      withTree((tree) => tree.children([id], { diff: true })).then(([result]) => result.children);
-    const [repo] = await diff(Protocol.TREE_ROOT);
-    expect(repo.detail).toMatch(/ vs main$/);
-    expect((await diff('repo:fixture/repo')).map((node) => node.label)).toEqual(['packages']);
-    expect((await diff('dir:packages')).map((node) => node.label)).toEqual(['@fixture/lib']);
-    expect((await diff(`pkg:${pkg}`)).map((node) => node.label)).toEqual(['./Obj.ts', 'src']);
-    expect((await diff('src:packages/lib/src')).map((node) => node.label)).toEqual(['Obj.ts']);
-    // Without diff the tree is whole, and the root still names the branch.
-    const [whole] = await withTree((tree) => tree.children([Protocol.TREE_ROOT]));
-    expect(whole.children[0].detail).not.toMatch(/ vs /);
-    expect(await childrenOf('dir:packages')).toEqual(['@fixture/app', '@fixture/lib']);
-  });
 });

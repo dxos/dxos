@@ -64,6 +64,17 @@ export const TreeNodeKind = Schema.Literals([
 ]);
 export type TreeNodeKind = typeof TreeNodeKind.Type;
 
+/**
+ * What a change does to a declaration: `api` changes what a caller of an exported declaration sees (its
+ * signature, or the declaration appearing or going), `impl` only what it does, `docs` only its comments.
+ */
+export const ChangeKind = Schema.Literals(['api', 'impl', 'docs']);
+export type ChangeKind = typeof ChangeKind.Type;
+
+/** Whether a changed entity exists on both sides of a comparison, or on one only. */
+export const ChangeStatus = Schema.Literals(['added', 'removed', 'modified']);
+export type ChangeStatus = typeof ChangeStatus.Type;
+
 export class TreeNode extends Schema.Class<TreeNode>('code-index/TreeNode')({
   id: Schema.String,
   label: Schema.String,
@@ -72,6 +83,33 @@ export class TreeNode extends Schema.Class<TreeNode>('code-index/TreeNode')({
   branch: Schema.Boolean,
   /** The declaration kind of a symbol (`function`, `interface`, …), or a package's directory name. */
   detail: Schema.optional(Schema.String),
+  /** In a comparison, the most a caller sees of the node's change; absent outside one and for a non-code file. */
+  change: Schema.optional(ChangeKind),
+  /** In a comparison, whether the node was added, removed or changed. */
+  status: Schema.optional(ChangeStatus),
+}) {}
+
+/**
+ * Two versions of the repository to compare: the working tree against a base branch, two refs, or a
+ * GitHub pull request. Changes are measured from the merge-base, as a pull request shows them.
+ */
+export const Comparison = Schema.Union([
+  Schema.TaggedStruct('Worktree', { base: Schema.optional(Schema.String) }),
+  Schema.TaggedStruct('Refs', { base: Schema.String, head: Schema.String }),
+  Schema.TaggedStruct('Pull', { number: Schema.Number }),
+]);
+export type Comparison = typeof Comparison.Type;
+
+/** What the comparison picker offers: branches by recent commit, and open pull requests. */
+export class Refs extends Schema.Class<Refs>('code-index/Refs')({
+  /** The branch checked out, if any. */
+  current: Schema.optional(Schema.String),
+  /** The default base, as `origin/main` names it. */
+  base: Schema.String,
+  branches: Schema.Array(Schema.String),
+  pulls: Schema.Array(
+    Schema.Struct({ number: Schema.Number, title: Schema.String, head: Schema.String, base: Schema.String }),
+  ),
 }) {}
 
 export class TreeChildren extends Schema.Class<TreeChildren>('code-index/TreeChildren')({
@@ -97,6 +135,12 @@ export class TreeSource extends Schema.Class<TreeSource>('code-index/TreeSource'
   signature: Schema.optional(Schema.String),
   /** Lines cut from the end, so the card can say the excerpt is partial. */
   truncated: Schema.Boolean,
+  /** In a comparison, the code as it was at the base; absent outside one and for an added item. */
+  before: Schema.optional(Schema.String),
+  /** In a comparison, the signature as it was at the base. */
+  beforeSignature: Schema.optional(Schema.String),
+  change: Schema.optional(ChangeKind),
+  status: Schema.optional(ChangeStatus),
 }) {}
 
 /** A Cmd+P result: the node it names, addressed as the tree addresses it so `TreeLocate` can place it. */
@@ -140,8 +184,8 @@ export class Rpcs extends RpcGroup.make(
 
   /** The children of each named tree node; the tree tab asks for a level ahead of what is open. */
   Rpc.make('TreeChildren', {
-    /** `diff` keeps only what leads to a change against the base branch. */
-    payload: { ids: Schema.Array(Schema.String), diff: Schema.optional(Schema.Boolean) },
+    /** With `compare`, the tree of what changed between its two versions instead of the indexed tree. */
+    payload: { ids: Schema.Array(Schema.String), compare: Schema.optional(Comparison) },
     success: Schema.Array(TreeChildren),
     error: RequestFailed,
   }),
@@ -162,10 +206,13 @@ export class Rpcs extends RpcGroup.make(
 
   /** The code behind a tree node, for its card; absent for a node with none (a directory). */
   Rpc.make('TreeSource', {
-    payload: { id: Schema.String },
+    payload: { id: Schema.String, compare: Schema.optional(Comparison) },
     success: Schema.optional(TreeSource),
     error: RequestFailed,
   }),
+
+  /** Branches and open pull requests the tree can compare. */
+  Rpc.make('ListRefs', { success: Refs, error: RequestFailed }),
 
   /** The indexer's status now, then every change — the footer's live line. */
   Rpc.make('WatchIndex', {

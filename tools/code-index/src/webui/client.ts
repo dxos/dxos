@@ -65,8 +65,11 @@ export const api = {
   describe: (target: string) => call((client) => client.Describe({ target })),
 
   /** The children of each named tree node, in one round trip. */
-  treeChildren: (ids: readonly string[], options: { diff?: boolean } = {}) =>
-    call((client) => client.TreeChildren({ ids, diff: options.diff })),
+  treeChildren: (ids: readonly string[], compare?: Protocol.Comparison) =>
+    call((client) => client.TreeChildren({ ids, compare })),
+
+  /** Branches and open pull requests the tree can compare. */
+  listRefs: () => call((client) => client.ListRefs()),
 
   /** Cmd+P: public symbols and packages by name, each with its path in the tree. */
   search: (query: string) => call((client) => client.Search({ query })),
@@ -75,7 +78,7 @@ export const api = {
   treeLocate: (id: string) => call((client) => client.TreeLocate({ id })),
 
   /** The code behind a tree node, or `undefined` when it has none of its own. */
-  treeSource: (id: string) => call((client) => client.TreeSource({ id })),
+  treeSource: (id: string, compare?: Protocol.Comparison) => call((client) => client.TreeSource({ id, compare })),
 
   /** Sends an event. A `UserMessage` starts a turn; anything else is only recorded. */
   dispatch: (projectId: string, event: Events.Event) => call((client) => client.Dispatch({ projectId, event })),

@@ -14,6 +14,7 @@ import * as Stream from 'effect/Stream';
 import * as Server from '../mcp/Server.ts';
 import * as Store from '../Store.ts';
 import * as Agent from './Agent.ts';
+import * as Changes from './Changes.ts';
 import * as Events from './Events.ts';
 import * as IndexStatus from './IndexStatus.ts';
 import * as Log from './Log.ts';
@@ -49,6 +50,7 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
       // Built on the first `Describe`, so `describe` resolves a box's `ref` exactly as the MCP tool does.
       const mcp = yield* Effect.cached(Server.handlers(store));
       const tree = yield* Tree.make(store, options.root);
+      const changes = yield* Changes.make(store, options.root);
       const search = yield* Search.make(store);
       // Built now so the first Cmd+P is instant, and again after each pass that moved the revision.
       yield* search.warm.pipe(Effect.ignore, Effect.forkIn(scope));
@@ -160,8 +162,10 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
             Effect.mapError((cause) => failure(cause.message)),
           ),
 
-        TreeChildren: ({ ids, diff }: { ids: readonly string[]; diff?: boolean }) =>
-          tree.children(ids, { diff }).pipe(Effect.mapError((cause) => failure(cause.message))),
+        TreeChildren: ({ ids, compare }: { ids: readonly string[]; compare?: Protocol.Comparison }) =>
+          Effect.suspend((): Effect.Effect<Protocol.TreeChildren[], Changes.CompareError | Store.StoreError> =>
+            compare ? changes.children(ids, compare) : tree.children(ids),
+          ).pipe(Effect.mapError((cause) => failure(cause.message))),
 
         TreeLocate: ({ id }: { id: string }) =>
           tree.locate(id).pipe(Effect.mapError((cause) => failure(cause.message))),
@@ -169,8 +173,12 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
         Search: ({ query }: { query: string }) =>
           search.search(query).pipe(Effect.mapError((cause) => failure(cause.message))),
 
-        TreeSource: ({ id }: { id: string }) =>
-          tree.source(id).pipe(Effect.mapError((cause) => failure(cause.message))),
+        TreeSource: ({ id, compare }: { id: string; compare?: Protocol.Comparison }) =>
+          Effect.suspend((): Effect.Effect<Protocol.TreeSource | undefined, Changes.CompareError | Store.StoreError> =>
+            compare ? changes.source(id, compare) : tree.source(id),
+          ).pipe(Effect.mapError((cause) => failure(cause.message))),
+
+        ListRefs: () => changes.refs,
 
         ListProjects: () =>
           log.listProjects().pipe(
