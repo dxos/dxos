@@ -248,18 +248,29 @@ export class ServiceRuntime {
         }
       }
       this.#publish();
-      // Each port is served in a scope of its own, closed with the caller's scope or when the runtime is destroyed,
-      // so no call reaches an implementation the runtime has torn down.
+      // Each port is served in a scope of its own. This call's ports close with the caller's scope, and the runtime's
+      // all close on destroy; a port arriving after either is refused, so no call reaches a torn-down implementation.
+      const ports = new Set<Scope.Closeable>();
+      let open = true;
       link.onServe((port) => {
-        if (this.#destroyed) {
+        if (!open || this.#destroyed) {
           port.close();
           return;
         }
         const portScope = Effect.runSync(Scope.make());
+        ports.add(portScope);
         this.#served.add(portScope);
         Effect.runFork(ServiceLink.serve(router, port).pipe(Scope.provide(portScope)));
       });
-      yield* Effect.addFinalizer(() => this.#closeServed());
+      yield* Effect.addFinalizer(() =>
+        Effect.suspend(() => {
+          open = false;
+          const scopes = [...ports];
+          ports.clear();
+          scopes.forEach((portScope) => this.#served.delete(portScope));
+          return closeAll(scopes);
+        }),
+      );
     });
   }
 
@@ -267,7 +278,7 @@ export class ServiceRuntime {
     return Effect.suspend(() => {
       const scopes = [...this.#served];
       this.#served.clear();
-      return Effect.forEach(scopes, (portScope) => Scope.close(portScope, Exit.void), { discard: true });
+      return closeAll(scopes);
     });
   }
 
@@ -347,6 +358,9 @@ export class ServiceRuntime {
     Effect.runSync(SubscriptionRef.set(this.#services, services));
   }
 }
+
+const closeAll = (scopes: readonly Scope.Closeable[]): Effect.Effect<void> =>
+  Effect.forEach(scopes, (scope) => Scope.close(scope, Exit.void), { discard: true });
 
 /** A {@link ServiceRuntime} that is destroyed when the scope closes. */
 export const make = (options: ServiceRuntimeOptions): Effect.Effect<ServiceRuntime, never, Scope.Scope> =>

@@ -4,9 +4,13 @@
 
 import { describe, expect, it } from '@effect/vitest';
 import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import * as Scope from 'effect/Scope';
 
 import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
@@ -149,6 +153,29 @@ describe('ServiceRuntime', () => {
         Effect.result,
       );
       expect(resolved._tag).toEqual('Failure');
+    }),
+  );
+
+  it.live('stops serving one link when its scope closes, and keeps serving the others', () =>
+    Effect.gen(function* () {
+      const remote = yield* ServiceRuntime.make({ hostId: 'edge', providers: [echoProvider] });
+      const [firstLocal, firstRemote] = ServiceLink.pair();
+      const [secondLocal, secondRemote] = ServiceLink.pair();
+      const firstScope = yield* Scope.make();
+      yield* remote.serve(firstRemote).pipe(Scope.provide(firstScope));
+      yield* remote.serve(secondRemote);
+
+      const shout = (link: ServiceLink.Link) =>
+        Effect.gen(function* () {
+          const call = yield* ServiceLink.call(Echo.group, link.open());
+          return yield* Service.toStub(Echo, call).shout('hi');
+        }).pipe(Effect.scoped, Effect.timeoutOption(Duration.millis(500)));
+
+      expect(yield* shout(firstLocal)).toEqual(Option.some('HI'));
+      yield* Scope.close(firstScope, Exit.void);
+      // A port the closed link hands over afterwards is refused, so the call never answers.
+      expect(yield* shout(firstLocal)).toEqual(Option.none());
+      expect(yield* shout(secondLocal)).toEqual(Option.some('HI'));
     }),
   );
 });
