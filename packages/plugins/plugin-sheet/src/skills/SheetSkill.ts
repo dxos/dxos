@@ -42,10 +42,9 @@ export const make = () =>
 
         ## In a script
 
-        A script reads and writes cells through the same operations. It declares each by key alone, since the host
-        runs the real one:
-        \`const SetRange = Operation.make({ meta: { key: DXN.make('${SheetOperation.SetValues.meta.key.replace(/^dxn:/, '')}') }, input: Schema.Any, output: Schema.Any })\`,
-        then calls \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells })\`; read with
+        A script reads and writes cells through the same operations, resolving each by its key:
+        \`const SetRange = yield* Database.resolve('dxn:${SheetOperation.SetValues.meta.key.replace(/^dxn:/, '')}')\`,
+        then calls \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells }, { spaceId: yield* Database.spaceId })\`; read with
         \`${SheetOperation.GetValues.meta.key.replace(/^dxn:/, '')}\` and \`{ sheet: Ref.make(sheet), range }\`.
         When the user asks for a script that fills a sheet, write that script rather than setting the cells yourself.
 

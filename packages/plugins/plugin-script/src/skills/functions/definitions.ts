@@ -167,10 +167,10 @@ const SCRIPT_FORMAT = [
     The \`with { type: ... }\` attribute is required on every \`dxn:\` import; the run fails if the space holds no match.
   - Follow a reference with \`const target = yield* Database.load(ref)\`.
   - Change an object only inside \`Obj.update(object, (object) => { object.field = value; })\`.
-  - Run any of the app's operations by the DXN its skill names (e.g. a sheet's \`org.dxos.operation.sheet.setRange\`).
-    Declare it by key alone, since the host runs the real one, then invoke it:
-    \`const SetRange = Operation.make({ meta: { key: DXN.make('org.dxos.operation.sheet.setRange') }, input: Schema.Any, output: Schema.Any });\`
-    \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } });\`
+  - Run any of the app's operations by the key its skill names (e.g. a sheet's \`org.dxos.operation.sheet.setRange\`),
+    without importing it: resolve it, then invoke it in the script's space:
+    \`const SetRange = yield* Database.resolve('dxn:org.dxos.operation.sheet.setRange');\`
+    \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } }, { spaceId: yield* Database.spaceId });\`
     Pass an object as \`Ref.make(object)\` where the operation takes a reference.
   - \`console.log\` output is shown to the user under the editor, followed by the operation's return value.
   - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,

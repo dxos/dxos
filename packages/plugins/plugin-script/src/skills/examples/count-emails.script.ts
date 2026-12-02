@@ -1,7 +1,7 @@
 //
 // Copyright 2026 DXOS.org
 //
-/* eslint-disable @dxos/rules/operation-key-shape -- a script names other packages' operations by their own keys. */
+/* eslint-disable @dxos/rules/operation-key-shape -- a script's operation belongs to the user, not to a package. */
 
 import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
@@ -13,6 +13,7 @@ import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Annotation, Database, DXN, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { URI } from '@dxos/keys';
 import { Pipeline } from '@dxos/pipeline';
 import { EmailPipelineCtx, emptyStats, statsStage } from '@dxos/pipeline-email';
 
@@ -23,17 +24,18 @@ const CountEmails = Operation.make({
   services: [Database.Service],
 });
 
-// The sheet's operations, named by key with the output this script reads: the host runs the real ones.
-const GetRange = Operation.make({
-  meta: { key: DXN.make('org.dxos.operation.sheet.getRange') },
-  input: Schema.Any,
-  output: Schema.Struct({ values: Schema.Array(Schema.Array(Schema.Unknown)) }),
-});
-const SetRange = Operation.make({
-  meta: { key: DXN.make('org.dxos.operation.sheet.setRange') },
-  input: Schema.Any,
-  output: Schema.Void,
-});
+// An app operation, found by its key among the operations this app can run.
+const resolveOperation = (key: string) =>
+  Effect.gen(function* () {
+    const operation = yield* Database.resolve(URI.make(`dxn:${key}`));
+    if (!Operation.isOperationDefinition(operation)) {
+      return yield* Effect.die(new Error(`No operation ${key}.`));
+    }
+    return operation;
+  });
+
+// The cells the sheet's getRange returns.
+const Range = Schema.Struct({ values: Schema.Array(Schema.Array(Schema.Unknown)) });
 
 // The mailbox field this script reads, since the mailbox type lives in its plugin.
 const Mailbox = Schema.Struct({ feed: Ref.Ref(Feed.Feed) });
@@ -49,6 +51,9 @@ export default CountEmails.pipe(
         return yield* Effect.die(new Error('This space needs a mailbox and an "Email counts" sheet.'));
       }
       const feed = yield* Database.load(mailbox.feed);
+      const GetRange = yield* resolveOperation('org.dxos.operation.sheet.getRange');
+      const SetRange = yield* resolveOperation('org.dxos.operation.sheet.setRange');
+      const spaceId = yield* Database.spaceId;
 
       // Only the mail after the last message counted, read off the sheet where the last run left its cursor.
       const begin = Annotation.get(sheet, Feed.CursorAnnotation).pipe(Option.getOrElse(() => Feed.START));
@@ -61,9 +66,10 @@ export default CountEmails.pipe(
       }
 
       // Add the new counts to the ones the sheet holds (row 1 is the header).
-      const { values } = yield* Operation.invoke(GetRange, { sheet: Ref.make(sheet) });
+      const range = yield* Operation.invoke(GetRange, { sheet: Ref.make(sheet) }, { spaceId });
+      const rows: ReadonlyArray<ReadonlyArray<unknown>> = Schema.is(Range)(range) ? range.values.slice(1) : [];
       const counted = pipe(
-        values.slice(1),
+        rows,
         Array.flatMap(([email, count]) =>
           typeof email === 'string' && email !== '' ? [[email, Number(count)] as const] : [],
         ),
@@ -89,10 +95,11 @@ export default CountEmails.pipe(
         ]),
         Record.fromEntries,
       );
-      yield* Operation.invoke(SetRange, {
-        sheet: Ref.make(sheet),
-        cells: { A1: 'Email', B1: 'Count', ...cells },
-      });
+      yield* Operation.invoke(
+        SetRange,
+        { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count', ...cells } },
+        { spaceId },
+      );
       const cursor = Feed.getCursor(messages.at(-1));
       if (cursor) {
         Obj.update(sheet, (sheet) => {

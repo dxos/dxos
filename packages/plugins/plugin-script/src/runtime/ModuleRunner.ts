@@ -10,15 +10,12 @@ import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
-import * as Layer from 'effect/Layer';
-import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import type { build as esbuildBuild } from 'esbuild-wasm';
 
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
-import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as OperationRegistry from '@dxos/compute/OperationRegistry';
+import type * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Echo from '@dxos/echo';
 import {
   dxnExternalImportPlugin,
@@ -122,7 +119,6 @@ export const make = (options: Options): Operation.ScriptRunner => ({
 
     const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
       Effect.provideService(EffectConsole.Console, scriptConsole),
-      Effect.provide(operationService(context)),
       Effect.provide(context),
       Effect.timeoutOrElse({
         duration: timeout,
@@ -146,37 +142,6 @@ export const make = (options: Options): Operation.ScriptRunner => ({
     return { output: [...lines, `Error: ${error}`].join('\n'), error };
   }),
 });
-
-/**
- * The `Operation.Service` a script calls: it hands each call to the host by key, and the host finds the operation in
- * the space's stored operations and the handlers of the process that runs the script, then runs it with that process's
- * invoker. A process always carries its handler set, though `Operation.ScriptRequirements` does not name it, so it is
- * read from the context rather than required.
- */
-const operationService = (
-  context: Context.Context<Echo.Database.Service | Operation.ScriptRequirements>,
-): Layer.Layer<Operation.Service> =>
-  Layer.effect(
-    Operation.Service,
-    Effect.gen(function* () {
-      const registry = yield* OperationRegistry.Service;
-      const invoker = yield* Operation.Service;
-      return OperationRegistry.forward(OperationRegistry.host(registry, invoker));
-    }),
-  ).pipe(
-    Layer.provide(
-      OperationRegistry.layer.pipe(
-        Layer.provide(
-          OperationHandlerSet.provide(
-            Context.getOption(context, OperationHandlerSet.OperationHandlerProvider).pipe(
-              Option.getOrElse(() => OperationHandlerSet.make()),
-            ),
-          ),
-        ),
-      ),
-    ),
-    Layer.provide(Layer.succeedContext(context)),
-  );
 
 /** Why the script itself could not run: it did not compile, imported something unavailable, or exported no handler. */
 export class ModuleError extends BaseError.extend('ModuleError', 'Script module could not run') {}

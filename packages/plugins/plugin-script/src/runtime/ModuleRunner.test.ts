@@ -188,33 +188,6 @@ export default Operation.make({
 );
 `;
 
-/** An operation of the app's, with no stored record: the host finds it for a script in the process's handler set. */
-const Shout = Operation.make({
-  meta: { key: DXN.make('com.example.operation.shout'), name: 'Shout' },
-  input: Schema.Struct({ text: Schema.String }),
-  output: Schema.String,
-});
-
-const ShoutHandler = Shout.pipe(Operation.withHandler(({ text }) => Effect.succeed(text.toUpperCase())));
-
-const BY_KEY = `
-import * as Schema from 'effect/Schema';
-import * as Operation from '@dxos/compute/Operation';
-import { DXN } from '@dxos/echo';
-
-const Shout = Operation.make({
-  meta: { key: DXN.make('com.example.operation.shout') },
-  input: Schema.Any,
-  output: Schema.Any,
-});
-
-export default Operation.make({
-  meta: { key: DXN.make('com.example.operation.script.byKey') },
-  input: Schema.Struct({}),
-  output: Schema.String,
-}).pipe(Operation.withHandler(() => Operation.invoke(Shout, { text: 'hi' })));
-`;
-
 /**
  * An operation another plugin would own: the script reaches it by key alone, without importing it.
  * Its stub handler records each input in `calls`.
@@ -412,18 +385,6 @@ export default Operation.make({
       expect(result.error).toBeUndefined();
       expect(result.output).toBe('from effect');
     }, Effect.provide(testLayer())),
-  );
-
-  it.effect(
-    "invokes an app operation it names by key, which the host runs from the process's handlers",
-    Effect.fnUntraced(
-      function* () {
-        const result = yield* run(BY_KEY);
-        expect(result.error).toBeUndefined();
-        expect(result.output).toBe('HI');
-      },
-      Effect.provide(testLayer([], OperationHandlerSet.make(ShoutHandler))),
-    ),
   );
 
   const cells: Record<string, string | number> = {};

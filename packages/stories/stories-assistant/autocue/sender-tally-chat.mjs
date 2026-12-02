@@ -67,14 +67,9 @@ const scriptSource = (page) =>
     return tile?.view?.state.doc.toString() ?? '';
   });
 
-/** The name the script binds to the sheet operation it writes cells with. */
-const sheetWriteName = (source) => {
-  const definitions = [...source.matchAll(/(?:const|let)\s+(\w+)\s*=\s*Operation\.make\(/g)];
-  const sheetWrite = definitions.find((match, i) =>
-    /org\.dxos\.operation\.sheet\.set/.test(source.slice(match.index, definitions[i + 1]?.index)),
-  );
-  return sheetWrite?.[1];
-};
+/** The name the script binds to the sheet operation it writes cells with, in the statement that resolves it. */
+const sheetWriteName = (source) =>
+  [...source.matchAll(/(?:const|let)\s+(\w+)\s*=[^;]*?org\.dxos\.operation\.sheet\.set[^;]*;/g)][0]?.[1];
 
 /** The name the script imports `Pipeline` from @dxos/pipeline as. */
 const pipelineName = (source) =>

@@ -417,10 +417,6 @@ feat F-8: Run Once
              run when the attribute is missing or the space holds no match.
   req F-8.7: `Database.resolve('dxn:<key>')` in a script answers the app's operation with that key, which
              the script runs with `Operation.invoke`; any other DXN or URI resolves in the space's database.
-  req F-8.8: A script calls an app operation through a definition that names only its key, and holds
-             neither the real definition nor its handler: its `Operation.Service` sends the key and input to
-             the host, which finds the operation (a stored one first, then the process's handlers) and
-             runs that definition, so its own input schema, services and permissions apply.
 ```
 
 ```mdl
@@ -1022,6 +1018,15 @@ decision D-26: The Script skill and WriteScript's guidance name no domain's stag
   affects: [WriteScript, QA-7]
   why: Using an email stage is an optimization, not part of the shape that matters (the cursor and the pipeline), and the Script skill is not about mail.
   rejected: [advice that points a script tallying mail senders to `statsStage` — it teaches one domain's stage in a general skill]
+```
+
+```mdl
+decision D-27: A script calls an app operation the way [D-12] has it: it resolves the operation with `Database.resolve('dxn:<key>')` and invokes the result in its space. The forwarding `Operation.Service` and the key-only stand-ins go, and so do `OperationRegistry.host` and `OperationRegistry.forward`; the example script, WriteScript's guidance and the Sheet skill resolve the sheet's operations. Revises [D-19], [D-22].
+  date: 2026-12-02
+  by: user:wittjosiah
+  affects: [F-8.7, WriteScript, QA-7]
+  why: Main's `Database.resolve` reaches the same operations, since the runner binds it to the app's `Capabilities.OperationHandlers` on every local run, so the forwarding was a second way to do one thing.
+  rejected: [keeping both ways — the agent's guidance would teach two, and the spec held two decisions that rejected each other]
 ```
 
 ---
