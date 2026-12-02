@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { AgentService } from '@dxos/agent-runtime';
+import { AcpAgent } from '@dxos/agent-runtime/claude-code';
 import { AssistantTestLayer, makeScriptedTenant } from '@dxos/agent-runtime/testing';
 import { Alarm, TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
@@ -22,7 +23,6 @@ import { TestHelpers } from '@dxos/effect/testing';
 import { Message } from '@dxos/types';
 
 import { serve } from '../agent-helper/server.ts';
-import * as AcpAgent from './AcpAgent.ts';
 import * as Protocol from './Protocol.ts';
 
 //

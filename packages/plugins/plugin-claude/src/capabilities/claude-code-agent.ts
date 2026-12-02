@@ -4,6 +4,7 @@
 
 import * as Effect from 'effect/Effect';
 
+import { ClaudeCodeProcess } from '@dxos/agent-runtime/claude-code';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabilities';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
@@ -11,7 +12,6 @@ import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 import * as ClaudeChoices from '../agents/ClaudeChoices.ts';
 import * as CodeAgent from '../agents/CodeAgent.ts';
 import { CLAUDE_CODE_AGENT } from '../constants.ts';
-import { ClaudeCodeProcess } from '../process/index.ts';
 
 /**
  * Claude Code on this machine: run through the desktop app's agent helper over ACP as a chat's agent,

@@ -47,6 +47,9 @@
       "path": "../../core/compute/agent-claude"
     },
     {
+      "path": "../../core/compute/agent-runtime"
+    },
+    {
       "path": "../../core/compute/ai"
     },
     {

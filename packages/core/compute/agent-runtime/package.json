@@ -18,6 +18,11 @@
       "types": "./dist/types/src/index.d.ts",
       "import": "./dist/lib/index.mjs"
     },
+    "./claude-code": {
+      "source": "./src/claude-code/index.ts",
+      "types": "./dist/types/src/claude-code/index.d.ts",
+      "import": "./dist/lib/claude-code.mjs"
+    },
     "./mcp-server-types": {
       "source": "./src/mcp-server-types.ts",
       "types": "./dist/types/src/mcp-server-types.d.ts",
@@ -32,6 +37,9 @@
   "types": "dist/types/src/index.d.ts",
   "typesVersions": {
     "*": {
+      "claude-code": [
+        "dist/types/src/claude-code/index.d.ts"
+      ],
       "mcp-server-types": [
         "dist/types/src/mcp-server-types.d.ts"
       ],
@@ -47,6 +55,7 @@
   ],
   "scripts": {},
   "dependencies": {
+    "@agentclientprotocol/sdk": "catalog:",
     "@dxos/ai": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/compute-runtime": "workspace:*",
@@ -57,6 +66,7 @@
     "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/mcp-client": "workspace:*",
+    "@dxos/protocols": "workspace:*",
     "@dxos/schema": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/util": "workspace:*",

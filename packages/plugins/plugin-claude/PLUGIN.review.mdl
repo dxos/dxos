@@ -257,12 +257,12 @@ verdict F-8.2: Outside the desktop app, or without claude, the agent is unavaila
 ```mdl
 verdict F-8.3: Delegated work runs in a git worktree, streams into the chat, and permission requests wait on a chat card.
   status: done
-  evidence: [github:dxos/dxos/packages/plugins/plugin-claude/src/agents/CodeAgent.ts#make, github:dxos/dxos/packages/plugins/plugin-claude/src/agent-helper/Worktrees.ts#ensure, github:dxos/dxos/packages/plugins/plugin-claude/src/agents/AcpAgent.ts#runTurn]
-  tests: [github:dxos/dxos/packages/plugins/plugin-claude/src/agent-helper/Worktrees.test.ts, github:dxos/dxos/packages/plugins/plugin-claude/src/agents/AcpAgent.test.ts, github:dxos/dxos/packages/plugins/plugin-claude/src/agents/Workspace.test.ts]
+  evidence: [github:dxos/dxos/packages/plugins/plugin-claude/src/agents/CodeAgent.ts#make, github:dxos/dxos/packages/plugins/plugin-claude/src/agent-helper/Worktrees.ts#ensure, github:dxos/dxos/packages/core/compute/agent-runtime/src/claude-code/AcpAgent.ts#runTurn]
+  tests: [github:dxos/dxos/packages/plugins/plugin-claude/src/agent-helper/Worktrees.test.ts, github:dxos/dxos/packages/core/compute/agent-runtime/src/claude-code/AcpAgent.test.ts, github:dxos/dxos/packages/plugins/plugin-claude/src/agents/Workspace.test.ts]
   walkthrough:
     - The agent resolves the chat's project folder and asks the helper for a worktree on a chat branch. github:dxos/dxos/packages/plugins/plugin-claude/src/agents/CodeAgent.ts#make
     - The helper creates or reuses the worktree. github:dxos/dxos/packages/plugins/plugin-claude/src/agent-helper/Worktrees.ts#ensure
-    - The ACP turn streams the session into the chat and parks permission requests until answered. github:dxos/dxos/packages/plugins/plugin-claude/src/agents/AcpAgent.ts#runTurn
+    - The ACP turn streams the session into the chat and parks permission requests until answered. github:dxos/dxos/packages/core/compute/agent-runtime/src/claude-code/AcpAgent.ts#runTurn
 ```
 
 ```mdl
@@ -275,8 +275,8 @@ verdict F-8.4: Composer's operations are served as the composer MCP server in th
 ```mdl
 verdict F-8.5: The chat's MCP connections are offered through a proxy that keeps credentials out, and toggling reloads the session.
   status: done
-  evidence: [github:dxos/dxos/packages/plugins/plugin-claude/src/agents/AcpAgent.ts#runTurn, github:dxos/dxos/packages/plugins/plugin-claude/src/agents/McpProxy.ts#handler]
-  tests: [github:dxos/dxos/packages/plugins/plugin-claude/src/agents/AcpAgent.test.ts, github:dxos/dxos/packages/plugins/plugin-claude/src/agents/McpProxy.test.ts]
+  evidence: [github:dxos/dxos/packages/core/compute/agent-runtime/src/claude-code/AcpAgent.ts#runTurn, github:dxos/dxos/packages/plugins/plugin-claude/src/agents/McpProxy.ts#handler]
+  tests: [github:dxos/dxos/packages/core/compute/agent-runtime/src/claude-code/AcpAgent.test.ts, github:dxos/dxos/packages/plugins/plugin-claude/src/agents/McpProxy.test.ts]
 ```
 
 ```mdl

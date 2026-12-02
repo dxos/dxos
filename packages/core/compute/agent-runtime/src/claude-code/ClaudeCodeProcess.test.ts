@@ -20,9 +20,12 @@ import { TestHelpers } from '@dxos/effect/testing';
 import { AccessToken, Connection } from '@dxos/link';
 import { Message } from '@dxos/types';
 
-import * as AcpAgent from '../agents/AcpAgent.ts';
-import { CLAUDE_CODE_AGENT, CLAUDE_CODE_TOKEN_SOURCE } from '../constants.ts';
+import * as AcpAgent from './AcpAgent.ts';
 import * as ClaudeCodeProcess from './ClaudeCodeProcess.ts';
+import { CLAUDE_CODE_TOKEN_SOURCE } from './constants.ts';
+
+/** The harness id the agent registers under, as plugin-claude registers Claude Code. */
+const CLAUDE_CODE_AGENT = 'claude-code';
 
 const FAKE_AGENT = fileURLToPath(new URL('./testing/fake-claude-code-subprocess.ts', import.meta.url));
 

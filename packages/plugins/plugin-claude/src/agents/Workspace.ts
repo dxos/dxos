@@ -4,12 +4,11 @@
 
 // @import-as-namespace
 
+import { AGENT_KEY_PREFIX } from '@dxos/agent-runtime/claude-code';
 import type * as Agent from '@dxos/compute/Agent';
 import * as Project from '@dxos/compute/Project';
 import { Obj } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
-
-import { AGENT_KEY_PREFIX } from '../constants.ts';
 
 const SEPARATOR = '_';
 const MAX_SLUG = 40;

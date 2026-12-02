@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { AgentService } from '@dxos/agent-runtime';
+import { AcpAgent, type ClaudeCodeProcess } from '@dxos/agent-runtime/claude-code';
 import { TrajectoryStore } from '@dxos/assistant';
 import type * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
@@ -20,9 +21,7 @@ import { Database, type Feed, type Registry } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { type ContentBlock, Message } from '@dxos/types';
 
-import * as AcpAgent from '../agents/AcpAgent.ts';
 import * as ComposerMcp from '../agents/ComposerMcp.ts';
-import type * as ClaudeCodeProcess from '../process/ClaudeCodeProcess.ts';
 
 /**
  * The credential the suite spends, from variables of its own: `ANTHROPIC_API_KEY`, or an interactive

@@ -5,7 +5,6 @@
 // @import-as-namespace
 
 import type * as acp from '@agentclientprotocol/sdk';
-import { createWebSocketStream } from '@agentclientprotocol/sdk/experimental/ws-client';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import type * as Exit from 'effect/Exit';
@@ -26,16 +25,15 @@ import { log } from '@dxos/log';
 import { type McpToolkit } from '@dxos/mcp-client';
 import { type ContentBlock, Message } from '@dxos/types';
 
-import { AGENT_KEY_PREFIX } from '../constants.ts';
-import { AgentError } from '../errors.ts';
 import * as AcpSession from './AcpSession.ts';
+import { AGENT_KEY_PREFIX } from './constants.ts';
+import { AgentError } from './errors.ts';
 import * as Projection from './Projection.ts';
-import * as Protocol from './Protocol.ts';
 
 export { AgentError };
 
 /** The environment variable an agent reads Composer's tools token from, which its MCP config names. */
-export const TOOLS_TOKEN_ENV = Protocol.MCP_TOKEN_ENV;
+export const TOOLS_TOKEN_ENV = 'DX_COMPOSER_MCP_TOKEN';
 
 /** How long a session with no turns stays connected; the next prompt after that reloads it. */
 export const IDLE_TIMEOUT = Duration.minutes(30);
@@ -217,19 +215,6 @@ export type AgentOptions = {
   /** This device's key: a chat runs only on the device that first ran it, since the agent's state lives there. */
   device?: () => string | undefined;
 };
-
-/**
- * Connects to an agent helper the host started itself (a demo, a test harness) rather than the one Composer launches:
- * its `port` and `token` are known up front.
- */
-export const connectTo =
-  ({ port, token, agent }: { port: number; token: string; agent: string }): AgentOptions['connect'] =>
-  (cwd, toolsToken) =>
-    Effect.succeed(
-      createWebSocketStream(Protocol.acpUrl({ port, agent, cwd, ...(toolsToken ? { mcpToken: toolsToken } : {}) }), {
-        protocols: [Protocol.SUBPROTOCOL, Protocol.tokenProtocol(token)],
-      }),
-    );
 
 /** An MCP server a chat's connection exposes, as the agent process resolves it each turn. */
 export type McpConnection = McpToolkit.Options;

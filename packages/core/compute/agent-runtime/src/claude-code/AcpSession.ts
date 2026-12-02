@@ -10,7 +10,7 @@ import * as Exit from 'effect/Exit';
 
 import { log } from '@dxos/log';
 
-import { AgentError } from '../errors.ts';
+import { AgentError } from './errors.ts';
 
 /** What the turn in progress hears from its session. */
 export type TurnSink = {

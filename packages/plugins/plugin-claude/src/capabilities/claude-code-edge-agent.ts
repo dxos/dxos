@@ -4,6 +4,7 @@
 
 import * as Effect from 'effect/Effect';
 
+import { claudeCodeToken } from '@dxos/agent-runtime/claude-code';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import type * as Agent from '@dxos/compute/Agent';
@@ -17,7 +18,6 @@ import { ClaudeCapabilities } from '#types';
 
 import * as ClaudeChoices from '../agents/ClaudeChoices.ts';
 import * as EdgeAgent from '../agents/EdgeAgent.ts';
-import { claudeCodeToken } from '../claude-code-token.ts';
 import { ANTHROPIC_SOURCE, CLAUDE_CODE_AGENT, CLAUDE_CODE_EDGE_AGENT, OAUTH_TOKEN_PREFIX } from '../constants.ts';
 
 /**

@@ -4,17 +4,13 @@
 
 import * as Effect from 'effect/Effect';
 
+import { CLAUDE_CODE_TOKEN_SOURCE } from '@dxos/agent-runtime/claude-code';
 import * as Capability from '@dxos/app-framework/Capability';
 import { Obj, Ref } from '@dxos/echo';
 import { AccessToken, Connection } from '@dxos/link';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 
-import {
-  API_KEY_PREFIX,
-  CLAUDE_CODE_CONNECTOR_ID,
-  CLAUDE_CODE_TOKEN_SOURCE,
-  OAUTH_TOKEN_PREFIX,
-} from '../constants.ts';
+import { API_KEY_PREFIX, CLAUDE_CODE_CONNECTOR_ID, OAUTH_TOKEN_PREFIX } from '../constants.ts';
 import { ClaudeCodeTokenInvalidError } from '../errors.ts';
 
 const LABEL = 'Claude Code';

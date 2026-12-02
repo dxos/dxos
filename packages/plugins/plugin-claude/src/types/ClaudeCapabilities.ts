@@ -8,10 +8,10 @@ import type * as acp from '@agentclientprotocol/sdk';
 import type * as Effect from 'effect/Effect';
 import type * as Atom from 'effect/reactivity/Atom';
 
+import type { AgentError } from '@dxos/agent-runtime/claude-code';
 import * as Capability from '@dxos/app-framework/Capability';
 
 import type * as Protocol from '../agents/Protocol.ts';
-import type { AgentError } from '../errors.ts';
 import { ClaudeNamespace } from '../namespace.ts';
 import type * as SettingsModule from './Settings.ts';
 import type * as StateModule from './State.ts';

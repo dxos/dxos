@@ -9,13 +9,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, test } from 'vitest';
 
+import { AcpAgent } from '@dxos/agent-runtime/claude-code';
 import { TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import * as AcpAgent from '@dxos/plugin-claude/AcpAgent';
 import * as HelperClient from '@dxos/plugin-claude/HelperClient';
 import { Message } from '@dxos/types';
 

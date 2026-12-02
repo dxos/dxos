@@ -12,6 +12,7 @@ import * as Atom from 'effect/reactivity/Atom';
 import * as Schedule from 'effect/Schedule';
 import type * as Scope from 'effect/Scope';
 
+import { AcpAgent, AgentError } from '@dxos/agent-runtime/claude-code';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import { type Client } from '@dxos/client';
@@ -25,11 +26,9 @@ import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import { toPublicKey } from '@dxos/protocols/buf';
 import { isTauri } from '@dxos/util';
 
-import { AgentError } from '../errors.ts';
 import * as ClaudeCapabilities from '../types/ClaudeCapabilities.ts';
 import * as Settings from '../types/Settings.ts';
 import * as State from '../types/State.ts';
-import * as AcpAgent from './AcpAgent.ts';
 import * as ComposerMcp from './ComposerMcp.ts';
 import * as McpProxy from './McpProxy.ts';
 import * as Protocol from './Protocol.ts';

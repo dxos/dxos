@@ -37,9 +37,9 @@ import { Annotation, Database, Feed, Registry } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { ContentBlock, Message } from '@dxos/types';
 
-import * as AcpAgent from '../agents/AcpAgent.ts';
-import { claudeCodeToken } from '../claude-code-token.ts';
-import { CLAUDE_CODE_OAUTH_TOKEN_ENV } from '../constants.ts';
+import * as AcpAgent from './AcpAgent.ts';
+import { claudeCodeToken } from './claude-code-token.ts';
+import { CLAUDE_CODE_OAUTH_TOKEN_ENV } from './constants.ts';
 
 /** Key a chat names in `chat.session.process` to run on Claude Code. */
 export const KEY = 'org.dxos.plugin.claude.process.claude-code';

@@ -8,11 +8,11 @@ import type * as acp from '@agentclientprotocol/sdk';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 
+import type { AcpAgent } from '@dxos/agent-runtime/claude-code';
 import { log } from '@dxos/log';
 import { McpToolkit } from '@dxos/mcp-client';
 
 import type * as ClaudeCapabilities from '../types/ClaudeCapabilities.ts';
-import type * as AcpAgent from './AcpAgent.ts';
 import * as Protocol from './Protocol.ts';
 
 /** An MCP server the page reaches for an agent, and the credential it presents there. */

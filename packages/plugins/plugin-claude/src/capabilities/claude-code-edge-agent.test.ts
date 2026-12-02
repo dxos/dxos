@@ -6,12 +6,13 @@ import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import { expect } from 'vitest';
 
+import { CLAUDE_CODE_TOKEN_SOURCE } from '@dxos/agent-runtime/claude-code';
 import * as Credential from '@dxos/compute/Credential';
 import { Database, Obj } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { AccessToken } from '@dxos/link';
 
-import { ANTHROPIC_SOURCE, CLAUDE_CODE_TOKEN_SOURCE } from '../constants.ts';
+import { ANTHROPIC_SOURCE } from '../constants.ts';
 import { claudeCredentials, credentials } from './claude-code-edge-agent.ts';
 
 const TestLayer = TestDatabaseLayer({ types: [AccessToken.AccessToken] });
