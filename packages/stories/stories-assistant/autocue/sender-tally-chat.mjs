@@ -12,6 +12,8 @@
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-6
  * @app storybook via `DX_STORIES=stories/stories-assistant,stories/stories-support VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve`
  *   on :9009, story `stories-stories-assistant-chat-sendertally--default` in isolation mode
+ * @driver `run` with `"countdown": false`: the countdown cues a person recording by hand, and the take opens on its
+ *   title instead
  */
 
 const SUBTITLE = 'plugin-script/PLUGIN.mdl · QA-6';
