@@ -891,7 +891,7 @@ decision D-15: A script names an app operation with a definition that carries on
 ```
 
 ```mdl
-decision D-16: The example script is a TypeScript module of the plugin (`skills/examples/count-emails.script.ts`), type-checked with the package and imported as text with `?raw`; stories and tests seed that text. The Script skill no longer carries it, so the agent writes its script from WriteScript's guidance alone; the skill's instructions point to that guidance for scripts over a feed as how-to, not as a rule. Revises [D-8], [D-14].
+decision D-16: The example script is a TypeScript module of the plugin (`skills/examples/count-emails.script.ts`), type-checked with the package and imported as text with `?raw`; stories and tests seed that text. The Script skill no longer carries it, so the agent writes its script from WriteScript's guidance alone; for a script over a feed, the skill's instructions recommend reading from a cursor, processing with the pipeline and adding to what the object holds as the best way, unless the user asks for something else, and point to WriteScript for the code. Revises [D-8], [D-14].
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah

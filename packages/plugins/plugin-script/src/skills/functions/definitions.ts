@@ -146,10 +146,11 @@ const SCRIPT_FORMAT = trim`
     \`const SetRange = Operation.make({ meta: { key: DXN.make('org.dxos.operation.sheet.setRange') }, input: Schema.Any, output: Schema.Any });\`
     \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } });\`
     Pass an object as \`Ref.make(object)\` where the operation takes a reference.
-  - Every script can run again: by hand, or by a routine on each new item. So a script that reads a feed (e.g. a
-    mailbox's messages, whose sender is \`message.sender.email\`) reads it from a cursor: it keeps the cursor of
-    the last item it processed on the object it writes to, queries the LOADED feed after that cursor, and adds what is
-    new to what the object already holds (read it first) instead of recounting everything:
+  - A script that reads a feed (e.g. a mailbox's messages, whose sender is \`message.sender.email\`) should read it
+    from a cursor, unless the user wants something else: it runs again, by hand or from a routine on each new item,
+    and this is the best way to handle that. Keep the cursor of the last item processed on the object the script
+    writes, query the LOADED feed after that cursor, and add what is new to what the object already holds (read it
+    first) instead of recounting everything:
     \`const feed = yield* Database.load(mailbox.feed);\`
     \`const begin = Annotation.get(target, Feed.CursorAnnotation).pipe(Option.getOrElse(() => Feed.START));\`
     \`const messages = yield* Feed.query(feed, Filter.and(Filter.type(DXN.make('org.dxos.type.message')), Filter.feedCursor({ begin }))).run;\`
@@ -159,9 +160,10 @@ const SCRIPT_FORMAT = trim`
     \`if (last === undefined) { return { added: 0 }; }\`
     \`const cursor = Feed.getCursor(last);\`
     \`if (cursor) { Obj.update(target, (target) => Annotation.set(target, Feed.CursorAnnotation, cursor)); }\`
-  - Process feed items with a @dxos/pipeline pipeline: stream them through stages and drain the result with
-    \`Pipeline.run({ sink })\`. Reuse the email stages @dxos/pipeline-email exports for mail; its \`statsStage\`
-    tallies each sender into \`stats.from\` (a Map of email to count):
+  - Process feed items with a @dxos/pipeline pipeline rather than a hand-written loop; that is what it is for. Stream
+    the items through stages and drain the result with \`Pipeline.run({ sink })\`. For mail, reuse the stages
+    @dxos/pipeline-email exports; its \`statsStage\` tallies each sender into \`stats.from\` (a Map of email to
+    count):
     \`const { db } = yield* Database.Service; const stats = emptyStats();\`
     \`yield* Stream.fromIterable(messages).pipe(statsStage, Pipeline.run({ sink: () => Effect.void }), Effect.provideService(EmailPipelineCtx, { db, stats, summaries: [] }));\`
     (\`Stream\` from effect/Stream, \`Pipeline\` and \`Stage\` from @dxos/pipeline, \`EmailPipelineCtx\`, \`emptyStats\` and

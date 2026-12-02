@@ -39,10 +39,15 @@ export const make = (): Skill.Skill =>
         When the user wants it to run by itself as new items arrive (e.g. on every new email), call AutomateScript
         with the script and the feed or mailbox to watch, and tell the user it now runs on each new item.
 
-        A script over a feed (a mailbox's messages, say) usually runs again as new items arrive. WriteScript's
-        description shows how such a script reads only the items after a cursor it keeps on the object it writes,
-        processes them with a @dxos/pipeline pipeline (@dxos/pipeline-email has stages for mail, e.g. statsStage
-        tallies senders), and adds the result to what that object already holds.
+        If the script reads a feed (a mailbox's messages, say), write it to run incrementally, unless the user asks
+        for something else. It will run again, by hand or from a routine on each new item, and this is the best way:
+        - Read from a cursor. Keep the cursor of the last item processed on the object the script writes, query only
+          the items after it, and save the new cursor. Recounting the whole feed on every run repeats work and slows
+          as the feed grows.
+        - Process the items with a @dxos/pipeline pipeline. That is what it and @dxos/pipeline-email's stages are
+          for: for mail, statsStage tallies senders, so there is no need for a hand-written loop.
+        - Add the result to what the object already holds instead of overwriting it.
+        WriteScript's description shows the code for each step.
       `,
     }),
   });
