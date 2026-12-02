@@ -4,13 +4,15 @@
 
 import * as Effect from 'effect/Effect';
 
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Obj } from '@dxos/echo';
 import { type Repo } from '@dxos/types';
 
-import { RepositoryService, SandboxOperation, SandboxService } from '#types';
+import { RepositoryService, SandboxOperation } from '#types';
 
 import { resolveAttachments } from '../../services/attach-repositories.ts';
+import { sandboxMachine } from '../../services/sandbox-machine.ts';
 
 /**
  * Adds the repository to the sandbox's configuration, on the object and on EDGE, which then gives
@@ -32,11 +34,11 @@ export default SandboxOperation.AttachRepository.pipe(
       }
       const added = !currentIds.has(loadedRepository.id);
       const attached = yield* resolveAttachments(db.spaceId, [...current, repository]).pipe(Effect.orDie);
-      const sandboxService = yield* SandboxService.Service;
-      yield* sandboxService.setRepositories
-        ? sandboxService.setRepositories(db.spaceId, sandbox.id, attached).pipe(Effect.orDie)
+      const { machine } = yield* sandboxMachine(sandboxRef).pipe(Effect.orDie);
+      yield* machine.setRepositories
+        ? machine.setRepositories(attached).pipe(Effect.orDie)
         : Effect.die(
-            new SandboxService.SandboxError({ message: 'Repositories can be attached only to EDGE sandboxes.' }),
+            new MachineService.MachineError({ message: 'Repositories can be attached only to EDGE sandboxes.' }),
           );
 
       if (added) {

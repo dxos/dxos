@@ -95,10 +95,10 @@ const config: Plugin.PluginConfig = Plugin.config({
       activatesOn: ActivationEvents.Idle,
       provides: [ClaudeCapabilities.Settings],
     }),
-    AppCapability.serviceProvider(
-      () => import('./src/capabilities/shell-service.ts', { with: { type: 'module-url' } }),
+    AppCapability.machineProvider(
+      () => import('./src/capabilities/host-machine.ts', { with: { type: 'module-url' } }),
       {
-        name: 'ShellService',
+        name: 'HostMachine',
         environments: ['node'],
       },
     ),

@@ -8,15 +8,16 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import { posix } from 'node:path';
 
+import * as MachineService from '@dxos/compute/MachineService';
 import { log } from '@dxos/log';
 
-import * as SandboxService from '../types/SandboxService.ts';
+import * as SandboxBackend from '../types/SandboxBackend.ts';
 
 /** Largest request body accepted: a file upload, base64-encoded. */
 const MAX_BODY_BYTES = 96 * 1024 * 1024;
 
 export type ServeOptions = {
-  backend: SandboxService.Backend;
+  backend: SandboxBackend.Backend;
   /** Bearer token every request must carry: the only thing between another local process and a shell. */
   token: string;
   /** Port to listen on; 0 picks a free one. */
@@ -74,17 +75,18 @@ export const serve = async ({ backend, token, port = 0 }: ServeOptions): Promise
 
 /** One backend call, decoded from a request. */
 type Call =
-  | { method: 'create'; spaceId: string; sandboxId: string; options: SandboxService.CreateOptions }
+  | { method: 'create'; spaceId: string; sandboxId: string; options: SandboxBackend.CreateOptions }
   | { method: 'exec'; spaceId: string; sandboxId: string; request: ExecRequestBody }
   | { method: 'read'; spaceId: string; sandboxId: string; path: string }
   | { method: 'write'; spaceId: string; sandboxId: string; path: string; content: string }
   | { method: 'list'; spaceId: string; sandboxId: string; path: string }
-  | { method: 'publish'; spaceId: string; sandboxId: string; path: string };
+  | { method: 'publish'; spaceId: string; sandboxId: string; path: string }
+  | { method: 'sandboxes'; spaceId?: string };
 
 type ExecRequestBody = { command: string; cwd?: string; env?: Record<string, string>; timeout?: number };
 
 const handle = async (
-  backend: SandboxService.Backend,
+  backend: SandboxBackend.Backend,
   expected: Buffer,
   published: Map<string, Published>,
   request: IncomingMessage,
@@ -157,10 +159,10 @@ const isLocalOrigin = (origin: string | undefined): boolean =>
 
 /** Registers a directory for {@link serveFile}, once the backend confirms it is one. */
 const publish = (
-  backend: SandboxService.Backend,
+  backend: SandboxBackend.Backend,
   published: Map<string, Published>,
   { spaceId, sandboxId, path }: Published,
-): Effect.Effect<{ path: string }, SandboxService.SandboxError> =>
+): Effect.Effect<{ path: string }, MachineService.MachineError> =>
   Effect.flatMap(backend.listFiles(spaceId, sandboxId, path), () => {
     // Republishing a directory answers its existing URL, so a rebuild loop does not add entries.
     const existing = [...published].find(
@@ -171,7 +173,7 @@ const publish = (
     }
     if (published.size >= MAX_PUBLISHED) {
       return Effect.fail(
-        new SandboxService.SandboxError({ message: `at most ${MAX_PUBLISHED} directories can be published` }),
+        new MachineService.MachineError({ message: `at most ${MAX_PUBLISHED} directories can be published` }),
       );
     }
     const key = randomBytes(16).toString('hex');
@@ -191,7 +193,7 @@ const CONTENT_TYPES: Record<string, string> = {
 
 /** Answers `GET /files/<key>/<path>` from the published directory, never from outside it. */
 const serveFile = async (
-  backend: SandboxService.Backend,
+  backend: SandboxBackend.Backend,
   published: Map<string, Published>,
   url: string,
   response: ServerResponse,
@@ -226,9 +228,9 @@ const serveFile = async (
 };
 
 const dispatch = (
-  backend: SandboxService.Backend,
+  backend: SandboxBackend.Backend,
   call: Exclude<Call, { method: 'publish' }>,
-): Effect.Effect<unknown, SandboxService.SandboxError> => {
+): Effect.Effect<unknown, MachineService.MachineError> => {
   switch (call.method) {
     case 'create':
       return backend.create(call.spaceId, call.sandboxId, call.options);
@@ -248,11 +250,16 @@ const dispatch = (
       );
     case 'list':
       return Effect.map(backend.listFiles(call.spaceId, call.sandboxId, call.path), (entries) => ({ entries }));
+    case 'sandboxes':
+      return Effect.map(backend.list?.(call.spaceId) ?? Effect.succeed([]), (sandboxes) => ({ sandboxes }));
   }
 };
 
 /** Decodes a request into a {@link Call}, throwing on anything malformed. */
 const parseCall = (method: string, body: Record<string, unknown>): Call => {
+  if (method === 'sandboxes') {
+    return { method, spaceId: optionalString(body, 'spaceId') };
+  }
   const spaceId = string(body, 'spaceId');
   const sandboxId = string(body, 'sandboxId');
   switch (method) {

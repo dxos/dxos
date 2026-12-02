@@ -23,6 +23,7 @@ import {
   UnifiedProcessManager,
   Verifier,
 } from '@dxos/compute-runtime';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
@@ -108,6 +109,22 @@ const ProcessManagerSpec = Service.provide(Process.ManagerService, {
     Registry.AtomRegistry,
   ],
   make: () => UnifiedProcessManager.layer,
+});
+
+/**
+ * The machines each compute process can run commands on, merged from every contributed
+ * {@link Capabilities.MachineProvider}. Read per process, so a provider contributed after boot is seen by
+ * the next process; per process, so whatever one spawns on the host ends with it.
+ */
+const MachineServiceSpec = Service.provide(MachineService.MachineService, {
+  lifecycle: 'process',
+  requires: [Capability.Service],
+  make: () =>
+    Layer.unwrap(
+      Effect.map(Capability.Service, (capabilities) =>
+        MachineService.layer(capabilities.getAll(Capabilities.MachineProvider)),
+      ),
+    ),
 });
 
 /**
@@ -224,7 +241,7 @@ export default Capability.makeModule(
     );
 
     const layerStack = new LayerStack.LayerStack({
-      layers: [processManagerProvider, ProcessManagerSpec, ...providers],
+      layers: [processManagerProvider, ProcessManagerSpec, MachineServiceSpec, ...providers],
       services: Context.merge(fallbacks, ambient),
     });
     const serviceBroker = layerStack.getServiceBroker();

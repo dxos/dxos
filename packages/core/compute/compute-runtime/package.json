@@ -18,10 +18,10 @@
       "types": "./dist/types/src/index.d.ts",
       "import": "./dist/lib/index.mjs"
     },
-    "./node-shell": {
-      "source": "./src/node-shell.ts",
-      "types": "./dist/types/src/node-shell.d.ts",
-      "import": "./dist/lib/node-shell.mjs"
+    "./node-machine": {
+      "source": "./src/node-machine.ts",
+      "types": "./dist/types/src/node-machine.d.ts",
+      "import": "./dist/lib/node-machine.mjs"
     },
     "./protocol": {
       "source": "./src/protocol.ts",

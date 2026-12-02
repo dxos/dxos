@@ -17,7 +17,7 @@ export default defineConfig({
     'Sandbox': 'src/types/Sandbox.ts',
     'SandboxEvents': 'src/types/SandboxEvents.ts',
     'SandboxOperation': 'src/types/SandboxOperation.ts',
-    'SandboxService': 'src/types/SandboxService.ts',
+    'SandboxBackend': 'src/types/SandboxBackend.ts',
     'SandboxCapabilities': 'src/types/SandboxCapabilities.ts',
     'Settings': 'src/types/Settings.ts',
     'HttpBackend': 'src/services/HttpBackend.ts',

@@ -13,16 +13,14 @@ import type * as HttpClientResponse from 'effect/http/HttpClientResponse';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
+import * as MachineService from '@dxos/compute/MachineService';
 import { BaseError } from '@dxos/errors';
 
 import { EXEC_STREAM_CONTENT_TYPE, type ExecStreamEvent, foldExecStream, parseExecStream } from './exec-stream.ts';
 
 /** A repository attached to a sandbox, and the git remote name commands in it address it by. */
-export const AttachedRepository = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-});
-export type AttachedRepository = Schema.Schema.Type<typeof AttachedRepository>;
+export const AttachedRepository = MachineService.Repository;
+export type AttachedRepository = MachineService.Repository;
 
 export const SandboxRecord = Schema.Struct({
   id: Schema.String,
@@ -35,29 +33,14 @@ export const SandboxRecord = Schema.Struct({
 });
 export type SandboxRecord = Schema.Schema.Type<typeof SandboxRecord>;
 
-export const ExecResult = Schema.Struct({
-  stdout: Schema.String,
-  stderr: Schema.String,
-  exitCode: Schema.Number,
-  success: Schema.Boolean,
-  /** Set for a command started in the background, which is all that `success` then means. */
-  processId: Schema.optional(Schema.String),
-});
-export type ExecResult = Schema.Schema.Type<typeof ExecResult>;
+export const ExecResult = MachineService.ExecResult;
+export type ExecResult = MachineService.ExecResult;
 
-export const ExposedPort = Schema.Struct({
-  port: Schema.Number,
-  /** Public URL of the port, ending in `/`; the token in it is the only credential it needs. */
-  url: Schema.String,
-});
-export type ExposedPort = Schema.Schema.Type<typeof ExposedPort>;
+export const ExposedPort = MachineService.ExposedPort;
+export type ExposedPort = MachineService.ExposedPort;
 
-export const FileEntry = Schema.Struct({
-  name: Schema.String,
-  type: Schema.Literals(['file', 'directory']),
-  size: Schema.optional(Schema.Number),
-});
-export type FileEntry = Schema.Schema.Type<typeof FileEntry>;
+export const FileEntry = MachineService.FileEntry;
+export type FileEntry = MachineService.FileEntry;
 
 /**
  * Wire encoding of a file's `content`: `utf-8` carries text verbatim, `base64` carries bytes. The
@@ -78,14 +61,7 @@ export const ReadFileResult = Schema.Struct({
 });
 export type ReadFileResult = Schema.Schema.Type<typeof ReadFileResult>;
 
-export type ExecRequest = {
-  command: string;
-  cwd?: string;
-  env?: Record<string, string>;
-  timeout?: number;
-  /** Start the command and return at once, for a server that must outlive the request. */
-  background?: boolean;
-};
+export type ExecRequest = MachineService.ExecRequest;
 
 /** A background process's state as the service reports it. */
 export const ProcessState = Schema.Struct({
@@ -98,11 +74,7 @@ export type ProcessState = Schema.Schema.Type<typeof ProcessState>;
 /** The service takes at most this many characters of stdin per request. */
 export const STDIN_CHUNK_LENGTH = 60_000;
 
-export type ExposePortOptions = {
-  /** The server behind the port, restarted with the container. */
-  command?: string;
-  cwd?: string;
-};
+export type ExposePortOptions = MachineService.ExposePortOptions;
 
 /**
  * Ceiling on any single sandbox request. The service bounds the container call itself, so this is

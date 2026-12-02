@@ -143,7 +143,7 @@ describe('process manager late providers', () => {
               Effect.succeed([
                 Capability.contribute(
                   Capabilities.ServiceProvider,
-                  // Requires a framework service, as plugin-sandbox's SandboxService spec does.
+                  // Requires a framework service, as plugin-sandbox's RepositoryService spec does.
                   Service.provide(OtherService, {
                     lifecycle: 'application',
                     requires: [Capability.Service],

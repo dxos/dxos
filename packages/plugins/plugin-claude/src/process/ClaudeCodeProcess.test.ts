@@ -13,7 +13,7 @@ import { expect } from 'vitest';
 import { AgentService, type SessionProcessDefinition } from '@dxos/agent-runtime';
 import { AssistantTestLayer, waitForMessage } from '@dxos/agent-runtime/testing';
 import { AiContext } from '@dxos/assistant';
-import * as NodeShell from '@dxos/compute-runtime/node-shell';
+import * as NodeMachine from '@dxos/compute-runtime/node-machine';
 import * as Agent from '@dxos/compute/Agent';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
@@ -32,7 +32,7 @@ let definition: SessionProcessDefinition | undefined;
 const TestLayer = AssistantTestLayer({
   types: [Feed.Feed, AccessToken.AccessToken, AiContext.Binding, Connection.Connection],
   agent: { processes: () => (definition ? [definition] : []) },
-  extraServices: NodeShell.layer,
+  extraServices: NodeMachine.layer,
 });
 
 const setup = Effect.fnUntraced(function* (
