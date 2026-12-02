@@ -35,6 +35,7 @@ import * as Subscription from '@dxos/plugin-magazine/Subscription';
 
 import { Finance } from '#types';
 
+import * as Ledger from '../ledger/Ledger.ts';
 import * as FinancePipeline from '../pipeline/pipeline.ts';
 import { companyIri, ontology } from '../pipeline/vocabulary.ts';
 import {
@@ -65,12 +66,12 @@ const readFeeds = () =>
     const observations: Finance.Observation[] = [];
     const counts: Record<string, number> = {};
     for (const name of TEXT_FEEDS) {
-      const posts = yield* FinanceSpace.items(yield* FinanceSpace.feedFor(name), Subscription.Post);
+      const posts = yield* Ledger.items(yield* FinanceSpace.feedFor(name), Subscription.Post);
       counts[name] = posts.length;
       text.push(...posts.flatMap((post) => fromPost(post) ?? []));
     }
     for (const name of DATA_FEEDS) {
-      const rows = yield* FinanceSpace.items(yield* FinanceSpace.feedFor(name), Finance.Observation);
+      const rows = yield* Ledger.items(yield* FinanceSpace.feedFor(name), Finance.Observation);
       counts[name] = rows.length;
       observations.push(...rows);
     }

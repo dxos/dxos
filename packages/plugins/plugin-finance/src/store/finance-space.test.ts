@@ -13,6 +13,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { Finance } from '#types';
 
+import * as Ledger from '../ledger/Ledger.ts';
 import * as FinanceSpace from './finance-space.ts';
 
 const observation = (id: string, close: number) =>
@@ -31,8 +32,8 @@ const ingest = (dataRoot: string, candidates: Finance.Observation[]) =>
       const { db } = yield* FinanceSpace.open(dataRoot);
       return yield* Effect.gen(function* () {
         const feed = yield* FinanceSpace.feedFor('example.com');
-        const added = yield* FinanceSpace.appendNew(feed, Finance.Observation, candidates);
-        const stored = yield* FinanceSpace.items(feed, Finance.Observation);
+        const added = yield* Ledger.appendNew(feed, Finance.Observation, candidates);
+        const stored = yield* Ledger.items(feed, Finance.Observation);
         return { added, stored: stored.map((item) => item.values.close).sort() };
       }).pipe(Effect.provide(Database.layer(db)));
     }).pipe(Effect.scoped),

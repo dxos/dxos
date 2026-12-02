@@ -238,6 +238,9 @@
       "path": "../../plugins/plugin-file-system"
     },
     {
+      "path": "../../plugins/plugin-finance"
+    },
+    {
       "path": "../../plugins/plugin-freeq"
     },
     {

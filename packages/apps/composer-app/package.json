@@ -102,6 +102,7 @@
     "@dxos/plugin-explorer": "workspace:*",
     "@dxos/plugin-file": "workspace:*",
     "@dxos/plugin-file-system": "workspace:*",
+    "@dxos/plugin-finance": "workspace:*",
     "@dxos/plugin-freeq": "workspace:*",
     "@dxos/plugin-game": "workspace:*",
     "@dxos/plugin-github": "workspace:*",

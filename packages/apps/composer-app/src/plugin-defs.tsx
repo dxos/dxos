@@ -43,6 +43,7 @@ import * as ExcalidrawPlugin from '@dxos/plugin-excalidraw/ExcalidrawPlugin';
 import * as ExplorerPlugin from '@dxos/plugin-explorer/ExplorerPlugin';
 import * as FileSystemPlugin from '@dxos/plugin-file-system/FileSystemPlugin';
 import * as FilePlugin from '@dxos/plugin-file/FilePlugin';
+import * as FinancePlugin from '@dxos/plugin-finance/FinancePlugin';
 import * as FreeqPlugin from '@dxos/plugin-freeq/FreeqPlugin';
 import * as GamePlugin from '@dxos/plugin-game/GamePlugin';
 import * as GitHubPlugin from '@dxos/plugin-github/GitHubPlugin';
@@ -355,6 +356,7 @@ const experimental: Plugin.Plugin[] = [
   BrainPlugin.make(),
   DuffelPlugin.make(),
   FilePlugin.make(),
+  FinancePlugin.make(),
   FreeqPlugin.make(),
   GitHubPlugin.make(),
   HandpanPlugin.make(),

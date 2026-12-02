@@ -1,0 +1,77 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { type Meta, type StoryObj } from '@storybook/react-vite';
+import * as Effect from 'effect/Effect';
+import React from 'react';
+import { expect, within } from 'storybook/test';
+
+import { withPluginManager } from '@dxos/app-framework/testing';
+import { Feed, Filter } from '@dxos/echo';
+import { useQuery } from '@dxos/echo-react';
+import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
+import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
+import { useSpaces } from '@dxos/react-client/echo';
+import { Loading, withTheme } from '@dxos/react-ui/testing';
+
+import { translations } from '#translations';
+import { Finance } from '#types';
+
+import { seedSamplePortfolio } from '../../testing/seed.ts';
+import { PortfolioArticle } from './PortfolioArticle.tsx';
+
+// A generated portfolio of fictional accounts, written to the space as Finance objects.
+const DefaultStory = () => {
+  const [space] = useSpaces();
+  const [portfolio] = useQuery(space?.db, Filter.type(Finance.Portfolio));
+  if (!portfolio) {
+    return <Loading />;
+  }
+  return <PortfolioArticle role='article' attendableId='story' subject={portfolio} />;
+};
+
+const meta = {
+  title: 'plugins/plugin-finance/PortfolioArticle',
+  render: DefaultStory,
+  decorators: [
+    withTheme(),
+    withPluginManager({
+      plugins: [
+        ...CorePlugins.make(),
+        ClientPlugin.make({
+          types: [
+            Feed.Feed,
+            Finance.Account,
+            Finance.Instrument,
+            Finance.Lot,
+            Finance.Portfolio,
+            Finance.Transaction,
+            Finance.Valuation,
+          ],
+          onClientInitialized: ({ client }) =>
+            Effect.gen(function* () {
+              yield* initializeIdentity(client);
+              const [space] = client.spaces.get();
+              yield* Effect.promise(() => space.waitUntilReady());
+              yield* Effect.promise(() => seedSamplePortfolio(space.db, undefined, { name: 'Household' }));
+              yield* Effect.promise(() => space.db.flush({ indexes: true }));
+            }),
+        }),
+      ],
+    }),
+  ],
+  parameters: { layout: 'fullscreen', translations },
+} satisfies Meta<typeof DefaultStory>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const holdings = await canvas.findByTestId('finance.dashboard.holdings', {}, { timeout: 30_000 });
+    await expect(holdings).toBeVisible();
+  },
+};

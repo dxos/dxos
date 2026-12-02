@@ -25,9 +25,6 @@
       "path": "../../common/errors"
     },
     {
-      "path": "../../common/log"
-    },
-    {
       "path": "../../common/util"
     },
     {
@@ -64,25 +61,10 @@
       "path": "../../sdk/react-client"
     },
     {
-      "path": "../../sdk/schema"
-    },
-    {
-      "path": "../../ui/react-primitives/react-hooks"
-    },
-    {
       "path": "../../ui/react-ui"
     },
     {
-      "path": "../../ui/react-ui-attention"
-    },
-    {
       "path": "../../ui/react-ui-form"
-    },
-    {
-      "path": "../../ui/react-ui-list"
-    },
-    {
-      "path": "../../ui/react-ui-menu"
     },
     {
       "path": "../../ui/react-ui-table"
@@ -91,22 +73,16 @@
       "path": "../../ui/ui-theme"
     },
     {
-      "path": "../plugin-attention"
-    },
-    {
       "path": "../plugin-client"
     },
     {
       "path": "../plugin-connector"
     },
     {
-      "path": "../plugin-graph"
+      "path": "../plugin-finance"
     },
     {
       "path": "../plugin-space"
-    },
-    {
-      "path": "../plugin-testing"
     }
   ]
 }

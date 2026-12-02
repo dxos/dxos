@@ -4,6 +4,8 @@ tags:
   - composer-plugin
   - ts-vite-build
   - ts-test
+  - ts-test-storybook
+  - storybook
 tasks:
   # Ingest every keyless source (news, press wires, central banks, Reddit, SEC EDGAR, prices, FINRA short volume,
   # House disclosures) into ECHO feeds under FINANCE_DIR (default ~/.local/share/dxos/finance/echo), deduped on each

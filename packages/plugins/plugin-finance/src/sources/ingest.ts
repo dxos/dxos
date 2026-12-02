@@ -9,6 +9,7 @@ import * as Subscription from '@dxos/plugin-magazine/Subscription';
 
 import { Finance } from '#types';
 
+import * as Ledger from '../ledger/Ledger.ts';
 import { TICKERS } from '../pipeline/tickers.ts';
 import * as FinanceSpace from '../store/finance-space.ts';
 import { FILERS, companyReports, insiderTrades, latestHoldings, loadCiks } from './edgar.ts';
@@ -74,7 +75,7 @@ export const ingest = (options: IngestOptions = {}): Effect.Effect<SourceResult[
           report({ feed: feedName, source, fetched: 0, added: 0, error: outcome.failure.message });
           return;
         }
-        const added = yield* FinanceSpace.appendNew(feed, type, outcome.success, alsoKeyedBy);
+        const added = yield* Ledger.appendNew(feed, type, outcome.success, alsoKeyedBy);
         report({ feed: feedName, source, fetched: outcome.success.length, added });
       });
 
@@ -106,7 +107,7 @@ export const ingest = (options: IngestOptions = {}): Effect.Effect<SourceResult[
       } else {
         // A stored Form 4 keeps its transactions under `<accession>#<n>`; its documents need no second fetch.
         const storedTrades = new Set(
-          (yield* FinanceSpace.items(yield* FinanceSpace.feedFor('sec-insider-trades'), Finance.Observation)).flatMap(
+          (yield* Ledger.items(yield* FinanceSpace.feedFor('sec-insider-trades'), Finance.Observation)).flatMap(
             (item) => Obj.getMeta(item).keys.map(({ id }) => id.replace(/#\d+$/, '')),
           ),
         );

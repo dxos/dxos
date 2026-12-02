@@ -1,0 +1,62 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+// @import-as-namespace
+
+import type * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
+import * as Template from '@dxos/compute/Template';
+import { trim } from '@dxos/util';
+
+import { FinanceOperation } from '#types';
+
+/** Registry key of the finance skill. */
+export const key = 'org.dxos.skill.finance';
+
+// Carried on the definition so a host that serves it over MCP can map its tool ids back to
+// operations without the plugin being activated.
+export const operations: readonly Operation.Definition.Any[] = [
+  FinanceOperation.AddTransactions,
+  FinanceOperation.GetPortfolioSummary,
+  FinanceOperation.MaterializeInstrument,
+  FinanceOperation.GetInstrumentFundamentals,
+];
+
+export const make = () =>
+  Skill.make({
+    key,
+    name: 'Finance',
+    description:
+      'Record transactions read from broker statements, bank notifications and receipts; summarize portfolios; research instruments.',
+    tools: Skill.toolDefinitions({
+      operations: [...operations],
+    }),
+    instructions: Template.make({
+      source: trim`
+        You keep the user's financial records: portfolios, accounts, instruments and transactions.
+
+        # Recording transactions from a document
+        When the user gives you a broker statement, trade confirmation, bank statement or notification (often a PDF):
+        1. Read the whole document. Identify the institution, the account (name and number as printed; keep masking such as ****1234) and its currency.
+        2. Extract every transaction row: trades, dividends, interest, fees, taxes, deposits, withdrawals, card payments.
+           - kind: buy, sell, dividend, interest, fee, tax, deposit, withdrawal, transfer, payment, refund or other.
+           - date: ISO YYYY-MM-DD.
+           - amount: the signed cash effect in the row's currency — negative for money leaving the account (buys, fees, taxes, withdrawals, payments), positive for money arriving (sells, dividends, interest, deposits, refunds).
+           - For trades also symbol, quantity (positive), price per share and commission (positive).
+           - counterparty: the merchant or payee for payments; description: the row's text.
+           - id: the document's own reference for the row (trade id, confirmation number) when it prints one.
+        3. Call AddTransactions once with the account and all rows. Pass the portfolio when the user names one or one is in context.
+        4. Report how many were added and how many were already recorded; list any row you could not read.
+        Never invent rows or amounts. Skip summary and subtotal lines.
+
+        # Portfolios
+        Use GetPortfolioSummary for a portfolio's value, holdings and allocation; amounts are in its base currency.
+
+        # Instruments
+        Use MaterializeInstrument to find or create an Instrument: key { source: "ticker/{EXCHANGE}", id: "{SYMBOL}" } when the exchange is known.
+        Use GetInstrumentFundamentals for filing-based fundamentals; pass a price for market cap, P/E and P/B.
+      `,
+    }),
+    agentCanEnable: true,
+  });

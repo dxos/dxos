@@ -3,3 +3,4 @@
 //
 
 export * as Finance from './Finance.ts';
+export * as FinanceOperation from './FinanceOperation.ts';

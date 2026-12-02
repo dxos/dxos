@@ -65,21 +65,16 @@ export const parseChart = (ticker: string, json: string, now = Date.now()): Fina
       return;
     }
     const date = new Date(time * 1000).toISOString().slice(0, 10);
-    const values: Record<string, number> = { close: Math.round(close * 100) / 100 };
-    for (const [name, series] of [
-      ['open', quote.open],
-      ['high', quote.high],
-      ['low', quote.low],
-      ['volume', quote.volume],
-    ] as const) {
-      const value = series[index];
-      if (value != null) {
-        values[name] = name === 'volume' ? value : Math.round(value * 100) / 100;
-      }
-    }
-    if (previous !== undefined) {
-      values.changePercent = Math.round(((close - previous) / previous) * 10_000) / 100;
-    }
+    const price = (value: number | null | undefined) => (value == null ? undefined : Math.round(value * 100) / 100);
+    const volume = quote.volume[index];
+    const values = {
+      close: Math.round(close * 100) / 100,
+      open: price(quote.open[index]),
+      high: price(quote.high[index]),
+      low: price(quote.low[index]),
+      volume: volume == null ? undefined : volume,
+      changePercent: previous === undefined ? undefined : Math.round(((close - previous) / previous) * 10_000) / 100,
+    };
     previous = close;
     observations.push(
       Finance.makeObservation({
