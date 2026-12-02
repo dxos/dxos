@@ -45,38 +45,37 @@ export const items = <T extends Type.AnyObj>(
  * With no feed the items are added to the space. `alsoKeyedBy` names further identities an item is a duplicate under
  * (the same story under another link). Items without a foreign key are dropped. Returns how many were added.
  */
-export const appendNew = <T extends Type.AnyObj>(
+export const appendNew = Effect.fn('Ledger.appendNew')(function* <T extends Type.AnyObj>(
   feed: Feed.Feed | undefined,
   type: T,
   candidates: ReadonlyArray<Type.InstanceType<T>>,
   alsoKeyedBy: (item: Type.InstanceType<T>) => string[] = () => [],
-): Effect.Effect<number, never, Database.Service> =>
-  Effect.gen(function* () {
-    const identities = (item: Type.InstanceType<T>) => [...keysOf(item), ...alsoKeyedBy(item)];
-    const known = new Set((yield* items(feed, type)).flatMap(identities));
-    const fresh = candidates.filter((item) => {
-      if (keysOf(item).length === 0) {
-        return false;
-      }
-      const ids = identities(item);
-      if (ids.some((id) => known.has(id))) {
-        return false;
-      }
-      ids.forEach((id) => known.add(id));
-      return true;
-    });
-    if (feed) {
-      for (let start = 0; start < fresh.length; start += 200) {
-        yield* Feed.append(feed, fresh.slice(start, start + 200));
-      }
-    } else {
-      for (const item of fresh) {
-        yield* Database.add<Obj.Unknown>(item);
-      }
+) {
+  const identities = (item: Type.InstanceType<T>) => [...keysOf(item), ...alsoKeyedBy(item)];
+  const known = new Set((yield* items(feed, type)).flatMap(identities));
+  const fresh = candidates.filter((item) => {
+    if (keysOf(item).length === 0) {
+      return false;
     }
-    yield* Database.flush();
-    return fresh.length;
+    const ids = identities(item);
+    if (ids.some((id) => known.has(id))) {
+      return false;
+    }
+    ids.forEach((id) => known.add(id));
+    return true;
   });
+  if (feed) {
+    for (let start = 0; start < fresh.length; start += 200) {
+      yield* Feed.append(feed, fresh.slice(start, start + 200));
+    }
+  } else {
+    for (const item of fresh) {
+      yield* Database.add<Obj.Unknown>(item);
+    }
+  }
+  yield* Database.flush();
+  return fresh.length;
+});
 
 /**
  * A content identity for a transaction whose source gives it no id of its own: two rows on the same day, of the same

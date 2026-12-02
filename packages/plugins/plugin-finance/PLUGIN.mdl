@@ -114,6 +114,7 @@ type Portfolio
     baseCurrency?: string         # ISO 4217; totals are reported in it
     connector?: string            # e.g. ibkr
     feed: Ref<Feed>               # owned; cascades with the portfolio
+    dashboard?: { cells: Record<tile, CellLayout> }   # the viewer's tile arrangement
 ```
 
 ```mdl
@@ -732,4 +733,21 @@ decision D-21: A portfolio without lots — one recorded from statements — hol
   affects: [F-6.3]
   why: The broker-statement scenario otherwise showed a value of zero and a loss of every deposit.
   rejected: Waiting for the full FIFO replay of [F-7.2], which leaves statement-fed portfolios unreadable until then.
+```
+
+```mdl
+decision D-22: The portfolio dashboard is built from the shared board and dashboard components: panels are react-ui-board tiles, and KPI cards, chart ranges and an activity matrix come from react-ui-dashboard.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-6.16]
+```
+
+```mdl
+decision D-23: The tile arrangement is saved on the portfolio as `dashboard.cells`, tiles missing from it take their default place, and the board opens at its top-left corner. Fills in [D-22].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.16]
+  why: The arrangement belongs to the portfolio, so it follows it across devices; a page of tiles is read from the top, so a board centred on open hides the headline figures.
+  rejected: Browser storage, which keeps the arrangement on one device only.
 ```

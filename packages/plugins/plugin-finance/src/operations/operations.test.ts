@@ -67,83 +67,87 @@ const account: FinanceOperation.AccountInput = {
 };
 
 describe('Finance operations', () => {
-  it.effect(
-    'AddTransactions records a statement once, under one account, in the portfolio feed',
-    Effect.fnUntraced(
-      function* ({ expect }) {
-        const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Brokerage', baseCurrency: 'USD' }));
-        const first = yield* Operation.invoke(FinanceOperation.AddTransactions, {
-          portfolio: Ref.make(portfolio),
-          account,
-          transactions: statement,
-        });
-        // Two identical fills with distinct trade ids stay distinct.
-        expect(first).toMatchObject({ added: 5, skipped: 0 });
+  describe('AddTransactions', () => {
+    it.effect(
+      'records a statement once, under one account, in the portfolio feed',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Brokerage', baseCurrency: 'USD' }));
+          const first = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account,
+            transactions: statement,
+          });
+          // Two identical fills with distinct trade ids stay distinct.
+          expect(first).toMatchObject({ added: 5, skipped: 0 });
 
-        const again = yield* Operation.invoke(FinanceOperation.AddTransactions, {
-          portfolio: Ref.make(portfolio),
-          account,
-          transactions: statement,
-        });
-        expect(again).toMatchObject({ added: 0, skipped: 5 });
+          const again = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account,
+            transactions: statement,
+          });
+          expect(again).toMatchObject({ added: 0, skipped: 5 });
 
-        const feed = yield* Database.load(portfolio.feed);
-        const stored = yield* Ledger.items(feed, Finance.Transaction);
-        expect(stored).toHaveLength(5);
-        const accounts = yield* Database.query(Filter.type(Finance.Account)).run;
-        expect(accounts.map((entry) => entry.name)).toEqual(['Brokerage']);
-        expect(Obj.getParent(accounts[0])?.id).toBe(portfolio.id);
+          const feed = yield* Database.load(portfolio.feed);
+          const stored = yield* Ledger.items(feed, Finance.Transaction);
+          expect(stored).toHaveLength(5);
+          const accounts = yield* Database.query(Filter.type(Finance.Account)).run;
+          expect(accounts.map((entry) => entry.name)).toEqual(['Brokerage']);
+          expect(Obj.getParent(accounts[0])?.id).toBe(portfolio.id);
 
-        // The symbol is materialized once and every MSFT row links to it.
-        const instruments = yield* Database.query(Filter.type(Finance.Instrument)).run;
-        expect(instruments.map((instrument) => instrument.symbol)).toEqual(['MSFT']);
-        const linked = stored.filter((transaction) => transaction.instrument !== undefined);
-        expect(linked).toHaveLength(3);
-      },
-      Effect.provide(TestLayer),
-      TestHelpers.provideTestContext,
-    ),
-  );
+          // The symbol is materialized once and every MSFT row links to it.
+          const instruments = yield* Database.query(Filter.type(Finance.Instrument)).run;
+          expect(instruments.map((instrument) => instrument.symbol)).toEqual(['MSFT']);
+          const linked = stored.filter((transaction) => transaction.instrument !== undefined);
+          expect(linked).toHaveLength(3);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+  });
 
-  it.effect(
-    'GetPortfolioSummary sums open lots by instrument and weights them',
-    Effect.fnUntraced(
-      function* ({ expect }) {
-        const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Brokerage', baseCurrency: 'USD' }));
-        const msft = yield* Database.add(Finance.makeInstrument({ name: 'Microsoft', symbol: 'MSFT' }));
-        const iwda = yield* Database.add(Finance.makeInstrument({ name: 'World', symbol: 'IWDA', currency: 'EUR' }));
-        const lot = (instrument: Finance.Instrument, fields: Partial<Obj.MakeProps<typeof Finance.Lot>>) =>
-          Database.add(
-            Obj.make(Finance.Lot, {
-              [Obj.Parent]: portfolio,
-              portfolio: Ref.make(portfolio),
-              instrument: Ref.make(instrument),
-              symbol: instrument.symbol,
-              quantity: 1,
-              ...fields,
-            }),
-          );
-        yield* lot(msft, { quantity: 10, value: 4_000, costBasis: 3_000, unrealizedPnl: 1_000, currency: 'USD' });
-        yield* lot(msft, { quantity: 5, value: 2_000, costBasis: 2_100, unrealizedPnl: -100, currency: 'USD' });
-        yield* lot(iwda, { quantity: 20, value: 1_000, currency: 'EUR', fxRate: 2 });
-        yield* lot(msft, { quantity: 3, sold: '2026-01-01', realizedPnl: 50, currency: 'USD' });
+  describe('GetPortfolioSummary', () => {
+    it.effect(
+      'sums open lots by instrument and weights them',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Brokerage', baseCurrency: 'USD' }));
+          const msft = yield* Database.add(Finance.makeInstrument({ name: 'Microsoft', symbol: 'MSFT' }));
+          const iwda = yield* Database.add(Finance.makeInstrument({ name: 'World', symbol: 'IWDA', currency: 'EUR' }));
+          const lot = (instrument: Finance.Instrument, fields: Partial<Obj.MakeProps<typeof Finance.Lot>>) =>
+            Database.add(
+              Obj.make(Finance.Lot, {
+                [Obj.Parent]: portfolio,
+                portfolio: Ref.make(portfolio),
+                instrument: Ref.make(instrument),
+                symbol: instrument.symbol,
+                quantity: 1,
+                ...fields,
+              }),
+            );
+          yield* lot(msft, { quantity: 10, value: 4_000, costBasis: 3_000, unrealizedPnl: 1_000, currency: 'USD' });
+          yield* lot(msft, { quantity: 5, value: 2_000, costBasis: 2_100, unrealizedPnl: -100, currency: 'USD' });
+          yield* lot(iwda, { quantity: 20, value: 1_000, currency: 'EUR', fxRate: 2 });
+          yield* lot(msft, { quantity: 3, sold: '2026-01-01', realizedPnl: 50, currency: 'USD' });
 
-        const summary = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
-          portfolio: Ref.make(portfolio),
-        });
-        expect(summary.total).toBe(8_000);
-        expect(summary.holdings).toEqual([
-          { symbol: 'MSFT', quantity: 15, value: 6_000, costBasis: 5_100, unrealizedPnl: 900, currency: 'USD' },
-          { symbol: 'IWDA', quantity: 20, value: 1_000, currency: 'EUR' },
-        ]);
-        expect(summary.allocation).toEqual([
-          { group: 'USD', value: 6_000, weight: 0.75 },
-          { group: 'EUR', value: 2_000, weight: 0.25 },
-        ]);
-        expect(yield* Database.query(Query.select(Filter.type(Finance.Lot))).run).toHaveLength(4);
-      },
-      Effect.provide(TestLayer),
-      TestHelpers.provideTestContext,
-    ),
-  );
+          const summary = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
+            portfolio: Ref.make(portfolio),
+          });
+          expect(summary.total).toBe(8_000);
+          expect(summary.holdings).toEqual([
+            { symbol: 'MSFT', quantity: 15, value: 6_000, costBasis: 5_100, unrealizedPnl: 900, currency: 'USD' },
+            { symbol: 'IWDA', quantity: 20, value: 1_000, currency: 'EUR' },
+          ]);
+          expect(summary.allocation).toEqual([
+            { group: 'USD', value: 6_000, weight: 0.75 },
+            { group: 'EUR', value: 2_000, weight: 0.25 },
+          ]);
+          expect(yield* Database.query(Query.select(Filter.type(Finance.Lot))).run).toHaveLength(4);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+  });
 });

@@ -80,6 +80,12 @@ pr PR-1: Finance model, portfolio dashboard, IBKR as a connector.
 
 ## Changelog
 
+```mdl
+decision D-1: The portfolio dashboard uses the shared board and dashboard components for its tiles, KPI cards, ranges and activity matrix.
+  date: 2026-12-02
+  by: user:dmaretskyi
+```
+
 ## Timeline
 
 ```mdl
@@ -117,4 +123,9 @@ event T-6: Draft pull request 14740 is open with seven scenario demos.
 ```mdl
 event T-7: The agentic review found 52 items. An agent fixes or dismisses each item.
   date: 2026-12-02T12:32Z
+```
+
+```mdl
+event T-8: The review items are fixed or dismissed with reasons. The dashboard panels are now board tiles.
+  date: 2026-12-02T12:45Z
 ```

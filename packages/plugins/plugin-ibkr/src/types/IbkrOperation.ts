@@ -31,10 +31,6 @@ const ReportCounts = Schema.Struct({
   materialized: MaterializeSummary,
 });
 
-const PortfolioInput = Ref.Ref(Finance.Portfolio).annotate({
-  description: 'Interactive Brokers portfolio (a Finance Portfolio with connector "ibkr").',
-});
-
 const LedgerTypes = [
   Feed.Feed,
   Ibkr.Report,
@@ -55,7 +51,11 @@ export const SyncPortfolioReport = Operation.make({
       'Fetch the latest Interactive Brokers Flex report into the portfolio and update its accounts, lots, transactions and valuations.',
     icon: 'ph--arrows-clockwise--regular',
   },
-  input: Schema.Struct({ portfolio: PortfolioInput }),
+  input: Schema.Struct({
+    portfolio: Ref.Ref(Finance.Portfolio).annotate({
+      description: 'Interactive Brokers portfolio (a Finance Portfolio with connector "ibkr") to sync.',
+    }),
+  }),
   output: ReportCounts,
   types: LedgerTypes,
   services: [Credential.CredentialsService, Database.Service, Operation.Service],
@@ -71,7 +71,9 @@ export const ImportPortfolioReport = Operation.make({
     icon: 'ph--upload-simple--regular',
   },
   input: Schema.Struct({
-    portfolio: PortfolioInput,
+    portfolio: Ref.Ref(Finance.Portfolio).annotate({
+      description: 'Interactive Brokers portfolio (a Finance Portfolio with connector "ibkr") to import into.',
+    }),
     /** Raw Flex Web Service `<FlexQueryResponse>` document. */
     xml: Schema.String,
   }),
@@ -90,7 +92,9 @@ export const MaterializeReport = Operation.make({
     icon: 'ph--stack--regular',
   },
   input: Schema.Struct({
-    portfolio: PortfolioInput,
+    portfolio: Ref.Ref(Finance.Portfolio).annotate({
+      description: 'Interactive Brokers portfolio (a Finance Portfolio with connector "ibkr") to update.',
+    }),
     report: Schema.optional(Ref.Ref(Ibkr.Report)).annotate({
       description: 'When set, materialize this report instead of the latest one in the portfolio feed.',
     }),
@@ -98,10 +102,6 @@ export const MaterializeReport = Operation.make({
   output: MaterializeSummary,
   types: LedgerTypes,
   services: [Database.Service, Operation.Service],
-});
-
-const OptionalPortfolioInput = Schema.optional(PortfolioInput).annotate({
-  description: 'Portfolio to read; omitted, the first Interactive Brokers portfolio in the space.',
 });
 
 /** Returns the open positions and cash balances from the portfolio's most recent stored report. */
@@ -112,7 +112,11 @@ export const GetPortfolio = Operation.make({
     description: 'Read the current Interactive Brokers open positions and cash balances from the latest sync.',
     icon: 'ph--chart-pie--regular',
   },
-  input: Schema.Struct({ portfolio: OptionalPortfolioInput }),
+  input: Schema.Struct({
+    portfolio: Schema.optional(Ref.Ref(Finance.Portfolio)).annotate({
+      description: 'Portfolio to read; omitted, the first Interactive Brokers portfolio in the space.',
+    }),
+  }),
   output: Schema.Struct({
     fetchedAt: Schema.optional(Schema.String),
     positions: Schema.Array(Ibkr.Position),
@@ -130,7 +134,11 @@ export const GetTrades = Operation.make({
     description: 'Read the Interactive Brokers trades of the last 7 days from the latest sync.',
     icon: 'ph--receipt--regular',
   },
-  input: Schema.Struct({ portfolio: OptionalPortfolioInput }),
+  input: Schema.Struct({
+    portfolio: Schema.optional(Ref.Ref(Finance.Portfolio)).annotate({
+      description: 'Portfolio to read; omitted, the first Interactive Brokers portfolio in the space.',
+    }),
+  }),
   output: Schema.Struct({
     fetchedAt: Schema.optional(Schema.String),
     trades: Schema.Array(Ibkr.Trade),

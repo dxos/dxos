@@ -13,6 +13,7 @@ import { useQuery } from '@dxos/echo-react';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { useSpaces } from '@dxos/react-client/echo';
+import { Dnd } from '@dxos/react-ui-dnd';
 import { Loading, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
@@ -28,7 +29,11 @@ const DefaultStory = () => {
   if (!portfolio) {
     return <Loading />;
   }
-  return <PortfolioArticle role='article' attendableId='story' subject={portfolio} />;
+  return (
+    <Dnd.Root>
+      <PortfolioArticle role='article' attendableId='story' subject={portfolio} />
+    </Dnd.Root>
+  );
 };
 
 const meta = {

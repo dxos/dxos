@@ -2,14 +2,19 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type PropsWithChildren, useMemo } from 'react';
+import React, { type PropsWithChildren, type ReactNode, useMemo } from 'react';
 
 import { Format } from '@dxos/echo/Format';
+import { Board, type Layout as BoardLayout, type GridPosition } from '@dxos/react-ui-board';
+import { Dashboard } from '@dxos/react-ui-dashboard';
 import { Plot, type PlotData } from '@dxos/react-ui-plot';
 import { DynamicTable, type TablePropertyDefinition } from '@dxos/react-ui-table';
 import * as Button from '@dxos/react-ui/Button';
+import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Layout from '@dxos/react-ui/Layout';
 import * as Select from '@dxos/react-ui/Select';
+import * as Status from '@dxos/react-ui/Status';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
@@ -29,10 +34,52 @@ import { FinanceNamespace } from '../../namespace.ts';
 import { FilterPopover } from './FilterPopover.tsx';
 import { MASK, type MoneyFormat, moneyFormat, percent } from './format.ts';
 
+/** The dashboard's tiles, in reading order. */
+export const DASHBOARD_TILES = [
+  'kpis',
+  'chart',
+  'composition',
+  'returns',
+  'cash-pnl',
+  'holdings',
+  'quarters',
+  'fees',
+  'activity',
+  'ledger',
+] as const;
+export type DashboardTile = (typeof DASHBOARD_TILES)[number];
+
+/** Where each tile sits on a 12-column board until the viewer moves it. */
+export const DEFAULT_DASHBOARD_LAYOUT: Readonly<Record<DashboardTile, GridPosition>> = {
+  'kpis': { x: 0, y: 0, w: 12, h: 2 },
+  'chart': { x: 0, y: 2, w: 12, h: 5 },
+  'composition': { x: 0, y: 7, w: 6, h: 4 },
+  'returns': { x: 6, y: 7, w: 3, h: 4 },
+  'cash-pnl': { x: 9, y: 7, w: 3, h: 4 },
+  'holdings': { x: 0, y: 11, w: 12, h: 6 },
+  'quarters': { x: 0, y: 17, w: 6, h: 5 },
+  'fees': { x: 6, y: 17, w: 6, h: 5 },
+  'activity': { x: 0, y: 22, w: 12, h: 3 },
+  'ledger': { x: 0, y: 25, w: 12, h: 7 },
+};
+
+/** The default layout with any saved positions laid over it, so a tile added later still has a place. */
+export const dashboardLayout = (saved?: Readonly<Record<string, GridPosition>>): BoardLayout => ({
+  items: { ...DEFAULT_DASHBOARD_LAYOUT, ...saved },
+});
+
+const BOARD_BOUNDS = { columns: 12, rows: 32 };
+
+/** Cells are small, so tiles size in steps a quarter of a card wide. */
+const CELL_SIZE = { width: 6, height: 4 };
+
 export type PortfolioDashboardProps = {
   model: DashboardModel;
   view: DashboardView;
   onViewChange: (view: DashboardView) => void;
+  /** Tile positions; tiles are dragged and resized only when `onLayoutChange` is given. */
+  layout?: BoardLayout;
+  onLayoutChange?: (layout: BoardLayout) => void;
   /** Blurs absolute amounts and masks chart values; percentages stay visible. */
   privacy?: boolean;
   onPrivacyChange?: (privacy: boolean) => void;
@@ -46,8 +93,9 @@ const isOneOf = <T extends string>(values: readonly T[], value: string): value i
   values.some((candidate) => candidate === value);
 
 /**
- * A portfolio's dashboard: headline figures, value against deposits over time, composition, holdings, returns,
- * cash and P&L, quarterly performance, fees and the transaction ledger, all narrowed by the account and asset-class
+ * A portfolio's dashboard: a board of tiles the viewer arranges (react-ui-board) — headline figures
+ * (react-ui-dashboard stats), value against deposits over time, composition, returns, cash and P&L, holdings,
+ * quarterly performance, fees, transaction activity and the ledger — all narrowed by the account and asset-class
  * filters. Charts are react-ui-plot; tables are react-ui-table.
  */
 export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashboardProps>(
@@ -56,6 +104,8 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
       model,
       view,
       onViewChange,
+      layout = dashboardLayout(),
+      onLayoutChange,
       privacy = false,
       onPrivacyChange,
       displayCurrency,
@@ -80,138 +130,86 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
       <Amount privacy={privacy}>{value === undefined ? '—' : money.format(value, options)}</Amount>
     );
 
-    return (
-      <div
-        {...Util.composableProps(props, { classNames: 'flex flex-col gap-4 p-4 min-w-0' })}
-        ref={forwardedRef}
-        data-testid='finance.dashboard'
-      >
-        {/* Filters and display options. */}
-        <div className='flex flex-wrap items-center gap-2'>
-          <FilterPopover
-            label={t('filter.accounts.label')}
-            icon='ph--bank--regular'
-            testId='finance.dashboard.accounts'
-            resetLabel={t('filter.reset.label')}
-            options={model.accountOptions.map((option) => ({
-              id: option.id,
-              label: `${option.name} · ${option.institution}`,
-              weight: option.weight,
-              selected: option.selected,
-            }))}
-            onChange={(accounts) => onViewChange({ ...view, accounts })}
-          />
-          <FilterPopover
-            label={t('filter.classes.label')}
-            icon='ph--shapes--regular'
-            testId='finance.dashboard.classes'
-            resetLabel={t('filter.reset.label')}
-            options={model.classOptions.map((option) => ({
-              id: option.id,
-              label: t(`asset-class.${option.id}.label`, { defaultValue: option.id }),
-              weight: option.weight,
-              selected: option.selected,
-            }))}
-            onChange={(classes) => onViewChange({ ...view, classes })}
-          />
-          <span className='grow' />
-          {currencies.length > 1 && onDisplayCurrencyChange && (
-            <div className='w-24'>
-              <Select.Root
-                value={[currency]}
-                onValueChange={({ value: [value] }) => value && onDisplayCurrencyChange(value)}
-                items={currencies.map((code) => ({ value: code, label: code }))}
-              >
-                <Select.Trigger classNames='w-24' data-testid='finance.dashboard.currency' />
-                <Select.Content>
-                  {currencies.map((code) => (
-                    <Select.Item key={code} item={{ value: code, label: code }} />
+    const tiles: Record<DashboardTile, { title: string; body: ReactNode }> = {
+      'kpis': {
+        title: t('kpis.title'),
+        body: (
+          <TileBody testId='finance.dashboard.hero'>
+            <Dashboard.Stats>
+              <Kpi label={t('kpi.value.label')} testId='finance.dashboard.kpi.value'>
+                <Dashboard.StatValue>{amount(model.hero.value)}</Dashboard.StatValue>
+                <span className='truncate text-sm text-description'>
+                  {t('kpi.equity.label')} {amount(model.hero.equity, { compact: true })} · {t('kpi.cash.label')}{' '}
+                  {amount(model.hero.cash, { compact: true })}
+                </span>
+              </Kpi>
+              <Kpi label={t('kpi.pnl.label')} testId='finance.dashboard.kpi.pnl'>
+                <Dashboard.StatValue classNames={tone(model.hero.pnl)}>
+                  {amount(model.hero.pnl, { signed: true })}
+                </Dashboard.StatValue>
+                <span className='truncate text-sm text-description'>
+                  {t('kpi.pnl-percent.label', { value: percent(model.hero.pnlPercent) })}
+                </span>
+              </Kpi>
+              <Kpi label={t('kpi.twr.label')} testId='finance.dashboard.kpi.twr'>
+                <Dashboard.StatValue
+                  classNames={tone(model.hero.twrAnnualized)}
+                  value={percent(model.hero.twrAnnualized)}
+                />
+                <span className='truncate text-sm text-description'>{t('kpi.twr.description')}</span>
+              </Kpi>
+              <Kpi label={t('kpi.mwr.label')} testId='finance.dashboard.kpi.mwr'>
+                <Dashboard.StatValue
+                  classNames={tone(model.hero.mwr)}
+                  value={model.filtered ? t('kpi.not-available.label') : percent(model.hero.mwr)}
+                />
+                <span className='truncate text-sm text-description'>
+                  {model.filtered ? t('kpi.filtered.label') : t('kpi.mwr.description')}
+                </span>
+              </Kpi>
+            </Dashboard.Stats>
+          </TileBody>
+        ),
+      },
+      'chart': {
+        title: t(`chart.${view.mode}.title`),
+        body: (
+          <TileBody
+            testId='finance.dashboard.chart'
+            actions={
+              <>
+                <ToggleGroup.Root
+                  type='single'
+                  value={view.mode}
+                  onValueChange={(next) =>
+                    isOneOf(Analytics.CHART_MODES, next) && onViewChange({ ...view, mode: next })
+                  }
+                  aria-label={t('chart.mode.label')}
+                >
+                  {Analytics.CHART_MODES.map((mode) => (
+                    <ToggleGroup.Item key={mode} value={mode} data-testid={`finance.dashboard.chart.mode.${mode}`}>
+                      {t(`chart.mode.${mode}.label`)}
+                    </ToggleGroup.Item>
                   ))}
-                </Select.Content>
-              </Select.Root>
-            </div>
-          )}
-          {onPrivacyChange && (
-            <Button.Root
-              variant='ghost'
-              icon={privacy ? 'ph--eye-slash--regular' : 'ph--eye--regular'}
-              iconOnly
-              label={t(privacy ? 'privacy.off.label' : 'privacy.on.label')}
-              onClick={() => onPrivacyChange(!privacy)}
-              data-testid='finance.dashboard.privacy'
-            />
-          )}
-        </div>
-
-        {/* Hero KPIs. */}
-        <div className='grid gap-2 grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]' data-testid='finance.dashboard.hero'>
-          <Kpi label={t('kpi.value.label')} testId='finance.dashboard.kpi.value'>
-            <span className='text-2xl'>{amount(model.hero.value)}</span>
-            <span className='text-sm text-description'>
-              {t('kpi.equity.label')} {amount(model.hero.equity, { compact: true })} · {t('kpi.cash.label')}{' '}
-              {amount(model.hero.cash, { compact: true })}
-            </span>
-          </Kpi>
-          <Kpi label={t('kpi.pnl.label')} testId='finance.dashboard.kpi.pnl'>
-            <span className={mx('text-2xl', tone(model.hero.pnl))}>{amount(model.hero.pnl, { signed: true })}</span>
-            <span className='text-sm text-description'>
-              {t('kpi.pnl-percent.label', { value: percent(model.hero.pnlPercent) })}
-            </span>
-          </Kpi>
-          <Kpi label={t('kpi.twr.label')} testId='finance.dashboard.kpi.twr'>
-            <span className={mx('text-2xl', tone(model.hero.twrAnnualized))}>{percent(model.hero.twrAnnualized)}</span>
-            <span className='text-sm text-description'>{t('kpi.twr.description')}</span>
-          </Kpi>
-          <Kpi label={t('kpi.mwr.label')} testId='finance.dashboard.kpi.mwr'>
-            <span className={mx('text-2xl', tone(model.hero.mwr))}>
-              {model.filtered ? t('kpi.not-available.label') : percent(model.hero.mwr)}
-            </span>
-            <span className='text-sm text-description'>
-              {model.filtered ? t('kpi.filtered.label') : t('kpi.mwr.description')}
-            </span>
-          </Kpi>
-        </div>
-
-        {/* Value over time. */}
-        <Section
-          title={t(`chart.${view.mode}.title`)}
-          testId='finance.dashboard.chart'
-          actions={
-            <>
-              <ToggleGroup.Root
-                type='single'
-                value={view.mode}
-                onValueChange={(next) => isOneOf(Analytics.CHART_MODES, next) && onViewChange({ ...view, mode: next })}
-                aria-label={t('chart.mode.label')}
-              >
-                {Analytics.CHART_MODES.map((mode) => (
-                  <ToggleGroup.Item key={mode} value={mode} data-testid={`finance.dashboard.chart.mode.${mode}`}>
-                    {t(`chart.mode.${mode}.label`)}
-                  </ToggleGroup.Item>
-                ))}
-              </ToggleGroup.Root>
-              <ToggleGroup.Root
-                type='single'
-                value={view.range}
-                onValueChange={(next) => isOneOf(Analytics.RANGES, next) && onViewChange({ ...view, range: next })}
-                aria-label={t('chart.range.label')}
-              >
-                {Analytics.RANGES.map((range) => (
-                  <ToggleGroup.Item key={range} value={range} data-testid={`finance.dashboard.chart.range.${range}`}>
-                    {t(`chart.range.${range}.label`)}
-                  </ToggleGroup.Item>
-                ))}
-              </ToggleGroup.Root>
-            </>
-          }
-        >
-          <ValueChart model={model} mode={view.mode} money={money} privacy={privacy} />
-        </Section>
-
-        <div className='grid gap-4 lg:grid-cols-2'>
-          {/* Composition. */}
-          <Section
-            title={t('composition.title')}
+                </ToggleGroup.Root>
+                <Dashboard.Ranges aria-label={t('chart.range.label')}>
+                  {Analytics.RANGES.map((range) => (
+                    <Dashboard.Range key={range} value={range} data-testid={`finance.dashboard.chart.range.${range}`}>
+                      {t(`chart.range.${range}.label`)}
+                    </Dashboard.Range>
+                  ))}
+                </Dashboard.Ranges>
+              </>
+            }
+          >
+            <ValueChart model={model} mode={view.mode} money={money} privacy={privacy} />
+          </TileBody>
+        ),
+      },
+      'composition': {
+        title: t('composition.title'),
+        body: (
+          <TileBody
             testId='finance.dashboard.composition'
             actions={
               <ToggleGroup.Root
@@ -251,60 +249,66 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
                 </li>
               ))}
             </ul>
-          </Section>
-
-          {/* Returns, and cash and P&L. */}
-          <div className='grid gap-4 sm:grid-cols-2'>
-            <Section title={t('returns.title')} testId='finance.dashboard.returns'>
-              <Figures figures={model.returns} render={(figure) => percent(figure.value)} t={t} prefix='returns' />
-            </Section>
-            <Section title={t('cash-pnl.title')} testId='finance.dashboard.cash-pnl'>
-              <Figures
-                figures={model.cashAndPnl}
-                render={(figure) => amount(figure.value, { compact: true })}
-                t={t}
-                prefix='cash-pnl'
-              />
-            </Section>
-          </div>
-        </div>
-
-        {/* Holdings. */}
-        <Section
-          title={t('holdings.title', { count: model.holdings.length })}
-          testId='finance.dashboard.holdings'
-          classNames='h-[26rem]'
-        >
-          <DynamicTable
-            name='org.dxos.plugin.finance.dashboard.holdings'
-            properties={holdingColumns(t, privacy)}
-            rows={model.holdings.map((row) => ({
-              id: row.id,
-              symbol: row.symbol,
-              name: row.name,
-              assetClass: t(`asset-class.${row.assetClass}.label`, { defaultValue: row.assetClass }),
-              weight: Math.round(row.weight * 10_000) / 10_000,
-              value: privacy ? MASK : cents(money.convert(row.value)),
-              unrealizedPnl:
-                privacy || row.unrealizedPnl === undefined ? MASK : cents(money.convert(row.unrealizedPnl)),
-              cost: privacy || row.cost === undefined ? MASK : cents(money.convert(row.cost)),
-              accounts: row.accounts,
-              quantity: row.quantity,
-              lastPrice: row.lastPrice,
-              currency: row.currency,
-            }))}
-            onRowClick={(row: { id: string }) => {
-              const holding = model.holdings.find((candidate) => candidate.id === row.id);
-              if (holding && onHoldingClick) {
-                onHoldingClick(holding);
-              }
-            }}
-          />
-        </Section>
-
-        <div className='grid gap-4 lg:grid-cols-2'>
-          {/* Quarterly performance. */}
-          <Section title={t('quarters.title')} testId='finance.dashboard.quarters' classNames='h-[22rem]'>
+          </TileBody>
+        ),
+      },
+      'returns': {
+        title: t('returns.title'),
+        body: (
+          <TileBody testId='finance.dashboard.returns'>
+            <Figures figures={model.returns} render={(figure) => percent(figure.value)} t={t} prefix='returns' />
+          </TileBody>
+        ),
+      },
+      'cash-pnl': {
+        title: t('cash-pnl.title'),
+        body: (
+          <TileBody testId='finance.dashboard.cash-pnl'>
+            <Figures
+              figures={model.cashAndPnl}
+              render={(figure) => amount(figure.value, { compact: true })}
+              t={t}
+              prefix='cash-pnl'
+            />
+          </TileBody>
+        ),
+      },
+      'holdings': {
+        title: t('holdings.title', { count: model.holdings.length }),
+        body: (
+          <TileBody testId='finance.dashboard.holdings'>
+            <DynamicTable
+              name='org.dxos.plugin.finance.dashboard.holdings'
+              properties={holdingColumns(t, privacy)}
+              rows={model.holdings.map((row) => ({
+                id: row.id,
+                symbol: row.symbol,
+                name: row.name,
+                assetClass: t(`asset-class.${row.assetClass}.label`, { defaultValue: row.assetClass }),
+                weight: Math.round(row.weight * 10_000) / 10_000,
+                value: privacy ? MASK : cents(money.convert(row.value)),
+                unrealizedPnl:
+                  privacy || row.unrealizedPnl === undefined ? MASK : cents(money.convert(row.unrealizedPnl)),
+                cost: privacy || row.cost === undefined ? MASK : cents(money.convert(row.cost)),
+                accounts: row.accounts,
+                quantity: row.quantity,
+                lastPrice: row.lastPrice,
+                currency: row.currency,
+              }))}
+              onRowClick={(row: { id: string }) => {
+                const holding = model.holdings.find((candidate) => candidate.id === row.id);
+                if (holding && onHoldingClick) {
+                  onHoldingClick(holding);
+                }
+              }}
+            />
+          </TileBody>
+        ),
+      },
+      'quarters': {
+        title: t('quarters.title'),
+        body: (
+          <TileBody testId='finance.dashboard.quarters'>
             <DynamicTable
               name='org.dxos.plugin.finance.dashboard.quarters'
               properties={quarterColumns(t, privacy)}
@@ -319,53 +323,180 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
               }))}
             />
             <p className='text-sm text-description pt-2'>{quarterSummary(model.quarters, t)}</p>
-          </Section>
-
-          {/* Fees. */}
-          <Section title={t('fees.title')} testId='finance.dashboard.fees' classNames='h-[22rem]'>
+          </TileBody>
+        ),
+      },
+      'fees': {
+        title: t('fees.title'),
+        body: (
+          <TileBody testId='finance.dashboard.fees'>
             {model.fees.length === 0 ? (
-              <p className='text-sm text-description'>{t('fees.empty.label')}</p>
+              <Status.Empty>{t('fees.empty.label')}</Status.Empty>
             ) : (
-              <Plot
-                classNames='h-full'
-                data={toPlotData([t('fees.account.label'), t('fees.value.label')], model.fees, money)}
-                options={{ type: 'bar', horizontal: true, grid: true, masked: privacy }}
-              />
+              <PlotFrame>
+                <Plot
+                  classNames='dx-cover'
+                  data={toPlotData([t('fees.account.label'), t('fees.value.label')], model.fees, money)}
+                  options={{ type: 'bar', horizontal: true, grid: true, masked: privacy }}
+                />
+              </PlotFrame>
             )}
-          </Section>
-        </div>
+          </TileBody>
+        ),
+      },
+      'activity': {
+        title: t('activity.title'),
+        body: (
+          <TileBody testId='finance.dashboard.activity'>
+            <Dashboard.Activity data={model.activity} weeks={52} endDate={model.chart.end} />
+          </TileBody>
+        ),
+      },
+      'ledger': {
+        title: t('ledger.title', { count: model.ledger.length }),
+        body: (
+          <TileBody
+            testId='finance.dashboard.ledger'
+            actions={
+              <ToggleGroup.Root
+                type='single'
+                value={view.ledger}
+                onValueChange={(next) => isOneOf(LEDGER_TABS, next) && onViewChange({ ...view, ledger: next })}
+                aria-label={t('ledger.tabs.label')}
+              >
+                {LEDGER_TABS.map((tab: LedgerTab) => (
+                  <ToggleGroup.Item key={tab} value={tab} data-testid={`finance.dashboard.ledger.${tab}`}>
+                    {t(`ledger.${tab}.label`)}
+                  </ToggleGroup.Item>
+                ))}
+              </ToggleGroup.Root>
+            }
+          >
+            <DynamicTable
+              name={`org.dxos.plugin.finance.dashboard.ledger.${view.ledger}`}
+              properties={ledgerColumns(t, money.currency, privacy)}
+              rows={model.ledger.slice(0, 2000).map((row) => ({
+                ...row,
+                kind: t(`kind.${row.kind}.label`, { defaultValue: row.kind }),
+                amount: privacy ? MASK : row.amount,
+                baseAmount: privacy ? MASK : cents(money.convert(row.baseAmount)),
+              }))}
+            />
+          </TileBody>
+        ),
+      },
+    };
 
-        {/* Transactions ledger. */}
-        <Section
-          title={t('ledger.title', { count: model.ledger.length })}
-          testId='finance.dashboard.ledger'
-          classNames='h-[28rem]'
-          actions={
-            <ToggleGroup.Root
-              type='single'
-              value={view.ledger}
-              onValueChange={(next) => isOneOf(LEDGER_TABS, next) && onViewChange({ ...view, ledger: next })}
-              aria-label={t('ledger.tabs.label')}
-            >
-              {LEDGER_TABS.map((tab: LedgerTab) => (
-                <ToggleGroup.Item key={tab} value={tab} data-testid={`finance.dashboard.ledger.${tab}`}>
-                  {t(`ledger.${tab}.label`)}
-                </ToggleGroup.Item>
-              ))}
-            </ToggleGroup.Root>
-          }
-        >
-          <DynamicTable
-            name={`org.dxos.plugin.finance.dashboard.ledger.${view.ledger}`}
-            properties={ledgerColumns(t, money.currency, privacy)}
-            rows={model.ledger.slice(0, 2000).map((row) => ({
-              ...row,
-              kind: t(`kind.${row.kind}.label`, { defaultValue: row.kind }),
-              amount: privacy ? MASK : row.amount,
-              baseAmount: privacy ? MASK : cents(money.convert(row.baseAmount)),
+    return (
+      <div
+        {...Util.composableProps(props, { classNames: 'flex flex-col flex-1 w-full min-w-0 h-full' })}
+        ref={forwardedRef}
+        data-testid='finance.dashboard'
+      >
+        {/* Filters and display options. */}
+        <Layout.Flex wrap gap='sm' align='center' classNames='p-2'>
+          <FilterPopover
+            label={t('filter.accounts.label')}
+            icon='ph--bank--regular'
+            testId='finance.dashboard.accounts'
+            resetLabel={t('filter.reset.label')}
+            options={model.accountOptions.map((option) => ({
+              id: option.id,
+              label: `${option.name} · ${option.institution}`,
+              weight: option.weight,
+              selected: option.selected,
             }))}
+            onChange={(accounts) => onViewChange({ ...view, accounts })}
           />
-        </Section>
+          <FilterPopover
+            label={t('filter.classes.label')}
+            icon='ph--shapes--regular'
+            testId='finance.dashboard.classes'
+            resetLabel={t('filter.reset.label')}
+            options={model.classOptions.map((option) => ({
+              id: option.id,
+              label: t(`asset-class.${option.id}.label`, { defaultValue: option.id }),
+              weight: option.weight,
+              selected: option.selected,
+            }))}
+            onChange={(classes) => onViewChange({ ...view, classes })}
+          />
+          <span className='grow' />
+          {onLayoutChange && (
+            <Button.Root
+              variant='ghost'
+              icon='ph--layout--regular'
+              label={t('layout.reset.label')}
+              onClick={() => onLayoutChange(dashboardLayout())}
+              data-testid='finance.dashboard.layout-reset'
+            />
+          )}
+          {currencies.length > 1 && onDisplayCurrencyChange && (
+            <Select.Root
+              value={[currency]}
+              onValueChange={({ value: [value] }) => value && onDisplayCurrencyChange(value)}
+              items={currencies.map((code) => ({ value: code, label: code }))}
+            >
+              <Select.Trigger classNames='w-24' data-testid='finance.dashboard.currency' />
+              <Select.Content>
+                {currencies.map((code) => (
+                  <Select.Item key={code} item={{ value: code, label: code }} />
+                ))}
+              </Select.Content>
+            </Select.Root>
+          )}
+          {onPrivacyChange && (
+            <Button.Root
+              variant='ghost'
+              icon={privacy ? 'ph--eye-slash--regular' : 'ph--eye--regular'}
+              iconOnly
+              label={t(privacy ? 'privacy.off.label' : 'privacy.on.label')}
+              onClick={() => onPrivacyChange(!privacy)}
+              data-testid='finance.dashboard.privacy'
+            />
+          )}
+        </Layout.Flex>
+
+        <Dashboard.Root
+          range={view.range}
+          onRangeChange={(range) => isOneOf(Analytics.RANGES, range) && onViewChange({ ...view, range })}
+        >
+          <Board.Root
+            layout={layout}
+            mode='float'
+            bounds={BOARD_BOUNDS}
+            cellSize={CELL_SIZE}
+            initialScroll='start'
+            readonly={!onLayoutChange}
+            onChange={onLayoutChange}
+          >
+            <Board.Container classNames='dx-grow'>
+              <Board.Viewport>
+                <Board.Backdrop />
+                <Board.Content>
+                  {DASHBOARD_TILES.map((id) => {
+                    const position = layout.items[id];
+                    return position ? (
+                      <Board.Cell
+                        key={id}
+                        item={{ id }}
+                        layout={position}
+                        draggable={Boolean(onLayoutChange)}
+                        constraints={{ minW: 3, minH: 2 }}
+                        // The card's `auto 1fr` rows apply only as a grid, so the body gets the tile's height;
+                        // one `full` column keeps the header, which spans that named line, above the body.
+                        classNames='grid grid-cols-[[full-start]_minmax(0,1fr)_[full-end]]'
+                        title={<Card.Title truncate>{tiles[id].title}</Card.Title>}
+                      >
+                        {tiles[id].body}
+                      </Board.Cell>
+                    ) : null;
+                  })}
+                </Board.Content>
+              </Board.Viewport>
+            </Board.Container>
+          </Board.Root>
+        </Dashboard.Root>
       </div>
     );
   },
@@ -385,30 +516,29 @@ const Amount = ({ privacy, children }: PropsWithChildren<{ privacy: boolean }>) 
   </span>
 );
 
+/** A KPI card: the react-ui-dashboard stat with a coloured value and a caption. */
 const Kpi = ({ label, testId, children }: PropsWithChildren<{ label: string; testId: string }>) => (
-  <div className='flex flex-col gap-1 rounded-md border border-separator bg-base-surface p-3' data-testid={testId}>
-    <span className='text-sm text-description'>{label}</span>
+  <Dashboard.Stat data-testid={testId}>
+    <Dashboard.StatLabel>{label}</Dashboard.StatLabel>
     {children}
-  </div>
+  </Dashboard.Stat>
 );
 
-const Section = ({
-  title,
-  testId,
-  actions,
-  classNames,
-  children,
-}: PropsWithChildren<{ title: string; testId: string; actions?: React.ReactNode; classNames?: string }>) => (
-  <section
-    className={mx('flex flex-col gap-2 rounded-md border border-separator bg-base-surface p-3 min-w-0', classNames)}
-    data-testid={testId}
-  >
-    <header className='flex flex-wrap items-center gap-2'>
-      <h2 className='grow text-base font-medium'>{title}</h2>
-      {actions}
-    </header>
-    <div className='flex flex-col dx-grow'>{children}</div>
-  </section>
+/** Gives a plot the tile's remaining height: a plot sizes itself to its container, which a flex item alone does not fix. */
+const PlotFrame = ({ children }: PropsWithChildren) => <div className='relative dx-grow'>{children}</div>;
+
+/** A tile's body: an optional row of controls above content that fills the tile. */
+const TileBody = ({ testId, actions, children }: PropsWithChildren<{ testId: string; actions?: React.ReactNode }>) => (
+  <Layout.Flex column gap='sm' classNames='px-2 pb-2 h-full min-h-0 min-w-0' data-testid={testId}>
+    {actions && (
+      <Layout.Flex wrap gap='sm' align='center'>
+        {actions}
+      </Layout.Flex>
+    )}
+    <Layout.Flex column grow>
+      {children}
+    </Layout.Flex>
+  </Layout.Flex>
 );
 
 const Figures = ({
@@ -466,20 +596,22 @@ const ValueChart = ({
   }, [model.chart.rows, mode, money, t]);
 
   if (model.chart.rows.length === 0) {
-    return <p className='text-sm text-description'>{t('chart.empty.label')}</p>;
+    return <Status.Empty>{t('chart.empty.label')}</Status.Empty>;
   }
   return (
-    <Plot
-      classNames='h-[20rem]'
-      data={data}
-      options={{
-        type: 'line',
-        grid: true,
-        dashed: [t('chart.series.deposits.label')],
-        // Percentages stay visible in privacy mode; only absolute values are masked.
-        masked: privacy && mode === 'value',
-      }}
-    />
+    <PlotFrame>
+      <Plot
+        classNames='dx-cover'
+        data={data}
+        options={{
+          type: 'line',
+          grid: true,
+          dashed: [t('chart.series.deposits.label')],
+          // Percentages stay visible in privacy mode; only absolute values are masked.
+          masked: privacy && mode === 'value',
+        }}
+      />
+    </PlotFrame>
   );
 };
 

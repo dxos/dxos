@@ -10,13 +10,13 @@ import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { Filter, Obj, Query } from '@dxos/echo';
-import { useObject, useQuery } from '@dxos/echo-react';
+import { useObject, useQuery, useResolveRef } from '@dxos/echo-react';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
+import { type Layout as BoardLayout } from '@dxos/react-ui-board';
 import { ActionToolbar, MenuBuilder, graphActions, isToolbarAction, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Panel from '@dxos/react-ui/Panel';
-import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 
-import { PortfolioDashboard } from '#components';
+import { PortfolioDashboard, dashboardLayout } from '#components';
 import { Finance } from '#types';
 
 import {
@@ -59,7 +59,7 @@ const writePreference = (key: string, value: string) => {
 export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArticleProps) => {
   const [portfolio] = useObject(subject);
   const db = useMemo(() => Obj.getDatabase(portfolio), [portfolio]);
-  const feed = portfolio.feed?.target;
+  const feed = useResolveRef(portfolio.feed);
   const id = attendableId ?? Obj.getURI(subject);
 
   const accounts = useQuery(
@@ -140,6 +140,16 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
     };
   }, [portfolio.baseCurrency, accounts, lots, instruments, transactions, valuations]);
 
+  const layout = useMemo(() => dashboardLayout(portfolio.dashboard?.cells), [portfolio.dashboard?.cells]);
+  const handleLayoutChange = useCallback(
+    (next: BoardLayout) => {
+      Obj.update(subject, (subject) => {
+        subject.dashboard = { cells: { ...next.items } };
+      });
+    },
+    [subject],
+  );
+
   const [view, setView] = useState<DashboardView>(DEFAULT_VIEW);
   const model = useMemo(() => buildDashboard(input, view), [input, view]);
 
@@ -192,21 +202,19 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
       <Panel.Header>
         <ActionToolbar {...menuActions} onAction={runAction} attendableId={id} />
       </Panel.Header>
-      <Panel.Body asChild>
-        <ScrollArea.Root orientation='vertical'>
-          <ScrollArea.Viewport>
-            <PortfolioDashboard
-              model={model}
-              view={view}
-              onViewChange={setView}
-              privacy={privacy}
-              onPrivacyChange={setPrivacy}
-              displayCurrency={displayCurrency || undefined}
-              onDisplayCurrencyChange={setDisplayCurrency}
-              onHoldingClick={handleHoldingClick}
-            />
-          </ScrollArea.Viewport>
-        </ScrollArea.Root>
+      <Panel.Body>
+        <PortfolioDashboard
+          model={model}
+          layout={layout}
+          onLayoutChange={handleLayoutChange}
+          view={view}
+          onViewChange={setView}
+          privacy={privacy}
+          onPrivacyChange={setPrivacy}
+          displayCurrency={displayCurrency || undefined}
+          onDisplayCurrencyChange={setDisplayCurrency}
+          onHoldingClick={handleHoldingClick}
+        />
       </Panel.Body>
     </Panel.Root>
   );

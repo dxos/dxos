@@ -9,6 +9,7 @@ import * as Schema from 'effect/Schema';
 import { Annotation, DXN, Feed, Obj, Ref, Type } from '@dxos/echo';
 import { Format } from '@dxos/echo/Format';
 import * as ConnectorAnnotations from '@dxos/plugin-connector/ConnectorAnnotations';
+import { CellLayout } from '@dxos/react-ui-board/types';
 
 import {
   EdgarAdditionalFactsAnnotation,
@@ -106,6 +107,10 @@ export const Portfolio = Schema.Struct({
   connector: Schema.String.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
   /** Owned feed: `SetParent` cascades it with the portfolio. */
   feed: Ref.Ref(Feed.Feed).pipe(Annotation.SetParent.set()),
+  /** Where the viewer arranged the dashboard's tiles, by tile id; tiles not listed keep their default place. */
+  dashboard: Schema.Struct({
+    cells: Schema.mutableKey(Schema.Record(Schema.String, CellLayout)),
+  }).pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
 }).pipe(
   Annotation.LabelAnnotation.set(['name']),
   Annotation.IconAnnotation.set({ icon: 'ph--briefcase--regular', hue: 'green' }),

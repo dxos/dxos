@@ -5,7 +5,7 @@
 import React, { useMemo, useState } from 'react';
 
 import { Filter, Obj, Query } from '@dxos/echo';
-import { useObject, useQuery } from '@dxos/echo-react';
+import { useObject, useQuery, useResolveRef } from '@dxos/echo-react';
 import type * as Finance from '@dxos/plugin-finance/Finance';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -32,10 +32,10 @@ export type PortfolioReportsProps = {
  */
 export const PortfolioReports = ({ role, portfolio: subject }: PortfolioReportsProps) => {
   const { t } = UiHooks.useTranslation(IbkrNamespace.key);
-  // `useObject` re-renders when the feed ref resolves, so the query below picks up the feed.
   const [portfolio] = useObject(subject);
   const db = useMemo(() => Obj.getDatabase(portfolio), [portfolio]);
-  const feed = portfolio.feed?.target;
+  // Re-renders when the feed ref resolves, so the query below picks up the feed.
+  const feed = useResolveRef(portfolio.feed);
   const reports = useQuery(
     db,
     feed ? Query.select(Filter.type(Ibkr.Report)).from(feed) : Query.select(Filter.nothing()),
@@ -66,26 +66,29 @@ export const PortfolioReports = ({ role, portfolio: subject }: PortfolioReportsP
             </Select.Content>
           </Select.Root>
           <Toolbar.Separator variant='gap' />
-          {report && <SystemButton.Clipboard label={t('copy-xml.label')} value={report.xml} />}
+          <SystemButton.Clipboard label={t('copy-xml.label')} value={report?.xml ?? ''} disabled={!report} />
         </Toolbar.Root>
       </Panel.Header>
-      <Panel.Body asChild>{report ? <ReportDetail report={report} /> : <div />}</Panel.Body>
+      <Panel.Body asChild>
+        <ReportDetail xml={report?.xml ?? ''} />
+      </Panel.Body>
     </Panel.Root>
   );
 };
 
 PortfolioReports.displayName = 'PortfolioReports';
 
-const ReportDetail = ({ report }: { report: Ibkr.Report }) => {
+/** Empty `xml` (no report yet) parses to empty sections, so the body keeps one component before and after a sync. */
+const ReportDetail = ({ xml }: { xml: string }) => {
   const sections = useMemo(
     () => ({
-      positions: parsePositions(report.xml),
-      trades: parseTrades(report.xml),
-      cash: parseCash(report.xml),
-      openLots: parseOpenLots(report.xml),
-      closedLots: parseClosedLots(report.xml),
+      positions: parsePositions(xml),
+      trades: parseTrades(xml),
+      cash: parseCash(xml),
+      openLots: parseOpenLots(xml),
+      closedLots: parseClosedLots(xml),
     }),
-    [report.xml],
+    [xml],
   );
   return <ReportSections {...sections} />;
 };

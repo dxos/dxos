@@ -155,6 +155,8 @@ export type DashboardModel = {
   readonly quarters: readonly Analytics.Quarter[];
   readonly fees: readonly { readonly group: string; readonly value: number }[];
   readonly ledger: readonly LedgerRow[];
+  /** Transactions per day in the selected accounts, for the activity matrix. */
+  readonly activity: readonly { readonly date: string; readonly value: number }[];
   /** The latest rate to base per currency, for display-currency conversion. */
   readonly rates: Readonly<Record<string, number>>;
 };
@@ -462,6 +464,9 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
       (entry) => accountName(entry.account),
     ),
     ledger,
+    activity: [
+      ...Analytics.flowsByDate(entries.map(({ entry }) => ({ date: entry.date, account: entry.account, amount: 1 }))),
+    ].map(([date, value]) => ({ date, value })),
     rates,
   };
 };

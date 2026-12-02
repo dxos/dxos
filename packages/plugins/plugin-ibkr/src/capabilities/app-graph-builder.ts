@@ -102,19 +102,18 @@ const pickFile = (): Effect.Effect<File | undefined> =>
   });
 
 /** Imports a local Flex report into the portfolio; works without a connection, e.g. to backfill old statements. */
-const importReport = (portfolio: Finance.Portfolio) =>
-  Effect.gen(function* () {
-    const file = yield* pickFile();
-    if (!file) {
-      return;
-    }
-    const xml = yield* Effect.promise(() => file.text());
-    yield* Operation.invoke(
-      IbkrOperation.ImportPortfolioReport,
-      { portfolio: Ref.make(portfolio), xml },
-      { spaceId: Obj.getDatabase(portfolio)?.spaceId },
-    ).pipe(Effect.tapError((error) => showError('import-error.label', error)));
-  });
+const importReport = Effect.fn('importReport')(function* (portfolio: Finance.Portfolio) {
+  const file = yield* pickFile();
+  if (!file) {
+    return;
+  }
+  const xml = yield* Effect.promise(() => file.text());
+  yield* Operation.invoke(
+    IbkrOperation.ImportPortfolioReport,
+    { portfolio: Ref.make(portfolio), xml },
+    { spaceId: Obj.getDatabase(portfolio)?.spaceId },
+  ).pipe(Effect.tapError((error) => showError('import-error.label', error)));
+});
 
 /** Without a toast the failure (e.g. invalid Flex XML) would look like a silent no-op. */
 const showError = (title: string, error: unknown) =>

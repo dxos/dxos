@@ -3,6 +3,7 @@
 //
 
 import { Type } from '@dxos/echo';
+import { translations as boardTranslations } from '@dxos/react-ui-board/translations';
 
 import { Finance } from '#types';
 
@@ -21,6 +22,7 @@ const typeLabels = (singular: string, plural: string) => ({
 });
 
 export const translations = [
+  ...boardTranslations,
   {
     'en-US': {
       [Type.getTypename(Finance.Portfolio)]: typeLabels('Portfolio', 'Portfolios'),
@@ -38,6 +40,7 @@ export const translations = [
         'privacy.on.label': 'Hide amounts (⌘⇧H)',
         'privacy.off.label': 'Show amounts (⌘⇧H)',
 
+        'kpis.title': 'Overview',
         'kpi.value.label': 'Portfolio value',
         'kpi.equity.label': 'Equity',
         'kpi.cash.label': 'Cash',
@@ -129,6 +132,8 @@ export const translations = [
         'quarter.gain.label': 'Gain',
         'quarter.twr.label': 'TWR',
 
+        'activity.title': 'Activity',
+        'layout.reset.label': 'Reset layout',
         'fees.title': 'Fees paid',
         'fees.empty.label': 'No fees recorded.',
         'fees.account.label': 'Account',
