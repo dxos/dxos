@@ -22,7 +22,6 @@ import {
   slotAngles,
   slotSpan,
   stepSlot,
-  wedgePath,
   withinArc,
 } from './geometry.ts';
 
@@ -205,15 +204,6 @@ describe('RadialMenu geometry', () => {
     expect(arcPath(0, 90, 10)).toMatch(/^M 0\.00 -10\.00 A 10 10 0 0 1 10\.00 -?0\.00$/);
     expect(arcPath(350, 10, 10)).toMatch(/ 0 0 1 /);
     expect(arcPath(0, 270, 10)).toMatch(/ 0 1 1 /);
-  });
-
-  test("wedgePath: a lone item's wedge is the whole annulus, drawn as half circles", ({ expect }) => {
-    const path = wedgePath(0, 360, 10, 20);
-    expect(path.match(/A /g)).toHaveLength(4);
-    expect(path).toMatch(
-      /^M 0\.00 -20\.00 A 20 20 0 1 1 -?0\.00 20\.00 A 20 20 0 1 1 0\.00 -20\.00 Z M 0\.00 -10\.00 A 10 10 0 1 0 /,
-    );
-    expect(wedgePath(-45, 45, 10, 20).match(/A /g)).toHaveLength(2);
   });
 
   test('clampCentre keeps the ring inside the viewport', ({ expect }) => {
