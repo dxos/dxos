@@ -703,6 +703,58 @@ test QA-5: Run a script on new mail in the support story
       expect: the table updates with no Run once: Chen 2 and Ben 2, and a row for Dara
 ```
 
+```mdl
+test QA-6: Deploy the agent's script and run it on EDGE
+  desc: |
+    The EDGE path of the email-counts demo: the script the agent wrote in QA-3 is deployed to EDGE and
+    run there from the Test panel. EDGE invokes the deployed function with the space's id, so its handler
+    writes the Contacts table through the space's `Database.Service` on EDGE, and the change syncs back.
+  actors: human
+  covers: [F-3.1, F-3.2, F-4.3]
+  status: unverified        # driven by autocue/run-on-edge.mjs
+  given:
+    - Composer served against EDGE preview (`https://preview.dxos.network/`, the `dx-local.yml` default)
+    - QA-3's given, and its steps up to "Ask for the script" done: the agent has written "Count emails"
+  steps:
+    - name: Deploy it
+      do: Click Deploy in the script toolbar.
+      expect: the script is bundled against EDGE's script runtime and uploaded as a function of the space
+    - name: Run it on EDGE
+      do: Open the script's Test tab, type `{}` and press Enter.
+      expect: the deployed function's reply shows in the Test panel, with no error
+    - name: See the counts
+      do: Open the Contacts table.
+      expect: alice 3, bob 2, carol 1 in the emails column
+```
+
+```mdl
+test QA-7: Run the deployed script on EDGE on every new email
+  desc: |
+    The second half on EDGE: a routine whose trigger is a `remote` `feed` trigger on the Inbox fires the
+    function QA-6 deployed. EDGE's scheduler drains the feed and invokes the function, so the app runs
+    nothing when a new email arrives.
+  actors: human
+  covers: [F-3]
+  status: unverified        # driven by autocue/run-on-edge.mjs, after QA-6
+  given:
+    - the end state of QA-6: Contacts shows alice 3, bob 2, carol 1
+  steps:
+    - name: Add the routine
+      do: |
+        Add a routine "Count emails on EDGE" whose action is the deployed "Count emails" function and
+        whose trigger is a Feed trigger on the Inbox, with Remote and Enabled on. Open it.
+      expect: the routine shows the Inbox feed trigger with Remote on
+      note: |
+        The Routine form's operation picker lists only operations marked visible, and Deploy does not
+        mark the function it stores, so the flow builds this routine in code and then opens it.
+    - name: A new email arrives
+      do: A message from carol@example.com is delivered to the Inbox.
+      expect: EDGE sequences the message, and its scheduler fires the deployed function
+    - name: See the count change
+      do: Open the Contacts table.
+      expect: carol 2; alice and bob unchanged
+```
+
 ## Changelog
 
 Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
@@ -765,6 +817,16 @@ decision D-7: QA-4's flow also runs in storybook as QA-5, in `stories-support` o
   for: user:dmaretskyi
   affects: [QA-5]
   why: The user asked for the demo as a stories-support story reusing that package's code and data; a seeded script keeps the take deterministic.
+```
+
+```mdl
+decision D-8: QA-6 and QA-7 record the email-counts demo with the script on EDGE: Deploy publishes the agent's script, the Test panel runs it on EDGE, and a routine whose `remote` `feed` trigger on the Inbox points at the deployed function runs it on EDGE for each new email. The local path of [D-6] stays as it is.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [QA-6, QA-7]
+  why: The user asked for the demo against EDGE preview with the scripts running on EDGE; EDGE invokes only a deployed function or a compute graph, never a Script, so its trigger must point at the function Deploy stored.
+  rejected: [a remote mode for automateScript — it would decide how EDGE runs a Script's trigger, which [D-1] leaves open]
 ```
 
 ---
