@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 
-import { Trigger } from '@dxos/async';
+import { Trigger, sleep } from '@dxos/async';
 import { type CellScalarValue, addressFromA1Notation, isFormula } from '@dxos/compute-hyperformula';
 import { TestBuilder, testFunctionPlugins } from '@dxos/compute-hyperformula/testing';
 import * as Operation from '@dxos/compute/Operation';
@@ -113,6 +113,28 @@ describe('SheetModel', () => {
       delete sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('A1'))];
     });
     await expect.poll(() => model.getValue(addressFromA1Notation('B1'))).toBe(0);
+  });
+
+  test('cut then paste moves the value', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    await graph.open();
+
+    const sheet = Sheet.make({ rows: 5, columns: 5 });
+    const model = new SheetModel(graph, sheet);
+    await model.open();
+    onTestFinished(() => void model.close());
+
+    // The graph's function query settles first; its update resets the engine and drops the clipboard.
+    await sleep(100);
+
+    model.setValue(addressFromA1Notation('A1'), 'moved');
+    model.cut({ from: addressFromA1Notation('A1') });
+    // The sheet's delete of the cut cell reaches the model before the paste.
+    await sleep(100);
+    model.paste(addressFromA1Notation('B1'));
+    expect(model.getValue(addressFromA1Notation('B1'))).toBe('moved');
+    expect(model.getValue(addressFromA1Notation('A1'))).toBe(null);
   });
 
   test('formula', async () => {

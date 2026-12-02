@@ -32,23 +32,48 @@ const caption = async (demo, value, position = 'middle') => {
   await demo.sleep({ ms: 1_800 });
 };
 
-/** Each sender's row in the Email counts sheet holds the count. */
-const waitForCounts = (page, expected, timeout = 30_000) =>
-  page.waitForFunction(
-    ({ grid, expected }) => {
-      const cells = [...document.querySelectorAll(`${grid} [data-dx-grid-plane="grid"] [aria-rowindex]`)];
-      const rows = new Map();
-      for (const cell of cells) {
-        const row = cell.getAttribute('aria-rowindex');
-        rows.set(row, [...(rows.get(row) ?? []), (cell.textContent ?? '').trim()]);
-      }
-      return Object.entries(expected).every(([email, count]) =>
-        [...rows.values()].some((row) => row.includes(email) && row.includes(String(count))),
-      );
-    },
-    { grid: GRID, expected },
-    { timeout, polling: 250 },
+/** Whether each sender's row in the Email counts sheet holds the count; runs in the page. */
+const countsShown = ({ grid, expected }) => {
+  const cells = [...document.querySelectorAll(`${grid} [data-dx-grid-plane="grid"] [aria-rowindex]`)];
+  const rows = new Map();
+  for (const cell of cells) {
+    const row = cell.getAttribute('aria-rowindex');
+    rows.set(row, [...(rows.get(row) ?? []), (cell.textContent ?? '').trim()]);
+  }
+  return Object.entries(expected).every(([email, count]) =>
+    [...rows.values()].some((row) => row.includes(email) && row.includes(String(count))),
   );
+};
+
+const waitForCounts = (page, expected, timeout = 30_000) =>
+  page.waitForFunction(countsShown, { grid: GRID, expected }, { timeout, polling: 250 });
+
+const hasCounts = (page, expected) => page.evaluate(countsShown, { grid: GRID, expected });
+
+/** Whether a line of the chat thread, not the composer, holds `text`; runs in the page. */
+const inThread = (text) =>
+  [...document.querySelectorAll('.cm-line')].some(
+    (line) => !line.closest('[data-testid="assistant.prompt"]') && line.textContent?.includes(text),
+  );
+
+/**
+ * The name the agent's script binds to the sheet operation it writes cells with, read from the editor's document,
+ * since CodeMirror draws only the lines in view.
+ */
+const sheetWriteName = (page) =>
+  page.evaluate(() => {
+    const content = document.querySelector('.cm-content[data-demo-script]');
+    let tile = content?.cmTile;
+    for (let i = 0; i < 6 && tile && !tile.view; i++) {
+      tile = tile.parent;
+    }
+    const source = tile?.view?.state.doc.toString() ?? '';
+    const definitions = [...source.matchAll(/(?:const|let)\s+(\w+)\s*=\s*Operation\.make\(/g)];
+    const sheetWrite = definitions.find((match, i) =>
+      /org\.dxos\.operation\.sheet\.set/.test(source.slice(match.index, definitions[i + 1]?.index)),
+    );
+    return sheetWrite?.[1];
+  });
 
 /**
  * Scrolls the script editor to the first line, outside the imports, that matches `pattern`. The agent writes the
@@ -134,6 +159,7 @@ export const steps = [
   },
   {
     name: 'Mail arrives',
+    done: async ({ page }) => (await page.locator(MESSAGES).count()) >= 6,
     narration: 'Support mail arrives in the inbox: six messages from four senders.',
     run: async ({ demo, page }) => {
       await demo.title({ value: 'Support', subtitle: 'The agent writes a script over the inbox', hold: 3_000 });
@@ -143,6 +169,7 @@ export const steps = [
   },
   {
     name: 'Ask the chat for a script',
+    done: async ({ page }) => page.evaluate(inThread, PROMPT),
     narration: 'The chat asks for a script that counts the email from each sender into the sheet, and runs it.',
     run: async ({ demo, page }) => {
       await caption(demo, 'Ask the chat for a script');
@@ -150,14 +177,7 @@ export const steps = [
       await demo.type({ selector: COMPOSER, value: PROMPT, delay: 30 });
       await demo.press({ key: 'Enter', hud: false });
       // Sent once a line of the thread, not the composer, holds it.
-      await page.waitForFunction(
-        (prompt) =>
-          [...document.querySelectorAll('.cm-line')].some(
-            (line) => !line.closest('[data-testid="assistant.prompt"]') && line.textContent?.includes(prompt),
-          ),
-        PROMPT,
-        { timeout: 30_000, polling: 250 },
-      );
+      await page.waitForFunction(inThread, PROMPT, { timeout: 30_000, polling: 250 });
       await page.waitForTimeout(BEAT);
     },
   },
@@ -187,13 +207,18 @@ export const steps = [
       await showLine(page, /statsStage/);
       await caption(demo, "tallies the new mail with the email pipeline's stats stage");
       await page.waitForTimeout(BEAT * 3);
-      await showLine(page, /Operation\.invoke\(\s*Set/);
+      const sheetWrite = await sheetWriteName(page);
+      if (!sheetWrite) {
+        throw new Error('The script defines no sheet write operation');
+      }
+      await showLine(page, new RegExp(`Operation\\.invoke\\(\\s*${sheetWrite}\\b`));
       await caption(demo, 'and writes the sheet through its operations');
       await page.waitForTimeout(BEAT * 2);
     },
   },
   {
     name: 'Send more messages',
+    done: async ({ page }) => (await page.locator(MESSAGES).count()) >= 8,
     narration: 'Two more messages arrive. Nothing runs the script yet, so the sheet stays as it was.',
     run: async ({ demo, page }) => {
       await caption(demo, 'Two more messages arrive');
@@ -202,6 +227,7 @@ export const steps = [
   },
   {
     name: 'Run it once',
+    done: async ({ page }) => hasCounts(page, SECOND_COUNTS),
     narration: 'Run once adds only the two new messages: Ada and Dara go to two, the others stay as they were.',
     run: async ({ demo, page }) => {
       await caption(demo, 'Run once adds only the new mail');

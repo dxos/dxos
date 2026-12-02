@@ -19,6 +19,7 @@ import {
   addressFromA1Notation,
   addressToA1Notation,
   createSheetName,
+  inRange,
   isFormula,
 } from '@dxos/compute-hyperformula';
 import { Resource } from '@dxos/context';
@@ -78,6 +79,9 @@ export class SheetModel extends Resource {
   public readonly update = new Event<ComputeNodeEvent>();
 
   private _node?: ComputeNode;
+
+  /** The range cut and not yet pasted: the engine holds its values until the paste moves them. */
+  private _pendingCut?: CellRange;
 
   constructor(
     private readonly _graph: ComputeGraph,
@@ -162,7 +166,8 @@ export class SheetModel extends Resource {
     }
     hf.getSheetSerialized(sheetId).forEach((cells, row) =>
       cells.forEach((value, col) => {
-        if (value !== null && value !== undefined && value !== '' && !stored.has(`${col}:${row}`)) {
+        const kept = stored.has(`${col}:${row}`) || inRange(this._pendingCut, { col, row });
+        if (value !== null && value !== undefined && value !== '' && !kept) {
           hf.setCellContents({ sheet: sheetId, row, col }, null);
         }
       }),
@@ -296,6 +301,7 @@ export class SheetModel extends Resource {
    */
   clear(range: CellRange): void {
     invariant(this._node);
+    this._pendingCut = undefined;
     const topLeft = getTopLeft(range);
     const values = this._iterRange(range, () => null);
     this._node.graph.hf.setCellContents(toSimpleCellAddress(this._node.sheetId, topLeft), values);
@@ -310,6 +316,7 @@ export class SheetModel extends Resource {
   cut(range: CellRange): void {
     invariant(this._node);
     this._node.graph.hf.cut(toModelRange(this._node.sheetId, range));
+    this._pendingCut = range;
     Obj.update(this._sheet, (obj) => {
       this._iterRange(range, (cell) => {
         const idx = SheetUtil.addressToIndex(this._sheet, cell);
@@ -321,12 +328,14 @@ export class SheetModel extends Resource {
   copy(range: CellRange): void {
     invariant(this._node);
     this._node.graph.hf.copy(toModelRange(this._node.sheetId, range));
+    this._pendingCut = undefined;
   }
 
   paste(cell: CellAddress): void {
     invariant(this._node);
     if (!this._node.graph.hf.isClipboardEmpty()) {
       const changes = this._node.graph.hf.paste(toSimpleCellAddress(this._node.sheetId, cell));
+      this._pendingCut = undefined;
       Obj.update(this._sheet, (obj) => {
         for (const change of changes) {
           if (change instanceof ExportedCellChange) {
