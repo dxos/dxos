@@ -10,9 +10,9 @@ import { Filter, Obj, Query, Ref } from '@dxos/echo';
 import { useObject, useQuery } from '@dxos/echo-react';
 import * as Card from '@dxos/react-ui/Card';
 import * as UiHooks from '@dxos/react-ui/Hooks';
-import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as Typography from '@dxos/react-ui/Typography';
 
 import { FundamentalsPanel, InstrumentPosition, TradingViewChart } from '#components';
 import { Finance, FinanceOperation } from '#types';
@@ -117,23 +117,21 @@ export const InstrumentArticle = ({ role, subject }: InstrumentArticleProps) => 
       <Panel.Body asChild>
         <ScrollArea.Root orientation='vertical'>
           <ScrollArea.Viewport classNames='p-4 space-y-4'>
+            <header className='flex flex-col gap-1' data-testid='finance.instrument.header'>
+              <Typography.Text asChild classNames='text-xl font-medium'>
+                <h1>
+                  {instrument.symbol}
+                  {instrument.name ? ` · ${instrument.name}` : ''}
+                </h1>
+              </Typography.Text>
+              {(instrument.exchange || instrument.sector) && (
+                <Typography.Text classNames='text-description'>
+                  {[instrument.exchange, instrument.sector, instrument.industry].filter(Boolean).join(' · ')}
+                </Typography.Text>
+              )}
+            </header>
             <InstrumentPosition model={position} accountNames={accountNames} />
             <Card.Root border={false}>
-              <Card.Header>
-                <Layout.Block />
-                <Layout.Flex column gap='xs' classNames='min-w-0'>
-                  <Card.Title>
-                    {instrument.symbol}
-                    {instrument.name ? ` · ${instrument.name}` : ''}
-                  </Card.Title>
-                  {(instrument.exchange || instrument.sector) && (
-                    <Card.Text variant='muted'>
-                      {[instrument.exchange, instrument.sector, instrument.industry].filter(Boolean).join(' · ')}
-                    </Card.Text>
-                  )}
-                </Layout.Flex>
-                <Layout.Block />
-              </Card.Header>
               <Card.Body>
                 <Card.Row>
                   <TradingViewChart symbol={tradingViewSymbol} className='h-[480px] w-full border-0' />
