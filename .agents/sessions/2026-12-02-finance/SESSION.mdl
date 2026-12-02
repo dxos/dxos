@@ -228,3 +228,13 @@ event T-17: The user asked to put the bank stages in the script and to find the 
 event T-18: The bank stages are now in the script, and the script finds the operation with Database.resolve. The pull request is ready to merge.
   date: 2026-12-02T17:20Z
 ```
+
+```mdl
+event T-19: The e2e test that deploys a script to dev EDGE fails: dev EDGE does not serve the script runtime. The PR is not the cause.
+  date: 2026-12-02T17:22Z
+```
+
+```mdl
+event T-20: Main changed the script runner, so the PR had a merge conflict. The merge keeps the dxn import from main and Database.resolve for plugin operations.
+  date: 2026-12-02T17:23Z
+```
