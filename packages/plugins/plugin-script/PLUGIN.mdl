@@ -777,7 +777,8 @@ test QA-7: Ask the agent in the support story for a script that counts email int
     - name: New mail updates the sheet by itself
       do: Click "Send next message" twice.
       expect: with no Run once, the sheet gains a row for eli.novak@gmail.com with 1 and dara goes to 3
-  note: What the agent writes is model-behavioural; the checks read the sheet, not the source.
+  note: What the agent writes is model-behavioural; the checks read the sheet, not the source, and accept a row keyed
+    by the sender's name as well as its address.
 ```
 
 ## Changelog

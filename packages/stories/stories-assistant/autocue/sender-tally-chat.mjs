@@ -32,8 +32,17 @@ const caption = async (demo, value, position = 'middle') => {
   await demo.sleep({ ms: 1_800 });
 };
 
-/** Whether each sender's row in the Email counts sheet holds the count; runs in the page. */
-const countsShown = ({ grid, expected }) => {
+/** The senders' names, since the prompt does not say whether a row is keyed by a sender's address or name. */
+const NAMES = {
+  'ada@lumenlabs.example': 'Ada Okafor',
+  'ben@lumenlabs.example': 'Ben Ruiz',
+  'chen@northwind.example': 'Chen Wei',
+  'dara@quantahealth.example': 'Dara Singh',
+  'eli.novak@gmail.com': 'Eli Novak',
+};
+
+/** Whether each sender's row in the Email counts sheet, by address or name, holds the count; runs in the page. */
+const countsShown = ({ grid, expected, names }) => {
   const cells = [...document.querySelectorAll(`${grid} [data-dx-grid-plane="grid"] [aria-rowindex]`)];
   const rows = new Map();
   for (const cell of cells) {
@@ -41,14 +50,16 @@ const countsShown = ({ grid, expected }) => {
     rows.set(row, [...(rows.get(row) ?? []), (cell.textContent ?? '').trim()]);
   }
   return Object.entries(expected).every(([email, count]) =>
-    [...rows.values()].some((row) => row.includes(email) && row.includes(String(count))),
+    [...rows.values()].some(
+      (row) => (row.includes(email) || row.includes(names[email])) && row.includes(String(count)),
+    ),
   );
 };
 
 const waitForCounts = (page, expected, timeout = 30_000) =>
-  page.waitForFunction(countsShown, { grid: GRID, expected }, { timeout, polling: 250 });
+  page.waitForFunction(countsShown, { grid: GRID, expected, names: NAMES }, { timeout, polling: 250 });
 
-const hasCounts = (page, expected) => page.evaluate(countsShown, { grid: GRID, expected });
+const hasCounts = (page, expected) => page.evaluate(countsShown, { grid: GRID, expected, names: NAMES });
 
 /** Whether a line of the chat thread, not the composer, holds `text`; runs in the page. */
 const inThread = (text) =>
