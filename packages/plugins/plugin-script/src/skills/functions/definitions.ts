@@ -145,9 +145,19 @@ const SCRIPT_FORMAT = trim`
     \`const messages = yield* Database.query(Query.select(Filter.type(DXN.make('org.dxos.type.message'))).from(feed)).run;\`
   - Change an object only inside \`Obj.update(object, (object) => { object.field = value; })\`.
   - \`console.log\` output is shown to the user under the editor, followed by the operation's return value.
-  - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,
-    effect/Record, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data, effect/Console),
-    @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/types. No network access is implied; no other packages.
+  - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Stream, effect/Array,
+    effect/Option, effect/Record, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data,
+    effect/Console), @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/types and @dxos/pipeline, plus modules
+    other plugins contribute (the finance plugin adds @dxos/pipeline-bank). No network access is implied; no other
+    packages.
+  - To process many items, run them through a pipeline:
+    \`yield* Stream.fromIterable(items).pipe(Stage.map('name', fn), Pipeline.run({ sink }))\` (\`import { Pipeline, Stage }
+    from '@dxos/pipeline'\`). For bank mail (with the finance plugin), @dxos/pipeline-bank's \`BankStage.classify\`, \`BankStage.parse\`,
+    \`BankStage.transfersOnly\`, \`BankStage.toTransactionInput\` and \`BankStage.byAccount()\` read Messages into
+    transaction inputs.
+  - Invoke another plugin's operation by its key: declare it with \`Operation.make({ meta: { key, name }, input, output })\`
+    and call \`yield* Operation.invoke(it, input, { spaceId: yield* Database.spaceId })\`. Declare each object field as
+    \`Ref.Ref(Obj.Unknown)\` and pass \`Ref.make(object)\`, so the input the run records stays readable.
 `;
 
 export const WriteScript = Operation.make({

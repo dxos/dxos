@@ -10,8 +10,8 @@ through which the assistant records transactions from statements; and a research
 
 Connectors write into the model and never own it. plugin-ibkr creates `Finance.Portfolio` objects bound to its
 connector and fills their accounts, lots, transactions and valuations from Flex reports; the assistant records
-transactions read from broker statements through `op:AddTransactions`; a bank-notification pipeline outside the plugin
-writes card payments read from email.
+transactions read from broker statements through `op:AddTransactions`; a Script over a synced mailbox, outside the
+plugin, records the bank transfers read from email through the same operation.
 
 Data plugins answer the questions the plugin asks about an instrument and never own the model either. The plugin
 defines the operation contracts — `op:GetInstrumentFundamentals`, `op:GetCompanyFinancials` and `op:GetPriceHistory` —
@@ -607,9 +607,9 @@ scenario T-8: The assistant records a broker statement
 ```mdl
 scenario T-9: Bank notifications become transactions
   given: A mailbox with bank transaction notifications among other mail.
-  when: The bank-notification pipeline runs.
-  then: Each notification becomes one payment, refund, withdrawal, deposit or transfer under the card's account, other
-    mail is skipped, and a second run adds nothing.
+  when: The bank-transfers Script runs over the mailbox.
+  then: Each bank transfer, in or out, becomes one deposit or transfer under its account; card payments, refunds, cash
+    withdrawals and other mail are skipped, and a second run adds nothing.
 ```
 
 ## Changelog
@@ -860,4 +860,28 @@ decision D-29: The research ingest runs a list of `ResearchSource`s, defaulting 
   affects: [F-1.1, F-1.3]
   why: The data plugins depend on plugin-finance, so its ingest cannot import their sources; the shared feeds are the interface extraction already reads.
   rejected: A runner in a package depending on all three plugins, which moves the pipeline's runner out of the plugin it exercises.
+```
+
+```mdl
+decision D-30: The bank-mail importer records only bank transfers in and out; retail transactions are skipped.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [T-9]
+```
+
+```mdl
+decision D-31: The bank-mail importer is a Script that plugin-script writes and runs, and it extracts with `@dxos/pipeline` stages.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [T-9]
+```
+
+```mdl
+decision D-32: The Script's stages live in a core package, pipeline-bank, that reads ECHO Messages, and it records each account's transfers through `op:AddTransactions`, keyed by the message's Gmail id. Fills in [D-30] and [D-31].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [T-9, AddTransactions]
+  why: Synced mail is a Message, so the Script and the offline Gmail CLI share one extraction; AddTransactions already finds or creates the account and skips rows recorded before, and a core package can be offered to scripts without offering a plugin.
+  rejected: [the parsers inside stories-finance — a script imports only modules the runtime lists, a script that writes Finance.Transaction objects itself — it would duplicate AddTransactions' account matching and dedupe]
 ```

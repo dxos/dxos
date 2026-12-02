@@ -30,6 +30,7 @@ import { Config as ClientConfig } from '@dxos/config';
 import { Database, Feed, Filter } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { BaseError } from '@dxos/errors';
+import { type TransactionKind } from '@dxos/pipeline-bank';
 import * as Finance from '@dxos/plugin-finance/Finance';
 import * as Gmail from '@dxos/plugin-google/Gmail';
 
@@ -68,7 +69,7 @@ type Options = {
   readonly query: string;
   readonly max: number;
   /** Transaction kinds to keep; undefined keeps every kind. */
-  readonly kinds?: readonly Finance.TransactionKind[];
+  readonly kinds?: readonly TransactionKind[];
   readonly out: string;
   readonly dryRun: boolean;
   readonly echo: boolean;

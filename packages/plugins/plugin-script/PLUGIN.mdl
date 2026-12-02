@@ -703,6 +703,31 @@ test QA-5: Run a script on new mail in the support story
       expect: the table updates with no Run once: Chen 2 and Ben 2, and a row for Dara
 ```
 
+```mdl
+test QA-6: Import bank transfers from mail with a pipeline script
+  desc: |
+    A Script runs @dxos/pipeline-bank's stages over a mailbox of bank mail and records only the bank
+    transfers, in and out, in the Bank portfolio through plugin-finance's AddTransactions; card payments,
+    refunds, cash withdrawals, statements, codes and offers are skipped. Run once imports the mail so far,
+    and automateScript makes the script run on each new message. The story seeds the script and
+    pipeline-bank's fictional bank mail, so the flow is deterministic.
+  actors: human
+  covers: [F-8, F-9]
+  status: unverified        # driven by stories-finance/autocue/bank-transfers-script.mjs
+  given:
+    - the story `stories/stories-finance/BankTransfersScript` Default, opened in isolation mode
+  steps:
+    - name: Run the script once
+      do: Click Run once in the script's toolbar.
+      expect: the Bank portfolio lists 7 transactions, each a deposit or a transfer; no card payment, refund or withdrawal
+    - name: Run it on new mail
+      do: Click "Run on new mail" in the portfolio column.
+      expect: the button reads "Runs on new mail"
+    - name: Deliver the rest of the mail
+      do: Click "Deliver next mail" until none is left.
+      expect: with no Run once, the portfolio gains the transfers to JAN PRZYKLADOWY and Mark Example, 9 in all; the payments, refund and statement delivered with them add nothing
+```
+
 ## Changelog
 
 Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
@@ -765,6 +790,42 @@ decision D-7: QA-4's flow also runs in storybook as QA-5, in `stories-support` o
   for: user:dmaretskyi
   affects: [QA-5]
   why: The user asked for the demo as a stories-support story reusing that package's code and data; a seeded script keeps the take deterministic.
+```
+
+```mdl
+decision D-8: Scripts are where a user writes and runs an importer, and a script extracts with `@dxos/pipeline` stages, as pipeline-email, pipeline-discord and pipeline-rdf do; the script runtime offers `@dxos/pipeline` to scripts.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-8.3, F-5.3]
+```
+
+```mdl
+decision D-9: The module list of [D-3] adds `effect/Stream` and `@dxos/pipeline`, other plugins add modules through the `ScriptCapabilities.Module` capability (the finance plugin adds `@dxos/pipeline-bank`), and the writeScript description shows a pipeline over Stream. Fills in [D-8].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.3, F-5.3]
+  why: A pipeline's source is an Effect Stream; a domain's extraction stages belong to its plugin, and plugin-script is published, so it must not depend on a domain package such as the private pipeline-bank.
+  rejected: [adding them to the EDGE runtime's `SCRIPT_RUNTIME_PACKAGES` now — EDGE's next catalog bump fails until compute-service declares each package, and pipeline-bank is private and unpublished]
+```
+
+```mdl
+decision D-10: A script invokes another plugin's operation by its key: it declares the operation with `Operation.make` under that key, with each object field typed `Ref.Ref(Obj.Unknown)`, and calls `Operation.invoke` with the space's id; the writeScript description says so. Fills in [D-8].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.3]
+  why: The invoker finds a handler by key, so the declaration need not be the plugin's own object; the process persists the input encoded by the declared schema, and a Ref declared `Schema.Any` is not JSON-safe, so a re-delivered invocation would get no input.
+  rejected: [importing the plugin's operation definition — a script imports only the fixed module list]
+```
+
+```mdl
+decision D-11: QA-6 runs the bank-transfers script in storybook, in `stories-finance` over pipeline-bank's fictional bank mail, with the script seeded. Fills in [D-8].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-6]
+  why: The user asked for the importer's demo to be recorded with autocue; a seeded script and fixed mail keep the take deterministic.
 ```
 
 ---

@@ -2,20 +2,22 @@
 // Copyright 2026 DXOS.org
 //
 
-import type * as Gmail from '@dxos/plugin-google/Gmail';
+import { Obj } from '@dxos/echo';
+import { type ContentBlock, type Message } from '@dxos/types';
 
-/** The parts of a Gmail message the classifier and parsers read. */
+/** The parts of a mail message the classifier and parsers read. */
 export type MailText = {
+  /** The provider's id for the message (a Gmail message id), else its ECHO object id. */
   readonly id: string;
   readonly from: string;
   readonly subject: string;
   /** The body as plain text: the `text/plain` part, else the `text/html` part with its markup removed. */
   readonly text: string;
-  /** When Gmail received the message. */
+  /** When the message was sent. */
   readonly received: Date;
 };
 
-/** Decodes Gmail's base64url body data as UTF-8 with web APIs only, so the pipeline also runs in a browser. */
+/** Decodes base64url body data (as Gmail serves it) as UTF-8 with web APIs only, so the pipeline also runs in a browser. */
 export const decodeBase64Url = (data: string): string => {
   const base64 = data.replace(/-/g, '+').replace(/_/g, '/');
   const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
@@ -24,7 +26,7 @@ export const decodeBase64Url = (data: string): string => {
   return new TextDecoder().decode(bytes);
 };
 
-/** Encodes UTF-8 text as Gmail's base64url body data. */
+/** Encodes UTF-8 text as base64url body data. */
 export const encodeBase64Url = (text: string): string => {
   const bytes = new TextEncoder().encode(text);
   const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
@@ -67,45 +69,34 @@ export const htmlToText = (html: string): string =>
     .filter((line) => line.length > 0)
     .join('\n');
 
-const findPart = (parts: readonly Gmail.Part[] | undefined, mimeType: string): Gmail.Part | undefined => {
-  for (const part of parts ?? []) {
-    if (part.mimeType === mimeType && part.body.data) {
-      return part;
-    }
-    const nested = findPart(part.parts, mimeType);
-    if (nested) {
-      return nested;
-    }
-  }
-  return undefined;
-};
+/** The text block of `message` with the given MIME type; a block without one is plain text. */
+const textBlock = (message: Message.Message, mimeType: string): string | undefined =>
+  message.blocks.find(
+    (block): block is ContentBlock.Text =>
+      block._tag === 'text' && (block.mimeType ?? 'text/plain') === mimeType && block.text.trim().length > 0,
+  )?.text;
 
-const header = (message: Gmail.Message, name: string): string =>
-  message.payload.headers.find((entry) => entry.name.toLowerCase() === name.toLowerCase())?.value ?? '';
+/** `Name <email>`, the form a `From` header takes, which the parsers read the bank's domain from. */
+const fromOf = ({ sender }: Message.Message): string =>
+  sender.email ? (sender.name ? `${sender.name} <${sender.email}>` : sender.email) : (sender.name ?? '');
 
-/** Reads the sender, subject and text body of a Gmail message; `undefined` when it has no text body. */
-export const toMailText = (message: Gmail.Message): MailText | undefined => {
-  const plain = findPart(message.payload.parts, 'text/plain')?.body.data;
-  const html = findPart(message.payload.parts, 'text/html')?.body.data;
-  const single = message.payload.parts?.length ? undefined : message.payload.body?.data;
-  const isHtml = /text\/html/i.test(header(message, 'Content-Type'));
-  const text = plain
-    ? decodeBase64Url(plain)
-    : html
-      ? htmlToText(decodeBase64Url(html))
-      : single
-        ? isHtml
-          ? htmlToText(decodeBase64Url(single))
-          : decodeBase64Url(single)
-        : undefined;
+/**
+ * Reads the sender, subject and text body of a mail message as mail sync stores it: the `text/plain` block, else the
+ * `text/html` block with its markup removed, else a `text/markdown` block. `undefined` when it has no text body.
+ */
+export const toMailText = (message: Message.Message): MailText | undefined => {
+  const plain = textBlock(message, 'text/plain');
+  const html = textBlock(message, 'text/html');
+  const text = plain ?? (html !== undefined ? htmlToText(html) : textBlock(message, 'text/markdown'));
   if (text === undefined || text.trim().length === 0) {
     return undefined;
   }
+  const subject = message.properties?.subject;
   return {
-    id: message.id,
-    from: header(message, 'From'),
-    subject: header(message, 'Subject'),
+    id: Obj.getMeta(message).keys[0]?.id ?? message.id,
+    from: fromOf(message),
+    subject: typeof subject === 'string' ? subject : '',
     text: text.trim(),
-    received: new Date(Number(message.internalDate)),
+    received: new Date(message.created),
   };
 };

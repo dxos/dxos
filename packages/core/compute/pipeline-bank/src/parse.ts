@@ -2,14 +2,13 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Finance from '@dxos/plugin-finance/Finance';
-
-import { type MailText } from './message.ts';
+import { type MailText } from './mail.ts';
+import { type AccountKind, type TransactionKind, signedAmount } from './types.ts';
 
 /** One transaction a bank notification reports. */
 export type Notification = {
   readonly institution: string;
-  readonly kind: Finance.TransactionKind;
+  readonly kind: TransactionKind;
   /** Signed cash effect: negative for money leaving the account. */
   readonly amount: number;
   /** ISO 4217. */
@@ -17,7 +16,7 @@ export type Notification = {
   readonly counterparty?: string;
   /** Last four digits of the card or account the notification names. */
   readonly last4?: string;
-  readonly accountKind: Finance.AccountKind;
+  readonly accountKind: AccountKind;
   /** ISO date (`2026-11-28`) or local date-time (`2026-11-28T08:14`). */
   readonly date: string;
   readonly description: string;
@@ -214,9 +213,9 @@ export const parseDate = (text: string, order: 'dmy' | 'mdy' = 'dmy'): string | 
 
 /** What a template reads from a notification; the rest of a {@link Notification} is filled in around it. */
 type Reading = {
-  readonly kind: Finance.TransactionKind;
+  readonly kind: TransactionKind;
   readonly counterparty?: string;
-  readonly accountKind: Finance.AccountKind;
+  readonly accountKind: AccountKind;
   /** The text the amount, date and account digits are read from. */
   readonly source: string;
 };
@@ -233,8 +232,8 @@ type Template = {
 /** The first rule whose pattern matches, read into its kind and counterparty. */
 const firstMatch = (
   text: string,
-  rules: readonly { readonly pattern: RegExp; readonly kind: Finance.TransactionKind }[],
-): { readonly kind: Finance.TransactionKind; readonly counterparty?: string } | undefined => {
+  rules: readonly { readonly pattern: RegExp; readonly kind: TransactionKind }[],
+): { readonly kind: TransactionKind; readonly counterparty?: string } | undefined => {
   for (const { pattern, kind } of rules) {
     const match = pattern.exec(text);
     if (match) {
@@ -272,7 +271,7 @@ const musterBank: Template = {
   dateOrder: 'dmy',
   read: (text) => {
     const field = (label: string) => new RegExp(`^${label}: (.+)$`, 'mi').exec(text)?.[1]?.trim();
-    const headings: readonly [RegExp, Finance.TransactionKind, string][] = [
+    const headings: readonly [RegExp, TransactionKind, string][] = [
       [/^Card payment$/im, 'payment', 'Merchant'],
       [/^Cash withdrawal$/im, 'withdrawal', 'Location'],
       [/^Incoming transfer$/im, 'deposit', 'Payer'],
@@ -324,7 +323,7 @@ export const TEMPLATES: readonly Template[] = [exampleBank, musterBank, sampleCr
  * an incoming transfer as a transfer, so the narrower kinds come first. Polish stems carry no trailing `\b`, which
  * JavaScript only places next to ASCII letters.
  */
-const KIND_PHRASES: readonly (readonly [Finance.TransactionKind, RegExp])[] = [
+const KIND_PHRASES: readonly (readonly [TransactionKind, RegExp])[] = [
   ['refund', /\brefund|\bzwrot (?:transakcji|płatności|platnosci|na kart|środków|srodkow)|\bzwrot\b(?! za)/i],
   ['withdrawal', /\bATM\b|cash withdrawal|\bwithdr[ae]w|\bwypłat|\bwyplat|\bbankomat/i],
   [
@@ -482,7 +481,7 @@ export const parseNotification = (
     }
     const last4 = LAST4.exec(reading.source)?.[1];
     // An outgoing transfer is the only kind whose sign the kind alone does not settle.
-    const amount = reading.kind === 'transfer' ? -money.value : Finance.signedAmount(reading.kind, money.value);
+    const amount = reading.kind === 'transfer' ? -money.value : signedAmount(reading.kind, money.value);
     return {
       institution,
       kind: reading.kind,
@@ -498,7 +497,7 @@ export const parseNotification = (
   return undefined;
 };
 
-const ACCOUNT_KIND_LABELS: Record<Finance.AccountKind, string> = {
+const ACCOUNT_KIND_LABELS: Record<AccountKind, string> = {
   'brokerage': 'Brokerage',
   'checking': 'Checking',
   'savings': 'Savings',

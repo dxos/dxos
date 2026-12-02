@@ -11,6 +11,8 @@ import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Service from '@dxos/compute/Service';
 import { Database } from '@dxos/echo';
 
+import { ScriptCapabilities } from '#types';
+
 /**
  * Runs `Script` objects in this app, just in time, against the space the run was asked for: a script
  * operation invoked locally (`Operation.invoke(Operation.makeScript(…), input, { spaceId })`) lands here.
@@ -18,22 +20,33 @@ import { Database } from '@dxos/echo';
  * The runner, its module table and the esbuild WASM it transpiles with load on the first run, not at
  * boot, since this provider is collected at startup.
  */
-const ScriptRunnerProvider = Service.provide(ScriptRunner.Service, {
-  lifecycle: 'space',
-  requires: [Database.Service],
-  make: () =>
-    Layer.effect(
-      ScriptRunner.Service,
-      Effect.gen(function* () {
-        const context = yield* Effect.context<Database.Service>();
-        const { ModuleRunner, SCRIPT_MODULES, transpile } = yield* Effect.promise(
-          () => import('../runtime/browser.ts'),
-        );
-        return ModuleRunner.make({ modules: SCRIPT_MODULES, transpile, context });
-      }),
-    ),
-});
+const makeProvider = (capabilities: Capability.Service['Service']) =>
+  Service.provide(ScriptRunner.Service, {
+    lifecycle: 'space',
+    requires: [Database.Service],
+    make: () =>
+      Layer.effect(
+        ScriptRunner.Service,
+        Effect.gen(function* () {
+          const context = yield* Effect.context<Database.Service>();
+          const { ModuleRunner, SCRIPT_MODULES, transpile } = yield* Effect.promise(
+            () => import('../runtime/browser.ts'),
+          );
+          // Read at the first run rather than at boot, so modules from plugins activated later are included.
+          const contributed = yield* Capability.getAll(ScriptCapabilities.Module).pipe(
+            Effect.provideService(Capability.Service, capabilities),
+          );
+          const modules = {
+            ...Object.fromEntries(contributed.map(({ specifier, load }) => [specifier, load])),
+            ...SCRIPT_MODULES,
+          };
+          return ModuleRunner.make({ modules, transpile, context });
+        }),
+      ),
+  });
 
 export default Capability.makeModule(() =>
-  Effect.succeed(Capability.contribute(Capabilities.ServiceProvider, ScriptRunnerProvider)),
+  Effect.map(Capability.Service, (capabilities) =>
+    Capability.contribute(Capabilities.ServiceProvider, makeProvider(capabilities)),
+  ),
 );

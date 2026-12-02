@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type MailText } from './message.ts';
+import { type MailText } from './mail.ts';
 import { parseMoney } from './parse.ts';
 
 /** What a piece of bank mail is. Only `transaction` mail is parsed into ECHO. */

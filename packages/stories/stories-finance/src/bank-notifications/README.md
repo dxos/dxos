@@ -2,7 +2,12 @@
 
 `cli.ts` searches your Gmail for bank transaction notifications, parses the amount, counterparty, card or account
 digits and date of each, and writes a statement CSV that the finance plugin imports. Nothing is synced: the script
-reads the matching messages in memory and writes only the CSV.
+reads the matching messages in memory and writes only the CSV. It keeps bank transfers in and out by default; `--all`
+also keeps retail (card payments, refunds, cash withdrawals).
+
+This is the offline path, for use without Composer. In Composer the same extraction runs as a Script over a synced
+Mailbox (see the package README). Both convert mail to ECHO `Message`s and run the
+[`@dxos/pipeline-bank`](../../../../core/compute/pipeline-bank) stages, so they read mail the same way.
 
 ## 1. Get Gmail credentials
 
@@ -51,7 +56,7 @@ moon run stories-finance:bank-import -- --dry-run --query 'from:(alerts@yourbank
 ```
 
 `--verbose` lists each message with its class (`parsed`, `transaction`, `statement`, `security`, `marketing`,
-`other`). Mail listed under "Looked like transactions but no wording matched" needs a new pattern in `parse.ts`.
+`other`). Mail listed under "Looked like transactions but no wording matched" needs a new pattern in pipeline-bank's `src/parse.ts`.
 
 ## 4. Write the CSV
 
@@ -92,5 +97,5 @@ or `--dir`). That space is not your Composer space and does not replicate.
 | ING          | Polish         | HTML table or prose            | `Kwota: -45,90 zł`, `wpłynął przelew 1.250,00 PLN od …`   |
 | Any sender   | English/Polish | card payment, ATM, transfers, refund | `Purchase at … for EUR 23.40`, `Wypłata z bankomatu` |
 
-The fixtures in `fixtures.ts` are invented emails written in each bank's style, not copies of real ones, so expect to
+The fixtures in pipeline-bank's `src/testing/fixtures.ts` are invented emails written in each bank's style, not copies of real ones, so expect to
 adjust a pattern when a real notification is worded differently.

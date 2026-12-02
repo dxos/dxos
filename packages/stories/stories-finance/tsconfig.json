@@ -46,6 +46,12 @@
       "path": "../../core/compute/link"
     },
     {
+      "path": "../../core/compute/pipeline"
+    },
+    {
+      "path": "../../core/compute/pipeline-bank"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
@@ -70,6 +76,9 @@
       "path": "../../plugins/plugin-google"
     },
     {
+      "path": "../../plugins/plugin-inbox"
+    },
+    {
       "path": "../../plugins/plugin-markdown"
     },
     {
@@ -77,6 +86,9 @@
     },
     {
       "path": "../../plugins/plugin-routine"
+    },
+    {
+      "path": "../../plugins/plugin-script"
     },
     {
       "path": "../../plugins/plugin-space"

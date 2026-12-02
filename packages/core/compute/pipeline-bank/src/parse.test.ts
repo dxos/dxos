@@ -5,15 +5,15 @@
 import { describe, test } from 'vitest';
 
 import { classify } from './classify.ts';
-import { bankMailDataset } from './fixtures.ts';
-import { htmlToText, toMailText } from './message.ts';
+import { htmlToText, toMailText } from './mail.ts';
 import { institutionOf, parseDate, parseMoney, parseNotification, parseNumber } from './parse.ts';
+import { BANK_MAILS, toMessage } from './testing/index.ts';
 
 const received = new Date('2026-11-30T00:00:00Z');
 
 const mailOf = (id: string) => {
-  const message = bankMailDataset.messages.find((candidate) => candidate.id === id);
-  const mail = message && toMailText(message);
+  const fixture = BANK_MAILS.find((candidate) => candidate.id === id);
+  const mail = fixture && toMailText(toMessage(fixture));
   if (!mail) {
     throw new Error(`No fixture ${id}.`);
   }
