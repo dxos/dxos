@@ -4,9 +4,9 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { type RenderItem } from '@dxos/react-ui-canvas/3d';
 import { type Resolved3D } from '@dxos/scene';
 
+import { type RenderItem } from '../render-list.ts';
 import { IDENTITY, frameTransform, scaleToLocal, toLocal } from './frame.ts';
 
 /** A frame fitted at (10, 0, 0) and half size: each part is drawn at offset + centre / 2. */

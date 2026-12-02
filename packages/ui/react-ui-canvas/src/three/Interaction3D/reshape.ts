@@ -7,10 +7,10 @@
 // writes can be built, and where the parts are once that solid is drawn.
 //
 
-import { type Part } from '@dxos/react-ui-canvas';
-import { type GeometrySource } from '@dxos/react-ui-canvas/3d';
 import { type LayoutIntent, type Scene, applyIntent, reshapedId, resolveLayout3D } from '@dxos/scene';
 
+import { type Part } from '../../model/index.ts';
+import { type GeometrySource } from '../renderer.ts';
 import { type FrameTransform, toLayout } from './frame.ts';
 import { placedParts } from './parts.ts';
 

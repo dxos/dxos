@@ -8,10 +8,11 @@
 // across a face split it into, each of which is a face of its own.
 //
 
+import { type Scene } from '@dxos/scene';
+
+import { type MeshParts } from '../parts.ts';
 import {
   type Chord,
-  type MeshData,
-  type MeshParts,
   faceLoops,
   faceOutline,
   faceRegions,
@@ -21,9 +22,8 @@ import {
   ringStops,
   splitOutline,
   triangulate,
-} from '@dxos/react-ui-canvas/3d';
-import { type Scene } from '@dxos/scene';
-
+} from '../regions.ts';
+import { type MeshData } from '../renderer.ts';
 import { nearestOnScreen } from './move.ts';
 import { type OfferedFace } from './parts.ts';
 

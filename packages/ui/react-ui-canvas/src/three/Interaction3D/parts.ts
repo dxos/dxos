@@ -7,9 +7,11 @@
 // of them an element offers as it is drawn, and which a marquee or a click picks.
 //
 
-import { type Part, type PartSelection, marqueeSelection } from '@dxos/react-ui-canvas';
-import { type MeshParts } from '@dxos/react-ui-canvas/3d';
 import { type Bounds, type Point, type Scene } from '@dxos/scene';
+
+import { type Part, type PartSelection } from '../../model/index.ts';
+import { marqueeSelection } from '../../utils/index.ts';
+import { type MeshParts } from '../parts.ts';
 
 /** A face of an element as the editor picks it: the element, the face's outward normal and, where it is not a whole side, its outline. */
 export type ElementFace = { element: string; normal: Scene.Vec3; region?: readonly Scene.Vec3[] };

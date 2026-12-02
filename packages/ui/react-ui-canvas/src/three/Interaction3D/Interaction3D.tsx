@@ -4,57 +4,6 @@
 
 import React, { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import {
-  DETENT_PX,
-  Marquee,
-  type MarqueeMode,
-  type Part,
-  type PartSelection,
-  boundsFromPoints,
-  isHandDrag,
-  keyAction,
-  marqueeMode,
-  marqueeSelection,
-  useCommandHeld,
-} from '@dxos/react-ui-canvas';
-import {
-  AXIS_COLORS,
-  type Box,
-  type Chord,
-  DEFAULT_CAMERA,
-  type GeometrySource,
-  type GizmoMode,
-  GROUND_PLANE,
-  type MeshData,
-  type MeshParts,
-  type PickResult,
-  type RenderItem,
-  SceneLabels,
-  SNAP,
-  type Theme3D,
-  type WorkPlane,
-  type WorldTransform,
-  axisPoint,
-  facePlace,
-  facePoints,
-  flushWith,
-  inferAlong,
-  meshParts,
-  onScene,
-  planeAxes,
-  planePoint,
-  planeThrough,
-  project,
-  renderList,
-  ringCenter,
-  scoreElement,
-  scoreOf,
-  sketchOf,
-  toTheme3D,
-  useManifoldGeometry,
-  useOrbit,
-  useSceneRenderer,
-} from '@dxos/react-ui-canvas/3d';
 import type * as Util from '@dxos/react-ui/Util';
 import {
   type Bounds,
@@ -71,6 +20,31 @@ import {
 } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
+import { Marquee } from '../../components/index.ts';
+import { useCommandHeld } from '../../hooks/index.ts';
+import { type Part, type PartSelection, isHandDrag, keyAction } from '../../model/index.ts';
+import { DETENT_PX, type MarqueeMode, boundsFromPoints, marqueeMode, marqueeSelection } from '../../utils/index.ts';
+import { axisPoint, planePoint, project } from '../camera.ts';
+import { type Box, facePoints, flushWith } from '../faces.ts';
+import { AXIS_COLORS } from '../grid.ts';
+import { inferAlong } from '../infer.ts';
+import { SceneLabels } from '../labels.tsx';
+import { type MeshParts, meshParts } from '../parts.ts';
+import { GROUND_PLANE, type WorkPlane, planeAxes, planeThrough } from '../plane.ts';
+import { type Chord, ringCenter } from '../regions.ts';
+import { type RenderItem, renderList } from '../render-list.ts';
+import {
+  type GeometrySource,
+  type GizmoMode,
+  type MeshData,
+  type PickResult,
+  type WorldTransform,
+} from '../renderer.ts';
+import { DEFAULT_CAMERA, onScene, useManifoldGeometry, useOrbit, useSceneRenderer } from '../Scene3DView/index.ts';
+import { scoreElement, scoreOf } from '../score.ts';
+import { facePlace, sketchOf } from '../sketch.ts';
+import { SNAP } from '../snap.ts';
+import { type Theme3D, toTheme3D } from '../style.ts';
 import { type Aim, aimPoint, scoresFace } from './aim.ts';
 import { type Chain, chainClick, chainNamer, chainNow, drawnIntent, lineNear } from './chain.ts';
 import {

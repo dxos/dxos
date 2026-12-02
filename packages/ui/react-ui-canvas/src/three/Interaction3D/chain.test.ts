@@ -4,9 +4,10 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { type Segment, type Sketch, edgeElement, sketchOf } from '@dxos/react-ui-canvas/3d';
 import { type LayoutIntent, type Scene, applyIntent } from '@dxos/scene';
 
+import { type Segment } from '../loops.ts';
+import { type Sketch, edgeElement, sketchOf } from '../sketch.ts';
 import { type Chain, chainClick, chainNamer, chainNow, drawnIntent, lineNear, namer } from './chain.ts';
 
 const UP: Scene.Vec3 = { x: 0, y: 1, z: 0 };

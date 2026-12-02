@@ -2,9 +2,10 @@
 // Copyright 2026 DXOS.org
 //
 
-import { magnetTo, nearestStop, snapTo } from '@dxos/react-ui-canvas';
-import { type Box } from '@dxos/react-ui-canvas/3d';
 import { type Scene } from '@dxos/scene';
+
+import { magnetTo, nearestStop, snapTo } from '../../utils/index.ts';
+import { type Box } from '../faces.ts';
 
 type Axis = 'x' | 'y' | 'z';
 

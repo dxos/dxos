@@ -2,10 +2,13 @@
 // Copyright 2026 DXOS.org
 //
 
-import { DETENT_PX, magnetTo, nearestStop, snapTo } from '@dxos/react-ui-canvas';
-import { type Box, type GizmoMode, SNAP, type Viewport, axisPoint, faceStops, project } from '@dxos/react-ui-canvas/3d';
 import { type LayoutIntent, type Resolved3D, type Scene } from '@dxos/scene';
 
+import { DETENT_PX, magnetTo, nearestStop, snapTo } from '../../utils/index.ts';
+import { type Viewport, axisPoint, project } from '../camera.ts';
+import { type Box, faceStops } from '../faces.ts';
+import { type GizmoMode } from '../renderer.ts';
+import { SNAP } from '../snap.ts';
 import { faceAxis, faceNormal } from './face.ts';
 
 /** An element's transform in its layout's coordinates, as a gizmo leaves it. */

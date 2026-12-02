@@ -7,16 +7,10 @@
 // and what a click near a line picks, since a line has no area for the pointer to be on.
 //
 
-import {
-  type Drawn,
-  type Segment,
-  type Side,
-  type Sketch,
-  drawLine,
-  edgeElement,
-  faceElement,
-} from '@dxos/react-ui-canvas/3d';
 import { type LayoutIntent, type Scene } from '@dxos/scene';
+
+import { type Drawn, type Segment, type Side, drawLine } from '../loops.ts';
+import { type Sketch, edgeElement, faceElement } from '../sketch.ts';
 
 /**
  * A line being drawn: the points clicked so far, in the layout's coordinates, the last of which the next segment

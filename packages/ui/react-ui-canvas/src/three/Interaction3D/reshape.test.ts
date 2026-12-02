@@ -4,9 +4,9 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { type Part } from '@dxos/react-ui-canvas';
 import { type Scene } from '@dxos/scene';
 
+import { type Part } from '../../model/index.ts';
 import { reshapedParts, reshapeIntent, reshapeProblem } from './reshape.ts';
 
 describe('a move of parts', () => {

@@ -7,6 +7,7 @@ export * from './colors.ts';
 export * from './faces.ts';
 export * from './grid.ts';
 export * from './infer.ts';
+export * from './Interaction3D/index.ts';
 export * from './io/index.ts';
 export * from './labels.tsx';
 export * from './manifold.ts';

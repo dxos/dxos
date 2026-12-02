@@ -4,9 +4,10 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { type MeshData, ringArea } from '@dxos/react-ui-canvas/3d';
 import { type Scene } from '@dxos/scene';
 
+import { ringArea } from '../regions.ts';
+import { type MeshData } from '../renderer.ts';
 import { cutsRegion, faceAxis, faceDepth, faceNormal, lineStop, pickFace, regionFor } from './face.ts';
 
 const UP: Scene.Vec3 = { x: 0, y: 1, z: 0 };

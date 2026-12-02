@@ -2,9 +2,10 @@
 // Copyright 2026 DXOS.org
 //
 
-import { convexHull, polygonIntersects } from '@dxos/react-ui-canvas';
-import { type Box } from '@dxos/react-ui-canvas/3d';
 import { type Bounds, type Point, type Scene } from '@dxos/scene';
+
+import { convexHull, polygonIntersects } from '../../utils/index.ts';
+import { type Box } from '../faces.ts';
 
 /** A body a marquee can pick: its element, and its bounds in the world. */
 export type MarqueeBody = { id: string; box: Box };

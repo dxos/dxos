@@ -7,9 +7,9 @@
 // an edge or a point erases the faces that meet at it, since a solid has no edge or point apart from its faces.
 //
 
-import { type Part, type PartSelection } from '@dxos/react-ui-canvas';
 import { type LayoutIntent, type Scene } from '@dxos/scene';
 
+import { type Part, type PartSelection } from '../../model/index.ts';
 import { faceNormal } from './face.ts';
 import { type FrameTransform, toLayout } from './frame.ts';
 import { type OfferedPart, facesMeeting, partKey } from './parts.ts';

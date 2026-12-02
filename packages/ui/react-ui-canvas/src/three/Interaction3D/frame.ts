@@ -2,8 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type RenderItem } from '@dxos/react-ui-canvas/3d';
 import { type Resolved3D, type Scene } from '@dxos/scene';
+
+import { type RenderItem } from '../render-list.ts';
 
 /** How a layout's local coordinates map to the world: a uniform scale, then an offset (frames carry no rotation). */
 export type FrameTransform = { offset: Scene.Vec3; scale: number };

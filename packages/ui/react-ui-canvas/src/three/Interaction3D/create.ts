@@ -2,11 +2,11 @@
 // Copyright 2026 DXOS.org
 //
 
-import { DETENT_PX, magnetTo, snapTo } from '@dxos/react-ui-canvas';
-import { type Viewport, meshProps } from '@dxos/react-ui-canvas/3d';
-import { boundsFromPoints } from '@dxos/react-ui-canvas/headless';
 import { type Scene } from '@dxos/scene';
 
+import { DETENT_PX, boundsFromPoints, magnetTo, snapTo } from '../../utils/index.ts';
+import { type Viewport } from '../camera.ts';
+import { meshProps } from '../io/index.ts';
 import { screenLength } from './gizmo.ts';
 
 /** A base swept on the work plane: its centre (on the plane) and its extents along x and z. */

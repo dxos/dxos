@@ -6,10 +6,22 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import React from 'react';
 
-import { SNAP, exportSTL, fitCamera, importMesh, loadManifold, zoomBy, zoomPercent } from '@dxos/react-ui-canvas/3d';
+import {
+  SNAP,
+  exportSTL,
+  faceName,
+  fitCamera,
+  importMesh,
+  loadManifold,
+  partsSummary,
+  selectedFace,
+  sheetsGroup,
+  sheetsUngroup,
+  zoomBy,
+  zoomPercent,
+} from '@dxos/react-ui-canvas/3d';
 import { type NamedStyle3D, Scene, bounds3D, findLayout, resolveLayout3D } from '@dxos/scene';
 
-import { faceName, partsSummary, selectedFace, sheetsGroup, sheetsUngroup } from '../components/index.ts';
 import {
   type CameraOps,
   type DimensionConfig,

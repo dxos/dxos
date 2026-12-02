@@ -2,9 +2,10 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type GizmoMode, sameRing } from '@dxos/react-ui-canvas/3d';
 import { type Scene } from '@dxos/scene';
 
+import { sameRing } from '../regions.ts';
+import { type GizmoMode } from '../renderer.ts';
 import { faceNormal } from './face.ts';
 import { axisOf } from './gizmo.ts';
 import { type ElementFace } from './parts.ts';

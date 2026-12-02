@@ -4,10 +4,11 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { boundsFromPoints } from '@dxos/react-ui-canvas';
-import { type Box, project } from '@dxos/react-ui-canvas/3d';
 import { type Scene } from '@dxos/scene';
 
+import { boundsFromPoints } from '../../utils/index.ts';
+import { project } from '../camera.ts';
+import { type Box } from '../faces.ts';
 import { boxCorners, marqueeHits } from './marquee.ts';
 
 const viewport = { width: 800, height: 600 };

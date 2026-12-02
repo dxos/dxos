@@ -4,8 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { type Part } from '@dxos/react-ui-canvas';
-
+import { type Part } from '../../model/index.ts';
 import { deleteAction, eraseIntent, freeIds } from './erase.ts';
 import { type OfferedPart } from './parts.ts';
 

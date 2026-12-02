@@ -1075,6 +1075,15 @@ decision D-89: The 3D interaction layer is `Interaction3D` (it was `Scene3DEdito
   why: `Scene3DEditor` is the pointer and key layer `Viewport3D` mounts, not an editor, and its name read as the 3D editor's; COMMON-CORE-PLAN Phase J.2.
 ```
 
+```mdl
+decision D-90: `Interaction3D` and its modules (aim, chain, create, erase, face, frame, gizmo, marquee, move, parts, reshape, sheets, target, tools) move from react-ui-canvas-editor to react-ui-canvas's `three/Interaction3D`, exported from `@dxos/react-ui-canvas/3d` beside `Scene3DView`. `Viewport3D` stays in the editor, and the stories stay with the editor's fixtures.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Interaction3D, Viewport3D]
+  why: The layer imports only `@dxos/scene`, `@dxos/react-ui`, `@dxos/ui-theme` and react-ui-canvas itself, so it belongs with the surface, as 2D's pointer machine does; the move adds no package edge. COMMON-CORE-PLAN Phase J.3.
+```
+
 ---
 
 ## Appendix: Extension Definitions

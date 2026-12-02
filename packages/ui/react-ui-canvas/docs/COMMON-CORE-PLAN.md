@@ -1352,13 +1352,18 @@ task, each verified by the package unit tests, a typecheck, the storybook runner
 
 ### Task J.3: The 3D interaction layer moves into `react-ui-canvas`
 
-- [ ] Move `Interaction3D` and its modules (aim, chain, create, erase, face, frame, gizmo, marquee, move, parts,
+- [x] Move `Interaction3D` and its modules (aim, chain, create, erase, face, frame, gizmo, marquee, move, parts,
       reshape, sheets, target) with their tests into `react-ui-canvas/src/three`, beside `Scene3DView`. Its imports
       are `@dxos/scene`, `@dxos/react-ui-canvas`, `@dxos/ui-theme` and `@dxos/react-ui`, all of which
       `react-ui-canvas` already depends on, so the move adds no edge and closes no cycle.
-- [ ] `Viewport3D` stays in the editor as the adapter, since it reads `drillPath` and `toTool3D` from the editor.
-- [ ] This is new public API on `@dxos/react-ui-canvas/3d`: add a changeset and a `SPEC-3D.mdl` decision.
-- [ ] Update `generate-covent-garden.ts`; the interaction stories stay in the editor package, which has the fixtures.
+- [x] `Viewport3D` stays in the editor as the adapter, since it reads `drillPath` and `toTool3D` from the editor.
+- [x] This is new public API on `@dxos/react-ui-canvas/3d`: add a changeset and a `SPEC-3D.mdl` decision.
+- [x] Update `generate-covent-garden.ts`; the interaction stories stay in the editor package, which has the fixtures.
+- Ruling (agent, 2026-12-02): the modules sit in the subfolder `three/Interaction3D/`, since `three/` already has its
+  own `erase.ts` and `parts.ts`; the folder's barrel adds `erase.ts` so the stories reach `freeIds`. Its imports of the
+  package become relative (`../../utils`, `../../model`, `../../hooks`, `../../components`, and the
+  `three/` modules by file, not the `three` barrel that now re-exports them). `generate-covent-garden.ts` needed no
+  change: it writes the City fixture, which stays with the stories. SPEC-3D D-90.
 
 ### Task J.4: One dimension model
 

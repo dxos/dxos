@@ -8,13 +8,12 @@ import React, { useCallback, useState } from 'react';
 import { expect, fireEvent, waitFor } from 'storybook/test';
 
 import { HAND_ICON, SELECT_ICON } from '@dxos/react-ui-canvas';
+import { Interaction3D, type Tool3D } from '@dxos/react-ui-canvas/3d';
 import * as Button from '@dxos/react-ui/Button';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { type LayoutIntent, type Scene, applyIntent } from '@dxos/scene';
 
-import { Interaction3D } from '../Interaction3D.tsx';
-import { type Tool3D } from '../tools.ts';
 import { type CityBlock, COVENT_GARDEN } from './covent-garden.ts';
 import { harness } from './Interaction3DStory.tsx';
 

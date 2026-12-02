@@ -4,9 +4,9 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { project } from '@dxos/react-ui-canvas/3d';
 import { type Resolved3D, type Scene, applyIntent } from '@dxos/scene';
 
+import { project } from '../camera.ts';
 import { extrudeIntent, gizmoIntent } from './gizmo.ts';
 
 const BEFORE: Resolved3D = {

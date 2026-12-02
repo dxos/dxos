@@ -10,7 +10,14 @@ import { expect, fireEvent, waitFor, within } from 'storybook/test';
 import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
 import { HAND_ICON, type PartSelection, SELECT_ICON, keyAction } from '@dxos/react-ui-canvas';
-import { type WorkPlane } from '@dxos/react-ui-canvas/3d';
+import {
+  Interaction3D,
+  type Tool3D,
+  type WorkPlane,
+  freeIds,
+  sheetsGroup,
+  sheetsUngroup,
+} from '@dxos/react-ui-canvas/3d';
 import { meshObject, parseOBJ } from '@dxos/react-ui-canvas/io';
 import * as Button from '@dxos/react-ui/Button';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -18,10 +25,6 @@ import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { type LayoutIntent, type Scene, applyIntent, findLayout } from '@dxos/scene';
 
 import { withoutRemoved } from '../../../editor/index.ts';
-import { freeIds } from '../erase.ts';
-import { Interaction3D } from '../Interaction3D.tsx';
-import { sheetsGroup, sheetsUngroup } from '../sheets.ts';
-import { type Tool3D } from '../tools.ts';
 import bobObj from './ship-bob.obj?raw';
 import challengerObj from './ship-challenger.obj?raw';
 import dispatcherObj from './ship-dispatcher.obj?raw';

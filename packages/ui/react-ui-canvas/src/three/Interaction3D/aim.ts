@@ -8,8 +8,9 @@
 // on the work plane. Geometry on points alone: no element, no renderer.
 //
 
-import { planeBasis } from '@dxos/react-ui-canvas/3d';
 import { type Scene } from '@dxos/scene';
+
+import { planeBasis } from '../regions.ts';
 
 type Vec3 = Scene.Vec3;
 type Point = { x: number; y: number };

@@ -4,9 +4,9 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { renderList } from '@dxos/react-ui-canvas/3d';
 import { type Scene, applyIntent } from '@dxos/scene';
 
+import { renderList } from '../render-list.ts';
 import { targetOf } from './target.ts';
 
 const CAMERA: Scene.Camera3D = {

@@ -4,10 +4,11 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { type Part } from '@dxos/react-ui-canvas';
-import { type MeshData, meshParts } from '@dxos/react-ui-canvas/3d';
 import { type Scene } from '@dxos/scene';
 
+import { type Part } from '../../model/index.ts';
+import { meshParts } from '../parts.ts';
+import { type MeshData } from '../renderer.ts';
 import { offeredFaces } from './face.ts';
 import {
   type OfferedPart,

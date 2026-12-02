@@ -5,10 +5,9 @@
 import React from 'react';
 
 import { type ViewportProps } from '@dxos/react-ui-canvas';
-import { Scene3DView, toTheme3D } from '@dxos/react-ui-canvas/3d';
+import { Interaction3D, Scene3DView, toTheme3D } from '@dxos/react-ui-canvas/3d';
 import { type Scene } from '@dxos/scene';
 
-import { Interaction3D } from '../components/index.ts';
 import { drillPath } from '../editor/index.ts';
 import { toTool3D } from './tools3d.ts';
 
