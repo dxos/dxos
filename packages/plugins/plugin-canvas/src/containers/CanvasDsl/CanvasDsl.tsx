@@ -126,7 +126,7 @@ const CanvasDslEditor = ({ role, canvas, attendableId }: CanvasDslEditorProps) =
             {
               label: ['dsl.rebuild.label', { ns: CanvasNamespace.key }],
               icon: 'ph--arrows-clockwise--regular',
-              disabled: !dirty,
+              // Unedited text rebuilds too, which brings the shapes drawn by hand under the DSL.
               disposition: 'toolbar',
               testId: 'canvas-dsl.rebuild',
             },
