@@ -97,7 +97,7 @@ export const CompanyDashboard = ({ financials, prices, loading, error, onRefresh
 
   return (
     <Section
-      title={financials?.name ? t('company.named-title', { name: financials.name }) : t('company.title')}
+      title={financials?.name ? t('company.named.title', { name: financials.name }) : t('company.title')}
       onRefresh={onRefresh}
       loading={loading}
     >

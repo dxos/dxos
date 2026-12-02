@@ -189,7 +189,7 @@ export const translations = [
         'position.chart.cost.label': 'Cost basis',
 
         'company.title': 'Company',
-        'company.named-title': '{{name}}',
+        'company.named.title': '{{name}}',
         'company.loading.label': 'Loading filings and prices…',
         'company.empty.label':
           'No financials for this instrument. SEC filers need the SEC EDGAR plugin; prices need the Yahoo Finance plugin.',
