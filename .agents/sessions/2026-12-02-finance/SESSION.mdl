@@ -107,6 +107,12 @@ goal G-15: SEC EDGAR and Yahoo Finance are separate plugins.
 ```
 
 ```mdl
+goal G-16: A Composer script with a pipeline records bank transfers.
+  status: started
+  notes: The script runs pipeline stages over new mail and records transfers only. A story and a demo show it.
+```
+
+```mdl
 goal G-8: Later items of the dashboard brief.
   status: backlog
   notes: Other importers, price history, benchmarks, tax views and reconciliation. The spec has them as F-7.
@@ -195,4 +201,9 @@ event T-12: The EDGAR and Yahoo plugins are pushed. The bank email story shows t
 ```mdl
 event T-13: The agentic review of the pull request is resolved. CI passes, and the autonomous run is complete.
   date: 2026-12-02T15:30Z
+```
+
+```mdl
+event T-14: Main is merged. The email script now keeps transfers only. The user asked for scripts, pipelines and autocue.
+  date: 2026-12-02T15:50Z
 ```
