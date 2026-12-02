@@ -3,7 +3,7 @@
 //
 
 /**
- * Support mail arrives and the chat asks for a script that counts each sender's email into a sheet. The agent writes
+ * Support mail arrives and the chat is asked for a script that counts each sender's email into a sheet. The agent writes
  * it the way the Script skill teaches: it reads the mailbox from a cursor kept on the sheet, counts with a pipeline and
  * writes the sheet through its operations. Run once later adds only the mail that arrived since. Then the chat asks for
  * it to run on every new email: the agent adds a routine, and new mail updates the sheet by itself.
@@ -20,7 +20,7 @@ const RUN_ONCE = '[data-testid="script.run"]';
 const MESSAGES = '[data-testid="support.messages.item"]';
 const ROUTINES = '[data-testid="support.routines.item"]';
 const COMPOSER = '[data-testid="assistant.prompt"] .cm-content';
-const PROMPT = 'Write a script that counts the emails';
+const PROMPT = 'Write a script that counts the emails from each sender into the Email counts sheet, and run it.';
 const AUTOMATE = 'Run it on every new email.';
 const GRID = '.dx-grid';
 const BEAT = 1_200;
@@ -108,7 +108,7 @@ const THIRD_COUNTS = {
 };
 
 /** Clicks "Send next message" `count` times, waiting for each message to land. */
-const sendMessages = async (demo, page, count) => {
+const sendMessages = async (demo, page, count, beat = BEAT) => {
   for (let sent = 0; sent < count; sent++) {
     const before = await page.locator(MESSAGES).count();
     await demo.click({ selector: STEP, label: 'Send next message' });
@@ -117,7 +117,7 @@ const sendMessages = async (demo, page, count) => {
       { selector: MESSAGES, before },
       { timeout: 15_000 },
     );
-    await page.waitForTimeout(BEAT);
+    await page.waitForTimeout(beat);
   }
 };
 
@@ -131,15 +131,22 @@ export const steps = [
     },
   },
   {
-    name: 'Mail arrives and the chat asks for a script',
-    narration:
-      'Support mail arrives in the inbox, and the chat asks for a script that counts the email from each sender into a sheet.',
+    name: 'Mail arrives',
+    narration: 'Support mail arrives in the inbox: six messages from four senders.',
     run: async ({ demo, page }) => {
       await demo.title({ value: 'Support', subtitle: 'The agent writes a script over the inbox', hold: 3_000 });
-      await caption(demo, 'Mail arrives; the chat asks for a script');
-      await page.waitForFunction((selector) => document.querySelectorAll(selector).length >= 6, MESSAGES, {
-        timeout: 60_000,
-      });
+      await caption(demo, 'Support mail arrives');
+      await sendMessages(demo, page, 6, BEAT / 3);
+    },
+  },
+  {
+    name: 'Ask the chat for a script',
+    narration: 'The chat asks for a script that counts the email from each sender into the sheet, and runs it.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Ask the chat for a script');
+      await demo.click({ selector: COMPOSER, label: 'Prompt' });
+      await demo.type({ selector: COMPOSER, value: PROMPT, delay: 30 });
+      await demo.press({ key: 'Enter', hud: false });
       // Sent once a line of the thread, not the composer, holds it.
       await page.waitForFunction(
         (prompt) =>
@@ -147,7 +154,7 @@ export const steps = [
             (line) => !line.closest('[data-testid="assistant.prompt"]') && line.textContent?.includes(prompt),
           ),
         PROMPT,
-        { timeout: 90_000, polling: 250 },
+        { timeout: 30_000, polling: 250 },
       );
       await page.waitForTimeout(BEAT);
     },
