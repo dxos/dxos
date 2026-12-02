@@ -20,6 +20,7 @@ import { translations } from '#translations';
 import { Demo } from '#types';
 
 import { FIXTURE_BUNDLE_URL } from '../../testing/index.ts';
+import { AutocueCompanion } from '../AutocueCompanion/AutocueCompanion.tsx';
 import { AutocueArticle } from './AutocueArticle.tsx';
 
 const DefaultStory = () => {
@@ -29,7 +30,13 @@ const DefaultStory = () => {
     return <Loading />;
   }
 
-  return <AutocueArticle role='article' subject={demo} attendableId='story' />;
+  // The plank and its Chapters companion, as Composer's deck lays them out.
+  return (
+    <div className='grid h-full w-full grid-cols-[minmax(0,1fr)_24rem] divide-x divide-separator'>
+      <AutocueArticle role='article' subject={demo} attendableId='story' />
+      <AutocueCompanion role='article' subject={demo} attendableId='story' view='chapters' />
+    </div>
+  );
 };
 
 const meta = {

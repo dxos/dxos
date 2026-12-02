@@ -13,13 +13,13 @@ import { type Demo } from '#types';
 
 export type AutocueArticleProps = AppSurface.ObjectArticleProps<Demo.Demo>;
 
-/** Plays the linked autocue bundle; the player brings its own toolbar and companion panel. */
+/** Plays the linked autocue bundle; its chapters, spec and details are the plank's companions (`AutocueCompanion`). */
 export const AutocueArticle = ({ role, subject, attendableId }: AutocueArticleProps) => {
   const [demo] = useObject(subject);
   return (
     <Panel.Root role={role}>
       <Panel.Body>
-        <BundlePlayer url={demo.url} attendableId={attendableId} />
+        <BundlePlayer id={subject.id} url={demo.url} attendableId={attendableId} panel={false} />
       </Panel.Body>
     </Panel.Root>
   );

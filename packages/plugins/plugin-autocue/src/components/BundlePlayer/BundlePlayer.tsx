@@ -2,63 +2,67 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Effect from 'effect/Effect';
-import * as Fiber from 'effect/Fiber';
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 
-import { type Manifest, Player, loadBundle } from '@dxos/autocue/player';
+import { type Manifest, Player } from '@dxos/autocue/player';
 import * as Layout from '@dxos/react-ui/Layout';
 import { useTranslation } from '@dxos/react-ui/Theme';
 
 import { AutocueNamespace } from '../../namespace.ts';
-
-type BundleState = { status: 'loading' } | { status: 'ready'; manifest: Manifest } | { status: 'error'; error: string };
+import { type BundleState, useBundleSession } from '../BundleSession/index.ts';
 
 export type BundlePlayerProps = {
+  /** The session the bundle is shared through (the Demo object's id); companions with the same id follow the player. */
+  id?: string;
   /** The bundle folder, its `index.html`, or its `autocue.json`. */
   url?: string;
   /** The host plank's attendable id, so the player's tabs read as current with it (see `Player`). */
   attendableId?: string;
+  /** Whether the player shows its own side panel; off when its views are companions (see `BundleView`). */
+  panel?: boolean;
 };
 
 /** Fetches the autocue bundle at `url` and plays it, filling its container. */
-export const BundlePlayer = ({ url, attendableId }: BundlePlayerProps) => {
+export const BundlePlayer = ({ id, url, attendableId, panel = true }: BundlePlayerProps) => {
+  const session = useBundleSession(id ?? url ?? '', url);
+  return (
+    <BundleStatus url={url} bundle={session.bundle}>
+      {(manifest) => (
+        <Player
+          manifest={manifest}
+          layout='embedded'
+          attendableId={attendableId}
+          panel={panel}
+          onStateChange={session.setPlayer}
+          controllerRef={session.setController}
+        />
+      )}
+    </BundleStatus>
+  );
+};
+
+/** The bundle once it is loaded; until then (or without a url, or on failure) a message in its place. */
+export const BundleStatus = ({
+  url,
+  bundle,
+  children,
+}: {
+  url?: string;
+  bundle: BundleState;
+  children: (manifest: Manifest) => React.ReactNode;
+}) => {
   const { t } = useTranslation(AutocueNamespace.key);
-  const [state, setState] = useState<BundleState>({ status: 'loading' });
-
-  useEffect(() => {
-    if (!url) {
-      return;
-    }
-    setState({ status: 'loading' });
-    // Interrupting is asynchronous, so a load for a previous url can still complete; drop its result.
-    let active = true;
-    const update = (next: BundleState) => active && setState(next);
-    const fiber = Effect.runFork(
-      loadBundle(url).pipe(
-        Effect.match({
-          onFailure: (error) => update({ status: 'error', error: error.message }),
-          onSuccess: (manifest) => update({ status: 'ready', manifest }),
-        }),
-      ),
-    );
-    return () => {
-      active = false;
-      void Effect.runFork(Fiber.interrupt(fiber));
-    };
-  }, [url]);
-
   if (!url) {
     return <Message>{t('no-url.message')}</Message>;
   }
 
-  switch (state.status) {
+  switch (bundle.status) {
     case 'loading':
       return <Message>{t('loading.message')}</Message>;
     case 'error':
-      return <Message>{t('load-error.message', { error: state.error })}</Message>;
+      return <Message>{t('load-error.message', { error: bundle.error })}</Message>;
     case 'ready':
-      return <Player manifest={state.manifest} layout='embedded' attendableId={attendableId} />;
+      return <>{children(bundle.manifest)}</>;
   }
 };
 
