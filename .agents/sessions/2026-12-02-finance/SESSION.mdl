@@ -191,3 +191,8 @@ event T-11: The statement import, the email script and the company dashboard are
 event T-12: The EDGAR and Yahoo plugins are pushed. The bank email story shows the inbox, the script output and the portfolio.
   date: 2026-12-02T15:10Z
 ```
+
+```mdl
+event T-13: The agentic review of the pull request is resolved. CI passes, and the autonomous run is complete.
+  date: 2026-12-02T15:30Z
+```
