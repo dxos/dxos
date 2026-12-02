@@ -1313,6 +1313,60 @@ the user 2026-10-31: in this PR. One commit per task, each with its failing test
 
 ---
 
+## Phase J — The 2D and 3D editors in parallel
+
+The audit of 2026-12-02 found the two editors already share `SceneEditor` and `DimensionConfig`, but name and place
+their parts differently: the 2D editor is `CanvasEditor` and the 3D one has no name; the 3D interaction layer is
+called `Scene3DEditor` and lives in the editor package, while 2D's lives in `react-ui-canvas`; 3D has a `CameraOps`
+and 2D does not. Phase J makes each 2D part have a 3D counterpart of the same shape, name and package. One commit per
+task, each verified by the package unit tests, a typecheck, the storybook runner and the e2e suites.
+
+![The editors after Phase J: one naming rule, both interaction layers in react-ui-canvas](./diagrams/editor-alignment.dx.svg)
+
+### Task J.1: One naming rule, `<Thing>2D` / `<Thing>3D`
+
+- [ ] Rename `CanvasEditor` to `Editor2D` and update its 13 importers, including `docs/src/tile/ApiStory.tsx`, the
+      docs api page and plugin-canvas `DataFlowView`.
+- [ ] Add `Editor3D`: `SceneEditor` over `config3d`, the 3D counterpart of `Editor2D`. Its default story moves from
+      `components/3d/Scene3DEditor` to `components/3d/Editor3D`; `Editor2D`'s is `components/2d/Editor2D`.
+- [ ] Rename `dimensions/element-form.ts` to `element-form3d.ts` (4 importers).
+- [ ] Merge `Tool3D` from `components/Scene3DEditor/tools.ts` into `dimensions/tools3d.ts` (5 files), so 3D has one
+      tool module as 2D does.
+- [ ] Move `SNAP` out of `three/renderer.ts` into `three/snap.ts` (4 files): the editor's snap step should not come
+      from the renderer.
+
+### Task J.2: "Editor" names only a whole editor
+
+- [ ] Rename `Scene3DEditor` to `Interaction3D` (16 files, including `scripts/generate-covent-garden.ts`): it is the
+      pointer and key layer `Viewport3D` mounts, not an editor.
+- [ ] Name 2D's counterpart `Interaction2D` (`CanvasRoot` with `usePointerMachine`). Open question: a facade
+      component exported under that name, or the name in docs and the spec only.
+
+### Task J.3: The 3D interaction layer moves into `react-ui-canvas`
+
+- [ ] Move `Interaction3D` and its modules (aim, chain, create, erase, face, frame, gizmo, marquee, move, parts,
+      reshape, sheets, target) with their tests into `react-ui-canvas/src/three`, beside `Scene3DView`. Its imports
+      are `@dxos/scene`, `@dxos/react-ui-canvas`, `@dxos/ui-theme` and `@dxos/react-ui`, all of which
+      `react-ui-canvas` already depends on, so the move adds no edge and closes no cycle.
+- [ ] `Viewport3D` stays in the editor as the adapter, since it reads `drillPath` and `toTool3D` from the editor.
+- [ ] This is new public API on `@dxos/react-ui-canvas/3d`: add a changeset and a `SPEC-3D.mdl` decision.
+- [ ] Update `generate-covent-garden.ts`; the interaction stories stay in the editor package, which has the fixtures.
+
+### Task J.4: One dimension model
+
+- [ ] Add `camera2D: CameraOps<Camera>`, so both dimensions give `DimensionConfig.camera` the same operations
+      (`fit`, `reset`, `zoom`, `percent`).
+- [ ] Extract the state source `createDimension2D` and `createViewDimension` each build (selection, tool, drill path,
+      camera) as one interface. Open question: the 2D engine owns these atoms by design (bridged from `CanvasAtoms`
+      so no state is held twice), so the interface must accept atoms it does not create.
+
+### Task J.5: 3D keys as a hook
+
+- [ ] Add `useSceneKeys3D` over `keyAction` (`model/keys.ts`), the counterpart of 2D's `useSceneKeys`, and replace the
+      two inline `window` `keydown` listeners in the 3D interaction layer with it.
+
+---
+
 ## Phase F — Tests and storybooks for review (decision 9)
 
 ### Task F.1: Storybooks per aspect, 2D and 3D side by side

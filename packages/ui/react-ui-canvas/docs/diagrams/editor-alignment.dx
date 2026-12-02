@@ -1,0 +1,34 @@
+diagram flow=down
+group two "2D (react-ui-canvas-editor)" {
+  node Editor2D "Editor2D" ref="packages/ui/react-ui-canvas-editor/src/dimensions/CanvasEditor.tsx"
+  node Config2D "config2d" ref="packages/ui/react-ui-canvas-editor/src/dimensions/config2d.tsx"
+}
+group core "Editor core (react-ui-canvas-editor)" right-of two {
+  node SceneEditor "SceneEditor" ref="packages/ui/react-ui-canvas-editor/src/editor/SceneEditor.tsx"
+  node Config "DimensionConfig" ref="packages/ui/react-ui-canvas-editor/src/editor/config.ts"
+  node Camera "CameraOps" ref="packages/ui/react-ui-canvas-editor/src/editor/config.ts"
+}
+group three "3D (react-ui-canvas-editor)" right-of core {
+  node Editor3D "Editor3D" ref="packages/ui/react-ui-canvas-editor/src/dimensions/config3d.tsx"
+  node Config3D "config3d" ref="packages/ui/react-ui-canvas-editor/src/dimensions/config3d.tsx"
+  node Viewport3D "Viewport3D" ref="packages/ui/react-ui-canvas-editor/src/dimensions/Viewport3D.tsx"
+}
+group surface "Surface (react-ui-canvas)" below core {
+  node Interaction2D "Interaction2D" ref="packages/ui/react-ui-canvas/src/components/Canvas/CanvasRoot.tsx"
+  node Keys2D "useSceneKeys" ref="packages/ui/react-ui-canvas/src/hooks/canvas/useSceneKeys.ts"
+  node Interaction3D "Interaction3D" ref="packages/ui/react-ui-canvas-editor/src/components/Scene3DEditor/Scene3DEditor.tsx"
+  node Keys3D "useSceneKeys3D" ref="packages/ui/react-ui-canvas/src/model/keys.ts"
+}
+edge SceneEditor depends-on Config "config"
+edge Config -> Camera "camera"
+edge Editor2D composes SceneEditor
+edge Editor3D composes SceneEditor
+edge Editor2D -> Config2D
+edge Editor3D -> Config3D
+edge Config2D implements Config
+edge Config3D implements Config
+edge Config2D -> Interaction2D "Viewport"
+edge Config3D -> Viewport3D "Viewport"
+edge Viewport3D -> Interaction3D
+edge Interaction2D -> Keys2D
+edge Interaction3D -> Keys3D
