@@ -122,27 +122,26 @@ export const parseFilingFeed = (xml: string): FilingEntry[] =>
  * past `since` (ISO day), or adds no filing not already seen (a feed that ignores `start` would otherwise repeat
  * forever), and keeps the filings on or after `since`.
  */
-export const collectFilings = <E>(
+export const collectFilings = Effect.fn('collectFilings')(function* <E>(
   fetchPage: (start: number) => Effect.Effect<FilingEntry[], E>,
   since: string,
   count: number,
-): Effect.Effect<FilingEntry[], E> =>
-  Effect.gen(function* () {
-    const filings: FilingEntry[] = [];
-    const seen = new Set<string>();
-    for (let page = 0; ; page++) {
-      const entries = yield* fetchPage(page * count);
-      const fresh = entries.filter(({ accession }) => !seen.has(accession));
-      for (const entry of fresh) {
-        seen.add(entry.accession);
-        filings.push(entry);
-      }
-      if (fresh.length === 0 || entries.length < count || entries.some(({ filed }) => filed < since)) {
-        break;
-      }
+): Effect.fn.Return<FilingEntry[], E> {
+  const filings: FilingEntry[] = [];
+  const seen = new Set<string>();
+  for (let page = 0; ; page++) {
+    const entries = yield* fetchPage(page * count);
+    const fresh = entries.filter(({ accession }) => !seen.has(accession));
+    for (const entry of fresh) {
+      seen.add(entry.accession);
+      filings.push(entry);
     }
-    return filings.filter(({ filed }) => filed >= since);
-  });
+    if (fresh.length === 0 || entries.length < count || entries.some(({ filed }) => filed < since)) {
+      break;
+    }
+  }
+  return filings.filter(({ filed }) => filed >= since);
+});
 
 /** One page of a company's filings of one form type (Form 4 lists the insiders' filings about the issuer). */
 const filingsPage = (
@@ -245,52 +244,50 @@ export const parseForm4 = (xml: string, filing: Pick<FilingEntry, 'accession' | 
  * A ticker's Form 4 transactions filed on or after `since` (ISO day). `isStored` names filings already ingested,
  * whose documents are not fetched again.
  */
-export const insiderTrades = (
+export const insiderTrades = Effect.fn('insiderTrades')(function* (
   cik: string,
   since: string,
   isStored: (accession: string) => boolean = () => false,
-): Effect.Effect<Finance.Observation[], Research.SourceError> =>
-  Effect.gen(function* () {
-    const filings = (yield* companyFilings(cik, '4', since)).filter(
-      ({ accession, form }) => form === '4' && !isStored(accession),
-    );
-    const observations: Finance.Observation[] = [];
-    for (const filing of filings) {
-      const { folder, files } = yield* filingXmlFiles(filing.link);
-      if (files.length === 0) {
-        continue;
-      }
-      observations.push(...parseForm4(yield* secText(`${folder}/${files[0]}`), filing));
+): Effect.fn.Return<Finance.Observation[], Research.SourceError> {
+  const filings = (yield* companyFilings(cik, '4', since)).filter(
+    ({ accession, form }) => form === '4' && !isStored(accession),
+  );
+  const observations: Finance.Observation[] = [];
+  for (const filing of filings) {
+    const { folder, files } = yield* filingXmlFiles(filing.link);
+    if (files.length === 0) {
+      continue;
     }
-    return observations;
-  });
+    observations.push(...parseForm4(yield* secText(`${folder}/${files[0]}`), filing));
+  }
+  return observations;
+});
 
 /** A company's 8-K, 10-Q, 10-K and S-1 filings on or after `since`, one observation each. */
-export const companyReports = (
+export const companyReports = Effect.fn('companyReports')(function* (
   cik: string,
   ticker: string,
   since: string,
-): Effect.Effect<Finance.Observation[], Research.SourceError> =>
-  Effect.gen(function* () {
-    const filings: FilingEntry[] = [];
-    for (const form of ['8-K', '10-Q', '10-K', 'S-1']) {
-      filings.push(...(yield* companyFilings(cik, form, since, 10)));
-    }
-    return filings.map((filing) =>
-      Finance.makeObservation({
-        key: { source: SEC_SOURCE, id: filing.accession },
-        kind: 'filing',
-        symbol: ticker,
-        date: filing.filed,
-        link: filing.link,
-        labels: {
-          form: filing.form,
-          ...(filing.formName ? { formName: filing.formName } : {}),
-          ...(filing.items ? { items: filing.items } : {}),
-        },
-      }),
-    );
-  });
+): Effect.fn.Return<Finance.Observation[], Research.SourceError> {
+  const filings: FilingEntry[] = [];
+  for (const form of ['8-K', '10-Q', '10-K', 'S-1']) {
+    filings.push(...(yield* companyFilings(cik, form, since, 10)));
+  }
+  return filings.map((filing) =>
+    Finance.makeObservation({
+      key: { source: SEC_SOURCE, id: filing.accession },
+      kind: 'filing',
+      symbol: ticker,
+      date: filing.filed,
+      link: filing.link,
+      labels: {
+        form: filing.form,
+        ...(filing.formName ? { formName: filing.formName } : {}),
+        ...(filing.items ? { items: filing.items } : {}),
+      },
+    }),
+  );
+});
 
 const issuerKey = (name: string): string =>
   name
@@ -381,32 +378,31 @@ export const FILERS: ReadonlyArray<{ readonly cik: string; readonly name: string
  * A filer's latest 13F share holdings ({@link shareHoldings}). The rows of one filing share its accession; a row's key
  * adds its CUSIP.
  */
-export const latestHoldings = (filer: {
+export const latestHoldings = Effect.fn('latestHoldings')(function* (filer: {
   cik: string;
   name: string;
-}): Effect.Effect<Finance.Observation[], Research.SourceError> =>
-  Effect.gen(function* () {
-    const [filing] = (yield* filingsPage(filer.cik, '13F-HR', 2)).filter(({ form }) => form === '13F-HR');
-    if (!filing) {
-      return [];
-    }
-    const { folder, files } = yield* filingXmlFiles(filing.link);
-    const table = files.find((name) => name !== 'primary_doc.xml');
-    if (!table) {
-      return [];
-    }
-    const kept = shareHoldings(parseInfoTable(yield* secText(`${folder}/${table}`)));
-    return kept.map((row) => {
-      const ticker = tickerForIssuer(row.issuer);
-      return Finance.makeObservation({
-        key: { source: SEC_SOURCE, id: `${filing.accession}#${row.cusip}` },
-        kind: 'holding',
-        ...(ticker ? { symbol: ticker } : {}),
-        issuer: row.issuer,
-        date: filing.filed,
-        link: filing.link,
-        values: { value: row.value, shares: row.shares },
-        labels: { holder: filer.name, cusip: row.cusip },
-      });
+}): Effect.fn.Return<Finance.Observation[], Research.SourceError> {
+  const [filing] = (yield* filingsPage(filer.cik, '13F-HR', 2)).filter(({ form }) => form === '13F-HR');
+  if (!filing) {
+    return [];
+  }
+  const { folder, files } = yield* filingXmlFiles(filing.link);
+  const table = files.find((name) => name !== 'primary_doc.xml');
+  if (!table) {
+    return [];
+  }
+  const kept = shareHoldings(parseInfoTable(yield* secText(`${folder}/${table}`)));
+  return kept.map((row) => {
+    const ticker = tickerForIssuer(row.issuer);
+    return Finance.makeObservation({
+      key: { source: SEC_SOURCE, id: `${filing.accession}#${row.cusip}` },
+      kind: 'holding',
+      ...(ticker ? { symbol: ticker } : {}),
+      issuer: row.issuer,
+      date: filing.filed,
+      link: filing.link,
+      values: { value: row.value, shares: row.shares },
+      labels: { holder: filer.name, cusip: row.cusip },
     });
   });
+});

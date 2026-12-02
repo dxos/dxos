@@ -122,31 +122,33 @@ export const accountKey = (account: {
   id: account.number ?? account.name,
 });
 
+/** What {@link findOrCreateAccount} makes an account from: its fields, and optionally the key to find it by. */
+export type AccountProps = Obj.MakeProps<typeof Finance.Account> & { readonly key?: Finance.ForeignKey };
+
 /**
  * Finds the account keyed like `props` — within `portfolio` when one is given, since one institution account can sit in
  * two portfolios — else creates it, as a child of the portfolio.
  */
-export const findOrCreateAccount = (
-  props: Obj.MakeProps<typeof Finance.Account> & { readonly key?: Finance.ForeignKey },
+export const findOrCreateAccount = Effect.fn('findOrCreateAccount')(function* (
+  props: AccountProps,
   portfolio?: Finance.Portfolio,
-): Effect.Effect<Finance.Account, never, Database.Service> =>
-  Effect.gen(function* () {
-    const { key = accountKey(props), ...fields } = props;
-    const keyed = Filter.foreignKeys(Finance.Account, [key]);
-    const [existing] = yield* Database.query(
-      Query.select(portfolio ? Filter.and(keyed, Filter.childOf(portfolio, { transitive: false })) : keyed),
-    ).run;
-    if (existing) {
-      return existing;
-    }
-    return yield* Database.add(
-      Obj.make(Finance.Account, {
-        [Obj.Meta]: { keys: [{ ...key }] },
-        ...(portfolio ? { [Obj.Parent]: portfolio } : {}),
-        ...fields,
-      }),
-    );
-  });
+): Effect.fn.Return<Finance.Account, never, Database.Service> {
+  const { key = accountKey(props), ...fields } = props;
+  const keyed = Filter.foreignKeys(Finance.Account, [key]);
+  const [existing] = yield* Database.query(
+    Query.select(portfolio ? Filter.and(keyed, Filter.childOf(portfolio, { transitive: false })) : keyed),
+  ).run;
+  if (existing) {
+    return existing;
+  }
+  return yield* Database.add(
+    Obj.make(Finance.Account, {
+      [Obj.Meta]: { keys: [{ ...key }] },
+      ...(portfolio ? { [Obj.Parent]: portfolio } : {}),
+      ...fields,
+    }),
+  );
+});
 
 //
 // Holdings and allocation

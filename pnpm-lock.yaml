@@ -13043,6 +13043,9 @@ importers:
         specifier: '>=5.3.6'
         version: 5.7.1
     devDependencies:
+      '@dxos/log':
+        specifier: workspace:*
+        version: link:../../common/log
       vite:
         specifier: ^8.3.8
         version: 8.3.8(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
@@ -21749,6 +21752,9 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
+      '@dxos/log':
+        specifier: workspace:*
+        version: link:../../common/log
       vite:
         specifier: ^8.3.8
         version: 8.3.8(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)

@@ -14,6 +14,7 @@ import { BaseError } from '@dxos/errors';
 /** A source that did not answer, or answered with something unusable. */
 export class SourceError extends BaseError.extend('SourceError', 'Source request failed') {}
 
+// TODO(burdon): Workaround for feeds that reject non-browser clients; remove per feed once it is read through a keyed API.
 /** Yahoo answers 404 to a request without a browser user agent. */
 export const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)';

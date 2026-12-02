@@ -280,8 +280,11 @@ const Kpi = ({ label, value, children }: PropsWithChildren<{ label: string; valu
 );
 
 const ChartCard = ({ title, testId, children }: PropsWithChildren<{ title: string; testId: string }>) => (
-  <section className='flex flex-col gap-2 rounded-md border border-separator p-3' data-testid={testId}>
-    <Typography.Text classNames='font-medium'>{title}</Typography.Text>
-    <div className='relative h-56'>{children}</div>
-  </section>
+  <Layout.Flex column gap='sm' asChild classNames='rounded-md border border-separator p-trim-md' data-testid={testId}>
+    <section>
+      <Typography.Text classNames='font-medium'>{title}</Typography.Text>
+      {/* The plot fills its parent, so the chart's fixed height is set on a positioned box around it. */}
+      <div className='relative h-56'>{children}</div>
+    </section>
+  </Layout.Flex>
 );

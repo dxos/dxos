@@ -10,13 +10,12 @@ import * as Research from '@dxos/plugin-finance/Research';
 import { dailyBars } from './daily-bars.ts';
 
 /** Daily bars of every known listing, for the research pipeline's `prices` group. */
-export const YahooResearchSource: Research.ResearchSource = {
+export const YahooResearchSource: Research.Source = {
   group: 'prices',
-  ingest: ({ run }) =>
-    Effect.gen(function* () {
-      for (const { ticker } of Research.TICKERS) {
-        yield* run('prices', `${ticker} daily`, Finance.Observation, dailyBars(ticker));
-        yield* Effect.sleep('300 millis');
-      }
-    }),
+  ingest: Effect.fn('YahooResearchSource.ingest')(function* ({ run }: Research.IngestContext) {
+    for (const { ticker } of Research.TICKERS) {
+      yield* run('prices', `${ticker} daily`, Finance.Observation, dailyBars(ticker));
+      yield* Effect.sleep('300 millis');
+    }
+  }),
 };

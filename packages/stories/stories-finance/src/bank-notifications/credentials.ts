@@ -146,7 +146,7 @@ const TokenResponse = Schema.Struct({
 });
 
 /** Exchanges a refresh token for an access token at Google's token endpoint. */
-export const refreshAccessToken = ({
+export const refreshAccessToken = Effect.fn('refreshAccessToken')(function* ({
   clientId,
   clientSecret,
   refreshToken,
@@ -154,27 +154,26 @@ export const refreshAccessToken = ({
   readonly clientId: string;
   readonly clientSecret: string;
   readonly refreshToken: string;
-}): Effect.Effect<string, TokenRefreshFailed, HttpClient.HttpClient> =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
-    const body = yield* HttpClientRequest.post(TOKEN_URL).pipe(
-      HttpClientRequest.bodyUrlParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        refresh_token: refreshToken,
-        grant_type: 'refresh_token',
-      }),
-      client.execute,
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(TokenResponse)),
-      Effect.mapError(TokenRefreshFailed.wrap()),
+}): Effect.fn.Return<string, TokenRefreshFailed, HttpClient.HttpClient> {
+  const client = yield* HttpClient.HttpClient;
+  const body = yield* HttpClientRequest.post(TOKEN_URL).pipe(
+    HttpClientRequest.bodyUrlParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: 'refresh_token',
+    }),
+    client.execute,
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(TokenResponse)),
+    Effect.mapError(TokenRefreshFailed.wrap()),
+  );
+  if (!body.access_token) {
+    return yield* Effect.fail(
+      new TokenRefreshFailed({ context: { error: body.error, description: body.error_description } }),
     );
-    if (!body.access_token) {
-      return yield* Effect.fail(
-        new TokenRefreshFailed({ context: { error: body.error, description: body.error_description } }),
-      );
-    }
-    return body.access_token;
-  });
+  }
+  return body.access_token;
+});
 
 /**
  * The access token to read Gmail with: one set explicitly in the environment, else one minted from a refresh token,

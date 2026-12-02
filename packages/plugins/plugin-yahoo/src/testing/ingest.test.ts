@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { describe, test } from 'vitest';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { log } from '@dxos/log';
 import * as Research from '@dxos/plugin-finance/Research';
 
 import { YahooResearchSource } from '../sources/research-source.ts';
@@ -25,7 +26,7 @@ describe('Yahoo prices ingest', () => {
       const results = await EffectEx.runPromise(
         Research.ingestInto(join(dir, 'echo'), {
           sources: [YahooResearchSource],
-          onResult: (result) => console.log(Research.formatResult(result)),
+          onResult: (result) => log.info(Research.formatResult(result)),
         }),
       );
       expect(results.length).toBeGreaterThan(0);

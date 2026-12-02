@@ -74,6 +74,7 @@
     "fast-xml-parser": "catalog:"
   },
   "devDependencies": {
+    "@dxos/log": "workspace:*",
     "vite": "catalog:",
     "vitest": "catalog:"
   },

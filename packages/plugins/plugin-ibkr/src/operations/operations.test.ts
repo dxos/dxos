@@ -26,6 +26,7 @@ import { isoDate, lotKey, tradeAmount } from './materialize.ts';
 
 const xml = readFileSync(fileURLToPath(new URL('../services/__fixtures__/flex-report.xml', import.meta.url)), 'utf8');
 const credentials = [{ service: IBKR_SOURCE, apiKey: 'test-token', account: 'TEST-QID' }];
+const SYNC_TIMEOUT = 20 * 1_000;
 const types = [
   Feed.Feed,
   Ibkr.Report,
@@ -102,7 +103,7 @@ describe('IBKR operations', () => {
         Effect.provide(SyncTestLayer),
         TestHelpers.provideTestContext,
       ),
-      20_000,
+      SYNC_TIMEOUT,
     );
 
     it.effect(
@@ -146,7 +147,7 @@ describe('IBKR operations', () => {
         Effect.provide(SyncTestLayer),
         TestHelpers.provideTestContext,
       ),
-      20_000,
+      SYNC_TIMEOUT,
     );
   });
 
@@ -174,7 +175,7 @@ describe('IBKR operations', () => {
         Effect.provide(SyncTestLayer),
         TestHelpers.provideTestContext,
       ),
-      20_000,
+      SYNC_TIMEOUT,
     );
   });
 

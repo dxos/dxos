@@ -24,13 +24,53 @@ import { resolveTradingViewSymbol } from '../../services/index.ts';
 
 export type InstrumentArticleProps = AppSurface.ObjectArticleProps<Finance.Instrument>;
 
+/** Loads the instrument's filings and prices through the data-source plugins' operations, on mount and on refresh. */
+const useCompanyData = (subject: Finance.Instrument, symbol: string | undefined) => {
+  const { invokePromise } = Hooks.useOperationInvoker();
+  const [financials, setFinancials] = useState<CompanyOperation.CompanyFinancials>();
+  const [prices, setPrices] = useState<{ currency?: string; prices: readonly CompanyOperation.PricePoint[] }>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>();
+
+  // Filings and prices come from separate data-source plugins; either may be absent, so each loads on its own.
+  const loadCompany = useCallback(() => {
+    if (!invokePromise || !symbol?.trim()) {
+      return;
+    }
+    const options = { spaceId: Obj.getDatabase(subject)?.spaceId };
+    setLoading(true);
+    setError(undefined);
+    void Promise.all([
+      invokePromise(CompanyOperation.GetCompanyFinancials, { instrument: Ref.make(subject) }, options).then(
+        ({ data, error }) => {
+          setFinancials(data);
+          return error?.message;
+        },
+      ),
+      invokePromise(CompanyOperation.GetPriceHistory, { instrument: Ref.make(subject), range: '5y' }, options).then(
+        ({ data, error }) => {
+          setPrices(data);
+          return error?.message;
+        },
+      ),
+    ])
+      .then((errors) => setError(errors.find((message) => message !== undefined)))
+      .finally(() => setLoading(false));
+  }, [invokePromise, symbol, subject]);
+
+  useEffect(() => {
+    loadCompany();
+  }, [loadCompany]);
+
+  return { financials, prices, loading, error, loadCompany };
+};
+
 /**
  * Article surface for an Instrument: the viewer's position in it across the space's portfolios, the TradingView chart,
  * and the company's filings and price through the data-source plugins' operations.
  */
 export const InstrumentArticle = ({ role, subject }: InstrumentArticleProps) => {
   const { t } = UiHooks.useTranslation(FinanceNamespace.key);
-  const { invokePromise } = Hooks.useOperationInvoker();
   const [instrument] = useObject(subject);
   const tradingViewSymbol = useMemo(() => resolveTradingViewSymbol(instrument), [instrument]);
   const db = useMemo(() => Obj.getDatabase(subject), [subject]);
@@ -82,40 +122,7 @@ export const InstrumentArticle = ({ role, subject }: InstrumentArticleProps) => 
     () => Object.fromEntries(accounts.map((account) => [account.id, account.name ?? account.id])),
     [accounts],
   );
-  const [financials, setFinancials] = useState<CompanyOperation.CompanyFinancials>();
-  const [prices, setPrices] = useState<{ currency?: string; prices: readonly CompanyOperation.PricePoint[] }>();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string>();
-
-  // Filings and prices come from separate data-source plugins; either may be absent, so each loads on its own.
-  const loadCompany = useCallback(() => {
-    if (!invokePromise || !instrument.symbol?.trim()) {
-      return;
-    }
-    const options = { spaceId: Obj.getDatabase(subject)?.spaceId };
-    setLoading(true);
-    setError(undefined);
-    void Promise.all([
-      invokePromise(CompanyOperation.GetCompanyFinancials, { instrument: Ref.make(subject) }, options).then(
-        ({ data, error }) => {
-          setFinancials(data);
-          return error?.message;
-        },
-      ),
-      invokePromise(CompanyOperation.GetPriceHistory, { instrument: Ref.make(subject), range: '5y' }, options).then(
-        ({ data, error }) => {
-          setPrices(data);
-          return error?.message;
-        },
-      ),
-    ])
-      .then((errors) => setError(errors.find((message) => message !== undefined)))
-      .finally(() => setLoading(false));
-  }, [invokePromise, instrument.symbol, subject]);
-
-  useEffect(() => {
-    loadCompany();
-  }, [loadCompany]);
+  const { financials, prices, loading, error, loadCompany } = useCompanyData(subject, instrument.symbol);
 
   return (
     <Panel.Root role={role}>

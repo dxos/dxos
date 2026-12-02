@@ -9,7 +9,7 @@
 export {
   type IngestContext,
   type IngestOptions,
-  type ResearchSource,
+  type ResearchSource as Source,
   type SourceResult,
   builtInSources,
   formatResult,

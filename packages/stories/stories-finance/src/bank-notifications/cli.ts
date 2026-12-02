@@ -165,9 +165,13 @@ const bankPortfolio = Effect.gen(function* () {
 /** The live Gmail API, authorized by `token`. */
 const gmailLayer = (token: string) =>
   Gmail.Api.Live.pipe(
-    Layer.provide(FetchHttpClient.layer),
-    Layer.provide(Gmail.Credentials.default),
-    Layer.provide(credentialsLayerConfig([{ service: 'com.google', apiKey: Config.succeed(Redacted.make(token)) }])),
+    Layer.provide(
+      Layer.mergeAll(
+        FetchHttpClient.layer,
+        Gmail.Credentials.default,
+        credentialsLayerConfig([{ service: 'com.google', apiKey: Config.succeed(Redacted.make(token)) }]),
+      ),
+    ),
   );
 
 const onProgress = (stage: Stage, summary: Summary) => print(progressLine(stage, summary));
