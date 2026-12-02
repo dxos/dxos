@@ -102,7 +102,7 @@ goal G-14: A company dashboard from filings and prices.
 
 ```mdl
 goal G-15: SEC EDGAR and Yahoo Finance are separate plugins.
-  status: started
+  status: done
   notes: The finance plugin keeps the model and the operation contracts. The new plugins supply the data.
 ```
 
@@ -185,4 +185,9 @@ event T-10: The user asked for work that they can try first, and polish after. T
 ```mdl
 event T-11: The statement import, the email script and the company dashboard are pushed. The user asked for separate EDGAR and Yahoo plugins.
   date: 2026-12-02T15:00Z
+```
+
+```mdl
+event T-12: The EDGAR and Yahoo plugins are pushed. The bank email story shows the inbox, the script output and the portfolio.
+  date: 2026-12-02T14:30Z
 ```
