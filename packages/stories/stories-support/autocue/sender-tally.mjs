@@ -44,8 +44,9 @@ const waitForCounts = (page, expected, timeout = 30_000) =>
     { timeout, polling: 250 },
   );
 
-const send = async (demo, page, count) => {
-  for (let index = 0; index < count; index++) {
+/** Sends messages until the Messages column holds `target`, so a step replayed after a partial send tops up. */
+const sendUntil = async (demo, page, target) => {
+  while ((await page.locator(MESSAGES).count()) < target) {
     const before = await page.locator(MESSAGES).count();
     await demo.click({ selector: STEP, label: 'Send next message' });
     await page.waitForFunction(
@@ -74,7 +75,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.title({ value: 'Support', subtitle: 'A script on every new message', hold: 3_000 });
       await caption(demo, 'Mail arrives; nothing runs the script yet');
-      await send(demo, page, 3);
+      await sendUntil(demo, page, 3);
       if ((await page.locator(ROUTINES).count()) > 0) {
         throw new Error('A routine exists before one was added.');
       }
@@ -111,7 +112,13 @@ export const steps = [
     narration: 'Each new message fires the routine, and the table updates with no one clicking Run once.',
     run: async ({ demo, page }) => {
       await caption(demo, 'New mail updates the table by itself', 'middle');
-      await send(demo, page, 3);
+      await sendUntil(demo, page, 6);
+    },
+  },
+  {
+    // No `done`: the check runs on every replay, so a restart cannot skip it.
+    name: 'See the table update',
+    run: async ({ page }) => {
       await waitForCounts(page, { 'Chen Wei': 2, 'Ben Ruiz': 2, 'Dara Singh': 1 });
       await page.waitForTimeout(BEAT * 2);
     },

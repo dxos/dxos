@@ -159,10 +159,14 @@ const updateInput = Effect.fn(function* (
     onSome: () => Effect.succeed(true),
   });
   if (shouldChangeInput) {
+    // A Script's input is free-form, so there is no schema to prompt from: keep it unless `--input` names one.
+    if (Option.isNone(inputOption) && !Obj.instanceOf(Operation.PersistentOperation, fn)) {
+      yield* Console.log('A script has no input schema; pass --input to set its input.');
+      return;
+    }
     const inputObj = yield* Option.match(inputOption, {
       onNone: () =>
         promptForSchemaInput(
-          // Only a registry function carries an input schema; a Script's input is free-form.
           Obj.instanceOf(Operation.PersistentOperation, fn) && fn.inputSchema
             ? JsonSchema.toEffectSchema(fn.inputSchema)
             : undefined,
