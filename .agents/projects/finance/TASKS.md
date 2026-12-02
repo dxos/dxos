@@ -71,9 +71,14 @@ plugin-finance owns the domain model; plugin-ibkr becomes a connector that write
       with the title; tables on the card surface.
 - [x] **Finance space template** — household portfolio, statement-only trading account, instruments (F-8).
 - [x] **Single-stock page** — the instrument article shows the viewer's position: KPIs, value vs cost over time, trades.
-- [ ] **Statement import** — CSV statement → portfolio, from the portfolio toolbar (`ImportStatement`).
-- [ ] **Email script, live** — Gmail credentials, dry run, CSV export the statement import reads; more bank formats.
-- [ ] **Polish** — instrument header above the position; live prices; per-file import provenance.
+- [x] **Statement import** — CSV statement → portfolio, from the portfolio toolbar (`ImportStatement`).
+- [x] **Email script, live** — Gmail credentials, dry run, CSV export the statement import reads; more bank formats.
+- [x] **Company dashboard** — SEC filings (10 fiscal years) and Yahoo prices on the instrument page
+      (`CompanyOperation.GetCompanyFinancials`, `GetPriceHistory`).
+- [ ] **EDGAR and Yahoo as plugins** — plugin-edgar and plugin-yahoo implement the contracts plugin-finance defines; the
+      research pipeline gets its sources injected, so no dependency cycle.
+- [ ] **Polish** — split-adjusted EPS; live prices on holdings; per-file import provenance; account picker on import;
+      real-mailbox bank wordings.
 
 ## Land
 
