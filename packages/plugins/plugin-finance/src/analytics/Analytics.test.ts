@@ -71,6 +71,29 @@ describe('Analytics', () => {
     expect(twr[5].value).toBeCloseTo(1.1 * 1.05 - 1);
   });
 
+  test('twrSeries waits for a measured value before counting a flow', ({ expect }) => {
+    // Weekly valuations: a deposit lands mid-week, on a day whose value is carried forward.
+    const nav = [
+      { date: '2026-01-02', value: 1000 },
+      { date: '2026-01-05', value: 1000, observed: false },
+      { date: '2026-01-06', value: 1000, observed: false },
+      { date: '2026-01-09', value: 2100 },
+    ];
+    const twr = Analytics.twrSeries(nav, new Map([['2026-01-05', 1000]]));
+    // Without the deferral, the carried day would read as a 100% loss of the deposit (an artefact) and the
+    // measured day as a 110% gain (also discarded), or worse, as a chain of a loss and a gain.
+    expect(twr[1].value).toBe(0);
+    expect(twr[3].value).toBeCloseTo(0.1);
+  });
+
+  test('navWalk marks carried days as unobserved', ({ expect }) => {
+    const nav = Analytics.navWalk([
+      { date: '2026-01-02', account: 'a', total: 10 },
+      { date: '2026-01-04', account: 'a', total: 12 },
+    ]);
+    expect(nav.map((entry) => entry.observed)).toEqual([true, false, true]);
+  });
+
   test('xirr finds the money-weighted rate', ({ expect }) => {
     expect(
       Analytics.xirr([

@@ -418,9 +418,9 @@ feat F-6: Portfolio dashboard
     without one. Without valuations, each account is valued today at its holdings plus the cash its ledger leaves; a
     portfolio without lots holds the net quantity of its trades at average cost, marked at the last trade price.
 
-  req F-6.4: Time-weighted return chains daily returns (V_t − cf_t − V_{t−1}) / V_{t−1}, where cf is the day's
-    deposits, withdrawals and transfers; the leading near-zero ramp is skipped and single-day moves above 50% are
-    treated as artefacts.
+  req F-6.4: Time-weighted return chains returns (V_t − cf − V_prev) / V_prev between measured values, where cf is the
+    deposits, withdrawals and transfers since the previous measurement; flows on days whose value is carried forward
+    wait for the next measured day. The leading near-zero ramp is skipped and moves above 50% are treated as artefacts.
 
   req F-6.5: Composition is a bar per group with its value and share, grouped by asset class (default), account,
     currency or holding.
@@ -750,4 +750,13 @@ decision D-23: The tile arrangement is saved on the portfolio as `dashboard.cell
   affects: [F-6.16]
   why: The arrangement belongs to the portfolio, so it follows it across devices; a page of tiles is read from the top, so a board centred on open hides the headline figures.
   rejected: Browser storage, which keeps the arrangement on one device only.
+```
+
+```mdl
+decision D-24: A flow on a day without a valuation is counted at the next valuation, not on the day it lands. Fills in [D-11].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.4]
+  why: With weekly statements, a mid-week deposit read against a carried value showed as a loss and then a gain, turning a 32% return into −26%.
 ```

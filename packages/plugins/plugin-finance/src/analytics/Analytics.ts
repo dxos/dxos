@@ -150,8 +150,11 @@ export const flowsByDate = (flows: ReadonlyArray<Flow>): Map<string, number> => 
 // Series
 //
 
-/** A dated value. */
-export type Point = { readonly date: string; readonly value: number };
+/**
+ * A dated value. `observed: false` marks a value carried forward from an earlier day rather than measured on this one;
+ * a point without the flag counts as measured.
+ */
+export type Point = { readonly date: string; readonly value: number; readonly observed?: boolean };
 
 /** One account's value on one day. */
 export type NavPoint = {
@@ -167,6 +170,8 @@ export type NavDay = {
   readonly total: number;
   readonly cash: number;
   readonly accounts: Readonly<Record<string, number>>;
+  /** Whether any selected account was valued on this day, rather than every value carried forward. */
+  readonly observed: boolean;
 };
 
 /**
@@ -190,12 +195,14 @@ export const navWalk = (
   const last = until && until > dates[dates.length - 1] ? until : dates[dates.length - 1];
   const current = new Map<string, NavPoint>();
   return dateRange(dates[0], last).map((date) => {
-    for (const point of byDate.get(date) ?? []) {
+    const measured = byDate.get(date) ?? [];
+    for (const point of measured) {
       current.set(point.account, point);
     }
     const values = [...current.values()];
     return {
       date,
+      observed: measured.length > 0,
       total: values.reduce((sum, point) => sum + point.total, 0),
       cash: values.reduce((sum, point) => sum + (point.cash ?? 0), 0),
       accounts: Object.fromEntries(values.map((point) => [point.account, point.total])),
@@ -224,21 +231,30 @@ const MAX_DAILY_MOVE = 0.5;
 const MIN_NAV = 1;
 
 /**
- * Cumulative time-weighted return on each day of `nav`: daily returns `(V_t − cf_t − V_{t−1}) / V_{t−1}` chained, so
- * deposits and withdrawals do not count as performance. The leading near-zero ramp is skipped and single-day moves
- * above 50% are treated as artefacts.
+ * Cumulative time-weighted return on each day of `nav`: returns `(V_t − cf − V_prev) / V_prev` between measured values,
+ * chained, so deposits and withdrawals do not count as performance. A day whose value was carried forward is not
+ * measured: its flows wait for the next measured day, since the value they moved has not been seen yet. The leading
+ * near-zero ramp is skipped and moves above 50% between measurements are treated as artefacts.
  */
 export const twrSeries = (nav: ReadonlyArray<Point>, flows: ReadonlyMap<string, number>): Point[] => {
   let growth = 1;
-  return nav.map((point, index) => {
-    if (index > 0) {
-      const previous = nav[index - 1].value;
+  let previous: number | undefined;
+  let pending = 0;
+  return nav.map((point) => {
+    const flow = flows.get(point.date) ?? 0;
+    if (previous === undefined) {
+      previous = point.value;
+    } else if (point.observed === false) {
+      pending += flow;
+    } else {
       if (previous >= MIN_NAV) {
-        const daily = (point.value - (flows.get(point.date) ?? 0) - previous) / previous;
-        if (Math.abs(daily) <= MAX_DAILY_MOVE) {
-          growth *= 1 + daily;
+        const change = (point.value - pending - flow - previous) / previous;
+        if (Math.abs(change) <= MAX_DAILY_MOVE) {
+          growth *= 1 + change;
         }
       }
+      previous = point.value;
+      pending = 0;
     }
     return { date: point.date, value: growth - 1 };
   });

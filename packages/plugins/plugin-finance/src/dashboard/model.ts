@@ -306,7 +306,7 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
         }))
       : valueFromLedger();
   const nav = Analytics.navWalk(navPoints, { accounts: selectedAccounts, until: input.today });
-  const navSeries = nav.map((entry) => ({ date: entry.date, value: entry.total }));
+  const navSeries = nav.map((entry) => ({ date: entry.date, value: entry.total, observed: entry.observed }));
   const last = nav.at(-1);
 
   // Hero: the class filter narrows the value to the selected classes' holdings.

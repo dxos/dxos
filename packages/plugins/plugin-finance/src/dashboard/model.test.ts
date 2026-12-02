@@ -61,6 +61,20 @@ describe('buildDashboard', () => {
     expect(twr.chart.rows[0].portfolio).toBe(0);
   });
 
+  test('weekly valuations give about the same time-weighted return as daily ones', ({ expect }) => {
+    const daily = buildDashboard(sample, { ...DEFAULT_VIEW, range: 'all' });
+    const weekly = buildDashboard(
+      {
+        ...sample,
+        valuations: sample.valuations.filter((valuation) => new Date(`${valuation.date}T00:00:00Z`).getUTCDay() === 5),
+      },
+      { ...DEFAULT_VIEW, range: 'all' },
+    );
+    const twr = (model: typeof daily) => model.returns.find((figure) => figure.id === 'twr')?.value ?? Number.NaN;
+    expect(twr(daily)).toBeGreaterThan(0);
+    expect(Math.abs(twr(weekly) - twr(daily))).toBeLessThan(0.05);
+  });
+
   test('a portfolio with no valuations is valued from its holdings and the cash its ledger leaves', ({ expect }) => {
     const model = buildDashboard({ ...sample, valuations: [] }, DEFAULT_VIEW);
     const holdings = model.holdings.reduce((total, row) => total + row.value, 0);
