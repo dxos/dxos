@@ -323,6 +323,50 @@ describe('LayerStack', () => {
     );
   });
 
+  describe('upstream retry', () => {
+    it.effect(
+      'retries an upstream requirement that failed once, keeping what the slice already built',
+      Effect.fn(function* ({ expect }) {
+        let lookups = 0;
+        const reachable = ServiceBroker.fromContext(Context.make(ServiceB, { value: 'b' }));
+        // Fails the first lookup, as a peer would before it reconnects.
+        const upstream = ServiceBroker.make((tag, context) =>
+          Effect.suspend(() =>
+            lookups++ === 0
+              ? Effect.fail(new ServiceBroker.ServiceNotAvailableError(String(tag.key)))
+              : reachable.resolve(tag, context),
+          ),
+        );
+        const needsUpstream = Service.provide(ServiceA, {
+          lifecycle: 'application',
+          requires: [ServiceB],
+          make: () =>
+            Layer.effect(
+              ServiceA,
+              Effect.gen(function* () {
+                const b = yield* ServiceB;
+                return { value: `a+${b.value}` };
+              }),
+            ),
+        });
+        const local = Service.provide(ServiceC, {
+          lifecycle: 'application',
+          make: () => Layer.succeed(ServiceC, { value: 'c' }),
+        });
+        const stack = new LayerStack.LayerStack({ layers: [needsUpstream, local], upstream });
+        const resolver = stack.getServiceBroker();
+
+        const first = yield* Effect.exit(resolveWithScope(resolver.resolve(ServiceA, {})));
+        expect(Exit.isFailure(first)).toBe(true);
+        const before = yield* resolveWithScope(resolver.resolve(ServiceC, {}));
+
+        expect(yield* resolveWithScope(resolver.resolve(ServiceA, {}))).toEqual({ value: 'a+b' });
+        expect(yield* resolveWithScope(resolver.resolve(ServiceC, {}))).toBe(before);
+        expect(lookups).toBe(2);
+      }),
+    );
+  });
+
   describe('eager specs', () => {
     it.effect(
       'builds a side-effect-only spec nothing asks for',

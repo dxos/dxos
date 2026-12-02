@@ -228,6 +228,8 @@ export class LayerStack {
     context: ComputeService.LifecycleScope,
   ): Effect.Effect<unknown, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
+      this.#retryPruned(tag, context);
+
       // Initialise slices top-down (dependencies first) so that higher-affinity slices
       // can use the services provided by lower-affinity ones.
       yield* this.#getOrInitSlice('application', contextForAffinity('application', context));
@@ -318,6 +320,32 @@ export class LayerStack {
       yield* target.materializeEager();
       return target;
     });
+  }
+
+  /**
+   * When `tag`'s provider was pruned in a slice on `context`'s path, marks every slice on that path
+   * that pruned a provider as stale, so its next init asks {@link LayerStackOpts.upstream} again for
+   * what it lacked: an upstream lookup that failed once must not prune the provider for good.
+   */
+  #retryPruned(tag: Context.Key<any, any>, context: ComputeService.LifecycleScope): void {
+    if (!this.#upstream) {
+      return;
+    }
+    const affinities: Affinity[] = [
+      'application',
+      ...(context.space ? (['space'] as const) : []),
+      ...(context.process ? (['process'] as const) : []),
+    ];
+    const path = affinities.flatMap((affinity) => {
+      const affinityContext = contextForAffinity(affinity, context);
+      const slice = this.#slices.find(
+        (candidate) => candidate.affinity === affinity && layerContextEquals(candidate.context, affinityContext),
+      );
+      return slice ? [slice] : [];
+    });
+    if (path.some((slice) => slice.droppedProvidersFor(tag.key).length > 0)) {
+      path.filter((slice) => slice.hasDroppedProviders).forEach((slice) => slice.invalidate());
+    }
   }
 
   /** `services` plus whatever {@link LayerStackOpts.upstream} supplies of the `tags` it lacks. */
@@ -689,6 +717,18 @@ class Slice {
    */
   droppedProvidersFor(tagKey: string): ReadonlyArray<{ provides: string; missing: readonly string[] }> {
     return this.#droppedProviders.get(tagKey) ?? [];
+  }
+
+  get hasDroppedProviders(): boolean {
+    return this.#droppedProviders.size > 0;
+  }
+
+  /**
+   * Re-resolves the slice's requirements on its next {@link initOnce}, which extends it rather than
+   * rebuilding it, so the services it already holds stay live.
+   */
+  invalidate(): void {
+    this.#revision++;
   }
 
   get services(): Context.Context<unknown> {
