@@ -999,7 +999,7 @@ decision D-51: The Timeline shows when the host passes `timeline` or the display
   date: 2026-10-30
   by: agent:claude-code
   for: user:richburdon
-  affects: [SceneEditor.Root, SceneEditor.Display, SceneEditor.Timeline, F-15.7]
+  affects: [SceneEditor.Root, SceneEditor.Display, SceneEditor.Timeline, F-15.6]
   why: A toggle beside the other display choices keeps the panel reachable without a host setting.
 ```
 
@@ -1102,11 +1102,11 @@ decision D-62: The display's view state gains `debug`, which the viewport contra
 ```
 
 ```mdl
-decision D-63: The Timeline requirement is F-15.7; it had shared the id F-15.6 with the Debug toggle's ([D-62]), and [D-51] now names it as F-15.7.
+decision D-63: The Timeline requirement is F-15.7; it had shared the id F-15.6 with the Debug toggle's ([D-62]). Where [D-51] names F-15.6, it means this requirement, now F-15.7.
   date: 2026-12-02
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-15.7, D-51]
+  affects: [F-15.7]
   why: Two requirements with one id made Deus's codec test over the repository fail on main.
 ```
 
