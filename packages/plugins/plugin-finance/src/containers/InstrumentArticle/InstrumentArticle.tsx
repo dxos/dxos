@@ -14,8 +14,8 @@ import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Typography from '@dxos/react-ui/Typography';
 
-import { FundamentalsPanel, InstrumentPosition, TradingViewChart } from '#components';
-import { Finance, FinanceOperation } from '#types';
+import { CompanyDashboard, InstrumentPosition, TradingViewChart } from '#components';
+import { CompanyOperation, Finance } from '#types';
 
 import { buildPosition } from '../../dashboard/position.ts';
 import * as Ledger from '../../ledger/Ledger.ts';
@@ -26,7 +26,7 @@ export type InstrumentArticleProps = AppSurface.ObjectArticleProps<Finance.Instr
 
 /**
  * Article surface for an Instrument: the viewer's position in it across the space's portfolios, the TradingView chart,
- * and SEC EDGAR fundamentals via an operation.
+ * and the company's filings and price through the data-source plugins' operations.
  */
 export const InstrumentArticle = ({ role, subject }: InstrumentArticleProps) => {
   const { t } = UiHooks.useTranslation(FinanceNamespace.key);
@@ -82,35 +82,40 @@ export const InstrumentArticle = ({ role, subject }: InstrumentArticleProps) => 
     () => Object.fromEntries(accounts.map((account) => [account.id, account.name ?? account.id])),
     [accounts],
   );
-  const [fundamentals, setFundamentals] = useState<Finance.FundamentalsSnapshot>();
+  const [financials, setFinancials] = useState<CompanyOperation.CompanyFinancials>();
+  const [prices, setPrices] = useState<{ currency?: string; prices: readonly CompanyOperation.PricePoint[] }>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
 
-  const loadFundamentals = useCallback(() => {
+  // Filings and prices come from separate data-source plugins; either may be absent, so each loads on its own.
+  const loadCompany = useCallback(() => {
     if (!invokePromise || !instrument.symbol?.trim()) {
       return;
     }
+    const options = { spaceId: Obj.getDatabase(subject)?.spaceId };
     setLoading(true);
     setError(undefined);
-    void invokePromise(
-      FinanceOperation.GetInstrumentFundamentals,
-      { instrument: Ref.make(subject) },
-      { spaceId: Obj.getDatabase(subject)?.spaceId },
-    )
-      .then(({ data, error }) => {
-        if (error) {
-          setFundamentals(undefined);
-          setError(error.message);
-          return;
-        }
-        setFundamentals(data);
-      })
+    void Promise.all([
+      invokePromise(CompanyOperation.GetCompanyFinancials, { instrument: Ref.make(subject) }, options).then(
+        ({ data, error }) => {
+          setFinancials(data);
+          return error?.message;
+        },
+      ),
+      invokePromise(CompanyOperation.GetPriceHistory, { instrument: Ref.make(subject), range: '5y' }, options).then(
+        ({ data, error }) => {
+          setPrices(data);
+          return error?.message;
+        },
+      ),
+    ])
+      .then((errors) => setError(errors.find((message) => message !== undefined)))
       .finally(() => setLoading(false));
   }, [invokePromise, instrument.symbol, subject]);
 
   useEffect(() => {
-    loadFundamentals();
-  }, [loadFundamentals]);
+    loadCompany();
+  }, [loadCompany]);
 
   return (
     <Panel.Root role={role}>
@@ -131,6 +136,13 @@ export const InstrumentArticle = ({ role, subject }: InstrumentArticleProps) => 
               )}
             </header>
             <InstrumentPosition model={position} accountNames={accountNames} />
+            <CompanyDashboard
+              financials={financials}
+              prices={prices}
+              loading={loading}
+              error={error}
+              onRefresh={loadCompany}
+            />
             <Card.Root border={false}>
               <Card.Body>
                 <Card.Row>
@@ -141,7 +153,6 @@ export const InstrumentArticle = ({ role, subject }: InstrumentArticleProps) => 
                 </Card.Row>
               </Card.Body>
             </Card.Root>
-            <FundamentalsPanel snapshot={fundamentals} loading={loading} error={error} onRefresh={loadFundamentals} />
           </ScrollArea.Viewport>
         </ScrollArea.Root>
       </Panel.Body>

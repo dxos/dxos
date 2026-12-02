@@ -4,3 +4,4 @@
 
 export * from './sample.ts';
 export * from './seed.ts';
+export * from './company.ts';
