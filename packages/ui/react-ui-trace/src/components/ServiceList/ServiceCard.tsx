@@ -69,21 +69,20 @@ export const ServiceCard = ({ service, location }: ServiceCardProps) => {
           {service.id}
         </Card.Text>
       </Card.Row>
-      <Card.Row
-        icon='ph--tag--regular'
-        trailing={
-          service.kind === 'contract' ? (
+      {service.kind === 'contract' && (
+        <Card.Row
+          icon='ph--tag--regular'
+          trailing={
             <Card.Text variant='muted' data-testid='service-calls'>
               {service.calls} calls
             </Card.Text>
-          ) : undefined
-        }
-      >
-        <Card.Text variant='muted'>
-          {service.kind === 'contract' ? `contract v${service.version}` : 'plain tag, by reference'} ·{' '}
-          {service.lifecycle}
-        </Card.Text>
-      </Card.Row>
+          }
+        >
+          <Card.Text variant='muted'>
+            contract v{service.version} · {service.lifecycle}
+          </Card.Text>
+        </Card.Row>
+      )}
       {service.methods.length > 0 && (
         <Card.Row icon='ph--function--regular' data-testid='service-methods'>
           <div className='flex flex-wrap gap-1'>

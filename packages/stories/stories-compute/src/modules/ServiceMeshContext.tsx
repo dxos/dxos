@@ -78,9 +78,9 @@ type Mesh = {
 
 /** Runs `effect` against the gateway, in a scope of its own. */
 const withGateway = <A, E>(
-  resolver: ServiceBroker.ServiceBroker,
+  broker: ServiceBroker.ServiceBroker,
   effect: Effect.Effect<A, E, ServiceBroker.ServiceBroker | Scope.Scope>,
-) => effect.pipe(Effect.provideService(ServiceBroker.ServiceBroker, resolver), Effect.scoped);
+) => effect.pipe(Effect.provideService(ServiceBroker.ServiceBroker, broker), Effect.scoped);
 
 const errorMessage = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause);
@@ -164,7 +164,7 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
     (runtime: ServiceRuntime.ServiceRuntime) =>
       EffectEx.runPromise(
         withGateway(
-          runtime.resolver,
+          runtime.broker,
           Effect.gen(function* () {
             const history = yield* ServiceBroker.resolve(History, {});
             return yield* history.list;
@@ -200,7 +200,7 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
       const runtime = mesh.local;
       // The detector is always local, and always reaches the remote AI; the translator is wherever the route says.
       const detect = withGateway(
-        runtime.resolver,
+        runtime.broker,
         Effect.gen(function* () {
           const detector = yield* ServiceBroker.resolve(Detector, {});
           return (yield* detector.detect({ text: request.text })).language;
@@ -228,7 +228,7 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
           if (outcome.result.ok) {
             const { text, by } = outcome.result;
             yield* withGateway(
-              runtime.resolver,
+              runtime.broker,
               Effect.gen(function* () {
                 const history = yield* ServiceBroker.resolve(History, {});
                 yield* history.record({ source: request.text, text, language: request.language, by });
@@ -267,7 +267,7 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
               Effect.map((processes) => `running, ${processes.length} processes`),
             )
           : ServiceBroker.resolve(Database.Service, {}).pipe(Effect.map(({ db }) => `space ${db.spaceId}`));
-      void Effect.runPromiseExit(withGateway(mesh.local.resolver, describe)).then((exit) =>
+      void Effect.runPromiseExit(withGateway(mesh.local.broker, describe)).then((exit) =>
         setSystem((previous) => ({
           ...previous,
           [name]: Exit.isSuccess(exit) ? exit.value : errorMessage(exit.cause),

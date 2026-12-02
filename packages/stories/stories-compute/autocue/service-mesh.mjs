@@ -71,6 +71,8 @@ export const steps = [
   },
   {
     name: 'Ask the phrasebook for a phrase it does not know',
+    done: async ({ page }) =>
+      (await page.locator('[data-testid="translate-error"]', { hasText: 'the library is open' }).count()) > 0,
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'The phrasebook has no reply for new text', subtitle: SUBTITLE });
       await demo.fill({ selector: '[data-testid="translate-text"]', value: '' });

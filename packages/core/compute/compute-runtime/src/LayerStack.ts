@@ -11,7 +11,7 @@ import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Option from 'effect/Option';
-import type * as Scope from 'effect/Scope';
+import * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as Tracer from 'effect/Tracer';
@@ -112,8 +112,10 @@ export class LayerStack {
   #services: Context.Context<unknown>;
   #hostId: string;
   #upstream: ServiceBroker.ServiceBroker | undefined;
-  /** Keys {@link #upstream} has supplied, so the description shows them bound upstream rather than missing. */
-  readonly #upstreamResolved = new Set<string>();
+  /** Keys {@link LayerStackOpts.upstream} has supplied, which the stack's description lists as remote. */
+  readonly #upstreamKeys = new Set<string>();
+  /** Owns what upstream resolves, so a keep-alive slice's upstream services outlive the call that bound them. */
+  #upstreamScope = Scope.makeUnsafe();
   /** What the stack's resolver lists as its services, kept current as providers are added and built. */
   readonly #described = Effect.runSync(SubscriptionRef.make<readonly ServiceBroker.ServiceInfo[]>([]));
 
@@ -178,7 +180,7 @@ export class LayerStack {
           providers: this.#layers,
           built: this.materialized(),
           hostKeys: new Set(this.#services.mapUnsafe.keys()),
-          upstreamKeys: this.#upstreamResolved,
+          upstreamKeys: this.#upstreamKeys,
         }),
       ),
     );
@@ -207,7 +209,19 @@ export class LayerStack {
           .splice(0)
           .reverse()
           .map((slice) => slice.destroy()),
-      ).pipe(Effect.ensuring(Effect.sync(this.#notify))),
+      ).pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            // Closed after the slices that use it; a fresh one serves the stack if it is used again.
+            const scope = this.#upstreamScope;
+            this.#upstreamScope = Scope.makeUnsafe();
+            // What the closed scope held is no longer bound, so the description stops listing it as remote.
+            this.#upstreamKeys.clear();
+            return Scope.close(scope, Exit.void);
+          }),
+        ),
+        Effect.ensuring(Effect.sync(this.#notify)),
+      ),
     );
   }
 
@@ -228,8 +242,6 @@ export class LayerStack {
     context: ComputeService.LifecycleScope,
   ): Effect.Effect<unknown, ServiceBroker.ServiceNotAvailableError | LayerDependencyCycleError, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
-      this.#retryPruned(tag, context);
-
       // Initialise slices top-down (dependencies first) so that higher-affinity slices
       // can use the services provided by lower-affinity ones.
       yield* this.#getOrInitSlice('application', contextForAffinity('application', context));
@@ -284,13 +296,10 @@ export class LayerStack {
         if (resolveAffinity) {
           yield* this.#materializeTags(resolveAffinity, context, target.requires);
         }
-        const requirements = yield* this.#withUpstream(
-          resolveAffinity
-            ? Context.merge(this.#services, this.#resolveServices(resolveAffinity, context, target.requires))
-            : this.#services,
-          target.requires,
-          context,
-        );
+        const local = resolveAffinity
+          ? Context.merge(this.#services, this.#resolveServices(resolveAffinity, context, target.requires))
+          : this.#services;
+        const { services: requirements, unbound } = yield* this.#withUpstream(target, local, context);
         yield* target.initOnce(requirements, revision).pipe(
           Effect.tapCauseIf(isInitFailure, (cause) =>
             Effect.sync(() => {
@@ -314,6 +323,11 @@ export class LayerStack {
             }),
           ),
         );
+        // A requirement upstream could not supply now may be supplied later, so the next resolution tries again;
+        // what the slice already built is kept.
+        if (unbound) {
+          target.markStale();
+        }
       }
       // Eager specs have no tag anyone asks for, so the slice builds them itself once its
       // requirements are in place.
@@ -323,58 +337,46 @@ export class LayerStack {
   }
 
   /**
-   * When `tag`'s provider was pruned in a slice on `context`'s path, marks every slice on that path
-   * that pruned a provider as stale, so its next init asks {@link LayerStackOpts.upstream} again for
-   * what it lacked: an upstream lookup that failed once must not prune the provider for good.
+   * `local` plus whatever the slice holds from {@link LayerStackOpts.upstream}, binding upstream any
+   * requirement neither supplies, and whether any of them stayed unbound.
    */
-  #retryPruned(tag: Context.Key<any, any>, context: ComputeService.LifecycleScope): void {
-    if (!this.#upstream) {
-      return;
-    }
-    const affinities: Affinity[] = [
-      'application',
-      ...(context.space ? (['space'] as const) : []),
-      ...(context.process ? (['process'] as const) : []),
-    ];
-    const path = affinities.flatMap((affinity) => {
-      const affinityContext = contextForAffinity(affinity, context);
-      const slice = this.#slices.find(
-        (candidate) => candidate.affinity === affinity && layerContextEquals(candidate.context, affinityContext),
-      );
-      return slice ? [slice] : [];
-    });
-    if (path.some((slice) => slice.droppedProvidersFor(tag.key).length > 0)) {
-      path.filter((slice) => slice.hasDroppedProviders).forEach((slice) => slice.invalidate());
-    }
-  }
-
-  /** `services` plus whatever {@link LayerStackOpts.upstream} supplies of the `tags` it lacks. */
   #withUpstream(
-    services: Context.Context<unknown>,
-    tags: readonly Context.Key<any, any>[],
+    target: Slice,
+    local: Context.Context<unknown>,
     context: ComputeService.LifecycleScope,
-  ): Effect.Effect<Context.Context<unknown>, never, Scope.Scope> {
+  ): Effect.Effect<{ services: Context.Context<unknown>; unbound: boolean }, never, Scope.Scope> {
     const upstream = this.#upstream;
-    const missing = tags.filter((tag) => Option.isNone(Context.getOption(services, tag)));
-    if (!upstream || missing.length === 0) {
-      return Effect.succeed(services);
+    if (!upstream) {
+      return Effect.succeed({ services: local, unbound: false });
     }
-    return Effect.reduce(
-      missing,
-      () => services,
-      (merged, tag) =>
-        upstream.resolve(tag, context).pipe(
-          Effect.map((service) => {
-            if (!this.#upstreamResolved.has(tag.key)) {
-              this.#upstreamResolved.add(tag.key);
-              // A lazy provider may not be built yet, so nothing else would publish the new binding.
-              this.#notify();
-            }
-            return Context.add(merged, tag, service);
-          }),
-          // A tag upstream lacks too leaves its consumers pruned, as it would with no upstream.
-          Effect.orElseSucceed(() => merged),
-        ),
+    return Effect.suspend(() => {
+      // Read under the lock: a concurrent caller may have bound a requirement meanwhile. Local services win.
+      const services = Context.merge(target.upstream, local);
+      const missing = target.requires.filter((tag) => Option.isNone(Context.getOption(services, tag)));
+      return Effect.reduce(
+        missing,
+        () => ({ services, unbound: false }),
+        (acc, tag) =>
+          Effect.gen({ self: this }, function* () {
+            // Per attempt, so a failed one releases what it acquired; a bound one lives until the stack is destroyed.
+            const attempt = yield* Scope.fork(this.#upstreamScope);
+            return yield* upstream.resolve(tag, context).pipe(
+              Scope.provide(attempt),
+              Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attempt, exit) : Effect.void)),
+            );
+          }).pipe(
+            Effect.map((service) => {
+              this.#upstreamKeys.add(tag.key);
+              target.holdUpstream(tag, service);
+              return { services: Context.add(acc.services, tag, service), unbound: acc.unbound };
+            }),
+            // A tag upstream lacks too leaves its consumers pruned, as it would with no upstream.
+            Effect.orElseSucceed(() => ({ services: acc.services, unbound: true })),
+          ),
+      );
+    }).pipe(
+      target.upstreamLock.withPermits(1),
+      Effect.tap(() => Effect.sync(this.#notify)),
     );
   }
 
@@ -614,6 +616,8 @@ class Slice {
   #sortError: LayerDependencyCycleError | undefined;
 
   readonly #buildLock = Effect.runSync(Semaphore.make(1));
+  readonly #upstreamLock = Effect.runSync(Semaphore.make(1));
+  #upstream: Context.Context<unknown> = Context.empty() as Context.Context<unknown>;
   #initialized = false;
   /** Bumped by {@link addLayers}; the slice is stale while it is ahead of {@link #appliedRevision}. */
   #revision = 0;
@@ -683,6 +687,11 @@ class Slice {
     }
   }
 
+  /** Re-prunes the slice on its next {@link initOnce}, keeping every service it already holds. */
+  markStale(): void {
+    this.#revision++;
+  }
+
   get affinity(): Affinity {
     return this.#affinity;
   }
@@ -717,18 +726,6 @@ class Slice {
    */
   droppedProvidersFor(tagKey: string): ReadonlyArray<{ provides: string; missing: readonly string[] }> {
     return this.#droppedProviders.get(tagKey) ?? [];
-  }
-
-  get hasDroppedProviders(): boolean {
-    return this.#droppedProviders.size > 0;
-  }
-
-  /**
-   * Re-resolves the slice's requirements on its next {@link initOnce}, which extends it rather than
-   * rebuilding it, so the services it already holds stay live.
-   */
-  invalidate(): void {
-    this.#revision++;
   }
 
   get services(): Context.Context<unknown> {
@@ -779,8 +776,13 @@ class Slice {
     const merged = Context.merge(this.#requirements, requirements);
     this.#prune(merged);
     this.#requirements = merged;
-    // Existing entries win, so a service already handed out is never swapped underneath its users.
-    this.#services = Context.merge(this.#withoutOwnProvides(requirements), this.#services);
+    // A binding held from upstream yields to whatever supplies its tag now, e.g. a provider added since;
+    // compared by identity, so a service this slice built itself under the same key is kept.
+    const existing = Context.makeUnsafe<unknown>(
+      new Map([...this.#services.mapUnsafe].filter(([key, service]) => this.#upstream.mapUnsafe.get(key) !== service)),
+    );
+    // Otherwise existing entries win, so a service already handed out is never swapped underneath its users.
+    this.#services = Context.merge(this.#withoutOwnProvides(requirements), existing);
 
     return Effect.void;
   }
@@ -855,6 +857,20 @@ class Slice {
   /** True until the slice is initialized, and again whenever specs were added since. */
   get needsInit(): boolean {
     return !this.#initialized || this.#appliedRevision < this.#revision;
+  }
+
+  /** What upstream has supplied to this slice; held for its lifetime so a retry never resolves it again. */
+  get upstream(): Context.Context<unknown> {
+    return this.#upstream;
+  }
+
+  /** Serializes upstream resolution, so concurrent first resolutions bind each requirement once. */
+  get upstreamLock(): Semaphore.Semaphore {
+    return this.#upstreamLock;
+  }
+
+  holdUpstream(tag: Context.Key<any, any>, service: unknown): void {
+    this.#upstream = Context.add(this.#upstream, tag, service);
   }
 
   get revision(): number {

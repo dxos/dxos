@@ -153,13 +153,10 @@ const words = (text: string) => text.toLowerCase().match(/[\p{L}']+/gu) ?? [];
 
 const isLanguage = (language: string): language is Language => LANGUAGES.some((known) => known === language);
 
-/** An entry the table itself holds, so a word like `constructor` is not read off `Object.prototype`. */
-const own = <T>(table: Record<string, T>, key: string): T | undefined =>
-  Object.hasOwn(table, key) ? table[key] : undefined;
-
 const translateWords = (text: string, language: Language) =>
   words(text)
-    .map((word) => own(DICTIONARY[language], word) ?? word)
+    // Own keys only, so a word such as `constructor` is not read off the prototype.
+    .map((word) => (Object.hasOwn(DICTIONARY[language], word) ? DICTIONARY[language][word] : word))
     .join(' ');
 
 /** Answers the two prompts the story's services send: translate, or name the language. */
@@ -239,7 +236,8 @@ export const phrasebookProvider = Service.provide(Translator, {
   make: () =>
     Layer.succeed(Translator, {
       translate: ({ text, language }) => {
-        const phrase = own(PHRASEBOOK, text.trim().toLowerCase());
+        const key = text.trim().toLowerCase();
+        const phrase = Object.hasOwn(PHRASEBOOK, key) ? PHRASEBOOK[key] : undefined;
         return phrase && isLanguage(language)
           ? Effect.succeed({ text: phrase[language], by: 'phrasebook' })
           : Effect.fail(
