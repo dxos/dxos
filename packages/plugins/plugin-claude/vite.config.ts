@@ -18,7 +18,6 @@ export default defineConfig({
     'ClaudeManagedAgent': 'src/types/ClaudeManagedAgent.ts',
     'types': 'src/types/index.ts',
     'ClaudeCapabilities': 'src/types/ClaudeCapabilities.ts',
-    'AcpAgent': 'src/agents/AcpAgent.ts',
     'CodeAgent': 'src/agents/CodeAgent.ts',
     'ComposerMcp': 'src/agents/ComposerMcp.ts',
     'EdgeAgent': 'src/agents/EdgeAgent.ts',
