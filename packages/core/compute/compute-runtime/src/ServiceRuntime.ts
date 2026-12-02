@@ -11,6 +11,7 @@ import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
+import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
@@ -41,6 +42,9 @@ const ServicesWire = Service.make('org.dxos.compute.services', {
 
 /** How long a read of the other host's services waits before it lists nothing. */
 const LIST_TIMEOUT = Duration.seconds(5);
+
+/** How long after the other host's listing ends it is subscribed to again. */
+const LIST_RETRY = Duration.seconds(1);
 
 /**
  * Whether the host that lists `service` serves it over rpc: `serve` registers only the application
@@ -203,6 +207,9 @@ export class ServiceRuntime {
             }),
           ),
           Effect.ignore,
+          // `connect` ends the stream when the link fails, so the listing is re-read until the link is back.
+          Effect.repeat(Schedule.spaced(LIST_RETRY)),
+          Effect.asVoid,
         ),
       );
     }
@@ -271,8 +278,17 @@ export class ServiceRuntime {
         }
       }
       this.#publish();
+      // The link outlives this scope, so a port it opens afterwards is ignored rather than served by a closed router.
+      let open = true;
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          open = false;
+        }),
+      );
       link.onServe((port) => {
-        Effect.runFork(ServiceLink.serve(router, port).pipe(Scope.provide(scope)));
+        if (open) {
+          Effect.runFork(ServiceLink.serve(router, port).pipe(Scope.provide(scope)));
+        }
       });
     });
   }

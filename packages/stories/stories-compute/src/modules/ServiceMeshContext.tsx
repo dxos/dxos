@@ -16,6 +16,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 
@@ -23,6 +24,7 @@ import { ProcessManager, ServiceLink, ServiceRuntime } from '@dxos/compute-runti
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { log } from '@dxos/log';
 import { useSpaces } from '@dxos/react-client/echo';
 
 import {
@@ -185,6 +187,12 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
     };
   }, [mesh, refreshHistory]);
 
+  // Read by async completions, which must not write results from a mesh the space has since replaced.
+  const currentMesh = useRef(mesh);
+  useEffect(() => {
+    currentMesh.current = mesh;
+  }, [mesh]);
+
   const translate = useCallback(
     (request: TranslateRequest) => {
       if (!mesh) {
@@ -233,9 +241,17 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
         }),
       )
         .then((next) => {
+          if (currentMesh.current !== mesh) {
+            return;
+          }
           setOutcome(next);
-          return refreshHistory(runtime).then(setHistory);
+          return refreshHistory(runtime).then((entries) => {
+            if (currentMesh.current === mesh) {
+              setHistory(entries);
+            }
+          });
         })
+        .catch((error) => log.catch(error))
         .finally(() => setBusy(false));
     },
     [mesh, refreshHistory],
