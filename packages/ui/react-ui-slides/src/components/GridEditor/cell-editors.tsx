@@ -47,7 +47,8 @@ const MarkdownCell = ({ content, onChange }: GridCellEditorProps) => {
   const placeholder = t('grid.cell.placeholder');
   const extensions = useMemo(
     () => [
-      createBasicExtensions({ lineWrapping: true, placeholder }),
+      // The grid keeps the one history, across every cell and the tracks; a tab stop so Enter on the cell finds it.
+      createBasicExtensions({ history: false, lineWrapping: true, placeholder, tabbable: true }),
       createThemeExtensions({ themeMode, slots: documentSlots }),
       createMarkdownExtensions(),
       decorateMarkdown(),
@@ -58,7 +59,14 @@ const MarkdownCell = ({ content, onChange }: GridCellEditorProps) => {
 
   return (
     <Editor.Root>
-      <Editor.View classNames={editorClassNames()} extensions={extensions} value={content} onChange={onChange} />
+      <Editor.View
+        classNames={editorClassNames()}
+        extensions={extensions}
+        // The cell around it is the stop Escape returns to; a second one here would draw a second ring.
+        focusable={false}
+        value={content}
+        onChange={onChange}
+      />
     </Editor.Root>
   );
 };

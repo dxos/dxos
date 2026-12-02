@@ -12,6 +12,8 @@ export const translations = [
       [translationKey]: {
         'grid.empty.message': 'No grid to edit.',
         'grid.create.label': 'Create grid',
+        'grid.undo.label': 'Undo',
+        'grid.redo.label': 'Redo',
         'grid.split-columns.label': 'Split into columns',
         'grid.split-columns.item_one': '{{count}} column',
         'grid.split-columns.item_other': '{{count}} columns',

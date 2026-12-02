@@ -104,6 +104,27 @@ Design: [DESIGN.md](./DESIGN.md).
 - [x] **Extending another component's toolbar** (user TODO, 2026-10-23): design a generic way for a consumer to add items to a toolbar it does not own (here, slide actions in `react-ui-editor`'s `EditorToolbar`). Starting points: `EditorToolbar`'s `customActions` atom (menu actions only, no custom React items such as pickers) and app-graph toolbar actions (`graphActions` with `isToolbarAction`, as MarkdownArticle uses). Draft design and prototype: `react-ui-menu/docs/TOOLBAR.md`, `ui/react-ui-menu/ActionToolbar` stories (zones, rows, named groups, overflow menu).
 - [x] **SlideToolbar on the toolbar builder** (user TODO, 2026-10-23): `SlideToolbar` hand-assembles `Toolbar.Root` children instead of using `MenuBuilder` + `ActionToolbar`; migrate it as part of the toolbar-mechanism review (`react-ui-menu/docs/TOOLBAR.md`).
 
-## Phase 7: Later
+## Phase 7: Grid editor
+
+Design: `.agents/superpowers/specs/2026-12-02-slide-grid-editor-design.md`. Component: `@dxos/react-ui-slides` `GridEditor`; story `ui/react-ui-slides/GridEditor`.
+
+- [x] **Model and markup** — `<Grid cols rows>` with counts or track lists (`2fr 1fr auto 640px`), a grid nested in a cell, spans kept; parse, serialize and edits in `src/markdown/grid.ts` and `grid-edit.ts`, with unit tests.
+- [x] **`GridEditor`** — select, split into n even columns or rows, drag a boundary, make even, size to fit, remove; markdown and image cell editors; the markup edited both ways.
+- [x] **Undo and redo** — one history across cells and tracks (toolbar, Cmd/Ctrl-Z in the grid); a drag and a run of typing are one step each.
+- [x] **Keyboard** — arrow keys move between cells, Enter goes into a cell's editor, Escape returns to the cell; the selected cell takes the theme's selection colour (`border-focus`).
+- [ ] **Renderer reads track lists** — `remark-slidev` `gridProperties` and `MarkdownSlide` only understand counts, so a presented slide does not yet draw sized tracks.
+- [ ] **Slide editor opens the grid editor** on a slide's grid (decides schematic vs drawn with the slide theme).
+- [ ] **`PLUGIN.mdl`** records what was built, with its changelog decision.
+- [ ] **Size column to fit** collapses a markdown cell to its minimum in the editor: CodeMirror gives the track no intrinsic width.
+- [ ] **Numeric track size** — a field for a ratio or pixel size that is awkward to reach by dragging.
+
+Next phase (user TODO, 2026-12-02):
+
+- [ ] **Editor above the cell** — while a cell is being edited, show its editor hovering above the cell.
+- [ ] **Snap to even** — with two columns or two rows, a dragged boundary snaps to the even split.
+- [ ] **Drag and drop** — move a cell, or content, between cells.
+- [ ] **Multi-select** — select several cells and act on them together.
+
+## Phase 8: Later
 
 - [ ] **Presenter view** — notes, next slide, timer.

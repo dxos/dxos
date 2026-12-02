@@ -6,6 +6,7 @@
 
 import React, {
   type CSSProperties,
+  type KeyboardEvent,
   type PointerEvent,
   type PropsWithChildren,
   useCallback,
@@ -15,7 +16,8 @@ import React, {
   useState,
 } from 'react';
 
-import { createContext } from '@dxos/react-hooks';
+import { useFocusGroup } from '@dxos/react-focus';
+import { createContext, useComposedRefs } from '@dxos/react-hooks';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Theme from '@dxos/react-ui/Theme';
@@ -52,6 +54,19 @@ import { type GridCellEditor, defaultCellEditors, imageMarkdown } from './cell-e
 /** What an edit leaves: the grid, and the cell to select in it when the edit moves the selection. */
 type GridChange = { grid: Grid; path?: GridPath };
 
+/** Edits naming the same step in a row are undone together; `within` ends the step after a pause that long, in ms. */
+type GridStep = { key: string; within?: number };
+
+/** The text and the selection as they stood before an edit. */
+type GridSnapshot = { value: string; selected: GridPath | undefined };
+
+type GridHistory = { undo: GridSnapshot[]; redo: GridSnapshot[]; step?: string; at: number };
+
+const HISTORY_LIMIT = 100;
+
+/** A pause in typing longer than this starts a new step to undo. */
+const TYPING_STEP = 1_000;
+
 type GridEditorContextValue = {
   /** The grid being edited; absent when the text holds none. */
   grid: Grid | undefined;
@@ -59,9 +74,13 @@ type GridEditorContextValue = {
   editors: readonly GridCellEditor[];
   onSelect: (path: GridPath | undefined) => void;
   /** Writes back what `edit` makes of the grid as it stands when called. */
-  onEdit: (edit: (grid: Grid) => GridChange) => void;
+  onEdit: (edit: (grid: Grid) => GridChange, step?: GridStep) => void;
   /** Writes a first grid into text that holds none. */
   onCreate: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
 };
 
 const [GridEditorProvider, useGridEditorContext] = createContext<GridEditorContextValue>('GridEditor');
@@ -93,46 +112,100 @@ type GridEditorRootProps = PropsWithChildren<{
 const GridEditorRoot = ({ children, value, onChange, editors = defaultCellEditors }: GridEditorRootProps) => {
   const block = useMemo<GridBlock | undefined>(() => findGrids(value)[0], [value]);
   const [selected, setSelected] = useState<GridPath>();
+  const [depth, setDepth] = useState({ undo: 0, redo: 0 });
 
   // Edits read through a ref so a drag, which writes many times between renders, never builds on a stale grid.
-  const latest = useRef({ value, block, onChange });
+  const latest = useRef({ value, block, selected, onChange });
   useLayoutEffect(() => {
-    latest.current = { value, block, onChange };
+    latest.current = { value, block, selected, onChange };
   });
 
-  const handleEdit = useCallback((edit: (grid: Grid) => GridChange) => {
-    const { value, block, onChange } = latest.current;
-    if (!block) {
-      return;
+  const history = useRef<GridHistory>({ undo: [], redo: [], at: 0 });
+  // The values written and not yet rendered back; any other value arriving was edited elsewhere.
+  const written = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    const index = written.current.indexOf(value);
+    written.current = index < 0 ? [] : written.current.slice(index + 1);
+    // Steps recorded against text that has since been edited elsewhere would write over that edit.
+    if (index < 0 && history.current.undo.length + history.current.redo.length > 0) {
+      history.current = { undo: [], redo: [], at: 0 };
+      setDepth({ undo: 0, redo: 0 });
     }
-    const { grid, path } = edit(block.grid);
-    const next = replaceGrid(value, block, grid);
-    latest.current = {
-      value: next,
-      block: { from: block.from, to: block.from + serializeGrid(grid).length, grid },
-      onChange,
-    };
-    if (path) {
-      setSelected(path);
-    }
+  }, [value]);
+
+  const write = useCallback((next: string, block: GridBlock | undefined, selected: GridPath | undefined) => {
+    const { value, onChange } = latest.current;
+    latest.current = { value: next, block, selected, onChange };
+    setSelected(selected);
+    setDepth({ undo: history.current.undo.length, redo: history.current.redo.length });
     if (next !== value) {
+      written.current.push(next);
       onChange?.(next);
     }
   }, []);
 
+  const record = useCallback((step?: GridStep) => {
+    const { value, selected } = latest.current;
+    const log = history.current;
+    const now = Date.now();
+    const joins =
+      step !== undefined && log.step === step.key && (step.within === undefined || now - log.at < step.within);
+    if (!joins) {
+      log.undo = [...log.undo, { value, selected }].slice(-HISTORY_LIMIT);
+    }
+    log.redo = [];
+    log.step = step?.key;
+    log.at = now;
+  }, []);
+
+  const handleEdit = useCallback(
+    (edit: (grid: Grid) => GridChange, step?: GridStep) => {
+      const { value, block, selected } = latest.current;
+      if (!block) {
+        return;
+      }
+      const { grid, path } = edit(block.grid);
+      const next = replaceGrid(value, block, grid);
+      if (next !== value) {
+        record(step);
+      }
+      write(next, { from: block.from, to: block.from + serializeGrid(grid).length, grid }, path ?? selected);
+    },
+    [record, write],
+  );
+
   const handleCreate = useCallback(() => {
-    const { value, onChange } = latest.current;
+    const { value } = latest.current;
     const grid: Grid = {
       cols: evenTracks(1),
       rows: [],
       attributes: {},
       cells: [{ tag: 'cell', attributes: {}, content: '' }],
     };
-    onChange?.(
-      value.trim().length > 0 ? `${value.replace(/\n*$/, '')}\n\n${serializeGrid(grid)}\n` : serializeGrid(grid),
-    );
-    setSelected([0]);
-  }, []);
+    const next =
+      value.trim().length > 0 ? `${value.replace(/\n*$/, '')}\n\n${serializeGrid(grid)}\n` : serializeGrid(grid);
+    record();
+    write(next, findGrids(next)[0], [0]);
+  }, [record, write]);
+
+  const restore = useCallback(
+    (from: 'undo' | 'redo') => {
+      const log = history.current;
+      const snapshot = log[from].at(-1);
+      if (!snapshot) {
+        return;
+      }
+      const { value, selected } = latest.current;
+      const to = from === 'undo' ? 'redo' : 'undo';
+      log[from] = log[from].slice(0, -1);
+      log[to] = [...log[to], { value, selected }];
+      log.step = undefined;
+      write(snapshot.value, findGrids(snapshot.value)[0], snapshot.selected);
+    },
+    [write],
+  );
+  const handleUndo = useCallback(() => restore('undo'), [restore]);
+  const handleRedo = useCallback(() => restore('redo'), [restore]);
 
   const grid = block?.grid;
   const active = grid && selected && cellAt(grid, selected) ? selected : undefined;
@@ -145,6 +218,10 @@ const GridEditorRoot = ({ children, value, onChange, editors = defaultCellEditor
       onSelect={setSelected}
       onEdit={handleEdit}
       onCreate={handleCreate}
+      canUndo={depth.undo > 0}
+      canRedo={depth.redo > 0}
+      onUndo={handleUndo}
+      onRedo={handleRedo}
     >
       {children}
     </GridEditorProvider>
@@ -163,7 +240,8 @@ type GridEditorToolbarProps = Util.ThemedClassName<{}>;
 
 /** The edits that act on the selected cell and the grid around it. */
 const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
-  const { grid, selected, onEdit, onCreate } = useGridEditorContext('GridEditor.Toolbar');
+  const { grid, selected, onEdit, onCreate, canUndo, canRedo, onUndo, onRedo } =
+    useGridEditorContext('GridEditor.Toolbar');
   const cell = grid && selected ? cellAt(grid, selected) : undefined;
   const leaf = cell !== undefined && !isGrid(cell.content);
   const blank = leaf && typeof cell.content === 'string' && cell.content.trim().length === 0;
@@ -172,7 +250,30 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
   const selectedKey = selected?.join('.');
 
   const menu = useMenuBuilder(() => {
-    const builder = MenuBuilder.make();
+    const builder = MenuBuilder.make()
+      .action(
+        'undo',
+        {
+          label: label('grid.undo.label'),
+          icon: 'ph--arrow-counter-clockwise--regular',
+          keyBinding: { macos: 'meta+z', windows: 'ctrl+z', linux: 'ctrl+z' },
+          disabled: !canUndo,
+          testId: 'grid-editor.undo',
+        },
+        onUndo,
+      )
+      .action(
+        'redo',
+        {
+          label: label('grid.redo.label'),
+          icon: 'ph--arrow-clockwise--regular',
+          keyBinding: { macos: 'shift+meta+z', windows: 'shift+ctrl+z', linux: 'shift+ctrl+z' },
+          disabled: !canRedo,
+          testId: 'grid-editor.redo',
+        },
+        onRedo,
+      )
+      .separator('line');
     if (!hasGrid) {
       return builder
         .action(
@@ -302,7 +403,7 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
         () => onEdit((grid) => removeCell(grid, path)),
       )
       .build();
-  }, [hasGrid, selectedKey, hasCell, leaf, blank, onEdit, onCreate]);
+  }, [hasGrid, selectedKey, hasCell, leaf, blank, canUndo, canRedo, onEdit, onCreate, onUndo, onRedo]);
 
   return <ActionToolbar {...menu} alwaysActive data-testid='grid-editor.toolbar' classNames={classNames} />;
 };
@@ -315,15 +416,45 @@ GridEditorToolbar.displayName = 'GridEditor.Toolbar';
 
 type GridEditorContentProps = {};
 
-/** The grid itself: every cell in its tracks, with a handle on each boundary between two of them. */
+const CELL_SELECTOR = '[role="gridcell"]';
+
+/**
+ * The grid itself: every cell in its tracks, with a handle on each boundary between two of them. The arrow keys move
+ * between the cells; Enter goes into a cell's editor and Escape comes back out to the cell.
+ */
 const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps>((props, forwardedRef) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { grid } = useGridEditorContext('GridEditor.Content');
+  const { grid, onUndo, onRedo } = useGridEditorContext('GridEditor.Content');
+  const { ref: focusRef, ...focusGroup } = useFocusGroup({
+    axis: 'grid',
+    itemSelector: CELL_SELECTOR,
+    memorizeCurrent: true,
+  });
+  const ref = useComposedRefs(forwardedRef, focusRef);
+
+  // Taken before a cell's editor sees it, so one history answers the key wherever focus is in the grid.
+  const handleKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
+    const modifier = (event.metaKey || event.ctrlKey) && !event.altKey;
+    const key = event.key.toLowerCase();
+    if (!modifier || (key !== 'z' && key !== 'y')) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (key === 'y' || event.shiftKey) {
+      onRedo();
+    } else {
+      onUndo();
+    }
+  };
+
   return (
     <div
       {...Util.composableProps(props, { classNames: 'size-full min-w-0 min-h-0 p-2' })}
+      {...focusGroup}
       data-testid='grid-editor.content'
-      ref={forwardedRef}
+      onKeyDownCapture={handleKeyDownCapture}
+      ref={ref}
     >
       {grid ? (
         <GridView grid={grid} path={[]} />
@@ -375,7 +506,6 @@ const GridView = ({ grid, path }: GridViewProps) => {
 type CellViewProps = { cell: GridCell; path: GridPath; placement: GridPlacement };
 
 const CellView = ({ cell, path, placement }: CellViewProps) => {
-  const { selected, editors, onSelect, onEdit } = useGridEditorContext('GridEditor.Cell');
   // Placed explicitly, where the model says the cell lands, so the handles and the cells cannot disagree.
   const style: CSSProperties = {
     gridColumn: `${placement.col + 1} / span ${placement.colSpan}`,
@@ -390,16 +520,26 @@ const CellView = ({ cell, path, placement }: CellViewProps) => {
     );
   }
 
-  const content = cell.content;
+  return <LeafCell content={cell.content} path={path} style={style} />;
+};
+
+type LeafCellProps = { content: string; path: GridPath; style: CSSProperties };
+
+const LeafCell = ({ content, path, style }: LeafCellProps) => {
+  const { selected, editors, onSelect, onEdit } = useGridEditorContext('GridEditor.Cell');
+  // A stop of its own for the arrow keys: Enter goes into the editor and Escape returns here.
+  const focusGroup = useFocusGroup({ tabBehavior: 'limited' });
   const isSelected = samePath(selected, path);
   const Component = editors.find((editor) => editor.match(content))?.component;
+  const step = `cell:${path.join('.')}`;
   return (
     <div
+      {...focusGroup}
       role='gridcell'
+      tabIndex={0}
       aria-selected={isSelected}
-      data-selected={isSelected ? '' : undefined}
       data-testid='grid-editor.cell'
-      className='min-w-8 min-h-8 overflow-hidden rounded-sm border border-separator bg-base-surface data-[selected]:border-accent-bg'
+      className='min-w-8 min-h-8 overflow-hidden rounded-sm border border-separator bg-base-surface outline-none aria-selected:border-focus'
       style={style}
       onPointerDown={() => onSelect(path)}
       onFocusCapture={() => onSelect(path)}
@@ -408,7 +548,9 @@ const CellView = ({ cell, path, placement }: CellViewProps) => {
         <Component
           content={content}
           selected={isSelected}
-          onChange={(content) => onEdit((grid) => ({ grid: setCellContent(grid, path, content) }))}
+          onChange={(content) =>
+            onEdit((grid) => ({ grid: setCellContent(grid, path, content) }), { key: step, within: TYPING_STEP })
+          }
         />
       )}
     </div>
@@ -457,7 +599,7 @@ const useTrackSizes = (element: HTMLElement | null, axis: GridAxis, grid: Grid):
 
 type TrackHandlesProps = { element: HTMLElement | null; grid: Grid; path: GridPath; axis: GridAxis };
 
-type TrackDrag = { index: number; start: number; sizes: readonly [number, number]; scale: number };
+type TrackDrag = { index: number; start: number; sizes: readonly [number, number]; scale: number; step: GridStep };
 
 /** One handle in each gap between two tracks of an axis; dragging it moves the boundary. */
 const TrackHandles = ({ element, grid, path, axis }: TrackHandlesProps) => {
@@ -465,6 +607,7 @@ const TrackHandles = ({ element, grid, path, axis }: TrackHandlesProps) => {
   const { onEdit } = useGridEditorContext('GridEditor.TrackHandles');
   const { sizes, gap } = useTrackSizes(element, axis, grid);
   const drag = useRef<TrackDrag | undefined>(undefined);
+  const drags = useRef(0);
   const horizontal = axis === 'cols';
 
   const handlePointerDown = (index: number) => (event: PointerEvent<HTMLDivElement>) => {
@@ -482,6 +625,8 @@ const TrackHandles = ({ element, grid, path, axis }: TrackHandlesProps) => {
       start: horizontal ? event.clientX : event.clientY,
       sizes: [sizes[index], sizes[index + 1]],
       scale,
+      // Every move of one drag is the same step, so undo puts the boundary back where the drag found it.
+      step: { key: `drag:${axis}:${path.join('.')}:${index}:${++drags.current}` },
     };
   };
 
@@ -496,7 +641,7 @@ const TrackHandles = ({ element, grid, path, axis }: TrackHandlesProps) => {
     }
     const delta = ((horizontal ? event.clientX : event.clientY) - active.start) / active.scale;
     const first = Math.min(Math.max(active.sizes[0] + delta, MIN_TRACK), total - MIN_TRACK);
-    onEdit((grid) => ({ grid: resizeTracks(grid, path, axis, active.index, [first, total - first]) }));
+    onEdit((grid) => ({ grid: resizeTracks(grid, path, axis, active.index, [first, total - first]) }), active.step);
   };
 
   const handlePointerUp = () => {

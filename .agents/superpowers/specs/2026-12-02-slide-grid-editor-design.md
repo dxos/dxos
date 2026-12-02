@@ -168,6 +168,11 @@ nothing of slides, ECHO or plugins.
 2. The renderer reads track lists, so a presented slide draws what the editor shows.
 3. The presenter's slide editor opens the grid editor on a slide's grid.
 4. `PLUGIN.mdl` records what was built, with its changelog decision.
+5. Next phase, from review of increment 1: the editor hovers above the cell being edited; a boundary between two
+   columns or rows snaps to the even split; drag and drop between cells; multi-select.
+
+Increment 1 also carries, from that review: undo and redo as one history across cells and tracks; arrow keys between
+cells with Enter into a cell's editor and Escape back to the cell; the theme's selection colour on the selected cell.
 
 ## Open
 
