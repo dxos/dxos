@@ -23,7 +23,7 @@ import {
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, DXN, Obj, Type } from '@dxos/echo';
 
@@ -54,7 +54,7 @@ const testLayer = (types: Type.AnyEntity[] = []) =>
     ),
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceResolver.layerRequirements(ScriptRunner.Service)),
+    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service)),
     Layer.provide(runnerLayer),
     Layer.provide(KeyValueStore.layerMemory),
     Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.make())),

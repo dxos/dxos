@@ -12,7 +12,7 @@ import * as Stream from 'effect/Stream';
 
 import { ProcessManager, Verifier } from '@dxos/compute-runtime';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 
 import { MANDELBROT_PROCESS_KEY, MandelbrotProcess } from './mandelbrot.ts';
@@ -20,7 +20,7 @@ import { MANDELBROT_PROCESS_KEY, MandelbrotProcess } from './mandelbrot.ts';
 const TestLayer = ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator })
   .pipe(Layer.provide(Verifier.layer()))
   .pipe(
-    Layer.provide(Layer.succeed(ServiceResolver.ServiceResolver, ServiceResolver.empty)),
+    Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, ServiceBroker.empty)),
     Layer.provide(KeyValueStore.layerMemory),
     Layer.provide(OperationHandlerSet.provide(OperationHandlerSet.empty)),
     Layer.provide(Trace.layerNoop),

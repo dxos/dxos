@@ -20,7 +20,7 @@ import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Script from '@dxos/compute/Script';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { ExampleHandlers, Reply } from '@dxos/compute/testing';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
@@ -42,20 +42,20 @@ import { TriggerStateStore } from './trigger-state-store.ts';
 /**
  * Strict resolver that mimics the production {@link LayerStack}: refuses
  * to materialise space-affinity services unless the caller supplies a
- * matching `space` in the {@link ServiceResolver.ResolutionContext}.
+ * matching `space` in the {@link ServiceBroker.ResolutionContext}.
  *
  * Built lazily once `Database.Service` is available so the resolver can
  * tie itself to the live test database's `spaceId`.
  */
 const SpaceAwareResolverLayer = Layer.effect(
-  ServiceResolver.ServiceResolver,
+  ServiceBroker.ServiceBroker,
   Effect.gen(function* () {
     const dbService = yield* Database.Service;
-    return ServiceResolver.succeed(Database.Service, (context) =>
+    return ServiceBroker.succeed(Database.Service, (context) =>
       context.space === dbService.db.spaceId
         ? Effect.succeed(dbService)
         : Effect.fail(
-            new ServiceResolver.ServiceNotAvailableError(
+            new ServiceBroker.ServiceNotAvailableError(
               `Database.Service requires space context (got ${context.space ?? 'none'}, want ${dbService.db.spaceId})`,
             ),
           ),
@@ -243,7 +243,7 @@ const TestLayer = (
     Layer.provideMerge(
       options.spaceAwareResolver
         ? SpaceAwareResolverLayer
-        : ServiceResolver.layerRequirements(Database.Service, ScriptRunner.Service),
+        : ServiceBroker.layerRequirements(Database.Service, ScriptRunner.Service),
     ),
     // Records each script run, so a test can see a trigger reach a `Script` target.
     Layer.provideMerge(ScriptRunner.layer(scriptRunner)),
@@ -1594,7 +1594,7 @@ describe('TriggerDispatcher', () => {
   });
 
   // Regression coverage for an issue where `invokeTrigger` spawned operations
-  // without an `environment`, so the `ServiceResolver` ran with an empty
+  // without an `environment`, so the `ServiceBroker` ran with an empty
   // `Service.LifecycleScope` and could not satisfy space-affinity service
   // requirements such as `Database.Service`. The dispatcher must thread its
   // own space context into `ProcessManager.spawn` so dispatched operations

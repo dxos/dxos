@@ -26,7 +26,7 @@ import {
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database } from '@dxos/echo';
 import * as OtelTracer from '@dxos/effect/OtelTracer';
@@ -49,13 +49,13 @@ import { layerIdb } from './idb-key-value-store.ts';
 // 1. Requires {@link Capabilities.ServiceProvider} and {@link Capabilities.OperationHandler}
 //    contributions from dependency-mode modules.
 // 2. Collects all contributed {@link Service.AnyProvider}s and builds a
-//    {@link LayerStack} whose {@link ServiceResolver} drives process-scoped
+//    {@link LayerStack} whose {@link ServiceBroker} drives process-scoped
 //    service resolution; specs contributed later are added to the live stack.
 // 3. Wires a reactive {@link OperationHandlerSet} that tracks
 //    {@link Capabilities.OperationHandler} contributions and invalidates its
 //    cached merge when new handlers register.
 // 4. Composes the fixed runtime requirements (capability/plugin managers,
-//    service resolver, operation invoker, process manager) into a single
+//    service broker, operation invoker, process manager) into a single
 //    {@link Layer} and builds a {@link ManagedRuntime} from it.
 // 5. Exposes a disposable-less wrapper as {@link Capabilities.ProcessManagerRuntime}
 //    (the plugin system manages its lifecycle).
@@ -68,7 +68,7 @@ import { layerIdb } from './idb-key-value-store.ts';
  */
 export const makeDynamicTraceSink = (
   getFactories: () => readonly Capabilities.TraceSinkFactory[],
-  resolver: ServiceResolver.ServiceResolver,
+  resolver: ServiceBroker.ServiceBroker,
 ): Trace.Sink => {
   const instances = new Map<Capabilities.TraceSinkFactory, Trace.Sink>();
   const resolve = (): Trace.Sink[] => {
@@ -116,7 +116,7 @@ const ProcessManagerSpec = Service.provide(Process.ManagerService, {
  * The process tree reads empty until then.
  */
 export const fromStack = (
-  resolver: ServiceResolver.ServiceResolver,
+  resolver: ServiceBroker.ServiceBroker,
   scope: Scope.Scope,
   registry: Registry.AtomRegistry,
 ): Process.Manager => {
@@ -169,7 +169,7 @@ export default Capability.makeModule(
     log.info('setup process manager', { traceSinks: traceSinkContributions.get().length });
 
     // Forward reference to `ProcessManager.ProcessManagerService`. The runtime
-    // that owns the manager depends transitively on `ServiceResolver` (which is
+    // that owns the manager depends transitively on `ServiceBroker` (which is
     // built from the `LayerStack` below), so we cannot materialise it before
     // the stack exists. Instead we publish the manager into this holder as
     // soon as the runtime is built, and its provider reads it lazily via
@@ -178,7 +178,7 @@ export default Capability.makeModule(
     let processManagerHolder: ProcessManager.Manager | undefined;
 
     // Operations declaring `services: [Capability.Service]` (and friends) resolve them through the
-    // ServiceResolver, which sees only the stack, so the framework's own services are ambient in it.
+    // ServiceBroker, which sees only the stack, so the framework's own services are ambient in it.
     const ambient = Context.make(Capability.Service, capabilityManager).pipe(
       Context.add(Plugin.Service, pluginManager),
       Context.add(Registry.AtomRegistry, atomRegistry),
@@ -227,7 +227,7 @@ export default Capability.makeModule(
       layers: [processManagerProvider, ProcessManagerSpec, ...providers],
       services: Context.merge(fallbacks, ambient),
     });
-    const serviceResolver = layerStack.getServiceResolver();
+    const serviceBroker = layerStack.getServiceBroker();
 
     // The stack extends built slices in place, so admitting a late spec costs no live service.
     const rejectedProviders = new WeakSet<Service.AnyProvider>();
@@ -256,17 +256,17 @@ export default Capability.makeModule(
     // reactive view over contributions is complete at boot — no demand pull on a miss.
     const handlerSet = OperationHandlerSet.reactive(atomRegistry, operationHandlerContributions.atom);
 
-    const mergedTraceSink = makeDynamicTraceSink(() => traceSinkContributions.get(), serviceResolver);
+    const mergedTraceSink = makeDynamicTraceSink(() => traceSinkContributions.get(), serviceBroker);
 
     // Base services required by ProcessManager and the operation invoker.
     // Sensible defaults are provided here; plugins that want alternative
     // implementations (e.g. persistent KV store) can contribute their own providers
-    // against the ServiceResolver.
+    // against the ServiceBroker.
     const baseLayer = Layer.mergeAll(
       Layer.succeed(Capability.Service, capabilityManager),
       Layer.succeed(Plugin.Service, pluginManager),
       Layer.succeed(Registry.AtomRegistry, atomRegistry),
-      Layer.succeed(ServiceResolver.ServiceResolver, serviceResolver),
+      Layer.succeed(ServiceBroker.ServiceBroker, serviceBroker),
       OperationHandlerSet.provide(handlerSet),
       layerIdb,
       Layer.succeed(Trace.TraceSink, mergedTraceSink),
@@ -281,12 +281,12 @@ export default Capability.makeModule(
     // Holds the stack's application slice that the manager resolves from, for the module's lifetime.
     const stackScope = yield* Scope.make();
     yield* Effect.addFinalizer(() => Scope.close(stackScope, Exit.void));
-    const unifiedProcessManager = fromStack(serviceResolver, stackScope, atomRegistry);
+    const unifiedProcessManager = fromStack(serviceBroker, stackScope, atomRegistry);
     const unifiedProcessManagerLayer = Layer.succeed(Process.ManagerService, unifiedProcessManager);
     // The stack's remote invoker, resolved per call for the same reason as the manager: it may need the client.
     const remoteOperationInvoker: RemoteOperationInvoker.Invoker = {
       invoke: (ctx, deployedId, input, options) =>
-        serviceResolver.resolve(RemoteOperationInvoker.Service, {}).pipe(
+        serviceBroker.resolve(RemoteOperationInvoker.Service, {}).pipe(
           Scope.provide(stackScope),
           Effect.orDie,
           Effect.flatMap((remote) => remote.invoke(ctx, deployedId, input, options)),
@@ -355,7 +355,7 @@ export default Capability.makeModule(
 
     return [
       Capability.contribute(Capabilities.ProcessManagerRuntime, processManagerRuntime),
-      Capability.contribute(Capabilities.ServiceResolver, serviceResolver),
+      Capability.contribute(Capabilities.ServiceBroker, serviceBroker),
       Capability.contribute(Capabilities.ProcessManager, unifiedProcessManager),
       Capability.contribute(Capabilities.OperationInvoker, operationInvoker),
       Capability.contribute(Capabilities.OperationHandlers, handlerSet),

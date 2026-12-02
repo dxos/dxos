@@ -5,7 +5,7 @@
 import * as Effect from 'effect/Effect';
 import { describe, test } from 'vitest';
 
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Fact, MemoryQuery, MemoryService } from '@dxos/echo-memory';
 // Resolves to `plugin.node.ts` under the source condition vitest uses.
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
@@ -27,7 +27,7 @@ describe('MemoryService layer', () => {
     // Resolved the way the operation runtime resolves an operation's declared `services`.
     const facts = await harness.runPromise(
       Effect.gen(function* () {
-        const memory = yield* ServiceResolver.resolve(MemoryService.MemoryService, { space: space.id });
+        const memory = yield* ServiceBroker.resolve(MemoryService.MemoryService, { space: space.id });
         yield* memory.put([
           Fact.make({
             id: 'f1',

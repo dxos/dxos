@@ -11,7 +11,7 @@ import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import { FeedTraceSink } from '@dxos/compute-runtime';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Collection, Database, Filter, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { AccessToken, Connection } from '@dxos/link';
@@ -138,7 +138,7 @@ describe('weather MCP hand-off', () => {
       }).pipe(
         Effect.scoped,
         Effect.provide(
-          ServiceResolver.provide({ space: defaultSpace.id }, Database.Service, FeedTraceSink.FeedTraceSink),
+          ServiceBroker.provide({ space: defaultSpace.id }, Database.Service, FeedTraceSink.FeedTraceSink),
         ),
       ),
     );

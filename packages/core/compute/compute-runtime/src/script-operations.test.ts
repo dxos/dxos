@@ -14,7 +14,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import * as Script from '@dxos/compute/Script';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { DXN, Ref } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
@@ -103,7 +103,7 @@ const testLayer = (runner: Operation.ScriptRunner) =>
     ),
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceResolver.layerRequirements(ScriptRunner.Service)),
+    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service)),
     // The backend is a layer the runtime depends on; no caller names it.
     Layer.provide(ScriptRunner.layer(runner)),
     Layer.provide(KeyValueStore.layerMemory),

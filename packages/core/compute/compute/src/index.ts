@@ -18,7 +18,7 @@ export * as OperationHandlerSet from './OperationHandlerSet.ts';
 export * as OperationRegistry from './OperationRegistry.ts';
 export * as Process from './Process.ts';
 export * as Service from './Service.ts';
-export * as ServiceResolver from './ServiceResolver.ts';
+export * as ServiceBroker from './ServiceBroker.ts';
 export * as ShellService from './ShellService.ts';
 export * as SqlService from './SqlService.ts';
 export * as StorageService from './StorageService.ts';

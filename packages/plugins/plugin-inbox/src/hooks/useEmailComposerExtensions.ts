@@ -9,7 +9,7 @@ import { useMemo } from 'react';
 
 import { AiService } from '@dxos/ai';
 import type * as Capabilities from '@dxos/app-framework/Capabilities';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Obj } from '@dxos/echo';
 import { type Message } from '@dxos/types';
 import { type AssistantOptions, assistant } from '@dxos/ui-editor';
@@ -45,7 +45,7 @@ export const useEmailComposerExtensions = (
           Effect.provide(
             AiService.languageModel('com.anthropic.model.claude-haiku-4-5.default').pipe(
               Layer.orDie,
-              Layer.provide(ServiceResolver.provide({ space: spaceId }, AiService.AiService)),
+              Layer.provide(ServiceBroker.provide({ space: spaceId }, AiService.AiService)),
             ),
           ),
         ),

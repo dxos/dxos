@@ -119,10 +119,10 @@
       "types": "./dist/types/src/Service.d.ts",
       "import": "./dist/lib/Service.mjs"
     },
-    "./ServiceResolver": {
-      "source": "./src/ServiceResolver.ts",
-      "types": "./dist/types/src/ServiceResolver.d.ts",
-      "import": "./dist/lib/ServiceResolver.mjs"
+    "./ServiceBroker": {
+      "source": "./src/ServiceBroker.ts",
+      "types": "./dist/types/src/ServiceBroker.d.ts",
+      "import": "./dist/lib/ServiceBroker.mjs"
     },
     "./ShellService": {
       "source": "./src/ShellService.ts",
