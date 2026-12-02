@@ -42,27 +42,19 @@ export const make = (exec: typeof Shell.exec = Shell.exec): MachineService.Machi
 
   return {
     info: INFO,
-    exec: ({ command, cwd, env, timeout, background, stdin }) =>
-      background
-        ? Effect.fail(
-            new MachineService.MachineError({
-              message: "The dev server's host kills what a script leaves running; run the server in the foreground.",
-            }),
-          )
-        : Effect.map(
-            run({ script: withEnv(command, env), cwd, timeout, stdin }),
-            (result): MachineService.ExecResult => ({
-              stdout: result.stdout,
-              stderr: result.stderr,
-              exitCode: result.exitCode ?? -1,
-              success: result.exitCode === 0,
-              signal: result.signal,
-              timedOut: result.timedOut,
-              truncated: result.truncated,
-              cwd: result.cwd,
-              durationMs: result.durationMs,
-            }),
-          ),
+    exec: ({ command, cwd, env, timeout, stdin }) =>
+      Effect.map(run({ script: withEnv(command, env), cwd, timeout, stdin }), (result): MachineService.ExecResult => ({
+        stdout: result.stdout,
+        stderr: result.stderr,
+        exitCode: result.exitCode ?? -1,
+        success: result.exitCode === 0,
+        signal: result.signal,
+        timedOut: result.timedOut,
+        truncated: result.truncated,
+        cwd: result.cwd,
+        durationMs: result.durationMs,
+      })),
+    // The route kills the whole process group when a script ends, so nothing it starts can stream or outlive it.
     spawn: () =>
       Effect.fail(
         new MachineService.MachineError({

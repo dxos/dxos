@@ -33,8 +33,12 @@ export const SandboxRecord = Schema.Struct({
 });
 export type SandboxRecord = Schema.Schema.Type<typeof SandboxRecord>;
 
-export const ExecResult = MachineService.ExecResult;
-export type ExecResult = MachineService.ExecResult;
+export const ExecResult = Schema.Struct({
+  ...MachineService.ExecResult.fields,
+  /** Set for a command started in the background, which is all that `success` then means. */
+  processId: Schema.optional(Schema.String),
+});
+export type ExecResult = Schema.Schema.Type<typeof ExecResult>;
 
 export const ExposedPort = MachineService.ExposedPort;
 export type ExposedPort = MachineService.ExposedPort;
@@ -61,7 +65,10 @@ export const ReadFileResult = Schema.Struct({
 });
 export type ReadFileResult = Schema.Schema.Type<typeof ReadFileResult>;
 
-export type ExecRequest = MachineService.ExecRequest;
+export type ExecRequest = MachineService.ExecRequest & {
+  /** Start the command and return at once; the service then runs it as a process with an id. */
+  readonly background?: boolean;
+};
 
 /** A background process's state as the service reports it. */
 export const ProcessState = Schema.Struct({

@@ -86,7 +86,6 @@ type ExecRequest
     cwd?: string
     env?: Record<string, string>
     timeout?: number            # milliseconds
-    background?: boolean        # start it and return at once, for a server that outlives the request
     stdin?: string              # written to the command's stdin, which is then closed
 ```
 
@@ -97,7 +96,6 @@ type ExecResult
     stderr: string
     exitCode: number            # -1 when a signal or the timeout ended the command
     success: boolean
-    processId?: string          # set for a background command
     signal?: string             # the signal that ended it, where the machine reports it
     timedOut?: boolean
     truncated?: boolean         # output clipped at the machine's cap
@@ -106,26 +104,27 @@ type ExecResult
 ```
 
 ```mdl
-type Child
-  desc: A spawned process, owned by the scope that spawned it.
+type SpawnOptions
   fields:
-    pid: number | string | undefined
+    command: string             # executable, resolved against PATH
+    args?: string[]
+    cwd?: string
+    env?: Record<string, string>
+    detached?: boolean          # keeps running after the caller's scope closes; re-attached by id
+```
+
+```mdl
+type Process
+  desc: |
+    A running process: an OS process on the host, a job in an EDGE sandbox. Killed when the caller's scope
+    closes unless detached, and in any case when the compute process that resolved the service ends.
+  fields:
+    id: string                  # the OS pid, or the job id
     stdin: WritableStream<Uint8Array>
     stdout: ReadableStream<Uint8Array>
     stderr: ReadableStream<Uint8Array>
     exited: Effect<number | null>   # null when a signal ended it
-    kill: Effect<void>
-```
-
-```mdl
-type Job
-  desc: A detached command on a machine; it outlives the call that started it and is re-attached by id.
-  fields:
-    id: string
-    output: (from?: JobOffsets) => Stream<JobEvent>
-    stdin: (input: Stream<string>) => Effect<void>
-    state: () => Effect<JobState>
-    terminate: (signal?: JobSignal) => Effect<JobState>
+    kill: (signal?: Signal) => Effect<void>
 ```
 
 ## Services
@@ -139,15 +138,14 @@ service Machine
   ops:
     info → MachineInfo
     exec(request: ExecRequest) → ExecResult                                  # [F-1.1]
-    spawn(options: SpawnOptions) → Child                                      # scoped [F-1.2]
+    spawn(options: SpawnOptions) → Process                                    # scoped unless detached [F-1.2]
+    attach?(id: string, from?: OutputOffsets) → Process                       # EDGE sandboxes [F-1.5]
     readFile(path: string) → FileContent                                      # [F-1.3]
     writeFile(path: string, content: Uint8Array) → void                       # [F-1.3]
     listFiles(path: string) → FileEntry[]                                     # [F-1.3]
     exposePort?(port: number, options?: ExposePortOptions) → ExposedPort      # EDGE sandboxes [F-4.4]
     publish?(path: string) → string                                           # desktop sandboxes [F-4.5]
     setRepositories?(repositories: Repository[]) → MachineInfo                # EDGE sandboxes [F-4.3]
-    startJob?(request: JobRequest) → Job                                      # EDGE sandboxes
-    job?(id: string) → Job
   errors:
     MachineError: the machine or its backend could not carry out the request
 ```
@@ -182,15 +180,18 @@ service MachineService
 feat F-1: Machines
   req F-1.1:
     when: a caller runs `exec` on any machine
-    then: the bash script runs to completion, or for `background` starts and the call returns, and the
+    then: the bash script runs to completion, and the
           result carries stdout, stderr, the exit code and whether it succeeded
   req F-1.2:
     when: a caller spawns a process on a machine that can stream
     then: it gets the process's stdin, stdout and stderr as byte streams; closing the caller's scope kills
-          the process
+          the process unless it was spawned `detached`
   req F-1.3:
     when: a caller reads, writes or lists files on a machine
     then: the paths are the machine's own; a sandbox refuses a path outside its workspace
+  req F-1.5:
+    when: a caller re-attaches to a detached process by id on a machine with `attach`
+    then: it gets the process again, its output resuming after the characters the caller already read
   req F-1.4:
     when: a machine cannot do something an optional member stands for
     then: the member is absent from its handle, so the caller can tell before it calls
@@ -248,7 +249,7 @@ feat F-4: Sandboxes
     then: it is served read-only over HTTP on this device and the call answers its base URL
   req F-4.6:
     when: a caller spawns a process on an EDGE sandbox
-    then: it runs as a job, streamed back as a child; a local sandbox cannot spawn and fails
+    then: it runs as an EDGE job, served as a `Process`; a local sandbox cannot spawn and fails
 ```
 
 ```mdl
@@ -403,4 +404,32 @@ question Q-2: How does the desktop app run commands natively on the host?
     - A scoped bash command: the Tauri capability allows `bash -c` with any script.
     - A host route on a helper: `dx-sandbox` also serves unconfined commands behind its token.
     - No native host: the desktop app runs commands only in local and EDGE sandboxes until a host is designed.
+```
+
+```mdl
+decision D-13: One API covers attached and long-running processes: `spawn` answers a `Process`, and jobs are not a second API beside it.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [Machine, Process, F-1.2]
+  source: https://github.com/dxos/dxos/pull/14742
+```
+
+```mdl
+decision D-14: `spawn` takes `detached`, which keeps the process past the caller's scope; `attach(id, from)` re-attaches to one where the machine can, and `exec` no longer has a background mode. EDGE jobs are how the `sandbox` provider runs a process, no longer part of `Machine`. Fills in [D-13].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [SpawnOptions, Process, Machine, ExecRequest, F-1.5, F-4.6]
+  why: It follows `child_process.spawn`'s `detached` and Deno's `Command.spawn`, so one handle covers a server the caller watches and one that outlives it, and `exec` stays run-to-completion.
+  rejected:
+    - Separate `spawn` and `start` methods: two names for one thing, which is what the review objected to.
+```
+
+```mdl
+decision D-15: D-6 holds with `Process` in place of `Child`, which is now named `Process` with a string `id` and a `kill(signal)`.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-6
+  affects: [Process, F-4.6]
 ```

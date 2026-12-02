@@ -24,75 +24,66 @@ export const HOST_INFO: MachineService.MachineInfo = {
 };
 
 /**
- * The machine this Node.js process runs on, over `node:child_process` and `node:fs`. Every child still
+ * The machine this Node.js process runs on, over `node:child_process` and `node:fs`. Every process still
  * running when `scope` closes (its compute process ended) is killed, whatever scope its caller used.
  */
 export const make: Effect.Effect<MachineService.Machine, never, Scope.Scope> = Effect.gen(function* () {
-  const running = new Set<MachineService.Child>();
+  const running = new Set<MachineService.Process>();
   yield* Effect.addFinalizer(() =>
-    Effect.forEach(running, (child) => child.kill, { concurrency: 'unbounded', discard: true }),
+    Effect.forEach(running, (child) => child.kill(), { concurrency: 'unbounded', discard: true }),
   );
 
-  const track = (child: MachineService.Child) =>
-    Effect.sync(() => running.add(child)).pipe(
-      Effect.andThen(child.exited),
-      Effect.ensuring(Effect.sync(() => running.delete(child))),
-    );
+  const track = (child: MachineService.Process) => Effect.sync(() => running.add(child));
+  const untrack = (child: MachineService.Process) => Effect.sync(() => running.delete(child));
 
-  const spawn = (options: MachineService.SpawnOptions) =>
-    Effect.acquireRelease(start(options).pipe(Effect.tap((child) => Effect.sync(() => running.add(child)))), (child) =>
-      child.kill.pipe(Effect.ensuring(Effect.sync(() => running.delete(child)))),
-    ).pipe(Effect.withSpan('MachineService.spawn', { attributes: { command: options.command } }));
-
-  const exec = ({ command, timeout, background, stdin, ...options }: MachineService.ExecRequest) =>
-    background
-      ? // Not scoped to the call: a background server outlives the request, and dies with the service.
-        start({ ...options, command: 'bash', args: ['-c', command] }).pipe(
-          Effect.tap((child) => Effect.promise(() => child.stdin.close().catch(() => {}))),
-          Effect.tap((child) => Effect.forkDetach(track(child))),
-          Effect.map((child): MachineService.ExecResult => ({
-            stdout: '',
-            stderr: '',
-            exitCode: 0,
-            success: true,
-            processId: String(child.pid),
-          })),
+  const spawn = ({ detached, ...options }: MachineService.SpawnOptions) =>
+    (detached
+      ? // Outlives the caller's scope; the service's finalizer still ends it with the compute process.
+        start(options).pipe(
+          Effect.tap(track),
+          Effect.tap((child) => Effect.forkDetach(child.exited.pipe(Effect.ensuring(untrack(child))))),
         )
-      : Effect.scoped(
-          Effect.gen(function* () {
-            const started = Date.now();
-            const child = yield* spawn({ ...options, command: 'bash', args: ['-c', command] });
-            yield* Effect.promise(async () => {
-              const writer = child.stdin.getWriter();
-              if (stdin !== undefined) {
-                // A command that exits without reading its input rejects the write; its result still stands.
-                await writer.write(new TextEncoder().encode(stdin)).catch(() => {});
-              }
-              await writer.close().catch(() => {});
-            });
-            const collect = Effect.all([text(child.stdout), text(child.stderr), child.exited], {
-              concurrency: 'unbounded',
-            });
-            // A timed-out command is killed by the scope closing, and reported as not exiting on its own.
-            const [stdout, stderr, exitCode] = yield* timeout === undefined
-              ? collect
-              : collect.pipe(
-                  Effect.timeoutOrElse({
-                    duration: timeout,
-                    orElse: () => Effect.succeed(['', `timed out after ${timeout}ms`, undefined] as const),
-                  }),
-                );
-            return {
-              stdout,
-              stderr,
-              exitCode: exitCode ?? -1,
-              success: exitCode === 0,
-              timedOut: exitCode === undefined,
-              cwd: options.cwd ?? process.cwd(),
-              durationMs: Date.now() - started,
-            };
-          }),
-        );
+      : Effect.acquireRelease(start(options).pipe(Effect.tap(track)), (child) =>
+          child.kill().pipe(Effect.ensuring(untrack(child))),
+        )
+    ).pipe(Effect.withSpan('MachineService.spawn', { attributes: { command: options.command, detached } }));
+
+  const exec = ({ command, timeout, stdin, ...options }: MachineService.ExecRequest) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const started = Date.now();
+        const child = yield* spawn({ ...options, command: 'bash', args: ['-c', command] });
+        yield* Effect.promise(async () => {
+          const writer = child.stdin.getWriter();
+          if (stdin !== undefined) {
+            // A command that exits without reading its input rejects the write; its result still stands.
+            await writer.write(new TextEncoder().encode(stdin)).catch(() => {});
+          }
+          await writer.close().catch(() => {});
+        });
+        const collect = Effect.all([text(child.stdout), text(child.stderr), child.exited], {
+          concurrency: 'unbounded',
+        });
+        // A timed-out command is killed by the scope closing, and reported as not exiting on its own.
+        const [stdout, stderr, exitCode] = yield* timeout === undefined
+          ? collect
+          : collect.pipe(
+              Effect.timeoutOrElse({
+                duration: timeout,
+                orElse: () => Effect.succeed(['', `timed out after ${timeout}ms`, undefined] as const),
+              }),
+            );
+        return {
+          stdout,
+          stderr,
+          exitCode: exitCode ?? -1,
+          success: exitCode === 0,
+          timedOut: exitCode === undefined,
+          cwd: options.cwd ?? process.cwd(),
+          durationMs: Date.now() - started,
+        };
+      }),
+    );
 
   const fail = (path: string) => (cause: unknown) =>
     new MachineService.MachineError({ message: describe(cause), cause, context: { path } });
@@ -150,8 +141,8 @@ export const layer: Layer.Layer<MachineService.MachineService> = MachineService.
 
 const start = (
   options: MachineService.SpawnOptions,
-): Effect.Effect<MachineService.Child, MachineService.MachineError> =>
-  Effect.callback<MachineService.Child, MachineService.MachineError>((resume) => {
+): Effect.Effect<MachineService.Process, MachineService.MachineError> =>
+  Effect.callback<MachineService.Process, MachineService.MachineError>((resume) => {
     const child = spawnChild(options.command, [...(options.args ?? [])], {
       cwd: options.cwd,
       env: { ...process.env, ...options.env },
@@ -184,7 +175,7 @@ const start = (
     });
   });
 
-const wrap = (child: ChildProcess): MachineService.Child => {
+const wrap = (child: ChildProcess): MachineService.Process => {
   // EPIPE from a child that exited mid-write already rejects that write; unlistened, it would crash the host.
   child.stdin?.on('error', (error) => log('machine child stdin closed', { pid: child.pid, error: error.message }));
   const exit = new Promise<number | null>((resolve) => {
@@ -195,7 +186,7 @@ const wrap = (child: ChildProcess): MachineService.Child => {
     }
   });
   return {
-    pid: child.pid,
+    id: String(child.pid),
     stdin: new WritableStream<Uint8Array>({
       write: (chunk) =>
         new Promise<void>((resolve, reject) =>
@@ -211,18 +202,19 @@ const wrap = (child: ChildProcess): MachineService.Child => {
     stdout: readable(child.stdout),
     stderr: readable(child.stderr),
     exited: Effect.promise(() => exit),
-    kill: Effect.suspend(() => {
-      if (child.exitCode !== null || child.signalCode !== null) {
-        return Effect.void;
-      }
-      child.kill();
-      // A child that ignores SIGTERM would otherwise hold the closing scope open indefinitely.
-      return Effect.promise(() => exit).pipe(
-        Effect.timeout(KILL_GRACE),
-        Effect.catch(() => Effect.sync(() => child.kill('SIGKILL')).pipe(Effect.andThen(Effect.promise(() => exit)))),
-        Effect.asVoid,
-      );
-    }),
+    kill: (signal = 'SIGTERM') =>
+      Effect.suspend(() => {
+        if (child.exitCode !== null || child.signalCode !== null) {
+          return Effect.void;
+        }
+        child.kill(signal);
+        // A child that ignores SIGTERM would otherwise hold the closing scope open indefinitely.
+        return Effect.promise(() => exit).pipe(
+          Effect.timeout(KILL_GRACE),
+          Effect.catch(() => Effect.sync(() => child.kill('SIGKILL')).pipe(Effect.andThen(Effect.promise(() => exit)))),
+          Effect.asVoid,
+        );
+      }),
   };
 };
 

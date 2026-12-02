@@ -15,12 +15,9 @@ import * as MachineService from '@dxos/compute/MachineService';
 
 import * as NodeMachine from './node-machine.ts';
 
-const isRunning = (pid: number | string | undefined): boolean => {
-  if (typeof pid !== 'number') {
-    return false;
-  }
+const isRunning = (id: string): boolean => {
   try {
-    process.kill(pid, 0);
+    process.kill(Number(id), 0);
     return true;
   } catch {
     return false;
@@ -76,12 +73,31 @@ describe('NodeMachine', () => {
         Scope.provide(callerScope),
         Effect.provide(context),
       );
-      expect(isRunning(child.pid)).toBe(true);
+      expect(isRunning(child.id)).toBe(true);
 
       yield* Scope.close(serviceScope, Exit.void);
       expect(yield* child.exited).toBeNull();
-      expect(isRunning(child.pid)).toBe(false);
+      expect(isRunning(child.id)).toBe(false);
       yield* Scope.close(callerScope, Exit.void);
+    }),
+  );
+
+  it.live(
+    'keeps a detached process past its scope and ends it with the service',
+    Effect.fn(function* ({ expect }) {
+      const serviceScope = yield* Scope.make();
+      const context = yield* Layer.buildWithScope(NodeMachine.layer, serviceScope);
+      const callerScope = yield* Scope.make();
+      const child = yield* MachineService.spawn({ command: 'sleep', args: ['60'], detached: true }).pipe(
+        Scope.provide(callerScope),
+        Effect.provide(context),
+      );
+      yield* Scope.close(callerScope, Exit.void);
+      expect(isRunning(child.id)).toBe(true);
+
+      yield* Scope.close(serviceScope, Exit.void);
+      expect(yield* child.exited).toBeNull();
+      expect(isRunning(child.id)).toBe(false);
     }),
   );
 

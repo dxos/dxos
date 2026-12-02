@@ -35,7 +35,7 @@ export const makeEdgeBackend = (resolve: () => EdgeContext): SandboxBackend.Back
     );
 
   // A job is its id: every call re-resolves the client, so a handle stays usable across invocations.
-  const job = (spaceId: string, sandboxId: string, jobId: string): MachineService.Job => ({
+  const job = (spaceId: string, sandboxId: string, jobId: string): SandboxBackend.Job => ({
     id: jobId,
     output: (from) =>
       Stream.unwrap(
@@ -43,7 +43,7 @@ export const makeEdgeBackend = (resolve: () => EdgeContext): SandboxBackend.Back
           Effect.map((sandboxClient) => sandboxClient.processOutput(spaceId, sandboxId, jobId, from)),
         ),
       ).pipe(
-        Stream.map((event): MachineService.JobEvent =>
+        Stream.map((event): SandboxBackend.JobEvent =>
           event.type === 'exit' ? { type: 'exit', exitCode: event.exitCode, success: event.success } : event,
         ),
         Stream.mapError(toSandboxError),
@@ -91,7 +91,7 @@ export const makeEdgeBackend = (resolve: () => EdgeContext): SandboxBackend.Back
   };
 };
 
-const toJobState = ({ status, exitCode }: ProcessState): MachineService.JobState => ({
+const toJobState = ({ status, exitCode }: ProcessState): SandboxBackend.JobState => ({
   status,
   ...(exitCode !== undefined && { exitCode }),
 });

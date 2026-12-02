@@ -33,7 +33,15 @@ export default SandboxOperation.Exec.pipe(
       // reaches the tool runtime as a result missing every declared key ("Missing key at [stdout]").
       // A non-zero exit carrying the reason is also what the model can actually act on.
       return yield* sandboxMachine(sandbox).pipe(
-        Effect.flatMap(({ machine }) => machine.exec({ command, cwd, env: mergedEnv, timeout, background })),
+        Effect.flatMap(({ machine }) =>
+          background
+            ? // A server that outlives the request: a detached process, whose id the caller can later attach to.
+              machine.spawn({ command: 'bash', args: ['-c', command], cwd, env: mergedEnv, detached: true }).pipe(
+                Effect.scoped,
+                Effect.map(({ id }) => ({ stdout: '', stderr: '', exitCode: 0, success: true, processId: id })),
+              )
+            : machine.exec({ command, cwd, env: mergedEnv, timeout }),
+        ),
         Effect.catch((error) =>
           Effect.succeed({
             stdout: '',

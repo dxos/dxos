@@ -9,7 +9,6 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
-import type * as Stream from 'effect/Stream';
 
 import { BaseError } from '@dxos/errors';
 
@@ -77,8 +76,6 @@ export type ExecRequest = {
   readonly env?: Readonly<Record<string, string>>;
   /** Milliseconds the command may run; the machine's own limit when unset. */
   readonly timeout?: number;
-  /** Start the command and return at once, for a server that must outlive the request. */
-  readonly background?: boolean;
   /** Written to the command's stdin, which is then closed; carries payloads a command line cannot quote safely. */
   readonly stdin?: string;
 };
@@ -89,8 +86,6 @@ export const ExecResult = Schema.Struct({
   /** `-1` when the command did not exit on its own (a signal or a timeout ended it). */
   exitCode: Schema.Number,
   success: Schema.Boolean,
-  /** Set for a command started in the background, which is all that `success` then means. */
-  processId: Schema.optional(Schema.String),
   /** The signal that ended the command, where the machine reports it. */
   signal: Schema.optional(Schema.String),
   timedOut: Schema.optional(Schema.Boolean),
@@ -102,6 +97,10 @@ export const ExecResult = Schema.Struct({
 });
 export type ExecResult = Schema.Schema.Type<typeof ExecResult>;
 
+//
+// Processes.
+//
+
 export type SpawnOptions = {
   /** Executable to run, resolved against `PATH` when not a path. */
   readonly command: string;
@@ -110,60 +109,29 @@ export type SpawnOptions = {
   readonly cwd?: string;
   /** Added to the machine's environment, overriding what it already has. */
   readonly env?: Readonly<Record<string, string>>;
+  /**
+   * Keeps the process running after the caller's scope closes, for a server that outlives the request; on a
+   * machine with `attach`, a later call re-attaches to it by {@link Process.id}.
+   */
+  readonly detached?: boolean;
 };
 
+export type Signal = 'SIGTERM' | 'SIGKILL' | 'SIGINT' | 'SIGHUP';
+
+/** Characters of each output stream already read, as text: a re-attached process resumes its output after them. */
+export type OutputOffsets = { readonly stdout?: number; readonly stderr?: number };
+
 /** A running process and its standard streams. */
-export interface Child {
-  readonly pid: number | string | undefined;
+export interface Process {
+  /** The machine's id for the process: an OS pid on the host, a job id in a sandbox. */
+  readonly id: string;
   readonly stdin: WritableStream<Uint8Array>;
   readonly stdout: ReadableStream<Uint8Array>;
   readonly stderr: ReadableStream<Uint8Array>;
   /** Completes with the exit code once the process exits; `null` when a signal ended it. */
   readonly exited: Effect.Effect<number | null>;
-  /** Ends the process; a process that already exited is left as it is. */
-  readonly kill: Effect.Effect<void>;
-}
-
-//
-// Jobs.
-//
-
-export type JobRequest = {
-  readonly command: string;
-  readonly cwd?: string;
-  readonly env?: Readonly<Record<string, string>>;
-};
-
-/** What a job printed, or how it ended; a job's output ends with exactly one `exit` or `error`. */
-export type JobEvent =
-  | { type: 'stdout' | 'stderr'; data: string }
-  | { type: 'exit'; exitCode: number; success: boolean }
-  | { type: 'error'; message: string };
-
-/** Characters of each output stream already read; output resumes after them. */
-export type JobOffsets = { stdout?: number; stderr?: number };
-
-export type JobState = {
-  status: 'starting' | 'running' | 'completed' | 'failed' | 'killed' | 'error';
-  exitCode?: number;
-};
-
-export type JobSignal = 'SIGTERM' | 'SIGKILL' | 'SIGINT' | 'SIGHUP';
-
-/**
- * A command running on a machine with its stdin open. Unlike a {@link Child} it belongs to the machine,
- * not to the caller's scope: it keeps running after the call that started it ends, and any later call
- * re-attaches by `id`.
- */
-export interface Job {
-  readonly id: string;
-  /** The job's output from `from` until it ends; a reader that reconnects passes what it already read. */
-  output(from?: JobOffsets): Stream.Stream<JobEvent, MachineError>;
-  /** Feeds `input` to the job's stdin, in order, until it ends; a later call carries on after it. */
-  stdin<E>(input: Stream.Stream<string, E>): Effect.Effect<void, MachineError | E>;
-  state(): Effect.Effect<JobState, MachineError>;
-  /** Signals the job, `SIGTERM` by default; a job that already ended is left as it is. */
-  terminate(signal?: JobSignal): Effect.Effect<JobState, MachineError>;
+  /** Signals the process, `SIGTERM` by default; one that already exited is left as it is. */
+  kill(signal?: Signal): Effect.Effect<void>;
 }
 
 //
@@ -206,13 +174,15 @@ export type ExposePortOptions = {
  */
 export interface Machine {
   readonly info: MachineInfo;
-  /** Runs a bash script to completion, or starts it in the background, and collects its output. */
+  /** Runs a bash script to completion and collects its output. */
   exec(request: ExecRequest): Effect.Effect<ExecResult, MachineError>;
   /**
-   * Starts `options.command` as a process with streaming stdio. It is killed when the scope closes, or
-   * when the compute process that resolved the service ends, whichever comes first.
+   * Starts `options.command` as a process with streaming stdio. It is killed when the scope closes, unless
+   * `detached`, and in any case when the compute process that resolved the service ends.
    */
-  spawn(options: SpawnOptions): Effect.Effect<Child, MachineError, Scope.Scope>;
+  spawn(options: SpawnOptions): Effect.Effect<Process, MachineError, Scope.Scope>;
+  /** Re-attaches to a detached process by id, its output resuming after `from`; it does not check the process still runs. */
+  attach?(id: string, from?: OutputOffsets): Effect.Effect<Process, MachineError>;
   readFile(path: string): Effect.Effect<FileContent, MachineError>;
   writeFile(path: string, content: Uint8Array): Effect.Effect<void, MachineError>;
   listFiles(path: string): Effect.Effect<readonly FileEntry[], MachineError>;
@@ -222,10 +192,6 @@ export interface Machine {
   publish?(path: string): Effect.Effect<string, MachineError>;
   /** Replaces the repositories attached to the machine: each is a git remote, named as given, in every later command. */
   setRepositories?(repositories: readonly Repository[]): Effect.Effect<MachineInfo, MachineError>;
-  /** Starts `request.command` as a detached {@link Job}. */
-  startJob?(request: JobRequest): Effect.Effect<Job, MachineError>;
-  /** The handle of a job started earlier, by its id; it does not check that the job still exists. */
-  job?(id: string): Job;
 }
 
 //
@@ -344,7 +310,7 @@ export const create = (options: CreateOptions): Effect.Effect<Machine, MachineEr
   MachineService.use((service) => service.create(options));
 
 /** Starts a process on the host. */
-export const spawn = (options: SpawnOptions): Effect.Effect<Child, MachineError, MachineService | Scope.Scope> =>
+export const spawn = (options: SpawnOptions): Effect.Effect<Process, MachineError, MachineService | Scope.Scope> =>
   Effect.flatMap(host, (machine) => machine.spawn(options));
 
 /** Runs a bash script on the host. */

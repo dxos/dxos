@@ -109,15 +109,17 @@ const toMachine = (backend: SandboxBackend.Backend, info: MachineService.Machine
         id,
         stdin === undefined ? request : { ...request, command: withStdin(request.command, stdin) },
       ),
-    spawn: (options) =>
-      startJob
-        ? Effect.acquireRelease(
-            Effect.flatMap(startJob.call(backend, spaceId, id, toJobRequest(options)), fromJob),
-            (child) => child.kill,
-          )
-        : Effect.fail(
-            new MachineService.MachineError({ message: 'Local sandboxes cannot stream a process; use exec.' }),
-          ),
+    // A sandbox process is an EDGE job, which outlives its caller; an attached one is ended with the caller's scope.
+    spawn: ({ detached, ...options }) => {
+      if (!startJob) {
+        return Effect.fail(
+          new MachineService.MachineError({ message: 'Local sandboxes cannot stream a process; use exec.' }),
+        );
+      }
+      const started = Effect.flatMap(startJob.call(backend, spaceId, id, toJobRequest(options)), (job) => fromJob(job));
+      return detached ? started : Effect.acquireRelease(started, (process) => process.kill());
+    },
+    ...(job && { attach: (jobId, from) => fromJob(job.call(backend, spaceId, id, jobId), from) }),
     readFile: (path) => backend.readFileBytes(spaceId, id, path),
     writeFile: (path, content) => backend.writeFile(spaceId, id, path, content),
     listFiles: (path) => backend.listFiles(spaceId, id, path),
@@ -131,8 +133,6 @@ const toMachine = (backend: SandboxBackend.Backend, info: MachineService.Machine
           .call(backend, spaceId, id, repositories)
           .pipe(Effect.map((record) => toInfo(record, info.location))),
     }),
-    ...(startJob && { startJob: (request) => startJob.call(backend, spaceId, id, request) }),
-    ...(job && { job: (jobId) => job.call(backend, spaceId, id, jobId) }),
   };
 };
 
@@ -141,21 +141,26 @@ const withStdin = (command: string, stdin: string): string =>
   `printf '%s' '${Base64.encode(stdin)}' | base64 -d | bash -c ${MachineService.quote(command)}`;
 
 /** A job runs a bash command line, so the executable and its arguments are quoted into one. */
-const toJobRequest = ({ command, args = [], cwd, env }: MachineService.SpawnOptions): MachineService.JobRequest => ({
+const toJobRequest = ({
+  command,
+  args = [],
+  cwd,
+  env,
+}: Omit<MachineService.SpawnOptions, 'detached'>): SandboxBackend.JobRequest => ({
   command: [command, ...args].map(MachineService.quote).join(' '),
   cwd,
   env,
 });
 
-/** A job as a child of the caller's scope: its output and stdin as byte streams. */
-const fromJob = (job: MachineService.Job): Effect.Effect<MachineService.Child> =>
+/** A job as a process: its output, from `from`, and its stdin as byte streams. */
+const fromJob = (job: SandboxBackend.Job, from?: MachineService.OutputOffsets): Effect.Effect<MachineService.Process> =>
   Effect.gen(function* () {
     const stdout = pushable();
     const stderr = pushable();
     const exited = yield* Deferred.make<number | null>();
     const encoder = new TextEncoder();
 
-    yield* job.output().pipe(
+    yield* job.output(from).pipe(
       Stream.runForEach((event) =>
         Effect.sync(() => {
           switch (event.type) {
@@ -189,7 +194,7 @@ const fromJob = (job: MachineService.Job): Effect.Effect<MachineService.Child> =
       data.length > 0 ? EffectEx.runPromise(job.stdin(Stream.make(data))) : Promise.resolve();
 
     return {
-      pid: job.id,
+      id: job.id,
       stdin: new WritableStream<Uint8Array>({
         write: (chunk) => send(decoder.decode(chunk, { stream: true })),
         close: () => send(decoder.decode()),
@@ -197,8 +202,9 @@ const fromJob = (job: MachineService.Job): Effect.Effect<MachineService.Child> =
       stdout: stdout.readable,
       stderr: stderr.readable,
       exited: Deferred.await(exited),
-      kill: Effect.suspend(() => (Deferred.isDoneUnsafe(exited) ? Effect.void : job.terminate().pipe(Effect.ignore))),
-    } satisfies MachineService.Child;
+      kill: (signal) =>
+        Effect.suspend(() => (Deferred.isDoneUnsafe(exited) ? Effect.void : job.terminate(signal).pipe(Effect.ignore))),
+    } satisfies MachineService.Process;
   });
 
 /** A byte stream written from outside; a reader that cancelled stops further writes. */
