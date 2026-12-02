@@ -465,7 +465,7 @@ feat F-15: Display, snapping and axes
   req F-15.6: In 3D the display panel has a Debug toggle that shows the hidden geometry, a viewing aid as the axes
     are and so offered read-only too; a picture draws none. 2D has no such toggle: its engine offers a debug overlay
     of its own as a command ([D-62]).
-  req F-15.6: The Timeline is hidden until the viewer shows it from the display panel.
+  req F-15.7: The Timeline is hidden until the viewer shows it from the display panel.
 ```
 
 ```mdl
@@ -1099,6 +1099,15 @@ decision D-62: The display's view state gains `debug`, which the viewport contra
   for: user:richburdon
   affects: [F-15.6]
   why: A toggle beside the axes' reaches every host of the editor through one optional field, as the axes' did; wiring 2D's existing overlay to it would give one switch two unrelated meanings.
+```
+
+```mdl
+decision D-63: The Timeline requirement is F-15.7; it had shared the id F-15.6 with the Debug toggle's ([D-62]). Where [D-51] names F-15.6, it means this requirement, now F-15.7.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-15.7]
+  why: Two requirements with one id made Deus's codec test over the repository fail on main.
 ```
 
 ---

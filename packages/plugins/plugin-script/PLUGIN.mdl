@@ -409,7 +409,11 @@ feat F-8: Run Once
   req F-8.4: What the script printed and returned shows under the editor; a script that fails shows its
              error there rather than failing the action.
   req F-8.5: A run with no input decodes as `{}` when the operation's input does not accept `undefined`.
-  req F-8.6: `Database.resolve('dxn:<key>')` in a script answers the app's operation with that key, which
+  req F-8.6: A script may import a type or an operation stored in the space by its DXN with an import
+             attribute, `import X from 'dxn:<nsid>' with { type: 'dx-type' | 'dx-operation' }`; the runner binds
+             it to the Type entity or the `Operation.Definition` the space holds for that DXN, and fails the
+             run when the attribute is missing or the space holds no match.
+  req F-8.7: `Database.resolve('dxn:<key>')` in a script answers the app's operation with that key, which
              the script runs with `Operation.invoke`; any other DXN or URI resolves in the space's database.
 ```
 
@@ -795,14 +799,23 @@ decision D-7: QA-4's flow also runs in storybook as QA-5, in `stories-support` o
 ```
 
 ```mdl
-decision D-8: Scripts are where a user writes and runs an importer, and a script extracts with `@dxos/pipeline` stages, as pipeline-email, pipeline-discord and pipeline-rdf do; the script runtime offers `@dxos/pipeline` to scripts.
+decision D-8: A script imports a type or an operation stored in the space by DXN with an ES import attribute (`with { type: 'dx-type' | 'dx-operation' }`, prefixed so it cannot collide with a standard module type such as `json`). The local runner transpiles with esbuild `build`, every import external, rewriting each such import to a `dxn-import:<kind>:<dxn>` specifier that it resolves from the space when the script runs; deploy resolves the same imports at build time and inlines them. The writeScript description teaches the form. Fills in [D-3].
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-8.6, F-5.3, writeScript]
+  why: A stored type is otherwise reached by querying every type entity and matching its typename; the import names it directly.
+  rejected: [esbuild `transform`, which drops import attributes when it lowers an import to `require`]
+```
+
+```mdl
+decision D-9: Scripts are where a user writes and runs an importer, and a script extracts with `@dxos/pipeline` stages, as pipeline-email, pipeline-discord and pipeline-rdf do; the script runtime offers `@dxos/pipeline` to scripts.
   date: 2026-12-02
   by: user:dmaretskyi
   affects: [F-8.3, F-5.3]
 ```
 
 ```mdl
-decision D-9: The module list of [D-3] adds `effect/Stream` and `@dxos/pipeline`, and the writeScript description shows a pipeline over Stream with `Stage.map`, `Stage.filter` and `Stage.batch`. Fills in [D-8].
+decision D-10: The module list of [D-3] adds `effect/Stream` and `@dxos/pipeline`, and the writeScript description shows a pipeline over Stream with `Stage.map`, `Stage.filter` and `Stage.batch`. Fills in [D-9].
   date: 2026-12-02
   by: agent:claude-code
   for: user:dmaretskyi
@@ -812,32 +825,32 @@ decision D-9: The module list of [D-3] adds `effect/Stream` and `@dxos/pipeline`
 ```
 
 ```mdl
-decision D-10: A one-off extraction, such as reading bank transfers from mail, is written as stages inside the script rather than as a new package the script imports.
+decision D-11: A one-off extraction, such as reading bank transfers from mail, is written as stages inside the script rather than as a new package the script imports.
   date: 2026-12-02
   by: user:dmaretskyi
   affects: [F-8.3, QA-6]
 ```
 
 ```mdl
-decision D-11: A script invokes another plugin's operation by resolving it with `Database.resolve('dxn:<key>')` and passing the result to `Operation.invoke`, the pattern agent code mode documents.
+decision D-12: A script invokes another plugin's operation by resolving it with `Database.resolve('dxn:<key>')` and passing the result to `Operation.invoke`, the pattern agent code mode documents.
   date: 2026-12-02
   by: user:dmaretskyi
-  affects: [F-8.6, F-5.3]
+  affects: [F-8.7, F-5.3]
   rejected: [declaring a copy of the operation with `Operation.make` under its key, `OperationRegistry.resolve`]
 ```
 
 ```mdl
-decision D-12: The runner binds `@dxos/echo` for a script with a `Database.resolve` that answers an operation key from the app's `Capabilities.OperationHandlers`, the set the invoker runs, before it asks the database; the writeScript description shows the call. Fills in [D-11].
+decision D-13: The runner binds `@dxos/echo` for a script with a `Database.resolve` that answers an operation key from the app's `Capabilities.OperationHandlers`, the set the invoker runs, before it asks the database; the writeScript description shows the call. Fills in [D-12].
   date: 2026-12-02
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-8.6, F-5.3]
-  why: An operation definition is code beside its handler, not an entity the space holds, so the database's ref resolver answers `Entity not found`; code mode's Effect dialect wraps `Database.resolve` the same way for its bound operations.
+  affects: [F-8.7, F-5.3]
+  why: An operation definition is code beside its handler, not an entity the space holds, so the database's ref resolver answers `Entity not found`, and a `dx-operation` import ([D-8]) binds only an operation record the space holds; code mode's Effect dialect wraps `Database.resolve` the same way for its bound operations.
   rejected: [adding the handler set to `Operation.ScriptRequirements` — it changes the compute contract every script backend serves]
 ```
 
 ```mdl
-decision D-13: QA-6 runs the bank-transfers script in storybook, in `stories-finance` over its fictional bank mail, with the script seeded. Fills in [D-8].
+decision D-14: QA-6 runs the bank-transfers script in storybook, in `stories-finance` over its fictional bank mail, with the script seeded. Fills in [D-9].
   date: 2026-12-02
   by: agent:claude-code
   for: user:dmaretskyi

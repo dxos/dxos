@@ -1006,8 +1006,8 @@ catalogs:
       specifier: ^0.0.1
       version: 0.0.1
     esbuild-wasm:
-      specifier: ^0.28.0
-      version: 0.28.0
+      specifier: ^0.28.2
+      version: 0.28.2
     eventemitter3:
       specifier: ^5.0.1
       version: 5.0.4
@@ -3946,7 +3946,7 @@ importers:
         version: link:../../core/echo/echo
       esbuild-wasm:
         specifier: 'catalog:'
-        version: 0.28.0
+        version: 0.28.2
     devDependencies:
       effect:
         specifier: 4.1.5
@@ -5918,7 +5918,7 @@ importers:
         version: 0.28.2
       esbuild-wasm:
         specifier: 'catalog:'
-        version: 0.28.0
+        version: 0.28.2
       iso-did:
         specifier: 'catalog:'
         version: 1.8.0
@@ -9345,7 +9345,7 @@ importers:
         version: 4.1.5
       esbuild-wasm:
         specifier: 'catalog:'
-        version: 0.28.0
+        version: 0.28.2
     devDependencies:
       '@dxos/agent-runtime':
         specifier: workspace:*
@@ -10652,7 +10652,7 @@ importers:
         version: 4.1.5
       esbuild-wasm:
         specifier: 'catalog:'
-        version: 0.28.0
+        version: 0.28.2
     devDependencies:
       '@dxos/agent-runtime':
         specifier: workspace:*
@@ -11451,7 +11451,7 @@ importers:
         version: 4.1.5
       esbuild-wasm:
         specifier: 'catalog:'
-        version: 0.28.0
+        version: 0.28.2
     devDependencies:
       '@codemirror/lint':
         specifier: 'catalog:'
@@ -18762,7 +18762,7 @@ importers:
         version: 1.4.0
       esbuild-wasm:
         specifier: 'catalog:'
-        version: 0.28.0
+        version: 0.28.2
       prettier:
         specifier: 'catalog:'
         version: 3.6.2
@@ -24412,7 +24412,7 @@ importers:
         version: 19.3.0(@types/react@19.3.0)
       esbuild-wasm:
         specifier: 'catalog:'
-        version: 0.28.0
+        version: 0.28.2
       vite:
         specifier: ^8.3.8
         version: 8.3.8(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
@@ -25717,7 +25717,7 @@ importers:
         version: 1.0.1(patch_hash=6e8fe7b88ba3126ee7a494d4017254238f1096e1b213e331bb151f1bac54bf3f)
       manifold-3d:
         specifier: 'catalog:'
-        version: 3.4.1(esbuild-wasm@0.28.0)
+        version: 3.4.1(esbuild-wasm@0.28.2)
     devDependencies:
       '@dxos/random':
         specifier: workspace:*
@@ -25751,7 +25751,7 @@ importers:
         version: 4.1.5
       esbuild-wasm:
         specifier: 'catalog:'
-        version: 0.28.0
+        version: 0.28.2
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -29614,6 +29614,25 @@ importers:
       vite:
         specifier: ^8.3.8
         version: 8.3.8(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
+
+  tools/vscode-impl-fold:
+    dependencies:
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.148.0
+    devDependencies:
+      '@types/vscode':
+        specifier: 'catalog:'
+        version: 1.104.0
+      '@vscode/vsce':
+        specifier: 'catalog:'
+        version: 3.9.2(supports-color@10.2.2)
+      esbuild:
+        specifier: '>=0.28.0'
+        version: 0.28.2
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(patch_hash=cd5269e90ad2a4447bb2266e101250c008959a6c1168a57c132f6b50281f651b)(@opentelemetry/api@1.9.1)(@types/node@22.10.2)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.7.0)(jsdom@29.1.1(@noble/hashes@1.8.0)(canvas@3.2.0))(vite@8.3.8(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
 
   tools/vscode-mdl:
     dependencies:
@@ -41806,8 +41825,8 @@ packages:
   esbuild-plugin-yaml@0.0.1:
     resolution: {integrity: sha512-s3jqOeeCd+dUuUsuBqLRgN2SeQjPF2ppIglvV3B//txgQpTDThGvxu6sqiOUOJ0NOzegitmpWCXoCONdRbUS7w==}
 
-  esbuild-wasm@0.28.0:
-    resolution: {integrity: sha512-5TRVKExcEmeMkccIZMzUq+Az6X2RoMAJyfl6SMMO1dMVhmvt0I2mx7gAb6zYi42n4d1ETcatFXazGKzA+aW7fg==}
+  esbuild-wasm@0.28.2:
+    resolution: {integrity: sha512-GccVwhv3mmOUVQHCQm2Ox/rby8n/EqUwvZxE6Pjfikrq/lWw9g9WX/u9EykWnpot3Ko6j426DgQdea2xWKIAQA==}
     engines: {node: '>=18'}
     hasBin: true
 
@@ -64967,7 +64986,7 @@ snapshots:
       fs-extra: 9.1.0
       js-yaml: 4.1.1
 
-  esbuild-wasm@0.28.0: {}
+  esbuild-wasm@0.28.2: {}
 
   esbuild@0.28.2:
     optionalDependencies:
@@ -68116,7 +68135,7 @@ snapshots:
 
   make-error@1.3.6: {}
 
-  manifold-3d@3.4.1(esbuild-wasm@0.28.0):
+  manifold-3d@3.4.1(esbuild-wasm@0.28.2):
     dependencies:
       '@gltf-transform/core': 4.3.0
       '@gltf-transform/extensions': 4.3.0
@@ -68126,7 +68145,7 @@ snapshots:
       '@jscadui/3mf-export': 0.5.0
       commander: 13.1.0
       convert-source-map: 2.0.0
-      esbuild-wasm: 0.28.0
+      esbuild-wasm: 0.28.2
       fast-xml-parser: 5.7.1
       fflate: 0.8.2
       magic-string: 0.30.21
@@ -70569,7 +70588,7 @@ snapshots:
   rc-config-loader@4.1.4(supports-color@10.2.2):
     dependencies:
       debug: 4.4.3(supports-color@10.2.2)
-      js-yaml: 4.1.1
+      js-yaml: 4.3.1
       json5: 2.2.3
       require-from-string: 2.0.2
     transitivePeerDependencies:
