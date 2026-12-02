@@ -215,6 +215,8 @@ export class LayerStack {
             // Closed after the slices that use it; a fresh one serves the stack if it is used again.
             const scope = this.#upstreamScope;
             this.#upstreamScope = Scope.makeUnsafe();
+            // What the closed scope held is no longer bound, so the description stops listing it as remote.
+            this.#upstreamKeys.clear();
             return Scope.close(scope, Exit.void);
           }),
         ),
@@ -774,8 +776,13 @@ class Slice {
     const merged = Context.merge(this.#requirements, requirements);
     this.#prune(merged);
     this.#requirements = merged;
-    // Existing entries win, so a service already handed out is never swapped underneath its users.
-    this.#services = Context.merge(this.#withoutOwnProvides(requirements), this.#services);
+    // A binding held from upstream yields to whatever supplies its tag now, e.g. a provider added since;
+    // compared by identity, so a service this slice built itself under the same key is kept.
+    const existing = Context.makeUnsafe<unknown>(
+      new Map([...this.#services.mapUnsafe].filter(([key, service]) => this.#upstream.mapUnsafe.get(key) !== service)),
+    );
+    // Otherwise existing entries win, so a service already handed out is never swapped underneath its users.
+    this.#services = Context.merge(this.#withoutOwnProvides(requirements), existing);
 
     return Effect.void;
   }
