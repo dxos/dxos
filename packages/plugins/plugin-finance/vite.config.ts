@@ -11,6 +11,7 @@ export default defineConfig({
     components: 'src/components/index.ts',
     containers: 'src/containers/index.ts',
     Finance: 'src/types/Finance.ts',
+    CompanyOperation: 'src/types/CompanyOperation.ts',
     FinanceOperation: 'src/types/FinanceOperation.ts',
     FinanceSkill: 'src/skills/FinanceSkill.ts',
     Ledger: 'src/ledger/Ledger.ts',
