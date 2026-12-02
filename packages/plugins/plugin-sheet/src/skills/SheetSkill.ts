@@ -40,6 +40,13 @@ export const make = () =>
         Formula examples: "=SUM(A1:A5)", "=A1*B1", "=IF(C2>0,\"yes\",\"no\")".
         Over 400 HyperFormula functions are available: arithmetic, statistical, text, date/time, financial, logical.
 
+        ## In a script
+
+        A script reads and writes cells through the same operations, resolved by DXN:
+        \`yield* Operation.invoke(yield* Database.resolve('${SheetOperation.SetValues.meta.key}'), { sheet: Ref.make(sheet), cells })\`,
+        and \`${SheetOperation.GetValues.meta.key}\` with \`{ sheet: Ref.make(sheet), range }\` to read.
+        When the user asks for a script that fills a sheet, write that script rather than setting the cells yourself.
+
         ## Charts
 
         Use \`${Operation.toolName(SheetOperation.AddChart)}\` to draw a range as a chart; it appears in the sheet's charts

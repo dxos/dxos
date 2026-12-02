@@ -8,6 +8,7 @@ import { Trigger } from '@dxos/async';
 import { type CellScalarValue, addressFromA1Notation, isFormula } from '@dxos/compute-hyperformula';
 import { TestBuilder, testFunctionPlugins } from '@dxos/compute-hyperformula/testing';
 import * as Operation from '@dxos/compute/Operation';
+import { Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
 
 import { Sheet, SheetUtil } from '#types';
@@ -86,6 +87,32 @@ describe('SheetModel', () => {
     expect(model.getValue({ col: 0, row: 0 })).to.eq(123);
     expect(model.getValue({ col: 0, row: 1 })).to.eq(567);
     expect(model.getValue({ col: 0, row: 2 })).to.eq(123 + 567);
+  });
+
+  test('shows cells written to the sheet outside the model', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    await graph.open();
+
+    const sheet = Sheet.make({ rows: 5, columns: 5 });
+    const model = new SheetModel(graph, sheet);
+    await model.open();
+    onTestFinished(() => void model.close());
+
+    model.setValue(addressFromA1Notation('A2'), 'kept');
+    Obj.update(sheet, (sheet) => {
+      sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('A1'))] = { value: 42 };
+      sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('B1'))] = {
+        value: SheetUtil.mapFormulaRefsToIndices(sheet, '=A1*2'),
+      };
+    });
+    await expect.poll(() => model.getValue(addressFromA1Notation('B1'))).toBe(84);
+    expect(model.getValue(addressFromA1Notation('A2'))).toBe('kept');
+
+    Obj.update(sheet, (sheet) => {
+      delete sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('A1'))];
+    });
+    await expect.poll(() => model.getValue(addressFromA1Notation('B1'))).toBe(0);
   });
 
   test('formula', async () => {

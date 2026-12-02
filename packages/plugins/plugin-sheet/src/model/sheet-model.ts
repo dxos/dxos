@@ -134,6 +134,48 @@ export class SheetModel extends Resource {
     this._ctx.onDispose(unsubscribe);
 
     this.reset();
+
+    // Cells written to the sheet outside this model (an operation, a script, a peer) reach the engine too.
+    this._ctx.onDispose(Obj.subscribe(this._sheet, () => this._syncCells()));
+  }
+
+  /**
+   * Writes into the engine each stored cell whose value the engine does not already hold, and clears the cells the
+   * sheet no longer has. The model's own edits reach the engine first, so they match and leave its undo history alone.
+   */
+  private _syncCells(): void {
+    invariant(this._node);
+    const { hf } = this._node.graph;
+    const sheetId = this._node.sheetId;
+    const stored = new Set<string>();
+    for (const [key, { value }] of Object.entries(this._sheet.cells)) {
+      const { col, row } = SheetUtil.addressFromIndex(this._sheet, key);
+      const native = this._toNative(value);
+      if (col < 0 || row < 0 || native === undefined) {
+        continue;
+      }
+      stored.add(`${col}:${row}`);
+      const address = { sheet: sheetId, row, col };
+      if (hf.getCellSerialized(address) !== native) {
+        hf.setCellContents(address, native);
+      }
+    }
+    hf.getSheetSerialized(sheetId).forEach((cells, row) =>
+      cells.forEach((value, col) => {
+        if (value !== null && value !== undefined && value !== '' && !stored.has(`${col}:${row}`)) {
+          hf.setCellContents({ sheet: sheetId, row, col }, null);
+        }
+      }),
+    );
+  }
+
+  /** A stored cell value as the engine holds it; `undefined` for a formula whose function binding is not loaded yet. */
+  private _toNative(value: CellScalarValue): CellScalarValue | undefined {
+    if (!isFormula(value)) {
+      return value;
+    }
+    const binding = this._graph.mapFunctionBindingFromId(SheetUtil.mapFormulaIndicesToRefs(this._sheet, value));
+    return binding ? this._graph.mapFormulaToNative(binding) : undefined;
   }
 
   /**
