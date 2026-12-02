@@ -5,8 +5,10 @@
 import { describe, expect, it } from '@effect/vitest';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
+import * as Scope from 'effect/Scope';
 
 import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
@@ -169,6 +171,25 @@ describe('ServiceRuntime', () => {
         Effect.result,
       );
       expect(result._tag).toEqual('Failure');
+    }),
+  );
+
+  it.effect('keeps a contract served while another link still serves it', () =>
+    Effect.gen(function* () {
+      const remote = yield* ServiceRuntime.make({ hostId: 'edge', providers: [echoProvider] });
+      const [firstLocal, firstRemote] = ServiceLink.pair();
+      const [secondLocal, secondRemote] = ServiceLink.pair();
+      const first = yield* Scope.make();
+      yield* remote.serve(firstRemote).pipe(Scope.provide(first));
+      yield* remote.serve(secondRemote);
+      yield* Scope.close(first, Exit.void);
+      firstLocal.close();
+
+      const upstream = yield* ServiceRuntime.connect(secondLocal, { hostId: 'edge' });
+      const echo = yield* ServiceBroker.resolve(Echo, {}).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, upstream.resolver),
+      );
+      expect(yield* echo.shout('still here')).toEqual('STILL HERE');
     }),
   );
 

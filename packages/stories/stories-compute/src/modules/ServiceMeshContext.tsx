@@ -164,15 +164,25 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
             return yield* history.list;
           }),
         ),
-      ).then(setHistory),
+      ),
     [],
   );
 
   // The space keeps the history across reloads, so a mounted mesh shows it before any translation.
   useEffect(() => {
-    if (mesh) {
-      void refreshHistory(mesh.local);
+    if (!mesh) {
+      return;
     }
+    // A read for a mesh the space has since replaced must not overwrite the current history.
+    let current = true;
+    void refreshHistory(mesh.local).then((next) => {
+      if (current) {
+        setHistory(next);
+      }
+    });
+    return () => {
+      current = false;
+    };
   }, [mesh, refreshHistory]);
 
   const translate = useCallback(
@@ -224,7 +234,7 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
       )
         .then((next) => {
           setOutcome(next);
-          return refreshHistory(runtime);
+          return refreshHistory(runtime).then(setHistory);
         })
         .finally(() => setBusy(false));
     },

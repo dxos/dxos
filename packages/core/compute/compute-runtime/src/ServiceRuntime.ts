@@ -145,8 +145,8 @@ export class ServiceRuntime {
   readonly #calls = new Map<string, number>();
   readonly #services = Effect.runSync(SubscriptionRef.make<readonly ServiceBroker.ServiceInfo[]>([]));
   #upstreamKeys = new Set<string>();
-  /** Providers registered with a router by {@link serve}, the only ones a connected host can call. */
-  readonly #served = new Set<string>();
+  /** Open {@link serve} registrations per provider; only a registered provider can be called by a connected host. */
+  readonly #served = new Map<string, number>();
   #upstreamFiber: Fiber.Fiber<void> | undefined;
 
   readonly #localResolver: ServiceBroker.ServiceBroker;
@@ -256,10 +256,15 @@ export class ServiceRuntime {
           .pipe(Scope.provide(this.#scope), Effect.option);
         if (Option.isSome(implementation)) {
           yield* this.#serveContract(router, tag, implementation.value);
-          this.#served.add(provider.id);
+          this.#served.set(provider.id, (this.#served.get(provider.id) ?? 0) + 1);
           yield* Effect.addFinalizer(() =>
             Effect.sync(() => {
-              this.#served.delete(provider.id);
+              const open = (this.#served.get(provider.id) ?? 1) - 1;
+              if (open > 0) {
+                this.#served.set(provider.id, open);
+              } else {
+                this.#served.delete(provider.id);
+              }
               this.#publish();
             }),
           );
