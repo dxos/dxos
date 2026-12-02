@@ -151,6 +151,9 @@ export const steps = [
       await showLine(page, 'CursorAnnotation');
       await caption(demo, 'It reads the mailbox from a cursor kept on the sheet');
       await page.waitForTimeout(BEAT * 3);
+      await showLine(page, 'statsStage,');
+      await caption(demo, "tallies the new mail with the email pipeline's stats stage");
+      await page.waitForTimeout(BEAT * 3);
       await showLine(page, 'setRange');
       await caption(demo, 'and writes the sheet through its operations');
       await page.waitForTimeout(BEAT * 2);
