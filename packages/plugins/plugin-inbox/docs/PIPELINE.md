@@ -165,7 +165,7 @@ blocks, every member naming the whole cycle. Ties resolve to contribution order,
 reshuffled between runs would make cursor behaviour irreproducible.
 
 > `AnalyzeMailbox` declares `Capability.Service`, which the operation runtime provides — but resolves
-> through the `ServiceResolver`, NOT the caller's Effect context. A test cannot supply it with
+> through the `ServiceBroker`, NOT the caller's Effect context. A test cannot supply it with
 > `Effect.provideService`; it must use `AssistantTestLayer`'s `extraServices`.
 
 **D4 — Failure policy follows from the DAG.** BUILT. By default (`continueOnError: false`) a failed

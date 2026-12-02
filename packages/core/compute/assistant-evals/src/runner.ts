@@ -26,7 +26,7 @@ import { FeedTraceSink } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import type * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { EDGE_URLS } from '@dxos/config';
@@ -212,7 +212,7 @@ const runInstructions = <I>(
         },
         { spaceId },
       );
-    }).pipe(Effect.provide(ServiceResolver.provide({ space: spaceId }, Database.Service))),
+    }).pipe(Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service))),
   );
 
 /**
@@ -285,7 +285,7 @@ const runAgentSession = <I>(
       return reply.length > 0 ? reply : undefined;
     }).pipe(
       Effect.scoped,
-      Effect.provide(ServiceResolver.provide({ space: spaceId }, Database.Service, Agent.Service, Registry.Service)),
+      Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service, Agent.Service, Registry.Service)),
     ),
   );
 
@@ -536,7 +536,7 @@ export function createEvalRunner<I, O>(
           seeded = yield* Effect.promise(() =>
             harness.runPromise(
               seedFn({ spaceId: defaultSpace.id, instructions }).pipe(
-                Effect.provide(ServiceResolver.provide({ space: defaultSpace.id }, Database.Service)),
+                Effect.provide(ServiceBroker.provide({ space: defaultSpace.id }, Database.Service)),
               ),
             ),
           );
@@ -603,11 +603,7 @@ export function createEvalRunner<I, O>(
 
         // What a scorer runs against: the space and its trace feed, the runtime's operations, and
         // what this run reports about itself.
-        const space = ServiceResolver.provide(
-          { space: defaultSpace.id },
-          Database.Service,
-          FeedTraceSink.FeedTraceSink,
-        );
+        const space = ServiceBroker.provide({ space: defaultSpace.id }, Database.Service, FeedTraceSink.FeedTraceSink);
         const provideRun = Scorer.sessionServices({ durationMillis, transcript, modelCalls: calls });
 
         // Graded one dimension at a time: `Scorer.shared` memoizes a completed exit, so two

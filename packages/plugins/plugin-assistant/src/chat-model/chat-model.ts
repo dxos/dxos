@@ -28,7 +28,7 @@ import type * as Credential from '@dxos/compute/Credential';
 import type * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import type * as Process from '@dxos/compute/Process';
-import type * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import type * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import type * as SqlService from '@dxos/compute/SqlService';
 import * as Trace from '@dxos/compute/Trace';
@@ -61,7 +61,7 @@ import {
 /**
  * Space-scoped services materialised by the layer passed into
  * {@link ChatModel}. Mirrors the tag list that
- * {@link useChatModel} passes to {@link ServiceResolver.provide}.
+ * {@link useChatModel} passes to {@link ServiceBroker.provide}.
  */
 export type SpaceServices =
   | Database.Service
@@ -97,7 +97,7 @@ export type ChatModelOptions = {
    * Where the chat's trajectory checkpoints are kept: the device's SQLite, which a local agent process folds into too.
    * Without it, or when it does not resolve, the chat keeps checkpoints only for this process.
    */
-  sqlLayer?: Layer.Layer<SqlService.SqlService, ServiceResolver.ServiceNotAvailableError>;
+  sqlLayer?: Layer.Layer<SqlService.SqlService, ServiceBroker.ServiceNotAvailableError>;
   /** The fork this model shows and sends into: main up to the fork point, then the fork. Main when absent. */
   thread?: Trajectory.ThreadId;
 };
@@ -401,13 +401,13 @@ export class LiveChatModel implements ChatModel {
     private readonly _feed: Feed.Feed,
     /**
      * Pre-built layer that materialises {@link SpaceServices}. Built via
-     * {@link ServiceResolver.provide} with the {@link ServiceResolver} already
+     * {@link ServiceBroker.provide} with the {@link ServiceBroker} already
      * supplied (hence `RIn = never`); the {@link ServiceNotAvailableError}
      * error channel surfaces when a tag is not available for the space.
      * Provided to every effect run by the chat model so the underlying
      * {@link ProcessManagerRuntime} has access to space-affinity services.
      */
-    private readonly _spaceLayer: Layer.Layer<SpaceServices, ServiceResolver.ServiceNotAvailableError, never>,
+    private readonly _spaceLayer: Layer.Layer<SpaceServices, ServiceBroker.ServiceNotAvailableError, never>,
     private readonly _options: ChatModelOptions = defaultOptions,
   ) {
     this.#registry = this._options.observableRegistry ?? AtomRegistry.make();

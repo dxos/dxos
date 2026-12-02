@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 import { describe, test } from 'vitest';
 
 import { TriggerDispatcher } from '@dxos/compute-runtime';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Feed, Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import type { SpaceId } from '@dxos/keys';
@@ -28,7 +28,7 @@ await Harness.preload({ plugins: [ClientPlugin.make({ types: [Feed.Feed] }), Rou
 const getDispatcher = (harness: Awaited<ReturnType<typeof Harness.createComposerTestApp>>, spaceId: SpaceId) =>
   harness.runPromise(
     Effect.flatMap(TriggerDispatcher, Effect.succeed).pipe(
-      Effect.provide(ServiceResolver.provide({ space: spaceId }, TriggerDispatcher)),
+      Effect.provide(ServiceBroker.provide({ space: spaceId }, TriggerDispatcher)),
     ),
   );
 
