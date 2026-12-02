@@ -249,6 +249,8 @@ export class FeedStore {
     this.#feedOptions.clear();
     this.#cursorTokens.clear();
     this.#heads.clear();
+    this.#positionWrites++;
+    this.#positionHeads.clear();
   }
 
   #ensureCursorToken = Effect.fn('Feed.ensureCursorToken')(
