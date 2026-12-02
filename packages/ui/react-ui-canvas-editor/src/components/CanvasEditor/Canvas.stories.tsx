@@ -160,7 +160,7 @@ const DefaultStory = ({
 };
 
 const meta: Meta<StoryArgs> = {
-  title: 'ui/react-ui-canvas-editor/components/CanvasEditor',
+  title: 'ui/react-ui-canvas-editor/components/2d/CanvasEditor',
   render: DefaultStory,
   decorators: [withRegistry, withTheme(), withLayout({ layout: 'fullscreen' })],
   // The properties panel is a react-ui-form form; its strings (e.g. "Mixed") and its controls' come from their bundles.

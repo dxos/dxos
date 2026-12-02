@@ -136,7 +136,7 @@ const CityStory = () => {
 };
 
 const meta = {
-  title: 'ui/react-ui-canvas-editor/components/Scene3DEditor/City',
+  title: 'ui/react-ui-canvas-editor/components/3d/Scene3DEditor/City',
   component: CityStory,
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: { layout: 'fullscreen' },

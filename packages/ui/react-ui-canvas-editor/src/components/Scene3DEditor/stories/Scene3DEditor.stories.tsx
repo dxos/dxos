@@ -8,7 +8,7 @@ import { DefaultStory, storyMeta } from './Scene3DEditorStory.tsx';
 
 const meta = {
   ...storyMeta,
-  title: 'ui/react-ui-canvas-editor/components/Scene3DEditor',
+  title: 'ui/react-ui-canvas-editor/components/3d/Scene3DEditor',
 } satisfies Meta<typeof DefaultStory>;
 
 export default meta;

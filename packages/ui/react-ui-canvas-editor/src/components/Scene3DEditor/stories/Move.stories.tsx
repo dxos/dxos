@@ -10,7 +10,7 @@ import { DefaultStory, dragGizmo, harness, onGrid, storyMeta } from './Scene3DEd
 
 const meta = {
   ...storyMeta,
-  title: 'ui/react-ui-canvas-editor/components/Scene3DEditor/Move',
+  title: 'ui/react-ui-canvas-editor/components/3d/Scene3DEditor/Move',
 } satisfies Meta<typeof DefaultStory>;
 
 export default meta;

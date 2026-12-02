@@ -79,7 +79,7 @@ const DefaultStory = () => {
 };
 
 const meta: Meta = {
-  title: 'ui/react-ui-canvas-editor/components/CanvasEditor/Renders',
+  title: 'ui/react-ui-canvas-editor/components/2d/CanvasEditor/Renders',
   render: DefaultStory,
   decorators: [withRegistry, withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: { translations: [...uiTranslations, ...formTranslations] },
