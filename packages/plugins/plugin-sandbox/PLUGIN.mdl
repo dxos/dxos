@@ -38,6 +38,8 @@ macOS) via `@carderne/sandbox-runtime`:
   processes, the plugin starts `dx-sandbox` (this package's `compile-sidecar` output) and the
   webview reaches it on a loopback port with a per-launch token passed over stdin. The launcher is
   annotated `environments: ['tauri']`, so only the Tauri (desktop and iOS) bundles carry it.
+  A page a vite dev server serves reaches the same helper: `SandboxVitePlugin` starts it in the dev
+  server and answers the page's same-origin request with its port and token.
 - **Filesystem**: each sandbox is `$DX_SANDBOX_ROOT/<id>/` (default `~/.local/state/dxos/sandboxes`).
   Commands write only its `workspace/` (their cwd and `$HOME`) and `tmp/`; the user's home directory
   and other sandboxes are unreadable. `/workspace/…` paths in file operations map onto `workspace/`.
@@ -424,4 +426,11 @@ decision D-6: `createSandbox` stores the sandbox object only once its machine ex
   for: user:dmaretskyi
   affects: [createSandbox]
   why: The refusal moved into the provider, which runs after the object is made; storing first would leave an orphan.
+```
+
+```mdl
+decision D-7: A page a vite dev server serves runs local sandboxes through the `dx-sandbox` helper, which the dev server starts and points the page to.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [createSandbox, exec]
 ```

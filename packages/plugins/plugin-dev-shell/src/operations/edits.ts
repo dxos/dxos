@@ -4,9 +4,10 @@
 
 import * as Effect from 'effect/Effect';
 
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 
-import { DevShellError, Shell } from '#shell';
+import { Shell } from '#shell';
 import { DevShellOperation } from '#types';
 
 const handler: Operation.WithHandler<typeof DevShellOperation.Edits> = DevShellOperation.Edits.pipe(
@@ -14,12 +15,10 @@ const handler: Operation.WithHandler<typeof DevShellOperation.Edits> = DevShellO
     Effect.fn(function* ({ edits, cwd }) {
       // A failed match is data, not an error: the model is expected to re-read the file and retry
       // with text that matches, which it cannot do if the tool call itself blows up.
-      const result = yield* Effect.tryPromise({
-        try: (signal) => Shell.applyEdits(edits, { cwd, signal }),
-        catch: DevShellError.wrap({ ifTypeDiffers: true }),
-      });
-
-      return { ...result, files: [...result.files] };
+      const host = yield* MachineService.host;
+      const result = yield* host.exec({ ...Shell.applyEditsRequest(edits), cwd });
+      const verdict = Shell.parseApplyEditsResult(result);
+      return { ...verdict, files: [...verdict.files] };
     }),
   ),
 );

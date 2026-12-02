@@ -155,17 +155,14 @@ export const applyEdits = async (
   edits: readonly Edit[],
   { cwd, ...options }: ExecOptions & { cwd?: string } = {},
 ): Promise<ApplyEditsResult> => {
-  const payload: ApplyEditsPayload = { edits };
-  const result = await exec(
-    {
-      script: `node "$${SCRIPTS_ENV}/${APPLY_EDITS_SCRIPT}"`,
-      cwd,
-      stdin: JSON.stringify(payload),
-    },
-    options,
-  );
+  const { command, stdin } = applyEditsRequest(edits);
+  return parseApplyEditsResult(await exec({ script: command, cwd, stdin }, options));
+};
 
-  return parseApplyEditsResult(result);
+/** The command and stdin that run the prebaked editor over `edits` on the dev server's host. */
+export const applyEditsRequest = (edits: readonly Edit[]): { command: string; stdin: string } => {
+  const payload: ApplyEditsPayload = { edits };
+  return { command: `node "$${SCRIPTS_ENV}/${APPLY_EDITS_SCRIPT}"`, stdin: JSON.stringify(payload) };
 };
 
 /**
@@ -174,7 +171,11 @@ export const applyEdits = async (
  * The editor reports failure as data on stdout, so anything unparseable means it never got to run
  * (a missing node, a truncated stream) and the streams themselves are the only diagnosis available.
  */
-export const parseApplyEditsResult = ({ stdout, stderr, exitCode }: Result): ApplyEditsResult => {
+export const parseApplyEditsResult = ({
+  stdout,
+  stderr,
+  exitCode,
+}: Pick<Result, 'stdout' | 'stderr'> & { exitCode: number | null }): ApplyEditsResult => {
   try {
     const result: ApplyEditsResult = JSON.parse(stdout);
     return result;

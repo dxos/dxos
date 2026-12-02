@@ -125,6 +125,10 @@
       "source": "./src/types/Settings.ts",
       "types": "./dist/types/src/types/Settings.d.ts",
       "import": "./dist/lib/Settings.mjs"
+    },
+    "./vite-plugin": {
+      "types": "./dist/types/src/vite-plugin/index.d.ts",
+      "import": "./dist/lib/vite-plugin.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",
@@ -159,6 +163,9 @@
       ],
       "RepositoryService": [
         "dist/types/src/types/RepositoryService.d.ts"
+      ],
+      "vite-plugin": [
+        "dist/types/src/vite-plugin/index.d.ts"
       ]
     }
   },

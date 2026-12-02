@@ -87,6 +87,7 @@ type ExecRequest
     env?: Record<string, string>
     timeout?: number            # milliseconds
     background?: boolean        # start it and return at once, for a server that outlives the request
+    stdin?: string              # written to the command's stdin, which is then closed
 ```
 
 ```mdl
@@ -97,6 +98,11 @@ type ExecResult
     exitCode: number            # -1 when a signal or the timeout ended the command
     success: boolean
     processId?: string          # set for a background command
+    signal?: string             # the signal that ended it, where the machine reports it
+    timedOut?: boolean
+    truncated?: boolean         # output clipped at the machine's cap
+    cwd?: string                # absolute directory it ran in, where the machine reports it
+    durationMs?: number
 ```
 
 ```mdl
@@ -249,9 +255,9 @@ feat F-4: Sandboxes
 feat F-5: Runtimes
   req F-5.1:
     when: Composer runs from the vite dev server
-    then: the host is the dev server's machine, reached through the dev shell's vite plugin; local
-          sandboxes run in the dev server through `LocalSandboxBackend`; EDGE sandboxes are available
-          when the client is connected
+    then: the host is the dev server's machine, reached through the dev shell's exec route, which runs a
+          command to completion and cannot spawn; local sandboxes run in the sandbox helper the dev server
+          starts, over `LocalSandboxBackend`; EDGE sandboxes are available when the client is connected
   req F-5.2:
     when: Composer runs as the desktop app
     then: the host is the desktop, run natively; local sandboxes run in the `dx-sandbox` helper through
@@ -360,4 +366,41 @@ decision D-9: No host: a compute process on EDGE runs commands only in EDGE sand
   by: user:dmaretskyi
   answers: Q-1
   affects: [F-5.4]
+```
+
+```mdl
+decision D-10: The work moves the existing implementations behind `MachineService`: the dev shell's exec route is the dev server's host, and the sandbox helper the desktop app runs as `dx-sandbox` also serves local sandboxes for the dev server.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-5.1, F-5.2]
+```
+
+```mdl
+decision D-11: The dev shell's `runBash` and `applyEdits` run on `MachineService.host`. `ExecRequest` carries `stdin`, and `ExecResult` carries the optional `signal`, `timedOut`, `truncated`, `cwd` and `durationMs` a host reports, so `runBash` keeps its output on any host. Fills in [D-10].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ExecRequest, ExecResult, F-5.1]
+  why: `applyEdits` passes its edits on stdin so no quoting in them changes what the shell runs; dropping the extra fields would change `runBash`'s output.
+```
+
+```mdl
+decision D-12: The dev server's host cannot spawn or run in the background, since its route runs each script to completion and kills what it leaves running; files travel base64-encoded through scripts under the route's root. Fills in [D-10].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1, F-1.2]
+```
+
+```mdl
+question Q-2: How does the desktop app run commands natively on the host?
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.2]
+  context: The desktop app's shell permission lets the webview start only the `dx-agent` and `dx-sandbox` sidecars, so no existing implementation runs an arbitrary command on the host; each option widens what the webview can run.
+  options:
+    - A scoped bash command: the Tauri capability allows `bash -c` with any script.
+    - A host route on a helper: `dx-sandbox` also serves unconfined commands behind its token.
+    - No native host: the desktop app runs commands only in local and EDGE sandboxes until a host is designed.
 ```

@@ -4,6 +4,7 @@
 
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
+import * as Base64 from 'effect/encoding/Base64';
 import * as Stream from 'effect/Stream';
 
 import * as MachineService from '@dxos/compute/MachineService';
@@ -102,7 +103,12 @@ const toMachine = (backend: SandboxBackend.Backend, info: MachineService.Machine
   const { startJob, job, setRepositories, publish } = backend;
   return {
     info,
-    exec: (request) => backend.exec(spaceId, id, request),
+    exec: ({ stdin, ...request }) =>
+      backend.exec(
+        spaceId,
+        id,
+        stdin === undefined ? request : { ...request, command: withStdin(request.command, stdin) },
+      ),
     spawn: (options) =>
       startJob
         ? Effect.acquireRelease(
@@ -129,6 +135,10 @@ const toMachine = (backend: SandboxBackend.Backend, info: MachineService.Machine
     ...(job && { job: (jobId) => job.call(backend, spaceId, id, jobId) }),
   };
 };
+
+/** Sandbox backends take no stdin, so the payload travels base64-encoded in the command line and is piped in. */
+const withStdin = (command: string, stdin: string): string =>
+  `printf '%s' '${Base64.encode(stdin)}' | base64 -d | bash -c ${MachineService.quote(command)}`;
 
 /** A job runs a bash command line, so the executable and its arguments are quoted into one. */
 const toJobRequest = ({ command, args = [], cwd, env }: MachineService.SpawnOptions): MachineService.JobRequest => ({

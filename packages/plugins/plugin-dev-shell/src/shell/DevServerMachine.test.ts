@@ -1,0 +1,69 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterAll, beforeAll, describe, test } from 'vitest';
+
+import * as EffectEx from '@dxos/effect/EffectEx';
+
+import { type Host, startHost } from '../vite-plugin/testing.ts';
+import * as DevServerMachine from './DevServerMachine.ts';
+import * as Shell from './Shell.ts';
+
+describe('DevServerMachine', () => {
+  let root: string;
+  let host: Host;
+
+  beforeAll(async () => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dx-dev-server-machine-')));
+    host = await startHost({ root });
+  });
+
+  afterAll(async () => {
+    await host.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const machine = () =>
+    DevServerMachine.make((request, options) => Shell.exec(request, { ...options, path: host.path }));
+
+  test('runs a command with its environment and stdin', async ({ expect }) => {
+    const result = await EffectEx.runPromise(
+      machine().exec({ command: 'printf "%s:" "$GREETING"; cat', env: { GREETING: "it's me" }, stdin: 'piped' }),
+    );
+    expect(result).toMatchObject({ stdout: "it's me:piped", exitCode: 0, success: true, cwd: root });
+  });
+
+  test('writes, reads and lists files', async ({ expect }) => {
+    const bytes = new Uint8Array([0, 1, 2, 255]);
+    const result = await EffectEx.runPromise(
+      Effect.gen(function* () {
+        const host = machine();
+        yield* host.writeFile('nested/data.bin', bytes);
+        yield* host.writeFile('nested/note.txt', new TextEncoder().encode('hello'));
+        const binary = yield* host.readFile('nested/data.bin');
+        const text = yield* host.readFile('nested/note.txt');
+        const entries = yield* host.listFiles('nested');
+        return { binary, text, entries };
+      }),
+    );
+    expect([...result.binary.bytes]).toEqual([...bytes]);
+    expect(result.binary.type).toBe('application/octet-stream');
+    expect(new TextDecoder().decode(result.text.bytes)).toBe('hello');
+    expect(result.text.type).toBe('text/plain');
+    expect([...result.entries].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: 'data.bin', type: 'file', size: 4 },
+      { name: 'note.txt', type: 'file', size: 5 },
+    ]);
+  });
+
+  test('cannot stream a process', async ({ expect }) => {
+    const exit = await EffectEx.runPromise(Effect.exit(Effect.scoped(machine().spawn({ command: 'cat' }))));
+    expect(Exit.isFailure(exit)).toBe(true);
+  });
+});

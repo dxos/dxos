@@ -44,7 +44,7 @@ export const make: Effect.Effect<MachineService.Machine, never, Scope.Scope> = E
       child.kill.pipe(Effect.ensuring(Effect.sync(() => running.delete(child)))),
     ).pipe(Effect.withSpan('MachineService.spawn', { attributes: { command: options.command } }));
 
-  const exec = ({ command, timeout, background, ...options }: MachineService.ExecRequest) =>
+  const exec = ({ command, timeout, background, stdin, ...options }: MachineService.ExecRequest) =>
     background
       ? // Not scoped to the call: a background server outlives the request, and dies with the service.
         start({ ...options, command: 'bash', args: ['-c', command] }).pipe(
@@ -60,8 +60,16 @@ export const make: Effect.Effect<MachineService.Machine, never, Scope.Scope> = E
         )
       : Effect.scoped(
           Effect.gen(function* () {
+            const started = Date.now();
             const child = yield* spawn({ ...options, command: 'bash', args: ['-c', command] });
-            yield* Effect.promise(() => child.stdin.close());
+            yield* Effect.promise(async () => {
+              const writer = child.stdin.getWriter();
+              if (stdin !== undefined) {
+                // A command that exits without reading its input rejects the write; its result still stands.
+                await writer.write(new TextEncoder().encode(stdin)).catch(() => {});
+              }
+              await writer.close().catch(() => {});
+            });
             const collect = Effect.all([text(child.stdout), text(child.stderr), child.exited], {
               concurrency: 'unbounded',
             });
@@ -71,10 +79,18 @@ export const make: Effect.Effect<MachineService.Machine, never, Scope.Scope> = E
               : collect.pipe(
                   Effect.timeoutOrElse({
                     duration: timeout,
-                    orElse: () => Effect.succeed(['', `timed out after ${timeout}ms`, null] as const),
+                    orElse: () => Effect.succeed(['', `timed out after ${timeout}ms`, undefined] as const),
                   }),
                 );
-            return { stdout, stderr, exitCode: exitCode ?? -1, success: exitCode === 0 };
+            return {
+              stdout,
+              stderr,
+              exitCode: exitCode ?? -1,
+              success: exitCode === 0,
+              timedOut: exitCode === undefined,
+              cwd: options.cwd ?? process.cwd(),
+              durationMs: Date.now() - started,
+            };
           }),
         );
 

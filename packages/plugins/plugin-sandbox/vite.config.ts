@@ -23,6 +23,7 @@ export default defineConfig({
     'HttpBackend': 'src/services/HttpBackend.ts',
     'translations': 'src/translations.ts',
     'types': 'src/types/index.ts',
+    'vite-plugin': 'src/vite-plugin/index.ts',
   },
   jsx: 'react',
   test: { node: true, storybook: true },

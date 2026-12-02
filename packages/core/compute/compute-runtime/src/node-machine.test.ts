@@ -36,7 +36,7 @@ describe('NodeMachine', () => {
         command: 'echo "$GREETING"; echo oops >&2; exit 3',
         env: { GREETING: 'hi' },
       });
-      expect(result).toEqual({ exitCode: 3, success: false, stdout: 'hi\n', stderr: 'oops\n' });
+      expect(result).toMatchObject({ exitCode: 3, success: false, stdout: 'hi\n', stderr: 'oops\n', timedOut: false });
     }, Effect.provide(NodeMachine.layer)),
   );
 
@@ -86,11 +86,20 @@ describe('NodeMachine', () => {
   );
 
   it.live(
+    'feeds stdin to a command',
+    Effect.fn(function* ({ expect }) {
+      const result = yield* MachineService.exec({ command: 'cat', stdin: 'piped payload' });
+      expect(result.stdout).toBe('piped payload');
+    }, Effect.provide(NodeMachine.layer)),
+  );
+
+  it.live(
     'reports a command that runs past its timeout as not exiting on its own',
     Effect.fn(function* ({ expect }) {
       const result = yield* MachineService.exec({ command: 'sleep 60', timeout: 200 });
       expect(result.exitCode).toBe(-1);
       expect(result.success).toBe(false);
+      expect(result.timedOut).toBe(true);
     }, Effect.provide(NodeMachine.layer)),
   );
 

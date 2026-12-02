@@ -4,27 +4,28 @@
 
 import * as Effect from 'effect/Effect';
 
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 
-import { DevShellError, Shell } from '#shell';
 import { DevShellOperation } from '#types';
 
 const handler: Operation.WithHandler<typeof DevShellOperation.Bash> = DevShellOperation.Bash.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ script, cwd, timeout }) {
-      const result = yield* Effect.tryPromise({
-        try: (signal) => Shell.exec({ script, cwd, timeout }, { signal }),
-        // An unreachable host means the vite plugin is not mounted, which no retry can fix; the
-        // failure has to reach the developer rather than read as an empty command output.
-        catch: DevShellError.wrap({ ifTypeDiffers: true }),
-      });
-
+      // A missing host means no machine runs commands here, which no retry can fix; the failure has to
+      // reach the developer rather than read as an empty command output.
+      const host = yield* MachineService.host;
+      const result = yield* host.exec({ command: script, cwd, timeout });
       return {
-        ...result,
-        // The wire reports a killed process as `null`; the tool reports -1, so the model always has
-        // a number to compare against and `success` to read first.
-        exitCode: result.exitCode ?? -1,
-        success: result.exitCode === 0,
+        stdout: result.stdout,
+        stderr: result.stderr,
+        exitCode: result.exitCode,
+        success: result.success,
+        signal: result.signal,
+        timedOut: result.timedOut ?? false,
+        truncated: result.truncated ?? false,
+        cwd: result.cwd ?? cwd ?? '',
+        durationMs: result.durationMs ?? 0,
       };
     }),
   ),

@@ -79,6 +79,8 @@ export type ExecRequest = {
   readonly timeout?: number;
   /** Start the command and return at once, for a server that must outlive the request. */
   readonly background?: boolean;
+  /** Written to the command's stdin, which is then closed; carries payloads a command line cannot quote safely. */
+  readonly stdin?: string;
 };
 
 export const ExecResult = Schema.Struct({
@@ -89,6 +91,14 @@ export const ExecResult = Schema.Struct({
   success: Schema.Boolean,
   /** Set for a command started in the background, which is all that `success` then means. */
   processId: Schema.optional(Schema.String),
+  /** The signal that ended the command, where the machine reports it. */
+  signal: Schema.optional(Schema.String),
+  timedOut: Schema.optional(Schema.Boolean),
+  /** Either stream hit the machine's output cap and was clipped at the end. */
+  truncated: Schema.optional(Schema.Boolean),
+  /** Absolute directory the command ran in, where the machine reports it. */
+  cwd: Schema.optional(Schema.String),
+  durationMs: Schema.optional(Schema.Number),
 });
 export type ExecResult = Schema.Schema.Type<typeof ExecResult>;
 
