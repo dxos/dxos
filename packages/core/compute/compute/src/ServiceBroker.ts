@@ -79,6 +79,8 @@ export const ServiceInfo = Schema.Struct({
   requires: Schema.Array(Requirement),
   /** Whether the host has built it, which it does on first resolution. */
   built: Schema.Boolean,
+  /** Whether its host serves it over rpc to other hosts; only a served contract resolves remotely. */
+  served: Schema.Boolean,
   /** Calls to its contract methods, where the host counts them. */
   calls: Schema.Number,
 });
@@ -94,6 +96,8 @@ export type DescribeOptions = {
   /** Contract keys an upstream host serves. */
   readonly upstreamKeys?: ReadonlySet<string>;
   readonly calls?: ReadonlyMap<string, number>;
+  /** Ids of the providers the host serves over rpc. */
+  readonly served?: ReadonlySet<string>;
 };
 
 /**
@@ -107,6 +111,7 @@ export const describe = ({
   hostKeys,
   upstreamKeys = new Set(),
   calls = new Map(),
+  served = new Set(),
 }: DescribeOptions): ServiceInfo[] => {
   const builtIds = new Set(built.map((provider) => provider.id));
   const bindingOf = (key: string): Binding =>
@@ -132,6 +137,7 @@ export const describe = ({
       events: contract ? Object.keys(contract.shape.events) : [],
       requires: provider.requires.map((required) => ({ key: required.key, binding: bindingOf(required.key) })),
       built: builtIds.has(provider.id),
+      served: served.has(provider.id),
       calls: calls.get(provider.id) ?? 0,
     };
   });

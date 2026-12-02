@@ -26,7 +26,7 @@ import * as ServiceLink from './ServiceLink.ts';
 // Wire
 //
 
-/** How a host lists its services to another over rpc; a consumer reads it as the upstream resolver's `services`. */
+/** How a host lists its services to another over rpc; a consumer reads it as the upstream broker's `services`. */
 const ServicesWire = Service.make('org.dxos.compute.services', {
   version: '0.1.0',
   methods: {},
@@ -45,7 +45,7 @@ export interface Upstream {
    * Resolves a contract the other host serves to an rpc stub; anything else is not available. Its
    * `services` are the other host's, read over rpc.
    */
-  readonly resolver: ServiceBroker.ServiceBroker;
+  readonly broker: ServiceBroker.ServiceBroker;
 }
 
 /**
@@ -67,7 +67,7 @@ export const connect = Effect.fnUntraced(function* (
   const stubs = new Map<string, unknown>();
   const cached = <I, S>(tag: Context.Key<I, S>) => Context.getOption(Context.makeUnsafe<unknown>(stubs), tag);
 
-  const resolver = ServiceBroker.make(
+  const broker = ServiceBroker.make(
     (tag) =>
       Effect.gen(function* () {
         const notAvailable = new ServiceBroker.ServiceNotAvailableError(tag.key);
@@ -80,11 +80,11 @@ export const connect = Effect.fnUntraced(function* (
         }
         // A stub for a contract the other host lacks would bind and then fail on every call.
         const listed = yield* services.get;
-        // Built is served: a host builds the contracts it serves when it starts serving, and skips one it cannot build.
-        if (!listed.some((service) => service.key === tag.key && service.kind === 'contract' && service.built)) {
+        // Listed is not served: the other host may list a contract it could not build, or one it built only for itself.
+        if (!listed.some((service) => service.key === tag.key && service.served)) {
           return yield* Effect.fail(notAvailable);
         }
-        // Built in the connection's scope, not the resolution's: a slice keeps the stub after its resolver returns.
+        // Built in the connection's scope, not the resolution's: a slice keeps the stub after its broker returns.
         const call = yield* ServiceLink.call(tag.group, link.open()).pipe(Scope.provide(scope));
         stubs.set(tag.key, Service.toStubMembers(tag, call));
         return yield* Effect.fromOption(cached(tag)).pipe(Effect.mapError(() => notAvailable));
@@ -92,7 +92,7 @@ export const connect = Effect.fnUntraced(function* (
     { services },
   );
 
-  return { hostId: options.hostId, resolver };
+  return { hostId: options.hostId, broker };
 });
 
 //
@@ -117,9 +117,9 @@ export type ServiceRuntimeOptions = {
  * Instantiates and runs a host's services: a {@link LayerStack} over its providers, bound upstream
  * for what it lacks, and served over rpc to any host that connects.
  *
- * Its {@link resolver} is the host's gateway: everything is reached through it — the system's
+ * Its {@link broker} is the host's gateway: everything is reached through it — the system's
  * services (a process manager, the database), the host's own providers by reference, and the
- * contracts of the upstream host by rpc. Its `services` list both hosts' services. The resolver is itself a feature of the host, so a
+ * contracts of the upstream host by rpc. Its `services` list both hosts' services. The broker is itself a feature of the host, so a
  * provider that resolves on behalf of others (e.g. a process manager) requires it like any other.
  */
 export class ServiceRuntime {
@@ -130,14 +130,16 @@ export class ServiceRuntime {
   readonly #stack: LayerStack.LayerStack;
   readonly #scope = Effect.runSync(Scope.make());
   readonly #served = new Set<Scope.Closeable>();
+  /** Providers whose contracts {@link serve} registered for rpc. */
+  readonly #servedIds = new Set<string>();
   #destroyed = false;
   readonly #calls = new Map<string, number>();
   readonly #services = Effect.runSync(SubscriptionRef.make<readonly ServiceBroker.ServiceInfo[]>([]));
   #upstreamKeys = new Set<string>();
   #upstreamFiber: Fiber.Fiber<void> | undefined;
 
-  readonly #localResolver: ServiceBroker.ServiceBroker;
-  readonly #resolver: ServiceBroker.ServiceBroker;
+  readonly #localBroker: ServiceBroker.ServiceBroker;
+  readonly #broker: ServiceBroker.ServiceBroker;
 
   constructor(options: ServiceRuntimeOptions) {
     this.#hostId = options.hostId;
@@ -155,34 +157,34 @@ export class ServiceRuntime {
       get: SubscriptionRef.get(this.#services),
       changes: SubscriptionRef.changes(this.#services),
     };
-    const gateway = ServiceBroker.make((tag, context) => this.#localResolver.resolve(tag, context), {
+    const gateway = ServiceBroker.make((tag, context) => this.#localBroker.resolve(tag, context), {
       services: localServices,
     });
-    const composed = options.upstream ? ServiceBroker.compose(gateway, options.upstream.resolver) : gateway;
-    this.#resolver = ServiceBroker.make(
+    const composed = options.upstream ? ServiceBroker.compose(gateway, options.upstream.broker) : gateway;
+    this.#broker = ServiceBroker.make(
       (tag, context) => composed.resolve(tag, context).pipe(Effect.ensuring(Effect.sync(() => this.#publish()))),
       { services: composed.services },
     );
 
     const services = features.reduce(
       (context, feature) => Context.merge(context, feature.context),
-      Context.merge(host, Context.make(ServiceBroker.ServiceBroker, this.#resolver)),
+      Context.merge(host, Context.make(ServiceBroker.ServiceBroker, this.#broker)),
     );
     this.#stack = new LayerStack.LayerStack({
       hostId: options.hostId,
       layers: this.#providers,
       services,
-      upstream: options.upstream?.resolver,
+      upstream: options.upstream?.broker,
     });
-    const stackResolver = this.#stack.getServiceBroker();
-    this.#localResolver = ServiceBroker.make(
-      (tag, context) => stackResolver.resolve(tag, context).pipe(Effect.ensuring(Effect.sync(() => this.#publish()))),
+    const stackBroker = this.#stack.getServiceBroker();
+    this.#localBroker = ServiceBroker.make(
+      (tag, context) => stackBroker.resolve(tag, context).pipe(Effect.ensuring(Effect.sync(() => this.#publish()))),
       { services: localServices },
     );
 
     if (options.upstream) {
       this.#upstreamFiber = Effect.runFork(
-        options.upstream.resolver.services.changes.pipe(
+        options.upstream.broker.services.changes.pipe(
           Stream.runForEach((services) =>
             Effect.sync(() => {
               this.#upstreamKeys = new Set(services.filter((s) => s.kind === 'contract').map((s) => s.key));
@@ -205,19 +207,19 @@ export class ServiceRuntime {
   }
 
   /** The gateway: this host's services first, then the upstream host's contracts. */
-  get resolver(): ServiceBroker.ServiceBroker {
-    return this.#resolver;
+  get broker(): ServiceBroker.ServiceBroker {
+    return this.#broker;
   }
 
   /** The gateway narrowed to one side of the mesh. */
   route(route: Route): ServiceBroker.ServiceBroker {
     switch (route) {
       case 'auto':
-        return this.#resolver;
+        return this.#broker;
       case 'local':
-        return this.#localResolver;
+        return this.#localBroker;
       case 'remote':
-        return this.#upstream?.resolver ?? ServiceBroker.empty;
+        return this.#upstream?.broker ?? ServiceBroker.empty;
     }
   }
 
@@ -237,13 +239,15 @@ export class ServiceRuntime {
           continue;
         }
         // Built in the runtime's scope, so the served instance outlives this call; one that cannot be built is not served.
-        const implementation = yield* this.#localResolver
+        const implementation = yield* this.#localBroker
           .resolve(tag, {})
           .pipe(Scope.provide(this.#scope), Effect.option);
         if (Option.isSome(implementation)) {
           yield* this.#serveContract(router, tag, implementation.value);
+          this.#servedIds.add(provider.id);
         }
       }
+      this.#publish();
       // Each port is served in a scope of its own, closed with the caller's scope or when the runtime is destroyed,
       // so no call reaches an implementation the runtime has torn down.
       link.onServe((port) => {
@@ -338,6 +342,7 @@ export class ServiceRuntime {
       hostKeys: this.#featureKeys,
       upstreamKeys: this.#upstreamKeys,
       calls: this.#calls,
+      served: this.#servedIds,
     });
     Effect.runSync(SubscriptionRef.set(this.#services, services));
   }

@@ -10,6 +10,7 @@ import * as Schema from 'effect/Schema';
 
 import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import { SpaceId } from '@dxos/keys';
 
 import * as ServiceLink from './ServiceLink.ts';
 import * as ServiceRuntime from './ServiceRuntime.ts';
@@ -74,7 +75,7 @@ describe('ServiceRuntime', () => {
     Effect.gen(function* () {
       const { local, remote } = yield* makeMesh;
       const greeter = yield* ServiceBroker.resolve(Greeter, {}).pipe(
-        Effect.provideService(ServiceBroker.ServiceBroker, local.resolver),
+        Effect.provideService(ServiceBroker.ServiceBroker, local.broker),
       );
       expect(yield* greeter.greet('mesh')).toEqual('HELLO MESH');
 
@@ -82,7 +83,7 @@ describe('ServiceRuntime', () => {
       expect(info.requires).toEqual([{ key: Echo.key, binding: 'remote' }]);
       expect(info.built).toBe(true);
       expect(info.calls).toBe(1);
-      expect((yield* remote.resolver.services.get).find((service) => service.key === Echo.key)?.calls).toBe(1);
+      expect((yield* remote.broker.services.get).find((service) => service.key === Echo.key)?.calls).toBe(1);
     }),
   );
 
@@ -107,7 +108,7 @@ describe('ServiceRuntime', () => {
   it.effect("lists both hosts' services through the gateway", () =>
     Effect.gen(function* () {
       const { local } = yield* makeMesh;
-      const services = yield* local.resolver.services.get;
+      const services = yield* local.broker.services.get;
       expect(services.map((service) => [service.host, service.key])).toEqual([
         ['local', Greeter.key],
         ['local', Clock.key],
@@ -119,10 +120,35 @@ describe('ServiceRuntime', () => {
   it.effect("lists the upstream host's services over rpc", () =>
     Effect.gen(function* () {
       const { upstream } = yield* makeMesh;
-      const services = yield* upstream.resolver.services.get;
+      const services = yield* upstream.broker.services.get;
       expect(services.map((service) => [service.key, service.kind, service.methods])).toEqual([
         [Echo.key, 'contract', ['shout']],
       ]);
+    }),
+  );
+
+  it.effect('resolves remotely only the contracts the other host serves', () =>
+    Effect.gen(function* () {
+      // Space-scoped, so the host builds it for its own callers but never serves it over rpc.
+      const spaceEcho = Service.provide(Echo, {
+        lifecycle: 'space',
+        make: () => Layer.succeed(Echo, { shout: (text) => Effect.succeed(text) }),
+      });
+      const [localLink, remoteLink] = ServiceLink.pair();
+      const remote = yield* ServiceRuntime.make({ hostId: 'edge', providers: [spaceEcho] });
+      yield* remote.serve(remoteLink);
+      yield* ServiceBroker.resolve(Echo, { space: SpaceId.random() }).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, remote.broker),
+      );
+      const upstream = yield* ServiceRuntime.connect(localLink, { hostId: 'edge' });
+
+      const [info] = yield* upstream.broker.services.get;
+      expect([info.built, info.served]).toEqual([true, false]);
+      const resolved = yield* ServiceBroker.resolve(Echo, {}).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, upstream.broker),
+        Effect.result,
+      );
+      expect(resolved._tag).toEqual('Failure');
     }),
   );
 });

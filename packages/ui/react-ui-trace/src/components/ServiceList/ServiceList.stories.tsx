@@ -24,6 +24,7 @@ const services: ServiceBroker.ServiceInfo[] = [
       { key: '@dxos/functions/ServiceBroker', binding: 'host' },
     ],
     built: true,
+    served: false,
     calls: 0,
   },
   {
@@ -38,6 +39,7 @@ const services: ServiceBroker.ServiceInfo[] = [
     events: [],
     requires: [{ key: 'org.dxos.platform.ai', binding: 'remote' }],
     built: true,
+    served: false,
     calls: 3,
   },
   {
@@ -51,6 +53,7 @@ const services: ServiceBroker.ServiceInfo[] = [
     events: [],
     requires: [{ key: '@dxos/echo/Database/Service', binding: 'missing' }],
     built: false,
+    served: false,
     calls: 0,
   },
   {
@@ -65,6 +68,7 @@ const services: ServiceBroker.ServiceInfo[] = [
     events: [],
     requires: [{ key: 'org.dxos.platform.ai', binding: 'local' }],
     built: true,
+    served: true,
     calls: 1,
   },
 ];
