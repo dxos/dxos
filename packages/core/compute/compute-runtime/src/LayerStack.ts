@@ -294,10 +294,15 @@ export class LayerStack {
         if (resolveAffinity) {
           yield* this.#materializeTags(resolveAffinity, context, target.requires);
         }
+        const local = resolveAffinity
+          ? Context.merge(this.#services, this.#resolveServices(resolveAffinity, context, target.requires))
+          : this.#services;
         const { services: requirements, unbound } = yield* this.#withUpstream(
-          resolveAffinity
-            ? Context.merge(this.#services, this.#resolveServices(resolveAffinity, context, target.requires))
-            : this.#services,
+          // What the slice already holds from upstream is reused on a retry, not resolved again; local services win.
+          Context.merge(
+            Context.pick(...target.requires.filter((tag) => this.#upstreamKeys.has(tag.key)))(target.requirements),
+            local,
+          ),
           target.requires,
           context,
         );
@@ -355,8 +360,14 @@ export class LayerStack {
       missing,
       () => ({ services, unbound: false }),
       (acc, tag) =>
-        upstream.resolve(tag, context).pipe(
-          Scope.provide(this.#upstreamScope),
+        Effect.gen({ self: this }, function* () {
+          // Per attempt, so a failed one releases what it acquired; a bound one lives until the stack is destroyed.
+          const attempt = yield* Scope.fork(this.#upstreamScope);
+          return yield* upstream.resolve(tag, context).pipe(
+            Scope.provide(attempt),
+            Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attempt, exit) : Effect.void)),
+          );
+        }).pipe(
           Effect.map((service) => {
             this.#upstreamKeys.add(tag.key);
             return { services: Context.add(acc.services, tag, service), unbound: acc.unbound };
@@ -837,6 +848,11 @@ class Slice {
   /** True until the slice is initialized, and again whenever specs were added since. */
   get needsInit(): boolean {
     return !this.#initialized || this.#appliedRevision < this.#revision;
+  }
+
+  /** The lower-affinity services the slice was last built with, upstream ones included. */
+  get requirements(): Context.Context<unknown> {
+    return this.#requirements;
   }
 
   get revision(): number {

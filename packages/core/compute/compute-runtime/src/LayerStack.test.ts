@@ -1556,4 +1556,70 @@ describe('LayerStack upstream', () => {
       expect(released).toBe(true);
     }),
   );
+  it.effect('releases what a failed upstream resolution acquired', () =>
+    Effect.gen(function* () {
+      let released = 0;
+      const upstream = ServiceBroker.make((tag) =>
+        Effect.acquireRelease(Effect.void, () =>
+          Effect.sync(() => {
+            released++;
+          }),
+        ).pipe(Effect.andThen(Effect.fail(new ServiceBroker.ServiceNotAvailableError(tag.key)))),
+      );
+      const consumer = Service.provide(ServiceB, {
+        lifecycle: 'application',
+        requires: [ServiceA],
+        make: () => Layer.succeed(ServiceB, { value: 'b' }),
+      });
+      const stack = new LayerStack.LayerStack({ layers: [consumer], upstream });
+
+      const result = yield* resolveWithScope(stack.getServiceBroker().resolve(ServiceB, {}).pipe(Effect.result));
+      expect(result._tag).toEqual('Failure');
+      // Released at once, not held until the stack is destroyed.
+      expect(released).toBe(1);
+      yield* stack.destroy();
+    }),
+  );
+
+  it.effect('reuses an upstream requirement it holds while it retries another', () =>
+    Effect.gen(function* () {
+      const resolved: string[] = [];
+      let cAvailable = false;
+      const remote = ServiceBroker.fromContext(
+        Context.make(ServiceA, { value: 'remote-a' }).pipe(Context.add(ServiceC, { value: 'remote-c' })),
+      );
+      const upstream = ServiceBroker.make((tag, context) =>
+        Effect.sync(() => resolved.push(tag.key)).pipe(
+          Effect.andThen(
+            tag.key === ServiceC.key && !cAvailable
+              ? Effect.fail(new ServiceBroker.ServiceNotAvailableError(tag.key))
+              : remote.resolve(tag, context),
+          ),
+        ),
+      );
+      const consumer = Service.provide(ServiceB, {
+        lifecycle: 'application',
+        requires: [ServiceA, ServiceC],
+        make: () =>
+          Layer.effect(
+            ServiceB,
+            Effect.gen(function* () {
+              const a = yield* ServiceA;
+              const c = yield* ServiceC;
+              return { value: `${a.value}+${c.value}` };
+            }),
+          ),
+      });
+      const stack = new LayerStack.LayerStack({ layers: [consumer], upstream });
+      const broker = stack.getServiceBroker();
+
+      expect((yield* resolveWithScope(broker.resolve(ServiceB, {}).pipe(Effect.result)))._tag).toEqual('Failure');
+      cAvailable = true;
+      expect((yield* resolveWithScope(broker.resolve(ServiceB, {}))).value).toEqual('remote-a+remote-c');
+      // A was bound on the first attempt and kept; only C was asked for again.
+      expect(resolved.filter((key) => key === ServiceA.key)).toHaveLength(1);
+      expect(resolved.filter((key) => key === ServiceC.key)).toHaveLength(2);
+      yield* stack.destroy();
+    }),
+  );
 });
