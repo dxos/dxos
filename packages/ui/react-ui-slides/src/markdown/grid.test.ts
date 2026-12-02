@@ -1,0 +1,234 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, expect, test } from 'vitest';
+
+import {
+  cellAt,
+  distributeTracks,
+  gridAt,
+  placeCells,
+  removeCell,
+  resizeTracks,
+  rowCount,
+  setCellContent,
+  setTrack,
+  splitCell,
+} from './grid-edit.ts';
+import {
+  type Grid,
+  evenTracks,
+  findGrids,
+  formatTracks,
+  isGrid,
+  parseTracks,
+  replaceGrid,
+  serializeGrid,
+} from './grid.ts';
+
+const NESTED = [
+  '<Grid cols="2fr 1fr">',
+  '<Cell>',
+  '# Title',
+  '</Cell>',
+  '<Cell>',
+  '<Grid rows="auto 1fr 1fr">',
+  '<Cell>',
+  '![logo](logo.png)',
+  '</Cell>',
+  '<Cell>',
+  '</Cell>',
+  '<Cell>',
+  '</Cell>',
+  '</Grid>',
+  '</Cell>',
+  '</Grid>',
+].join('\n\n');
+
+const parse = (content: string): Grid => {
+  const [block] = findGrids(content);
+  expect(block).toBeDefined();
+  return block.grid;
+};
+
+describe('tracks', () => {
+  test('a count is that many even tracks', () => {
+    expect(parseTracks('3')).toEqual(evenTracks(3));
+  });
+
+  test('a list sizes each track', () => {
+    expect(parseTracks('2fr 1fr auto 640px')).toEqual([
+      { unit: 'fr', value: 2 },
+      { unit: 'fr', value: 1 },
+      { unit: 'auto' },
+      { unit: 'px', value: 640 },
+    ]);
+  });
+
+  test('anything else, or more tracks than a slide holds, is refused', () => {
+    for (const value of ['', '0', '13', '2fr wide', '-1fr', '0px', '10%']) {
+      expect(parseTracks(value), value).toBeUndefined();
+    }
+  });
+
+  test('even tracks are written as their count, sized ones as a list', () => {
+    expect(formatTracks(evenTracks(3))).toBe('3');
+    expect(formatTracks(parseTracks('1.5fr 1fr auto 320px') ?? [])).toBe('1.5fr 1fr auto 320px');
+  });
+});
+
+describe('findGrids', () => {
+  test('reads tracks, cells and a grid nested in a cell', () => {
+    const grid = parse(NESTED);
+    expect(formatTracks(grid.cols)).toBe('2fr 1fr');
+    expect(grid.rows).toEqual([]);
+    expect(grid.cells.map((cell) => cell.tag)).toEqual(['cell', 'cell']);
+    expect(grid.cells[0].content).toBe('# Title');
+    const nested = grid.cells[1].content;
+    expect(isGrid(nested) && formatTracks(nested.rows)).toBe('auto 1fr 1fr');
+    expect(isGrid(nested) && nested.cells.map((cell) => cell.content)).toEqual(['![logo](logo.png)', '', '']);
+  });
+
+  test('keeps every attribute it does not lift out', () => {
+    const grid = parse(
+      '<Grid cols="2" align="center" data-x="1">\n\n<Card colSpan="2" icon="brain">\n\nA\n\n</Card>\n\n</Grid>',
+    );
+    expect(grid.attributes).toEqual({ 'align': 'center', 'data-x': '1' });
+    expect(grid.cells[0]).toEqual({ tag: 'card', attributes: { colSpan: '2', icon: 'brain' }, content: 'A' });
+  });
+
+  test('reports the range of each outermost grid, and leaves fenced code alone', () => {
+    const content = '# Slide\n\n```html\n<Grid>\n```\n\n<Grid cols="2">\n\n</Grid>\n\nAfter';
+    const blocks = findGrids(content);
+    expect(blocks).toHaveLength(1);
+    expect(content.slice(blocks[0].from, blocks[0].to)).toBe('<Grid cols="2">\n\n</Grid>');
+  });
+
+  test('content written straight inside a grid is a cell with no tag', () => {
+    const grid = parse('<Grid cols="2">\n\nLoose\n\n<Cell>\n\nA\n\n</Cell>\n\n</Grid>');
+    expect(grid.cells).toEqual([
+      { attributes: {}, content: 'Loose' },
+      { tag: 'cell', attributes: {}, content: 'A' },
+    ]);
+  });
+
+  test('half-typed markup inside a cell is text, and the grid around it still reads', () => {
+    const grid = parse('<Grid cols="2">\n\n<Cell>\n\n<Grid>\n\n</Cell>\n\n<Cell>\n\n</Card>\n\n</Cell>\n\n</Grid>');
+    expect(grid.cells.map((cell) => cell.content)).toEqual(['<Grid>', '</Card>']);
+  });
+
+  test('a cell holding a grid and anything else is markdown', () => {
+    const grid = parse('<Grid>\n\n<Cell>\n\nIntro\n\n<Grid cols="2">\n\n</Grid>\n\n</Cell>\n\n</Grid>');
+    expect(grid.cells[0].content).toBe('Intro\n\n<Grid cols="2">\n\n</Grid>');
+  });
+});
+
+describe('serializeGrid', () => {
+  test('writes back what it read', () => {
+    expect(serializeGrid(parse(NESTED))).toBe(NESTED);
+  });
+
+  test('reads back what it wrote, whatever whitespace a cell holds', () => {
+    for (const content of ['', 'a', 'a\n', '\na', '\n', '  a  ', 'a\n\nb\n\n']) {
+      const grid: Grid = {
+        cols: evenTracks(2),
+        rows: [],
+        attributes: {},
+        cells: [{ tag: 'cell', attributes: {}, content }],
+      };
+      expect(parse(serializeGrid(grid)), JSON.stringify(content)).toEqual(grid);
+    }
+  });
+
+  test('replaces only the range the grid was read from', () => {
+    const content = `# Slide\n\n${NESTED}\n\nAfter`;
+    const [block] = findGrids(content);
+    const next = replaceGrid(content, block, setCellContent(block.grid, [0], '# Changed'));
+    expect(next).toBe(content.replace('# Title', '# Changed'));
+  });
+});
+
+describe('placeCells', () => {
+  test('fills rows in reading order, around the cells that span', () => {
+    const grid = parse(
+      '<Grid cols="3">\n\n<Cell colSpan="2">\n\n</Cell>\n\n<Cell rowSpan="2">\n\n</Cell>\n\n<Cell>\n\n</Cell>\n\n<Cell>\n\n</Cell>\n\n</Grid>',
+    );
+    expect(placeCells(grid)).toEqual([
+      { col: 0, row: 0, colSpan: 2, rowSpan: 1 },
+      { col: 2, row: 0, colSpan: 1, rowSpan: 2 },
+      { col: 0, row: 1, colSpan: 1, rowSpan: 1 },
+      { col: 1, row: 1, colSpan: 1, rowSpan: 1 },
+    ]);
+    expect(rowCount(grid)).toBe(2);
+  });
+});
+
+describe('splitCell', () => {
+  test("a grid's only cell is split by the grid's own tracks", () => {
+    const { grid, path } = splitCell(parse('<Grid>\n\n<Cell>\n\nA\n\n</Cell>\n\n</Grid>'), [0], 'cols', 3);
+    expect(serializeGrid(grid)).toBe(
+      '<Grid cols="3">\n\n<Cell>\n\nA\n\n</Cell>\n\n<Cell>\n\n</Cell>\n\n<Cell>\n\n</Cell>\n\n</Grid>',
+    );
+    expect(path).toEqual([0]);
+  });
+
+  test('a cell among others takes a grid of its own, and keeps its content first', () => {
+    const { grid, path } = splitCell(parse(NESTED), [0], 'rows', 2);
+    expect(formatTracks(grid.cols)).toBe('2fr 1fr');
+    const nested = gridAt(grid, [0]);
+    expect(nested && formatTracks(nested.rows)).toBe('2');
+    expect(nested?.cells.map((cell) => cell.content)).toEqual(['# Title', '']);
+    expect(path).toEqual([0, 0]);
+  });
+});
+
+describe('removeCell', () => {
+  test('a row gives up the track of the cell it loses', () => {
+    const row = parse(
+      '<Grid cols="2fr 1fr 3fr">\n\n<Cell>\n\nA\n\n</Cell>\n\n<Cell>\n\nB\n\n</Cell>\n\n<Cell>\n\nC\n\n</Cell>\n\n</Grid>',
+    );
+    const removed = removeCell(row, [1]);
+    expect(formatTracks(removed.grid.cols)).toBe('2fr 3fr');
+    expect(removed.grid.cells.map((cell) => cell.content)).toEqual(['A', 'C']);
+    expect(removed.path).toEqual([1]);
+  });
+
+  test('a nested grid left with one cell collapses into the cell around it', () => {
+    const split = splitCell(parse(NESTED), [0], 'cols', 2);
+    const { grid, path } = removeCell(split.grid, [0, 1]);
+    expect(serializeGrid(grid)).toBe(NESTED);
+    expect(path).toEqual([0]);
+  });
+
+  test('the root keeps one empty cell', () => {
+    const { grid } = removeCell(parse('<Grid>\n\n<Cell>\n\nA\n\n</Cell>\n\n</Grid>'), [0]);
+    expect(serializeGrid(grid)).toBe('<Grid>\n\n<Cell>\n\n</Cell>\n\n</Grid>');
+  });
+});
+
+describe('tracks of a grid', () => {
+  test('two shares trade what they had between them', () => {
+    const grid = resizeTracks(parse('<Grid cols="1fr 1fr 2fr">\n\n</Grid>'), [], 'cols', 0, [300, 100]);
+    expect(formatTracks(grid.cols)).toBe('1.5fr 0.5fr 2fr');
+  });
+
+  test('a fitted or explicit track takes the measured size, and a share beside it is left to absorb it', () => {
+    const grid = resizeTracks(parse('<Grid cols="auto 1fr 200px">\n\n</Grid>'), [], 'cols', 0, [320.4, 500]);
+    expect(formatTracks(grid.cols)).toBe('320px 1fr 200px');
+    expect(formatTracks(resizeTracks(grid, [], 'cols', 1, [400, 300]).cols)).toBe('320px 1fr 300px');
+  });
+
+  test('sizing an implied row writes the rows out', () => {
+    const grid = setTrack(parse(NESTED), [], 'rows', 0, { unit: 'auto' });
+    expect(formatTracks(grid.rows)).toBe('auto');
+    const nested = setTrack(parse(NESTED), [1], 'rows', 1, { unit: 'px', value: 240 });
+    expect(formatTracks(gridAt(nested, [1])?.rows ?? [])).toBe('auto 240px 1fr');
+  });
+
+  test('distributing makes every track even', () => {
+    const grid = distributeTracks(parse(NESTED), [1], 'rows');
+    expect(formatTracks(gridAt(grid, [1])?.rows ?? [])).toBe('3');
+    expect(cellAt(grid, [1, 0])?.content).toBe('![logo](logo.png)');
+  });
+});
