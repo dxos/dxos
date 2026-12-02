@@ -1,0 +1,62 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, test } from 'vitest';
+
+import { fetchPriceHistory, parsePriceHistory } from './yahoo-chart.ts';
+
+// A real 5y weekly AAPL response, trimmed to six bars, with the second bar's close removed to stand for a halt.
+const chartFixture = readFileSync(
+  fileURLToPath(new URL('./__fixtures__/yahoo-chart-aapl-5y.json', import.meta.url)),
+  'utf8',
+);
+
+describe('parsePriceHistory', () => {
+  test('closes by day, oldest first, in the listing currency, skipping a bar with no close', ({ expect }) => {
+    expect(parsePriceHistory(chartFixture)).toEqual({
+      currency: 'USD',
+      prices: [
+        { date: '2021-11-29', close: 161.84 },
+        { date: '2021-12-13', close: 171.14 },
+        { date: '2021-12-20', close: 176.28 },
+        { date: '2026-11-30', close: 351.19 },
+        { date: '2026-12-01', close: 351.19 },
+      ],
+      source: 'Yahoo Finance',
+    });
+  });
+
+  test('a response with no result has no prices', ({ expect }) => {
+    expect(parsePriceHistory(JSON.stringify({ chart: { result: [] } }))).toEqual({
+      prices: [],
+      source: 'Yahoo Finance',
+    });
+  });
+});
+
+describe('fetchPriceHistory', () => {
+  test('asks for the interval of the range with a browser user agent', async ({ expect }) => {
+    const requests: { url: string; userAgent: string | null }[] = [];
+    const history = await fetchPriceHistory({
+      ticker: 'BRK.B',
+      range: '5y',
+      fetchImpl: async (url, init) => {
+        requests.push({ url: url.toString(), userAgent: new Headers(init.headers).get('user-agent') });
+        return new Response(chartFixture, { status: 200 });
+      },
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toBe('https://query1.finance.yahoo.com/v8/finance/chart/BRK-B?range=5y&interval=1wk');
+    expect(requests[0].userAgent).toMatch(/^Mozilla\//);
+    expect(history.prices).toHaveLength(5);
+  });
+
+  test('a refused request fails', async ({ expect }) => {
+    await expect(
+      fetchPriceHistory({ ticker: 'AAPL', fetchImpl: async () => new Response('', { status: 429 }) }),
+    ).rejects.toThrow(/429/);
+  });
+});

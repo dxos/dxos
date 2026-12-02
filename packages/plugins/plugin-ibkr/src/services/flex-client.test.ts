@@ -7,11 +7,15 @@ import { fileURLToPath } from 'node:url';
 import { describe, test } from 'vitest';
 
 import {
+  cashTransactionKind,
   fetchFlexReport,
   parseCash,
+  parseCashTransactions,
   parseClosedLots,
+  parseEquitySummary,
   parseOpenLots,
   parsePositions,
+  parseStatements,
   parseTrades,
 } from './flex-client.ts';
 
@@ -29,16 +33,44 @@ const levelOfDetailXml = `<FlexQueryResponse><FlexStatements count="1"><FlexStat
 describe('flex parsers', () => {
   test('parsePositions returns one aggregate row per instrument, excluding lot rows', ({ expect }) => {
     const positions = parsePositions(xml);
-    expect(positions).toHaveLength(2);
+    expect(positions.map((position) => [position.accountId, position.symbol])).toEqual([
+      ['U0000001', 'ACME'],
+      ['U0000001', 'GLBX'],
+      ['U0000001', 'BOLT'],
+      ['U0000002', 'ACME'],
+    ]);
     expect(positions[0]).toMatchObject({ symbol: 'ACME', quantity: 15, unrealizedPnl: 600, currency: 'USD' });
-    expect(positions[1]).toMatchObject({ symbol: 'GLBX', quantity: 8, currency: 'EUR' });
+    expect(positions[1]).toMatchObject({
+      symbol: 'GLBX',
+      quantity: 8,
+      currency: 'EUR',
+      fxRateToBase: 1.1,
+      conid: '1000002',
+      isin: 'IE0000000022',
+      listingExchange: 'IBIS',
+      assetCategory: 'STK',
+      subCategory: 'ETF',
+    });
+  });
+
+  test("rows without an accountId inherit their statement's", ({ expect }) => {
+    expect(parsePositions(xml)[3].accountId).toBe('U0000002');
+    expect(parseCash(xml).filter((entry) => entry.accountId === 'U0000002')).toHaveLength(1);
   });
 
   test('parseOpenLots returns each lot via openDateTime even when levelOfDetail is absent', ({ expect }) => {
     const lots = parseOpenLots(xml);
-    expect(lots).toHaveLength(3);
-    expect(lots[0]).toMatchObject({ symbol: 'ACME', quantity: 10, acquired: '20240115;120000', costBasis: 1500 });
+    expect(lots).toHaveLength(5);
+    expect(lots[0]).toMatchObject({
+      symbol: 'ACME',
+      quantity: 10,
+      acquired: '20240115;120000',
+      costBasis: 1500,
+      originatingTransactionId: '5001',
+      conid: '1000001',
+    });
     expect(lots[2]).toMatchObject({ symbol: 'GLBX', quantity: 8, acquired: '20250610;100000' });
+    expect(lots[3]).toMatchObject({ symbol: 'BOLT', listingExchange: 'NYSE', isin: 'US0000000039' });
   });
 
   test('levelOfDetail wins when present: SUMMARY is the aggregate, LOT rows are lots', ({ expect }) => {
@@ -47,10 +79,16 @@ describe('flex parsers', () => {
     expect(parseOpenLots(levelOfDetailXml)).toHaveLength(2);
   });
 
-  test('parseTrades maps date/side/quantity/price and ignores closed <Lot> rows', ({ expect }) => {
+  test('parseTrades maps date/side/quantity/price/ids and ignores closed <Lot> rows', ({ expect }) => {
     const trades = parseTrades(xml);
     expect(trades).toHaveLength(2);
-    expect(trades[1]).toMatchObject({ symbol: 'WIDG', side: 'SELL', quantity: -4, price: 200 });
+    expect(trades[0]).toMatchObject({ symbol: 'ACME', side: 'buy', transactionId: '5001', tradeId: '7001' });
+    expect(trades[1]).toMatchObject({ symbol: 'WIDG', side: 'sell', quantity: -4, price: 200, commission: -1 });
+  });
+
+  test('parseTrades falls back to the quantity sign when buySell is absent', ({ expect }) => {
+    const trades = parseTrades('<Trades><Trade symbol="ZETA" tradeDate="20260101" quantity="-2" /></Trades>');
+    expect(trades[0]).toMatchObject({ side: 'sell', accountId: undefined, conid: undefined });
   });
 
   test('parseClosedLots returns realized disposals for tax reporting', ({ expect }) => {
@@ -63,14 +101,62 @@ describe('flex parsers', () => {
       proceeds: 804.8,
       costBasis: 700,
       realizedPnl: 104.8,
+      transactionId: '5010',
+      originatingTransactionId: '4999',
     });
   });
 
   test('parseCash returns per-currency balances and skips BASE_SUMMARY', ({ expect }) => {
-    expect(parseCash(xml)).toEqual([
-      { currency: 'USD', endingCash: 1234.56 },
-      { currency: 'EUR', endingCash: 789.01 },
+    expect(parseCash(xml).map(({ accountId, currency, endingCash }) => ({ accountId, currency, endingCash }))).toEqual([
+      { accountId: 'U0000001', currency: 'USD', endingCash: 1234.56 },
+      { accountId: 'U0000001', currency: 'EUR', endingCash: 789.01 },
+      { accountId: 'U0000002', currency: 'USD', endingCash: 500 },
     ]);
+  });
+
+  test('parseStatements reads each account, its period, base currency and base cash', ({ expect }) => {
+    expect(parseStatements(xml)).toEqual([
+      { accountId: 'U0000001', fromDate: '20250101', toDate: '20251231', baseCurrency: 'USD', baseCash: 2102.47 },
+      { accountId: 'U0000002', fromDate: '20250101', toDate: '20251231', baseCurrency: 'USD', baseCash: 500 },
+    ]);
+  });
+
+  test('parseCashTransactions maps IBKR types to transaction kinds', ({ expect }) => {
+    const rows = parseCashTransactions(xml);
+    expect(rows.map((row) => [row.accountId, row.kind, row.amount, row.transactionId])).toEqual([
+      ['U0000001', 'dividend', 12.5, '6001'],
+      ['U0000001', 'tax', -1.88, '6002'],
+      ['U0000001', 'interest', 3.21, '6003'],
+      ['U0000001', 'deposit', 1000, '6004'],
+      ['U0000001', 'fee', -10, '6005'],
+      ['U0000002', 'withdrawal', -200, '6101'],
+    ]);
+    expect(rows[0]).toMatchObject({ symbol: 'ACME', conid: '1000001', date: '20250315;202000', currency: 'USD' });
+  });
+
+  test('cashTransactionKind covers the remaining IBKR types', ({ expect }) => {
+    expect(cashTransactionKind('Payment In Lieu Of Dividends', 4)).toBe('dividend');
+    expect(cashTransactionKind('Broker Interest Paid', -2)).toBe('interest');
+    expect(cashTransactionKind('Commission Adjustments', -1)).toBe('fee');
+    expect(cashTransactionKind('Bond Interest Received', 5)).toBe('interest');
+    expect(cashTransactionKind('Something New', 5)).toBe('other');
+  });
+
+  test('parseEquitySummary returns NAV per account per report date', ({ expect }) => {
+    expect(parseEquitySummary(xml)).toEqual([
+      { accountId: 'U0000001', currency: 'USD', reportDate: '20251230', total: 9390, cash: 2090, stock: 7300 },
+      { accountId: 'U0000001', currency: 'USD', reportDate: '20251231', total: 9542.47, cash: 2102.47, stock: 7440 },
+    ]);
+  });
+
+  test('parsers tolerate a report with none of the optional sections or attributes', ({ expect }) => {
+    const bare =
+      '<FlexQueryResponse><FlexStatements count="1"><FlexStatement></FlexStatement></FlexStatements></FlexQueryResponse>';
+    expect(parseStatements(bare)).toEqual([
+      { accountId: undefined, fromDate: undefined, toDate: undefined, baseCurrency: undefined, baseCash: undefined },
+    ]);
+    expect(parseCashTransactions(bare)).toEqual([]);
+    expect(parseEquitySummary(bare)).toEqual([]);
   });
 });
 
@@ -94,9 +180,9 @@ describe('fetchFlexReport', () => {
     };
 
     const report = await fetchFlexReport({ token: 't', queryId: 'q', fetchImpl, delayMs: 0 });
-    expect(report.positions).toHaveLength(2);
+    expect(report.positions).toHaveLength(4);
     expect(report.trades).toHaveLength(2);
-    expect(report.cash).toHaveLength(2);
+    expect(report.cash).toHaveLength(3);
     expect(calls[0]).toContain('SendRequest');
     expect(calls.filter((call) => call.includes('GetStatement'))).toHaveLength(2);
   });
@@ -147,7 +233,7 @@ describe('fetchFlexReport', () => {
     };
 
     const report = await fetchFlexReport({ token: 't', queryId: 'q', fetchImpl, delayMs: 0 });
-    expect(report.positions).toHaveLength(2);
+    expect(report.positions).toHaveLength(4);
     expect(calls.filter((call) => call.includes('GetStatement'))).toHaveLength(2);
   });
 

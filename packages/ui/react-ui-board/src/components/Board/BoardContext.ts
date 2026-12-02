@@ -44,6 +44,8 @@ export type BoardContextValue = {
   debug: boolean;
   /** When true, the board is padded by half the viewport so any cell can be scrolled to the centre. */
   overscroll: boolean;
+  /** Where the viewport starts: centred on the board, or at its top-left corner. */
+  initialScroll: InitialScroll;
   /** Overscroll padding in px (half the viewport on each axis), or 0 when disabled. */
   overscrollPad: { x: number; y: number };
   /** Scroll viewport size in px (0 until measured); used to centre a board smaller than the viewport. */
@@ -72,3 +74,6 @@ export type BoardContextValue = {
 };
 
 export const [BoardContextProvider, useBoardContext] = Hooks.createContext<BoardContextValue>('BoardContext');
+
+/** Where a board's viewport starts on mount. */
+export type InitialScroll = 'center' | 'start';

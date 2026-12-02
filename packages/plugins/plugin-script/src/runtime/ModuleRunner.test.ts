@@ -36,16 +36,18 @@ const Contact = Type.makeObject(DXN.make('com.example.type.contact', '0.1.0'))(
 
 const transpile = ModuleRunner.makeTranspile(build);
 
-/** The runner over the test database, as the app's per-space service provider builds it. */
+/** The runner over the test database and handler set, as the app's per-space service provider builds it. */
 const runnerLayer = Layer.effect(
   ScriptRunner.Service,
-  Effect.map(Effect.context<Database.Service>(), (context) =>
-    ModuleRunner.make({ modules: SCRIPT_MODULES, transpile, context }),
-  ),
+  Effect.gen(function* () {
+    const context = yield* Effect.context<Database.Service>();
+    const operations = yield* OperationHandlerSet.OperationHandlerProvider;
+    return ModuleRunner.make({ modules: SCRIPT_MODULES, transpile, context, operations });
+  }),
 );
 
 /** A local runtime whose script backend is the module runner: what `Operation.invoke` of a script reaches in the app. */
-const testLayer = (types: Type.AnyEntity[] = []) =>
+const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.make()) =>
   ProcessOperationInvoker.layer.pipe(
     Layer.provideMerge(UnifiedProcessManager.layer),
     Layer.provideMerge(
@@ -56,7 +58,7 @@ const testLayer = (types: Type.AnyEntity[] = []) =>
     Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service)),
     Layer.provide(runnerLayer),
     Layer.provide(KeyValueStore.layerMemory),
-    Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.make())),
+    Layer.provideMerge(OperationHandlerSet.provide(handlers)),
     Layer.provideMerge(Registry.layer),
     Layer.provide(Trace.layerNoop),
     Layer.provideMerge(TestDatabaseLayer({ types })),
@@ -146,6 +148,46 @@ export default Operation.make({
         });
       }
       return contacts.map((contact) => contact.count);
+    }),
+  ),
+);
+`;
+
+/**
+ * An operation another plugin would own: the script reaches it by key alone, without importing it.
+ * Its stub handler records each input in `calls`.
+ */
+const makeDouble = (calls: unknown[]) =>
+  Operation.make({
+    meta: { key: DXN.make('com.example.operation.double'), name: 'Double' },
+    input: Schema.Struct({ value: Schema.Number }),
+    output: Schema.Struct({ value: Schema.Number }),
+  }).pipe(
+    Operation.withHandler((input) =>
+      Effect.sync(() => {
+        calls.push(input);
+        return { value: input.value * 2 };
+      }),
+    ),
+  );
+
+const RESOLVE = `
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN } from '@dxos/echo';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.resolve') },
+  input: Schema.Struct({ key: Schema.String }),
+  output: Schema.Number,
+  services: [Database.Service],
+}).pipe(
+  Operation.withHandler(({ key }) =>
+    Effect.gen(function* () {
+      const Double = yield* Database.resolve(key);
+      const { value } = yield* Operation.invoke(Double, { value: 21 }, { spaceId: yield* Database.spaceId });
+      return value;
     }),
   ),
 );
@@ -308,6 +350,27 @@ export default Operation.make({
       expect(result.error).toBeUndefined();
       expect(result.output).toBe('from effect');
     }, Effect.provide(testLayer())),
+  );
+
+  it.effect("resolves another plugin's operation with Database.resolve and invokes it", () => {
+    const calls: unknown[] = [];
+    return Effect.gen(function* () {
+      const result = yield* run(RESOLVE, { key: 'dxn:com.example.operation.double' });
+      expect(result.error).toBeUndefined();
+      expect(calls).toEqual([{ value: 21 }]);
+      expect(result.output).toBe('42');
+    }).pipe(Effect.provide(testLayer([], OperationHandlerSet.make(makeDouble(calls)))));
+  });
+
+  it.effect(
+    'fails the script when Database.resolve finds no operation or object by the key',
+    Effect.fnUntraced(
+      function* () {
+        const result = yield* run(RESOLVE, { key: 'dxn:com.example.operation.missing' });
+        expect(result.error).toMatch(/com\.example\.operation\.missing/);
+      },
+      Effect.provide(testLayer([], OperationHandlerSet.make(makeDouble([])))),
+    ),
   );
 
   it('lists each required module once', () => {
