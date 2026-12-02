@@ -853,14 +853,18 @@ export const SceneHandler: ContentHandler = {
 /** The object the shapes drawn by hand are printed under once {@link adoptDrawn} has adopted them. */
 export const DRAWN_OBJECT = 'drawn';
 
-/** A node drawn by hand that `read` prints exactly, so text can stand for it; other kinds would come back as boxes. */
+/**
+ * A node drawn by hand that `read` prints exactly, so text can stand for it; other kinds would come back as boxes, and
+ * a turned shape upright, since the text has no rotation.
+ */
 const isExpressible = (node: Node): boolean =>
-  node.kind === 'rect' ||
-  node.kind === 'grid' ||
-  isEllipseNode(node) ||
-  isNoteNode(node) ||
-  isDiagramNode(node) ||
-  !isBuiltinKind(node.kind);
+  (node.rotation ?? 0) % 360 === 0 &&
+  (node.kind === 'rect' ||
+    node.kind === 'grid' ||
+    isEllipseNode(node) ||
+    isNoteNode(node) ||
+    isDiagramNode(node) ||
+    !isBuiltinKind(node.kind));
 
 /**
  * Gives each element drawn by hand that the DSL can say a DSL identity under one object ({@link DRAWN_OBJECT}, or a

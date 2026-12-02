@@ -338,20 +338,27 @@ describe('SceneHandler', () => {
       ...before,
       [ROOT_VIEW_ID]: {
         ...root,
-        nodes: { ...root.nodes, a: box('a', 640), b: box('b', 960), hull, held: box('held', 0, 'hull') },
+        nodes: {
+          ...root.nodes,
+          a: box('a', 640),
+          b: box('b', 960),
+          hull,
+          held: box('held', 0, 'hull'),
+          turned: { ...box('turned', 1280), rotation: 30 },
+        },
         links: { ...root.links, ...links },
       },
       part: { ...root, id: 'part', nodes: { inner: box('inner', 0) }, links: {} },
     });
     // A hull has no DSL form, so neither has what it holds; a link to a free point has none either. A part's shape is
-    // left too, since a rebuild draws the text in the root scene.
+    // left too, since a rebuild draws the text in the root scene, and so is a turned shape, since the text has no rotation.
     expect(adoptDrawn(content).sort()).toEqual(['a', 'b', 'joined']);
     expect(
       Object.entries(content)
         .filter(([, record]) => withoutIdentity(record))
         .map(([key]) => key)
         .sort(),
-    ).toEqual(['link:free', 'node:held', 'node:hull', 'node:inner']);
+    ).toEqual(['link:free', 'node:held', 'node:hull', 'node:inner', 'node:turned']);
     // The name a DSL object already has is not reused.
     expect(
       SceneHandler.read(content)
