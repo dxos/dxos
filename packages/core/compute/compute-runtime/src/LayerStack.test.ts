@@ -1622,4 +1622,33 @@ describe('LayerStack upstream', () => {
       yield* stack.destroy();
     }),
   );
+  it.effect('binds an upstream requirement once for concurrent first resolutions', () =>
+    Effect.gen(function* () {
+      const resolved: string[] = [];
+      const remote = ServiceBroker.fromContext(Context.make(ServiceA, { value: 'remote-a' }));
+      const upstream = ServiceBroker.make((tag, context) =>
+        Effect.sync(() => resolved.push(tag.key)).pipe(
+          // Yields so the other caller reaches the upstream step while this one is still resolving.
+          Effect.andThen(Effect.yieldNow),
+          Effect.andThen(remote.resolve(tag, context)),
+        ),
+      );
+      const consumer = Service.provide(ServiceB, {
+        lifecycle: 'application',
+        requires: [ServiceA],
+        make: () => Layer.succeed(ServiceB, { value: 'b' }),
+      });
+      const stack = new LayerStack.LayerStack({ layers: [consumer], upstream });
+      const broker = stack.getServiceBroker();
+
+      yield* Effect.all(
+        [resolveWithScope(broker.resolve(ServiceB, {})), resolveWithScope(broker.resolve(ServiceB, {}))],
+        {
+          concurrency: 'unbounded',
+        },
+      );
+      expect(resolved).toEqual([ServiceA.key]);
+      yield* stack.destroy();
+    }),
+  );
 });
