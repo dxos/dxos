@@ -95,6 +95,8 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
   const [space] = useSpaces();
   const registry = useContext(RegistryContext);
   const [mesh, setMesh] = useState<Mesh>();
+  // Set where the mesh is installed and cleared where it is torn down, so async completions never see a replaced mesh.
+  const currentMesh = useRef<Mesh | undefined>(undefined);
   const [local, setLocal] = useState<readonly ServiceBroker.ServiceInfo[]>([]);
   const [remote, setRemote] = useState<readonly ServiceBroker.ServiceInfo[]>([]);
   const [outcome, setOutcome] = useState<TranslateOutcome>();
@@ -145,12 +147,14 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
       }).pipe(Scope.provide(scope)),
     ).then((next) => {
       if (current) {
+        currentMesh.current = next;
         setMesh(next);
       }
     });
 
     return () => {
       current = false;
+      currentMesh.current = undefined;
       setMesh(undefined);
       void EffectEx.runPromise(Scope.close(scope, Exit.void));
     };
@@ -186,12 +190,6 @@ export const ServiceMeshProvider = ({ children }: PropsWithChildren) => {
       current = false;
     };
   }, [mesh, refreshHistory]);
-
-  // Read by async completions, which must not write results from a mesh the space has since replaced.
-  const currentMesh = useRef(mesh);
-  useEffect(() => {
-    currentMesh.current = mesh;
-  }, [mesh]);
 
   const translate = useCallback(
     (request: TranslateRequest) => {

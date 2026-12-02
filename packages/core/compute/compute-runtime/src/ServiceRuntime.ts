@@ -79,7 +79,11 @@ export const connect = (
         Effect.timeout(LIST_TIMEOUT),
         Effect.orElseSucceed(() => []),
       ),
-      changes: wire.services.changes.pipe(Stream.catchCause(() => Stream.make([]))),
+      changes: wire.services.changes.pipe(
+        Stream.catchCause(() => Stream.make([])),
+        // The stream ends when the link fails; resubscribing picks the listing up again once the link is back.
+        Stream.repeat(Schedule.spaced(LIST_RETRY)),
+      ),
     };
     // Keyed like a context so a lookup returns the type the requested tag names.
     const stubs = new Map<string, unknown>();
@@ -207,9 +211,6 @@ export class ServiceRuntime {
             }),
           ),
           Effect.ignore,
-          // `connect` ends the stream when the link fails, so the listing is re-read until the link is back.
-          Effect.repeat(Schedule.spaced(LIST_RETRY)),
-          Effect.asVoid,
         ),
       );
     }
