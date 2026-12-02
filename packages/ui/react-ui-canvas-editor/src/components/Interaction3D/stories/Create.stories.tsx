@@ -6,11 +6,11 @@ import { EngineStore } from '@babylonjs/core';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
-import { DefaultStory, harness, storyMeta } from './Scene3DEditorStory.tsx';
+import { DefaultStory, harness, storyMeta } from './Interaction3DStory.tsx';
 
 const meta = {
   ...storyMeta,
-  title: 'ui/react-ui-canvas-editor/components/3d/Scene3DEditor/Create',
+  title: 'ui/react-ui-canvas-editor/components/3d/Interaction3D/Create',
 } satisfies Meta<typeof DefaultStory>;
 
 export default meta;

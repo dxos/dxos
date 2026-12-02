@@ -372,7 +372,8 @@ component Canvas
     The surface: one View of the document under a camera, with the control frame over it. `Canvas.Root`
     takes the document and the scene to draw and builds the engine's draw state from it; react-ui-canvas-editor's
     `SceneEditor` (and `Editor2D`, its 2D alias) sets the inspector panel around it through the `shell`
-    slot. Owns the pointer state machine, the key table and navigation between depths; commands live in a
+    slot. With its pointer machine it is `Interaction2D`, the counterpart of 3D's `Interaction3D`. Owns the
+    pointer state machine, the key table and navigation between depths; commands live in a
     React-free `CanvasController` organised by aspect (selection, editing, tools, time, navigation, look). Owns
     NO model — every change leaves through `onIntent`, `onModelIntent` or `onTransaction`, after the layout's
     mode (`constrain`).
@@ -1948,6 +1949,17 @@ decision D-89: The standalone 2D editor is `Editor2D` (it was `CanvasEditor`), a
   by: agent:claude-code
   for: user:richburdon
   why: The audit of the two editors found their counterparts named apart (`CanvasEditor` against no 3D name at all, `Scene3DEditor` for 3D's interaction layer), so a reader could not tell which parts match; COMMON-CORE-PLAN Phase J.1.
+```
+
+```mdl
+decision D-90: `Interaction2D` names `Canvas.Root` with its pointer machine (`usePointerMachine`) as the counterpart of 3D's `Interaction3D`. It is a name in the specs and docs, not an export.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Canvas]
+  why: `Canvas.Root` is the engine root that hosts, `Scene2DView` and the 2D viewport already import, so a second export for the same component would give one thing two names; COMMON-CORE-PLAN Phase J.2.
+  rejected:
+    - A facade component exported as `Interaction2D`: it would wrap `Canvas.Root` without adding behaviour, and every caller would pick between two names.
 ```
 
 ## Appendix: Extension Definitions

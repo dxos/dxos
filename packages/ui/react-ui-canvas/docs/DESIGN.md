@@ -491,7 +491,7 @@ packages/ui/react-ui-canvas-editor/src/   the APPLICATION (depends on react-ui-c
   dimensions/              config2d / config3d, tools2d / tools3d, Viewport2D / Viewport3D, the canvas bridge, element
                            forms, and Editor2D / Editor3D (SceneEditor.Root over each config, for hosts with no
                            history or codec: stories, the e2e suites, samples)
-  components/              panels, inspectors, Toolbar, Breadcrumbs, StyleGrid, Scene3DEditor, and the Editor2D /
+  components/              panels, inspectors, Toolbar, Breadcrumbs, StyleGrid, Interaction3D (3D's interaction layer), and the Editor2D /
                            Editor3D stories
   views/                   Graph2DView
   testing/, playwright/    fixtures; e2e over the Editor2D stories

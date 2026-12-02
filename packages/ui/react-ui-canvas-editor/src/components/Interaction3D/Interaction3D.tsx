@@ -130,7 +130,7 @@ import {
  * line across a face, or (extrude) drag a face along its normal.
  */
 
-export type Scene3DEditorProps = Util.ThemedClassName<{
+export type Interaction3DProps = Util.ThemedClassName<{
   document: Scene.SceneDocument;
   /** The scene the editor looks through. */
   scene: string;
@@ -220,7 +220,8 @@ const modelObject = (
 const isGizmoMode = (tool: Tool3D): tool is GizmoMode => tool === 'move' || tool === 'rotate' || tool === 'scale';
 
 /**
- * Arranges a 3D layout: click selects (shift toggles, empty space clears), a drag over empty space with Select sweeps a
+ * The 3D interaction layer `Viewport3D` mounts, as `Canvas.Root` and its pointer machine are 2D's (`Interaction2D`).
+ * It arranges a 3D layout: click selects (shift toggles, empty space clears), a drag over empty space with Select sweeps a
  * marquee that selects the bodies under it (shift toggles them, alt takes them away), a gizmo moves, rotates or scales the one
  * selected element, the link tool binds two clicked elements, and a create or place tool puts an element where the
  * pointer meets the ground. The line tool draws a line across a face between two points of its boundary, which splits
@@ -233,7 +234,7 @@ const isGizmoMode = (tool: Tool3D): tool is GizmoMode => tool === 'move' || tool
  * with no element opened removes the selection. The middle button orbits (Shift pans) while a tool owns the left; the
  * right button opens the menu.
  */
-export const Scene3DEditor = ({
+export const Interaction3D = ({
   classNames,
   document: doc,
   scene: sceneId,
@@ -258,7 +259,7 @@ export const Scene3DEditor = ({
   onContextMenu,
   parts,
   onPartsChange,
-}: Scene3DEditorProps) => {
+}: Interaction3DProps) => {
   // The one selected face, which Extrude drags wherever its drag starts.
   const face = useMemo(() => selectedFace(parts), [parts]);
   const tool = editableTool(toolProp, readonly);

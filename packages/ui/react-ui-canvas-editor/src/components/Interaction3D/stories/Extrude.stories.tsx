@@ -8,11 +8,11 @@ import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { meshParts } from '@dxos/react-ui-canvas/3d';
 
-import { DefaultStory, harness, storyMeta } from './Scene3DEditorStory.tsx';
+import { DefaultStory, harness, storyMeta } from './Interaction3DStory.tsx';
 
 const meta = {
   ...storyMeta,
-  title: 'ui/react-ui-canvas-editor/components/3d/Scene3DEditor/Extrude',
+  title: 'ui/react-ui-canvas-editor/components/3d/Interaction3D/Extrude',
 } satisfies Meta<typeof DefaultStory>;
 
 export default meta;

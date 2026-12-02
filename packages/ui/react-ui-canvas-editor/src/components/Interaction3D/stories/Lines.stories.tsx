@@ -8,11 +8,11 @@ import { expect, fireEvent, userEvent, waitFor } from 'storybook/test';
 
 import { AXIS_COLORS } from '@dxos/react-ui-canvas/3d';
 
-import { DefaultStory, harness, storyMeta } from './Scene3DEditorStory.tsx';
+import { DefaultStory, harness, storyMeta } from './Interaction3DStory.tsx';
 
 const meta = {
   ...storyMeta,
-  title: 'ui/react-ui-canvas-editor/components/3d/Scene3DEditor/Lines',
+  title: 'ui/react-ui-canvas-editor/components/3d/Interaction3D/Lines',
 } satisfies Meta<typeof DefaultStory>;
 
 export default meta;

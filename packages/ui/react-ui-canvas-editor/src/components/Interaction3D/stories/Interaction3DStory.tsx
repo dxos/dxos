@@ -19,7 +19,7 @@ import { type LayoutIntent, type Scene, applyIntent, findLayout } from '@dxos/sc
 
 import { withoutRemoved } from '../../../editor/index.ts';
 import { freeIds } from '../erase.ts';
-import { Scene3DEditor } from '../Scene3DEditor.tsx';
+import { Interaction3D } from '../Interaction3D.tsx';
 import { sheetsGroup, sheetsUngroup } from '../sheets.ts';
 import { type Tool3D } from '../tools.ts';
 import bobObj from './ship-bob.obj?raw';
@@ -471,7 +471,7 @@ export const DefaultStory = ({ exemplar, commitDelay, initialTool = 'select', gr
           onClick={() => setDebug((shown) => !shown)}
         />
       </Toolbar.Root>
-      <Scene3DEditor
+      <Interaction3D
         classNames='grow'
         document={document}
         scene={scene.id}
@@ -747,7 +747,7 @@ export const harness = async (canvasElement: HTMLElement, ready: string) => {
 
 export const onGrid = (value: number) => Math.abs(value * 4 - Math.round(value * 4)) < 0.02;
 
-/** What every Scene3DEditor stories file shares: each adds the folder it is filed under as its title. */
+/** What every Interaction3D stories file shares: each adds the folder it is filed under as its title. */
 export const storyMeta = {
   component: DefaultStory,
   render: (args) => <DefaultStory key={args.exemplar} {...args} />,

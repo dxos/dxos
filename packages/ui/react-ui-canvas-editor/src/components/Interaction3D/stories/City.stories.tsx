@@ -13,10 +13,10 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { type LayoutIntent, type Scene, applyIntent } from '@dxos/scene';
 
-import { Scene3DEditor } from '../Scene3DEditor.tsx';
+import { Interaction3D } from '../Interaction3D.tsx';
 import { type Tool3D } from '../tools.ts';
 import { type CityBlock, COVENT_GARDEN } from './covent-garden.ts';
-import { harness } from './Scene3DEditorStory.tsx';
+import { harness } from './Interaction3DStory.tsx';
 
 /** Metres in one unit of the editor's grid. */
 const METRES = 10;
@@ -119,7 +119,7 @@ const CityStory = () => {
           />
         ))}
       </Toolbar.Root>
-      <Scene3DEditor
+      <Interaction3D
         classNames='grow'
         document={document}
         scene='city'
@@ -136,7 +136,7 @@ const CityStory = () => {
 };
 
 const meta = {
-  title: 'ui/react-ui-canvas-editor/components/3d/Scene3DEditor/City',
+  title: 'ui/react-ui-canvas-editor/components/3d/Interaction3D/City',
   component: CityStory,
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: { layout: 'fullscreen' },

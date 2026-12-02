@@ -142,7 +142,7 @@ by click, each segment an `edge` element: on the ground, on a body's face, and o
 ### References
 
 - Spec: `packages/ui/react-ui-canvas/SPEC-3D.mdl`; intents: `packages/common/scene/SPEC.mdl` (D-130 to D-136).
-- Stories: `ui/react-ui-canvas-editor/components/3d/Scene3DEditor`, filed in folders by tool: Select, Create, Move, Extrude,
-  Lines, Erase and Debug (`src/components/Scene3DEditor/stories/`).
-- Code: `src/components/Scene3DEditor/` (`parts.ts`, `reshape.ts`, `erase.ts`, `face.ts`, `chain.ts`) and
+- Stories: `ui/react-ui-canvas-editor/components/3d/Interaction3D`, filed in folders by tool: Select, Create, Move, Extrude,
+  Lines, Erase and Debug (`src/components/Interaction3D/stories/`).
+- Code: `src/components/Interaction3D/` (`parts.ts`, `reshape.ts`, `erase.ts`, `face.ts`, `chain.ts`) and
   `packages/ui/react-ui-canvas/src/three/` (`solid.ts`, `parts.ts`, `erase.ts`, `pierce.ts`, `loops.ts`, `sketch.ts`).

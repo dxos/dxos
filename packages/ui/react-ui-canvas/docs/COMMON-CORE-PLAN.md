@@ -1342,10 +1342,13 @@ task, each verified by the package unit tests, a typecheck, the storybook runner
 
 ### Task J.2: "Editor" names only a whole editor
 
-- [ ] Rename `Scene3DEditor` to `Interaction3D` (16 files, including `scripts/generate-covent-garden.ts`): it is the
-      pointer and key layer `Viewport3D` mounts, not an editor.
-- [ ] Name 2D's counterpart `Interaction2D` (`CanvasRoot` with `usePointerMachine`). Open question: a facade
-      component exported under that name, or the name in docs and the spec only.
+- [x] Rename `Scene3DEditor` to `Interaction3D` (with its folder, `Interaction3DProps` and the story harness): it is the
+      pointer and key layer `Viewport3D` mounts, not an editor. Its stories file under `components/3d/Interaction3D`.
+- [x] Name 2D's counterpart `Interaction2D` (`Canvas.Root` with `usePointerMachine`).
+- Ruling (agent, 2026-12-02): `Interaction2D` is a name in the specs and docs, not an export (SPEC-2D D-90):
+  `Canvas.Root` already has its importers, and a facade adding no behaviour would give one component two names.
+  SPEC-3D's `component Scene3DEditor` becomes `component Interaction3D` (D-89); D-20 keeps the old
+  name in `affects`, as the changelog is append-only. No e2e spec opened a `Scene3DEditor` story, so none changed.
 
 ### Task J.3: The 3D interaction layer moves into `react-ui-canvas`
 

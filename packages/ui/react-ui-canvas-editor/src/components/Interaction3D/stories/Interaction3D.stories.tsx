@@ -4,11 +4,11 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 
-import { DefaultStory, storyMeta } from './Scene3DEditorStory.tsx';
+import { DefaultStory, storyMeta } from './Interaction3DStory.tsx';
 
 const meta = {
   ...storyMeta,
-  title: 'ui/react-ui-canvas-editor/components/3d/Scene3DEditor',
+  title: 'ui/react-ui-canvas-editor/components/3d/Interaction3D',
 } satisfies Meta<typeof DefaultStory>;
 
 export default meta;
