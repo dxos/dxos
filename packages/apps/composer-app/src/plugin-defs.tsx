@@ -13,6 +13,7 @@ import { type ClientServicesRpc, makeHandlersFromRpc } from '@dxos/client-protoc
 import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as AnimatorPlugin from '@dxos/plugin-animator/AnimatorPlugin';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
+import * as AutocuePlugin from '@dxos/plugin-autocue/AutocuePlugin';
 import * as BloggerPlugin from '@dxos/plugin-blogger/BloggerPlugin';
 import * as BlueskyPlugin from '@dxos/plugin-bluesky/BlueskyPlugin';
 import * as BoardPlugin from '@dxos/plugin-board/BoardPlugin';
@@ -152,6 +153,7 @@ export const getDefaults = ({ isDev, isLocal, isMobile }: PluginConfig): string[
     // Dev-only defaults (`isDev`: the `dev` environment or local `DX_DEV=true` — not preview, not a
     // plain `serve`). Sidekick is also gated on `isDev` for availability, not just defaults (below).
     isDev && [
+      AutocuePlugin.meta.profile.key,
       BloggerPlugin.meta.profile.key,
       BookmarksPlugin.meta.profile.key,
       CallsPlugin.meta.profile.key,
@@ -215,7 +217,7 @@ const codeModeTurnProducer =
     return Effect.tryPromise(() => import('@dxos/agent-code-mode')).pipe(
       Effect.matchEffect({
         onFailure: standard,
-        onSuccess: ({ EffectDialect, WorkerSandbox, WorkerSandboxBrowser, makeCodeModeTurnProducer }) => {
+        onSuccess: ({ WorkerSandbox, WorkerSandboxBrowser, makeCodeModeTurnProducer }) => {
           const [client] = capabilities.getAll(ClientCapabilities.Client);
           if (client === undefined) {
             return standard('no client to connect the sandbox worker to');
@@ -227,7 +229,7 @@ const codeModeTurnProducer =
               () => new Worker(new URL('./workers/code-mode-worker.ts', import.meta.url), { type: 'module' }),
             ),
           });
-          return makeCodeModeTurnProducer({ dialect: EffectDialect, sandbox })(options);
+          return makeCodeModeTurnProducer({ sandbox })(options);
         },
       }),
     );
@@ -268,6 +270,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
       // Code mode offers the model only its `eval` tool, which the script does not call.
       config.scriptedModel ? { aiServiceMiddleware: scriptedAiServiceMiddleware } : { codeModeTurnProducer },
     ),
+    AutocuePlugin.make(),
     BoardPlugin.make(),
     BookmarksPlugin.make(),
     CallsPlugin.make(),

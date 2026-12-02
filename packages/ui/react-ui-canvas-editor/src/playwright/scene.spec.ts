@@ -176,7 +176,7 @@ test.describe('Canvas', () => {
     expect(symmetric.x + symmetric.width / 2).toBeCloseTo(plain.x + plain.width / 2, 0);
   });
 
-  test('a marquee replaces the selection, shift adds and alt subtracts', async () => {
+  test('a marquee replaces the selection, shift toggles and alt subtracts', async () => {
     // Fit frames the shapes tightly, so step out to leave empty canvas around A for the marquee to start on.
     await scene.zoomOut();
     const a = await scene.box(scene.node('scene:root/a'));

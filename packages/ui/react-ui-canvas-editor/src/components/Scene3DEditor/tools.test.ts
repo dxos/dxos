@@ -8,6 +8,7 @@ import {
   clickCreates,
   clickSelects,
   doubleClickTarget,
+  dragSelects,
   editableTool,
   extrudesFace,
   faceName,
@@ -29,6 +30,15 @@ describe('tools', () => {
   test('a click with the orbit tool selects nothing', () => {
     expect(clickSelects('orbit')).toBe(false);
     expect(clickSelects('select')).toBe(true);
+  });
+
+  test('a drag over empty space sweeps a marquee with Select alone', () => {
+    expect(dragSelects('select')).toBe(true);
+    for (const tool of ['orbit', 'move', 'rotate', 'scale', 'link', 'line', 'extrude'] as const) {
+      expect(dragSelects(tool)).toBe(false);
+    }
+    expect(dragSelects({ create: 'cube' })).toBe(false);
+    expect(dragSelects({ place: 'crate' })).toBe(false);
   });
 
   test('a new shape rests on the ground: its unit body sits above the point clicked, not through it', () => {
@@ -81,15 +91,28 @@ describe('tools', () => {
   });
 
   test('the extrude tool offers the face under the pointer: the selected face once there is one, else any face', () => {
-    const top = { x: 0.1, y: 0.95, z: 0 };
-    expect(extrudesFace('extrude', 'box', top, undefined)).toBe(true);
-    expect(extrudesFace('extrude', undefined, top, undefined)).toBe(false);
-    expect(extrudesFace('extrude', 'box', undefined, undefined)).toBe(false);
-    expect(extrudesFace('select', 'box', top, undefined)).toBe(false);
-    const selected = { element: 'box', normal: { x: 0, y: 1, z: 0 } };
-    expect(extrudesFace('extrude', 'box', top, selected)).toBe(true);
-    expect(extrudesFace('extrude', 'box', { x: 1, y: 0, z: 0 }, selected)).toBe(false);
-    expect(extrudesFace('extrude', 'other', top, selected)).toBe(false);
+    const top = { element: 'box', normal: { x: 0, y: 1, z: 0 } };
+    expect(extrudesFace('extrude', top, undefined)).toBe(true);
+    expect(extrudesFace('extrude', undefined, undefined)).toBe(false);
+    expect(extrudesFace('select', top, undefined)).toBe(false);
+    expect(extrudesFace('line', top, undefined)).toBe(false);
+    expect(extrudesFace('extrude', top, { ...top })).toBe(true);
+    expect(extrudesFace('extrude', { element: 'box', normal: { x: 1, y: 0, z: 0 } }, top)).toBe(false);
+    expect(extrudesFace('extrude', { ...top, element: 'other' }, top)).toBe(false);
+  });
+
+  test('a part of a side that a line cut off is a face of its own: not the whole side, nor the other part', () => {
+    const top = { element: 'box', normal: { x: 0, y: 1, z: 0 } };
+    const at = (x: number, z: number) => ({ x, y: 0.5, z });
+    const corner = { ...top, region: [at(0.5, 0), at(0.5, 0.5), at(0, 0.5)] };
+    const rest = { ...top, region: [at(0, 0.5), at(-0.5, 0.5), at(-0.5, -0.5), at(0.5, -0.5), at(0.5, 0)] };
+    expect(sameFace(corner, { ...top, region: [at(0, 0.5), at(0.5, 0), at(0.5, 0.5)] })).toBe(true);
+    expect(sameFace(corner, top)).toBe(false);
+    expect(sameFace(corner, rest)).toBe(false);
+    // With the corner selected, Extrude offers the corner and neither the rest of the side nor the side as a whole.
+    expect(extrudesFace('extrude', corner, corner)).toBe(true);
+    expect(extrudesFace('extrude', rest, corner)).toBe(false);
+    expect(extrudesFace('extrude', top, corner)).toBe(false);
   });
 
   test('two faces are the same only on one element along one axis; none matches only none', () => {
@@ -105,5 +128,12 @@ describe('tools', () => {
     expect(faceName({ x: 0, y: 1, z: 0 })).toBe('+Y');
     expect(faceName({ x: -1, y: 0, z: 0 })).toBe('−X');
     expect(faceName({ x: 0, y: 0, z: 1 })).toBe('+Z');
+    // A pick's rounding leaves a side a hair off its axis.
+    expect(faceName({ x: 0.01, y: 0.999, z: 0 })).toBe('+Y');
+  });
+
+  test('a face no axis is normal to, as a chamfer is, is named by the axes it leans along', () => {
+    expect(faceName({ x: 1, y: 0, z: 1 })).toBe('+X+Z');
+    expect(faceName({ x: -0.5, y: 0.5, z: 0.707 })).toBe('−X+Y+Z');
   });
 });

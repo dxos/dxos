@@ -7,6 +7,7 @@ import * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { type AiService } from '@dxos/ai';
 import { ScriptedLanguageModel, SERVICES_CONFIG } from '@dxos/ai/testing';
@@ -15,7 +16,7 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import { TrajectoryStore } from '@dxos/assistant';
 import { capabilities } from '@dxos/assistant-toolkit/testing';
-import * as AssistantChat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import { Database, Feed, Filter, Ref, type Registry } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
@@ -131,7 +132,7 @@ const fakeAiServiceMiddleware = () => {
 };
 
 type ThreadColumnProps = {
-  chat: AssistantChat.Chat;
+  chat: Agent.Session;
   current: boolean;
   db: Database.Database;
   runtime?: Capabilities.ProcessManagerRuntime;
@@ -141,7 +142,7 @@ type ThreadColumnProps = {
   index: number;
   count: number;
   onMove: (id: string, index: number) => void;
-  onDelete: (chat: AssistantChat.Chat) => void;
+  onDelete: (chat: Agent.Session) => void;
 };
 
 /** One thread with its own chat model, so a turn keeps running after the reader moves to another thread. */
@@ -200,7 +201,7 @@ const ThreadColumn = ({
         <ChatPlane.Cell menu={menu}>
           <Panel.Body asChild>
             <Chat.Content>
-              <Chat.Thread />
+              <Chat.Thread tailLines={4} />
             </Chat.Content>
           </Panel.Body>
         </ChatPlane.Cell>
@@ -216,7 +217,7 @@ const ThreadColumn = ({
 const DefaultStory = ({ selected = 0 }: StoryArgs) => {
   const [space] = useSpaces();
   const db = space?.db;
-  const chats = useQuery(db, Filter.type(AssistantChat.Chat));
+  const chats = useQuery(db, Filter.type(Agent.Session));
   const settings = Hooks.useAtomCapability(AssistantCapabilities.Settings);
   const registry = useRegistry();
   const runtime = useChatServices({ id: db?.spaceId });
@@ -225,7 +226,7 @@ const DefaultStory = ({ selected = 0 }: StoryArgs) => {
   const [order, setOrder] = useState<readonly string[]>([]);
   const threads = useMemo(() => {
     const sorted = chats.toSorted((a, b) => a.id.localeCompare(b.id));
-    const position = ({ id }: AssistantChat.Chat) => {
+    const position = ({ id }: Agent.Session) => {
       const index = order.indexOf(id);
       return index === -1 ? order.length : index;
     };
@@ -247,7 +248,7 @@ const DefaultStory = ({ selected = 0 }: StoryArgs) => {
     (side: 'start' | 'end' = 'end') => {
       if (db) {
         const feed = db.add(Feed.make());
-        const chat = db.add(AssistantChat.make({ name: `Thread ${threads.length + 1}`, feed: Ref.make(feed) }));
+        const chat = db.add(Agent.makeSession({ name: `Thread ${threads.length + 1}`, feed: Ref.make(feed) }));
         if (side === 'start') {
           setOrder([chat.id, ...threads.map(({ id }) => id)]);
         }
@@ -265,7 +266,7 @@ const DefaultStory = ({ selected = 0 }: StoryArgs) => {
     [threads],
   );
 
-  const handleDelete = useCallback((chat: AssistantChat.Chat) => db?.remove(chat), [db]);
+  const handleDelete = useCallback((chat: Agent.Session) => db?.remove(chat), [db]);
 
   if (!db || !current) {
     return <Loading />;
@@ -315,7 +316,7 @@ const meta = {
       plugins: [
         ...CorePlugins.make(),
         ClientPlugin.make({
-          types: [AssistantChat.Chat, Feed.Feed, Message.Message, Task.Task],
+          types: [Agent.Session, Feed.Feed, Message.Message, Task.Task],
           config: new Config({ runtime: { services: SERVICES_CONFIG.REMOTE } }),
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
@@ -325,7 +326,7 @@ const meta = {
               const exchanges = seed ?? [undefined];
               for (const [index, exchange] of exchanges.entries()) {
                 const feed = space.db.add(Feed.make());
-                space.db.add(AssistantChat.make({ name: `Thread ${index + 1}`, feed: Ref.make(feed) }));
+                space.db.add(Agent.makeSession({ name: `Thread ${index + 1}`, feed: Ref.make(feed) }));
                 if (exchange) {
                   yield* TrajectoryStore.appendExchange(feed, exchange).pipe(Effect.provide(Database.layer(space.db)));
                 }
@@ -473,5 +474,72 @@ export const FourThreads: Story = {
     fake: true,
     selected: 1,
     seed: FOUR_THREADS,
+  },
+};
+
+/** The strip's `scrollLeft` at each animation frame until `run` resolves. */
+const sampleScroll = async (viewport: HTMLElement, run: () => Promise<void>): Promise<number[]> => {
+  const samples: number[] = [];
+  const sample = () => {
+    samples.push(viewport.scrollLeft);
+    frame = requestAnimationFrame(sample);
+  };
+  let frame = requestAnimationFrame(sample);
+  try {
+    await run();
+  } finally {
+    cancelAnimationFrame(frame);
+  }
+  return samples;
+};
+
+/**
+ * {@link FourThreads}, stepping to the next thread: the strip eases toward it without first moving the other way.
+ *
+ * Test:
+ * 1. Click the third column: the strip scrolls right to center it, in one direction.
+ */
+export const Navigate: Story = {
+  args: {
+    fake: true,
+    selected: 1,
+    seed: FOUR_THREADS,
+  },
+  play: async ({ canvasElement }) => {
+    const columns = () => Array.from(canvasElement.querySelectorAll<HTMLElement>('[data-testid="chat-plane.column"]'));
+    await waitFor(() => expect(columns()).toHaveLength(4), { timeout: 30_000 });
+    const viewport = columns()[0].closest<HTMLElement>('.dx-scroll-viewport');
+    await expect(viewport).not.toBeNull();
+    if (!viewport) {
+      return;
+    }
+
+    // Settled on the second thread before the step starts.
+    await waitFor(
+      () => {
+        const start = viewport.scrollLeft;
+        return new Promise<void>((resolve, reject) =>
+          requestAnimationFrame(() => (viewport.scrollLeft === start ? resolve() : reject(new Error('scrolling')))),
+        );
+      },
+      { timeout: 10_000 },
+    );
+
+    const target = columns()[2];
+    const samples = await sampleScroll(viewport, async () => {
+      await userEvent.click(target);
+      await waitFor(
+        () => {
+          const frame = viewport.getBoundingClientRect();
+          const column = target.getBoundingClientRect();
+          return expect(Math.abs(column.left + column.width / 2 - (frame.left + frame.width / 2))).toBeLessThan(2);
+        },
+        { timeout: 5_000 },
+      );
+    });
+
+    const steps = samples.slice(1).map((value, index) => value - samples[index]);
+    await expect(steps.some((step) => step > 0)).toBe(true);
+    await expect(steps.filter((step) => step < 0)).toEqual([]);
   },
 };

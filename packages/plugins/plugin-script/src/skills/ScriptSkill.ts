@@ -8,17 +8,10 @@ import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
 
-import {
-  Create,
-  Delete,
-  Deploy,
-  InspectInvocations,
-  InstallFunction,
-  Invoke,
-  QueryDeployedFunctions,
-  Read,
-  Update,
-} from './functions/index.ts';
+import { AutomateScript, RunScript, WriteScript } from './functions/index.ts';
+
+/** The skill's tools, for a caller that invokes one directly rather than through an agent. */
+export { AutomateScript, RunScript, WriteScript };
 
 const SKILL_KEY = 'org.dxos.skill.script';
 
@@ -30,24 +23,17 @@ export const make = (): Skill.Skill =>
     name: 'Script',
     agentCanEnable: true,
     tools: Skill.toolDefinitions({
-      operations: [
-        Create,
-        Read,
-        Update,
-        Delete,
-        Deploy,
-        Invoke,
-        InspectInvocations,
-        QueryDeployedFunctions,
-        InstallFunction,
-      ],
+      operations: [WriteScript, RunScript, AutomateScript],
     }),
     instructions: Template.make({
       source: trim`
-        You can create, read, update, and delete scripts which contain TypeScript code.
-        You can deploy scripts to the Edge runtime and invoke deployed scripts.
-        You can inspect the invocation history of a deployed script.
-        You can query all functions deployed to the EDGE runtime and install them into the current space.
+        You write scripts for the user: TypeScript modules that run in Composer against their space.
+        When the user describes what a script should do, find the objects it works on first (query the space and its
+        types), then write the whole module into the Script object with WriteScript, following its format exactly.
+        Run it once with RunScript to check it; if it fails, fix the source and run it again.
+        Then tell the user, in a sentence, what the script does and that "Run once" in the toolbar runs it.
+        When the user wants it to run by itself as new items arrive (e.g. on every new email), call AutomateScript
+        with the script and the feed or mailbox to watch, and tell the user it now runs on each new item.
       `,
     }),
   });

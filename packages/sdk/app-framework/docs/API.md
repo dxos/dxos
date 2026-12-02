@@ -202,7 +202,7 @@ carries several for the same capability; both produce a single `Contribution`.
 ```ts
 return [
   Capability.contribute(Capabilities.ReactSurface, surface),
-  Capability.contributeAll(Capabilities.LayerSpec, [clientSpec, databaseSpec]),
+  Capability.contributeAll(Capabilities.ServiceProvider, [clientSpec, databaseSpec]),
 ];
 ```
 
@@ -276,8 +276,8 @@ provider, or unsatisfiable requirement puts the owning plugin in an error state
 ## Well-known capabilities
 
 `Capabilities` (framework) — `ReactSurface`, `ReactContext`, `ReactRoot`, `OperationHandler`,
-`OperationInvoker`, `UndoMapping`, `Command`, `Layer`, `LayerSpec`, `TraceSink`, `AtomRegistry`,
-`ServiceResolver`, `ProcessManagerRuntime`, `ProcessManager`, `PluginManager`.
+`OperationInvoker`, `UndoMapping`, `Command`, `Layer`, `ServiceProvider`, `TraceSink`, `AtomRegistry`,
+`ServiceBroker`, `ProcessManagerRuntime`, `ProcessManager`, `PluginManager`.
 
 `AppCapabilities` (`@dxos/app-toolkit`) — `Translations`, `Schema`, `Settings`, `AppGraph`,
 `AppGraphBuilder`, `SkillDefinition`, `PluginAsset`, `Toolkit`, `NavigationTargetResolver`,

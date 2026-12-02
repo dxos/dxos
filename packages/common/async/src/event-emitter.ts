@@ -16,16 +16,6 @@ export const onEvent = (eventEmitter: EventEmitter, eventName: string, callback:
 };
 
 /**
- * @deprecated
- */
-export const addListener = (eventEmitter: EventEmitter, eventName: string, callback: () => void) => {
-  const off = onEvent(eventEmitter, eventName, callback);
-  return {
-    remove: () => off(),
-  };
-};
-
-/**
  * Waits for an event with an optional test condition.
  */
 export const waitForEvent = (

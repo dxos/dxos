@@ -6,6 +6,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 
 import {
+  AutomateScript,
   Create,
   Delete,
   Deploy,
@@ -14,12 +15,17 @@ import {
   Invoke,
   QueryDeployedFunctions,
   Read,
+  RunScript,
   Update,
+  WriteScript,
 } from './definitions.ts';
 
 export * from './definitions.ts';
 
 export const ScriptHandlers = OperationHandlerSet.lazy([
+  WriteScript.pipe(Operation.lazyHandler(() => import('./write.ts'))),
+  RunScript.pipe(Operation.lazyHandler(() => import('./run.ts'))),
+  AutomateScript.pipe(Operation.lazyHandler(() => import('./automate.ts'))),
   Create.pipe(Operation.lazyHandler(() => import('./create.ts'))),
   Read.pipe(Operation.lazyHandler(() => import('./read.ts'))),
   Update.pipe(Operation.lazyHandler(() => import('./update.ts'))),

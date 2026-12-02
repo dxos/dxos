@@ -415,6 +415,9 @@
       "path": "packages/plugins/plugin-attention/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-autocue/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-blogger/tsconfig.json"
     },
     {
@@ -871,6 +874,9 @@
       "path": "packages/ui/react-ui-experimental/tsconfig.json"
     },
     {
+      "path": "packages/ui/react-ui-explorer/tsconfig.json"
+    },
+    {
       "path": "packages/ui/react-ui-feed/tsconfig.json"
     },
     {
@@ -970,6 +976,9 @@
       "path": "packages/sdk/schema/tsconfig.json"
     },
     {
+      "path": "tools/session-board/tsconfig.json"
+    },
+    {
       "path": "packages/sdk/shell/tsconfig.json"
     },
     {
@@ -1007,6 +1016,12 @@
     },
     {
       "path": "packages/stories/stories-projects/tsconfig.json"
+    },
+    {
+      "path": "packages/stories/stories-services/tsconfig.json"
+    },
+    {
+      "path": "packages/stories/stories-support/tsconfig.json"
     },
     {
       "path": "packages/common/storybook-addon-logger/tsconfig.json"

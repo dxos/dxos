@@ -1,6 +1,6 @@
 {
   "name": "@dxos/composer-app",
-  "version": "0.11.14",
+  "version": "0.11.16",
   "private": true,
   "description": "DXOS Composer application.",
   "homepage": "https://dxos.org",
@@ -69,6 +69,7 @@
     "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-atproto": "workspace:*",
     "@dxos/plugin-attention": "workspace:*",
+    "@dxos/plugin-autocue": "workspace:*",
     "@dxos/plugin-blogger": "workspace:*",
     "@dxos/plugin-bluesky": "workspace:*",
     "@dxos/plugin-board": "workspace:*",

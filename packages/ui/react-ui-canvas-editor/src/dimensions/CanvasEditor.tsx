@@ -14,6 +14,7 @@ import {
   ObjectsSection,
   PropertiesSection,
   SceneEditor,
+  SceneRadialMenu,
   ViewsSection,
   themeGridOf,
 } from '../editor/index.ts';
@@ -52,6 +53,11 @@ export type CanvasEditorRootProps = PropsWithChildren<
        * item show only when given, as the host owns `inspectors`.
        */
       onInspectorsChange?: (mode: InspectorMode) => void;
+      /**
+       * The right-click menu: the engine's list (the default), or the editor's, which the host shows by composing
+       * `CanvasEditor.RadialMenu`.
+       */
+      contextMenu?: 'list' | 'radial';
     }
 >;
 
@@ -80,6 +86,7 @@ const CanvasEditorRoot = ({
   createGeneratorWorker,
   inspectors = 'floating',
   onInspectorsChange,
+  contextMenu = 'list',
   theme,
   defaultTheme,
   backgroundGrid,
@@ -104,8 +111,9 @@ const CanvasEditorRoot = ({
         compileGenerator,
         createGeneratorWorker,
         standalone: true,
+        hostMenu: contextMenu === 'radial',
       }),
-    [nodes, constrain, capabilities, atoms, generators, compileGenerator, createGeneratorWorker],
+    [nodes, constrain, capabilities, atoms, generators, compileGenerator, createGeneratorWorker, contextMenu],
   );
   // The host's look where it controls it, this view's own choices otherwise, as the shared display panel sets them.
   const [own, setOwn] = useState<Partial<EditorDisplay>>({});
@@ -185,4 +193,5 @@ export const CanvasEditor = {
   Views: ViewsSection,
   Layers: LayersSection,
   Objects: ObjectsSection,
+  RadialMenu: SceneRadialMenu,
 };

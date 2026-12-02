@@ -21,21 +21,22 @@ import * as Plugin from '@dxos/app-framework/Plugin';
 import { type TestHarness } from '@dxos/app-framework/testing';
 import { AiContext, TrajectoryStore } from '@dxos/assistant';
 import * as AgentOperation from '@dxos/assistant-toolkit/AgentOperation';
-import * as Chat from '@dxos/assistant/Chat';
 import { Config } from '@dxos/client';
 import { FeedTraceSink } from '@dxos/compute-runtime';
-import * as AgentService from '@dxos/compute/AgentService';
+import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import type * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { EDGE_URLS } from '@dxos/config';
 import { Database, Feed, Obj, Ref, Registry, Tag, type Type } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN, type SpaceId } from '@dxos/keys';
+import { log } from '@dxos/log';
 import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabilities';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
+import * as ChatRequest from '@dxos/plugin-assistant/ChatRequest';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import { initializeIdentity } from '@dxos/plugin-client/testing';
@@ -50,6 +51,7 @@ import { trim } from '@dxos/util';
 import * as Observe from './Observe.ts';
 import * as Scorer from './Scorer.ts';
 import { getDefaultSkills } from './skills.ts';
+import * as Transcript from './Transcript.ts';
 import * as Usage from './Usage.ts';
 
 const DEFAULT_MODEL: DXN.DXN = DXN.make('com.anthropic.model.claude-opus-5.default');
@@ -73,6 +75,7 @@ const GRADE_GRACE_MILLIS = 5 * 60 * 1_000;
 
 /** Distinguishes the open sessions of concurrently running rows, variants and files. */
 let nextRunId = 0;
+let nextTranscript = 0;
 
 /**
  * Tags a failure as coming specifically from the agent's own `RunInstructions` invocation —
@@ -184,16 +187,16 @@ const runInstructions = <I>(
   spaceId: SpaceId,
   input: I,
   sessionChat?: boolean,
-  seededChat?: Ref.Ref<Chat.Chat>,
+  seededChat?: Ref.Ref<Agent.Session>,
 ) =>
   harness.runPromise(
     Effect.gen(function* () {
       yield* seedInstructions(instructions);
 
-      let chatRef: Ref.Ref<Chat.Chat> | undefined = seededChat;
+      let chatRef: Ref.Ref<Agent.Session> | undefined = seededChat;
       if (!chatRef && sessionChat) {
         const feed = yield* Database.add(Feed.make());
-        const chat = yield* Database.add(Chat.make({ feed: Ref.make(feed), name: 'Eval Chat' }));
+        const chat = yield* Database.add(Agent.makeSession({ feed: Ref.make(feed), name: 'Eval Chat' }));
         yield* Database.flush();
         chatRef = Ref.make(chat);
       }
@@ -209,7 +212,7 @@ const runInstructions = <I>(
         },
         { spaceId },
       );
-    }).pipe(Effect.provide(ServiceResolver.provide({ space: spaceId }, Database.Service))),
+    }).pipe(Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service))),
   );
 
 /**
@@ -225,9 +228,10 @@ const runAgentSession = <I>(
   model: DXN.DXN,
   spaceId: SpaceId,
   input: I,
-  seededChat?: Ref.Ref<Chat.Chat>,
+  seededChat?: Ref.Ref<Agent.Session>,
   conversation?: Conversation<I>,
   transcript: Scorer.Turn[] = [],
+  requestContext?: ChatRequest.Context,
 ) =>
   harness.runPromise(
     Effect.gen(function* () {
@@ -249,13 +253,11 @@ const runAgentSession = <I>(
           });
       // Each turn's reply is every assistant text since its prompt: a turn may span several messages.
       let seen = 0;
-      const turn = (text: string, said = text) =>
+      const turn = (text: string, said = text, attached?: ChatRequest.Context) =>
         Effect.gen(function* () {
           transcript.push({ role: 'user', text: said });
-          // Re-read per step: a session whose process finished its turn hands the prompt to a new
-          // process, and waiting on the old one would return at once.
-          yield* (yield* AgentService.getSession(agent.chat)).submitPrompt(text);
-          yield* (yield* AgentService.getSession(agent.chat)).waitForCompletion();
+          yield* Agent.submitPrompt(agent.chat, ChatRequest.createPromptContent({ message: text, context: attached }));
+          yield* Agent.waitForCompletion(agent.chat);
           const messages = yield* TrajectoryStore.messages(agent.feed);
           const reply = messages
             .slice(seen)
@@ -269,7 +271,10 @@ const runAgentSession = <I>(
         });
 
       const opening = conversation?.opening(input);
-      let reply = yield* opening === undefined ? turn(prompt) : turn(`${prompt}\n\n${opening}`, opening);
+      // The request context rides the opening prompt only, as the app attaches it to the message it was captured for.
+      let reply = yield* opening === undefined
+        ? turn(prompt, prompt, requestContext)
+        : turn(`${prompt}\n\n${opening}`, opening, requestContext);
       for (let turns = 1; conversation && turns < conversation.maxTurns; turns++) {
         const next = yield* conversation.reply({ input, transcript });
         if (next === undefined) {
@@ -280,9 +285,7 @@ const runAgentSession = <I>(
       return reply.length > 0 ? reply : undefined;
     }).pipe(
       Effect.scoped,
-      Effect.provide(
-        ServiceResolver.provide({ space: spaceId }, Database.Service, AgentService.AgentService, Registry.Service),
-      ),
+      Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service, Agent.Service, Registry.Service)),
     ),
   );
 
@@ -291,7 +294,7 @@ const runAgentSession = <I>(
  * tools then see the seeded chat and its state rather than a new one.
  */
 const sessionOnChat = (
-  chat: Chat.Chat,
+  chat: Agent.Session,
   skills: readonly Ref.Ref<Skill.Skill>[],
   objects: Ref.Ref<Obj.Unknown>[],
   model: DXN.DXN,
@@ -306,7 +309,7 @@ const sessionOnChat = (
         chat.session = { ...chat.session, model };
       });
     }
-    return yield* AgentService.getSession(chat);
+    return yield* AgentSessions.bindSession(chat);
   });
 
 /**
@@ -324,6 +327,8 @@ export type Conversation<I> = {
 };
 
 export interface CreateEvalRunnerOptions<I, O> {
+  /** The eval's title, which names each run's transcript (with the variant's name). */
+  name?: string;
   instructions: string;
   input: Schema.Schema<I>;
   output: Schema.Schema<O>;
@@ -354,7 +359,7 @@ export interface CreateEvalRunnerOptions<I, O> {
   plugins?: Plugin.Plugin[];
   /**
    * Provisions a {@link Chat} on the session feed so planning and other chat-scoped tools work
-   * (e.g. the planning skill's `update-tasks` resolves its plan via `Harness.getChat`).
+   * (e.g. the planning skill's `update-tasks` resolves its plan via `Agent.currentSession`).
    */
   sessionChat?: boolean;
   /**
@@ -411,7 +416,12 @@ export interface CreateEvalRunnerOptions<I, O> {
 /** Entities a {@link CreateEvalRunnerOptions.seed} hook contributes to the run. */
 export type SeedResult = {
   objects?: Ref.Ref<Obj.Unknown>[];
-  chat?: Ref.Ref<Chat.Chat>;
+  chat?: Ref.Ref<Agent.Session>;
+  /**
+   * What the app captures at submit time alongside the opening prompt (e.g. the user's selection in
+   * the document they are viewing), delivered exactly as the chat delivers it. Agent sessions only.
+   */
+  context?: ChatRequest.Context;
 };
 
 export type VariantConfig =
@@ -419,6 +429,8 @@ export type VariantConfig =
   | {
       model?: DXN.DXN;
       makeTurnProducer?: MakeTurnProducer;
+      /** The variant's display name, which names its transcript. */
+      name?: string;
     };
 
 /**
@@ -482,7 +494,12 @@ export function createEvalRunner<I, O>(
     }
   });
 
-  const execute = async (input: I, variant: VariantConfig, record: (call: AiUsage.Call) => void) => {
+  const execute = async (
+    input: I,
+    variant: VariantConfig,
+    record: (call: AiUsage.Call) => void,
+    calls: readonly AiUsage.Call[],
+  ) => {
     const model = variant?.model ?? options.model ?? DEFAULT_MODEL;
     const makeTurnProducer = variant?.makeTurnProducer ?? options.makeTurnProducer;
     const timeoutMillis = options.timeout ?? DEFAULT_EVAL_TIMEOUT_MILLIS;
@@ -519,7 +536,7 @@ export function createEvalRunner<I, O>(
           seeded = yield* Effect.promise(() =>
             harness.runPromise(
               seedFn({ spaceId: defaultSpace.id, instructions }).pipe(
-                Effect.provide(ServiceResolver.provide({ space: defaultSpace.id }, Database.Service)),
+                Effect.provide(ServiceBroker.provide({ space: defaultSpace.id }, Database.Service)),
               ),
             ),
           );
@@ -536,6 +553,12 @@ export function createEvalRunner<I, O>(
           options.agentSession === true || makeTurnProducer !== undefined || options.conversation !== undefined;
         // Filled as the session runs, so a timed-out conversation is still graded on what was said.
         const transcript: Scorer.Turn[] = [];
+        // A misconfigured eval, not an agent that failed: raised outside the step, so `expect: 'failure'` cannot pass it.
+        if (seeded.context !== undefined && !asSession) {
+          return yield* Effect.die(
+            new Error('A seeded request context needs an agent session (`agentSession: true`).'),
+          );
+        }
         const agentStep = Effect.tryPromise({
           try: (): Promise<O> =>
             asSession
@@ -548,6 +571,7 @@ export function createEvalRunner<I, O>(
                   seeded.chat,
                   options.conversation,
                   transcript,
+                  seeded.context,
                 ).then((reply) => {
                   // The reply is free text, so only a scenario whose output admits a string can run this way.
                   if (!Schema.is(options.output)(reply)) {
@@ -579,12 +603,8 @@ export function createEvalRunner<I, O>(
 
         // What a scorer runs against: the space and its trace feed, the runtime's operations, and
         // what this run reports about itself.
-        const space = ServiceResolver.provide(
-          { space: defaultSpace.id },
-          Database.Service,
-          FeedTraceSink.FeedTraceSink,
-        );
-        const provideRun = Scorer.sessionServices({ durationMillis, transcript });
+        const space = ServiceBroker.provide({ space: defaultSpace.id }, Database.Service, FeedTraceSink.FeedTraceSink);
+        const provideRun = Scorer.sessionServices({ durationMillis, transcript, modelCalls: calls });
 
         // Graded one dimension at a time: `Scorer.shared` memoizes a completed exit, so two
         // dimensions naming one query must not be in flight together.
@@ -640,11 +660,23 @@ export function createEvalRunner<I, O>(
       calls.push(call);
       run.generation(call);
     };
+    // The running test's name carries the eval's and the variant's, so it names the transcript.
+    // Named from the options, not the running test: evalite runs variants concurrently, and vitest's
+    // global `expect` state then names whichever test touched it last. The sequence keeps names apart.
+    const name = [options.name ?? 'eval', variant?.name, `#${nextTranscript++}`].filter(Boolean).join(' — ');
+    let outcome: Transcript.Outcome = { error: new Error('The run did not finish.') };
     try {
-      return await execute(input, variant, record);
+      const output = await execute(input, variant, record, calls);
+      outcome = { output };
+      return output;
+    } catch (error) {
+      outcome = { error };
+      throw error;
     } finally {
       Usage.report(calls, { traceId: run.traceId, experimentId: experiment.id, experimentName: experiment.name });
       await run.finish();
+      // A transcript that cannot be written must not fail a run that has already been graded.
+      await Transcript.write({ name, calls, outcome }).catch((error) => log.warn('transcript not written', { error }));
     }
   };
 }

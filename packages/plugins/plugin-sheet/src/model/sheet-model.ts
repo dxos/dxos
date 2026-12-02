@@ -162,17 +162,6 @@ export class SheetModel extends Resource {
     });
   }
 
-  /**
-   * Recalculate formulas.
-   * NOTE: This resets the undo history.
-   * https://hyperformula.handsontable.com/guide/volatile-functions.html#volatile-actions
-   * @deprecated
-   */
-  // TODO(burdon): Remove.
-  recalculate(): void {
-    this._node?.graph.hf.rebuildAndRecalculate();
-  }
-
   insertRows(i: number, n = 1): string[] {
     let idx: string[] = [];
     Obj.update(this._sheet, (obj) => {

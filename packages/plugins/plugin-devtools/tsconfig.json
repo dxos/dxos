@@ -91,6 +91,9 @@
       "path": "../../ui/react-ui-terminal"
     },
     {
+      "path": "../../ui/react-ui-trace"
+    },
+    {
       "path": "../../ui/ui-theme"
     },
     {

@@ -4,12 +4,12 @@ name: ScriptPlugin
 version: 0.1.0
 ---
 
-A scripting plugin for `DXOS` Composer that lets users write, deploy, and run custom TypeScript functions as
+A scripting plugin for `DXOS` Composer that lets users write and run custom TypeScript functions as
 ECHO objects inside their spaces.
-Scripts execute on the Cloudflare Workers-based EDGE runtime and can call DXOS SDK packages, Effect-TS,
-and a curated set of third-party libraries.
-An AI assistant skill wires CRUD, deploy, invoke, and inspection operations as tools so an agent can
-scaffold, iterate, and test scripts entirely within a chat session.
+A script is a module that defines an operation and `export default`s it with its handler; "Run once"
+runs it just in time in the app, against its space, and it can still be deployed to the EDGE runtime.
+An AI assistant skill wires writeScript and runScript as tools so an agent can write a script and check
+it entirely within a chat session.
 
 ## Extensions
 
@@ -24,6 +24,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `component` | `org.dxos.mdl.component@1.0`  |
 | `op`        | `org.dxos.mdl.op@1.1`         |
 | `test`      | `org.dxos.mdl.test@1.0`       |
+| `decision`  | `org.dxos.mdl.decision@1.0`   |
 
 ## Types
 
@@ -192,6 +193,46 @@ op update
 ```
 
 ```mdl
+op writeScript
+  key: org.dxos.operation.script.write
+  desc: Replaces the whole source of a Script object, and optionally its name, with a module in the operation dialect.
+  input:
+    script: Ref<Script>
+    source: string
+    name?: string
+  output: { script: string }
+  effects: [echo:read, echo:write]
+```
+
+```mdl
+op runScript
+  key: org.dxos.operation.script.runOnce
+  desc: |
+    Runs a Script object once in this app, against its space, by invoking a script operation over a
+    ref to it; answers what the script printed and returned.
+  input:
+    script: Ref<Script>
+    input?: unknown
+  output: { output: string, error?: string }
+  effects: [echo:read, echo:write]
+```
+
+```mdl
+op automateScript
+  key: org.dxos.operation.script.runOnNewItems
+  desc: |
+    Makes a Script run by itself on every new item in a feed: adds a routine whose trigger, a
+    subscription to the feed's items, fires the Script object directly — a Script is an operation, so
+    no deployed record stands between them.
+  input:
+    script: Ref<Script>
+    source: Ref<object>         # a Feed, or an object holding one (a Mailbox's `feed`)
+    name?: string
+  output: { routine: string }
+  effects: [echo:read, echo:write]
+```
+
+```mdl
 op delete
   key: org.dxos.operation.script.delete
   desc: Permanently removes a Script and its source from the space.
@@ -347,24 +388,39 @@ feat F-4: Execute Companion
 
 ```mdl
 feat F-5: Script Skill
-  uses:
-    - create
-    - delete
-    - deploy
-    - inspectInvocations
-    - installFunction
-    - invoke
-    - queryDeployedFunctions
-    - read
-    - Script
-    - update
+  uses: [runScript, Script, writeScript]
 
   req F-5.1: A skill with key `org.dxos.skill.script` is contributed via `addSkillDefinitionModule`.
-  req F-5.2: Skill tool set includes: create, read, update, delete, deploy, invoke,
-             inspectInvocations, queryDeployedFunctions, installFunction.
-  req F-5.3: System instructions describe the EDGE Operation pattern, required export format,
-             and available packages.
+  req F-5.2: Skill tool set is writeScript and runScript.
+  req F-5.3: The writeScript description states the operation dialect: the required default export, the
+             database idioms, and the modules a script may import.
   req F-5.4: Skill is agent-enabled; the assistant can activate it autonomously.
+```
+
+```mdl
+feat F-8: Run Once
+  uses: [runScript, Script, ScriptArticle]
+
+  req F-8.1: A "Run once" action in the ScriptToolbar runs the Script's current text in the app.
+  req F-8.2: The run invokes `Operation.makeScript` over a ref to the Script with the space's id, so the
+             process manager runs it through the `ScriptRunner` service this plugin provides per space.
+  req F-8.3: The runner serves the `typescript` and `javascript` dialects: a module whose default export
+             is an operation with its handler. Imports resolve only to a fixed list of host modules.
+  req F-8.4: What the script printed and returned shows under the editor; a script that fails shows its
+             error there rather than failing the action.
+  req F-8.5: A run with no input decodes as `{}` when the operation's input does not accept `undefined`.
+```
+
+```mdl
+feat F-9: Run On New Items
+  uses: [automateScript, Script]
+
+  req F-9.1: A trigger's `runnable` may reference a Script object; the trigger dispatcher resolves it with
+             `Operation.toDefinition` to a script operation over that object and spawns it like any other.
+  req F-9.2: automateScript adds a Routine whose action is the Script and whose one trigger, enabled, is a
+             subscription to the items of the given feed, or of the feed the given object holds (a Mailbox).
+  req F-9.3: The Script skill offers automateScript, and its instructions say to call it when the user
+             wants the script to run as new items arrive.
 ```
 
 ```mdl
@@ -448,8 +504,7 @@ scenario T-7: Skill tools resolve
   when: AppCapabilities.SkillDefinition is queried for `org.dxos.skill.script`
   then:
     - skill is present
-    - tool set includes create, read, update, delete, deploy, invoke,
-      inspectInvocations, queryDeployedFunctions, and installFunction
+    - tool set is writeScript and runScript
 ```
 
 ```mdl
@@ -556,6 +611,160 @@ test QA-2: Showcase clip
     - name: Work in it
       do: Click across it as the clip gesture does.
       expect: the object responds to each click
+```
+
+```mdl
+test QA-3: Ask the assistant for a script and run it once
+  desc: |
+    The just-in-time path: a script the Composer agent writes into a Script object runs here, in the
+    app, against the space — no deploy. "Run once" invokes the Script as a script operation
+    (`Operation.makeScript` over a ref to the object), which the process manager hands to this
+    plugin's `ScriptRunner` for the `typescript` dialect.
+  actors: human
+  covers: [F-5, F-8]
+  status: unverified        # driven by autocue/run-once.mjs
+  given:
+    - an identity exists
+    - space: a space is open
+    - plugin-script and plugin-inbox are enabled
+    - mailbox: a mailbox in the space whose feed holds messages from alice@example.com (3),
+      bob@example.com (2) and carol@example.com (1)
+    - contacts: a table "Contacts" over a type with `email` and `emails` (number) fields, one row
+      per sender above, every `emails` 0
+  steps:
+    - name: Create the script
+      do: Click + on the space and choose Script. Name it "Count emails".
+      expect: the Script opens in the plank with the default template
+    - name: Open the assistant
+      do: Open the assistant companion beside the script.
+      expect: a chat opens with the script in its context
+    - name: Ask for the script
+      do: |
+        Type: "Write this script to go through my email and set the emails count of each person in
+        the Contacts table to the number of messages they sent me." and send it.
+      expect: the agent writes a module into the script — an operation exported with its handler —
+        and the editor shows it
+    - name: Run it once
+      do: Click "Run once" in the script toolbar.
+      expect: the output pane shows what the script printed and returned, with no error
+    - name: See the counts
+      do: Open the Contacts table.
+      expect: alice 3, bob 2, carol 1 in the emails column
+```
+
+```mdl
+test QA-4: Have the script run on every new email
+  desc: |
+    The second half of the email-counts demo: the script from QA-3 is attached to the mailbox's feed,
+    so a new email updates the Contacts table with no one clicking Run once. The trigger targets the
+    Script object itself.
+  actors: human
+  covers: [F-5, F-9]
+  status: unverified        # driven by autocue/run-once.mjs, after QA-3
+  given:
+    - the end state of QA-3: "Count emails" has run once and Contacts shows alice 3, bob 2, carol 1
+  steps:
+    - name: Ask to automate it
+      do: |
+        In the chat beside the table, type: "Now run the Count emails script automatically on every new email in my Inbox." and
+        send it.
+      expect: the agent calls automateScript; a routine whose action is the "Count emails" Script appears in the space
+    - name: A new email arrives
+      do: A message from carol@example.com is delivered to the Inbox.
+      expect: the routine's trigger fires the script
+    - name: See the count change
+      do: Open the Contacts table.
+      expect: carol 2; alice and bob unchanged
+```
+
+```mdl
+test QA-5: Run a script on new mail in the support story
+  desc: |
+    QA-4's flow in storybook, over the support demo's data: the stories-support generators send mail,
+    the "Tally senders" Script tallies it into a Senders table, and automateScript makes it run on
+    every new message. No agent writes the script; the story seeds it, so the flow is deterministic.
+  actors: human
+  covers: [F-8, F-9]
+  status: unverified        # driven by stories-support/autocue/sender-tally.mjs
+  given:
+    - the story `stories/stories-support/SenderTally` RunOnNewMail, opened in isolation mode
+  steps:
+    - name: Send a few messages
+      do: Click "Send next message" three times.
+      expect: three messages from Ada, Chen and Ben; the Senders table stays empty and Routines lists none
+    - name: Run the script once
+      do: Click Run once in the script's toolbar.
+      expect: the Senders table holds Ada, Chen and Ben with one message each
+    - name: Run it on new mail
+      do: Click "Run the script on new mail" in the Routines column.
+      expect: Routines lists "Tally senders on new mail" with one trigger
+    - name: Send more messages
+      do: Click "Send next message" three times.
+      expect: the table updates with no Run once: Chen 2 and Ben 2, and a row for Dara
+```
+
+## Changelog
+
+Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
+
+```mdl
+decision D-1: A script runs just in time in Composer, from the Script object's current text, rather than as a deployed EDGE function; a "Run once" action runs it, and how triggers run scripts is decided later.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-8, QA-3]
+```
+
+```mdl
+decision D-2: A script is written in the operation dialect: a whole module that defines an operation with `Operation.make` and `export default`s it with `Operation.withHandler`; "Run once" invokes it through `Operation.invoke` of a script operation, the path code mode uses, on a local script runtime.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-8]
+```
+
+```mdl
+decision D-3: The local runtime transpiles the module with esbuild to CommonJS and binds each import to the app's own module instance from a fixed list (effect and its submodules, `@dxos/compute/Operation`, `@dxos/echo`, `@dxos/keys`, `@dxos/types`); any other import fails the run. It serves the `typescript` and `javascript` dialects, runs in the app's process, and gives the handler the space's `Database.Service`. Fills in [D-2].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.3]
+  why: The script's `Operation`, `Schema` and `Effect` must be the instances the runtime reads, or the default export is not recognised as an operation and decoding fails.
+  rejected: [bundling from the R2 package mirror, as deploy does — it would load second copies of every module]
+```
+
+```mdl
+decision D-4: The Script skill's tools become WriteScript (replace a Script object's whole source) and RunScript (run it once locally and return its output); the deploy, invoke and function-management tools leave the skill. Fills in [D-1].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5, writeScript, runScript]
+  why: An agent offered Deploy would keep reaching for the path being retired.
+```
+
+```mdl
+decision D-5: The opening description and scenario T-7 state the Script skill's tool set as writeScript and runScript, and the description says scripts run just in time. Fills in [D-4].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [T-7]
+  why: The body still listed the deploy and function-management tools that D-4 removed from the skill.
+```
+
+```mdl
+decision D-6: Triggers run scripts by pointing at the Script object: `Trigger.runnable` and a routine's action are refs to `Operation.Operation`, the union of a registry record and a Script, and a new automateScript tool wraps a Script in a routine whose trigger subscribes to a feed's items. Fills in [D-1].
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [F-9, automateScript, QA-4]
+  why: A subscription to the feed's items fires on a new item at once; a `feed` trigger dispatches only items EDGE has sequenced, so in a space whose feed EDGE has not sequenced it never fires.
+  rejected: [an Operation record per Script that the trigger points at — a second object to keep in step with the script, a `feed` trigger — it waits on EDGE to sequence the feed]
+```
+
+```mdl
+decision D-7: QA-4's flow also runs in storybook as QA-5, in `stories-support` over the support demo's generated mail, with the script seeded instead of written by an agent. Fills in [D-6].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-5]
+  why: The user asked for the demo as a stories-support story reusing that package's code and data; a seeded script keeps the take deterministic.
 ```
 
 ---

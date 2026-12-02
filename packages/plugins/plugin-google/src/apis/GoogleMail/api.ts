@@ -57,9 +57,6 @@ export const SYSTEM_LABELS = [
   'YELLOW_STAR',
 ];
 
-// TODO(burdon): Factor out.
-export const isSystemLabel = (label: string): boolean => SYSTEM_LABELS.includes(label);
-
 /**
  * Lists the labels in the user's mailbox.
  * https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.labels/list

@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type TriggerKind, type TriggerKindOption } from './TriggerKindSelector.tsx';
+import { type TriggerKindOption } from './TriggerKindSelector.tsx';
 
 // Kept out of `TriggerKindSelector.tsx`: react-refresh only fast-refreshes a module whose
 // exports are all components, so values exported beside them force a full page reload on
@@ -33,6 +33,3 @@ export const OPTIONS: readonly TriggerKindOption[] = [
     disabled: true,
   },
 ];
-
-export const getTriggerKindIcon = (kind: TriggerKind): string =>
-  OPTIONS.find((option) => option.kind === kind)?.icon ?? 'ph--lightning--regular';

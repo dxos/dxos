@@ -13,11 +13,12 @@ import { expect } from 'vitest';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as Script from '@dxos/compute/Script';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { DXN } from '@dxos/echo';
+import { DXN, Ref } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
-import { Guard, Requirement } from '@dxos/permission';
+import { Permission, Requirement } from '@dxos/permission';
 
 import * as ProcessManager from './ProcessManager.ts';
 import * as ProcessOperationInvoker from './ProcessOperationInvoker.ts';
@@ -25,6 +26,7 @@ import * as RemoteProcessManager from './RemoteProcessManager.ts';
 import * as RemoteTraceMonitor from './RemoteTraceMonitor.ts';
 import * as ScriptRunner from './ScriptRunner.ts';
 import * as UnifiedProcessManager from './UnifiedProcessManager.ts';
+import * as Verifier from './Verifier.ts';
 
 const KEY = DXN.make('com.example.operation.script');
 
@@ -96,10 +98,12 @@ const failingRunner: Operation.ScriptRunner = {
 const testLayer = (runner: Operation.ScriptRunner) =>
   ProcessOperationInvoker.layer.pipe(
     Layer.provideMerge(UnifiedProcessManager.layer),
-    Layer.provideMerge(ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator })),
+    Layer.provideMerge(
+      ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
+    ),
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceResolver.layerRequirements(ScriptRunner.Service)),
+    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service)),
     // The backend is a layer the runtime depends on; no caller names it.
     Layer.provide(ScriptRunner.layer(runner)),
     Layer.provide(KeyValueStore.layerMemory),
@@ -119,6 +123,18 @@ describe('script operations', () => {
       expect(echo.requests).toHaveLength(1);
       expect(echo.requests[0]?.source).toEqual(Greet.source);
       expect(echo.requests[0]?.input).toEqual({ name: 'world' });
+    }).pipe(Effect.provide(testLayer(echo.runner)));
+  });
+
+  it.effect('a Script object is an operation: invoking it runs the object as a script', () => {
+    const echo = makeEchoRunner();
+    const script = Script.make({ name: 'Count', source: "print('counted')" });
+    return Effect.gen(function* () {
+      const result = yield* Operation.invoke(script, { name: 'world' }, { on: 'local' });
+      expect(result).toEqual({ output: 'object' });
+      const [request] = echo.requests;
+      expect(request && Operation.isScriptRef(request.source) && request.source.script.uri).toBe(Ref.make(script).uri);
+      expect(request?.input).toEqual({ name: 'world' });
     }).pipe(Effect.provide(testLayer(echo.runner)));
   });
 
@@ -161,9 +177,13 @@ describe('script operations', () => {
     }).pipe(Effect.provide(testLayer(failingRunner))),
   );
 
-  it.effect('a script that declares requirements is refused before it runs when the caller holds no guard', () => {
+  it.effect('a script that declares requirements is refused before it runs when the caller holds no authority', () => {
     const echo = makeEchoRunner();
-    const Exec = Greet.pipe(Guard.requires(Requirement.make('/sandbox/exec')));
+    const Exec = Greet.pipe(
+      Operation.requires(
+        Requirement.make(Permission.define({ command: '/sandbox/exec', name: 'Run sandbox commands' })),
+      ),
+    );
     return Effect.gen(function* () {
       const exit = yield* Operation.invoke(Exec, undefined, { on: 'local' }).pipe(Effect.exit);
       expect(exit._tag).toBe('Failure');

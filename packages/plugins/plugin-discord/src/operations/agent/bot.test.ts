@@ -7,7 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 
-import * as Agent from '@dxos/assistant/Agent';
+import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import { type Context } from '@dxos/context';
 import { Database, Obj, Ref } from '@dxos/echo';
@@ -20,7 +20,7 @@ import { Channel, Person } from '@dxos/types';
 
 import { DiscordBot, DiscordChannel } from '#types';
 
-import { makeEdgeDiscordBot } from '../../capabilities/discord-bot.ts';
+import { makeEdgeDiscordBot } from '../../services/edge-discord-bot.ts';
 import { agentBot, resolveUser } from './bot.ts';
 
 const addAgent = () =>
@@ -84,6 +84,13 @@ describe('agentBot', () => {
         spaceId: db.spaceId,
         channel: EID.make({ spaceId: db.spaceId, entityId: discord.id }),
       });
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('fails when no agent is named and the caller runs in no agent’s turn', () =>
+    Effect.gen(function* () {
+      const error = yield* agentBot(undefined).pipe(Effect.flip);
+      expect(error.message).toBe('No agent is running here: pass `agent`.');
     }).pipe(Effect.provide(TestLayer)),
   );
 

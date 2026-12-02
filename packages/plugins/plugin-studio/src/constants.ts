@@ -13,9 +13,6 @@ export const KIND_META: Record<Kind, { icon: string }> = {
   video: { icon: 'ph--video--regular' },
 };
 
-/** Icon representing an artifact's `kind` (falls back to a generic glyph for an unknown kind). */
-export const getKindIcon = (kind: string): string => (isKind(kind) ? KIND_META[kind].icon : 'ph--sparkle--regular');
-
 /** Whether a stored `kind` is one studio renders. */
 export const isKind = (kind: string): kind is Kind => KINDS.some((candidate) => candidate === kind);
 

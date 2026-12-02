@@ -14,9 +14,9 @@ describe('3D tools', () => {
     expect(TOOLS_3D.find((tool) => tool.id === 'orbit')?.icon).toBe(HAND_ICON);
   });
 
-  test('Extrude follows Scale in the transform group, and Link sits with the shapes in the create group', () => {
+  test('Line and Extrude follow Scale in the transform group, and Link sits with the shapes in the create group', () => {
     const ids = (category: string) => TOOLS_3D.filter((tool) => tool.category === category).map((tool) => tool.id);
-    expect(ids('transform')).toEqual(['move', 'rotate', 'scale', 'extrude']);
+    expect(ids('transform')).toEqual(['move', 'rotate', 'scale', 'line', 'extrude']);
     expect(ids('create')).toEqual(['cube', 'sphere', 'cylinder', 'cone', 'link']);
   });
 
@@ -25,7 +25,8 @@ describe('3D tools', () => {
     expect(toTool3D({ id: 'place', object: 'gear' })).toEqual({ place: 'gear' });
     expect(toTool3D({ id: 'rotate' })).toBe('rotate');
     expect(toTool3D({ id: 'unknown' })).toBe('select');
-    for (const tool of [{ id: 'cube' }, { id: 'place', object: 'gear' }, { id: 'link' }]) {
+    expect(toTool3D({ id: 'line' })).toBe('line');
+    for (const tool of [{ id: 'cube' }, { id: 'place', object: 'gear' }, { id: 'link' }, { id: 'line' }]) {
       expect(fromTool3D(toTool3D(tool))).toEqual(tool);
     }
   });
