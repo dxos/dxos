@@ -11,7 +11,9 @@
  * @title Support: the agent writes a script over the inbox
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-7
  * @app storybook via `DX_STORIES=stories/stories-assistant,stories/stories-support VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve`
- *   on :9009, story `stories-stories-assistant-chat-sendertally--default` in isolation mode
+ *   on :9009, story `stories-stories-assistant-chat-sendertally--default` in isolation mode. Run once and the routine
+ *   pick up mail written on this device only with #14747 (EDGE positions for local feed items); until it lands, the
+ *   take stops at "Run it once" waiting for the new counts.
  * @driver `run` with `"countdown": false`: the countdown cues a person recording by hand, and the take opens on its
  *   title instead
  */
@@ -56,16 +58,34 @@ const inThread = (text) =>
     (line) => !line.closest('[data-testid="assistant.prompt"]') && line.textContent?.includes(text),
   );
 
-/** The agent's script, read from the editor's document, since CodeMirror draws only the lines in view. */
-const scriptSource = (page) =>
+/**
+ * Installs `window.demoFindScript` in the page: it finds the script editor, the one whose whole document defines an
+ * operation (read from CodeMirror's view, since it draws only the lines in view), marks it, and returns its content
+ * element and document.
+ */
+const installFindScript = (page) =>
   page.evaluate(() => {
-    const content = document.querySelector('.cm-content[data-demo-script]');
-    let tile = content?.cmTile;
-    for (let i = 0; i < 6 && tile && !tile.view; i++) {
-      tile = tile.parent;
-    }
-    return tile?.view?.state.doc.toString() ?? '';
+    const docOf = (content) => {
+      let tile = content?.cmTile;
+      for (let i = 0; i < 6 && tile && !tile.view; i++) {
+        tile = tile.parent;
+      }
+      return tile?.view?.state.doc.toString() ?? '';
+    };
+    window.demoFindScript = () => {
+      const content =
+        document.querySelector('.cm-content[data-demo-script]') ??
+        [...document.querySelectorAll('.cm-content')].find((content) => docOf(content).includes('Operation.make'));
+      content?.setAttribute('data-demo-script', '');
+      return { content, doc: docOf(content) };
+    };
   });
+
+/** The agent's script, read from the editor's document, since CodeMirror draws only the lines in view. */
+const scriptSource = async (page) => {
+  await installFindScript(page);
+  return page.evaluate(() => window.demoFindScript().doc);
+};
 
 /** The name the script binds to the sheet operation it writes cells with, in the statement that resolves it. */
 const sheetWriteName = (source) =>
@@ -96,13 +116,11 @@ const lineStarting = (source, pattern) => {
  * script, so a missing line fails the step: a take must not caption code the script does not have.
  */
 const showLine = async (page, pattern) => {
+  await installFindScript(page);
   const found = await page.evaluate(async (source) => {
     const pattern = new RegExp(source);
-    // Marked when first found, since scrolling it later undraws the lines it was found by.
-    const content =
-      document.querySelector('.cm-content[data-demo-script]') ??
-      [...document.querySelectorAll('.cm-content')].find((content) => content.textContent?.includes('Operation.make'));
-    content?.setAttribute('data-demo-script', '');
+    // Marked when first found, so later steps reach the same editor.
+    const { content } = window.demoFindScript();
     const scroller = content?.closest('.cm-scroller');
     if (!content || !scroller) {
       return false;
