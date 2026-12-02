@@ -10,10 +10,14 @@ import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
+import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as OperationRegistry from '@dxos/compute/OperationRegistry';
 import type { Database } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
 
@@ -95,6 +99,7 @@ export const make = (options: Options): Operation.ScriptRunner => ({
 
     const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
       Effect.provideService(EffectConsole.Console, scriptConsole),
+      Effect.provide(operationRegistry(context)),
       Effect.provide(context),
       Effect.timeoutOrElse({
         duration: timeout,
@@ -118,6 +123,23 @@ export const make = (options: Options): Operation.ScriptRunner => ({
     return { output: [...lines, `Error: ${error}`].join('\n'), error };
   }),
 });
+
+/**
+ * What a script's `Database.resolve` finds operations in: the space's stored operations and the handlers of the
+ * process that runs it. A process always carries its handler set, though `Operation.ScriptRequirements` does not name
+ * it, so it is read from the context rather than required.
+ */
+const operationRegistry = (context: Context.Context<Database.Service>): Layer.Layer<OperationRegistry.Service> =>
+  OperationRegistry.layer.pipe(
+    Layer.provide(
+      OperationHandlerSet.provide(
+        Context.getOption(context, OperationHandlerSet.OperationHandlerProvider).pipe(
+          Option.getOrElse(() => OperationHandlerSet.make()),
+        ),
+      ),
+    ),
+    Layer.provide(Layer.succeedContext(context)),
+  );
 
 /** Why the script itself could not run: it did not compile, imported something unavailable, or exported no handler. */
 export class ModuleError extends BaseError.extend('ModuleError', 'Script module could not run') {}

@@ -46,7 +46,7 @@ const runnerLayer = Layer.effect(
 );
 
 /** A local runtime whose script backend is the module runner: what `Operation.invoke` of a script reaches in the app. */
-const testLayer = (types: Type.AnyEntity[] = []) =>
+const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.make()) =>
   ProcessOperationInvoker.layer.pipe(
     Layer.provideMerge(UnifiedProcessManager.layer),
     Layer.provideMerge(
@@ -57,7 +57,7 @@ const testLayer = (types: Type.AnyEntity[] = []) =>
     Layer.provide(ServiceResolver.layerRequirements(ScriptRunner.Service)),
     Layer.provide(runnerLayer),
     Layer.provide(KeyValueStore.layerMemory),
-    Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.make())),
+    Layer.provideMerge(OperationHandlerSet.provide(handlers)),
     Layer.provideMerge(Registry.layer),
     Layer.provide(Trace.layerNoop),
     Layer.provideMerge(TestDatabaseLayer({ types })),
@@ -147,6 +147,36 @@ export default Operation.make({
         });
       }
       return contacts.map((contact) => contact.count);
+    }),
+  ),
+);
+`;
+
+/** An operation of the app's, with no stored record: a script reaches it only through its handler set. */
+const Shout = Operation.make({
+  meta: { key: DXN.make('com.example.operation.shout'), name: 'Shout' },
+  input: Schema.Struct({ text: Schema.String }),
+  output: Schema.String,
+});
+
+const ShoutHandler = Shout.pipe(Operation.withHandler(({ text }) => Effect.succeed(text.toUpperCase())));
+
+const RESOLVE = `
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN } from '@dxos/echo';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.resolve') },
+  input: Schema.Struct({}),
+  output: Schema.String,
+  services: [Database.Service],
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      const Shout = yield* Database.resolve('dxn:com.example.operation.shout');
+      return yield* Operation.invoke(Shout, { text: 'hi' });
     }),
   ),
 );
@@ -243,6 +273,18 @@ export default Operation.make({
       expect(result.error).toBeUndefined();
       expect(result.output).toBe('from effect');
     }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    "resolves an app operation by its DXN and invokes it, as code mode's Database.resolve does",
+    Effect.fnUntraced(
+      function* () {
+        const result = yield* run(RESOLVE);
+        expect(result.error).toBeUndefined();
+        expect(result.output).toBe('HI');
+      },
+      Effect.provide(testLayer([], OperationHandlerSet.make(ShoutHandler))),
+    ),
   );
 
   it('lists each required module once', () => {

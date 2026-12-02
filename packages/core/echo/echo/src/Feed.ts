@@ -583,6 +583,22 @@ export const BLOCK_KEYS: readonly string[] = [KEY_FEED_BLOCK, KEY_FEED_BRANCH, K
 export const LocalCursor = Schema.String.pipe(Schema.brand('@dxos/echo/Feed/LocalCursor'));
 export type LocalCursor = Schema.Schema.Type<typeof LocalCursor>;
 
+/**
+ * Annotation holding a reader's position in a feed as a {@link LocalCursor}: the {@link CursorAnnotation} of a reader
+ * that runs on one device and walks the feed, so it needs no position from EDGE.
+ *
+ * @example
+ * ```ts
+ * const begin = Annotation.get(reader, Feed.LocalCursorAnnotation).pipe(Option.getOrUndefined);
+ * const items = yield* Feed.walk(feed, Filter.type(Message.Message), { begin }).run;
+ * Obj.update(reader, (reader) => Annotation.set(reader, Feed.LocalCursorAnnotation, Feed.getLocalCursor(items.at(-1))!));
+ * ```
+ */
+export const LocalCursorAnnotation: Annotation.Annotation<LocalCursor> = Annotation.make({
+  id: 'org.dxos.annotation.feed-local-cursor',
+  schema: LocalCursor,
+});
+
 // A live object this client wrote carries the keys of its latest block hidden, so they never notify.
 const keyOf = (item: Entity.Unknown | Entity.Snapshot, source: string): string | undefined =>
   (internal.getFeedBlockKeys(item) ?? internal.getKeys(item, source)).find((key) => key.source === source)?.id;
