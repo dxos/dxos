@@ -75,6 +75,8 @@ export const steps = [
       await demo.caption({ value: 'The phrasebook has no reply for new text', subtitle: SUBTITLE });
       await demo.fill({ selector: '[data-testid="translate-text"]', value: '' });
       await demo.type({ selector: '[data-testid="translate-text"]', value: 'the library is open', delay: 50 });
+      // Chosen here too, since a replay that skips the first translation keeps the route an earlier run left.
+      await pickSelect(demo, 'translate-route', 'Local phrasebook');
       await translate(demo, page);
       await page.locator('[data-testid="translate-error"]', { hasText: 'No prebaked reply' }).waitFor();
       await demo.sleep({ ms: 2_500 });
