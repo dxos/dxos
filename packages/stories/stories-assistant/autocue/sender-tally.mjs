@@ -3,13 +3,14 @@
 //
 
 /**
- * The support inbox, automated with a script: mail arrives, the script runs once and tallies the senders into a table,
- * then a routine runs it on every new message — its trigger fires the Script object itself.
+ * The support inbox, automated with a script: mail arrives, the script runs once and counts each sender's email into a
+ * sheet, then a routine runs it on every new message — its trigger fires the Script object itself. The script reads the
+ * mailbox from a cursor it keeps on the sheet, so each run adds only the mail since the last.
  *
  * @title Support: a script on every new message
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-5
- * @app storybook via `DX_STORIES=stories/stories-support VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve`
- *   on :9009, story `stories-stories-support-sendertally--run-on-new-mail` in isolation mode
+ * @app storybook via `DX_STORIES=stories/stories-assistant,stories/stories-support VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve`
+ *   on :9009, story `stories-stories-assistant-chat-sendertally--run-on-new-mail` in isolation mode
  */
 
 const SUBTITLE = 'plugin-script/PLUGIN.mdl · QA-5';
@@ -26,7 +27,7 @@ const caption = async (demo, value, position = 'bottom') => {
   await demo.sleep({ ms: 1_800 });
 };
 
-/** Each named sender's row in the Senders table holds the count. */
+/** Each sender's row in the Email counts sheet holds the count. */
 const waitForCounts = (page, expected, timeout = 30_000) =>
   page.waitForFunction(
     ({ grid, expected }) => {
@@ -36,8 +37,8 @@ const waitForCounts = (page, expected, timeout = 30_000) =>
         const row = cell.getAttribute('aria-rowindex');
         rows.set(row, [...(rows.get(row) ?? []), (cell.textContent ?? '').trim()]);
       }
-      return Object.entries(expected).every(([name, count]) =>
-        [...rows.values()].some((row) => row.includes(name) && row.includes(String(count))),
+      return Object.entries(expected).every(([email, count]) =>
+        [...rows.values()].some((row) => row.includes(email) && row.includes(String(count))),
       );
     },
     { grid: GRID, expected },
@@ -71,7 +72,7 @@ export const steps = [
   {
     name: 'Send a few messages',
     done: async ({ page }) => (await page.locator(MESSAGES).count()) >= 3,
-    narration: 'Support mail arrives. The script beside it would tally senders, but nothing runs it yet.',
+    narration: 'Support mail arrives. The script beside it would count them into the sheet, but nothing runs it yet.',
     run: async ({ demo, page }) => {
       await demo.title({ value: 'Support', subtitle: 'A script on every new message', hold: 3_000 });
       await caption(demo, 'Mail arrives; nothing runs the script yet');
@@ -84,12 +85,17 @@ export const steps = [
   },
   {
     name: 'Run the script once',
-    done: async ({ page }) => (await page.locator(`${GRID} :text-is("Ada Okafor")`).count()) > 0,
-    narration: 'Run once runs the script here, in the page, against this space: it tallies the mail so far.',
+    done: async ({ page }) => (await page.locator(`${GRID} :text-is("ada@lumenlabs.example")`).count()) > 0,
+    narration:
+      'Run once runs the script here, in the page, against this space: it counts the mail so far into the sheet.',
     run: async ({ demo, page }) => {
-      await caption(demo, 'Run once: the script tallies the mail so far', 'middle');
+      await caption(demo, 'Run once: the script counts the mail so far', 'middle');
       await demo.click({ selector: RUN_ONCE, label: 'Run once' });
-      await waitForCounts(page, { 'Ada Okafor': 1, 'Chen Wei': 1, 'Ben Ruiz': 1 });
+      await waitForCounts(page, {
+        'ada@lumenlabs.example': 1,
+        'chen@northwind.example': 1,
+        'ben@lumenlabs.example': 1,
+      });
       await page.waitForTimeout(BEAT * 2);
     },
   },
@@ -109,22 +115,28 @@ export const steps = [
   {
     name: 'Send more messages',
     done: async ({ page }) => (await page.locator(MESSAGES).count()) >= 6,
-    narration: 'Each new message fires the routine, and the table updates with no one clicking Run once.',
+    narration:
+      'Each new message fires the routine, and the script adds only that message to the sheet, with no one clicking Run once.',
     run: async ({ demo, page }) => {
-      await caption(demo, 'New mail updates the table by itself', 'middle');
+      await caption(demo, 'New mail updates the sheet by itself', 'middle');
       await sendUntil(demo, page, 6);
     },
   },
   {
     // No `done`: the check runs on every replay, so a restart cannot skip it.
-    name: 'See the table update',
+    name: 'See the sheet update',
     run: async ({ page }) => {
-      await waitForCounts(page, { 'Chen Wei': 2, 'Ben Ruiz': 2, 'Dara Singh': 1 });
+      await waitForCounts(page, {
+        'ada@lumenlabs.example': 1,
+        'chen@northwind.example': 2,
+        'ben@lumenlabs.example': 2,
+        'dara@quantahealth.example': 1,
+      });
       await page.waitForTimeout(BEAT * 2);
     },
   },
   {
-    name: 'Close on the table',
+    name: 'Close on the sheet',
     narration: 'A script is an operation: a trigger fires the Script object itself, here in the page, on local data.',
     run: async ({ page }) => {
       await page.waitForTimeout(BEAT * 8);

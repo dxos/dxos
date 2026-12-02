@@ -139,11 +139,24 @@ const SCRIPT_FORMAT = trim`
     \`const types = yield* Database.query(Filter.type(Type.Type)).run;\`
     \`const contactType = types.find((type) => Type.getTypename(type) === '<typename>');\`
     \`const contacts = yield* Database.query(Filter.type(contactType)).run;\`
-  - Follow a reference with \`const target = yield* Database.load(ref)\`. A feed's items (e.g. a mailbox's messages, whose
-    sender is \`message.sender.email\`) are read from the LOADED feed:
-    \`const feed = yield* Database.load(mailbox.feed);\`
-    \`const messages = yield* Database.query(Query.select(Filter.type(DXN.make('org.dxos.type.message'))).from(feed)).run;\`
+  - Follow a reference with \`const target = yield* Database.load(ref)\`.
   - Change an object only inside \`Obj.update(object, (object) => { object.field = value; })\`.
+  - Run any of the app's operations by the DXN its skill names (e.g. a sheet's \`org.dxos.operation.sheet.setRange\`):
+    \`const SetRange = yield* Database.resolve('dxn:org.dxos.operation.sheet.setRange');\`
+    \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } });\`
+    Pass an object as \`Ref.make(object)\` where the operation takes a reference.
+  - Every script can run again: by hand, or by a routine on each new item. So a script that reads a feed (e.g. a
+    mailbox's messages, whose sender is \`message.sender.email\`) always reads it from a cursor: it keeps the cursor of
+    the last item it processed on the object it writes to, walks the LOADED feed after that cursor, and adds what is
+    new to what the object already holds (read it first) instead of recounting everything:
+    \`const feed = yield* Database.load(mailbox.feed);\`
+    \`const begin = Annotation.get(target, Feed.LocalCursorAnnotation).pipe(Option.getOrUndefined);\`
+    \`const messages = yield* Feed.walk(feed, Filter.type(DXN.make('org.dxos.type.message')), { begin }).run;\`
+    \`const last = messages.at(-1);\`
+    \`if (last) { Obj.update(target, (target) => Annotation.set(target, Feed.LocalCursorAnnotation, Feed.getLocalCursor(last))); }\`
+  - Shape data as a pipeline over effect's modules rather than with loops and mutable maps:
+    \`pipe(messages, Array.groupBy((message) => message.sender.email), Record.map((group) => group.length))\`
+    (\`pipe\` from effect/Function, \`Array\` from effect/Array, \`Record\` from effect/Record).
   - \`console.log\` output is shown to the user under the editor, followed by the operation's return value.
   - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,
     effect/Record, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data, effect/Console),

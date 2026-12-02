@@ -681,26 +681,66 @@ test QA-4: Have the script run on every new email
 test QA-5: Run a script on new mail in the support story
   desc: |
     QA-4's flow in storybook, over the support demo's data: the stories-support generators send mail,
-    the "Tally senders" Script tallies it into a Senders table, and automateScript makes it run on
-    every new message. No agent writes the script; the story seeds it, so the flow is deterministic.
+    the "Count emails" Script counts each sender's email into the "Email counts" sheet, and
+    automateScript makes it run on every new message. The script reads the mailbox from a cursor it
+    keeps on the sheet, so each run adds only the new mail. No agent writes the script; the story
+    seeds the Script skill's example, so the flow is deterministic.
   actors: human
   covers: [F-8, F-9]
-  status: unverified        # driven by stories-support/autocue/sender-tally.mjs
+  status: unverified        # driven by stories-assistant/autocue/sender-tally.mjs
   given:
-    - the story `stories/stories-support/SenderTally` RunOnNewMail, opened in isolation mode
+    - the story `stories/stories-assistant/chat/SenderTally` RunOnNewMail, opened in isolation mode
   steps:
     - name: Send a few messages
       do: Click "Send next message" three times.
-      expect: three messages from Ada, Chen and Ben; the Senders table stays empty and Routines lists none
+      expect: three messages from Ada, Chen and Ben; the sheet stays empty and Routines lists none
     - name: Run the script once
       do: Click Run once in the script's toolbar.
-      expect: the Senders table holds Ada, Chen and Ben with one message each
+      expect: the sheet holds the addresses of Ada, Chen and Ben with one message each
     - name: Run it on new mail
       do: Click "Run the script on new mail" in the Routines column.
-      expect: Routines lists "Tally senders on new mail" with one trigger
+      expect: Routines lists "Count emails on new mail" with one trigger
     - name: Send more messages
       do: Click "Send next message" three times.
-      expect: the table updates with no Run once: Chen 2 and Ben 2, and a row for Dara
+      expect: the sheet updates with no Run once: Chen 2 and Ben 2, and a row for Dara
+```
+
+```mdl
+test QA-6: Ask the agent in the support story for a script that counts email into a sheet
+  desc: |
+    QA-3's flow in storybook, over the support demo's data: the chat asks for a script, and the agent
+    writes it the way the Script skill's example does: it reads the mailbox from a cursor kept on the
+    sheet, counts with a pipeline and writes the sheet through its operations. It runs the script
+    once; a later Run once adds only the mail that arrived since. Then the chat asks for it to run on
+    every new email: the agent adds a routine, and new mail updates the sheet by itself.
+  actors: human
+  covers: [F-5, F-8, F-9]
+  status: unverified        # driven by stories-assistant/autocue/sender-tally-chat.mjs
+  given:
+    - the story `stories/stories-assistant/chat/SenderTally` Default, opened in isolation mode; its
+      play sends six messages, then the prompt
+  steps:
+    - name: Mail arrives and the chat asks for a script
+      do: Wait while the story sends six messages and its prompt.
+      expect: messages from Ada, Chen, Ben and Dara in the Messages column; the prompt "Write a script
+        that counts the emails from each sender into the Email counts sheet, and run it." in the chat
+    - name: The agent writes the script and runs it
+      do: Wait for the agent to finish.
+      expect: the Count emails script walks the mailbox feed from a cursor on the sheet and writes it
+        with setRange; the sheet holds ada 1, chen 2, ben 2 and dara 1
+    - name: Send more messages
+      do: Click "Send next message" twice.
+      expect: messages from Ada and Dara; the sheet is unchanged
+    - name: Run it once
+      do: Click Run once in the script's toolbar.
+      expect: the sheet holds ada 2 and dara 2, the other rows unchanged
+    - name: Ask the chat to run it on every new email
+      do: Type "Run it on every new email." in the chat and send it.
+      expect: the agent calls automateScript; Routines, under the script, lists a routine with one trigger
+    - name: New mail updates the sheet by itself
+      do: Click "Send next message" twice.
+      expect: with no Run once, the sheet gains a row for eli.novak@gmail.com with 1 and dara goes to 3
+  note: What the agent writes is model-behavioural; the checks read the sheet, not the source.
 ```
 
 ## Changelog
@@ -765,6 +805,33 @@ decision D-7: QA-4's flow also runs in storybook as QA-5, in `stories-support` o
   for: user:dmaretskyi
   affects: [QA-5]
   why: The user asked for the demo as a stories-support story reusing that package's code and data; a seeded script keeps the take deterministic.
+```
+
+```mdl
+decision D-8: QA-5 moves to the `SenderTally` story in `stories-assistant`, beside a chat variant where the agent writes the script; its seeded script is the Script skill's worked example, which counts each sender's email into a sheet through the sheet operations and reads the mailbox from a cursor. Fills in [D-7].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-5]
+  why: The user asked for one SenderTally story with both a chat demonstration and a simpler hard-coded variant, the latter written in the style the skill teaches (sheets, pipelines, cursors); the chat harness lives in stories-assistant, which already depends on stories-support.
+```
+
+```mdl
+decision D-9: The SenderTally chat variant gets its own storybook test, QA-6, mirroring QA-3 over the support demo's data, so its demo has a spec to bind.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-6]
+  why: The user asked for the tally demo recorded with the chat variant; a flow binds a test, and QA-5 covers only the seeded script.
+```
+
+```mdl
+decision D-10: QA-6 ends by asking the chat to run the script on every new email, and the SenderTally chat story shows Routines under the script, beside the sheet. Fills in [D-9].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-6]
+  why: The user asked for the demo to finish with the routine that runs the script on each new message, placed in the script's column beside the sheet.
 ```
 
 ---

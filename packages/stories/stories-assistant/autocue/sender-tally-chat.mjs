@@ -1,0 +1,215 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+/**
+ * Support mail arrives and the chat asks for a script that counts each sender's email into a sheet. The agent writes
+ * it the way the Script skill teaches: it reads the mailbox from a cursor kept on the sheet, counts with a pipeline and
+ * writes the sheet through its operations. Run once later adds only the mail that arrived since. Then the chat asks for
+ * it to run on every new email: the agent adds a routine, and new mail updates the sheet by itself.
+ *
+ * @title Support: the agent writes a script over the inbox
+ * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-6
+ * @app storybook via `DX_STORIES=stories/stories-assistant,stories/stories-support VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve`
+ *   on :9009, story `stories-stories-assistant-chat-sendertally--default` in isolation mode
+ */
+
+const SUBTITLE = 'plugin-script/PLUGIN.mdl · QA-6';
+const STEP = '[data-testid="support.step"]';
+const RUN_ONCE = '[data-testid="script.run"]';
+const MESSAGES = '[data-testid="support.messages.item"]';
+const ROUTINES = '[data-testid="support.routines.item"]';
+const COMPOSER = '[data-testid="assistant.prompt"] .cm-content';
+const PROMPT = 'Write a script that counts the emails';
+const AUTOMATE = 'Run it on every new email.';
+const GRID = '.dx-grid';
+const BEAT = 1_200;
+
+const caption = async (demo, value, position = 'middle') => {
+  await demo.caption({ value, subtitle: SUBTITLE, position });
+  await demo.sleep({ ms: 1_800 });
+};
+
+/** Each sender's row in the Email counts sheet holds the count. */
+const waitForCounts = (page, expected, timeout = 30_000) =>
+  page.waitForFunction(
+    ({ grid, expected }) => {
+      const cells = [...document.querySelectorAll(`${grid} [data-dx-grid-plane="grid"] [aria-rowindex]`)];
+      const rows = new Map();
+      for (const cell of cells) {
+        const row = cell.getAttribute('aria-rowindex');
+        rows.set(row, [...(rows.get(row) ?? []), (cell.textContent ?? '').trim()]);
+      }
+      return Object.entries(expected).every(([email, count]) =>
+        [...rows.values()].some((row) => row.includes(email) && row.includes(String(count))),
+      );
+    },
+    { grid: GRID, expected },
+    { timeout, polling: 250 },
+  );
+
+/** Scrolls the script editor to the first line holding `text`. */
+const showLine = (page, text) =>
+  page.evaluate((text) => {
+    const line = [...document.querySelectorAll('.cm-line')].find((line) => line.textContent?.includes(text));
+    line?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const scroller = line?.closest('.cm-scroller');
+    if (scroller) {
+      scroller.scrollLeft = 0;
+    }
+    return Boolean(line);
+  }, text);
+
+const FIRST_COUNTS = {
+  'ada@lumenlabs.example': 1,
+  'chen@northwind.example': 2,
+  'ben@lumenlabs.example': 2,
+  'dara@quantahealth.example': 1,
+};
+
+const SECOND_COUNTS = {
+  'ada@lumenlabs.example': 2,
+  'chen@northwind.example': 2,
+  'ben@lumenlabs.example': 2,
+  'dara@quantahealth.example': 2,
+};
+
+/** Messages 9 and 10 of the generator's corpus, from Eli and Dara. */
+const THIRD_COUNTS = {
+  'ada@lumenlabs.example': 2,
+  'chen@northwind.example': 2,
+  'ben@lumenlabs.example': 2,
+  'dara@quantahealth.example': 3,
+  'eli.novak@gmail.com': 1,
+};
+
+/** Clicks "Send next message" `count` times, waiting for each message to land. */
+const sendMessages = async (demo, page, count) => {
+  for (let sent = 0; sent < count; sent++) {
+    const before = await page.locator(MESSAGES).count();
+    await demo.click({ selector: STEP, label: 'Send next message' });
+    await page.waitForFunction(
+      ({ selector, before }) => document.querySelectorAll(selector).length > before,
+      { selector: MESSAGES, before },
+      { timeout: 15_000 },
+    );
+    await page.waitForTimeout(BEAT);
+  }
+};
+
+export const steps = [
+  {
+    name: 'Open the story',
+    setup: true,
+    run: async ({ page }) => {
+      await page.locator(STEP).first().waitFor({ state: 'visible', timeout: 180_000 });
+      await page.locator('[data-testid="assistant.prompt"]').first().waitFor({ state: 'visible', timeout: 60_000 });
+    },
+  },
+  {
+    name: 'Mail arrives and the chat asks for a script',
+    narration:
+      'Support mail arrives in the inbox, and the chat asks for a script that counts the email from each sender into a sheet.',
+    run: async ({ demo, page }) => {
+      await demo.title({ value: 'Support', subtitle: 'The agent writes a script over the inbox', hold: 3_000 });
+      await caption(demo, 'Mail arrives; the chat asks for a script');
+      await page.waitForFunction((selector) => document.querySelectorAll(selector).length >= 6, MESSAGES, {
+        timeout: 60_000,
+      });
+      // Sent once a line of the thread, not the composer, holds it.
+      await page.waitForFunction(
+        (prompt) =>
+          [...document.querySelectorAll('.cm-line')].some(
+            (line) => !line.closest('[data-testid="assistant.prompt"]') && line.textContent?.includes(prompt),
+          ),
+        PROMPT,
+        { timeout: 90_000, polling: 250 },
+      );
+      await page.waitForTimeout(BEAT);
+    },
+  },
+  {
+    name: 'The agent writes the script and runs it',
+    narration:
+      'The agent writes the script into the Script object and runs it once. The sheet fills with one row per sender.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'The agent writes the script and runs it');
+      await demo.speed({ factor: 8 });
+      await waitForCounts(page, FIRST_COUNTS, 300_000);
+      // Let the agent finish its reply before the clock runs at normal speed again.
+      await page.waitForTimeout(15_000);
+      await demo.speed({ factor: 1 });
+      await caption(demo, 'One row per sender');
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'Read it from a cursor',
+    narration:
+      'It reads the mailbox from a cursor it keeps on the sheet, so the next run starts where this one stopped.',
+    run: async ({ demo, page }) => {
+      await showLine(page, 'LocalCursorAnnotation');
+      await caption(demo, 'It reads the mailbox from a cursor kept on the sheet');
+      await page.waitForTimeout(BEAT * 3);
+      await showLine(page, 'setRange');
+      await caption(demo, 'and writes the sheet through its operations');
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'Send more messages',
+    narration: 'Two more messages arrive. Nothing runs the script yet, so the sheet stays as it was.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Two more messages arrive');
+      await sendMessages(demo, page, 2);
+    },
+  },
+  {
+    name: 'Run it once',
+    narration: 'Run once adds only the two new messages: Ada and Dara go to two, the others stay as they were.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Run once adds only the new mail');
+      await demo.click({ selector: RUN_ONCE, label: 'Run once' });
+      await waitForCounts(page, SECOND_COUNTS, 60_000);
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'Ask the chat to run it on every new email',
+    done: async ({ page }) => (await page.locator(ROUTINES).count()) > 0,
+    narration:
+      'Now the chat asks for it to run by itself. The agent adds a routine whose trigger, on the mailbox feed, fires the script.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Ask for it to run on every new email');
+      await demo.click({ selector: COMPOSER, label: 'Prompt' });
+      await demo.type({ selector: COMPOSER, value: AUTOMATE, delay: 45 });
+      await demo.press({ key: 'Enter', hud: false });
+      await demo.speed({ factor: 8 });
+      await page.locator(ROUTINES).first().waitFor({ state: 'visible', timeout: 180_000 });
+      // Let the agent finish its reply before the clock runs at normal speed again.
+      await page.waitForTimeout(10_000);
+      await demo.speed({ factor: 1 });
+      await caption(demo, 'A routine now runs the script on each message');
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'New mail updates the sheet by itself',
+    narration:
+      'Each new message fires the routine. Eli gets a row and Dara goes to three, with no one clicking Run once.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'New mail updates the sheet by itself');
+      await sendMessages(demo, page, 2);
+      await waitForCounts(page, THIRD_COUNTS, 60_000);
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'Close on the sheet',
+    narration:
+      'The script is an operation that runs here, in the page, on local data, and a routine runs it whenever mail arrives.',
+    run: async ({ page }) => {
+      await page.waitForTimeout(BEAT * 8);
+    },
+  },
+];
