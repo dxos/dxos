@@ -337,7 +337,11 @@ export class LayerStack {
       (merged, tag) =>
         upstream.resolve(tag, context).pipe(
           Effect.map((service) => {
-            this.#upstreamResolved.add(tag.key);
+            if (!this.#upstreamResolved.has(tag.key)) {
+              this.#upstreamResolved.add(tag.key);
+              // A lazy provider may not be built yet, so nothing else would publish the new binding.
+              this.#notify();
+            }
             return Context.add(merged, tag, service);
           }),
           // A tag upstream lacks too leaves its consumers pruned, as it would with no upstream.

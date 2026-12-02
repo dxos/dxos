@@ -296,6 +296,33 @@ describe('LayerStack', () => {
     );
   });
 
+  describe('upstream', () => {
+    it.effect(
+      'lists a requirement bound upstream as remote once the slice is built',
+      Effect.fn(function* ({ expect }) {
+        const layer = Service.provide(ServiceA, {
+          lifecycle: 'application',
+          requires: [ServiceB],
+          make: () =>
+            Layer.effect(
+              ServiceA,
+              Effect.gen(function* () {
+                const b = yield* ServiceB;
+                return { value: `a+${b.value}` };
+              }),
+            ),
+        });
+        const upstream = ServiceBroker.fromContext(Context.make(ServiceB, { value: 'b' }));
+        const stack = new LayerStack.LayerStack({ layers: [layer], upstream });
+
+        yield* resolveWithScope(stack.init());
+
+        const [info] = yield* stack.getServiceBroker().services.get;
+        expect(info.requires).toEqual([{ key: ServiceB.key, binding: 'remote' }]);
+      }),
+    );
+  });
+
   describe('eager specs', () => {
     it.effect(
       'builds a side-effect-only spec nothing asks for',
