@@ -108,7 +108,7 @@ goal G-15: SEC EDGAR and Yahoo Finance are separate plugins.
 
 ```mdl
 goal G-16: A Composer script with a pipeline records bank transfers.
-  status: started
+  status: review
   notes: The script runs pipeline stages over new mail and records transfers only. A story and a demo show it.
 ```
 
@@ -123,7 +123,8 @@ goal G-8: Later items of the dashboard brief.
 ```mdl
 pr PR-1: Finance model, portfolio dashboard, IBKR as a connector.
   ref: dxos/dxos#14740
-  goals: [G-1, G-2, G-3, G-4, G-5, G-6, G-7]
+  status: landing
+  goals: [G-1, G-2, G-3, G-4, G-5, G-6, G-7, G-9, G-10, G-11, G-12, G-13, G-14, G-15, G-16]
 ```
 
 ## Changelog
@@ -221,4 +222,9 @@ event T-16: The bank transfers demo is on dx.pub. It shows nine transfers record
 ```mdl
 event T-17: The user asked to put the bank stages in the script and to find the operation by its key.
   date: 2026-12-02T16:55Z
+```
+
+```mdl
+event T-18: The bank stages are now in the script, and the script finds the operation with Database.resolve. The pull request is ready to merge.
+  date: 2026-12-02T17:20Z
 ```
