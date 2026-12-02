@@ -5,6 +5,7 @@
 // @import-as-namespace
 
 import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
@@ -12,6 +13,7 @@ import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
+import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 
@@ -54,8 +56,18 @@ export interface Upstream {
  */
 export const connect = Effect.fnUntraced(function* (
   link: ServiceLink.Link,
-  options: { readonly hostId: string },
+  options: {
+    readonly hostId: string;
+    /**
+     * How long a first resolution waits on the other host before failing as not available.
+     * @default 5 seconds
+     */
+    readonly timeout?: Duration.Input;
+  },
 ): Effect.fn.Return<Upstream, never, Scope.Scope> {
+  const timeout = options.timeout ?? Duration.seconds(5);
+  // One first resolution at a time, so two callers of an uncached contract share one client.
+  const lock = yield* Semaphore.make(1);
   const scope = yield* Effect.scope;
   const wire = Service.toStub(ServicesWire, yield* ServiceLink.call(ServicesWire.group, link.open()));
   // A broken link lists nothing rather than failing the reader.
@@ -78,16 +90,27 @@ export const connect = Effect.fnUntraced(function* (
         if (!Service.isContract(tag)) {
           return yield* Effect.fail(notAvailable);
         }
-        // A stub for a contract the other host lacks would bind and then fail on every call.
-        const listed = yield* services.get;
-        // Listed is not served: the other host may list a contract it could not build, or one it built only for itself.
-        if (!listed.some((service) => service.key === tag.key && service.served)) {
-          return yield* Effect.fail(notAvailable);
-        }
-        // Built in the connection's scope, not the resolution's: a slice keeps the stub after its broker returns.
-        const call = yield* ServiceLink.call(tag.group, link.open()).pipe(Scope.provide(scope));
-        stubs.set(tag.key, Service.toStubMembers(tag, call));
-        return yield* Effect.fromOption(cached(tag)).pipe(Effect.mapError(() => notAvailable));
+        return yield* Effect.gen(function* () {
+          const raced = cached(tag);
+          if (Option.isSome(raced)) {
+            return raced.value;
+          }
+          // A stub for a contract the other host lacks would bind and then fail on every call.
+          const listed = yield* services.get;
+          // Listed is not served: the other host may list a contract it could not build, or one it built only for itself.
+          if (!listed.some((service) => service.key === tag.key && service.served)) {
+            return yield* Effect.fail(notAvailable);
+          }
+          // Built in the connection's scope, not the resolution's: a slice keeps the stub after its broker returns.
+          const call = yield* ServiceLink.call(tag.group, link.open()).pipe(Scope.provide(scope));
+          stubs.set(tag.key, Service.toStubMembers(tag, call));
+          return yield* Effect.fromOption(cached(tag)).pipe(Effect.mapError(() => notAvailable));
+        }).pipe(
+          // A host that stopped answering fails the resolution rather than holding it open.
+          Effect.timeoutOption(timeout),
+          Effect.flatMap(Option.match({ onNone: () => Effect.fail(notAvailable), onSome: Effect.succeed })),
+          lock.withPermits(1),
+        );
       }),
     { services },
   );
@@ -131,7 +154,7 @@ export class ServiceRuntime {
   readonly #scope = Effect.runSync(Scope.make());
   readonly #served = new Set<Scope.Closeable>();
   /** Providers whose contracts {@link serve} registered for rpc. */
-  readonly #servedIds = new Set<string>();
+  readonly #servedCounts = new Map<Service.AnyProvider, number>();
   #destroyed = false;
   readonly #calls = new Map<string, number>();
   readonly #services = Effect.runSync(SubscriptionRef.make<readonly ServiceBroker.ServiceInfo[]>([]));
@@ -187,7 +210,8 @@ export class ServiceRuntime {
         options.upstream.broker.services.changes.pipe(
           Stream.runForEach((services) =>
             Effect.sync(() => {
-              this.#upstreamKeys = new Set(services.filter((s) => s.kind === 'contract').map((s) => s.key));
+              // Only a served contract binds upstream, so only that one reads as remote.
+              this.#upstreamKeys = new Set(services.filter((service) => service.served).map((service) => service.key));
               this.#publish();
             }),
           ),
@@ -233,6 +257,7 @@ export class ServiceRuntime {
       yield* this.#serveContract(router, ServicesWire, {
         services: { get: SubscriptionRef.get(this.#services), changes: SubscriptionRef.changes(this.#services) },
       });
+      const registered: Service.AnyProvider[] = [];
       for (const provider of this.#providers) {
         const tag = provider.tag;
         if (!Service.isContract(tag) || provider.lifecycle !== 'application') {
@@ -244,9 +269,11 @@ export class ServiceRuntime {
           .pipe(Scope.provide(this.#scope), Effect.option);
         if (Option.isSome(implementation)) {
           yield* this.#serveContract(router, tag, implementation.value);
-          this.#servedIds.add(provider.id);
+          registered.push(provider);
         }
       }
+      // Served while any serve() call that registered it is open.
+      registered.forEach((provider) => this.#servedCounts.set(provider, (this.#servedCounts.get(provider) ?? 0) + 1));
       this.#publish();
       // Each port is served in a scope of its own. This call's ports close with the caller's scope, and the runtime's
       // all close on destroy; a port arriving after either is refused, so no call reaches a torn-down implementation.
@@ -265,6 +292,15 @@ export class ServiceRuntime {
       yield* Effect.addFinalizer(() =>
         Effect.suspend(() => {
           open = false;
+          for (const provider of registered) {
+            const count = (this.#servedCounts.get(provider) ?? 0) - 1;
+            if (count > 0) {
+              this.#servedCounts.set(provider, count);
+            } else {
+              this.#servedCounts.delete(provider);
+            }
+          }
+          this.#publish();
           const scopes = [...ports];
           ports.clear();
           scopes.forEach((portScope) => this.#served.delete(portScope));
@@ -285,6 +321,8 @@ export class ServiceRuntime {
   destroy(): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       this.#destroyed = true;
+      this.#servedCounts.clear();
+      this.#publish();
       yield* this.#closeServed();
       if (this.#upstreamFiber) {
         yield* Fiber.interrupt(this.#upstreamFiber);
@@ -333,10 +371,16 @@ export class ServiceRuntime {
             for (const name of Object.keys(tag.shape.methods)) {
               const fn: unknown = Reflect.get(implementation, name);
               if (typeof fn === 'function') {
-                counted[name] = (payload: unknown) => {
-                  count();
-                  return Reflect.apply(fn, implementation, [payload]);
-                };
+                // Defined, not assigned: assigning over a frozen or getter-only inherited member throws.
+                Object.defineProperty(counted, name, {
+                  value: (payload: unknown) => {
+                    count();
+                    return Reflect.apply(fn, implementation, [payload]);
+                  },
+                  enumerable: true,
+                  configurable: true,
+                  writable: true,
+                });
               }
             }
             return Context.make(tag, counted);
@@ -353,7 +397,7 @@ export class ServiceRuntime {
       hostKeys: this.#featureKeys,
       upstreamKeys: this.#upstreamKeys,
       calls: this.#calls,
-      served: this.#servedIds,
+      served: new Set(this.#servedCounts.keys()),
     });
     Effect.runSync(SubscriptionRef.set(this.#services, services));
   }

@@ -178,4 +178,110 @@ describe('ServiceRuntime', () => {
       expect(yield* shout(secondLocal)).toEqual(Option.some('HI'));
     }),
   );
+
+  it.effect('lists an upstream contract that is not served as missing, not remote', () =>
+    Effect.gen(function* () {
+      const spaceEcho = Service.provide(Echo, {
+        lifecycle: 'space',
+        make: () => Layer.succeed(Echo, { shout: (text) => Effect.succeed(text) }),
+      });
+      const [localLink, remoteLink] = ServiceLink.pair();
+      const remote = yield* ServiceRuntime.make({ hostId: 'edge', providers: [spaceEcho] });
+      yield* remote.serve(remoteLink);
+      yield* ServiceBroker.resolve(Echo, { space: SpaceId.random() }).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, remote.broker),
+      );
+      const upstream = yield* ServiceRuntime.connect(localLink, { hostId: 'edge' });
+      const local = yield* ServiceRuntime.make({ hostId: 'local', providers: [greeterProvider], upstream });
+      yield* Effect.yieldNow;
+      const [greeter] = yield* local.route('local').services.get;
+      expect(greeter.requires).toEqual([{ key: Echo.key, binding: 'missing' }]);
+    }),
+  );
+
+  it.effect('stops listing a contract as served once its serve() scope closes', () =>
+    Effect.gen(function* () {
+      const remote = yield* ServiceRuntime.make({ hostId: 'edge', providers: [echoProvider] });
+      const [, remoteLink] = ServiceLink.pair();
+      const serveScope = yield* Scope.make();
+      yield* remote.serve(remoteLink).pipe(Scope.provide(serveScope));
+      expect((yield* remote.broker.services.get)[0].served).toBe(true);
+      yield* Scope.close(serveScope, Exit.void);
+      expect((yield* remote.broker.services.get)[0].served).toBe(false);
+    }),
+  );
+
+  it.live('fails a first resolution when the other host stops answering', () =>
+    Effect.gen(function* () {
+      const remote = yield* ServiceRuntime.make({ hostId: 'edge', providers: [echoProvider] });
+      const [localLink, remoteLink] = ServiceLink.pair();
+      const serveScope = yield* Scope.make();
+      yield* remote.serve(remoteLink).pipe(Scope.provide(serveScope));
+      const upstream = yield* ServiceRuntime.connect(localLink, { hostId: 'edge', timeout: Duration.millis(200) });
+      yield* Scope.close(serveScope, Exit.void);
+      const resolved = yield* ServiceBroker.resolve(Echo, {}).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, upstream.broker),
+        Effect.result,
+      );
+      expect(resolved._tag).toEqual('Failure');
+    }),
+  );
+
+  it.effect('shares one client between concurrent first resolutions', () =>
+    Effect.gen(function* () {
+      const { upstream } = yield* makeMesh;
+      const [first, second] = yield* Effect.all([ServiceBroker.resolve(Echo, {}), ServiceBroker.resolve(Echo, {})], {
+        concurrency: 'unbounded',
+      }).pipe(Effect.provideService(ServiceBroker.ServiceBroker, upstream.broker));
+      expect(first).toBe(second);
+    }),
+  );
+
+  it.effect('counts calls to a frozen implementation', () =>
+    Effect.gen(function* () {
+      const frozen = Service.provide(Echo, {
+        lifecycle: 'application',
+        make: () => Layer.succeed(Echo, Object.freeze({ shout: (text: string) => Effect.succeed(text) })),
+      });
+      const runtime = yield* ServiceRuntime.make({ hostId: 'local', providers: [frozen] });
+      const echo = yield* ServiceBroker.resolve(Echo, {}).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, runtime.broker),
+      );
+      expect(yield* echo.shout('hi')).toEqual('hi');
+      expect((yield* runtime.broker.services.get)[0].calls).toBe(1);
+    }),
+  );
+});
+
+describe('ServiceBroker.describe', () => {
+  it('reports built per provider and binds only on a provider of a broader lifecycle', () => {
+    const appEcho = Service.provide(Echo, {
+      lifecycle: 'application',
+      make: () => Layer.succeed(Echo, { shout: (text) => Effect.succeed(text) }),
+    });
+    const spaceEcho = Service.provide(Echo, {
+      lifecycle: 'space',
+      make: () => Layer.succeed(Echo, { shout: (text) => Effect.succeed(text) }),
+    });
+    const spaceOnly = Service.provide(Clock, {
+      lifecycle: 'space',
+      make: () => Layer.succeed(Clock, { now: () => 0 }),
+    });
+    const appConsumer = Service.provide(Greeter, {
+      lifecycle: 'application',
+      requires: [Clock],
+      make: () => Layer.succeed(Greeter, { greet: (name) => Effect.succeed(name) }),
+    });
+    const services = ServiceBroker.describe({
+      hostId: 'local',
+      providers: [appEcho, spaceEcho, spaceOnly, appConsumer],
+      built: [appEcho],
+      hostKeys: new Set(),
+      upstreamKeys: new Set([Clock.key]),
+    });
+    // Both providers of Echo share the default id; only the one that built reads as built.
+    expect(services.map((service) => service.built)).toEqual([true, false, false, false]);
+    // A space provider cannot stand under an application one, so the upstream binding is what counts.
+    expect(services[3].requires).toEqual([{ key: Clock.key, binding: 'remote' }]);
+  });
 });

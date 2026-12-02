@@ -96,9 +96,11 @@ export type DescribeOptions = {
   /** Contract keys an upstream host serves. */
   readonly upstreamKeys?: ReadonlySet<string>;
   readonly calls?: ReadonlyMap<string, number>;
-  /** Ids of the providers the host serves over rpc. */
-  readonly served?: ReadonlySet<string>;
+  /** The providers the host serves over rpc. */
+  readonly served?: ReadonlySet<Service.AnyProvider>;
 };
+
+const LIFECYCLE_RANK: Record<Service.Lifecycle, number> = { application: 0, space: 1, process: 2, call: 3 };
 
 /**
  * Describes a host's providers. Each requirement is bound in the order a host binds it: a provider
@@ -113,9 +115,13 @@ export const describe = ({
   calls = new Map(),
   served = new Set(),
 }: DescribeOptions): ServiceInfo[] => {
-  const builtIds = new Set(built.map((provider) => provider.id));
-  const bindingOf = (key: string): Binding =>
-    providers.some((provider) => provider.tag.key === key)
+  // By identity, not id: two providers of one tag share the default id.
+  const builtProviders = new Set(built);
+  // A provider can stand on one of a broader lifecycle, never a narrower one; a `call` provider is another host's.
+  const canSupply = (provider: Service.AnyProvider, consumer: Service.AnyProvider) =>
+    provider.lifecycle !== 'call' && LIFECYCLE_RANK[provider.lifecycle] <= LIFECYCLE_RANK[consumer.lifecycle];
+  const bindingOf = (key: string, consumer: Service.AnyProvider): Binding =>
+    providers.some((provider) => provider.tag.key === key && canSupply(provider, consumer))
       ? 'local'
       : hostKeys.has(key)
         ? 'host'
@@ -135,9 +141,12 @@ export const describe = ({
       methods: contract ? Object.keys(contract.shape.methods) : [],
       properties: contract ? Object.keys(contract.shape.properties) : [],
       events: contract ? Object.keys(contract.shape.events) : [],
-      requires: provider.requires.map((required) => ({ key: required.key, binding: bindingOf(required.key) })),
-      built: builtIds.has(provider.id),
-      served: served.has(provider.id),
+      requires: provider.requires.map((required) => ({
+        key: required.key,
+        binding: bindingOf(required.key, provider),
+      })),
+      built: builtProviders.has(provider),
+      served: served.has(provider),
       calls: calls.get(provider.id) ?? 0,
     };
   });
