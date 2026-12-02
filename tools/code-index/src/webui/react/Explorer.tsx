@@ -601,10 +601,23 @@ const ComparePicker = ({
   }, [refs, picking, value, base]);
 
   const needle = query.trim().toLowerCase();
-  const shown = (needle ? choices.filter((choice) => choice.label.toLowerCase().includes(needle)) : choices).slice(
-    0,
-    100,
-  );
+  // Only open pull requests are listed; a number typed in reaches any other, a merged one included.
+  const typed = picking === 'head' ? /^#?(\d+)$/.exec(needle)?.[1] : undefined;
+  const matching = needle ? choices.filter((choice) => choice.label.toLowerCase().includes(needle)) : choices;
+  const shown = [
+    ...(typed && !matching.some((choice) => choice.id === `pull:${typed}`)
+      ? [
+          {
+            id: `pull:${typed}`,
+            label: `#${typed}`,
+            description: 'Pull request',
+            icon: 'ph--git-pull-request--regular',
+            compare: { _tag: 'Pull', number: Number(typed) },
+          } satisfies Choice,
+        ]
+      : []),
+    ...matching,
+  ].slice(0, 100);
 
   return (
     <div className='flex min-w-0 items-center gap-1' data-testid='compare-picker'>

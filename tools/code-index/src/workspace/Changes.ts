@@ -455,7 +455,7 @@ const resolve = (root: string, comparison: Protocol.Comparison): Effect.Effect<R
           'view',
           String(comparison.number),
           '--json',
-          'baseRefName,headRefOid,title',
+          'baseRefName,headRefOid,title,mergeCommit',
         ]);
         const pull = parsePull(view);
         if (!pull) {
@@ -469,8 +469,10 @@ const resolve = (root: string, comparison: Protocol.Comparison): Effect.Effect<R
           `refs/pull/${comparison.number}/head`,
           `+refs/heads/${pull.baseRefName}:refs/remotes/origin/${pull.baseRefName}`,
         ]);
+        // A merged pull request is already in its base, so it is measured from the base as it was before the merge.
+        const base = pull.mergeCommit ? `${pull.mergeCommit}^1` : `origin/${pull.baseRefName}`;
         const mergeBase = yield* required(
-          yield* Git.git(root, ['merge-base', `origin/${pull.baseRefName}`, pull.headRefOid]),
+          yield* Git.git(root, ['merge-base', base, pull.headRefOid]),
           `pull request #${comparison.number} could not be fetched`,
         );
         return {
@@ -483,7 +485,13 @@ const resolve = (root: string, comparison: Protocol.Comparison): Effect.Effect<R
     }
   });
 
-type Pull = { readonly baseRefName: string; readonly headRefOid: string; readonly title: string };
+type Pull = {
+  readonly baseRefName: string;
+  readonly headRefOid: string;
+  readonly title: string;
+  /** The commit that merged it into its base, once merged. */
+  readonly mergeCommit?: string;
+};
 
 const parsePull = (json: string | undefined): Pull | undefined => {
   try {
@@ -494,7 +502,14 @@ const parsePull = (json: string | undefined): Pull | undefined => {
         : undefined;
     const baseRefName = field('baseRefName');
     const headRefOid = field('headRefOid');
-    return baseRefName && headRefOid ? { baseRefName, headRefOid, title: field('title') ?? '' } : undefined;
+    const merged = typeof value === 'object' && value !== null ? Reflect.get(value, 'mergeCommit') : undefined;
+    const mergeCommit =
+      typeof merged === 'object' && merged !== null && typeof Reflect.get(merged, 'oid') === 'string'
+        ? String(Reflect.get(merged, 'oid'))
+        : undefined;
+    return baseRefName && headRefOid
+      ? { baseRefName, headRefOid, title: field('title') ?? '', mergeCommit }
+      : undefined;
   } catch {
     return undefined;
   }
