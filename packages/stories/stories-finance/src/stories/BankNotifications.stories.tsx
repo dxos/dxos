@@ -26,7 +26,13 @@ import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
 import { BANK_QUERY, bankMailDataset } from '../bank-notifications/fixtures.ts';
-import { type Stage, STAGES, type Summary, importBankNotifications } from '../bank-notifications/pipeline.ts';
+import {
+  type Stage,
+  STAGES,
+  type Summary,
+  TRANSFER_KINDS,
+  importBankNotifications,
+} from '../bank-notifications/pipeline.ts';
 import { progressLine, reportLines } from '../bank-notifications/report.ts';
 
 type TransactionRow = {
@@ -118,6 +124,7 @@ const BankImport = ({ portfolio }: { portfolio: Finance.Portfolio }) => {
         Effect.gen(function* () {
           const result = yield* importBankNotifications({
             query: BANK_QUERY,
+            kinds: TRANSFER_KINDS,
             portfolio,
             onProgress: (next, progress) => {
               setStage(next);
@@ -178,13 +185,13 @@ const BankImport = ({ portfolio }: { portfolio: Finance.Portfolio }) => {
           <div className='grid min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] gap-2'>
             <Pane title='Inbox (Gmail, mocked)' testId='bank-import.inbox'>
               <ul className='flex flex-col'>
-                {(summary?.messages ?? []).map(({ id, from, subject, category, notification }) => (
+                {(summary?.messages ?? []).map(({ id, from, subject, category, notification, filtered }) => (
                   <li key={id} className='flex flex-col gap-0.5 border-b border-separator px-2 py-1.5 text-sm'>
                     <span className='flex items-center gap-2'>
                       <span
                         className={`rounded-sm px-1.5 text-xs ${CATEGORY_TONE[notification ? 'parsed' : category] ?? 'bg-neutral-surface text-description'}`}
                       >
-                        {notification ? 'parsed' : category}
+                        {notification ? 'parsed' : filtered ? `skip: ${filtered}` : category}
                       </span>
                       <span className='truncate text-description'>{from}</span>
                       {notification && (
@@ -264,9 +271,9 @@ export const ImportTwice: Story = {
       timeout: 30_000,
     });
     await expect(terminal()).toContain('written: scanned');
-    for (const counterparty of ['BLUE BOTTLE COFFEE', 'Elektro Markt Berlin', 'TESCO EXPRESS', 'ACME CORP PAYROLL']) {
-      await canvas.findAllByText(counterparty, {}, { timeout: 10_000 });
-    }
+    await canvas.findAllByText('ACME CORP PAYROLL', {}, { timeout: 10_000 });
+    // Transfers only: card payments are left out.
+    await expect(canvas.queryByText('BLUE BOTTLE COFFEE')).toBeNull();
 
     await waitFor(() => expect(run).not.toBeDisabled());
     await userEvent.click(run);

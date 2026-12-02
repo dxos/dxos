@@ -14,7 +14,7 @@ import * as Ledger from '@dxos/plugin-finance/Ledger';
 import * as Gmail from '@dxos/plugin-google/Gmail';
 
 import { BANK_QUERY, bankMailDataset } from './fixtures.ts';
-import { GMAIL_SOURCE, type ImportOptions, type Stage, importBankNotifications } from './pipeline.ts';
+import { GMAIL_SOURCE, type ImportOptions, type Stage, TRANSFER_KINDS, importBankNotifications } from './pipeline.ts';
 
 describe('importBankNotifications', () => {
   let builder: EchoTestBuilder;
@@ -156,5 +156,25 @@ describe('importBankNotifications', () => {
     const second = await run();
     expect(second).toMatchObject({ scanned: 35, matched: 26, added: 0, skipped: 26 });
     expect(await db.query(Filter.type(Finance.Account)).run()).toHaveLength(13);
+  });
+
+  test('keeps only bank transfers in and out when asked', async ({ expect }) => {
+    const { db } = await builder.createDatabase({
+      types: [Feed.Feed, Finance.Portfolio, Finance.Account, Finance.Transaction, Finance.Instrument],
+    });
+    const portfolio = db.add(Finance.makePortfolio({ name: 'Bank' }));
+    await db.flush();
+    const summary = await EffectEx.runAndForwardErrors(
+      importBankNotifications({ query: BANK_QUERY, portfolio, kinds: TRANSFER_KINDS }).pipe(
+        Effect.provide(Layer.merge(Database.layer(db), Gmail.Api.mock(bankMailDataset))),
+      ),
+    );
+    const kept = summary.messages.flatMap(({ notification }) => (notification ? [notification.kind] : []));
+    expect(kept.length).toBeGreaterThan(0);
+    expect(new Set(kept)).toEqual(new Set(['deposit', 'transfer']));
+    expect(summary.filtered).toBeGreaterThan(0);
+    expect(summary.matched + summary.filtered).toBe(26);
+    expect(summary.added).toBe(summary.matched);
+    expect(summary.messages.filter(({ filtered }) => filtered === 'payment').length).toBeGreaterThan(0);
   });
 });

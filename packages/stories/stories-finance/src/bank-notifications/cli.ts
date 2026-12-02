@@ -35,7 +35,13 @@ import * as Gmail from '@dxos/plugin-google/Gmail';
 
 import { findSecretsDir, readGoogleOAuth, resolveAccessToken } from './credentials.ts';
 import { toCsv } from './export.ts';
-import { type Stage, type Summary, importBankNotifications, scanBankNotifications } from './pipeline.ts';
+import {
+  type Stage,
+  type Summary,
+  TRANSFER_KINDS,
+  importBankNotifications,
+  scanBankNotifications,
+} from './pipeline.ts';
 import { progressLine, reportLines } from './report.ts';
 
 class SpaceNotLoaded extends BaseError.extend('SpaceNotLoaded', 'Space did not load') {}
@@ -46,6 +52,7 @@ const USAGE = `Usage: moon run stories-finance:bank-import -- [options]
   --query <search>   Gmail search (default: mail from PKO BP, mBank, Revolut and ING)
   --since <when>     only mail since a date (2026-11-01) or a period (30d, 6m, 1y); default 30d
   --max <n>          most messages to read (default 200)
+  --all              keep retail transactions too (card payments, refunds, cash withdrawals); default: transfers only
   --out <file>       CSV to write (default ~/bank-transactions.csv)
   --dry-run          print the parsed transactions; write nothing
   --echo             record into a local ECHO space instead of writing a CSV
@@ -60,6 +67,8 @@ const DEFAULT_QUERY = 'from:(pkobp OR mbank OR revolut OR ing.pl OR ingbank)';
 type Options = {
   readonly query: string;
   readonly max: number;
+  /** Transaction kinds to keep; undefined keeps every kind. */
+  readonly kinds?: readonly Finance.TransactionKind[];
   readonly out: string;
   readonly dryRun: boolean;
   readonly echo: boolean;
@@ -89,6 +98,7 @@ const parseOptions = (argv: readonly string[]): Effect.Effect<Options, UsageErro
             'query': { type: 'string' },
             'since': { type: 'string' },
             'max': { type: 'string', default: '200' },
+            'all': { type: 'boolean', default: false },
             'out': { type: 'string', default: join(homedir(), 'bank-transactions.csv') },
             'dry-run': { type: 'boolean', default: false },
             'echo': { type: 'boolean', default: false },
@@ -111,6 +121,7 @@ const parseOptions = (argv: readonly string[]): Effect.Effect<Options, UsageErro
     return {
       query: [values.query ?? DEFAULT_QUERY, term].filter((part) => part !== undefined).join(' '),
       max,
+      kinds: values.all ? undefined : TRANSFER_KINDS,
       out: resolve(values.out),
       dryRun: values['dry-run'],
       echo: values.echo,
@@ -198,7 +209,13 @@ const program = Effect.gen(function* () {
     const db = yield* openSpace(options.dir);
     const summary = yield* Effect.gen(function* () {
       const portfolio = yield* bankPortfolio;
-      return yield* importBankNotifications({ query: options.query, max: options.max, portfolio, onProgress });
+      return yield* importBankNotifications({
+        query: options.query,
+        max: options.max,
+        kinds: options.kinds,
+        portfolio,
+        onProgress,
+      });
     }).pipe(Effect.provide(Layer.merge(Database.layer(db), gmailLayer(token))));
     report(summary, options.verbose);
     print();
@@ -208,9 +225,12 @@ const program = Effect.gen(function* () {
     return;
   }
 
-  const summary = yield* scanBankNotifications({ query: options.query, max: options.max, onProgress }).pipe(
-    Effect.provide(gmailLayer(token)),
-  );
+  const summary = yield* scanBankNotifications({
+    query: options.query,
+    max: options.max,
+    kinds: options.kinds,
+    onProgress,
+  }).pipe(Effect.provide(gmailLayer(token)));
   const rows = report(summary, options.verbose);
   print();
   if (options.dryRun) {

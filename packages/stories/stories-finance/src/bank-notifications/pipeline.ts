@@ -27,8 +27,10 @@ export type MessageResult = {
   readonly from: string;
   readonly subject: string;
   readonly category: Category;
-  /** The transaction it reports, when it is a transaction notification a template reads. */
+  /** The transaction it reports, when it is a transaction notification a template reads and its kind is wanted. */
   readonly notification?: Notification;
+  /** The kind of a transaction it reports that the scan was not asked for (a card payment when only transfers are). */
+  readonly filtered?: Finance.TransactionKind;
 };
 
 export type Summary = {
@@ -42,6 +44,8 @@ export type Summary = {
   readonly skipped: number;
   /** Subjects of mail classified as a transaction that no template could read. */
   readonly unparsed: readonly string[];
+  /** Parsed transactions left out because their kind was not asked for. */
+  readonly filtered: number;
   readonly messages: readonly MessageResult[];
 };
 
@@ -52,9 +56,14 @@ export type ScanOptions = {
   readonly max?: number;
   /** Gmail user; `me` is the account the token belongs to. */
   readonly userId?: string;
+  /** Transaction kinds to keep; others are parsed but left out. Omitted, every kind is kept. */
+  readonly kinds?: readonly Finance.TransactionKind[];
   /** Called as each step completes, with the summary so far. */
   readonly onProgress?: (stage: Stage, summary: Summary) => void;
 };
+
+/** Money moved between accounts by bank transfer, in and out; card payments, refunds and cash withdrawals are retail. */
+export const TRANSFER_KINDS: readonly Finance.TransactionKind[] = ['deposit', 'transfer'];
 
 export type ImportOptions = ScanOptions & {
   /** Portfolio whose feed records the transactions and which parents the accounts; omitted, both go to the space. */
@@ -81,10 +90,11 @@ export const scanBankNotifications = Effect.fnUntraced(function* ({
   query,
   max = 100,
   userId = 'me',
+  kinds,
   onProgress,
 }: ScanOptions): Effect.fn.Return<Summary, Gmail.ApiError, Gmail.Api> {
   const api = yield* Gmail.Api;
-  let summary: Summary = { scanned: 0, matched: 0, added: 0, skipped: 0, unparsed: [], messages: [] };
+  let summary: Summary = { scanned: 0, matched: 0, added: 0, skipped: 0, unparsed: [], filtered: 0, messages: [] };
   const report = (stage: Stage, next: Partial<Summary>) => {
     summary = { ...summary, ...next };
     onProgress?.(stage, summary);
@@ -119,18 +129,19 @@ export const scanBankNotifications = Effect.fnUntraced(function* ({
   });
 
   // Parse.
-  const messages: MessageResult[] = classified.map(({ mail, category }) => ({
-    id: mail.id,
-    from: mail.from,
-    subject: mail.subject,
-    category,
-    notification: category === 'transaction' ? parseNotification(mail) : undefined,
-  }));
+  const messages: MessageResult[] = classified.map(({ mail, category }) => {
+    const notification = category === 'transaction' ? parseNotification(mail) : undefined;
+    const base = { id: mail.id, from: mail.from, subject: mail.subject, category };
+    return notification && kinds && !kinds.includes(notification.kind)
+      ? { ...base, filtered: notification.kind }
+      : { ...base, notification };
+  });
   report('parsed', {
     messages,
     matched: messages.filter(({ notification }) => notification !== undefined).length,
+    filtered: messages.filter(({ filtered }) => filtered !== undefined).length,
     unparsed: messages
-      .filter(({ category, notification }) => category === 'transaction' && !notification)
+      .filter(({ category, notification, filtered }) => category === 'transaction' && !notification && !filtered)
       .map(({ subject }) => subject),
   });
   return summary;
