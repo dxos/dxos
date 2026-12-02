@@ -46,12 +46,12 @@ export interface Link {
 }
 
 export const make = (port: MessagePort): Link => {
-  const opened: MessagePort[] = [];
+  const opened = new Set<MessagePort>();
   let onServe: ((port: MessagePort) => void) | undefined;
   const pending: MessagePort[] = [];
   const listener = (event: MessageEvent) => {
     if (isServeMessage(event.data)) {
-      opened.push(event.data.port);
+      opened.add(event.data.port);
       if (onServe) {
         onServe(event.data.port);
       } else {
@@ -65,7 +65,7 @@ export const make = (port: MessagePort): Link => {
   return {
     open: () => {
       const channel = new MessageChannel();
-      opened.push(channel.port1);
+      opened.add(channel.port1);
       const message: ServeMessage = { type: 'serve', port: channel.port2 };
       port.postMessage(message, [channel.port2]);
       return channel.port1;
@@ -90,12 +90,16 @@ export const pair = (): readonly [Link, Link] => {
 
 /** Serves every group registered with `router` on `port`, until the scope closes. */
 export const serve = Effect.fnUntraced(function* (router: RpcRouter.Service, port: MessagePort) {
+  // The channel is this server's alone, so it closes with the scope.
+  yield* Effect.addFinalizer(() => Effect.sync(() => port.close()));
   const protocol = yield* makeProtocolRpcPortServer(toRpcPort(port));
   yield* router.attach(protocol);
 });
 
 /** The flattened rpc client of `group` over `port`, alive until the scope closes. */
 export const call = Effect.fnUntraced(function* (group: RpcGroup.RpcGroup<Rpc.Any>, port: MessagePort) {
+  // The channel is this client's alone, so it closes with the scope.
+  yield* Effect.addFinalizer(() => Effect.sync(() => port.close()));
   const protocol = yield* makeProtocolRpcPortClient(toRpcPort(port));
   const client = yield* RpcClient.make(group, { flatten: true, disableTracing: true }).pipe(
     Effect.provideService(RpcClient.Protocol, protocol),

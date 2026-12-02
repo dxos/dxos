@@ -80,7 +80,8 @@ export const connect = Effect.fnUntraced(function* (
         }
         // A stub for a contract the other host lacks would bind and then fail on every call.
         const listed = yield* services.get;
-        if (!listed.some((service) => service.key === tag.key && service.kind === 'contract')) {
+        // Built is served: a host builds the contracts it serves when it starts serving, and skips one it cannot build.
+        if (!listed.some((service) => service.key === tag.key && service.kind === 'contract' && service.built)) {
           return yield* Effect.fail(notAvailable);
         }
         // Built in the connection's scope, not the resolution's: a slice keeps the stub after its resolver returns.
@@ -128,6 +129,8 @@ export class ServiceRuntime {
   readonly #upstream: Upstream | undefined;
   readonly #stack: LayerStack.LayerStack;
   readonly #scope = Effect.runSync(Scope.make());
+  readonly #served = new Set<Scope.Closeable>();
+  #destroyed = false;
   readonly #calls = new Map<string, number>();
   readonly #services = Effect.runSync(SubscriptionRef.make<readonly ServiceBroker.ServiceInfo[]>([]));
   #upstreamKeys = new Set<string>();
@@ -224,7 +227,6 @@ export class ServiceRuntime {
    */
   serve(link: ServiceLink.Link): Effect.Effect<void, never, Scope.Scope> {
     return Effect.gen({ self: this }, function* () {
-      const scope = yield* Effect.scope;
       const router = yield* RpcRouter.make;
       yield* this.#serveContract(router, ServicesWire, {
         services: { get: SubscriptionRef.get(this.#services), changes: SubscriptionRef.changes(this.#services) },
@@ -242,14 +244,33 @@ export class ServiceRuntime {
           yield* this.#serveContract(router, tag, implementation.value);
         }
       }
+      // Each port is served in a scope of its own, closed with the caller's scope or when the runtime is destroyed,
+      // so no call reaches an implementation the runtime has torn down.
       link.onServe((port) => {
-        Effect.runFork(ServiceLink.serve(router, port).pipe(Scope.provide(scope)));
+        if (this.#destroyed) {
+          port.close();
+          return;
+        }
+        const portScope = Effect.runSync(Scope.make());
+        this.#served.add(portScope);
+        Effect.runFork(ServiceLink.serve(router, port).pipe(Scope.provide(portScope)));
       });
+      yield* Effect.addFinalizer(() => this.#closeServed());
+    });
+  }
+
+  #closeServed(): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      const scopes = [...this.#served];
+      this.#served.clear();
+      return Effect.forEach(scopes, (portScope) => Scope.close(portScope, Exit.void), { discard: true });
     });
   }
 
   destroy(): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
+      this.#destroyed = true;
+      yield* this.#closeServed();
       if (this.#upstreamFiber) {
         yield* Fiber.interrupt(this.#upstreamFiber);
       }
@@ -289,9 +310,13 @@ export class ServiceRuntime {
           Effect.gen(function* () {
             const built = Context.getOption(yield* Effect.context<unknown>(), tag);
             const implementation = Option.getOrUndefined(built);
-            const counted: Record<string, unknown> = { ...asRecord(implementation) };
+            if (typeof implementation !== 'object' || implementation === null) {
+              return Context.make(tag, implementation);
+            }
+            // Over the implementation's own prototype chain, so a class instance keeps its methods and accessors.
+            const counted: Record<string, unknown> = Object.create(implementation);
             for (const name of Object.keys(tag.shape.methods)) {
-              const fn = counted[name];
+              const fn: unknown = Reflect.get(implementation, name);
               if (typeof fn === 'function') {
                 counted[name] = (payload: unknown) => {
                   count();
@@ -324,6 +349,3 @@ export const make = (options: ServiceRuntimeOptions): Effect.Effect<ServiceRunti
     Effect.sync(() => new ServiceRuntime(options)),
     (runtime) => runtime.destroy(),
   );
-
-const asRecord = (value: unknown): Record<string, unknown> =>
-  typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value)) : {};

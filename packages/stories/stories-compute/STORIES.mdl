@@ -3,6 +3,13 @@
 Storybook demos for the compute service: processes spawned locally and on EDGE through one
 `Process.Manager`, each rendered as a card in a masonry.
 
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `test`     | `org.dxos.mdl.test@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
 test QA-1: Prompt background agents locally and on EDGE
   desc: |
     The AgentManager story: each prompt spawns the scripted agent demo process (no model involved),

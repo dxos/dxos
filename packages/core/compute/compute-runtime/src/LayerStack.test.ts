@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { describe, it } from '@effect/vitest';
+import { describe, expect, it } from '@effect/vitest';
 import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
@@ -1482,4 +1482,43 @@ describe('LayerStack', () => {
       expect(layers).toHaveLength(1);
     });
   });
+});
+
+describe('LayerStack upstream', () => {
+  it.effect('binds a requirement upstream once upstream can supply it', () =>
+    Effect.gen(function* () {
+      let available = false;
+      const remote = ServiceBroker.fromContext(Context.make(ServiceA, { value: 'remote-a' }));
+      const upstream = ServiceBroker.make((tag, context) =>
+        available ? remote.resolve(tag, context) : Effect.fail(new ServiceBroker.ServiceNotAvailableError(tag.key)),
+      );
+      const consumer = Service.provide(ServiceB, {
+        lifecycle: 'application',
+        requires: [ServiceA],
+        make: () =>
+          Layer.effect(
+            ServiceB,
+            Effect.gen(function* () {
+              const { value } = yield* ServiceA;
+              return { value: `b over ${value}` };
+            }),
+          ),
+      });
+      const stack = new LayerStack.LayerStack({ layers: [consumer], upstream });
+      const broker = stack.getServiceBroker();
+
+      // Upstream lacks A, so B is pruned rather than built.
+      const first = yield* resolveWithScope(broker.resolve(ServiceB, {}).pipe(Effect.result));
+      expect(first._tag).toEqual('Failure');
+
+      // The stack tries upstream again on the next resolution instead of keeping B pruned for good.
+      available = true;
+      const second = yield* resolveWithScope(broker.resolve(ServiceB, {}));
+      expect(second.value).toEqual('b over remote-a');
+
+      const [info] = yield* broker.services.get;
+      expect(info.requires).toEqual([{ key: ServiceA.key, binding: 'remote' }]);
+      yield* stack.destroy();
+    }),
+  );
 });

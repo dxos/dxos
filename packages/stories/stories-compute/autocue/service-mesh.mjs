@@ -49,6 +49,8 @@ export const steps = [
   },
   {
     name: 'Translate a prebaked phrase locally',
+    done: async ({ page }) =>
+      (await page.locator('[data-testid="translate-result"]', { hasText: 'Bonjour' }).count()) > 0,
     run: async ({ demo, page }) => {
       await demo.caption({
         value: 'Translate "good morning" into French with the local phrasebook',
@@ -68,6 +70,8 @@ export const steps = [
   },
   {
     name: 'Ask the phrasebook for a phrase it does not know',
+    done: async ({ page }) =>
+      (await page.locator('[data-testid="translate-error"]', { hasText: 'the library is open' }).count()) > 0,
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'The phrasebook has no reply for new text', subtitle: SUBTITLE });
       await demo.fill({ selector: '[data-testid="translate-text"]', value: '' });
@@ -79,6 +83,8 @@ export const steps = [
   },
   {
     name: 'Send the same text to the remote translator',
+    done: async ({ page }) =>
+      (await page.locator('[data-testid="translate-result"]', { hasText: 'bibliothèque' }).count()) > 0,
     run: async ({ demo, page }) => {
       await demo.caption({ value: 'Route the same text to the remote AI translator, over rpc', subtitle: SUBTITLE });
       await pickSelect(demo, 'translate-route', 'Remote AI translator');

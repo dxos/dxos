@@ -155,7 +155,8 @@ const isLanguage = (language: string): language is Language => LANGUAGES.some((k
 
 const translateWords = (text: string, language: Language) =>
   words(text)
-    .map((word) => DICTIONARY[language][word] ?? word)
+    // Own keys only, so a word such as `constructor` is not read off the prototype.
+    .map((word) => (Object.hasOwn(DICTIONARY[language], word) ? DICTIONARY[language][word] : word))
     .join(' ');
 
 /** Answers the two prompts the story's services send: translate, or name the language. */
@@ -235,7 +236,8 @@ export const phrasebookProvider = Service.provide(Translator, {
   make: () =>
     Layer.succeed(Translator, {
       translate: ({ text, language }) => {
-        const phrase = PHRASEBOOK[text.trim().toLowerCase()];
+        const key = text.trim().toLowerCase();
+        const phrase = Object.hasOwn(PHRASEBOOK, key) ? PHRASEBOOK[key] : undefined;
         return phrase && isLanguage(language)
           ? Effect.succeed({ text: phrase[language], by: 'phrasebook' })
           : Effect.fail(
