@@ -55,7 +55,10 @@ export type ScriptArticleSurfaceProps = {
   attendableId?: string;
 };
 
-/** The settings are ambient, so they are resolved here rather than mapped. */
+/**
+ * The settings are ambient, so they are resolved here rather than mapped. No compiler `env` is passed: the script
+ * editor runs no TypeScript environment for now (PLUGIN.mdl D-13).
+ */
 export const ScriptArticleSurface = ({ role, subject, attendableId }: ScriptArticleSurfaceProps) => {
   const settings = Hooks.useAtomCapability(ScriptCapabilities.Settings);
 

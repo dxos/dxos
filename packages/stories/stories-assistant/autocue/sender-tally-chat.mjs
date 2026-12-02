@@ -48,17 +48,41 @@ const waitForCounts = (page, expected, timeout = 30_000) =>
     { timeout, polling: 250 },
   );
 
-/** Scrolls the script editor to the first line holding `text`. */
-const showLine = (page, text) =>
-  page.evaluate((text) => {
-    const line = [...document.querySelectorAll('.cm-line')].find((line) => line.textContent?.includes(text));
-    line?.scrollIntoView({ block: 'center', inline: 'nearest' });
-    const scroller = line?.closest('.cm-scroller');
-    if (scroller) {
-      scroller.scrollLeft = 0;
+/**
+ * Scrolls the script editor to the first line, outside the imports, that matches `pattern`. The agent writes the
+ * script, so a missing line fails the step: a take must not caption code the script does not have.
+ */
+const showLine = async (page, pattern) => {
+  const found = await page.evaluate(async (source) => {
+    const pattern = new RegExp(source);
+    // Marked when first found, since scrolling it later undraws the lines it was found by.
+    const content =
+      document.querySelector('.cm-content[data-demo-script]') ??
+      [...document.querySelectorAll('.cm-content')].find((content) => content.textContent?.includes('Operation.make'));
+    content?.setAttribute('data-demo-script', '');
+    const scroller = content?.closest('.cm-scroller');
+    if (!content || !scroller) {
+      return false;
     }
-    return Boolean(line);
-  }, text);
+    // CodeMirror renders only the lines in view, so scroll through until the line is drawn.
+    for (let top = 0; top <= scroller.scrollHeight; top += scroller.clientHeight / 2) {
+      scroller.scrollTop = top;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const line = [...content.querySelectorAll('.cm-line')].find(
+        (line) => !line.textContent?.startsWith('import') && pattern.test(line.textContent ?? ''),
+      );
+      if (line) {
+        line.scrollIntoView({ block: 'center', inline: 'nearest' });
+        scroller.scrollLeft = 0;
+        return true;
+      }
+    }
+    return false;
+  }, pattern.source);
+  if (!found) {
+    throw new Error(`The script has no line matching ${pattern}`);
+  }
+};
 
 const FIRST_COUNTS = {
   'ada@lumenlabs.example': 1,
@@ -148,13 +172,13 @@ export const steps = [
     narration:
       'It reads the mailbox from a cursor it keeps on the sheet, so the next run starts where this one stopped.',
     run: async ({ demo, page }) => {
-      await showLine(page, 'CursorAnnotation');
+      await showLine(page, /Feed\.CursorAnnotation/);
       await caption(demo, 'It reads the mailbox from a cursor kept on the sheet');
       await page.waitForTimeout(BEAT * 3);
-      await showLine(page, 'statsStage,');
+      await showLine(page, /statsStage/);
       await caption(demo, "tallies the new mail with the email pipeline's stats stage");
       await page.waitForTimeout(BEAT * 3);
-      await showLine(page, 'invoke(SetRange');
+      await showLine(page, /Operation\.invoke\(\s*Set/);
       await caption(demo, 'and writes the sheet through its operations');
       await page.waitForTimeout(BEAT * 2);
     },

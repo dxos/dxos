@@ -8,13 +8,13 @@ import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
 
-import { COUNT_EMAILS, COUNT_EMAILS_SHEET } from './examples/count-emails.ts';
+import { COUNT_EMAILS, COUNT_EMAILS_SHEET } from './examples/index.ts';
 import { AutomateScript, RunScript, WriteScript } from './functions/index.ts';
 
 /** The skill's tools, for a caller that invokes one directly rather than through an agent. */
 export { AutomateScript, RunScript, WriteScript };
 
-/** The worked example the skill teaches, for a story or test that runs it as written. */
+/** A script for stories and tests to seed as written; the agent is never shown it, so it writes its own. */
 export { COUNT_EMAILS, COUNT_EMAILS_SHEET };
 
 const SKILL_KEY = 'org.dxos.skill.script';
@@ -30,8 +30,7 @@ export const make = (): Skill.Skill =>
       operations: [WriteScript, RunScript, AutomateScript],
     }),
     instructions: Template.make({
-      source:
-        trim`
+      source: trim`
         You write scripts for the user: TypeScript modules that run in Composer against their space.
         When the user describes what a script should do, find the objects it works on first (query the space and its
         types), then write the whole module into the Script object with WriteScript, following its format exactly.
@@ -40,8 +39,10 @@ export const make = (): Skill.Skill =>
         When the user wants it to run by itself as new items arrive (e.g. on every new email), call AutomateScript
         with the script and the feed or mailbox to watch, and tell the user it now runs on each new item.
 
-        A script that reads a feed reads it from a cursor, since it will run again: this one counts each sender's email
-        into a sheet, adding only the mail since its last run. Follow its shape for any script over a feed.
-      ` + `\n\n\`\`\`typescript\n${COUNT_EMAILS}\`\`\`\n`,
+        A script over a feed (a mailbox's messages, say) usually runs again as new items arrive. WriteScript's
+        description shows how such a script reads only the items after a cursor it keeps on the object it writes,
+        processes them with a @dxos/pipeline pipeline (@dxos/pipeline-email has stages for mail, e.g. statsStage
+        tallies senders), and adds the result to what that object already holds.
+      `,
     }),
   });

@@ -690,7 +690,7 @@ test QA-5: Run a script on new mail in the support story
     the "Count emails" Script counts each sender's email into the "Email counts" sheet, and
     automateScript makes it run on every new message. The script reads the mailbox from a cursor it
     keeps on the sheet, so each run adds only the new mail. No agent writes the script; the story
-    seeds the Script skill's example, so the flow is deterministic.
+    seeds the plugin's example script, so the flow is deterministic.
   actors: human
   covers: [F-8, F-9]
   status: unverified        # driven by stories-assistant/autocue/sender-tally.mjs
@@ -715,8 +715,8 @@ test QA-5: Run a script on new mail in the support story
 test QA-6: Ask the agent in the support story for a script that counts email into a sheet
   desc: |
     QA-3's flow in storybook, over the support demo's data: the chat asks for a script, and the agent
-    writes it the way the Script skill's example does: it reads the mailbox from a cursor kept on the
-    sheet, tallies senders by streaming the new mail through `@dxos/pipeline-email`'s stats stage and
+    writes it from WriteScript's guidance alone, with no example script in view: it reads the mailbox
+    from a cursor kept on the sheet, tallies senders by streaming the new mail through `@dxos/pipeline-email`'s stats stage and
     writes the sheet through its operations. It runs the script
     once; a later Run once adds only the mail that arrived since. Then the chat asks for it to run on
     every new email: the agent adds a routine, and new mail updates the sheet by itself.
@@ -862,7 +862,7 @@ decision D-12: A script calls operations by key through a forwarding `Operation.
 ```
 
 ```mdl
-decision D-13: The script editor highlights TypeScript syntax but runs no TypeScript environment, so it shows no type errors, hover or type-aware completion. The notebook editor keeps its environment.
+decision D-13: The script editor highlights TypeScript syntax but runs no TypeScript environment, so it shows no type errors, hover or type-aware completion. ScriptArticle keeps its `env` prop; its surface passes none for now. The notebook editor keeps its environment.
   date: 2026-12-02
   by: agent:claude-code
   for: user:wittjosiah
@@ -888,6 +888,16 @@ decision D-15: A script names an app operation with a definition that carries on
   affects: [F-8.6]
   why: The user chose stand-ins over a string overload of `Operation.invoke`, which changed a shared compute API that the host/forward split does not need.
   rejected: [`Operation.invoke('dxn:…', input)` — a convenience that widens `@dxos/compute`'s API for scripts alone]
+```
+
+```mdl
+decision D-16: The example script is a TypeScript module of the plugin (`skills/examples/count-emails.script.ts`), type-checked with the package and imported as text with `?raw`; stories and tests seed that text. The Script skill no longer carries it, so the agent writes its script from WriteScript's guidance alone; the skill's instructions point to that guidance for scripts over a feed as how-to, not as a rule. Revises [D-8], [D-14].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [ScriptSkill, QA-5, QA-6]
+  why: The user asked for the example to be a source file with a compilation check, and for the chat to write a working script without seeing it, so the demo shows the agent writing the script rather than copying it.
+  rejected: [the example as a template string in the skill's instructions — nothing type-checks it, and the agent copies it verbatim, rules in the skill that every script over a feed must keep a cursor and use a pipeline — a policy the user's request should set, not the skill]
 ```
 
 ---

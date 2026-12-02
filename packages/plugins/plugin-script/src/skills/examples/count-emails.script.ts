@@ -1,25 +1,18 @@
 //
 // Copyright 2026 DXOS.org
 //
+/* eslint-disable @dxos/rules/operation-key-shape -- a script names other packages' operations by their own keys. */
 
-/** The sheet {@link COUNT_EMAILS} writes to. */
-export const COUNT_EMAILS_SHEET = 'Email counts';
-
-/**
- * A script that reads a feed incrementally, runs it through an email pipeline stage and writes a sheet through its
- * operations: it counts each sender's email into the "Email counts" sheet, adding only the mail that arrived since its
- * last run. The Script skill teaches it as
- * the shape of such a script, and the stories that run it seed it unchanged.
- */
-export const COUNT_EMAILS = `import * as Array from 'effect/Array';
+import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import { pipe } from 'effect/Function';
 import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
+
 import * as Operation from '@dxos/compute/Operation';
-import { Annotation, DXN, Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { Annotation, Database, DXN, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { Pipeline } from '@dxos/pipeline';
 import { EmailPipelineCtx, emptyStats, statsStage } from '@dxos/pipeline-email';
 
@@ -30,24 +23,31 @@ const CountEmails = Operation.make({
   services: [Database.Service],
 });
 
-// The sheet's operations, named by key only: the host runs the real ones.
+// The sheet's operations, named by key with the output this script reads: the host runs the real ones.
 const GetRange = Operation.make({
   meta: { key: DXN.make('org.dxos.operation.sheet.getRange') },
   input: Schema.Any,
-  output: Schema.Any,
+  output: Schema.Struct({ values: Schema.Array(Schema.Array(Schema.Unknown)) }),
 });
 const SetRange = Operation.make({
   meta: { key: DXN.make('org.dxos.operation.sheet.setRange') },
   input: Schema.Any,
-  output: Schema.Any,
+  output: Schema.Void,
 });
+
+// The mailbox field this script reads, since the mailbox type lives in its plugin.
+const Mailbox = Schema.Struct({ feed: Ref.Ref(Feed.Feed) });
 
 export default CountEmails.pipe(
   Operation.withHandler(() =>
     Effect.gen(function* () {
-      const [mailbox] = yield* Database.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run;
+      // Read as unknown, so the check below gives the mailbox the type of the field this script reads.
+      const [mailbox]: unknown[] = yield* Database.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run;
       const sheets = yield* Database.query(Filter.type(DXN.make('org.dxos.type.sheet'))).run;
-      const sheet = sheets.find((sheet) => sheet.name === '${COUNT_EMAILS_SHEET}');
+      const sheet = sheets.find((sheet) => sheet.name === 'Email counts');
+      if (!Schema.is(Mailbox)(mailbox) || sheet === undefined) {
+        return yield* Effect.die(new Error('This space needs a mailbox and an "Email counts" sheet.'));
+      }
       const feed = yield* Database.load(mailbox.feed);
 
       // Only the mail after the last message counted, read off the sheet where the last run left its cursor.
@@ -64,8 +64,9 @@ export default CountEmails.pipe(
       const { values } = yield* Operation.invoke(GetRange, { sheet: Ref.make(sheet) });
       const counted = pipe(
         values.slice(1),
-        Array.filter(([email]) => typeof email === 'string' && email !== ''),
-        Array.map(([email, count]) => [email, Number(count)] as const),
+        Array.flatMap(([email, count]) =>
+          typeof email === 'string' && email !== '' ? [[email, Number(count)] as const] : [],
+        ),
         Record.fromEntries,
       );
 
@@ -83,8 +84,8 @@ export default CountEmails.pipe(
       const cells = pipe(
         Object.entries(totals),
         Array.flatMap(([email, count], index) => [
-          [\`A\${index + 2}\`, email],
-          [\`B\${index + 2}\`, count],
+          [`A${index + 2}`, email] as const,
+          [`B${index + 2}`, count] as const,
         ]),
         Record.fromEntries,
       );
@@ -104,4 +105,3 @@ export default CountEmails.pipe(
     }),
   ),
 );
-`;

@@ -28,7 +28,7 @@ import * as Trace from '@dxos/compute/Trace';
 import { Database, DXN, Feed, Obj, Ref, Type } from '@dxos/echo';
 import { Message } from '@dxos/types';
 
-import { COUNT_EMAILS, COUNT_EMAILS_SHEET } from '../skills/examples/count-emails.ts';
+import { COUNT_EMAILS, COUNT_EMAILS_SHEET } from '../skills/examples/index.ts';
 import * as ModuleRunner from './ModuleRunner.ts';
 import { SCRIPT_MODULES } from './modules.ts';
 

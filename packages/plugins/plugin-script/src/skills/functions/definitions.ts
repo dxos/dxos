@@ -131,7 +131,7 @@ const SCRIPT_FORMAT = trim`
 
   Rules:
   - Exactly one \`export default\`: an \`Operation.make({...})\` piped through \`Operation.withHandler(...)\`.
-  - The key is a DXN whose last segment is camelCase (\`com.example.operation.countEmails\`, never hyphens).
+  - The key is a DXN whose last segment is camelCase (\`com.example.operation.countTasks\`, never hyphens).
   - Declare \`services: [Database.Service]\` to read or write the space; the handler returns an \`Effect\`.
   - Input defaults to \`{}\` when the user runs the script with no input, so give every input field a default or make it optional.
   - Read objects of a built-in type with \`yield* Database.query(Filter.type(DXN.make('<typename>'))).run\`.
@@ -147,13 +147,17 @@ const SCRIPT_FORMAT = trim`
     \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } });\`
     Pass an object as \`Ref.make(object)\` where the operation takes a reference.
   - Every script can run again: by hand, or by a routine on each new item. So a script that reads a feed (e.g. a
-    mailbox's messages, whose sender is \`message.sender.email\`) always reads it from a cursor: it keeps the cursor of
+    mailbox's messages, whose sender is \`message.sender.email\`) reads it from a cursor: it keeps the cursor of
     the last item it processed on the object it writes to, queries the LOADED feed after that cursor, and adds what is
     new to what the object already holds (read it first) instead of recounting everything:
     \`const feed = yield* Database.load(mailbox.feed);\`
     \`const begin = Annotation.get(target, Feed.CursorAnnotation).pipe(Option.getOrElse(() => Feed.START));\`
     \`const messages = yield* Feed.query(feed, Filter.and(Filter.type(DXN.make('org.dxos.type.message')), Filter.feedCursor({ begin }))).run;\`
-    \`const cursor = Feed.getCursor(messages.at(-1));\`
+    A routine also runs it for items an earlier run already processed, so the query can return none; then there is
+    nothing to add and no cursor to move (\`Feed.getCursor\` takes an item, never \`undefined\`):
+    \`const last = messages.at(-1);\`
+    \`if (last === undefined) { return { added: 0 }; }\`
+    \`const cursor = Feed.getCursor(last);\`
     \`if (cursor) { Obj.update(target, (target) => Annotation.set(target, Feed.CursorAnnotation, cursor)); }\`
   - Process feed items with a @dxos/pipeline pipeline: stream them through stages and drain the result with
     \`Pipeline.run({ sink })\`. Reuse the email stages @dxos/pipeline-email exports for mail; its \`statsStage\`
