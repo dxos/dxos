@@ -325,6 +325,71 @@ export class FeedStore {
     });
 
   /**
+   * Highest position per `spaceId|feedNamespace`, read on demand and dropped once a write may have
+   * raised it, so a caught-up reader asks again without touching the database.
+   */
+  readonly #positionHeads = new Map<string, number>();
+
+  /** Counts position writes, so a read that a write overtook does not cache what it read. */
+  #positionWrites = 0;
+
+  #forgetPositionHead(spaceId: string, feedNamespace: string): void {
+    this.#positionWrites++;
+    this.#positionHeads.delete(`${spaceId}|${feedNamespace}`);
+  }
+
+  /**
+   * Highest position held in a space/namespace, or -1 when none of its blocks is positioned.
+   */
+  positionHead = (
+    spaceId: string,
+    feedNamespace: string,
+  ): Effect.Effect<number, SqlError.SqlError, SqlClient.SqlClient> =>
+    Effect.gen({ self: this }, function* () {
+      const key = `${spaceId}|${feedNamespace}`;
+      const cached = this.#positionHeads.get(key);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const writes = this.#positionWrites;
+      const head = yield* this.#maxPosition(spaceId, feedNamespace);
+      if (writes === this.#positionWrites) {
+        this.#positionHeads.set(key, head);
+      }
+      return head;
+    });
+
+  /**
+   * Blocks positioned after `after` among those inserted up to `through`, in position order: how a
+   * reader that has read the namespace up to `through` finds the positions assigned since it read them.
+   */
+  queryPositioned = (request: {
+    spaceId: string;
+    feedNamespace: string;
+    after: number;
+    through: number;
+    limit: number;
+  }): Effect.Effect<
+    readonly { feedId: string; insertionId: number; position: number }[],
+    SqlError.SqlError,
+    SqlClient.SqlClient
+  > =>
+    Effect.gen({ self: this }, function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace);
+      return yield* sql<{ feedId: string; insertionId: number; position: number }>`
+        SELECT feeds.feedId, blocks.insertionId, blocks.position
+        FROM blocks
+        JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
+        WHERE feeds.spaceId = ${request.spaceId} AND feeds.feedNamespace = ${request.feedNamespace}
+          AND blocks.position > ${request.after} AND blocks.insertionId <= ${request.through}
+          ${notExpired}
+        ORDER BY blocks.position ASC
+        LIMIT ${request.limit}
+      `;
+    }).pipe(Effect.withSpan('FeedStore.queryPositioned'));
+
+  /**
    * Highest position held in a space/namespace, or -1 when none of its blocks is positioned.
    */
   #maxPosition = (
@@ -1205,6 +1270,7 @@ export class FeedStore {
         maxPositions.set(request.feedNamespace, positionToInsert!);
       }
 
+      this.#forgetPositionHead(request.spaceId!, request.feedNamespace);
       return { positions, displaced, moved, feedPrivateIds: [...feedPrivateIds.values()] };
     });
 
@@ -1781,6 +1847,7 @@ export class FeedStore {
 
       if (request.blocks.length > 0) {
         const namespaces = new Set(request.blocks.map((block) => block.feedNamespace));
+        namespaces.forEach((feedNamespace) => this.#forgetPositionHead(request.spaceId, feedNamespace));
         this.#emitBlocksChanged(request.spaceId, namespaces.size === 1 ? request.blocks[0].feedNamespace : undefined);
       }
       return result;
