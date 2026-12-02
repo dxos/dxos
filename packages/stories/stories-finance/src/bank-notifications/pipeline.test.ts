@@ -45,11 +45,11 @@ describe('importBankNotifications', () => {
     const first = await run({ onProgress: (stage) => stages.push(stage) });
     expect(stages).toEqual(['scanned', 'classified', 'parsed', 'written']);
     expect(first).toMatchObject({
-      scanned: 18,
-      matched: 11,
-      added: 11,
+      scanned: 35,
+      matched: 26,
+      added: 26,
       skipped: 0,
-      unparsed: ['Zelle payment received'],
+      unparsed: [],
     });
     expect(
       Object.fromEntries(
@@ -58,7 +58,7 @@ describe('importBankNotifications', () => {
           first.messages.filter((message) => message.category === category).length,
         ]),
       ),
-    ).toEqual({ statement: 1, security: 1, marketing: 2, other: 2, transaction: 12 });
+    ).toEqual({ statement: 2, security: 2, marketing: 3, other: 2, transaction: 26 });
 
     const feed = await portfolio.feed.load();
     const transactions = await EffectEx.runAndForwardErrors(
@@ -78,10 +78,25 @@ describe('importBankNotifications', () => {
       'eb-003',
       'eb-005',
       'eb-006',
+      'eb-008',
       'eb-009',
+      'ing-001',
+      'ing-002',
       'mb-001',
       'mb-002',
       'mb-004',
+      'mbank-001',
+      'mbank-002',
+      'mbank-003',
+      'pko-001',
+      'pko-002',
+      'pko-003',
+      'rev-001',
+      'rev-002',
+      'rev-003',
+      'rev-004',
+      'rev-005',
+      'rev-006',
     ]);
     expect(
       Object.fromEntries(
@@ -95,18 +110,42 @@ describe('importBankNotifications', () => {
       'eb-003': 'transfer -1200 USD',
       'eb-005': 'withdrawal -200 USD',
       'eb-006': 'refund 19.99 USD',
+      'eb-008': 'deposit 75 USD',
       'eb-009': 'payment -42.17 USD',
+      'ing-001': 'payment -45.9 PLN',
+      'ing-002': 'deposit 1250 PLN',
       'mb-001': 'payment -1234.56 EUR',
       'mb-002': 'deposit 850 EUR',
       'mb-004': 'payment -23.9 EUR',
+      'mbank-001': 'payment -89.99 PLN',
+      'mbank-002': 'transfer -350 PLN',
+      'mbank-003': 'refund 49 PLN',
+      'pko-001': 'payment -1234.56 PLN',
+      'pko-002': 'deposit 4500 PLN',
+      'pko-003': 'withdrawal -200 PLN',
+      'rev-001': 'payment -12.5 EUR',
+      'rev-002': 'deposit 250 PLN',
+      'rev-003': 'withdrawal -100 GBP',
+      'rev-004': 'refund 18.4 USD',
+      'rev-005': 'transfer -1250 CHF',
+      'rev-006': 'payment -23.4 EUR',
     });
 
     const accounts = await db.query(Filter.type(Finance.Account)).run();
     expect(accounts.map(({ name, kind, number }) => `${name} | ${kind} | ${number}`).sort()).toEqual([
       'Example Bank Card 4821 | credit-card | •••• 4821',
       'Example Bank Checking 0937 | checking | •••• 0937',
+      'Example Bank Checking | checking | undefined',
+      'ING Checking 3366 | checking | •••• 3366',
+      'ING Checking 9921 | checking | •••• 9921',
       'Muster Bank Checking 3000 | checking | •••• 3000',
+      'PKO BP Checking 4417 | checking | •••• 4417',
+      'PKO BP Checking 7788 | checking | •••• 7788',
+      'Revolut Checking 9012 | checking | •••• 9012',
+      'Revolut Checking | checking | undefined',
       'Sample Credit Union Card 5512 | credit-card | •••• 5512',
+      'mBank Checking 4410 | checking | •••• 4410',
+      'mBank Checking 5521 | checking | •••• 5521',
     ]);
     expect(accounts.every((account) => Obj.getParent(account) === portfolio)).toBe(true);
     const payment = byMessage['eb-009'];
@@ -115,7 +154,7 @@ describe('importBankNotifications', () => {
 
     // A second run finds every transaction already recorded and creates no new accounts.
     const second = await run();
-    expect(second).toMatchObject({ scanned: 18, matched: 11, added: 0, skipped: 11 });
-    expect(await db.query(Filter.type(Finance.Account)).run()).toHaveLength(4);
+    expect(second).toMatchObject({ scanned: 35, matched: 26, added: 0, skipped: 26 });
+    expect(await db.query(Filter.type(Finance.Account)).run()).toHaveLength(13);
   });
 });

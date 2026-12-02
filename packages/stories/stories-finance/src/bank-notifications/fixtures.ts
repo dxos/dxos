@@ -9,20 +9,26 @@ import { encodeBase64Url } from './message.ts';
 
 //
 // A fictional inbox of bank mail: transaction notifications from three fictional banks in three wordings (US prose,
-// an EU HTML table, UK prose with ISO codes), mixed with the statements, security codes and offers banks also send.
+// an EU HTML table, UK prose with ISO codes), and mail written in the style of PKO BP, mBank, Revolut and ING (Polish
+// and English, labelled lines, SMS-like prose, HTML tables), mixed with the statements, security codes and offers
+// banks also send. Every name, number and address is invented; the senders use `.example` domains.
 //
 
 const EXAMPLE_BANK = 'Example Bank <alerts@examplebank.com>';
 const MUSTER_BANK = 'Muster Bank <service@musterbank.example>';
 const SAMPLE_CU = 'Sample Credit Union <noreply@samplecu.example>';
+const PKO = 'PKO BP <powiadomienia@pkobp.example>';
+const MBANK = 'mBank <kontakt@mbank.example>';
+const REVOLUT = 'Revolut <no-reply@revolut.example>';
+const ING = 'ING Bank <powiadomienia@ing.example>';
 
 type Body = { readonly type: 'text/plain' | 'text/html'; readonly content: string };
 
 const plain = (content: string): Body => ({ type: 'text/plain', content });
 const html = (content: string): Body => ({ type: 'text/html', content });
 
-/** The Muster Bank alert layout: a heading over a table of labelled fields. */
-const musterTable = (heading: string, rows: readonly (readonly [string, string])[]) =>
+/** An alert laid out as a heading over a table of labelled fields, closed by the bank's footer. */
+const fieldTable = (heading: string, rows: readonly (readonly [string, string])[], footer: string) =>
   html(
     [
       '<html><body style="font-family:sans-serif">',
@@ -30,10 +36,18 @@ const musterTable = (heading: string, rows: readonly (readonly [string, string])
       '<table>',
       ...rows.map(([label, value]) => `<tr><td><b>${label}</b></td><td>${value}</td></tr>`),
       '</table>',
-      '<p>Muster Bank AG &middot; This is an automated message.</p>',
+      `<p>${footer}</p>`,
       '</body></html>',
     ].join(''),
   );
+
+/** The Muster Bank alert layout. */
+const musterTable = (heading: string, rows: readonly (readonly [string, string])[]) =>
+  fieldTable(heading, rows, 'Muster Bank AG &middot; This is an automated message.');
+
+/** The ING-style alert layout. */
+const ingTable = (heading: string, rows: readonly (readonly [string, string])[]) =>
+  fieldTable(heading, rows, 'Wiadomość wygenerowana automatycznie. Nie odpowiadaj na nią.');
 
 type Fixture = {
   readonly id: string;
@@ -221,6 +235,165 @@ const FIXTURES: readonly Fixture[] = [
       ['Date', '29.11.2026, 12:30'],
     ]),
   },
+
+  //
+  // PKO BP style: Polish, plain text, labelled lines with the balance after the amount.
+  //
+  {
+    id: 'pko-001',
+    at: '2026-11-26T17:42',
+    from: PKO,
+    subject: 'Transakcja kartą',
+    body: plain(trim`
+      Dzień dobry,
+      informujemy o transakcji kartą.
+      Karta: VISA ****4417
+      Kwota: 1 234,56 PLN
+      Miejsce: SKLEP RTV PRZYKŁAD WARSZAWA
+      Data: 2026-11-26 17:41
+      Dostępne środki: 8 210,03 PLN
+      Wiadomość wygenerowana automatycznie.
+    `),
+  },
+  {
+    id: 'pko-002',
+    at: '2026-11-27T06:10',
+    from: PKO,
+    subject: 'Wpływ na rachunek',
+    body: plain(trim`
+      Uznanie rachunku ...7788
+      Kwota: 4 500,00 PLN
+      Nadawca: FIRMA PRZYKŁADOWA SP. Z O.O.
+      Tytuł: Wynagrodzenie 11/2026 zwrot kosztów
+      Data: 2026-11-27
+      Saldo: 12 710,03 PLN
+    `),
+  },
+  {
+    id: 'pko-003',
+    at: '2026-11-28T10:16',
+    from: PKO,
+    subject: 'Wypłata z bankomatu',
+    body: plain(
+      'Wypłata z bankomatu kartą ****4417 kwota 200,00 PLN, bankomat EURONET KRAKÓW GŁÓWNY, 28.11.2026 o 10:15.',
+    ),
+  },
+  {
+    id: 'pko-004',
+    at: '2026-11-28T12:00',
+    from: PKO,
+    subject: 'Promocja: zwrot 10% za zakupy kartą',
+    body: plain('Płać kartą w grudniu i odbierz zwrot do 100 zł. Szczegóły w regulaminie promocji.'),
+  },
+  //
+  // mBank style: Polish SMS-like prose without diacritics, everything on one line.
+  //
+  {
+    id: 'mbank-001',
+    at: '2026-11-28T08:04',
+    from: MBANK,
+    subject: 'Powiadomienie o transakcji',
+    body: plain(
+      'mBank: Autoryzacja karty *5521 na kwote 89,99 PLN w SKLEP OSIEDLOWY Z1234 K.1 WARSZAWA. Dostepne 2 345,67 PLN. 2026-11-28 08:03',
+    ),
+  },
+  {
+    id: 'mbank-002',
+    at: '2026-11-29T19:21',
+    from: MBANK,
+    subject: 'Powiadomienie o przelewie',
+    body: plain(
+      'mBank: Przelew wychodzacy z rach. ...4410 na kwote 350,00 PLN do JAN PRZYKLADOWY. Tytul: czynsz. 2026-11-29 19:20',
+    ),
+  },
+  {
+    id: 'mbank-003',
+    at: '2026-11-30T11:13',
+    from: MBANK,
+    subject: 'Powiadomienie o zwrocie',
+    body: plain('mBank: Zwrot transakcji na karte *5521: 49,00 PLN od SKLEP INTERNETOWY PRZYKLAD. 2026-11-30 11:12'),
+  },
+  {
+    id: 'mbank-004',
+    at: '2026-12-01T07:00',
+    from: MBANK,
+    subject: 'Wyciąg za listopad 2026 jest dostępny',
+    body: plain('Saldo na koniec okresu: 2 296,67 PLN. Wyciąg znajdziesz w serwisie transakcyjnym.'),
+  },
+  //
+  // Revolut style: English prose, symbols or codes on either side, day-first month names.
+  //
+  {
+    id: 'rev-001',
+    at: '2026-11-27T13:06',
+    from: REVOLUT,
+    subject: 'You spent €12.50 at Corner Café',
+    body: plain('You spent €12.50 at Corner Café on 27 Nov 2026 at 13:05 using card ••9012.'),
+  },
+  {
+    id: 'rev-002',
+    at: '2026-11-27T20:30',
+    from: REVOLUT,
+    subject: 'Money received',
+    body: plain('You received PLN 250.00 from Anna Przykład. Your balance is now PLN 1,020.00.'),
+  },
+  {
+    id: 'rev-003',
+    at: '2026-11-25T09:12',
+    from: REVOLUT,
+    subject: 'Cash withdrawal',
+    body: plain('Cash withdrawal of £100.00 at ATM LONDON BRIDGE STN on 25 Nov 2026, 09:11 with card ••9012.'),
+  },
+  {
+    id: 'rev-004',
+    at: '2026-11-29T08:00',
+    from: REVOLUT,
+    subject: 'Refund received',
+    body: plain('Refund of $18.40 from ACME STREAMING has been added to your account.'),
+  },
+  {
+    id: 'rev-005',
+    at: '2026-11-30T16:45',
+    from: REVOLUT,
+    subject: 'Transfer sent',
+    body: plain("You sent 1'250.00 CHF to Mark Example. It should arrive within one working day."),
+  },
+  {
+    id: 'rev-006',
+    at: '2026-11-29T14:11',
+    from: REVOLUT,
+    subject: 'Card transaction',
+    body: plain('Purchase at GREEN GROCER LTD for EUR 23.40 on 29/11/2026 14:10, card ending 9012.'),
+  },
+  //
+  // ING style: Polish HTML tables and prose with `zł`, dotted dates and transfer titles.
+  //
+  {
+    id: 'ing-001',
+    at: '2026-11-28T12:45',
+    from: ING,
+    subject: 'Płatność kartą',
+    body: ingTable('Płatność kartą', [
+      ['Kwota', '-45,90 zł'],
+      ['Akceptant', 'DROGERIA PRZYKŁAD GDAŃSK'],
+      ['Karta', '**** 3366'],
+      ['Data transakcji', '28.11.2026 12:44'],
+    ]),
+  },
+  {
+    id: 'ing-002',
+    at: '2026-11-29T09:30',
+    from: ING,
+    subject: 'Otrzymałeś przelew',
+    body: plain('Na Twoje konto ...9921 wpłynął przelew 1.250,00 PLN od PIOTR PRZYKŁADOWY. Tytuł: zwrot za bilety.'),
+  },
+  {
+    id: 'ing-003',
+    at: '2026-11-29T09:40',
+    from: ING,
+    subject: 'Logowanie do bankowości',
+    body: plain('Twój kod SMS do logowania: 551203. Nikomu go nie podawaj.'),
+  },
 ];
 
 const toMessage = ({ id, at, from, subject, body }: Fixture): Gmail.Message => {
@@ -249,6 +422,8 @@ export const bankMailDataset: Gmail.Dataset = {
   messages: [...FIXTURES].sort((left, right) => left.at.localeCompare(right.at)).map(toMessage),
 };
 
-/** The search a real import would run: the banks' sender addresses over the last month. */
-export const BANK_QUERY =
-  'from:(alerts@examplebank.com OR service@musterbank.example OR noreply@samplecu.example) newer_than:30d';
+/** The search an import of this fictional mailbox runs: the banks' sender addresses over the last month. */
+export const BANK_QUERY = [
+  'from:(alerts@examplebank.com OR service@musterbank.example OR noreply@samplecu.example',
+  'OR pkobp.example OR mbank.example OR revolut.example OR ing.example) newer_than:30d',
+].join(' ');

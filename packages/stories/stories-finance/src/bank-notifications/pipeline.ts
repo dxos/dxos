@@ -12,7 +12,7 @@ import * as Gmail from '@dxos/plugin-google/Gmail';
 
 import { type Category, classify } from './classify.ts';
 import { toMailText } from './message.ts';
-import { type Notification, parseNotification } from './parse.ts';
+import { type Notification, accountName, parseNotification } from './parse.ts';
 
 /** Foreign-key source of a transaction read from a Gmail notification; the key's id is the Gmail message id. */
 export const GMAIL_SOURCE = 'gmail';
@@ -45,48 +45,44 @@ export type Summary = {
   readonly messages: readonly MessageResult[];
 };
 
-export type ImportOptions = {
+export type ScanOptions = {
   /** Gmail search, e.g. `from:(alerts@examplebank.com) newer_than:30d`. */
   readonly query: string;
   /** Upper bound on messages fetched. */
   readonly max?: number;
-  /** Portfolio whose feed records the transactions and which parents the accounts; omitted, both go to the space. */
-  readonly portfolio?: Finance.Portfolio;
   /** Gmail user; `me` is the account the token belongs to. */
   readonly userId?: string;
   /** Called as each step completes, with the summary so far. */
   readonly onProgress?: (stage: Stage, summary: Summary) => void;
 };
 
-const PAGE_SIZE = 50;
-
-const ACCOUNT_LABELS: Record<Finance.AccountKind, string> = {
-  'brokerage': 'Brokerage',
-  'checking': 'Checking',
-  'savings': 'Savings',
-  'credit-card': 'Card',
-  'other': 'Account',
+export type ImportOptions = ScanOptions & {
+  /** Portfolio whose feed records the transactions and which parents the accounts; omitted, both go to the space. */
+  readonly portfolio?: Finance.Portfolio;
 };
+
+/** A parsed transaction and the Gmail message that reported it. */
+export type ParsedMessage = { readonly id: string; readonly notification: Notification };
+
+/** The transaction notifications a scan parsed, in the order Gmail returned them. */
+export const parsedMessages = (summary: Summary): readonly ParsedMessage[] =>
+  summary.messages.flatMap(({ id, notification }) => (notification ? [{ id, notification }] : []));
+
+const PAGE_SIZE = 50;
 
 /** Identity of the account a notification belongs to: its bank and the last four digits it names. */
 const accountId = (notification: Notification) => `${notification.institution}|${notification.last4 ?? ''}`;
 
 /**
- * Reads bank notifications straight from Gmail — searched, fetched and parsed in memory, with no mailbox synced — and
- * records the transactions they report as `Finance.Transaction`s, each keyed by its Gmail message id so a rerun adds
- * nothing twice. Each account is found or created by its bank and the card or account digits the notification names.
+ * Searches Gmail and reads the matching messages in memory — no mailbox synced, nothing written — classifying each and
+ * parsing the transaction notifications. Reports the `scanned`, `classified` and `parsed` stages.
  */
-export const importBankNotifications = Effect.fnUntraced(function* ({
+export const scanBankNotifications = Effect.fnUntraced(function* ({
   query,
   max = 100,
-  portfolio,
   userId = 'me',
   onProgress,
-}: ImportOptions): Effect.fn.Return<
-  Summary,
-  Gmail.ApiError | EchoError.EntityNotFoundError,
-  Gmail.Api | Database.Service
-> {
+}: ScanOptions): Effect.fn.Return<Summary, Gmail.ApiError, Gmail.Api> {
   const api = yield* Gmail.Api;
   let summary: Summary = { scanned: 0, matched: 0, added: 0, skipped: 0, unparsed: [], messages: [] };
   const report = (stage: Stage, next: Partial<Summary>) => {
@@ -130,14 +126,32 @@ export const importBankNotifications = Effect.fnUntraced(function* ({
     category,
     notification: category === 'transaction' ? parseNotification(mail) : undefined,
   }));
-  const parsed = messages.flatMap(({ id, notification }) => (notification ? [{ id, notification }] : []));
   report('parsed', {
     messages,
-    matched: parsed.length,
+    matched: messages.filter(({ notification }) => notification !== undefined).length,
     unparsed: messages
       .filter(({ category, notification }) => category === 'transaction' && !notification)
       .map(({ subject }) => subject),
   });
+  return summary;
+});
+
+/**
+ * Reads bank notifications straight from Gmail with {@link scanBankNotifications} and records the transactions they
+ * report as `Finance.Transaction`s, each keyed by its Gmail message id so a rerun adds nothing twice. Each account is
+ * found or created by its bank and the card or account digits the notification names.
+ */
+export const importBankNotifications = Effect.fnUntraced(function* ({
+  portfolio,
+  onProgress,
+  ...scan
+}: ImportOptions): Effect.fn.Return<
+  Summary,
+  Gmail.ApiError | EchoError.EntityNotFoundError,
+  Gmail.Api | Database.Service
+> {
+  const scanned = yield* scanBankNotifications({ ...scan, onProgress });
+  const parsed = parsedMessages(scanned);
 
   // Write.
   const feed = portfolio ? yield* Database.load(portfolio.feed) : undefined;
@@ -150,7 +164,7 @@ export const importBankNotifications = Effect.fnUntraced(function* ({
       const digits = notification.last4 ?? '';
       account = yield* Ledger.findOrCreateAccount(
         {
-          name: `${notification.institution} ${ACCOUNT_LABELS[notification.accountKind]} ${digits}`.trim(),
+          name: accountName(notification),
           institution: notification.institution,
           kind: notification.accountKind,
           currency: notification.currency,
@@ -174,6 +188,7 @@ export const importBankNotifications = Effect.fnUntraced(function* ({
     );
   }
   const added = yield* Ledger.appendTransactions(feed, candidates);
-  report('written', { added, skipped: parsed.length - added });
+  const summary = { ...scanned, added, skipped: parsed.length - added };
+  onProgress?.('written', summary);
   return summary;
 });
