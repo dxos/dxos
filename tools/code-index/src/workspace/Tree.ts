@@ -6,12 +6,12 @@
 
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
-import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { basename, join, normalize } from 'node:path';
 
 import * as Ontology from '../Ontology.ts';
 import type * as Store from '../Store.ts';
+import * as Git from './Git.ts';
 import * as Protocol from './Protocol.ts';
 
 /**
@@ -221,62 +221,6 @@ SELECT ?module ?target WHERE {
 const namespacesQuery = (symbols: readonly string[]) => `${DEUS}
 SELECT ?symbol ?target WHERE { VALUES ?symbol { ${values(symbols)} } ?symbol deus:namespaceOf ?target }`;
 
-/** A git command's output, or `undefined` when it fails; the tree degrades rather than erroring on git. */
-const git = (root: string, args: readonly string[]): Effect.Effect<string | undefined> =>
-  Effect.callback<string | undefined>((resume) => {
-    execFile('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
-      // Logged, since the tree only degrades (no branch, a folder name for the repository) and would hide why.
-      if (error) {
-        console.error(`code-index · git ${args.join(' ')} failed: ${stderr.trim() || error.message}`);
-      }
-      resume(Effect.succeed(error ? undefined : stdout));
-    });
-  });
-
-/** The `owner/name` of the repository's GitHub remote, or `undefined` when it has none or git failed. */
-const githubName = (root: string): Effect.Effect<string | undefined> =>
-  git(root, ['remote', 'get-url', 'origin']).pipe(
-    Effect.map((stdout) => (stdout ? /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\s*$/.exec(stdout)?.[1] : undefined)),
-  );
-
-/** The branch checked out, or the short commit on a detached head. */
-const currentBranch = (root: string): Effect.Effect<string | undefined> =>
-  Effect.gen(function* () {
-    const branch = (yield* git(root, ['branch', '--show-current']))?.trim();
-    return branch || (yield* git(root, ['rev-parse', '--short', 'HEAD']))?.trim() || undefined;
-  });
-
-/** The branch changes are measured against: the remote's default (`origin/HEAD`), else `origin/main`. */
-const baseBranch = (root: string): Effect.Effect<string> =>
-  git(root, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']).pipe(
-    Effect.map((stdout) => stdout?.trim() || 'origin/main'),
-  );
-
-/**
- * The repository-relative paths that differ from the base: committed since the merge-base, changed in
- * the working tree, or untracked. A deleted file is listed too, and simply matches nothing indexed.
- */
-const changedPaths = (root: string, base: string): Effect.Effect<Set<string>> =>
-  Effect.gen(function* () {
-    const mergeBase = (yield* git(root, ['merge-base', 'HEAD', base]))?.trim();
-    const [diff, untracked] = yield* Effect.all(
-      [
-        mergeBase ? git(root, ['diff', '--name-only', '-z', mergeBase]) : Effect.succeed(undefined),
-        git(root, ['ls-files', '--others', '--exclude-standard', '-z']),
-      ],
-      { concurrency: 'unbounded' },
-    );
-    return new Set([...(diff ?? '').split('\0'), ...(untracked ?? '').split('\0')].filter((path) => path.length > 0));
-  });
-
-/** How long a diff listing is reused: one tree level asks for it once per batch, and a few at once. */
-const CHANGES_TTL_MS = 3_000;
-
-/** Whether a repository-relative path stays in the tree; diff mode keeps only what leads to a change. */
-type Keep = (path: string) => boolean;
-
-const keepAll: Keep = () => true;
-
 /**
  * Every subpath key of a manifest's `exports`, by the repository-relative file it maps to. The
  * index records an entry as a file, not the key importers write, so the key is read back from the
@@ -390,7 +334,7 @@ const declarationEnd = (lines: readonly string[], start: number): number => {
 };
 
 /** Lines with their common leading whitespace removed: a member excerpt reads from the left edge, not a class's indent. */
-const dedent = (lines: readonly string[]): string[] => {
+export const dedent = (lines: readonly string[]): string[] => {
   const margin = Math.min(
     ...lines.filter((line) => line.trim().length > 0).map((line) => /^\s*/.exec(line)?.[0].length ?? 0),
   );
@@ -398,7 +342,7 @@ const dedent = (lines: readonly string[]): string[] => {
 };
 
 /** The JSDoc or line comments directly above `start`, so a card carries the declaration's documentation. */
-const commentStart = (lines: readonly string[], start: number): number => {
+export const commentStart = (lines: readonly string[], start: number): number => {
   let index = start;
   while (index > 0 && /^\s*(\/\*\*|\*|\*\/|\/\/)/.test(lines[index - 1])) {
     index--;
@@ -413,41 +357,19 @@ export const make = (store: Store.Api, root: string) =>
     let named: string | undefined;
     const repository = Effect.gen(function* () {
       if (named === undefined) {
-        named = yield* githubName(root);
+        named = yield* Git.githubName(root);
       }
       return named ?? basename(root);
     });
 
-    let changes: { readonly at: number; readonly base: string; readonly keep: Keep } | undefined;
-    /** What diff mode keeps: a changed file, and every directory on the way to one. */
-    const changed = Effect.gen(function* () {
-      if (changes && Date.now() - changes.at < CHANGES_TTL_MS) {
-        return changes;
-      }
-      const base = yield* baseBranch(root);
-      const paths = yield* changedPaths(root, base);
-      const kept = new Set<string>(['']);
-      for (const path of paths) {
-        const parts = path.split('/');
-        for (let index = 1; index <= parts.length; index++) {
-          kept.add(parts.slice(0, index).join('/'));
-        }
-      }
-      changes = { at: Date.now(), base, keep: (path) => kept.has(path) };
-      return changes;
-    });
-
-    /** Directories and packages directly under `dir` (`''` for the repository root), in diff mode only changed ones. */
-    const listing = (packages: readonly Package[], dir: string, keep: Keep = keepAll): Protocol.TreeNode[] => {
+    /** Directories and packages directly under `dir` (`''` for the repository root). */
+    const listing = (packages: readonly Package[], dir: string): Protocol.TreeNode[] => {
       const prefix = dir === '' ? '' : `${dir}/`;
       const byPath = new Map(packages.map((pkg) => [pkg.path, pkg]));
       const names = new Set<string>();
       for (const pkg of packages) {
         if (pkg.path.startsWith(prefix) && pkg.path !== dir) {
-          const name = pkg.path.slice(prefix.length).split('/')[0];
-          if (keep(`${prefix}${name}`)) {
-            names.add(name);
-          }
+          names.add(pkg.path.slice(prefix.length).split('/')[0]);
         }
       }
       return [...names]
@@ -476,7 +398,7 @@ export const make = (store: Store.Api, root: string) =>
      * plain file tree, so modules no entry reaches (a service behind an app's bootstrap) have a
      * place too; then any packages nested in it.
      */
-    const packageChildren = (packages: readonly Package[], requested: readonly Package[], keep: Keep) =>
+    const packageChildren = (packages: readonly Package[], requested: readonly Package[]) =>
       Effect.gen(function* () {
         const rows = requested.length > 0 ? yield* store.select(entriesQuery(requested.map((pkg) => pkg.iri))) : [];
         const result = new Map<string, Protocol.TreeNode[]>();
@@ -487,21 +409,18 @@ export const make = (store: Store.Api, root: string) =>
               const keys = yield* subpathKeys(root, pkg);
               // A package node can sit in more than one graph, so the same entry edge may come back twice.
               const files = new Map(
-                rows
-                  .filter((row) => row.pkg === pkg.iri && !isManifest(row.path) && keep(row.path))
-                  .map((row) => [row.file, row]),
+                rows.filter((row) => row.pkg === pkg.iri && !isManifest(row.path)).map((row) => [row.file, row]),
               );
-              const sources =
-                keep(`${pkg.path}/src`) && (yield* store.ask(hasSourcesQuery(pkg)))
-                  ? [
-                      new Protocol.TreeNode({
-                        id: `${FOLDER}${pkg.path}/src`,
-                        label: 'src',
-                        kind: 'folder',
-                        branch: true,
-                      }),
-                    ]
-                  : [];
+              const sources = (yield* store.ask(hasSourcesQuery(pkg)))
+                ? [
+                    new Protocol.TreeNode({
+                      id: `${FOLDER}${pkg.path}/src`,
+                      label: 'src',
+                      kind: 'folder',
+                      branch: true,
+                    }),
+                  ]
+                : [];
               const entries = [...files.values()]
                 .map(
                   (row) =>
@@ -515,7 +434,7 @@ export const make = (store: Store.Api, root: string) =>
                     }),
                 )
                 .toSorted(bySubpath);
-              result.set(`${PACKAGE}${pkg.iri}`, [...entries, ...sources, ...listing(packages, pkg.path, keep)]);
+              result.set(`${PACKAGE}${pkg.iri}`, [...entries, ...sources, ...listing(packages, pkg.path)]);
             }),
           { concurrency: 8, discard: true },
         );
@@ -592,7 +511,7 @@ export const make = (store: Store.Api, root: string) =>
       });
 
     /** A `src` folder's subfolders, then its modules, each a branch onto its exports. */
-    const folderChildren = (folders: readonly string[], keep: Keep) =>
+    const folderChildren = (folders: readonly string[]) =>
       Effect.forEach(
         folders,
         (folder) =>
@@ -600,8 +519,7 @@ export const make = (store: Store.Api, root: string) =>
             const rows = yield* store.select(sourceFilesQuery(folder));
             const subfolders = new Set<string>();
             const modules = new Map<string, Protocol.TreeNode>();
-            // A path survives diff mode when it changed; its folder does when anything under it did.
-            for (const row of rows.filter((candidate) => keep(candidate.path))) {
+            for (const row of rows) {
               const rest = row.path.slice(folder.length + 1);
               const slash = rest.indexOf('/');
               if (slash >= 0) {
@@ -658,33 +576,26 @@ export const make = (store: Store.Api, root: string) =>
       });
 
     /**
-     * The children of each id. In diff mode the file tree keeps only what leads to a change against
-     * the base branch; inside a changed module everything stays, since the module is what changed.
+     * The children of each id.
      */
-    const children = (
-      ids: readonly string[],
-      options: { readonly diff?: boolean } = {},
-    ): Effect.Effect<Protocol.TreeChildren[], Store.StoreError> =>
+    const children = (ids: readonly string[]): Effect.Effect<Protocol.TreeChildren[], Store.StoreError> =>
       Effect.gen(function* () {
         const unique = [...new Set(ids)];
         const tail = (prefix: string) =>
           unique.filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length));
         const name = yield* repository;
-        const diff = options.diff ? yield* changed : undefined;
-        const keep = diff?.keep ?? keepAll;
         const found = new Map<string, Protocol.TreeNode[]>();
 
         if (unique.includes(Protocol.TREE_ROOT)) {
-          // The root says which branch the tree shows, and in diff mode what it is compared with.
-          const branch = yield* currentBranch(root);
-          const base = diff?.base.replace(/^origin\//, '');
+          // The root says which branch the tree shows.
+          const branch = yield* Git.currentBranch(root);
           found.set(Protocol.TREE_ROOT, [
             new Protocol.TreeNode({
               id: `${REPO}${name}`,
               label: name,
               kind: 'repo',
               branch: true,
-              detail: branch && base ? `${branch} vs ${base}` : branch,
+              detail: branch,
             }),
           ]);
         }
@@ -698,7 +609,7 @@ export const make = (store: Store.Api, root: string) =>
         const packageIris = tail(PACKAGE).filter(isIndexIri);
         const packages = dirs.length > 0 || packageIris.length > 0 ? yield* packageList : [];
         for (const dir of dirs) {
-          found.set(dir === '' ? `${REPO}${name}` : `${DIR}${dir}`, listing(packages, dir, keep));
+          found.set(dir === '' ? `${REPO}${name}` : `${DIR}${dir}`, listing(packages, dir));
         }
 
         const requested = packages.filter((pkg) => packageIris.includes(pkg.iri));
@@ -710,8 +621,8 @@ export const make = (store: Store.Api, root: string) =>
         );
         const [byPackage, byFolder, byModule, byNamespace] = yield* Effect.all(
           [
-            packageChildren(packages, requested, keep),
-            folderChildren(folders, keep),
+            packageChildren(packages, requested),
+            folderChildren(folders),
             moduleChildren(tail(MODULE).filter(isIndexIri)),
             symbolChildren(tail(SYMBOL).filter(isIndexIri)),
           ],

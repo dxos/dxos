@@ -24,6 +24,7 @@ import {
 import { SearchList } from '@dxos/react-ui-search';
 import { translations as searchTranslations } from '@dxos/react-ui-search/translations';
 import { SyntaxHighlighter } from '@dxos/react-ui-syntax-highlighter';
+import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Dialog from '@dxos/react-ui/Dialog';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -34,6 +35,7 @@ import { translations } from '@dxos/react-ui/translations';
 
 import * as Protocol from '../../workspace/Protocol.ts';
 import { api } from '../client.ts';
+import { type DiffLine, lineDiff } from '../lineDiff.ts';
 import { DEFAULT_FILE_ICON, FILE_ICONS, type Glyph, PACKAGE_ICON, SYMBOL_ICONS } from './vscode-icons.generated.ts';
 
 /**
@@ -49,11 +51,11 @@ import { DEFAULT_FILE_ICON, FILE_ICONS, type Glyph, PACKAGE_ICON, SYMBOL_ICONS }
 const TREE_ID = 'code-index-tree';
 
 /** Nodes the tree opens on first sight: everything down to, but not into, a package. */
-const openByDefault = (node: Protocol.TreeNode | undefined, diff: boolean): boolean =>
+const openByDefault = (node: Protocol.TreeNode | undefined, comparing: boolean): boolean =>
   node?.kind === 'repo' ||
   node?.kind === 'dir' ||
-  // A diff is a handful of files, so it opens down to them.
-  (diff && (node?.kind === 'package' || node?.kind === 'folder'));
+  // A comparison is a handful of files, so it opens down to them.
+  (comparing && node?.kind === 'package');
 
 /** How long the loader collects ids before it sends them as one request. */
 const BATCH_WINDOW_MS = 16;
@@ -65,7 +67,7 @@ const RETRY_LOAD = Duration.seconds(2);
  * Batches every id asked for within `BATCH_WINDOW_MS` into a single `TreeChildren` call. A visible
  * level of the tree asks for all its branches at once, so this is one round trip per level, not per row.
  */
-const createLoader = (onNodes: (nodes: readonly Protocol.TreeNode[]) => void, diff: boolean) => {
+const createLoader = (onNodes: (nodes: readonly Protocol.TreeNode[]) => void, compare?: Protocol.Comparison) => {
   const cache = new Map<string, Promise<readonly Protocol.TreeNode[]>>();
   let pending = new Map<string, (result: Promise<readonly Protocol.TreeNode[]>) => void>();
 
@@ -76,7 +78,7 @@ const createLoader = (onNodes: (nodes: readonly Protocol.TreeNode[]) => void, di
     const batch = pending;
     pending = new Map();
     const sent = generation;
-    const response = api.treeChildren([...batch.keys()], { diff }).then((results) => {
+    const response = api.treeChildren([...batch.keys()], compare).then((results) => {
       if (sent === generation) {
         onNodes(results.flatMap((result) => result.children));
       }
@@ -126,13 +128,13 @@ type ExplorerModel = TreeModel<Protocol.TreeNode> & {
   readonly refresh: (registry: AtomRegistry.AtomRegistry) => void;
 };
 
-const createModel = (diff: boolean): ExplorerModel => {
+const createModel = (compare?: Protocol.Comparison): ExplorerModel => {
   const nodes = new Map<string, Protocol.TreeNode>();
   const loader = createLoader((loaded) => {
     for (const node of loaded) {
       nodes.set(node.id, node);
     }
-  }, diff);
+  }, compare);
   const requested = new Set<string>();
 
   // Kept alive so a branch scrolled away and back does not refetch and flash empty.
@@ -161,7 +163,7 @@ const createModel = (diff: boolean): ExplorerModel => {
   // Paths are keyed by their JSON so the same node under two parents keeps its own state.
   const open = Atom.family((key: string) => {
     const path: string[] = JSON.parse(key);
-    return Atom.make(openByDefault(nodes.get(path.at(-1) ?? ''), diff)).pipe(Atom.keepAlive);
+    return Atom.make(openByDefault(nodes.get(path.at(-1) ?? ''), compare !== undefined)).pipe(Atom.keepAlive);
   });
 
   const currentAtom = Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive);
@@ -292,15 +294,50 @@ const RowIcon = ({ node }: { node: Protocol.TreeNode }) => {
   return glyph ? <Icon.Icon icon={glyph.icon} classNames={glyph.className} /> : null;
 };
 
-/** A row's trailing column: what the node is, muted beside its name. */
+/** In a comparison, what a change means to a caller, as the row's badge says it; GitHub's diff colours. */
+const CHANGE_BADGES: Record<Protocol.ChangeKind, { readonly label: string; readonly className: string }> = {
+  api: { label: 'API', className: 'text-[#9a6700] dark:text-[#d29922] border-current' },
+  impl: { label: 'impl', className: 'text-fg-muted border-separator' },
+  docs: { label: 'docs', className: 'text-fg-muted border-separator italic' },
+};
+
+const STATUS_CLASSES: Record<Protocol.ChangeStatus, string> = {
+  added: 'text-[#1a7f37] dark:text-[#3fb950]',
+  removed: 'text-[#cf222e] dark:text-[#f85149] line-through',
+  modified: '',
+};
+
+/** The change a row stands for: added or removed by its name's colour, and what it means to a caller by a badge. */
+const ChangeBadge = ({ node }: { node: Protocol.TreeNode }) =>
+  node.change ? (
+    <span
+      className={`shrink-0 rounded-sm border px-1 text-[10px] leading-4 ${CHANGE_BADGES[node.change].className}`}
+      data-testid='tree-change'
+      data-change={node.change}
+    >
+      {CHANGE_BADGES[node.change].label}
+    </span>
+  ) : null;
+
+/** A row's trailing column: what the node is, muted beside its name, and in a comparison how it changed. */
 const renderRow = (node: TreeNode<Protocol.TreeNode>) => (
   <Tree.Item node={node}>
     <Tree.ItemIndicator />
     <Tree.ItemIcon>{node.item && <RowIcon node={node.item} />}</Tree.ItemIcon>
-    <Tree.ItemText />
+    {node.item?.status && node.item.status !== 'modified' ? (
+      <span className={`min-w-0 truncate ${STATUS_CLASSES[node.item.status]}`} data-status={node.item.status}>
+        <Tree.ItemText />
+      </span>
+    ) : (
+      <Tree.ItemText />
+    )}
     {/* A fallback module's detail is its path, which is already its label. */}
-    <span className='text-fg-muted truncate pe-2 text-xs'>
-      {node.item?.detail !== node.item?.label ? node.item?.detail : undefined}
+    {/* One column for both, since the row is a grid of fixed columns and a fifth child would wrap. */}
+    <span className='flex min-w-0 items-center justify-end gap-1.5 pe-2'>
+      <span className='text-fg-muted truncate text-xs'>
+        {node.item?.detail !== node.item?.label ? node.item?.detail : undefined}
+      </span>
+      {node.item && <ChangeBadge node={node.item} />}
     </span>
   </Tree.Item>
 );
@@ -315,19 +352,60 @@ type SourceMode = 'signature' | 'implementation';
 
 const isSourceMode = (value: string): value is SourceMode => value === 'signature' || value === 'implementation';
 
+const DIFF_LINE_CLASSES: Record<DiffLine['op'], string> = {
+  ' ': '',
+  '-': 'bg-[#ffebe9] dark:bg-[#f8514926]',
+  '+': 'bg-[#e6ffec] dark:bg-[#2ea04326]',
+};
+
+/** A comparison card's code: the item's lines at the base against the head, each marked kept, removed or added. */
+const DiffView = ({ before, after }: { before: string; after: string }) => {
+  const lines = useMemo(() => lineDiff(before, after), [before, after]);
+  return (
+    <ScrollArea.Root orientation='horizontal'>
+      <ScrollArea.Viewport>
+        <pre className='py-1 font-mono text-xs leading-5' data-testid='tree-card-diff'>
+          {lines.map((line, index) => (
+            <div key={index} className={`px-2 whitespace-pre ${DIFF_LINE_CLASSES[line.op]}`} data-op={line.op}>
+              <span className='text-fg-muted inline-block w-3 select-none'>{line.op === ' ' ? '' : line.op}</span>
+              {line.text}
+            </div>
+          ))}
+        </pre>
+      </ScrollArea.Viewport>
+    </ScrollArea.Root>
+  );
+};
+
+/** Whether a node belongs to the comparison tree, whose code is read from the two versions rather than the index. */
+const isComparisonNode = (node: Protocol.TreeNode): boolean => node.id.startsWith('chg:');
+
 /** One card in the stack: the item's code, fetched when the card is added. */
-const SourceCard = ({ node, mode, onClose }: { node: Protocol.TreeNode; mode: SourceMode; onClose: () => void }) => {
+const SourceCard = ({
+  node,
+  mode,
+  compare,
+  onClose,
+}: {
+  node: Protocol.TreeNode;
+  mode: SourceMode;
+  compare?: Protocol.Comparison;
+  onClose: () => void;
+}) => {
   const [source, setSource] = useState<Protocol.TreeSource | null | undefined>(undefined);
+  // A card pushed from the comparison keeps reading from it; one pushed from the whole tree, from the index.
+  const comparison = isComparisonNode(node) ? compare : undefined;
+  const comparisonKey = JSON.stringify(comparison);
   useEffect(() => {
     let live = true;
-    api.treeSource(node.id).then(
+    api.treeSource(node.id, comparison).then(
       (result) => live && setSource(result ?? null),
       () => live && setSource(null),
     );
     return () => {
       live = false;
     };
-  }, [node.id]);
+  }, [node.id, comparisonKey]);
 
   return (
     // Unframed: the stack's dividers separate the cards, so a border on each would draw every edge twice.
@@ -339,6 +417,7 @@ const SourceCard = ({ node, mode, onClose }: { node: Protocol.TreeNode; mode: So
             <RowIcon node={node} />
           </span>
           <span className='truncate font-mono'>{displayName(node, source?.title ?? node.label)}</span>
+          <ChangeBadge node={node} />
         </Card.Title>
         <Card.Action system='close' onClick={onClose} data-testid='tree-card-close' />
       </Card.Header>
@@ -355,7 +434,13 @@ const SourceCard = ({ node, mode, onClose }: { node: Protocol.TreeNode; mode: So
             </Card.Text>
             {/* A signature is not the file's lines (bodies are elided), so it carries no line numbers; a module has
                 none and always shows its code. */}
-            {mode === 'signature' && source.signature !== undefined ? (
+            {source.status !== undefined ? (
+              mode === 'signature' && (source.signature !== undefined || source.beforeSignature !== undefined) ? (
+                <DiffView before={source.beforeSignature ?? ''} after={source.signature ?? ''} />
+              ) : (
+                <DiffView before={source.before ?? ''} after={source.code} />
+              )
+            ) : mode === 'signature' && source.signature !== undefined ? (
               <SyntaxHighlighter
                 language={languageOf(source.path)}
                 scroll='horizontal'
@@ -434,6 +519,168 @@ const GoToDialog = ({
   );
 };
 
+/** A short name for a ref: `origin/main` reads as `main`. */
+const shortRef = (ref: string): string => ref.replace(/^origin\//, '');
+
+type Choice = {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly icon: string;
+  readonly compare: Protocol.Comparison;
+};
+
+/**
+ * What the changes view compares: the head (the working tree, a pull request or a branch) and, but for a
+ * pull request, which has its own, the base it is measured against. Each opens a list filtered as you type.
+ */
+const ComparePicker = ({
+  value,
+  onChange,
+}: {
+  value: Protocol.Comparison;
+  onChange: (compare: Protocol.Comparison) => void;
+}) => {
+  const [refs, setRefs] = useState<Protocol.Refs>();
+  const [picking, setPicking] = useState<'head' | 'base'>();
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    let live = true;
+    api.listRefs().then(
+      (result) => live && setRefs(result),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const base =
+    value._tag === 'Refs'
+      ? value.base
+      : value._tag === 'Worktree'
+        ? (value.base ?? refs?.base ?? 'origin/main')
+        : undefined;
+  // A pull request by number alone: its title is long, and the tree's root row already says it.
+  const head =
+    value._tag === 'Worktree' ? 'Working tree' : value._tag === 'Refs' ? shortRef(value.head) : `#${value.number}`;
+
+  const choices = useMemo((): Choice[] => {
+    const branches = refs?.branches ?? [];
+    if (picking === 'base') {
+      return branches.map((branch) => ({
+        id: `base:${branch}`,
+        label: branch,
+        icon: 'ph--git-branch--regular',
+        compare: value._tag === 'Refs' ? { ...value, base: branch } : { _tag: 'Worktree', base: branch },
+      }));
+    }
+    const against = base ?? refs?.base ?? 'origin/main';
+    return [
+      {
+        id: 'worktree',
+        label: 'Working tree',
+        description: refs?.current,
+        icon: 'ph--pencil-simple--regular',
+        compare: { _tag: 'Worktree', base: against },
+      },
+      ...(refs?.pulls ?? []).map((candidate): Choice => ({
+        id: `pull:${candidate.number}`,
+        label: `#${candidate.number} ${candidate.title}`,
+        description: `${candidate.head} → ${candidate.base}`,
+        icon: 'ph--git-pull-request--regular',
+        compare: { _tag: 'Pull', number: candidate.number },
+      })),
+      ...branches.map((branch): Choice => ({
+        id: `head:${branch}`,
+        label: branch,
+        icon: 'ph--git-branch--regular',
+        compare: { _tag: 'Refs', base: against, head: branch },
+      })),
+    ];
+  }, [refs, picking, value, base]);
+
+  const needle = query.trim().toLowerCase();
+  // Only open pull requests are listed; a number typed in reaches any other, a merged one included.
+  const typed = picking === 'head' ? /^#?(\d+)$/.exec(needle)?.[1] : undefined;
+  const matching = needle ? choices.filter((choice) => choice.label.toLowerCase().includes(needle)) : choices;
+  const shown = [
+    ...(typed && !matching.some((choice) => choice.id === `pull:${typed}`)
+      ? [
+          {
+            id: `pull:${typed}`,
+            label: `#${typed}`,
+            description: 'Pull request',
+            icon: 'ph--git-pull-request--regular',
+            compare: { _tag: 'Pull', number: Number(typed) },
+          } satisfies Choice,
+        ]
+      : []),
+    ...matching,
+  ].slice(0, 100);
+
+  return (
+    <div className='flex min-w-0 items-center gap-1' data-testid='compare-picker'>
+      <Button.Root
+        variant='ghost'
+        compact
+        caretDown
+        classNames='min-w-0'
+        onClick={() => setPicking('head')}
+        data-testid='compare-head'
+      >
+        <span className='truncate'>{head}</span>
+      </Button.Root>
+      {base !== undefined && (
+        <>
+          <span className='text-fg-muted text-xs'>vs</span>
+          <Button.Root variant='ghost' compact caretDown onClick={() => setPicking('base')} data-testid='compare-base'>
+            {shortRef(base)}
+          </Button.Root>
+        </>
+      )}
+      <Dialog.Root
+        open={picking !== undefined}
+        onOpenChange={({ open }) => {
+          if (!open) {
+            setPicking(undefined);
+            setQuery('');
+          }
+        }}
+      >
+        <Dialog.Content placement='start' data-testid='compare-dialog'>
+          <Dialog.Body>
+            <SearchList.Root onSearch={setQuery} resetSelectionOnChange>
+              <SearchList.Input
+                placeholder={picking === 'base' ? 'Compare against branch…' : 'Pull request or branch…'}
+                data-testid='compare-input'
+                {...{ [Dialog.DIALOG_AUTOFOCUS_ATTRIBUTE]: '' }}
+              />
+              <SearchList.Viewport classNames='max-h-[24rem]'>
+                {shown.length === 0 && <SearchList.Empty />}
+                {shown.map((choice) => (
+                  <SearchList.Item
+                    key={choice.id}
+                    value={choice.id}
+                    label={choice.label}
+                    icon={choice.icon}
+                    suffix={choice.description}
+                    onSelect={() => {
+                      setPicking(undefined);
+                      setQuery('');
+                      onChange(choice.compare);
+                    }}
+                  />
+                ))}
+              </SearchList.Viewport>
+            </SearchList.Root>
+          </Dialog.Body>
+        </Dialog.Content>
+      </Dialog.Root>
+    </div>
+  );
+};
+
 type ExplorerProps = {
   /** Asks the shell to show the tree tab; Cmd+P works from any tab and lands here. */
   onActivate: () => void;
@@ -441,9 +688,12 @@ type ExplorerProps = {
 
 const Explorer = ({ onActivate }: ExplorerProps) => {
   const registry = useContext(RegistryContext);
-  // Diff mode is a different tree, not a filter over this one: its own model, loader and open state.
-  const [diff, setDiff] = useState(false);
-  const model = useMemo(() => createModel(diff), [diff]);
+  // The changes view is a different tree, not a filter over this one: its own model, loader and open state.
+  const [comparing, setComparing] = useState(false);
+  const [comparison, setComparison] = useState<Protocol.Comparison>({ _tag: 'Worktree' });
+  const compare = comparing ? comparison : undefined;
+  const compareKey = JSON.stringify(compare);
+  const model = useMemo(() => createModel(compare), [compareKey]);
   // A finished pass moves the revision; branches read before it reload, so the tree never shows a stale index.
   useEffect(() => {
     let seen: number | undefined;
@@ -543,21 +793,22 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
   return (
     <div className='flex dx-grow'>
       <div className='border-separator flex min-w-0 flex-1 flex-col border-r' data-testid='tree-panel'>
-        <div className='border-separator flex shrink-0 items-center justify-end border-b px-2 py-1'>
+        <div className='border-separator flex shrink-0 items-center justify-end gap-2 border-b px-2 py-1'>
+          {comparing && <ComparePicker value={comparison} onChange={setComparison} />}
           <ToggleGroup.Root
             type='single'
-            value={diff ? 'changed' : 'all'}
-            onValueChange={(value) => value !== '' && setDiff(value === 'changed')}
+            value={comparing ? 'changes' : 'all'}
+            onValueChange={(value) => value !== '' && setComparing(value === 'changes')}
             aria-label='Tree'
             data-testid='tree-mode'
           >
             <ToggleGroup.Item value='all'>All</ToggleGroup.Item>
-            <ToggleGroup.Item value='changed'>Changed</ToggleGroup.Item>
+            <ToggleGroup.Item value='changes'>Changes</ToggleGroup.Item>
           </ToggleGroup.Root>
         </div>
         <Tree.Root
           // A new model is a new tree: re-keyed, it starts from that model's open state rather than this one's.
-          key={diff ? 'changed' : 'all'}
+          key={compareKey ?? 'all'}
           ref={treeRef}
           model={model}
           rootId={Protocol.TREE_ROOT}
@@ -600,6 +851,7 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
                     key={node.id}
                     node={node}
                     mode={mode}
+                    compare={compare}
                     onClose={() => setStack((current) => current.filter((entry) => entry.id !== node.id))}
                   />
                 ))
