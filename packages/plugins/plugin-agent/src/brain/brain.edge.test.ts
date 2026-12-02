@@ -19,7 +19,7 @@ import { ProcessManager, RemoteTraceMonitor, UnifiedProcessManager, Verifier } f
 import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
 import { configPreset } from '@dxos/config';
@@ -109,7 +109,7 @@ describe('agent brain (edge-local)', { tags: ['manual'], timeout: 600_000 }, () 
       Layer.provideMerge(EdgeProcessManager.fromClient(peer.client)),
       Layer.provideMerge(RemoteTraceMonitor.layerNoop),
       Layer.provideMerge(ProcessManager.layer().pipe(Layer.provide(Verifier.layer()))),
-      Layer.provideMerge(ServiceResolver.layerRequirements()),
+      Layer.provideMerge(ServiceBroker.layerRequirements()),
       Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.empty)),
       Layer.provideMerge(Trace.layerNoop),
       Layer.provideMerge(KeyValueStore.layerMemory),

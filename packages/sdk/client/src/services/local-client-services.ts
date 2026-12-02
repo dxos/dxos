@@ -333,7 +333,7 @@ export class LocalClientServices implements ClientServicesProvider {
       // consumers not yet on the effect surface.
       this._serviceScope = Effect.runSync(Scope.make());
       const router = await EffectEx.runPromise(
-        this.stack.getServiceResolver().resolve(RpcRouter.RpcRouter, {}).pipe(Effect.orDie, Effect.scoped),
+        this.stack.getServiceBroker().resolve(RpcRouter.RpcRouter, {}).pipe(Effect.orDie, Effect.scoped),
       );
       this._rpc = await EffectEx.runPromise(
         makeClientServicesRpcFromRouter.pipe(

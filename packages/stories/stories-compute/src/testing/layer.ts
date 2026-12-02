@@ -16,7 +16,7 @@ import {
 } from '@dxos/compute-runtime';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { EdgeProcessManager } from '@dxos/edge-compute';
 
@@ -40,7 +40,7 @@ export const makeComputeLayer = ({
     Layer.provide(ProcessManager.layer().pipe(Layer.provide(Verifier.layer()))),
     Layer.provide(edge ? EdgeProcessManager.fromClient(client) : RemoteProcessManager.layerNoop),
     Layer.provide(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceResolver.layerRequirements()),
+    Layer.provide(ServiceBroker.layerRequirements()),
     Layer.provide(OperationHandlerSet.provide(OperationHandlerSet.empty)),
     Layer.provide(KeyValueStore.layerMemory),
     Layer.provide(Trace.layerNoop),

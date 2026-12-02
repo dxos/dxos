@@ -20,7 +20,7 @@ export default defineConfig({
     'OperationRegistry': 'src/OperationRegistry.ts',
     'Process': 'src/Process.ts',
     'Service': 'src/Service.ts',
-    'ServiceResolver': 'src/ServiceResolver.ts',
+    'ServiceBroker': 'src/ServiceBroker.ts',
     'ShellService': 'src/ShellService.ts',
     'SqlService': 'src/SqlService.ts',
     'StorageService': 'src/StorageService.ts',

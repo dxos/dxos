@@ -111,6 +111,7 @@
     "@dxos/react-ui-query": "workspace:*",
     "@dxos/react-ui-table": "workspace:*",
     "@dxos/react-ui-terminal": "workspace:*",
+    "@dxos/react-ui-trace": "workspace:*",
     "@dxos/util": "workspace:*"
   },
   "devDependencies": {
