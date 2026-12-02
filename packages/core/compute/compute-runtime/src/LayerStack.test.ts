@@ -1521,4 +1521,39 @@ describe('LayerStack upstream', () => {
       yield* stack.destroy();
     }),
   );
+
+  it.effect('keeps upstream resources until the stack is destroyed', () =>
+    Effect.gen(function* () {
+      let released = false;
+      const remote = ServiceBroker.fromContext(Context.make(ServiceA, { value: 'remote-a' }));
+      const upstream = ServiceBroker.make((tag, context) =>
+        Effect.acquireRelease(Effect.void, () =>
+          Effect.sync(() => {
+            released = true;
+          }),
+        ).pipe(Effect.andThen(remote.resolve(tag, context))),
+      );
+      const consumer = Service.provide(ServiceB, {
+        lifecycle: 'application',
+        requires: [ServiceA],
+        make: () =>
+          Layer.effect(
+            ServiceB,
+            Effect.gen(function* () {
+              const { value } = yield* ServiceA;
+              return { value: `b over ${value}` };
+            }),
+          ),
+      });
+      const stack = new LayerStack.LayerStack({ layers: [consumer], upstream });
+
+      // The keep-alive slice still uses A after the resolving call's scope has closed.
+      const service = yield* resolveWithScope(stack.getServiceBroker().resolve(ServiceB, {}));
+      expect(service.value).toEqual('b over remote-a');
+      expect(released).toBe(false);
+
+      yield* stack.destroy();
+      expect(released).toBe(true);
+    }),
+  );
 });

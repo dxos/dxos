@@ -11,7 +11,7 @@ import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Option from 'effect/Option';
-import type * as Scope from 'effect/Scope';
+import * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import * as Tracer from 'effect/Tracer';
@@ -114,6 +114,8 @@ export class LayerStack {
   #upstream: ServiceBroker.ServiceBroker | undefined;
   /** Keys {@link LayerStackOpts.upstream} has supplied, which the stack's description lists as remote. */
   readonly #upstreamKeys = new Set<string>();
+  /** Owns what upstream resolves, so a keep-alive slice's upstream services outlive the call that bound them. */
+  #upstreamScope = Scope.makeUnsafe();
   /** What the stack's resolver lists as its services, kept current as providers are added and built. */
   readonly #described = Effect.runSync(SubscriptionRef.make<readonly ServiceBroker.ServiceInfo[]>([]));
 
@@ -207,7 +209,17 @@ export class LayerStack {
           .splice(0)
           .reverse()
           .map((slice) => slice.destroy()),
-      ).pipe(Effect.ensuring(Effect.sync(this.#notify))),
+      ).pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            // Closed after the slices that use it; a fresh one serves the stack if it is used again.
+            const scope = this.#upstreamScope;
+            this.#upstreamScope = Scope.makeUnsafe();
+            return Scope.close(scope, Exit.void);
+          }),
+        ),
+        Effect.ensuring(Effect.sync(this.#notify)),
+      ),
     );
   }
 
@@ -344,6 +356,7 @@ export class LayerStack {
       () => ({ services, unbound: false }),
       (acc, tag) =>
         upstream.resolve(tag, context).pipe(
+          Scope.provide(this.#upstreamScope),
           Effect.map((service) => {
             this.#upstreamKeys.add(tag.key);
             return { services: Context.add(acc.services, tag, service), unbound: acc.unbound };
