@@ -27,7 +27,7 @@ import type { URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { Requirement } from '@dxos/permission';
 
-import { type NoHandlerError, RunAgainError } from './errors.ts';
+import { NoHandlerError, RunAgainError } from './errors.ts';
 import type * as Process from './Process.ts';
 import type * as StorageService from './StorageService.ts';
 import type * as Trace from './Trace.ts';
@@ -1578,10 +1578,15 @@ export class Service extends Context.Service<Service, OperationService>()('@dxos
  * Takes any {@link Operation}: a stored record or a `Script` object is resolved to the definition it
  * stands for ({@link toDefinition}), and answers untyped since its schema is only known at run time.
  *
+ * Also takes an operation's key (`'dxn:org.dxos.operation.sheet.setRange'`, or the bare NSID), for
+ * code that holds no definition, such as a script: the invoker runs the operation the key names and
+ * the call answers untyped.
+ *
  * @example
  * ```ts
  * yield* Operation.invoke(MyOperation, { data: 'test' });
  * yield* Operation.invoke(scriptObject);
+ * yield* Operation.invoke('dxn:org.dxos.operation.sheet.setRange', { sheet, cells });
  * ```
  */
 export const invoke: {
@@ -1590,14 +1595,34 @@ export const invoke: {
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ): Effect.Effect<O, NoHandlerError, Service>;
   (
-    op: PersistentOperation | Script.Script,
+    op: PersistentOperation | Script.Script | string,
     input?: unknown,
     options?: InvokeOptions,
   ): Effect.Effect<unknown, NoHandlerError, Service>;
-} = (op: Operation, input?: unknown, options?: InvokeOptions): Effect.Effect<any, NoHandlerError, Service> =>
-  Effect.flatMap(Service, (ops) => ops.invoke(toDefinition(op), input, options)).pipe(
+} = (op: Operation | string, input?: unknown, options?: InvokeOptions): Effect.Effect<any, NoHandlerError, Service> =>
+  (typeof op === 'string' ? fromKey(op) : Effect.succeed(toDefinition(op))).pipe(
+    Effect.flatMap((definition) => Effect.flatMap(Service, (ops) => ops.invoke(definition, input, options))),
     Effect.withSpan('Operation.invoke'),
   );
+
+/**
+ * A definition carrying only `key`, which the invoker resolves to the operation it names: its input and output are
+ * unknown here, since they live with the handler.
+ */
+const fromKey = (key: string): Effect.Effect<Definition.Any, NoHandlerError> => {
+  const dxn = DXN.tryMake(DXN.isDXN(key) ? key : `dxn:${key}`);
+  return dxn === undefined
+    ? Effect.fail(new NoHandlerError(key))
+    : Effect.succeed(
+        make({
+          // The caller's key, not a literal; the literal lives where the operation is declared.
+          // eslint-disable-next-line @dxos/rules/operation-key-shape
+          meta: { key: dxn },
+          input: Schema$.Unknown,
+          output: Schema$.Unknown,
+        }),
+      );
+};
 
 /**
  * Schedule an operation to run as a followup.
