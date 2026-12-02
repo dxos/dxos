@@ -29,8 +29,12 @@ export const findDxnImport = ({
     const name = DXN.getName(dxn);
     switch (kind) {
       case 'type': {
+        const version = DXN.getVersion(dxn);
         const types = yield* Database.query(Filter.type(Type.Type)).run;
-        const entity = types.find((type) => Type.getTypename(type) === name);
+        const entity = types.find(
+          (type) =>
+            Type.getTypename(type) === name && (version === undefined || Type.getMeta(type).version === version),
+        );
         return entity ? { kind, entity } : undefined;
       }
 

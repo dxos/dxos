@@ -14,7 +14,7 @@ import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { DXN } from '@dxos/keys';
 
 import { makeDatabaseDxnResolver } from './dxn-resolver.ts';
-import { type DxnImportResolver, dxnImportPlugin } from './plugins/dxn-import-plugin.ts';
+import { type DxnImportResolver, dxnImportPlugin, generateModule } from './plugins/dxn-import-plugin.ts';
 
 const SCRIPT = `
 import MyOperation from 'dxn:com.example.operation.addNumbers' with { type: 'dx-operation' };
@@ -93,6 +93,42 @@ describe('dxn imports', () => {
 
     expect(Type.getTypename(exports.MyType)).toBe('com.example.type.myType');
     expect(Type.getMeta(exports.MyType).version).toBe('0.1.0');
+  });
+
+  test('matches the version a type import names', async ({ expect }) => {
+    const { db } = await builder.createDatabase();
+    class VersionedType extends Type.makeObject<VersionedType>(DXN.make('com.example.type.versioned', '0.1.0'))(
+      Schema.Struct({ title: Schema.String }),
+    ) {}
+    await db.addType(VersionedType);
+    await db.flush();
+    const resolve = makeDatabaseDxnResolver(db);
+
+    await expect(
+      bundle(
+        `import X from 'dxn:com.example.type.versioned:0.1.0' with { type: 'dx-type' }; export default X;`,
+        resolve,
+      ),
+    ).resolves.toContain('Type.makeObjectFromJsonSchema');
+    await expect(
+      bundle(
+        `import X from 'dxn:com.example.type.versioned:0.2.0' with { type: 'dx-type' }; export default X;`,
+        resolve,
+      ),
+    ).rejects.toThrow(/No type found for "dxn:com.example.type.versioned:0.2.0"/);
+  });
+
+  test('keeps a `__proto__` key in a snapshot as an own property', async ({ expect }) => {
+    const code = generateModule({
+      kind: 'type',
+      typename: 'com.example.type.proto',
+      jsonSchema: JSON.parse('{"properties":{"__proto__":{"type":"string"}}}'),
+    });
+    const argument = /makeObjectFromJsonSchema\((.*)\);$/m.exec(code)?.[1];
+    // Evaluating the emitted argument is the point: it must rebuild the same value the snapshot held.
+    // oxlint-disable-next-line typescript/no-implied-eval
+    const value = new Function(`return ${argument};`)();
+    expect(Object.keys(value.jsonSchema.properties)).toEqual(['__proto__']);
   });
 
   test('fails the build when the import attribute is missing', async ({ expect }) => {

@@ -131,7 +131,7 @@ export const generateModule = (snapshot: DxnImportSnapshot): string => {
     case 'type':
       return [
         `import { Type } from '@dxos/echo';`,
-        `export default Type.makeObjectFromJsonSchema(${JSON.stringify({
+        `export default Type.makeObjectFromJsonSchema(${jsonValue({
           typename: snapshot.typename,
           version: snapshot.version,
           name: snapshot.name,
@@ -144,13 +144,19 @@ export const generateModule = (snapshot: DxnImportSnapshot): string => {
         `import { Obj } from '@dxos/echo';`,
         `import { Operation } from '@dxos/compute';`,
         `const record = Obj.make(Operation.PersistentOperation, {`,
-        `  [Obj.Meta]: ${JSON.stringify(snapshot.meta)},`,
-        `  ...${JSON.stringify(snapshot.data)},`,
+        `  [Obj.Meta]: ${jsonValue(snapshot.meta)},`,
+        `  ...${jsonValue(snapshot.data)},`,
         `});`,
         `export default Operation.deserialize(record);`,
       ].join('\n');
   }
 };
+
+/**
+ * Emits `value` as an expression that rebuilds it with `JSON.parse`, since a `__proto__` key in an object literal would
+ * set the prototype instead of an own property.
+ */
+const jsonValue = (value: unknown): string => `JSON.parse(${JSON.stringify(JSON.stringify(value))})`;
 
 /**
  * Specifier a `dxn:` import is rewritten to where its `type` attribute cannot survive, e.g. a CommonJS `require`.
