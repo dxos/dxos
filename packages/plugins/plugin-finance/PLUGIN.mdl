@@ -453,6 +453,22 @@ feat F-6: Portfolio dashboard
 
   req F-6.15: The transaction ledger lists date, account, type, instrument, quantity, price, native amount, base amount
     and note, newest first, with tabs all, trades, cash, income, fees & tax and spending.
+
+  req F-6.16: Panels are tiles on a board that a viewer moves and resizes; the arrangement is kept with the portfolio.
+
+  req F-6.17: A tile's controls (chart mode and range, composition grouping, ledger tabs) sit at the end of its header,
+    level with the title; its content starts at the title's edge, and tables show the tile's surface.
+```
+
+```mdl
+feat F-8: Finance space template
+
+  A space template seeds every finance surface with data: a household portfolio over about three years (brokerage,
+  retirement and checking accounts with lots, transactions and valuations), a trading account known only from its
+  statement, and the instruments both hold. Content spec: `src/samples/finance/CONTENT.md`.
+
+  req F-8.1: The "Finance" template creates two portfolios, four accounts, eight instruments and a "Finance" collection
+    holding them, with dates relative to the day the space is created.
 ```
 
 ```mdl
@@ -759,4 +775,21 @@ decision D-24: A flow on a day without a valuation is counted at the next valuat
   for: user:dmaretskyi
   affects: [F-6.4]
   why: With weekly statements, a mid-week deposit read against a carried value showed as a loss and then a gain, turning a 32% return into −26%.
+```
+
+```mdl
+decision D-25: Tile controls move into the tile header, aligned to the end beside the title, and tile content aligns with the title. Fills in [D-22].
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-6.17]
+```
+
+```mdl
+decision D-26: The finance space template lives in plugin-finance and is contributed by its own space-templates capability.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.1]
+  why: plugin-finance is private, and the public plugin that holds most templates cannot depend on a private package.
+  rejected: A template in plugin-debug, which fails the public-dependency check.
 ```

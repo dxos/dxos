@@ -49,6 +49,9 @@ const config: Plugin.PluginConfig = Plugin.config({
     AppCapability.skillDefinition(
       () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
     ),
+    AppCapability.spaceTemplates(
+      () => import('./src/capabilities/space-templates.ts', { with: { type: 'module-url' } }),
+    ),
     AppCapability.translations(() => import('./src/translations.ts', { with: { type: 'module-url' } })),
   ],
 });

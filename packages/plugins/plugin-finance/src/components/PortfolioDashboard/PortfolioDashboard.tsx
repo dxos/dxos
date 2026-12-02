@@ -130,7 +130,7 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
       <Amount privacy={privacy}>{value === undefined ? '—' : money.format(value, options)}</Amount>
     );
 
-    const tiles: Record<DashboardTile, { title: string; body: ReactNode }> = {
+    const tiles: Record<DashboardTile, { title: string; actions?: ReactNode; body: ReactNode }> = {
       'kpis': {
         title: t('kpis.title'),
         body: (
@@ -173,61 +173,53 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
       },
       'chart': {
         title: t(`chart.${view.mode}.title`),
+        actions: (
+          <>
+            <ToggleGroup.Root
+              type='single'
+              value={view.mode}
+              onValueChange={(next) => isOneOf(Analytics.CHART_MODES, next) && onViewChange({ ...view, mode: next })}
+              aria-label={t('chart.mode.label')}
+            >
+              {Analytics.CHART_MODES.map((mode) => (
+                <ToggleGroup.Item key={mode} value={mode} data-testid={`finance.dashboard.chart.mode.${mode}`}>
+                  {t(`chart.mode.${mode}.label`)}
+                </ToggleGroup.Item>
+              ))}
+            </ToggleGroup.Root>
+            <Dashboard.Ranges aria-label={t('chart.range.label')}>
+              {Analytics.RANGES.map((range) => (
+                <Dashboard.Range key={range} value={range} data-testid={`finance.dashboard.chart.range.${range}`}>
+                  {t(`chart.range.${range}.label`)}
+                </Dashboard.Range>
+              ))}
+            </Dashboard.Ranges>
+          </>
+        ),
         body: (
-          <TileBody
-            testId='finance.dashboard.chart'
-            actions={
-              <>
-                <ToggleGroup.Root
-                  type='single'
-                  value={view.mode}
-                  onValueChange={(next) =>
-                    isOneOf(Analytics.CHART_MODES, next) && onViewChange({ ...view, mode: next })
-                  }
-                  aria-label={t('chart.mode.label')}
-                >
-                  {Analytics.CHART_MODES.map((mode) => (
-                    <ToggleGroup.Item key={mode} value={mode} data-testid={`finance.dashboard.chart.mode.${mode}`}>
-                      {t(`chart.mode.${mode}.label`)}
-                    </ToggleGroup.Item>
-                  ))}
-                </ToggleGroup.Root>
-                <Dashboard.Ranges aria-label={t('chart.range.label')}>
-                  {Analytics.RANGES.map((range) => (
-                    <Dashboard.Range key={range} value={range} data-testid={`finance.dashboard.chart.range.${range}`}>
-                      {t(`chart.range.${range}.label`)}
-                    </Dashboard.Range>
-                  ))}
-                </Dashboard.Ranges>
-              </>
-            }
-          >
+          <TileBody testId='finance.dashboard.chart'>
             <ValueChart model={model} mode={view.mode} money={money} privacy={privacy} />
           </TileBody>
         ),
       },
       'composition': {
         title: t('composition.title'),
-        body: (
-          <TileBody
-            testId='finance.dashboard.composition'
-            actions={
-              <ToggleGroup.Root
-                type='single'
-                value={view.composition}
-                onValueChange={(next) =>
-                  isOneOf(COMPOSITION_GROUPS, next) && onViewChange({ ...view, composition: next })
-                }
-                aria-label={t('composition.group.label')}
-              >
-                {COMPOSITION_GROUPS.map((group: CompositionGroup) => (
-                  <ToggleGroup.Item key={group} value={group}>
-                    {t(`composition.${group}.label`)}
-                  </ToggleGroup.Item>
-                ))}
-              </ToggleGroup.Root>
-            }
+        actions: (
+          <ToggleGroup.Root
+            type='single'
+            value={view.composition}
+            onValueChange={(next) => isOneOf(COMPOSITION_GROUPS, next) && onViewChange({ ...view, composition: next })}
+            aria-label={t('composition.group.label')}
           >
+            {COMPOSITION_GROUPS.map((group: CompositionGroup) => (
+              <ToggleGroup.Item key={group} value={group}>
+                {t(`composition.${group}.label`)}
+              </ToggleGroup.Item>
+            ))}
+          </ToggleGroup.Root>
+        ),
+        body: (
+          <TileBody testId='finance.dashboard.composition'>
             <ul className='flex flex-col gap-1.5'>
               {model.composition.slice(0, 10).map((slice) => (
                 <li key={slice.group} className='grid grid-cols-[8rem_1fr_6rem_3.5rem] items-center gap-2 text-sm'>
@@ -354,24 +346,22 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
       },
       'ledger': {
         title: t('ledger.title', { count: model.ledger.length }),
-        body: (
-          <TileBody
-            testId='finance.dashboard.ledger'
-            actions={
-              <ToggleGroup.Root
-                type='single'
-                value={view.ledger}
-                onValueChange={(next) => isOneOf(LEDGER_TABS, next) && onViewChange({ ...view, ledger: next })}
-                aria-label={t('ledger.tabs.label')}
-              >
-                {LEDGER_TABS.map((tab: LedgerTab) => (
-                  <ToggleGroup.Item key={tab} value={tab} data-testid={`finance.dashboard.ledger.${tab}`}>
-                    {t(`ledger.${tab}.label`)}
-                  </ToggleGroup.Item>
-                ))}
-              </ToggleGroup.Root>
-            }
+        actions: (
+          <ToggleGroup.Root
+            type='single'
+            value={view.ledger}
+            onValueChange={(next) => isOneOf(LEDGER_TABS, next) && onViewChange({ ...view, ledger: next })}
+            aria-label={t('ledger.tabs.label')}
           >
+            {LEDGER_TABS.map((tab: LedgerTab) => (
+              <ToggleGroup.Item key={tab} value={tab} data-testid={`finance.dashboard.ledger.${tab}`}>
+                {t(`ledger.${tab}.label`)}
+              </ToggleGroup.Item>
+            ))}
+          </ToggleGroup.Root>
+        ),
+        body: (
+          <TileBody testId='finance.dashboard.ledger'>
             <DynamicTable
               name={`org.dxos.plugin.finance.dashboard.ledger.${view.ledger}`}
               properties={ledgerColumns(t, money.currency, privacy)}
@@ -486,7 +476,12 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
                         // The card's `auto 1fr` rows apply only as a grid, so the body gets the tile's height;
                         // one `full` column keeps the header, which spans that named line, above the body.
                         classNames='grid grid-cols-[[full-start]_minmax(0,1fr)_[full-end]]'
-                        title={<Card.Title truncate>{tiles[id].title}</Card.Title>}
+                        title={
+                          <>
+                            <Card.Title truncate>{tiles[id].title}</Card.Title>
+                            {tiles[id].actions && <TileActions>{tiles[id].actions}</TileActions>}
+                          </>
+                        }
                       >
                         {tiles[id].body}
                       </Board.Cell>
@@ -527,17 +522,25 @@ const Kpi = ({ label, testId, children }: PropsWithChildren<{ label: string; tes
 /** Gives a plot the tile's remaining height: a plot sizes itself to its container, which a flex item alone does not fix. */
 const PlotFrame = ({ children }: PropsWithChildren) => <div className='relative dx-grow'>{children}</div>;
 
-/** A tile's body: an optional row of controls above content that fills the tile. */
-const TileBody = ({ testId, actions, children }: PropsWithChildren<{ testId: string; actions?: React.ReactNode }>) => (
-  <Layout.Flex column gap='sm' classNames='px-2 pb-2 h-full min-h-0 min-w-0' data-testid={testId}>
-    {actions && (
-      <Layout.Flex wrap gap='sm' align='center'>
-        {actions}
-      </Layout.Flex>
-    )}
-    <Layout.Flex column grow>
-      {children}
-    </Layout.Flex>
+/** A tile's controls, at the end of its header row level with the title; the title truncates first. */
+const TileActions = ({ children }: PropsWithChildren) => (
+  <Layout.Flex gap='sm' align='center' classNames='shrink-0 me-(--dx-card-title-inset)'>
+    {children}
+  </Layout.Flex>
+);
+
+/**
+ * A tile's body: content that fills the tile below its header, aligned with the title past the drag handle.
+ * Grid cells are transparent so a table shows the card's surface rather than the grid's own.
+ */
+const TileBody = ({ testId, children }: PropsWithChildren<{ testId: string }>) => (
+  <Layout.Flex
+    column
+    gap='sm'
+    classNames='ps-10 pe-4 pt-1 pb-4 h-full min-h-0 min-w-0 [&_.dx-grid]:[--color-grid-surface:transparent] [&_.dx-grid]:[--color-axis-surface:transparent]'
+    data-testid={testId}
+  >
+    {children}
   </Layout.Flex>
 );
 
