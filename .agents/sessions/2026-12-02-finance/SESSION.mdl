@@ -238,3 +238,8 @@ event T-19: The e2e test that deploys a script to dev EDGE fails: dev EDGE does 
 event T-20: Main changed the script runner, so the PR had a merge conflict. The merge keeps the dxn import from main and Database.resolve for plugin operations.
   date: 2026-12-02T17:23Z
 ```
+
+```mdl
+event T-21: The deploy e2e test now uses preview EDGE when dev EDGE does not serve the script runtime. It passes locally.
+  date: 2026-12-02T18:50Z
+```
