@@ -36,6 +36,7 @@ import {
 } from './eval-tool.ts';
 import { makeCodeModeTurnProducer } from './producer.ts';
 import * as Sandbox from './Sandbox.ts';
+import * as CodeModeSkill from './skill/CodeModeSkill.ts';
 
 /** What the code printed, without the trailer every result the model reads ends with. */
 const untrailed = (text: string): string => text.replace(`\n\n${STATE_TRAILER}`, '');
@@ -180,6 +181,12 @@ const runEvalResult = Effect.fnUntraced(function* (code: string, dialect: Dialec
 });
 
 /** Runs `code` through the eval tool exactly as a turn would, returning what it printed. */
+/** Registers code mode's skill, with its resources, as the producer does at the start of a turn. */
+const registerCodeModeSkill = Effect.gen(function* () {
+  const { db } = yield* Database.Service;
+  db.registry.add(Skill.registryEntities(CodeModeSkill.make()));
+});
+
 const runEval = (code: string, dialect: Dialect = PlainDialect) =>
   runEvalResult(code, dialect).pipe(Effect.map(({ output }) => output));
 
@@ -485,38 +492,22 @@ describe('code mode', { tags: ['model-fixture'] }, () => {
   );
 
   it.effect(
-    'the effect dialect binds DOCS as a plain object of markdown',
+    "read gives the code mode skill's instructions, which name its resources, and each resource",
     Effect.fnUntraced(
       function* (_) {
-        const output = yield* runEval(
-          "yield* print(Object.keys(DOCS).join(',')); yield* print(DOCS['README.md'].slice(0, 28));",
-          EffectDialect,
-        );
-        expect(output).toEqual(
-          'README.md,database.md,queries.md,operations.md,printing.md,errors.md,catalog/types.md,catalog/operations.md\n' +
-            '# Code mode (Effect dialect)',
-        );
-      },
-      Effect.provide(TestLayer),
-      TestHelpers.provideTestContext,
-    ),
-  );
-
-  it.effect(
-    "the README's recipe lists every type and operation key from the catalog",
-    Effect.fnUntraced(
-      function* (_) {
+        yield* registerCodeModeSkill;
         const output = yield* runEval(
           `
-          const typeKeys = DOCS['catalog/types.md'].match(/dxn:[^\\s\`]+/g);
-          const operationKeys = DOCS['catalog/operations.md'].match(/dxn:[^\\s\`']+/g) ?? [];
-          yield* print(typeKeys.includes('${TASK_DXN}'), operationKeys.join(','));
-          const Score = yield* Database.resolve(operationKeys[0]);
-          yield* print('scored', yield* Operation.invoke(Score, { title: 'abc' }));
+          const instructions = yield* read('${CodeModeSkill.key}');
+          yield* print(instructions.includes('yield* search(words)'), instructions.split('\\n').at(-1));
+          yield* print((yield* read('${CodeModeSkill.key}', 'queries.md')).split('\\n')[0]);
         `,
           EffectDialect,
         );
-        expect(output).toEqual(`true ${SCORE_KEY}\nscored 3`);
+        expect(output).toEqual(
+          'true Resources (read one with its name): `database.md`, `queries.md`, `operations.md`, `printing.md`, `errors.md`\n' +
+            '# Queries',
+        );
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
@@ -828,13 +819,16 @@ describe('code mode output', () => {
   );
 
   it.effect(
-    'search is an effect that finds a bound operation, and a lookup it cannot reach adds nothing',
+    "search finds a passage of a skill's resource through ECHO's full-text query, with the code that reads it whole",
     Effect.fnUntraced(
       function* (_) {
-        const { output, ok } = yield* runEvalResult("yield* print(yield* search('score urgency'));", EffectDialect);
+        yield* registerCodeModeSkill;
+        const { output, ok } = yield* runEvalResult("yield* print(yield* search('relation sourceOf'));", EffectDialect);
         expect(ok).toBe(true);
-        expect(output).toContain('[catalog/operations.md]');
-        expect(output).toContain(SCORE_KEY);
+        expect(output).toContain(`of skill \`${CodeModeSkill.key}\``);
+        expect(output).toContain('sourceOf');
+        expect(output).toMatch(/yield\* read\('org\.dxos\.skill\.codeMode', '(queries|database)\.md'\)/);
+        expect(yield* runEval("yield* print(yield* search('zebra'));", EffectDialect)).toContain('Nothing matches');
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,

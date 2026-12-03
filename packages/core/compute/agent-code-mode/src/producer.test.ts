@@ -224,7 +224,7 @@ describe("code mode states the enabled skills and the Skill Manager's lookups", 
           const [system] = systems;
           expect(system).toContain('Today is Thursday, 2026-11-19 (UTC).');
           expect(system).toContain('The skills enabled in this conversation are stated in this prompt');
-          // The plain dialect lists its operations; the Effect dialect has the model discover them in its catalog.
+          // The plain dialect lists its operations; the Effect dialect has the model discover them with `search`.
           const lists = dialect !== EffectDialect;
           expect(system.includes(querySkillsCall)).toBe(lists);
           expect(system.includes('yield* search(words)')).toBe(!lists);
@@ -239,7 +239,7 @@ describe("code mode states the enabled skills and the Skill Manager's lookups", 
           // The Effect dialect names the lookup by the DXN its code resolves, which a model otherwise guesses.
           expect(system).toContain(lists ? '`assistant-toolkit-query-types`' : 'assistantToolkit.queryTypes');
           // The enabled Scoring skill's rules and operation are stated; the Notes skill is not enabled yet.
-          // The plain dialect states an enabled skill's instructions; the Effect dialect names the skill and serves them in DOCS.
+          // The plain dialect states an enabled skill's instructions; the Effect dialect names the skill, and `read` reads them.
           expect(system.includes('Score titles before ranking them')).toBe(lists);
           expect(system.includes('## Enabled skills')).toBe(!lists);
           expect(system.includes('Scores a title for urgency')).toBe(lists);

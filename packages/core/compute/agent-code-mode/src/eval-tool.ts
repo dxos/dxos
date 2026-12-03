@@ -76,8 +76,6 @@ export type EvalToolkitOptions = {
   readonly lookupOperation?: LookupOperation;
   /** Keys of the skills the conversation has bound; see `BindingsContext.skills`. */
   readonly skills?: readonly string[];
-  /** The enabled skills' instructions; see `BindingsContext.skillDocs`. */
-  readonly skillDocs?: Readonly<Record<string, string>>;
   readonly maxOutput?: number;
   readonly timeout?: Duration.Input;
   /**
@@ -119,7 +117,6 @@ export const evaluate = Effect.fnUntraced(function* ({
   operations,
   lookupOperation,
   skills,
-  skillDocs,
   maxOutput = DEFAULT_MAX_OUTPUT,
   timeout,
   onEvaluated,
@@ -144,7 +141,6 @@ export const evaluate = Effect.fnUntraced(function* ({
         operations: recordInvocations(operations, recorder),
         ...(lookupOperation !== undefined ? { lookupOperation } : {}),
         skills,
-        skillDocs,
         print: printer.print,
       },
       timeout,
@@ -418,11 +414,11 @@ const hintFor = (message: string): string => {
     const identity = /^Obj\.get(?:DXN|Dxn|Id|Uri)$/.test(guessed)
       ? " An object's id is `obj.id` and its URI `Obj.getURI(obj)`."
       : '';
-    return `\nHint: \`${guessed}\` does not exist.${identity} Look a helper up in \`DOCS\` before you use it.`;
+    return `\nHint: \`${guessed}\` does not exist.${identity} Look a helper up with \`search\` before you use it.`;
   }
   const missing = /Entity not found: \{"uri":"(dxn:[^"]+)"\}/.exec(message)?.[1];
   if (missing) {
-    return "\nHint: resolve a DXN exactly as `DOCS['catalog/types.md']` or `DOCS['catalog/operations.md']` lists it, a type's with its version (`dxn:org.dxos.type.document:0.1.0`); the Skill Manager's `queryTypes` and `queryOperations` find the ones not listed there.";
+    return "\nHint: resolve a DXN exactly as `search` lists it, a type's with its version (`dxn:org.dxos.type.document:0.1.0`).";
   }
   return '';
 };

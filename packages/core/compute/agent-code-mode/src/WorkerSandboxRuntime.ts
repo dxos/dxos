@@ -171,7 +171,6 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
       runtime,
       operations,
       skills: init.skills,
-      skillDocs: init.skillDocs,
       // Asked of the host, which re-reads the conversation's skills; the definition is a stand-in like the bound ones.
       lookupOperation: (key: string) =>
         client['Sandbox.lookupOperation']({ key }).pipe(

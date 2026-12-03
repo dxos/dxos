@@ -16,6 +16,8 @@ import {
   QueryOperations,
   QuerySkills,
   QueryTypes,
+  ReadSkill,
+  Search,
   SetMcpConnection,
 } from './operations/definitions.ts';
 
@@ -118,7 +120,9 @@ export const makeForCodeMode = ({
         - Query types searches the registered types (\`query\`); pass \`typenames\` to get their fields.
       `,
     }),
-    tools: Skill.toolDefinitions({ operations: [QuerySkills, EnableSkills, QueryOperations, QueryTypes] }),
+    tools: Skill.toolDefinitions({
+      operations: [Search, ReadSkill, QuerySkills, EnableSkills, QueryOperations, QueryTypes],
+    }),
   });
 
 export { SkillManagerHandlers as Handlers } from './operations/index.ts';

@@ -6159,6 +6159,9 @@ importers:
       '@dxos/agent-code-mode':
         specifier: workspace:*
         version: link:../agent-code-mode
+      '@dxos/assistant-toolkit':
+        specifier: workspace:*
+        version: link:../assistant-toolkit
       '@dxos/compute':
         specifier: workspace:*
         version: link:../compute

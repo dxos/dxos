@@ -8,14 +8,15 @@ import { describe, expect, test } from 'vitest';
 
 import { describeFields, describeInput } from '@dxos/assistant/Describe';
 import * as Operation from '@dxos/compute/Operation';
-import { Obj, Ref, Type } from '@dxos/echo';
+import * as Skill from '@dxos/compute/Skill';
+import { Database, Obj, Ref, Type } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
 
-import { EffectDialect, renderCatalog, searchDocs } from './dialect-effect.ts';
+import { EffectDialect } from './dialect-effect.ts';
 import { renderTypes } from './Dialect.ts';
-import { STATIC_DOCS, loadDocs } from './docs/index.ts';
 import { conciseError } from './eval-tool.ts';
+import * as CodeModeSkill from './skill/CodeModeSkill.ts';
 
 class Person extends Type.makeObject<Person>(DXN.make('com.example.type.person', '0.1.0'))(
   Schema.Struct({ name: Schema.String }),
@@ -123,30 +124,30 @@ describe('prompt', () => {
       invoke: () => Effect.void,
     };
     const instructions = EffectDialect.instructions({ types: [], operations: [close] });
-    // The prompt has the model discover operations; the catalog it reads documents each one.
+    // The prompt has the model discover operations with `search`, which gives each one's input.
     expect(instructions).not.toContain('Closes a task.');
     expect(instructions).toContain('yield* search(words)');
-    const catalog = renderCatalog({ operations: [close], types: [] })['catalog/operations.md'];
-    expect(catalog).toContain('input: { task: Ref<com.example.type.task> }');
-    expect(catalog).not.toContain('"type":"string"');
-    expect(catalog).toContain("yield* Database.resolve('dxn:com.example.operation.close')");
+    expect(instructions).not.toContain('"type":"string"');
   });
 
-  test('the prompt and the README list every doc', async ({ expect }) => {
-    const DOCS = await EffectEx.runPromise(loadDocs);
-    const instructions = EffectDialect.instructions({ types: [], operations: [] });
-    expect(Object.keys(DOCS)).toEqual(STATIC_DOCS.map(({ name }) => name));
-    for (const name of [...Object.keys(DOCS), 'catalog/types.md', 'catalog/operations.md']) {
-      expect(DOCS['README.md']).toContain(`\`${name}\``);
-      expect(instructions).toContain(`- \`${name}\` — `);
+  test('the code mode skill links every reference doc, and its instructions name each', async ({ expect }) => {
+    const skill = CodeModeSkill.make();
+    expect(Skill.getResourceNames(skill)).toEqual(CodeModeSkill.RESOURCES.map(({ name }) => name));
+    for (const { name } of CodeModeSkill.RESOURCES) {
+      expect(CodeModeSkill.API).toContain(`yield* read('${CodeModeSkill.key}', '${name}')`);
     }
-    expect(DOCS['queries.md']).toContain('Filter.id(id)');
+    const queries = await EffectEx.runPromise(
+      Skill.loadResource(skill, 'queries.md').pipe(Effect.provide(Database.notAvailable)),
+    );
+    expect(queries).toContain('Filter.id(id)');
     // A formatter reading a snippet as top-level code turns `yield*` into multiplication.
-    for (const [name, text] of Object.entries(DOCS)) {
+    for (const { name, text } of CodeModeSkill.RESOURCES) {
       expect(text.includes('yield * '), name).toBe(false);
     }
     // Models guessed `result.value`; the field is `success`.
-    expect(DOCS['errors.md']).toContain("{ _tag: 'Success', success }");
+    expect(CodeModeSkill.RESOURCES.find(({ name }) => name === 'errors.md')?.text).toContain(
+      "{ _tag: 'Success', success }",
+    );
   });
 
   test('a failure keeps its head and drops serialized values', () => {
@@ -161,19 +162,5 @@ describe('prompt', () => {
 
   test('a short failure is unchanged', () => {
     expect(conciseError('boom')).toEqual('boom');
-  });
-
-  test('search returns the passages that mention the most words, each headed by its file', ({ expect }) => {
-    const docs = {
-      'catalog/operations.md':
-        '# Operations\n\n- `addArtifact` — Files an artifact on a task.\n  input: { task }\n- `update` — Updates a task.',
-      'skills/project.md':
-        '# Projects\n\n## Artifacts\n\nFile a task artifact with addArtifact.\n\n## Setup\n\nBind a repo.',
-    };
-    const found = searchDocs(docs, 'task artifact');
-    expect(found.indexOf('[catalog/operations.md]\n- `addArtifact`')).toBeGreaterThanOrEqual(0);
-    expect(found).toContain('[skills/project.md]\n## Artifacts');
-    expect(found).not.toContain('Bind a repo');
-    expect(searchDocs(docs, 'zebra')).toContain('Nothing in DOCS mentions');
   });
 });

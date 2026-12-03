@@ -125,6 +125,19 @@ export const makeResources = (
     ]),
   );
 
+/**
+ * What a registry holds for a skill: the skill, the `Text` its instructions are written in, and each resource object it
+ * holds inline. Registering them beside the skill lets a full-text query find a skill's documents, and a traversal
+ * (`reference('resources')`) resolve them. A resource linked by URI is registered by whoever publishes it.
+ */
+export const registryEntities = (skill: Skill): Obj.Unknown[] => [
+  skill,
+  ...[skill.instructions.source, ...Object.values(skill.resources ?? {})].flatMap((ref) => {
+    const target = ref.peek();
+    return target === undefined ? [] : [target];
+  }),
+];
+
 /** The names of a skill's resources, in the order they were declared. */
 export const getResourceNames = (skill: Skill): string[] => Object.keys(skill.resources ?? {});
 
@@ -136,7 +149,14 @@ export const loadResource = Effect.fnUntraced(function* (skill: Skill, name: str
   if (ref === undefined) {
     return undefined;
   }
-  return yield* resourceText(yield* Database.load(ref));
+  // A resource in the registry (a plugin's spec) is linked by URI, which no database binds.
+  const registry = yield* Effect.serviceOption(Registry.Service);
+  const registered = Option.flatMapNullishOr(registry, (registry) => registry.getByURI(ref.uri));
+  const target =
+    ref.peek() ??
+    (Option.isSome(registered) && Obj.isObject(registered.value) ? registered.value : undefined) ??
+    (yield* Database.load(ref));
+  return yield* resourceText(target);
 });
 
 /** Fields a resource's readable text is held in, most specific first. */

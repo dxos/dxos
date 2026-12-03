@@ -15,15 +15,15 @@ import { type Database, Feed, Ref, Type } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
 
-import { EffectDialect } from './dialect-effect.ts';
-import { EVAL_TOOL_NAME, STATE_TRAILER, makeEvalToolkit } from './eval-tool.ts';
-import * as Sandbox from './Sandbox.ts';
+import { EffectDialect } from '../dialect-effect.ts';
+import { EVAL_TOOL_NAME, STATE_TRAILER, makeEvalToolkit } from '../eval-tool.ts';
+import * as Sandbox from '../Sandbox.ts';
 
 /** What the code printed, without the trailer every result the model reads ends with. */
 const untrailed = (text: string): string => text.replace(`\n\n${STATE_TRAILER}`, '');
 
 /**
- * Every snippet `DOCS` shows the model, run through the Effect dialect against a real database:
+ * Every snippet the code mode skill's resources show the model, run through the Effect dialect against a real database:
  * a doc that names an API which does not exist, or does not behave as described, costs the model a
  * call, so the docs are tested like code.
  */
@@ -110,7 +110,7 @@ const SETUP = `
   yield* Database.flush();
 `;
 
-describe('DOCS', () => {
+describe('code mode skill resources', () => {
   it.effect(
     'database.md: create, update, refs, relations and parents',
     Effect.fnUntraced(
@@ -287,24 +287,6 @@ describe('DOCS', () => {
           }
         `);
         expect(output).toEqual('score 14\nfailed true');
-      },
-      Effect.provide(TestLayer),
-      TestHelpers.provideTestContext,
-    ),
-  );
-
-  it.effect(
-    'README.md: the grep recipe finds lines across files',
-    Effect.fnUntraced(
-      function* (_) {
-        const output = yield* run(`
-          const grep = (pattern) =>
-            Object.entries(DOCS).flatMap(([file, text]) =>
-              text.split('\\n').flatMap((line, index) => (pattern.test(line) ? [\`\${file}:\${index + 1}: \${line}\`] : [])),
-            );
-          yield* print(grep(/Relation\\.make|sourceOf/).length > 0, grep(/Relation\\.make/)[0].split(':')[0]);
-        `);
-        expect(output).toEqual('true database.md');
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,

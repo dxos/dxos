@@ -22,9 +22,8 @@ import {
 } from '@dxos/assistant';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
-import type * as Skill from '@dxos/compute/Skill';
-import * as Template from '@dxos/compute/Template';
-import { type Database, Obj, Ref } from '@dxos/echo';
+import * as Skill from '@dxos/compute/Skill';
+import { Database, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type ContentBlock, Message } from '@dxos/types';
 
@@ -113,6 +112,15 @@ const runCodeModeTurn = ({
     // model's effects, and `Operation.invoke` resolves its handler through `Operation.Service`.
     const runtime = yield* Effect.context<Database.Service | Operation.Service>();
 
+    // The dialect's own skill is stated in every turn, and registered so `search` finds and `read` reads its resources.
+    const own = dialect.skill?.();
+    if (own !== undefined) {
+      const { db } = yield* Database.Service;
+      if (db.registry.getByURI(Skill.registryURI(Skill.getKey(own))) === undefined) {
+        db.registry.add(Skill.registryEntities(own));
+      }
+    }
+
     // A turn in a thread (a light thread or a fork) sees that thread's prompt, not main's.
     const history =
       params.thread === undefined
@@ -170,23 +178,14 @@ const runCodeModeTurn = ({
               // looks up every other skill, operation and type through the lookups. A bound Skill Manager is stated as
               // its code-mode form, since its own instructions list every skill, but its operations stay callable.
               const lookups = SkillManagerSkill.makeForCodeMode({ sameProgram: dialect.lookupOperations === true });
+              const stated = [SkillManagerSkill.key, ...(own ? [Skill.getKey(own)] : [])];
               const enabled = skills.filter(
-                (skill) => Obj.getMeta(skill).key?.replace(/^dxn:/, '') !== SkillManagerSkill.key,
+                (skill) => !stated.includes(Obj.getMeta(skill).key?.replace(/^dxn:/, '') ?? ''),
               );
               const callable = ({ definition }: SandboxOperation) =>
                 !dialect.database || !definition || !Operation.isHiddenInCodeMode(definition);
               const operations = (yield* projectOperations([lookups, ...skills], mcps)).filter(callable);
               labelCall = labelEvalCall(operations);
-              // A dialect that serves skill instructions on demand gets them here, and the prompt names the skills only.
-              const skillDocs = dialect.skillInstructions
-                ? Object.fromEntries(
-                    yield* Effect.forEach(enabled, (skill) =>
-                      Template.processTemplate(skill.instructions).pipe(
-                        Effect.map((text) => [skillKey(skill), text] as const),
-                      ),
-                    ).pipe(Effect.orDie),
-                  )
-                : undefined;
               // The services `projectOperations` builds a toolkit against, held so a lookup made from the sandbox runs on them.
               const projection = yield* Effect.context<ProjectionServices>();
               // Re-reads the conversation's skills, so code that enabled one calls its operations in the same program.
@@ -207,7 +206,6 @@ const runCodeModeTurn = ({
                 operations,
                 lookupOperation,
                 skills: skills.flatMap((skill) => Obj.getMeta(skill).key ?? []),
-                ...(skillDocs ? { skillDocs } : {}),
                 maxOutput: options.maxOutput,
                 timeout: options.timeout,
                 onEvaluated: evaluations.add,
@@ -239,7 +237,7 @@ const runCodeModeTurn = ({
                   ]
                     .filter(isPresent)
                     .join('\n\n'),
-                  skills: read ? [lookups] : [lookups, ...enabled],
+                  skills: [...(own ? [own] : []), lookups, ...(read ? [] : enabled)],
                   objects,
                   instructions,
                 }).pipe(Effect.orDie);
@@ -451,7 +449,7 @@ const renderSkillIndex = (skills: readonly Skill.Skill[], read: (key: string) =>
         '## Enabled skills',
         '',
         "Their instructions are not in this prompt. Before working in a skill's area, read the parts you need: " +
-          `\`search(words)\` finds them, or read the file in slices (output is cut at 8,000 characters):`,
+          '`search(words)` finds them, or read them whole (output is cut at 8,000 characters):',
         '',
         ...skills.map(
           (skill) =>
