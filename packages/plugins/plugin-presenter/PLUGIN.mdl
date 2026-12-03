@@ -69,17 +69,20 @@ type SlideTemplate
   desc: |
     A page a slide is laid out on (`Presentation.Template`). Typename `org.dxos.type.slideTemplate@0.1.0`. It holds
     the page's size, the tracks of each axis and the cells a slide fills; the fields are those of the `Template`
-    schema in `@dxos/react-ui-slides`, which also draws and edits it. A template is flat: no cell holds another
-    template. A track is a share (`fr`) of what the sized tracks leave, or a size in `rem` (16 canvas pixels), so a
-    margin or the gap between two cells is a track of its own. No track is sized by what it holds. A cell covers a
-    box of tracks, overlaps no other cell and has a name no other cell goes by. A Presentation owns its templates.
+    schema in `@dxos/react-ui-slides`, which is a `Grid` and the size of its page, and which also draws and edits
+    it. A cell may hold a grid of its own, with tracks and cells as the page has, to any depth; a cell with no grid
+    is a region, which a slide fills. A track is a share (`fr`) of what the sized tracks leave, or a size in `rem`
+    (16 canvas pixels), so a margin or the gap between two cells is a track of its own. No track of a template is
+    sized by what it holds. A cell covers a box of tracks and overlaps no other cell of its grid, and a region has
+    a name no other region of the page goes by. A Presentation owns its templates.
   fields:
     name?: string
     width: number               # the page in canvas pixels; a slide's is 2560
     height: number              # a slide's is 1440
-    cols: TemplateTrack[]       # { unit: fr | rem, value, role?: header | footer | gutter }
-    rows: TemplateTrack[]
-    cells: TemplateCell[]       # { id, name?, col, row, colSpan, rowSpan, role?, align?, justify?, classNames? }
+    unit?: number               # how far apart the lines are that a dragged guide is put on, in rem; 1 where absent
+    cols: GridTrack[]           # { unit: fr | rem, value, role?: header | footer | gutter }
+    rows: GridTrack[]
+    cells: GridCell[]           # { id, name?, col, row, colSpan, rowSpan, role?, align?, justify?, classNames?, grid?: { cols, rows, cells } }
 ```
 
 ```mdl
@@ -203,9 +206,21 @@ component SlideEditorArticle
   desc: |
     Article for an owned slide, opened by clicking the slide's child node in the navtree. A toolbar (formatting,
     slide tools, view controls) sits above the markdown editor; the rendered slide shows below it in a vertical
-    split, or in the plank's companion. Cursor and preview stay in sync both ways.
+    split, or in the plank's companion. Cursor and preview stay in sync both ways. Where the host is not read-only
+    the rendered slide is the slide's region editor (F-15.10).
   props:
     subject: Text
+```
+
+```mdl
+component TemplateArticle
+  desc: |
+    Article for a `SlideTemplate`, opened from the `Templates` folder under its Presentation. It is the page editor
+    (`TemplateEditor` of `@dxos/react-ui-slides`): the page's guides, cells, grids in cells, size, unit and what
+    each cell is for. Every edit is written to the stored template. A read-only host shows the page without the
+    tools that change it.
+  props:
+    subject: SlideTemplate
 ```
 
 ```mdl
@@ -630,15 +645,20 @@ feat F-14: Deck Footer and Slide Number
 
 ```mdl
 feat F-15: Slide Templates
-  uses: [Presentation, Slide, SlideTemplate, MarkdownSlide]
+  uses: [Presentation, Slide, SlideTemplate, MarkdownSlide, SlideEditorArticle, TemplateArticle]
 
   req F-15.1: Every markdown slide is drawn on a template: the `SlideTemplate` its `Slide` names, else the built-in template of its frontmatter's `layout`. The `none` layout has no template and lays nothing out.
   req F-15.2: Each layout of F-6.2 but `none` is a built-in template whose cells are the layout's slots; the page's margins and the gaps between cells are tracks. `bleed:` moves a column's tracks to the page's edge.
-  req F-15.3: A slide fills a cell under a marker of the cell's name (`::name::`) and joins adjacent cells under one marker (`::a+b::`) where they make a box that covers no other cell. What a slide writes before any marker fills the cell named `default`, else the first cell in reading order.
+  req F-15.3: A slide fills a region under a marker of the region's name (`::name::`), whatever grid of the page the region is in, and joins adjacent regions of one grid under one marker (`::a+b::`) where they make a box that covers no other cell. What a slide writes before any marker fills the region named `default`, else the first region in reading order.
   req F-15.4: A slide cannot move a line of its template, add a track or resize a cell; content never changes the size of a box.
   req F-15.5: What a slide writes under a marker that names no cell of its template is drawn after the leading cell's own content, so nothing a slide says is hidden.
   req F-15.6: A Presentation owns the templates its slides name; several slides may name one template.
   req F-15.7: A cell whose only content is one image with the title `cover` or `contain` gives the picture its whole box, filled or fitted inside; the title is not drawn. An image with no such title is drawn at its own size, as markdown draws it.
+  req F-15.8: A cell of a template may hold a grid of its own. Only a cell with no grid is a region; a region's name is unique across the whole page, and a second cell of a name is dropped when the page is read. A region in a grid takes its text size from the cell that holds the grid unless it states its own.
+  req F-15.9: One implementation draws every grid: a template's page, a grid in a cell, and the `<Grid>` and `<Cell>` a slide writes in a region. The `cols` and `rows` of a written `<Grid>` take a count or a list of sizes in `fr`, `rem`, `px` or `auto`.
+  req F-15.10: Where the host is not read-only, the slide editor's preview (F-10.3) is the slide's region editor: a region is selected, typed in, given a picture, and joined to or taken apart from its neighbours on the slide itself. Every such edit is written to the slide's markdown, which stays the source of truth. F-10.4 and F-10.5 hold as they do for the preview. A read-only host shows the slide alone.
+  req F-15.11: A `SlideTemplate` opens in its own plank as the page editor (`TemplateArticle`), and its edits are written to the template. A Presentation lists its templates in a `Templates` folder under its node; the folder is not a slide and takes no part in reordering the slides.
+  req F-15.12: A guide dragged in the page editor is put on a magnetic line, else on a line of the template's `unit`. Tracks that are no longer whole shares of each other are written in `rem`, each with its far line on a whole unit.
 ```
 
 ## Acceptance
@@ -1934,6 +1954,113 @@ decision D-122: A cell is given to a picture by one markdown image whose title s
   affects: [F-15.7]
   why: The picture stays plain markdown that any reader of the slide draws, and a slide written before this, whose image has no such title, is drawn as it was.
   rejected: A `fit` attribute on a `<Cell>` tag, which a template's cell has no tag to carry; filling the box with any lone image, which would change slides already written.
+```
+
+```mdl
+decision D-123: A template nests inline: a cell may hold a grid of its own. Replaces the rule of [D-116] that templates do not nest; the rest of [D-116] stands.
+  date: 2026-12-03
+  by: user:richburdon
+  supersedes: D-116
+  affects: [SlideTemplate, F-15.8]
+```
+
+```mdl
+decision D-124: A template draws through the same `<Grid>` and `<Cell>` implementation as the grid a slide writes: there is one grid implementation.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [MarkdownSlide, F-15.9]
+```
+
+```mdl
+decision D-125: Only a cell with no grid is a region. A region's name is unique across the whole page, and a slide's marker stays `::name::` at any depth. A slide joins only neighbouring regions of one grid. A region in a grid takes its text size from the cell that holds the grid unless it states its own. A template writes tracks in `fr` and `rem` only; a written `<Grid>` also takes `px` and `auto`. Fills in [D-123] and [D-124].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SlideTemplate, F-15.3, F-15.8, F-15.9]
+  why: A marker that named a path would change every slide when a cell is given a grid; a box joined across two grids has no tracks to stand on; a template's sizes must be known without measuring, which `auto` is not.
+  rejected: Markers by path (`::cards/a1::`); names unique only within a grid; joins across grids.
+```
+
+```mdl
+decision D-126: The generic grid editor is factored out, independent of the template.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [SlideTemplate, TemplateArticle]
+```
+
+```mdl
+decision D-127: The template editor is the grid editor with a page's own settings added. The `Template` schema is a `Grid` (`GridTrack`, `GridCell`) and the size of its page. The grid layer knows nothing of pages, slides or roles: a track's and a cell's `role` is a string it keeps and does not read, and the template gives the roles their meaning. Fills in [D-126].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SlideTemplate]
+  why: One recursive schema serves both layers with no cast; a second schema for the template's cells would have to be converted to the grid's at every edit.
+  rejected: A template-only cell schema beside the grid's; role literals in the grid layer.
+```
+
+```mdl
+decision D-128: The unit the grid's guides are put on is a property; its default is 1 rem.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [SlideTemplate, F-15.12]
+```
+
+```mdl
+decision D-129: The unit is the optional field `unit` of `SlideTemplate`, in rem and greater than 0; a template without it has a unit of 1. Grids in cells and `unit` are added to `org.dxos.type.slideTemplate@0.1.0` with no new version. Fills in [D-123] and [D-128].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SlideTemplate]
+  why: A stored template without either field reads as it did; the type has not shipped, so no stored object needs migrating.
+  rejected: A unit on every grid of the page, which nothing needs yet.
+```
+
+```mdl
+decision D-130: A dragged guide that leaves the 1 rem grid keeps rounding its track's far line to a whole rem; a track is never written in a fraction of a rem.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [F-15.12]
+```
+
+```mdl
+decision D-131: Approve [D-121]: the title row of `two-cols-header` stays a fixed 8rem, one line of a title.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [F-15.2]
+```
+
+```mdl
+decision D-132: The slide's region editor replaces the read-only slide preview under and beside the markdown editor. Markdown stays the source of truth, and the two stay in step. A read-only host keeps the plain preview.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [SlideEditorArticle, F-15.10, F-10.3]
+```
+
+```mdl
+decision D-133: A `SlideTemplate` opens in its own plank as the template editor and is listed under its Presentation in the navigation tree. Its edits are written to the template object.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [TemplateArticle, F-15.11]
+```
+
+```mdl
+decision D-134: A click on the slide in the region editor selects the region under it and still moves the markdown editor's caret to the source of what was clicked, as [D-48] has it. In the split, a region's edit is made through the markdown editor, so that editor's undo takes it back. Fills in [D-132].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SlideEditorArticle, F-15.10, F-10.5]
+  why: The cursor sync of F-10.4 and F-10.5 was to keep working; one undo history is possible only where the region editor can reach the markdown editor, which the companion cannot.
+  rejected: Leaving the keyboard with the region after a click, which would end typing into the markdown at the clicked place.
+```
+
+```mdl
+decision D-135: A Presentation's templates are listed in a `Templates` folder under its node, which is not an object. Fills in [D-133].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [TemplateArticle, F-15.11]
+  why: Reordering a Presentation's children writes its `slides` from every child that is an object, so a template listed among the slides would be written into them.
+  rejected: Template nodes among the slides.
 ```
 
 ## Appendix: Extension Definitions

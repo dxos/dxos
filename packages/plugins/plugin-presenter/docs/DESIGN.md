@@ -317,9 +317,10 @@ Slide@0.1.0 { content: Ref<Obj>, title?, hidden?, notes?: Ref<Text>, image?: Ref
 ### 10. Templates _(user, 2026-12-03)_
 
 A slide's page is a **template**: tracks and named regions drawn once, in the template editor, and filled by many
-slides. The slide editor fills and merges regions; it never moves a line. This replaces the nested, track-editing
-grid editor of Phase 7, whose design (`.agents/superpowers/specs/2026-12-02-slide-grid-editor-design.md`) chose
-nested splits; that choice is reversed here, so every slide of a deck shares the same lines.
+slides. The slide editor fills and merges regions; it never moves a line. This replaces the track-editing grid editor
+of Phase 7 (`.agents/superpowers/specs/2026-12-02-slide-grid-editor-design.md`), in which each slide split its own
+page. A template may still nest, a grid in a cell (user, 2026-12-03), but the lines are the template's, so every
+slide on it shares them.
 
 **Goals** _(user)_
 
@@ -334,40 +335,72 @@ nested splits; that choice is reversed here, so every slide of a deck shares the
 **Model**
 
 ```ts
-Template  { name?, width = 2560, height = 1440, cols: Track[], rows: Track[], cells: Region[] }
-Track     { unit: 'fr' | 'rem', value, role?: 'header' | 'footer' | 'gutter' }
-Region    { id, name?, col, row, colSpan, rowSpan, align?, justify?, role?, classNames? }
+GridTrack { unit: 'fr' | 'rem' | 'px' | 'auto', value, role?: string }
+GridCell  { id, name?, col, row, colSpan, rowSpan, role?: string, align?, justify?, classNames?, grid?: Grid }
+Grid      { cols: GridTrack[], rows: GridTrack[], cells: GridCell[] }
+Template  { ...Grid, name?, width = 2560, height = 1440, unit?: number }
 ```
 
-- **Flat** _(user)_: one track list per axis and no template inside a region.
+- **Nested inline** _(user, 2026-12-03; reverses the flat ruling of the day before)_: a cell may hold a grid of its
+  own. _Agent calls:_ only a cell with no grid is a region; a region's name is unique across the whole tree, and a
+  second cell of a name is reported as an issue and dropped when the page is read; a slide's markup stays `::a1::`
+  whatever the depth; a slide joins only neighbouring regions of one grid; a region in a grid takes its text size
+  from the cell that holds the grid unless it states its own.
 - **Size** _(user)_: `width` and `height` are settings with defaults (a slide's 2560 × 1440); one `rem` is 16 of
-  those pixels. The aspect ratio follows from them.
+  those pixels. The aspect ratio follows from them. A grid in a cell has no size of its own: it has its cell's.
 - **Regions** _(user)_: a template states its tracks and its named regions. A track no region covers is space
   (a gutter, a gap); a slide cannot put anything there.
 - **Region properties** _(agent call)_: `align` and `justify` place a region's content (`start | center | end`),
   `role` picks the theme's text size, and `classNames` passes literal Tailwind classes through. The named layouts
   need all four (a centred `fact`, a `two-cols` column centred in its half).
+- **Units**: a template writes only `fr` and `rem`, so its sizes are known without measuring. `px` and `auto` are
+  for the `<Grid>` a slide writes in a region, which is drawn by the same view.
+- **Unit of the guides** _(user, 2026-12-03: "the grid unit should be a property; default is 1 rem")_: `unit` is how
+  far apart the lines are that a dragged guide is put on, in `rem`; absent means 1. _Agent call:_ it is kept on
+  `Template`, not on `Grid`, as told: the generic editor takes it as a prop, so nothing in the grid model needs it.
+  It would move to `Grid` only if a grid in a cell, or the table editor to come, needs a unit of its own that
+  travels with the data.
 - **ECHO** _(user)_: a custom template is an ECHO object the slide refers to, so editing it changes every slide on
   it. _Agent call:_ the Effect Schema lives with the editor and stays free of ECHO; the ECHO type wraps it in
-  plugin-presenter (`Template@0.1.0`), where the first consumer is.
+  plugin-presenter (`Template@0.1.0`), where the first consumer is. ECHO holds the recursive schema with no cast.
 
-**Resizing** _(user, 2026-12-02)_: a dragged guide takes a magnetic line (middle, mirror, a third) or else the 1rem
-grid. Main tracks stay `fr` while they are whole shares of each other and are otherwise all written in `rem`.
-_Agent call:_ a track that turning into `rem` would leave off the grid keeps a fractional `rem` rather than moving
-its far line, so no line moves that was not dragged.
+**Resizing** _(user, 2026-12-02)_: a dragged guide takes a magnetic line (middle, mirror, a third) or else a line of
+the unit. Main tracks stay `fr` while they are whole shares of each other and are otherwise all written in `rem`.
+_Decided (user, 2026-12-03):_ a track that leaves the shares keeps its far line on a whole unit; there is no
+fractional `rem`. A track already in `rem` keeps its far line where it is.
 
-**Generic component** _(agent calls)_
+**Two layers, one package** _(user, 2026-12-03: "we should factor out the generic grid editor independent of the
+template")_
 
-- It stays in `@dxos/react-ui-slides` for now, in a directory that imports nothing of the slide dialect, so moving
-  it to a package of its own is a rename. The name needs the user: `@dxos/ui-template` already exists (a layout
-  grammar spike) and must not be confused with it.
-- `TemplateView` (`Root`, `Cell`) draws a template's boxes as shares of the page, from the template's sizes alone,
-  so nothing a box holds can move a line. The editor, the slide editor and the presented slide all draw through
-  it, which is what makes goal 3 hold. _As built:_ boxes are positioned by percentages rather than CSS grid, since
-  a joined region is a box over several cells and their gaps, which grid placement states less directly.
-- `templateToTailwind(template)` writes the same layout as nested elements with literal classes
-  (`grid grid-cols-[10rem_1fr_1fr_10rem]`, `col-start-2 col-span-2`) _(user)_. Generated at build or copy time only:
-  Tailwind does not compile class names made at run time.
+Both stay in `@dxos/react-ui-slides`; the generic layer imports nothing of pages, slides, regions, presentations or
+roles. Checked by `grep` over `src/grid`, `components/GridView` and `components/GridEditor` for any import of
+`template/`, `markdown/`, `editor/`, `testing/` or a slide component: none. (The editor's labels are in the
+package's one translations file, under `grid.*`.)
+
+| Layer    | Model (`@dxos/react-ui-slides/dialect`)                                                   | Components                  |
+| -------- | ----------------------------------------------------------------------------------------- | --------------------------- |
+| Grid     | `src/grid`: `Grid`, `GridCell`, `GridTrack`, `SizedGrid`, pure edits, tree helpers, export | `GridView`, `GridEditor`    |
+| Template | `src/template`: `Template`, page size, unit, edge tracks, roles, `templateRegions`        | `TemplateEditor`            |
+
+- `GridView` (`Root`, `Cell`, `rectStyle`) is the one drawing of a grid: a real CSS grid. A grid with a size writes
+  its tracks as shares of that size, so nothing a cell holds moves a line; a grid without one writes CSS track
+  lists (`minmax(0, 2fr) 16px auto`); with no grid at all it is the bare grid element a counted `<Grid cols="3">`
+  needs. A grid in a cell is another `GridView.Root` in a `GridView.Cell`. A page, the grid a slide writes, the
+  frames of the slide editor and the grid editor's page all draw through it, which is what makes goal 3 hold.
+- `GridEditor` (`Root`, `Toolbar`, `Content`) edits any grid: guides, cells, cell properties, keyboard, undo, a
+  grid in a cell (divide a cell, enter by double click or Enter, leave by Escape, a path line says where you are).
+  It takes its size from its container, or `size`; `rem` (pixels) and `unit` (rem, default 1) are props. Its root
+  value keeps whatever else the host put on it, and a value that comes back from a store is known by what it says,
+  so the history survives the round trip.
+- `TemplateEditor` composes `GridEditor` and adds only what a page has and a grid has not: page size, unit, edge
+  tracks (header, footer, gutters) and what a cell is for. It re-implements no edit; size and unit changes are
+  steps of the grid editor's one history.
+- `gridToTailwind` and `gridToHtml` write the same hierarchy as nested elements with literal classes
+  (`grid grid-cols-[10rem_1fr_1fr_10rem]`, `col-start-2 col-span-2`) _(user)_. Generated at build or copy time
+  only: Tailwind does not compile class names made at run time, so at run time tracks are inline styles.
+- **Package** _(user, 2026-12-03)_: when the generic layer moves out, its package is `@dxos/react-ui-grid-layout`.
+  `@dxos/react-ui-grid` (the dx-grid data grid) is not renamed, and the types keep their names (`Grid`, `GridCell`,
+  `GridTrack`, `GridView`, `GridEditor`). The move waits for a second user of the grid (see TASKS.md, Later).
 
 **A slide on a template** _(agent calls, for review)_
 
@@ -383,17 +416,17 @@ its far line, so no line moves that was not dragged.
   without its template still says everything.
 - **Grid pages:** `gridTemplate({ cols, rows, title?, gap?, block?, fill? })` makes a page of even cells inside
   the slide's margins, named as a spreadsheet names them (`a1`, `b2`), under a title row whose cell is `default`.
-- **`<Grid>` inside a region** stays for what flows (a row of cards, the flow variant): counts only. Track lists
-  and grids nested for layout, which Phase 7 added and never shipped to `main`, go away; `gridToTemplate` converts
-  the ones in stories and samples. _As built:_ the DXOS deck's four grids of cards are templates (see below).
-  `GridEditor` and its edits (`grid-edit.ts`) are removed; the `<Grid>` markup, its parser and writer (`grid.ts`,
-  `grid-indent.ts`) and its track lists are kept until open question 4 is settled.
+- **`<Grid>` inside a region** stays for what flows (a row of cards, the flow variant). It is drawn by `GridView`,
+  as a template is _(user, 2026-12-03: one grid implementation)_. `cols` and `rows` take a count (`cols="3"`) or a
+  track list in `fr`, `rem`, `px` or `auto` (`cols="2fr 1fr"`, `rows="8rem auto"`). `GridEditor` for slide markup
+  and its edits (`grid-edit.ts`) are removed, and so is the markup's own tree and writer, which only they used.
 - **What the slide editor loses:** split, drag a boundary, make even, size to fit. They are template edits now.
   An `auto` track has no equivalent: a template's sizes are known without measuring.
 
 **Edited equals presented** _(user)_: one renderer. _Agent call:_ every region is drawn by the presenter's own
 fragment renderer, and only the region holding the caret is an editor, set in the slide's type as today. A story
-test fails when any region's content box differs by more than half a pixel between the two modes.
+test fails when any region's content box differs by more than half a pixel between the two modes; `NestedTest`
+holds a page with a grid in a cell to the same half pixel.
 
 **Named layouts as templates** _(user)_: each of the 18 layouts is a `Template` whose regions are its slots; the
 frame's padding and the gaps between columns become gutter tracks, so two layouts of one deck share lines. `bleed:`
@@ -416,15 +449,36 @@ picks a variant with no gutter on that side.
 - `thesis` sets its ten points at 48px (`studio-bullets-medium`): at the deck's 64px they do not fit a slide,
   which the `<Grid>` version hid by overlapping them.
 
+**In the app** _(user, 2026-12-03)_
+
+- **The region editor replaces the slide preview**, under the markdown editor (the split) and beside it (the
+  plank's companion). Markdown stays the source of truth: a region's edit is written to the slide's text. A
+  read-only host keeps the plain preview. _Agent calls:_ in the split an edit is a change made through the markdown
+  editor, so that editor's undo takes it back and carets keep their place; in the companion, which has no editor
+  to reach, it is a minimal change to the text. The region editor keeps an undo of its own in both.
+- **Cursor following is kept.** The click group's step is revealed and the caret's slot outlined, as before. A
+  frame stands over the slide, so the frame looks under the pointer for what was clicked and asks the editor to put
+  its caret there. _Conflict:_ that click also gives the markdown editor the keyboard, as it always did, so after a
+  click the region's keys (Enter, Delete, undo) go to the markdown editor; a region is opened by double click and
+  joined or split from its toolbar.
+- **A template opens in its own plank** as `TemplateEditor` (`TemplateArticle`), and its edits are written to the
+  stored page (`Presentation.setPage`, only the fields that differ). It is listed under its presentation in a
+  `Templates` folder. _Agent call:_ the folder is not an object, because rearranging a presentation's children
+  writes its `slides`, and a page among them would be written there too.
+
+**Decisions closed** _(user, 2026-12-03)_
+
+1. Templates nest inline; a template draws through the one Grid and Cell implementation.
+2. A dragged guide keeps rounding its track's far line to a whole unit; no fractional `rem`.
+3. The title row of `two-cols-header` stays a fixed 8rem, one line.
+4. The generic layer's package, when it moves, is `@dxos/react-ui-grid-layout`.
+5. The editors' place in the app: as above.
+
 **Open questions**
 
-1. The package name for the generic template code (`@dxos/ui-template` is taken).
-2. Whether a dragged track that leaves the 1rem grid keeps a fractional `rem` (as designed) or its far line is
-   rounded (as shipped).
-3. Where the template editor and the slide's region editor appear in the app: neither is wired into a surface yet.
-4. Whether a template writes a `<Grid>` hierarchy as its output. Until that is settled the `<Grid>` markup, its
-   track lists and `grid.ts` stay; `gridToTemplate` and the removal of track lists wait on it.
-5. Whether the fixed title row of `two-cols-header` (8rem) is right, or a title needs two lines.
+1. Whether the markdown editor should keep the keyboard after a click on the slide, now that the slide is edited
+   in place (see the conflict above).
+2. Whether the `Templates` folder is where a template is made and removed; today a template is made only in code.
 
 ## Phases
 
@@ -446,7 +500,7 @@ picks a variant with no gutter on that side.
 5. **Assistant skill** + eval.
 6. **Slide editor** — toolbar, split and companion preview, two-way cursor sync (§8).
 7. **Grid editor** — the nested `<Grid>` editor of the spec named in §10; superseded by phases 8 to 10 and removed.
-8. **Template editor** — hardened and generic (§10).
+8. **Template editor** — hardened, on a generic grid editor, with grids in cells (§10).
 9. **Slide editor on a template** — one renderer for edited and presented (§10).
 10. **Layouts as templates** — the named layouts and the plugin-debug DXOS deck (§10).
 11. **Later:** presenter view (notes, next slide, timer; single window first, second window once view state is
@@ -468,6 +522,11 @@ Each phase updates `PLUGIN.mdl` (features, scenarios, QA, `## Changelog`) and sh
 | Q7  | Presenter view now?          | Later (Phase 6); notes parsed now                                                      | user |
 | Q8  | Slide syntax?                | Strict Slidev-compatible subset, rendered by our own pipeline                          | user |
 | Q9  | Slide editor preview?        | Split (editor above, slide below) and companion; no picture-in-picture                 | user |
+| Q10 | Do templates nest?           | Inline: a cell may hold a grid; drawn by the one Grid and Cell implementation          | user |
+| Q11 | Off-grid track on a drag?    | Its far line is rounded to a whole unit (default 1rem); no fractional rem              | user |
+| Q12 | `two-cols-header` title row? | Fixed at 8rem, one line                                                                | user |
+| Q13 | Generic grid package name?   | `@dxos/react-ui-grid-layout` when it moves; `@dxos/react-ui-grid` keeps its name       | user |
+| Q14 | Editors in the app?          | Region editor replaces the slide preview; a template opens in its own plank            | user |
 | Q10 | Slide editor toolbar?        | Formatting, slide tools (layout, clicks, slots, objects, background, notes), view      | user |
 | Q11 | Editor for markdown docs?    | No; Presentation slides only, slide tools may join plugin-markdown's toolbar later     | user |
 | Q12 | Cursor sync?                 | Both ways: cursor reveals click steps; clicking the slide moves the cursor             | user |

@@ -138,26 +138,35 @@ Next phase (user TODO, 2026-12-02):
 
 ## Phase 8: Template editor
 
-Design: [DESIGN.md §10](./DESIGN.md). Component: `@dxos/react-ui-slides` `TemplateEditor`; story
-`ui/react-ui-slides/TemplateEditor`. Branch `claude/jovial-clarke-b15275`.
+Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-slides` `GridView`, `GridEditor`,
+`TemplateEditor`; stories `ui/react-ui-slides/GridEditor` and `ui/react-ui-slides/TemplateEditor`. Branch
+`claude/jovial-clarke-b15275`.
 
 - [x] **Spike** — `Template` schema and pure edits, `TemplateEditor.Root` / `Toolbar` / `Content`, snapping to
   magnetic lines and a 1rem grid, tracks as whole shares or rem, draw / move / resize regions, undo.
-- [x] **Self-contained** — `src/template/` holds the model, geometry and exports with no React and nothing of the
-  slide dialect; the dialect entry point (`@dxos/react-ui-slides/dialect`) exports it.
 - [x] **Region properties** — `name`, `align`, `justify`, `role` on a region, edited in the toolbar.
 - [x] **Size setting** — `width` and `height` edited from the toolbar, with the slide's as defaults.
-- [ ] **No line moves that was not dragged** — fractional rem instead of rounding the far line to the grid. Open
-  question 2 in DESIGN.md §10: shipped with rounding.
+- [x] **A dragged guide rounds its track's far line to a whole unit** — no fractional rem (user, 2026-12-03).
 - [x] **One write per drag** — a drag holds a draft and commits on pointer-up; `pointercancel` and Escape drop it.
-- [x] **Keyboard** — a guide takes focus and the arrow keys (a rem a press, Shift for ten).
-- [x] **Validated value** — `normalizeTemplate` drops regions that overlap, leave the tracks or share a name.
-- [x] **`TemplateView`** — the one renderer (`Root`, `Cell`): boxes as shares of the page.
-- [x] **`templateToTailwind`** — the layout as nested elements with literal Tailwind classes.
+- [x] **Keyboard** — a guide takes focus and the arrow keys (a unit a press, Shift for ten).
+- [x] **Validated value** — `normalizeGrid` drops cells that overlap, leave the tracks or repeat an id of the tree.
+- [x] **`gridToTailwind` / `gridToHtml`** — the hierarchy as nested elements with literal Tailwind classes.
 - [x] **Tracks in the UI** — add and remove a header, a footer and gutters; name a region.
 - [x] **Tests that drag like a user** — keyboard, drag, properties and page story tests.
+- [x] **Templates nest inline** (user, 2026-12-03) — one recursive schema (`GridCell.grid`), no cast; pure edits
+  take a scoped grid (`gridAt`, `setGridAt`); region names unique across the tree (`gridIssues`,
+  `uniqueGridKeys`).
+- [x] **One Grid and Cell drawing** (user, 2026-12-03) — `GridView` draws a page, a grid in a cell, the `<Grid>` a
+  slide writes and the editors' frames; `<Grid>` tracks take `fr`, `rem`, `px`, `auto`.
+- [x] **Generic grid layer** (user, 2026-12-03) — `src/grid`, `GridView`, `GridEditor` with stories and tests that
+  use no slide; `TemplateEditor` composes `GridEditor` and adds page size, unit, edges and roles.
+- [x] **Editing a grid in a cell** — divide a cell, enter (double click, Enter), leave (Escape, button), a path
+  line; every edit applies to the grid you are in (`NestTest` in both editors' stories).
+- [x] **Unit of the guides** (user, 2026-12-03) — `GridEditor` prop `unit` (rem, default 1); `Template.unit`,
+  edited beside the page size; tests at 0.5, 2 and absent.
 - [ ] **Property tests** of `moveLine` and `expressTracks`.
-- [ ] **Its own package** — blocked on a name (`@dxos/ui-template` is taken by the layout grammar spike).
+- [ ] **Its own package** — `@dxos/react-ui-grid-layout` (user, 2026-12-03), when a second user of the grid needs
+  it (see Phase 11).
 
 ## Phase 9: Slide editor on a template
 
@@ -166,31 +175,43 @@ Design: [DESIGN.md §10](./DESIGN.md). Component: `@dxos/react-ui-slides` `Templ
   not by frontmatter.
 - [x] **`SlideEditor`** — a template and a slide's text in; select, type, join and take apart regions; no track
   editing. Undo, keyboard and multi-select.
+- [x] **Regions across the tree** — a region is a cell with no grid, at any depth; a join is of neighbours in one
+  grid (`mergedRegion`; `NestedTest`).
 - [x] **Images in `SlideEditor`** — `SlideEditor.Image` sets the selected region's picture (address, fit, remove);
   a region of one image titled `cover` or `contain` gives the picture its box (`regionImage`, D-122).
 - [x] **One renderer** — `MarkdownSlide` draws the edited and the presented slide; only the region with the caret
   is an editor.
-- [x] **Half-pixel test** — `IdenticalTest` fails when a region's content box differs between the two modes.
-- [ ] **`gridToTemplate`** — converts a nested, track-list `<Grid>` to a template and its regions.
-- [x] **Remove `GridEditor`**, its cell editors and `grid-edit.ts` (user, 2026-12-03). The `<Grid>` markup, `grid.ts`,
-  `grid-indent.ts` and the track lists are kept: whether a template writes a `<Grid>` hierarchy is open
-  (DESIGN.md §10, open question 4).
-- [x] **ECHO `Presentation.Template`** (`org.dxos.type.slideTemplate@0.1.0`), `Slide.template`,
-  `Presentation.templates`, and `useSlideTemplate`, which `Slide.Content` draws a slide's markdown on.
-- [x] **`PLUGIN.mdl`** — `SlideTemplate`, F-15 and decisions D-116 to D-122.
-- [ ] **In the app** — a surface for the template editor and for the slide's region editor (DESIGN.md §10, open
-  question 3).
+- [x] **Half-pixel test** — `IdenticalTest`, and `NestedTest` for a page with a grid in a cell.
+- [x] **Remove `GridEditor` for slide markup**, its cell editors, `grid-edit.ts` and the markup tree and writer
+  only they used (user, 2026-12-03).
+- [x] **ECHO `Presentation.Template`** (`org.dxos.type.slideTemplate@0.1.0`) with grids in cells and `unit`,
+  `Slide.template`, `Presentation.templates`, `useSlideTemplate`, `Presentation.getPage` / `setPage`.
+- [x] **`PLUGIN.mdl`** — `SlideTemplate`, F-15 and decisions D-116 to D-135.
+- [x] **In the app** (user, 2026-12-03) — the region editor replaces the slide preview in `SlideEditorArticle`'s
+  split and in the companion (`SlideRegions`); a read-only host keeps `SlidePreview`. A template opens as
+  `TemplateArticle` and is listed in a `Templates` folder under its presentation.
+- [ ] **Open a template from the navigation tree in the running app** — covered by a graph test and a story of
+  the article; not yet tried in Composer itself.
+- [ ] **Make and remove a template in the app** — today only code makes one.
 
 ## Phase 10: Layouts as templates
 
 - [x] **Built-in templates** — one per named layout, regions named as its slots, padding and gaps as gutter tracks,
   `bleed:` as a variant (`layoutTemplate`).
-- [x] **`MarkdownSlide` draws through `TemplateView`** — `layouts.tsx` is gone.
+- [x] **`MarkdownSlide` draws through `GridView`** — `layouts.tsx` is gone.
 - [x] **Layout stories and tests** hold (`Layouts.stories.tsx`, `MarkdownSlide.test.tsx`); two geometry changes are
-  recorded as D-121.
+  recorded as D-121, and the 8rem title row of `two-cols-header` stays (user, 2026-12-03).
 - [x] **The DXOS deck** in plugin-debug (`samples/cloudflare`) on templates: its four grids of cards are pages from
-  `gridTemplate`, owned by the presentation, and no slide writes `<Grid>`.
+  `gridTemplate`, owned by the presentation, and no slide writes `<Grid>`. `cards-3` is nested: one cell under
+  the title holds the row of three cards as a grid of its own.
 
 ## Phase 11: Later
 
 - [ ] **Presenter view** — notes, next slide, timer.
+- [ ] **Markdown table editor on the grid editor** — user todo, 2026-12-03: "use the grid editor to create a
+  react-ui-editor markdown table editor". It is the second user of the generic grid, so it is the trigger for
+  moving `src/grid`, `GridView` and `GridEditor` into `@dxos/react-ui-grid-layout` (user, 2026-12-03):
+  `@dxos/react-ui-editor` must not depend on `@dxos/react-ui-slides`. The generic layer's API must not assume a
+  page, a canvas size or slides. _Agent observation, not a decision:_ `@dxos/react-ui-grid` (dx-grid) depends on
+  `@dxos/react-ui-editor`, and a GFM table has no track sizes, spans or nesting, so the table editor's design
+  should weigh dx-grid cells against the layout `GridEditor`.
