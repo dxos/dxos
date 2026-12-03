@@ -128,8 +128,10 @@ type Story = StoryObj<typeof meta>;
  *    space in the document. Come to by the pointer with no cell selected, it selects the cell the pointer last
  *    stayed in, and acts on that.
  * 5. The pointer over a cell draws one handle over its column and one at the right of its row, and no other: the
- *    same round button for both. A press on a handle selects the column or the row and opens a menu that adds, moves or removes it, each item
- *    with an icon; the header row's menu only adds a row below or removes the row.
+ *    same round button for both. A press on a handle selects the column or the row and opens a menu that adds,
+ *    moves or removes it, each item with an icon. A menu lists only what it will do: the first column has no "Move
+ *    column left", the last row no "Move row down"; the header row's menu only adds a row below or removes the
+ *    row, and the row under it has no "Move row up".
  * 6. The header row has the background a drawn markdown table gives it; the table's lines are faint, and its left
  *    line is not cut off.
  * 7. Only the table being edited changes on the right, and its columns are written at equal width.
@@ -710,11 +712,23 @@ export const StructureTest: Story = {
         (item) => ({ id: item.dataset.testid?.split('.').at(-1), icons: item.querySelectorAll('svg').length }),
       );
     const all = ['insert-before', 'insert-after', 'move-before', 'move-after', 'remove'];
+    const without = (...ids: string[]) => all.filter((id) => !ids.includes(id)).map((id) => ({ id, icons: 1 }));
+    /** Opens the menu of a handle, says what it lists, and closes it. */
+    const listed = async (axis: 'rows' | 'cols', index: number) => {
+      const name = axis === 'rows' ? 'row' : 'column';
+      await user.click(handle(0, axis, index));
+      await body.findByTestId(`table-editor.${name}.insert-after`);
+      const list = items(name);
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(items(name)).toEqual([]));
+      return list;
+    };
     await point(user, cell(0, 'r1c0'));
     await user.click(handle(0, 'rows', 1));
     await waitFor(() => expect(handle(0, 'rows', 1).getAttribute('aria-pressed')).toBe('true'));
     await body.findByTestId('table-editor.row.insert-after');
-    await expect(items('row')).toEqual(all.map((id) => ({ id, icons: 1 })));
+    // The row under the header does not move up into the header's place.
+    await expect(items('row')).toEqual(without('move-before'));
     await user.click(await body.findByTestId('table-editor.row.insert-after'));
     await waitFor(() =>
       expect(fruit().rows).toEqual([
@@ -723,13 +737,18 @@ export const StructureTest: Story = {
         ['12', 'Fig', ''],
       ]),
     );
+    //    A menu lists only what it will do: a row between two others moves both ways, the last one only up.
+    await expect(await listed('rows', 2)).toEqual(without());
+    await expect(await listed('rows', 3)).toEqual(without('move-after'));
     await user.click(handle(0, 'rows', 2));
     await user.click(await body.findByTestId('table-editor.row.remove'));
     await waitFor(() => expect(fruit().rows).toHaveLength(2));
-    // 8. A column's handle does the same for the column.
+    // 8. A column's handle does the same for the column: the first does not move left, nor the last right.
+    await expect(await listed('cols', 1)).toEqual(without());
+    await expect(await listed('cols', 2)).toEqual(without('move-after'));
     await user.click(handle(0, 'cols', 0));
     await body.findByTestId('table-editor.column.remove');
-    await expect(items('column')).toEqual(all.map((id) => ({ id, icons: 1 })));
+    await expect(items('column')).toEqual(without('move-before'));
     await user.click(await body.findByTestId('table-editor.column.remove'));
     await waitFor(() => expect(fruit().header).toEqual(['Name', 'Note']));
     await undo();
@@ -741,14 +760,27 @@ export const StructureTest: Story = {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(items('row')).toEqual([]));
     //    The toolbar's menu of rows says the same while the selection takes in the header row.
+    const toolbar = () => within(required(canvasElement.querySelector<HTMLElement>('[data-testid="table-editor"]')));
     await user.click(cell(0, 'r0c1'));
-    await user.click(
-      within(required(canvasElement.querySelector<HTMLElement>('[data-testid="table-editor"]'))).getByTestId(
-        'table-editor.row',
-      ),
-    );
+    await user.click(toolbar().getByTestId('table-editor.row'));
     await body.findByTestId('table-editor.row.insert-after');
     await expect(items('row')).toEqual(['insert-after', 'remove'].map((id) => ({ id, icons: 1 })));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(items('row')).toEqual([]));
+    //    Of every row under the header it can only remove them, and says so of several; of every column, nothing
+    //    but add one.
+    await user.click(cell(0, 'r1c0'));
+    await user.keyboard('{Shift>}{ArrowDown}{ArrowRight}{ArrowRight}{/Shift}');
+    await user.click(toolbar().getByTestId('table-editor.row'));
+    await expect((await body.findByTestId('table-editor.row.remove')).textContent).toContain('Remove rows');
+    await expect(items('row').map(({ id }) => id)).toEqual(['insert-before', 'insert-after', 'remove']);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(items('row')).toEqual([]));
+    await user.click(cell(0, 'r1c0'));
+    await user.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}');
+    await user.click(toolbar().getByTestId('table-editor.column'));
+    await body.findByTestId('table-editor.column.insert-after');
+    await expect(items('column').map(({ id }) => id)).toEqual(['insert-before', 'insert-after']);
     await user.keyboard('{Escape}');
     // 10. The other table and the text around both are byte for byte what they were.
     await expect(source()).toContain(`\n\nText between the tables.\n\n${KEYS}\n\nThe end.\n`);

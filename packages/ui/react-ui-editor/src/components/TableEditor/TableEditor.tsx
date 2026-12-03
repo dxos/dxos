@@ -92,7 +92,8 @@ const [TableEditorProvider, useTableEditorContext] = createContext<TableEditorCo
 /** A grid's own editing is all of it more than a table's markdown can hold: sizes, spans, nesting, a cell's own alignment. */
 const OMITTED: readonly GridEditor.Part[] = ['tracks', 'cells', 'nesting', 'alignment', 'history'];
 
-const label = (key: string): Theme.Label => [key, { ns: translationKey }];
+/** A label of this package; `count` picks the form for one or for several. */
+const label = (key: string, count?: number): Theme.Label => [key, { ns: translationKey, count }];
 
 /** The block of cells from `anchor` to `head` as a selection; one cell where they are the same. */
 const selectRange = (anchor: TablePosition, head: TablePosition = anchor): GridEditor.Selection => ({
@@ -208,15 +209,16 @@ const ALIGN_ICON: Record<TableAlign, string> = {
   right: 'ph--text-align-right--regular',
 };
 
-/** What a selection that takes in the header row offers of the rows' edits. */
-const HEADER_ROW_ACTIONS: readonly string[] = ['row-insert-after', 'row-remove'];
-
 /** One edit of whole columns or rows, as a toolbar's menu and a ruler's menu both list it. */
 type TableAction = {
   id: string;
-  properties: { label: Theme.Label; icon: string; disabled?: boolean; testId: string };
+  properties: { label: Theme.Label; icon: string; testId: string };
   invoke: () => void;
 };
+
+/** A menu lists only what it will do: an edit that cannot be made of these columns or rows is left out. */
+const offered = (actions: readonly (TableAction | false)[]): TableAction[] =>
+  actions.filter((action): action is TableAction => action !== false);
 
 /**
  * The edits of whole columns and whole rows, for the columns or the rows named: the toolbar names those of the
@@ -240,7 +242,7 @@ const useTableActions = () => {
         return [];
       }
       const [first, last] = [cols[0], cols[cols.length - 1]];
-      return [
+      return offered([
         {
           id: 'column-insert-before',
           properties: {
@@ -269,12 +271,11 @@ const useTableActions = () => {
               () => last + 1,
             ),
         },
-        {
+        first > 0 && {
           id: 'column-move-before',
           properties: {
-            label: label('table.column.move-before.label'),
+            label: label('table.column.move-before.label', cols.length),
             icon: 'ph--arrow-left--regular',
-            disabled: first === 0,
             testId: 'table-editor.column.move-before',
           },
           invoke: () =>
@@ -284,12 +285,11 @@ const useTableActions = () => {
               (col) => col - 1,
             ),
         },
-        {
+        last < colCount - 1 && {
           id: 'column-move-after',
           properties: {
-            label: label('table.column.move-after.label'),
+            label: label('table.column.move-after.label', cols.length),
             icon: 'ph--arrow-right--regular',
-            disabled: last === colCount - 1,
             testId: 'table-editor.column.move-after',
           },
           invoke: () =>
@@ -299,12 +299,11 @@ const useTableActions = () => {
               (col) => col + 1,
             ),
         },
-        {
+        cols.length < colCount && {
           id: 'column-remove',
           properties: {
-            label: label('table.column.remove.label'),
+            label: label('table.column.remove.label', cols.length),
             icon: 'ph--trash--regular',
-            disabled: cols.length === colCount,
             testId: 'table-editor.column.remove',
           },
           invoke: () =>
@@ -314,7 +313,7 @@ const useTableActions = () => {
               () => Math.min(first, colCount - cols.length - 1),
             ),
         },
-      ];
+      ]);
     };
 
     const rowActions = (rows: readonly number[]): TableAction[] => {
@@ -322,10 +321,10 @@ const useTableActions = () => {
         return [];
       }
       const [first, last] = [rows[0], rows[rows.length - 1]];
-      // The header stays the header: no row goes over it, and it does not move.
+      // The header stays the header: no row goes over it, it does not move, and none moves into its place.
       const header = first === 0;
-      const actions: TableAction[] = [
-        {
+      return offered([
+        !header && {
           id: 'row-insert-before',
           properties: {
             label: label('table.row.insert-before.label'),
@@ -353,12 +352,11 @@ const useTableActions = () => {
               () => last + 1,
             ),
         },
-        {
+        first > 1 && {
           id: 'row-move-before',
           properties: {
-            label: label('table.row.move-before.label'),
+            label: label('table.row.move-before.label', rows.length),
             icon: 'ph--arrow-up--regular',
-            disabled: first === 0,
             testId: 'table-editor.row.move-before',
           },
           invoke: () =>
@@ -368,27 +366,26 @@ const useTableActions = () => {
               (row) => row - 1,
             ),
         },
-        {
-          id: 'row-move-after',
-          properties: {
-            label: label('table.row.move-after.label'),
-            icon: 'ph--arrow-down--regular',
-            disabled: last === rowCount - 1,
-            testId: 'table-editor.row.move-after',
+        !header &&
+          last < rowCount - 1 && {
+            id: 'row-move-after',
+            properties: {
+              label: label('table.row.move-after.label', rows.length),
+              icon: 'ph--arrow-down--regular',
+              testId: 'table-editor.row.move-after',
+            },
+            invoke: () =>
+              edit(
+                each(rows.toReversed(), (table, row) => moveTableRow(table, row, row + 1)),
+                'rows',
+                (row) => row + 1,
+              ),
           },
-          invoke: () =>
-            edit(
-              each(rows.toReversed(), (table, row) => moveTableRow(table, row, row + 1)),
-              'rows',
-              (row) => row + 1,
-            ),
-        },
-        {
+        rows.length < rowCount && {
           id: 'row-remove',
           properties: {
-            label: label('table.row.remove.label'),
+            label: label('table.row.remove.label', rows.length),
             icon: 'ph--trash--regular',
-            disabled: rows.length === rowCount,
             testId: 'table-editor.row.remove',
           },
           invoke: () =>
@@ -398,8 +395,7 @@ const useTableActions = () => {
               () => Math.min(first, rowCount - rows.length - 1),
             ),
         },
-      ];
-      return header ? actions.filter(({ id }) => HEADER_ROW_ACTIONS.includes(id)) : actions;
+      ]);
     };
 
     return { edit, columnActions, rowActions };
