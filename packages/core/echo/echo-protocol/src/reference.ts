@@ -34,6 +34,23 @@ export const EncodedReference = Object.freeze({
 });
 
 /**
+ * The references a property's value holds, as an outgoing traversal follows them: the value itself, the elements of
+ * an array, or the values of a map (`Record<string, Ref>`).
+ */
+export const getPropertyReferences = (value: unknown): EncodedReference[] => {
+  if (isEncodedReference(value)) {
+    return [value];
+  }
+  if (Array.isArray(value)) {
+    return value.filter(isEncodedReference);
+  }
+  if (typeof value === 'object' && value !== null && !(value instanceof Uint8Array)) {
+    return Object.values(value).filter(isEncodedReference);
+  }
+  return [];
+};
+
+/**
  * Normalizes a reference URI so every spelling of the same target shares one key: an echo
  * reference by its local (space-less) form, a named-entity `dxn:` by its unversioned NSID. The
  * reverse-ref index and in-memory reference matching both compare on it.

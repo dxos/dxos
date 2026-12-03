@@ -19,12 +19,14 @@ import * as EffectStdio from 'effect/Stdio';
 
 import {
   Runner as CodeModeRunner,
-  EFFECT_API,
+  CodeModeSkill,
   EffectDialect,
   type Sandbox,
   type SandboxOperation,
 } from '@dxos/agent-code-mode';
+import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
+import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Annotation, Database, Obj, Registry } from '@dxos/echo';
@@ -627,7 +629,7 @@ const RUN_SCRIPT_DESCRIPTION = trim`
   \`code\` is the body of an \`Effect.gen\` generator: write \`yield*\` statements directly, without the wrapper.
   Nothing outside the names below is in scope: no import, require or fetch. They act on the space \`spaceId\` names.
 
-  ${EFFECT_API}
+  ${CodeModeSkill.API}
 
   \`yield* Operation.invoke(yield* Database.resolve(key), input)\` runs an operation exactly as invokeOperation
   does: the keys and input schemas queryOperations returns, the same skill gate and space. Pass the skillTokens
@@ -710,7 +712,7 @@ export const runScript = (
     const runner = CodeModeRunner.make({
       sandbox: options.sandbox,
       runtime: Context.make(Database.Service, Database.makeService(db)).pipe(
-        Context.add(Operation.Service, scriptOperationService(operations)),
+        Context.add(Operation.Service, scriptOperationService(operations, documentationOperations(registry, db))),
       ),
       operations,
       dialects: { effect: EffectDialect },
@@ -792,6 +794,41 @@ const scriptOperations = (
     }),
   );
 
+/**
+ * The operations behind a script's `search` and `read`, run here against the script's database and the server's
+ * registry, with code mode's own skill over it: they only read, so they pass no skill gate.
+ */
+const documentationOperations = (
+  upstream: Registry.Registry,
+  db: Database.Database,
+): ReadonlyMap<string, (input: unknown) => Effect.Effect<unknown>> => {
+  const registry = makeRegistry({ initial: Skill.registryEntities(CodeModeSkill.make()), upstream });
+  const context = Context.make(Registry.Service, registry).pipe(
+    Context.add(Database.Service, Database.makeService(db)),
+  );
+  const { Search, ReadSkill } = SkillManagerSkill.Operations;
+  const search = (input: unknown) =>
+    Effect.gen(function* () {
+      const { handler } = yield* OperationHandlerSet.getHandler(SkillManagerSkill.Handlers, Search);
+      return yield* handler(yield* Schema.decodeUnknownEffect(Search.input)(input));
+    });
+  const read = (input: unknown) =>
+    Effect.gen(function* () {
+      const { handler } = yield* OperationHandlerSet.getHandler(SkillManagerSkill.Handlers, ReadSkill);
+      return yield* handler(yield* Schema.decodeUnknownEffect(ReadSkill.input)(input));
+    });
+  return new Map<string, (input: unknown) => Effect.Effect<unknown>>([
+    [
+      viewInternal.nsid(String(Search.meta.key)),
+      (input: unknown) => search(input).pipe(Effect.provide(context), Effect.orDie),
+    ],
+    [
+      viewInternal.nsid(String(ReadSkill.meta.key)),
+      (input: unknown) => read(input).pipe(Effect.provide(context), Effect.orDie),
+    ],
+  ]);
+};
+
 /** A definition carrying only a record's key, since the real one lives with its handler, which decodes the input. */
 const standInDefinition = (key: DXN.DXN, name: string, description: string | undefined): Operation.Definition.Any =>
   Operation.make({
@@ -836,12 +873,16 @@ const invokeWithTokens = (
  * What `Operation.invoke` resolves inside a script: the script's operations by key, each through the skill gate. An
  * operation the script was not offered fails the program, naming the way it is reached instead.
  */
-const scriptOperationService = (operations: readonly SandboxOperation[]): Operation.OperationService => {
-  const byKey = new Map(
-    operations.flatMap(({ definition, invoke }) =>
+const scriptOperationService = (
+  operations: readonly SandboxOperation[],
+  local: ReadonlyMap<string, (input: unknown) => Effect.Effect<unknown>> = new Map(),
+): Operation.OperationService => {
+  const byKey = new Map([
+    ...local,
+    ...operations.flatMap(({ definition, invoke }) =>
       definition === undefined ? [] : [[viewInternal.nsid(String(definition.meta.key)), invoke] as const],
     ),
-  );
+  ]);
   const run = (op: Operation.Definition.Any, input: unknown): Effect.Effect<unknown> => {
     const key = viewInternal.nsid(String(op.meta.key));
     const invoke = byKey.get(key);
@@ -1549,7 +1590,7 @@ export const fromSkills = ({
           makeRegistry({
             initial: [
               ...Operation.serializable(skills.flatMap((definition) => definition.operations ?? [])),
-              ...skills.map((definition) => definition.make()),
+              ...skills.flatMap((definition) => Skill.registryEntities(definition.make())),
             ],
           }),
         ),

@@ -985,7 +985,7 @@ export class EntityMetaIndex implements Index {
    */
   /**
    * Gives feed rows the positions their blocks were assigned after being indexed, and returns the
-   * rows it changed. A row that has since moved on to a newer block of its object keeps that block's position.
+   * rows it changed; a row that already holds its position is left alone, so rereading positions is cheap. A row that has since moved on to a newer block of its object keeps that block's position.
    */
   setQueuePositions = Effect.fn('EntityMetaIndex.setQueuePositions')(
     (
@@ -995,6 +995,7 @@ export class EntityMetaIndex implements Index {
         Effect.forEach(updates, ({ spaceId, queueId, insertionId, position }) =>
           this.#sql<{ recordId: number }>`UPDATE objectMeta SET queuePosition = ${position}
             WHERE spaceId = ${spaceId} AND queueId = ${queueId} AND queueInsertionId = ${insertionId}
+              AND queuePosition IS NOT ${position}
             RETURNING recordId`.pipe(Effect.map((rows) => rows.map(({ recordId }) => ({ recordId, position })))),
         ),
         (rows) => rows.flat(),

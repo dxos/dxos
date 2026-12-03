@@ -50,7 +50,7 @@ export const RoutinesModule = () => {
             setPending(true);
             void invokePromise(
               ScriptSkill.AutomateScript,
-              { script: Ref.make(script), source: Ref.make(support.mailbox), name: 'Tally senders on new mail' },
+              { script: Ref.make(script), source: Ref.make(support.mailbox), name: 'Count emails on new mail' },
               { spaceId: support.space.id },
             )
               .then(({ error }) => error && log.catch(error))

@@ -89,7 +89,13 @@ export const evaluateCommand = Command.make(
 
     if (instructions) {
       const { db } = yield* Database.Service;
-      return yield* Console.log(dialect.instructions({ operations, types: describeTypes(db.registry.list()) }));
+      // A dialect with its own skill states the API there, which code mode puts beside these instructions.
+      const own = dialect.skill?.().instructions.source.target?.content;
+      return yield* writeDrained(
+        [dialect.instructions({ operations, types: describeTypes(db.registry.list()) }), own]
+          .filter((part) => part !== undefined)
+          .join('\n\n'),
+      );
     }
 
     const program = yield* readProgram(code, file);
@@ -166,3 +172,12 @@ const resolveSkills = Effect.fnUntraced(function* (keys: readonly string[]) {
   }
   return available.filter((skill) => keys.includes(keyOf(skill) ?? ''));
 });
+
+/**
+ * Writes `text` to stdout and waits until it is handed off: the CLI exits as soon as the command ends, which cut the
+ * instructions off at 128 KiB in CI, before the skill they end with.
+ */
+const writeDrained = (text: string): Effect.Effect<void> =>
+  Effect.callback<void>((resume) => {
+    process.stdout.write(`${text}\n`, () => resume(Effect.void));
+  });

@@ -25,10 +25,45 @@ import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { Database, DXN, Obj, Type } from '@dxos/echo';
+import { Database, DXN, Feed, Obj, Ref, Type } from '@dxos/echo';
+import { Message, Task, TaskSet } from '@dxos/types';
 
+import { COUNT_EMAILS, COUNT_EMAILS_SHEET, FILE_FOLLOW_UPS, FILE_FOLLOW_UPS_LIST } from '../skills/examples/index.ts';
 import * as ModuleRunner from './ModuleRunner.ts';
 import { SCRIPT_MODULES } from './modules.ts';
+
+// Stand-ins for the inbox's mailbox and the sheet: the example script finds both by typename.
+const Mailbox = Type.makeObject(DXN.make('org.dxos.type.mailbox', '0.1.0'))(
+  Schema.Struct({ feed: Ref.Ref(Feed.Feed) }),
+);
+const Sheet = Type.makeObject(DXN.make('org.dxos.type.sheet', '0.1.0'))(Schema.Struct({ name: Schema.String }));
+
+/** The sheet operations the example calls by key, over one in-memory grid. */
+const sheetOperations = (cells: Record<string, string | number>) =>
+  OperationHandlerSet.make(
+    Operation.make({
+      // eslint-disable-next-line @dxos/rules/operation-key-shape -- the sheet's own key, which the example calls.
+      meta: { key: DXN.make('org.dxos.operation.sheet.getRange') },
+      input: Schema.Any,
+      output: Schema.Any,
+    }).pipe(
+      Operation.withHandler(() =>
+        Effect.sync(() => {
+          const rows = Math.max(1, ...Object.keys(cells).map((cell) => Number(cell.slice(1))));
+          return { values: Array.from({ length: rows }, (_, row) => [cells[`A${row + 1}`], cells[`B${row + 1}`]]) };
+        }),
+      ),
+    ),
+    Operation.make({
+      // eslint-disable-next-line @dxos/rules/operation-key-shape -- the sheet's own key, which the example calls.
+      meta: { key: DXN.make('org.dxos.operation.sheet.setRange') },
+      input: Schema.Any,
+      output: Schema.Void,
+    }).pipe(Operation.withHandler((input) => Effect.sync(() => void Object.assign(cells, input.cells)))),
+  );
+
+const message = (email: string, text = 'Hi') =>
+  Message.make({ created: new Date().toISOString(), sender: { email }, blocks: [{ _tag: 'text', text }] });
 
 const Contact = Type.makeObject(DXN.make('com.example.type.contact', '0.1.0'))(
   Schema.Struct({ email: Schema.String, count: Schema.Number }),
@@ -350,6 +385,62 @@ export default Operation.make({
       expect(result.error).toBeUndefined();
       expect(result.output).toBe('from effect');
     }, Effect.provide(testLayer())),
+  );
+
+  const cells: Record<string, string | number> = {};
+  it.effect(
+    "counts each sender with the email pipeline's stats stage, and the next run recounts the mailbox",
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* Feed.append(feed, [message('ada@example.com'), message('ben@example.com'), message('ada@example.com')]);
+        yield* Database.flush({ indexes: true });
+
+        const first = yield* run(COUNT_EMAILS);
+        expect(first.error).toBeUndefined();
+        expect(cells).toMatchObject({ A2: 'ada@example.com', B2: 2, A3: 'ben@example.com', B3: 1 });
+
+        yield* Feed.append(feed, [message('ben@example.com'), message('cy@example.com')]);
+        yield* Database.flush({ indexes: true });
+        const second = yield* run(COUNT_EMAILS);
+        expect(second.error).toBeUndefined();
+        expect(second.output).toContain('counted 5 messages');
+        expect(cells).toMatchObject({ B2: 2, B3: 2, A4: 'cy@example.com', B4: 1 });
+      },
+      Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Sheet], sheetOperations(cells))),
+    ),
+  );
+
+  it.effect(
+    'files a task for each message that asks a question, and the next run files only the new ones',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        const followUps = yield* Database.add(TaskSet.make({ name: FILE_FOLLOW_UPS_LIST }));
+        yield* Feed.append(feed, [
+          message('ada@example.com', 'Can you resend the invoice?'),
+          message('ben@example.com', 'Thanks, all sorted.'),
+        ]);
+        yield* Database.flush({ indexes: true });
+
+        const first = yield* run(FILE_FOLLOW_UPS);
+        expect(first.error).toBeUndefined();
+        expect(followUps.tasks.map((ref) => ref.peek()?.title)).toEqual([
+          'Reply to ada@example.com: Can you resend the invoice?',
+        ]);
+
+        yield* Feed.append(feed, [message('cy@example.com', 'When is the next release?')]);
+        yield* Database.flush({ indexes: true });
+        const second = yield* run(FILE_FOLLOW_UPS);
+        expect(second.error).toBeUndefined();
+        expect(second.output).toContain('filed 1 follow-ups');
+        expect(followUps.tasks).toHaveLength(2);
+      },
+      Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Task.Task, TaskSet.TaskSet])),
+    ),
   );
 
   it.effect("resolves another plugin's operation with Database.resolve and invokes it", () => {

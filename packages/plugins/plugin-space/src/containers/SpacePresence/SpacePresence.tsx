@@ -2,11 +2,14 @@
 // Copyright 2023 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
+import * as Atom from 'effect/reactivity/Atom';
 import React, { type ComponentPropsWithoutRef, forwardRef, useMemo, useRef, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import * as Agent from '@dxos/compute/Agent';
 import { type Key, Obj } from '@dxos/echo';
 import { EID } from '@dxos/keys';
 import { type Progress } from '@dxos/progress';
@@ -251,7 +254,7 @@ export type SmallPresenceLiveProps = {
   id?: string;
   open?: boolean;
   viewers?: ObjectViewers;
-  /** The object the row stands for; its progress monitors join its presence. */
+  /** The object the row stands for; its progress monitors and unread work join its presence. */
   object?: Obj.Unknown;
 };
 
@@ -262,7 +265,12 @@ export const SmallPresenceLive = ({ id, open, viewers, object }: SmallPresenceLi
   const monitors = ToolkitHooks.useObjectProgressMonitors(
     object && Obj.getURI(object, { prefer: 'absolute' }).toString(),
   );
-  const activity = useMemo(() => monitors.flatMap(toActivity), [monitors]);
+  const unread = useAtomValue(useMemo(() => (object ? Agent.unreadAtom(object) : NONE), [object]));
+  const activity = useMemo(() => {
+    const entries = monitors.flatMap(toActivity);
+    // Unread names finished work, so it waits until nothing on the row is still working.
+    return unread && !entries.some((entry) => entry.treatment === WORKING) ? [...entries, UNREAD] : entries;
+  }, [monitors, unread]);
 
   return (
     <SmallPresence
@@ -277,7 +285,15 @@ export const SmallPresenceLive = ({ id, open, viewers, object }: SmallPresenceLi
 const ONE_VIEWER: Activity.Treatment = { slot: 'mark', icon: 'dot', hue: 'primary', priority: 10 };
 const SEVERAL_VIEWERS: Activity.Treatment = { slot: 'mark', icon: 'dots', hue: 'primary', priority: 10 };
 const WORKING: Activity.Treatment = { slot: 'mark', icon: 'star', priority: 30, animate: true };
+const FINISHED: Activity.Treatment = { slot: 'mark', icon: 'star', hue: 'amber', priority: 20 };
 const FAILED: Activity.Treatment = { slot: 'edge', hue: 'error', priority: 40 };
+
+const NONE = Atom.make(false);
+const UNREAD: Activity.Entry = {
+  source: 'unread',
+  label: ['activity-unread.label', { ns: SpaceNamespace.key }],
+  treatment: FINISHED,
+};
 
 const toActivity = (monitor: Progress.TaskProgress): Activity.Entry[] => {
   const label = monitor.label ?? monitor.name;

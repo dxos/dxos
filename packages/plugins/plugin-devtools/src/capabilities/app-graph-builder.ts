@@ -126,6 +126,15 @@ export const createDevtoolsExtension = (appGraphAtom: Atom.Atom<AppCapabilities.
                 },
               }),
               AppGraphNode.make({
+                id: Devtools.nodeId(Devtools.Services),
+                data: Devtools.Services,
+                type: Devtools.id,
+                properties: {
+                  label: ['devtools-services.label', { ns: DevtoolsNamespace.key }],
+                  icon: 'ph--plugs-connected--regular',
+                },
+              }),
+              AppGraphNode.make({
                 id: Devtools.nodeId(Devtools.Client.id),
                 data: null,
                 type: Devtools.id,

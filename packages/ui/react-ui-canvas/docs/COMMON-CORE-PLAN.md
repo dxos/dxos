@@ -1313,6 +1313,93 @@ the user 2026-10-31: in this PR. One commit per task, each with its failing test
 
 ---
 
+## Phase J — The 2D and 3D editors in parallel
+
+The audit of 2026-12-02 found the two editors already share `SceneEditor` and `DimensionConfig`, but name and place
+their parts differently: the 2D editor is `CanvasEditor` and the 3D one has no name; the 3D interaction layer is
+called `Scene3DEditor` and lives in the editor package, while 2D's lives in `react-ui-canvas`; 3D has a `CameraOps`
+and 2D does not. Phase J makes each 2D part have a 3D counterpart of the same shape, name and package. One commit per
+task, each verified by the package unit tests, a typecheck, the storybook runner and the e2e suites.
+
+![The editors after Phase J: one naming rule, both interaction layers in react-ui-canvas](./diagrams/editor-alignment.dx.svg)
+
+### Task J.1: One naming rule, `<Thing>2D` / `<Thing>3D`
+
+- [x] Rename `CanvasEditor` to `Editor2D` and update its importers, including `docs/src/tile/ApiStory.tsx`, the
+      docs api page and plugin-canvas `DataFlowView`.
+- [x] Add `Editor3D`: `SceneEditor` over `config3d`, the 3D counterpart of `Editor2D`, with its default story at
+      `components/3d/Editor3D`; `Editor2D`'s is `components/2d/Editor2D`.
+- [x] Rename `dimensions/element-form.ts` to `element-form3d.ts`, beside `element-form2d.ts`.
+- [x] Move `SNAP` out of `three/renderer.ts` into `three/snap.ts`.
+- Ruling (agent, 2026-12-02): `Editor2D`'s files follow its name (`dimensions/Editor2D.tsx`, `components/Editor2D/`,
+  `Editor2D.stories.tsx`), and the e2e story ids are `…-2d-editor2d--*`; the docs page keeps its route
+  (`/canvas-editor/`) so links still resolve (docs SPEC D-381, SPEC-2D D-89). `Editor3D.Root` holds the display and
+  camera itself, as `Editor2D.Root` does, opening on the scene's own camera and theme; history and codec pass through.
+  The interaction layer's own story stays `components/3d/Scene3DEditor` until J.2 renames the component. The planned
+  merge of `Tool3D` into `dimensions/tools3d.ts` is dropped: the modules already pair up (`tools2d.ts` maps an
+  `ActiveTool` to react-ui-canvas's `Tool`, `tools3d.ts` to the interaction layer's `Tool3D`), and the merge would
+  point the interaction layer at `dimensions/`, the wrong way for J.3, which moves `Tool3D` with it.
+
+### Task J.2: "Editor" names only a whole editor
+
+- [x] Rename `Scene3DEditor` to `Interaction3D` (with its folder, `Interaction3DProps` and the story harness): it is the
+      pointer and key layer `Viewport3D` mounts, not an editor. Its stories file under `components/3d/Interaction3D`.
+- [x] Name 2D's counterpart `Interaction2D` (`Canvas.Root` with `usePointerMachine`).
+- Ruling (agent, 2026-12-02): `Interaction2D` is a name in the specs and docs, not an export (SPEC-2D D-90):
+  `Canvas.Root` already has its importers, and a facade adding no behaviour would give one component two names.
+  SPEC-3D's `component Scene3DEditor` becomes `component Interaction3D` (D-89); D-20 keeps the old
+  name in `affects`, as the changelog is append-only. No e2e spec opened a `Scene3DEditor` story, so none changed.
+- [x] Make the stories symmetric: each dimension has an `Editor<N>` folder (the whole editor) and an `Interaction<N>`
+      folder (the bare layer's tool tests). `Interaction2D` gains Select, Create, Links and Move tests on bare
+      `Canvas.Root`; `Editor3D` gains Readonly, Docked, Floating and a `Themes` group; the 2D-only groups file under
+      `Editor2D`.
+- [x] A 2D marquee changes the selection only on its release, as 3D's does (SPEC-2D D-91): a press on empty canvas
+      cleared it as the box started, so Escape part way through lost it.
+- Ruling (user, 2026-12-02): match 3D.
+
+### Task J.3: The 3D interaction layer moves into `react-ui-canvas`
+
+- [x] Move `Interaction3D` and its modules (aim, chain, create, erase, face, frame, gizmo, marquee, move, parts,
+      reshape, sheets, target) with their tests into `react-ui-canvas/src/three`, beside `Scene3DView`. Its imports
+      are `@dxos/scene`, `@dxos/react-ui-canvas`, `@dxos/ui-theme` and `@dxos/react-ui`, all of which
+      `react-ui-canvas` already depends on, so the move adds no edge and closes no cycle.
+- [x] `Viewport3D` stays in the editor as the adapter, since it reads `drillPath` and `toTool3D` from the editor.
+- [x] This is new public API on `@dxos/react-ui-canvas/3d`: add a changeset and a `SPEC-3D.mdl` decision.
+- [x] Update `generate-covent-garden.ts`; the interaction stories stay in the editor package, which has the fixtures.
+- Ruling (agent, 2026-12-02): the modules sit in the subfolder `three/Interaction3D/`, since `three/` already has its
+  own `erase.ts` and `parts.ts`; the folder's barrel adds `erase.ts` so the stories reach `freeIds`. Its imports of the
+  package become relative (`../../utils`, `../../model`, `../../hooks`, `../../components`, and the
+  `three/` modules by file, not the `three` barrel that now re-exports them). `generate-covent-garden.ts` keeps the
+  output path J.2 gave it (`components/Interaction3D/stories/`): the City fixture it writes stays with the stories. SPEC-3D D-90.
+
+### Task J.4: One dimension model
+
+- [x] Add `camera2D: CameraOps<Camera>`, so both dimensions give `DimensionConfig.camera` the same operations
+      (`fit`, `reset`, `zoom`, `percent`).
+- [x] Extract the state source `createDimension2D` and `createViewDimension` each build (selection, tool, drill path,
+      camera) as one interface. Open question: the 2D engine owns these atoms by design (bridged from `CanvasAtoms`
+      so no state is held twice), so the interface must accept atoms it does not create.
+- Ruling (agent, 2026-12-02): `DimensionConfig.camera` went in SPEC D-54, so the operations live beside each dimension
+  instead: `dimensions/camera2d.ts` and `camera3d.ts` (moved out of `config3d.tsx`). 2D's camera bar keeps the engine's
+  animated `fit`, `resetZoom` and `zoomBy`, which know its fit inset and fit mode, and reads its percent from
+  `camera2D`. The open question is settled by making `ViewState`'s atoms read-only: `createViewState` still holds
+  writable ones for 3D, and 2D fills the same type with its bridges over `CanvasAtoms` (its drill path is derived, so it
+  could not be writable). `viewAspects(view)` builds the Selection and Tools aspects for both. The camera stays out of
+  the view state: it is the host's (`DimensionContext.camera`) in both dimensions. SPEC D-64.
+
+### Task J.5: 3D keys as a hook
+
+- [x] Add `useSceneKeys3D` over `keyAction` (`model/keys.ts`), the counterpart of 2D's `useSceneKeys`, and replace the
+      two inline `window` `keydown` listeners in the 3D interaction layer with it.
+- Ruling (agent, 2026-12-02): the hook sits in `three/Interaction3D/` beside the layer (2D's is in `hooks/canvas/`, which
+  the light entries load), holds both window listeners (Alt, and the held axis with its blur reset) and returns
+  `actionOf`, which names a key on the scene by `keyAction` and drops one typed in a panel. What an action does stays in
+  the layer, whose state it reads (a gesture under way, an opened element), as `useSceneKeys` decides it for 2D. The
+  layer now matches the bindings rather than raw keys, so Escape, Delete and Backspace with the command key held no
+  longer act, as in 2D. SPEC-3D D-91.
+
+---
+
 ## Phase F — Tests and storybooks for review (decision 9)
 
 ### Task F.1: Storybooks per aspect, 2D and 3D side by side

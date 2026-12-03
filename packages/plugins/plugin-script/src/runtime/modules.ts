@@ -26,5 +26,6 @@ export const SCRIPT_MODULES: Readonly<Record<string, ModuleRunner.ModuleLoader>>
   '@dxos/echo': () => import('@dxos/echo'),
   '@dxos/keys': () => import('@dxos/keys'),
   '@dxos/pipeline': () => import('@dxos/pipeline'),
+  '@dxos/pipeline-email': () => import('@dxos/pipeline-email'),
   '@dxos/types': () => import('@dxos/types'),
 };
