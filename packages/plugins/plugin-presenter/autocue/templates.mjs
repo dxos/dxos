@@ -9,7 +9,7 @@
  * @title Edit a slide template
  * @mdl packages/plugins/plugin-presenter/PLUGIN.mdl test QA-5
  * @app storybook via `moon run storybook-react:serve-nodeps -- --port=9011`, story
- *   `/iframe.html?id=plugins-plugin-presenter-containers-templatearticle--default&viewMode=story&globals=theme:light`
+ *   `/iframe.html?id=plugins-plugin-presenter-containers-templatearticle--default&viewMode=story`
  */
 
 const testId = (id) => `[data-testid="${id}"]`;
