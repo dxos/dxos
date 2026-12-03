@@ -6,7 +6,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 
-import { gridTemplate } from '../../markdown/index.ts';
+import { gridTemplate, layoutTemplate } from '../../markdown/index.ts';
+import { type Template, makeTemplate } from '../../template/index.ts';
 import { SlideFooterProvider, SlidePositionProvider } from '../SlideDeck/index.ts';
 import { SlideThemeProvider } from '../SlideTheme/index.ts';
 import { MarkdownSlide, parseLineHighlights, parseLineNumbers } from './MarkdownSlide.tsx';
@@ -229,6 +230,60 @@ describe('MarkdownSlide', () => {
     for (const text of ['Title', 'One', 'Two', 'Kept']) {
       expect(plain).toContain(text);
     }
+  });
+
+  test('a slide on a page with no cells says everything in one box that covers the page', ({ expect }) => {
+    // Gutters each side of three columns, and a header and a footer around two rows: five tracks by four.
+    const template = makeTemplate();
+    const content = ['# Title', '', 'Said first.', '', '::left::', '', 'Said under a marker.'].join('\n');
+    const markup = renderToStaticMarkup(<MarkdownSlide content={content} template={template} />);
+    expect(markup).toContain('data-layout="template"');
+    expect(markup.match(/data-region=/g)).toHaveLength(1);
+    expect(markup).toMatch(/data-region="default"[^>]*data-placement="0 0 5 4"/);
+    expect(markup).toMatch(/data-region="default"[^>]*>.*Title.*Said first\..*Said under a marker\./s);
+    // A page with nothing said on it still draws.
+    expect(renderToStaticMarkup(<MarkdownSlide content='' template={template} />)).toContain('data-region="default"');
+  });
+
+  test('a slide on a page it is given paints its image in the cell named for it, as its layout does', ({ expect }) => {
+    const content = ['---', 'layout: image-left', 'image: https://example.com/a.png', '---', '', '# Hi'].join('\n');
+    const painted = /<div[^>]*data-image="true"[^>]*>/;
+    const own = painted.exec(render(content))?.[0] ?? '';
+    expect(own).toContain('https://example.com/a.png');
+    expect(own).toContain('data-placement="0 0 1 3"');
+
+    // A presentation's own copy of the layout's page draws the same picture in the same place.
+    const page = layoutTemplate('image-left');
+    if (!page) {
+      throw new Error('No page for image-left');
+    }
+    const copied = renderToStaticMarkup(<MarkdownSlide content={content} template={page} />);
+    const cell = painted.exec(copied)?.[0] ?? '';
+    expect(copied).toContain('data-layout="template"');
+    expect(cell).toContain('https://example.com/a.png');
+    expect(cell).toContain('data-placement="0 0 1 3"');
+    expect(copied).toMatch(/data-region="default"[^>]*>(?:(?!data-region).)*Hi/s);
+
+    // The cell keeps what the page gives it, and on a page the slide is given it is a region the slide can fill.
+    const styled: Template = {
+      ...page,
+      cells: page.cells.map((cell) =>
+        cell.name === 'image' ? { ...cell, align: 'end', justify: 'center', classNames: 'uppercase' } : cell,
+      ),
+    };
+    const filled = renderToStaticMarkup(
+      <MarkdownSlide content={[content, '', '::image::', '', 'A caption'].join('\n')} template={styled} />,
+    );
+    const [styledCell = ''] = painted.exec(filled) ?? [];
+    const classes = (/class="([^"]*)"/.exec(styledCell)?.[1] ?? '').split(' ');
+    expect(classes).toEqual(expect.arrayContaining(['uppercase', 'justify-end', 'items-center']));
+    expect(styledCell).toContain('https://example.com/a.png');
+    expect(filled).toMatch(/data-image="true"[^>]*>(?:(?!data-region).)*A caption/s);
+    // While an editor draws what the cell says, the picture stays.
+    const edited = renderToStaticMarkup(<MarkdownSlide content={content} template={styled} hiddenRegion='image' />);
+    const hidden = (/class="([^"]*)"/.exec(painted.exec(edited)?.[0] ?? '')?.[1] ?? '').split(' ');
+    expect(hidden).not.toContain('invisible');
+    expect(hidden.some((name) => name.endsWith(':invisible'))).toBe(true);
   });
 
   test('a region that holds one picture and says how it fits gives the picture its box', ({ expect }) => {

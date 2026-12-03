@@ -49,6 +49,7 @@ import {
   splitPlacedRegion,
   splitRegions,
   toRegions,
+  trimBlankLines,
 } from '../../markdown/index.ts';
 import { type Template, templateRegions } from '../../template/index.ts';
 import { SlideFrame, type SlideFrameProps } from '../canvas.tsx';
@@ -173,10 +174,14 @@ const SlideEditorRoot = ({ children, value: valueProp, defaultValue, template, o
     [parts, placed, unplaced, page, value, selection, history, setValue],
   );
 
+  // Counts the times a box is opened, so what is typed in a box now is no part of the step typed in it before.
+  const session = useRef(0);
   const handleContentChange = useCallback(
     // Everything typed while a box is open is one step to undo.
     (key: string, content: string) =>
-      write(setRegionContent(placed, key, content.trim()), { step: { key: `type:${key}` } }),
+      write(setRegionContent(placed, key, trimBlankLines(content)), {
+        step: { key: `type:${key}:${session.current}` },
+      }),
     [write, placed],
   );
 
@@ -257,12 +262,18 @@ const SlideEditorRoot = ({ children, value: valueProp, defaultValue, template, o
     [restore, history, value, selection],
   );
 
-  const handleEditing = useCallback((key: string | undefined) => {
-    setEditing(key);
-    if (key !== undefined) {
-      setSelection([key]);
-    }
-  }, []);
+  const handleEditing = useCallback(
+    (key: string | undefined) => {
+      if (key !== undefined && key !== editing) {
+        session.current += 1;
+      }
+      setEditing(key);
+      if (key !== undefined) {
+        setSelection([key]);
+      }
+    },
+    [editing],
+  );
 
   return (
     <SlideEditorProvider
@@ -477,11 +488,11 @@ const SlideEditorContent = Util.composable<HTMLDivElement, SlideEditorContentPro
       [forwardedRef],
     );
 
-    // The box that was open takes the focus back when it closes, so the keys that follow still reach the editor.
-    const wasEditing = useRef<string | undefined>(undefined);
+    // Only a box that Escape closes takes the focus back, since a pointer that closes one has put the focus elsewhere.
+    const escaped = useRef<string | undefined>(undefined);
     useLayoutEffect(() => {
-      const closed = wasEditing.current;
-      wasEditing.current = editing;
+      const closed = escaped.current;
+      escaped.current = undefined;
       if (closed !== undefined && editing === undefined) {
         const frames = [...(contentRef.current?.querySelectorAll<HTMLElement>(REGION_SELECTOR) ?? [])];
         frames.find((frame) => frame.dataset.box === closed)?.focus();
@@ -494,6 +505,7 @@ const SlideEditorContent = Util.composable<HTMLDivElement, SlideEditorContentPro
         // The open box has the keyboard, and its own undo; only Escape is the editor's.
         if (key === 'escape') {
           event.preventDefault();
+          escaped.current = editing;
           onEditing(undefined);
         }
         return;

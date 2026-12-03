@@ -131,7 +131,12 @@ export type SlidevData = {
 };
 
 /** What a slide says under one marker, which may name several cells; with no keys, what it says before the first. */
-export type SlideRegionRoot = { keys: readonly string[]; content: Root };
+export type SlideRegionRoot = {
+  keys: readonly string[];
+  content: Root;
+  /** Where its marker starts in the text that was parsed; none for what is said before the first. */
+  marker?: number;
+};
 
 declare module 'mdast' {
   interface RootContentMap {
@@ -407,7 +412,7 @@ const transformSlide = (tree: Root): SlidevData => {
       slots[slot].children.push(node);
     }
     if (keys) {
-      regions.push({ keys, content: { type: 'root', children: [] } });
+      regions.push({ keys, content: { type: 'root', children: [] }, marker: node.position?.start.offset });
     } else {
       regions[regions.length - 1].content.children.push(node);
     }

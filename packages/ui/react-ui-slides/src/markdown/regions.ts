@@ -13,7 +13,7 @@ import {
 } from '@dxos/react-ui-grid-layout/model';
 
 import { type TemplateRegion, templateRegions } from '../template/index.ts';
-import { SLOT_LINE, fencedLines } from './split.ts';
+import { regionMarkers } from './parse.ts';
 import { slideTokens } from './tokens.ts';
 
 /** The marker that starts the region of `keys`. */
@@ -31,29 +31,40 @@ const sameKeys = (a: readonly string[], b: readonly string[]): boolean =>
 const joinContent = (parts: readonly string[]): string => parts.filter((part) => part.length > 0).join('\n\n');
 
 /**
+ * `text` without the blank lines around it, which are its marker's and not the region's. The indentation of its
+ * first line is its own: four spaces make it code.
+ */
+export const trimBlankLines = (text: string): string => text.replace(/^(?:[ \t]*\n)+|\s+$/g, '');
+
+/**
  * Splits a slide's markdown at its region markers. The text before the first marker is the region with no keys, which
- * is always first; regions that name the same cells are read as one, in the order written. Fenced code is not split.
+ * is always first; regions that name the same cells are read as one, in the order written. A marker is one the slide
+ * is drawn apart at: in fenced code, or inside a block such as a written `<Grid>`, it is that block's text.
  */
 export const splitRegions = (content: string): SlideRegions => {
   const tokens = slideTokens(content);
   const bodyFrom = tokens.find((token) => token.kind === 'frontmatter')?.to ?? 0;
   const bodyTo = tokens.find((token) => token.kind === 'notes')?.from ?? content.length;
   const lines = content.slice(bodyFrom, bodyTo).split('\n');
-  const fenced = fencedLines(lines);
+  // The renderer's own markers, by line: a split it does not draw would take a block apart when a region is written.
+  const markers = new Map(
+    regionMarkers(content)
+      .filter(({ offset }) => offset >= bodyFrom && offset < bodyTo)
+      .map(({ keys, offset }) => [content.slice(bodyFrom, offset).split('\n').length - 1, keys]),
+  );
 
   const written: { keys: readonly string[]; lines: string[] }[] = [{ keys: [], lines: [] }];
   lines.forEach((line, index) => {
-    const marker = fenced[index] ? null : SLOT_LINE.exec(line);
-    if (marker) {
-      written.push({ keys: [...new Set(marker[1].split('+'))], lines: [] });
+    const keys = markers.get(index);
+    if (keys) {
+      written.push({ keys, lines: [] });
     } else {
       written[written.length - 1].lines.push(line);
     }
   });
 
   const regions = written.reduce<SlideRegion[]>((regions, { keys, lines }) => {
-    // Blank lines around a region are the marker's, not the region's.
-    const text = lines.join('\n').replace(/^(?:[ \t]*\n)+|\s+$/g, '');
+    const text = trimBlankLines(lines.join('\n'));
     const index = regions.findIndex((region) => sameKeys(region.keys, keys));
     if (index < 0) {
       return [...regions, { keys, content: text }];
@@ -195,7 +206,8 @@ export const layRegions = <T>(template: Grid, regions: readonly Written<T>[]): L
     const merged = mergedRegion(template, region.keys, leaves);
     const claimed = joined.some((box) => box.keys.some((key) => region.keys.includes(key)));
     if (merged && !claimed) {
-      joined.push({ keys: inOrder(region.keys), ...merged, parts: [region.content] });
+      // The box is only reserved here: what is written for it is added below, in the order the slide says it.
+      joined.push({ keys: inOrder(region.keys), ...merged, parts: [] });
     }
   }
 
@@ -225,7 +237,9 @@ export const layRegions = <T>(template: Grid, regions: readonly Written<T>[]): L
       continue;
     }
     const box = joined.find((box) => sameKeys(box.keys, known) && known.length === region.keys.length);
-    if (!box) {
+    if (box) {
+      box.parts.push(region.content);
+    } else {
       issues.push({ keys: region.keys, message: `${regionMarker(region.keys)} does not make one box of its own.` });
       add(known[0], region.content);
     }

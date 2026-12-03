@@ -7,6 +7,7 @@ import { describe, test } from 'vitest';
 import { addGridCell } from '@dxos/react-ui-grid-layout/model';
 
 import { type Template, makeTemplate } from '../template/index.ts';
+import { parseSlide } from './parse.ts';
 import {
   type PlacedRegion,
   joinPlacedRegions,
@@ -17,6 +18,7 @@ import {
   splitPlacedRegion,
   splitRegions,
   toRegions,
+  trimBlankLines,
 } from './regions.ts';
 
 /** A header over three columns, over a footer: tracks `10rem 1fr 1fr 1fr 10rem` by `15rem 1fr 1fr 8rem`. */
@@ -75,6 +77,65 @@ describe('regions', () => {
       { keys: [], content: 'Before\n\n```md\n::left::\n```\n\n::Left Side::' },
       { keys: ['left', 'right'], content: 'Both' },
     ]);
+  });
+
+  test('a marker inside a written grid is the grid\u2019s text, and writing a region leaves the grid whole', ({
+    expect,
+  }) => {
+    const template = page();
+    const grid = ['<Grid cols="2">', '  <Cell>', '  ::right::', '  </Cell>', '  <Cell>', 'Two', '  </Cell>', '</Grid>'];
+    const slide = ['# Title', '', ...grid, '', '::right::', 'Three'].join('\n');
+    const parts = splitRegions(slide);
+    expect(parts.regions).toEqual([
+      { keys: [], content: ['# Title', '', ...grid].join('\n') },
+      { keys: ['right'], content: 'Three' },
+    ]);
+    // The text is split where the slide is drawn apart, and nowhere else.
+    expect(parseSlide(slide).regions.map(({ keys }) => keys)).toEqual(parts.regions.map(({ keys }) => keys));
+
+    const { placed, unplaced } = placeRegions(template, parts.regions);
+    const written = joinRegions({
+      ...parts,
+      regions: toRegions(template, { placed: setRegionContent(placed, 'right', 'Other'), unplaced }),
+    });
+    expect(written).toBe(['# Title', '', ...grid, '', '::right::', '', 'Other', ''].join('\n'));
+  });
+
+  test('a marker is one the slide is drawn apart at, with or without blank lines around it', ({ expect }) => {
+    const keys = (slide: string) => splitRegions(slide).regions.map(({ keys }) => keys.join('+'));
+    const drawn = (slide: string) => parseSlide(slide).regions.map(({ keys }) => keys.join('+'));
+    const slides = [
+      // On a line of its own, indented or not, between any two blocks.
+      '# Title\n::left::\nOne\n::right::\nThree',
+      '- one\n- two\n::left::\n> Quoted\n   ::right::\nThree',
+      // Inside a block it is that block's text: a cell, a box, a list item.
+      '<Grid>\n<Cell>\n::left::\n</Cell>\n</Grid>\n::right::\nThree',
+      '<Grid>\n  <Cell>\n    <Grid>\n      <Cell>\n      ::left::\n      </Cell>\n    </Grid>\n  </Cell>\n</Grid>',
+      '<Box>\n\n::left::\n\n</Box>\n\n::right::\n\nThree',
+      '- one\n  ::left::\n\n::right::\nThree',
+      // A tag that is never closed holds nothing, so a marker after it starts a region.
+      '<Grid>\n::left::\nOne',
+    ];
+    for (const slide of slides) {
+      expect(keys(slide), slide).toEqual(drawn(slide));
+    }
+    expect(slides.map(keys)).toEqual([
+      ['', 'left', 'right'],
+      ['', 'left', 'right'],
+      ['', 'right'],
+      [''],
+      ['', 'right'],
+      ['', 'right'],
+      ['', 'left'],
+    ]);
+  });
+
+  test('a region keeps the indentation of its first line, and loses only the blank lines around it', ({ expect }) => {
+    expect(trimBlankLines('\n  \n    code\n\ntext  \n\n')).toBe('    code\n\ntext');
+    expect(trimBlankLines('   \n')).toBe('');
+    const slide = '::left::\n\n    code\n\n::right::\n\nThree\n';
+    expect(splitRegions(slide).regions[1]).toEqual({ keys: ['left'], content: '    code' });
+    expect(joinRegions(splitRegions(slide))).toBe(slide);
   });
 
   test('written back, a slide reads the same and says the same', ({ expect }) => {
@@ -136,13 +197,36 @@ describe('regions', () => {
     expect(unplaced).toEqual([{ keys: ['aside'], content: 'Nowhere' }]);
     expect(boxes(placed)).toEqual([
       ['title', '1 0 3 1', ''],
-      ['left+middle', '1 1 2 2', 'Both\n\nApart\n\nAlso'],
+      ['left+middle', '1 1 2 2', 'Apart\n\nBoth\n\nAlso'],
       ['right', '3 1 1 2', ''],
       ['footer', '1 3 3 1', ''],
     ]);
     expect(joinRegions({ frontmatter: '', notes: '', regions: toRegions(template, { placed, unplaced }) })).toBe(
-      '::left+middle::\n\nBoth\n\nApart\n\nAlso\n\n::aside::\n\nNowhere\n',
+      '::left+middle::\n\nApart\n\nBoth\n\nAlso\n\n::aside::\n\nNowhere\n',
     );
+  });
+
+  test('every fragment written for a joined box is drawn in it, in the order written', ({ expect }) => {
+    const template = page();
+    // The renderer lays each marker's text on its own, so two markers for one box are two fragments.
+    const twice = placeRegions(template, [
+      { keys: ['left', 'middle'], content: 'One' },
+      { keys: ['right'], content: 'Three' },
+      { keys: ['middle', 'left'], content: 'Two' },
+    ]);
+    expect(twice.issues).toEqual([]);
+    expect(boxes(twice.placed).slice(1, 3)).toEqual([
+      ['left+middle', '1 1 2 2', 'One\n\nTwo'],
+      ['right', '3 1 1 2', 'Three'],
+    ]);
+
+    // What is said before any marker stays ahead of a later fragment that joins the leading cell.
+    const led = placeRegions(template, [
+      { keys: [], content: 'Lead' },
+      { keys: ['title', 'left', 'middle', 'right'], content: 'All' },
+    ]);
+    expect(led.issues).toEqual([]);
+    expect(boxes(led.placed)[0]).toEqual(['title+left+middle+right', '1 0 3 3', 'Lead\n\nAll']);
   });
 
   test('a slide is edited by region: its text set, its cells joined and taken apart', ({ expect }) => {

@@ -24,6 +24,7 @@ import { mx } from '@dxos/ui-theme';
 
 import {
   CELL_ROLES,
+  DEFAULT_REGION,
   IMAGE_REGION,
   type ImageFit,
   LAYOUT_SLOTS,
@@ -123,11 +124,21 @@ export const MarkdownSlide = ({
     const { boxes, unplaced } = layRegions(laidOut, regions);
     const leading = leadingRegionKey(laidOut);
     const leaves = new Map(templateRegions(laidOut).map((region) => [gridCellKey(region.cell), region]));
-    return boxes.map(({ keys, path, placement, parts }) => {
-      // What names no cell of the page is drawn after the leading cell's own, so a slide never hides what it says.
-      const drawn =
-        leading !== undefined && keys.includes(leading) ? [...parts, ...unplaced.map(({ content }) => content)] : parts;
-      const written: Root = { type: 'root', children: drawn.flatMap((part) => part.children) };
+    // What names no cell of the page is drawn after the leading cell's own, so a slide never hides what it says.
+    const unnamed = unplaced.map(({ content }) => content);
+    // A page with no cells has no leading cell, so what is said on it is drawn in one box that covers the page.
+    const whole = {
+      col: 0,
+      row: 0,
+      colSpan: Math.max(laidOut.cols.length, 1),
+      rowSpan: Math.max(laidOut.rows.length, 1),
+    };
+    const laid =
+      leading === undefined
+        ? [{ keys: [DEFAULT_REGION], path: NO_PATH, placement: whole, parts: unnamed }]
+        : boxes.map((box) => (box.keys.includes(leading) ? { ...box, parts: [...box.parts, ...unnamed] } : box));
+    return laid.map(({ keys, path, placement, parts }) => {
+      const written: Root = { type: 'root', children: parts.flatMap((part) => part.children) };
       const picture = regionPicture(written);
       const root = picture?.root ?? written;
       const leaf = leaves.get(keys[0]);
@@ -203,15 +214,11 @@ export const MarkdownSlide = ({
       })}
       {boxes
         ?.filter((box) => sameGridPath(box.path, path))
-        .map(({ key, hidden, placement, cell, role, fit, content }) =>
-          ownLayout && key === IMAGE_REGION ? (
-            <GridView.Cell
-              key={key}
-              placement={placement}
-              data-image
-              style={imageStyle(frontmatter.image, frontmatter.backgroundPosition, frontmatter.backgroundFit)}
-            />
-          ) : (
+        .map(({ key, hidden, placement, cell, role, fit, content }) => {
+          const pictured = key === IMAGE_REGION;
+          // A layout's picture cell is the picture's alone; on a page the slide is given, it is also a region to fill.
+          const region = ownLayout && pictured ? undefined : { key, role, fit, content };
+          return (
             <GridView.Cell
               key={key}
               placement={placement}
@@ -221,19 +228,26 @@ export const MarkdownSlide = ({
                 'gap-8',
                 cell?.classNames,
                 fitImage,
-                hidden && 'invisible',
+                // The picture is the cell's own ground, which stays while an editor draws what the cell says.
+                hidden && (pictured ? '[&>*]:invisible' : 'invisible'),
                 ownLayout && key === outlinedSlot && ACTIVE_SLOT,
               )}
-              data-region={key}
-              data-slot={ownLayout ? key : undefined}
+              style={
+                pictured
+                  ? imageStyle(frontmatter.image, frontmatter.backgroundPosition, frontmatter.backgroundFit)
+                  : undefined
+              }
+              data-image={pictured || undefined}
+              data-region={region?.key}
+              data-slot={ownLayout ? region?.key : undefined}
               data-active={(ownLayout && key === outlinedSlot) || undefined}
-              data-role={role}
-              data-fit={fit}
+              data-role={region?.role}
+              data-fit={region?.fit}
             >
-              {content}
+              {region?.content}
             </GridView.Cell>
-          ),
-        )}
+          );
+        })}
     </GridView.Root>
   );
 

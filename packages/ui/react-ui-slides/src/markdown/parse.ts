@@ -39,16 +39,37 @@ const hastProcessor = unified().use(remarkRehype);
 // `runSync` is typed with unist's base node, so the root is narrowed back to mdast here.
 const isMdastRoot = (node: { type: string }): node is MdastRoot => node.type === 'root';
 
+/** One slide's markdown as the renderer reads it, and where an offset in what it read is in what was written. */
+const readSlide = (content: string) => {
+  const flat = unindentGrids(content);
+  const isolated = isolateSlotMarkers(flat.text);
+  const tree = markdownProcessor.runSync(markdownProcessor.parse(isolated.text));
+  return {
+    slidev: isMdastRoot(tree) ? tree.data?.slidev : undefined,
+    toSource: (offset: number) => flat.toSource(isolated.toSource(offset)),
+  };
+};
+
+/** A marker that starts a region of a slide: the cells it names, and where it stands in the slide's markdown. */
+export type RegionMarker = { keys: readonly string[]; offset: number };
+
+/**
+ * The markers the renderer starts a region at, so text is split for editing only where the slide is drawn apart: a
+ * marker inside a written `<Grid>`, a list or a quote is text of that block, and no region of the slide.
+ */
+export const regionMarkers = (content: string): RegionMarker[] => {
+  const { slidev, toSource } = readSlide(content);
+  return (slidev?.regions ?? []).flatMap(({ keys, marker }) =>
+    marker === undefined ? [] : [{ keys, offset: toSource(marker) }],
+  );
+};
+
 /**
  * Parses one slide's markdown (optionally starting with a `---` frontmatter block) into hast slots, notes and
  * click count; problems are reported as issues and never prevent the slide from rendering.
  */
 export const parseSlide = (content: string): ParsedSlide => {
-  const flat = unindentGrids(content);
-  const isolated = isolateSlotMarkers(flat.text);
-  const toSource = (offset: number) => flat.toSource(isolated.toSource(offset));
-  const tree = markdownProcessor.runSync(markdownProcessor.parse(isolated.text));
-  const slidev = isMdastRoot(tree) ? tree.data?.slidev : undefined;
+  const { slidev, toSource } = readSlide(content);
   const issues: SlideIssue[] = [];
 
   const parsed = slidev?.frontmatter !== undefined ? parseFrontmatter(slidev.frontmatter) : undefined;

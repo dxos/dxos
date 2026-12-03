@@ -488,6 +488,79 @@ export const EditTest: Story = {
   },
 };
 
+const opened = (canvasElement: HTMLElement) =>
+  waitFor(() => expect(canvasElement.querySelector('[data-editing] .cm-content')).not.toBeNull());
+
+const closed = (canvasElement: HTMLElement) =>
+  waitFor(() => expect(canvasElement.querySelector('[data-editing]')).toBeNull());
+
+const escape = (canvasElement: HTMLElement) =>
+  fireEvent.keyDown(canvasElement.querySelector('[data-editing] .cm-content') ?? canvasElement, { key: 'Escape' });
+
+export const IndentTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(frames(canvasElement)).toHaveLength(5));
+    // 1. Text indented as code is written with its indentation, so the slide says what the open region shows.
+    await userEvent.dblClick(frame(canvasElement, 'footer'));
+    await opened(canvasElement);
+    type(canvasElement, '    indented');
+    await waitFor(() => expect(markdown(canvasElement)).toContain('::footer::\n\n    indented\n'));
+    // 2. Presented, it is the code it was typed as.
+    const presented = slideOf(canvasElement.querySelector('[data-testid="slide-editor.story.presented"]'));
+    await waitFor(() =>
+      expect(presented.querySelector('[data-region="footer"] pre')?.textContent).toContain('indented'),
+    );
+  },
+};
+
+export const SessionTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(frames(canvasElement)).toHaveLength(5));
+    // 1. A region is typed in, closed, opened again and typed in once more.
+    await userEvent.dblClick(frame(canvasElement, 'middle'));
+    await opened(canvasElement);
+    type(canvasElement, 'First. ');
+    await waitFor(() => expect(markdown(canvasElement)).toContain('First.'));
+    await escape(canvasElement);
+    await closed(canvasElement);
+    await fireEvent.keyDown(frame(canvasElement, 'middle'), { key: 'Enter' });
+    await opened(canvasElement);
+    type(canvasElement, 'Second. ');
+    await waitFor(() => expect(markdown(canvasElement)).toContain('Second.'));
+    await escape(canvasElement);
+    await closed(canvasElement);
+    // 2. Each time the region was open is a step of its own to undo: the first undo takes back the second only.
+    await userEvent.click(await canvas.findByTestId('slide-editor.undo'));
+    await waitFor(() => expect(markdown(canvasElement)).not.toContain('Second.'));
+    await expect(markdown(canvasElement)).toContain('First.');
+    await userEvent.click(await canvas.findByTestId('slide-editor.undo'));
+    await waitFor(() => expect(markdown(canvasElement)).toBe(CONTENT));
+  },
+};
+
+export const FocusTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(frames(canvasElement)).toHaveLength(5));
+    // 1. A click on another region closes the open one, and the keyboard stays where the pointer put it.
+    await userEvent.dblClick(frame(canvasElement, 'left'));
+    await opened(canvasElement);
+    await userEvent.click(frame(canvasElement, 'middle'));
+    await closed(canvasElement);
+    await expect(frame(canvasElement, 'middle').getAttribute('aria-selected')).toBe('true');
+    await expect(frame(canvasElement, 'middle')).toHaveFocus();
+    // 2. Escape still hands the keyboard back to the region it closes.
+    await fireEvent.keyDown(frame(canvasElement, 'middle'), { key: 'Enter' });
+    await opened(canvasElement);
+    await escape(canvasElement);
+    await closed(canvasElement);
+    await expect(frame(canvasElement, 'middle')).toHaveFocus();
+  },
+};
+
 /** A picture small enough to write here: one grey pixel. */
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAICAgP///ywAAAAAAQABAAACAkQBADs=';
 
