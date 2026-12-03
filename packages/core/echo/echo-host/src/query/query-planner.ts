@@ -1228,6 +1228,11 @@ export class QueryPlanner {
         selectStepIndex = -1;
         orderStepIndex = -1;
       }
+      // An earlier limit already picks the candidates the steps after it judge, so a cap above it would pick from fewer.
+      if (step._tag === 'LimitStep') {
+        selectStepIndex = -1;
+        orderStepIndex = -1;
+      }
       // A child-of/has-parent FilterStep prunes results in-memory after the SelectStep, so pushing
       // the limit into the SelectStep would slice candidates before the filter runs and starve
       // the result set (e.g. wildcard select of 10 random objects, then child-of leaves 0).
