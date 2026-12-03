@@ -202,7 +202,7 @@ type Story = StoryObj<typeof meta>;
  * 3. Drag across empty tracks to draw a cell; drag a cell to move it; double-click it to name it.
  * 4. The cell "middle" shows the grid it holds. Double-click it: the editor shows that grid alone, and the line
  *    under it reads "Grid / middle". Guides, tracks and cells are now those of that grid.
- * 5. Press Escape (twice if something is selected), or "Back to the grid around", to go back.
+ * 5. Press Escape (twice if something is selected), or "Edit the outer grid", to go back.
  * 6. Select a cell and press "Divide the cell with a grid" to give it one; "Remove the grid in the cell" takes it
  *    away with every cell in it.
  */
@@ -338,6 +338,9 @@ export const NestTest: Story = {
     // 1. A cell that holds a grid shows it, and a double click edits that grid in place of naming the cell.
     await expect(cell('middle')?.dataset.nested).toBe('true');
     await expect(text(canvasElement, 'grid-editor.story.inner')).toBe('1fr');
+    // The grid of the page itself is not named, and its edge is drawn where no ruler draws it.
+    await expect(text(canvasElement, 'grid-editor.path')).toBe('');
+    await expect(query(canvasElement, 'grid-editor.edge')).toHaveLength(1);
     await user.dblClick(required(cell('middle')));
     await waitFor(() => expect(depth()).toBe('1'));
     await expect(text(canvasElement, 'grid-editor.path')).toBe('Grid / middle');
@@ -482,7 +485,7 @@ export const OmitTest: Story = {
     await waitFor(() => expect(cells(canvasElement)).toHaveLength(3));
     // 1. The parts left out take their guides and their actions with them, and the others stay.
     await expect(query(canvasElement, 'grid-editor.guide.cols')).toHaveLength(0);
-    await expect(query(canvasElement, 'grid-editor.path')).toHaveLength(1);
+    await expect(query(canvasElement, 'grid-editor.path')).toHaveLength(0);
     for (const action of ['columns', 'rows', 'distribute', 'nest', 'unnest', 'enter', 'leave']) {
       await expect(canvas.queryByTestId(`grid-editor.${action}`)).toBeNull();
     }
@@ -495,7 +498,7 @@ export const OmitTest: Story = {
     // 2. A cell that holds a grid is not opened, and what is offered still edits.
     const middle = required(cells(canvasElement).find((cell) => cell.dataset.cell === 'middle'));
     await user.dblClick(middle);
-    await expect(query(canvasElement, 'grid-editor.path')[0]?.dataset.depth).toBe('0');
+    await expect(cells(canvasElement).map((cell) => cell.dataset.cell)).toContain('middle');
     await user.click(await canvas.findByTestId('grid-editor.remove-cell'));
     await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
   },

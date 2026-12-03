@@ -40,7 +40,7 @@ export const translations = [
         'grid.nest.label': 'Divide the cell with a grid',
         'grid.unnest.label': 'Remove the grid in the cell',
         'grid.enter.label': 'Edit the grid in the cell',
-        'grid.leave.label': 'Back to the grid around',
+        'grid.leave.label': 'Edit the outer grid',
         'grid.path.root.label': 'Grid',
         'grid.cell-name.label': 'Cell name',
         'grid.cell-name.placeholder': 'Name',

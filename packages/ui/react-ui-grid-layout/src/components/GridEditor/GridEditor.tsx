@@ -944,9 +944,24 @@ type Drawing = { origin: { col: number; row: number }; x: number; y: number; mov
 
 type GridPageProps = Pick<GridEditorContentProps, 'renderCell' | 'describeCell' | 'trackActions'>;
 
-const GridPage = ({ trackActions, ...props }: GridPageProps) => {
+/** Which grid is edited, by the cells that lead to it; the grid of the page itself is not named. */
+const GridPath = ({ classNames }: { classNames?: string }) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { grid, trail, fitted } = useGridEditorContext('GridEditor.Page');
+  const { trail, offers } = useGridEditorContext('GridEditor.Path');
+  // The line keeps its place while it is empty, so going into a cell's grid moves nothing.
+  return offers('nesting') ? (
+    <p
+      data-testid='grid-editor.path'
+      data-depth={trail.length}
+      className={mx('h-6 content-center truncate text-xs text-fg-subtle', classNames)}
+    >
+      {trail.length > 0 && [t('grid.path.root.label'), ...trail].join(' / ')}
+    </p>
+  ) : null;
+};
+
+const GridPage = ({ trackActions, ...props }: GridPageProps) => {
+  const { grid, fitted } = useGridEditorContext('GridEditor.Page');
   const [page, setPage] = useState<HTMLDivElement | null>(null);
   const ratio = grid.width / grid.height;
   if (fitted) {
@@ -965,13 +980,7 @@ const GridPage = ({ trackActions, ...props }: GridPageProps) => {
         <TrackRuler axis='rows' page={page} actions={trackActions} />
         <GridSurface {...props} />
       </GridView.Root>
-      <p
-        data-testid='grid-editor.path'
-        data-depth={trail.length}
-        className='absolute top-full start-0 h-6 content-center truncate text-xs text-fg-subtle'
-      >
-        {[t('grid.path.root.label'), ...trail].join(' / ')}
-      </p>
+      <GridPath classNames='absolute top-full start-0' />
     </div>
   );
 };
@@ -981,8 +990,7 @@ const GridPage = ({ trackActions, ...props }: GridPageProps) => {
  * the lines it arrives at are then read back, and the editor's parts are laid over the cells on those lines.
  */
 const FittedPage = ({ renderCell, describeCell, trackActions }: GridPageProps) => {
-  const { t } = Hooks.useTranslation(translationKey);
-  const { grid, rem, selection, trail, lines, onLines, offers, rulers } = useGridEditorContext('GridEditor.Page');
+  const { grid, rem, selection, lines, onLines, offers, rulers } = useGridEditorContext('GridEditor.Page');
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState<HTMLDivElement | null>(null);
   const tracks = useMemo<Grid>(() => ({ cols: grid.cols, rows: grid.rows, cells: grid.cells }), [grid]);
@@ -1050,15 +1058,7 @@ const FittedPage = ({ renderCell, describeCell, trackActions }: GridPageProps) =
           </div>
         )}
       </div>
-      {offers('nesting') && (
-        <p
-          data-testid='grid-editor.path'
-          data-depth={trail.length}
-          className='h-6 content-center truncate text-xs text-fg-subtle'
-        >
-          {[t('grid.path.root.label'), ...trail].join(' / ')}
-        </p>
-      )}
+      <GridPath />
     </div>
   );
 };
@@ -1066,7 +1066,7 @@ const FittedPage = ({ renderCell, describeCell, trackActions }: GridPageProps) =
 /** The page itself: what a pointer is measured against, and where a drag across empty tracks draws a cell. */
 const GridSurface = ({ renderCell, describeCell }: GridPageProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { grid, selection, onSelect, onEdit, offers, fitted } = useGridEditorContext('GridEditor.Page');
+  const { grid, selection, onSelect, onEdit, offers, rulers, fitted } = useGridEditorContext('GridEditor.Page');
   const { cols, rows } = GridView.useGridView('GridEditor.Page');
   const [canDraw, canSize] = [offers('cells') && !fitted, offers('tracks')];
   const [element, setElement] = useState<HTMLDivElement | null>(null);
@@ -1149,6 +1149,14 @@ const GridSurface = ({ renderCell, describeCell }: GridPageProps) => {
       >
         <GuideLines axis='cols' />
         <GuideLines axis='rows' />
+        {rulers === 'always' && (
+          // The rulers draw the page's edge over it and before it; this is the edge under it and after it.
+          <div
+            aria-hidden
+            data-testid='grid-editor.edge'
+            className='dx-cover z-[1] pointer-events-none border-e border-b border-separator'
+          />
+        )}
         {renderCell &&
           grid.cells.map((cell) => (
             <GridView.Cell
