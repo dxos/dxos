@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, test } from 'vitest';
 import { Annotation, Collection, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import { gridTemplate, normalizeTemplate } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
 import * as Presentation from './Presentation.ts';
@@ -25,7 +26,14 @@ describe('Presentation', () => {
 
   const setup = async () => {
     const { db } = await builder.createDatabase({
-      types: [Presentation.Presentation, Presentation.Slide, Text.Text, Markdown.Document, Collection.Collection],
+      types: [
+        Presentation.Presentation,
+        Presentation.Slide,
+        Presentation.Template,
+        Text.Text,
+        Markdown.Document,
+        Collection.Collection,
+      ],
     });
     return { db };
   };
@@ -51,6 +59,25 @@ describe('Presentation', () => {
       expect(Presentation.isOwnedContent(slide, await slide.content.load())).toBe(true);
     }
     expect(await contents(presentation)).toEqual(['a', 'b']);
+  });
+
+  test('make gives the presentation each page its slides are laid out on, once', async ({ expect }) => {
+    const { db } = await setup();
+    const template = Presentation.makeTemplate(gridTemplate({ name: 'cards', cols: [1, 1], rows: [1], title: 8 }));
+    const presentation = db.add(
+      Presentation.make({ slides: ['a', { content: 'b', template }, { content: 'c', template }] }),
+    );
+    await db.flush({ indexes: true });
+    expect(presentation.templates?.map((ref) => ref.target?.id)).toEqual([template.id]);
+    expect(Obj.getParent(template)?.id).toBe(presentation.id);
+    const slides = await slidesOf(presentation);
+    expect(slides.map((slide) => slide.template?.target?.id)).toEqual([undefined, template.id, template.id]);
+    // The stored page reads back as the page that was made.
+    const { name, width, height, cols, rows, cells } = await Ref.make(template).load();
+    expect(normalizeTemplate({ name, width, height, cols, rows, cells })).toEqual(
+      gridTemplate({ name: 'cards', cols: [1, 1], rows: [1], title: 8 }),
+    );
+    expect(await contents(presentation)).toEqual(['a', 'b', 'c']);
   });
 
   test('make takes the deck\u2019s footer, and a presentation made without one has none', async ({ expect }) => {

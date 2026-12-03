@@ -40,6 +40,7 @@ type Presentation
     slides: Ref<Slide>[]        # slide order
     theme?: SlideTheme.Settings # deck theme; overrides the first slide's `theme:` headmatter
     footer?: SlideFooter.Settings # deck footer, drawn on every slide (F-14)
+    templates?: Ref<SlideTemplate>[] # the pages its slides are laid out on, owned by it (F-15)
 ```
 
 ```mdl
@@ -60,6 +61,25 @@ type Slide
     duration?: number           # desired length in seconds, shown against the time on the slide while presenting
     takes?: Ref<Variant>[]      # recorded voice-over takes (plugin-recorder), owned by the slide
     mainTake?: Ref<Variant>     # the take that voices the slide
+    template?: Ref<SlideTemplate> # the page a markdown slide is laid out on, in place of its frontmatter's layout (F-15)
+```
+
+```mdl
+type SlideTemplate
+  desc: |
+    A page a slide is laid out on (`Presentation.Template`). Typename `org.dxos.type.slideTemplate@0.1.0`. It holds
+    the page's size, the tracks of each axis and the cells a slide fills; the fields are those of the `Template`
+    schema in `@dxos/react-ui-slides`, which also draws and edits it. A template is flat: no cell holds another
+    template. A track is a share (`fr`) of what the sized tracks leave, or a size in `rem` (16 canvas pixels), so a
+    margin or the gap between two cells is a track of its own. No track is sized by what it holds. A cell covers a
+    box of tracks, overlaps no other cell and has a name no other cell goes by. A Presentation owns its templates.
+  fields:
+    name?: string
+    width: number               # the page in canvas pixels; a slide's is 2560
+    height: number              # a slide's is 1440
+    cols: TemplateTrack[]       # { unit: fr | rem, value, role?: header | footer | gutter }
+    rows: TemplateTrack[]
+    cells: TemplateCell[]       # { id, name?, col, row, colSpan, rowSpan, role?, align?, justify?, classNames? }
 ```
 
 ```mdl
@@ -606,6 +626,18 @@ feat F-14: Deck Footer and Slide Number
   req F-14.5: A slide's frontmatter `footer: false` leaves the footer off it and `footer: true` draws it; a slide that says neither shows it, except in the `cover` and `end` layouts.
   req F-14.6: The footer is small, quiet type in the slide's own text color and font, with digits of one width, and follows the deck's theme in light and dark.
   req F-14.7: A slide embedded in another slide draws no footer of its own. The slide editor's preview and a markdown document's preview draw none, having no Presentation to take one from.
+```
+
+```mdl
+feat F-15: Slide Templates
+  uses: [Presentation, Slide, SlideTemplate, MarkdownSlide]
+
+  req F-15.1: Every markdown slide is drawn on a template: the `SlideTemplate` its `Slide` names, else the built-in template of its frontmatter's `layout`. The `none` layout has no template and lays nothing out.
+  req F-15.2: Each layout of F-6.2 but `none` is a built-in template whose cells are the layout's slots; the page's margins and the gaps between cells are tracks. `bleed:` moves a column's tracks to the page's edge.
+  req F-15.3: A slide fills a cell under a marker of the cell's name (`::name::`) and joins adjacent cells under one marker (`::a+b::`) where they make a box that covers no other cell. What a slide writes before any marker fills the cell named `default`, else the first cell in reading order.
+  req F-15.4: A slide cannot move a line of its template, add a track or resize a cell; content never changes the size of a box.
+  req F-15.5: What a slide writes under a marker that names no cell of its template is drawn after the leading cell's own content, so nothing a slide says is hidden.
+  req F-15.6: A Presentation owns the templates its slides name; several slides may name one template.
 ```
 
 ## Acceptance
@@ -1840,6 +1872,57 @@ decision D-115: A slide embedded in another slide draws no footer of its own, an
   for: user:richburdon
   affects: [F-14.7, F-2]
   why: An embedded slide is part of the content of the slide around it, which already carries the footer. The two previews draw a slide with no Presentation to read a footer from.
+```
+
+```mdl
+decision D-116: A slide is laid out on a template: a flat page of tracks and named cells, with a size that defaults to the slide's. The slide fills cells and may join adjacent ones; it cannot move a line or add a track. Templates do not nest. The template is an ECHO object the slide references, and the slide keeps what it says as markdown keyed by cell.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [Slide, SlideTemplate, F-15.1, F-15.3, F-15.4]
+```
+
+```mdl
+decision D-117: The edited and the presented slide are drawn by one renderer and are identical but for the editor's guides, so content does not move between the two.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [MarkdownSlide, F-15.4]
+```
+
+```mdl
+decision D-118: The named layouts map onto templates: `two-cols` and the rest are built-in templates, drawn by the renderer that draws a slide's own template.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [F-15.2, F-6.2]
+```
+
+```mdl
+decision D-119: A cell is filled under Slidev's slot marker, widened to any cell name (`::name::`), and cells are joined under `::a+b::`. Text before any marker fills the cell named `default`, else the first cell in reading order. Text under a marker that names no cell is drawn after the leading cell's content. Fills in [D-116].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.3, F-15.5, F-6.1]
+  why: A slide on a layout already writes its slots this way, so one markup serves a layout and a template, and a slide read without its template still says everything it holds.
+  rejected: A `<Region name>` tag, which would be a second markup for what a slot marker already is; dropping text whose marker names no cell.
+```
+
+```mdl
+decision D-120: `SlideTemplate` is `org.dxos.type.slideTemplate@0.1.0`. `Slide.template` and `Presentation.templates` are optional fields added with no new version and no migration. A Presentation owns its templates, and a slide names one by reference. Fills in [D-116].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Presentation, Slide, SlideTemplate, F-15.6]
+  why: A stored slide without the field is valid and is drawn on its layout, as the optional `image` was added. Slides that share one page must share one object, so the page cannot be the slide's own; the presentation's ownership removes the pages with the deck.
+  rejected: A `template:` frontmatter key that names a template, which would tie a slide's markdown to a lookup the renderer cannot make without the Presentation.
+```
+
+```mdl
+decision D-121: A template sizes every track itself, so the title row of `two-cols-header` is 8rem, one line of a title, where it was as tall as its content. A centred layout is a cell of the whole content area with its content centred in it. Fills in [D-118].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.2, F-15.4]
+  why: A row sized by its content would move every cell under it as the title is typed, which [D-117] rules out.
+  rejected: An `auto` track unit.
 ```
 
 ## Appendix: Extension Definitions

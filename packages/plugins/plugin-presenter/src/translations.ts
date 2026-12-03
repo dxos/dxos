@@ -42,6 +42,16 @@ export const translations = [
         'delete-object.label': 'Delete slide',
         'object-deleted.label': 'Slide deleted',
       },
+      [Type.getTypename(Presentation.Template)]: {
+        'typename.label': 'Slide template',
+        'typename.label_zero': 'Slide templates',
+        'typename.label_one': 'Slide template',
+        'typename.label_other': 'Slide templates',
+        'object-name.placeholder': 'New slide template',
+        'rename-object.label': 'Rename slide template',
+        'delete-object.label': 'Delete slide template',
+        'object-deleted.label': 'Slide template deleted',
+      },
       [PresenterNamespace.key]: {
         'plugin.name': 'Presenter',
         'toggle-presentation.label': 'Present',
