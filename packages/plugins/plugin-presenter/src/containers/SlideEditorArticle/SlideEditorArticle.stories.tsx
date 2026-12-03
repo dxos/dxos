@@ -17,6 +17,7 @@ import { useAttentionAttributes } from '@dxos/react-ui-attention';
 import { withAttention } from '@dxos/react-ui-attention/testing';
 import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
+import { gridTemplate } from '@dxos/react-ui-slides/dialect';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { translations as reactUiTranslations } from '@dxos/react-ui/translations';
 import { Text } from '@dxos/schema';
@@ -97,7 +98,7 @@ const meta = {
     withTheme(),
     withLayout({ layout: 'fullscreen' }),
     withClientProvider({
-      types: [Presentation.Presentation, Presentation.Slide, Text.Text, Markdown.Document],
+      types: [Presentation.Presentation, Presentation.Slide, Presentation.Template, Text.Text, Markdown.Document],
       createIdentity: true,
       createSpace: true,
       onCreateSpace: async ({ space }) => {
@@ -105,6 +106,8 @@ const meta = {
           Presentation.make({ name: 'Demo', slides: [TWO_COLS, '# Two', CLICKS, '', COLUMNS, CODE] }),
         );
         Presentation.link(presentation, space.db.add(Markdown.make({ name: 'Notes', content: '# Notes' })));
+        // A page the presentation keeps, which the layout picker lists before the layouts.
+        Presentation.addTemplate(presentation, gridTemplate({ name: 'Cards', cols: [1, 1, 1], rows: [1], title: 8 }));
         await space.db.flush({ indexes: true });
       },
     }),
@@ -192,6 +195,44 @@ export const Layout: Story = {
     await expect(canvas.getByRole('textbox').textContent).toContain('layout: two-cols');
     const right = canvasElement.querySelector('[data-testid="presenter.slide-editor.preview"] [data-slot="right"]');
     await expect(right?.textContent).toContain('Ship');
+  },
+};
+
+/**
+ * The layout picker lists the pages the presentation keeps before the layouts. Picking one lays the slide out on it
+ * and writes nothing to the slide's markdown; picking a layout afterwards takes the slide off the page.
+ */
+export const TemplatePick: Story = {
+  args: { slide: 1 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
+    const region = (name: string) =>
+      canvasElement.querySelector(`[data-testid="presenter.slide-editor.preview"] [data-region="${name}"]`);
+    await expect(region('c1')).toBeNull();
+
+    // 1. The page is listed, with a thumbnail that names its regions.
+    await userEvent.click(await canvas.findByTestId('presenter.slide-toolbar.layout'));
+    const page = await body.findByTestId('presenter.slide-toolbar.template');
+    await expect(page).toHaveTextContent('Cards');
+    await waitFor(() => expect(page.querySelector('[data-region="c1"]')).not.toBeNull());
+
+    // 2. Picking it draws the slide on the page; the markdown is as it was.
+    await userEvent.click(page);
+    await waitFor(() => expect(region('c1')).not.toBeNull(), LOAD_TIMEOUT);
+    await expect(canvas.getByRole('textbox').textContent).not.toContain('layout:');
+
+    // 3. The page is then what the picker shows as chosen.
+    await userEvent.click(await canvas.findByTestId('presenter.slide-toolbar.layout'));
+    await waitFor(async () =>
+      expect(await body.findByTestId('presenter.slide-toolbar.template')).toHaveAttribute('aria-selected', 'true'),
+    );
+
+    // 4. A layout takes the page's place.
+    await userEvent.click(await body.findByTestId('presenter.slide-toolbar.layout.two-cols'));
+    await waitFor(() => expect(region('c1')).toBeNull(), LOAD_TIMEOUT);
+    await expect(canvas.getByRole('textbox').textContent).toContain('layout: two-cols');
   },
 };
 

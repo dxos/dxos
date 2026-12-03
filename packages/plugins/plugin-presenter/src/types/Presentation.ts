@@ -239,6 +239,13 @@ export const make = ({
 export const isOwnedContent = (slide: Slide, content: Obj.Unknown): content is Text.Text =>
   Obj.instanceOf(Text.Text, content) && Obj.getParent(content)?.id === slide.id;
 
+/** Lays a slide out on a page its presentation keeps or, given none, on the layout its frontmatter names again. */
+export const setSlideTemplate = (slide: Slide, template: Template | undefined): void => {
+  Obj.update(slide, (slide) => {
+    slide.template = template ? Ref.make(template) : undefined;
+  });
+};
+
 /**
  * The slide an object belongs to: the slide itself, or the slide owning a markdown `Text`.
  */

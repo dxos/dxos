@@ -87,7 +87,7 @@ const SlideContent = () => {
         </EmbedAncestor>
       );
     case 'markdown':
-      return <MarkdownContent content={source.content} db={source.db} {...options} />;
+      return <MarkdownContent content={source.content} db={source.db} template={source.template} {...options} />;
     case 'object':
       return (
         <EmbedAncestor id={source.object.id}>

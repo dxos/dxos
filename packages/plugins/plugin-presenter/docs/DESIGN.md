@@ -480,6 +480,12 @@ picks a variant with no gutter on that side.
   made a copy stays where it is rather than opening the copy's own plank, because a drag reports many edits and a
   new plank would end it; closed and opened again, it shows the layout as it always was. _Cost:_ 17 layouts are
   listed under every presentation.
+- **A slide is given a page in the layout picker** _(agent call, 2026-12-03, filling in the user's "add and
+  remove")_. The picker of the slide toolbar lists the pages the presentation keeps (`templatesAtom`) ahead of the
+  layouts, each thumbnail drawn on the page itself with its regions named. Picking a page sets the slide's
+  `template` (`Presentation.setSlideTemplate`) and writes nothing to the markdown; picking a layout clears the
+  `template` and writes `layout:` as before, since a slide that names a page ignores its layout. _Cost:_ the
+  change of page is a write to the slide and not to its text, so the editor's undo does not take it back.
 
 **The markdown table editor** _(user todo, 2026-12-03; built by `agent:claude-code` for `user:richburdon`)_
 
@@ -575,7 +581,7 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
 1. Whether the markdown editor should keep the keyboard after a click on the slide, now that the slide is edited
    in place (see the conflict above).
 2. Whether the plank of a layout should change to the copy's own once its first edit has made the copy.
-3. Where a slide is given a page the presentation keeps; today only code sets a slide's `template`.
+3. Whether giving a slide a page should be a step of the editor's undo, as picking a layout is.
 
 ## Phases
 

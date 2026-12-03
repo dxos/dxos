@@ -12,9 +12,9 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
-import { Obj } from '@dxos/echo';
+import { Obj, Type } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
-import { useObject } from '@dxos/echo-react';
+import { useObject, useObjectValue } from '@dxos/echo-react';
 import { EID } from '@dxos/keys';
 import { Button } from '@dxos/react-ui';
 import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
@@ -59,7 +59,7 @@ import {
   newSlideContent,
   useSlideInsertActions,
 } from '#components';
-import { type SlideSource, slideSourcesAtom } from '#deck';
+import { type SlideSource, type StoredPage, slideSourcesAtom, templatesAtom } from '#deck';
 import { slideEditorSyncAtom, useObjectOptions } from '#hooks';
 import { Presentation, PresenterOperation, SlideEditorViewState, SlideViewState } from '#types';
 
@@ -257,11 +257,27 @@ const SlideEditorToolbars = ({ subject, attendableId, previewMode }: SlideEditor
 /** Stands in for the slides of a slide with no presentation. */
 const NO_SLIDES = Atom.make<SlideSource[]>([]);
 
+/** Stands in for the pages of a slide with no presentation. */
+const NO_TEMPLATES = Atom.make<StoredPage[]>([]);
+
 /** Toolbar callbacks: each edit is one change to the editor (one undo step), the rest are navigation. */
 const useSlideActions = (subject: Text.Text, attendableId: string | undefined, view: EditorView | undefined) => {
   const { invokePromise } = Hooks.useOperationInvoker();
   const { update } = useViewStateActions(SlideEditorViewState.aspect, SlideEditorViewState.CONTEXT);
+  const { t } = UiHooks.useTranslation(PresenterNamespace.key);
   const presentation = Presentation.getPresentation(subject);
+  const slide = Presentation.getSlide(subject);
+  // The pages the presentation keeps, for the layout picker, and the one this slide is laid out on.
+  const stored = useAtomValue(
+    useMemo(() => (presentation ? templatesAtom(presentation) : NO_TEMPLATES), [presentation]),
+  );
+  const unnamed = t('object-name.placeholder', { ns: Type.getTypename(Presentation.Template) });
+  const templates = useMemo(
+    () => stored.map(({ id, name, page }) => ({ id, label: name || unnamed, page })),
+    [stored, unnamed],
+  );
+  const [templateRef] = useObject(slide, 'template');
+  const template = useObjectValue(templateRef)?.id;
   // The deck's slides: a slide whose content was deleted is no slide to move to.
   const slides = useAtomValue(
     useMemo(() => (presentation ? slideSourcesAtom(presentation) : NO_SLIDES), [presentation]),
@@ -345,8 +361,23 @@ const useSlideActions = (subject: Text.Text, attendableId: string | undefined, v
         }
       : undefined,
     onOpenGallery: presentation ? () => openPath(GraphPath.getObjectPathFromObject(presentation)) : undefined,
-    onLayoutChange: (layout: (typeof LAYOUTS)[number]) =>
-      apply((content) => setFrontmatter(content, { layout: layout === 'default' ? undefined : layout }), false),
+    templates,
+    template,
+    onTemplateChange: slide
+      ? (id: string) => {
+          const page = presentation?.templates?.map((ref) => ref.target).find((page) => page?.id === id);
+          if (page) {
+            Presentation.setSlideTemplate(slide, page);
+          }
+        }
+      : undefined,
+    onLayoutChange: (layout: (typeof LAYOUTS)[number]) => {
+      // A layout takes the place of the page the slide was laid out on.
+      if (slide?.template) {
+        Presentation.setSlideTemplate(slide, undefined);
+      }
+      apply((content) => setFrontmatter(content, { layout: layout === 'default' ? undefined : layout }), false);
+    },
     onInsert: (insert: SlideInsert) =>
       apply((content, cursor) => {
         switch (insert) {

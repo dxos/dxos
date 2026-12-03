@@ -102,6 +102,28 @@ describe('Presentation', () => {
     expect(Obj.isDeleted(second)).toBe(true);
   });
 
+  test('setSlideTemplate lays a slide out on a page, and given none on its layout again', async ({ expect }) => {
+    const { db } = await setup();
+    const presentation = db.add(Presentation.make({ slides: ['a', 'b'] }));
+    await db.flush({ indexes: true });
+    const page = Presentation.addTemplate(
+      presentation,
+      gridTemplate({ name: 'cards', cols: [1, 1], rows: [1], title: 8 }),
+    );
+    const [first, second] = await slidesOf(presentation);
+
+    Presentation.setSlideTemplate(first, page);
+    await db.flush({ indexes: true });
+    expect(first.template?.target?.id).toBe(page.id);
+    expect(second.template).toBeUndefined();
+    expect(await contents(presentation)).toEqual(['a', 'b']);
+
+    Presentation.setSlideTemplate(first, undefined);
+    await db.flush({ indexes: true });
+    expect(first.template).toBeUndefined();
+    expect(presentation.templates?.map((ref) => ref.target?.id)).toEqual([page.id]);
+  });
+
   test('a stored page keeps a grid in a cell, and the unit its guides are put on', async ({ expect }) => {
     const { db } = await setup();
     const flat = gridTemplate({ name: 'cards', cols: [1], rows: [1], title: 8 });

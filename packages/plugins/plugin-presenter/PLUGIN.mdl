@@ -673,6 +673,7 @@ feat F-15: Slide Templates
   req F-15.12: A guide dragged in the page editor is put on a magnetic line, else on a line of the template's `unit`. Tracks that are no longer whole shares of each other are written in `rem`, each with its far line on a whole unit.
   req F-15.13: Where the host is not read-only, the `Templates` folder adds a template to its Presentation, which opens in the page editor. A template a Presentation keeps is renamed and deleted as any object is, and undo gives a deleted one back; a slide that names a deleted template is drawn on the built-in template of its layout. A built-in template is neither renamed nor deleted.
   req F-15.14: A built-in template opens in the page editor (`DefaultTemplateArticle`) and is not changed by it. The first edit adds a copy of the page to the Presentation, named after the layout, and that edit and every later one made in the plank are written to the copy.
+  req F-15.15: The layout picker of the slide editor's toolbar (F-10.1) lists the templates the Presentation keeps ahead of the layouts, each drawn with its regions. Picking a template makes the slide name it and leaves the slide's markdown as it is; picking a layout makes the slide name no template and writes the layout as F-10.2 says.
 ```
 
 ## Acceptance
@@ -2109,6 +2110,16 @@ decision D-139: The `Templates` folder is under every Presentation and lists the
   affects: [TemplateArticle, DefaultTemplateArticle, F-15.11, F-15.13, F-15.14]
   why: The folder is where a template is added, so it cannot wait for the first template. A slide that keeps naming a deleted template gets its page back when the delete is undone. A drag reports many edits, so the plank that made the copy keeps writing to it; opening the copy's own plank in the middle of a drag would end the drag.
   rejected: Clearing the `template` of every slide that names a deleted template, which undo could not put back. A read-only built-in template with a separate action that copies it.
+```
+
+```mdl
+decision D-140: A slide is given a template the Presentation keeps in the layout picker of the slide editor's toolbar, where its layout is picked. Picking a layout takes the template away. Fills in [D-138].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SlideEditorArticle, F-15.15, F-10.2]
+  why: A template that is added in the app is of no use until a slide can name it, and a template and a layout answer the same question for a slide. A slide that names a template ignores its layout (F-15.1), so a layout picked while the template stayed would change nothing on the slide. Picking a template writes the slide and not its markdown, so the editor's undo does not take it back.
+  rejected: A second picker beside the layout's. Writing the template's name to the slide's frontmatter, which a rename of the template would break.
 ```
 
 ## Appendix: Extension Definitions

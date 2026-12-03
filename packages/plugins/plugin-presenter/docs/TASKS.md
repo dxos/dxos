@@ -252,5 +252,8 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   the space's Delete, which undo takes back; the first edit of a layout adds a copy the plank then writes to
   (`DefaultTemplateArticle`). Tests: `app-graph-builder.test.ts`, `Presentation.test.ts` (`addTemplate`),
   `delete-slide.test.ts` (`deleting a page`), story test `CopyTest`. Not tried in Composer itself.
-- [ ] **Give a slide a page the presentation keeps**: nothing in the app sets a slide's `template`; the layout
-  picker of the slide toolbar is where it belongs.
+- [x] **Give a slide a page the presentation keeps** (agent, for the user's "add and remove", 2026-12-03): the
+  layout picker of the slide toolbar lists the presentation's pages ahead of the layouts, each drawn with its own
+  regions. Picking a page sets the slide's `template` (`Presentation.setSlideTemplate`) and leaves the markdown as
+  it is; picking a layout clears it and writes `layout:`. Tests: `Presentation.test.ts` (`setSlideTemplate`), story
+  test `TemplatePick`. Not tried in Composer itself. Open: the change of page is not a step of the editor's undo.
