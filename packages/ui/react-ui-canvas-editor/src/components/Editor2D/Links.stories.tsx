@@ -135,7 +135,7 @@ const DefaultStory = ({ path, select }: StoryArgs) => {
 };
 
 const meta = {
-  title: 'ui/react-ui-canvas-editor/components/Links',
+  title: 'ui/react-ui-canvas-editor/components/2d/Editor2D/Links',
   render: DefaultStory,
   decorators: [withRegistry, withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: { layout: 'fullscreen', translations: [...uiTranslations, ...formTranslations] },

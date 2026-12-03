@@ -150,7 +150,7 @@ const DefaultStory = () => (
 );
 
 const meta: Meta = {
-  title: 'ui/react-ui-canvas-editor/components/Ports',
+  title: 'ui/react-ui-canvas-editor/components/2d/Editor2D/Ports',
   render: DefaultStory,
   decorators: [withRegistry, withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: { layout: 'fullscreen', translations: [...uiTranslations, ...formTranslations] },

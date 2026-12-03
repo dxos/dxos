@@ -139,7 +139,7 @@ const ThemeView = ({ theme: initialTheme, defaultTheme, sample = 'elements' }: S
  * 3. The grid buttons draw dots, lines or no grid over the theme's background.
  */
 const meta: Meta<StoryArgs> = {
-  title: 'ui/react-ui-canvas-editor/components/Themes',
+  title: 'ui/react-ui-canvas-editor/components/2d/Editor2D/Themes',
   render: (args) => <ThemeView {...args} />,
   decorators: [withRegistry, withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: { translations: [...uiTranslations, ...formTranslations] },
