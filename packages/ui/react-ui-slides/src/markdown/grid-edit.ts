@@ -2,7 +2,16 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Grid, type GridAxis, type GridCell, type GridPath, type GridTrack, evenTracks, isGrid } from './grid.ts';
+import {
+  type Grid,
+  type GridAxis,
+  type GridCell,
+  type GridPath,
+  type GridTrack,
+  SHARE_PRECISION,
+  evenTracks,
+  isGrid,
+} from './grid.ts';
 
 /** An edit's result: the grid it leaves, and the cell to select in it. */
 export type GridEdit = { grid: Grid; path: GridPath };
@@ -330,6 +339,23 @@ export const trackBoundaries = (grid: Grid, axis: GridAxis): GridBoundary[] => {
   }));
 };
 
+const RATIO_TOLERANCE = 1e-3;
+
+/** Shares in their lowest whole terms when they stand in a whole ratio (`0.6667fr 1.3333fr` is `1fr 2fr`). */
+const simplifyShares = (tracks: GridTrack[]): GridTrack[] => {
+  const least = Math.min(...tracks.flatMap((track) => (track.unit === 'fr' ? [track.value] : [])));
+  const isWhole = (track: GridTrack) =>
+    track.unit !== 'fr' || Math.abs(track.value / least - Math.round(track.value / least)) < RATIO_TOLERANCE;
+  return least > 0 && tracks.every(isWhole)
+    ? tracks.map((track) => (track.unit === 'fr' ? { unit: 'fr', value: Math.round(track.value / least) } : track))
+    : tracks;
+};
+
+export type ResizeTracksOptions = {
+  /** Put each boundary where it measures to the pixel, rather than round its shares to keep the markup short. */
+  exact?: boolean;
+};
+
 /**
  * The tracks from `index` on sized as they now measure, in the grid at `path`: one size for each. The shares among
  * them divide what they had between them by those sizes, so the tracks beyond keep theirs; a track that was sized
@@ -341,6 +367,7 @@ export const resizeTracks = (
   axis: GridAxis,
   index: number,
   sizes: readonly number[],
+  { exact = false }: ResizeTracksOptions = {},
 ): Grid =>
   updateGrid(grid, path, (target) => {
     const tracks = gridTracks(target, axis);
@@ -357,6 +384,7 @@ export const resizeTracks = (
     }
 
     const next = [...tracks];
+    const unit = 10 ** (exact ? SHARE_PRECISION : 2);
     let given = 0;
     run.forEach((track, at) => {
       if (track.unit !== 'fr') {
@@ -365,9 +393,9 @@ export const resizeTracks = (
       }
       // The last share takes what is left, so rounding the others never changes what the run adds up to.
       const last = at === shares[shares.length - 1].at;
-      const value = Math.round((last ? share - given : (share * sizes[at]) / measured) * 100) / 100;
+      const value = Math.round((last ? share - given : (share * sizes[at]) / measured) * unit) / unit;
       given += value;
       next[index + at] = { unit: 'fr', value };
     });
-    return { ...target, [axis]: next };
+    return { ...target, [axis]: exact ? simplifyShares(next) : next };
   });

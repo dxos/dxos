@@ -93,12 +93,15 @@ const round = (value: number, places: number): number => {
   return Math.round(value * scale) / scale;
 };
 
+/** The most decimal places a share is written with: enough to put a boundary on a line to the pixel. */
+export const SHARE_PRECISION = 4;
+
 export const formatTrack = (track: GridTrack): string => {
   switch (track.unit) {
     case 'auto':
       return 'auto';
     case 'fr':
-      return `${round(track.value, 2)}fr`;
+      return `${round(track.value, SHARE_PRECISION)}fr`;
     case 'px':
       return `${round(track.value, 0)}px`;
   }

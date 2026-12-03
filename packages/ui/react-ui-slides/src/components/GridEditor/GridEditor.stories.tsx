@@ -120,7 +120,8 @@ type Story = StoryObj<typeof meta>;
  * 3. Open "Split into columns" and choose 3: the cell becomes three even cells, and a nested `<Grid cols="3">`
  *    appears in the markup.
  * 4. Drag the boundary between the body's two columns: `cols` on the body's grid changes ratio as you drag, and
- *    near the middle the boundary takes the middle, where the grid is written as `cols="2"`.
+ *    near the middle the boundary takes the middle, where the grid is written as `cols="2"`. Near a line of the
+ *    footer's three columns it takes that line.
  * 5. Select "Highlights" and press "Make columns even": the body's two columns become even, though the cell's own
  *    grid has only rows.
  * 6. With the same cell selected press "Size column to fit": the body's second column becomes `auto`.
@@ -404,6 +405,35 @@ export const SnapTest: Story = {
     // 2. Further from the middle it stays where it is put.
     await dragHandle(handle(), 'x', left + width / 4);
     await waitFor(() => expect(canvasElement.textContent).toContain('<Grid cols="0.5fr 1.5fr">'));
+  },
+};
+
+export const SnapLinesTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(8));
+    const right = (path: string) =>
+      canvasElement.querySelector(`[data-path="${path}"]`)?.getBoundingClientRect().right ?? Number.NaN;
+    // The body's boundary is the tall one; the footer's two stand between its three short cells.
+    const handles = await canvas.findAllByTestId('grid-editor.handle.cols');
+    const [body] = [...handles].sort((a, b) => b.getBoundingClientRect().height - a.getBoundingClientRect().height);
+    // 1. Let go near the footer's first line, the body's boundary takes that line.
+    await dragHandle(body, 'x', right('2.0') + 5);
+    await waitFor(() => expect(canvasElement.textContent).toContain('<Grid cols="1fr 2fr">'));
+    await expect(Math.abs(right('1.0') - right('2.0'))).toBeLessThan(0.5);
+    // 2. From two even shares too, where a third of the width is not a round share.
+    const handle = () => canvas.getAllByTestId('grid-editor.handle.cols')[0];
+    const [root] = await canvas.findAllByRole('grid');
+    const { left, width } = root.getBoundingClientRect();
+    await dragHandle(handle(), 'x', left + width / 2);
+    await waitFor(() => expect(canvasElement.textContent).toContain('<Grid cols="2">'));
+    await dragHandle(handle(), 'x', right('2.0') - 5);
+    await waitFor(() => expect(canvasElement.textContent).toContain('<Grid cols="1fr 2fr">'));
+    await expect(Math.abs(right('1.0') - right('2.0'))).toBeLessThan(0.1);
+    // 3. Away from any line it stays where it is put.
+    await dragHandle(handle(), 'x', right('2.0') - 40);
+    await waitFor(() => expect(right('2.0') - right('1.0')).toBeGreaterThan(30));
   },
 };
 

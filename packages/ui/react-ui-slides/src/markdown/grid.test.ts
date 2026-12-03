@@ -328,6 +328,14 @@ describe('tracks of a grid', () => {
     expect(formatTracks(mixed.cols)).toBe('67px 0.62fr 1.38fr');
   });
 
+  test('an exact size keeps the boundary where it measures, in whole terms when the shares allow', () => {
+    const two = parse('<Grid cols="2">\n\n</Grid>');
+    const thirds = [233.3333, 466.6667];
+    expect(formatTracks(resizeTracks(two, [], 'cols', 0, thirds).cols)).toBe('0.67fr 1.33fr');
+    expect(formatTracks(resizeTracks(two, [], 'cols', 0, thirds, { exact: true }).cols)).toBe('1fr 2fr');
+    expect(formatTracks(resizeTracks(two, [], 'cols', 0, [300, 400], { exact: true }).cols)).toBe('0.8571fr 1.1429fr');
+  });
+
   test('a line every cell spans across is no boundary, and the tracks beside it are sized as one', () => {
     const grid = parse(
       '<Grid cols="3" rows="auto 1fr">\n\n<Cell colSpan="3">\n\nHead\n\n</Cell>\n\n' +

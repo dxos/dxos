@@ -792,7 +792,7 @@ const LeafCell = ({ content, tag, attributes, path, style }: LeafCellProps) => {
 /** The narrowest a drag leaves the tracks of a cell, in the grid's own pixels. */
 const MIN_TRACK = 24;
 
-/** How near the middle, in screen pixels, a dragged boundary is taken to it. */
+/** How near the middle, or a line of another grid, a dragged boundary is taken to it, in screen pixels. */
 const SNAP_DISTANCE = 8;
 
 /** How wide a boundary's handle is, centred on the line two cells share. */
@@ -802,6 +802,36 @@ const HANDLE_SIZE = 8;
 const BORDER = 1;
 
 type TrackSizes = { sizes: number[] };
+
+/** The tracks of an axis in the grid's own pixels, from the computed template, which resolves every unit. */
+const measureTracks = (element: HTMLElement, axis: GridAxis): number[] => {
+  const computed = getComputedStyle(element);
+  const template = axis === 'cols' ? computed.gridTemplateColumns : computed.gridTemplateRows;
+  return template.split(' ').map(parseFloat).filter(Number.isFinite);
+};
+
+/** How many screen pixels one of the grid's own is: the grid may be drawn scaled, as a slide canvas is. */
+const gridScale = (element: HTMLElement, axis: GridAxis): number => {
+  const rect = element.getBoundingClientRect();
+  return (axis === 'cols' ? rect.width / element.offsetWidth : rect.height / element.offsetHeight) || 1;
+};
+
+/**
+ * Where the tracks of every other grid under `root` start and end along an axis, in the viewport. The grids inside
+ * `grid` are left out: their lines move with the boundary being dragged.
+ */
+const snapLines = (root: HTMLElement, grid: HTMLElement, axis: GridAxis): number[] =>
+  [...root.querySelectorAll<HTMLElement>('[role="grid"]')]
+    .filter((other) => !grid.contains(other))
+    .flatMap((other) => {
+      const rect = other.getBoundingClientRect();
+      const scale = gridScale(other, axis);
+      const start = axis === 'cols' ? rect.left : rect.top;
+      return measureTracks(other, axis).reduce(
+        (lines, size) => [...lines, lines[lines.length - 1] + size * scale],
+        [start],
+      );
+    });
 
 /**
  * The tracks of an axis as the browser laid them out. Read from the computed template, which resolves shares and
@@ -815,9 +845,7 @@ const useTrackSizes = (element: HTMLElement | null, axis: GridAxis, grid: Grid):
       return;
     }
     const measure = () => {
-      const computed = getComputedStyle(element);
-      const template = axis === 'cols' ? computed.gridTemplateColumns : computed.gridTemplateRows;
-      const sizes = template.split(' ').map(parseFloat).filter(Number.isFinite);
+      const sizes = measureTracks(element, axis);
       setState((current) =>
         current.sizes.length === sizes.length && current.sizes.every((size, index) => size === sizes[index])
           ? current
@@ -856,6 +884,9 @@ type TrackDrag = {
   /** The tracks the boundary sizes, as they measured when the drag began. */
   sizes: readonly number[];
   scale: number;
+  /** Where the first of those tracks starts, and the lines of the other grids, in the viewport. */
+  origin: number;
+  lines: readonly number[];
   step: GridStep;
 };
 
@@ -866,6 +897,7 @@ type TrackDrag = {
 const TrackHandles = ({ element, grid, path, axis, tracks, cross }: TrackHandlesProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const { onEdit } = useGridEditorContext('GridEditor.TrackHandles');
+  const { boundary: root } = useGridBoundary('GridEditor.TrackHandles');
   const boundaries = useMemo(() => trackBoundaries(grid, axis), [grid, axis]);
   const drag = useRef<TrackDrag | undefined>(undefined);
   const drags = useRef(0);
@@ -878,14 +910,15 @@ const TrackHandles = ({ element, grid, path, axis, tracks, cross }: TrackHandles
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
-    // The grid may be drawn scaled, as a slide canvas is; the tracks are sized in its own pixels.
     const rect = element.getBoundingClientRect();
-    const scale = (horizontal ? rect.width / element.offsetWidth : rect.height / element.offsetHeight) || 1;
+    const scale = gridScale(element, axis);
     drag.current = {
       boundary,
       start: horizontal ? event.clientX : event.clientY,
       sizes: tracks.sizes.slice(boundary.tracks.from, boundary.tracks.to + 1),
       scale,
+      origin: (horizontal ? rect.left : rect.top) + trackStart(tracks, boundary.tracks.from) * scale,
+      lines: root ? snapLines(root, element, axis) : [],
       // Every move of one drag is the same step, so undo puts the boundary back where the drag found it.
       step: { key: `drag:${axis}:${path.join('.')}:${boundary.index}:${++drags.current}` },
     };
@@ -908,8 +941,19 @@ const TrackHandles = ({ element, grid, path, axis, tracks, cross }: TrackHandles
     const delta = ((horizontal ? event.clientX : event.clientY) - active.start) / active.scale;
     const dragged = Math.min(Math.max(beforeSize + delta, MIN_TRACK), total - MIN_TRACK);
     const middle = total / 2;
-    const snapped = Math.abs(dragged - middle) <= SNAP_DISTANCE / active.scale;
-    const size = snapped ? middle : dragged;
+    // The middle first, so it wins a tie with a line as near.
+    const targets = [middle, ...active.lines.map((line) => (line - active.origin) / active.scale)].filter(
+      (target) => target >= MIN_TRACK && target <= total - MIN_TRACK,
+    );
+    const snap = targets.reduce<number | undefined>(
+      (nearest, target) =>
+        Math.abs(dragged - target) <= SNAP_DISTANCE / active.scale &&
+        (nearest === undefined || Math.abs(dragged - target) < Math.abs(dragged - nearest))
+          ? target
+          : nearest,
+      undefined,
+    );
+    const size = snap ?? dragged;
     const sizes = [
       ...before.map((track) => (track * size) / beforeSize),
       ...after.map((track) => (track * (total - size)) / afterSize),
@@ -918,9 +962,9 @@ const TrackHandles = ({ element, grid, path, axis, tracks, cross }: TrackHandles
       (grid) => ({
         grid:
           // Two tracks that are the whole axis are written as even, which they then stay at any size.
-          snapped && active.sizes.length === 2 && tracks.sizes.length === 2
+          snap === middle && active.sizes.length === 2 && tracks.sizes.length === 2
             ? distributeTracks(grid, path, axis)
-            : resizeTracks(grid, path, axis, run.from, sizes),
+            : resizeTracks(grid, path, axis, run.from, sizes, { exact: snap !== undefined }),
       }),
       active.step,
     );
