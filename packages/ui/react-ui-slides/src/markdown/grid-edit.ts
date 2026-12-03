@@ -101,6 +101,20 @@ export const setCellContent = (grid: Grid, path: GridPath, content: string): Gri
   updateCell(grid, path, (cell) => ({ ...cell, content }));
 
 /**
+ * The cell at `path` with the attribute `name` set to `value`, or without it when `value` is absent. Content written
+ * straight into a grid takes a `<Cell>` around it, which is the only place an attribute can be written.
+ */
+export const setCellAttribute = (grid: Grid, path: GridPath, name: string, value: string | undefined): Grid =>
+  updateCell(grid, path, (cell) => ({
+    ...cell,
+    tag: cell.tag ?? 'cell',
+    attributes:
+      value === undefined
+        ? Object.fromEntries(Object.entries(cell.attributes).filter(([key]) => key !== name))
+        : { ...cell.attributes, [name]: value },
+  }));
+
+/**
  * The cell at `path` split into `count` even columns or rows, the first keeping what the cell held. A grid's only
  * cell is split by giving the grid itself the tracks; any other cell takes a grid of its own, so the cells beside
  * it keep their sizes.

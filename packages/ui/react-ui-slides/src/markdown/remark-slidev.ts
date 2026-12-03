@@ -57,6 +57,19 @@ export const GRID_ALIGNMENTS = ['stretch', 'start', 'center', 'end'] as const;
 
 export type GridAlignment = (typeof GRID_ALIGNMENTS)[number];
 
+/** Where `<Cell align>` sets a cell's text across its width, as a table cell's `align` does; the first is the default. */
+export const CELL_ALIGNMENTS = ['start', 'center', 'end'] as const;
+
+export type CellAlignment = (typeof CELL_ALIGNMENTS)[number];
+
+/**
+ * How `<Cell fit>` sizes an image to its cell: `cover` fills the cell and crops what falls outside, `contain` shows
+ * the whole image inside it. A cell that states neither draws the image no larger than it is.
+ */
+export const IMAGE_FITS = ['cover', 'contain'] as const;
+
+export type ImageFit = (typeof IMAGE_FITS)[number];
+
 /** The icon set a bare `<Card icon>` name belongs to, and the weight it is drawn at. */
 const ICON_SET = 'ph';
 const ICON_WEIGHT = 'regular';
@@ -661,6 +674,35 @@ const gridProperties = (tag: ContainerTag, attributes: Record<string, string>, i
   return { ...(cols && { cols }), ...(rows && { rows }), ...(align && { align }) };
 };
 
+/** One of `values` a tag asks for by `name`, or none when it asks for none or for something else. */
+const oneOf = <T extends string>(
+  tag: ContainerTag,
+  name: string,
+  value: string | undefined,
+  values: readonly T[],
+  issues: SlideIssue[],
+): T | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  const found = values.find((candidate) => candidate === value);
+  if (found === undefined) {
+    issues.push({
+      kind: 'html',
+      message: `Invalid ${tagLabel(tag)} ${name} "${value}"; ${values.join(', ')} expected, ignored.`,
+    });
+  }
+  return found;
+};
+
+/** Where a `<Cell>` sets its text across its width, and how an image fills it. */
+const cellProperties = (tag: ContainerTag, attributes: Record<string, string>, issues: SlideIssue[]): Properties => {
+  const align = oneOf(tag, 'align', attributes.align, CELL_ALIGNMENTS, issues);
+  const fit = oneOf(tag, 'fit', attributes.fit, IMAGE_FITS, issues);
+  // Text starts at the cell's edge unless it says otherwise, so the default is not carried.
+  return { ...(align && align !== CELL_ALIGNMENTS[0] && { align }), ...(fit && { fit }) };
+};
+
 /**
  * The tracks a grid's child covers, as `colSpan`/`rowSpan` — named as the table attributes and CSS's
  * `grid-column: span n` are, so a count of tracks laid down never reads the same as a count of tracks covered.
@@ -685,7 +727,8 @@ const containerNodes = (
     // A cell takes no named style, but carries the only one it has so the renderer finds its classes where every
     // other tag's live.
     const tracks = spanProperties(open.tag, open.attributes, issues);
-    return [slideElement(CONTAINER_TAGS[open.tag], { variant: 'default', ...tracks }, children)];
+    const placement = cellProperties(open.tag, open.attributes, issues);
+    return [slideElement(CONTAINER_TAGS[open.tag], { variant: 'default', ...tracks, ...placement }, children)];
   }
   if (open.tag === 'box' || open.tag === 'card') {
     const variants = open.tag === 'box' ? BOX_VARIANTS : CARD_VARIANTS;

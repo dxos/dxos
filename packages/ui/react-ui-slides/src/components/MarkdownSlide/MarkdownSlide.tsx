@@ -412,6 +412,12 @@ const TRACK_PROPERTIES: Record<string, Record<string, string>> = {
   'slide-card': { colSpan: '--slide-col-span', rowSpan: '--slide-row-span' },
 };
 
+/** The attributes a layout tag's classes read as `data-*`. */
+const PLACEMENT_PROPERTIES: Record<string, Record<string, string>> = {
+  'slide-grid': { align: 'dataAlign' },
+  'slide-cell': { align: 'dataAlign', fit: 'dataFit' },
+};
+
 /** The headings a card takes as its title. */
 const TITLE_TAGS = new Set(['h1', 'h2', 'h3']);
 
@@ -584,13 +590,13 @@ const prepareElement = (element: Element, step: number, inPre: boolean, variant?
     properties.style = declarations.join('; ');
   }
 
-  // Where a grid stands in the space left to it, which its classes read.
-  const align = element.tagName === 'slide-grid' ? asVariant(properties.align) : undefined;
-  if (element.tagName === 'slide-grid') {
-    delete properties.align;
-  }
-  if (align) {
-    properties.dataAlign = align;
+  // Where a grid stands in the space left to it, or a cell sets its text and its image, which their classes read.
+  for (const [attribute, property] of Object.entries(PLACEMENT_PROPERTIES[element.tagName] ?? {})) {
+    const value = asVariant(properties[attribute]);
+    delete properties[attribute];
+    if (value) {
+      properties[property] = value;
+    }
   }
 
   // A card's icon joins its title; the card says it has one, so its variant can set the bullets under it.

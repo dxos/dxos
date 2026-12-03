@@ -46,6 +46,15 @@ const span =
   '[--slide-col-span:1] [--slide-row-span:1] ' +
   '[grid-column:span_var(--slide-col-span,1)] [grid-row:span_var(--slide-row-span,1)]';
 
+// `align` sets a cell's text across its width. `fit` gives the cell's image the whole cell, out of flow so the
+// image takes the cell's size rather than giving the row its own.
+const cellPlacement =
+  'data-[align=center]:text-center data-[align=end]:text-end ' +
+  'data-[fit]:relative data-[fit]:min-h-0 data-[fit]:overflow-hidden ' +
+  'data-[fit]:[&_img]:absolute data-[fit]:[&_img]:inset-0 data-[fit]:[&_img]:size-full ' +
+  'data-[fit]:[&_img]:max-w-none data-[fit]:[&_img]:max-h-none ' +
+  'data-[fit=cover]:[&_img]:object-cover data-[fit=contain]:[&_img]:object-contain';
+
 // A grid lays down equal tracks from the counts `<Grid cols rows>` set; `minmax(0,1fr)` keeps a long word in one cell
 // from widening the track it sits in. Rows are auto by default, so a grid grows to hold what it is given.
 const grid =
@@ -259,7 +268,7 @@ export const theme = {
     // A cell spans the tracks `cols`/`rows` ask for; with neither it is one cell, as any grid child is.
     cell: {
       default: {
-        cell: `min-w-0 ${span}`,
+        cell: `min-w-0 ${span} ${cellPlacement}`,
       },
     },
 

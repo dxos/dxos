@@ -341,6 +341,30 @@ describe('parseSlide', () => {
     expect(slide.issues).toEqual([]);
   });
 
+  test('<Cell> carries where its text is set and how its image fits', () => {
+    const slide = parseSlide(
+      '<Grid cols="3">\n\n<Cell align="end">\n\n7\n\n</Cell>\n\n<Cell fit="cover">\n\n![a](a.png)\n\n</Cell>\n\n' +
+        '<Cell align="start">\n\nPlain\n\n</Cell>\n\n</Grid>',
+    );
+    const [aligned, fitted, plain] = elements(slide.slots.default, 'slide-cell');
+    expect(aligned.properties.align).toBe('end');
+    expect(fitted.properties.fit).toBe('cover');
+    // The default alignment is the absence of one.
+    expect(plain.properties.align).toBeUndefined();
+    expect(slide.issues).toEqual([]);
+  });
+
+  test('a cell alignment or fit the dialect has no name for falls away with an issue', () => {
+    const slide = parseSlide('<Grid>\n\n<Cell align="right" fit="fill">\n\nText\n\n</Cell>\n\n</Grid>');
+    const [cell] = elements(slide.slots.default, 'slide-cell');
+    expect(cell.properties.align).toBeUndefined();
+    expect(cell.properties.fit).toBeUndefined();
+    expect(slide.issues).toEqual([
+      { kind: 'html', message: expect.stringContaining('Invalid <Cell> align "right"') },
+      { kind: 'html', message: expect.stringContaining('Invalid <Cell> fit "fill"') },
+    ]);
+  });
+
   test('a track count outside the grid falls away with an issue', () => {
     const slide = parseSlide('<Grid cols="40">\n\nToo wide\n\n</Grid>');
     expect(elements(slide.slots.default, 'slide-grid')[0].properties.cols).toBeUndefined();

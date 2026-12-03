@@ -55,7 +55,11 @@ const DefaultStory = ({ content, aspectRatio }: StoryProps) => {
 
 const lines = (...parts: string[]) => parts.join('\n\n');
 
-const cell = (content: string | Grid): GridCell => ({ tag: 'cell', attributes: {}, content });
+const cell = (content: string | Grid, attributes: Record<string, string> = {}): GridCell => ({
+  tag: 'cell',
+  attributes,
+  content,
+});
 
 const grid = ({ cols = '1', rows }: { cols?: string; rows?: string }, ...cells: GridCell[]): Grid => ({
   cols: parseTracks(cols) ?? evenTracks(1),
@@ -66,7 +70,7 @@ const grid = ({ cols = '1', rows }: { cols?: string; rows?: string }, ...cells: 
 
 /**
  * A slide's usual shape: a header and a footer sized to fit, and between them a body that takes the rest. The footer
- * is three cells, with the name in the first and the slide's number in the last.
+ * is three cells, with the name in the first and the slide's number set to the end of the last.
  */
 const page = (body: string | Grid): string =>
   serializeGrid(
@@ -74,7 +78,7 @@ const page = (body: string | Grid): string =>
       { rows: 'auto 1fr auto' },
       cell('# Quarterly review'),
       cell(body),
-      cell(grid({ cols: '3' }, cell('DXOS'), cell(''), cell('<SlideCurrentNo />'))),
+      cell(grid({ cols: '3' }, cell('DXOS'), cell(''), cell('<SlideCurrentNo />', { align: 'end' }))),
     ),
   );
 
@@ -107,12 +111,16 @@ type Story = StoryObj<typeof meta>;
  * 6. With the same cell selected press "Size column to fit": the body's second column becomes `auto`.
  * 7. Edit the markup on the right (change `rows="auto 1fr auto"` to `rows="auto 1fr 96px"`): the grid follows.
  * 8. Select the empty cell made in step 3 and press "Image", then paste an image URL into the field.
- * 9. Press "Remove cell" until one cell of the split is left: the nested grid collapses back into its cell.
- * 10. Press "Undo" (or Cmd/Ctrl-Z in the grid) repeatedly: each step above comes back in turn, a whole drag and a
+ * 9. Select the image under "Highlights" and press "Fill the cell" beside its address: the image covers the cell
+ *    and the cell's tag gains `fit="cover"`; "Fit inside the cell" shows the whole image again.
+ * 10. Select "DXOS" in the footer and press "Align center", then "Align right": the text moves and the cell's tag
+ *     takes `align`; "Align left" takes the attribute off again.
+ * 11. Press "Remove cell" until one cell of the split is left: the nested grid collapses back into its cell.
+ * 12. Press "Undo" (or Cmd/Ctrl-Z in the grid) repeatedly: each step above comes back in turn, a whole drag and a
  *     run of typing as one step each; "Redo" (Shift-Cmd/Ctrl-Z) replays them.
- * 11. Click into a cell's text and press Escape: the cell keeps its one orange border and the caret leaves the text.
- * 12. Press the arrow keys: the selection moves to the cell in that direction; Enter puts the caret back in.
- * 13. Rest the pointer on a toolbar button, move away, and rest on it again: its tooltip opens once and stays.
+ * 13. Click into a cell's text and press Escape: the cell keeps its one orange border and the caret leaves the text.
+ * 14. Press the arrow keys: the selection moves to the cell in that direction; Enter puts the caret back in.
+ * 15. Rest the pointer on a toolbar button, move away, and rest on it again: its tooltip opens once and stays.
  */
 export const Default: Story = {
   args: {
@@ -305,6 +313,46 @@ export const AspectTest: Story = {
     await expect(drawn.width / drawn.height).toBeCloseTo(4 / 3, 1);
     await expect(drawn.width).toBeLessThanOrEqual(space.width);
     await expect(drawn.height).toBeLessThanOrEqual(space.height);
+  },
+};
+
+export const AlignTest: Story = {
+  args: { content: TWO_CELLS },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
+    // 1. A cell's text starts at its edge, and the toolbar says so.
+    await userEvent.pointer({ keys: '[MouseLeft]', target: cells(canvasElement)[1] });
+    await waitFor(() => expect(canvas.getByTestId('grid-editor.align.start')).toHaveAttribute('aria-checked', 'true'));
+    // 2. "Align right" writes the attribute and moves the text.
+    await userEvent.click(await canvas.findByTestId('grid-editor.align.end'));
+    await waitFor(() => expect(canvasElement.textContent).toContain('<Cell align="end">'));
+    await expect(getComputedStyle(cells(canvasElement)[1]).textAlign).toBe('end');
+    await expect(getComputedStyle(cells(canvasElement)[0]).textAlign).not.toBe('end');
+    // 3. "Align left" is the default, so it takes the attribute off.
+    await userEvent.click(await canvas.findByTestId('grid-editor.align.start'));
+    await waitFor(() => expect(canvasElement.textContent).not.toContain('align='));
+  },
+};
+
+export const ImageFitTest: Story = {
+  args: {
+    content: lines('<Grid>', '<Cell>', `![${SUITE[0].label}](${SUITE[0].image})`, '</Cell>', '</Grid>'),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const image = () => canvas.getByRole('img', { name: SUITE[0].label });
+    // 1. An image shows whole until its cell says otherwise.
+    await waitFor(() => expect(getComputedStyle(image()).objectFit).toBe('contain'));
+    // 2. "Fill the cell" writes `fit` on the cell and crops the image to it.
+    await userEvent.pointer({ keys: '[MouseLeft]', target: cells(canvasElement)[0] });
+    await userEvent.click(await canvas.findByTestId('grid-editor.image-fit'));
+    await waitFor(() => expect(canvasElement.textContent).toContain('<Cell fit="cover">'));
+    await expect(getComputedStyle(image()).objectFit).toBe('cover');
+    // 3. The same button then offers the other fit.
+    await userEvent.click(await canvas.findByTestId('grid-editor.image-fit'));
+    await waitFor(() => expect(canvasElement.textContent).toContain('<Cell fit="contain">'));
+    await expect(getComputedStyle(image()).objectFit).toBe('contain');
   },
 };
 

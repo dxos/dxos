@@ -133,6 +133,66 @@ export const CellSpans: Story = {
   },
 };
 
+/**
+ * What a cell says about its own content: `fit` gives an image the whole cell, cropped to it (`cover`) or shown whole
+ * inside it (`contain`), and `align` sets the cell's text across its width.
+ */
+export const CellPlacement: Story = {
+  args: {
+    content: slide(
+      { layout: 'default' },
+      '<Grid cols="2" rows="2">',
+      '',
+      '<Cell fit="cover">',
+      '',
+      `![${SUITE[0].label}](${SUITE[0].image})`,
+      '',
+      '</Cell>',
+      '',
+      '<Cell fit="contain">',
+      '',
+      `![${SUITE[1].label}](${SUITE[1].image})`,
+      '',
+      '</Cell>',
+      '',
+      '<Cell align="center">',
+      '',
+      'Centred',
+      '',
+      '</Cell>',
+      '',
+      '<Cell align="end">',
+      '',
+      'At the end',
+      '',
+      '</Cell>',
+      '',
+      '</Grid>',
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const grid = await query(canvasElement, '[data-variant="default"]');
+    const [cover, contain, centred, end] = grid.querySelectorAll<HTMLElement>(':scope > div');
+    // 1. Either fit gives the image the cell's own box; only how the picture sits in it differs.
+    for (const [cell, fit] of [
+      [cover, 'cover'],
+      [contain, 'contain'],
+    ] as const) {
+      const image = await query(cell, 'img');
+      const box = cell.getBoundingClientRect();
+      const drawn = image.getBoundingClientRect();
+      await expect(getComputedStyle(image).objectFit).toBe(fit);
+      await expect(drawn.width).toBeCloseTo(box.width, 0);
+      await expect(drawn.height).toBeCloseTo(box.height, 0);
+    }
+    // 2. The rows stay even: an image out of flow does not give its row the image's own height.
+    await expect(cover.getBoundingClientRect().height).toBeCloseTo(centred.getBoundingClientRect().height, 0);
+    // 3. Each cell's text is set where the cell asked.
+    await expect(getComputedStyle(centred).textAlign).toBe('center');
+    await expect(getComputedStyle(end).textAlign).toBe('end');
+  },
+};
+
 /** The three card styles side by side. */
 export const CardVariants: Story = {
   args: {

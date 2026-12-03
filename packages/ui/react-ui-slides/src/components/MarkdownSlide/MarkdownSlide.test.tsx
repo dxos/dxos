@@ -242,6 +242,19 @@ describe('MarkdownSlide', () => {
     expect(render('<Grid cols="3">\n\nCells\n\n</Grid>')).not.toContain('data-align');
   });
 
+  test('a cell says where its text is set and how its image fits, for its classes to read', ({ expect }) => {
+    const html = render(
+      '<Grid cols="2">\n\n<Cell align="end">\n\n7\n\n</Cell>\n\n<Cell fit="cover">\n\n![a](a.png)\n\n</Cell>\n\n</Grid>',
+    );
+    expect(html).toMatch(/<div [^>]*data-align="end"/);
+    expect(html).toMatch(/<div [^>]*data-fit="cover"/);
+    // Neither reaches the DOM as an attribute of its own.
+    expect(html).not.toMatch(/ (align|fit)="/);
+    const classes = html.match(/<div [^>]*data-fit="cover"[^>]*class="([^"]*)"/)?.[1] ?? '';
+    expect(classes).toContain('data-[align=end]:text-end');
+    expect(classes).toContain('data-[fit=cover]:[&amp;_img]:object-cover');
+  });
+
   test('click tags straight inside a grid leave no box, so what they reveal stays the grid\u2019s children', ({
     expect,
   }) => {

@@ -12,7 +12,7 @@ CodeMirror extensions that highlight and complete it.
 | Tag | Attributes |
 | --- | --- |
 | `<Grid>` | `cols`, `rows`: the tracks it lays down, 1 to 12; `align` (`stretch`, `start`, `center`, `end`); `variant` (`default`, `flow`) |
-| `<Cell>` | `colSpan`, `rowSpan`: the tracks it covers |
+| `<Cell>` | `colSpan`, `rowSpan`: the tracks it covers; `align` (`start`, `center`, `end`): where its text is set; `fit` (`cover`, `contain`): how its image fills it |
 | `<Card>` | `variant` (`default`, `outline`, `plain`), `tone`, `icon`, `colSpan`, `rowSpan` |
 | `<List>` | `variant` (`default`, `cards`, `steps`, `outline`, `flow`), `tone`, `active` |
 | `<Table>` | `variant` (`default`, `rows`, `cards`, `outline`), `tone` |

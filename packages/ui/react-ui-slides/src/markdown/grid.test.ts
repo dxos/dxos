@@ -12,6 +12,7 @@ import {
   removeCell,
   resizeTracks,
   rowCount,
+  setCellAttribute,
   setCellContent,
   setTrack,
   splitCell,
@@ -225,6 +226,25 @@ describe('splitCell', () => {
     expect(nested && formatTracks(nested.rows)).toBe('2');
     expect(nested?.cells.map((cell) => cell.content)).toEqual(['# Title', '']);
     expect(path).toEqual([0, 0]);
+  });
+});
+
+describe('setCellAttribute', () => {
+  test('writes an attribute on the cell, and takes it off again', () => {
+    const grid = parse('<Grid cols="2">\n\n<Cell colSpan="1">\n\nA\n\n</Cell>\n\n<Cell>\n\nB\n\n</Cell>\n\n</Grid>');
+    const aligned = setCellAttribute(grid, [0], 'align', 'end');
+    expect(serializeGrid(aligned)).toContain('<Cell colSpan="1" align="end">');
+    expect(serializeGrid(setCellAttribute(aligned, [0], 'align', 'center'))).toContain(
+      '<Cell colSpan="1" align="center">',
+    );
+    expect(setCellAttribute(aligned, [0], 'align', undefined)).toEqual(grid);
+  });
+
+  test('content written straight into a grid takes a cell to carry it', () => {
+    const grid = parse('<Grid>\n\nBare\n\n</Grid>');
+    expect(serializeGrid(setCellAttribute(grid, [0], 'fit', 'cover'))).toBe(
+      '<Grid>\n\n  <Cell fit="cover">\n\n    Bare\n\n  </Cell>\n\n</Grid>',
+    );
   });
 });
 

@@ -27,6 +27,8 @@ import { mx } from '@dxos/ui-theme';
 import { translationKey } from '#translations';
 
 import {
+  CELL_ALIGNMENTS,
+  type CellAlignment,
   type Grid,
   type GridAxis,
   type GridBlock,
@@ -45,6 +47,7 @@ import {
   replaceGrid,
   resizeTracks,
   serializeGrid,
+  setCellAttribute,
   setCellContent,
   setTrack,
   splitCell,
@@ -237,6 +240,12 @@ GridEditorRoot.displayName = 'GridEditor.Root';
 
 const SPLIT_COUNTS = [2, 3, 4] as const;
 
+const ALIGN_ICONS: Record<CellAlignment, string> = {
+  start: 'ph--text-align-left--regular',
+  center: 'ph--text-align-center--regular',
+  end: 'ph--text-align-right--regular',
+};
+
 type GridEditorToolbarProps = Util.ThemedClassName<{}>;
 
 /** The edits that act on the selected cell and the grid around it. */
@@ -246,6 +255,11 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
   const cell = grid && selected ? cellAt(grid, selected) : undefined;
   const leaf = cell !== undefined && !isGrid(cell.content);
   const blank = leaf && typeof cell.content === 'string' && cell.content.trim().length === 0;
+  // A card sets its own text, so only a plain cell takes an alignment.
+  const alignable = leaf && cell.tag !== 'card';
+  const align = alignable
+    ? (CELL_ALIGNMENTS.find((value) => value === cell.attributes.align) ?? CELL_ALIGNMENTS[0])
+    : undefined;
   const hasGrid = grid !== undefined;
   const hasCell = cell !== undefined;
   const selectedKey = selected?.join('.');
@@ -386,6 +400,38 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
         () => fit('rows'),
       )
       .separator('line')
+      .group(
+        'align',
+        {
+          label: label('grid.align.label'),
+          iconOnly: true,
+          variant: 'toggleGroup',
+          selectCardinality: 'single',
+          // The group marks the item whose id this is.
+          value: align ? `align-${align}` : '',
+          disabled: !alignable,
+        },
+        (group) => {
+          for (const value of CELL_ALIGNMENTS) {
+            group.action(
+              `align-${value}`,
+              {
+                label: label(`grid.align.${value}.label`),
+                icon: ALIGN_ICONS[value],
+                checked: align === value,
+                disabled: !alignable,
+                testId: `grid-editor.align.${value}`,
+              },
+              // The default is the absence of the attribute, so the markup says only what differs from it.
+              () =>
+                onEdit((grid) => ({
+                  grid: setCellAttribute(grid, path, 'align', value === CELL_ALIGNMENTS[0] ? undefined : value),
+                })),
+            );
+          }
+        },
+      )
+      .separator('line')
       .action(
         'image',
         { label: label('grid.image.label'), icon: 'ph--image--regular', disabled: !blank, testId: 'grid-editor.image' },
@@ -402,7 +448,21 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
         () => onEdit((grid) => removeCell(grid, path)),
       )
       .build();
-  }, [hasGrid, selectedKey, hasCell, leaf, blank, canUndo, canRedo, onEdit, onCreate, onUndo, onRedo]);
+  }, [
+    hasGrid,
+    selectedKey,
+    hasCell,
+    leaf,
+    blank,
+    alignable,
+    align,
+    canUndo,
+    canRedo,
+    onEdit,
+    onCreate,
+    onUndo,
+    onRedo,
+  ]);
 
   return <ActionToolbar {...menu} alwaysActive data-testid='grid-editor.toolbar' classNames={classNames} />;
 };
@@ -534,12 +594,12 @@ const CellView = ({ cell, path, placement }: CellViewProps) => {
     );
   }
 
-  return <LeafCell content={cell.content} path={path} style={style} />;
+  return <LeafCell content={cell.content} attributes={cell.attributes} path={path} style={style} />;
 };
 
-type LeafCellProps = { content: string; path: GridPath; style: CSSProperties };
+type LeafCellProps = { content: string; attributes: Record<string, string>; path: GridPath; style: CSSProperties };
 
-const LeafCell = ({ content, path, style }: LeafCellProps) => {
+const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
   const { selected, editors, onSelect, onEdit } = useGridEditorContext('GridEditor.Cell');
   // A stop of its own for the arrow keys: Enter goes into the editor and Escape returns here.
   const focusGroup = useFocusGroup({ tabBehavior: 'limited' });
@@ -553,7 +613,11 @@ const LeafCell = ({ content, path, style }: LeafCellProps) => {
       tabIndex={0}
       aria-selected={isSelected}
       data-testid='grid-editor.cell'
-      className='min-w-8 min-h-8 overflow-hidden rounded-sm border border-separator bg-base-surface outline-none aria-selected:border-focus'
+      data-align={attributes.align}
+      className={mx(
+        'min-w-8 min-h-8 overflow-hidden rounded-sm border border-separator bg-base-surface outline-none',
+        'aria-selected:border-focus data-[align=center]:text-center data-[align=end]:text-end',
+      )}
       style={style}
       onPointerDown={() => onSelect(path)}
       onFocusCapture={() => onSelect(path)}
@@ -561,7 +625,9 @@ const LeafCell = ({ content, path, style }: LeafCellProps) => {
       {Component && (
         <Component
           content={content}
+          attributes={attributes}
           selected={isSelected}
+          onAttributeChange={(name, value) => onEdit((grid) => ({ grid: setCellAttribute(grid, path, name, value) }))}
           onChange={(content) =>
             onEdit((grid) => ({ grid: setCellContent(grid, path, content) }), { key: step, within: TYPING_STEP })
           }

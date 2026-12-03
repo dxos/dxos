@@ -20,13 +20,17 @@ import {
 
 import { translationKey } from '#translations';
 
-import { isSafeUrl } from '../../markdown/index.ts';
+import { IMAGE_FITS, type ImageFit, isSafeUrl } from '../../markdown/index.ts';
 
 export type GridCellEditorProps = {
   /** The cell's markdown. */
   content: string;
+  /** The cell tag's attributes, as written. */
+  attributes: Record<string, string>;
   selected: boolean;
   onChange: (content: string) => void;
+  /** Writes an attribute on the cell's tag, or takes it off when `value` is absent. */
+  onAttributeChange: (name: string, value: string | undefined) => void;
 };
 
 /** An editor for one kind of cell; the first whose `match` accepts a cell's markdown draws it. */
@@ -89,15 +93,24 @@ const IMAGE = /^\s*!\[([^\]]*)\]\(([^)\s]*)\)\s*$/;
 /** The markdown of a cell that holds one image and nothing else. */
 export const imageMarkdown = (src: string, alt = ''): string => `![${alt}](${src})`;
 
-const ImageCell = ({ content, selected, onChange }: GridCellEditorProps) => {
+const FIT_ICONS: Record<ImageFit, string> = {
+  cover: 'ph--arrows-out--regular',
+  contain: 'ph--arrows-in--regular',
+};
+
+const isImageFit = (value: string | undefined): value is ImageFit => IMAGE_FITS.some((fit) => fit === value);
+
+const ImageCell = ({ content, attributes, selected, onChange, onAttributeChange }: GridCellEditorProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const [, alt = '', src = ''] = IMAGE.exec(content) ?? [];
   const drawable = src.length > 0 && isSafeUrl(src, true);
+  const fit = isImageFit(attributes.fit) ? attributes.fit : 'contain';
+  const other = fit === 'cover' ? 'contain' : 'cover';
 
   return (
     <div className='relative size-full grid place-items-center overflow-hidden'>
       {drawable ? (
-        <img src={src} alt={alt} className='size-full object-contain' />
+        <img src={src} alt={alt} data-fit={fit} className='size-full object-contain data-[fit=cover]:object-cover' />
       ) : (
         <Icon.Icon icon='ph--image--regular' size='xl' classNames='text-fg-subtle' />
       )}
@@ -108,6 +121,14 @@ const ImageCell = ({ content, selected, onChange }: GridCellEditorProps) => {
             placeholder={t('grid.image-url.placeholder')}
             value={src}
             onChange={(event) => onChange(imageMarkdown(event.target.value.trim(), alt))}
+          />
+          <Button.Root
+            icon={FIT_ICONS[other]}
+            iconOnly
+            variant='ghost'
+            label={t(`grid.image-fit.${other}.label`)}
+            data-testid='grid-editor.image-fit'
+            onClick={() => onAttributeChange('fit', other)}
           />
           <Button.Root
             icon='ph--x--regular'
