@@ -32,9 +32,9 @@ const DefaultStory = () => {
 
   // The plank and its Chapters companion, as Composer's deck lays them out.
   return (
-    <div className='grid h-full w-full grid-cols-[minmax(0,1fr)_24rem] divide-x divide-separator'>
+    <div className='grid dx-fill grid-cols-[minmax(0,1fr)_24rem] divide-x divide-separator'>
       <AutocueArticle role='article' subject={demo} attendableId='story' />
-      <AutocueCompanion role='article' subject={demo} attendableId='story' view='chapters' />
+      <AutocueCompanion role='article' subject={demo} attendableId='story' />
     </div>
   );
 };

@@ -4,8 +4,9 @@
 
 import React from 'react';
 
-import type * as Pane from '@dxos/plugin-deck/Pane';
+import * as Pane from '@dxos/plugin-deck/Pane';
 import * as Layout from '@dxos/react-ui/Layout';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 
 import { ChapterList } from './ChapterList.tsx';
 import { CopyBlock, Slate, useCopy } from './Details.tsx';
@@ -79,6 +80,49 @@ export const PlayerPanel = ({ demo, view, chapter, onSelectChapter }: PlayerPane
       );
   }
 };
+
+export type PlayerTabsProps = PlayerPanelProps & {
+  onViewChange: (view: PlayerView) => void;
+  /** The plank (or companion) whose attention the tabs follow: the selected tab is primary while it is attended. */
+  attendableId: string;
+};
+
+/**
+ * The side panel: a tab bar over the views the demo has content for, and the chosen view (its chapters when the demo
+ * lacks it). The player's own panel, and the single companion a host such as Composer shows beside its plank.
+ */
+export const PlayerTabs = ({ view, onViewChange, attendableId, ...props }: PlayerTabsProps) => {
+  const tabs = PLAYER_VIEW_TABS.filter(({ id }) => hasView(props.demo, id));
+  const current = tabs.some((tab) => tab.id === view) ? view : 'chapters';
+  return (
+    <>
+      <Pane.Toolbar>
+        <Pane.Tabs
+          attendableId={attendableId}
+          tabs={tabs}
+          // Past three, inactive tabs show their icon only, as Composer's companion does, so all stay in view.
+          maxTabs={3}
+          value={current}
+          onValueChange={(id) => isPlayerView(id) && onViewChange(id)}
+        />
+      </Pane.Toolbar>
+      <Pane.Content asChild>
+        <ScrollArea.Root orientation='vertical'>
+          <ScrollArea.Viewport>
+            <PlayerPanel {...props} view={current} />
+          </ScrollArea.Viewport>
+        </ScrollArea.Root>
+      </Pane.Content>
+    </>
+  );
+};
+
+/** The side panel on its own, e.g. as a host's companion beside the plank playing the demo. */
+export const PlayerSidePanel = (props: PlayerTabsProps) => (
+  <Pane.Root classNames='h-full min-h-0'>
+    <PlayerTabs {...props} />
+  </Pane.Root>
+);
 
 const Missing = ({ children }: { children: string }) => (
   <Layout.Flex center classNames='p-4 text-center text-fg-muted' role='status'>

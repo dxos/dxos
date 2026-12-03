@@ -13,7 +13,7 @@ import { type Demo } from '#types';
 
 export type AutocueArticleProps = AppSurface.ObjectArticleProps<Demo.Demo>;
 
-/** Plays the linked autocue bundle; its chapters, spec and details are the plank's companions (`AutocueCompanion`). */
+/** Plays the linked autocue bundle; its side panel (chapters, spec, …) is the plank's companion (`AutocueCompanion`). */
 export const AutocueArticle = ({ role, subject, attendableId }: AutocueArticleProps) => {
   const [demo] = useObject(subject);
   return (

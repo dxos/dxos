@@ -21,11 +21,10 @@ import { ResizeHandle, resizeAttributes } from '@dxos/react-ui-dnd';
 import * as Button from '@dxos/react-ui/Button';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
-import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { mx } from '@dxos/ui-theme';
 
 import { useCopy } from './Details.tsx';
-import { PLAYER_VIEW_TABS, PlayerPanel, type PlayerView, hasView, isPlayerView } from './PlayerPanel.tsx';
+import { PLAYER_VIEW_TABS, PlayerTabs, type PlayerView, hasView } from './PlayerPanel.tsx';
 import { Shortcuts, useKeyboard } from './Shortcuts.tsx';
 import { Timeline } from './Timeline.tsx';
 import { type Download, Transport } from './Transport.tsx';
@@ -354,28 +353,14 @@ export const Player = ({
                   }
                 }}
               />
-              <Pane.Toolbar>
-                <Pane.Tabs
-                  attendableId={attendableId}
-                  tabs={tabs}
-                  // Past three, inactive tabs show their icon only, as Composer's companion does, so all stay in view.
-                  maxTabs={3}
-                  value={view}
-                  onValueChange={(id) => isPlayerView(id) && changeView(id)}
-                />
-              </Pane.Toolbar>
-              <Pane.Content asChild>
-                <ScrollArea.Root orientation='vertical'>
-                  <ScrollArea.Viewport>
-                    <PlayerPanel
-                      demo={demo}
-                      view={view}
-                      chapter={playback.chapter}
-                      onSelectChapter={playback.seekChapter}
-                    />
-                  </ScrollArea.Viewport>
-                </ScrollArea.Root>
-              </Pane.Content>
+              <PlayerTabs
+                demo={demo}
+                view={view}
+                onViewChange={changeView}
+                chapter={playback.chapter}
+                onSelectChapter={playback.seekChapter}
+                attendableId={attendableId}
+              />
             </Pane.Root>
           )}
         </div>

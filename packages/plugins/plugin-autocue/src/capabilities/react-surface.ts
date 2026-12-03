@@ -8,10 +8,11 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { isPlayerView } from '@dxos/autocue/player';
 
 import { AutocueArticle, AutocueCompanion } from '#containers';
 import { Demo } from '#types';
+
+import { PLAYER_COMPANION_VARIANT } from './app-graph-builder.ts';
 
 export default Capability.makeModule(() =>
   Effect.succeed(
@@ -26,16 +27,11 @@ export default Capability.makeModule(() =>
       Surface.create({
         id: 'companion.autocue',
         filter: AppSurface.allOf(
-          AppSurface.object(AppSurface.Article, Demo.Demo, (data) => isPlayerView(data.variant)),
+          AppSurface.object(AppSurface.Article, Demo.Demo, (data) => data.variant === PLAYER_COMPANION_VARIANT),
           AppSurface.companion(AppSurface.Article),
         ),
         component: AutocueCompanion,
-        props: ({ role, data: { subject, attendableId, variant } }) => ({
-          role,
-          subject,
-          attendableId,
-          view: variant,
-        }),
+        props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
       }),
     ]),
   ),
