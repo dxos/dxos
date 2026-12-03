@@ -89,7 +89,13 @@ export const evaluateCommand = Command.make(
 
     if (instructions) {
       const { db } = yield* Database.Service;
-      return yield* Console.log(dialect.instructions({ operations, types: describeTypes(db.registry.list()) }));
+      // A dialect with its own skill states the API there, which code mode puts beside these instructions.
+      const own = dialect.skill?.().instructions.source.target?.content;
+      return yield* Console.log(
+        [dialect.instructions({ operations, types: describeTypes(db.registry.list()) }), own]
+          .filter((part) => part !== undefined)
+          .join('\n\n'),
+      );
     }
 
     const program = yield* readProgram(code, file);
