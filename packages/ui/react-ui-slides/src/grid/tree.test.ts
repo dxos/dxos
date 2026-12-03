@@ -5,7 +5,7 @@
 import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
-import { Grid, type SizedGrid, addGridCell, normalizeGrid, setGridMainCount } from './grid.ts';
+import { Grid, type SizedGrid, addGridCell, normalizeGrid, sameGrid, setGridMainCount } from './grid.ts';
 import { gridToHtml, gridToTailwind } from './tailwind.ts';
 import {
   DEFAULT_NESTED_GRID,
@@ -173,5 +173,23 @@ describe('nested grid', () => {
       '  </div>',
       '</div>',
     ]);
+  });
+
+  test('a grid that was copied says the same, and one edited in a cell does not', ({ expect }) => {
+    const grid = page();
+    // As a store hands it back: other objects, their fields in another order.
+    const copy: Grid = {
+      cells: grid.cells.map(({ id, grid: inner, ...cell }) => ({
+        ...cell,
+        ...(inner && { grid: { cells: [...inner.cells], rows: [...inner.rows], cols: [...inner.cols] } }),
+        id,
+      })),
+      rows: grid.rows.map((track) => ({ ...track })),
+      cols: grid.cols.map((track) => ({ ...track })),
+    };
+    expect(sameGrid(grid, copy)).toBe(true);
+    const edited = setGridAt(grid, ['cards'], { ...CARDS, cells: CARDS.cells.slice(0, 1) });
+    expect(sameGrid(grid, edited)).toBe(false);
+    expect(sameGrid(grid, { ...grid, cols: grid.cols.slice(1) })).toBe(false);
   });
 });

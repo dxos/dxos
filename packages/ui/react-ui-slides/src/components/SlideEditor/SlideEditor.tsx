@@ -8,6 +8,7 @@ import React, {
   type KeyboardEvent,
   type MouseEvent,
   type PropsWithChildren,
+  type ReactNode,
   useCallback,
   useLayoutEffect,
   useMemo,
@@ -40,6 +41,7 @@ import {
   layoutRegions,
   layoutTemplate,
   parseSlide,
+  parseSourceRange,
   placeRegions,
   regionImage,
   regionImageMarkdown,
@@ -49,7 +51,7 @@ import {
   toRegions,
 } from '../../markdown/index.ts';
 import { type Template, templateRegions } from '../../template/index.ts';
-import { SlideFrame } from '../canvas.tsx';
+import { SlideFrame, type SlideFrameProps } from '../canvas.tsx';
 import { type HistoryStep, useHistory } from '../GridEditor/history.ts';
 import { GridView } from '../GridView/index.ts';
 import { MarkdownSlide } from '../MarkdownSlide/index.ts';
@@ -443,111 +445,125 @@ SlideEditorImage.displayName = 'SlideEditor.Image';
 
 const REGION_SELECTOR = '[data-testid="slide-editor.region"]';
 
-type SlideEditorContentProps = {};
+/** What the editor asks to be drawn under its frames: the slide as it stands, less the box being typed in. */
+type SlideEditorSlide = { content: string; template?: Template; hiddenRegion?: string };
+
+type SlideEditorContentProps = Pick<SlideFrameProps, 'inset' | 'scrim'> & {
+  /** Draws the slide the host's own way (its theme, its pictures, what it embeds); the plain slide where not given. */
+  renderSlide?: (slide: SlideEditorSlide) => ReactNode;
+  /** Called with the source of what was clicked, since a frame takes the click the slide under it would have had. */
+  onSourceClick?: (range: [start: number, end: number]) => void;
+};
 
 /**
  * The slide as it is presented, by the component that presents it, with a frame over each box of its template. A
  * frame is all the editor adds, so nothing the slide draws stands anywhere it would not stand presented. Click a box
  * to select it and Shift-click to select more; Enter or a double click opens it for typing, and Escape closes it.
  */
-const SlideEditorContent = Util.composable<HTMLDivElement, SlideEditorContentProps>((props, forwardedRef) => {
-  const { value, template, page, placed, selection, editing, onSelect, onEditing, onClear, onUndo, onRedo } =
-    useSlideEditorContext('SlideEditor.Content');
-  // A layout's picture is the slide's `image:`, so its cell is not one a slide can type in.
-  const frames = template ? placed : placed.filter((region) => boxKey(region) !== IMAGE_REGION);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const setRef = useCallback(
-    (element: HTMLDivElement | null) => {
-      contentRef.current = element;
-      if (typeof forwardedRef === 'function') {
-        forwardedRef(element);
-      } else if (forwardedRef) {
-        forwardedRef.current = element;
+const SlideEditorContent = Util.composable<HTMLDivElement, SlideEditorContentProps>(
+  ({ renderSlide, onSourceClick, inset, scrim, ...props }, forwardedRef) => {
+    const { value, template, page, placed, selection, editing, onSelect, onEditing, onClear, onUndo, onRedo } =
+      useSlideEditorContext('SlideEditor.Content');
+    // A layout's picture is the slide's `image:`, so its cell is not one a slide can type in.
+    const frames = template ? placed : placed.filter((region) => boxKey(region) !== IMAGE_REGION);
+    const contentRef = useRef<HTMLDivElement>(null);
+    const setRef = useCallback(
+      (element: HTMLDivElement | null) => {
+        contentRef.current = element;
+        if (typeof forwardedRef === 'function') {
+          forwardedRef(element);
+        } else if (forwardedRef) {
+          forwardedRef.current = element;
+        }
+      },
+      [forwardedRef],
+    );
+
+    // The box that was open takes the focus back when it closes, so the keys that follow still reach the editor.
+    const wasEditing = useRef<string | undefined>(undefined);
+    useLayoutEffect(() => {
+      const closed = wasEditing.current;
+      wasEditing.current = editing;
+      if (closed !== undefined && editing === undefined) {
+        const frames = [...(contentRef.current?.querySelectorAll<HTMLElement>(REGION_SELECTOR) ?? [])];
+        frames.find((frame) => frame.dataset.box === closed)?.focus();
       }
-    },
-    [forwardedRef],
-  );
+    }, [editing]);
 
-  // The box that was open takes the focus back when it closes, so the keys that follow still reach the editor.
-  const wasEditing = useRef<string | undefined>(undefined);
-  useLayoutEffect(() => {
-    const closed = wasEditing.current;
-    wasEditing.current = editing;
-    if (closed !== undefined && editing === undefined) {
-      const frames = [...(contentRef.current?.querySelectorAll<HTMLElement>(REGION_SELECTOR) ?? [])];
-      frames.find((frame) => frame.dataset.box === closed)?.focus();
-    }
-  }, [editing]);
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const key = event.key.toLowerCase();
-    if (editing !== undefined) {
-      // The open box has the keyboard, and its own undo; only Escape is the editor's.
-      if (key === 'escape') {
+    const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+      const key = event.key.toLowerCase();
+      if (editing !== undefined) {
+        // The open box has the keyboard, and its own undo; only Escape is the editor's.
+        if (key === 'escape') {
+          event.preventDefault();
+          onEditing(undefined);
+        }
+        return;
+      }
+      const modifier = (event.metaKey || event.ctrlKey) && !event.altKey;
+      if (modifier && (key === 'z' || key === 'y')) {
         event.preventDefault();
-        onEditing(undefined);
+        if (key === 'y' || event.shiftKey) {
+          onRedo();
+        } else {
+          onUndo();
+        }
+        return;
       }
-      return;
-    }
-    const modifier = (event.metaKey || event.ctrlKey) && !event.altKey;
-    if (modifier && (key === 'z' || key === 'y')) {
-      event.preventDefault();
-      if (key === 'y' || event.shiftKey) {
-        onRedo();
-      } else {
-        onUndo();
+      if (key === 'escape') {
+        onSelect(NO_SELECTION);
+        return;
       }
-      return;
-    }
-    if (key === 'escape') {
-      onSelect(NO_SELECTION);
-      return;
-    }
-    if (key === 'delete' || key === 'backspace') {
-      event.preventDefault();
-      onClear();
-      return;
-    }
-    if (key === 'enter' && selection.length === 1) {
-      event.preventDefault();
-      onEditing(selection[0]);
-    }
-  };
+      if (key === 'delete' || key === 'backspace') {
+        event.preventDefault();
+        onClear();
+        return;
+      }
+      if (key === 'enter' && selection.length === 1) {
+        event.preventDefault();
+        onEditing(selection[0]);
+      }
+    };
 
-  const { className, ...rest } = Util.composableProps<HTMLDivElement>(props, {
-    classNames: 'flex size-full min-w-0 min-h-0 outline-none',
-  });
+    const { className, ...rest } = Util.composableProps<HTMLDivElement>(props, {
+      classNames: 'flex size-full min-w-0 min-h-0 outline-none',
+    });
 
-  return (
-    <div
-      {...rest}
-      role='grid'
-      aria-multiselectable
-      data-testid='slide-editor.content'
-      className={className}
-      onKeyDown={handleKeyDown}
-      ref={setRef}
-    >
-      <SlideFrame>
-        <MarkdownSlide content={value} template={template} hiddenRegion={editing} />
-        {page && (
-          <GridView.Root grid={page} classNames='absolute top-0 left-0 size-full' data-testid='slide-editor.frames'>
-            {frames.map((region) => (
-              <RegionFrame key={boxKey(region)} region={region} page={page} />
-            ))}
-          </GridView.Root>
-        )}
-      </SlideFrame>
-    </div>
-  );
-});
+    return (
+      <div
+        {...rest}
+        role='grid'
+        aria-multiselectable
+        data-testid='slide-editor.content'
+        className={className}
+        onKeyDown={handleKeyDown}
+        ref={setRef}
+      >
+        <SlideFrame inset={inset} scrim={scrim}>
+          {renderSlide ? (
+            renderSlide({ content: value, template, hiddenRegion: editing })
+          ) : (
+            <MarkdownSlide content={value} template={template} hiddenRegion={editing} onSourceClick={onSourceClick} />
+          )}
+          {page && (
+            <GridView.Root grid={page} classNames='absolute top-0 left-0 size-full' data-testid='slide-editor.frames'>
+              {frames.map((region) => (
+                <RegionFrame key={boxKey(region)} region={region} page={page} onSourceClick={onSourceClick} />
+              ))}
+            </GridView.Root>
+          )}
+        </SlideFrame>
+      </div>
+    );
+  },
+);
 
 SlideEditorContent.displayName = 'SlideEditor.Content';
 
-type RegionFrameProps = { region: PlacedRegion; page: Template };
+type RegionFrameProps = { region: PlacedRegion; page: Template } & Pick<SlideEditorContentProps, 'onSourceClick'>;
 
 /** The frame over one box of the page, in the canvas's pixels so that it stands exactly on the box it frames. */
-const RegionFrame = ({ region, page }: RegionFrameProps) => {
+const RegionFrame = ({ region, page, onSourceClick }: RegionFrameProps) => {
   const { selection, editing, onSelect, onEditing, onContentChange } = useSlideEditorContext('SlideEditor.Region');
   const key = boxKey(region);
   const role = useMemo(() => templateRegions(page).find(({ cell }) => gridCellKey(cell) === key)?.role, [page, key]);
@@ -565,6 +581,14 @@ const RegionFrame = ({ region, page }: RegionFrameProps) => {
     }
     // Typing in another box closes the one that was open.
     onEditing(undefined);
+    // The frame stands over the slide, so what was clicked is looked for under the pointer.
+    const clicked = document
+      .elementsFromPoint(event.clientX, event.clientY)
+      .find((element) => element.hasAttribute('data-source'));
+    const range = parseSourceRange(clicked?.getAttribute('data-source'));
+    if (range) {
+      onSourceClick?.(range);
+    }
   };
 
   // A box of a grid in a cell stands where that grid's lines put it on the page.
@@ -616,5 +640,6 @@ export type {
   SlideEditorContentProps as ContentProps,
   SlideEditorImageProps as ImageProps,
   SlideEditorRootProps as RootProps,
+  SlideEditorSlide as Slide,
   SlideEditorToolbarProps as ToolbarProps,
 };

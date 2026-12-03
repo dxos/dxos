@@ -85,6 +85,34 @@ export const Grid = Schema.Struct({
   cells: Schema.Array(GridCell),
 });
 
+/** The same sizes for the same uses, track by track. */
+const sameRoledTracks = (a: readonly GridTrack[], b: readonly GridTrack[]): boolean =>
+  sameTracks(a, b) && a.every((track, index) => track.role === b[index].role);
+
+const sameCell = (a: GridCell, b: GridCell): boolean =>
+  a.id === b.id &&
+  a.name === b.name &&
+  a.col === b.col &&
+  a.row === b.row &&
+  a.colSpan === b.colSpan &&
+  a.rowSpan === b.rowSpan &&
+  a.role === b.role &&
+  a.align === b.align &&
+  a.justify === b.justify &&
+  a.classNames === b.classNames &&
+  (a.grid === undefined || b.grid === undefined ? a.grid === b.grid : sameGrid(a.grid, b.grid));
+
+/**
+ * Whether two grids say the same: the same tracks, and the same cells in the same order, down every grid in a cell.
+ * A grid that went to a store and came back is the same grid, though no longer the same object.
+ */
+export const sameGrid = (a: Grid, b: Grid): boolean =>
+  a === b ||
+  (sameRoledTracks(a.cols, b.cols) &&
+    sameRoledTracks(a.rows, b.rows) &&
+    a.cells.length === b.cells.length &&
+    a.cells.every((cell, index) => sameCell(cell, b.cells[index])));
+
 /**
  * A grid and the size it is laid out at, in pixels, which its lines are worked out from; `rem` is how many of those
  * pixels a `rem` is, 16 where it is not said.

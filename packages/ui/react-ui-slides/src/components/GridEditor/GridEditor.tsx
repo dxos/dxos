@@ -56,6 +56,7 @@ import {
   placementRect,
   removeGridCells,
   renameGridCell,
+  sameGrid,
   setGridAt,
   setGridCellProperties,
   setGridMainCount,
@@ -75,6 +76,16 @@ type GridSelection = {
 
 /** What an edit leaves: the grid, and the selection when the edit moves it. */
 type GridChange = { grid: SizedGrid; selection?: GridSelection };
+
+const GRID_FIELDS: readonly string[] = ['cols', 'rows', 'cells'];
+
+/** Whether two values say the same: the same grid, and the same in whatever else the host keeps on the value. */
+const sameValue = (a: Grid, b: Grid): boolean =>
+  a === b ||
+  (sameGrid(a, b) &&
+    [...new Set([...Object.keys(a), ...Object.keys(b)])]
+      .filter((key) => !GRID_FIELDS.includes(key))
+      .every((key) => Reflect.get(a, key) === Reflect.get(b, key)));
 
 /** A step of the history: the whole grid, what was selected, and the grid in a cell that was being edited. */
 type GridSnapshot = { grid: Grid; selection: GridSelection; path: GridPath };
@@ -245,10 +256,11 @@ const GridEditorRoot = ({
     latest.current = { grid, sized, selection, path };
   });
 
-  // The grids written and not yet rendered back; any other arriving was set from outside.
+  // The grids written and not yet rendered back; any other arriving was set from outside. One that comes back from
+  // a store is a copy of what was written, so it is known by what it says.
   const written = useRef<Grid[]>([]);
   useLayoutEffect(() => {
-    const index = written.current.indexOf(grid);
+    const index = written.current.findIndex((other) => sameValue(other, grid));
     written.current = index < 0 ? [] : written.current.slice(index + 1);
     // Steps recorded against a grid that has since been replaced would write over the replacement.
     if (index < 0) {
