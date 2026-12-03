@@ -95,13 +95,6 @@ const config: Plugin.PluginConfig = Plugin.config({
       activatesOn: ActivationEvents.Idle,
       provides: [ClaudeCapabilities.Settings],
     }),
-    AppCapability.machineProvider(
-      () => import('./src/capabilities/host-machine.ts', { with: { type: 'module-url' } }),
-      {
-        name: 'HostMachine',
-        environments: ['node'],
-      },
-    ),
     AppCapability.skillDefinition(
       () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
     ),

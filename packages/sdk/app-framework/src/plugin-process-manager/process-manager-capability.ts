@@ -37,6 +37,8 @@ import { log } from '@dxos/log';
 // alias instead of a relative `node_modules` path (TS2883).
 import { OperationInvoker } from '@dxos/operation';
 
+import * as HostMachine from '#host-machine';
+
 import { Capabilities } from '../common/index.ts';
 import { Capability, Plugin } from '../core/index.ts';
 import { layerIdb } from './idb-key-value-store.ts';
@@ -112,9 +114,9 @@ const ProcessManagerSpec = Service.provide(Process.ManagerService, {
 });
 
 /**
- * The machines each compute process can run commands on, merged from every contributed
- * {@link Capabilities.MachineProvider}. Read per process, so a provider contributed after boot is seen by
- * the next process; per process, so whatever one spawns on the host ends with it.
+ * The machines each compute process can run commands on: this platform's host, where it can start processes, then
+ * every contributed {@link Capabilities.MachineProvider}. Read per process, so a provider contributed after boot is seen
+ * by the next process; per process, so whatever one spawns on the host ends with it.
  */
 const MachineServiceSpec = Service.provide(MachineService.MachineService, {
   lifecycle: 'process',
@@ -122,7 +124,10 @@ const MachineServiceSpec = Service.provide(MachineService.MachineService, {
   make: () =>
     Layer.unwrap(
       Effect.map(Capability.Service, (capabilities) =>
-        MachineService.layer(capabilities.getAll(Capabilities.MachineProvider)),
+        MachineService.layer([
+          ...(HostMachine.provider ? [HostMachine.provider] : []),
+          ...capabilities.getAll(Capabilities.MachineProvider),
+        ]),
       ),
     ),
 });

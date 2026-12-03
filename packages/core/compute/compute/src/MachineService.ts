@@ -6,7 +6,9 @@
 
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Base64 from 'effect/encoding/Base64';
 import * as Layer from 'effect/Layer';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 
@@ -320,3 +322,74 @@ export const exec = (request: ExecRequest): Effect.Effect<ExecResult, MachineErr
 /** Quotes `value` as one bash word. */
 export const quote = (value: string): string =>
   /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
+
+//
+// Helpers for machine implementations.
+//
+
+/**
+ * File access for a machine that can only run scripts (a dev server's route, the desktop app's shell): each call is a
+ * bash script, with contents base64-encoded on stdout or stdin so binary files survive.
+ */
+export const scriptFiles = (
+  exec: (request: ExecRequest) => Effect.Effect<ExecResult, MachineError>,
+): Pick<Machine, 'readFile' | 'writeFile' | 'listFiles'> => {
+  // A transfer's failure is the call's, not a command result the caller reads.
+  const transfer = (label: string, request: ExecRequest) =>
+    Effect.flatMap(exec(request), (result) =>
+      result.exitCode === 0
+        ? Effect.succeed(result.stdout)
+        : Effect.fail(new MachineError({ message: `${label}: ${result.stderr.trim() || 'failed'}` })),
+    );
+
+  return {
+    readFile: (path) =>
+      transfer(`read ${path}`, { command: `base64 < ${quote(path)}` }).pipe(
+        Effect.flatMap((encoded) =>
+          Result.match(Base64.decode(encoded.replace(/\s/g, '')), {
+            onSuccess: (bytes) =>
+              Effect.succeed({ bytes, type: isText(bytes) ? 'text/plain' : 'application/octet-stream' }),
+            onFailure: (cause) => Effect.fail(new MachineError({ message: `read ${path}: malformed`, cause })),
+          }),
+        ),
+      ),
+    writeFile: (path, content) =>
+      transfer(`write ${path}`, {
+        command: `f=${quote(path)}; mkdir -p -- "$(dirname -- "$f")" && base64 -d > "$f"`,
+        stdin: Base64.encode(content),
+      }).pipe(Effect.asVoid),
+    listFiles: (path) =>
+      transfer(`list ${path}`, {
+        // One `type<TAB>size<TAB>name` line per entry.
+        command: [
+          `d=${quote(path)}`,
+          '[ -d "$d" ] || { echo "not a directory" >&2; exit 2; }',
+          'for f in "$d"/* "$d"/.[!.]* "$d"/..?*; do',
+          '  [ -e "$f" ] || [ -L "$f" ] || continue',
+          `  if [ -d "$f" ]; then printf 'd\\t\\t%s\\n' "\${f##*/}"`,
+          `  else printf 'f\\t%s\\t%s\\n' "$(wc -c < "$f" | tr -d ' ')" "\${f##*/}"; fi`,
+          'done',
+        ].join('\n'),
+      }).pipe(Effect.map(parseListing)),
+  };
+};
+
+/** Whether `bytes` read as UTF-8 text, which is what a machine without MIME detection reports as `text/plain`. */
+export const isText = (bytes: Uint8Array): boolean => {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return !bytes.includes(0);
+  } catch {
+    return false;
+  }
+};
+
+const parseListing = (text: string): FileEntry[] =>
+  text
+    .split('\n')
+    .filter((line) => line.length > 0)
+    .map((line): FileEntry => {
+      const [kind, size, ...rest] = line.split('\t');
+      const name = rest.join('\t');
+      return kind === 'd' ? { name, type: 'directory' } : { name, type: 'file', size: Number(size) };
+    });

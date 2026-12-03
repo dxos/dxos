@@ -18,7 +18,7 @@ on where Composer runs [F-5]:
 | Runtime                       | Host machine                        | Local sandboxes                  | EDGE sandboxes     |
 | ----------------------------- | ----------------------------------- | -------------------------------- | ------------------ |
 | Composer dev (vite dev server) | the dev server's machine, via its vite plugin | `LocalSandboxBackend`, run by the dev server | when connected |
-| Desktop app (Tauri)           | the desktop, natively               | `LocalSandboxBackend`, in the `dx-sandbox` helper | when connected |
+| Desktop app (Tauri)           | the desktop, through a scoped `bash -c` (`TauriMachine`) | `LocalSandboxBackend`, in the `dx-sandbox` helper | when connected |
 | Browser                       | none                                | none                             | when connected     |
 | EDGE                          | none                                | none                             | yes                |
 | Node (CLI, tests)             | the process's machine (`NodeMachine`) | `LocalSandboxBackend`, in-process | when connected |
@@ -261,14 +261,18 @@ feat F-5: Runtimes
           starts, over `LocalSandboxBackend`; EDGE sandboxes are available when the client is connected
   req F-5.2:
     when: Composer runs as the desktop app
-    then: the host is the desktop, run natively; local sandboxes run in the `dx-sandbox` helper through
-          `LocalSandboxBackend`; EDGE sandboxes are available when the client is connected
+    then: the host is the desktop, through the desktop capability's scoped `/bin/bash -c`; local sandboxes run in the
+          `dx-sandbox` helper through `LocalSandboxBackend`; EDGE sandboxes are available when the client is connected
   req F-5.3:
     when: Composer runs in a browser
     then: there is no host and no local sandbox; EDGE sandboxes are available when the client is connected
   req F-5.4:
     when: a compute process runs on EDGE
     then: there is no host; EDGE sandboxes are available
+  req F-5.6:
+    when: a runtime builds its compute processes' services
+    then: the host for its platform comes with the framework, not with a plugin: a plugin contributes only what its
+          platform cannot supply itself (the dev server's route in a browser page)
   req F-5.5:
     when: a compute process runs under Node (a CLI, a test)
     then: the host is the process's machine through `NodeMachine`; local sandboxes run in-process
@@ -432,4 +436,39 @@ decision D-15: D-6 holds with `Process` in place of `Child`, which is now named 
   for: user:dmaretskyi
   supersedes: D-6
   affects: [Process, F-4.6]
+```
+
+```mdl
+decision D-16: A scoped bash -c command in the Tauri permissions.
+  date: 2026-12-03
+  by: user:dmaretskyi
+  answers: Q-2
+  affects: [F-5.2]
+```
+
+```mdl
+decision D-17: `MachineService` works on every platform the app runs on.
+  date: 2026-12-03
+  by: user:dmaretskyi
+  affects: [F-5.6, F-3]
+```
+
+```mdl
+decision D-18: The framework supplies each platform's host (`NodeMachine` under Node, `TauriMachine` in the desktop app, none in a browser or a worker), chosen by package condition in app-framework's process manager ahead of contributed providers, so the host no longer depends on plugin-claude being loaded. Fills in [D-17].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.6, F-5.5]
+  why: The process manager already selects its environment by package condition; a host contributed by a plugin was missing from every runtime without that plugin, such as a CLI.
+```
+
+```mdl
+decision D-19: The desktop host runs commands as `/bin/bash -c <script>` (`exec <command> <args>` for a spawned process). Since the shell plugin cannot close a child's stdin, `exec` carries its stdin inside the script, and it kills with SIGKILL, so a grandchild a killed process started runs on. Fills in [D-16].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.2, F-1.2]
+  why: One scoped program is the narrowest grant that runs any command; any script in the webview can now run commands as the user, which a scoped `bash -c` cannot narrow further.
+  rejected:
+    - A host route on the `dx-sandbox` helper: the same reach behind a token, plus a second protocol to keep.
 ```

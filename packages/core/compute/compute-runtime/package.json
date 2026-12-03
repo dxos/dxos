@@ -38,6 +38,11 @@
       "types": "./dist/types/src/ScriptRunner.d.ts",
       "import": "./dist/lib/script-runner.mjs"
     },
+    "./tauri-machine": {
+      "source": "./src/tauri-machine.ts",
+      "types": "./dist/types/src/tauri-machine.d.ts",
+      "import": "./dist/lib/tauri-machine.mjs"
+    },
     "./testing": {
       "source": "./src/testing/index.ts",
       "types": "./dist/types/src/testing/index.d.ts",
@@ -77,6 +82,7 @@
     "@dxos/rpc": "workspace:*",
     "@dxos/util": "workspace:*",
     "@effect/ai-anthropic": "catalog:",
+    "@tauri-apps/plugin-shell": "catalog:",
     "effect": "catalog:",
     "jsonata": "catalog:"
   },

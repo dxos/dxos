@@ -12,6 +12,7 @@ import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 
 import { RemoteOperationInvoker, RemoteProcessManager } from '@dxos/compute-runtime';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
@@ -241,6 +242,52 @@ describe('process manager late providers', () => {
       expect(rejected).toHaveLength(1);
 
       remove();
+    }),
+  );
+});
+
+const machinesMeta = Plugin.makeMeta({ key: DXN.make('org.dxos.test.machines'), name: 'Machines' });
+
+describe('machine service', () => {
+  it.effect("serves this platform's host and the machines plugins contribute, to each process", () =>
+    Effect.gen(function* () {
+      const sandbox: MachineService.MachineInfo = {
+        provider: MachineService.SANDBOX_PROVIDER,
+        id: 'sandbox-1',
+        location: 'remote',
+        isolated: true,
+      };
+      const Machines = Plugin.make(
+        Plugin.define(machinesMeta).pipe(
+          Plugin.addModule({
+            id: 'machines',
+            activatesOn: ActivationEvents.Startup,
+            provides: [Capabilities.MachineProvider],
+            activate: () =>
+              Effect.succeed([
+                Capability.contribute(
+                  Capabilities.MachineProvider,
+                  Effect.succeed({
+                    id: MachineService.SANDBOX_PROVIDER,
+                    list: () => Effect.succeed([sandbox]),
+                    get: () => Effect.die('unused'),
+                  }),
+                ),
+              ]),
+          }),
+        ),
+      );
+      const manager = makeManager({ plugins: [Machines()], enabled: [machinesMeta.profile.key] });
+      yield* manager.activate(ActivationEvents.Startup);
+      const resolver = yield* manager.capabilities.waitFor(Capabilities.ServiceBroker);
+      const machines = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const service = yield* resolver.resolve(MachineService.MachineService, { process: Process.ID.make('p-1') });
+          return yield* service.list();
+        }),
+      );
+      // Under node the platform host is this process's machine, listed ahead of what plugins contribute.
+      expect(machines.map(({ provider, id }) => `${provider}/${id}`)).toEqual(['host/host', 'sandbox/sandbox-1']);
     }),
   );
 });
