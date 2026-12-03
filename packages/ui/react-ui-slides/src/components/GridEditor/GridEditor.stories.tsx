@@ -143,6 +143,8 @@ type Story = StoryObj<typeof meta>;
  *     "Size column to fit": each of their columns is fitted, and one Undo puts them back. "Split" is off while several are
  *     selected. Shift-click one of them again to take it out; with focus on a cell, Cmd/Ctrl-A selects every cell
  *     and Escape leaves only that one. "Remove cell" takes out every selected cell.
+ * 17. Press "Show as presented" at the end of the toolbar: the slide is drawn as it is presented, with nothing to
+ *     edit, and the toolbar's edits are off. Press it again: the grid comes back with the same cell selected.
  */
 export const Default: Story = {
   args: {
@@ -672,5 +674,30 @@ export const MultiSelectTest: Story = {
     // 7. One undo brings both back, selected as they were.
     await user.click(await canvas.findByTestId('grid-editor.undo'));
     await waitFor(() => expect(selected()).toEqual([true, true, false]));
+  },
+};
+
+export const PreviewTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const content = await canvas.findByTestId('grid-editor.content');
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(8));
+    await userEvent.pointer({ keys: '[MouseLeft]', target: cells(canvasElement)[0] });
+    await waitFor(() => expect(canvas.getByTestId('grid-editor.remove-cell')).toBeEnabled());
+    // 1. The toggle draws the slide as it is presented: no cell to edit, and the slide's own text in its place.
+    await userEvent.click(await canvas.findByTestId('grid-editor.preview'));
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(0));
+    await waitFor(() => expect(content.querySelector('[data-slide]')).not.toBeNull());
+    await expect(within(content).getByText('Quarterly review')).toBeVisible();
+    await expect(content.querySelector('.cm-editor')).toBeNull();
+    // 2. Nothing is selected to act on, so the toolbar's edits are off.
+    await expect(canvas.getByTestId('grid-editor.preview')).toHaveAttribute('aria-pressed', 'true');
+    await expect(canvas.getByTestId('grid-editor.remove-cell')).toBeDisabled();
+    await expect(canvas.getByTestId('grid-editor.split-columns')).toBeDisabled();
+    // 3. The same toggle brings the grid back, with the cell that was selected.
+    await userEvent.click(canvas.getByTestId('grid-editor.preview'));
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(8));
+    await expect(cells(canvasElement)[0].getAttribute('aria-selected')).toBe('true');
   },
 };

@@ -20,7 +20,7 @@ import React, {
 } from 'react';
 
 import { useFocusGroup } from '@dxos/react-focus';
-import { createContext, useComposedRefs } from '@dxos/react-hooks';
+import { createContext, useComposedRefs, useControllableState } from '@dxos/react-hooks';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Theme from '@dxos/react-ui/Theme';
@@ -59,6 +59,8 @@ import {
   trackAt,
   trackBoundaries,
 } from '../../markdown/index.ts';
+import { SlideFrame } from '../canvas.tsx';
+import { MarkdownSlide } from '../MarkdownSlide/index.ts';
 import { theme } from '../MarkdownSlide/theme.ts';
 import { type GridCellEditor, defaultCellEditors, imageMarkdown } from './cell-editors.tsx';
 
@@ -82,8 +84,13 @@ const TYPING_STEP = 1_000;
 const MIN_FONT_SIZE = 24;
 
 type GridEditorContextValue = {
+  /** The whole text, which is what a slide is presented from. */
+  value: string;
   /** The grid being edited; absent when the text holds none. */
   grid: Grid | undefined;
+  /** Whether the slide is drawn as presented, in place of the grid to edit. */
+  preview: boolean;
+  onPreviewChange: (preview: boolean) => void;
   /** The cells selected, the last of them the one the keys and the edits of a single cell act on. */
   selection: readonly GridPath[];
   editors: readonly GridCellEditor[];
@@ -169,6 +176,10 @@ type GridEditorRootProps = PropsWithChildren<{
   fontSizes?: Partial<Record<CellRole, number>>;
   /** The smallest `autoSize` makes it, in the same pixels. */
   minFontSize?: number;
+  /** Draws the slide as it is presented, in place of the grid to edit; the toolbar's toggle changes it. */
+  preview?: boolean;
+  defaultPreview?: boolean;
+  onPreviewChange?: (preview: boolean) => void;
 }>;
 
 /**
@@ -183,7 +194,15 @@ const GridEditorRoot = ({
   autoSize = true,
   fontSizes: fontSizesProp,
   minFontSize = MIN_FONT_SIZE,
+  preview: previewProp,
+  defaultPreview = false,
+  onPreviewChange,
 }: GridEditorRootProps) => {
+  const [preview = false, setPreview] = useControllableState({
+    prop: previewProp,
+    defaultProp: defaultPreview,
+    onChange: onPreviewChange,
+  });
   const fontSizes = useMemo(() => ({ ...theme.cellText, ...fontSizesProp }), [fontSizesProp]);
   const block = useMemo<GridBlock | undefined>(() => findGrids(value)[0], [value]);
   const [selection, setSelection] = useState(NO_SELECTION);
@@ -291,7 +310,10 @@ const GridEditorRoot = ({
 
   return (
     <GridEditorProvider
+      value={value}
       grid={grid}
+      preview={preview}
+      onPreviewChange={setPreview}
       selection={active}
       editors={editors}
       fontSizes={fontSizes}
@@ -321,9 +343,10 @@ type GridEditorToolbarProps = Util.ThemedClassName<{}>;
 
 /** The edits that act on the selected cells and the grids around them. */
 const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
-  const { grid, selection, onEdit, onCreate, canUndo, canRedo, onUndo, onRedo } =
+  const { grid, preview, selection, onPreviewChange, onEdit, onCreate, canUndo, canRedo, onUndo, onRedo } =
     useGridEditorContext('GridEditor.Toolbar');
-  const cells = grid ? selection.flatMap((path) => cellAt(grid, path) ?? []) : [];
+  // The slide as presented has no cell to act on.
+  const cells = grid && !preview ? selection.flatMap((path) => cellAt(grid, path) ?? []) : [];
   // A split gives a cell a grid of its own, and the selection goes into it, so one cell at a time.
   const splittable = cells.length === 1 && !isGrid(cells[0].content);
   const blank =
@@ -357,19 +380,35 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
         onRedo,
       )
       .separator('line');
-    if (!hasGrid) {
-      return builder
+    const withPreview = (builder: MenuBuilder) =>
+      builder
+        .separator('gap')
         .action(
+          'preview',
+          {
+            label: label('grid.preview.label'),
+            icon: 'ph--presentation--regular',
+            variant: 'toggle',
+            checked: preview,
+            testId: 'grid-editor.preview',
+          },
+          () => onPreviewChange(!preview),
+        )
+        .build();
+    if (!hasGrid) {
+      return withPreview(
+        builder.action(
           'create',
           {
             label: label('grid.create.label'),
             icon: 'ph--grid-four--regular',
             iconOnly: false,
+            disabled: preview,
             testId: 'grid-editor.create',
           },
           onCreate,
-        )
-        .build();
+        ),
+      );
     }
 
     const paths: GridPath[] =
@@ -390,106 +429,126 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
         return track ? setTrack(grid, track.path, axis, track.index, { unit: 'auto' }) : grid;
       });
 
-    return builder
-      .group(
-        'split-columns',
-        {
-          label: label('grid.split-columns.label'),
-          icon: 'ph--columns--regular',
-          iconOnly: true,
-          variant: 'dropdownMenu',
-          disabled: !splittable,
-          testId: 'grid-editor.split-columns',
-        },
-        (group) => {
-          for (const count of SPLIT_COUNTS) {
-            group.action(
-              `split-columns-${count}`,
-              { label: label('grid.split-columns.item', count), testId: `grid-editor.split-columns.${count}` },
-              () => split('cols', count),
-            );
-          }
-        },
-      )
-      .group(
-        'split-rows',
-        {
-          label: label('grid.split-rows.label'),
-          icon: 'ph--rows--regular',
-          iconOnly: true,
-          variant: 'dropdownMenu',
-          disabled: !splittable,
-          testId: 'grid-editor.split-rows',
-        },
-        (group) => {
-          for (const count of SPLIT_COUNTS) {
-            group.action(
-              `split-rows-${count}`,
-              { label: label('grid.split-rows.item', count), testId: `grid-editor.split-rows.${count}` },
-              () => split('rows', count),
-            );
-          }
-        },
-      )
-      .separator('line')
-      .action(
-        'distribute-columns',
-        {
-          label: label('grid.distribute-columns.label'),
-          icon: 'ph--split-horizontal--regular',
-          disabled: !hasCell,
-          testId: 'grid-editor.distribute-columns',
-        },
-        () => distribute('cols'),
-      )
-      .action(
-        'distribute-rows',
-        {
-          label: label('grid.distribute-rows.label'),
-          icon: 'ph--split-vertical--regular',
-          disabled: !hasCell,
-          testId: 'grid-editor.distribute-rows',
-        },
-        () => distribute('rows'),
-      )
-      .action(
-        'fit-column',
-        {
-          label: label('grid.fit-column.label'),
-          icon: 'ph--arrows-in-line-horizontal--regular',
-          disabled: !hasCell,
-          testId: 'grid-editor.fit-column',
-        },
-        () => fit('cols'),
-      )
-      .action(
-        'fit-row',
-        {
-          label: label('grid.fit-row.label'),
-          icon: 'ph--arrows-in-line-vertical--regular',
-          disabled: !hasCell,
-          testId: 'grid-editor.fit-row',
-        },
-        () => fit('rows'),
-      )
-      .separator('line')
-      .action(
-        'image',
-        { label: label('grid.image.label'), icon: 'ph--image--regular', disabled: !blank, testId: 'grid-editor.image' },
-        () => each((grid, path) => setCellContent(grid, path, imageMarkdown(''))),
-      )
-      .action(
-        'remove-cell',
-        {
-          label: label('grid.remove-cell.label'),
-          icon: 'ph--trash--regular',
-          disabled: !hasCell,
-          testId: 'grid-editor.remove-cell',
-        },
-        () => onEdit((grid) => removeCells(grid, paths)),
-      )
-      .build();
-  }, [hasGrid, selectionKey, hasCell, splittable, blank, canUndo, canRedo, onEdit, onCreate, onUndo, onRedo]);
+    return withPreview(
+      builder
+        .group(
+          'split-columns',
+          {
+            label: label('grid.split-columns.label'),
+            icon: 'ph--columns--regular',
+            iconOnly: true,
+            variant: 'dropdownMenu',
+            disabled: !splittable,
+            testId: 'grid-editor.split-columns',
+          },
+          (group) => {
+            for (const count of SPLIT_COUNTS) {
+              group.action(
+                `split-columns-${count}`,
+                { label: label('grid.split-columns.item', count), testId: `grid-editor.split-columns.${count}` },
+                () => split('cols', count),
+              );
+            }
+          },
+        )
+        .group(
+          'split-rows',
+          {
+            label: label('grid.split-rows.label'),
+            icon: 'ph--rows--regular',
+            iconOnly: true,
+            variant: 'dropdownMenu',
+            disabled: !splittable,
+            testId: 'grid-editor.split-rows',
+          },
+          (group) => {
+            for (const count of SPLIT_COUNTS) {
+              group.action(
+                `split-rows-${count}`,
+                { label: label('grid.split-rows.item', count), testId: `grid-editor.split-rows.${count}` },
+                () => split('rows', count),
+              );
+            }
+          },
+        )
+        .separator('line')
+        .action(
+          'distribute-columns',
+          {
+            label: label('grid.distribute-columns.label'),
+            icon: 'ph--split-horizontal--regular',
+            disabled: !hasCell,
+            testId: 'grid-editor.distribute-columns',
+          },
+          () => distribute('cols'),
+        )
+        .action(
+          'distribute-rows',
+          {
+            label: label('grid.distribute-rows.label'),
+            icon: 'ph--split-vertical--regular',
+            disabled: !hasCell,
+            testId: 'grid-editor.distribute-rows',
+          },
+          () => distribute('rows'),
+        )
+        .action(
+          'fit-column',
+          {
+            label: label('grid.fit-column.label'),
+            icon: 'ph--arrows-in-line-horizontal--regular',
+            disabled: !hasCell,
+            testId: 'grid-editor.fit-column',
+          },
+          () => fit('cols'),
+        )
+        .action(
+          'fit-row',
+          {
+            label: label('grid.fit-row.label'),
+            icon: 'ph--arrows-in-line-vertical--regular',
+            disabled: !hasCell,
+            testId: 'grid-editor.fit-row',
+          },
+          () => fit('rows'),
+        )
+        .separator('line')
+        .action(
+          'image',
+          {
+            label: label('grid.image.label'),
+            icon: 'ph--image--regular',
+            disabled: !blank,
+            testId: 'grid-editor.image',
+          },
+          () => each((grid, path) => setCellContent(grid, path, imageMarkdown(''))),
+        )
+        .action(
+          'remove-cell',
+          {
+            label: label('grid.remove-cell.label'),
+            icon: 'ph--trash--regular',
+            disabled: !hasCell,
+            testId: 'grid-editor.remove-cell',
+          },
+          () => onEdit((grid) => removeCells(grid, paths)),
+        ),
+    );
+  }, [
+    hasGrid,
+    preview,
+    selectionKey,
+    hasCell,
+    splittable,
+    blank,
+    canUndo,
+    canRedo,
+    onPreviewChange,
+    onEdit,
+    onCreate,
+    onUndo,
+    onRedo,
+  ]);
 
   return <ActionToolbar {...menu} alwaysActive data-testid='grid-editor.toolbar' classNames={classNames} />;
 };
@@ -514,7 +573,7 @@ const CELL_SELECTOR = '[role="gridcell"]';
 const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps>(
   ({ aspectRatio, ...props }, forwardedRef) => {
     const { t } = Hooks.useTranslation(translationKey);
-    const { grid, selection, onSelect, onUndo, onRedo } = useGridEditorContext('GridEditor.Content');
+    const { value, grid, preview, selection, onSelect, onUndo, onRedo } = useGridEditorContext('GridEditor.Content');
     const { ref: focusRef, ...focusGroup } = useFocusGroup({
       axis: 'grid',
       itemSelector: CELL_SELECTOR,
@@ -587,7 +646,11 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
         onKeyDownCapture={handleKeyDownCapture}
         ref={ref}
       >
-        {grid ? (
+        {preview ? (
+          <SlideFrame classNames='size-full'>
+            <MarkdownSlide content={value} />
+          </SlideFrame>
+        ) : grid ? (
           <GridBoundaryProvider boundary={boundary}>
             <GridView grid={grid} path={[]} aspectRatio={aspectRatio} />
           </GridBoundaryProvider>

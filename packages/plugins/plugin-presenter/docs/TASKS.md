@@ -136,6 +136,7 @@ Next phase (user TODO, 2026-12-02):
   - [ ] Shift-arrow to extend the selection from the keys; Delete on a cell to remove the selection.
 - [x] **Cell toolbar owns alignment** — the toolbar over a cell being edited offers no task list and no table (`showTaskList`, `showTable` on the editor toolbar in `react-ui-editor`) and ends with align left, center and right, which write the cell's `align`. The grid's own toolbar no longer has alignment or the role selector, so a cell's `role` is set in the markup, and alignment is one cell at a time.
 - [x] **Shares line up across grids** — the space between cells is each cell's own margin and no longer the grid's gap, so tracks divide a grid's whole size: two thirds across `cols="2fr 1fr"` is where the last column of `cols="3"` starts (they were a third of the gap, 2.7px, apart). A boundary's handle is that space, and snapping to the middle needs no gap correction. Story `GridEditor` `TrackAlignTest`.
+- [x] **Show as presented** — a toggle at the end of the grid's toolbar draws the slide as `MarkdownSlide` presents it, in place of the grid to edit (`preview`, `defaultPreview`, `onPreviewChange` on `GridEditor.Root`); the toolbar's edits are off meanwhile and the selection is kept. It shows the renderer as it is, so a grid with sized tracks (`2fr 1fr`, `auto 1fr auto`) is drawn as one column until the renderer reads track lists. Story `GridEditor` `PreviewTest`.
 
 ## Phase 8: Later
 

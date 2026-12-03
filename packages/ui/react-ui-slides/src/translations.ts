@@ -30,6 +30,7 @@ export const translations = [
         'grid.align.end.label': 'Align right',
         'grid.image.label': 'Image',
         'grid.remove-cell.label': 'Remove cell',
+        'grid.preview.label': 'Show as presented',
         'grid.resize-columns.label': 'Resize columns',
         'grid.resize-rows.label': 'Resize rows',
         'grid.cell.placeholder': 'Type here',
