@@ -31,6 +31,7 @@ const until = (page, selector, check, arg) =>
     { timeout: 10_000 },
   );
 
+// Each step ends on a pause for the viewer to read the result; the step's own chapter names it.
 export const steps = [
   {
     name: 'Open the template',
@@ -38,7 +39,7 @@ export const steps = [
       await page.locator(testId('grid-editor.content')).waitFor({ state: 'visible', timeout: 30_000 });
       await until(page, TITLE_ROW, 'element.textContent.trim() === arg', '8rem');
       await demo.hover({ selector: TITLE_ROW });
-      await demo.caption({ value: 'Open the template', hold: 2_500 });
+      await demo.sleep({ ms: 4_000 });
     },
   },
   {
@@ -52,7 +53,7 @@ export const steps = [
       const to = { x: from.x, y: from.y + row.height / 2 };
       await demo.drag({ fromXY: from, toXY: to, label: 'Row guide', steps: 40, stepDelay: 30 });
       await until(page, TITLE_ROW, 'element.textContent.trim() === arg', '12rem');
-      await demo.caption({ value: 'Drag a guide', hold: 2_500 });
+      await demo.sleep({ ms: 4_000 });
     },
   },
   {
@@ -66,7 +67,7 @@ export const steps = [
       await demo.type({ selector: size, value: '8rem', delay: 120 });
       await demo.press({ key: 'Enter' });
       await until(page, TITLE_ROW, 'element.textContent.trim() === arg', '8rem');
-      await demo.caption({ value: "Type a track's size", hold: 2_500 });
+      await demo.sleep({ ms: 4_000 });
     },
   },
   {
@@ -76,7 +77,7 @@ export const steps = [
       await demo.click({ selector: `${testId('grid-editor.cell')}[data-cell="cards"]`, label: 'cards' });
       await demo.click({ selector: testId('grid-editor.enter'), label: 'Edit the grid in the cell' });
       await until(page, PATH, 'element.dataset.depth === arg', '1');
-      await demo.caption({ value: 'Edit the grid in a cell', hold: 3_000 });
+      await demo.sleep({ ms: 4_500 });
     },
   },
   {
@@ -89,7 +90,7 @@ export const steps = [
       const to = { x: from.x + column.width / 3, y: from.y };
       await demo.drag({ fromXY: from, toXY: to, label: 'Column guide', steps: 40, stepDelay: 30 });
       await until(page, FIRST_COLUMN, 'element.textContent.trim().endsWith(arg)', 'rem');
-      await demo.caption({ value: 'Size a column of it', hold: 3_000 });
+      await demo.sleep({ ms: 4_500 });
     },
   },
   {
@@ -98,7 +99,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.click({ selector: testId('grid-editor.leave'), label: 'Edit the outer grid' });
       await until(page, PATH, 'element.dataset.depth === arg', '0');
-      await demo.caption({ value: 'Edit the outer grid', hold: 3_000 });
+      await demo.sleep({ ms: 4_000 });
     },
   },
   {
@@ -109,7 +110,7 @@ export const steps = [
       await demo.click({ selector: testId('template-editor.size'), label: 'Page size' });
       await demo.click({ selector: testId('template-editor.size.4-3'), label: '4:3' });
       await until(page, STORED, 'element.dataset.width !== arg', '2560');
-      await demo.caption({ value: "Set the page's size", hold: 9_000 });
+      await demo.sleep({ ms: 10_000 });
     },
   },
 ];
