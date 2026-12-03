@@ -7,12 +7,12 @@
  * skill for with `search`, which reads the skills, their resources, operations and types, then acts on what it found.
  *
  * @title Code mode
- * @mdl packages/plugins/plugin-assistant/PLUGIN.mdl test QA-8
+ * @mdl packages/plugins/plugin-assistant/PLUGIN.mdl test QA-9
  * @app composer-app via `DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 4173`
  * @driver `--width 1280 --height 800`
  */
 
-const SUBTITLE = 'plugin-assistant/PLUGIN.mdl · QA-8';
+const SUBTITLE = 'plugin-assistant/PLUGIN.mdl · QA-9';
 const CHAT = 'Code mode';
 const DOCUMENT = 'Launch notes';
 const PROMPT = '[data-testid="assistant.prompt"] .cm-content';

@@ -283,6 +283,20 @@ export class FeedStore {
     this.#ensureCursorToken(spaceId);
 
   /**
+   * Token of the store that assigned the positions this store holds for a space/namespace: its own
+   * token on a position authority, otherwise the token of the server it last pulled from, or the
+   * empty string before it has pulled. A reader that remembers a position keeps this beside it,
+   * since a position names a slot in that store's numbering only.
+   */
+  getPositionToken = (
+    spaceId: SpaceId,
+    feedNamespace: string,
+  ): Effect.Effect<string, SqlError.SqlError, SqlClient.SqlClient> =>
+    this.#options.assignPositions
+      ? this.#ensureCursorToken(spaceId)
+      : Effect.map(this.getSyncState({ spaceId, feedNamespace }), ({ serverToken }) => serverToken ?? '');
+
+  /**
    * Whether this store issued `cursor` for the space. {@link query} rejects any other cursor, since its
    * insertion id numbers another store's blocks.
    */
@@ -894,6 +908,7 @@ export class FeedStore {
           `;
         }),
       );
+      this.#forgetPositionHead(opts.spaceId, opts.feedNamespace);
       this.#emitBlocksChanged(opts.spaceId, opts.feedNamespace);
     }).pipe(Effect.withSpan('FeedStore.resetSyncState'), SpanAttributes.annotateSpace(opts.spaceId));
 
@@ -910,7 +925,7 @@ export class FeedStore {
     feedNamespace: string;
     position: number;
   }): Effect.Effect<number, SqlError.SqlError, SqlClient.SqlClient> =>
-    Effect.gen(function* () {
+    Effect.gen({ self: this }, function* () {
       const sql = yield* SqlClient.SqlClient;
       const rows = yield* sql<{ insertionId: number }>`
         UPDATE blocks SET position = NULL
@@ -920,6 +935,9 @@ export class FeedStore {
           AND position > ${opts.position}
         RETURNING insertionId
       `;
+      if (rows.length > 0) {
+        this.#forgetPositionHead(opts.spaceId, opts.feedNamespace);
+      }
       return rows.length;
     }).pipe(Effect.withSpan('FeedStore.clearPositionsAbove'), SpanAttributes.annotateSpace(opts.spaceId));
 

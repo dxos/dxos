@@ -10,7 +10,7 @@ export default defineConfig({
     components: 'src/components/index.ts',
     containers: 'src/containers/index.ts',
     translations: 'src/translations.ts',
-    Demo: 'src/types/Demo.ts',
+    Flow: 'src/types/Flow.ts',
     types: 'src/types/index.ts',
   },
   jsx: 'react',

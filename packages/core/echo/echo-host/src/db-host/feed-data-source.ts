@@ -64,7 +64,8 @@ const POSITIONS_PREFIX = 'positions/';
 
 /**
  * Resource id of the cursor that follows the positions assigned in one namespace, beside its
- * namespace cursor; its value is the highest position the index has caught up with.
+ * namespace cursor; its value is `<token>|<position>`, the highest position the index has caught up
+ * with and the token of the store that assigned it ({@link FeedStore.getPositionToken}).
  */
 export const positionsResourceId = (feedNamespace: string): string => `${POSITIONS_PREFIX}${feedNamespace}`;
 
@@ -203,8 +204,18 @@ export class FeedDataSource implements IndexDataSource {
         }
         const resourceId = positionsResourceId(feedNamespace);
         const stored = cursors.find((other) => other.spaceId === spaceId && other.resourceId === resourceId);
-        const storedPosition = stored === undefined || stored.cursor === '' ? NaN : Number(stored.cursor);
-        const after = Number.isInteger(storedPosition) ? storedPosition : -1;
+        // Read before the head, so a reset that lands between the two reads changes the token the cursor keeps.
+        const token = yield* this._feedStore.getPositionToken(spaceId, feedNamespace);
+        // A position names a slot only under the token that assigned it, so a cursor kept under another
+        // token, or one that predates tokens, reads every position again.
+        const storedCursor =
+          typeof stored?.cursor === 'string' && stored.cursor !== ''
+            ? FeedProtocol.decodeFeedCursor(FeedProtocol.FeedCursor.make(stored.cursor))
+            : undefined;
+        const after =
+          storedCursor !== undefined && storedCursor.token === token && Number.isInteger(storedCursor.insertionId)
+            ? storedCursor.insertionId
+            : -1;
         // Read before anything else this pass, so a position assigned after it is above it.
         const head = yield* this._feedStore.positionHead(spaceId, feedNamespace);
         if (head <= after) {
@@ -241,7 +252,7 @@ export class FeedDataSource implements IndexDataSource {
         updatedCursors.push({
           spaceId,
           resourceId,
-          cursor: String(truncated ? (blocks.at(-1)?.position ?? after) : head),
+          cursor: FeedProtocol.encodeFeedCursor(token, truncated ? (blocks.at(-1)?.position ?? after) : head),
         });
       }
       return { updates, cursors: updatedCursors, more };
