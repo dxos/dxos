@@ -9,17 +9,17 @@ import { useObject } from '@dxos/echo-react';
 import * as Panel from '@dxos/react-ui/Panel';
 
 import { BundleView } from '#components';
-import { type Demo } from '#types';
+import { type Flow } from '#types';
 
-export type AutocueCompanionProps = AppSurface.ObjectArticleProps<Demo.Demo>;
+export type AutocueCompanionProps = AppSurface.ObjectArticleProps<Flow.Flow>;
 
 /** The player's side panel beside its plank, with its own tab bar; it follows and seeks the plank's player. */
 export const AutocueCompanion = ({ role, subject, attendableId }: AutocueCompanionProps) => {
-  const [demo] = useObject(subject);
+  const [flow] = useObject(subject);
   return (
     <Panel.Root role={role}>
       <Panel.Body>
-        <BundleView id={subject.id} url={demo.url} attendableId={attendableId} />
+        <BundleView id={subject.id} url={flow.url} attendableId={attendableId} />
       </Panel.Body>
     </Panel.Root>
   );

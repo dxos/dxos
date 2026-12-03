@@ -12,7 +12,7 @@ import { AutocueNamespace } from '../../namespace.ts';
 import { type BundleState, useBundleSession } from '../BundleSession/index.ts';
 
 export type BundlePlayerProps = {
-  /** The session the bundle is shared through (the Demo object's id); companions with the same id follow the player. */
+  /** The session the bundle is shared through (the Flow object's id); companions with the same id follow the player. */
   id?: string;
   /** The bundle folder, its `index.html`, or its `autocue.json`. */
   url?: string;

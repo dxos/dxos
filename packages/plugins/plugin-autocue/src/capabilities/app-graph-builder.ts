@@ -12,27 +12,27 @@ import * as AppNode from '@dxos/app-toolkit/AppNode';
 import { Obj } from '@dxos/echo';
 import * as Position from '@dxos/util/Position';
 
-import { Demo } from '#types';
+import { Flow } from '#types';
 
 import { AutocueNamespace } from '../namespace.ts';
 
 /** The companion variant for the player's side panel; shared with its surface binding. */
 export const PLAYER_COMPANION_VARIANT = 'player';
 
-/** The player's side panel (chapters, spec, …, behind its own tab bar) is one companion of the Demo plank. */
+/** The player's side panel (chapters, spec, …, behind its own tab bar) is one companion of the Flow plank. */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
     const extensions = yield* Effect.all([
       AppGraphBuilder.createExtension({
         id: 'demoCompanion',
         relation: AppNode.companion,
-        match: (node) => (Obj.instanceOf(Demo.Demo, node.data) ? Option.some(node.data) : Option.none()),
+        match: (node) => (Obj.instanceOf(Flow.Flow, node.data) ? Option.some(node.data) : Option.none()),
         connector: (demo) =>
           Effect.succeed([
             AppNode.makeCompanion({
               variant: PLAYER_COMPANION_VARIANT,
-              label: ['chapters.label', { ns: AutocueNamespace.key }],
-              icon: 'ph--list-numbers--regular',
+              label: ['companion.label', { ns: AutocueNamespace.key }],
+              icon: 'ph--film-slate--regular',
               data: demo,
               // First, so it is the companion the plank opens with.
               position: Position.first,

@@ -10,7 +10,7 @@ import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 
 import { AutocueArticle, AutocueCompanion } from '#containers';
-import { Demo } from '#types';
+import { Flow } from '#types';
 
 import { PLAYER_COMPANION_VARIANT } from './app-graph-builder.ts';
 
@@ -20,14 +20,14 @@ export default Capability.makeModule(() =>
       Surface.create({
         id: 'article.autocue',
         // The plank itself, not one of its companions (which carry a `variant`).
-        filter: AppSurface.object(AppSurface.Article, Demo.Demo, (data) => !data.variant),
+        filter: AppSurface.object(AppSurface.Article, Flow.Flow, (data) => !data.variant),
         component: AutocueArticle,
         props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
       }),
       Surface.create({
         id: 'companion.autocue',
         filter: AppSurface.allOf(
-          AppSurface.object(AppSurface.Article, Demo.Demo, (data) => data.variant === PLAYER_COMPANION_VARIANT),
+          AppSurface.object(AppSurface.Article, Flow.Flow, (data) => data.variant === PLAYER_COMPANION_VARIANT),
           AppSurface.companion(AppSurface.Article),
         ),
         component: AutocueCompanion,

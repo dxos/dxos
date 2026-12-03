@@ -27,9 +27,9 @@ Each extension is defined in the Appendix or resolved via its URI.
 ## Types
 
 ```mdl
-type Demo
-  desc: The root object for a demo (`org.dxos.type.autocue.demo@0.1.0`); today a link to an autocue bundle, later also
-    the flow that records one.
+type Flow
+  desc: The root object for an autocue flow (`org.dxos.type.autocue.flow@0.1.0`); today a link to an autocue bundle,
+    later also the script that records one.
   fields:
     name?: string
     url?: string    # the bundle folder, its index.html, or its autocue.json
@@ -51,16 +51,22 @@ component BundlePlayer
     status: loading | ready | error
 
 component AutocueArticle
-  desc: The article surface for a Demo; a Panel around BundlePlayer.
+  desc: The article surface for a Flow; a Panel around BundlePlayer, without the player's own side panel.
   props:
-    subject: Demo
+    subject: Flow
+
+component AutocueCompanion
+  desc: The Flow plank's "Autocue" companion; the player's side panel (Chapters, Spec, Recording, Prompt, Script)
+    behind its own tab bar, following and seeking the plank's player through a session shared per Flow.
+  props:
+    subject: Flow
 ```
 
 ## Features
 
 ```mdl
 feat F-1: Link a bundle
-  req F-1.1: The create-object menu offers a Demo with a name and URL.
+  req F-1.1: The create-object menu offers a Flow with a name and URL.
 
 feat F-2: Play a bundle
   req F-2.1: The article fetches `<url>/autocue.json` and plays the bundle's demos, chapters, spec, recording and prompt.
@@ -73,11 +79,11 @@ feat F-2: Play a bundle
 
 ```mdl
 scenario T-1: Play a hosted bundle
-  given: a Demo whose url is a dx.pub bundle
-  then: the article shows the first demo's video with its chapters in the side panel
+  given: a Flow whose url is a dx.pub bundle
+  then: the article shows the first demo's video, with its chapters in the Autocue companion
 
 scenario T-2: Bad URL
-  given: a Demo whose url answers 404
+  given: a Flow whose url answers 404
   then: the article says the bundle could not be loaded and names the URL
 ```
 
@@ -88,7 +94,7 @@ invocable operation, an agent binding (`invoke`). Report failures by test and st
 
 ```mdl
 test QA-1: Link a demo bundle and play it
-  desc: The core round-trip — create a Demo pointing at a hosted bundle, play it, and step through its chapters.
+  desc: The core round-trip — create a Flow pointing at a hosted bundle, play it, and step through its chapters.
   actors: human
   covers: [F-1.1, F-2.1, F-2.2, F-2.3]
   status: blocked            # 2026-11-01, passes end to end by autocue/qa-1.mjs with #14348's app-graph change reverted
@@ -98,12 +104,12 @@ test QA-1: Link a demo bundle and play it
     - collection: a collection in that space, to create into
     - plugin-autocue is enabled — it is a labs plugin, default-on only under `isDev`
     - url: a hosted autocue bundle whose host allows the app's origin (dx.pub does)
-    - no Demo named "QA Demo" exists — ABORT rather than deleting one this test did not create
+    - no Flow named "QA Flow" exists — ABORT rather than deleting one this test did not create
   steps:
-    - name: Create the demo
-      do: In the navtree, click + on a collection and choose Demo. Name it "QA Demo" and set its URL to `$given.url`.
+    - name: Create the flow
+      do: In the navtree, click + on a collection and choose Flow. Name it "QA Flow" and set its URL to `$given.url`.
       capture: created
-      expect: a Demo named "QA Demo" appears under the collection and its article opens
+      expect: a Flow named "QA Flow" appears under the collection and its article opens
       note: NO `invoke` — there is no create operation, only the navtree factory (`capabilities/create-object.ts`).
         On main at caa28b313a7 (app-graph #14348) a newly created object of any type opens as a "Loading…" plank
         that never resolves; reverting that commit's AppGraph.ts and util.ts changes fixes it.
@@ -117,8 +123,8 @@ test QA-1: Link a demo bundle and play it
       do: Click the navtree, then press →.
       expect: the playhead does not move
   after:
-    - name: Delete the demo
-      do: Right-click "QA Demo" in the navtree and choose Delete.
+    - name: Delete the flow
+      do: Right-click "QA Flow" in the navtree and choose Delete.
       invoke: org.dxos.operation.space.removeObjects { objects: [$created.object], target: $given.collection }
       expect: the row leaves the navtree and its plank closes
 ```

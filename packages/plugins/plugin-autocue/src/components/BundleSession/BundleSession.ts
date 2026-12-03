@@ -14,7 +14,7 @@ export type BundleState =
   | { status: 'error'; error: string };
 
 /**
- * One Demo object's bundle as its plank and its companions share it: the article plays it and reports the demo and
+ * One Flow object's bundle as its plank and its companions share it: the article plays it and reports the demo and
  * chapter on screen; the companions (chapters, spec, …) follow that and seek through the article's controller.
  */
 export type BundleSnapshot = {
@@ -32,7 +32,7 @@ type Entry = {
 
 const INITIAL: BundleSnapshot = { bundle: { status: 'loading' } };
 
-/** Sessions by Demo object id; a plank and its companions mount and unmount together, so entries are small and few. */
+/** Sessions by Flow object id; a plank and its companions mount and unmount together, so entries are small and few. */
 const entries = new Map<string, Entry>();
 
 const getEntry = (id: string): Entry => {
@@ -75,7 +75,7 @@ const load = (id: string, url: string) => {
   );
 };
 
-/** The shared session for a Demo object; loads its bundle from `url` (the article and every companion pass it). */
+/** The shared session for a Flow object; loads its bundle from `url` (the article and every companion pass it). */
 export const useBundleSession = (id: string, url: string | undefined) => {
   const subscribe = useCallback(
     (listener: () => void) => {

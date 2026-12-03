@@ -10,7 +10,7 @@ import { BundleStatus } from '../BundlePlayer/index.ts';
 import { useBundleSession } from '../BundleSession/index.ts';
 
 export type BundleViewProps = {
-  /** The session shared with the player (the Demo object's id). */
+  /** The session shared with the player (the Flow object's id). */
   id: string;
   url?: string;
   /** The companion's attendable id: its tabs read as current while the plank is attended. */
