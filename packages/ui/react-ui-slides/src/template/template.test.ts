@@ -71,40 +71,43 @@ describe('template', () => {
     expect(rows(moveGridGuide(template, 'rows', 0, 300.4))).toBe('19rem 1fr 1fr 8rem');
     expect(rows(moveGridGuide(template, 'rows', 0, 300.4, { step: 32 }))).toBe('18rem 1fr 1fr 8rem');
     expect(rows(moveGridGuide(template, 'rows', 0, 300.4, { step: 0 }))).toBe('18.775rem 1fr 1fr 8rem');
-    // Never narrower than the least a track may be, and nothing changes where there is no guide.
-    expect(gridLines(moveGridGuide(template, 'cols', 0, 5), 'cols')[1]).toBe(48);
+    // A stated size goes down to one line of the grid, and nothing changes where there is no guide.
+    expect(gridLines(moveGridGuide(template, 'cols', 0, 5), 'cols')[1]).toBe(16);
     expect(moveGridGuide(template, 'cols', 4, 100)).toBe(template);
     expect(moveGridGuide(template, 'cols', 0, 160)).toBe(template);
   });
 
-  test('columns that were even shares become rem when resized, unless whole shares still say them', ({ expect }) => {
-    // Off any line the guide takes the grid, and three columns of 59, 34 and 47rem are no ratio of whole shares.
+  test('a guide sizes the column before it, and a share stays a share', ({ expect }) => {
+    // The first main column takes the shares that put its line on the grid; no other track is written anew.
     const sized = moveGridGuide(template, 'cols', 1, 1100);
-    expect(cols(sized)).toBe('10rem 59rem 34rem 47rem 10rem');
+    expect(cols(sized)).toBe('10rem 1.4568fr 1fr 1fr 10rem');
+    expect(gridLines(sized, 'cols')[2] / 16).toBeCloseTo(69, 2);
     expect(Schema.is(Template)(sized)).toBe(true);
-    // Near a third of its two columns the guide takes the third, which whole shares do say.
-    const thirds = moveGridGuide(template, 'cols', 1, 660, { snapDistance: 8 });
-    expect(cols(thirds)).toBe('10rem 2fr 4fr 3fr 10rem');
-    // Near the middle it takes the middle, and the columns are even again.
-    expect(cols(moveGridGuide(thirds, 'cols', 1, 905, { snapDistance: 8 }))).toBe(EVEN);
-    // Columns in rem that a drag puts in a whole ratio are shares again.
+    // Near twice the next column, and near half of it, the guide takes that line, which a ruler says plainly.
+    expect(cols(moveGridGuide(template, 'cols', 1, 1275, { snapDistance: 8 }))).toBe('10rem 2fr 1fr 1fr 10rem');
+    expect(cols(moveGridGuide(template, 'cols', 1, 612, { snapDistance: 8 }))).toBe('10rem 0.5fr 1fr 1fr 10rem');
+    // Near where it is as large as the next the columns are even again.
+    expect(cols(moveGridGuide(sized, 'cols', 1, 900, { snapDistance: 8 }))).toBe(EVEN);
+    // Columns that are all in rem stay in rem: the two the guide divides trade.
     const uneven = { ...template, cols: template.cols.map((col, index) => ({ ...col, ...REM[index] })) };
     expect(cols(uneven)).toBe('10rem 30rem 75rem 35rem 10rem');
-    expect(cols(moveGridGuide(uneven, 'cols', 1, 725))).toBe('10rem 1fr 2fr 1fr 10rem');
+    expect(cols(moveGridGuide(uneven, 'cols', 1, 725))).toBe('10rem 35rem 70rem 35rem 10rem');
+    // In the middle of the two they are even.
+    expect(cols(moveGridGuide(uneven, 'cols', 1, 995, { snapDistance: 8 }))).toBe('10rem 52.5rem 52.5rem 35rem 10rem');
   });
 
-  test('a guide snaps to the mirror of another, and to the middle of its tracks', ({ expect }) => {
+  test('a guide snaps to the mirror of another', ({ expect }) => {
     // Near the mirror of the header's line the footer row takes the header's height.
     expect(rows(moveGridGuide(template, 'rows', 2, 1205, { snapDistance: 8 }))).toBe('15rem 1fr 1fr 15rem');
-    // The middle of two tracks in rem is kept exactly, off the grid.
-    const sized = moveGridGuide(template, 'cols', 1, 1100);
-    expect(cols(moveGridGuide(sized, 'cols', 1, 900, { snapDistance: 8 }))).toBe('10rem 46.5rem 46.5rem 47rem 10rem');
   });
 
-  test('selected tracks are made even', ({ expect }) => {
+  test('selected tracks are made even, each in the unit it has', ({ expect }) => {
     const sized = moveGridGuide(template, 'cols', 1, 1100);
-    expect(cols(distributeGridTracks(sized, 'cols', [1, 2]))).toBe('10rem 46.5rem 46.5rem 47rem 10rem');
-    // All three main columns the same size are even shares again.
+    const evened = distributeGridTracks(sized, 'cols', [1, 2]);
+    expect(cols(evened)).toBe('10rem 1.2284fr 1.2284fr 1fr 10rem');
+    // The third column keeps the size it had.
+    expect(gridLines(evened, 'cols')[3]).toBeCloseTo(gridLines(sized, 'cols')[3], 1);
+    // All three main columns the same size are one share each again.
     expect(cols(distributeGridTracks(sized, 'cols', [1, 2, 3]))).toBe(EVEN);
     const gutters = moveGridGuide(template, 'cols', 0, 96);
     expect(cols(gutters)).toBe('6rem 1fr 1fr 1fr 10rem');
@@ -352,12 +355,13 @@ describe('template', () => {
       return gridLines(moved, 'cols')[second] / 16;
     };
     // 795 pixels is 49.69rem: the nearest whole rem, the nearest half and the nearest two.
-    expect(dragged(795)).toBe(50);
-    expect(dragged(795, 1)).toBe(50);
-    expect(dragged(795, 0.5)).toBe(49.5);
-    expect(dragged(795, 2)).toBe(50);
-    expect(dragged(820, 2)).toBe(52);
-    expect(dragged(820, 0.5)).toBe(51.5);
+    // The column is a share, written to four places, so its line is on the grid to a hundredth of a rem.
+    expect(dragged(795)).toBeCloseTo(50, 2);
+    expect(dragged(795, 1)).toBeCloseTo(50, 2);
+    expect(dragged(795, 0.5)).toBeCloseTo(49.5, 2);
+    expect(dragged(795, 2)).toBeCloseTo(50, 2);
+    expect(dragged(820, 2)).toBeCloseTo(52, 2);
+    expect(dragged(820, 0.5)).toBeCloseTo(51.5, 2);
     // The unit is stated only where it is not the usual one.
     expect(setTemplateUnit(template, 2).unit).toBe(2);
     expect(setTemplateUnit(setTemplateUnit(template, 2), 1)).toEqual(template);

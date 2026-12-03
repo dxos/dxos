@@ -641,7 +641,7 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
           },
           () =>
             onEdit((grid, { cols, rows }) => ({
-              grid: distributeGridTracks(distributeGridTracks(grid, 'cols', cols, step), 'rows', rows, step),
+              grid: distributeGridTracks(distributeGridTracks(grid, 'cols', cols), 'rows', rows),
             })),
         );
     const alignment = (menu: GridEditorMenu) =>
@@ -1563,7 +1563,7 @@ const GuideHandles = ({ axis }: AxisProps) => {
         aria-label={t(horizontal ? 'grid.guide-columns.label' : 'grid.guide-rows.label')}
         aria-valuenow={round(line / rem, 2)}
         aria-valuemin={round(lines[index] / rem, 2)}
-        aria-valuemax={round(lines[index + 2] / rem, 2)}
+        aria-valuemax={round(lines[lines.length - 1] / rem, 2)}
         aria-valuetext={`${round(line / rem, 2)}rem`}
         data-testid={`grid-editor.guide.${axis}`}
         data-index={index}

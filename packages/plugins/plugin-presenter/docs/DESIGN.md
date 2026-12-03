@@ -371,10 +371,21 @@ Template  { ...Grid, name?, width = 2560, height = 1440, unit?: number }
   it. _Agent call:_ the Effect Schema lives with the editor and stays free of ECHO; the ECHO type wraps it in
   plugin-presenter (`Template@0.1.0`), where the first consumer is. ECHO holds the recursive schema with no cast.
 
-**Resizing** _(user, 2026-12-02)_: a dragged guide takes a magnetic line (middle, mirror, a third) or else a line of
-the unit. Main tracks stay `fr` while they are whole shares of each other and are otherwise all written in `rem`.
-_Decided (user, 2026-12-03):_ a track that leaves the shares keeps its far line on a whole unit; there is no
-fractional `rem`. A track already in `rem` keeps its far line where it is.
+**Resizing** _(user, 2026-12-03: "dragging the right edge always resizes the column", "everything that has "fr"
+anywhere is preserved")_: a guide sizes the track before it and writes no other track anew.
+
+- A track in `fr` stays in `fr`: it takes the shares that put its line where it was dragged (`1.566fr`), so the
+  tracks after it keep what they state and move along, and the other shares give way in proportion.
+- A stated size takes a whole number of units. The shares give way together _(user: "1", both columns evenly)_, so
+  the columns either side of a gutter keep their ratio when the gutter's right edge is dragged.
+- Where no share follows the guide nothing after it can give way, and the track after it changes: the guide after
+  the last main column sizes the right gutter. In a grid with no share the two tracks the guide divides trade.
+- _Agent calls:_ a share is written to four places. The guide after a share takes the line where the share is as
+  large as the next one, half of it or twice it; every guide still takes the middle of the page and the mirror of
+  another guide. A stated size goes down to one unit, since a gutter is narrower than a column may be.
+  "Distribute evenly" keeps each track's unit.
+- This replaces the first rule (2026-12-02), under which main tracks that were no longer whole shares of each
+  other were all rewritten in `rem`.
 
 **Two layers, two packages** _(user, 2026-12-03: "we should factor out the generic grid editor independent of the
 template")_
@@ -589,11 +600,8 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
    in place (see the conflict above).
 2. Whether the plank of a layout should change to the copy's own once its first edit has made the copy.
 3. Whether giving a slide a page should be a step of the editor's undo, as picking a layout is.
-4. What a dragged guide moves _(user, 2026-12-03: "always drag a column guide and everything to the right moves
-   with it? except for the right-side gutter?")_. Proposed: a guide sizes the track before it, what follows keeps
-   its size and moves, and the `fr` tracks after it take the change; where no `fr` track follows, it sizes the
-   track after it, as now. The unit already says which tracks expand, so no new annotation is needed. The editor
-   does not show a track's `role` (`gutter`, `header`), nor set one.
+4. Whether the page editor should show a track's `role` (`gutter`, `header`) and set one. No rule of the guides
+   needs it: the unit already says which tracks expand.
 
 ## Phases
 

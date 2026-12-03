@@ -6,7 +6,6 @@ import * as Schema from 'effect/Schema';
 
 import {
   type GridAxis,
-  MIN_TRACK_SIZE,
   type Placement,
   REM_SIZE,
   type TrackSize,
@@ -17,6 +16,7 @@ import {
   resolveTracks,
   sameTracks,
   setTrackSize,
+  shareSnapTargets,
   snapTo,
   snapToGrid,
   trackLines,
@@ -184,6 +184,9 @@ const isMain = (track: GridTrack): boolean => track.role === undefined;
 const withTracks = (grid: SizedGrid, axis: GridAxis, tracks: readonly GridTrack[]): SizedGrid =>
   sameTracks(tracks, grid[axis]) ? grid : { ...grid, [axis]: tracks };
 
+/** How near the line it was dragged to a guide must end to have taken it, in pixels. */
+const REACH = 0.5;
+
 export type GridSnapOptions = {
   /** How near a line a dragged guide is taken to it, in pixels. */
   snapDistance?: number;
@@ -196,10 +199,11 @@ export const formatGridTracks = (tracks: readonly GridTrack[]): string =>
   tracks.map(({ unit, value }) => `${value}${unit}`).join(' ');
 
 /**
- * The guide after track `index` dragged to `position`, in pixels. Within `snapDistance` of the middle of the
- * two tracks it divides, of the middle of the grid, of the mirror of another guide or, between two shares, of a third
- * of them, it takes that line; anywhere else it takes the nearest line `step` apart. Main tracks stay shares while
- * their sizes are whole shares of each other, and are otherwise written in `rem`.
+ * The guide after track `index` dragged to `position`, in pixels. It sizes the track before it and no other: a
+ * stated size changes, a share takes more or fewer shares, and the shares give way (see {@link moveLine}). Within
+ * `snapDistance` of the middle of the grid, of the mirror of another guide, of where a share is as large as the next
+ * share, half or twice it or, in a grid with no share, of the middle of the two tracks it divides, the guide takes
+ * that line; anywhere else it takes the nearest line `step` apart.
  */
 export const moveGridGuide = (
   grid: SizedGrid,
@@ -212,16 +216,20 @@ export const moveGridGuide = (
   if (index < 0 || index >= tracks.length - 1) {
     return grid;
   }
-  const lines = gridLines(grid, axis);
-  const [least, most] = [lines[index] + MIN_TRACK_SIZE, lines[index + 2] - MIN_TRACK_SIZE];
-  const thirds = tracks[index].unit === 'fr' && tracks[index + 1].unit === 'fr';
-  const targets = lineSnapTargets(lines, index, thirds).filter((target) => target >= least && target <= most);
-  const placed = snapTo(position, targets, snapDistance) ?? snapToGrid(position, step);
-  return withTracks(
-    grid,
-    axis,
-    moveLine(tracks, axisLength(grid, axis), index, placed, { grid: step, rem: remOf(grid), shareable: isMain }),
-  );
+  const [total, rem] = [axisLength(grid, axis), remOf(grid)];
+  const move = (placed: number, grid: number) => moveLine(tracks, total, index, placed, { grid, rem });
+  const [middle, ...lines] = lineSnapTargets(gridLines(grid, axis), index);
+  // The middle of two tracks makes them even only where the two trade, which is where no track is a share.
+  const shared = tracks.some((track) => track.unit === 'fr');
+  const targets = [...(shared ? shareSnapTargets(tracks, total, index, rem) : [middle]), ...lines];
+  const target = snapTo(position, targets, snapDistance);
+  const snapped = target === undefined ? undefined : move(target, 0);
+  // A line the tracks cannot give is no line to take: the guide then stops on the grid like any other.
+  const reached =
+    snapped !== undefined &&
+    target !== undefined &&
+    Math.abs(trackLines(resolveTracks(snapped, total, rem))[index + 1] - target) < REACH;
+  return withTracks(grid, axis, reached ? snapped : move(snapToGrid(position, step), step));
 };
 
 /**
@@ -235,18 +243,9 @@ export const setGridTrackSize = (grid: SizedGrid, axis: GridAxis, index: number,
     setTrackSize(grid[axis], axisLength(grid, axis), index, size, { rem: remOf(grid), shareable: isMain }),
   );
 
-/** The tracks at `indexes` of an axis made the same size, sharing what they had between them. */
-export const distributeGridTracks = (
-  grid: SizedGrid,
-  axis: GridAxis,
-  indexes: readonly number[],
-  step = remOf(grid),
-): SizedGrid =>
-  withTracks(
-    grid,
-    axis,
-    evenOutTracks(grid[axis], axisLength(grid, axis), indexes, { grid: step, rem: remOf(grid), shareable: isMain }),
-  );
+/** The tracks at `indexes` of an axis made the same size, with what they had between them; each keeps its unit. */
+export const distributeGridTracks = (grid: SizedGrid, axis: GridAxis, indexes: readonly number[]): SizedGrid =>
+  withTracks(grid, axis, evenOutTracks(grid[axis], axisLength(grid, axis), indexes, { rem: remOf(grid) }));
 
 /** Whether a cell may stand at `placement`: inside the grid and over no other cell but the one named by `except`. */
 export const gridCellFits = (grid: Grid, placement: Placement, except?: string): boolean =>
