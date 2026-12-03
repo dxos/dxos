@@ -51,11 +51,23 @@ export const PullRequestCardMenu = ({ subject, menu }: PullRequestCardMenuProps)
   );
   const walkthrough = useMemo(() => newestWalkthrough(walkthroughs), [walkthroughs]);
 
-  const generateWalkthrough = useCallback(async () => {
+  // The stored copy, read from the database rather than the subscription, which is still empty for a moment after
+  // mount; it is added only when none exists, so a quick click cannot store the pull request twice.
+  const resolveStored = useCallback(async () => {
     if (!db) {
+      return undefined;
+    }
+    const [existing] = stored
+      ? [stored]
+      : await db.query(Filter.type(PullRequest.PullRequest, { owner, repo, number })).run();
+    return existing ?? db.add(PullRequest.make(toStoredFields(subject)));
+  }, [db, stored, owner, repo, number, subject]);
+
+  const generateWalkthrough = useCallback(async () => {
+    const pullRequest = await resolveStored();
+    if (!db || !pullRequest) {
       return;
     }
-    const pullRequest = stored ?? db.add(PullRequest.make(toStoredFields(subject)));
     const reference = PullRequest.reference(pullRequest);
     const toastId = `${GitHubNamespace.key}.walkthrough.${pullRequest.id}`;
     const { data, error } = await invokePromise(
@@ -82,15 +94,15 @@ export const PullRequestCardMenu = ({ subject, menu }: PullRequestCardMenuProps)
       actionAlt: ['open-walkthrough.label', { ns: GitHubNamespace.key }],
       onAction: () => void openObject(pullRequest),
     });
-  }, [db, stored, subject, invokePromise, openObject]);
+  }, [db, resolveStored, invokePromise, openObject]);
 
   // A card minted in memory from a URL has no stored pull request to open, so opening it stores one first.
   const openInComposer = useCallback(async () => {
-    if (!db) {
-      return;
+    const pullRequest = await resolveStored();
+    if (pullRequest) {
+      await openObject(pullRequest);
     }
-    await openObject(stored ?? db.add(PullRequest.make(toStoredFields(subject))));
-  }, [db, stored, subject, openObject]);
+  }, [resolveStored, openObject]);
 
   const items = useMemo(() => {
     if (!db) {

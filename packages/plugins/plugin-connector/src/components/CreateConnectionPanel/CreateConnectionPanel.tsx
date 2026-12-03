@@ -108,6 +108,7 @@ export const CreateConnectionPanel = ({
       },
     },
   );
+  const { cancel: fillCancel } = fillAction;
 
   // Every member of a space can use its connections, so a user-kind one lends the connecting
   // person's account to all of them. Read from the highlighted row too: an OAuth connector starts
@@ -175,9 +176,11 @@ export const CreateConnectionPanel = ({
   const handleBack = useCallback(() => {
     setConnectorId(undefined);
     setError(undefined);
-    // Filled values belong to the connector being left; the next one starts from its own defaults.
+    // Filled values belong to the connector being left, so a fill still running for it is cancelled too and the
+    // next connector starts from its own defaults.
+    fillCancel();
     setFilled(({ formKey }) => ({ formKey: formKey + 1, values: {} }));
-  }, []);
+  }, [fillCancel]);
 
   if (!connector) {
     return (

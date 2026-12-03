@@ -594,8 +594,10 @@ reachable through ACP.
    richer, faster status. Map `authentication_failed` and HTTP 403 to separate, curated messages.
 2. **Usage: prefer the CLI's `get_usage` over our own HTTP call.** plugin-claude calls
    `/api/oauth/usage` with the token itself. t3code avoids that for limits: the CLI's control
-   request works for Keychain logins and setup-tokens alike, and `rate_limit_event`s give live
-   updates mid-turn. It also handles `model_scoped`, `spend` / `extra_usage` and
+   request reads a Keychain login's limits, and `rate_limit_event`s give live updates mid-turn. A
+   `claude setup-token` token carries only the `user:inference` scope, and the plan-limit reads need
+   `user:profile`, so for a setup-token session the streamed events may be the only source; that is
+   unverified. It also handles `model_scoped`, `spend` / `extra_usage` and
    `rate_limits_available: false` (API keys). Note the units: 0–100 from `get_usage`, 0–1 in
    `rate_limit_event`. If ACP does not forward these, a sidecar-side SDK probe is the clean source.
 3. **Config dir, not HOME.** For several accounts, isolate with `CLAUDE_CONFIG_DIR`; changing

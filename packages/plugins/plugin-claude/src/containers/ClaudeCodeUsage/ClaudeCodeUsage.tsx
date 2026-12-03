@@ -48,8 +48,12 @@ export const ClaudeCodeUsage = ({ connection }: ClaudeCodeUsageProps) => {
           ),
     { errorToast: false },
   );
-  const { run } = load;
-  useEffect(() => run(), [run, readable]);
+  const { run, cancel } = load;
+  // A request for a replaced token is cancelled, so its limits never land under the new one.
+  useEffect(() => {
+    cancel();
+    run();
+  }, [run, cancel, readable]);
 
   if (readable === undefined) {
     return null;

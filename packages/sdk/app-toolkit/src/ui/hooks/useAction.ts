@@ -52,15 +52,17 @@ export const useAction = (action: AppAction.Runnable, { errorToast = {} }: UseAc
 
   const run = useCallback(
     (params?: AppGraphNode.InvokeProps) => {
-      if (running.current) {
+      // A cancelled run may still be finishing; a new one need not wait for it.
+      if (running.current && !running.current.signal.aborted) {
         return;
       }
       const controller = new AbortController();
       running.current = controller;
       setPending(true);
       const { action, errorToast } = latest.current;
+      // Suspended, so an action that throws while building its Effect still reaches the toast and the cleanup.
       const effect: Effect.Effect<unknown, Error> = invoker
-        ? AppAction.provide(action, { invoker, capabilities }, params)
+        ? Effect.suspend(() => AppAction.provide(action, { invoker, capabilities }, params))
         : Effect.fail(new NoOperationInvokerError());
       void Effect.runPromiseExit(
         effect.pipe(
@@ -83,8 +85,11 @@ export const useAction = (action: AppAction.Runnable, { errorToast = {} }: UseAc
           }),
           Effect.ensuring(
             Effect.sync(() => {
-              running.current = undefined;
-              setPending(false);
+              // A run started after this one was cancelled owns the state now.
+              if (running.current === controller) {
+                running.current = undefined;
+                setPending(false);
+              }
             }),
           ),
         ),

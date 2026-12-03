@@ -23,9 +23,8 @@ export const SETUP_TOKEN_SCRIPT = [
   `  sleep 900 | script -q /dev/null bash -c "$command" > "$dir/out" 2>&1 &`,
   `fi`,
   `pid=$!`,
-  `while kill -0 "$pid" 2>/dev/null && ! grep -q '${OAUTH_TOKEN_PREFIX}' "$dir/out"; do sleep 1; done`,
-  // Lets the rest of the token's line arrive.
-  `sleep 1`,
+  // Waits for the whole token: a character that cannot be part of it must follow it, a line break counting as one.
+  `while kill -0 "$pid" 2>/dev/null && ! tr '\\n' ' ' < "$dir/out" | LC_ALL=C grep -qE '${OAUTH_TOKEN_PREFIX}[A-Za-z0-9_-]+[^A-Za-z0-9_-]'; do sleep 1; done`,
   `cat "$dir/out"`,
 ].join('\n');
 

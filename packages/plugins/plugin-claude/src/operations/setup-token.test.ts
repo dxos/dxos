@@ -48,6 +48,17 @@ describe('SetupToken', () => {
     ),
   );
 
+  it.effect('waits for a token printed in pieces', () =>
+    Effect.gen(function* () {
+      const result = yield* handler.handler();
+      expect(result).toEqual({ token: TOKEN });
+    }).pipe(
+      Effect.provide(
+        withClaude(`printf '${TOKEN.slice(0, 16)}'; sleep 2; printf '${TOKEN.slice(16)}\\r\\n'; sleep 60`),
+      ),
+    ),
+  );
+
   it.effect('fails when claude exits without printing a token', () =>
     Effect.gen(function* () {
       const exit = yield* handler.handler().pipe(Effect.exit);

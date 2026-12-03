@@ -23,8 +23,7 @@ const handler: Operation.WithHandler<typeof ClaudeCodeOperation.CreateSetupToken
         const { exitCode, stdout, stderr } = yield* ShellService.exec({ script: SETUP_TOKEN_SCRIPT }).pipe(
           Effect.mapError((error) => new ClaudeSetupTokenError({ message: error.message, cause: error })),
         );
-        // The output ends wherever the script stopped reading, which may be right after the token.
-        const token = parseSetupToken(`${stdout}\n`);
+        const token = parseSetupToken(stdout);
         if (token === undefined) {
           return yield* Effect.fail(
             new ClaudeSetupTokenError({
