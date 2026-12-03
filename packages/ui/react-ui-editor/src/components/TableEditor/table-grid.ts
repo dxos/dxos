@@ -19,6 +19,57 @@ export const tableCellPosition = (id: string): TablePosition | undefined => {
   return match ? { row: Number(match[1]), col: Number(match[2]) } : undefined;
 };
 
+/** A block of cells: the cell it grew from, and the rows and the columns it covers, both ends included. */
+export type TableRange = { anchor: TablePosition; top: number; bottom: number; left: number; right: number };
+
+/** The block two cells span, growing from `anchor`. */
+export const tableRange = (anchor: TablePosition, head: TablePosition = anchor): TableRange => ({
+  anchor,
+  top: Math.min(anchor.row, head.row),
+  bottom: Math.max(anchor.row, head.row),
+  left: Math.min(anchor.col, head.col),
+  right: Math.max(anchor.col, head.col),
+});
+
+/** The corner of a block across from the cell it grew from: the one that moves as the block grows. */
+export const tableRangeHead = ({ anchor, top, bottom, left, right }: TableRange): TablePosition => ({
+  row: anchor.row === top ? bottom : top,
+  col: anchor.col === left ? right : left,
+});
+
+/** Every place in a block, row by row. */
+export const tableRangePositions = ({ top, bottom, left, right }: TableRange): TablePosition[] =>
+  Array.from({ length: bottom - top + 1 }, (_, row) =>
+    Array.from({ length: right - left + 1 }, (_, col) => ({ row: top + row, col: left + col })),
+  ).flat();
+
+/** The ids of a block's cells, with the cell it grew from first, which is how the block is read back from them. */
+export const tableRangeCells = (range: TableRange): string[] => {
+  const anchor = tableCellId(range.anchor);
+  return [
+    anchor,
+    ...tableRangePositions(range)
+      .map(tableCellId)
+      .filter((id) => id !== anchor),
+  ];
+};
+
+/** The block the cells with these ids cover, growing from the first; none where no id is a table cell's. */
+export const tableRangeOf = (ids: readonly string[]): TableRange | undefined => {
+  const positions = ids.map(tableCellPosition).filter((position) => position !== undefined);
+  if (positions.length === 0) {
+    return undefined;
+  }
+  const [rows, cols] = [positions.map(({ row }) => row), positions.map(({ col }) => col)];
+  return {
+    anchor: positions[0],
+    top: Math.min(...rows),
+    bottom: Math.max(...rows),
+    left: Math.min(...cols),
+    right: Math.max(...cols),
+  };
+};
+
 const JUSTIFY: Record<TableAlign, GridCellAlign> = { left: 'start', center: 'center', right: 'end' };
 
 /** The role of the grid cells that draw a table's header. */

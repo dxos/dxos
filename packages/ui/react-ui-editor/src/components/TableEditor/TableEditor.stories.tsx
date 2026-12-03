@@ -114,11 +114,13 @@ type Story = StoryObj<typeof meta>;
  * 1. Click a cell and type: the text is written when the cell is left. Tab and Shift-Tab go to the next cell and
  *    the one before, Enter to the cell below, Escape back to the text. The arrow keys go to the cell beside, above
  *    or below; left and right move the caret first while it has text to cross.
- * 2. With a cell selected, or a column or a row picked on a ruler, the toolbar over the table adds, moves and
+ * 2. Shift with an arrow, a click with Shift, or a press dragged across cells selects a block of cells. Delete
+ *    empties the block, copy takes it as text, and the toolbar acts on every row and column of it.
+ * 3. With a cell selected, or a column or a row picked on a ruler, the toolbar over the table adds, moves and
  *    removes a column or a row, and aligns the column.
- * 3. Only the table being edited changes on the right, and its columns are written at equal width.
- * 4. Cmd-Z in the text takes back one edit at a time.
- * 5. "Edit as markdown" shows the table's source in the document; moving the caret out of it draws the table again.
+ * 4. Only the table being edited changes on the right, and its columns are written at equal width.
+ * 5. Cmd-Z in the text takes back one edit at a time.
+ * 6. "Edit as markdown" shows the table's source in the document; moving the caret out of it draws the table again.
  */
 export const Default: Story = {
   args: { text: TEXT },
@@ -252,7 +254,7 @@ export const ArrowTest: Story = {
     cell(0, 'r0c1').setSelectionRange(0, 0);
     await user.keyboard('{ArrowLeft}');
     await expect(active()).toBe(cell(0, 'r0c0'));
-    // 4. A key held with Shift selects text and stays in the cell.
+    // 4. A key held with Shift leaves the focus in the cell.
     await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
     await expect(active()).toBe(cell(0, 'r0c0'));
     // 5. Moving about wrote nothing; what was typed is written as the arrow leaves the cell.
@@ -269,6 +271,94 @@ export const ArrowTest: Story = {
     ].join('\n');
     await waitFor(() => expect(source()).toBe(TEXT.replace(FRUIT, edited)));
     await waitFor(() => expect(active()).toBe(cell(0, 'r2c2')));
+  },
+};
+
+export const SelectionTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const { source, editors, cell, tables, pick, ready, undo } = harness(canvasElement);
+    await ready();
+    const active = () => canvasElement.ownerDocument.activeElement;
+    const fruit = () => tables()[0];
+    /** The cells of the first table that are drawn as selected. */
+    const selected = () =>
+      [...editors()[0].querySelectorAll('[data-testid="grid-editor.cell"][aria-selected="true"]')]
+        .map((frame) => frame.getAttribute('data-cell'))
+        .toSorted();
+    // 1. Shift with an arrow grows a block from the cell with the focus, and takes it back in again.
+    await user.click(cell(0, 'r1c0'));
+    await user.keyboard('{Shift>}{ArrowDown}{ArrowRight}{/Shift}');
+    await waitFor(() => expect(selected()).toEqual(['r1c0', 'r1c1', 'r2c0', 'r2c1']));
+    await expect(active()).toBe(cell(0, 'r1c0'));
+    await user.keyboard('{Shift>}{ArrowUp}{/Shift}');
+    await waitFor(() => expect(selected()).toEqual(['r1c0', 'r1c1']));
+    // 2. A press with Shift grows the block to the cell pressed, and the focus stays where the block started.
+    await user.keyboard('{Shift>}');
+    await user.click(cell(0, 'r2c2'));
+    await user.keyboard('{/Shift}');
+    await waitFor(() => expect(selected()).toEqual(['r1c0', 'r1c1', 'r1c2', 'r2c0', 'r2c1', 'r2c2']));
+    await expect(active()).toBe(cell(0, 'r1c0'));
+    // 3. Copy takes the block as text, a tab between cells and a line for each row.
+    const clipboardData = new DataTransfer();
+    cell(0, 'r1c0').dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+    await expect(clipboardData.getData('text/plain')).toBe('Apple\t3\tripe\nFig\t12\t');
+    // 4. Delete empties the block as one change, and the block stays selected.
+    await user.keyboard('{Shift>}{ArrowLeft}{/Shift}');
+    await waitFor(() => expect(selected()).toEqual(['r1c0', 'r1c1', 'r2c0', 'r2c1']));
+    await user.keyboard('{Delete}');
+    await waitFor(() =>
+      expect(fruit().rows).toEqual([
+        ['', '', 'ripe'],
+        ['', '', ''],
+      ]),
+    );
+    await expect(selected()).toEqual(['r1c0', 'r1c1', 'r2c0', 'r2c1']);
+    await undo();
+    await waitFor(() => expect(source()).toBe(TEXT));
+    // 5. The toolbar acts on every column and every row of the block, each as one change.
+    await pick(user, 0, 'align', 'center');
+    await waitFor(() => expect(fruit().align).toEqual(['center', 'center', undefined]));
+    await pick(user, 0, 'column', 'move-after');
+    await waitFor(() => expect(fruit().header).toEqual(['Note', 'Name', 'Qty']));
+    await waitFor(() => expect(selected()).toEqual(['r1c1', 'r1c2', 'r2c1', 'r2c2']));
+    await pick(user, 0, 'row', 'remove');
+    await waitFor(() => expect(fruit().rows).toEqual([]));
+    await waitFor(() => expect(selected()).toEqual(['r0c1', 'r0c2']));
+    await undo();
+    await waitFor(() => expect(fruit().rows).toHaveLength(2));
+    await undo();
+    await undo();
+    await waitFor(() => expect(source()).toBe(TEXT));
+    // 6. With the caret inside the text, Shift with left or right selects text, and the cell stays the only one.
+    await user.click(cell(0, 'r1c2'));
+    cell(0, 'r1c2').setSelectionRange(2, 2);
+    await user.keyboard('{Shift>}{ArrowLeft}{/Shift}');
+    await expect(selected()).toEqual(['r1c2']);
+    // 7. Escape gives the block up and stays in the cell; typing does the same.
+    await user.keyboard('{Shift>}{ArrowUp}{/Shift}');
+    await waitFor(() => expect(selected()).toEqual(['r0c2', 'r1c2']));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(selected()).toEqual(['r1c2']));
+    await expect(active()).toBe(cell(0, 'r1c2'));
+    await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    await waitFor(() => expect(selected()).toEqual(['r1c2', 'r2c2']));
+    await user.keyboard('x');
+    await waitFor(() => expect(selected()).toEqual(['r1c2']));
+    await expect(cell(0, 'r1c2').value).toBe('x');
+    await user.keyboard('{Escape}');
+    // 8. A press dragged from one cell across others selects the block between them.
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: cell(0, 'r0c0') },
+      { target: cell(0, 'r1c1') },
+      { keys: '[/MouseLeft]' },
+    ]);
+    await waitFor(() => expect(selected()).toEqual(['r0c0', 'r0c1', 'r1c0', 'r1c1']));
+    await expect(active()).toBe(cell(0, 'r0c0'));
+    // 9. Selecting wrote nothing, and the other table has no part in it.
+    await expect(source()).toBe(TEXT);
+    await expect(editors()[1].querySelectorAll('[aria-selected="true"]')).toHaveLength(0);
   },
 };
 

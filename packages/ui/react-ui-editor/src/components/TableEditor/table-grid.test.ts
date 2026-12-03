@@ -8,7 +8,17 @@ import { describe, test } from 'vitest';
 import { Grid, normalizeGrid } from '@dxos/react-ui-grid-layout/model';
 import { type MarkdownTable, insertTableColumn, setTableCell, setTableColumnAlign } from '@dxos/ui-editor';
 
-import { tableCellId, tableCellPosition, tableShape, tableToGrid } from './table-grid.ts';
+import {
+  tableCellId,
+  tableCellPosition,
+  tableRange,
+  tableRangeCells,
+  tableRangeHead,
+  tableRangeOf,
+  tableRangePositions,
+  tableShape,
+  tableToGrid,
+} from './table-grid.ts';
 
 const TABLE: MarkdownTable = {
   header: ['Name', 'Qty', 'Note'],
@@ -62,5 +72,24 @@ describe('table grid', () => {
     expect(tableShape(setTableCell(TABLE, 1, 0, 'Pear'))).toBe(tableShape(TABLE));
     expect(tableShape(insertTableColumn(TABLE, 0))).not.toBe(tableShape(TABLE));
     expect(tableShape(setTableColumnAlign(TABLE, 0, 'right'))).not.toBe(tableShape(TABLE));
+  });
+
+  test('a block grows from its first cell in any direction and is read back from its cells', ({ expect }) => {
+    const anchor = { row: 2, col: 1 };
+    const range = tableRange(anchor, { row: 0, col: 2 });
+    expect(range).toEqual({ anchor, top: 0, bottom: 2, left: 1, right: 2 });
+    expect(tableRangeHead(range)).toEqual({ row: 0, col: 2 });
+    expect(tableRangePositions(range)).toHaveLength(6);
+    const cells = tableRangeCells(range);
+    expect(cells).toEqual(['r2c1', 'r0c1', 'r0c2', 'r1c1', 'r1c2', 'r2c2']);
+    expect(tableRangeOf(cells)).toEqual(range);
+  });
+
+  test('a block of one cell is that cell, and ids that are no table cell cover nothing', ({ expect }) => {
+    const anchor = { row: 1, col: 1 };
+    expect(tableRangeCells(tableRange(anchor))).toEqual(['r1c1']);
+    expect(tableRangeHead(tableRange(anchor))).toEqual(anchor);
+    expect(tableRangeOf([])).toBeUndefined();
+    expect(tableRangeOf(['body'])).toBeUndefined();
   });
 });

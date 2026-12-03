@@ -490,7 +490,11 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
 - **Editing**: click a cell and type; the text is written when the cell is left. Tab and Shift-Tab move between
   cells, Enter moves down, Escape drops what was typed and returns to the text. The arrow keys move between cells
   _(user, 2026-12-03)_: up and down always, left and right once the caret has no text left to cross or the whole
-  text is selected, as it is in a cell a key arrived at. The rulers select a column or a
+  text is selected, as it is in a cell a key arrived at. A block of cells is selected _(user, 2026-12-03)_ by
+  Shift with an arrow, a click with Shift, or a press dragged across cells; it grows from the cell with the focus,
+  which keeps it. Delete empties the block, copy takes it as tab-separated text, and the toolbar acts on every row
+  and column of it, each as one change. _Agent calls:_ what a block does, and that typing or Escape gives it up.
+  Paste into a block is not built. The rulers select a column or a
   row; the toolbar adds, moves and removes the selected cell's column or row and aligns the column.
 - **In the document** (`tableEditor()`, `@dxos/react-ui-editor`): a block widget through the editor's widget host.
   Each edit is one transaction over the table's own range (only the text that differs), so the editor's undo takes
