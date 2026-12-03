@@ -3,7 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useLayoutEffect, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useState } from 'react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
@@ -12,7 +12,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
-import { type Grid, formatGridTracks, gridToHtml } from '../../grid/index.ts';
+import { type Grid, type GridCell, formatGridTracks, gridToHtml } from '../../grid/index.ts';
 import { GridEditor } from './index.ts';
 
 type StoryProps = {
@@ -20,17 +20,19 @@ type StoryProps = {
   grid: Grid;
   /** How far apart the lines are that a dragged guide is put on, in `rem`. */
   unit?: number;
+  /** The parts of the editing the editor leaves out. */
+  omit?: readonly GridEditor.Part[];
 };
 
 /** A grid of no stated size, which takes the space it is given, beside its tracks and its markup. */
-const DefaultStory = ({ grid, unit }: StoryProps) => {
+const DefaultStory = ({ grid, unit, omit }: StoryProps) => {
   const [value, setValue] = useState(grid);
   useLayoutEffect(() => setValue(grid), [grid]);
   const inner = value.cells.find((cell) => cell.grid)?.grid;
 
   return (
     <div className='grid grid-cols-[2fr_1fr] size-full'>
-      <GridEditor.Root value={value} onChange={setValue} unit={unit}>
+      <GridEditor.Root value={value} onChange={setValue} unit={unit} omit={omit}>
         <Panel.Root>
           <Panel.Header>
             <GridEditor.Toolbar />
@@ -55,6 +57,58 @@ const DefaultStory = ({ grid, unit }: StoryProps) => {
         </dd>
       </dl>
     </div>
+  );
+};
+
+/** What a fitted cell holds: text as long as its name, which a press selects through the editor's own selection. */
+const FittedCell = ({ cell }: { cell: GridCell }) => {
+  const { onSelect } = GridEditor.useGridEditor('FittedCell');
+  return (
+    <button
+      type='button'
+      data-testid='grid-editor.story.cell'
+      className='px-2 py-1 text-start whitespace-nowrap'
+      onClick={() => onSelect({ ...GridEditor.NO_SELECTION, cells: [cell.id] })}
+    >
+      {cell.name}
+    </button>
+  );
+};
+
+/** A grid the size of what its cells hold, with every part of the editing but selection left out. */
+const FittedStory = ({ grid, omit }: StoryProps) => {
+  const [value, setValue] = useState(grid);
+  useLayoutEffect(() => setValue(grid), [grid]);
+  const lengthen = useCallback<GridEditor.MenuExtension>(
+    (menu) =>
+      menu.action(
+        'lengthen',
+        {
+          label: 'Lengthen the first cell',
+          icon: 'ph--arrows-out-line-horizontal--regular',
+          testId: 'grid-editor.story.lengthen',
+        },
+        () =>
+          setValue((grid) => ({
+            ...grid,
+            cells: grid.cells.map((cell, index) => (index === 0 ? { ...cell, name: `${cell.name} and more` } : cell)),
+          })),
+      ),
+    [],
+  );
+  const renderCell = useCallback<GridEditor.CellRenderer>((cell) => <FittedCell cell={cell} />, []);
+
+  return (
+    <GridEditor.Root value={value} onChange={setValue} omit={omit} fitted>
+      <Panel.Root>
+        <Panel.Header>
+          <GridEditor.Toolbar gridActions={lengthen} />
+        </Panel.Header>
+        <Panel.Body>
+          <GridEditor.Content classNames='m-4' renderCell={renderCell} />
+        </Panel.Body>
+      </Panel.Root>
+    </GridEditor.Root>
   );
 };
 
@@ -89,6 +143,24 @@ const NESTED: Grid = {
       },
     },
   ],
+};
+
+const ALL_PARTS: readonly GridEditor.Part[] = ['tracks', 'cells', 'nesting', 'alignment', 'history'];
+
+/** Three columns of two rows, each as wide and as tall as what it holds. */
+const FITTED: Grid = {
+  cols: [1, 2, 3].map(() => ({ unit: 'auto', value: 1 })),
+  rows: [1, 2].map(() => ({ unit: 'auto', value: 1 })),
+  cells: ['Name', 'Quantity in stock', 'Note', 'Apple', '3', 'A note much longer than the others'].map(
+    (name, index) => ({
+      id: `cell-${index}`,
+      name,
+      col: index % 3,
+      row: Math.floor(index / 3),
+      colSpan: 1,
+      rowSpan: 1,
+    }),
+  ),
 };
 
 const meta = {
@@ -135,6 +207,20 @@ export const CoarseUnit: Story = {
 /** Guides stop every half rem. */
 export const FineUnit: Story = {
   args: { grid: EVEN, unit: 0.5 },
+};
+
+/**
+ * A grid at the size of what its cells hold, with nothing to edit but what a host adds.
+ *
+ * Test:
+ * 1. Each column is as wide as its longest text, and the frames lie on the cells.
+ * 2. There are no guides, no handles and no track sizes; the toolbar holds only the story's own action.
+ * 3. Press a cell: its frame takes the selection. Press a ruler: the column or the row does.
+ * 4. Press "Lengthen the first cell": the first column widens and every frame follows.
+ */
+export const Fitted: Story = {
+  render: FittedStory,
+  args: { grid: FITTED, omit: ALL_PARTS },
 };
 
 const query = (canvasElement: HTMLElement, testId: string) => [
@@ -240,5 +326,85 @@ export const NestTest: Story = {
     await user.click(await canvas.findByTestId('grid-editor.undo'));
     await user.click(await canvas.findByTestId('grid-editor.undo'));
     await waitFor(() => expect(text(canvasElement, 'grid-editor.story.inner')).toBe('1fr'));
+  },
+};
+
+export const OmitTest: Story = {
+  args: { grid: NESTED, omit: ['tracks', 'nesting'] },
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(3));
+    // 1. The parts left out take their guides and their actions with them, and the others stay.
+    await expect(query(canvasElement, 'grid-editor.guide.cols')).toHaveLength(0);
+    await expect(query(canvasElement, 'grid-editor.path')).toHaveLength(1);
+    for (const action of ['columns', 'rows', 'distribute', 'nest', 'unnest', 'enter', 'leave']) {
+      await expect(canvas.queryByTestId(`grid-editor.${action}`)).toBeNull();
+    }
+    for (const action of ['undo', 'redo', 'align', 'justify', 'remove-cell']) {
+      await expect(canvas.queryByTestId(`grid-editor.${action}`)).not.toBeNull();
+    }
+    // 2. A cell that holds a grid is not opened, and what is offered still edits.
+    const middle = required(cells(canvasElement).find((cell) => cell.dataset.cell === 'middle'));
+    await user.dblClick(middle);
+    await expect(query(canvasElement, 'grid-editor.path')[0]?.dataset.depth).toBe('0');
+    await user.click(await canvas.findByTestId('grid-editor.remove-cell'));
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
+  },
+};
+
+export const FittedTest: Story = {
+  render: FittedStory,
+  args: Fitted.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const live = (id: string | undefined) =>
+      required(
+        canvasElement.querySelector<HTMLElement>(`[data-testid="grid-editor.fitted"] [data-cell="${id}"]`) ?? undefined,
+      );
+    const frame = (id: string) => required(cells(canvasElement).find((cell) => cell.dataset.cell === id));
+    /** Every frame lies on the cell it frames, give or take the line it shares with the frame beside it. */
+    const coincide = () =>
+      waitFor(async () => {
+        await expect(cells(canvasElement)).toHaveLength(6);
+        for (const frame of cells(canvasElement)) {
+          const [drawn, held] = [frame.getBoundingClientRect(), live(frame.dataset.cell).getBoundingClientRect()];
+          for (const side of ['left', 'top', 'right', 'bottom'] as const) {
+            await expect(Math.abs(drawn[side] - held[side])).toBeLessThan(1.5);
+          }
+        }
+      });
+    // 1. The tracks are as wide as what they hold, and the frames are where the browser put the cells.
+    await coincide();
+    const width = (id: string) => live(id).getBoundingClientRect().width;
+    await expect(width('cell-2')).toBeGreaterThan(width('cell-0') + 20);
+    // 2. Nothing is offered but what the host adds.
+    await expect(query(canvasElement, 'grid-editor.guide.cols')).toHaveLength(0);
+    await expect(query(canvasElement, 'grid-editor.path')).toHaveLength(0);
+    for (const action of ['undo', 'columns', 'align', 'remove-cell', 'nest']) {
+      await expect(canvas.queryByTestId(`grid-editor.${action}`)).toBeNull();
+    }
+    await expect(query(canvasElement, 'grid-editor.track.cols').map((track) => track.textContent)).toEqual([
+      '',
+      '',
+      '',
+    ]);
+    // 3. A press reaches what the cell holds, which selects it; the keys that edit cells do nothing.
+    await user.click(within(live('cell-4')).getByTestId('grid-editor.story.cell'));
+    await waitFor(() => expect(frame('cell-4').getAttribute('aria-selected')).toBe('true'));
+    await fireEvent.keyDown(query(canvasElement, 'grid-editor.content')[0], { key: 'Delete' });
+    await expect(cells(canvasElement)).toHaveLength(6);
+    // 4. A ruler selects its track.
+    await user.click(query(canvasElement, 'grid-editor.track.cols')[1]);
+    await waitFor(() =>
+      expect(query(canvasElement, 'grid-editor.track.cols')[1].getAttribute('aria-pressed')).toBe('true'),
+    );
+    await expect(frame('cell-4').getAttribute('aria-selected')).toBe('false');
+    // 5. What a cell holds grows, and the lines are read again.
+    const before = width('cell-0');
+    await user.click(await canvas.findByTestId('grid-editor.story.lengthen'));
+    await waitFor(() => expect(width('cell-0')).toBeGreaterThan(before + 20));
+    await coincide();
   },
 };

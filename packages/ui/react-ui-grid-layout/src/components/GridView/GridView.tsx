@@ -30,6 +30,9 @@ type GridViewContextValue = {
 
 const [GridViewProvider, useGridView] = createContext<GridViewContextValue>('GridView');
 
+/** The lines of each axis of a grid, in the pixels of its size. */
+type GridViewLines = { cols: readonly number[]; rows: readonly number[] };
+
 const percent = (value: number, total: number): string => `${(value / total) * 100}%`;
 
 /** A box of a sized grid as a share of it, so it stands on the same lines at any size the grid is drawn at. */
@@ -86,18 +89,24 @@ type GridViewRootProps = PropsWithChildren<{
   grid?: Grid | SizedGrid;
   /** How many pixels a `rem` is for a grid with no size; the document's own where not said. */
   rem?: number;
+  /**
+   * The lines of a sized grid where they were measured from what is drawn, as they must be for a track as wide as
+   * what it holds; worked out from the tracks where not given.
+   */
+  lines?: GridViewLines;
 }>;
 
 /**
  * The one element every grid is drawn as: a CSS grid whose tracks are the grid's. Whatever draws through it (an
- * editor, a presented slide, written markup) draws the same boxes, and a grid in a cell is another of these.
+ * editor, a view of what the grid lays out, written markup) draws the same boxes, and a grid in a cell is another
+ * of these.
  */
 const GridViewRoot = Util.composable<HTMLDivElement, GridViewRootProps>(
-  ({ children, grid, rem, ...props }, forwardedRef) => {
+  ({ children, grid, rem, lines: measured, ...props }, forwardedRef) => {
     const sized = grid && isSized(grid) ? grid : undefined;
     const lines = useMemo(
-      () => (sized ? { cols: gridLines(sized, 'cols'), rows: gridLines(sized, 'rows') } : undefined),
-      [sized],
+      () => (sized ? (measured ?? { cols: gridLines(sized, 'cols'), rows: gridLines(sized, 'rows') }) : undefined),
+      [sized, measured],
     );
     const { style, ...rest } = Util.composableProps<HTMLDivElement>(props, {
       classNames: sized ? 'relative min-w-0 min-h-0' : undefined,
@@ -186,4 +195,4 @@ GridViewCell.displayName = 'GridView.Cell';
 
 export { GridViewCell as Cell, GridViewRoot as Root, rectStyle, useGridView };
 
-export type { GridViewCellProps as CellProps, GridViewRootProps as RootProps };
+export type { GridViewCellProps as CellProps, GridViewLines as Lines, GridViewRootProps as RootProps };

@@ -61,6 +61,7 @@ import {
   setGridCellProperties,
   setGridMainCount,
   trackIndexAt,
+  trackLines,
   uniqueGridKeys,
   unnestGridCell,
 } from '../../grid/index.ts';
@@ -73,6 +74,13 @@ type GridSelection = {
   readonly cols: readonly number[];
   readonly rows: readonly number[];
 };
+
+/**
+ * A part of the editing the editor leaves out, for a host that does it itself or whose data cannot hold what it
+ * makes: the sizes and number of `tracks`; which tracks the `cells` cover, and which cells there are; `nesting` a
+ * grid in a cell; the `alignment` of what a cell holds; and the editor's own `history`.
+ */
+type GridEditorPart = 'tracks' | 'cells' | 'nesting' | 'alignment' | 'history';
 
 /** What an edit leaves: the grid, and the selection when the edit moves it. */
 type GridChange = { grid: SizedGrid; selection?: GridSelection };
@@ -132,6 +140,14 @@ type GridEditorContextValue = {
   onEnter: (id?: string) => void;
   /** Reports the space the grid may take, which is its size where none is given. */
   onMeasure: (size: GridSize) => void;
+  /** Whether the editor offers a part of the editing. */
+  offers: (part: GridEditorPart) => boolean;
+  /** Whether the grid takes the size of what its cells hold. */
+  fitted: boolean;
+  /** The lines of a fitted grid as they were drawn; none until then. */
+  lines?: GridView.Lines;
+  /** Reports the lines a fitted grid was drawn with. */
+  onLines: (lines: GridView.Lines) => void;
 };
 
 /** A size in pixels. */
@@ -155,6 +171,19 @@ const DEFAULT_GRID: Grid = {
 const UNMEASURED: GridSize = { width: 1600, height: 900 };
 
 const NO_PATH: GridPath = [];
+
+const NO_PARTS: readonly GridEditorPart[] = [];
+
+/** The same lines to within what a browser rounds a track to. */
+const sameLines = (a: readonly number[], b: readonly number[]): boolean =>
+  a.length === b.length && a.every((line, index) => Math.abs(line - b[index]) < 0.01);
+
+/** The sizes of an element's tracks along an axis as the browser laid them out. */
+const drawnTracks = (list: string): number[] =>
+  list
+    .split(' ')
+    .map((size) => parseFloat(size))
+    .filter((size) => Number.isFinite(size));
 
 const label = (key: string, count?: number): Theme.Label => [
   key,
@@ -206,6 +235,14 @@ type GridEditorRootProps = PropsWithChildren<{
   rem?: number;
   /** How far apart the lines are that a dragged guide is put on, in `rem`; `0` for none. */
   unit?: number;
+  /** The parts of the editing to leave out; give the same array each time. */
+  omit?: readonly GridEditorPart[];
+  /**
+   * The grid takes the size of what its cells hold, which `renderCell` draws: a track stated as `auto` is as wide as
+   * its content, and `size` is not read. The cells are then live: a press goes to what a cell holds, never to its
+   * frame, and the host selects a cell through `useGridEditor`.
+   */
+  fitted?: boolean;
 }>;
 
 /** The deepest grid `path` leads to that is still there, and the path to it. */
@@ -227,6 +264,8 @@ const GridEditorRoot = ({
   size,
   rem = REM_SIZE,
   unit = 1,
+  omit = NO_PARTS,
+  fitted = false,
 }: GridEditorRootProps) => {
   // A value that is no grid, or whose cells overlap, is never drawn as given.
   const valid = useMemo(() => (value === undefined ? undefined : (normalizeGrid(value) ?? DEFAULT_GRID)), [value]);
@@ -239,10 +278,18 @@ const GridEditorRoot = ({
   const [wanted, setPath] = useState(NO_PATH);
   const [draft, setDraft] = useState<SizedGrid>();
   const [measured, setMeasured] = useState<GridSize>();
+  const [drawn, setDrawn] = useState<GridView.Lines>();
   const { canUndo, canRedo, record, undo, redo, clear } = useHistory<GridSnapshot>();
+  const offers = useCallback((part: GridEditorPart) => !omit.includes(part), [omit]);
+  const lines = fitted ? drawn : undefined;
 
-  // The outermost grid at the size every line is worked out from: the one given, else the space there is.
-  const extent = size ?? measured ?? UNMEASURED;
+  // The outermost grid at the size every line is worked out from: the one given, else the space there is; a fitted
+  // grid is the size it was drawn at.
+  const extent = fitted
+    ? lines
+      ? { width: lines.cols[lines.cols.length - 1] || 1, height: lines.rows[lines.rows.length - 1] || 1 }
+      : UNMEASURED
+    : (size ?? measured ?? UNMEASURED);
   const sized = useMemo<SizedGrid>(
     () => ({ cols: grid.cols, rows: grid.rows, cells: grid.cells, width: extent.width, height: extent.height, rem }),
     [grid, extent.width, extent.height, rem],
@@ -393,6 +440,14 @@ const GridEditorRoot = ({
     [],
   );
 
+  const handleLines = useCallback(
+    (lines: GridView.Lines) =>
+      setDrawn((drawn) =>
+        drawn && sameLines(drawn.cols, lines.cols) && sameLines(drawn.rows, lines.rows) ? drawn : lines,
+      ),
+    [],
+  );
+
   const shown = draft ?? scoped;
   const trail = useMemo(
     () =>
@@ -433,6 +488,10 @@ const GridEditorRoot = ({
       trail={trail}
       onEnter={handleEnter}
       onMeasure={handleMeasure}
+      offers={offers}
+      fitted={fitted}
+      lines={lines}
+      onLines={handleLines}
     >
       {children}
     </GridEditorProvider>
@@ -471,7 +530,7 @@ type GridEditorToolbarProps = Util.ThemedClassName<{
 
 /** The edits that act on the grid being edited, on its selected tracks and on its selected cells. */
 const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorToolbarProps) => {
-  const { grid, step, selection, onEdit, canUndo, canRedo, onUndo, onRedo, path, onEnter } =
+  const { grid, step, selection, onEdit, canUndo, canRedo, onUndo, onRedo, path, onEnter, offers } =
     useGridEditorContext('GridEditor.Toolbar');
   const canDistribute = selection.cols.length > 1 || selection.rows.length > 1;
   const cells = grid.cells.filter((cell) => selection.cells.includes(cell.id));
@@ -488,31 +547,32 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
       onEdit((grid) => ({ grid: setGridMainCount(grid, axis, count), selection: NO_SELECTION }));
     const setCells = (properties: Parameters<typeof setGridCellProperties>[2]) =>
       onEdit((grid, { cells }) => ({ grid: setGridCellProperties(grid, cells, properties) }));
-    const head = MenuBuilder.make()
-      .action(
-        'undo',
-        {
-          label: label('grid.undo.label'),
-          icon: 'ph--arrow-counter-clockwise--regular',
-          keyBinding: { macos: 'meta+z', windows: 'ctrl+z', linux: 'ctrl+z' },
-          disabled: !canUndo,
-          testId: 'grid-editor.undo',
-        },
-        onUndo,
-      )
-      .action(
-        'redo',
-        {
-          label: label('grid.redo.label'),
-          icon: 'ph--arrow-clockwise--regular',
-          keyBinding: { macos: 'shift+meta+z', windows: 'shift+ctrl+z', linux: 'shift+ctrl+z' },
-          disabled: !canRedo,
-          testId: 'grid-editor.redo',
-        },
-        onRedo,
-      );
-    return (cellActions ?? same)(
-      (gridActions ?? same)(head)
+    const history = (menu: GridEditorMenu) =>
+      menu
+        .action(
+          'undo',
+          {
+            label: label('grid.undo.label'),
+            icon: 'ph--arrow-counter-clockwise--regular',
+            keyBinding: { macos: 'meta+z', windows: 'ctrl+z', linux: 'ctrl+z' },
+            disabled: !canUndo,
+            testId: 'grid-editor.undo',
+          },
+          onUndo,
+        )
+        .action(
+          'redo',
+          {
+            label: label('grid.redo.label'),
+            icon: 'ph--arrow-clockwise--regular',
+            keyBinding: { macos: 'shift+meta+z', windows: 'shift+ctrl+z', linux: 'shift+ctrl+z' },
+            disabled: !canRedo,
+            testId: 'grid-editor.redo',
+          },
+          onRedo,
+        );
+    const tracks = (menu: GridEditorMenu) =>
+      menu
         .separator('line')
         .group(
           'columns',
@@ -565,7 +625,9 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
             onEdit((grid, { cols, rows }) => ({
               grid: distributeGridTracks(distributeGridTracks(grid, 'cols', cols, step), 'rows', rows, step),
             })),
-        )
+        );
+    const alignment = (menu: GridEditorMenu) =>
+      menu
         .separator('line')
         .group(
           'align',
@@ -614,18 +676,20 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
               );
             }
           },
-        )
-        .separator('line')
-        .action(
-          'remove-cell',
-          {
-            label: label('grid.remove-cell.label'),
-            icon: 'ph--trash--regular',
-            disabled: !hasCell,
-            testId: 'grid-editor.remove-cell',
-          },
-          () => onEdit((grid, { cells }) => ({ grid: removeGridCells(grid, cells) })),
-        )
+        );
+    const cellEdits = (menu: GridEditorMenu) =>
+      menu.separator('line').action(
+        'remove-cell',
+        {
+          label: label('grid.remove-cell.label'),
+          icon: 'ph--trash--regular',
+          disabled: !hasCell,
+          testId: 'grid-editor.remove-cell',
+        },
+        () => onEdit((grid, { cells }) => ({ grid: removeGridCells(grid, cells) })),
+      );
+    const nesting = (menu: GridEditorMenu) =>
+      menu
         .separator('line')
         .action(
           'nest',
@@ -671,8 +735,21 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
             testId: 'grid-editor.leave',
           },
           () => onEnter(),
-        ),
-    ).build();
+        );
+    // Each part the host leaves out takes its actions with it, in the order the others keep.
+    const parts: readonly [GridEditorPart | undefined, GridEditorMenuExtension][] = [
+      ['history', history],
+      [undefined, gridActions ?? same],
+      ['tracks', tracks],
+      ['alignment', alignment],
+      ['cells', cellEdits],
+      ['nesting', nesting],
+      [undefined, cellActions ?? same],
+    ];
+    return parts
+      .filter(([part]) => part === undefined || offers(part))
+      .reduce((menu, [, extend]) => extend(menu), MenuBuilder.make())
+      .build();
   }, [
     step,
     gridActions,
@@ -690,6 +767,7 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
     onUndo,
     onRedo,
     onEnter,
+    offers,
   ]);
 
   return <ActionToolbar {...menu} alwaysActive data-testid='grid-editor.toolbar' classNames={classNames} />;
@@ -728,15 +806,27 @@ const ARROWS: Record<string, { col: number; row: number }> = {
  */
 const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps>(
   ({ renderCell, describeCell, ...props }, forwardedRef) => {
-    const { dragging, selection, path, onSelect, onEdit, onDragCancel, onUndo, onRedo, onEnter, onMeasure } =
-      useGridEditorContext('GridEditor.Content');
+    const {
+      dragging,
+      selection,
+      path,
+      onSelect,
+      onEdit,
+      onDragCancel,
+      onUndo,
+      onRedo,
+      onEnter,
+      onMeasure,
+      offers,
+      fitted,
+    } = useGridEditorContext('GridEditor.Content');
     const [element, setElement] = useState<HTMLDivElement | null>(null);
     const ref = useComposedRefs(forwardedRef, setElement);
     const selected = selection.cells.length + selection.cols.length + selection.rows.length > 0;
 
-    // A grid with no size of its own is laid out at the space left beside the rulers.
+    // A grid with no size of its own is laid out at the space left beside the rulers; a fitted one sets its own.
     useEffect(() => {
-      if (!element) {
+      if (!element || fitted) {
         return;
       }
       const measure = () => {
@@ -751,12 +841,16 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
       const observer = new ResizeObserver(measure);
       observer.observe(element);
       return () => observer.disconnect();
-    }, [element, onMeasure]);
+    }, [element, fitted, onMeasure]);
 
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
       const modifier = (event.metaKey || event.ctrlKey) && !event.altKey;
       const key = event.key.toLowerCase();
       if (modifier && (key === 'z' || key === 'y')) {
+        // A host that keeps the history takes the key itself.
+        if (!offers('history')) {
+          return;
+        }
         event.preventDefault();
         if (key === 'y' || event.shiftKey) {
           onRedo();
@@ -773,6 +867,10 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
         } else if (path.length > 0) {
           onEnter();
         }
+        return;
+      }
+      // With the cells left as given these keys are for what a cell holds.
+      if (!offers('cells')) {
         return;
       }
       if (key === 'delete' || key === 'backspace') {
@@ -797,8 +895,10 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
     return (
       <div
         {...Util.composableProps(props, {
-          // A size container, so the page can be fitted to the space at its own ratio.
-          classNames: 'grid place-items-center size-full min-w-0 min-h-0 p-2 bg-deck-surface [container-type:size]',
+          // A size container, so the page can be fitted to the space at its own ratio; a fitted grid sets the size.
+          classNames: fitted
+            ? 'relative w-fit max-w-full'
+            : 'grid place-items-center size-full min-w-0 min-h-0 p-2 bg-deck-surface [container-type:size]',
         })}
         data-testid='grid-editor.content'
         onKeyDown={handleKeyDown}
@@ -823,8 +923,11 @@ type GridPageProps = Pick<GridEditorContentProps, 'renderCell' | 'describeCell'>
 
 const GridPage = (props: GridPageProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { grid, trail } = useGridEditorContext('GridEditor.Page');
+  const { grid, trail, fitted } = useGridEditorContext('GridEditor.Page');
   const ratio = grid.width / grid.height;
+  if (fitted) {
+    return <FittedPage {...props} />;
+  }
   return (
     <div
       className='relative ms-6 my-6'
@@ -848,11 +951,90 @@ const GridPage = (props: GridPageProps) => {
   );
 };
 
+/**
+ * A grid at the size of what its cells hold. The cells are drawn first, by the browser's own sizing of the tracks;
+ * the lines it arrives at are then read back, and the editor's parts are laid over the cells on those lines.
+ */
+const FittedPage = ({ renderCell, describeCell }: GridPageProps) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  const { grid, rem, selection, trail, lines, onLines, offers } = useGridEditorContext('GridEditor.Page');
+  const [element, setElement] = useState<HTMLDivElement | null>(null);
+  const tracks = useMemo<Grid>(() => ({ cols: grid.cols, rows: grid.rows, cells: grid.cells }), [grid]);
+
+  // What a cell holds changes without the grid changing, so the lines are read after every draw.
+  useLayoutEffect(() => {
+    if (!element) {
+      return;
+    }
+    const measure = () => {
+      const { gridTemplateColumns, gridTemplateRows } = getComputedStyle(element);
+      const [cols, rows] = [drawnTracks(gridTemplateColumns), drawnTracks(gridTemplateRows)];
+      if (cols.length === grid.cols.length && rows.length === grid.rows.length) {
+        onLines({ cols: trackLines(cols), rows: trackLines(rows) });
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  });
+
+  return (
+    <div className='ms-6 mt-6 w-fit max-w-full'>
+      <div className='relative w-fit max-w-full'>
+        <GridView.Root
+          grid={tracks}
+          rem={rem}
+          classNames='w-fit max-w-full'
+          data-testid='grid-editor.fitted'
+          ref={setElement}
+        >
+          {grid.cells.map((cell) => (
+            <GridView.Cell
+              key={cell.id}
+              placement={cell}
+              align={cell.align}
+              justify={cell.justify}
+              classNames={cell.classNames}
+              data-cell={cell.id}
+            >
+              {renderCell?.(cell, {
+                role: describeCell?.(grid, cell).role,
+                selected: selection.cells.includes(cell.id),
+              })}
+            </GridView.Cell>
+          ))}
+        </GridView.Root>
+        {lines && (
+          // The view of a sized grid is placed in the flow, so what covers the cells is an element around it.
+          <div className='dx-cover pointer-events-none'>
+            <GridView.Root grid={grid} lines={lines} classNames='size-full'>
+              <TrackRuler axis='cols' />
+              <TrackRuler axis='rows' />
+              <GridSurface describeCell={describeCell} />
+            </GridView.Root>
+          </div>
+        )}
+      </div>
+      {offers('nesting') && (
+        <p
+          data-testid='grid-editor.path'
+          data-depth={trail.length}
+          className='h-6 content-center truncate text-xs text-fg-subtle'
+        >
+          {[t('grid.path.root.label'), ...trail].join(' / ')}
+        </p>
+      )}
+    </div>
+  );
+};
+
 /** The page itself: what a pointer is measured against, and where a drag across empty tracks draws a cell. */
 const GridSurface = ({ renderCell, describeCell }: GridPageProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { grid, selection, onSelect, onEdit } = useGridEditorContext('GridEditor.Page');
+  const { grid, selection, onSelect, onEdit, offers, fitted } = useGridEditorContext('GridEditor.Page');
   const { cols, rows } = GridView.useGridView('GridEditor.Page');
+  const [canDraw, canSize] = [offers('cells') && !fitted, offers('tracks')];
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const [draft, setDraft] = useState<Draft>();
   const drawing = useRef<Drawing | undefined>(undefined);
@@ -866,6 +1048,10 @@ const GridSurface = ({ renderCell, describeCell }: GridPageProps) => {
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     // Only a press on the page itself draws: a cell, a guide and a handle each take their own.
     if (event.button !== 0 || event.target !== event.currentTarget) {
+      return;
+    }
+    if (!canDraw) {
+      onSelect(NO_SELECTION);
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -916,7 +1102,12 @@ const GridSurface = ({ renderCell, describeCell }: GridPageProps) => {
         aria-multiselectable
         aria-label={t('grid.cells.label')}
         data-testid='grid-editor.page'
-        className='dx-cover bg-base-surface touch-none cursor-crosshair'
+        className={mx(
+          'dx-cover',
+          // Over live cells the page is only drawn on: a press is for what a cell holds.
+          fitted ? 'pointer-events-none' : 'bg-base-surface touch-none',
+          canDraw && 'cursor-crosshair',
+        )}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -956,9 +1147,9 @@ const GridSurface = ({ renderCell, describeCell }: GridPageProps) => {
             style={boxStyle(grid, placementRect(cols, rows, draft.placement))}
           />
         )}
-        <GuideHandles axis='cols' />
-        <GuideHandles axis='rows' />
-        {resizable && <CellHandles cell={resizable} />}
+        {canSize && <GuideHandles axis='cols' />}
+        {canSize && <GuideHandles axis='rows' />}
+        {canDraw && resizable && <CellHandles cell={resizable} />}
       </div>
     </GridPageProvider>
   );
@@ -994,14 +1185,17 @@ const useAxis = (axis: GridAxis, consumer: string) => {
 /** The tracks of an axis along the page's edge: a press selects one, and with Shift, Cmd or Ctrl held adds another. */
 const TrackRuler = ({ axis }: AxisProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { grid, selection, onSelect } = useGridEditorContext('GridEditor.Ruler');
+  const { grid, selection, onSelect, offers } = useGridEditorContext('GridEditor.Ruler');
   const { horizontal, lines, total } = useAxis(axis, 'GridEditor.Ruler');
 
   return (
     <div
       role='group'
       aria-label={t(horizontal ? 'grid.ruler-columns.label' : 'grid.ruler-rows.label')}
-      className={mx('absolute', horizontal ? 'inset-x-0 bottom-full h-6' : 'inset-y-0 right-full w-6')}
+      className={mx(
+        'absolute pointer-events-auto',
+        horizontal ? 'inset-x-0 bottom-full h-6' : 'inset-y-0 right-full w-6',
+      )}
     >
       {grid[axis].map((track, index) => {
         const [from, size] = [percent(lines[index], total), percent(lines[index + 1] - lines[index], total)];
@@ -1029,9 +1223,12 @@ const TrackRuler = ({ axis }: AxisProps) => {
               )
             }
           >
-            <span className={mx('whitespace-nowrap', !horizontal && '[writing-mode:vertical-rl] rotate-180')}>
-              {formatGridTracks([track])}
-            </span>
+            {/* A size that cannot be changed is not stated: the ruler is then only what selects a track. */}
+            {offers('tracks') && (
+              <span className={mx('whitespace-nowrap', !horizontal && '[writing-mode:vertical-rl] rotate-180')}>
+                {formatGridTracks([track])}
+              </span>
+            )}
           </button>
         );
       })}
@@ -1240,7 +1437,9 @@ type CellFrameProps = { cell: GridCell; labelled: boolean; described?: ReturnTyp
  */
 const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { grid, selection, onSelect, onEdit, onDrag, onEnter } = useGridEditorContext('GridEditor.Cell');
+  const { grid, selection, onSelect, onEdit, onDrag, onEnter, offers, fitted } =
+    useGridEditorContext('GridEditor.Cell');
+  const movable = offers('cells') && !fitted;
   const { element } = useGridPage('GridEditor.Cell');
   const { cols, rows } = GridView.useGridView('GridEditor.Cell');
   const active = useRef<CellDrag | undefined>(undefined);
@@ -1249,7 +1448,15 @@ const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
   const { col, row, colSpan, rowSpan } = cell;
   const name = cell.name ?? described?.label ?? cell.id;
   const nested = useMemo(() => (cell.grid ? gridAt(grid, [cell.id]) : undefined), [grid, cell]);
-  const open = () => (nested ? onEnter(cell.id) : setNaming(cell.name ?? ''));
+  const open = () => {
+    if (nested) {
+      if (offers('nesting')) {
+        onEnter(cell.id);
+      }
+    } else if (movable) {
+      setNaming(cell.name ?? '');
+    }
+  };
 
   const trackUnder = (event: { clientX: number; clientY: number }): { col: number; row: number } | undefined => {
     if (!element) {
@@ -1271,6 +1478,9 @@ const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
     onSelect((selection) =>
       selection.cells.length === 1 && selection.cells[0] === cell.id ? selection : selectCell(cell.id),
     );
+    if (!movable) {
+      return;
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     active.current = { grab, origin: { col, row, colSpan, rowSpan }, drag: onDrag() };
   };
@@ -1307,7 +1517,8 @@ const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
   return (
     <div
       role='option'
-      tabIndex={0}
+      // Over a live cell the frame is no stop of its own: what the cell holds takes the focus.
+      tabIndex={fitted ? -1 : 0}
       aria-selected={isSelected}
       aria-label={name}
       data-testid='grid-editor.cell'
@@ -1318,8 +1529,11 @@ const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
       data-placement={`${col} ${row} ${colSpan} ${rowSpan}`}
       className={mx(
         'absolute z-[1] grid place-items-center overflow-hidden border border-separator',
-        labelled && 'bg-group-surface',
-        'outline-none cursor-grab active:cursor-grabbing touch-none select-none',
+        labelled && !fitted && 'bg-group-surface',
+        'outline-none touch-none select-none',
+        movable && 'cursor-grab active:cursor-grabbing',
+        // Over a live cell the frame only shows the selection.
+        fitted && 'pointer-events-none',
         'aria-selected:z-[2] aria-selected:border-focus',
       )}
       style={boxStyle(grid, placementRect(cols, rows, cell))}
@@ -1360,7 +1574,7 @@ const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
       ) : nested ? (
         <NestedGrid grid={nested} />
       ) : (
-        labelled && <span className='text-sm text-fg-subtle'>{name}</span>
+        labelled && !fitted && <span className='text-sm text-fg-subtle'>{name}</span>
       )}
     </div>
   );
@@ -1483,6 +1697,7 @@ export type {
   GridEdit as Edit,
   GridEditorMenu as Menu,
   GridEditorMenuExtension as MenuExtension,
+  GridEditorPart as Part,
   GridEditorRootProps as RootProps,
   GridSelection as Selection,
   GridSize as Size,
