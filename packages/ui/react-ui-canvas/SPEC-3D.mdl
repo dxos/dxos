@@ -1084,6 +1084,15 @@ decision D-90: `Interaction3D` and its modules (aim, chain, create, erase, face,
   why: The layer imports only `@dxos/scene`, `@dxos/react-ui`, `@dxos/ui-theme` and react-ui-canvas itself, so it belongs with the surface, as 2D's pointer machine does; the move adds no package edge. COMMON-CORE-PLAN Phase J.3.
 ```
 
+```mdl
+decision D-91: The 3D interaction layer's keys are a hook, `useSceneKeys3D`, the counterpart of 2D's `useSceneKeys`: it holds the window listeners for the held keys (Alt frees a gesture from the grid; X, Y or Z holds a drag and a line to that axis) and names a key on the scene by the shared bindings (`keyAction`), so Escape is `cancel`, Delete and Backspace are `delete` and the command key with A is `selectAll`, as in 2D. A key typed in a panel over the scene names no action.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Interaction3D, F-2.5]
+  why: The layer matched raw keys inline and kept two window listeners in its body, so its chords could drift from the bindings the toolbar prints and 2D honours; COMMON-CORE-PLAN Phase J.5. Matching the bindings means Escape, Delete and Backspace held with the command key no longer act in 3D, as they do not in 2D.
+```
+
 ---
 
 ## Appendix: Extension Definitions

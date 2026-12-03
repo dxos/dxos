@@ -1382,8 +1382,14 @@ task, each verified by the package unit tests, a typecheck, the storybook runner
 
 ### Task J.5: 3D keys as a hook
 
-- [ ] Add `useSceneKeys3D` over `keyAction` (`model/keys.ts`), the counterpart of 2D's `useSceneKeys`, and replace the
+- [x] Add `useSceneKeys3D` over `keyAction` (`model/keys.ts`), the counterpart of 2D's `useSceneKeys`, and replace the
       two inline `window` `keydown` listeners in the 3D interaction layer with it.
+- Ruling (agent, 2026-12-02): the hook sits in `three/Interaction3D/` beside the layer (2D's is in `hooks/canvas/`, which
+  the light entries load), holds both window listeners (Alt, and the held axis with its blur reset) and returns
+  `actionOf`, which names a key on the scene by `keyAction` and drops one typed in a panel. What an action does stays in
+  the layer, whose state it reads (a gesture under way, an opened element), as `useSceneKeys` decides it for 2D. The
+  layer now matches the bindings rather than raw keys, so Escape, Delete and Backspace with the command key held no
+  longer act, as in 2D. SPEC-3D D-91.
 
 ---
 

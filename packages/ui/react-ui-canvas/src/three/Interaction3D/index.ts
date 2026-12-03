@@ -10,3 +10,4 @@ export * from './parts.ts';
 export * from './sheets.ts';
 export * from './target.ts';
 export * from './tools.ts';
+export * from './useSceneKeys3D.ts';

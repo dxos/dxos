@@ -22,7 +22,7 @@ import { mx } from '@dxos/ui-theme';
 
 import { Marquee } from '../../components/index.ts';
 import { useCommandHeld } from '../../hooks/index.ts';
-import { type Part, type PartSelection, isHandDrag, keyAction } from '../../model/index.ts';
+import { type Part, type PartSelection, isHandDrag } from '../../model/index.ts';
 import { DETENT_PX, type MarqueeMode, boundsFromPoints, marqueeMode, marqueeSelection } from '../../utils/index.ts';
 import { axisPoint, planePoint, project } from '../camera.ts';
 import { type Box, facePoints, flushWith } from '../faces.ts';
@@ -98,6 +98,7 @@ import {
   restingCenter,
   sameFace,
 } from './tools.ts';
+import { useSceneKeys3D } from './useSceneKeys3D.ts';
 
 /**
  * What a left click does: select, transform the selection with a gizmo, link two elements, place one, (line) draw a
@@ -441,49 +442,14 @@ export const Interaction3D = ({
   useLayoutEffect(() => renderer?.setAxes(axes), [renderer, axes]);
   useLayoutEffect(() => renderer?.setHiddenGeometry(debug), [renderer, debug]);
   useLayoutEffect(() => renderer?.setPlane(plane), [renderer, plane]);
-  // Holding Alt frees the gesture under way from the grid.
-  const [alt, setAlt] = useState(false);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => setAlt(event.altKey);
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('keyup', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('keyup', onKey);
-    };
-  }, []);
-  useLayoutEffect(() => renderer?.setSnap(snap && !alt), [renderer, snap, alt]);
-  // Holding X, Y or Z holds a body drag, and a line being drawn, to that world axis.
-  const heldAxis = useRef<'x' | 'y' | 'z'>(undefined);
+  // Holding X, Y or Z holds a body drag, and a line being drawn, to that world axis; holding Alt frees it from the grid.
   const redrag = useRef<() => void>(undefined);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const key = event.key.toLowerCase();
-      // A chord (undo is the command key with Z) holds no axis, and its letter's release is never reported on macOS.
-      if ((key !== 'x' && key !== 'y' && key !== 'z') || event.metaKey || event.ctrlKey) {
-        return;
-      }
-      const next = event.type === 'keydown' ? key : heldAxis.current === key ? undefined : heldAxis.current;
-      if (next !== heldAxis.current) {
-        heldAxis.current = next;
-        redrag.current?.();
-      }
-    };
-    // A key let go while the window had lost focus never reports its release.
-    const onBlur = () => {
-      heldAxis.current = undefined;
-      redrag.current?.();
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('keyup', onKey);
-    window.addEventListener('blur', onBlur);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('keyup', onKey);
-      window.removeEventListener('blur', onBlur);
-    };
-  }, []);
-
+  const {
+    alt,
+    axis: heldAxis,
+    actionOf,
+  } = useSceneKeys3D({ canvas: canvasRef, onAxisChange: () => redrag.current?.() });
+  useLayoutEffect(() => renderer?.setSnap(snap && !alt), [renderer, snap, alt]);
   // A shape being dragged out is boxed as the selection is, so its extent reads while it is sized.
   const drawnSelection = useMemo(() => {
     const boxed = draft && !selection.includes(draft.id) ? [...selection, draft.id] : selection;
@@ -1909,45 +1875,43 @@ export const Interaction3D = ({
         onContextMenu(at, element === undefined ? 'canvas' : 'element');
       }}
       onKeyDown={(event) => {
-        // A key typed in a panel (a form field) is the panel's; one on the scene's own canvas (which Babylon focuses) is ours.
-        if (event.target !== event.currentTarget && event.target !== canvasRef.current) {
-          return;
-        }
+        // A key typed in a panel over the scene (a form field) is the panel's, so it names no action here.
+        const action = actionOf(event);
         // A gizmo drag has no way back short of its release, and the gizmo is on the selection.
-        if (event.key === 'Escape' && renderer?.dragging) {
+        if (action === 'cancel' && renderer?.dragging) {
           return;
         }
         // Escape backs out of whatever is innermost, as in 2D: a gesture, then an opened element, the selection, the composite.
-        if (event.key === 'Escape' && sizing.current) {
+        if (action === 'cancel' && sizing.current) {
           cancelSizing();
-        } else if (event.key === 'Escape' && marquee.current?.sweeping) {
+        } else if (action === 'cancel' && marquee.current?.sweeping) {
           // The selection is as it was: a sweep changes it only on release.
           press.current = undefined;
           endMarquee();
-        } else if (event.key === 'Escape' && (lining.current || chain.current)) {
+        } else if (action === 'cancel' && (lining.current || chain.current)) {
           // A free line stays as far as it was drawn: its points are written already.
           press.current = undefined;
           endLine();
-        } else if (event.key === 'Escape' && moving.current) {
+        } else if (action === 'cancel' && moving.current) {
           moving.current = undefined;
           press.current = undefined;
           endMoveGuides();
           setMoved(undefined);
-        } else if (event.key === 'Escape' && extruding.current) {
+        } else if (action === 'cancel' && extruding.current) {
           extruding.current = undefined;
           press.current = undefined;
           setPulling(undefined);
           setExtrusion(undefined);
           renderer?.snapFaces([]);
           renderer?.showInference(undefined);
-        } else if (event.key === 'Escape' && parts) {
+        } else if (action === 'cancel' && parts) {
           onPartsChange?.(undefined);
-        } else if (event.key === 'Escape' && selection.length > 0) {
+        } else if (action === 'cancel' && selection.length > 0) {
           onSelect([]);
-        } else if (event.key === 'Escape' && drilled && scene) {
+        } else if (action === 'cancel' && drilled && scene) {
           onSelect([]);
           onEdit(scene.layout);
-        } else if ((event.key === 'Delete' || event.key === 'Backspace') && selection.length > 0) {
+        } else if (action === 'delete' && selection.length > 0) {
           const action = deleteAction(parts, parts ? offer() : []);
           if (action.kind === 'elements') {
             onIntent(editing, { kind: 'delete', ids: selection });
@@ -1974,7 +1938,7 @@ export const Interaction3D = ({
               onPartsChange?.({ element: last, parts: [] });
             }
           }
-        } else if (keyAction(event) === 'selectAll') {
+        } else if (action === 'selectAll') {
           // Left to the browser, the chord selects the page's text, the panels' labels included.
           event.preventDefault();
           onSelect([...keys.keys()]);

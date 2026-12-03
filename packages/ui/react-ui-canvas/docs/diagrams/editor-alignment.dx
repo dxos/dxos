@@ -17,7 +17,7 @@ group surface "Surface (react-ui-canvas)" below core {
   node Interaction2D "Interaction2D" ref="packages/ui/react-ui-canvas/src/components/Canvas/CanvasRoot.tsx"
   node Keys2D "useSceneKeys" ref="packages/ui/react-ui-canvas/src/hooks/canvas/useSceneKeys.ts"
   node Interaction3D "Interaction3D" ref="packages/ui/react-ui-canvas/src/three/Interaction3D/Interaction3D.tsx"
-  node Keys3D "useSceneKeys3D" ref="packages/ui/react-ui-canvas/src/model/keys.ts"
+  node Keys3D "useSceneKeys3D" ref="packages/ui/react-ui-canvas/src/three/Interaction3D/useSceneKeys3D.ts"
 }
 edge SceneEditor depends-on Config "config"
 edge Config -> Camera "camera"
