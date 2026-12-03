@@ -314,6 +314,81 @@ Slide@0.1.0 { content: Ref<Obj>, title?, hidden?, notes?: Ref<Text>, image?: Ref
   scripted reply calls the real `GenerateSlideImage`, and a stub image provider; the play asserts `slide.image` is
   set and the preview shows the image.
 
+### 10. Templates _(user, 2026-12-03)_
+
+A slide's page is a **template**: tracks and named regions drawn once, in the template editor, and filled by many
+slides. The slide editor fills and merges regions; it never moves a line. This replaces the nested, track-editing
+grid editor of Phase 7, whose design (`.agents/superpowers/specs/2026-12-02-slide-grid-editor-design.md`) chose
+nested splits; that choice is reversed here, so every slide of a deck shares the same lines.
+
+**Goals** _(user)_
+
+1. Harden the template editor and keep it generic: a component that makes arbitrary grids, with no presenter in it,
+   whose result can also be written out as a DOM hierarchy with Tailwind classes.
+2. Rebuild the slide's grid editor on a template: edit cells (text, images) and merge cells of the template, but not
+   the template.
+3. A slide looks the same edited and presented, guides aside: content does not move.
+4. Next: the named layouts (`two-cols`, …) become real templates, and the DXOS deck in plugin-debug's space
+   template uses them.
+
+**Model**
+
+```ts
+Template  { name?, width = 2560, height = 1440, cols: Track[], rows: Track[], cells: Region[] }
+Track     { unit: 'fr' | 'rem', value, role?: 'header' | 'footer' | 'gutter' }
+Region    { id, name?, col, row, colSpan, rowSpan, align?, justify?, role?, classNames? }
+```
+
+- **Flat** _(user)_: one track list per axis and no template inside a region.
+- **Size** _(user)_: `width` and `height` are settings with defaults (a slide's 2560 × 1440); one `rem` is 16 of
+  those pixels. The aspect ratio follows from them.
+- **Regions** _(user)_: a template states its tracks and its named regions. A track no region covers is space
+  (a gutter, a gap); a slide cannot put anything there.
+- **Region properties** _(agent call)_: `align` and `justify` place a region's content (`start | center | end`),
+  `role` picks the theme's text size, and `classNames` passes literal Tailwind classes through. The named layouts
+  need all four (a centred `fact`, a `two-cols` column centred in its half).
+- **ECHO** _(user)_: a custom template is an ECHO object the slide refers to, so editing it changes every slide on
+  it. _Agent call:_ the Effect Schema lives with the editor and stays free of ECHO; the ECHO type wraps it in
+  plugin-presenter (`Template@0.1.0`), where the first consumer is.
+
+**Resizing** _(user, 2026-12-02)_: a dragged guide takes a magnetic line (middle, mirror, a third) or else the 1rem
+grid. Main tracks stay `fr` while they are whole shares of each other and are otherwise all written in `rem`.
+_Agent call:_ a track that turning into `rem` would leave off the grid keeps a fractional `rem` rather than moving
+its far line, so no line moves that was not dragged.
+
+**Generic component** _(agent calls)_
+
+- It stays in `@dxos/react-ui-slides` for now, in a directory that imports nothing of the slide dialect, so moving
+  it to a package of its own is a rename. The name needs the user: `@dxos/ui-template` already exists (a layout
+  grammar spike) and must not be confused with it.
+- `TemplateView` draws a template with CSS grid from inline styles and calls `renderCell` for each region. The
+  editor, the slide editor and the presented slide all draw through it, which is what makes goal 3 hold.
+- `templateToTailwind(template)` writes the same layout as nested elements with literal classes
+  (`grid grid-cols-[10rem_1fr_1fr_10rem]`, `col-start-2 col-span-2`) _(user)_. Generated at build or copy time only:
+  Tailwind does not compile class names made at run time.
+
+**A slide on a template** _(agent calls, for review)_
+
+- **Which template:** frontmatter `layout: <name>` names a built-in template, as today; `template: echo:///<id>`
+  names a custom one, resolved through the slide's owning database as `<Surface ref>` is.
+- **Content keyed by region:** Slidev's slot markers. `::right::` starts the region `right`; what comes before the
+  first marker goes to the template's first region. A merge is a marker naming several regions, `::left+right::`,
+  valid when their bounding box touches no other region. A built-in layout's slots are its regions, so decks as
+  written keep working and stay Slidev-compatible.
+- **`<Grid>` inside a region** stays for what flows (a row of cards, the flow variant): counts only. Track lists
+  and grids nested for layout, which Phase 7 added and never shipped to `main`, go away; `gridToTemplate` converts
+  the ones in stories and samples.
+- **What the slide editor loses:** split, drag a boundary, make even, size to fit. They are template edits now.
+  An `auto` track has no equivalent: a template's sizes are known without measuring.
+
+**Edited equals presented** _(user)_: one renderer. _Agent call:_ every region is drawn by the presenter's own
+fragment renderer, and only the region holding the caret is an editor, set in the slide's type as today. A story
+test fails when any region's content box differs by more than half a pixel between the two modes.
+
+**Named layouts as templates** _(user)_: each of the 18 layouts is a `Template` whose regions are its slots; the
+frame's padding and the gaps between columns become gutter tracks, so two layouts of one deck share lines. `bleed:`
+picks a variant with no gutter on that side.
+
 ## Phases
 
 1. **Presentation type + runtime** — schema, create action, app-graph folder and children, "Add to presentation"
@@ -333,7 +408,11 @@ Slide@0.1.0 { content: Ref<Obj>, title?, hidden?, notes?: Ref<Text>, image?: Ref
    filter.
 5. **Assistant skill** + eval.
 6. **Slide editor** — toolbar, split and companion preview, two-way cursor sync (§8).
-7. **Later:** presenter view (notes, next slide, timer; single window first, second window once view state is
+7. **Grid editor** — the nested `<Grid>` editor of the spec named in §10; superseded by phases 8 to 10.
+8. **Template editor** — hardened and generic (§10).
+9. **Slide editor on a template** — one renderer for edited and presented (§10).
+10. **Layouts as templates** — the named layouts and the plugin-debug DXOS deck (§10).
+11. **Later:** presenter view (notes, next slide, timer; single window first, second window once view state is
    confirmed to sync across windows).
 
 Each phase updates `PLUGIN.mdl` (features, scenarios, QA, `## Changelog`) and ships with stories and tests.
@@ -355,6 +434,14 @@ Each phase updates `PLUGIN.mdl` (features, scenarios, QA, `## Changelog`) and sh
 | Q10 | Slide editor toolbar?        | Formatting, slide tools (layout, clicks, slots, objects, background, notes), view      | user |
 | Q11 | Editor for markdown docs?    | No; Presentation slides only, slide tools may join plugin-markdown's toolbar later     | user |
 | Q12 | Cursor sync?                 | Both ways: cursor reveals click steps; clicking the slide moves the cursor             | user |
+| Q13 | Template to DOM?             | Inline grid styles at run time, plus an export of nested elements with Tailwind classes | user |
+| Q14 | Nested templates?            | No: one track list per axis                                                            | user |
+| Q15 | Fixed canvas?                | Size and aspect ratio are settings with defaults                                       | user |
+| Q16 | What does a slide merge?     | Named regions of the template; it cannot move a guide or add a track                   | user |
+| Q17 | Where do templates live?     | An ECHO object the slide refers to; content stays text keyed by region                 | user |
+| Q18 | Edited equals presented?     | One renderer, guides as an overlay, a half-pixel story test                            | user |
+| Q19 | Region markup?               | Slidev slot markers; `::a+b::` merges; `template:` frontmatter for a custom template   | agent |
+| Q20 | Its own package?             | Not yet: self-contained directory in react-ui-slides; the name needs the user          | agent |
 
 ## References
 
