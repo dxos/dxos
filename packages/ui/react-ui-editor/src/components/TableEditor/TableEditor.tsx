@@ -167,7 +167,7 @@ const TableEditorRoot = ({ children, value, onChange, onLeave }: TableEditorRoot
 
   return (
     <TableEditorProvider table={value} onEdit={handleEdit} onLeave={onLeave}>
-      <GridEditor.Root value={grid} omit={OMITTED} fitted>
+      <GridEditor.Root value={grid} omit={OMITTED} fitted rulers='hover'>
         {children}
       </GridEditor.Root>
     </TableEditorProvider>

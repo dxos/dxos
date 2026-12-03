@@ -218,4 +218,5 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   - [ ] `@dxos/react-ui-editor` is published and now depends on `@dxos/react-ui-grid-layout`, which is private: the
     grid layout package needs a trusted publisher and its `private` flag removed before the next release.
   - [ ] Not tried in Composer itself: a table in a real document (story and story tests only).
-  - [ ] Whether the rulers and the toolbar should show only while the table has the pointer or the focus.
+  - [x] The rulers show only while the table has the pointer or the focus, or a track is selected (user,
+    2026-12-03): `GridEditor.Root` `rulers='hover'`. Their space is kept, so a table is indented by it.

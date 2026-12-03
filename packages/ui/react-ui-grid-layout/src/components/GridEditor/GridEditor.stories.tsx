@@ -22,6 +22,8 @@ type StoryProps = {
   unit?: number;
   /** The parts of the editing the editor leaves out. */
   omit?: readonly GridEditor.Part[];
+  /** When the rulers are shown. */
+  rulers?: GridEditor.Rulers;
 };
 
 /** A grid of no stated size, which takes the space it is given, beside its tracks and its markup. */
@@ -76,7 +78,7 @@ const FittedCell = ({ cell }: { cell: GridCell }) => {
 };
 
 /** A grid the size of what its cells hold, with every part of the editing but selection left out. */
-const FittedStory = ({ grid, omit }: StoryProps) => {
+const FittedStory = ({ grid, omit, rulers }: StoryProps) => {
   const [value, setValue] = useState(grid);
   useLayoutEffect(() => setValue(grid), [grid]);
   const lengthen = useCallback<GridEditor.MenuExtension>(
@@ -99,7 +101,7 @@ const FittedStory = ({ grid, omit }: StoryProps) => {
   const renderCell = useCallback<GridEditor.CellRenderer>((cell) => <FittedCell cell={cell} />, []);
 
   return (
-    <GridEditor.Root value={value} onChange={setValue} omit={omit} fitted>
+    <GridEditor.Root value={value} onChange={setValue} omit={omit} rulers={rulers} fitted>
       <Panel.Root>
         <Panel.Header>
           <GridEditor.Toolbar gridActions={lengthen} />
@@ -221,6 +223,20 @@ export const FineUnit: Story = {
 export const Fitted: Story = {
   render: FittedStory,
   args: { grid: FITTED, omit: ALL_PARTS },
+};
+
+/**
+ * A fitted grid whose rulers are shown only while it is in use.
+ *
+ * Test:
+ * 1. At rest there is no ruler, and the grid is where it would be beside its rulers.
+ * 2. Move the pointer over the grid, or put the focus in a cell: both rulers appear.
+ * 3. Press a ruler, then move the pointer away: the rulers stay while the track is selected.
+ * 4. Press a cell and move the focus out of the grid: the rulers go.
+ */
+export const HoverRulers: Story = {
+  render: FittedStory,
+  args: { ...Fitted.args, rulers: 'hover' },
 };
 
 const query = (canvasElement: HTMLElement, testId: string) => [
@@ -406,5 +422,52 @@ export const FittedTest: Story = {
     await user.click(await canvas.findByTestId('grid-editor.story.lengthen'));
     await waitFor(() => expect(width('cell-0')).toBeGreaterThan(before + 20));
     await coincide();
+  },
+};
+
+export const HoverRulersTest: Story = {
+  render: FittedStory,
+  args: HoverRulers.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const rulers = () => [
+      ...query(canvasElement, 'grid-editor.ruler.cols'),
+      ...query(canvasElement, 'grid-editor.ruler.rows'),
+    ];
+    const shown = (opacity: string) =>
+      waitFor(async () => {
+        await expect(rulers()).toHaveLength(2);
+        for (const ruler of rulers()) {
+          await expect(getComputedStyle(ruler).opacity).toBe(opacity);
+        }
+      });
+    const button = (id: string) =>
+      within(
+        required(
+          canvasElement.querySelector<HTMLElement>(`[data-testid="grid-editor.fitted"] [data-cell="${id}"]`) ??
+            undefined,
+        ),
+      ).getByTestId('grid-editor.story.cell');
+    // 1. At rest neither ruler is shown, and their space is kept beside the grid.
+    await shown('0');
+    const [page] = query(canvasElement, 'grid-editor.fitted');
+    const [cols] = query(canvasElement, 'grid-editor.ruler.cols');
+    await expect(cols.getBoundingClientRect().bottom).toBeCloseTo(page.getBoundingClientRect().top, 0);
+    // 2. The focus in a cell shows both, and they go when it leaves the grid.
+    button('cell-0').focus();
+    await shown('1');
+    button('cell-0').blur();
+    await shown('0');
+    // 3. A selected track keeps them shown wherever the focus is.
+    await user.click(query(canvasElement, 'grid-editor.track.cols')[1]);
+    await waitFor(() =>
+      expect(query(canvasElement, 'grid-editor.track.cols')[1].getAttribute('aria-pressed')).toBe('true'),
+    );
+    query(canvasElement, 'grid-editor.track.cols')[1].blur();
+    await shown('1');
+    // 4. A cell takes the selection from the track, and the rulers go with the focus.
+    await user.click(button('cell-4'));
+    button('cell-4').blur();
+    await shown('0');
   },
 };

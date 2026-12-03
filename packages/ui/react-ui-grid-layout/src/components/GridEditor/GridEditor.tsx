@@ -82,6 +82,9 @@ type GridSelection = {
  */
 type GridEditorPart = 'tracks' | 'cells' | 'nesting' | 'alignment' | 'history';
 
+/** When the rulers are shown: `hover` is while the pointer or the focus is in the grid, or a track is selected. */
+type GridEditorRulers = 'always' | 'hover';
+
 /** What an edit leaves: the grid, and the selection when the edit moves it. */
 type GridChange = { grid: SizedGrid; selection?: GridSelection };
 
@@ -144,6 +147,8 @@ type GridEditorContextValue = {
   offers: (part: GridEditorPart) => boolean;
   /** Whether the grid takes the size of what its cells hold. */
   fitted: boolean;
+  /** When the rulers are shown. */
+  rulers: GridEditorRulers;
   /** The lines of a fitted grid as they were drawn; none until then. */
   lines?: GridView.Lines;
   /** Reports the lines a fitted grid was drawn with. */
@@ -243,6 +248,8 @@ type GridEditorRootProps = PropsWithChildren<{
    * frame, and the host selects a cell through `useGridEditor`.
    */
   fitted?: boolean;
+  /** When the rulers are shown, which is always where not said; the space they take is kept either way. */
+  rulers?: GridEditorRulers;
 }>;
 
 /** The deepest grid `path` leads to that is still there, and the path to it. */
@@ -266,6 +273,7 @@ const GridEditorRoot = ({
   unit = 1,
   omit = NO_PARTS,
   fitted = false,
+  rulers = 'always',
 }: GridEditorRootProps) => {
   // A value that is no grid, or whose cells overlap, is never drawn as given.
   const valid = useMemo(() => (value === undefined ? undefined : (normalizeGrid(value) ?? DEFAULT_GRID)), [value]);
@@ -490,6 +498,7 @@ const GridEditorRoot = ({
       onMeasure={handleMeasure}
       offers={offers}
       fitted={fitted}
+      rulers={rulers}
       lines={lines}
       onLines={handleLines}
     >
@@ -930,7 +939,7 @@ const GridPage = (props: GridPageProps) => {
   }
   return (
     <div
-      className='relative ms-6 my-6'
+      className='group/grid-page relative ms-6 my-6'
       // As wide as the space allows, beside its rulers, without the ratio making it taller than the space.
       style={{ aspectRatio: ratio, width: `min(100cqw - 1.5rem, (100cqh - 3rem) * ${ratio})` }}
     >
@@ -980,7 +989,8 @@ const FittedPage = ({ renderCell, describeCell }: GridPageProps) => {
   });
 
   return (
-    <div className='ms-6 mt-6 w-fit max-w-full'>
+    // The rulers' space is padding, so the pointer over a ruler that is not shown is still over the page.
+    <div className='group/grid-page ps-6 pt-6 w-fit max-w-full'>
       <div className='relative w-fit max-w-full'>
         <GridView.Root
           grid={tracks}
@@ -1185,16 +1195,21 @@ const useAxis = (axis: GridAxis, consumer: string) => {
 /** The tracks of an axis along the page's edge: a press selects one, and with Shift, Cmd or Ctrl held adds another. */
 const TrackRuler = ({ axis }: AxisProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { grid, selection, onSelect, offers } = useGridEditorContext('GridEditor.Ruler');
+  const { grid, selection, onSelect, offers, rulers } = useGridEditorContext('GridEditor.Ruler');
   const { horizontal, lines, total } = useAxis(axis, 'GridEditor.Ruler');
+  // A selected track keeps both rulers shown, so what the toolbar acts on stays in view from the toolbar.
+  const quiet = rulers === 'hover' && selection.cols.length === 0 && selection.rows.length === 0;
 
   return (
     <div
       role='group'
       aria-label={t(horizontal ? 'grid.ruler-columns.label' : 'grid.ruler-rows.label')}
+      data-testid={`grid-editor.ruler.${axis}`}
       className={mx(
         'absolute pointer-events-auto',
         horizontal ? 'inset-x-0 bottom-full h-6' : 'inset-y-0 right-full w-6',
+        quiet &&
+          'opacity-0 transition-opacity group-hover/grid-page:opacity-100 group-focus-within/grid-page:opacity-100',
       )}
     >
       {grid[axis].map((track, index) => {
@@ -1699,6 +1714,7 @@ export type {
   GridEditorMenuExtension as MenuExtension,
   GridEditorPart as Part,
   GridEditorRootProps as RootProps,
+  GridEditorRulers as Rulers,
   GridSelection as Selection,
   GridSize as Size,
   GridEditorToolbarProps as ToolbarProps,

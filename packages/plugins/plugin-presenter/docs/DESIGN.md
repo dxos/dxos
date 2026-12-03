@@ -496,13 +496,16 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   and column of it, each as one change. _Agent calls:_ what a block does, and that typing or Escape gives it up.
   Paste into a block is not built. The rulers select a column or a
   row; the toolbar adds, moves and removes the selected cell's column or row and aligns the column.
+- **Rulers** are shown only while the table has the pointer or the focus, or a column or row is selected on one
+  _(user, 2026-12-03, on asking why a table had an empty row above and column beside it)_. It is a third generic
+  option of `GridEditor`, `rulers='hover'`. _Agent call:_ their space is kept, so nothing moves when they appear;
+  a table therefore stands one ruler's width in from the text.
 - **In the document** (`tableEditor()`, `@dxos/react-ui-editor`): a block widget through the editor's widget host.
   Each edit is one transaction over the table's own range (only the text that differs), so the editor's undo takes
   it back in one step and another table is byte for byte what it was. "Edit as markdown" shows the table's source
   until the caret leaves it. A read-only document, and a table inside a quote or a list, keep the drawn table.
 - **Undo** is the document's: the grid editor's own history is omitted.
-- **Open**: `@dxos/react-ui-editor` is published and `@dxos/react-ui-grid-layout` is still private; whether the
-  rulers and toolbar should hide until the table has the pointer or the focus (the toolbar does, the rulers do not).
+- **Open**: `@dxos/react-ui-editor` is published and `@dxos/react-ui-grid-layout` is still private.
 
 **Decisions closed** _(user, 2026-12-03)_
 

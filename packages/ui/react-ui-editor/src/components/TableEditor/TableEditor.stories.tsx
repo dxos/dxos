@@ -117,7 +117,8 @@ type Story = StoryObj<typeof meta>;
  * 2. Shift with an arrow, a click with Shift, or a press dragged across cells selects a block of cells. Delete
  *    empties the block, copy takes it as text, and the toolbar acts on every row and column of it.
  * 3. With a cell selected, or a column or a row picked on a ruler, the toolbar over the table adds, moves and
- *    removes a column or a row, and aligns the column.
+ *    removes a column or a row, and aligns the column. The rulers are shown only while the table has the pointer
+ *    or the focus, or a column or a row is picked.
  * 4. Only the table being edited changes on the right, and its columns are written at equal width.
  * 5. Cmd-Z in the text takes back one edit at a time.
  * 6. "Edit as markdown" shows the table's source in the document; moving the caret out of it draws the table again.
