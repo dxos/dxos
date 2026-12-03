@@ -112,7 +112,8 @@ type Story = StoryObj<typeof meta>;
  *
  * Test:
  * 1. Click a cell and type: the text is written when the cell is left. Tab and Shift-Tab go to the next cell and
- *    the one before, Enter to the cell below, Escape back to the text.
+ *    the one before, Enter to the cell below, Escape back to the text. The arrow keys go to the cell beside, above
+ *    or below; left and right move the caret first while it has text to cross.
  * 2. With a cell selected, or a column or a row picked on a ruler, the toolbar over the table adds, moves and
  *    removes a column or a row, and aligns the column.
  * 3. Only the table being edited changes on the right, and its columns are written at equal width.
@@ -208,6 +209,66 @@ export const CellTest: Story = {
     await waitFor(() => expect(canvasElement.ownerDocument.activeElement?.classList.contains('cm-content')).toBe(true));
     await expect(source()).toBe(TEXT);
     await expect(tables()[1].rows).toEqual([['a', '1']]);
+  },
+};
+
+export const ArrowTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const { source, cell, ready } = harness(canvasElement);
+    await ready();
+    const active = () => canvasElement.ownerDocument.activeElement;
+    // 1. Down and up go to the cell below and the one above, and stop at the table's edge.
+    await user.click(cell(0, 'r1c1'));
+    await user.keyboard('{ArrowDown}');
+    await expect(active()).toBe(cell(0, 'r2c1'));
+    await user.keyboard('{ArrowDown}');
+    await expect(active()).toBe(cell(0, 'r2c1'));
+    await user.keyboard('{ArrowUp}{ArrowUp}');
+    await expect(active()).toBe(cell(0, 'r0c1'));
+    await user.keyboard('{ArrowUp}');
+    await expect(active()).toBe(cell(0, 'r0c1'));
+    // 2. A cell a key arrived at has its text selected, so left and right go straight on, and stop at the edge.
+    await expect(cell(0, 'r0c1').selectionEnd).toBe('Qty'.length);
+    await user.keyboard('{ArrowRight}');
+    await expect(active()).toBe(cell(0, 'r0c2'));
+    await user.keyboard('{ArrowRight}');
+    await expect(active()).toBe(cell(0, 'r0c2'));
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    await expect(active()).toBe(cell(0, 'r0c0'));
+    await user.keyboard('{ArrowLeft}');
+    await expect(active()).toBe(cell(0, 'r0c0'));
+    // 3. With the caret inside the text the key is the text's; at the text's end it goes to the next cell.
+    cell(0, 'r0c0').setSelectionRange(1, 1);
+    await user.keyboard('{ArrowRight}');
+    await expect(active()).toBe(cell(0, 'r0c0'));
+    cell(0, 'r0c0').setSelectionRange(4, 4);
+    await user.keyboard('{ArrowRight}');
+    await expect(active()).toBe(cell(0, 'r0c1'));
+    cell(0, 'r0c1').setSelectionRange(2, 2);
+    await user.keyboard('{ArrowLeft}');
+    await expect(active()).toBe(cell(0, 'r0c1'));
+    cell(0, 'r0c1').setSelectionRange(0, 0);
+    await user.keyboard('{ArrowLeft}');
+    await expect(active()).toBe(cell(0, 'r0c0'));
+    // 4. A key held with Shift selects text and stays in the cell.
+    await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    await expect(active()).toBe(cell(0, 'r0c0'));
+    // 5. Moving about wrote nothing; what was typed is written as the arrow leaves the cell.
+    await expect(source()).toBe(TEXT);
+    await user.click(cell(0, 'r1c2'));
+    await user.clear(cell(0, 'r1c2'));
+    await user.type(cell(0, 'r1c2'), 'sweet');
+    await user.keyboard('{ArrowDown}');
+    const edited = [
+      '| Name  | Qty | Note  |',
+      '| :---- | --: | ----- |',
+      '| Apple |   3 | sweet |',
+      '| Fig   |  12 |       |',
+    ].join('\n');
+    await waitFor(() => expect(source()).toBe(TEXT.replace(FRUIT, edited)));
+    await waitFor(() => expect(active()).toBe(cell(0, 'r2c2')));
   },
 };
 

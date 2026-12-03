@@ -488,7 +488,9 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   _Changed from the plan_, which had grid edits turned back into table edits; with nothing left to edit on the grid
   there is nothing to turn back.
 - **Editing**: click a cell and type; the text is written when the cell is left. Tab and Shift-Tab move between
-  cells, Enter moves down, Escape drops what was typed and returns to the text. The rulers select a column or a
+  cells, Enter moves down, Escape drops what was typed and returns to the text. The arrow keys move between cells
+  _(user, 2026-12-03)_: up and down always, left and right once the caret has no text left to cross or the whole
+  text is selected, as it is in a cell a key arrived at. The rulers select a column or a
   row; the toolbar adds, moves and removes the selected cell's column or row and aligns the column.
 - **In the document** (`tableEditor()`, `@dxos/react-ui-editor`): a block widget through the editor's widget host.
   Each edit is one transaction over the table's own range (only the text that differs), so the editor's undo takes

@@ -317,6 +317,38 @@ const focusCell = (from: Element, position: TablePosition) => {
 };
 
 /**
+ * The cell an arrow key goes to. Up and down always leave the cell; left and right do once the caret has no text
+ * left to cross that way, or the whole text is selected, as it is in a cell a key arrived at. At the table's edge a
+ * cell with its whole text selected is its own target, so the key does not drop the selection the next key needs.
+ * None with a modifier held, or while the text is being composed, which leaves the key to the text.
+ */
+const arrowTarget = (
+  event: KeyboardEvent<HTMLInputElement>,
+  { row, col }: TablePosition,
+  rows: number,
+  cols: number,
+): TablePosition | undefined => {
+  if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey || event.nativeEvent.isComposing) {
+    return undefined;
+  }
+  const { selectionStart, selectionEnd, value } = event.currentTarget;
+  const all = value.length > 0 && selectionStart === 0 && selectionEnd === value.length;
+  const stay = all ? { row, col } : undefined;
+  switch (event.key) {
+    case 'ArrowUp':
+      return row > 0 ? { row: row - 1, col } : stay;
+    case 'ArrowDown':
+      return row + 1 < rows ? { row: row + 1, col } : stay;
+    case 'ArrowLeft':
+      return all || selectionEnd === 0 ? (col > 0 ? { row, col: col - 1 } : stay) : undefined;
+    case 'ArrowRight':
+      return all || selectionStart === value.length ? (col + 1 < cols ? { row, col: col + 1 } : stay) : undefined;
+    default:
+      return undefined;
+  }
+};
+
+/**
  * One cell: its text, typed in place. What is typed is written when the cell is left, by a key or by the focus, so
  * a cell's edit is one change of the table and not one for each key.
  */
@@ -371,6 +403,20 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
         commit();
         if (row + 1 < rows) {
           focusCell(event.currentTarget, { row: row + 1, col });
+        }
+        break;
+      }
+      case 'ArrowUp':
+      case 'ArrowDown':
+      case 'ArrowLeft':
+      case 'ArrowRight': {
+        const target = arrowTarget(event, { row, col }, rows, cols);
+        if (target) {
+          event.preventDefault();
+          if (target.row !== row || target.col !== col) {
+            commit();
+            focusCell(event.currentTarget, target);
+          }
         }
         break;
       }
