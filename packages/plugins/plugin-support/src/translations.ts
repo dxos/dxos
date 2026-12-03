@@ -80,6 +80,7 @@ export const translations = [
         'start-tour.button': 'Start tour',
         // Help menu (status-indicator surface; right-rail ? dropdown).
         'help-menu.label': 'Help & resources',
+        'help-menu-update.label': 'Help & resources, update available',
         'docs.label': 'Documentation',
         'shortcuts.label': 'Keyboard shortcuts',
         'github.label': 'GitHub',
