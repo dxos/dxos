@@ -4,9 +4,11 @@
 
 import { type Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
+import * as Atom from 'effect/reactivity/Atom';
 import React, { type ComponentType, useMemo } from 'react';
 
 import { Editor } from '@dxos/react-ui-editor';
+import { MenuBuilder } from '@dxos/react-ui-menu';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -22,12 +24,21 @@ import {
 
 import { translationKey } from '#translations';
 
-import { IMAGE_FITS, type ImageFit, isSafeUrl } from '../../markdown/index.ts';
+import {
+  CELL_ALIGNMENTS,
+  type CellAlignment,
+  type GridCellTag,
+  IMAGE_FITS,
+  type ImageFit,
+  isSafeUrl,
+} from '../../markdown/index.ts';
 import { CANVAS } from '../MarkdownSlide/theme.ts';
 
 export type GridCellEditorProps = {
   /** The cell's markdown. */
   content: string;
+  /** The tag the cell is written with; absent for content written straight into the grid. */
+  tag?: GridCellTag;
   /** The cell tag's attributes, as written. */
   attributes: Record<string, string>;
   selected: boolean;
@@ -125,7 +136,22 @@ const fittedText = (size: number, min: number): Extension => [
   }),
 ];
 
-const MarkdownCell = ({ content, fontSize, minFontSize, boundary, onChange }: GridCellEditorProps) => {
+const ALIGN_ICONS: Record<CellAlignment, string> = {
+  start: 'ph--text-align-left--regular',
+  center: 'ph--text-align-center--regular',
+  end: 'ph--text-align-right--regular',
+};
+
+const MarkdownCell = ({
+  content,
+  tag,
+  attributes,
+  fontSize,
+  minFontSize,
+  boundary,
+  onChange,
+  onAttributeChange,
+}: GridCellEditorProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const themeMode = Hooks.useThemeMode();
   const placeholder = t('grid.cell.placeholder');
@@ -142,6 +168,48 @@ const MarkdownCell = ({ content, fontSize, minFontSize, boundary, onChange }: Gr
     [themeMode, placeholder, fontSize, minFontSize],
   );
 
+  // A card sets its own text, so only a plain cell takes an alignment.
+  const alignable = tag !== 'card';
+  const align = CELL_ALIGNMENTS.find((value) => value === attributes.align) ?? CELL_ALIGNMENTS[0];
+  const attributeChange = Hooks.useDynamicRef(onAttributeChange);
+  const alignActions = useMemo(
+    () =>
+      alignable
+        ? Atom.make(
+            MenuBuilder.make()
+              .separator('line')
+              .group(
+                'align',
+                {
+                  label: ['grid.align.label', { ns: translationKey }],
+                  iconOnly: true,
+                  variant: 'toggleGroup',
+                  selectCardinality: 'single',
+                  // The group marks the item whose id this is.
+                  value: `align-${align}`,
+                },
+                (group) => {
+                  for (const value of CELL_ALIGNMENTS) {
+                    group.action(
+                      `align-${value}`,
+                      {
+                        label: [`grid.align.${value}.label`, { ns: translationKey }],
+                        icon: ALIGN_ICONS[value],
+                        checked: align === value,
+                        testId: `grid-editor.align.${value}`,
+                      },
+                      // The default is the absence of the attribute, so the markup says only what differs from it.
+                      () => attributeChange.current('align', value === CELL_ALIGNMENTS[0] ? undefined : value),
+                    );
+                  }
+                },
+              )
+              .build(),
+          )
+        : undefined,
+    [alignable, align, attributeChange],
+  );
+
   return (
     <Editor.Root>
       <Editor.View
@@ -152,8 +220,14 @@ const MarkdownCell = ({ content, fontSize, minFontSize, boundary, onChange }: Gr
         value={content}
         onChange={onChange}
       />
-      {/* A cell has no room for a toolbar, and the grid has no search to open. */}
-      <Editor.FloatingToolbar showSearch={false} boundary={boundary} />
+      {/* A cell has no room for a toolbar; the grid has no search to open, and a slide is no place for a task list or a table. */}
+      <Editor.FloatingToolbar
+        showSearch={false}
+        showTaskList={false}
+        showTable={false}
+        customActions={alignActions}
+        boundary={boundary}
+      />
     </Editor.Root>
   );
 };

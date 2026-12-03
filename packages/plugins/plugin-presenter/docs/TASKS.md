@@ -134,6 +134,7 @@ Next phase (user TODO, 2026-12-02):
 - [ ] **Drag and drop** — move a cell, or content, between cells.
 - [x] **Multi-select** — a click with Shift, Cmd or Ctrl held adds a cell to the selection or takes it out, and focus goes to the cell rather than into its text; in the cell being typed in the same click still extends the text selection. With focus on a cell, Cmd/Ctrl-A selects every cell and Escape leaves that one. Role, alignment, "Make even", "Size to fit", "Image" and "Remove cell" act on every selected cell as one step to undo, which also restores the selection; the toolbar shows a role or alignment only where the cells share it; a split stays one cell at a time. `removeCells` in `grid-edit.ts` follows a cell through the folding of a nested grid. Story `GridEditor` `MultiSelectTest`.
   - [ ] Shift-arrow to extend the selection from the keys; Delete on a cell to remove the selection.
+- [x] **Cell toolbar owns alignment** — the toolbar over a cell being edited offers no task list and no table (`showTaskList`, `showTable` on the editor toolbar in `react-ui-editor`) and ends with align left, center and right, which write the cell's `align`. The grid's own toolbar no longer has alignment or the role selector, so a cell's `role` is set in the markup, and alignment is one cell at a time.
 
 ## Phase 8: Later
 

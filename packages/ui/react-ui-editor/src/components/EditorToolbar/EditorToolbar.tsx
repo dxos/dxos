@@ -46,7 +46,11 @@ export type EditorToolbarFeatureFlags = Partial<{
   showHeadings: boolean;
   showFormatting: boolean;
   showLists: boolean;
+  /** Offer the task list among the lists (default true); off where what draws the text has no checkboxes. */
+  showTaskList: boolean;
   showBlocks: boolean;
+  /** Offer the table among the blocks (default true). */
+  showTable: boolean;
   showSearch: boolean;
 
   // TODO(wittjosiah): Factor out (depends on plugin-level capabilities.)
@@ -126,7 +130,9 @@ const useMarkdownMenuActions = ({ state, getView, customActions, ...features }: 
       features?.showHeadings,
       features?.showFormatting,
       features?.showLists,
+      features?.showTaskList,
       features?.showBlocks,
+      features?.showTable,
       features?.showSearch,
       features?.onImageUpload,
       features?.onViewModeChange,
@@ -177,8 +183,14 @@ export const createEditorToolbarActions = ({
         },
         (group) =>
           group
-            .subgraph(features?.showLists !== false && addLists(stateSnapshot, getView))
-            .subgraph(features?.showBlocks !== false && addBlocks(stateSnapshot, getView))
+            .subgraph(
+              features?.showLists !== false &&
+                addLists(stateSnapshot, getView, { task: features?.showTaskList !== false }),
+            )
+            .subgraph(
+              features?.showBlocks !== false &&
+                addBlocks(stateSnapshot, getView, { table: features?.showTable !== false }),
+            )
             .subgraph(features?.onImageUpload && addImageUpload(features.onImageUpload, readonly)),
       );
 

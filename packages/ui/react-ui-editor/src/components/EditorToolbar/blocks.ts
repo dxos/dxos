@@ -18,9 +18,14 @@ const blockTypes = {
   table: 'ph--table--regular',
 };
 
+export type BlocksOptions = {
+  /** Offer the table. */
+  table?: boolean;
+};
+
 /** Add block actions to the builder. */
 export const addBlocks =
-  (state: EditorToolbarState, getView: () => EditorView): ActionGroupBuilderFn =>
+  (state: EditorToolbarState, getView: () => EditorView, { table = true }: BlocksOptions = {}): ActionGroupBuilderFn =>
   (builder) => {
     const value = state?.blockQuote ? 'blockquote' : (state.blockType ?? '');
     builder.group(
@@ -35,6 +40,9 @@ export const addBlocks =
       } as ToolbarMenuActionGroupProperties,
       (group) => {
         for (const [type, icon] of Object.entries(blockTypes)) {
+          if (type === 'table' && !table) {
+            continue;
+          }
           const checked = type === value;
           group.action(
             type,

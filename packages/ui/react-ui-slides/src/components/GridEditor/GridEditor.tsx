@@ -30,9 +30,7 @@ import { mx } from '@dxos/ui-theme';
 import { translationKey } from '#translations';
 
 import {
-  CELL_ALIGNMENTS,
   CELL_ROLES,
-  type CellAlignment,
   type CellRole,
   type Grid,
   type GridAxis,
@@ -319,44 +317,17 @@ GridEditorRoot.displayName = 'GridEditor.Root';
 
 const SPLIT_COUNTS = [2, 3, 4] as const;
 
-const ROLE_ICONS: Record<CellRole, string> = {
-  header: 'ph--text-h--regular',
-  body: 'ph--paragraph--regular',
-  footer: 'ph--text-underline--regular',
-};
-
-const ALIGN_ICONS: Record<CellAlignment, string> = {
-  start: 'ph--text-align-left--regular',
-  center: 'ph--text-align-center--regular',
-  end: 'ph--text-align-right--regular',
-};
-
 type GridEditorToolbarProps = Util.ThemedClassName<{}>;
-
-/** A card sets its own text, so only a plain cell takes a role or an alignment. */
-const isPlainCell = (cell: GridCell | undefined): cell is GridCell =>
-  cell !== undefined && !isGrid(cell.content) && cell.tag !== 'card';
-
-const cellAlign = (cell: GridCell): CellAlignment =>
-  CELL_ALIGNMENTS.find((value) => value === cell.attributes.align) ?? CELL_ALIGNMENTS[0];
-
-/** What every one of `values` is; nothing where they differ, or there are none. */
-const shared = <T,>(values: readonly T[]): T | undefined =>
-  values.every((value) => value === values[0]) ? values[0] : undefined;
 
 /** The edits that act on the selected cells and the grids around them. */
 const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
   const { grid, selection, onEdit, onCreate, canUndo, canRedo, onUndo, onRedo } =
     useGridEditorContext('GridEditor.Toolbar');
   const cells = grid ? selection.flatMap((path) => cellAt(grid, path) ?? []) : [];
-  const plain = cells.filter(isPlainCell);
   // A split gives a cell a grid of its own, and the selection goes into it, so one cell at a time.
   const splittable = cells.length === 1 && !isGrid(cells[0].content);
   const blank =
     cells.length > 0 && cells.every((cell) => typeof cell.content === 'string' && cell.content.trim().length === 0);
-  const alignable = plain.length > 0;
-  const align = shared(plain.map(cellAlign));
-  const role = shared(plain.map((cell) => cellRole(cell.attributes)));
   const hasGrid = grid !== undefined;
   const hasCell = cells.length > 0;
   const selectionKey = selection.map(pathKey).join(' ');
@@ -418,8 +389,6 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
         const track = trackAt(grid, path, axis);
         return track ? setTrack(grid, track.path, axis, track.index, { unit: 'auto' }) : grid;
       });
-    const setAttribute = (name: string, value: string | undefined) =>
-      each((grid, path) => (isPlainCell(cellAt(grid, path)) ? setCellAttribute(grid, path, name, value) : grid));
 
     return builder
       .group(
@@ -504,61 +473,6 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
         () => fit('rows'),
       )
       .separator('line')
-      .group(
-        'role',
-        {
-          label: label('grid.role.label'),
-          icon: ROLE_ICONS[role ?? CELL_ROLES[0]],
-          iconOnly: true,
-          variant: 'dropdownMenu',
-          applyActive: true,
-          disabled: !alignable,
-          testId: 'grid-editor.role',
-        },
-        (group) => {
-          for (const value of CELL_ROLES) {
-            group.action(
-              `role-${value}`,
-              {
-                label: label(`grid.role.${value}.label`),
-                icon: ROLE_ICONS[value],
-                checked: role === value,
-                testId: `grid-editor.role.${value}`,
-              },
-              () => setAttribute('role', value === CELL_ROLES[0] ? undefined : value),
-            );
-          }
-        },
-      )
-      .group(
-        'align',
-        {
-          label: label('grid.align.label'),
-          iconOnly: true,
-          variant: 'toggleGroup',
-          selectCardinality: 'single',
-          // The group marks the item whose id this is.
-          value: align ? `align-${align}` : '',
-          disabled: !alignable,
-        },
-        (group) => {
-          for (const value of CELL_ALIGNMENTS) {
-            group.action(
-              `align-${value}`,
-              {
-                label: label(`grid.align.${value}.label`),
-                icon: ALIGN_ICONS[value],
-                checked: align === value,
-                disabled: !alignable,
-                testId: `grid-editor.align.${value}`,
-              },
-              // The default is the absence of the attribute, so the markup says only what differs from it.
-              () => setAttribute('align', value === CELL_ALIGNMENTS[0] ? undefined : value),
-            );
-          }
-        },
-      )
-      .separator('line')
       .action(
         'image',
         { label: label('grid.image.label'), icon: 'ph--image--regular', disabled: !blank, testId: 'grid-editor.image' },
@@ -575,22 +489,7 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
         () => onEdit((grid) => removeCells(grid, paths)),
       )
       .build();
-  }, [
-    hasGrid,
-    selectionKey,
-    hasCell,
-    splittable,
-    blank,
-    alignable,
-    align,
-    role,
-    canUndo,
-    canRedo,
-    onEdit,
-    onCreate,
-    onUndo,
-    onRedo,
-  ]);
+  }, [hasGrid, selectionKey, hasCell, splittable, blank, canUndo, canRedo, onEdit, onCreate, onUndo, onRedo]);
 
   return <ActionToolbar {...menu} alwaysActive data-testid='grid-editor.toolbar' classNames={classNames} />;
 };
@@ -770,12 +669,12 @@ const CellView = ({ cell, path, placement }: CellViewProps) => {
     );
   }
 
-  return <LeafCell content={cell.content} attributes={cell.attributes} path={path} style={style} />;
+  return <LeafCell content={cell.content} tag={cell.tag} attributes={cell.attributes} path={path} style={style} />;
 };
 
-type LeafCellProps = { content: string; attributes: Record<string, string>; path: GridPath; style: CSSProperties };
+type LeafCellProps = Pick<GridCell, 'tag' | 'attributes'> & { content: string; path: GridPath; style: CSSProperties };
 
-const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
+const LeafCell = ({ content, tag, attributes, path, style }: LeafCellProps) => {
   const { selection, editors, fontSizes, minFontSize, onSelect, onEdit } = useGridEditorContext('GridEditor.Cell');
   const { boundary } = useGridBoundary('GridEditor.Cell');
   const role = cellRole(attributes);
@@ -807,6 +706,7 @@ const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
       {Component && (
         <Component
           content={content}
+          tag={tag}
           attributes={attributes}
           // A cell shows controls of its own only while it is the one cell selected.
           selected={isSelected && selection.length === 1}

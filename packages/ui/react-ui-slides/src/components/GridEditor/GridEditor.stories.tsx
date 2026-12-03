@@ -128,10 +128,11 @@ type Story = StoryObj<typeof meta>;
  * 8. Select the empty cell made in step 3 and press "Image", then paste an image URL into the field.
  * 9. Select the image under "Highlights" and press "Fill the cell" beside its address: the image covers the cell
  *    and the cell's tag gains `fit="cover"`; "Fit inside the cell" shows the whole image again.
- *     Open "Role" with the title selected: it is a header, and its text is the largest; choose "Body" and it takes
- *     the size of the text under it. Resize the pane: every cell's text keeps its size against the grid.
- * 10. Select "DXOS" in the footer and press "Align center", then "Align right": the text moves and the cell's tag
- *     takes `align`; "Align left" takes the attribute off again.
+ *     The title is a header in the markup (`role="header"`), and its text is the largest; take the attribute off
+ *     and it takes the size of the text under it. Resize the pane: every cell's text keeps its size against the grid.
+ * 10. Click into "DXOS" in the footer: the toolbar over the cell has no task list and no table, and ends with the
+ *     alignments. Press "Align center", then "Align right": the text moves and the cell's tag takes `align`;
+ *     "Align left" takes the attribute off again.
  * 11. Press "Remove cell" until one cell of the split is left: the nested grid collapses back into its cell.
  * 12. Press "Undo" (or Cmd/Ctrl-Z in the grid) repeatedly: each step above comes back in turn, a whole drag and a
  *     run of typing as one step each; "Redo" (Shift-Cmd/Ctrl-Z) replays them.
@@ -139,7 +140,7 @@ type Story = StoryObj<typeof meta>;
  * 14. Press the arrow keys: the selection moves to the cell in that direction; Enter puts the caret back in.
  * 15. Rest the pointer on a toolbar button, move away, and rest on it again: its tooltip opens once and stays.
  * 16. Click a cell, then click two more with Shift (or Cmd/Ctrl) held: all three take the orange border. Press
- *     "Align center": each of them is centred, and one Undo puts all three back. "Split" is off while several are
+ *     "Size column to fit": each of their columns is fitted, and one Undo puts them back. "Split" is off while several are
  *     selected. Shift-click one of them again to take it out; with focus on a cell, Cmd/Ctrl-A selects every cell
  *     and Escape leaves only that one. "Remove cell" takes out every selected cell.
  */
@@ -480,44 +481,35 @@ export const RoleTest: Story = {
     ),
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const body = within(canvasElement.ownerDocument.body);
     await waitFor(() => expect(cells(canvasElement)).toHaveLength(3));
     const [header, content, footer] = cells(canvasElement);
-    const headers = () => (canvasElement.textContent?.split('<Cell role="header">').length ?? 1) - 1;
     // 1. Each cell's text takes the theme's size for its role; a cell that states none is body text.
     await waitFor(() => expect(textSize(canvasElement, header)).toBeCloseTo(100, 0));
     await expect(textSize(canvasElement, content)).toBeCloseTo(64, 0);
     await expect(textSize(canvasElement, footer)).toBeCloseTo(36, 0);
-    // 2. The toolbar names the selected cell's role and changes it, in the markup and in the size drawn.
-    await userEvent.pointer({ keys: '[MouseLeft]', target: content });
-    await userEvent.click(await canvas.findByTestId('grid-editor.role'));
-    await userEvent.click(await body.findByTestId('grid-editor.role.header'));
-    await waitFor(() => expect(headers()).toBe(2));
-    await waitFor(() => expect(textSize(canvasElement, cells(canvasElement)[1])).toBeCloseTo(100, 0));
-    // 3. Body is what a cell is without a role, so choosing it takes the attribute off.
-    await userEvent.click(await canvas.findByTestId('grid-editor.role'));
-    await userEvent.click(await body.findByTestId('grid-editor.role.body'));
-    await waitFor(() => expect(headers()).toBe(1));
-    await waitFor(() => expect(textSize(canvasElement, cells(canvasElement)[1])).toBeCloseTo(64, 0));
   },
 };
 
 export const AlignTest: Story = {
   args: { content: TWO_CELLS },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+    const document = canvasElement.ownerDocument;
+    const body = within(document.body);
     await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
-    // 1. A cell's text starts at its edge, and the toolbar says so.
-    await userEvent.pointer({ keys: '[MouseLeft]', target: cells(canvasElement)[1] });
-    await waitFor(() => expect(canvas.getByTestId('grid-editor.align.start')).toHaveAttribute('aria-checked', 'true'));
-    // 2. "Align right" writes the attribute and moves the text.
-    await userEvent.click(await canvas.findByTestId('grid-editor.align.end'));
+    const second = cells(canvasElement)[1];
+    // 1. The grid's own toolbar has no alignment; the one over a cell being edited does, and starts at the edge.
+    await expect(within(canvasElement).queryByTestId('grid-editor.align.start')).toBeNull();
+    await userEvent.click(second.querySelector('.cm-content') ?? second);
+    await waitFor(() => expect(body.getByTestId('grid-editor.align.start')).toHaveAttribute('aria-checked', 'true'));
+    // 2. "Align right" writes the attribute and moves the text, and the caret stays in the cell.
+    await userEvent.click(await body.findByTestId('grid-editor.align.end'));
     await waitFor(() => expect(canvasElement.textContent).toContain('<Cell align="end">'));
     await expect(getComputedStyle(cells(canvasElement)[1]).textAlign).toBe('end');
     await expect(getComputedStyle(cells(canvasElement)[0]).textAlign).not.toBe('end');
+    await waitFor(() => expect(body.getByTestId('grid-editor.align.end')).toHaveAttribute('aria-checked', 'true'));
+    await expect(second.contains(document.activeElement) && document.activeElement !== second).toBe(true);
     // 3. "Align left" is the default, so it takes the attribute off.
-    await userEvent.click(await canvas.findByTestId('grid-editor.align.start'));
+    await userEvent.click(await body.findByTestId('grid-editor.align.start'));
     await waitFor(() => expect(canvasElement.textContent).not.toContain('align='));
   },
 };
@@ -585,6 +577,11 @@ export const FloatingToolbarTest: Story = {
     await waitFor(() =>
       expect(toolbar.getBoundingClientRect().bottom).toBeLessThanOrEqual(first.getBoundingClientRect().top + 1),
     );
+    // A slide draws no checkboxes, and a cell is no place for a table.
+    await expect(within(toolbar).getByRole('radio', { name: 'Bullet list' })).toBeVisible();
+    await expect(within(toolbar).queryByRole('radio', { name: 'Task list' })).toBeNull();
+    await expect(within(toolbar).getByRole('radio', { name: 'Block quote' })).toBeVisible();
+    await expect(within(toolbar).queryByRole('radio', { name: 'Create table' })).toBeNull();
     // 3. A press on it formats the cell's text, and the caret stays in the cell.
     await userEvent.click(await within(toolbar).findByTestId('editor.toolbar.strong'));
     await waitFor(() => expect(canvasElement.textContent).toContain('**'));
@@ -630,11 +627,10 @@ export const MultiSelectTest: Story = {
     await waitFor(() => expect(selected()).toEqual([true, false, true]));
     await expect(active()).toBe(cells(canvasElement)[2]);
     // 2. An edit of a cell is made to each of them, as one step to undo, and they stay selected.
-    await user.click(await canvas.findByTestId('grid-editor.align.center'));
-    await waitFor(() => expect(canvasElement.textContent?.match(/<Cell align="center">/g)).toHaveLength(2));
-    await expect(cells(canvasElement)[1].dataset.align).toBeUndefined();
+    await user.click(await canvas.findByTestId('grid-editor.fit-column'));
+    await waitFor(() => expect(canvasElement.textContent).toContain('<Grid cols="auto 1fr auto">'));
     await user.click(await canvas.findByTestId('grid-editor.undo'));
-    await waitFor(() => expect(canvasElement.textContent).not.toContain('align='));
+    await waitFor(() => expect(canvasElement.textContent).toContain('<Grid cols="3">'));
     await expect(selected()).toEqual([true, false, true]);
     // 3. A split is of one cell at a time.
     await expect(await canvas.findByTestId('grid-editor.split-columns')).toBeDisabled();
