@@ -24,10 +24,15 @@ import { mx } from '@dxos/ui-theme';
 import { translationKey } from '#translations';
 
 import {
+  IMAGE_REGION,
   type PlacedRegion,
+  type PlacedRegions,
   type RegionIssue,
   joinPlacedRegions,
   joinRegions,
+  layoutRegions,
+  layoutTemplate,
+  parseSlide,
   placeRegions,
   setRegionContent,
   splitPlacedRegion,
@@ -46,13 +51,18 @@ const boxKey = (region: Pick<PlacedRegion, 'keys'>): string => region.keys[0];
 
 const NO_SELECTION: readonly string[] = [];
 
+const NOTHING_PLACED: PlacedRegions = { placed: [], unplaced: [], issues: [] };
+
 /** The slide and what was selected on it, so that undoing an edit also puts the selection back. */
 type Snapshot = { value: string; selection: readonly string[] };
 
 type SlideEditorContextValue = {
   value: string;
-  template: Template;
-  /** Every box of the page, with what the slide says in it. */
+  /** The page the slide is given; without one the slide is laid out by its own `layout:`. */
+  template?: Template;
+  /** The page the slide is laid out on, whichever of the two it is; none where its layout lays nothing out. */
+  page?: Template;
+  /** Every box of the page that a slide can fill, with what the slide says in it. */
   placed: readonly PlacedRegion[];
   /** Regions the slide wrote that the template could not place as written. */
   issues: readonly RegionIssue[];
@@ -87,8 +97,11 @@ type SlideEditorRootProps = PropsWithChildren<{
   /** One slide's markdown: its regions are what it says under the markers that name the template's cells. */
   value?: string;
   defaultValue?: string;
-  /** The page the slide is laid out on. The editor fills its cells and joins them; it never changes the template. */
-  template: Template;
+  /**
+   * The page the slide is laid out on; without one, the template its `layout:` names. The editor fills the page's
+   * cells and joins them; it never changes the page.
+   */
+  template?: Template;
   onChange?: (value: string) => void;
 }>;
 
@@ -99,7 +112,19 @@ type SlideEditorRootProps = PropsWithChildren<{
 const SlideEditorRoot = ({ children, value: valueProp, defaultValue, template, onChange }: SlideEditorRootProps) => {
   const [value = '', setValue] = useControllableState({ prop: valueProp, defaultProp: defaultValue ?? '', onChange });
   const parts = useMemo(() => splitRegions(value), [value]);
-  const { placed, unplaced, issues } = useMemo(() => placeRegions(template, parts.regions), [template, parts]);
+  const page = useMemo(() => {
+    if (template) {
+      return template;
+    }
+    const { layout, frontmatter } = parseSlide(value);
+    return layoutTemplate(layout, frontmatter.bleed);
+  }, [template, value]);
+  const { placed, unplaced, issues } = useMemo(() => {
+    if (!page) {
+      return NOTHING_PLACED;
+    }
+    return placeRegions(page, template ? parts.regions : layoutRegions(page, parts.regions));
+  }, [page, template, parts]);
 
   const [selected, setSelection] = useState(NO_SELECTION);
   const [editing, setEditing] = useState<string>();
@@ -112,8 +137,11 @@ const SlideEditorRoot = ({ children, value: valueProp, defaultValue, template, o
   const history = useHistory<Snapshot>();
   const write = useCallback(
     (next: readonly PlacedRegion[], options: { step?: HistoryStep; selection?: readonly string[] } = {}) => {
-      const text = joinRegions({ ...parts, regions: toRegions(template, { placed: next, unplaced }) });
-      if (next === placed || text === value) {
+      if (!page || next === placed) {
+        return;
+      }
+      const text = joinRegions({ ...parts, regions: toRegions(page, { placed: next, unplaced }) });
+      if (text === value) {
         return;
       }
       history.record({ value, selection }, options.step);
@@ -122,7 +150,7 @@ const SlideEditorRoot = ({ children, value: valueProp, defaultValue, template, o
         setSelection(options.selection);
       }
     },
-    [parts, placed, unplaced, template, value, selection, history, setValue],
+    [parts, placed, unplaced, page, value, selection, history, setValue],
   );
 
   const handleContentChange = useCallback(
@@ -132,7 +160,7 @@ const SlideEditorRoot = ({ children, value: valueProp, defaultValue, template, o
     [write, placed],
   );
 
-  const joined = useMemo(() => joinPlacedRegions(template, placed, selection), [template, placed, selection]);
+  const joined = useMemo(() => (page ? joinPlacedRegions(page, placed, selection) : placed), [page, placed, selection]);
   const canJoin = joined !== placed;
   const canSplit = selection.some((key) => (placed.find((region) => boxKey(region) === key)?.keys.length ?? 0) > 1);
 
@@ -143,8 +171,8 @@ const SlideEditorRoot = ({ children, value: valueProp, defaultValue, template, o
   }, [write, joined, placed, selection]);
 
   const handleSplit = useCallback(
-    () => write(selection.reduce((placed, key) => splitPlacedRegion(template, placed, key), placed)),
-    [write, template, placed, selection],
+    () => page && write(selection.reduce((placed, key) => splitPlacedRegion(page, placed, key), placed)),
+    [write, page, placed, selection],
   );
 
   const handleClear = useCallback(
@@ -182,6 +210,7 @@ const SlideEditorRoot = ({ children, value: valueProp, defaultValue, template, o
     <SlideEditorProvider
       value={value}
       template={template}
+      page={page}
       placed={placed}
       issues={issues}
       selection={selection}
@@ -286,8 +315,10 @@ type SlideEditorContentProps = {};
  * to select it and Shift-click to select more; Enter or a double click opens it for typing, and Escape closes it.
  */
 const SlideEditorContent = Util.composable<HTMLDivElement, SlideEditorContentProps>((props, forwardedRef) => {
-  const { value, template, placed, selection, editing, onSelect, onEditing, onClear, onUndo, onRedo } =
+  const { value, template, page, placed, selection, editing, onSelect, onEditing, onClear, onUndo, onRedo } =
     useSlideEditorContext('SlideEditor.Content');
+  // A layout's picture is the slide's `image:`, so its cell is not one a slide can type in.
+  const frames = template ? placed : placed.filter((region) => boxKey(region) !== IMAGE_REGION);
   const contentRef = useRef<HTMLDivElement>(null);
   const setRef = useCallback(
     (element: HTMLDivElement | null) => {
@@ -363,15 +394,17 @@ const SlideEditorContent = Util.composable<HTMLDivElement, SlideEditorContentPro
     >
       <SlideFrame>
         <MarkdownSlide content={value} template={template} hiddenRegion={editing} />
-        <TemplateView.Root
-          template={template}
-          classNames='absolute top-0 left-0 size-full'
-          data-testid='slide-editor.frames'
-        >
-          {placed.map((region) => (
-            <RegionFrame key={boxKey(region)} region={region} />
-          ))}
-        </TemplateView.Root>
+        {page && (
+          <TemplateView.Root
+            template={page}
+            classNames='absolute top-0 left-0 size-full'
+            data-testid='slide-editor.frames'
+          >
+            {frames.map((region) => (
+              <RegionFrame key={boxKey(region)} region={region} page={page} />
+            ))}
+          </TemplateView.Root>
+        )}
       </SlideFrame>
     </div>
   );
@@ -379,14 +412,13 @@ const SlideEditorContent = Util.composable<HTMLDivElement, SlideEditorContentPro
 
 SlideEditorContent.displayName = 'SlideEditor.Content';
 
-type RegionFrameProps = { region: PlacedRegion };
+type RegionFrameProps = { region: PlacedRegion; page: Template };
 
 /** The frame over one box of the page, in the canvas's pixels so that it stands exactly on the box it frames. */
-const RegionFrame = ({ region }: RegionFrameProps) => {
-  const { template, selection, editing, onSelect, onEditing, onContentChange } =
-    useSlideEditorContext('SlideEditor.Region');
+const RegionFrame = ({ region, page }: RegionFrameProps) => {
+  const { selection, editing, onSelect, onEditing, onContentChange } = useSlideEditorContext('SlideEditor.Region');
   const key = boxKey(region);
-  const cell = template.cells.find((cell) => templateCellKey(cell) === key);
+  const cell = page.cells.find((cell) => templateCellKey(cell) === key);
   const selected = selection.includes(key);
   const open = editing === key;
 
@@ -414,7 +446,7 @@ const RegionFrame = ({ region }: RegionFrameProps) => {
       data-testid='slide-editor.region'
       data-box={key}
       data-region={region.keys.join('+')}
-      data-role={cell && templateCellRole(template, cell)}
+      data-role={cell && templateCellRole(page, cell)}
       data-placement={`${col} ${row} ${colSpan} ${rowSpan}`}
       data-editing={open || undefined}
       className={mx(
@@ -424,7 +456,7 @@ const RegionFrame = ({ region }: RegionFrameProps) => {
         selected && 'outline-[6px] -outline-offset-[6px] outline-solid outline-focus',
         !open && 'cursor-pointer',
       )}
-      style={TemplateView.rectStyle(template, placementRect(cols, rows, region.placement))}
+      style={TemplateView.rectStyle(page, placementRect(cols, rows, region.placement))}
       onClick={handleClick}
       onDoubleClick={() => onEditing(key)}
       onFocus={(event) => {

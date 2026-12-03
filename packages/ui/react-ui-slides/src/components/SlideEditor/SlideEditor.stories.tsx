@@ -23,8 +23,8 @@ import { SlideEditor } from './index.ts';
 type StoryProps = {
   /** The slide's markdown the story starts from. */
   content: string;
-  /** The page it is laid out on, which the editor reads and never writes. */
-  template: Template;
+  /** The page it is laid out on, which the editor reads and never writes; without one, the slide's own `layout:`. */
+  template?: Template;
 };
 
 /** The slide in the editor, beside the same slide as a presentation draws it and the markdown the editor writes. */
@@ -140,6 +140,35 @@ type Story = StoryObj<typeof meta>;
  */
 export const Default: Story = {
   args: { content: CONTENT, template: PAGE },
+};
+
+const TWO_COLS = lines(
+  '---',
+  'layout: two-cols',
+  '---',
+  '',
+  '# A layout is a template',
+  '',
+  'Its slots are the regions.',
+  '',
+  '::right::',
+  '',
+  '### Right',
+  '',
+  'The margins and the gap are tracks.',
+  '',
+);
+
+/**
+ * A slide on a named layout, with no template given: the editor takes the template the layout is.
+ *
+ * Test:
+ * 1. Two frames, one over each column, inside the page's margins.
+ * 2. Type in either; the markdown keeps the first column's text before any marker, as the layout reads it.
+ * 3. Select both and join them: one box from margin to margin, written as `::default+right::`.
+ */
+export const Layout: Story = {
+  args: { content: TWO_COLS },
 };
 
 /** A page with nothing on it yet. */
@@ -359,5 +388,39 @@ export const JoinTest: Story = {
     await waitFor(() => expect(frames(canvasElement)).toHaveLength(4));
     await userEvent.click(await canvas.findByTestId('slide-editor.undo'));
     await waitFor(() => expect(markdown(canvasElement)).toBe(CONTENT));
+  },
+};
+
+export const LayoutTest: Story = {
+  args: Layout.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const editor = () => slideOf(canvasElement.querySelector('[data-testid="slide-editor.content"]'));
+    const presented = () => slideOf(canvasElement.querySelector('[data-testid="slide-editor.story.presented"]'));
+    // 1. The layout's slots are the regions, on the tracks of the template the layout is.
+    await waitFor(() => expect(frames(canvasElement)).toHaveLength(2));
+    await expect(frames(canvasElement).map((frame) => `${frame.dataset.region}: ${frame.dataset.placement}`)).toEqual([
+      'default: 1 1 1 1',
+      'right: 3 1 1 1',
+    ]);
+    await waitFor(() => expect(drawn(presented()).size).toBeGreaterThan(4));
+    await expectSame(drawn(editor()), drawn(presented()));
+    // 2. What is typed in the first region stays before any marker, and the frontmatter is kept as written.
+    await userEvent.dblClick(frame(canvasElement, 'default'));
+    await waitFor(() => expect(canvasElement.querySelector('[data-editing] .cm-content')).not.toBeNull());
+    type(canvasElement, 'First. ');
+    await waitFor(() => expect(markdown(canvasElement)).toContain('---\n\nFirst. # A layout is a template'));
+    await expect(markdown(canvasElement).startsWith('---\nlayout: two-cols\n---\n')).toBe(true);
+    await expect(markdown(canvasElement)).not.toContain('::default::');
+    await fireEvent.keyDown(canvasElement.querySelector('[data-editing] .cm-content') ?? canvasElement, {
+      key: 'Escape',
+    });
+    // 3. Joined, the two columns are one box across the gap between them.
+    await fireEvent.click(frame(canvasElement, 'right'), { shiftKey: true });
+    await userEvent.click(await canvas.findByTestId('slide-editor.join'));
+    await waitFor(() => expect(frames(canvasElement)).toHaveLength(1));
+    await expect(frame(canvasElement, 'default').dataset.placement).toBe('1 1 3 1');
+    await expect(markdown(canvasElement)).toContain('::default+right::');
+    await expectSame(drawn(editor()), drawn(presented()));
   },
 };

@@ -81,6 +81,18 @@ export const joinRegions = ({ frontmatter, regions, notes }: SlideRegions): stri
 export const cellsInReadingOrder = (template: Template): TemplateCell[] =>
   template.cells.toSorted((a, b) => a.row - b.row || a.col - b.col);
 
+/** The cell a layout's first slot is, wherever it stands on the page. */
+export const DEFAULT_REGION = 'default';
+
+/**
+ * The cell that takes what a slide says before any marker: the one named `default`, as a layout's first slot is, or
+ * else the first in reading order. None on a page with no cells.
+ */
+export const leadingRegionKey = (template: Template): string | undefined => {
+  const keys = cellsInReadingOrder(template).map(templateCellKey);
+  return keys.includes(DEFAULT_REGION) ? DEFAULT_REGION : keys[0];
+};
+
 /**
  * The box that cells named `keys` cover as one: the smallest that holds them all, so a gutter between two of them is
  * part of it. There is none where a key names no cell, or where the box would lie over a cell that is not named.
@@ -128,8 +140,8 @@ type Laid<T> = {
 };
 
 /**
- * Lays what a slide wrote on its template. What is written before the first marker goes to the first cell, as a
- * layout's does to its first slot. A region of several cells joins them where they make a box that covers no other
+ * Lays what a slide wrote on its template. What is written before the first marker goes to the cell named `default`,
+ * as a layout's does to its first slot, or else to the first cell. A region of several cells joins them where they make a box that covers no other
  * cell; where they do not, or a later region claims a cell an earlier one joined, the content is drawn with the first
  * cell it names and the problem is reported.
  */
@@ -137,6 +149,7 @@ export const layRegions = <T>(template: Template, regions: readonly Written<T>[]
   const cells = cellsInReadingOrder(template);
   const order = cells.map(templateCellKey);
   const inOrder = (keys: readonly string[]) => order.filter((key) => keys.includes(key));
+  const leading = leadingRegionKey(template);
   const issues: RegionIssue[] = [];
   const unplaced: Written<T>[] = [];
 
@@ -162,8 +175,8 @@ export const layRegions = <T>(template: Template, regions: readonly Written<T>[]
 
   for (const region of regions) {
     if (region.keys.length === 0) {
-      if (order.length > 0) {
-        add(order[0], region.content);
+      if (leading !== undefined) {
+        add(leading, region.content);
       } else {
         unplaced.push(region);
       }
@@ -224,14 +237,14 @@ export const placeRegions = (template: Template, regions: readonly SlideRegion[]
 };
 
 /**
- * The regions that write `placed` back: the first cell's content with no marker where it stands alone, so a slide of
- * one region is plain markdown, and every other box under its marker.
+ * The regions that write `placed` back: the leading cell's content with no marker where it stands alone, so a slide
+ * of one region is plain markdown, and every other box under its marker.
  */
 export const toRegions = (template: Template, { placed, unplaced }: Omit<PlacedRegions, 'issues'>): SlideRegion[] => {
-  const first = cellsInReadingOrder(template).map(templateCellKey)[0];
+  const leading = leadingRegionKey(template);
   return [
     ...placed.map((region) =>
-      region.keys.length === 1 && region.keys[0] === first ? { ...region, keys: [] } : region,
+      region.keys.length === 1 && region.keys[0] === leading ? { ...region, keys: [] } : region,
     ),
     ...unplaced,
   ].map(({ keys, content }) => ({ keys, content }));

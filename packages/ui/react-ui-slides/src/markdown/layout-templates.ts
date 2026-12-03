@@ -4,6 +4,7 @@
 
 import { type Template, type TemplateCell, type TemplateTrack, templateCellKey } from '../template/index.ts';
 import { type BleedSide, type LayoutName } from './frontmatter.ts';
+import { DEFAULT_REGION } from './regions.ts';
 
 /** The canvas every layout is drawn on. */
 const PAGE = { width: 2560, height: 1440 } as const;
@@ -180,16 +181,17 @@ export const layoutTemplate = (layout: LayoutName, bleed?: BleedSide): Template 
 };
 
 /**
- * What a slide says, by the cells of its layout's template. What comes before any marker is the `default` region's,
- * wherever that stands on the page, and `::left::` is too on a layout whose first region has no name of its own to
- * write, as Slidev's `two-cols` has it.
+ * What a slide says, by the cells of its layout's template: `::left::` is the first region's on a layout whose first
+ * region has no name of its own to write, as Slidev's `two-cols` has it.
  */
 export const layoutRegions = <T extends { keys: readonly string[] }>(
   template: Template,
   regions: readonly T[],
 ): T[] => {
   const keys = template.cells.map(templateCellKey);
-  const first = keys.includes('default') ? ['default'] : [];
-  const named = (key: string) => (key === 'left' && !keys.includes('left') && first.length > 0 ? 'default' : key);
-  return regions.map((region) => ({ ...region, keys: region.keys.length === 0 ? first : region.keys.map(named) }));
+  const aliased = !keys.includes('left') && keys.includes(DEFAULT_REGION);
+  return regions.map((region) => ({
+    ...region,
+    keys: region.keys.map((key) => (aliased && key === 'left' ? DEFAULT_REGION : key)),
+  }));
 };

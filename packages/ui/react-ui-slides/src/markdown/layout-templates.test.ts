@@ -7,6 +7,7 @@ import { describe, test } from 'vitest';
 import { formatTemplateTracks, normalizeTemplate, templateCellKey, templateLines } from '../template/index.ts';
 import { LAYOUTS } from './frontmatter.ts';
 import { IMAGE_REGION, layoutRegions, layoutTemplate } from './layout-templates.ts';
+import { layRegions, leadingRegionKey } from './regions.ts';
 import { LAYOUT_SLOTS } from './slots.ts';
 
 describe('layout templates', () => {
@@ -62,13 +63,18 @@ describe('layout templates', () => {
     expect,
   }) => {
     const regions = [{ keys: [] }, { keys: ['left'] }, { keys: ['right'] }];
-    const keys = (layout: 'two-cols' | 'two-cols-header' | 'image-left') => {
+    const keys = (layout: 'two-cols' | 'two-cols-header') => {
       const template = layoutTemplate(layout);
       return template && layoutRegions(template, regions).map((region) => region.keys.join('+'));
     };
-    expect(keys('two-cols')).toEqual(['default', 'default', 'right']);
-    expect(keys('two-cols-header')).toEqual(['default', 'left', 'right']);
+    expect(keys('two-cols')).toEqual(['', 'default', 'right']);
+    expect(keys('two-cols-header')).toEqual(['', 'left', 'right']);
     // The picture's cell comes first on the page, and still takes nothing the slide says.
-    expect(keys('image-left')).toEqual(['default', 'default', 'right']);
+    const pictured = layoutTemplate('image-left');
+    expect(pictured && leadingRegionKey(pictured)).toBe('default');
+    expect(pictured && layRegions(pictured, [{ keys: [], content: 'Said' }]).boxes.map((box) => box.parts)).toEqual([
+      [],
+      ['Said'],
+    ]);
   });
 });
