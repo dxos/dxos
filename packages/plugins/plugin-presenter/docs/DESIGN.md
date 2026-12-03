@@ -380,10 +380,10 @@ anywhere is preserved")_: a guide sizes the track before it and writes no other 
   the columns either side of a gutter keep their ratio when the gutter's right edge is dragged.
 - Where no share follows the guide nothing after it can give way, and the track after it changes: the guide after
   the last main column sizes the right gutter. In a grid with no share the two tracks the guide divides trade.
-- _Agent calls:_ a share is written to four places. The guide after a share takes the line where the share is as
-  large as the next one, half of it or twice it; every guide still takes the middle of the page and the mirror of
-  another guide. A stated size goes down to one unit, since a gutter is narrower than a column may be.
-  "Distribute evenly" keeps each track's unit.
+- _Agent calls:_ a share is written to four places _(approved by the user, 2026-12-03: "Keep fractions")_. The
+  guide after a share takes the line where the share is as large as the next one, half of it or twice it; every
+  guide still takes the middle of the page and the mirror of another guide. A stated size goes down to one unit,
+  since a gutter is narrower than a column may be. "Distribute evenly" keeps each track's unit.
 - This replaces the first rule (2026-12-02), under which main tracks that were no longer whole shares of each
   other were all rewritten in `rem`.
 

@@ -2171,6 +2171,13 @@ decision D-146: A dragged share is written to four places (`1.566fr`), and its g
   rejected: Writing the dragged column in `rem`, as first built, which [D-144] excludes. Whole shares only, which would leave a guide few places to stop.
 ```
 
+```mdl
+decision D-147: Approve [D-146]: a dragged share keeps its fraction of a share (`1.566fr`); the guide is not held to whole ratios.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [F-15.12]
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using
