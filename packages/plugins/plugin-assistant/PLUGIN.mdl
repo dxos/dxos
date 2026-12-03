@@ -1011,6 +1011,14 @@ decision D-35: A chat is unread while the newest positioned item on its feed, on
     - The id of the newest item as the marker: peers can hold concurrent items in different local orders, so two open views would keep overwriting each other's id.
 ```
 
+```mdl
+decision D-36: QA-5 and QA-8 run while no other member has "Trip ideas", or "Launch plan" with its Assistant companion, open.
+  date: 2026-12-03
+  by: agent:claude-code
+  affects: [QA-5, QA-8]
+  why: Unread is shared by the space [D-34], so another member's open view moves the read marker and clears the amber star the steps expect, while the app behaves as designed.
+```
+
 ---
 
 ## Appendix: Extension Definitions
