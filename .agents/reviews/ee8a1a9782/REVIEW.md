@@ -16,12 +16,12 @@ _1 error(s), 8 warning(s)._
 
 <!-- `- <id> - unresolved|ignored|resolved - <rule> - <file:line[:col]>` -->
 
-- ee8a1a9782-1 - ignored - errors-extend-base-error - packages/core/compute/agent-code-mode/src/dialect-effect.ts:339
-- ee8a1a9782-2 - ignored - effect-fn-not-hand-wrapped-gen - packages/core/compute/agent-code-mode/src/dialect-effect.ts:456
-- ee8a1a9782-3 - ignored - code-not-in-strings - packages/core/compute/agent-code-mode/src/producer.test.ts:40
-- ee8a1a9782-4 - ignored - no-try-catch-in-effect-code - packages/core/compute/agent-code-mode/src/producer.ts:410
-- ee8a1a9782-5 - ignored - no-try-catch-in-effect-code - packages/core/compute/agent-runtime/src/agent-service/session-process.ts:196
-- ee8a1a9782-6 - ignored - flat-layer-composition - packages/core/compute/agent-runtime/src/agent-service/skill-hooks.test.ts:349
+- ee8a1a9782-1 - ignored:pre-existing - errors-extend-base-error - packages/core/compute/agent-code-mode/src/dialect-effect.ts:339
+- ee8a1a9782-2 - ignored:pre-existing - effect-fn-not-hand-wrapped-gen - packages/core/compute/agent-code-mode/src/dialect-effect.ts:456
+- ee8a1a9782-3 - ignored:pre-existing - code-not-in-strings - packages/core/compute/agent-code-mode/src/producer.test.ts:40
+- ee8a1a9782-4 - ignored:pre-existing - no-try-catch-in-effect-code - packages/core/compute/agent-code-mode/src/producer.ts:410
+- ee8a1a9782-5 - ignored:pre-existing - no-try-catch-in-effect-code - packages/core/compute/agent-runtime/src/agent-service/session-process.ts:196
+- ee8a1a9782-6 - ignored:false-positive - flat-layer-composition - packages/core/compute/agent-runtime/src/agent-service/skill-hooks.test.ts:349
 - ee8a1a9782-7 - resolved - named-variants-not-undefined - packages/plugins/plugin-agent/src/operations/ensure-reply-sent.ts:88
 - ee8a1a9782-8 - resolved - flat-layer-composition - packages/plugins/plugin-agent/src/operations/send-failure-notice.test.ts:83
 - ee8a1a9782-9 - resolved - one-test-suite-per-module - packages/plugins/plugin-projects/src/operations/create-project.test.ts:116
@@ -83,7 +83,7 @@ measured chars per token: 3.24
 
 ### Triage
 
-- ee8a1a9782-1 to -5: out of scope. None of the flagged lines changed in this PR (`git blame` against the merge-base).
+- ee8a1a9782-1 to -5: pre-existing. None of the flagged lines changed in this PR (`git blame` against the merge-base).
 - ee8a1a9782-6: false positive. `failingModelLayer` takes each test's skills and strategy, and each test provides it once.
 - ee8a1a9782-7: `repliedIn` returns the named `ReplyStatus` (`replied`, `silent`, `unknown`) instead of `true`, `false` and `undefined`.
 - ee8a1a9782-8: the failed-lookup test's layer is the module-level `UnreadableRegistryLayer`.
