@@ -125,7 +125,11 @@ describe('FeedReadAnnotation', () => {
     expect(registry.get(head)).toBe(1);
     expect(registry.get(unread)).toBe(true);
 
-    // A view that first reads the feed now, with the pending item newest, still finds the unread one.
+    // A view that first reads the feed now, with more pending items than it reads at first, still finds the unread one.
+    for (let index = 0; index < 20; index++) {
+      await append(`pending-${index}`);
+    }
+    await expect.poll(async () => (await items.run()).length).toBe(23);
     const fresh = Registry.make();
     fresh.mount(feedUnreadAtom(feed));
     await expect.poll(() => fresh.get(feedHeadPositionAtom(feed))).toBe(1);
