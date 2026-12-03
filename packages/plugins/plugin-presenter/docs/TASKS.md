@@ -235,3 +235,6 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
     tests `OverlayTest`, `SelectionTest`, `StructureTest`, `HoverRulersTest`.
   - [x] The handles are one round icon button, the same over a column and beside a row (user, 2026-12-03). The
     toolbar is shown only with the focus (agent call: under the pointer alone its buttons were switched off).
+  - [x] The toolbar is shown with the pointer too (user, 2026-12-03), and acts on the cell the pointer last stayed
+    in (`usePointedCell`); a bug: a handle went before the pointer reached it, and now takes the pointer over the
+    whole of its track. Story test `OverlayTest` steps 7 to 11.

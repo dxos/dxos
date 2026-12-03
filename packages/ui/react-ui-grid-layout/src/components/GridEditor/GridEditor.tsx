@@ -1281,26 +1281,22 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
             data-index={index}
             data-role={track.role ?? 'main'}
             className={mx(
-              'absolute grid place-items-center overflow-hidden border border-separator text-xs text-fg-subtle',
-              'hover:bg-hover-surface aria-pressed:z-[1] aria-pressed:border-focus aria-pressed:text-fg',
+              'absolute grid place-items-center',
+              horizontal ? 'inset-y-0 -ms-px' : 'inset-x-0 -mt-px',
               single
                 ? [
-                    // Alone over what is around the grid, a handle needs a ground of its own to be read on.
-                    'size-5 rounded-full bg-group-surface text-fg pointer-events-auto -translate-x-1/2 -translate-y-1/2',
-                    horizontal ? 'top-1/2' : 'left-1/2',
+                    // As long as its track and flush with the grid, though only the round button in it is drawn:
+                    // a pointer that leaves the grid for the button is then never off the grid on its way.
+                    'group/handle pointer-events-auto',
                     index !== hovered && 'invisible aria-pressed:visible aria-expanded:visible',
                   ]
-                : horizontal
-                  ? 'inset-y-0 -ms-px'
-                  : 'inset-x-0 -mt-px',
+                : [
+                    'overflow-hidden border border-separator text-xs text-fg-subtle',
+                    'hover:bg-hover-surface aria-pressed:z-[1] aria-pressed:border-focus aria-pressed:text-fg',
+                  ],
             )}
             style={
-              single
-                ? // The same button at the middle of every track, whatever the track's size.
-                  { [horizontal ? 'left' : 'top']: `calc(${from} + ${size} / 2)` }
-                : horizontal
-                  ? { left: from, width: `calc(${size} + 1px)` }
-                  : { top: from, height: `calc(${size} + 1px)` }
+              horizontal ? { left: from, width: `calc(${size} + 1px)` } : { top: from, height: `calc(${size} + 1px)` }
             }
             onClick={(event) =>
               onSelect((selection) =>
@@ -1310,12 +1306,23 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
               )
             }
           >
-            {labelled ? (
-              <span className={mx('whitespace-nowrap', !horizontal && '[writing-mode:vertical-rl] rotate-180')}>
-                {formatGridTracks([track])}
+            {single ? (
+              <span
+                data-testid='grid-editor.handle'
+                className={mx(
+                  // Alone over what is around the grid, a handle needs a ground of its own to be read on.
+                  'grid size-5 place-items-center rounded-full border border-separator bg-group-surface text-fg',
+                  'group-hover/handle:bg-hover-surface group-aria-pressed/handle:border-focus',
+                )}
+              >
+                <Icon.Icon icon='ph--dots-three--regular' size='sm' />
               </span>
             ) : (
-              single && <Icon.Icon icon='ph--dots-three--regular' size='sm' />
+              labelled && (
+                <span className={mx('whitespace-nowrap', !horizontal && '[writing-mode:vertical-rl] rotate-180')}>
+                  {formatGridTracks([track])}
+                </span>
+              )
             )}
           </button>
         );

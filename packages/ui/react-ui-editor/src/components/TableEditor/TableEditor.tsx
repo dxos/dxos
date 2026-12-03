@@ -8,6 +8,7 @@ import React, {
   type MouseEvent,
   type PointerEvent,
   type PropsWithChildren,
+  type RefObject,
   useCallback,
   useLayoutEffect,
   useMemo,
@@ -67,8 +68,19 @@ type TableEditorLeave = (crossing?: TableCrossing) => boolean;
 /** Makes the table an edit leaves from the table as it stands. */
 type TableEdit = (table: MarkdownTable) => MarkdownTable;
 
+/**
+ * Where the pointer has been in the table: the cell it last stayed in, the one it last came into, and when it
+ * came into that one.
+ */
+type PointerTrail = { rested?: TablePosition; crossed?: TablePosition; entered: number };
+
+/** How long the pointer stays in a cell it means, in ms: one it only crosses on its way elsewhere it leaves sooner. */
+const REST = 120;
+
 type TableEditorContextValue = {
   table: MarkdownTable;
+  /** Kept as a ref: the pointer moves far more often than anything is drawn from where it was. */
+  pointer: RefObject<PointerTrail>;
   /** Writes back what `edit` makes of the table; nothing where it leaves the table as it is. */
   onEdit: (edit: TableEdit) => void;
   /** Leaves the table for whatever is around it; false where nothing is there to leave for. */
@@ -163,6 +175,7 @@ const TableEditorRoot = ({ children, value, onChange, onLeave }: TableEditorRoot
   useLayoutEffect(() => {
     latest.current = value;
   });
+  const pointer = useRef<PointerTrail>({ entered: 0 });
   const handleEdit = useCallback(
     (edit: TableEdit) => {
       const next = edit(latest.current);
@@ -175,7 +188,7 @@ const TableEditorRoot = ({ children, value, onChange, onLeave }: TableEditorRoot
   );
 
   return (
-    <TableEditorProvider table={value} onEdit={handleEdit} onLeave={onLeave}>
+    <TableEditorProvider table={value} pointer={pointer} onEdit={handleEdit} onLeave={onLeave}>
       <GridEditor.Root value={grid} omit={OMITTED} fitted rulers='hover'>
         {children}
       </GridEditor.Root>
@@ -391,6 +404,30 @@ const useTableActions = () => {
 
     return { edit, columnActions, rowActions };
   }, [onEdit, onSelect, rowCount, colCount]);
+};
+
+/**
+ * For a toolbar the pointer comes to while no cell is selected. `select` selects the cell the pointer last stayed
+ * in, or else the last it came into, so that the toolbar has a cell to act on and the cell is seen; `forget` is for
+ * when the pointer leaves the table.
+ */
+const usePointedCell = () => {
+  const { table, pointer } = useTableEditorContext('TableEditor.usePointedCell');
+  const { onSelect } = GridEditor.useGridEditor('TableEditor.usePointedCell');
+  const [rows, cols] = [tableRowCount(table), table.header.length];
+  const select = useCallback(() => {
+    const cell = pointer.current.rested ?? pointer.current.crossed;
+    // An edit since may have taken the row or the column away.
+    if (cell && cell.row < rows && cell.col < cols) {
+      onSelect((selection) =>
+        selection.cells.length + selection.cols.length + selection.rows.length > 0 ? selection : selectRange(cell),
+      );
+    }
+  }, [pointer, onSelect, rows, cols]);
+  const forget = useCallback(() => {
+    pointer.current = { entered: 0 };
+  }, [pointer]);
+  return { select, forget };
 };
 
 type TableEditorToolbarProps = Util.ThemedClassName<{
@@ -614,7 +651,7 @@ const focusEdge = (root: Element, { edge, x }: TableCrossing): boolean => {
  */
 const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { table, onEdit, onLeave } = useTableEditorContext('TableEditor.Cell');
+  const { table, pointer, onEdit, onLeave } = useTableEditorContext('TableEditor.Cell');
   const { selection, onSelect } = GridEditor.useGridEditor('TableEditor.Cell');
   const { row, col } = cell;
   const value = getTableCell(table, row, col) ?? '';
@@ -673,6 +710,7 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   };
 
   const handlePointerEnter = (event: PointerEvent<HTMLDivElement>) => {
+    pointer.current = { ...pointer.current, crossed: { row, col }, entered: event.timeStamp };
     // A press carried here from the cell with the focus grows a block from that cell.
     const anchor = event.buttons === 1 ? focusedCell(event.currentTarget) : undefined;
     if (!anchor) {
@@ -692,6 +730,12 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
         },
         { once: true },
       );
+    }
+  };
+
+  const handlePointerLeave = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.timeStamp - pointer.current.entered >= REST) {
+      pointer.current = { ...pointer.current, rested: { row, col } };
     }
   };
 
@@ -804,6 +848,7 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
     <div
       className={mx('relative w-full', cell.role === TABLE_HEADER_ROLE && 'bg-group-alt-surface')}
       onPointerEnter={handlePointerEnter}
+      onPointerLeave={handlePointerLeave}
     >
       <span aria-hidden className='invisible block min-w-12 px-3 py-1 whitespace-pre'>
         {text || ' '}
@@ -865,7 +910,13 @@ const TableEditorContent = ({ classNames }: TableEditorContentProps) => {
   );
 };
 
-export { TableEditorContent as Content, TableEditorRoot as Root, TableEditorToolbar as Toolbar, focusEdge };
+export {
+  TableEditorContent as Content,
+  TableEditorRoot as Root,
+  TableEditorToolbar as Toolbar,
+  focusEdge,
+  usePointedCell,
+};
 
 export type {
   TableEditorContentProps as ContentProps,

@@ -124,8 +124,9 @@ type Story = StoryObj<typeof meta>;
  *    block, copy takes it as text, and the toolbar acts on every row and column of it.
  * 4. With a cell selected, the toolbar over the table adds, moves and removes a column or a row, and its three
  *    alignment buttons show how the column is aligned; pressing the one that is on clears it. The toolbar is shown
- *    only while the table has the focus, when it has a cell to act on, over what is around the table: the table
- *    alone takes space in the document.
+ *    only while the table has the pointer or the focus, over what is around the table: the table alone takes
+ *    space in the document. Come to by the pointer with no cell selected, it selects the cell the pointer last
+ *    stayed in, and acts on that.
  * 5. The pointer over a cell draws one handle over its column and one at the right of its row, and no other: the
  *    same round button for both. A press on a handle selects the column or the row and opens a menu that adds, moves or removes it, each item
  *    with an icon; the header row's menu only adds a row below or removes the row.
@@ -446,19 +447,31 @@ export const OverlayTest: Story = {
     //    other; they follow the pointer from cell to cell.
     await point(user, cell(0, 'r1c1'));
     await handles([1], [1]);
-    const [over, beside] = [handle(0, 'cols', 1), handle(0, 'rows', 1)].map((part) => part.getBoundingClientRect());
+    /** The round button drawn in a handle, which is itself as long as its column or its row. */
+    const button = (part: HTMLElement) =>
+      required(part.querySelector<HTMLElement>('[data-testid="grid-editor.handle"]'));
+    const [over, beside] = [handle(0, 'cols', 1), handle(0, 'rows', 1)].map((part) =>
+      button(part).getBoundingClientRect(),
+    );
     await expect(over.bottom).toBeLessThanOrEqual(table.top + 1);
     await expect(beside.left).toBeGreaterThanOrEqual(table.right - 1);
     //    Both are the one round button, at the middle of the column and of the row.
     for (const { width, height } of [over, beside]) {
       await expect([width, height]).toEqual([over.width, over.width]);
     }
-    await expect(parseFloat(getComputedStyle(handle(0, 'rows', 1)).borderRadius)).toBeGreaterThanOrEqual(
+    await expect(parseFloat(getComputedStyle(button(handle(0, 'rows', 1))).borderRadius)).toBeGreaterThanOrEqual(
       over.width / 2,
     );
     const [column, row] = [frameOf('r0c1'), frameOf('r1c0')];
     await expect(Math.abs(over.left + over.width / 2 - (column.left + column.width / 2))).toBeLessThan(1);
     await expect(Math.abs(beside.top + beside.height / 2 - (row.top + row.height / 2))).toBeLessThan(1);
+    //    A handle reaches the table along the whole of its column or its row, so the pointer on its way from a
+    //    cell to the button is never off the table, which would take the button away.
+    const [above, right] = [handle(0, 'cols', 1), handle(0, 'rows', 1)].map((part) => part.getBoundingClientRect());
+    await expect(above.bottom).toBeGreaterThanOrEqual(table.top);
+    await expect(above.width).toBeGreaterThanOrEqual(column.width - 1);
+    await expect(right.left).toBeLessThanOrEqual(table.right);
+    await expect(right.height).toBeGreaterThanOrEqual(row.height - 1);
     //    The toolbar is over them and covers neither.
     await expect(part('grid-editor.toolbar').getBoundingClientRect().bottom).toBeLessThanOrEqual(over.top);
     //    A press on either reaches it: the toolbar, which is shown too, does not lie over a handle.
@@ -475,9 +488,48 @@ export const OverlayTest: Story = {
     await handles([], [2]);
     await point(user, text);
     await handles([], []);
-    // 7. The toolbar goes as the focus leaves the table.
+    // 7. The toolbar goes as the focus leaves the table, and no cell is left selected.
     await user.keyboard('{Escape}');
     await bar('hidden');
+    const selected = () =>
+      [...frame.querySelectorAll('[data-testid="grid-editor.cell"][aria-selected="true"]')].map((cell) =>
+        cell.getAttribute('data-cell'),
+      );
+    await waitFor(() => expect(selected()).toEqual([]));
+    // 8. A pointer that comes to the toolbar with no cell selected selects the cell it last stayed in, and not one
+    //    it only crossed on its way, so the toolbar has a cell to act on; the cell goes with the pointer.
+    /** Moves the pointer from one element to another as a browser tells it, each event naming the other element. */
+    const move = async (from: Element, to: Element) => {
+      await fireEvent.pointerOut(from, { relatedTarget: to });
+      await fireEvent.pointerOver(to, { relatedTarget: from });
+    };
+    await expect(within(frame).getByTestId('table-editor.row')).toBeDisabled();
+    await move(text, cell(0, 'r1c1'));
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await move(cell(0, 'r1c1'), cell(0, 'r0c1'));
+    await move(cell(0, 'r0c1'), part('table-editor.bar'));
+    await waitFor(() => expect(selected()).toEqual(['r1c1']));
+    await waitFor(() => expect(within(frame).getByTestId('table-editor.row')).toBeEnabled());
+    await move(part('table-editor.bar'), text);
+    await waitFor(() => expect(selected()).toEqual([]));
+    // 9. Having stayed in none, it selects the last it crossed.
+    await move(text, cell(0, 'r2c0'));
+    await move(cell(0, 'r2c0'), part('table-editor.bar'));
+    await waitFor(() => expect(selected()).toEqual(['r2c0']));
+    // 10. The toolbar acts on that cell. With no hover to show it here its button cannot take the focus, as it does
+    //     in a browser, so the cell still goes with the pointer.
+    await user.click(within(frame).getByTestId('table-editor.align.center'));
+    await waitFor(() => expect(cell(0, 'r2c0').dataset.align).toBe('center'));
+    await expect(selected()).toEqual(['r2c0']);
+    await move(part('table-editor.bar'), text);
+    await waitFor(() => expect(selected()).toEqual([]));
+    await expect(cell(0, 'r2c0').dataset.align).toBe('center');
+    // 11. With the focus in the table the cell is kept when the pointer leaves the toolbar.
+    await user.click(cell(0, 'r1c0'));
+    await waitFor(() => expect(selected()).toEqual(['r1c0']));
+    await move(cell(0, 'r1c0'), part('table-editor.bar'));
+    await move(part('table-editor.bar'), text);
+    await expect(selected()).toEqual(['r1c0']);
   },
 };
 

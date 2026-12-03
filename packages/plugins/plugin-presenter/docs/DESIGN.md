@@ -512,7 +512,10 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   is open; the focus alone draws none, since the toolbar serves the keys; each handle is named ("Row 2") for a
   screen reader. _Left as it was:_ the first row under the header can still be moved up into the header's place.
   _Bug fixed (user, "the hover row above the table isn't clickable"):_ the toolbar's padding lay over the
-  columns' handles and took their press; the toolbar now keeps clear of them by a margin, which takes no press.
+  columns' handles and took their press; the table is now drawn over that padding, so a press there is the
+  handle's. _Bug fixed (user, "hover menu buttons now disappear before i can click them"):_ the round button left
+  a gap between the table and itself where the pointer was over neither, and the handle went; a handle now takes
+  the pointer over the whole of its track, flush with the table, and only its round button is drawn.
 - **The caret crosses the table** _(user, 2026-12-03)_ as it crosses lines of text. From the text, a key that would
   step over the table goes into it: down into the top row and up into the bottom row, at the cell under or over
   the caret; right from the end of the line before into the first cell, left from the start of the line after
@@ -523,13 +526,17 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   crossing. _Found on the way:_ those block keys had been putting the focus in the table's toolbar, which is not
   shown, so the caret stopped over a table; each cell is now a stated focus stop.
 - **Nothing but the table takes space** _(user, 2026-12-03: "hover should be over the content, don't reserve
-  space")_. The toolbar is shown only while the table has the focus, and a handle only at the column and the row
-  the pointer is over; both lie over what is around the table: a column's handle on its top edge, a
-  row's on its right, the toolbar over them. The table's lines are fainter than a laid-out grid's
-  _(user, 2026-12-03)_: `border-separator-subtle` on a fitted grid. _Agent call (user: "hover toolbar above
-  doesn't show hover highlights"):_ under the pointer alone the toolbar had no cell to act on, so all but "Edit as
-  markdown" was switched off and did not answer the pointer; it is no longer shown then. The other way, acting on
-  the cell last under the pointer, was not taken: the pointer crosses other rows on its way to the toolbar. The rulers are a third generic option of `GridEditor`,
+  space")_. The toolbar is shown while the table has the pointer or the focus _(user, 2026-12-03: "Show on hover
+  too")_, and a handle only at the column and the row the pointer is over; both lie over what is around the
+  table: a column's handle on its top edge, a row's on its right, the toolbar over them. The table's lines are
+  fainter than a laid-out grid's _(user, 2026-12-03)_: `border-separator-subtle` on a fitted grid. A pointer that
+  comes to the toolbar with nothing selected selects a cell for it to act on _(user: "hover toolbar above doesn't
+  show hover highlights", its buttons then being switched off)_. _Agent calls:_ the cell is the last the pointer
+  stayed in (120ms, by the events' own times), and else the last it crossed, since the pointer crosses the rows
+  above on its way up; it is selected, so that what the toolbar will change is seen; it goes when the pointer
+  leaves the toolbar, unless the table has the focus (as after a press on the toolbar) or a menu of it is open.
+  The toolbar's padding reaches down to the table, so the pointer on its way up never leaves the table.
+  The rulers are a third generic option of `GridEditor`,
   `rulers='hover'`, under which a fitted grid keeps no space for them; a ruler that states no size is 16px
   deep, and the rows' ruler of a fitted grid is after the grid, since before it a document may have no room. The
   one pixel the grid's outer line is drawn in is kept: without it the editor cut the table's left line off

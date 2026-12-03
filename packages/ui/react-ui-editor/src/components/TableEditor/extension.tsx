@@ -3,7 +3,7 @@
 //
 
 import { type Extension } from '@codemirror/state';
-import React, { type FocusEvent, type PropsWithChildren, useCallback } from 'react';
+import React, { type FocusEvent, type PointerEvent, useCallback, useRef } from 'react';
 
 import { GridEditor } from '@dxos/react-ui-grid-layout';
 import type * as Theme from '@dxos/react-ui/Theme';
@@ -28,9 +28,32 @@ const label = (key: string): Theme.Label => [key, { ns: translationKey }];
 const inMenu = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest('[role="menu"]') !== null;
 
-/** The table, which is all that takes space in the document: its toolbar and its rulers lie over what is around it. */
-const TableEditorFrame = ({ children }: PropsWithChildren) => {
+type TableEditorFrameProps = {
+  /** Whether the table starts the document, where nothing can be drawn above it. */
+  first: boolean;
+  /** The host's own toolbar actions. */
+  actions: GridEditor.MenuExtension;
+};
+
+/** The table, which is all that takes space in the document: its toolbar and its handles lie over what is around it. */
+const TableEditorFrame = ({ first, actions }: TableEditorFrameProps) => {
   const { onSelect } = GridEditor.useGridEditor('TableEditorFrame');
+  const { select, forget } = TableEditor.usePointedCell();
+  const frame = useRef<HTMLDivElement>(null);
+  /** Whether the table is in use though the pointer is off its toolbar: it has the focus, or a menu of it is open. */
+  const held = (target: EventTarget | null): boolean => {
+    const element = frame.current;
+    if (!element) {
+      return false;
+    }
+    const { activeElement } = element.ownerDocument;
+    return (
+      element.contains(activeElement) ||
+      inMenu(activeElement) ||
+      inMenu(target) ||
+      element.querySelector('[aria-expanded="true"]') !== null
+    );
+  };
   // A selection is what the toolbar acts on, so it goes when the focus leaves the table for the text around it.
   const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
     const { currentTarget, relatedTarget } = event;
@@ -38,9 +61,37 @@ const TableEditorFrame = ({ children }: PropsWithChildren) => {
       onSelect(GridEditor.NO_SELECTION);
     }
   };
+  // The cell selected for a pointer that came to the toolbar goes with the pointer, unless the table is in use.
+  const handleBarLeave = (event: PointerEvent<HTMLDivElement>) => {
+    if (!held(event.relatedTarget)) {
+      onSelect(GridEditor.NO_SELECTION);
+    }
+  };
   return (
-    <div className='group relative w-fit max-w-full' data-testid='table-editor' onBlur={handleBlur}>
-      {children}
+    <div
+      ref={frame}
+      className='group relative w-fit max-w-full'
+      data-testid='table-editor'
+      onBlur={handleBlur}
+      onPointerLeave={forget}
+    >
+      {/* Over the toolbar, whose padding lies under the columns' handles: a press there is the handle's. */}
+      <TableEditor.Content classNames='relative z-20' />
+      <div
+        data-testid='table-editor.bar'
+        className={mx(
+          // Shown while the pointer or the focus is in the table. Its padding reaches the table under the columns'
+          // handles, so the pointer on its way to the toolbar never leaves the table.
+          'absolute start-0 z-10 w-max invisible',
+          'group-hover:visible group-focus-within:visible has-[[aria-expanded=true]]:visible',
+          // Nothing can be drawn above the start of the document, where it would be cut off.
+          first ? 'top-full pt-1' : 'bottom-full pb-6',
+        )}
+        onPointerEnter={select}
+        onPointerLeave={handleBarLeave}
+      >
+        <TableEditor.Toolbar classNames='border border-separator rounded-md bg-base-surface' actions={actions} />
+      </div>
     </div>
   );
 };
@@ -79,22 +130,7 @@ const TableEditorWidget = ({ view, index, table, range }: TableEditorWidgetProps
 
   return (
     <TableEditor.Root value={table} onChange={handleChange} onLeave={handleLeave}>
-      <TableEditorFrame>
-        <TableEditor.Content />
-        <div
-          data-testid='table-editor.bar'
-          className={mx(
-            // Shown while the focus is in the table or one of its menus is open: with no cell selected it has
-            // nothing to act on. A margin, which takes no press, keeps it clear of the columns' handles.
-            'absolute start-0 z-10 w-max invisible',
-            'group-focus-within:visible has-[[aria-expanded=true]]:visible',
-            // Nothing can be drawn above the start of the document, where it would be cut off.
-            range.from === 0 ? 'top-full mt-1' : 'bottom-full mb-6',
-          )}
-        >
-          <TableEditor.Toolbar classNames='border border-separator rounded-md bg-base-surface' actions={sourceAction} />
-        </div>
-      </TableEditorFrame>
+      <TableEditorFrame first={range.from === 0} actions={sourceAction} />
     </TableEditor.Root>
   );
 };
