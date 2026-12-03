@@ -5,7 +5,6 @@
 import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
-import { placeCells, serializeGrid } from '../../markdown/index.ts';
 import {
   evenOutTracks,
   expressTracks,
@@ -22,21 +21,26 @@ import {
   trackLines,
   wholeShares,
 } from './layout.ts';
+import { templateToHtml, templateToTailwind } from './tailwind.ts';
 import {
   Template,
   addTemplateCell,
   cellFits,
   distributeTemplateTracks,
   formatTemplateTracks,
+  hasTemplateEdge,
   mainRun,
   makeTemplate,
   moveGuide,
+  normalizeTemplate,
   placeTemplateCell,
   removeTemplateCells,
   setMainCount,
+  setTemplateCellProperties,
+  setTemplateEdge,
+  setTemplateSize,
   templateCellRole,
   templateLines,
-  templateToGrid,
 } from './template.ts';
 
 type Track = { unit: 'fr' | 'px' | 'rem'; value: number; main?: boolean };
@@ -296,20 +300,110 @@ describe('template', () => {
     expect(setMainCount(template, 'rows', 2)).toBe(template);
   });
 
-  test('a template is written as a grid whose cells land where the template put them', ({ expect }) => {
-    const title = addTemplateCell(template, { col: 1, row: 0, colSpan: 3, rowSpan: 1 }).template;
-    const body = addTemplateCell(title, { col: 1, row: 1, colSpan: 2, rowSpan: 2 }).template;
-    const aside = addTemplateCell(body, { col: 3, row: 2, colSpan: 1, rowSpan: 1 }).template;
-    const grid = templateToGrid(aside);
-    // A slide's grid has no rem: a stated size is written in the canvas pixels it comes to.
-    expect(serializeGrid(grid).split('\n')[0]).toBe('<Grid cols="160px 1fr 1fr 1fr 160px" rows="240px 1fr 1fr 128px">');
-    const placed = placeCells(grid);
-    expect(placed).toHaveLength(15);
-    for (const { col, row, colSpan, rowSpan } of aside.cells) {
-      expect(placed).toContainEqual({ col, row, colSpan, rowSpan });
-    }
-    // Every track of the page is held by a cell, so none collapses and none is placed twice.
-    expect(placed.reduce((count, { colSpan, rowSpan }) => count + colSpan * rowSpan, 0)).toBe(5 * 4);
-    expect(grid.cells.find((cell) => cell.attributes.role === 'header')?.attributes.colSpan).toBe('3');
+  const laidOut = () => {
+    const title = addTemplateCell(template, { col: 1, row: 0, colSpan: 3, rowSpan: 1 }, 'title').template;
+    const body = addTemplateCell(title, { col: 1, row: 1, colSpan: 2, rowSpan: 2 }, 'body').template;
+    return addTemplateCell(body, { col: 3, row: 2, colSpan: 1, rowSpan: 1 }, 'aside').template;
+  };
+
+  test('a cell states how its content stands, and what it is where the rows do not say', ({ expect }) => {
+    const page = laidOut();
+    expect(page.cells.map((cell) => templateCellRole(page, cell))).toEqual(['header', 'body', 'body']);
+    const set = setTemplateCellProperties(page, ['cell-2', 'cell-3'], { align: 'center', role: 'footer' });
+    expect(set.cells.map(({ align, role }) => [align, role])).toEqual([
+      [undefined, undefined],
+      ['center', 'footer'],
+      ['center', 'footer'],
+    ]);
+    expect(templateCellRole(set, set.cells[1])).toBe('footer');
+    expect(Schema.is(Template)(set)).toBe(true);
+    // A property given as undefined is taken off, and setting what a cell already has changes nothing.
+    const cleared = setTemplateCellProperties(set, ['cell-2'], { align: undefined });
+    expect('align' in cleared.cells[1]).toBe(false);
+    expect(cleared.cells[1].role).toBe('footer');
+    expect(setTemplateCellProperties(set, ['cell-2'], { align: 'center' })).toBe(set);
+    expect(setTemplateCellProperties(set, ['none'], { align: 'end' })).toBe(set);
+  });
+
+  test('the page takes another size, and its shares what the stated sizes then leave', ({ expect }) => {
+    const square = setTemplateSize(template, { width: 1440 });
+    expect([square.width, square.height]).toEqual([1440, 1440]);
+    expect(cols(square)).toBe(EVEN);
+    expect(templateLines(square, 'cols').map(Math.round)).toEqual([0, 160, 533, 907, 1280, 1440]);
+    expect(setTemplateSize(template, { width: 2560 })).toBe(template);
+    expect(setTemplateSize(template, { width: 0, height: -1 })).toBe(template);
+  });
+
+  test('a gutter, a header or a footer is added and taken away, and the cells keep their tracks', ({ expect }) => {
+    const page = laidOut();
+    expect((['left', 'right', 'header', 'footer'] as const).map((edge) => hasTemplateEdge(page, edge))).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    // Without the left gutter every cell stands a column earlier.
+    const flush = setTemplateEdge(page, 'left', 0);
+    expect(cols(flush)).toBe('1fr 1fr 1fr 10rem');
+    expect(flush.cells.map((cell) => cell.col)).toEqual([0, 0, 2]);
+    expect(hasTemplateEdge(flush, 'left')).toBe(false);
+    // Put back, they stand where they did.
+    expect(setTemplateEdge(flush, 'left', 10)).toEqual(page);
+    // The header row goes with the cell that stood wholly in it.
+    const headless = setTemplateEdge(page, 'header', 0);
+    expect(rows(headless)).toBe('1fr 1fr 8rem');
+    expect(headless.cells.map((cell) => [cell.name, cell.row])).toEqual([
+      ['body', 0],
+      ['aside', 1],
+    ]);
+    // An edge that is there takes the size, and one that is not stays away.
+    expect(rows(setTemplateEdge(page, 'footer', 12))).toBe('15rem 1fr 1fr 12rem');
+    expect(setTemplateEdge(flush, 'left', 0)).toBe(flush);
+    expect(setTemplateEdge(page, 'footer', 8)).toBe(page);
+  });
+
+  test('data that is no template is refused, and cells that could not stand are dropped', ({ expect }) => {
+    const page = laidOut();
+    expect(normalizeTemplate(page)).toBe(page);
+    expect(normalizeTemplate({ ...page, cols: [] })).toBeUndefined();
+    expect(normalizeTemplate({ ...page, width: 0 })).toBeUndefined();
+    expect(normalizeTemplate({ cols: 3 })).toBeUndefined();
+    const over = { id: 'over', col: 2, row: 1, colSpan: 1, rowSpan: 1 };
+    const outside = { id: 'outside', col: 4, row: 3, colSpan: 2, rowSpan: 1 };
+    const twice = { ...page.cells[2], col: 3, row: 1 };
+    expect(normalizeTemplate({ ...page, cells: [...page.cells, over, outside, twice] })?.cells).toEqual(page.cells);
+  });
+
+  test('a template is written as Tailwind classes', ({ expect }) => {
+    const page = setTemplateCellProperties(laidOut(), ['cell-1'], { justify: 'center', classNames: 'uppercase' });
+    const classes = templateToTailwind(page);
+    expect(classes.container).toBe(
+      'grid grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_10rem] grid-rows-[15rem_minmax(0,1fr)_minmax(0,1fr)_8rem] aspect-[2560/1440]',
+    );
+    expect(classes.cells).toEqual([
+      {
+        id: 'cell-1',
+        name: 'title',
+        classNames:
+          'col-start-2 col-span-3 row-start-1 flex flex-col min-w-0 min-h-0 items-center text-center uppercase',
+      },
+      {
+        id: 'cell-2',
+        name: 'body',
+        classNames: 'col-start-2 col-span-2 row-start-2 row-span-2 flex flex-col min-w-0 min-h-0',
+      },
+      { id: 'cell-3', name: 'aside', classNames: 'col-start-4 row-start-3 flex flex-col min-w-0 min-h-0' },
+    ]);
+    // Even shares are the classes a person would write.
+    expect(templateToTailwind(makeTemplate({ gutter: 0, header: 0, footer: 0 })).container).toBe(
+      'grid grid-cols-3 grid-rows-2 aspect-[2560/1440]',
+    );
+    expect(templateToHtml(page).split('\n')).toEqual([
+      `<div class="${classes.container}">`,
+      `  <div data-region="title" class="${classes.cells[0].classNames}"></div>`,
+      `  <div data-region="body" class="${classes.cells[1].classNames}"></div>`,
+      `  <div data-region="aside" class="${classes.cells[2].classNames}"></div>`,
+      '</div>',
+    ]);
   });
 });

@@ -13,25 +13,25 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
-import { type GridPlacement, serializeGrid } from '../../markdown/index.ts';
-import { useSplit } from '../../testing/TestContainer.tsx';
-import { TemplateEditor } from './index.ts';
-import { REM_SIZE } from './layout.ts';
 import {
+  type Placement,
+  REM_SIZE,
   type Template,
   addTemplateCell,
   formatTemplateTracks,
   makeTemplate,
   templateCellRole,
-  templateToGrid,
-} from './template.ts';
+  templateToHtml,
+} from '../../template/index.ts';
+import { useSplit } from '../../testing/TestContainer.tsx';
+import { TemplateEditor } from './index.ts';
 
 type StoryProps = {
   /** The template the story starts from. */
   template: Template;
 };
 
-/** The template beside what it is: its tracks, its cells, and the `<Grid>` a slide laid out on it is written with. */
+/** The template beside what it is: its tracks, its cells, and the same layout written as Tailwind markup. */
 const DefaultStory = ({ template }: StoryProps) => {
   const split = useSplit();
   const [value, setValue] = useState(template);
@@ -67,10 +67,10 @@ const DefaultStory = ({ template }: StoryProps) => {
                   {cell.colSpan} × {cell.rowSpan}
                 </dd>
               ))}
-              <dt className='mt-2 text-fg-subtle'>grid</dt>
+              <dt className='mt-2 text-fg-subtle'>tailwind</dt>
               <dd>
-                <pre data-testid='template-editor.story.grid' className='whitespace-pre-wrap'>
-                  {serializeGrid(templateToGrid(value))}
+                <pre data-testid='template-editor.story.html' className='whitespace-pre-wrap'>
+                  {templateToHtml(value)}
                 </pre>
               </dd>
             </dl>
@@ -81,7 +81,7 @@ const DefaultStory = ({ template }: StoryProps) => {
   );
 };
 
-const withCells = (template: Template, ...cells: (GridPlacement & { name: string })[]): Template =>
+const withCells = (template: Template, ...cells: (Placement & { name: string })[]): Template =>
   cells.reduce((template, { name, ...placement }) => addTemplateCell(template, placement, name).template, template);
 
 /** A gutter each side of a 3 × 2 main grid, with a header row above it and a footer row below. */
@@ -338,7 +338,7 @@ export const DrawTest: Story = {
     await draw([1, 1], [2, 2]);
     await waitFor(() => expect(placements(canvasElement)).toEqual(['1 1 2 2']));
     await expect(cells(canvasElement)[0].getAttribute('aria-selected')).toBe('true');
-    await expect(text(canvasElement, 'template-editor.story.grid')).toContain('<Cell colSpan="2" rowSpan="2">');
+    await expect(text(canvasElement, 'template-editor.story.html')).toContain('col-span-2 row-start-2 row-span-2');
     // 3. Whichever way it is dragged; a cell in the header row is a header.
     await draw([3, 0], [1, 0]);
     await waitFor(() => expect(placements(canvasElement)).toEqual(['1 1 2 2', '1 0 3 1']));

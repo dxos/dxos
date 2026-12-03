@@ -28,24 +28,31 @@ import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
-import { type CellRole, type GridAxis, type GridPlacement } from '../../markdown/index.ts';
-import { type HistoryStep, useHistory } from './history.ts';
-import { REM_SIZE, SNAP_DISTANCE, nearestLineIndex, placementBetween, placementRect, trackIndexAt } from './layout.ts';
 import {
+  type Placement,
+  REM_SIZE,
+  SNAP_DISTANCE,
   type Template,
+  type TemplateAxis,
   type TemplateCell,
+  type TemplateCellRole,
   addTemplateCell,
   cellFits,
   distributeTemplateTracks,
   formatTemplateTracks,
   makeTemplate,
   moveGuide,
+  nearestLineIndex,
   placeTemplateCell,
+  placementBetween,
+  placementRect,
   removeTemplateCells,
   setMainCount,
   templateCellRole,
   templateLines,
-} from './template.ts';
+  trackIndexAt,
+} from '../../template/index.ts';
+import { type HistoryStep, useHistory } from './history.ts';
 
 /** What is selected: cells, or the tracks of either axis, which the toolbar's edits then act on. */
 type TemplateSelection = {
@@ -256,7 +263,7 @@ const TemplateEditorToolbar = ({ classNames }: TemplateEditorToolbarProps) => {
   const hasCell = selection.cells.length > 0;
 
   const menu = useMenuBuilder(() => {
-    const resize = (axis: GridAxis, count: number) =>
+    const resize = (axis: TemplateAxis, count: number) =>
       onEdit((template) => ({ template: setMainCount(template, axis, count), selection: NO_SELECTION }));
     return MenuBuilder.make()
       .action(
@@ -363,7 +370,7 @@ TemplateEditorToolbar.displayName = 'TemplateEditor.Toolbar';
 //
 
 /** What a cell draws in place of its label; the seam a slide's editors fill a template's regions through. */
-type TemplateCellRenderer = (cell: TemplateCell, state: { role: CellRole; selected: boolean }) => ReactNode;
+type TemplateCellRenderer = (cell: TemplateCell, state: { role: TemplateCellRole; selected: boolean }) => ReactNode;
 
 type TemplateEditorContentProps = {
   renderCell?: TemplateCellRenderer;
@@ -441,7 +448,7 @@ TemplateEditorContent.displayName = 'TemplateEditor.Content';
 /** How far the pointer travels before a press on the empty page is a drag that draws a cell, in screen pixels. */
 const DRAW_THRESHOLD = 4;
 
-type Draft = { placement: GridPlacement; valid: boolean };
+type Draft = { placement: Placement; valid: boolean };
 
 type Drawing = { origin: { col: number; row: number }; x: number; y: number; moved: boolean };
 
@@ -566,7 +573,7 @@ const boxStyle = (
   height: `calc(${percent(height, template.height)} + 1px)`,
 });
 
-type AxisProps = { axis: GridAxis };
+type AxisProps = { axis: TemplateAxis };
 
 /** The tracks of an axis along the page's edge: a press selects one, and with Shift, Cmd or Ctrl held adds another. */
 const TrackRuler = ({ axis }: AxisProps) => {
@@ -763,7 +770,7 @@ const GuideHandles = ({ axis }: AxisProps) => {
     ));
 };
 
-const ROLE_LABELS: Record<CellRole, string> = {
+const ROLE_LABELS: Record<TemplateCellRole, string> = {
   body: 'template.role.body.label',
   header: 'template.role.header.label',
   footer: 'template.role.footer.label',
@@ -772,7 +779,7 @@ const ROLE_LABELS: Record<CellRole, string> = {
 type CellDrag = {
   /** The track the pointer took hold of the cell in, and where the cell then stood. */
   grab: { col: number; row: number };
-  origin: GridPlacement;
+  origin: Placement;
   step: HistoryStep;
 };
 
@@ -827,7 +834,7 @@ const CellView = ({ cell, renderCell }: CellViewProps) => {
       return;
     }
     const { grab, origin } = active;
-    const placement: GridPlacement = {
+    const placement: Placement = {
       ...origin,
       col: clamp(origin.col + at.col - grab.col, 0, template.cols.length - origin.colSpan),
       row: clamp(origin.row + at.row - grab.row, 0, template.rows.length - origin.rowSpan),
@@ -883,7 +890,7 @@ const HANDLE_CURSORS: Record<string, string> = {
   '1:0': 'cursor-ew-resize',
 };
 
-type CellResize = { horizontal: HandleEdge; vertical: HandleEdge; origin: GridPlacement; step: HistoryStep };
+type CellResize = { horizontal: HandleEdge; vertical: HandleEdge; origin: Placement; step: HistoryStep };
 
 /**
  * A handle on each edge and corner of the one selected cell. Dragging one takes the edge to the guide nearest the
@@ -925,7 +932,7 @@ const CellHandles = ({ cell }: { cell: TemplateCell }) => {
     const [right, bottom] = [origin.col + origin.colSpan, origin.row + origin.rowSpan];
     const left = active.horizontal < 0 ? Math.min(line, right - 1) : origin.col;
     const top = active.vertical < 0 ? Math.min(cross, bottom - 1) : origin.row;
-    const placement: GridPlacement = {
+    const placement: Placement = {
       col: left,
       row: top,
       colSpan: (active.horizontal > 0 ? Math.max(line, left + 1) : right) - left,

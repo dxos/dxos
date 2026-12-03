@@ -2,7 +2,11 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type GridPlacement, SHARE_PRECISION } from '../../markdown/index.ts';
+/** An axis of a page: its columns or its rows. */
+export type TemplateAxis = 'cols' | 'rows';
+
+/** The rectangle of tracks something covers: where it starts on each axis and how many tracks it takes. */
+export type Placement = { col: number; row: number; colSpan: number; rowSpan: number };
 
 /**
  * A track whose size is known without measuring what it holds: a share (`fr`) of what the sized tracks leave, or a
@@ -24,6 +28,9 @@ export const MIN_TRACK_SIZE = 48;
 
 /** The largest share tracks are written with; sizes in no ratio of whole shares this small are written in `rem`. */
 export const MAX_SHARE = 6;
+
+/** How many decimal places a size in `rem` is written to. */
+const SIZE_PRECISION = 4;
 
 /** How far a track may be from the size its share gives it and still be written as that share, in canvas pixels. */
 const SIZE_TOLERANCE = 0.5;
@@ -136,7 +143,7 @@ export const wholeShares = (sizes: readonly number[]): number[] | undefined => {
 const sizedTrack = <T extends SizedTrack>(track: T, size: number): T =>
   track.unit === 'px'
     ? { ...track, value: Math.round(size) }
-    : { ...track, unit: 'rem', value: round(size / REM_SIZE, SHARE_PRECISION) };
+    : { ...track, unit: 'rem', value: round(size / REM_SIZE, SIZE_PRECISION) };
 
 export type ExpressTracksOptions<T> = {
   /** How far apart the lines are that a share's edge is put on when it becomes a size, in canvas pixels. */
@@ -254,24 +261,21 @@ export const sameTracks = (a: readonly SizedTrack[], b: readonly SizedTrack[]): 
   a.length === b.length && a.every((track, index) => track.unit === b[index].unit && track.value === b[index].value);
 
 /** The rectangle of tracks from one track to another, whichever way round they are given. */
-export const placementBetween = (
-  from: { col: number; row: number },
-  to: { col: number; row: number },
-): GridPlacement => ({
+export const placementBetween = (from: { col: number; row: number }, to: { col: number; row: number }): Placement => ({
   col: Math.min(from.col, to.col),
   row: Math.min(from.row, to.row),
   colSpan: Math.abs(from.col - to.col) + 1,
   rowSpan: Math.abs(from.row - to.row) + 1,
 });
 
-export const placementsOverlap = (a: GridPlacement, b: GridPlacement): boolean =>
+export const placementsOverlap = (a: Placement, b: Placement): boolean =>
   a.col < b.col + b.colSpan && b.col < a.col + a.colSpan && a.row < b.row + b.rowSpan && b.row < a.row + a.rowSpan;
 
 /** The box a placement covers, between the lines of its first and last tracks. */
 export const placementRect = (
   cols: readonly number[],
   rows: readonly number[],
-  { col, row, colSpan, rowSpan }: GridPlacement,
+  { col, row, colSpan, rowSpan }: Placement,
 ): LayoutRect => ({
   left: cols[col],
   top: rows[row],
