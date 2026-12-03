@@ -332,6 +332,12 @@ describe('Skill Manager lookups', () => {
           kind: 'operation',
           key: 'com.example.operation.score',
         });
+        // An operation the query names comes before documents that merely use the same words.
+        const [named] = yield* Operation.invoke(Search, { query: 'add note' }, { conversation });
+        expect({ kind: named.kind, key: bare(named.key) }).toEqual({
+          kind: 'operation',
+          key: 'com.example.operation.addNote',
+        });
         // A hidden skill's operations are not offered, so search does not show them.
         const archive = yield* Operation.invoke(Search, { query: 'archives everything' }, { conversation });
         expect(archive.filter(({ kind }) => kind === 'operation')).toEqual([]);

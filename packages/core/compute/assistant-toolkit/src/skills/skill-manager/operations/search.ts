@@ -26,8 +26,8 @@ import { Search, type SearchHit } from './definitions.ts';
 
 const DEFAULT_LIMIT = 10;
 
-/** Ties break by kind: the documentation first, since a passage carries the answer and a skill only names it. */
-const KIND_ORDER: Record<SearchHit['kind'], number> = { resource: 0, operation: 1, skill: 2, type: 3 };
+/** Ties break by kind: what the agent can call first, since a passage only explains it. */
+const KIND_ORDER: Record<SearchHit['kind'], number> = { operation: 0, skill: 1, resource: 2, type: 3 };
 
 /** Where a skill links a document: the resource's name, or none for the text of its instructions. */
 type Link = { readonly skill: Skill.Skill; readonly resource?: string };
@@ -92,13 +92,16 @@ export default Search.pipe(
             },
           });
         } else if (Obj.instanceOf(Skill.Skill, entity)) {
-          hits.push({ score, hit: skillHit(entity, isEnabled(enabled, entity)) });
+          hits.push({
+            score: score + namedBy(terms, skillKey(entity), entity.name),
+            hit: skillHit(entity, isEnabled(enabled, entity)),
+          });
         } else if (Obj.instanceOf(Operation.PersistentOperation, entity)) {
           const candidate = operations.get(entity.id);
           if (candidate !== undefined) {
             const { key, name, description, skill, tool, input, enabled } = brief(yield* withInput(candidate));
             hits.push({
-              score,
+              score: score + namedBy(terms, key, name, tool),
               hit: { kind: 'operation', key, name, description, skill, tool, input, enabled },
             });
           }
@@ -123,8 +126,18 @@ export default Search.pipe(
         }
       }
 
+      // A skill's document can match through more than one object (a spec and its text): it is listed once.
+      const seen = new Set<string>();
       return hits
         .sort((left, right) => right.score - left.score || KIND_ORDER[left.hit.kind] - KIND_ORDER[right.hit.kind])
+        .filter(({ hit }) => {
+          const id = `${hit.kind}:${hit.key}:${hit.resource ?? ''}`;
+          if (seen.has(id)) {
+            return false;
+          }
+          seen.add(id);
+          return true;
+        })
         .slice(0, limit)
         .map(({ hit }) => hit);
     }),
@@ -183,8 +196,15 @@ const linkedDocuments = Effect.fnUntraced(function* (skills: readonly Skill.Skil
   return links;
 });
 
-/** The words of `terms` a type's name or one of its field names starts with. */
-const typeScore = ({ typename, fields }: TypeDescription, terms: readonly string[]): number => {
-  const words = searchTerms([typename, ...fields.map(({ name }) => name)].join(' '));
+/**
+ * The words of `terms` an entity's key or name starts a word of: these count again, so an operation or a skill a query
+ * names outranks a long document that merely uses the same words.
+ */
+const namedBy = (terms: readonly string[], ...names: readonly (string | undefined)[]): number => {
+  const words = searchTerms(names.filter((name) => name !== undefined).join(' '));
   return terms.filter((term) => words.some((word) => word.startsWith(term))).length;
 };
+
+/** The words of `terms` a type's name or one of its field names starts. */
+const typeScore = ({ typename, fields }: TypeDescription, terms: readonly string[]): number =>
+  namedBy(terms, typename, ...fields.map(({ name }) => name));
