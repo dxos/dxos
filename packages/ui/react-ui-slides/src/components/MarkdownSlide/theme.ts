@@ -125,6 +125,9 @@ export const theme = {
    */
   cellText: { header: 100, body: 64, footer: 36 } satisfies Record<CellRole, number>,
 
+  /** The sizes `nodes` draws `h1` to `h4` at, for an editor that sets a heading in type of its own. */
+  headingText: [100, 80, 64, 52],
+
   nodes: {
     // Headings set tight, so a title that wraps takes two short lines rather than the body's relaxed spacing.
     h1: `text-[100px] leading-tight ${headingColor} font-(family-name:--slide-font-heading) text-balance`,

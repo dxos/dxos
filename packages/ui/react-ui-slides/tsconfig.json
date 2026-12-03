@@ -18,6 +18,9 @@
       "path": "../../common/log"
     },
     {
+      "path": "../react-primitives/react-focus"
+    },
+    {
       "path": "../react-primitives/react-hooks"
     },
     {

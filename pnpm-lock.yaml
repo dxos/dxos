@@ -27860,6 +27860,9 @@ importers:
       '@codemirror/autocomplete':
         specifier: 'catalog:'
         version: 6.20.3
+      '@codemirror/language':
+        specifier: 'catalog:'
+        version: 6.12.4
       '@codemirror/state':
         specifier: 'catalog:'
         version: 6.7.6
@@ -27929,6 +27932,9 @@ importers:
       '@fontsource/poiret-one':
         specifier: 'catalog:'
         version: 5.2.8
+      '@lezer/highlight':
+        specifier: ^1.2.3
+        version: 1.2.3
       hast-util-to-jsx-runtime:
         specifier: 'catalog:'
         version: 2.3.6(supports-color@10.2.2)

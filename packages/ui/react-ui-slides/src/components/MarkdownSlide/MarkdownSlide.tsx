@@ -152,6 +152,29 @@ export const MarkdownSlide = ({
   );
 };
 
+export type MarkdownSlideFragmentProps = Util.ThemedClassName<{
+  /** Part of one slide's markdown, with no frontmatter. */
+  content: string;
+}>;
+
+/**
+ * Part of a slide's markdown drawn as the slide draws it, in canvas pixels, with no layout, background or footer
+ * around it: whatever draws it gives it the theme and the scale.
+ */
+export const MarkdownSlideFragment = ({ classNames, content }: MarkdownSlideFragmentProps) => {
+  const nodes = useMemo(() => {
+    const root = parseSlide(content).slots.default;
+    return hasContent(root)
+      ? toJsxRuntime(prepareRoot(root, Number.POSITIVE_INFINITY), { Fragment, jsx, jsxs, components })
+      : null;
+  }, [content]);
+  return (
+    <div data-slide-fragment className={mx(theme.root, classNames)}>
+      {nodes}
+    </div>
+  );
+};
+
 /**
  * The footer of the deck the slide is drawn in, over the slide's bottom padding; nothing where the deck sets none.
  * Drawn by a markdown slide for itself, and by whatever else draws a slide on the canvas (a linked object's).

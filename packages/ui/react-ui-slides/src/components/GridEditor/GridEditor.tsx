@@ -59,9 +59,8 @@ import {
   trackAt,
   trackBoundaries,
 } from '../../markdown/index.ts';
-import { SlideFrame } from '../canvas.tsx';
-import { MarkdownSlide } from '../MarkdownSlide/index.ts';
-import { theme } from '../MarkdownSlide/theme.ts';
+import { CANVAS, theme } from '../MarkdownSlide/theme.ts';
+import { slideThemeClasses, useSlideThemeStyle } from '../SlideTheme/index.ts';
 import { type GridCellEditor, defaultCellEditors, imageMarkdown } from './cell-editors.tsx';
 
 /** What an edit leaves: the grid, and the cell to select in it when the edit moves the selection. */
@@ -573,7 +572,7 @@ const CELL_SELECTOR = '[role="gridcell"]';
 const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps>(
   ({ aspectRatio, ...props }, forwardedRef) => {
     const { t } = Hooks.useTranslation(translationKey);
-    const { value, grid, preview, selection, onSelect, onUndo, onRedo } = useGridEditorContext('GridEditor.Content');
+    const { grid, selection, onSelect, onUndo, onRedo } = useGridEditorContext('GridEditor.Content');
     const { ref: focusRef, ...focusGroup } = useFocusGroup({
       axis: 'grid',
       itemSelector: CELL_SELECTOR,
@@ -646,11 +645,7 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
         onKeyDownCapture={handleKeyDownCapture}
         ref={ref}
       >
-        {preview ? (
-          <SlideFrame classNames='size-full' scrim='var(--color-deck-surface)'>
-            <MarkdownSlide content={value} />
-          </SlideFrame>
-        ) : grid ? (
+        {grid ? (
           <GridBoundaryProvider boundary={boundary}>
             <GridView grid={grid} path={[]} aspectRatio={aspectRatio} />
           </GridBoundaryProvider>
@@ -680,17 +675,46 @@ const trackCss = (track: GridTrack): string => {
 
 type GridViewProps = { grid: Grid; path: GridPath; aspectRatio?: number };
 
+/** The share of the slide canvas one pixel of `element` is, for what is drawn in it in canvas pixels. */
+const useCanvasScale = (element: HTMLElement | null): number => {
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    if (!element) {
+      return;
+    }
+    const measure = () => {
+      const next = Math.min(element.clientWidth / CANVAS.width, element.clientHeight / CANVAS.height);
+      if (next > 0) {
+        setScale(next);
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return scale;
+};
+
+type GridStyle = CSSProperties & { '--grid-canvas-scale'?: number };
+
 const GridView = ({ grid, path, aspectRatio }: GridViewProps) => {
+  const { preview } = useGridEditorContext('GridEditor.Grid');
   const [element, setElement] = useState<HTMLDivElement | null>(null);
+  const isRoot = path.length === 0;
+  const scale = useCanvasScale(isRoot ? element : null);
+  const themeStyle = useSlideThemeStyle();
   const placements = useMemo(() => placeCells(grid), [grid]);
   const rows = gridTracks(grid, 'rows');
   const cols = useTrackSizes(element, 'cols', grid);
   const measuredRows = useTrackSizes(element, 'rows', grid);
-  const style: CSSProperties = {
+  const style: GridStyle = {
     gridTemplateColumns: grid.cols.map(trackCss).join(' '),
     gridTemplateRows: rows.map(trackCss).join(' '),
     // As wide as the space allows without the ratio making it taller than the space.
     ...(aspectRatio !== undefined && { aspectRatio, width: `min(100cqw, 100cqh * ${aspectRatio})` }),
+    // The slide's theme in both modes, so a cell looks the same edited as presented.
+    ...(isRoot && { ...themeStyle, '--grid-canvas-scale': scale }),
   };
 
   return (
@@ -698,20 +722,28 @@ const GridView = ({ grid, path, aspectRatio }: GridViewProps) => {
       ref={setElement}
       role='grid'
       aria-multiselectable
+      // Presented, the grid is a slide to look at: nothing in it takes focus or a click.
+      inert={isRoot && preview}
       className={mx(
         // No gap, so tracks share the grid's whole size and the same share is the same line in two grids of one size.
         'relative grid min-w-0 min-h-0',
         aspectRatio === undefined && 'size-full',
         // The size a cell's text is measured against, as a slide's is against its canvas.
-        path.length === 0 && '[container-type:size]',
+        isRoot && '[container-type:size]',
+        // The cells are see-through, so the slide's own background shows through all of them.
+        isRoot && slideThemeClasses,
       )}
       style={style}
     >
       {grid.cells.map((cell, index) => (
         <CellView key={index} cell={cell} path={[...path, index]} placement={placements[index]} />
       ))}
-      <TrackHandles element={element} grid={grid} path={path} axis='cols' tracks={cols} cross={measuredRows} />
-      <TrackHandles element={element} grid={grid} path={path} axis='rows' tracks={measuredRows} cross={cols} />
+      {!preview && (
+        <>
+          <TrackHandles element={element} grid={grid} path={path} axis='cols' tracks={cols} cross={measuredRows} />
+          <TrackHandles element={element} grid={grid} path={path} axis='rows' tracks={measuredRows} cross={cols} />
+        </>
+      )}
     </div>
   );
 };
@@ -739,13 +771,14 @@ const CellView = ({ cell, path, placement }: CellViewProps) => {
 type LeafCellProps = Pick<GridCell, 'tag' | 'attributes'> & { content: string; path: GridPath; style: CSSProperties };
 
 const LeafCell = ({ content, tag, attributes, path, style }: LeafCellProps) => {
-  const { selection, editors, fontSizes, minFontSize, onSelect, onEdit } = useGridEditorContext('GridEditor.Cell');
+  const { preview, selection, editors, fontSizes, minFontSize, onSelect, onEdit } =
+    useGridEditorContext('GridEditor.Cell');
   const { boundary } = useGridBoundary('GridEditor.Cell');
   const role = cellRole(attributes);
   const fontSize = fontSizes[role];
   // A stop of its own for the arrow keys: Enter goes into the editor and Escape returns here.
   const focusGroup = useFocusGroup({ tabBehavior: 'limited' });
-  const isSelected = hasPath(selection, path);
+  const isSelected = !preview && hasPath(selection, path);
   const Component = editors.find((editor) => editor.match(content))?.component;
   const step = `cell:${path.join('.')}`;
   return (
@@ -758,11 +791,14 @@ const LeafCell = ({ content, tag, attributes, path, style }: LeafCellProps) => {
       data-path={pathKey(path)}
       data-align={attributes.align}
       data-role={role}
+      data-preview={preview || undefined}
       className={mx(
         // Drawn a border's width over the cell before it, so two cells share the one line between them; a selected
         // cell stands over its neighbours, which shows its border whole.
-        'relative -ms-px -mt-px min-w-8 min-h-8 overflow-hidden border border-separator bg-base-surface outline-none',
+        'relative -ms-px -mt-px min-w-8 min-h-8 overflow-hidden border border-(--slide-separator) outline-none',
         'aria-selected:z-[1] aria-selected:border-focus data-[align=center]:text-center data-[align=end]:text-end',
+        // The border keeps its width when presented, so no cell moves by it.
+        'data-[preview]:border-transparent data-[role=header]:[--grid-cell-leading:1.25]',
       )}
       style={style}
       onPointerDown={(event) => !isModified(event) && onSelect(selectOnly(path))}
@@ -776,6 +812,7 @@ const LeafCell = ({ content, tag, attributes, path, style }: LeafCellProps) => {
           attributes={attributes}
           // A cell shows controls of its own only while it is the one cell selected.
           selected={isSelected && selection.length === 1}
+          preview={preview}
           fontSize={fontSize}
           minFontSize={Math.min(minFontSize ?? fontSize, fontSize)}
           boundary={boundary}

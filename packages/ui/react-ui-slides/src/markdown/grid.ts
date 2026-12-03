@@ -279,7 +279,8 @@ const indent = (text: string): string =>
     .map((line) => (line.length > 0 ? ' '.repeat(GRID_INDENT) + line : line))
     .join('\n');
 
-const serializeCell = (cell: GridCell): string => {
+/** A cell as the markup that draws it: its tag around what it holds, or what it holds alone when it has no tag. */
+export const serializeCell = (cell: GridCell): string => {
   const body = isGrid(cell.content) ? serializeGrid(cell.content) : cell.content;
   if (cell.tag === undefined) {
     return body;
