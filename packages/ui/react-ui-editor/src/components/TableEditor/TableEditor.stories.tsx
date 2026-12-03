@@ -130,8 +130,8 @@ type Story = StoryObj<typeof meta>;
  * 5. The pointer over a cell draws one handle over its column and one at the right of its row, and no other: the
  *    same round button for both. A press on a handle selects the column or the row and opens a menu that adds,
  *    moves or removes it, each item with an icon. A menu lists only what it will do: the first column has no "Move
- *    column left", the last row no "Move row down"; the header row's menu only adds a row below or removes the
- *    row, and the row under it has no "Move row up".
+ *    column left", the last row no "Move row down"; the header row's menu only adds a row below, and the row
+ *    under it has no "Move row up".
  * 6. The header row has the background a drawn markdown table gives it; the table's lines are faint, and its left
  *    line is not cut off.
  * 7. Only the table being edited changes on the right, and its columns are written at equal width.
@@ -756,7 +756,7 @@ export const StructureTest: Story = {
     // 9. The header stays the header: its menu has no row to add above it and does not move it.
     await user.click(handle(0, 'rows', 0));
     await body.findByTestId('table-editor.row.insert-after');
-    await expect(items('row').map(({ id }) => id)).toEqual(['insert-after', 'remove']);
+    await expect(items('row').map(({ id }) => id)).toEqual(['insert-after']);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(items('row')).toEqual([]));
     //    The toolbar's menu of rows says the same while the selection takes in the header row.
@@ -764,7 +764,7 @@ export const StructureTest: Story = {
     await user.click(cell(0, 'r0c1'));
     await user.click(toolbar().getByTestId('table-editor.row'));
     await body.findByTestId('table-editor.row.insert-after');
-    await expect(items('row')).toEqual(['insert-after', 'remove'].map((id) => ({ id, icons: 1 })));
+    await expect(items('row')).toEqual([{ id: 'insert-after', icons: 1 }]);
     await user.keyboard('{Escape}');
     await waitFor(() => expect(items('row')).toEqual([]));
     //    Of every row under the header it can only remove them, and says so of several; of every column, nothing

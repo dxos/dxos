@@ -507,10 +507,10 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   the row _(user, 2026-12-03, changed from a bar as long as the track)_. A press selects the column or the row and opens a menu that adds, moves or
   removes it, each item with an icon _(user)_. `GridEditor.Content` takes `trackActions`, the menu of one track;
   the toolbar's menus and the handles' list the same actions (`useTableActions`). The header stays the header
-  _(user)_: its menu only adds a row below or removes the row. _Agent calls:_ the toolbar's menu of rows says the
+  _(user)_: its menu only adds a row below; it is not removed either _(user, 2026-12-03)_, since the row under it would then be the header. _Agent calls:_ the toolbar's menu of rows says the
   same while the selection takes in the header row; a handle stays drawn while its track is selected or its menu
   is open; the focus alone draws none, since the toolbar serves the keys; each handle is named ("Row 2") for a
-  screen reader. The row under the header does not move up into the header's place _(user, 2026-12-03)_. A menu lists only what it will do _(agent call, on the user's "check similar column/row actions to make sure they make sense")_: an edit that cannot be made is left out, not greyed, so the first column has no move left, the last column and the last row no move on, and nothing removes every column or every row; a column's items say left and right, as a row's say up and down; of several columns or rows the items say so ("Remove rows"). _Open:_ the header row can still be removed, which makes the row under it the header.
+  screen reader. The row under the header does not move up into the header's place _(user, 2026-12-03)_. A menu lists only what it will do _(agent call, on the user's "check similar column/row actions to make sure they make sense")_: an edit that cannot be made is left out, not greyed, so the first column has no move left, the last column and the last row no move on, and nothing removes every column or every row; a column's items say left and right, as a row's say up and down; of several columns or rows the items say so ("Remove rows").
   _Bug fixed (user, "the hover row above the table isn't clickable"):_ the toolbar's padding lay over the
   columns' handles and took their press; the table is now drawn over that padding, so a press there is the
   handle's. _Bug fixed (user, "hover menu buttons now disappear before i can click them"):_ the round button left

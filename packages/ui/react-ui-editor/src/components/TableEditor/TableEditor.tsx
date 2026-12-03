@@ -321,7 +321,7 @@ const useTableActions = () => {
         return [];
       }
       const [first, last] = [rows[0], rows[rows.length - 1]];
-      // The header stays the header: no row goes over it, it does not move, and none moves into its place.
+      // The header stays the header: no row goes over it, it does not move or go, and none moves into its place.
       const header = first === 0;
       return offered([
         !header && {
@@ -381,7 +381,7 @@ const useTableActions = () => {
                 (row) => row + 1,
               ),
           },
-        rows.length < rowCount && {
+        !header && {
           id: 'row-remove',
           properties: {
             label: label('table.row.remove.label', rows.length),

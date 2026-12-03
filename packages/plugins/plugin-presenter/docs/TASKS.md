@@ -241,3 +241,4 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   - [x] The row under the header has no "Move row up" (user, 2026-12-03). The other row and column edits were
     checked (user): one that cannot be made is left out of the menu, a column's say left and right, and several
     rows or columns are named as several. Story test `StructureTest` steps 7 to 9.
+  - [x] The header row's menu has no "Remove row" (user, 2026-12-03): it only adds a row below.
