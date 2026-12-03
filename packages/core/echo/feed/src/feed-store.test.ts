@@ -1575,7 +1575,14 @@ describe('FeedStore position changes', () => {
       })),
     });
     const changes = (after: number) =>
-      store.queryPositionChanges({ spaceId, feedNamespace: data, after, through: Number.MAX_SAFE_INTEGER, limit: -1 });
+      store.queryPositionChanges({
+        spaceId,
+        feedNamespace: data,
+        after,
+        head: Number.MAX_SAFE_INTEGER,
+        through: Number.MAX_SAFE_INTEGER,
+        limit: -1,
+      });
     return { store, spaceId, feedId, changes };
   });
 

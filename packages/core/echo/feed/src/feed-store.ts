@@ -379,7 +379,7 @@ export class FeedStore {
     });
 
   /**
-   * Positions set after insertion, logged after change id `after`, on blocks of a space/namespace
+   * Positions set after insertion, logged after change id `after` up to `head`, on blocks of a space/namespace
    * inserted up to `through`, in change order: how a reader that has read the namespace up to
    * `through` finds the positions its blocks took since. Each block appears once, with the position it
    * holds now; a block whose position was cleared again is left out.
@@ -388,6 +388,7 @@ export class FeedStore {
     spaceId: string;
     feedNamespace: string;
     after: number;
+    head: number;
     through: number;
     limit: number;
   }): Effect.Effect<
@@ -404,7 +405,7 @@ export class FeedStore {
         FROM position_changes
         CROSS JOIN blocks ON blocks.insertionId = position_changes.insertionId
         JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
-        WHERE position_changes.changeId > ${request.after}
+        WHERE position_changes.changeId > ${request.after} AND position_changes.changeId <= ${request.head}
           AND feeds.spaceId = ${request.spaceId} AND feeds.feedNamespace = ${request.feedNamespace}
           AND blocks.position IS NOT NULL AND blocks.insertionId <= ${request.through}
           ${notExpired}

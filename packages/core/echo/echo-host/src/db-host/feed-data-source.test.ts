@@ -167,6 +167,35 @@ describe('FeedDataSource', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  // A later leg reuses the first leg's read, so its blocks hold no position assigned after that read.
+  it.effect('reports a position assigned between the legs of a pass on the next pass', () =>
+    Effect.gen(function* () {
+      const { source, append, spaceId, feedStore, feedIds } = yield* setup;
+      const data = FeedProtocol.WellKnownNamespaces.data;
+      yield* append(data, 2);
+      const blocks = (yield* feedStore.query({ spaceId, feedNamespace: data, unpositionedOnly: true })).blocks;
+
+      source.beginPass();
+      yield* source.getChangedObjects(Context.default(), [], { limit: 50 });
+      yield* feedStore.setPosition({
+        spaceId,
+        blocks: blocks.map((block, index) => ({
+          feedId: feedIds.data,
+          feedNamespace: data,
+          actorId: block.actorId,
+          sequence: block.sequence,
+          position: index,
+        })),
+      });
+      const second = yield* withoutBlocks(source.getChangedObjects(Context.default(), [], { limit: 50 }));
+      source.endPass();
+      expect(second.objects.map(({ queuePosition }) => queuePosition)).toEqual([null, null]);
+
+      const next = yield* source.getChangedObjects(Context.default(), second.cursors, { limit: 50 });
+      expect(next.positions?.map(({ position }) => position)).toEqual([0, 1]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('shares one read between the legs of a pass', () =>
     Effect.gen(function* () {
       const { source, append } = yield* setup;

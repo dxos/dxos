@@ -100,6 +100,20 @@ table trimmed_blocks: One block deleted by retention whose index rows are not re
   new: table
 ```
 
+```mdl
+table position_changes: One block whose position the store set after inserting it, under the latest change id.
+  store: feed store (feed_migrations)
+  columns:
+    changeId: INTEGER PRIMARY KEY AUTOINCREMENT   # local; only grows, and a reader's positions cursor holds one
+    insertionId: INTEGER                          # the block; no foreign key, deleted with the block
+  key: changeId
+  unique:
+    - (insertionId)
+  indexes:
+    - idx_position_changes_insertionId(insertionId): replace a block's row on each change, and delete it with the block
+  new: table
+```
+
 ## Features
 
 ```mdl

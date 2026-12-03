@@ -126,6 +126,12 @@ export class FeedDataSource implements IndexDataSource {
    */
   #passReads: Map<string, FeedProtocol.QueryResponse> | undefined;
 
+  /**
+   * The position change head the pass read first, before any of its block reads. A later leg reuses
+   * the first leg's reads, whose blocks hold no change above it, so no leg's positions cursor passes it.
+   */
+  #passPositionHead: number | undefined;
+
   /** Feeds already reported as re-read: an empty feed's cursor is never rewritten, so every pass meets it again. */
   readonly #restartedFeeds = new Set<string>();
 
@@ -146,11 +152,13 @@ export class FeedDataSource implements IndexDataSource {
 
   beginPass(): void {
     this.#passReads = new Map();
+    this.#passPositionHead = undefined;
     this.#passOptions = new Map();
   }
 
   endPass(): void {
     this.#passReads = undefined;
+    this.#passPositionHead = undefined;
     this.#passOptions = undefined;
   }
 
@@ -214,8 +222,11 @@ export class FeedDataSource implements IndexDataSource {
             ? FeedProtocol.decodeFeedCursor(FeedProtocol.FeedCursor.make(stored.cursor)).insertionId
             : NaN;
         const after = Number.isInteger(storedChange) ? storedChange : -1;
-        // Read before anything else this pass, so a position assigned after it is above it.
-        const head = yield* this._feedStore.positionChangeHead();
+        // Read before the pass reads any block, so a position assigned after it is above it.
+        const head = this.#passPositionHead ?? (yield* this._feedStore.positionChangeHead());
+        if (this.#passReads) {
+          this.#passPositionHead = head;
+        }
         if (head <= after) {
           if (stored) {
             updatedCursors.push(stored);
@@ -238,6 +249,7 @@ export class FeedDataSource implements IndexDataSource {
                 spaceId,
                 feedNamespace,
                 after,
+                head,
                 through,
                 limit: Number.isFinite(remaining) ? remaining : -1,
               });
