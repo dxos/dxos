@@ -37,7 +37,6 @@ import {
   distributeTracks,
   evenTracks,
   findGrids,
-  gridAt,
   gridTracks,
   isGrid,
   placeCells,
@@ -48,6 +47,7 @@ import {
   setCellContent,
   setTrack,
   splitCell,
+  trackAt,
 } from '../../markdown/index.ts';
 import { type GridCellEditor, defaultCellEditors, imageMarkdown } from './cell-editors.tsx';
 
@@ -290,18 +290,16 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
     }
 
     const path = selectedKey === undefined ? [] : selectedKey.split('.').map(Number);
-    const parent = path.slice(0, -1);
     const split = (axis: GridAxis, count: number) => onEdit((grid) => splitCell(grid, path, axis, count));
-    const distribute = (axis: GridAxis) => onEdit((grid) => ({ grid: distributeTracks(grid, parent, axis) }));
+    const distribute = (axis: GridAxis) =>
+      onEdit((grid) => {
+        const track = trackAt(grid, path, axis);
+        return { grid: track ? distributeTracks(grid, track.path, axis) : grid };
+      });
     const fit = (axis: GridAxis) =>
       onEdit((grid) => {
-        const target = gridAt(grid, parent);
-        if (!target) {
-          return { grid };
-        }
-        const placement = placeCells(target)[path[path.length - 1]];
-        const index = axis === 'cols' ? placement.col : placement.row;
-        return { grid: setTrack(grid, parent, axis, index, { unit: 'auto' }) };
+        const track = trackAt(grid, path, axis);
+        return { grid: track ? setTrack(grid, track.path, axis, track.index, { unit: 'auto' }) : grid };
       });
 
     return builder

@@ -23,6 +23,9 @@ CodeMirror extensions that highlight and complete it.
 A `tone` (`accent`, `info`, `success`, `warning`, `error`, `neutral`) repaints the accent for the block and what it
 holds.
 
+Inside a `<Grid>` the markup may be indented, two spaces for each tag around a line; the indentation is taken out
+before the slide is read as markdown, so a cell's text indented with its tags is not code.
+
 A `<Grid>` fills the space the slide leaves it (`align="stretch"`, the default). With `align="start"`, `"center"` or
 `"end"` it takes the height of what it holds and stands at the top, the middle or the bottom of that space. Either way
 the cards of a row share one height.

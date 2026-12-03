@@ -12,6 +12,7 @@ import { unified } from 'unified';
 
 import * as SlideTheme from '../SlideTheme.ts';
 import { type LayoutName, type SlideFrontmatter, type SlideIssue, isLayout, parseFrontmatter } from './frontmatter.ts';
+import { unindentGrids } from './grid-indent.ts';
 import { type SlotName, SLOTS, remarkSlidev } from './remark-slidev.ts';
 import { isolateSlotMarkers } from './split.ts';
 
@@ -38,7 +39,9 @@ const isMdastRoot = (node: { type: string }): node is MdastRoot => node.type ===
  * click count; problems are reported as issues and never prevent the slide from rendering.
  */
 export const parseSlide = (content: string): ParsedSlide => {
-  const isolated = isolateSlotMarkers(content);
+  const flat = unindentGrids(content);
+  const isolated = isolateSlotMarkers(flat.text);
+  const toSource = (offset: number) => flat.toSource(isolated.toSource(offset));
   const tree = markdownProcessor.runSync(markdownProcessor.parse(isolated.text));
   const slidev = isMdastRoot(tree) ? tree.data?.slidev : undefined;
   const issues: SlideIssue[] = [];
@@ -62,7 +65,7 @@ export const parseSlide = (content: string): ParsedSlide => {
 
   const toHast = (slot: SlotName): HastRoot => {
     const root = hastProcessor.runSync(slidev?.slots[slot] ?? { type: 'root', children: [] });
-    root.children.forEach((child) => markSource(child, isolated.toSource));
+    root.children.forEach((child) => markSource(child, toSource));
     return root;
   };
 

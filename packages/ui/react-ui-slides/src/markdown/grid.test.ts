@@ -15,7 +15,9 @@ import {
   setCellContent,
   setTrack,
   splitCell,
+  trackAt,
 } from './grid-edit.ts';
+import { unindentGrids } from './grid-indent.ts';
 import {
   type Grid,
   evenTracks,
@@ -45,6 +47,29 @@ const NESTED = [
   '</Cell>',
   '</Grid>',
 ].join('\n\n');
+
+/** The same grid as the serializer writes it, each tag's contents indented. */
+const INDENTED = [
+  '<Grid cols="2fr 1fr">',
+  '  <Cell>',
+  '    # Title',
+  '  </Cell>',
+  '  <Cell>',
+  '    <Grid rows="auto 1fr 1fr">',
+  '      <Cell>',
+  '        ![logo](logo.png)',
+  '      </Cell>',
+  '      <Cell>',
+  '      </Cell>',
+  '      <Cell>',
+  '      </Cell>',
+  '    </Grid>',
+  '  </Cell>',
+  '</Grid>',
+].join('\n\n');
+
+/** Markup with its indentation taken out, to compare what was written where the indentation is not the point. */
+const flat = (grid: Grid): string => unindentGrids(serializeGrid(grid)).text;
 
 const parse = (content: string): Grid => {
   const [block] = findGrids(content);
@@ -125,8 +150,28 @@ describe('findGrids', () => {
 });
 
 describe('serializeGrid', () => {
-  test('writes back what it read', () => {
-    expect(serializeGrid(parse(NESTED))).toBe(NESTED);
+  test('indents what each tag wraps, and reads the indented markup as the same grid', () => {
+    expect(serializeGrid(parse(NESTED))).toBe(INDENTED);
+    expect(parse(INDENTED)).toEqual(parse(NESTED));
+    expect(serializeGrid(parse(INDENTED))).toBe(INDENTED);
+  });
+
+  test("indentation that is the text's own survives, indented with its cell or not", () => {
+    const content = '- a\n  - b\n\n```html\n  <Cell>\n```';
+    const grid: Grid = {
+      cols: evenTracks(1),
+      rows: [],
+      attributes: {},
+      cells: [{ tag: 'cell', attributes: {}, content }],
+    };
+    expect(parse(serializeGrid(grid))).toEqual(grid);
+    expect(parse(`<Grid>\n\n<Cell>\n\n${content}\n\n</Cell>\n\n</Grid>`)).toEqual(grid);
+  });
+
+  test('a range read from indented markup is a range of that markup', () => {
+    const content = `# Slide\n\n${INDENTED}\n\nAfter`;
+    const [block] = findGrids(content);
+    expect(content.slice(block.from, block.to)).toBe(INDENTED);
   });
 
   test('reads back what it wrote, whatever whitespace a cell holds', () => {
@@ -145,7 +190,7 @@ describe('serializeGrid', () => {
     const content = `# Slide\n\n${NESTED}\n\nAfter`;
     const [block] = findGrids(content);
     const next = replaceGrid(content, block, setCellContent(block.grid, [0], '# Changed'));
-    expect(next).toBe(content.replace('# Title', '# Changed'));
+    expect(next).toBe(`# Slide\n\n${INDENTED.replace('# Title', '# Changed')}\n\nAfter`);
   });
 });
 
@@ -167,7 +212,7 @@ describe('placeCells', () => {
 describe('splitCell', () => {
   test("a grid's only cell is split by the grid's own tracks", () => {
     const { grid, path } = splitCell(parse('<Grid>\n\n<Cell>\n\nA\n\n</Cell>\n\n</Grid>'), [0], 'cols', 3);
-    expect(serializeGrid(grid)).toBe(
+    expect(flat(grid)).toBe(
       '<Grid cols="3">\n\n<Cell>\n\nA\n\n</Cell>\n\n<Cell>\n\n</Cell>\n\n<Cell>\n\n</Cell>\n\n</Grid>',
     );
     expect(path).toEqual([0]);
@@ -197,13 +242,13 @@ describe('removeCell', () => {
   test('a nested grid left with one cell collapses into the cell around it', () => {
     const split = splitCell(parse(NESTED), [0], 'cols', 2);
     const { grid, path } = removeCell(split.grid, [0, 1]);
-    expect(serializeGrid(grid)).toBe(NESTED);
+    expect(flat(grid)).toBe(NESTED);
     expect(path).toEqual([0]);
   });
 
   test('the root keeps one empty cell', () => {
     const { grid } = removeCell(parse('<Grid>\n\n<Cell>\n\nA\n\n</Cell>\n\n</Grid>'), [0]);
-    expect(serializeGrid(grid)).toBe('<Grid>\n\n<Cell>\n\n</Cell>\n\n</Grid>');
+    expect(flat(grid)).toBe('<Grid>\n\n<Cell>\n\n</Cell>\n\n</Grid>');
   });
 });
 
@@ -224,6 +269,16 @@ describe('tracks of a grid', () => {
     expect(formatTracks(grid.rows)).toBe('auto');
     const nested = setTrack(parse(NESTED), [1], 'rows', 1, { unit: 'px', value: 240 });
     expect(formatTracks(gridAt(nested, [1])?.rows ?? [])).toBe('auto 240px 1fr');
+  });
+
+  test('a cell in a column of rows stands in the columns of the grid around them', () => {
+    const grid = parse(NESTED);
+    expect(trackAt(grid, [1, 0], 'cols')).toEqual({ path: [], index: 1 });
+    expect(trackAt(grid, [1, 2], 'rows')).toEqual({ path: [1], index: 2 });
+    // Nothing divides the rows around the first cell, so its own grid answers.
+    expect(trackAt(grid, [0], 'rows')).toEqual({ path: [], index: 0 });
+    const track = trackAt(grid, [1, 0], 'cols');
+    expect(track && formatTracks(distributeTracks(grid, track.path, 'cols').cols)).toBe('2');
   });
 
   test('distributing makes every track even', () => {

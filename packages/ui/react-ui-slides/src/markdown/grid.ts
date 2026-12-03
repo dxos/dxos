@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import { GRID_INDENT, LAYOUT_TAG, unindentGrids } from './grid-indent.ts';
 import { MAX_TRACKS } from './remark-slidev.ts';
 import { fencedLines } from './split.ts';
 
@@ -113,7 +114,6 @@ export const formatTracks = (tracks: readonly GridTrack[]): string =>
 // Parse
 //
 
-const TAG = /<(\/?)(grid|cell|card)((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
 const ATTRIBUTE = /([A-Za-z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 
 type TagName = 'grid' | GridCellTag;
@@ -158,7 +158,7 @@ const parseElements = (content: string): Element[] => {
     if (fenced[index]) {
       return;
     }
-    for (const match of line.matchAll(TAG)) {
+    for (const match of line.matchAll(LAYOUT_TAG)) {
       const [raw, closing, rawName, attributes] = match;
       const name = rawName.toLowerCase();
       if (!isTagName(name) || attributes.trimEnd().endsWith('/')) {
@@ -243,11 +243,20 @@ const cellContent = (element: Element, source: string): string | Grid => {
   return only ? toGrid(child, source) : unpad(source.slice(element.innerFrom, element.innerTo));
 };
 
-/** Every outermost `<Grid>` in `content`, in document order, with the range each was read from. */
-export const findGrids = (content: string): GridBlock[] =>
-  parseElements(content)
+/**
+ * Every outermost `<Grid>` in `content`, in document order, with the range each was read from. A grid reads the same
+ * indented or not (see `unindentGrids`).
+ */
+export const findGrids = (content: string): GridBlock[] => {
+  const flat = unindentGrids(content);
+  return parseElements(flat.text)
     .filter((element) => element.name === 'grid')
-    .map((element) => ({ from: element.from, to: element.to, grid: toGrid(element, content) }));
+    .map((element) => ({
+      from: flat.toSource(element.from),
+      to: flat.toSource(element.to),
+      grid: toGrid(element, flat.text),
+    }));
+};
 
 //
 // Serialize
@@ -260,6 +269,13 @@ const formatAttributes = (attributes: Record<string, string>): string =>
     .map(([name, value]) => (value.includes('"') ? ` ${name}='${value}'` : ` ${name}="${value}"`))
     .join('');
 
+/** `text` one level in; a blank line stays blank, so no line ends in spaces. */
+const indent = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => (line.length > 0 ? ' '.repeat(GRID_INDENT) + line : line))
+    .join('\n');
+
 const serializeCell = (cell: GridCell): string => {
   const body = isGrid(cell.content) ? serializeGrid(cell.content) : cell.content;
   if (cell.tag === undefined) {
@@ -267,13 +283,13 @@ const serializeCell = (cell: GridCell): string => {
   }
   const name = TAG_NAMES[cell.tag];
   const open = `<${name}${formatAttributes(cell.attributes)}>`;
-  return body.length > 0 ? `${open}\n\n${body}\n\n</${name}>` : `${open}\n\n</${name}>`;
+  return body.length > 0 ? `${open}\n\n${indent(body)}\n\n</${name}>` : `${open}\n\n</${name}>`;
 };
 
 /**
  * A grid as the markup that draws it. Each tag stands on a line of its own with a blank line around what it wraps,
- * since the dialect reads a tag only as an HTML block of its own, and nothing is indented, since markdown reads four
- * spaces as code.
+ * since the dialect reads a tag only as an HTML block of its own; what a tag wraps is indented by `GRID_INDENT`,
+ * which the dialect takes out again before markdown reads it (see `unindentGrids`).
  */
 export const serializeGrid = (grid: Grid): string => {
   const tracks: Record<string, string> = {
@@ -281,9 +297,11 @@ export const serializeGrid = (grid: Grid): string => {
     ...(grid.rows.length > 0 && { rows: formatTracks(grid.rows) }),
   };
   const cells = grid.cells.filter((cell) => cell.tag !== undefined || isGrid(cell.content) || cell.content.length > 0);
-  return [`<Grid${formatAttributes({ ...tracks, ...grid.attributes })}>`, ...cells.map(serializeCell), '</Grid>'].join(
-    '\n\n',
-  );
+  return [
+    `<Grid${formatAttributes({ ...tracks, ...grid.attributes })}>`,
+    ...cells.map((cell) => indent(serializeCell(cell))),
+    '</Grid>',
+  ].join('\n\n');
 };
 
 /** `content` with the grid of `block` written over the range it was read from; the text around it is untouched. */

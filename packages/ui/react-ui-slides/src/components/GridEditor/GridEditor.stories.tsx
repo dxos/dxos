@@ -13,6 +13,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
+import { type Grid, type GridCell, evenTracks, parseTracks, serializeGrid } from '../../markdown/index.ts';
 import { SUITE } from '../../testing/suiteArt.ts';
 import { SlideSourceEditor, useSplit } from '../../testing/TestContainer.tsx';
 import { GridEditor } from './index.ts';
@@ -52,26 +53,18 @@ const DefaultStory = ({ content }: StoryProps) => {
 
 const lines = (...parts: string[]) => parts.join('\n\n');
 
-const NESTED = lines(
-  '<Grid cols="2fr 1fr">',
-  '<Cell>',
-  '# Quarterly review\n\nRevenue grew in every region.',
-  '</Cell>',
-  '<Cell>',
-  '<Grid rows="auto 1fr 1fr">',
-  '<Cell>',
-  '### Highlights',
-  '</Cell>',
-  '<Cell>',
-  '- New pricing\n- Two launches',
-  '</Cell>',
-  '<Cell>',
-  `![${SUITE[0].label}](${SUITE[0].image})`,
-  '</Cell>',
-  '</Grid>',
-  '</Cell>',
-  '</Grid>',
-);
+const cell = (content: string | Grid): GridCell => ({ tag: 'cell', attributes: {}, content });
+
+const grid = ({ cols = '1', rows }: { cols?: string; rows?: string }, ...cells: GridCell[]): Grid => ({
+  cols: parseTracks(cols) ?? evenTracks(1),
+  rows: (rows !== undefined ? parseTracks(rows) : undefined) ?? [],
+  attributes: {},
+  cells,
+});
+
+/** A slide's usual shape: a header and a footer sized to fit, and between them a body that takes the rest. */
+const page = (body: string | Grid): string =>
+  serializeGrid(grid({ rows: 'auto 1fr auto' }, cell('# Quarterly review'), cell(body), cell('DXOS · Q3 2026')));
 
 const meta = {
   title: 'ui/react-ui-slides/GridEditor',
@@ -88,17 +81,18 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * Two columns in a 2:1 ratio, the second split into three rows of which the first is sized to fit.
+ * The body in two columns at 2:1, the second split into three rows of which the first is sized to fit.
  *
  * Test:
  * 1. Click a cell: its border takes the selection colour (orange) and the toolbar's buttons enable.
- * 2. Type in the cell: the markup on the right follows each key.
+ * 2. Type in the cell: the markup on the right follows each key, indented two spaces for each tag around it.
  * 3. Open "Split into columns" and choose 3: the cell becomes three even cells, and a nested `<Grid cols="3">`
  *    appears in the markup.
- * 4. Drag the boundary between the two outer columns: `cols` on the outer grid changes ratio as you drag.
- * 5. Select a cell and press "Size column to fit": its track becomes `auto`.
- * 6. Press "Make columns even": the tracks return to a count.
- * 7. Edit the markup on the right (change `cols="2fr 1fr"` to `cols="1fr 3fr"`): the grid follows.
+ * 4. Drag the boundary between the body's two columns: `cols` on the body's grid changes ratio as you drag.
+ * 5. Select "Highlights" and press "Make columns even": the body's two columns become even, though the cell's own
+ *    grid has only rows.
+ * 6. With the same cell selected press "Size column to fit": the body's second column becomes `auto`.
+ * 7. Edit the markup on the right (change `rows="auto 1fr auto"` to `rows="auto 1fr 96px"`): the grid follows.
  * 8. Select the empty cell made in step 3 and press "Image", then paste an image URL into the field.
  * 9. Press "Remove cell" until one cell of the split is left: the nested grid collapses back into its cell.
  * 10. Press "Undo" (or Cmd/Ctrl-Z in the grid) repeatedly: each step above comes back in turn, a whole drag and a
@@ -108,25 +102,86 @@ type Story = StoryObj<typeof meta>;
  * 13. Rest the pointer on a toolbar button, move away, and rest on it again: its tooltip opens once and stays.
  */
 export const Default: Story = {
-  args: { content: NESTED },
+  args: {
+    content: page(
+      grid(
+        { cols: '2fr 1fr' },
+        cell('## Revenue\n\nRevenue grew in every region.'),
+        cell(
+          grid(
+            { rows: 'auto 1fr 1fr' },
+            cell('### Highlights'),
+            cell('- New pricing\n- Two launches'),
+            cell(`![${SUITE[0].label}](${SUITE[0].image})`),
+          ),
+        ),
+      ),
+    ),
+  },
 };
 
-/** A flat grid written with spans, as decks have them today; it is edited without being rewritten as nested. */
+/** The body in three even columns. */
+export const Columns: Story = {
+  args: {
+    content: page(
+      grid(
+        { cols: '3' },
+        cell('### Now\n\n- Pricing'),
+        cell('### Next\n\n- Two launches'),
+        cell('### Later\n\n- New regions'),
+      ),
+    ),
+  },
+};
+
+/** The body in two even rows. */
+export const Rows: Story = {
+  args: {
+    content: page(grid({ rows: '2' }, cell('## What happened'), cell('## What comes next'))),
+  },
+};
+
+/** The body with a column of fixed width beside one that takes the rest. */
+export const Sidebar: Story = {
+  args: {
+    content: page(
+      grid(
+        { cols: '240px 1fr' },
+        cell('- Overview\n- Revenue\n- Outlook'),
+        cell('## Overview\n\nRevenue grew in every region.'),
+      ),
+    ),
+  },
+};
+
+/** The body in two columns and two rows. */
+export const Quadrants: Story = {
+  args: {
+    content: page(
+      grid({ cols: '2', rows: '2' }, cell('### North'), cell('### South'), cell('### East'), cell('### West')),
+    ),
+  },
+};
+
+/**
+ * Header, body and footer written as one flat grid with spans, as decks have them today; it is edited without being
+ * rewritten as nested.
+ */
 export const Spans: Story = {
   args: {
     content: lines(
-      '<Grid cols="3" rows="2">',
+      '<Grid cols="3" rows="auto 1fr auto">',
+      '<Cell colSpan="3">',
+      '# Quarterly review',
+      '</Cell>',
       '<Cell colSpan="2">',
       'Two columns',
       '</Cell>',
-      '<Cell rowSpan="2">',
-      'Two rows',
-      '</Cell>',
       '<Cell>',
       'One',
       '</Cell>',
-      '<Cell>',
-      'One',
+      '<Cell colSpan="3">',
+      'DXOS · Q3 2026',
       '</Cell>',
       '</Grid>',
     ),
@@ -138,15 +193,7 @@ export const InSlide: Story = {
   args: {
     content: lines(
       '---\nlayout: default\n---',
-      '# Roadmap',
-      '<Grid cols="2">',
-      '<Cell>',
-      'Now',
-      '</Cell>',
-      '<Cell>',
-      'Next',
-      '</Cell>',
-      '</Grid>',
+      page(grid({ cols: '2' }, cell('Now'), cell('Next'))),
       '<!-- Speaker notes. -->',
     ),
   },
@@ -210,6 +257,26 @@ export const UndoTest: Story = {
     await userEvent.keyboard('{Control>}z{/Control}');
     await waitFor(() => expect(cells(canvasElement)).toHaveLength(1));
     await expect(await canvas.findByTestId('grid-editor.undo')).toBeDisabled();
+  },
+};
+
+export const DistributeTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // 1. "Highlights" stands in a grid of rows, itself the second of the body's two uneven columns.
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(6));
+    await expect(canvasElement.textContent).toContain('<Grid cols="2fr 1fr">');
+    await userEvent.pointer({ keys: '[MouseLeft]', target: cells(canvasElement)[2] });
+    await waitFor(() => expect(cells(canvasElement)[2].getAttribute('aria-selected')).toBe('true'));
+    // 2. Making the columns even acts on the columns the cell is seen in, not on its own grid's single one.
+    await userEvent.click(await canvas.findByTestId('grid-editor.distribute-columns'));
+    await waitFor(() => expect(canvasElement.textContent).toContain('<Grid cols="2">'));
+    await expect(canvasElement.textContent).not.toContain('2fr 1fr');
+    // 3. Making the rows even acts on the cell's own grid, which is the one divided into rows around it.
+    await userEvent.click(await canvas.findByTestId('grid-editor.distribute-rows'));
+    await waitFor(() => expect(canvasElement.textContent).toContain('<Grid rows="3">'));
+    await expect(canvasElement.textContent).toContain('<Grid rows="auto 1fr auto">');
   },
 };
 

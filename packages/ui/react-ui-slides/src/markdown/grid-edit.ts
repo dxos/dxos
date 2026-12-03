@@ -184,6 +184,29 @@ export const gridTracks = (grid: Grid, axis: GridAxis): GridTrack[] => {
   return [...grid.rows, ...evenTracks(Math.max(count - grid.rows.length, 0))];
 };
 
+/**
+ * The grid whose tracks the cell at `path` stands in on an axis, and the track it takes there: the nearest grid
+ * around the cell that the axis divides, since a grid of one column is itself one cell of the columns outside it.
+ * The cell's own grid when nothing around it is divided.
+ */
+export const trackAt = (grid: Grid, path: GridPath, axis: GridAxis): { path: GridPath; index: number } | undefined => {
+  let own: { path: GridPath; index: number } | undefined;
+  for (let depth = path.length - 1; depth >= 0; depth--) {
+    const parent = path.slice(0, depth);
+    const target = gridAt(grid, parent);
+    const placement = target && placeCells(target)[path[depth]];
+    if (!target || !placement) {
+      return undefined;
+    }
+    const found = { path: parent, index: axis === 'cols' ? placement.col : placement.row };
+    if (gridTracks(target, axis).length > 1) {
+      return found;
+    }
+    own ??= found;
+  }
+  return own;
+};
+
 /** Every track of an axis sharing the space evenly, in the grid at `path`. */
 export const distributeTracks = (grid: Grid, path: GridPath, axis: GridAxis): Grid =>
   updateGrid(grid, path, (target) => ({ ...target, [axis]: evenTracks(target[axis].length) }));

@@ -38,7 +38,10 @@ of the same text and either can be edited.
 `packages/ui/react-ui-slides` owns the dialect. `<Grid cols rows align variant>` lays down equal tracks from a count
 of 1 to 12, `<Cell colSpan rowSpan>` and `<Card>` cover them, and a grid may sit inside a cell. Tags are recognized
 only in markdown HTML blocks, so a tag needs a blank line between it and the markdown it wraps, and a line indented
-four spaces is code; the serializer therefore writes one tag per line, blank lines around content, and no indent.
+four spaces is code. The serializer writes one tag per line with blank lines around content, and indents what each tag
+wraps by two spaces; the dialect takes that indentation out again before markdown reads the slide (`unindentGrids`:
+a tag line loses all of it, the lines between two tags lose what they share up to their depth), so a grid written
+without indentation, as decks have them, reads as before.
 
 ## Approaches
 

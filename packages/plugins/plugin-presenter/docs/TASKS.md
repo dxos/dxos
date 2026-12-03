@@ -112,6 +112,9 @@ Design: `.agents/superpowers/specs/2026-12-02-slide-grid-editor-design.md`. Comp
 - [x] **`GridEditor`** — select, split into n even columns or rows, drag a boundary, make even, size to fit, remove; markdown and image cell editors; the markup edited both ways.
 - [x] **Undo and redo** — one history across cells and tracks (toolbar, Cmd/Ctrl-Z in the grid); a drag and a run of typing are one step each.
 - [x] **Keyboard** — arrow keys move between cells, Enter goes into a cell's editor, Escape returns to the cell; the selected cell takes the theme's selection colour (`border-focus`).
+- [x] **Indented markup** — what each tag wraps is written two spaces in; `unindentGrids` takes the indentation out before markdown reads the slide, so flush grids read as before and source ranges still point at the written text.
+- [x] **Make even and size to fit** act on the tracks a cell is seen in: the nearest grid around it that the axis divides (`trackAt`).
+- [ ] **Source highlighting of indented cells** — the markdown editor reads a cell's text indented four spaces as code, so a heading there is not styled as one; the slide itself renders it correctly.
 - [ ] **Renderer reads track lists** — `remark-slidev` `gridProperties` and `MarkdownSlide` only understand counts, so a presented slide does not yet draw sized tracks.
 - [ ] **Slide editor opens the grid editor** on a slide's grid (decides schematic vs drawn with the slide theme).
 - [ ] **`PLUGIN.mdl`** records what was built, with its changelog decision.

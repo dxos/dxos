@@ -6,6 +6,7 @@ export * from './completion.ts';
 export * from './edit.ts';
 export * from './frontmatter.ts';
 export * from './grid.ts';
+export * from './grid-indent.ts';
 export * from './grid-edit.ts';
 export * from './notes.ts';
 export * from './parse.ts';

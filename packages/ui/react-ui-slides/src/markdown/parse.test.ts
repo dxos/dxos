@@ -259,6 +259,27 @@ describe('parseSlide', () => {
     expect(slide.issues).toEqual([]);
   });
 
+  test('an indented <Grid> renders as the same grid written flush, and its elements point at the indented source', () => {
+    const flush = '<Grid cols="2">\n\n<Cell>\n\n# One\n\n- a\n  - b\n\n</Cell>\n\n<Cell>\n\nTwo\n\n</Cell>\n\n</Grid>';
+    const indented =
+      '<Grid cols="2">\n\n  <Cell>\n\n    # One\n\n    - a\n      - b\n\n  </Cell>\n\n  <Cell>\n\n    Two\n\n  </Cell>\n\n</Grid>';
+    const strip = (node: HastNode): unknown =>
+      node.type === 'element'
+        ? { tag: node.tagName, children: node.children.map(strip) }
+        : 'children' in node
+          ? node.children.map(strip)
+          : node.type === 'text'
+            ? node.value
+            : node.type;
+    const slide = parseSlide(indented);
+    expect(slide.issues).toEqual([]);
+    expect(strip(slide.slots.default)).toEqual(strip(parseSlide(flush).slots.default));
+    expect(elements(slide.slots.default, 'pre')).toHaveLength(0);
+    const [heading] = elements(slide.slots.default, 'h1');
+    const range = parseSourceRange(heading.properties.dataSource);
+    expect(range && indented.slice(range[0], range[1])).toBe('# One');
+  });
+
   test('<Grid align> says where the grid stands, and the default says nothing', () => {
     for (const align of ['start', 'center', 'end']) {
       const slide = parseSlide(`<Grid cols="3" align="${align}">\n\nCells\n\n</Grid>`);

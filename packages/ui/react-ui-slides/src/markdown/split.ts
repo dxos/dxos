@@ -7,10 +7,10 @@ const SEPARATOR = /^---\s*$/;
 const YAML_LINE = /^([A-Za-z_][\w-]*\s*:|\s+\S|-\s|#)/;
 const YAML_KEY = /^[A-Za-z_][\w-]*\s*:/;
 
-/** Per line: whether it is part of a fenced code block (opening fence, content or closing fence). */
-export const fencedLines = (lines: string[]): boolean[] => {
+/** Fed a document's lines in order, says of each whether it is part of a fenced code block (either fence included). */
+export const fenceTracker = (): ((line: string) => boolean) => {
   let fence: { char: string; length: number } | undefined;
-  return lines.map((line) => {
+  return (line) => {
     if (fence) {
       const close = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
       if (close && close[1][0] === fence.char && close[1].length >= fence.length) {
@@ -24,8 +24,11 @@ export const fencedLines = (lines: string[]): boolean[] => {
       return true;
     }
     return false;
-  });
+  };
 };
+
+/** Per line: whether it is part of a fenced code block (opening fence, content or closing fence). */
+export const fencedLines = (lines: string[]): boolean[] => lines.map(fenceTracker());
 
 /** Indexes of `---` lines outside fenced code. */
 const findSeparators = (lines: string[]): number[] => {
