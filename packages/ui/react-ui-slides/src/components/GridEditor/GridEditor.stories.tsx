@@ -23,10 +23,14 @@ type StoryProps = {
   content: string;
   /** Width over height the grid is drawn at; absent, it fills the pane. */
   aspectRatio?: number;
+  /** Whether a cell's text is made smaller to fit, and the sizes it is drawn between. */
+  autoSize?: boolean;
+  fontSize?: number;
+  minFontSize?: number;
 };
 
 /** The grid beside the markup that draws it: an edit to either shows in the other at once. */
-const DefaultStory = ({ content, aspectRatio }: StoryProps) => {
+const DefaultStory = ({ content, aspectRatio, autoSize, fontSize, minFontSize }: StoryProps) => {
   const split = useSplit();
   const [value, setValue] = useState(content);
   useLayoutEffect(() => setValue(content), [content]);
@@ -34,7 +38,13 @@ const DefaultStory = ({ content, aspectRatio }: StoryProps) => {
   return (
     <Splitter.Root {...split} orientation='horizontal' resizable classNames='size-full'>
       <Splitter.Panel position='start'>
-        <GridEditor.Root value={value} onChange={setValue}>
+        <GridEditor.Root
+          value={value}
+          onChange={setValue}
+          autoSize={autoSize}
+          fontSize={fontSize}
+          minFontSize={minFontSize}
+        >
           <Panel.Root>
             <Panel.Header>
               <GridEditor.Toolbar />
@@ -85,7 +95,7 @@ const page = (body: string | Grid): string =>
 const meta = {
   title: 'ui/react-ui-slides/GridEditor',
   render: DefaultStory,
-  args: { aspectRatio: 16 / 9 },
+  args: { aspectRatio: 16 / 9, autoSize: true, fontSize: 16, minFontSize: 8 },
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: {
     layout: 'fullscreen',
@@ -103,6 +113,7 @@ type Story = StoryObj<typeof meta>;
  * Test:
  * 1. Click a cell: its border takes the selection colour (orange) and the toolbar's buttons enable.
  * 2. Type in the cell: the markup on the right follows each key, indented two spaces for each tag around it.
+ *    Keep typing past the cell's height: the text is made smaller to fit, down to the least size, then scrolls.
  * 3. Open "Split into columns" and choose 3: the cell becomes three even cells, and a nested `<Grid cols="3">`
  *    appears in the markup.
  * 4. Drag the boundary between the body's two columns: `cols` on the body's grid changes ratio as you drag, and
@@ -363,6 +374,56 @@ export const SnapTest: Story = {
     // 2. Further from the middle it stays where it is put.
     await dragHandle(handle(), 'x', left + width / 4);
     await waitFor(() => expect(canvasElement.textContent).toContain('<Grid cols="0.5fr 1.5fr">'));
+  },
+};
+
+/** More text than a cell of the first column has room for at the default size, beside a cell with room to spare. */
+const CROWDED = lines(
+  '<Grid cols="2">',
+  '<Cell>',
+  Array.from({ length: 40 }, (_, index) => `Point ${index + 1} of a cell that holds more than it has room for.`).join(
+    '\n\n',
+  ),
+  '</Cell>',
+  '<Cell>',
+  'Short',
+  '</Cell>',
+  '</Grid>',
+);
+
+const textSize = (cell: HTMLElement): number => {
+  const editor = cell.querySelector('.cm-editor');
+  return editor ? parseFloat(getComputedStyle(editor).fontSize) : Number.NaN;
+};
+
+const overflows = (cell: HTMLElement): boolean => {
+  const scroller = cell.querySelector('.cm-scroller');
+  return !!scroller && scroller.scrollHeight > scroller.clientHeight + 1;
+};
+
+export const AutoSizeTest: Story = {
+  args: { content: CROWDED, fontSize: 16, minFontSize: 8 },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
+    const [crowded, short] = cells(canvasElement);
+    // 1. Text with room to spare is drawn at the default size.
+    await waitFor(() => expect(textSize(short)).toBe(16));
+    // 2. Text that would overflow is made smaller, but never smaller than the least size.
+    await waitFor(() => expect(textSize(crowded)).toBeLessThan(16));
+    await expect(textSize(crowded)).toBeGreaterThanOrEqual(8);
+    // 3. It then fits, unless it is already as small as it may be made.
+    await expect(overflows(crowded) && textSize(crowded) > 8).toBe(false);
+  },
+};
+
+export const AutoSizeOffTest: Story = {
+  args: { content: CROWDED, autoSize: false },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
+    const [crowded] = cells(canvasElement);
+    // 1. With the option off the text keeps the default size, and the cell scrolls what does not fit.
+    await waitFor(() => expect(textSize(crowded)).toBe(16));
+    await expect(overflows(crowded)).toBe(true);
   },
 };
 

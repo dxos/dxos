@@ -73,11 +73,18 @@ const HISTORY_LIMIT = 100;
 /** A pause in typing longer than this starts a new step to undo. */
 const TYPING_STEP = 1_000;
 
+const DEFAULT_FONT_SIZE = 16;
+
+const MIN_FONT_SIZE = 8;
+
 type GridEditorContextValue = {
   /** The grid being edited; absent when the text holds none. */
   grid: Grid | undefined;
   selected: GridPath | undefined;
   editors: readonly GridCellEditor[];
+  /** The size a cell's text is drawn at, and the smallest it is made to fit; the same when it is never made smaller. */
+  fontSize: number;
+  minFontSize: number;
   onSelect: (path: GridPath | undefined) => void;
   /** Writes back what `edit` makes of the grid as it stands when called. */
   onEdit: (edit: (grid: Grid) => GridChange, step?: GridStep) => void;
@@ -109,13 +116,27 @@ type GridEditorRootProps = PropsWithChildren<{
   onChange?: (value: string) => void;
   /** Tried in order for each cell; the first whose `match` accepts the cell's markdown draws it. */
   editors?: readonly GridCellEditor[];
+  /** Makes a cell's text smaller, down to `minFontSize`, when it would not otherwise fit the cell. */
+  autoSize?: boolean;
+  /** The size a cell's text is drawn at, in pixels. */
+  fontSize?: number;
+  /** The smallest `autoSize` makes it. */
+  minFontSize?: number;
 }>;
 
 /**
  * Edits the `<Grid>` in a piece of slide markdown. The text is the state: it is read on every change, and each edit
  * is written straight back over the grid's own range, so the markup and the picture are always the same thing.
  */
-const GridEditorRoot = ({ children, value, onChange, editors = defaultCellEditors }: GridEditorRootProps) => {
+const GridEditorRoot = ({
+  children,
+  value,
+  onChange,
+  editors = defaultCellEditors,
+  autoSize = true,
+  fontSize = DEFAULT_FONT_SIZE,
+  minFontSize = MIN_FONT_SIZE,
+}: GridEditorRootProps) => {
   const block = useMemo<GridBlock | undefined>(() => findGrids(value)[0], [value]);
   const [selected, setSelected] = useState<GridPath>();
   const [depth, setDepth] = useState({ undo: 0, redo: 0 });
@@ -221,6 +242,8 @@ const GridEditorRoot = ({ children, value, onChange, editors = defaultCellEditor
       grid={grid}
       selected={active}
       editors={editors}
+      fontSize={fontSize}
+      minFontSize={autoSize ? Math.min(minFontSize, fontSize) : fontSize}
       onSelect={setSelected}
       onEdit={handleEdit}
       onCreate={handleCreate}
@@ -604,7 +627,7 @@ const CellView = ({ cell, path, placement }: CellViewProps) => {
 type LeafCellProps = { content: string; attributes: Record<string, string>; path: GridPath; style: CSSProperties };
 
 const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
-  const { selected, editors, onSelect, onEdit } = useGridEditorContext('GridEditor.Cell');
+  const { selected, editors, fontSize, minFontSize, onSelect, onEdit } = useGridEditorContext('GridEditor.Cell');
   // A stop of its own for the arrow keys: Enter goes into the editor and Escape returns here.
   const focusGroup = useFocusGroup({ tabBehavior: 'limited' });
   const isSelected = samePath(selected, path);
@@ -631,6 +654,8 @@ const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
           content={content}
           attributes={attributes}
           selected={isSelected}
+          fontSize={fontSize}
+          minFontSize={minFontSize}
           onAttributeChange={(name, value) => onEdit((grid) => ({ grid: setCellAttribute(grid, path, name, value) }))}
           onChange={(content) =>
             onEdit((grid) => ({ grid: setCellContent(grid, path, content) }), { key: step, within: TYPING_STEP })

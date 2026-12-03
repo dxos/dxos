@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+import { type Extension } from '@codemirror/state';
+import { EditorView, ViewPlugin } from '@codemirror/view';
 import React, { type ComponentType, useMemo } from 'react';
 
 import { Editor } from '@dxos/react-ui-editor';
@@ -28,6 +30,9 @@ export type GridCellEditorProps = {
   /** The cell tag's attributes, as written. */
   attributes: Record<string, string>;
   selected: boolean;
+  /** The size text is drawn at, in pixels, and the smallest it may be made so that it fits the cell. */
+  fontSize: number;
+  minFontSize: number;
   onChange: (content: string) => void;
   /** Writes an attribute on the cell's tag, or takes it off when `value` is absent. */
   onAttributeChange: (name: string, value: string | undefined) => void;
@@ -47,7 +52,71 @@ export type GridCellEditor = {
 /** Text starts at the cell's edge: a document's centred column would set a wide cell's title adrift in it. */
 const CELL_SLOTS = { content: { className: 'w-full px-3! py-2!' } };
 
-const MarkdownCell = ({ content, onChange }: GridCellEditorProps) => {
+/**
+ * The editor's type scale in em: the document editor's is in rem, which a cell's own font size could not scale. Each
+ * line height is that of the heading that takes it, as a ratio of the heading's size.
+ */
+const cellTypeScale = EditorView.theme({
+  '&': {
+    '--text-base': '1em',
+    '--text-base--line-height': '1.5',
+    '--text-lg': '1.125em',
+    '--text-lg--line-height': '1.5',
+    '--text-xl': '1.25em',
+    '--text-xl--line-height': '1.4',
+    '--text-2xl': '1.5em',
+    '--text-2xl--line-height': '1.4',
+    '--text-3xl': '1.875em',
+    '--text-3xl--line-height': '1.35',
+    '--text-4xl--line-height': '1.3',
+  },
+});
+
+/** The finest step the search for a size that fits takes, in pixels. */
+const FONT_STEP = 0.5;
+
+const fits = ({ scrollWidth, scrollHeight, clientWidth, clientHeight }: HTMLElement): boolean =>
+  // Scroll sizes are whole pixels, so a fraction of one is not an overflow.
+  scrollWidth <= clientWidth + 1 && scrollHeight <= clientHeight + 1;
+
+/** Draws the editor's text at `size`, or at the largest size down to `min` at which nothing overflows the cell. */
+const fitText = (view: EditorView, size: number, min: number) => {
+  const draw = (value: number) => {
+    view.dom.style.fontSize = `${value}px`;
+  };
+  draw(size);
+  if (min < size && !fits(view.scrollDOM)) {
+    let [low, high] = [min, size];
+    while (high - low > FONT_STEP) {
+      const middle = (low + high) / 2;
+      draw(middle);
+      if (fits(view.scrollDOM)) {
+        low = middle;
+      } else {
+        high = middle;
+      }
+    }
+    draw(low);
+  }
+  view.requestMeasure();
+};
+
+/** Keeps the text fitted as it is edited and as the cell is resized. */
+const fittedText = (size: number, min: number): Extension => [
+  cellTypeScale,
+  ViewPlugin.define((view) => {
+    const observer = new ResizeObserver(() => fitText(view, size, min));
+    observer.observe(view.scrollDOM);
+    return { destroy: () => observer.disconnect() };
+  }),
+  EditorView.updateListener.of((update) => {
+    if (update.docChanged) {
+      fitText(update.view, size, min);
+    }
+  }),
+];
+
+const MarkdownCell = ({ content, fontSize, minFontSize, onChange }: GridCellEditorProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const themeMode = Hooks.useThemeMode();
   const placeholder = t('grid.cell.placeholder');
@@ -59,8 +128,9 @@ const MarkdownCell = ({ content, onChange }: GridCellEditorProps) => {
       createMarkdownExtensions(),
       decorateMarkdown(),
       scrollbarAutohide(),
+      fittedText(fontSize, minFontSize),
     ],
-    [themeMode, placeholder],
+    [themeMode, placeholder, fontSize, minFontSize],
   );
 
   return (
