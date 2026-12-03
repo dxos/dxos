@@ -12654,6 +12654,9 @@ importers:
       '@dxos/devtools':
         specifier: workspace:*
         version: link:../../devtools/devtools
+      '@dxos/diagram':
+        specifier: workspace:*
+        version: link:../../common/diagram
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
@@ -12675,6 +12678,9 @@ importers:
       '@dxos/plugin-debug':
         specifier: workspace:*
         version: link:../plugin-debug
+      '@dxos/plugin-illustrator':
+        specifier: workspace:*
+        version: link:../plugin-illustrator
       '@dxos/plugin-script':
         specifier: workspace:*
         version: link:../plugin-script
@@ -12687,6 +12693,12 @@ importers:
       '@dxos/react-client':
         specifier: workspace:*
         version: link:../../sdk/react-client
+      '@dxos/react-ui-canvas':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-canvas
+      '@dxos/react-ui-canvas-editor':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-canvas-editor
       '@dxos/react-ui-introspect':
         specifier: workspace:*
         version: link:../../ui/react-ui-introspect
@@ -12702,6 +12714,9 @@ importers:
       '@dxos/react-ui-trace':
         specifier: workspace:*
         version: link:../../ui/react-ui-trace
+      '@dxos/scene':
+        specifier: workspace:*
+        version: link:../../common/scene
       '@dxos/util':
         specifier: workspace:*
         version: link:../../common/util
