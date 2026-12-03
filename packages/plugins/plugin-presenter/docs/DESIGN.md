@@ -469,6 +469,35 @@ picks a variant with no gutter on that side.
   `Templates` folder. _Agent call:_ the folder is not an object, because rearranging a presentation's children
   writes its `slides`, and a page among them would be written there too.
 
+**The markdown table editor** _(user todo, 2026-12-03; built by `agent:claude-code` for `user:richburdon`)_
+
+The second user of the generic grid. A GFM table is drawn in a writable markdown document as its editor, in place.
+
+- **How it appears** _(agent decision, 2026-12-03, by `agent:claude-code` for `user:richburdon`; the user had not
+  answered)_: in place, and limited to what GFM can store. The other answers were behind a button, or both.
+- **Model** (`@dxos/ui-editor`, React-free): `MarkdownTable` is `{ header, align, rows }` as an Effect Schema.
+  `parseTable` reads it, `serializeTable` writes columns of equal width with the alignment in the delimiter row, and
+  the edits set a cell, and insert, remove and move a row or a column, and align a column. The drawn table of a
+  read-only document reads the same model, so it now applies alignment.
+- **Grid** (`tableToGrid`): one `auto` track for each column and each row, one cell on every crossing, the column's
+  alignment as the cell's `justify`. The grid holds the table's shape and never its text.
+- **What GFM cannot store is switched off**, by two generic options of `GridEditor`: `omit` leaves out parts of the
+  editing (`tracks`, `cells`, `nesting`, `alignment`, `history`), and `fitted` draws the cells live at the size of
+  what they hold, then lays the rulers and frames over the lines the browser arrived at. The table editor omits
+  all five, so no edit of the grid comes back: every edit is made on the table and the grid is drawn from it again.
+  _Changed from the plan_, which had grid edits turned back into table edits; with nothing left to edit on the grid
+  there is nothing to turn back.
+- **Editing**: click a cell and type; the text is written when the cell is left. Tab and Shift-Tab move between
+  cells, Enter moves down, Escape drops what was typed and returns to the text. The rulers select a column or a
+  row; the toolbar adds, moves and removes the selected cell's column or row and aligns the column.
+- **In the document** (`tableEditor()`, `@dxos/react-ui-editor`): a block widget through the editor's widget host.
+  Each edit is one transaction over the table's own range (only the text that differs), so the editor's undo takes
+  it back in one step and another table is byte for byte what it was. "Edit as markdown" shows the table's source
+  until the caret leaves it. A read-only document, and a table inside a quote or a list, keep the drawn table.
+- **Undo** is the document's: the grid editor's own history is omitted.
+- **Open**: `@dxos/react-ui-editor` is published and `@dxos/react-ui-grid-layout` is still private; whether the
+  rulers and toolbar should hide until the table has the pointer or the focus (the toolbar does, the rulers do not).
+
 **Decisions closed** _(user, 2026-12-03)_
 
 1. Templates nest inline; a template draws through the one Grid and Cell implementation.
@@ -545,6 +574,7 @@ Each phase updates `PLUGIN.mdl` (features, scenarios, QA, `## Changelog`) and sh
 | Q22 | Text whose marker names no cell? | Drawn after the leading cell's content, never dropped                              | agent |
 | Q23 | The deck's grids of cards?   | Templates from `gridTemplate`, cells named `a1`, `b2`; a slide joins cells it needs wide | agent |
 | Q24 | Remove the grid editor?      | Yes: `GridEditor` and `grid-edit.ts` go; the `<Grid>` markup and track lists stay for now | user |
+| Q25 | How does the table editor appear? | In place in a writable document, limited to what GFM can store (default; unanswered) | agent |
 
 ## References
 

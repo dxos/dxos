@@ -87,11 +87,18 @@ import { GridEditor } from '@dxos/react-ui-grid-layout';
 </GridEditor.Root>;
 ```
 
-| Prop   | Default   | Meaning                                                                         |
-| ------ | --------- | ------------------------------------------------------------------------------- |
-| `size` | none      | The pixel size the grid is designed at. With none it fills the editor's space.  |
-| `rem`  | `16`      | How many pixels a `rem` is at that size.                                        |
-| `unit` | `1`       | The spacing of the lines a dragged guide lands on, in `rem`. `0` turns it off.  |
+| Prop     | Default | Meaning                                                                                  |
+| -------- | ------- | ---------------------------------------------------------------------------------------- |
+| `size`   | none    | The pixel size the grid is designed at. With none it fills the editor's space.           |
+| `rem`    | `16`    | How many pixels a `rem` is at that size.                                                 |
+| `unit`   | `1`     | The spacing of the lines a dragged guide lands on, in `rem`. `0` turns it off.           |
+| `omit`   | none    | Parts of the editing to leave out: `tracks`, `cells`, `nesting`, `alignment`, `history`. |
+| `fitted` | `false` | The grid takes the size of what its cells hold. `size` is not read.                      |
+
+`omit` removes a part's toolbar actions, guides, handles and keys. Give the same array on each render.
+
+With `fitted`, `renderCell` draws live cells: an `auto` track is as wide as its content, and a press goes to what
+the cell holds. The host selects a cell through `useGridEditor().onSelect`. The rulers still select a track.
 
 `GridEditor.Toolbar` takes `gridActions` and `cellActions` to add a caller's own controls.
 `GridEditor.Content` takes `renderCell` to draw what a cell holds.

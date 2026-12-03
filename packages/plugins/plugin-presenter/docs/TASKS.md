@@ -210,10 +210,12 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 ## Phase 11: Later
 
 - [ ] **Presenter view** — notes, next slide, timer.
-- [ ] **Markdown table editor on the grid editor** — user todo, 2026-12-03: "use the grid editor to create a
-  react-ui-editor markdown table editor". It is the second user of the generic grid, which is why the grid
-  is its own package, `@dxos/react-ui-grid-layout` (moved 2026-12-03): `@dxos/react-ui-editor` must not depend on
-  `@dxos/react-ui-slides`. The generic layer's API must not assume a
-  page, a canvas size or slides. _Agent observation, not a decision:_ `@dxos/react-ui-grid` (dx-grid) depends on
-  `@dxos/react-ui-editor`, and a GFM table has no track sizes, spans or nesting, so the table editor's design
-  should weigh dx-grid cells against the layout `GridEditor`.
+- [x] **Markdown table editor on the grid editor** — user todo, 2026-12-03: "use the grid editor to create a
+  react-ui-editor markdown table editor". Built 2026-12-03 as `TableEditor` and the `tableEditor()` extension in
+  `@dxos/react-ui-editor`, over a table model in `@dxos/ui-editor` and two generic options of `GridEditor`
+  (`omit`, `fitted`); wired into plugin-markdown. As built, and the default taken while the user was away (in
+  place, limited to what GFM can store): DESIGN.md §10, "The markdown table editor".
+  - [ ] `@dxos/react-ui-editor` is published and now depends on `@dxos/react-ui-grid-layout`, which is private: the
+    grid layout package needs a trusted publisher and its `private` flag removed before the next release.
+  - [ ] Not tried in Composer itself: a table in a real document (story and story tests only).
+  - [ ] Whether the rulers and the toolbar should show only while the table has the pointer or the focus.
