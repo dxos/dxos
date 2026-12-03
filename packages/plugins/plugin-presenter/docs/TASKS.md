@@ -228,3 +228,8 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
     it, that selects it and opens its menu (`GridEditor.Content` `trackActions`); the header row has the drawn
     table's background; alignment is three toggle buttons. Story tests `ArrowTest`, `OverlayTest`,
     `StructureTest`.
+  - [x] Seven more (user, 2026-12-03): one handle at the column and the row under the pointer in place of the
+    whole rulers (`rulers='hover'`); the header row's menu only adds a row below or removes it; a block of cells
+    shows no text selected in the cell it grew from; every menu item has an icon; fainter lines; a line before
+    the alignment buttons; and a bug: the toolbar's padding took the press meant for a column's handle. Story
+    tests `OverlayTest`, `SelectionTest`, `StructureTest`, `HoverRulersTest`.

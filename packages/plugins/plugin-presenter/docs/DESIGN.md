@@ -493,20 +493,25 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   arrives at has the caret at the end of its text, with nothing selected _(user, 2026-12-03, changed from the
   whole text selected)_, so right goes straight on and left crosses the text first. A block of cells is selected _(user, 2026-12-03)_ by
   Shift with an arrow, a click with Shift, or a press dragged across cells; it grows from the cell with the focus,
-  which keeps it. Delete empties the block, copy takes it as tab-separated text, and the toolbar acts on every row
+  which keeps it, with the caret after its text and none of the text shown as selected _(user, 2026-12-03, changed
+  from the whole text selected; so typing goes on from the caret, where it had taken the text's place)_. Delete empties the block, copy takes it as tab-separated text, and the toolbar acts on every row
   and column of it, each as one change. _Agent calls:_ what a block does, and that typing or Escape gives it up.
   Paste into a block is not built. The toolbar adds, moves and removes the selected cell's column or row, and
   aligns the column with three buttons, left, center and right, of which the one on is the column's alignment
   _(user, 2026-12-03, changed from a menu)_; _agent call:_ the button that is on clears the alignment, since the
   menu's "none" has no button. The header row has the background a drawn markdown table gives it
   _(user, 2026-12-03)_.
-- **A handle for each column and each row** _(user, 2026-12-03: "show hover column on right to select row and
-  or show row menu")_: a press selects the column or the row and opens a menu that adds, moves or removes it. The header row's menu has
-  no "Insert row above" _(user, 2026-12-03)_; _agent call:_ nor has the toolbar's, while the selection takes in
-  the header row.
-  The rows' handles are at the table's right, the columns' over it. `GridEditor.Content` takes `trackActions`,
-  the menu of one track; the toolbar's menus and the handles' list the same actions (`useTableActions`). _Agent
-  calls:_ a column's handle has the menu as a row's does, and each handle is named ("Row 2") for a screen reader.
+- **A handle for the column and the row under the pointer** _(user, 2026-12-03: "rather than showing the
+  top/right hover row/column, show a hover menu at the appropriate row/column")_: one over the column and one at
+  the right of the row, and no other. A press selects the column or the row and opens a menu that adds, moves or
+  removes it, each item with an icon _(user)_. `GridEditor.Content` takes `trackActions`, the menu of one track;
+  the toolbar's menus and the handles' list the same actions (`useTableActions`). The header stays the header
+  _(user)_: its menu only adds a row below or removes the row. _Agent calls:_ the toolbar's menu of rows says the
+  same while the selection takes in the header row; a handle stays drawn while its track is selected or its menu
+  is open; the focus alone draws none, since the toolbar serves the keys; each handle is named ("Row 2") for a
+  screen reader. _Left as it was:_ the first row under the header can still be moved up into the header's place.
+  _Bug fixed (user, "the hover row above the table isn't clickable"):_ the toolbar's padding lay over the
+  columns' handles and took their press; the table is now drawn over it.
 - **The caret crosses the table** _(user, 2026-12-03)_ as it crosses lines of text. From the text, a key that would
   step over the table goes into it: down into the top row and up into the bottom row, at the cell under or over
   the caret; right from the end of the line before into the first cell, left from the start of the line after
@@ -517,9 +522,10 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   crossing. _Found on the way:_ those block keys had been putting the focus in the table's toolbar, which is not
   shown, so the caret stopped over a table; each cell is now a stated focus stop.
 - **Nothing but the table takes space** _(user, 2026-12-03: "hover should be over the content, don't reserve
-  space")_. The rulers and the toolbar are shown only while the table has the pointer or the focus (the rulers
-  also while a column or a row is selected on one), and lie over what is around the table: the columns' handles along its
-  top edge, the rows' along its right, the toolbar over them. The rulers are a third generic option of `GridEditor`,
+  space")_. The toolbar is shown only while the table has the pointer or the focus, and a handle only at the column
+  and the row the pointer is over; both lie over what is around the table: a column's handle on its top edge, a
+  row's on its right, the toolbar over them. The table's lines are fainter than a laid-out grid's
+  _(user, 2026-12-03)_: `border-separator-subtle` on a fitted grid. The rulers are a third generic option of `GridEditor`,
   `rulers='hover'`, under which a fitted grid keeps no space for them; a ruler that states no size is 16px
   deep, and the rows' ruler of a fitted grid is after the grid, since before it a document may have no room. The
   one pixel the grid's outer line is drawn in is kept: without it the editor cut the table's left line off

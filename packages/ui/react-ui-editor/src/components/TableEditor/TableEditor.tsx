@@ -195,10 +195,13 @@ const ALIGN_ICON: Record<TableAlign, string> = {
   right: 'ph--text-align-right--regular',
 };
 
+/** What a selection that takes in the header row offers of the rows' edits. */
+const HEADER_ROW_ACTIONS: readonly string[] = ['row-insert-after', 'row-remove'];
+
 /** One edit of whole columns or rows, as a toolbar's menu and a ruler's menu both list it. */
 type TableAction = {
   id: string;
-  properties: { label: Theme.Label; disabled?: boolean; testId: string };
+  properties: { label: Theme.Label; icon: string; disabled?: boolean; testId: string };
   invoke: () => void;
 };
 
@@ -227,7 +230,11 @@ const useTableActions = () => {
       return [
         {
           id: 'column-insert-before',
-          properties: { label: label('table.column.insert-before.label'), testId: 'table-editor.column.insert-before' },
+          properties: {
+            label: label('table.column.insert-before.label'),
+            icon: 'ph--columns-plus-left--regular',
+            testId: 'table-editor.column.insert-before',
+          },
           invoke: () =>
             edit(
               (table) => insertTableColumn(table, first),
@@ -237,7 +244,11 @@ const useTableActions = () => {
         },
         {
           id: 'column-insert-after',
-          properties: { label: label('table.column.insert-after.label'), testId: 'table-editor.column.insert-after' },
+          properties: {
+            label: label('table.column.insert-after.label'),
+            icon: 'ph--columns-plus-right--regular',
+            testId: 'table-editor.column.insert-after',
+          },
           invoke: () =>
             edit(
               (table) => insertTableColumn(table, last + 1),
@@ -249,6 +260,7 @@ const useTableActions = () => {
           id: 'column-move-before',
           properties: {
             label: label('table.column.move-before.label'),
+            icon: 'ph--arrow-left--regular',
             disabled: first === 0,
             testId: 'table-editor.column.move-before',
           },
@@ -263,6 +275,7 @@ const useTableActions = () => {
           id: 'column-move-after',
           properties: {
             label: label('table.column.move-after.label'),
+            icon: 'ph--arrow-right--regular',
             disabled: last === colCount - 1,
             testId: 'table-editor.column.move-after',
           },
@@ -277,6 +290,7 @@ const useTableActions = () => {
           id: 'column-remove',
           properties: {
             label: label('table.column.remove.label'),
+            icon: 'ph--trash--regular',
             disabled: cols.length === colCount,
             testId: 'table-editor.column.remove',
           },
@@ -295,27 +309,30 @@ const useTableActions = () => {
         return [];
       }
       const [first, last] = [rows[0], rows[rows.length - 1]];
-      // A row put over the header would become the header, so the header row offers none.
-      const above: TableAction[] =
-        first === 0
-          ? []
-          : [
-              {
-                id: 'row-insert-before',
-                properties: { label: label('table.row.insert-before.label'), testId: 'table-editor.row.insert-before' },
-                invoke: () =>
-                  edit(
-                    (table) => insertTableRow(table, first),
-                    'rows',
-                    () => first,
-                  ),
-              },
-            ];
-      return [
-        ...above,
+      // The header stays the header: no row goes over it, and it does not move.
+      const header = first === 0;
+      const actions: TableAction[] = [
+        {
+          id: 'row-insert-before',
+          properties: {
+            label: label('table.row.insert-before.label'),
+            icon: 'ph--rows-plus-top--regular',
+            testId: 'table-editor.row.insert-before',
+          },
+          invoke: () =>
+            edit(
+              (table) => insertTableRow(table, first),
+              'rows',
+              () => first,
+            ),
+        },
         {
           id: 'row-insert-after',
-          properties: { label: label('table.row.insert-after.label'), testId: 'table-editor.row.insert-after' },
+          properties: {
+            label: label('table.row.insert-after.label'),
+            icon: 'ph--rows-plus-bottom--regular',
+            testId: 'table-editor.row.insert-after',
+          },
           invoke: () =>
             edit(
               (table) => insertTableRow(table, last + 1),
@@ -327,6 +344,7 @@ const useTableActions = () => {
           id: 'row-move-before',
           properties: {
             label: label('table.row.move-before.label'),
+            icon: 'ph--arrow-up--regular',
             disabled: first === 0,
             testId: 'table-editor.row.move-before',
           },
@@ -341,6 +359,7 @@ const useTableActions = () => {
           id: 'row-move-after',
           properties: {
             label: label('table.row.move-after.label'),
+            icon: 'ph--arrow-down--regular',
             disabled: last === rowCount - 1,
             testId: 'table-editor.row.move-after',
           },
@@ -355,6 +374,7 @@ const useTableActions = () => {
           id: 'row-remove',
           properties: {
             label: label('table.row.remove.label'),
+            icon: 'ph--trash--regular',
             disabled: rows.length === rowCount,
             testId: 'table-editor.row.remove',
           },
@@ -366,6 +386,7 @@ const useTableActions = () => {
             ),
         },
       ];
+      return header ? actions.filter(({ id }) => HEADER_ROW_ACTIONS.includes(id)) : actions;
     };
 
     return { edit, columnActions, rowActions };
@@ -423,6 +444,7 @@ const TableEditorToolbar = ({ classNames, actions }: TableEditorToolbarProps) =>
             }
           },
         )
+        .separator('line')
         .group(
           'align',
           {
@@ -470,10 +492,13 @@ const CONTENT_ATTRIBUTE = 'data-table-editor';
 
 const CELL_ATTRIBUTE = 'data-table-cell';
 
+/** Puts the caret after a cell's text with none of it selected. */
+const collapse = (cell: HTMLInputElement) => cell.setSelectionRange(cell.value.length, cell.value.length);
+
 /** Puts the focus in a cell with the caret after its text, as a key lands there. */
 const arrive = (cell: HTMLInputElement) => {
   cell.focus();
-  cell.setSelectionRange(cell.value.length, cell.value.length);
+  collapse(cell);
 };
 
 /** Puts the focus in the cell at `position` of the table `from` is in. */
@@ -497,13 +522,13 @@ const focusedCell = (from: Element): TablePosition | undefined => {
 /** The cell with the focus goes on to another cell, or out of the table by one of its edges. */
 type ArrowTarget = { cell: TablePosition } | { edge: TableEdge };
 
-/** Whether an input's whole text is selected, as it is in the cell a block of cells grew from. */
+/** Whether an input's whole text is selected, which gives left and right no text to cross. */
 const allSelected = ({ selectionStart, selectionEnd, value }: HTMLInputElement): boolean =>
   value.length > 0 && selectionStart === 0 && selectionEnd === value.length;
 
 /**
  * Where an arrow key goes from `from`. Up and down always leave the cell; left and right do once the caret has no
- * text left to cross that way, or with `all` of the text selected, and go on in reading order: from the end of a row
+ * text left to cross that way, or with `all` of the text given up to the table, and go on in reading order: from the end of a row
  * to the start of the next. The caret arrives after a cell's text, so right goes straight on and left crosses it.
  * Past the first or the last cell, or over the top or the bottom, is out of the table.
  * A block of cells is `bounded` by the table: the target at an edge is then `from` itself where `all` holds, so the
@@ -603,6 +628,9 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   const text = draft ?? value;
   // Read through a ref: Escape drops the text and moves the focus in one tick, and the blur must not write it.
   const pending = useRef<string | undefined>(undefined);
+  // Whether the arrows are the table's and not the text's: so once a key has grown a block from this cell, and
+  // still where the block is back to this one cell, until the cell is typed in, pressed or left.
+  const blocking = useRef(false);
   const type = (text: string | undefined) => {
     pending.current = text;
     setDraft(text);
@@ -639,6 +667,7 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
       onSelect(selectRange(anchor, { row, col }));
       focusCell(event.currentTarget, anchor);
     } else {
+      blocking.current = false;
       selectOnly();
     }
   };
@@ -652,12 +681,13 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
     onSelect(selectRange(anchor, { row, col }));
     const { activeElement } = event.currentTarget.ownerDocument;
     if ((anchor.row !== row || anchor.col !== col) && activeElement instanceof HTMLInputElement) {
-      // The press also selected part of that cell's text on its way out; released elsewhere, the block is what is held.
+      // The press also selected part of that cell's text on its way out; released elsewhere, the block is what is
+      // held, and no text of the cell it grew from.
       activeElement.ownerDocument.addEventListener(
         'pointerup',
         (release) => {
           if (release.target !== activeElement) {
-            activeElement.select();
+            collapse(activeElement);
           }
         },
         { once: true },
@@ -666,8 +696,14 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   };
 
   const handleChange = (text: string) => {
+    blocking.current = false;
     type(text);
     selectOnly();
+  };
+
+  const handleBlur = () => {
+    blocking.current = false;
+    commit();
   };
 
   const handleCopy = (event: ClipboardEvent<HTMLInputElement>) => {
@@ -705,7 +741,7 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
       case 'ArrowRight': {
         // With Shift the key moves the far corner of the block; without, the focus.
         const from = event.shiftKey && range ? tableRangeHead(range) : { row, col };
-        const all = range !== undefined || allSelected(event.currentTarget);
+        const all = range !== undefined || blocking.current || allSelected(event.currentTarget);
         const target = arrowTarget(event, from, rows, cols, all, range !== undefined || event.shiftKey);
         if (!target) {
           break;
@@ -726,8 +762,9 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
         if (event.shiftKey) {
           commit();
           onSelect(selectRange({ row, col }, target.cell));
-          // The whole text selected is what says the next key is the table's and not the text's.
-          event.currentTarget.select();
+          // A block is of cells: no text of the cell it grows from is shown as selected with it.
+          blocking.current = true;
+          collapse(event.currentTarget);
         } else if (target.cell.row !== row || target.cell.col !== col) {
           commit();
           focusCell(event.currentTarget, target.cell);
@@ -748,6 +785,7 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
       }
       case 'Escape': {
         event.preventDefault();
+        blocking.current = false;
         if (range) {
           selectOnly();
           break;
@@ -783,11 +821,13 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
           'dx-cover size-full',
           align && TEXT_ALIGN[align],
           cell.role === TABLE_HEADER_ROLE && 'font-medium',
+          // A press dragged to another cell selects text here until it is let go, which is not shown.
+          range && 'selection:bg-transparent',
         )}
         value={text}
         onChange={(event) => handleChange(event.target.value)}
         onFocus={handleFocus}
-        onBlur={commit}
+        onBlur={handleBlur}
         onMouseDown={handleMouseDown}
         // Selected text pressed and dragged would be carried off as text, where the press grows a block of cells.
         onDragStart={(event) => event.preventDefault()}
@@ -801,8 +841,8 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
 type TableEditorContentProps = Util.ThemedClassName<{}>;
 
 /**
- * The table: a cell to type in on every crossing, and a ruler over the columns and beside the rows, where a press
- * selects one and opens its menu.
+ * The table: a cell to type in on every crossing, and a handle over the column and at the right of the row the
+ * pointer is over, where a press selects it and opens its menu.
  */
 const TableEditorContent = ({ classNames }: TableEditorContentProps) => {
   const { columnActions, rowActions } = useTableActions();

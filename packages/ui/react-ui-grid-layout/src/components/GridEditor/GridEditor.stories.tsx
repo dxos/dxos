@@ -430,17 +430,21 @@ export const HoverRulersTest: Story = {
   args: HoverRulers.args,
   play: async ({ canvasElement }) => {
     const user = userEvent.setup();
-    const rulers = () => [
-      ...query(canvasElement, 'grid-editor.ruler.cols'),
-      ...query(canvasElement, 'grid-editor.ruler.rows'),
-    ];
-    const shown = (visibility: 'visible' | 'hidden') =>
+    /** The tracks of an axis whose handle is drawn. */
+    const drawn = (axis: 'cols' | 'rows') =>
+      query(canvasElement, `grid-editor.track.${axis}`).flatMap((track, index) =>
+        getComputedStyle(track).visibility === 'visible' ? [index] : [],
+      );
+    const handles = (cols: number[], rows: number[]) =>
       waitFor(async () => {
-        await expect(rulers()).toHaveLength(2);
-        for (const ruler of rulers()) {
-          await expect(getComputedStyle(ruler).visibility).toBe(visibility);
-        }
+        await expect(drawn('cols')).toEqual(cols);
+        await expect(drawn('rows')).toEqual(rows);
       });
+    /** Moves the pointer to the middle of an element, as a hand does: the handles go by where the pointer is. */
+    const point = (target: HTMLElement) => {
+      const { left, top, width, height } = target.getBoundingClientRect();
+      return user.pointer({ target, coords: { clientX: left + width / 2, clientY: top + height / 2 } });
+    };
     const button = (id: string) =>
       within(
         required(
@@ -448,9 +452,10 @@ export const HoverRulersTest: Story = {
             undefined,
         ),
       ).getByTestId('grid-editor.story.cell');
-    // 1. At rest neither ruler is shown, and no space is kept for them beyond the pixel the grid's outer line is
-    //    drawn in: the grid starts where the content does. The rows' ruler is after the grid, the columns' over it.
-    await shown('hidden');
+    // 1. At rest no handle is drawn, and no space is kept for one beyond the pixel the grid's outer line is drawn
+    //    in: the grid starts where the content does. The rows' handles are after the grid, the columns' over it.
+    await waitFor(() => expect(query(canvasElement, 'grid-editor.track.cols')).toHaveLength(3));
+    await handles([], []);
     const [page] = query(canvasElement, 'grid-editor.fitted');
     const [content] = query(canvasElement, 'grid-editor.content');
     const [cols] = query(canvasElement, 'grid-editor.ruler.cols');
@@ -459,21 +464,26 @@ export const HoverRulersTest: Story = {
     await expect(rows.getBoundingClientRect().left).toBeCloseTo(page.getBoundingClientRect().right, 0);
     await expect(page.getBoundingClientRect().left - content.getBoundingClientRect().left).toBeCloseTo(1, 0);
     await expect(page.getBoundingClientRect().top - content.getBoundingClientRect().top).toBeCloseTo(1, 0);
-    // 2. The focus in a cell shows both, and they go when it leaves the grid.
-    button('cell-0').focus();
-    await shown('visible');
-    button('cell-0').blur();
-    await shown('hidden');
-    // 3. A selected track keeps them shown wherever the focus is.
+    // 2. The pointer over a cell draws the handle of its column and of its row and no other, and they follow it.
+    await point(button('cell-0'));
+    await handles([0], [0]);
+    await point(button('cell-4'));
+    await handles([1], [1]);
+    // 3. On a handle the pointer is over one track only, and the handle of the other axis goes.
+    await point(query(canvasElement, 'grid-editor.track.cols')[1]);
+    await handles([1], []);
+    // 4. A selected track keeps its handle wherever the pointer is.
     await user.click(query(canvasElement, 'grid-editor.track.cols')[1]);
     await waitFor(() =>
       expect(query(canvasElement, 'grid-editor.track.cols')[1].getAttribute('aria-pressed')).toBe('true'),
     );
-    query(canvasElement, 'grid-editor.track.cols')[1].blur();
-    await shown('visible');
-    // 4. A cell takes the selection from the track, and the rulers go with the focus.
+    await point(button('cell-0'));
+    await handles([0, 1], [0]);
+    await point(required(canvasElement.ownerDocument.body));
+    await handles([1], []);
+    // 5. A cell takes the selection from the track, and no handle is left once the pointer is off the grid.
     await user.click(button('cell-4'));
-    button('cell-4').blur();
-    await shown('hidden');
+    await point(required(canvasElement.ownerDocument.body));
+    await handles([], []);
   },
 };

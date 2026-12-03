@@ -24,6 +24,7 @@ import React, {
 import { createContext, useComposedRefs, useControllableState } from '@dxos/react-hooks';
 import { ActionMenu, ActionToolbar, type MenuAction, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Icon from '@dxos/react-ui/Icon';
 import * as Input from '@dxos/react-ui/Input';
 import type * as Theme from '@dxos/react-ui/Theme';
 import * as Util from '@dxos/react-ui/Util';
@@ -84,9 +85,9 @@ type GridSelection = {
 type GridEditorPart = 'tracks' | 'cells' | 'nesting' | 'alignment' | 'history';
 
 /**
- * When the rulers are shown: `hover` is while the pointer or the focus is in the grid, or a track is selected. A
- * fitted grid then keeps no space for them, and they lie over what is around it: over the grid and after it, where
- * a document has room.
+ * When the rulers are shown. Under `hover` a ruler is one handle: that of the track the pointer is over, with those
+ * of the selected tracks and of an open menu. A fitted grid then keeps no space for the rulers, and a handle lies
+ * over what is around the grid: over it and after it, where a document has room.
  */
 type GridEditorRulers = 'always' | 'hover';
 
@@ -943,20 +944,22 @@ type GridPageProps = Pick<GridEditorContentProps, 'renderCell' | 'describeCell' 
 const GridPage = ({ trackActions, ...props }: GridPageProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const { grid, trail, fitted } = useGridEditorContext('GridEditor.Page');
+  const [page, setPage] = useState<HTMLDivElement | null>(null);
   const ratio = grid.width / grid.height;
   if (fitted) {
     return <FittedPage {...props} trackActions={trackActions} />;
   }
   return (
     <div
+      ref={setPage}
       className='group/grid-page relative ms-6 my-6'
       // As wide as the space allows, beside its rulers, without the ratio making it taller than the space.
       style={{ aspectRatio: ratio, width: `min(100cqw - 1.5rem, (100cqh - 3rem) * ${ratio})` }}
     >
       {/* The grid is drawn by the same view a grid is presented through, and the editor's parts lie over it. */}
       <GridView.Root grid={grid} classNames='dx-cover'>
-        <TrackRuler axis='cols' actions={trackActions} />
-        <TrackRuler axis='rows' actions={trackActions} />
+        <TrackRuler axis='cols' page={page} actions={trackActions} />
+        <TrackRuler axis='rows' page={page} actions={trackActions} />
         <GridSurface {...props} />
       </GridView.Root>
       <p
@@ -978,6 +981,7 @@ const FittedPage = ({ renderCell, describeCell, trackActions }: GridPageProps) =
   const { t } = Hooks.useTranslation(translationKey);
   const { grid, rem, selection, trail, lines, onLines, offers, rulers } = useGridEditorContext('GridEditor.Page');
   const [element, setElement] = useState<HTMLDivElement | null>(null);
+  const [page, setPage] = useState<HTMLDivElement | null>(null);
   const tracks = useMemo<Grid>(() => ({ cols: grid.cols, rows: grid.rows, cells: grid.cells }), [grid]);
 
   // What a cell holds changes without the grid changing, so the lines are read after every draw.
@@ -1000,6 +1004,7 @@ const FittedPage = ({ renderCell, describeCell, trackActions }: GridPageProps) =
 
   return (
     <div
+      ref={setPage}
       className={mx(
         'group/grid-page w-fit max-w-full',
         // Rulers that come and go lie over what is around the grid, so that nothing moves as they do. The grid's
@@ -1035,8 +1040,8 @@ const FittedPage = ({ renderCell, describeCell, trackActions }: GridPageProps) =
           // The view of a sized grid is placed in the flow, so what covers the cells is an element around it.
           <div className='dx-cover pointer-events-none'>
             <GridView.Root grid={grid} lines={lines} classNames='size-full'>
-              <TrackRuler axis='cols' actions={trackActions} />
-              <TrackRuler axis='rows' actions={trackActions} />
+              <TrackRuler axis='cols' page={page} actions={trackActions} />
+              <TrackRuler axis='rows' page={page} actions={trackActions} />
               <GridSurface describeCell={describeCell} />
             </GridView.Root>
           </div>
@@ -1208,32 +1213,60 @@ const useAxis = (axis: GridAxis, consumer: string) => {
   return { horizontal, lines: horizontal ? cols : rows, total: horizontal ? grid.width : grid.height };
 };
 
+type TrackRulerProps = AxisProps & {
+  /** What the pointer is followed over: the grid and what lies beside it. */
+  page: HTMLElement | null;
+  actions?: GridTrackActions;
+};
+
 /**
  * The tracks of an axis along the page's edge: a press selects one, and with Shift, Cmd or Ctrl held adds another.
- * Where the host has `actions` for a track, the press also opens them as a menu.
+ * Where the host has `actions` for a track, the press also opens them as a menu. Under `hover` only the handle of
+ * the track under the pointer is drawn, with those of the selected tracks and of an open menu.
  */
-const TrackRuler = ({ axis, actions }: AxisProps & { actions?: GridTrackActions }) => {
+const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const { grid, selection, onSelect, offers, rulers, fitted } = useGridEditorContext('GridEditor.Ruler');
   const { horizontal, lines, total } = useAxis(axis, 'GridEditor.Ruler');
-  // A selected track keeps both rulers shown, so what the toolbar acts on stays in view from the toolbar.
-  const quiet = rulers === 'hover' && selection.cols.length === 0 && selection.rows.length === 0;
+  const [group, setGroup] = useState<HTMLDivElement | null>(null);
+  const [hovered, setHovered] = useState<number>();
+  const single = rulers === 'hover';
   // A ruler that states no size is only what selects a track, and is narrower.
   const labelled = offers('tracks');
   // A ruler with no space of its own goes after the grid: before it a document may have no room at all.
-  const after = fitted && rulers === 'hover';
+  const after = fitted && single;
+
+  useEffect(() => {
+    if (!single || !page || !group) {
+      return;
+    }
+    const move = (event: { clientX: number; clientY: number }) => {
+      // The ruler is as long as the grid, so the pointer's share of it is its share of the grid.
+      const { left, top, width, height } = group.getBoundingClientRect();
+      const share = horizontal ? (event.clientX - left) / width : (event.clientY - top) / height;
+      setHovered(share >= 0 && share < 1 ? trackIndexAt(lines, share * total) : undefined);
+    };
+    const leave = () => setHovered(undefined);
+    page.addEventListener('pointermove', move);
+    page.addEventListener('pointerleave', leave);
+    return () => {
+      page.removeEventListener('pointermove', move);
+      page.removeEventListener('pointerleave', leave);
+    };
+  }, [single, page, group, horizontal, lines, total]);
 
   return (
     <div
+      ref={setGroup}
       role='group'
       aria-label={t(horizontal ? 'grid.ruler-columns.label' : 'grid.ruler-rows.label')}
       data-testid={`grid-editor.ruler.${axis}`}
       className={mx(
-        'absolute pointer-events-auto',
+        // A ruler of one handle takes no press where no handle is, so what it lies over is still pressed through it.
+        'absolute',
+        single ? 'pointer-events-none' : 'pointer-events-auto',
         horizontal ? 'inset-x-0 bottom-full' : after ? 'inset-y-0 left-full' : 'inset-y-0 right-full',
         horizontal ? (labelled ? 'h-6' : 'h-4') : labelled ? 'w-6' : 'w-4',
-        // Not drawn, a ruler takes no press either, so what it lies over is still pressed through it.
-        quiet && 'invisible group-hover/grid-page:visible group-focus-within/grid-page:visible',
       )}
     >
       {grid[axis].map((track, index) => {
@@ -1250,6 +1283,9 @@ const TrackRuler = ({ axis, actions }: AxisProps & { actions?: GridTrackActions 
               'absolute grid place-items-center overflow-hidden border border-separator text-xs text-fg-subtle',
               'hover:bg-hover-surface aria-pressed:z-[1] aria-pressed:border-focus aria-pressed:text-fg',
               horizontal ? 'inset-y-0 -ms-px' : 'inset-x-0 -mt-px',
+              // Alone over what is around the grid, a handle needs a ground of its own to be read on.
+              single && 'pointer-events-auto rounded-xs bg-base-surface',
+              single && index !== hovered && 'invisible aria-pressed:visible aria-expanded:visible',
             )}
             style={
               horizontal ? { left: from, width: `calc(${size} + 1px)` } : { top: from, height: `calc(${size} + 1px)` }
@@ -1262,11 +1298,18 @@ const TrackRuler = ({ axis, actions }: AxisProps & { actions?: GridTrackActions 
               )
             }
           >
-            {/* A size that cannot be changed is not stated: the ruler is then only what selects a track. */}
-            {labelled && (
+            {/* A size that cannot be changed is not stated: the handle then shows only that it opens a menu. */}
+            {labelled ? (
               <span className={mx('whitespace-nowrap', !horizontal && '[writing-mode:vertical-rl] rotate-180')}>
                 {formatGridTracks([track])}
               </span>
+            ) : (
+              actions && (
+                <Icon.Icon
+                  icon={horizontal ? 'ph--dots-three--regular' : 'ph--dots-three-vertical--regular'}
+                  size='sm'
+                />
+              )
             )}
           </button>
         );
@@ -1575,7 +1618,9 @@ const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
       data-nested={nested ? true : undefined}
       data-placement={`${col} ${row} ${colSpan} ${rowSpan}`}
       className={mx(
-        'absolute z-[1] grid place-items-center overflow-hidden border border-separator',
+        'absolute z-[1] grid place-items-center overflow-hidden border',
+        // Around what is read, as in a document, the lines are fainter than around what is laid out.
+        fitted ? 'border-separator-subtle' : 'border-separator',
         labelled && !fitted && 'bg-group-surface',
         'outline-none touch-none select-none',
         movable && 'cursor-grab active:cursor-grabbing',
