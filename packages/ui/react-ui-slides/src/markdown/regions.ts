@@ -10,7 +10,8 @@ import {
   gridCellKey,
   placementsOverlap,
   sameGridPath,
-} from '../grid/index.ts';
+} from '@dxos/react-ui-grid-layout/model';
+
 import { type TemplateRegion, templateRegions } from '../template/index.ts';
 import { SLOT_LINE, fencedLines } from './split.ts';
 import { slideTokens } from './tokens.ts';

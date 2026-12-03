@@ -92,7 +92,7 @@ const NESTED: Grid = {
 };
 
 const meta = {
-  title: 'ui/react-ui-slides/GridEditor',
+  title: 'ui/react-ui-grid-layout/GridEditor',
   render: DefaultStory,
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: {

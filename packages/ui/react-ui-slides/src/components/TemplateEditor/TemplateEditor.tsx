@@ -7,13 +7,13 @@
 import React, { type PropsWithChildren, useCallback, useMemo } from 'react';
 
 import { createContext, useControllableState } from '@dxos/react-hooks';
+import { type Grid, type GridCell, GridEditor, setGridCellProperties } from '@dxos/react-ui-grid-layout';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Theme from '@dxos/react-ui/Theme';
 import * as Util from '@dxos/react-ui/Util';
 
 import { translationKey } from '#translations';
 
-import { type Grid, type GridCell, setGridCellProperties } from '../../grid/index.ts';
 import {
   DEFAULT_TEMPLATE_EDGES,
   DEFAULT_TEMPLATE_UNIT,
@@ -30,7 +30,6 @@ import {
   setTemplateUnit,
   templateCellRole,
 } from '../../template/index.ts';
-import { GridEditor } from '../GridEditor/index.ts';
 
 type TemplateEditorContextValue = {
   /** The whole page, whichever of its grids is being edited. */

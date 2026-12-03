@@ -20,7 +20,7 @@ import {
   insertGridTrack,
   normalizeGrid,
   removeGridTrack,
-} from '../grid/index.ts';
+} from '@dxos/react-ui-grid-layout/model';
 
 /** What a track is for when it is not one of the main grid's: the page's margins, and the rows above and below. */
 export const TemplateTrackRole = Schema.Literals(['header', 'footer', 'gutter']);

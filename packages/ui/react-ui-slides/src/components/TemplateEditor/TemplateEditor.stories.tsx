@@ -6,6 +6,8 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useLayoutEffect, useState } from 'react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
+import { type Placement, REM_SIZE, addGridCell, formatGridTracks, gridCellKey } from '@dxos/react-ui-grid-layout';
+import { translations as gridLayoutTranslations } from '@dxos/react-ui-grid-layout/translations';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Splitter from '@dxos/react-ui/Splitter';
@@ -13,7 +15,6 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
-import { type Placement, REM_SIZE, addGridCell, formatGridTracks, gridCellKey } from '../../grid/index.ts';
 import { type Template, makeTemplate, templateCellRole, templateToHtml } from '../../template/index.ts';
 import { useSplit } from '../../testing/TestContainer.tsx';
 import { TemplateEditor } from './index.ts';
@@ -109,7 +110,7 @@ const meta = {
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: {
     layout: 'fullscreen',
-    translations: [...translations, ...menuTranslations],
+    translations: [...translations, ...gridLayoutTranslations, ...menuTranslations],
   },
 } satisfies Meta<StoryProps>;
 

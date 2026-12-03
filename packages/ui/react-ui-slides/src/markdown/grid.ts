@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type GridTrack, evenGridTracks } from '../grid/index.ts';
+import { type GridTrack, evenGridTracks } from '@dxos/react-ui-grid-layout/model';
 
 /** The widest grid, and the furthest a cell may span: a slide holds no more legibly. */
 export const MAX_TRACKS = 12;

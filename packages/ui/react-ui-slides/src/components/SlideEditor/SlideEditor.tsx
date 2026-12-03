@@ -17,6 +17,7 @@ import React, {
 } from 'react';
 
 import { createContext, useControllableState } from '@dxos/react-hooks';
+import { GridView, type HistoryStep, gridCellKey, gridPlacementRect, useHistory } from '@dxos/react-ui-grid-layout';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -27,7 +28,6 @@ import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
-import { gridCellKey, gridPlacementRect } from '../../grid/index.ts';
 import {
   DEFAULT_IMAGE_FIT,
   IMAGE_REGION,
@@ -52,8 +52,6 @@ import {
 } from '../../markdown/index.ts';
 import { type Template, templateRegions } from '../../template/index.ts';
 import { SlideFrame, type SlideFrameProps } from '../canvas.tsx';
-import { type HistoryStep, useHistory } from '../GridEditor/history.ts';
-import { GridView } from '../GridView/index.ts';
 import { MarkdownSlide } from '../MarkdownSlide/index.ts';
 import { RegionEditor } from './region-editor.tsx';
 

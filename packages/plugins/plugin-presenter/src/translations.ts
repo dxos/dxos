@@ -3,6 +3,7 @@
 //
 
 import { Type } from '@dxos/echo';
+import { translations as gridLayoutTranslations } from '@dxos/react-ui-grid-layout/translations';
 import { translations as slidesTranslations } from '@dxos/react-ui-slides/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 import { Text } from '@dxos/schema';
@@ -117,6 +118,8 @@ export const translations = [
       },
     },
   },
-  // The region and page editors are drawn by the slides package, which names their controls.
+  // The region and page editors are drawn by the slides package and the grid editor under them by the grid layout
+  // package; each names its own controls.
   ...slidesTranslations,
+  ...gridLayoutTranslations,
 ] as const satisfies Theme.Resource[];

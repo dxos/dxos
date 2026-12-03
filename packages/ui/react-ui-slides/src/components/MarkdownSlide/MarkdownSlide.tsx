@@ -16,12 +16,12 @@ import React, {
 } from 'react';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 
+import { type GridPath, GridView, type SizedGrid, gridAt, gridCellKey, sameGridPath } from '@dxos/react-ui-grid-layout';
 import { SyntaxHighlighter, type SyntaxHighlighterProps, renderRows } from '@dxos/react-ui-syntax-highlighter';
 import * as Icon from '@dxos/react-ui/Icon';
 import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 
-import { type GridPath, type SizedGrid, gridAt, gridCellKey, sameGridPath } from '../../grid/index.ts';
 import {
   CELL_ROLES,
   IMAGE_REGION,
@@ -44,7 +44,6 @@ import {
 import * as SlideFooter from '../../SlideFooter.ts';
 import * as SlideTheme from '../../SlideTheme.ts';
 import { type Template, TEMPLATE_REM_SIZE, templateRegions } from '../../template/index.ts';
-import * as GridView from '../GridView/GridView.tsx';
 import { useSlideScrim } from '../scrim.ts';
 import { SlideCurrentNo, SlideFooterProvider, SlidesTotal, useSlideFooter } from '../SlideDeck/index.ts';
 import {

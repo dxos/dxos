@@ -4,7 +4,8 @@
 
 import { describe, test } from 'vitest';
 
-import { addGridCell } from '../grid/index.ts';
+import { addGridCell } from '@dxos/react-ui-grid-layout/model';
+
 import { type Template, makeTemplate } from '../template/index.ts';
 import {
   type PlacedRegion,

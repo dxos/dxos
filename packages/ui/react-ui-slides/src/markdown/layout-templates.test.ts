@@ -4,7 +4,8 @@
 
 import { describe, test } from 'vitest';
 
-import { formatGridTracks, gridCellKey, gridLines } from '../grid/index.ts';
+import { formatGridTracks, gridCellKey, gridLines } from '@dxos/react-ui-grid-layout/model';
+
 import { normalizeTemplate } from '../template/index.ts';
 import { LAYOUTS } from './frontmatter.ts';
 import { IMAGE_REGION, gridTemplate, layoutRegions, layoutTemplate } from './layout-templates.ts';

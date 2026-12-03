@@ -2,7 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type GridCell, type GridTrack, gridCellKey } from '../grid/index.ts';
+import { type GridCell, type GridTrack, gridCellKey } from '@dxos/react-ui-grid-layout/model';
+
 import { type Template } from '../template/index.ts';
 import { type BleedSide, type LayoutName } from './frontmatter.ts';
 import { DEFAULT_REGION } from './regions.ts';

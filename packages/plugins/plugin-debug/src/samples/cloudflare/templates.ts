@@ -2,7 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Grid, type GridCell, type Template, gridTemplate } from '@dxos/react-ui-slides/dialect';
+import { type Grid, type GridCell } from '@dxos/react-ui-grid-layout/model';
+import { type Template, gridTemplate } from '@dxos/react-ui-slides/dialect';
 
 const card = (id: string, col: number): GridCell => ({
   id,

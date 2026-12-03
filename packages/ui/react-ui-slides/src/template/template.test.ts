@@ -22,7 +22,8 @@ import {
   setGridCellProperties,
   setGridMainCount,
   toCellName,
-} from '../grid/index.ts';
+} from '@dxos/react-ui-grid-layout/model';
+
 import { templateToHtml, templateToTailwind } from './template.ts';
 import {
   Template,
