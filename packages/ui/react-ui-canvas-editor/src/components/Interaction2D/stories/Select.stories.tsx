@@ -52,8 +52,8 @@ export const ClickTest: Story = {
  * 1. A drag from above A to B's middle draws the box, and its release selects A and B.
  * 2. With Shift held, a sweep over C adds it; the same sweep again takes it out.
  * 3. With Alt held, a sweep over A takes it out of the selection.
- * 4. Escape part way through a Shift drag takes the box away and leaves the selection; the release then changes
- *    nothing. (A plain drag clears the selection as it starts, where 3D waits for the release.)
+ * 4. A plain drag leaves the selection as it was until the release, as in 3D: Escape part way through takes the box
+ *    away and leaves the selection, and the release then changes nothing.
  * 5. With Pan picked, a drag over empty canvas sweeps no box and selects nothing new.
  */
 export const MarqueeTest: Story = {
@@ -84,12 +84,13 @@ export const MarqueeTest: Story = {
     await waitFor(() => expect(selection()).toBe('b'));
 
     // 4.
-    await press(aboveA, centre('a'), { shiftKey: true });
+    await press(aboveA, centre('a'));
     await waitFor(() => expect(marquee()).not.toBeNull());
+    await expect(selection()).toBe('b');
     await fireEvent.keyDown(view, { key: 'Escape' });
     await waitFor(() => expect(marquee()).toBeNull());
     await expect(selection()).toBe('b');
-    await fireEvent.pointerUp(view, at(centre('a'), { shiftKey: true }));
+    await fireEvent.pointerUp(view, at(centre('a')));
     await expect(selection()).toBe('b');
 
     // 5.

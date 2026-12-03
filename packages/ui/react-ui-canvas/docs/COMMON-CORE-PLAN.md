@@ -1353,8 +1353,9 @@ task, each verified by the package unit tests, a typecheck, the storybook runner
       folder (the bare layer's tool tests). `Interaction2D` gains Select, Create, Links and Move tests on bare
       `Canvas.Root`; `Editor3D` gains Readonly, Docked, Floating and a `Themes` group; the 2D-only groups file under
       `Editor2D`.
-- Finding (agent, 2026-12-02): a plain marquee press on empty 2D canvas clears the selection as it starts, where 3D
-  keeps it until the release; the 2D Escape test uses a Shift marquee, and the gap is left for a ruling.
+- [x] A 2D marquee changes the selection only on its release, as 3D's does (SPEC-2D D-91): a press on empty canvas
+      cleared it as the box started, so Escape part way through lost it.
+- Ruling (user, 2026-12-02): match 3D.
 
 ### Task J.3: The 3D interaction layer moves into `react-ui-canvas`
 

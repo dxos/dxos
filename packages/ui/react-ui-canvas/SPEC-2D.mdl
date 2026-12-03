@@ -660,7 +660,7 @@ feat F-2: Grid and snapping
 feat F-3: Selection and editing
   uses: [Canvas, create, DrawState, layer, link, NodeStyle, update, View]
   req F-3.1: Nodes and links are selected together in one set; Delete removes either.
-  req F-3.2: A marquee replaces the selection, Shift toggles its hits in it, Alt subtracts ([D-88]).
+  req F-3.2: A marquee replaces the selection, Shift toggles its hits in it, Alt subtracts ([D-88]); the selection holds until the release, so Escape part way through leaves it as it was ([D-91]).
   req F-3.3: A port drag creates a link; dropping on empty canvas leaves a free end; dragging an end
     re-attaches it, previewed as created while hovering a valid drop.
   req F-3.4: A selected spline offers the midpoint of every span; pressing one inserts a control point
@@ -1960,6 +1960,17 @@ decision D-90: `Interaction2D` names `Canvas.Root` with its pointer machine (`us
   why: `Canvas.Root` is the engine root that hosts, `Scene2DView` and the 2D viewport already import, so a second export for the same component would give one thing two names; COMMON-CORE-PLAN Phase J.2.
   rejected:
     - A facade component exported as `Interaction2D`: it would wrap `Canvas.Root` without adding behaviour, and every caller would pick between two names.
+```
+
+```mdl
+decision D-91: A marquee changes the selection only on its release, as in 3D: a press on empty canvas no longer clears the selection as the box starts, so Escape part way through a sweep leaves the selection as it was. A click on empty canvas still clears it, as a sweep that touched nothing.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.2]
+  why: The two dimensions share the marquee rule (D-88) and the Escape rule (cancel the drag, then the selection), and 2D's early clear made Escape lose a selection that 3D keeps.
+  rejected:
+    - Restore the selection on Escape: it keeps the early clear, which still shows the selection gone while the box is out, unlike 3D.
 ```
 
 ## Appendix: Extension Definitions
