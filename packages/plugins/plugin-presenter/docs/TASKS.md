@@ -147,46 +147,54 @@ Next phase (user TODO, 2026-12-02):
 ## Phase 8: Template editor
 
 Design: [DESIGN.md §10](./DESIGN.md). Component: `@dxos/react-ui-slides` `TemplateEditor`; story
-`ui/react-ui-slides/TemplateEditor`. The spike (guides, gutters, rem grid, whole shares) is on
-`claude/jovial-clarke-b15275`.
+`ui/react-ui-slides/TemplateEditor`. Branch `claude/jovial-clarke-b15275`.
 
 - [x] **Spike** — `Template` schema and pure edits, `TemplateEditor.Root` / `Toolbar` / `Content`, snapping to
   magnetic lines and a 1rem grid, tracks as whole shares or rem, draw / move / resize regions, undo.
-- [ ] **Self-contained** — the template directory imports nothing of the slide dialect; `src/template/` holds the
-  model, geometry and exports with no React.
-- [ ] **Region properties** — `align`, `justify`, `role`, `classNames` on a region, edited in the toolbar.
-- [ ] **Size setting** — `width` and `height` edited as a size or an aspect ratio, with the slide's as defaults.
-- [ ] **No line moves that was not dragged** — fractional rem instead of rounding the far line to the grid.
-- [ ] **One write per drag** — a drag holds a draft and commits on pointer-up; `pointercancel` and Escape drop it.
-- [ ] **Keyboard** — a guide takes focus and the arrow keys (a rem a press, Shift for ten), with `aria-valuenow`.
-- [ ] **Validated value** — `Root` decodes `value` and drops regions that overlap or leave the tracks.
-- [ ] **`TemplateView`** — the one renderer: CSS grid from inline styles, `renderCell` per region.
-- [ ] **`templateToTailwind`** — the layout as nested elements with literal Tailwind classes.
-- [ ] **Tracks in the UI** — add and remove a header, a footer and gutters; name a region.
-- [ ] **Tests that drag like a user** — multi-move story tests; properties of `moveLine` and `expressTracks`.
+- [x] **Self-contained** — `src/template/` holds the model, geometry and exports with no React and nothing of the
+  slide dialect; the dialect entry point (`@dxos/react-ui-slides/dialect`) exports it.
+- [x] **Region properties** — `name`, `align`, `justify`, `role` on a region, edited in the toolbar.
+- [x] **Size setting** — `width` and `height` edited from the toolbar, with the slide's as defaults.
+- [ ] **No line moves that was not dragged** — fractional rem instead of rounding the far line to the grid. Open
+  question 2 in DESIGN.md §10: shipped with rounding.
+- [x] **One write per drag** — a drag holds a draft and commits on pointer-up; `pointercancel` and Escape drop it.
+- [x] **Keyboard** — a guide takes focus and the arrow keys (a rem a press, Shift for ten).
+- [x] **Validated value** — `normalizeTemplate` drops regions that overlap, leave the tracks or share a name.
+- [x] **`TemplateView`** — the one renderer (`Root`, `Cell`): boxes as shares of the page.
+- [x] **`templateToTailwind`** — the layout as nested elements with literal Tailwind classes.
+- [x] **Tracks in the UI** — add and remove a header, a footer and gutters; name a region.
+- [x] **Tests that drag like a user** — keyboard, drag, properties and page story tests.
+- [ ] **Property tests** of `moveLine` and `expressTracks`.
 - [ ] **Its own package** — blocked on a name (`@dxos/ui-template` is taken by the layout grammar spike).
 
 ## Phase 9: Slide editor on a template
 
-- [ ] **Regions in the markup** — slot markers for any region id, `::a+b::` for a merge, `template:` frontmatter;
-  parse and serialize with unit tests.
-- [ ] **`GridEditor` rebuilt** — a template and a slide's text in; select, type, set an image, merge and unmerge
-  regions; no track editing. Undo, keyboard and multi-select as before.
-- [ ] **One renderer** — `TemplateView` draws the edited and the presented slide; only the region with the caret is
-  an editor.
-- [ ] **Half-pixel test** — a story fails when a region's content box differs between the two modes.
+- [x] **Regions in the markup** — slot markers for any region name, `::a+b::` for a merge; `splitRegions`,
+  `layRegions`, `placeRegions` and the write-back, with unit tests. A slide names its page by `Slide.template`,
+  not by frontmatter.
+- [x] **`SlideEditor`** — a template and a slide's text in; select, type, join and take apart regions; no track
+  editing. Undo, keyboard and multi-select.
+- [ ] **Images in `SlideEditor`** — set a region's image (URL and fit), as `GridEditor` does.
+- [x] **One renderer** — `MarkdownSlide` draws the edited and the presented slide; only the region with the caret
+  is an editor.
+- [x] **Half-pixel test** — `IdenticalTest` fails when a region's content box differs between the two modes.
 - [ ] **`gridToTemplate`** — converts a nested, track-list `<Grid>` to a template and its regions.
-- [ ] **Remove** split, boundary drag, make even, size to fit and `auto` tracks from the slide editor.
-- [ ] **ECHO `Template@0.1.0`** in plugin-presenter, and the resolver a slide finds its template through.
-- [ ] **`PLUGIN.mdl`** records what was built, with its changelog decision.
+- [ ] **Remove `GridEditor`**, `grid-edit.ts` and the track-list `<Grid>` markup, after images are in `SlideEditor`.
+- [x] **ECHO `Presentation.Template`** (`org.dxos.type.slideTemplate@0.1.0`), `Slide.template`,
+  `Presentation.templates`, and `useSlideTemplate`, which `Slide.Content` draws a slide's markdown on.
+- [x] **`PLUGIN.mdl`** — `SlideTemplate`, F-15 and decisions D-116 to D-121.
+- [ ] **In the app** — a surface for the template editor and for the slide's region editor (DESIGN.md §10, open
+  question 3).
 
 ## Phase 10: Layouts as templates
 
-- [ ] **Built-in templates** — one per named layout, regions named as its slots, padding and gaps as gutter tracks,
-  `bleed:` as a variant.
-- [ ] **`MarkdownSlide` draws through `TemplateView`** — `layouts.tsx` becomes the table of built-in templates.
-- [ ] **Layout stories and tests** hold at the same geometry (`Layouts.stories.tsx`, `MarkdownSlide.test.tsx`).
-- [ ] **The DXOS deck** in plugin-debug (`samples/cloudflare`) on templates; its grids of cards stay `<Grid>`.
+- [x] **Built-in templates** — one per named layout, regions named as its slots, padding and gaps as gutter tracks,
+  `bleed:` as a variant (`layoutTemplate`).
+- [x] **`MarkdownSlide` draws through `TemplateView`** — `layouts.tsx` is gone.
+- [x] **Layout stories and tests** hold (`Layouts.stories.tsx`, `MarkdownSlide.test.tsx`); two geometry changes are
+  recorded as D-121.
+- [x] **The DXOS deck** in plugin-debug (`samples/cloudflare`) on templates: its four grids of cards are pages from
+  `gridTemplate`, owned by the presentation, and no slide writes `<Grid>`.
 
 ## Phase 11: Later
 

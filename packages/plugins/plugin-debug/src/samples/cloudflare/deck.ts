@@ -34,7 +34,7 @@ import stack from './slides/stack.md?raw';
 import status from './slides/status.md?raw';
 import superagent from './slides/superagent.md?raw';
 import thesis from './slides/thesis.md?raw';
-import { TEMPLATES, type TemplateName } from './templates.ts';
+import { type TemplateName, TEMPLATES } from './templates.ts';
 
 /** A diagram the deck draws: its text, written as intent (`diagram kind=grid`), and the id a slide embeds it by. */
 export type Diagram = { id: string; source: string };

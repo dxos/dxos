@@ -361,23 +361,32 @@ its far line, so no line moves that was not dragged.
 - It stays in `@dxos/react-ui-slides` for now, in a directory that imports nothing of the slide dialect, so moving
   it to a package of its own is a rename. The name needs the user: `@dxos/ui-template` already exists (a layout
   grammar spike) and must not be confused with it.
-- `TemplateView` draws a template with CSS grid from inline styles and calls `renderCell` for each region. The
-  editor, the slide editor and the presented slide all draw through it, which is what makes goal 3 hold.
+- `TemplateView` (`Root`, `Cell`) draws a template's boxes as shares of the page, from the template's sizes alone,
+  so nothing a box holds can move a line. The editor, the slide editor and the presented slide all draw through
+  it, which is what makes goal 3 hold. _As built:_ boxes are positioned by percentages rather than CSS grid, since
+  a joined region is a box over several cells and their gaps, which grid placement states less directly.
 - `templateToTailwind(template)` writes the same layout as nested elements with literal classes
   (`grid grid-cols-[10rem_1fr_1fr_10rem]`, `col-start-2 col-span-2`) _(user)_. Generated at build or copy time only:
   Tailwind does not compile class names made at run time.
 
 **A slide on a template** _(agent calls, for review)_
 
-- **Which template:** frontmatter `layout: <name>` names a built-in template, as today; `template: echo:///<id>`
-  names a custom one, resolved through the slide's owning database as `<Surface ref>` is.
-- **Content keyed by region:** Slidev's slot markers. `::right::` starts the region `right`; what comes before the
-  first marker goes to the template's first region. A merge is a marker naming several regions, `::left+right::`,
-  valid when their bounding box touches no other region. A built-in layout's slots are its regions, so decks as
-  written keep working and stay Slidev-compatible.
+- **Which template:** frontmatter `layout: <name>` names a built-in template, as today. A custom one is the
+  `Slide`'s `template`, a reference to a `Presentation.Template` the presentation owns (`templates`), read by
+  `useSlideTemplate` as the slide's `image` is. _As built; the first draft named it in frontmatter
+  (`template: echo:///<id>`), which would tie a slide's markdown to a lookup the renderer cannot make alone._
+- **Content keyed by region:** Slidev's slot markers, for any cell name. `::right::` starts the region `right`;
+  what comes before the first marker goes to the cell named `default`, else the first cell in reading order. A
+  merge is a marker naming several regions, `::left+right::`, valid when their bounding box touches no other
+  region. A built-in layout's slots are its regions, so decks as written keep working and stay Slidev-compatible.
+  What is written under a marker that names no cell is drawn after the leading cell's content, so a slide read
+  without its template still says everything.
+- **Grid pages:** `gridTemplate({ cols, rows, title?, gap?, block?, fill? })` makes a page of even cells inside
+  the slide's margins, named as a spreadsheet names them (`a1`, `b2`), under a title row whose cell is `default`.
 - **`<Grid>` inside a region** stays for what flows (a row of cards, the flow variant): counts only. Track lists
   and grids nested for layout, which Phase 7 added and never shipped to `main`, go away; `gridToTemplate` converts
-  the ones in stories and samples.
+  the ones in stories and samples. _As built:_ the DXOS deck's four grids of cards are templates (see below), and
+  `GridEditor` with its track-editing markup is still in the package until image editing is in `SlideEditor`.
 - **What the slide editor loses:** split, drag a boundary, make even, size to fit. They are template edits now.
   An `auto` track has no equivalent: a template's sizes are known without measuring.
 
@@ -388,6 +397,29 @@ test fails when any region's content box differs by more than half a pixel betwe
 **Named layouts as templates** _(user)_: each of the 18 layouts is a `Template` whose regions are its slots; the
 frame's padding and the gaps between columns become gutter tracks, so two layouts of one deck share lines. `bleed:`
 picks a variant with no gutter on that side.
+
+**As built** _(agent calls, 2026-12-03, made while the user was away; each is open to review)_
+
+- `layoutTemplate(layout, bleed)` is the table of built-in templates; `MarkdownSlide` draws every slide through
+  `TemplateView`, and `none` alone has no template. `::left::` fills `default` on a layout with no `left` cell.
+- A template sizes every track itself, so the title row of `two-cols-header` is 8rem (one line of a title) where it
+  was as tall as its content, and a centred layout is one cell of the content area with its content centred in it.
+- `SlideEditor` (`Root`, `Toolbar`, `Content`) draws the real `MarkdownSlide` and lays region frames over it: select,
+  type in place, join and take apart regions, undo. It edits a slide on a named layout by the layout's template.
+- The DXOS deck (`plugin-debug/src/samples/cloudflare`): `templates.ts` holds four pages (`cards-4x2`, `cards-3`,
+  `rows-4`, `points-2x5`), `deck.ts` names one per slide, and `makeStudioDeck` makes each an object the
+  presentation owns. `stack` joins `a1+b1` for the card that leads. No slide of the deck writes `<Grid>` or `<Cell>`.
+- `thesis` sets its ten points at 48px (`studio-bullets-medium`): at the deck's 64px they do not fit a slide,
+  which the `<Grid>` version hid by overlapping them.
+
+**Open questions**
+
+1. The package name for the generic template code (`@dxos/ui-template` is taken).
+2. Whether a dragged track that leaves the 1rem grid keeps a fractional `rem` (as designed) or its far line is
+   rounded (as shipped).
+3. Where the template editor and the slide's region editor appear in the app: neither is wired into a surface yet.
+4. Removing `GridEditor`, `grid-edit.ts` and the track-list `<Grid>` markup, once images are edited in `SlideEditor`.
+5. Whether the fixed title row of `two-cols-header` (8rem) is right, or a title needs two lines.
 
 ## Phases
 
@@ -440,8 +472,11 @@ Each phase updates `PLUGIN.mdl` (features, scenarios, QA, `## Changelog`) and sh
 | Q16 | What does a slide merge?     | Named regions of the template; it cannot move a guide or add a track                   | user |
 | Q17 | Where do templates live?     | An ECHO object the slide refers to; content stays text keyed by region                 | user |
 | Q18 | Edited equals presented?     | One renderer, guides as an overlay, a half-pixel story test                            | user |
-| Q19 | Region markup?               | Slidev slot markers; `::a+b::` merges; `template:` frontmatter for a custom template   | agent |
+| Q19 | Region markup?               | Slidev slot markers for any cell; `::a+b::` merges; unmarked text fills `default`      | agent |
 | Q20 | Its own package?             | Not yet: self-contained directory in react-ui-slides; the name needs the user          | agent |
+| Q21 | How does a slide name a page? | `Slide.template`, a reference to a `Presentation.Template` the presentation owns       | agent |
+| Q22 | Text whose marker names no cell? | Drawn after the leading cell's content, never dropped                              | agent |
+| Q23 | The deck's grids of cards?   | Templates from `gridTemplate`, cells named `a1`, `b2`; a slide joins cells it needs wide | agent |
 
 ## References
 
