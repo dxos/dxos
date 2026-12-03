@@ -672,6 +672,8 @@ test QA-8: A turn that finishes unseen leaves an amber star until anyone opens t
     - space: a space is open
     - chat: a chat "Trip ideas" in the space
     - subject: a document "Launch plan" in the space
+    - no other member has "Trip ideas" or "Launch plan" with its Assistant companion open, since their view would
+      mark the chat read
   steps:
     - name: A chat that finishes unseen is unread
       do: Send "Trip ideas" a prompt, open "Launch plan" before the reply finishes, and wait for it.
