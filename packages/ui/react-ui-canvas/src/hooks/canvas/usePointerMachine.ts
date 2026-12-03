@@ -594,11 +594,8 @@ export const usePointerMachine = ({
           );
         }
       } else {
-        const mode = marqueeMode(event);
-        if (mode === 'replace') {
-          select([]);
-        }
-        startDrag({ kind: 'marquee', from: point, to: point, mode }, event);
+        // The selection holds until the release, as in 3D, so Escape part way through leaves it as it was.
+        startDrag({ kind: 'marquee', from: point, to: point, mode: marqueeMode(event) }, event);
       }
     },
     [
