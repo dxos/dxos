@@ -3,6 +3,4 @@
 '@dxos/feed': patch
 ---
 
-`Feed.walk` with a `limit` reads from the start of the walk in its direction and stops after `limit` items, so asking for the newest item of a long feed no longer reads every block of it. The feed store adds an index of each block's payload `id` (migration 0007), built once on upgrade.
-
-A live query that reads a feed from the store, such as a walk of every branch, now re-runs when that feed gets blocks on any branch or has positions assigned. Before, it re-ran only on main-branch writes the index saw, so a walk could stay stale while an agent wrote on its own branch.
+`Feed.walk` with a `limit` stops after `limit` items instead of reading the whole path, using a new index of block payload ids (migration 0007, built once on upgrade). A live query that reads a feed from the store, such as a walk of every branch, now re-runs on writes the index does not see, such as an agent writing on its own branch.

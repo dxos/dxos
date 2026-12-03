@@ -1077,11 +1077,12 @@ export class FeedStore {
           return { ...inserted, trim };
         }),
       );
-      // Notify on the committed blocks, before the cursor token, which is a separate write.
+      // Notify on the committed blocks, before the cursor token, which is a separate write. A displaced position
+      // belongs to another feed, so then every feed of the namespace is told.
       this.#emitBlocksChanged(
         request.spaceId!,
         request.feedNamespace,
-        request.blocks.map((block) => block.feedId),
+        displaced > 0 ? undefined : request.blocks.map((block) => block.feedId),
       );
 
       const serverToken = this.#options.assignPositions ? yield* this.#ensureCursorToken(request.spaceId!) : undefined;
@@ -1440,7 +1441,7 @@ export class FeedStore {
     }
 
     // Blocks past the feed's maxAge are hidden from every read until the next trim deletes them.
-    const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace);
+    const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace, request.now);
     if (request.branch === 'all') {
       // Every branch at once is the store's own local order, so no path is needed and the fork points are already in
       // it; a cursor bounds the read, so a page costs the blocks after it rather than the feed.
@@ -1886,7 +1887,7 @@ export class FeedStore {
         this.#emitBlocksChanged(
           request.spaceId,
           namespaces.size === 1 ? request.blocks[0].feedNamespace : undefined,
-          request.blocks.map((block) => block.feedId),
+          result.displaced > 0 ? undefined : request.blocks.map((block) => block.feedId),
         );
       }
       return result;
@@ -2109,6 +2110,7 @@ export class FeedStore {
   #notExpired = (
     spaceId: string,
     feedNamespace: string,
+    at?: number,
   ): Effect.Effect<Statement.Fragment, SqlError.SqlError, SqlClient.SqlClient> =>
     Effect.gen({ self: this }, function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -2116,7 +2118,7 @@ export class FeedStore {
         SELECT feedPrivateId, options FROM feeds
         WHERE spaceId = ${spaceId} AND feedNamespace = ${feedNamespace} AND options IS NOT NULL
       `;
-      const now = yield* Clock.currentTimeMillis;
+      const now = at ?? (yield* Clock.currentTimeMillis);
       const expired = rows.flatMap(({ feedPrivateId, options }) => {
         const maxAge = decodeFeedOptions(options)?.retention?.maxAge;
         return maxAge === undefined
@@ -2327,6 +2329,11 @@ export type WalkRequest = {
    * then resumes after the item of that block. Blocks with no `id` are no item and are left out.
    */
   limit?: number;
+  /**
+   * The time, in ms, a block's retention age is judged at; absent is the current time. Pages of one walk pass the
+   * same, so a block that expires between them cannot move the place of an item the walk resumes after.
+   */
+  now?: number;
 };
 
 /**
@@ -2361,6 +2368,9 @@ const walkItems = (args: {
   notExpired: Statement.Fragment;
 }): Effect.Effect<Block[], SqlError.SqlError, SqlClient.SqlClient> =>
   Effect.gen(function* () {
+    if (args.limit <= 0) {
+      return [];
+    }
     const sql = yield* SqlClient.SqlClient;
     const { feedPrivateId, path, notExpired } = args;
     const itemKey = sql.literal(ITEM_KEY);

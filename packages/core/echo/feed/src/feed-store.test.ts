@@ -252,6 +252,45 @@ describe('Feed V2', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('a position taken from another feed announces a change of every feed', () =>
+    Effect.gen(function* () {
+      const spaceId = SpaceId.random();
+      const [first, second] = [EntityId.random(), EntityId.random()];
+      const feed = new FeedStore({ localActorId: ALICE, assignPositions: false });
+      yield* feed.migrate();
+      const blocks = yield* feed.appendLocal(
+        [first, second].map((feedId) => ({
+          spaceId,
+          feedId,
+          feedNamespace: WellKnownNamespaces.data,
+          data: new Uint8Array([1]),
+        })),
+      );
+      const assign = (index: number) =>
+        feed.setPosition({
+          spaceId,
+          blocks: [
+            {
+              feedId: [first, second][index],
+              actorId: blocks[index].actorId,
+              sequence: blocks[index].sequence,
+              position: 0,
+              feedNamespace: WellKnownNamespaces.data,
+            },
+          ],
+        });
+      yield* assign(0);
+      const notified: unknown[] = [];
+      feed.onNewBlocks.on((event) => void notified.push(event.feedIds));
+
+      const { displaced } = yield* assign(1);
+
+      // The first feed lost its position, so a walk of it has to wake as well.
+      expect(displaced).toBe(1);
+      expect(notified).toEqual([undefined]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('should assign monotonic insertionId', () =>
     Effect.gen(function* () {
       const feedStore = new FeedStore({ localActorId: ALICE, assignPositions: true });
@@ -1330,6 +1369,51 @@ describe('FeedStore retention', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect(
+    'pages of one walk judge retention at the time they pass, so an expiring block does not move a cursor',
+    () =>
+      Effect.gen(function* () {
+        const store = new FeedStore({ localActorId: ALICE, assignPositions: true });
+        yield* store.migrate();
+        const spaceId = SpaceId.random();
+        const feedId = EntityId.random();
+        yield* TestClock.setTime(NOW - 3 * HOUR);
+        yield* store.setFeedOptions({ spaceId, feedId, feedNamespace: data, options: { retention: { maxAge: HOUR } } });
+        // Item a, then b, then a again; the first block of a expires an hour before now.
+        const written: [string, number][] = [
+          ['a', NOW - 2 * HOUR],
+          ['b', NOW - 10 * MINUTE],
+          ['a', NOW - 5 * MINUTE],
+        ];
+        yield* store.append({
+          requestId: 'append',
+          spaceId,
+          feedNamespace: data,
+          blocks: written.map(([id, timestamp], sequence) => ({
+            feedId,
+            actorId: ALICE,
+            sequence,
+            prevActorId: null,
+            prevSequence: null,
+            position: null,
+            timestamp,
+            data: new TextEncoder().encode(JSON.stringify({ id })),
+          })),
+        });
+        yield* TestClock.setTime(NOW);
+        const after = FeedProtocol.formatBlockId(ALICE, 2);
+        const walk = (now?: number) =>
+          store
+            .walk({ spaceId, feedNamespace: data, feedId, direction: 'asc', after, limit: 1, now })
+            .pipe(Effect.map((blocks) => blocks.map((block) => block.sequence)));
+
+        // Judged when a's first block was live, a sits before b, so b follows the cursor.
+        expect(yield* walk(NOW - 90 * MINUTE)).toEqual([1]);
+        // Judged now, a starts at its last block, after b.
+        expect(yield* walk()).toEqual([]);
+      }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('setFeedOptions creates the row of a feed with no blocks, and getFeedOptions returns them', () =>
     Effect.gen(function* () {
       const store = new FeedStore({ localActorId: ALICE, assignPositions: true });
@@ -1835,6 +1919,7 @@ describe('FeedStore branches', () => {
     it.effect('a limited walk gives whole items, each placed at its first block on the path', () =>
       Effect.gen(function* () {
         const { walk, branchW, ids } = yield* items;
+        expect(yield* walk({ direction: 'desc', limit: 0 })).toEqual([]);
         expect(yield* walk({ direction: 'desc', limit: 1 })).toEqual(['z1']);
         // x2 is newer than y1, but x is placed at x1.
         expect(yield* walk({ direction: 'desc', limit: 2 })).toEqual(['z1', 'y1']);

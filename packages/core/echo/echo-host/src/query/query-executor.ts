@@ -724,9 +724,15 @@ const extractScopes = (plan: QueryPlan.Plan): QueryScopes => {
         break;
       }
       case 'UnionStep':
-      case 'SetDifferenceStep':
+      case 'SetDifferenceStep': {
         scopes.isSimple = false;
+        // A store-block hint skips the isSimple fallback, so the walks of the subplans still have to be known.
+        const plans = step._tag === 'UnionStep' ? step.plans : [step.source, step.exclude];
+        for (const subplan of plans) {
+          extractScopes(subplan).walkedFeeds.forEach((feedId) => scopes.walkedFeeds.add(feedId));
+        }
         break;
+      }
       default:
         // ClearWorkingSetStep, FilterDeletedStep, OrderStep, LimitStep are fine.
         break;
@@ -1499,15 +1505,20 @@ export class QueryExecutor extends Resource {
     }
     const direction = walkDirection(this.#uncompiledPlan);
     const cursor = range?.begin ? parseLocalCursor(range.begin) : undefined;
-    const branch = scope.walk?.branch !== undefined ? scope.walk.branch : direction === 'desc' ? cursor?.branch : null;
+    // Fixed for every page: a later page resumes after a block that may sit on a branch off the walk's own.
+    const branch =
+      scope.walk?.branch !== undefined ? scope.walk.branch : direction === 'desc' ? (cursor?.branch ?? null) : null;
+    // Every page judges retention at one time, or a block expiring between pages could move the resume point.
+    const now = Date.now();
     const walk = (request: Pick<WalkRequest, 'direction' | 'after' | 'limit'>) =>
       this._runInRuntime(
         feedStore.walk({
           spaceId: feed.spaceId,
           feedNamespace: feed.feedNamespace,
           feedId: ref.queueId,
-          ...(branch !== undefined ? { branch } : {}),
+          branch,
           forks: scope.walk?.forks === true,
+          now,
           ...request,
         }),
       );

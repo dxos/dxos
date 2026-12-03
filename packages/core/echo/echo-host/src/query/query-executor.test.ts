@@ -218,6 +218,66 @@ describe('QueryExecutor', () => {
     expect(typed.results).toEqual((await walk(Filter.type(typeB))).results.slice(0, 2));
     expect(typed.read).toBeLessThan(20);
   });
+
+  test('every page of a limited backward walk of the root stays on the root', async ({ expect }) => {
+    const { runtime, dispose } = createTestSqliteRuntime();
+    onTestFinished(() => dispose());
+    const spaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    const [typeA, typeB] = [DXN.make('com.example.type.a', '0.1.0'), DXN.make('com.example.type.b', '0.1.0')];
+    const [x, y, w, z] = Array.from({ length: 4 }, () => EntityId.random());
+    const { indexEngine, feedStore } = await RuntimeProvider.runPromise(runtime)(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const indexEngine = new IndexEngine(sql);
+        yield* indexEngine.migrate();
+        const feedStore = new FeedStore({ localActorId: 'actor-id', assignPositions: false });
+        yield* feedStore.migrate();
+        const append = (data: Record<string, unknown>, options: { forkAt: string } | { branch: string } | {} = {}) =>
+          feedStore
+            .appendLocal([
+              {
+                spaceId,
+                feedId,
+                feedNamespace: FeedProtocol.WellKnownNamespaces.data,
+                data: EchoFeedCodec.encode(data),
+                ...options,
+              },
+            ])
+            .pipe(Effect.map(([block]) => EchoFeedCodec.blockId(block.actorId, block.sequence)));
+        yield* append({ id: x, [ATTR_TYPE]: typeB, name: 'x' });
+        const y1 = yield* append({ id: y, [ATTR_TYPE]: typeA, name: 'y' });
+        // A branch forks at y; its base is an item the filter rejects, and it edits x.
+        const w1 = yield* append({ id: w, [ATTR_TYPE]: typeA, name: 'w' }, { forkAt: y1 });
+        yield* append({ id: x, [ATTR_TYPE]: typeB, name: 'x on w' }, { branch: w1 });
+        yield* append({ id: z, [ATTR_TYPE]: typeB, name: 'z' });
+        return { indexEngine, feedStore };
+      }),
+    );
+    const executor = new QueryExecutor({
+      indexEngine,
+      runtime,
+      automergeHost: new AutomergeHost({ runtime }),
+      spaceStateManager: new SpaceStateManager({ runtime }),
+      queryId: 'test',
+      query: Query.select(Filter.type(typeB))
+        .from([{ _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: { forks: true } }])
+        .orderBy(Order.natural('desc'))
+        .limit(2).ast,
+      reactivity: QueryReactivity.ONE_SHOT,
+      executor: 'memory',
+      feedStore,
+    });
+    await executor.open();
+    onTestFinished(async () => {
+      await executor.close();
+    });
+    await executor.execQuery();
+
+    // The first page ends at the base of w, so the second resumes after a block of w, yet still reads the root.
+    const results = (await executor.getResults()).map((result) => nameOf(result.documentJson));
+    expect(results).toEqual(['z', 'x']);
+  });
 });
 
 /** The `name` property of a result's serialized document. */
