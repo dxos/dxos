@@ -26,7 +26,15 @@ export type DefaultTemplateArticleProps = {
  * A layout every presentation has, in the page editor. The layout itself is code and is not changed: the first edit
  * adds a copy of the page to the presentation, and that edit and every later one is written to the copy.
  */
-export const DefaultTemplateArticle = ({ role, presentation, layout }: DefaultTemplateArticleProps) => {
+export const DefaultTemplateArticle = ({ role, presentation, layout }: DefaultTemplateArticleProps) => (
+  // Keyed by the pair, since a surface that stays mounted would write the next pair's edits to this pair's copy.
+  <DefaultTemplateEditor key={`${presentation.id}:${layout}`} role={role} presentation={presentation} layout={layout} />
+);
+
+DefaultTemplateArticle.displayName = 'DefaultTemplateArticle';
+
+/** The page editor for one presentation's layout, and the copy its first edit adds. */
+const DefaultTemplateEditor = ({ role, presentation, layout }: DefaultTemplateArticleProps) => {
   const { t } = Hooks.useTranslation(PresenterNamespace.key);
   const readOnly = ToolkitHooks.useReadOnly();
   // A ref as well as state: a drag reports many edits before the state it set is drawn, and each would add a copy.
@@ -69,5 +77,3 @@ export const DefaultTemplateArticle = ({ role, presentation, layout }: DefaultTe
     </TemplateEditor.Root>
   );
 };
-
-DefaultTemplateArticle.displayName = 'DefaultTemplateArticle';

@@ -212,12 +212,12 @@ const SlideEditorRegions = ({ subject }: SlideEditorContentProps) => {
   return <SlideRegions subject={subject} onChange={handleChange} />;
 };
 
-type SlideEditorToolbarsProps = Pick<SlideEditorArticleProps, 'subject' | 'attendableId'> & {
+export type SlideEditorToolbarsProps = Pick<SlideEditorArticleProps, 'subject' | 'attendableId'> & {
   previewMode: SlideEditorViewState.PreviewMode;
 };
 
 /** The slide toolbar above the markdown formatting toolbar, whose insert group takes the slide's editing actions. */
-const SlideEditorToolbars = ({ subject, attendableId, previewMode }: SlideEditorToolbarsProps) => {
+export const SlideEditorToolbars = ({ subject, attendableId, previewMode }: SlideEditorToolbarsProps) => {
   const { controller } = useEditorContext('SlideEditorToolbars');
   const view = controller?.view ?? undefined;
   const [content] = useObject(subject, 'content');
@@ -372,6 +372,10 @@ const useSlideActions = (subject: Text.Text, attendableId: string | undefined, v
         }
       : undefined,
     onLayoutChange: (layout: (typeof LAYOUTS)[number]) => {
+      // Before the editor mounts no layout can be written, so the slide keeps the page it is laid out on.
+      if (!view) {
+        return;
+      }
       // A layout takes the place of the page the slide was laid out on.
       if (slide?.template) {
         Presentation.setSlideTemplate(slide, undefined);

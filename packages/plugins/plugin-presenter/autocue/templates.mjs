@@ -20,14 +20,30 @@ const FIRST_COLUMN = 'button[aria-label="Column 1"]';
 const PATH = testId('grid-editor.path');
 const STORED = testId('presenter.template.stored');
 
-/** Waits until an element's text or attribute answers the check, so a gesture that did nothing fails its step. */
-const until = (page, selector, check, arg) =>
+/**
+ * Waits until an element's text, or the data attribute named by `read`, passes the test, so a gesture that did nothing
+ * fails its step.
+ */
+const until = (page, selector, read, test, expected) =>
   page.waitForFunction(
-    ({ selector, check, arg }) => {
+    ({ selector, read, test, expected }) => {
       const element = document.querySelector(selector);
-      return !!element && new Function('element', 'arg', `return ${check}`)(element, arg);
+      if (!element) {
+        return false;
+      }
+      const value = read === 'text' ? element.textContent.trim() : (element.dataset[read] ?? '');
+      switch (test) {
+        case 'is':
+          return value === expected;
+        case 'is-not':
+          return value !== expected;
+        case 'ends-with':
+          return value.endsWith(expected);
+        default:
+          return false;
+      }
     },
-    { selector, check, arg },
+    { selector, read, test, expected },
     { timeout: 10_000 },
   );
 
@@ -37,7 +53,7 @@ export const steps = [
     name: 'Open the template',
     run: async ({ demo, page }) => {
       await page.locator(testId('grid-editor.content')).waitFor({ state: 'visible', timeout: 30_000 });
-      await until(page, TITLE_ROW, 'element.textContent.trim() === arg', '8rem');
+      await until(page, TITLE_ROW, 'text', 'is', '8rem');
       await demo.hover({ selector: TITLE_ROW });
       await demo.sleep({ ms: 4_000 });
     },
@@ -52,7 +68,7 @@ export const steps = [
       // Half the row again, which is a whole number of rem on the page's unit.
       const to = { x: from.x, y: from.y + row.height / 2 };
       await demo.drag({ fromXY: from, toXY: to, label: 'Row guide', steps: 40, stepDelay: 30 });
-      await until(page, TITLE_ROW, 'element.textContent.trim() === arg', '12rem');
+      await until(page, TITLE_ROW, 'text', 'is', '12rem');
       await demo.sleep({ ms: 4_000 });
     },
   },
@@ -66,7 +82,7 @@ export const steps = [
       await page.locator(size).waitFor({ state: 'visible' });
       await demo.type({ selector: size, value: '8rem', delay: 120 });
       await demo.press({ key: 'Enter' });
-      await until(page, TITLE_ROW, 'element.textContent.trim() === arg', '8rem');
+      await until(page, TITLE_ROW, 'text', 'is', '8rem');
       await demo.sleep({ ms: 4_000 });
     },
   },
@@ -76,7 +92,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.click({ selector: `${testId('grid-editor.cell')}[data-cell="cards"]`, label: 'cards' });
       await demo.click({ selector: testId('grid-editor.enter'), label: 'Edit the grid in the cell' });
-      await until(page, PATH, 'element.dataset.depth === arg', '1');
+      await until(page, PATH, 'depth', 'is', '1');
       await demo.sleep({ ms: 4_500 });
     },
   },
@@ -87,9 +103,10 @@ export const steps = [
       const box = await page.locator(`${testId('grid-editor.guide.cols')}[data-index="0"]`).boundingBox();
       const column = await page.locator(FIRST_COLUMN).boundingBox();
       const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      const to = { x: from.x + column.width / 3, y: from.y };
+      // Two fifths of the column ends clear of the share stops a guide snaps to, so the size is stated in rem.
+      const to = { x: from.x + column.width * 0.4, y: from.y };
       await demo.drag({ fromXY: from, toXY: to, label: 'Column guide', steps: 40, stepDelay: 30 });
-      await until(page, FIRST_COLUMN, 'element.textContent.trim().endsWith(arg)', 'rem');
+      await until(page, FIRST_COLUMN, 'text', 'ends-with', 'rem');
       await demo.sleep({ ms: 4_500 });
     },
   },
@@ -98,7 +115,7 @@ export const steps = [
     done: async ({ page }) => (await page.locator(PATH).getAttribute('data-depth')) === '0',
     run: async ({ demo, page }) => {
       await demo.click({ selector: testId('grid-editor.leave'), label: 'Edit the outer grid' });
-      await until(page, PATH, 'element.dataset.depth === arg', '0');
+      await until(page, PATH, 'depth', 'is', '0');
       await demo.sleep({ ms: 4_000 });
     },
   },
@@ -109,7 +126,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.click({ selector: testId('template-editor.size'), label: 'Page size' });
       await demo.click({ selector: testId('template-editor.size.4-3'), label: '4:3' });
-      await until(page, STORED, 'element.dataset.width !== arg', '2560');
+      await until(page, STORED, 'width', 'is-not', '2560');
       await demo.sleep({ ms: 10_000 });
     },
   },

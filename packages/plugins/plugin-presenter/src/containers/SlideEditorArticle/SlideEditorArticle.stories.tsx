@@ -9,12 +9,13 @@ import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import * as ProcessManagerPlugin from '@dxos/app-framework/ProcessManagerPlugin';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import { Filter, Obj } from '@dxos/echo';
-import { useResolveRef } from '@dxos/echo-react';
+import { useObject, useObjectValue, useResolveRef } from '@dxos/echo-react';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { useAttentionAttributes } from '@dxos/react-ui-attention';
 import { withAttention } from '@dxos/react-ui-attention/testing';
+import { Editor } from '@dxos/react-ui-editor';
 import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { gridTemplate } from '@dxos/react-ui-slides/dialect';
@@ -25,7 +26,7 @@ import { Text } from '@dxos/schema';
 import { translations } from '#translations';
 import { Presentation } from '#types';
 
-import { SlideEditorArticle } from './SlideEditorArticle.tsx';
+import { SlideEditorArticle, SlideEditorToolbars } from './SlideEditorArticle.tsx';
 
 const TWO_COLS = [
   '---',
@@ -74,6 +75,37 @@ const DefaultStory = ({ slide: index = 0 }: { slide?: number }) => {
     <div className='contents' {...attentionAttributes}>
       <SlideEditorArticle role='article' attendableId={ATTENDED_ID} subject={slide} />
     </div>
+  );
+};
+
+/**
+ * The toolbars with no editor under them, which is how they stand until the editor mounts and gives them a view;
+ * beside them, the page the slide is laid out on and its markdown, so a test reads what a pick changed.
+ */
+const ToolbarsStory = ({ slide: index = 0 }: { slide?: number }) => {
+  const { space } = useClientStory();
+  const [presentation] = useQuery(space?.db, Filter.type(Presentation.Presentation));
+  const slideObject = useResolveRef(presentation?.slides[index]);
+  const content = useResolveRef(slideObject?.content);
+  const slide = content && Obj.instanceOf(Text.Text, content) ? content : undefined;
+  const [templateRef] = useObject(slideObject, 'template');
+  const template = useObjectValue(templateRef);
+  const [markdown] = useObject(slide, 'content');
+  if (!slide) {
+    return <Loading />;
+  }
+
+  return (
+    <Editor.Root>
+      <SlideEditorToolbars subject={slide} attendableId={ATTENDED_ID} previewMode='off' />
+      <p
+        data-testid='presenter.slide-editor.stored'
+        data-template={template?.name ?? ''}
+        className='p-1 text-xs text-description'
+      >
+        {markdown}
+      </p>
+    </Editor.Root>
   );
 };
 
@@ -233,6 +265,39 @@ export const TemplatePick: Story = {
     await userEvent.click(await body.findByTestId('presenter.slide-toolbar.layout.two-cols'));
     await waitFor(() => expect(region('c1')).toBeNull(), LOAD_TIMEOUT);
     await expect(canvas.getByRole('textbox').textContent).toContain('layout: two-cols');
+  },
+};
+
+/**
+ * Until the editor mounts there is nothing to write a layout to, so a layout picked then changes nothing: the slide
+ * keeps the page it is laid out on, and its markdown.
+ */
+export const LayoutBeforeEditor: Story = {
+  render: ToolbarsStory,
+  args: { slide: 1 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    const stored = await canvas.findByTestId('presenter.slide-editor.stored', undefined, LOAD_TIMEOUT);
+
+    // 1. The slide is laid out on a page, which needs no editor.
+    await userEvent.click(await canvas.findByTestId('presenter.slide-toolbar.layout'));
+    await userEvent.click(await body.findByTestId('presenter.slide-toolbar.template'));
+    await waitFor(() => expect(stored).toHaveAttribute('data-template', 'Cards'), LOAD_TIMEOUT);
+
+    // 2. A layout is picked, and the picker closes.
+    await userEvent.click(await canvas.findByTestId('presenter.slide-toolbar.layout'));
+    await userEvent.click(await body.findByTestId('presenter.slide-toolbar.layout.two-cols'));
+    await waitFor(() => expect(body.queryByTestId('presenter.slide-toolbar.layout.two-cols')).toBeNull());
+
+    // 3. The page is still the picker's choice and the slide's, and no layout was written.
+    await userEvent.click(await canvas.findByTestId('presenter.slide-toolbar.layout'));
+    await waitFor(async () =>
+      expect(await body.findByTestId('presenter.slide-toolbar.template')).toHaveAttribute('aria-selected', 'true'),
+    );
+    await expect(stored).toHaveAttribute('data-template', 'Cards');
+    await expect(stored).toHaveTextContent('# Two');
+    await expect(stored).not.toHaveTextContent('layout:');
   },
 };
 

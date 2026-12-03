@@ -554,7 +554,7 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   the toolbar's menus and the handles' list the same actions (`useTableActions`). The header stays the header
   _(user)_: its menu only adds a row below; it is not removed either _(user, 2026-12-03)_, since the row under it would then be the header. _Agent calls:_ the toolbar's menu of rows says the
   same while the selection takes in the header row; a handle stays drawn while its track is selected or its menu
-  is open; the focus alone draws none, since the toolbar serves the keys; each handle is named ("Row 2") for a
+  is open; the focus in a cell alone draws none, since the toolbar serves the keys (with the keyboard's focus on a handle itself, every handle is drawn, so Tab reaches each); each handle is named ("Row 2") for a
   screen reader. The row under the header does not move up into the header's place _(user, 2026-12-03)_. A menu lists only what it will do _(agent call, on the user's "check similar column/row actions to make sure they make sense")_: an edit that cannot be made is left out, not greyed, so the first column has no move left, the last column and the last row no move on, and nothing removes every column or every row; a column's items say left and right, as a row's say up and down; of several columns or rows the items say so ("Remove rows").
   _Bug fixed (user, "the hover row above the table isn't clickable"):_ the toolbar's padding lay over the
   columns' handles and took their press; the table is now drawn over that padding, so a press there is the
@@ -663,7 +663,7 @@ Each phase updates `PLUGIN.mdl` (features, scenarios, QA, `## Changelog`) and sh
 | Q11 | Editor for markdown docs?    | No; Presentation slides only, slide tools may join plugin-markdown's toolbar later     | user |
 | Q12 | Cursor sync?                 | Both ways: cursor reveals click steps; clicking the slide moves the cursor             | user |
 | Q13 | Template to DOM?             | Inline grid styles at run time, plus an export of nested elements with Tailwind classes | user |
-| Q14 | Nested templates?            | No: one track list per axis                                                            | user |
+| Q14 | Nested templates?            | ~~No: one track list per axis~~ Superseded by the first Q10, "Do templates nest?"      | user |
 | Q15 | Fixed canvas?                | Size and aspect ratio are settings with defaults                                       | user |
 | Q16 | What does a slide merge?     | Named regions of the template; it cannot move a guide or add a track                   | user |
 | Q17 | Where do templates live?     | An ECHO object the slide refers to; content stays text keyed by region                 | user |

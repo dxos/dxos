@@ -578,7 +578,7 @@ feat F-10: Slide Editor
   uses: [Slide]
 
   req F-10.1: The slide editor has a toolbar with markdown formatting, slide tools (layout, click step, column break, object, background, notes) and view controls (preview mode, previous/next slide, present from here).
-  req F-10.2: Picking a layout writes the slide's `layout:` frontmatter, keeping its other keys; each toolbar edit is one undo step.
+  req F-10.2: Picking a layout writes the slide's `layout:` frontmatter, keeping its other keys; each toolbar edit is one undo step, but for the template a layout pick clears (F-15.15), which undo does not put back.
   req F-10.3: The preview shows below the editor in a resizable vertical split, or in the plank's companion; the mode and split position are kept per user.
   req F-10.4:
     when: the cursor is inside a `<v-click>` or `<v-clicks>` group
@@ -661,9 +661,9 @@ feat F-15: Slide Templates
 
   req F-15.1: Every markdown slide is drawn on a template: the `SlideTemplate` its `Slide` names, else the built-in template of its frontmatter's `layout`. The `none` layout has no template and lays nothing out.
   req F-15.2: Each layout of F-6.2 but `none` is a built-in template whose cells are the layout's slots; the page's margins and the gaps between cells are tracks. `bleed:` moves a column's tracks to the page's edge.
-  req F-15.3: A slide fills a region under a marker of the region's name (`::name::`), whatever grid of the page the region is in, and joins adjacent regions of one grid under one marker (`::a+b::`) where they make a box that covers no other cell. What a slide writes before any marker fills the region named `default`, else the first region in reading order.
+  req F-15.3: A slide fills a region under a marker of the region's name (`::name::`), whatever grid of the page the region is in, and joins adjacent regions of one grid under one marker (`::a+b::`) where they make a box that covers no other cell. What a slide writes before any marker fills the region named `default`, else the first region in reading order. A marker inside a block the slide writes itself (a `<Grid>` or `<Cell>`, a `<Box>`, a list item) is that block's text and starts no region. What a slide writes for one box under several markers is drawn in the order written.
   req F-15.4: A slide cannot move a line of its template, add a track or resize a cell; content never changes the size of a box.
-  req F-15.5: What a slide writes under a marker that names no cell of its template is drawn after the leading cell's own content, so nothing a slide says is hidden.
+  req F-15.5: What a slide writes under a marker that names no cell of its template is drawn after the leading cell's own content, so nothing a slide says is hidden. On a template with no cells, all a slide says is drawn in one box that covers the page.
   req F-15.6: A Presentation owns the templates its slides name; several slides may name one template.
   req F-15.7: A cell whose only content is one image with the title `cover` or `contain` gives the picture its whole box, filled or fitted inside; the title is not drawn. An image with no such title is drawn at its own size, as markdown draws it.
   req F-15.8: A cell of a template may hold a grid of its own. Only a cell with no grid is a region; a region's name is unique across the whole page, and a second cell of a name is dropped when the page is read. A region in a grid takes its text size from the cell that holds the grid unless it states its own.
@@ -675,6 +675,10 @@ feat F-15: Slide Templates
   req F-15.14: A built-in template opens in the page editor (`DefaultTemplateArticle`) and is not changed by it. The first edit adds a copy of the page to the Presentation, named after the layout, and that edit and every later one made in the plank are written to the copy.
   req F-15.15: The layout picker of the slide editor's toolbar (F-10.1) lists the templates the Presentation keeps ahead of the layouts, each drawn with its regions. Picking a template makes the slide name it and leaves the slide's markdown as it is; picking a layout makes the slide name no template and writes the layout as F-10.2 says.
   req F-15.16: The ruler of the page editor states each track's size, and takes a new one typed for a track (`2fr`, `20rem`, `320px`; a number alone keeps the track's unit). The tracks that share the space take what is left; where none is left, the next main track becomes one share, so the tracks still fill the page. What is no size, and a size that would leave a share narrower than a track may be, is not entered.
+  req F-15.17: A cell named `image` is painted with the slide's `image`, on a built-in template and on a template a Presentation keeps; on the latter the slide may also write in that cell, over the picture.
+  req F-15.18: The page editor is worked from the keyboard as well as the pointer: Tab reaches each cell and, while the keyboard has the focus in the page, each track's handle; Space selects the cell with the focus; the arrow keys and Delete act on a cell with the focus only where it is selected. A cell with the keyboard's focus shows the focus ring whether or not it is selected.
+  req F-15.19: The count of columns or of rows the page editor's toolbar sets counts the main grid's own tracks; a gutter between two of them is not counted and is kept. A track added takes a gutter before it like the last the main grid has, and a track taken away goes with the gutter before it.
+  req F-15.20: A guide's drag is written to the grid it started on. Where that grid is replaced under the drag (another edit, an undo, a change from outside), the drag ends and release writes nothing.
 ```
 
 ## Acceptance
@@ -2263,6 +2267,33 @@ decision D-153: A test, QA-5, walks the page editor on a template a Presentation
   for: user:richburdon
   affects: [QA-5]
   why: The pull request that adds templates shows its stills only; dragging a guide and editing a nested grid do not fit in one.
+```
+
+```mdl
+decision D-154: Fills in [D-119]: a slide on a template with no cells is drawn in one box over the page; a marker inside a block the slide writes is that block's text; fragments for one box keep the order written; and a cell named `image` takes the slide's picture on any template.
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.3, F-15.5, F-15.17]
+  why: Review of the pull request found four cases where a slide lost what it says: an empty template, a marker inside a written grid, a second fragment for a joined box, and the picture of `image-left` on a Presentation's copy.
+```
+
+```mdl
+decision D-155: Correction of [D-49]: a layout picked on a slide that is laid out on a template is not one undo step. The pick clears the slide's template, a field of the `Slide`, and the editor's undo restores the markdown only.
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-10.2, F-15.15]
+  why: The editor's history holds document changes; restoring the reference needs an effect that inverts with the change, which the plugin does not have yet. The requirement now says what is built.
+```
+
+```mdl
+decision D-156: The page editor is keyboard-reachable ([F-15.18]), its count control counts main tracks and keeps gutters ([F-15.19]), and a drag whose grid is replaced writes nothing ([F-15.20]).
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.18, F-15.19, F-15.20]
+  why: Review of the pull request found that a hover ruler's handles and an unselected cell could not be reached by key, that the count control took a gutter for a column and so dropped cells, and that a drag wrote its stale preview over a grid replaced under it.
 ```
 
 ## Appendix: Extension Definitions

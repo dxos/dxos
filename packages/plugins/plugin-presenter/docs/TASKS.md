@@ -194,7 +194,11 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   `TemplateArticle` and is listed in a `Templates` folder under its presentation.
 - [ ] **Open a template from the navigation tree in the running app** — covered by a graph test and a story of
   the article; not yet tried in Composer itself.
-- [ ] **Make and remove a template in the app** — today only code makes one.
+- [x] **Make and remove a template in the app** — the `Templates` folder's `New template` action adds a page
+  (`createTemplateActionsExtension` calls `Presentation.addTemplate`) and the space's Delete removes one; see
+  "Templates are added and removed in the app" below.
+- [ ] **Make and remove a template in the running app** — covered by `app-graph-builder.test.ts` and
+  `delete-slide.test.ts`; not yet tried in Composer itself.
 
 ## Phase 10: Layouts as templates
 

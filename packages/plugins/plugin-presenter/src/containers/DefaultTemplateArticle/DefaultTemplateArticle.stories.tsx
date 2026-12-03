@@ -3,7 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React from 'react';
+import React, { useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as ProcessManagerPlugin from '@dxos/app-framework/ProcessManagerPlugin';
@@ -13,6 +13,7 @@ import { useObject } from '@dxos/echo-react';
 import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { type LayoutName, layoutTemplate } from '@dxos/react-ui-slides/dialect';
+import * as Button from '@dxos/react-ui/Button';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { translations as reactUiTranslations } from '@dxos/react-ui/translations';
 import { Text } from '@dxos/schema';
@@ -22,9 +23,14 @@ import { Presentation } from '#types';
 
 import { DefaultTemplateArticle } from './DefaultTemplateArticle.tsx';
 
-type StoryArgs = { layout: LayoutName };
+type StoryArgs = {
+  layout: LayoutName;
+  /** A layout the article is given in the first one's place while it stays mounted, as a host's surface does. */
+  next?: LayoutName;
+};
 
-const DefaultStory = ({ layout }: StoryArgs) => {
+const DefaultStory = ({ layout: initial, next }: StoryArgs) => {
+  const [layout, setLayout] = useState(initial);
   const { space } = useClientStory();
   const [presentation] = useQuery(space?.db, Filter.type(Presentation.Presentation));
   // The pages the presentation keeps, beside the editor, so a test reads what an edit added.
@@ -42,11 +48,17 @@ const DefaultStory = ({ layout }: StoryArgs) => {
         data-testid='presenter.default-template.copies'
         data-count={copies.length}
         data-name={copy?.name}
+        data-names={copies.map((copy) => copy.name).join('|')}
         data-width={copy?.width}
         data-unit={copy?.unit}
         className='p-1 text-xs text-description bg-base-surface'
       >
         {copies.length} · {copy?.name} {copy?.width} × {copy?.height}
+        {next && (
+          <Button.Root data-testid='presenter.default-template.next' onClick={() => setLayout(next)}>
+            {next}
+          </Button.Root>
+        )}
       </p>
     </div>
   );
@@ -117,5 +129,35 @@ export const CopyTest: Story = {
 
     // 4. The layout is as it was.
     await expect(layoutTemplate('two-cols')).toEqual(page);
+  },
+};
+
+/**
+ * The copy belongs to the layout it was made from: given another layout while it stays mounted, the article shows
+ * that layout, and an edit adds that layout's own copy rather than being written to the first one's.
+ */
+export const SwitchTest: Story = {
+  args: { next: 'three-cols' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const copies = await canvas.findByTestId('presenter.default-template.copies', undefined, LOAD_TIMEOUT);
+    await canvas.findByTestId('grid-editor.content', undefined, LOAD_TIMEOUT);
+
+    // 1. An edit to the first layout adds its copy.
+    await userEvent.click(await canvas.findByTestId('template-editor.unit'));
+    await userEvent.click(await body.findByTestId('template-editor.unit.0.5'));
+    await waitFor(() => expect(copies).toHaveAttribute('data-count', '1'), LOAD_TIMEOUT);
+    await expect(copies).toHaveAttribute('data-names', 'Two columns copy');
+
+    // 2. The other layout adds nothing until it is edited, and its edit adds a copy of its own.
+    await userEvent.click(canvas.getByTestId('presenter.default-template.next'));
+    await userEvent.click(await canvas.findByTestId('template-editor.size'));
+    await userEvent.click(await body.findByTestId('template-editor.size.4-3'));
+    await waitFor(() => expect(copies).toHaveAttribute('data-count', '2'), LOAD_TIMEOUT);
+    await expect(copies.getAttribute('data-names')?.split('|').sort()).toEqual([
+      'Three columns copy',
+      'Two columns copy',
+    ]);
   },
 };
