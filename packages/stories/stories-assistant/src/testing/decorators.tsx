@@ -34,7 +34,7 @@ import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Project from '@dxos/compute/Project';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import { ExampleHandlers } from '@dxos/compute/testing';
 import * as Trigger from '@dxos/compute/Trigger';
@@ -141,7 +141,7 @@ export const config = {
   }),
 };
 
-type DecoratorsProps = Merge<
+export type DecoratorsProps = Merge<
   {
     /** Skill-definition keys to clone into the space and bind into the latest chat's context. */
     skills?: string[];
@@ -508,8 +508,8 @@ const StoryPlugin = Plugin.define<StoryPluginOptions>(
           AgentSkill.make(),
         ).pipe(
           Effect.provide(
-            ServiceResolver.provide({ space: space.id }, Database.Service).pipe(
-              Layer.provide(Capability.asLayer(Capabilities.ServiceResolver, ServiceResolver.ServiceResolver)),
+            ServiceBroker.provide({ space: space.id }, Database.Service).pipe(
+              Layer.provide(Capability.asLayer(Capabilities.ServiceBroker, ServiceBroker.ServiceBroker)),
             ),
           ),
         );

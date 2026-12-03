@@ -4,8 +4,6 @@
 
 import type * as Registry from 'effect/reactivity/AtomRegistry';
 
-import { findLayout } from '@dxos/scene';
-
 import { type DimensionConfig } from '../config.ts';
 import { createEditorStore, withoutRemoved } from '../store.ts';
 import { createCommandsAspect } from './commands.ts';
@@ -73,6 +71,7 @@ export const createSceneEditorServices = <C,>(
     aids: dimension.aids,
     inspector: dimension.inspector,
     MenuLead: dimension.MenuLead,
+    menuLead: dimension.menuLead,
   };
   const sync = () => {
     const before = registry.get(document.atoms.document);
@@ -83,7 +82,7 @@ export const createSceneEditorServices = <C,>(
       // An element an undo or a peer took out of the open layout would otherwise stay selected, and a later one of
       // its id be drawn selected.
       const selection = registry.get(dimension.selection.atoms.selection);
-      const kept = withoutRemoved(selection, findLayout(before, open), findLayout(after, open));
+      const kept = withoutRemoved(selection, before.layouts, after.layouts);
       kept.length === selection.length || dimension.selection.commands.select(kept);
     }
     time.sync();

@@ -23,6 +23,11 @@
       "types": "./dist/types/src/EdgeProcessControl.d.ts",
       "import": "./dist/lib/process-control.mjs"
     },
+    "./host-process-manager": {
+      "source": "./src/HostProcessManager.ts",
+      "types": "./dist/types/src/HostProcessManager.d.ts",
+      "import": "./dist/lib/host-process-manager.mjs"
+    },
     "./testing": {
       "source": "./src/testing/index.ts",
       "types": "./dist/types/src/testing/index.d.ts",
@@ -42,6 +47,11 @@
       "source": "./src/plugin-loader/index.ts",
       "types": "./dist/types/src/plugin-loader/index.d.ts",
       "import": "./dist/lib/plugin-loader.mjs"
+    },
+    "./script-runtime": {
+      "source": "./src/script-runtime/index.ts",
+      "types": "./dist/types/src/script-runtime/index.d.ts",
+      "import": "./dist/lib/script-runtime.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",
@@ -58,6 +68,9 @@
       ],
       "plugin-loader": [
         "dist/types/src/plugin-loader/index.d.ts"
+      ],
+      "script-runtime": [
+        "dist/types/src/script-runtime/index.d.ts"
       ]
     }
   },
@@ -66,10 +79,6 @@
     "dist/types",
     "src"
   ],
-  "scripts": {
-    "publish-runtime": "pnpm run secrets && node ./scripts/build-modules.mjs && node --env-file=.env ./scripts/upload-modules.mjs --env dev",
-    "secrets": "node ./scripts/secrets.mjs"
-  },
   "dependencies": {
     "@dxos/client": "workspace:*",
     "@dxos/compute": "workspace:*",
@@ -94,7 +103,6 @@
     "iso-did": "catalog:"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "catalog:",
     "@dxos/echo-client": "workspace:*",
     "vitest": "catalog:"
   },

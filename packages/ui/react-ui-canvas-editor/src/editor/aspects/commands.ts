@@ -220,6 +220,7 @@ export const createCommandsAspect = <C>(
     label: extra.label,
     icon: extra.icon,
     enabled: extra.enabled,
+    ...(extra.locked ? { locked: true } : {}),
     run: () => {
       const open = registry.get(atoms.layout);
       if (!open) {
@@ -236,7 +237,7 @@ export const createCommandsAspect = <C>(
           setTool: tools.commands.setTool,
           notify: store.setNotice,
         }),
-      ).catch((error) => store.setNotice(String(error)));
+      ).catch((error) => store.setNotice(error instanceof Error ? error.message : String(error)));
     },
   }));
   const table = Atom.keepAlive(

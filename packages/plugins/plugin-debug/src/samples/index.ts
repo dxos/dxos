@@ -4,6 +4,7 @@
 
 export * as ArchitectureSpace from './architecture/ArchitectureSpace.ts';
 export * as DemoSpace from './demo/DemoSpace.ts';
+export * as EmailCountsSpace from './email-counts/EmailCountsSpace.ts';
 export * as FieldstoneSpace from './fieldstone/FieldstoneSpace.ts';
 export * as IncidentSpace from './incident/IncidentSpace.ts';
 export * as PresenterSpace from './presenter/PresenterSpace.ts';

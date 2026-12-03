@@ -45,14 +45,6 @@ import type * as TourModule from './Tour.ts';
 
 export const LAYOUT_CAPABILITY_ID = 'org.dxos.app-framework.capability.layout';
 
-// TODO(burdon): See Accept attribute (uses MIME types).
-// E.g., 'image/*': ['.jpg', '.jpeg', '.png', '.gif'],
-export const defaultFileTypes = {
-  images: ['png', 'jpg', 'jpeg', 'gif'],
-  media: ['mp3', 'mp4', 'mov', 'avi'],
-  text: ['pdf', 'txt', 'md'],
-};
-
 export const FileInfoSchema = Schema$.Struct({
   name: Schema$.String,
   type: Schema$.String,

@@ -92,7 +92,8 @@ const placeTogether = (
   ids: readonly string[],
   frame: (element: Framed) => Bounds,
 ): { placed: LayoutIntent[]; free: string[] } | undefined => {
-  const others = occupancy(layout, spec, new Set(ids));
+  // A locked shape is not placed here, so the cell its update gives it stays taken.
+  const others = occupancy(layout, spec, new Set(ids.filter((id) => !layout.elements[id]?.locked)));
   const taken: Occupancy = new Map();
   const placed: LayoutIntent[] = [];
   const free: string[] = [];
@@ -116,6 +117,31 @@ const placeTogether = (
     placed.push(...placeAt(id, bounds));
   }
   return { placed, free };
+};
+
+/**
+ * A batch of updates that changes the frames of more than one shape on the lattice, placed together: the updates as
+ * given, then each moved shape on whole cells clear of the shapes left behind and of each other; undefined when any
+ * would overlap. `'steps'` for any other batch, which is checked step by step.
+ */
+const framesTogether = (
+  layout: Scene.LayoutRecord2D,
+  intents: readonly LayoutIntent[],
+  spec: LatticeSpec,
+): LayoutIntent | undefined | 'steps' => {
+  if (!intents.every((step) => step.kind === 'update')) {
+    return 'steps';
+  }
+  const next = applyIntent(layout, { kind: 'batch', intents: [...intents] });
+  const moved = [...new Set(intents.flatMap((step) => (step.kind === 'update' ? [step.id] : [])))].filter((id) => {
+    const element = next.elements[id];
+    return element !== undefined && onLattice(element) && !sameFrame(layout.elements[id], element);
+  });
+  if (moved.length < 2) {
+    return 'steps';
+  }
+  const result = placeTogether(next, spec, moved, boundsOf);
+  return result && { kind: 'batch', intents: [...intents, ...result.placed] };
 };
 
 const constrain = (layout: Scene.LayoutRecord2D, intent: LayoutIntent, spec: LatticeSpec): LayoutIntent | undefined => {
@@ -199,6 +225,12 @@ const constrain = (layout: Scene.LayoutRecord2D, intent: LayoutIntent, spec: Lat
     }
 
     case 'batch': {
+      // Updates that move several shapes at once (a drag, written element by element) are placed together, as a
+      // move is: one at a time, a shape would be refused the cell a shape beside it is about to leave.
+      const together = framesTogether(layout, intent.intents, spec);
+      if (together !== 'steps') {
+        return together;
+      }
       // Each step is checked against the layout the steps before it leave, on the lattice they leave it with; one
       // refused step refuses the batch.
       let working = layout;

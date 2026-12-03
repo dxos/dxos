@@ -7,6 +7,7 @@ import type * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import {
   ArchitectureSpace,
   DemoSpace,
+  EmailCountsSpace,
   FieldstoneSpace,
   IncidentSpace,
   PipelineSpace,
@@ -36,4 +37,5 @@ export default [
   ArchitectureSpace.makeTemplate(),
   TimelineSpace.makeTemplate(),
   TriageSpace.makeTemplate(),
+  EmailCountsSpace.makeTemplate(),
 ] satisfies ReadonlyArray<AppCapabilities.SpaceTemplate>;

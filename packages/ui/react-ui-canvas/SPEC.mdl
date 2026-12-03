@@ -135,12 +135,13 @@ type GeometryOps
 ```mdl
 type CameraOps
   desc: >
-    The camera bar's maths over the camera of a dimension whose viewport moves none of its own (3D), given to
-    `createViewDimension`; 2D's camera bar is the engine's own commands.
+    The camera bar's maths over a dimension's camera: `camera3D` for the orbit camera, given to
+    `createViewDimension`, and `camera2D` for the 2D one. 2D's camera bar runs the engine's own animated commands, and
+    reads its zoom percent from `camera2D`.
   fields:
     fit: (camera, document, layout, size) => C        # frame the open layout's elements
     reset: (authored, document, layout, size) => C    # actual size: the authored camera's scale, centred on the content
-    zoom: (camera, factor) => C
+    zoom: (camera, factor, size) => C                 # below 1 closer, about the viewport's centre
     percent: (camera, authored) => number             # the zoom against the authored camera's
 ```
 
@@ -465,7 +466,7 @@ feat F-15: Display, snapping and axes
   req F-15.6: In 3D the display panel has a Debug toggle that shows the hidden geometry, a viewing aid as the axes
     are and so offered read-only too; a picture draws none. 2D has no such toggle: its engine offers a debug overlay
     of its own as a command ([D-62]).
-  req F-15.6: The Timeline is hidden until the viewer shows it from the display panel.
+  req F-15.7: The Timeline is hidden until the viewer shows it from the display panel.
 ```
 
 ```mdl
@@ -1099,6 +1100,24 @@ decision D-62: The display's view state gains `debug`, which the viewport contra
   for: user:richburdon
   affects: [F-15.6]
   why: A toggle beside the axes' reaches every host of the editor through one optional field, as the axes' did; wiring 2D's existing overlay to it would give one switch two unrelated meanings.
+```
+
+```mdl
+decision D-63: The Timeline requirement is F-15.7; it had shared the id F-15.6 with the Debug toggle's ([D-62]). Where [D-51] names F-15.6, it means this requirement, now F-15.7.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-15.7]
+  why: Two requirements with one id made Deus's codec test over the repository fail on main.
+```
+
+```mdl
+decision D-64: Both dimensions have `CameraOps`: `camera2D` (fit, reset, zoom and percent over the 2D camera) joins `camera3D`, each in its own module (`dimensions/camera2d.ts`, `camera3d.ts`). 2D's camera bar keeps the engine's animated fit and zoom, and takes its percent from `camera2D`. Both dimensions fill one view state (`ViewState`: selection, tool, drill path and parts as atoms, with the writes), and `viewAspects` builds the Selection and Tools aspects from it: `createViewState` holds the atoms for 3D, and 2D bridges the engine's `CanvasAtoms` into it. Its atoms are read-only, since 2D's drill path is derived; every write goes through the commands.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [CameraOps, EditorStore, DimensionConfig]
+  why: The two editors built the same aspects from differently shaped state, and only 3D had camera maths; one shape lets a part read either without a branch (COMMON-CORE-PLAN Phase J.4). The engine keeps its animated moves because they know its fit inset and fit mode, which pure maths over a document does not.
 ```
 
 ---

@@ -50,6 +50,8 @@ export type CommandState = {
 /** A command only one dimension offers, already bound to its editor. */
 export type ExtraCommand = Omit<Command, 'shortcut' | 'enabled'> & {
   enabled: (state: CommandState) => boolean;
+  /** Offered in a locked scene too, since it changes nothing. */
+  locked?: boolean;
 };
 
 /** The editor's commands: one table every surface reads. */
@@ -99,8 +101,8 @@ export const SHARED_COMMANDS: readonly SceneMenuCommand[] = [
  * solids. A dimension's command named here sits with the shared ones; any other follows, ahead of undo and redo.
  */
 export const ACTION_GROUPS: readonly (readonly string[])[] = [
-  ['cut', 'copy', 'paste', 'duplicate', 'delete'],
-  ['group', 'ungroup', 'hull', 'make-object'],
+  ['cut', 'copy', 'copy-image', 'paste', 'duplicate', 'delete'],
+  ['group', 'ungroup', 'hull', 'hull-add', 'hull-remove', 'make-object'],
   ['join', 'subtract'],
 ];
 
@@ -109,8 +111,8 @@ export const MENU_ONLY_COMMANDS: ReadonlySet<string> = new Set<SceneMenuCommand>
 
 /**
  * The editor's command table, the same shared commands in 2D and 3D with the dimension's own and the config's extras
- * after them; a shared command the dimension's engine runs (`edits`) takes the engine's state. Locked, only Copy stays
- * enabled.
+ * after them; a shared command the dimension's engine runs (`edits`) takes the engine's state. Locked, only Copy and the
+ * extras that change nothing stay enabled.
  */
 export const buildCommands = ({
   state,
@@ -157,7 +159,10 @@ export const buildCommands = ({
       };
     }),
     ...dimension.map((command): Command => ({ ...command, enabled: editable && command.enabled })),
-    ...extras.map(({ enabled, ...extra }): Command => ({ ...extra, enabled: editable && enabled(state) })),
+    ...extras.map(({ enabled, locked, ...extra }): Command => ({
+      ...extra,
+      enabled: (editable || locked === true) && enabled(state),
+    })),
   ];
   const byId = new Map(commands.map((command) => [command.id, command]));
   return {

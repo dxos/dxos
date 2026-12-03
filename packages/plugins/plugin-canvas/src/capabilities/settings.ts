@@ -18,7 +18,12 @@ export default Capability.makeModule(() =>
       key: CanvasNamespace.key,
       schema: Settings.Settings,
       // The overlays are how a new user finds the engine's tools, so they start shown.
-      defaultValue: () => ({ showToolbar: true, showPalette: true, showCursors: true }),
+      defaultValue: () => ({
+        showToolbar: true,
+        showPalette: true,
+        showCursors: true,
+        contextMenu: Settings.DEFAULT_CONTEXT_MENU,
+      }),
     });
 
     return [

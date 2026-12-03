@@ -9,17 +9,18 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Feed, Filter } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
+import * as Finance from '@dxos/plugin-finance/Finance';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
-import { Ibkr } from '#types';
 
+import { IBKR_CONNECTOR_ID } from '../../constants.ts';
 import { PortfolioProperties } from './PortfolioProperties.tsx';
 
 const DefaultStory = () => {
   const { space } = useClientStory();
-  const [portfolio] = useQuery(space?.db, Filter.type(Ibkr.Portfolio));
+  const [portfolio] = useQuery(space?.db, Filter.type(Finance.Portfolio));
   if (!portfolio) {
     return <Loading />;
   }
@@ -35,9 +36,9 @@ const meta = {
     withClientProvider({
       createIdentity: true,
       createSpace: true,
-      types: [Ibkr.Portfolio, Feed.Feed, Trigger.Trigger, Operation.PersistentOperation],
+      types: [Finance.Portfolio, Feed.Feed, Trigger.Trigger, Operation.PersistentOperation],
       onCreateSpace: async ({ space }) => {
-        space.db.add(Ibkr.makePortfolio({ name: 'Story portfolio' }));
+        space.db.add(Finance.makePortfolio({ name: 'Story portfolio', connector: IBKR_CONNECTOR_ID }));
       },
     }),
   ],

@@ -315,10 +315,10 @@ export const Image: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByTestId('scene-view', undefined, { timeout: 30_000 })).toBeInTheDocument();
-    // 1. The tool: on the rail, or in its Create flyout when a short view folds the rail.
+    // 1. The tool: on the rail, or in its Content flyout when a short view folds the rail.
     const palette = await canvas.findByTestId('palette');
     if (palette.hasAttribute('data-collapsed')) {
-      await userEvent.click(canvas.getByTestId('palette-group-Create-open'));
+      await userEvent.click(canvas.getByTestId('palette-group-Content-open'));
     }
     await expect(
       await within(canvasElement.ownerDocument.body).findByTestId('canvas.tool.node:image'),

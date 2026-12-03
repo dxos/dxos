@@ -104,7 +104,3 @@ export const segmentAt = (segments: readonly Segment[], position: number): Segme
 
   return best;
 };
-
-/** Looks a segment up by id. */
-export const findSegment = (segments: readonly Segment[], id: string): Segment | undefined =>
-  segments.find((segment) => segment.id === id);

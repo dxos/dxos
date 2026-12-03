@@ -2,8 +2,10 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { useState } from 'react';
 
+import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Obj } from '@dxos/echo';
@@ -14,7 +16,7 @@ import * as Panel from '@dxos/react-ui/Panel';
 import { Scene } from '@dxos/scene';
 
 import { sceneClipboardCodec } from '#model';
-import { Canvas } from '#types';
+import { Canvas, CanvasCapabilities } from '#types';
 
 import { useCanvasDimension } from '../CanvasStage/index.ts';
 import { CanvasCursors } from './CanvasCursors.tsx';
@@ -96,6 +98,7 @@ const SceneEditorArticle = <C,>({
   const [element, setElement] = useState<HTMLElement | null>(null);
   const { hasAttention } = useAttention(attendableId);
   const readOnly = ToolkitHooks.useReadOnly();
+  const { contextMenu } = useAtomValue(Hooks.useCapability(CanvasCapabilities.Settings));
   const { stored, document } = host;
   if (!stored || !document) {
     return null;
@@ -152,7 +155,7 @@ const SceneEditorArticle = <C,>({
               }
             >
               <CanvasEditCommands element={element} />
-              <SceneEditorParts catalogs={dimension.catalogs} />
+              <SceneEditorParts catalogs={dimension.catalogs} contextMenu={contextMenu} />
             </SceneEditor.Root>
           </CanvasDatabaseContext.Provider>
         </Canvas2DHost>

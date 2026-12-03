@@ -131,7 +131,7 @@ tier 0  kernel        Tags  Events  StackReadiness  SqliteStorage  Platform  Mig
 
 - **tier 0** has no intra-package imports at all.
 - **tier 2** modules import tier 0/1 and _never each other_.
-- Only **tier 3** may import tier 2, and it is the only place a `LayerSpec` list
+- Only **tier 3** may import tier 2, and it is the only place a provider list
   is assembled.
 
 ## 4. Public surface

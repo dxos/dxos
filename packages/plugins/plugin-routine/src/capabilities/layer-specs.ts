@@ -27,9 +27,9 @@ import {
   TriggerManager,
   TriggerStateStore,
 } from '@dxos/compute-runtime';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Service from '@dxos/compute/Service';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Registry } from '@dxos/echo';
 import { EdgeOperationInvoker, EdgeProcessManager, EdgeTriggerManager } from '@dxos/edge-compute';
@@ -39,7 +39,7 @@ import { log } from '@dxos/log';
 //
 // Capability Module
 //
-// Contributes application- and space-affinity `Capabilities.LayerSpec` entries
+// Contributes application- and space-affinity `Capabilities.ServiceProvider` entries
 // that together replace the former monolithic `RoutineCapabilities.ComputeRuntime`.
 //
 // Specs are declared at module level; runtime state (the `Client`, contributed
@@ -54,15 +54,12 @@ import { log } from '@dxos/log';
  * specs (e.g. {@link OperationsToRegistrySpec}) can consume them through the
  * normal LayerStack resolution path.
  */
-const OperationHandlerProviderSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    // The layer service, not `Capabilities.AtomRegistry`: a capability is no service the stack provides, so naming it
-    // here pruned this spec and every space spec built on the provider.
-    requires: [Capability.Service, AtomRegistry.AtomRegistry],
-    provides: [OperationHandlerSet.OperationHandlerProvider],
-  },
-  () =>
+const OperationHandlerProviderSpec = Service.provide(OperationHandlerSet.OperationHandlerProvider, {
+  lifecycle: 'application',
+  // The layer service, not `Capabilities.AtomRegistry`: a capability is no service the stack provides, so naming it
+  // here pruned this spec and every space spec built on the provider.
+  requires: [Capability.Service, AtomRegistry.AtomRegistry],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
         // Live view (not a one-shot snapshot): handlers contributed after materialization — e.g. by
@@ -73,30 +70,24 @@ const OperationHandlerProviderSpec = LayerSpec.make(
         return OperationHandlerSet.provide(OperationHandlerSet.reactive(registry, sets));
       }),
     ),
-);
+});
 
-const RegistrySpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [ClientService],
-    provides: [Registry.Service],
-  },
-  () =>
+const RegistrySpec = Service.provide(Registry.Service, {
+  lifecycle: 'application',
+  requires: [ClientService],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
         const client = yield* ClientService.client;
         return Layer.succeed(Registry.Service, client.graph.registry);
       }),
     ),
-);
+});
 
-const OpaqueToolkitSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [Capability.Service, Plugin.Service],
-    provides: [OpaqueToolkit.OpaqueToolkitProvider],
-  },
-  () =>
+const OpaqueToolkitSpec = Service.provide(OpaqueToolkit.OpaqueToolkitProvider, {
+  lifecycle: 'application',
+  requires: [Capability.Service, Plugin.Service],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
         const capabilities = yield* Capability.Service;
@@ -129,15 +120,12 @@ const OpaqueToolkitSpec = LayerSpec.make(
         });
       }),
     ),
-);
+});
 
-const OperationsToRegistrySpec = LayerSpec.make(
-  {
-    affinity: 'space',
-    requires: [Registry.Service, OperationHandlerSet.OperationHandlerProvider, Capability.Service, Plugin.Service],
-    provides: [Registry.Service],
-  },
-  () =>
+const OperationsToRegistrySpec = Service.provide(Registry.Service, {
+  lifecycle: 'space',
+  requires: [Registry.Service, OperationHandlerSet.OperationHandlerProvider, Capability.Service, Plugin.Service],
+  make: () =>
     Layer.effect(
       Registry.Service,
       Effect.gen(function* () {
@@ -177,49 +165,39 @@ const OperationsToRegistrySpec = LayerSpec.make(
         return registry;
       }),
     ),
-);
+});
 
 /**
  * In-memory trigger state. Loses state across restarts but works in both
  * browser and CLI/Node contexts. Hosts that need durable storage should
- * contribute a replacement LayerSpec that provides {@link TriggerStateStore}
+ * contribute a replacement provider that provides {@link TriggerStateStore}
  * backed by a persistent `KeyValueStore` (e.g. `BrowserKeyValueStore` or
  * `BunKeyValueStore`).
  */
-const TriggerStateStoreSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [],
-    provides: [TriggerStateStore],
-  },
-  () => TriggerStateStore.layerMemory,
-);
+const TriggerStateStoreSpec = Service.provide(TriggerStateStore, {
+  lifecycle: 'application',
+  make: () => TriggerStateStore.layerMemory,
+});
 
 //
 // Space-affinity specs.
 //
 
-const FeedTraceSinkSpec = LayerSpec.make(
-  {
-    affinity: 'space',
-    requires: [Database.Service],
-    provides: [FeedTraceSink.FeedTraceSink],
-  },
-  () => FeedTraceSink.layerLive,
-);
+const FeedTraceSinkSpec = Service.provide(FeedTraceSink.FeedTraceSink, {
+  lifecycle: 'space',
+  requires: [Database.Service],
+  make: () => FeedTraceSink.layerLive,
+});
 
 /**
  * Application-scoped remote operation invoker (EDGE): what an `on: 'edge'` invocation runs through, one request to
  * EDGE's operation host rather than a spawned process. Each call names its space, so one instance serves every
  * space. Uses EDGE whenever an edge service is configured, otherwise a no-op that refuses the call.
  */
-const RemoteOperationInvokerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [ClientService],
-    provides: [RemoteOperationInvoker.Service],
-  },
-  () =>
+const RemoteOperationInvokerSpec = Service.provide(RemoteOperationInvoker.Service, {
+  lifecycle: 'application',
+  requires: [ClientService],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
         const client = yield* ClientService.client;
@@ -227,7 +205,7 @@ const RemoteOperationInvokerSpec = LayerSpec.make(
         return edgeUrl ? EdgeOperationInvoker.fromClient(client) : RemoteOperationInvoker.layerNoop;
       }),
     ),
-);
+});
 
 /**
  * Space-scoped remote (EDGE) trigger manager, consumed by the aggregate
@@ -235,13 +213,10 @@ const RemoteOperationInvokerSpec = LayerSpec.make(
  * is configured (a trigger is routed here by its own `remote` flag, so the
  * manager should exist wherever edge is reachable), otherwise a no-op.
  */
-const RemoteTriggerManagerSpec = LayerSpec.make(
-  {
-    affinity: 'space',
-    requires: [ClientService, AtomRegistry.AtomRegistry],
-    provides: [RemoteTriggerManager.Service],
-  },
-  (context) =>
+const RemoteTriggerManagerSpec = Service.provide(RemoteTriggerManager.Service, {
+  lifecycle: 'space',
+  requires: [ClientService, AtomRegistry.AtomRegistry],
+  make: (context) =>
     Layer.unwrap(
       Effect.gen(function* () {
         invariant(context.space, 'space context required for RemoteTriggerManager');
@@ -250,7 +225,7 @@ const RemoteTriggerManagerSpec = LayerSpec.make(
         return edgeUrl ? EdgeTriggerManager.fromClient(client, context.space) : RemoteTriggerManager.layerNoop;
       }),
     ),
-);
+});
 
 /**
  * Application-scoped remote (EDGE) process manager: the progress meter's cancel control and the
@@ -259,13 +234,10 @@ const RemoteTriggerManagerSpec = LayerSpec.make(
  * serves every space — both cancel and process control take the space they address — so this stays
  * application-scoped even though processes are per-space.
  */
-const RemoteProcessManagerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [ClientService, AtomRegistry.AtomRegistry, RemoteTraceMonitor.Service],
-    provides: [RemoteProcessManager.Service],
-  },
-  () =>
+const RemoteProcessManagerSpec = Service.provide(RemoteProcessManager.Service, {
+  lifecycle: 'application',
+  requires: [ClientService, AtomRegistry.AtomRegistry, RemoteTraceMonitor.Service],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
         const client = yield* ClientService.client;
@@ -279,7 +251,7 @@ const RemoteProcessManagerSpec = LayerSpec.make(
         return EdgeProcessManager.fromClient(client, { kvStore, onConnected: onNetworkOnline });
       }),
     ).pipe(Layer.provide(ProcessManagerPlugin.storageLayer)),
-);
+});
 
 /**
  * Subscribes to the browser's own back-online transition, which is the cheapest true signal that
@@ -298,13 +270,10 @@ const onNetworkOnline = (listener: () => void): (() => void) => {
  * Application-scoped {@link RemoteTraceMonitor.Service}: the swarm-backed monitor contributed by
  * plugin-client when a client is available, else {@link RemoteTraceMonitor.layerNoop}.
  */
-const RemoteTraceMonitorSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [Capability.Service],
-    provides: [RemoteTraceMonitor.Service],
-  },
-  () =>
+const RemoteTraceMonitorSpec = Service.provide(RemoteTraceMonitor.Service, {
+  lifecycle: 'application',
+  requires: [Capability.Service],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
         const capabilities = yield* Capability.Service;
@@ -314,34 +283,28 @@ const RemoteTraceMonitorSpec = LayerSpec.make(
           : RemoteTraceMonitor.layerNoop;
       }),
     ),
-);
+});
 
-const TriggerDispatcherSpec = LayerSpec.make(
-  {
-    affinity: 'space',
-    requires: [Database.Service, TriggerStateStore, ProcessManager.ProcessManagerService, AtomRegistry.AtomRegistry],
-    provides: [TriggerDispatcher],
-  },
-  () => TriggerDispatcher.layer({ timeControl: 'natural' }),
-);
+const TriggerDispatcherSpec = Service.provide(TriggerDispatcher, {
+  lifecycle: 'space',
+  requires: [Database.Service, TriggerStateStore, ProcessManager.ProcessManagerService, AtomRegistry.AtomRegistry],
+  make: () => TriggerDispatcher.layer({ timeControl: 'natural' }),
+});
 
 /**
  * Aggregate {@link Trigger.ManagerService} over the local
  * {@link TriggerDispatcher} and the remote {@link RemoteTriggerManager.Service}.
  * Provides a unified view of trigger state across local and edge environments.
  */
-const TriggerManagerSpec = LayerSpec.make(
-  {
-    affinity: 'space',
-    requires: [TriggerDispatcher, Database.Service, AtomRegistry.AtomRegistry, RemoteTriggerManager.Service],
-    provides: [Trigger.ManagerService],
-  },
-  () => TriggerManager.layer,
-);
+const TriggerManagerSpec = Service.provide(Trigger.ManagerService, {
+  lifecycle: 'space',
+  requires: [TriggerDispatcher, Database.Service, AtomRegistry.AtomRegistry, RemoteTriggerManager.Service],
+  make: () => TriggerManager.layer,
+});
 
 export default Capability.makeModule(() =>
   Effect.succeed([
-    Capability.contributeAll(Capabilities.LayerSpec, [
+    Capability.contributeAll(Capabilities.ServiceProvider, [
       OperationHandlerProviderSpec,
       RegistrySpec,
       OpaqueToolkitSpec,

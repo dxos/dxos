@@ -105,16 +105,16 @@ export const operationHandler: Maker<typeof Capabilities.OperationHandler> = Cap
 );
 
 /**
- * Module maker contributing a {@link Capabilities.LayerSpec}.
+ * Module maker contributing a {@link Capabilities.ServiceProvider}.
  *
- * The process manager builds its service stack from the LayerSpecs present at boot and adds any
+ * The process manager builds its service stack from the providers present at boot and adds any
  * contributed later (e.g. by a plugin enabled post-boot) to the live stack, extending it without
  * rebuilding the services already running. Contributors are still gated on the startup pass so
  * that services operations need during boot are in place before the first one is invoked.
  */
-export const layerSpec: Maker<typeof Capabilities.LayerSpec> = Capability$.moduleMaker(
-  'LayerSpec',
-  Capabilities.LayerSpec,
+export const serviceProvider: Maker<typeof Capabilities.ServiceProvider> = Capability$.moduleMaker(
+  'ServiceProvider',
+  Capabilities.ServiceProvider,
   { activatesOn: ActivationEvents.Startup, environments: ['browser', 'node', 'tauri', 'workerd'] },
 );
 

@@ -5,7 +5,7 @@
 // Hierarchical drawings shared by the canvas's stories and tests: one square, a lattice, nested views shallow and deep,
 // a labelled frame, and objects placed across views.
 
-import { type InstanceNode, MAJOR_GRID, type Node, type ViewId, formatColor } from '@dxos/scene';
+import { type InstanceNode, MAJOR_GRID, MAJOR_GRID_RATIO, type Node, type ViewId, formatColor } from '@dxos/scene';
 
 import { type Box, ViewBuilder, type ViewTree } from '../builder/index.ts';
 import { type RenderList2D } from '../model/index.ts';
@@ -17,8 +17,8 @@ import { DEFAULT_LATTICE, DEFAULT_SHAPE_SIZE, TONES, cellBounds } from '../utils
  */
 export const createSquareTree = () => {
   const root = 'scene:root';
-  // One major grid cell between neighbours.
-  const step = DEFAULT_SHAPE_SIZE.width + MAJOR_GRID;
+  // Centres two of the grid's major lines apart (a line every `MAJOR_GRID_RATIO` snap cells).
+  const step = 2 * MAJOR_GRID * MAJOR_GRID_RATIO;
   const at = (offset: number) => ({
     x: offset - DEFAULT_SHAPE_SIZE.width / 2,
     y: -DEFAULT_SHAPE_SIZE.height / 2,

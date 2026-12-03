@@ -20,7 +20,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
-import { type RenderList2D, fromRenderLists2D } from '@dxos/react-ui-canvas';
+import { DRAW_FOLD, type RenderList2D, fromRenderLists2D } from '@dxos/react-ui-canvas';
 import { FullEditor, SceneEditorStory } from '@dxos/react-ui-canvas-editor/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
@@ -268,8 +268,8 @@ export const Test: Story = {
   play: async ({ canvasElement }) => {
     const { view, stroke } = await pointer(canvasElement);
 
-    // Draw and Draw shape share one button in the tools panel, which stands straight after Polyline's and Spline's.
-    const fold = await within(canvasElement).findByTestId('palette-group-Draw');
+    // Freehand and Sketch share one button in the tools panel, which stands straight after Polyline's and Smooth line's.
+    const fold = await within(canvasElement).findByTestId(`palette-group-${DRAW_FOLD}`);
     const polyline = canvasElement.querySelector('[data-testid="canvas.tool.node:polyline"]');
     await expect(
       (polyline?.compareDocumentPosition(fold) ?? 0) & globalThis.Node.DOCUMENT_POSITION_FOLLOWING,
@@ -315,7 +315,7 @@ export const Test: Story = {
 };
 
 /**
- * 1. Press W: the Draw button in the tools panel shows Sketch.
+ * 1. Press W: the freehand button in the tools panel shows Sketch.
  * 2. Draw a rough box in one stroke: a rectangle lands, its frame on the grid.
  * 3. Draw a rough ring: an ellipse lands.
  * 4. Draw a rough triangle: a polygon lands, with three sides.
@@ -337,8 +337,8 @@ export const ShapesTest: Story = {
 
     view.focus();
     await userEvent.keyboard('w');
-    // The one Draw button in the tools panel now shows the tool in hand.
-    const fold = await within(canvasElement).findByTestId('palette-group-Draw');
+    // The one freehand button in the tools panel now shows the tool in hand.
+    const fold = await within(canvasElement).findByTestId(`palette-group-${DRAW_FOLD}`);
     await waitFor(() => expect(within(fold).getByTestId('canvas.tool.node:freehandShape')).toBeInTheDocument());
     await stroke(box(-300, -60));
     await waitFor(() => expect(drawn(canvasElement, 'rect')).toHaveLength(1));

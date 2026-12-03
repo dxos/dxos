@@ -43,8 +43,10 @@ import {
   type VertexShape,
   boundsFromPoints,
   curvePath,
+  fitHulls,
   handlePoint,
   hasVertices,
+  hullRing,
   linkGeometry,
   nodeBounds,
   nodePorts,
@@ -83,6 +85,10 @@ export type ControlFrameProps = {
   createFrame?: Bounds;
   /** Where the nodes of a move in flight will land, drawn under them as they follow the pointer. */
   landing?: readonly Bounds[];
+  /** The hull a move in flight will put nodes into: its border, as it will be fitted, is outlined. */
+  dropHull?: string;
+  /** The scene as the move in flight will land it, which `dropHull`'s border is fitted to. */
+  landed?: RenderList2D;
   /** The gesture in flight would be refused (an overlap on the lattice): its outlines turn red. */
   blocked?: boolean;
   /** The scene's lattice, so a selected smart link's handles sit on its gutter route. */
@@ -148,6 +154,8 @@ export const ControlFrame = memo(
     drag,
     createFrame,
     landing,
+    dropHull,
+    landed,
     blocked,
     lattice,
     grid,
@@ -172,6 +180,7 @@ export const ControlFrame = memo(
     const midpointRadius = 4 * unit;
     // A move in flight shows the shapes themselves: no outlines or handles, just where they will land.
     const chrome = isMoving(drag) ? [] : [...selection];
+    const dropRing = dropHull ? hullRing(fitHulls(landed ?? scene, lattice, grid).nodes[dropHull]) : undefined;
     const selectedNodes = chrome.map((id) => scene.nodes[id]).filter((node) => node !== undefined);
     const selectedLinks = chrome.map((id) => scene.links[id]).filter((link) => link !== undefined);
     const linkUnder = hoveredLink && !selection.has(hoveredLink) ? scene.links[hoveredLink] : undefined;
@@ -450,6 +459,14 @@ export const ControlFrame = memo(
             strokeDasharray={`${4 * unit} ${4 * unit}`}
           />
         ))}
+        {dropRing && (
+          <polygon
+            data-testid='drop-hull'
+            points={dropRing.map(({ x, y }) => `${x},${y}`).join(' ')}
+            className='fill-none stroke-focus pointer-events-none'
+            strokeWidth={2 * unit}
+          />
+        )}
         {createFrame && (
           <rect
             data-testid='create-frame'
@@ -457,7 +474,8 @@ export const ControlFrame = memo(
             y={createFrame.y}
             width={createFrame.width}
             height={createFrame.height}
-            className={blocked ? 'fill-error-surface stroke-error-border' : 'fill-focus/10 stroke-focus'}
+            // Unfilled, so the ghost under it is the shape as it will land; only a refused drop is filled, in red.
+            className={blocked ? 'fill-error-surface stroke-error-border' : 'fill-none stroke-focus'}
             data-blocked={blocked || undefined}
             strokeWidth={unit}
           />

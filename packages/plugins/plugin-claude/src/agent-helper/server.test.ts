@@ -23,6 +23,12 @@ const FAKE_AGENT = fileURLToPath(new URL('../agents/testing/fake-agent-subproces
 const agents: AgentSpec.AgentSpec[] = [
   { id: 'fake', entry: FAKE_AGENT, executable: { name: 'node', versionArgs: ['--version'] } },
   { id: 'missing', entry: FAKE_AGENT, executable: { name: 'no-such-tool-anywhere', versionArgs: ['--version'] } },
+  {
+    id: 'signed-in',
+    entry: FAKE_AGENT,
+    executable: { name: 'node', versionArgs: ['--version'] },
+    credential: { env: 'DX_TEST_CREDENTIAL' },
+  },
 ];
 
 describe('agent helper', () => {
@@ -64,6 +70,7 @@ describe('agent helper', () => {
     expect(statuses).toEqual([
       { id: 'fake', available: true, version: process.version },
       { id: 'missing', available: false, reason: 'no-such-tool-anywhere is not installed' },
+      { id: 'signed-in', available: true, version: process.version },
     ]);
   });
 
@@ -150,6 +157,56 @@ describe('agent helper', () => {
     expect(response.stopReason).toBe('end_turn');
     expect(updates.join('')).toBe('echo: hi');
     connection.close();
+  });
+
+  /** Runs one turn of `prompt` on `agent` and returns the agent's reply. */
+  const ask = async (agent: string, prompt: string, credential?: string) => {
+    let reply = '';
+    const connection = acp
+      .client({ name: 'test' })
+      .onNotification(acp.methods.client.session.update, ({ params }) => {
+        if (params.update.sessionUpdate === 'agent_message_chunk' && params.update.content.type === 'text') {
+          reply += params.update.content.text;
+        }
+      })
+      .connect(
+        createWebSocketStream(Protocol.acpUrl({ port: server.port, agent, cwd: workdir }), {
+          protocols: [
+            Protocol.SUBPROTOCOL,
+            Protocol.tokenProtocol(TOKEN),
+            ...(credential === undefined ? [] : [Protocol.credentialProtocol(credential)]),
+          ],
+          WebSocket,
+        }),
+      );
+    try {
+      await connection.agent.request(acp.methods.agent.initialize, {
+        protocolVersion: acp.PROTOCOL_VERSION,
+        clientCapabilities: {},
+      });
+      const { sessionId } = await connection.agent.request(acp.methods.agent.session.new, {
+        cwd: workdir,
+        mcpServers: [],
+      });
+      await connection.agent.request(acp.methods.agent.session.prompt, {
+        sessionId,
+        prompt: [{ type: 'text', text: prompt }],
+      });
+      return reply;
+    } finally {
+      connection.close();
+    }
+  };
+
+  test('lends a credential to an agent whose spec takes one, through its environment', async ({ expect }) => {
+    expect(await ask('signed-in', 'env:DX_TEST_CREDENTIAL', 'sk-ant-oat01-test_Token-1')).toBe(
+      'echo: sk-ant-oat01-test_Token-1',
+    );
+    expect(await ask('signed-in', 'env:DX_TEST_CREDENTIAL')).toBe('echo: <unset>');
+  });
+
+  test('refuses a credential for an agent whose spec takes none', async ({ expect }) => {
+    await expect(ask('fake', 'hi', 'sk-ant-oat01-test')).rejects.toThrow();
   });
 
   test('refuses a socket with the wrong token or a missing directory', async ({ expect }) => {

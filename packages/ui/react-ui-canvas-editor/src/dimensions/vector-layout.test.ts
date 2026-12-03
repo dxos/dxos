@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { RectNode, Scene } from '@dxos/scene';
 import { VectorAnnotationId } from '@dxos/ui-types';
 
-import { ElementForm } from './element-form.ts';
+import { ElementForm } from './element-form3d.ts';
 
 /** Whether a struct schema is marked as a vector, unwrapping an optional field's union. */
 const isVector = (ast: SchemaAST.AST): boolean => {

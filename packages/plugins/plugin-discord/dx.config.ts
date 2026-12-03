@@ -63,15 +63,18 @@ const config: Plugin.PluginConfig = Plugin.config({
       () => import('./src/capabilities/connector.ts', { with: { type: 'module-url' } }),
     ),
     // EDGE's bot routes over the client's EDGE HTTP client; EDGE provides the service itself, over a worker binding.
-    AppCapability.layerSpec(() => import('./src/capabilities/discord-bot.ts', { with: { type: 'module-url' } }), {
+    AppCapability.serviceProvider(() => import('./src/capabilities/discord-bot.ts', { with: { type: 'module-url' } }), {
       name: 'DiscordBot',
       environments: ['browser', 'node', 'tauri'],
     }),
     // The back-index's reads over the same routes; EDGE provides the service itself, from its invocation scope.
-    AppCapability.layerSpec(() => import('./src/capabilities/discord-service.ts', { with: { type: 'module-url' } }), {
-      name: 'DiscordService',
-      environments: ['browser', 'node', 'tauri'],
-    }),
+    AppCapability.serviceProvider(
+      () => import('./src/capabilities/discord-service.ts', { with: { type: 'module-url' } }),
+      {
+        name: 'DiscordService',
+        environments: ['browser', 'node', 'tauri'],
+      },
+    ),
     AppCapability.operationHandler(
       () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),
       {

@@ -9,7 +9,7 @@ import { type LayoutIntent, type ModelIntent, type Scene, applyIntent, applyMode
 import { type RenderList2D } from '../model/index.ts';
 import { createNode } from '../utils/index.ts';
 import { toRenderList2D, toRenderLists2D } from './render-list.ts';
-import { type LayoutWrite, applyLayoutWrites, layoutWrites } from './writes.ts';
+import { type LayoutWrite, applyLayoutWrites, constrainDrawn, layoutWrites } from './writes.ts';
 
 const rects = (count: number): Record<string, Scene.Element2D> =>
   Object.fromEntries(
@@ -145,6 +145,26 @@ describe('a 2D solid', () => {
     const doc = joined('join');
     const layout = applyIntent(layoutOf(doc), { kind: 'delete', ids: ['s'] });
     expect(Object.keys(toRenderList2D({ ...doc, layouts: [layout] }, layout).nodes).sort()).toEqual(['a', 'b']);
+  });
+});
+
+describe('constrainDrawn', () => {
+  test("takes the mode's frame for a shape the change moved, and leaves one the mode moved on its own", () => {
+    const doc = document(rects(3));
+    const view = toRenderList2D(doc, layoutOf(doc));
+    const next = { ...view, nodes: { ...view.nodes, r2: { ...view.nodes.r2, center: { x: 70, y: 3 } } } };
+    // A mode that places the moved shape and also re-places another, as a dynamic layout does on a graph edit.
+    const mode = (_layout: Scene.LayoutRecord, intent: LayoutIntent): LayoutIntent => ({
+      kind: 'batch',
+      intents: [
+        intent,
+        { kind: 'update', id: 'r2', path: ['center'], value: { x: 64, y: 0 } },
+        { kind: 'update', id: 'r0', path: ['center'], value: { x: 500, y: 500 } },
+      ],
+    });
+    const placed = constrainDrawn(doc, { [view.id]: view }, { [view.id]: next }, mode, { snap: true })[view.id];
+    expect(placed.nodes.r2.center).toEqual({ x: 64, y: 0 });
+    expect(placed.nodes.r0.center).toEqual(view.nodes.r0.center);
   });
 });
 

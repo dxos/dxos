@@ -10,7 +10,13 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 
 import { type DeployState } from './deploy.ts';
 
-export type ScriptToolbarState = Partial<DeployState>;
+/** What the last "Run once" printed, and whether the script failed. */
+export type ScriptRunResult = { output: string; failed: boolean };
+
+export type ScriptToolbarState = Partial<DeployState> & {
+  running?: boolean;
+  result?: ScriptRunResult;
+};
 
 export type ScriptToolbarStateStore = {
   atom: Atom.Writable<ScriptToolbarState>;

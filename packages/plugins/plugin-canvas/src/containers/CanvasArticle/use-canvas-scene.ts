@@ -8,6 +8,7 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import { type Database, Filter } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import {
+  CONTENT_GROUP,
   EXTENSIONS_GROUP,
   type GeneratorSource,
   type NodeRegistry,
@@ -53,6 +54,7 @@ export const canvasNodes = (
         name: 'Image',
         icon: 'ph--image--regular',
         key: 'I',
+        group: CONTENT_GROUP,
         schema: ImageNode,
         component: ImageNodeView,
         create: (props) => ({ kind: 'image', ...props }),

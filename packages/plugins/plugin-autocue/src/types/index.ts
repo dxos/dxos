@@ -2,4 +2,4 @@
 // Copyright 2026 DXOS.org
 //
 
-export * as Demo from './Demo.ts';
+export * as Flow from './Flow.ts';

@@ -45,7 +45,6 @@ export const Polygon = Shape.mapFields(
 ).mapFields(Struct.map(Schema.mutableKey));
 
 export type Polygon = Schema.Schema.Type<typeof Polygon>;
-export const isPolygon = Schema.is(Polygon);
 
 export const EllipseShape = Polygon.mapFields(
   Struct.assign({

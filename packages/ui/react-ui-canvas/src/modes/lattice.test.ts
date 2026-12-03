@@ -72,6 +72,35 @@ describe('latticeConstrain', () => {
     expect(latticeConstrain(layout, { kind: 'move', ids: ['a'], delta: { x: 384, y: 0 } })).toBeUndefined();
   });
 
+  test('elements moved by a batch of updates land together, as a move does', ({ expect }) => {
+    const layout = layoutOf(cellElement('a', 0, 0), cellElement('b', 1, 0), cellElement('c', 3, 0));
+    const updates = (dx: number): LayoutIntent => ({
+      kind: 'batch',
+      intents: [
+        { kind: 'update', id: 'a', path: ['center'], value: { x: dx, y: 20 } },
+        { kind: 'update', id: 'b', path: ['center'], value: { x: 384 + dx, y: 20 } },
+      ],
+    });
+    // Most of a pitch right: a takes the cell b leaves, b the free one beside it.
+    const moved = after(layout, updates(300));
+    expect(moved?.elements.a.center).toEqual({ x: 384, y: 0 });
+    expect(moved?.elements.b.center).toEqual({ x: 768, y: 0 });
+    // Two pitches right, b lands on c.
+    expect(latticeConstrain(layout, updates(768))).toBeUndefined();
+  });
+
+  test('a batch may not place a shape on the cell a locked shape in it is given', ({ expect }) => {
+    const layout = layoutOf({ ...cellElement('a', 0, 0), locked: true }, cellElement('b', 1, 0));
+    const batch: LayoutIntent = {
+      kind: 'batch',
+      intents: [
+        { kind: 'update', id: 'a', path: ['center'], value: { x: 1152, y: 0 } },
+        { kind: 'update', id: 'b', path: ['center'], value: { x: 1160, y: 10 } },
+      ],
+    };
+    expect(latticeConstrain(layout, batch)).toBeUndefined();
+  });
+
   test('a geometry update snaps, a whole-element write included; any other update passes through', ({ expect }) => {
     const layout = layoutOf(cellElement('a', 0, 0));
     const center = after(layout, { kind: 'update', id: 'a', path: ['center'], value: { x: 400, y: 10 } });

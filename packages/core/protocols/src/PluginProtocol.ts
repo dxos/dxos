@@ -123,6 +123,11 @@ export type InvocationScope = {
   readonly services?: HostServices;
   /** Runs an operation the bundle does not handle, re-entering EDGE's router. Version 2. */
   readonly operations?: OperationHost;
+  /**
+   * Calls a contract another plugin provides, re-entering EDGE's service router. A host built before it ignores it,
+   * and its handlers then find no provider for a contract their own plugin does not provide.
+   */
+  readonly contracts?: ContractHost;
   /** The caller's working set, which the invocation's database opens from; a host built before it ignores it. */
   readonly workingSet?: WorkingSetService;
   /**
@@ -329,10 +334,37 @@ export interface OperationHost {
   invoke(operationKey: string, input: unknown, options: OperationOptions): Promise<InvokeResult>;
 }
 
+/**
+ * One call of a member of a service contract the bundle's primary plugin provides. Services have their own verb: a
+ * contract is not an operation, is not listed among the catalog's operations, and is not reached by `invoke`.
+ */
+export type ServiceCallRequest = {
+  /** The contract's key. */
+  readonly service: string;
+  /** The member, as the host names it: `call/<method>` or `get/<property>`. */
+  readonly member: string;
+  /** The member's payload as the JSON text of its schema; empty for a member that takes nothing. */
+  readonly payload: string;
+  /** The space the call runs in; without one the provider gets no database. */
+  readonly spaceId?: string;
+};
+
+/** A member's result as the JSON text of its schema, a stream's items as one array; a failure is data, as for `invoke`. */
+export type ServiceCallResult =
+  | { readonly ok: true; readonly value: string }
+  | { readonly ok: false; readonly error: Failure };
+
+/** EDGE's service router, for contracts other plugins provide. */
+export interface ContractHost {
+  call(service: string, member: string, payload: string, options: OperationOptions): Promise<ServiceCallResult>;
+}
+
 /** Why an invocation failed. */
 export type ErrorCode =
   /** The primary plugin handles no operation with the key. */
   | 'operation-not-found'
+  /** The primary plugin provides no contract with the key. */
+  | 'service-not-found'
   /** The request is malformed, or names a space the isolate has no bindings for. */
   | 'invalid-request'
   /** The plugin failed to activate, or the handler failed. */
@@ -401,6 +433,19 @@ export type HookRecord = {
   readonly async?: boolean;
 };
 
+/**
+ * A service contract the bundle's plugin provides to other plugins. EDGE indexes it by `key` and sends the contract's
+ * calls to the bundle's {@link Entrypoint.callService}.
+ */
+export type ServiceRecord = {
+  /** The contract's key. */
+  readonly key: string;
+  readonly version: string;
+  /** The id of the provider, which is the contract's key unless the provider names itself. */
+  readonly provider: string;
+  readonly lifecycle: string;
+};
+
 /** An ECHO type the bundle contributes. */
 export type TypeRecord = {
   readonly typename: string;
@@ -427,6 +472,8 @@ export type Catalog = {
   readonly skills: readonly SkillRecord[];
   /** Absent from a catalog written by a host published before hooks were listed. */
   readonly hooks?: readonly HookRecord[];
+  /** Absent from a catalog written by a host published before services were listed. */
+  readonly services?: readonly ServiceRecord[];
   readonly types: readonly TypeRecord[];
   readonly failures: readonly FailureRecord[];
   /** The {@link PROTOCOL_VERSION} of the host that produced the catalog; absent before versioning. */
@@ -439,6 +486,11 @@ export interface Entrypoint {
   describe(): Promise<Catalog>;
   /** Runs an operation of the primary plugin. */
   invoke(request: InvokeRequest, scope?: InvocationScope): Promise<InvokeResult>;
+  /**
+   * Runs one member of a contract the primary plugin provides. Present in a bundle whose catalog lists `services`;
+   * EDGE calls it for no other bundle.
+   */
+  callService(request: ServiceCallRequest, scope?: InvocationScope): Promise<ServiceCallResult>;
   /** The {@link PROTOCOL_VERSION} of the bundle's host, without activating the plugin. */
   protocolVersion(): Promise<number>;
 }

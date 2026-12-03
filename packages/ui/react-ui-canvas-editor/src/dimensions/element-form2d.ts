@@ -4,10 +4,10 @@
 
 import * as Schema from 'effect/Schema';
 
-import { type FormFieldMap, type FormFieldOverride } from '@dxos/react-ui-form';
+import { type FormFieldOverride } from '@dxos/react-ui-form';
 import { type LayoutIntent, NodeBase, Scene, Style2D } from '@dxos/scene';
 
-import { GeometryField, LayerField, STYLE_FIELD_OVERRIDES, STYLE_FIELDS } from '../components/index.ts';
+import { STYLE_FIELD_OVERRIDES } from '../components/index.ts';
 
 /**
  * The fields a person edits in the 2D Properties form: geometry first (centre and size side by side, then rotation),
@@ -22,13 +22,6 @@ export const ElementForm2D = Schema.Struct({
   overrides: Schema.optional(Style2D),
 });
 export type ElementForm2D = Schema.Schema.Type<typeof ElementForm2D>;
-
-/** The style grid at `overrides.color`, the layer picker, and centre and size in two columns. */
-export const ELEMENT_FORM_2D_FIELDS: FormFieldMap = {
-  ...STYLE_FIELDS,
-  layer: LayerField,
-  center: GeometryField,
-};
 
 /** Size is drawn beside the centre by `GeometryField`, so it has no row of its own. */
 export const ELEMENT_FORM_2D_OVERRIDES: Record<string, FormFieldOverride> = {

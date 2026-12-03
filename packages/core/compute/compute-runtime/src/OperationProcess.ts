@@ -97,12 +97,12 @@ export const make = <const Op extends Operation.Definition.Any>(
             // its handler read as "match everything" and returned as a successful search. The
             // edge path validates the same way in `wrapFunctionHandler`; validating here too
             // keeps a local invocation and a remote one to one contract.
-            yield* validateOperationInput(op, input);
-            yield* admitOperation(op, input);
+            const payload = yield* validateOperationInput(op, input);
+            yield* admitOperation(op, payload);
 
             const opHandler = yield* OperationHandlerSet.getHandler(handlers, op).pipe(Effect.orDie);
             const output = yield* opHandler
-              .handler(input)
+              .handler(payload)
               .pipe(Effect.orDie, Effect.withSpan(op.meta.key)) as Effect.Effect<
               Operation.Definition.Output<Op>,
               never,
@@ -175,7 +175,8 @@ export const admitOperation = (op: Operation.Definition.Any, input: unknown): Ef
   });
 
 /**
- * Reject an operation input the operation's own schema does not admit, naming the offending value.
+ * Reject an operation input the operation's own schema does not admit, naming the offending value; succeeds with the
+ * payload the handler is given.
  *
  * The excess-property check is deliberately top-level only: a misspelled field is the mistake worth
  * catching, and an in-process caller legitimately passes a LIVE ECHO object as a property value,
@@ -186,14 +187,14 @@ export const admitOperation = (op: Operation.Definition.Any, input: unknown): Ef
 const validateOperationInput = <const Op extends Operation.Definition.Any>(
   op: Op,
   input: unknown,
-): Effect.Effect<void> => {
+): Effect.Effect<unknown> => {
   // An input schema that describes no shape cannot say what an excess property would be, and a
   // caller handing a payload to an operation declaring `Void` is the trigger dispatcher's normal
   // contract. `Null` is in the set because a `Void` input comes back as `Null` once the operation
   // has round-tripped through its serialized schema, which is how the dispatcher rebuilds it.
   const typeAst = Schema.toType(op.input).ast;
   if (CONTENTLESS_INPUT_TAGS.has(typeAst._tag)) {
-    return Effect.void;
+    return Effect.succeed(input);
   }
 
   const fail = (message: string, cause?: unknown) =>
@@ -204,7 +205,8 @@ const validateOperationInput = <const Op extends Operation.Definition.Any>(
 
   // Invoking with no arguments is how a skill template and the trigger dispatcher call an operation
   // whose fields are all optional, so a nullish payload is validated as the empty object it stands
-  // for rather than rejected outright; a schema that does require fields still names them.
+  // for rather than rejected outright; a schema that does require fields still names them. The handler is given
+  // the same empty object, since it reads its fields as the schema promised.
   const payload = input ?? (SchemaAST.isObjects(typeAst) ? {} : input);
 
   return Effect.suspend(() => {
@@ -218,7 +220,7 @@ const validateOperationInput = <const Op extends Operation.Definition.Any>(
     return Effect.try({
       try: () => Schema.decodeUnknownSync(Schema.toType(op.input), { reportInput: true, errors: 'all' })(payload),
       catch: (error: any) => fail(error?.message ?? String(error), error),
-    }).pipe(Effect.asVoid, Effect.orDie);
+    }).pipe(Effect.as(payload), Effect.orDie);
   });
 };
 

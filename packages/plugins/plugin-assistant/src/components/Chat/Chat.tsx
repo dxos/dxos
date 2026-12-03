@@ -22,6 +22,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { useIdentity, useMembers } from '@dxos/halo-react';
 import { PublicKey, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
+import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
 import {
   type ChatThreadController,
   type ChatThreadEvent,
@@ -644,6 +645,9 @@ const ChatThread = ({
   }, [forks, t]);
   const getForks = useCallback((message: Message.Message) => forkMarkers.get(message.id), [forkMarkers]);
   const identity = useIdentity();
+  // Read-only decorations plugins contribute for rendered markdown, such as pills for their links.
+  const renderExtensions = Hooks.useCapabilities(MarkdownCapabilities.RenderExtension);
+  const extensions = useMemo(() => renderExtensions.flat(), [renderExtensions]);
   // Embedded objects resolve against the chat's database (the fallback one while it is transient).
   const objectImage = useMemo(() => objectCardWidget(db), [db]);
   // A block reference's chip reads the object's name once it is loaded — resolved through the
@@ -756,6 +760,7 @@ const ChatThread = ({
         viewType={viewType}
         registry={chatRegistry}
         objectImage={objectImage}
+        extensions={extensions}
         getObjectLabel={getObjectLabel}
         userHue={userHue}
         userDid={identity.did}

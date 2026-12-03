@@ -11,7 +11,7 @@ import { AgentService as AgentSessions } from '@dxos/agent-runtime';
 import { TrajectoryStore } from '@dxos/assistant';
 import { Config } from '@dxos/client';
 import * as Agent from '@dxos/compute/Agent';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Filter, Registry } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN, type SpaceId } from '@dxos/keys';
@@ -111,7 +111,7 @@ const runPrompt = async (harness: Awaited<ReturnType<typeof setup>>['harness'], 
         .filter((text) => text.length > 0)
         .join('\n\n');
     }).pipe(
-      Effect.provide(ServiceResolver.provide({ space: spaceId }, Database.Service, Agent.Service, Registry.Service)),
+      Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service, Agent.Service, Registry.Service)),
     ),
   );
 

@@ -13,9 +13,10 @@ import { expect } from 'vitest';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as Script from '@dxos/compute/Script';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { DXN } from '@dxos/echo';
+import { DXN, Ref } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
 import { Permission, Requirement } from '@dxos/permission';
 
@@ -89,6 +90,13 @@ const delegatingRunner: Operation.ScriptRunner = {
         }).pipe(Effect.provide(runtime.context), Effect.orDie),
 };
 
+/** Answers with the input it was handed, as the handler saw it. */
+const Optional = Operation.make({
+  meta: { key: DXN.make('com.example.operation.optional'), name: 'Optional' },
+  input: Schema.Struct({ sender: Schema.optional(Schema.String) }),
+  output: Schema.String,
+});
+
 const failingRunner: Operation.ScriptRunner = {
   run: () => Effect.fail(new Operation.ScriptError({ message: 'no backend here' })),
 };
@@ -102,14 +110,30 @@ const testLayer = (runner: Operation.ScriptRunner) =>
     ),
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceResolver.layerRequirements(ScriptRunner.Service)),
+    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service)),
     // The backend is a layer the runtime depends on; no caller names it.
     Layer.provide(ScriptRunner.layer(runner)),
     Layer.provide(KeyValueStore.layerMemory),
-    Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.make(FromScript))),
+    Layer.provideMerge(
+      OperationHandlerSet.provide(
+        OperationHandlerSet.make(
+          FromScript,
+          Optional.pipe(Operation.withHandler((input) => Effect.succeed(JSON.stringify(input)))),
+        ),
+      ),
+    ),
     Layer.provideMerge(Registry.layer),
     Layer.provide(Trace.layerNoop),
   );
+
+describe('operation input', () => {
+  it.effect('an operation whose fields are all optional is handed the empty object when invoked with none', () =>
+    Effect.gen(function* () {
+      // As the trigger dispatcher and a manual routine run hold it: a definition of no static input type.
+      expect(yield* Operation.invoke(Operation.toDefinition(Optional), undefined)).toBe('{}');
+    }).pipe(Effect.provide(testLayer(makeEchoRunner().runner))),
+  );
+});
 
 describe('script operations', () => {
   it.effect('a client invokes one like any other operation', () => {
@@ -122,6 +146,18 @@ describe('script operations', () => {
       expect(echo.requests).toHaveLength(1);
       expect(echo.requests[0]?.source).toEqual(Greet.source);
       expect(echo.requests[0]?.input).toEqual({ name: 'world' });
+    }).pipe(Effect.provide(testLayer(echo.runner)));
+  });
+
+  it.effect('a Script object is an operation: invoking it runs the object as a script', () => {
+    const echo = makeEchoRunner();
+    const script = Script.make({ name: 'Count', source: "print('counted')" });
+    return Effect.gen(function* () {
+      const result = yield* Operation.invoke(script, { name: 'world' }, { on: 'local' });
+      expect(result).toEqual({ output: 'object' });
+      const [request] = echo.requests;
+      expect(request && Operation.isScriptRef(request.source) && request.source.script.uri).toBe(Ref.make(script).uri);
+      expect(request?.input).toEqual({ name: 'world' });
     }).pipe(Effect.provide(testLayer(echo.runner)));
   });
 

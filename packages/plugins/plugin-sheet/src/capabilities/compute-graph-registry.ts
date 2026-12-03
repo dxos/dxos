@@ -7,7 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { type SpaceId } from '@dxos/keys';
 
 import { SheetCapabilities } from '#types';
@@ -33,7 +33,7 @@ export default Capability.makeModule(
         getRuntime: (spaceId: SpaceId) => ({
           runPromise: <A, E>(effect: Effect.Effect<A, E, Operation.Service>) =>
             processManagerRuntime.runPromise(
-              effect.pipe(Effect.provide(ServiceResolver.provide({ space: spaceId }, Operation.Service))),
+              effect.pipe(Effect.provide(ServiceBroker.provide({ space: spaceId }, Operation.Service))),
             ),
         }),
       },

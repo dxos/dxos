@@ -28,9 +28,9 @@ process; the process's queue, alarms and hydration are unchanged. Before every m
    join them.
 3. Builds the system prompt: the dialect's API, the Skill Manager's lookups, the enabled skills, the
    conversation's MCP tools, and its objects and instructions. The plain dialect states each enabled
-   skill with its instructions and operations; the Effect dialect names each one and serves its
-   instructions as `DOCS['skills/<key>.md']` and its operations through `search`. No other skill,
-   operation or type is listed.
+   skill with its instructions and operations; the Effect dialect states its own Code mode skill, names
+   each enabled skill, and has the code read their instructions with `read` and find operations with
+   `search`. No other skill, operation or type is listed.
 4. Calls the model. A text answer ends the request; an `eval` call runs in the sandbox and the loop
    repeats, up to `maxTurns` (default 25). Past it the model gets one call without tools to write its answer.
 
@@ -78,9 +78,13 @@ const score = yield* Operation.invoke(Score, { title: 'Write the docs' });
 ```
 
 MCP tools are `yield* Tools['name'](input)`. Inputs are given in TypeScript-like form, such as
-`{ task: Ref<com.example.type.task> }`. The longer reference is a `DOCS` object the code reads on
-demand ([`src/docs`](./src/docs)), including the generated `catalog/types.md` and
-`catalog/operations.md`. Composer and `dx eval` use this dialect.
+`{ task: Ref<com.example.type.task> }`. The API reference is the Code mode skill
+([`src/skill`](./src/skill), key `org.dxos.skill.codeMode`), stated in every turn; its longer reference
+is the skill's resources, which the code reads on demand with `yield* read(skill, resource)`.
+`yield* search(words)` finds the passage it needs: the Skill Manager's `search` operation, run on the
+host as one ECHO full-text query per word over the space and the registry, which follows each skill's
+`resources` to name the skill and resource a passage came from, and adds operations with their input and
+types. Composer and `dx eval` use this dialect.
 
 ## Sandboxes
 
@@ -95,8 +99,8 @@ demand ([`src/docs`](./src/docs)), including the generated `catalog/types.md` an
 Code mode states the skills enabled in the conversation and the Skill Manager's lookups
 (`@dxos/assistant-toolkit`'s `SkillManagerSkill.makeForCodeMode()`). The plain dialect states each
 enabled skill with its instructions and its operations' inputs. The Effect dialect names each one
-and points at its instructions in `DOCS['skills/<key>.md']`, which the model reads on demand, so its
-prompt does not carry them. Nothing else that is available is stated: no other skill, no other
+and gives the code that reads its instructions (`yield* read('<key>')`), which the model runs on
+demand, so its prompt does not carry them. Nothing else that is available is stated: no other skill, no other
 operation, no types.
 Listing every skill, operation and type, each operation as a tool, is what tool calling does, which
 runs when code mode is off (the default; `Settings.codeMode` turns it on); there the Skill
@@ -140,8 +144,7 @@ enabled, then the call.
   `print` shows at most 10 items of an array and 200 characters of a string inside an object, and
   the call's output stops at `maxOutput`.
 - The type and input labels come from `@dxos/assistant/Describe`, which code mode and the Skill
-  Manager share. A list of every type (`dx eval --instructions`, the Effect dialect's
-  `catalog/types.md`) names a union of more than four tagged variants by its tags.
+  Manager share. A list of every type (`dx eval --instructions`) names a union of more than four tagged variants by its tags.
 
 Limits: a lookup has no `limit` and returns every match; skill descriptions are not shortened; and
 a type whose fields hold schemas (such as `org.dxos.type.function`) describes them at tens of
@@ -156,7 +159,7 @@ thousands of characters.
 | `Dialect.ts`, `dialect-plain.ts`, `dialect-effect.ts`  | Each dialect's bindings and prompt.                                                               |
 | `describe.ts`, `format.ts`                             | Object cards and printing.                                                                        |
 | `Sandbox.ts`, `WorkerSandbox*.ts`, `WorkerdSandbox.ts` | Where code runs.                                                                                  |
-| `docs/`                                                | The Effect dialect's `DOCS`.                                                                      |
+| `skill/`                                               | The Code mode skill: the Effect dialect's API reference and its resources.                        |
 | `@dxos/assistant-toolkit` `skill-manager/`             | The Skill Manager: its lookups (`operations/catalog.ts`, `query-*.ts`) and both instruction sets. |
 | `@dxos/assistant` `describe/Describe.ts`               | Type and input labels.                                                                            |
 

@@ -60,7 +60,7 @@ import { NEU_PALETTE, type NeuPalette, type ThemeMode } from '../model/index.ts'
 import { DETENT_PX, snapTo } from '../utils/index.ts';
 import { orthoHalfHeight, planePoint, project, toOrbit } from './camera.ts';
 import { type Box, type FaceRef, snapSides } from './faces.ts';
-import { AXIS_COLORS, GRID_MAJOR_EVERY, GRID_MINOR, groundAxes, groundGrid } from './grid.ts';
+import { AXIS_COLORS, GRID_MAJOR_EVERY, groundAxes, groundGrid } from './grid.ts';
 import { inferAlong, meshPoints } from './infer.ts';
 import { meshData } from './io/index.ts';
 import {
@@ -81,6 +81,7 @@ import { GROUND_PLANE, type WorkPlane } from './plane.ts';
 import { ringCenter, sameRing, triangulate } from './regions.ts';
 import { type RenderItem, type RenderList } from './render-list.ts';
 import { sketchData } from './sketch.ts';
+import { SNAP } from './snap.ts';
 import { type MaterialSpec, type Theme3D, isNeuTheme, materialSpec, themeMode3D } from './style.ts';
 
 /** The outline of a selected item: the theme's focus blue. */
@@ -347,9 +348,6 @@ const OVERLAY_GROUP = 1;
 /** The colour and strength of the lines hidden geometry is drawn in: apart from the selection's and the axes'. */
 const HIDDEN_COLOR = '#22d3ee';
 const HIDDEN_ALPHA = 0.7;
-
-/** What the gizmos snap to with snapping on: the ground grid's minor spacing, 15 degrees and a tenth of the size. */
-export const SNAP = { move: GRID_MINOR, rotate: 15, scale: 0.1 } as const;
 
 /** The ground grid's half-width, in scene units. */
 const GRID_EXTENT = 20;

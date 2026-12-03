@@ -23,6 +23,7 @@ import {
   type ActiveTool,
   CREATE_GROUP,
   FLOATING_BAR,
+  GROUP_LAYOUTS,
   SceneContextMenu,
   type ToolGroup,
   TOOLS_GROUP,
@@ -409,6 +410,7 @@ const SceneEditorTools = ({ classNames = 'top-14 bottom-14 left-2' }: { classNam
     return [...byGroup.entries()].map(([name, { category, defs }]) => ({
       name,
       collapsible: category === 'create',
+      ...(GROUP_LAYOUTS[name] ? { layout: GROUP_LAYOUTS[name] } : {}),
       entries: defs.map((def) => ({
         tool: { id: def.id },
         icon: def.icon,

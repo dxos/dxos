@@ -87,6 +87,13 @@ describe('agentBot', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('fails when no agent is named and the caller runs in no agent’s turn', () =>
+    Effect.gen(function* () {
+      const error = yield* agentBot(undefined).pipe(Effect.flip);
+      expect(error.message).toBe('No agent is running here: pass `agent`.');
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('fails for an agent outside Discord', () =>
     Effect.gen(function* () {
       const agent = yield* addAgent();

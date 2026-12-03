@@ -216,9 +216,12 @@
       "@dxos/stories-brain",
       "@dxos/stories-compute",
       "@dxos/stories-echo",
+      "@dxos/stories-finance",
       "@dxos/stories-inbox",
       "@dxos/stories-lens",
       "@dxos/stories-projects",
+      "@dxos/stories-services",
+      "@dxos/stories-support",
       "@dxos/storybook-addon-logger",
       "@dxos/storybook-testing",
       "@dxos/storybook-utils",
@@ -296,6 +299,7 @@
       "@dxos/plugin-discord",
       "@dxos/plugin-doctor",
       "@dxos/plugin-duffel",
+      "@dxos/plugin-edgar",
       "@dxos/plugin-excalidraw",
       "@dxos/plugin-explorer",
       "@dxos/plugin-file",
@@ -386,6 +390,7 @@
       "@dxos/plugin-video",
       "@dxos/plugin-voxel",
       "@dxos/plugin-wnfs",
+      "@dxos/plugin-yahoo",
       "@dxos/plugin-zen"
     ]
   ],

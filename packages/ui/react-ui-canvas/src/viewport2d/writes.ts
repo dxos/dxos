@@ -321,26 +321,94 @@ export const constrainEdit = (
   context: ConstrainContext,
 ): SceneEdit | undefined => {
   const shown = lists[sceneId];
-  const record = findLayout(document, sceneId);
-  if (!shown || record?.dim !== '2d') {
+  if (!shown) {
     return edit;
   }
-  const write = layoutWrites(document, lists, { ...lists, [sceneId]: edit(shown) }).find(
-    (next) => next.kind === 'layout' && next.layout === sceneId,
+  const edited = edit(shown);
+  const drawn = constrainList(document, lists, edited, mode, context);
+  return drawn === edited ? edit : drawn && (() => drawn);
+};
+
+/**
+ * What the layout's `mode` makes of list `next` (its layout drawn as `lists` hold it): `next` as given when the mode
+ * leaves it be, the list as the mode rewrites it, or undefined when the mode refuses it.
+ */
+const constrainList = (
+  document: Scene.SceneDocument,
+  lists: RenderLists2D,
+  next: RenderList2D,
+  mode: ConstrainIntent,
+  context: ConstrainContext,
+): RenderList2D | undefined => {
+  const record = findLayout(document, next.id);
+  if (record?.dim !== '2d') {
+    return next;
+  }
+  const write = layoutWrites(document, lists, { ...lists, [next.id]: next }).find(
+    (change) => change.kind === 'layout' && change.layout === next.id,
   );
   if (write?.kind !== 'layout') {
-    return edit;
+    return next;
   }
   const constrained = mode(record, write.intent, context);
   if (constrained === undefined || constrained === write.intent) {
-    return constrained && edit;
+    return constrained && next;
   }
   const layout = applyIntent(record, constrained);
-  const drawn = toRenderList2D(
-    { ...document, layouts: document.layouts.map((next) => (next.id === sceneId ? layout : next)) },
+  return toRenderList2D(
+    { ...document, layouts: document.layouts.map((other) => (other.id === next.id ? layout : other)) },
     layout,
   );
-  return () => drawn;
+};
+
+/** Whether two versions of a node have the same centre and size. */
+const sameFrame = (left: Node, right: Node): boolean =>
+  left.center.x === right.center.x &&
+  left.center.y === right.center.y &&
+  left.size.width === right.size.width &&
+  left.size.height === right.size.height;
+
+/**
+ * `next` with each changed list placed by its layout's `mode` in the scene as the engine draws it ({@link drawnDocument}),
+ * a list the mode refuses left as `previous` had it. A hull's shapes are stored in its group, about the group's centre,
+ * where the mode never sees them; placing them here, before the hulls are closed, is what puts them on the lattice.
+ * Only frames are taken from the mode, and only for the shapes the change itself moved or resized: a mode that places
+ * the others on its own (dynamic) places them again when the write is stored, and a frame copied here would read there
+ * as the user's move.
+ */
+export const constrainDrawn = (
+  document: Scene.SceneDocument,
+  previous: RenderLists2D,
+  next: RenderLists2D,
+  mode: ConstrainIntent,
+  context: ConstrainContext,
+): RenderLists2D => {
+  let changed = false;
+  const placed: Record<string, RenderList2D> = { ...next };
+  for (const list of Object.values(next)) {
+    if (previous[list.id] === undefined || previous[list.id] === list) {
+      continue;
+    }
+    const drawn = constrainList(document, previous, list, mode, context);
+    if (drawn === list) {
+      continue;
+    }
+    changed = true;
+    placed[list.id] = drawn
+      ? {
+          ...list,
+          nodes: Object.fromEntries(
+            Object.values(list.nodes).map((node): [string, Node] => {
+              const frame = drawn.nodes[node.id];
+              const before = previous[list.id]?.nodes[node.id];
+              const changed = !before || !sameFrame(before, node);
+              return [node.id, frame && changed ? { ...node, center: frame.center, size: frame.size } : node];
+            }),
+          ),
+        }
+      : previous[list.id];
+  }
+  return changed ? placed : next;
 };
 
 export type ApplyLayoutWritesOptions = Pick<ViewportProps, 'onIntent' | 'onModelIntent' | 'onTransaction'> & {

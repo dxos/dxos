@@ -4,6 +4,7 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
+import * as Schema from 'effect/Schema';
 import React, {
   type ComponentType,
   type PropsWithChildren,
@@ -30,7 +31,9 @@ import {
   type GeneratorSource,
   type KeyAction,
   type Kinds,
+  MARKER_ITEMS,
   type MenuLinkEnd,
+  NO_MARKER,
   type NodeRegistry,
   type PartSelection,
   SceneLayer,
@@ -39,6 +42,7 @@ import {
   compositeBounds,
   compositeViews,
   createCanvasAtoms,
+  endMarker,
   fromViewportIntent,
   getElement,
   groupIntent2D,
@@ -59,12 +63,14 @@ import {
 import {
   type Layer,
   type LayoutIntent,
+  Marker,
   type Scene,
   type Size,
   type ViewId,
   findLayout,
   isInstanceNode,
   isLink,
+  linkMarkers,
 } from '@dxos/scene';
 
 import { type ObjectEntry } from '../components/index.ts';
@@ -76,11 +82,15 @@ import {
   type EditorNavigation,
   type EngineEdit,
   type MenuAnchor,
+  type MenuLeadSection,
+  type ViewState,
   drawnGrid,
   keep,
   useSceneLook,
+  viewAspects,
 } from '../editor/index.ts';
 import { CameraShare, FOLLOW_GLIDE_MS } from './camera-share.ts';
+import { camera2D } from './camera2d.ts';
 import { fromTool2D, toTool2D } from './tools2d.ts';
 
 /** The shortcuts the shared editor's command table handles, which the 2D engine leaves to it. */
@@ -171,9 +181,14 @@ export type Dimension2DOptions = {
   atoms?: CanvasAtoms;
   /**
    * The engine keeps its own shortcuts, undo, clipboard and context menu, for a host that gives the editor no history or
-   * codec (`CanvasEditor`).
+   * codec (`Editor2D`).
    */
   standalone?: boolean;
+  /**
+   * A standalone engine still hands its right-click to the editor (`SceneEditor`'s menu atom), so a host part such as
+   * `SceneRadialMenu` shows the menu instead of the engine's list.
+   */
+  hostMenu?: boolean;
   /** The plugin element kinds among `nodes`, whose elements keep their own fields at their top (decision 13). */
   kinds?: Kinds;
   /** The layout's mode, which the editor applies to every write; a refused or rewritten drag is redrawn as stored. */
@@ -203,6 +218,8 @@ const NO_PATH: readonly string[] = [];
 
 /** The context menu's section for what was pressed: a link end's marker, set by the engine the link is drawn by. */
 const MenuLead = ({ anchor }: { anchor: MenuAnchor }) => (anchor.end ? <CanvasLinkEndMenu {...anchor.end} /> : null);
+
+const isMarker = Schema.is(Marker);
 
 const useStoredDocument = (document: Scene.SceneDocument) => document;
 
@@ -260,7 +277,7 @@ export const createDimension2D =
     const percent = Atom.keepAlive(
       Atom.make((get) => {
         const authored = get(camera.authored);
-        return authored ? Math.round((get(canvas.camera).zoom / authored.zoom) * 100) : undefined;
+        return authored ? camera2D.percent(get(canvas.camera), authored) : undefined;
       }),
     );
     const move = (command: (controller: CanvasController) => void) =>
@@ -271,10 +288,18 @@ export const createDimension2D =
         return isolation ? { path: get(canvas.path), isolate: isolation.composite } : { path: get(canvas.path) };
       }),
     );
+    // The view state over the engine's own atoms, filled as `createViewState`'s is, so the aspects are built the same way.
+    const view: ViewState = {
+      atoms: { selection, tool, editing: path, parts },
+      select: (ids) => registry.set(selection, ids),
+      setTool: (next) => registry.set(tool, next),
+      open: (next) => engine.controller?.navigation.openView(next.length > 0 ? next : [root], { select: [] }),
+      setParts: (next) => registry.set(parts, next),
+    };
     const navigation: EditorNavigation = {
-      atoms: { path, place, zoomable, percent },
+      atoms: { path: view.atoms.editing, place, zoomable, percent },
       commands: {
-        open: (next) => engine.controller?.navigation.openView(next.length > 0 ? next : [root], { select: [] }),
+        open: view.open,
         openPlace: (next, select = []) => engine.controller?.navigation.openPlace(next, { animate: false, select }),
         fit: () => move((controller) => controller.navigation.fit()),
         actual: () => move((controller) => controller.navigation.resetZoom()),
@@ -477,6 +502,34 @@ export const createDimension2D =
     };
     // The engine restores only the camera it opened with; a picture opens fitted, under its own zoom bar.
     const initialCamera = registry.get(atoms.picture) ? undefined : registry.get(camera.host);
+    /** `MenuLead`'s marker choice as data, read from the mounted engine when the menu opens. */
+    const menuLead = (anchor: MenuAnchor): MenuLeadSection | undefined => {
+      const canvasServices = registry.get(services);
+      const pressed = anchor.end;
+      const link = pressed && canvasServices && registry.get(canvasServices.draw.scene).links[pressed.link];
+      if (!pressed || !canvasServices || !link) {
+        return undefined;
+      }
+      const marker = endMarker(linkMarkers(link), pressed.end) ?? NO_MARKER;
+      const disabled = !canvasServices.capabilities.update || link.locked === true;
+      return {
+        label: pressed.end === 'source' ? 'Start' : 'End',
+        icon: MARKER_ITEMS.find((item) => item.value === marker)?.icon,
+        items: MARKER_ITEMS.map((item) => ({
+          id: `end-${item.value}`,
+          label: item.label,
+          icon: item.icon,
+          checked: item.value === marker,
+          disabled,
+          run: () =>
+            canvasServices.controller.document.setEndMarker(
+              pressed.link,
+              pressed.end,
+              isMarker(item.value) ? item.value : undefined,
+            ),
+        })),
+      };
+    };
     const onContextMenu = (at: { x: number; y: number }, kind: 'element' | 'canvas', end?: MenuLinkEnd) =>
       setMenu({ at, kind, ...(end ? { end } : {}) });
 
@@ -590,7 +643,7 @@ export const createDimension2D =
           initialCamera={initialCamera}
           onCameraChange={report}
           hostKeys={options.standalone ? undefined : HOST_KEYS}
-          onContextMenu={picture || options.standalone ? undefined : onContextMenu}
+          onContextMenu={picture || (options.standalone && !options.hostMenu) ? undefined : onContextMenu}
           shell={Frame}
           generators={options.generators}
           compileGenerator={options.compileGenerator}
@@ -616,19 +669,7 @@ export const createDimension2D =
 
     return {
       navigation,
-      selection: {
-        atoms: { selection, parts },
-        commands: {
-          select: (ids) => registry.set(selection, ids),
-          setParts: (next) => registry.set(parts, next),
-        },
-      },
-      tools: {
-        atoms: { tool },
-        commands: {
-          setTool: (next) => registry.set(tool, next),
-        },
-      },
+      ...viewAspects(view),
       Root,
       Viewport,
       shortcuts: !options.standalone,
@@ -647,6 +688,7 @@ export const createDimension2D =
       },
       inspector,
       MenuLead,
+      menuLead,
       aids: {
         snap: canvas.snap,
         guides: canvas.guides,

@@ -91,6 +91,8 @@ export type ExtraCommandDef = {
   label: string;
   icon: string;
   enabled: (state: { selection: readonly string[]; readonly: boolean }) => boolean;
+  /** Offered in a locked scene too, since it changes nothing (a copy). */
+  locked?: boolean;
   run: (context: ExtraCommandContext) => void | Promise<void>;
 };
 
@@ -259,8 +261,24 @@ export type Dimension = {
    * drawn inside `Root`, so it reads the dimension's engine.
    */
   MenuLead?: ComponentType<{ anchor: MenuAnchor }>;
+  /** The same items as `MenuLead`, as data, for a menu that lays its items out itself (`SceneRadialMenu`). */
+  menuLead?: (anchor: MenuAnchor) => MenuLeadSection | undefined;
   inspector?: DimensionInspector;
 };
+
+/** One of a dimension's own menu items: a choice for the part that was pressed. */
+export type MenuLeadItem = {
+  id: string;
+  label: string;
+  icon?: string;
+  /** Whether it is the part's current choice. */
+  checked?: boolean;
+  disabled?: boolean;
+  run: () => void;
+};
+
+/** A dimension's own section of the menu (2D: a link end's marker), named for the part it is for. */
+export type MenuLeadSection = { label: string; icon?: string; items: readonly MenuLeadItem[] };
 
 /**
  * Everything that differs between the 2D and 3D editors; the rest of `SceneEditor` (panels, inspectors, commands,
