@@ -72,6 +72,12 @@ describe('layout templates', () => {
     expect(template.cells[4]).toMatchObject({ col: 3, row: 5, align: 'center' });
     expect(mergedPlacement(template, ['a1', 'b1'])).toEqual({ col: 1, row: 3, colSpan: 3, rowSpan: 1 });
 
+    // A grid of a stated height stands in the middle of the space under the title.
+    const centred = gridTemplate({ name: 'row', cols: [1, 1], rows: [1, 3], title: 8, gap: 2, block: 42 });
+    expect(formatTemplateTracks(centred.rows)).toBe('4rem 8rem 1rem 1fr 10rem 2rem 30rem 1fr 4rem');
+    expect(centred.cells.map(({ row }) => row)).toEqual([1, 4, 4, 6, 6]);
+    expect(normalizeTemplate(centred)).toBe(centred);
+
     // With no title, the first cell of the grid is what an unmarked slide fills.
     const bare = gridTemplate({ name: 'grid', cols: [1, 1, 1], rows: [1] });
     expect(formatTemplateTracks(bare.rows)).toBe('4rem 1fr 4rem');

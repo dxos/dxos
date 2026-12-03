@@ -34,12 +34,16 @@ import stack from './slides/stack.md?raw';
 import status from './slides/status.md?raw';
 import superagent from './slides/superagent.md?raw';
 import thesis from './slides/thesis.md?raw';
+import { TEMPLATES, type TemplateName } from './templates.ts';
 
 /** A diagram the deck draws: its text, written as intent (`diagram kind=grid`), and the id a slide embeds it by. */
 export type Diagram = { id: string; source: string };
 
-/** A slide of the deck: a markdown file in the presenter's dialect, titled by its frontmatter or its first heading. */
-export type Slide = { id: string; markdown: string };
+/**
+ * A slide of the deck: a markdown file in the presenter's dialect, titled by its frontmatter or its first heading,
+ * and the page of {@link TEMPLATES} it is laid out on where its frontmatter's layout does not lay it out.
+ */
+export type Slide = { id: string; markdown: string; template?: TemplateName };
 
 /** The diagrams, each drawn once and listed in the order the slides show them; a slide embeds one by naming it (`<Surface ref="{{echo}}" />`). */
 export const DIAGRAMS: readonly Diagram[] = [
@@ -57,9 +61,9 @@ export const DIAGRAMS: readonly Diagram[] = [
 /** The slides in the order they are presented; `slides/<id>.md` is where a title or a note is changed. */
 export const SLIDES: readonly Slide[] = [
   { id: 'cover', markdown: cover },
-  { id: 'stack', markdown: stack },
-  { id: 'thesis', markdown: thesis },
-  { id: 'fit', markdown: fit },
+  { id: 'stack', markdown: stack, template: 'cards-4x2' },
+  { id: 'thesis', markdown: thesis, template: 'points-2x5' },
+  { id: 'fit', markdown: fit, template: 'rows-4' },
   { id: 'echo', markdown: echo },
   { id: 'model', markdown: model },
   { id: 'spaces', markdown: spaces },
@@ -69,7 +73,7 @@ export const SLIDES: readonly Slide[] = [
   { id: 'proofs', markdown: proofs },
   // Kept behind the demo for questions.
   { id: 'appendix', markdown: appendix },
-  { id: 'status', markdown: status },
+  { id: 'status', markdown: status, template: 'cards-3' },
   { id: 'architecture', markdown: architecture },
   { id: 'react', markdown: react },
   { id: 'agents', markdown: agents },
@@ -129,10 +133,18 @@ const DESCRIPTION =
 
 /**
  * The presentation: a slide per file of {@link SLIDES}, each `{{id}}` replaced with that diagram's drawing as
- * a space-relative reference, so the embed resolves in whatever space the template seeds.
+ * a space-relative reference, so the embed resolves in whatever space the template seeds. It owns the pages its
+ * slides are laid out on.
  */
-export const makeStudioDeck = (drawings: ReadonlyMap<string, Drawing.Drawing>): Presentation.Presentation =>
-  Presentation.make({
+export const makeStudioDeck = (drawings: ReadonlyMap<string, Drawing.Drawing>): Presentation.Presentation => {
+  // One object per page the deck uses, so slides on the same page share it.
+  const templates = new Map(
+    [...new Set(SLIDES.flatMap(({ template }) => (template ? [template] : [])))].map((name) => [
+      name,
+      Presentation.makeTemplate(TEMPLATES[name]),
+    ]),
+  );
+  return Presentation.make({
     name: 'DXOS',
     description: DESCRIPTION,
     theme: {
@@ -144,13 +156,15 @@ export const makeStudioDeck = (drawings: ReadonlyMap<string, Drawing.Drawing>): 
       monoFont: 'fira',
     },
     footer: { left: 'DXOS', right: '<SlideCurrentNo />/<SlidesTotal />' },
-    slides: SLIDES.map(({ id, markdown }) =>
-      markdown.replaceAll(PLACEHOLDER, (placeholder, diagram: string) => {
+    slides: SLIDES.map(({ id, markdown, template }) => ({
+      content: markdown.replaceAll(PLACEHOLDER, (placeholder, diagram: string) => {
         const drawing = drawings.get(diagram);
         if (!drawing) {
           throw new Error(`The ${id} slide embeds an unknown diagram: ${placeholder}.`);
         }
         return EID.make({ entityId: drawing.id });
       }),
-    ),
+      template: template && templates.get(template),
+    })),
   });
+};

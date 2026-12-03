@@ -192,6 +192,11 @@ export type GridTemplateOptions = {
   title?: number;
   /** The space between two cells, in `rem`. */
   gap?: number;
+  /**
+   * The height of the grid, in `rem`, where it does not fill the page: it then stands in the middle of the space
+   * under the title, as a row of cards no taller than what they hold does.
+   */
+  block?: number;
   /** Where content stands down a cell of the grid. */
   align?: TemplateCell['align'];
   /** Whether a card alone in a cell takes the cell's height. */
@@ -206,19 +211,33 @@ export const gridCellName = (col: number, row: number): string => `${String.from
  * lists like things (cards, a table of points) is written on. The title's cell is `default`, so the slide's heading
  * needs no marker; the grid's cells are named by {@link gridCellName}.
  */
-export const gridTemplate = ({ name, cols, rows, title, gap = GAP, align, fill }: GridTemplateOptions): Template => {
-  const tracks = (shares: readonly number[]): TemplateTrack[] =>
-    shares.flatMap((value, index) => [...(index > 0 ? [gutter(gap)] : []), { unit: 'fr' as const, value }]);
-  const first = title === undefined ? 1 : 3;
+export const gridTemplate = ({
+  name,
+  cols,
+  rows,
+  title,
+  gap = GAP,
+  block,
+  align,
+  fill,
+}: GridTemplateOptions): Template => {
+  const spaced = (tracks: readonly TemplateTrack[]): TemplateTrack[] =>
+    tracks.flatMap((track, index) => [...(index > 0 ? [gutter(gap)] : []), track]);
+  const shares = (values: readonly number[]): TemplateTrack[] => values.map((value) => ({ unit: 'fr', value }));
+  // A grid of a stated height is rows of that height's shares, between two tracks that share what is left.
+  const total = rows.reduce((sum, value) => sum + value, 0);
+  const sized = (height: number): TemplateTrack[] =>
+    rows.map((value) => column(Math.round(((height - gap * (rows.length - 1)) * value * 10_000) / total) / 10_000));
+  const above = (title === undefined ? 1 : 3) + (block === undefined ? 0 : 1);
   const classNames = fill ? FILL : undefined;
   return {
     name,
     ...PAGE,
-    cols: [gutter(MARGIN.x), ...tracks(cols), gutter(MARGIN.x)],
+    cols: [gutter(MARGIN.x), ...spaced(shares(cols)), gutter(MARGIN.x)],
     rows: [
       gutter(MARGIN.y),
       ...(title === undefined ? [] : [header(title), gutter(gap / 2)]),
-      ...tracks(rows),
+      ...(block === undefined ? spaced(shares(rows)) : [share, ...spaced(sized(block)), share]),
       gutter(MARGIN.y),
     ],
     cells: [
@@ -229,7 +248,7 @@ export const gridTemplate = ({ name, cols, rows, title, gap = GAP, align, fill }
         cols.map((_, col) => ({
           id: gridCellName(col, row),
           col: 1 + col * 2,
-          row: first + row * 2,
+          row: above + row * 2,
           colSpan: 1,
           rowSpan: 1,
           ...(align !== undefined && { align }),
