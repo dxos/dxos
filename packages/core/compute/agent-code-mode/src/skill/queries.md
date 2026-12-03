@@ -101,4 +101,4 @@ const messages = yield* Feed.query(feed, Filter.type(Task)).run;
 const all = yield* Database.query(Query.select(Filter.id(feed.id)).children()).run;
 ```
 
-`Feed.append(feed, [Obj.make(...)])` adds items to one.
+`yield* Feed.append(feed, [Obj.make(...)])` adds items to one.

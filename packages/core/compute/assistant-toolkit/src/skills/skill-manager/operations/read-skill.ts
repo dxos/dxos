@@ -18,11 +18,14 @@ export default ReadSkill.pipe(
       const spaceSkills = yield* Database.query(Filter.type(Skill.Skill)).run.pipe(
         Effect.orElseSucceed((): Skill.Skill[] => []),
       );
+      const matches = (candidate: Skill.Skill) => sameKey(skillKey(candidate), key);
       // A space copy wins: it is a fork that carries the user's edits.
-      const skill = knownSkills(
-        [...(yield* registered(Query.select(Filter.type(Skill.Skill)))), ...spaceSkills],
-        [...(yield* enabledSkillsIfBound), ...spaceSkills],
-      ).find((candidate) => sameKey(skillKey(candidate), key));
+      const skill =
+        spaceSkills.find(matches) ??
+        knownSkills(
+          [...(yield* registered(Query.select(Filter.type(Skill.Skill)))), ...spaceSkills],
+          yield* enabledSkillsIfBound,
+        ).find(matches);
       if (skill === undefined) {
         return yield* Effect.fail(new Skill.NotFoundError({ context: { key } }));
       }

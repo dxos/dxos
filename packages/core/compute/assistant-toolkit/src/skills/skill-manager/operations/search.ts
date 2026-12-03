@@ -168,12 +168,15 @@ const linkedDocuments = Effect.fnUntraced(function* (skills: readonly Skill.Skil
   const registry = yield* Registry.Service;
   const { db } = yield* Database.Service;
   // A ref to a registry entity (a plugin's spec) names it by DXN.
-  const targetIds = (ref: Ref.Ref<Obj.Unknown>): string[] => {
+  const targetIds = (ref: Ref.Ref<Obj.Unknown>, visited: ReadonlySet<string> = new Set()): string[] => {
     const target = ref.peek() ?? registry.getByURI(ref.uri) ?? db.registry.getByURI(ref.uri);
     if (target !== undefined) {
-      // A document that keeps its text apart (a spec) is found by that text.
+      if (visited.has(target.id)) {
+        return [];
+      }
+      // A document that keeps its text apart (a spec) is found by that text; a cycle of such refs ends where it repeats.
       const content: unknown = Reflect.get(target, 'content');
-      return [target.id, ...(Ref.isRef(content) ? targetIds(content) : [])];
+      return [target.id, ...(Ref.isRef(content) ? targetIds(content, new Set([...visited, target.id])) : [])];
     }
     const eid = EID.tryParse(ref.uri);
     const id = eid === undefined ? undefined : EID.getEntityId(eid);

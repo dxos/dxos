@@ -310,7 +310,7 @@ const renderHit = (hit: SkillManagerSkill.Operations.SearchHit): string => {
   switch (hit.kind) {
     case 'resource':
       return trim`
-        [${hit.resource ?? 'instructions'} of skill \`${hit.key}\`${hit.enabled || hit.key === CodeModeSkill.key ? '' : ', not enabled'}] whole: \`yield* read('${hit.key}'${hit.resource === undefined ? '' : `, '${hit.resource}'`})\`
+        [${hit.resource ?? 'instructions'} of skill \`${hit.key}\`${hit.enabled || hit.key === CodeModeSkill.key ? '' : ', not enabled'}] whole: \`yield* read(${JSON.stringify(hit.key)}${hit.resource === undefined ? '' : `, ${JSON.stringify(hit.resource)}`})\`
         ${hit.passage ?? ''}
       `;
     case 'operation':

@@ -17,6 +17,8 @@ const CHAT = 'Code mode';
 const DOCUMENT = 'Launch notes';
 const PROMPT = '[data-testid="assistant.prompt"] .cm-content';
 const SETTINGS_KEY = 'org.dxos.plugin.assistant';
+/** Where the flow keeps the ids of what its takes made, so the next take removes only those. */
+const MADE_KEY = 'autocue.plugin-assistant.code-mode.made';
 const TURN_TIMEOUT = 240_000;
 const REQUEST = `Find how documents are made here, then make "${DOCUMENT}" with three bullets on launching the new prompt.`;
 
@@ -64,23 +66,24 @@ export const steps = [
       await page.reload({ waitUntil: 'domcontentloaded', timeout: 180_000 });
       await page.locator('[data-testid="deck.sidebar"]').first().waitFor({ state: 'visible', timeout: 120_000 });
       const url = await page.evaluate(
-        async ({ chatName, documentName }) => {
+        async ({ chatName, madeKey }) => {
           const client = globalThis.__DXOS__.client;
           const space = client.spaces.default ?? client.spaces.get()[0];
-          // A take starts clean: what an earlier take made under these names would share their rows.
+          // A take starts clean: what an earlier take made under these names would share their rows. Only what the flow
+          // recorded making is removed, so an object of the user's that shares a name stays.
           const { Filter } = globalThis.__DXOS__;
+          const made = new Set(JSON.parse(localStorage.getItem(madeKey) ?? '[]'));
           const earlier = await space.db.query(Filter.everything()).run();
-          earlier
-            .filter((object) => [chatName, documentName].includes(object.name))
-            .forEach((object) => space.db.remove(object));
+          earlier.filter((object) => made.has(object.id)).forEach((object) => space.db.remove(object));
           const options = { spaceId: space.id };
           const invoke = (key, input) => globalThis.composer.invoke(key, input, options);
           const { object: chat } = await invoke('org.dxos.operation.assistant.createChat', { name: chatName });
           await invoke('org.dxos.operation.space.addObject', { object: chat });
           await space.db.flush();
+          localStorage.setItem(madeKey, JSON.stringify([chat.id]));
           return `${location.origin}/w/${space.id}/db/org.dxos.type.assistant.chat+${chat.id}`;
         },
-        { chatName: CHAT, documentName: DOCUMENT },
+        { chatName: CHAT, madeKey: MADE_KEY },
       );
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 180_000 });
       await page.locator(PROMPT).first().waitFor({ state: 'visible', timeout: 60_000 });
@@ -146,12 +149,29 @@ export const steps = [
       await page.locator(row(DOCUMENT)).first().waitFor({ state: 'visible', timeout: 30_000 });
       await demo.sleep({ ms: 2_000 });
       await demo.click({ selector: heading(DOCUMENT), label: DOCUMENT });
-      await page
-        .locator('[data-testid="deck.plank"] .cm-content')
-        .filter({ hasText: DOCUMENT })
-        .first()
-        .waitFor({ state: 'visible', timeout: 15_000 })
-        .catch(() => undefined);
+      // The document the agent made holds three bullets, and the next take removes it.
+      const bullets = await page.evaluate(
+        async ({ documentName, madeKey }) => {
+          const { Filter } = globalThis.__DXOS__;
+          const client = globalThis.__DXOS__.client;
+          const space = client.spaces.default ?? client.spaces.get()[0];
+          const objects = await space.db.query(Filter.everything()).run();
+          const document = objects.find((object) => object.name === documentName);
+          if (document === undefined) {
+            return 0;
+          }
+          localStorage.setItem(
+            madeKey,
+            JSON.stringify([...JSON.parse(localStorage.getItem(madeKey) ?? '[]'), document.id]),
+          );
+          const text = (await document.content.load()).content;
+          return text.split('\n').filter((line) => /^\s*([-*+]|\d+\.)\s/.test(line)).length;
+        },
+        { documentName: DOCUMENT, madeKey: MADE_KEY },
+      );
+      if (bullets < 3) {
+        throw new Error(`"${DOCUMENT}" has ${bullets} bullets, not three`);
+      }
       await demo.sleep({ ms: 2_000 });
     },
   },
