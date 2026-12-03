@@ -90,6 +90,24 @@ describe('nested grid', () => {
     expect(setGridAt(unchanged, ['title'], CARDS)).toBe(unchanged);
   });
 
+  test('the cards keep their cells when the grid in the cell is given as many columns as it has', ({ expect }) => {
+    const inner = gridAt(page(), ['cards']);
+    expect(inner).toBeDefined();
+    if (!inner) {
+      return;
+    }
+    // Two cards either side of a gutter are two columns, so two is no change and the second card stays.
+    expect(setGridMainCount(inner, 'cols', 2)).toBe(inner);
+    const wider = setGridMainCount(inner, 'cols', 3);
+    expect(wider.cols).toEqual([CARDS.cols[0], CARDS.cols[1], CARDS.cols[2], CARDS.cols[1], CARDS.cols[0]]);
+    expect(wider.cells).toEqual(CARDS.cells);
+    // A third card's column goes with the gutter before it, and the two cards are as they were.
+    const back = setGridMainCount(wider, 'cols', 2);
+    expect(back.cols).toEqual(CARDS.cols);
+    expect(gridAt(setGridAt(page(), ['cards'], back), ['cards'])?.cells).toEqual(CARDS.cells);
+    expect(setGridMainCount(inner, 'cols', 1).cells).toEqual([CARDS.cells[0]]);
+  });
+
   test('a cell is given a grid and gives it up', ({ expect }) => {
     const nested = nestGridCell(page(), 'title');
     expect(nested.cells[0].grid).toEqual(DEFAULT_NESTED_GRID);

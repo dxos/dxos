@@ -114,7 +114,7 @@ type GridEdit = (grid: SizedGrid, selection: GridSelection) => GridChange;
 
 /**
  * One drag of a guide or a cell. What it shows on the way is drawn and not written; letting go writes where it ended
- * as one edit, and a drag that is cancelled or overtaken by another writes nothing.
+ * as one edit, and a drag that is cancelled, overtaken by another, or whose grid was replaced under it writes nothing.
  */
 type GridDrag = {
   /** The grid the drag took hold of: every move is worked out from it, never from the move before. */
@@ -320,6 +320,13 @@ const GridEditorRoot = ({
     latest.current = { grid, sized, selection, path };
   });
 
+  // The drag in progress, by number: one that has been cancelled or overtaken no longer draws or writes.
+  const drag = useRef<{ id: number; base?: Grid; shown?: SizedGrid }>({ id: 0 });
+  const endDrag = useCallback(() => {
+    drag.current = { id: drag.current.id + 1 };
+    setDraft(undefined);
+  }, []);
+
   // The grids written and not yet rendered back; any other arriving was set from outside. One that comes back from
   // a store is a copy of what was written, so it is known by what it says.
   const written = useRef<Grid[]>([]);
@@ -330,7 +337,11 @@ const GridEditorRoot = ({
     if (index < 0) {
       clear();
     }
-  }, [grid, clear]);
+    // A drag shows the grid it took hold of, which would hide the one that has replaced it.
+    if (drag.current.base && !sameValue(drag.current.base, grid)) {
+      endDrag();
+    }
+  }, [grid, clear, endDrag]);
 
   const write = useCallback(
     ({ grid, selection, path }: GridSnapshot) => {
@@ -380,18 +391,12 @@ const GridEditorRoot = ({
     [record, write],
   );
 
-  // The drag in progress, by number: one that has been cancelled or overtaken no longer draws or writes.
-  const drag = useRef<{ id: number; shown?: SizedGrid }>({ id: 0 });
-  const endDrag = useCallback(() => {
-    drag.current = { id: drag.current.id + 1 };
-    setDraft(undefined);
-  }, []);
-
   const handleDrag = useCallback((): GridDrag => {
     endDrag();
     const { id } = drag.current;
     const current = latest.current;
     const from = scopeOf(current.sized, current.path).scoped;
+    drag.current.base = current.grid;
     const live = () => drag.current.id === id;
     return {
       from,
@@ -405,9 +410,10 @@ const GridEditorRoot = ({
         if (!live()) {
           return;
         }
-        const { shown } = drag.current;
+        const { shown, base } = drag.current;
         endDrag();
-        if (shown) {
+        // What was shown was worked out from the grid the drag took hold of, and would write over any other.
+        if (shown && base && sameValue(base, latest.current.grid)) {
           handleEdit(() => ({ grid: shown }));
         }
       },
@@ -821,10 +827,15 @@ const ARROWS: Record<string, { col: number; row: number }> = {
   ArrowDown: { col: 0, row: 1 },
 };
 
+/** The cell whose frame a key was pressed on; none where the focus is anywhere else. */
+const focusedCell = (target: EventTarget): string | undefined =>
+  target instanceof HTMLElement && target.matches('[role="option"]') ? target.dataset.cell : undefined;
+
 /**
  * The grid at its own ratio on the darker surround: a ruler along each axis to select tracks with, a guide on each
- * line between two tracks, and the cells. Dragging across empty tracks draws a cell over them; the arrow keys move
- * the selected cell a track at a time and Delete removes it; Enter on a cell that holds a grid edits that grid;
+ * line between two tracks, and the cells. Dragging across empty tracks draws a cell over them; Space selects the
+ * cell with the focus; the arrow keys move the selected cell a track at a time and Delete removes it, and with the
+ * focus on a cell they act only where that cell is selected; Enter on a cell that holds a grid edits that grid;
  * Escape drops a drag in progress, then the selection, then goes back to the grid around.
  */
 const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps>(
@@ -896,6 +907,11 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
       if (!offers('cells')) {
         return;
       }
+      // A key pressed on a cell is for that cell, so one that is not selected leaves the selection alone.
+      const focused = focusedCell(event.target);
+      if (focused !== undefined && !selection.cells.includes(focused)) {
+        return;
+      }
       if (key === 'delete' || key === 'backspace') {
         event.preventDefault();
         onEdit((grid, { cells }) => ({ grid: removeGridCells(grid, cells) }));
@@ -905,7 +921,7 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
       if (move) {
         event.preventDefault();
         onEdit((grid, { cells }) => {
-          const cell = grid.cells.find((cell) => cell.id === cells[cells.length - 1]);
+          const cell = grid.cells.find((cell) => cell.id === (focused ?? cells[cells.length - 1]));
           return {
             grid: cell
               ? placeGridCell(grid, cell.id, { ...cell, col: cell.col + move.col, row: cell.row + move.row })
@@ -1230,14 +1246,21 @@ type TrackRulerProps = AxisProps & {
   actions?: GridTrackActions;
 };
 
+/**
+ * What has the focus from the keyboard. A text field shows the focus for a press as it does for a key, so it says
+ * nothing of the keyboard and is left out.
+ */
+const KEYED = ':focus-visible:not(input, textarea, [contenteditable])';
+
 /** The size being typed for a track; `invalid` once it was entered and could not be had. */
 type TrackSizing = { index: number; text: string; invalid?: boolean };
 
 /**
  * The tracks of an axis along the page's edge: a press selects one, and with Shift, Cmd or Ctrl held adds another.
  * Where the host has `actions` for a track, the press also opens them as a menu. Under `hover` only the handle of
- * the track under the pointer is drawn, with those of the selected tracks and of an open menu. A ruler that states
- * its tracks' sizes takes a new one for a track: a double click, or Enter, opens it to be typed.
+ * the track under the pointer is drawn, with those of the selected tracks and of an open menu; while the keyboard
+ * has the focus in the page every handle is drawn, so that Tab reaches each. A ruler that states its tracks' sizes
+ * takes a new one for a track: a double click, or Enter, opens it to be typed.
  */
 const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
   const { t } = Hooks.useTranslation(translationKey);
@@ -1245,6 +1268,7 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
   const { horizontal, lines, total } = useAxis(axis, 'GridEditor.Ruler');
   const [group, setGroup] = useState<HTMLDivElement | null>(null);
   const [hovered, setHovered] = useState<number>();
+  const [keyed, setKeyed] = useState(false);
   const single = rulers === 'hover';
   // A ruler that states no size is only what selects a track, and is narrower; a handle states none.
   const labelled = offers('tracks') && !single;
@@ -1300,11 +1324,22 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
       setHovered(share >= 0 && share < 1 ? trackIndexAt(lines, share * total) : undefined);
     };
     const leave = () => setHovered(undefined);
+    const focus = (event: FocusEvent) => setKeyed(event.target instanceof Element && event.target.matches(KEYED));
+    const blur = (event: FocusEvent) => {
+      // The focus on its way from one part of the page to another is still the keyboard's.
+      if (!(event.relatedTarget instanceof Node && page.contains(event.relatedTarget))) {
+        setKeyed(false);
+      }
+    };
     page.addEventListener('pointermove', move);
     page.addEventListener('pointerleave', leave);
+    page.addEventListener('focusin', focus);
+    page.addEventListener('focusout', blur);
     return () => {
       page.removeEventListener('pointermove', move);
       page.removeEventListener('pointerleave', leave);
+      page.removeEventListener('focusin', focus);
+      page.removeEventListener('focusout', blur);
     };
   }, [single, page, group, horizontal, lines, total]);
 
@@ -1340,7 +1375,8 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
                     // As long as its track and flush with the grid, though only the round button in it is drawn:
                     // a pointer that leaves the grid for the button is then never off the grid on its way.
                     'group/handle pointer-events-auto',
-                    index !== hovered && 'invisible aria-pressed:visible aria-expanded:visible',
+                    // The keyboard reaches only a handle that is drawn, so while it has the focus they all are.
+                    index !== hovered && !keyed && 'invisible aria-pressed:visible aria-expanded:visible',
                   ]
                 : [
                     'overflow-hidden border border-separator text-xs text-fg-subtle',
@@ -1638,8 +1674,8 @@ type CellFrameProps = { cell: GridCell; labelled: boolean; described?: ReturnTyp
 
 /**
  * A cell's frame over its tracks: what is pressed to select it and dragged to move it a whole track at a time, onto
- * tracks no other cell covers. It names the cell; a double click, or Enter, renames it, or where the cell holds a
- * grid, edits that grid.
+ * tracks no other cell covers; with the focus on it, Space selects it. It names the cell; a double click, or Enter,
+ * renames it, or where the cell holds a grid, edits that grid.
  */
 const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
   const { t } = Hooks.useTranslation(translationKey);
@@ -1672,19 +1708,23 @@ const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
     return { col: trackIndexAt(cols, x), row: trackIndexAt(rows, y) };
   };
 
+  /** Selects the cell alone, or with Shift, Cmd or Ctrl held adds it to the selection or takes it from it. */
+  const select = (modified: boolean) =>
+    onSelect((selection) =>
+      modified
+        ? { cells: toggle(selection.cells, cell.id), cols: [], rows: [] }
+        : selection.cells.length === 1 && selection.cells[0] === cell.id
+          ? selection
+          : selectCell(cell.id),
+    );
+
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const grab = trackUnder(event);
     if (!grab || event.button !== 0 || naming !== undefined) {
       return;
     }
-    if (isModified(event)) {
-      onSelect((selection) => ({ cells: toggle(selection.cells, cell.id), cols: [], rows: [] }));
-      return;
-    }
-    onSelect((selection) =>
-      selection.cells.length === 1 && selection.cells[0] === cell.id ? selection : selectCell(cell.id),
-    );
-    if (!movable) {
+    select(isModified(event));
+    if (isModified(event) || !movable) {
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -1738,7 +1778,7 @@ const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
         // Around what is read, as in a document, the lines are fainter than around what is laid out.
         fitted ? 'border-separator-subtle' : 'border-separator',
         labelled && !fitted && 'bg-group-surface',
-        'outline-none touch-none select-none',
+        'dx-focus-ring touch-none select-none',
         movable && 'cursor-grab active:cursor-grabbing',
         // Over a live cell the frame only shows the selection.
         fitted && 'pointer-events-none',
@@ -1752,9 +1792,16 @@ const CellFrame = ({ cell, labelled, described }: CellFrameProps) => {
       onLostPointerCapture={handlePointerCancel}
       onDoubleClick={open}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' && naming === undefined) {
+        if (naming !== undefined) {
+          return;
+        }
+        if (event.key === 'Enter') {
           event.preventDefault();
           open();
+        } else if (event.key === ' ') {
+          // Space would otherwise scroll what the editor is in.
+          event.preventDefault();
+          select(isModified(event));
         }
       }}
     >

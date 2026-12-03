@@ -1,0 +1,114 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, test } from 'vitest';
+
+import { type GridTrack, type SizedGrid, formatGridTracks, gridMainRun, setGridMainCount } from './grid.ts';
+
+const share: GridTrack = { unit: 'fr', value: 1 };
+const gutter = (value: number): GridTrack => ({ unit: 'rem', value, role: 'gutter' });
+
+const cols = (grid: SizedGrid) => formatGridTracks(grid.cols);
+const placed = (grid: SizedGrid) => grid.cells.map(({ id, col, colSpan }) => [id, col, colSpan]);
+
+/** A page of two columns with a gap between them and a margin each side, under a title across both. */
+const twoColumns = (): SizedGrid => ({
+  width: 1600,
+  height: 900,
+  cols: [gutter(4), share, gutter(2), share, gutter(4)],
+  rows: [share, share],
+  cells: [
+    { id: 'title', col: 1, row: 0, colSpan: 3, rowSpan: 1 },
+    { id: 'left', col: 1, row: 1, colSpan: 1, rowSpan: 1 },
+    { id: 'right', col: 3, row: 1, colSpan: 1, rowSpan: 1 },
+  ],
+});
+
+/** The same page with a third column, and a cell in the margin after the columns. */
+const threeColumns = (): SizedGrid => ({
+  ...twoColumns(),
+  cols: [gutter(4), share, gutter(2), share, gutter(2), share, gutter(4)],
+  cells: [
+    { id: 'title', col: 1, row: 0, colSpan: 5, rowSpan: 1 },
+    { id: 'left', col: 1, row: 1, colSpan: 1, rowSpan: 1 },
+    { id: 'middle', col: 3, row: 1, colSpan: 1, rowSpan: 1 },
+    { id: 'right', col: 5, row: 1, colSpan: 1, rowSpan: 1 },
+    { id: 'margin', col: 6, row: 1, colSpan: 1, rowSpan: 1 },
+  ],
+});
+
+describe('main grid count', () => {
+  test('a gutter between two columns is not counted as a column', ({ expect }) => {
+    const page = twoColumns();
+    // The run reaches from the first column to the last, the gap between them included.
+    expect(gridMainRun(page, 'cols')).toEqual({ from: 1, count: 3 });
+    // The page has two columns, so asking for two changes nothing: both column cells are where they were.
+    expect(setGridMainCount(page, 'cols', 2)).toBe(page);
+    expect(setGridMainCount(threeColumns(), 'cols', 3).cells).toEqual(threeColumns().cells);
+  });
+
+  test('a column is added after the last with a gutter like the last before it', ({ expect }) => {
+    const wider = setGridMainCount(twoColumns(), 'cols', 4);
+    expect(cols(wider)).toBe('4rem 1fr 2rem 1fr 2rem 1fr 2rem 1fr 4rem');
+    expect(wider.cols[4]).toEqual(gutter(2));
+    // The title is still across every column, and the cells of the columns there were have not moved.
+    expect(placed(wider)).toEqual([
+      ['title', 1, 7],
+      ['left', 1, 1],
+      ['right', 3, 1],
+    ]);
+    // With no gutter between its columns the main grid is given none.
+    const plain: SizedGrid = { ...twoColumns(), cols: [gutter(4), share, share, gutter(4)], cells: [] };
+    expect(cols(setGridMainCount(plain, 'cols', 3))).toBe('4rem 1fr 1fr 1fr 4rem');
+  });
+
+  test('a column is taken from the end with the gutter before it', ({ expect }) => {
+    const page = threeColumns();
+    const narrower = setGridMainCount(page, 'cols', 2);
+    expect(cols(narrower)).toBe('4rem 1fr 2rem 1fr 4rem');
+    // The cells of the two columns that stay are kept as they were; the third column's goes with it.
+    expect(narrower.cells.slice(1, 3)).toEqual(page.cells.slice(1, 3));
+    expect(placed(narrower)).toEqual([
+      ['title', 1, 3],
+      ['left', 1, 1],
+      ['middle', 3, 1],
+      ['margin', 4, 1],
+    ]);
+    // Put back, the third column is there again behind its gutter, and the cells that stayed have not moved.
+    const restored = setGridMainCount(narrower, 'cols', 3);
+    expect(cols(restored)).toBe(cols(page));
+    expect(placed(restored)).toEqual([
+      ['title', 1, 5],
+      ['left', 1, 1],
+      ['middle', 3, 1],
+      ['margin', 6, 1],
+    ]);
+  });
+
+  test('down to one column no gutter is left, so none is put back', ({ expect }) => {
+    const one = setGridMainCount(twoColumns(), 'cols', 1);
+    expect(cols(one)).toBe('4rem 1fr 4rem');
+    expect(placed(one)).toEqual([
+      ['title', 1, 1],
+      ['left', 1, 1],
+    ]);
+    const two = setGridMainCount(one, 'cols', 2);
+    expect(cols(two)).toBe('4rem 1fr 1fr 4rem');
+    // A cell in the only column is across the whole main grid, and stays across it.
+    expect(placed(two)).toEqual([
+      ['title', 1, 2],
+      ['left', 1, 2],
+    ]);
+  });
+
+  test('the columns that stay are made even, and a gutter keeps its size', ({ expect }) => {
+    const uneven: SizedGrid = {
+      ...twoColumns(),
+      cols: [gutter(4), { unit: 'fr', value: 2 }, gutter(3), { unit: 'rem', value: 20 }, gutter(4)],
+      cells: [],
+    };
+    expect(cols(setGridMainCount(uneven, 'cols', 3))).toBe('4rem 1fr 3rem 1fr 3rem 1fr 4rem');
+    expect(setGridMainCount(uneven, 'cols', 2)).toBe(uneven);
+  });
+});

@@ -136,11 +136,17 @@ const axisLength = (grid: SizedGrid, axis: GridAxis): number => (axis === 'cols'
 export const gridLines = (grid: SizedGrid, axis: GridAxis): number[] =>
   trackLines(resolveTracks(grid[axis], axisLength(grid, axis), remOf(grid)));
 
-/** The main grid's tracks on an axis: where the run of them starts and how many there are. */
+/** A track of the main grid, which shares the space with the others when their sizes allow. */
+const isMain = (track: GridTrack): boolean => track.role === undefined;
+
+/**
+ * The main grid's tracks on an axis: where the run of them starts and how many there are, from its first track to
+ * its last. A track with a role between two of them, a gutter, is in the run and is counted.
+ */
 export const gridMainRun = (grid: SizedGrid, axis: GridAxis): { from: number; count: number } => {
   const tracks = grid[axis];
-  const from = tracks.findIndex((track) => track.role === undefined);
-  const end = tracks.findLastIndex((track) => track.role === undefined);
+  const from = tracks.findIndex(isMain);
+  const end = tracks.findLastIndex(isMain);
   return from < 0 ? { from: tracks.length, count: 0 } : { from, count: end - from + 1 };
 };
 
@@ -152,18 +158,27 @@ const along = <T extends Placement>(cell: T, axis: GridAxis, from: number, to: n
   axis === 'cols' ? { ...cell, col: from, colSpan: to - from } : { ...cell, row: from, rowSpan: to - from };
 
 /**
- * The main grid with `count` even tracks on an axis. Tracks are added and taken at its end: a cell across the whole
- * main grid stays across it, a cell wholly in a track that goes is removed, and the tracks after the main grid keep
- * their cells.
+ * The main grid with `count` even tracks on an axis. A track with a role between two of them is a gutter: it is not
+ * counted, and it is kept. Tracks are added and taken at the main grid's end, each with a gutter before it like the
+ * last the main grid has: a cell across the whole main grid stays across it, a cell wholly in a track that goes is
+ * removed, and the tracks after the main grid keep their cells.
  */
 export const setGridMainCount = (grid: SizedGrid, axis: GridAxis, count: number): SizedGrid => {
-  const run = gridMainRun(grid, axis);
-  if (count < 1 || count === run.count) {
+  const tracks = grid[axis];
+  const main = tracks.flatMap((track, index) => (isMain(track) ? [index] : []));
+  if (count < 1 || count === main.length) {
     return grid;
   }
+  const run = gridMainRun(grid, axis);
   const end = run.from + run.count;
-  const nextEnd = run.from + count;
-  const tracks = grid[axis];
+  // Fewer tracks end the main grid after the last that stays, so the gutter before each that goes goes with it.
+  const kept = count < main.length ? main[count - 1] + 1 : end;
+  const gutter = tracks.slice(run.from, end).findLast((track) => !isMain(track));
+  const added = Array.from({ length: Math.max(count - main.length, 0) }, () => [
+    ...(gutter ? [gutter] : []),
+    ...mainTracks(1),
+  ]).flat();
+  const nextEnd = kept + added.length;
   const cells = grid.cells.flatMap((cell) => {
     const from = start(cell, axis);
     const to = from + span(cell, axis);
@@ -172,15 +187,9 @@ export const setGridMainCount = (grid: SizedGrid, axis: GridAxis, count: number)
     const nextTo = follows ? to + nextEnd - end : Math.min(to, nextEnd);
     return nextTo > nextFrom ? [along(cell, axis, nextFrom, nextTo)] : [];
   });
-  return {
-    ...grid,
-    [axis]: [...tracks.slice(0, run.from), ...mainTracks(count), ...tracks.slice(end)],
-    cells,
-  };
+  const even = tracks.slice(run.from, kept).flatMap((track) => (isMain(track) ? mainTracks(1) : [track]));
+  return { ...grid, [axis]: [...tracks.slice(0, run.from), ...even, ...added, ...tracks.slice(end)], cells };
 };
-
-/** A track of the main grid, which shares the space with the others when their sizes allow. */
-const isMain = (track: GridTrack): boolean => track.role === undefined;
 
 const withTracks = (grid: SizedGrid, axis: GridAxis, tracks: readonly GridTrack[]): SizedGrid =>
   sameTracks(tracks, grid[axis]) ? grid : { ...grid, [axis]: tracks };

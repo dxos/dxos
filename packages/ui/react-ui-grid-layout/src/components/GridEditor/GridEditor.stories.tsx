@@ -24,10 +24,12 @@ type StoryProps = {
   omit?: readonly GridEditor.Part[];
   /** When the rulers are shown. */
   rulers?: GridEditor.Rulers;
+  /** Whether the story offers an edit made outside the editor, as one that arrives from a collaborator is. */
+  outside?: boolean;
 };
 
 /** A grid of no stated size, which takes the space it is given, beside its tracks and its markup. */
-const DefaultStory = ({ grid, unit, omit }: StoryProps) => {
+const DefaultStory = ({ grid, unit, omit, outside }: StoryProps) => {
   const [value, setValue] = useState(grid);
   useLayoutEffect(() => setValue(grid), [grid]);
   const inner = value.cells.find((cell) => cell.grid)?.grid;
@@ -45,6 +47,16 @@ const DefaultStory = ({ grid, unit, omit }: StoryProps) => {
         </Panel.Root>
       </GridEditor.Root>
       <dl className='overflow-auto p-4 font-mono text-xs'>
+        {outside && (
+          <button
+            type='button'
+            data-testid='grid-editor.story.outside'
+            className='mb-2 underline'
+            onClick={() => setValue((grid) => ({ ...grid, rows: [...grid.rows, { unit: 'fr', value: 1 }] }))}
+          >
+            Add a row from outside
+          </button>
+        )}
         <dt className='text-fg-subtle'>cols</dt>
         <dd data-testid='grid-editor.story.cols'>{formatGridTracks(value.cols)}</dd>
         <dt className='mt-2 text-fg-subtle'>rows</dt>
@@ -131,6 +143,15 @@ const GAPPED: Grid = {
   ],
   rows: [{ unit: 'fr', value: 1 }],
   cells: [],
+};
+
+/** The same page with a cell in each of its two columns. */
+const COLUMNS: Grid = {
+  ...GAPPED,
+  cells: [
+    { id: 'left', col: 1, row: 0, colSpan: 1, rowSpan: 1 },
+    { id: 'right', col: 3, row: 0, colSpan: 1, rowSpan: 1 },
+  ],
 };
 
 /** A heading over three cells, the middle of which holds a grid of its own with two cells. */
@@ -244,9 +265,10 @@ export const Fitted: Story = {
  *
  * Test:
  * 1. At rest there is no ruler, and no space is kept for one: the grid starts where the content does.
- * 2. Move the pointer over the grid, or put the focus in a cell: both rulers appear, over what is around the grid.
- * 3. Press a ruler, then move the pointer away: the rulers stay while the track is selected.
- * 4. Press a cell and move the focus out of the grid: the rulers go.
+ * 2. Move the pointer over a cell: the handle of its column and of its row appear, over what is around the grid.
+ * 3. Press a handle, then move the pointer away: the handle stays while the track is selected.
+ * 4. Press a cell and move the pointer off the grid: the handles go.
+ * 5. Press Tab until the focus is in a cell: every handle appears, and Tab goes on to each; Enter selects its track.
  */
 export const HoverRulers: Story = {
   render: FittedStory,
@@ -269,6 +291,12 @@ const required = <T,>(value: T | undefined): T => {
 };
 
 const guides = (canvasElement: HTMLElement) => query(canvasElement, 'grid-editor.guide.cols');
+
+/**
+ * The runner's own keyboard and pointer: whether a focus is shown as the keyboard's (`:focus-visible`) goes by what
+ * the browser last took from the user, which an event made in the page is not.
+ */
+const realInput = async () => (await import('vitest/browser')).userEvent;
 
 /** Drags the guide after column `index` by `distance` screen pixels, and gives the line it is then on, in rem. */
 const dragGuide = async (canvasElement: HTMLElement, index: number, distance: number): Promise<number> => {
@@ -374,6 +402,93 @@ export const NestTest: Story = {
   },
 };
 
+export const DragReplacedTest: Story = {
+  args: { grid: GAPPED, outside: true },
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const cols = () => text(canvasElement, 'grid-editor.story.cols');
+    const rows = () => text(canvasElement, 'grid-editor.story.rows');
+    const line = () => guides(canvasElement)[1]?.getAttribute('aria-valuenow');
+    await waitFor(() => expect(guides(canvasElement)).toHaveLength(4));
+    const guide = guides(canvasElement)[1];
+    const before = line();
+    const box = guide.getBoundingClientRect();
+    const from = { pointerId: 1, button: 0, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+    // 1. A drag shows where the guide would be and writes nothing.
+    await fireEvent.pointerDown(guide, from);
+    await fireEvent.pointerMove(guide, { ...from, clientX: from.clientX + 60 });
+    await waitFor(() => expect(line()).not.toBe(before));
+    await expect(cols()).toBe('4rem 1fr 2rem 1fr 4rem');
+    // 2. The grid is replaced from outside while the guide is held: the drag is dropped, and the guide is drawn on
+    //    the line it has in the grid that arrived.
+    await fireEvent.click(canvas.getByTestId('grid-editor.story.outside'));
+    await waitFor(() => expect(rows()).toBe('1fr 1fr'));
+    await waitFor(() => expect(line()).toBe(before));
+    // 3. Moving on and letting go writes nothing over what arrived.
+    await fireEvent.pointerMove(guide, { ...from, clientX: from.clientX + 90 });
+    await fireEvent.pointerUp(guide, { ...from, clientX: from.clientX + 90 });
+    await expect(line()).toBe(before);
+    await expect(cols()).toBe('4rem 1fr 2rem 1fr 4rem');
+    await expect(rows()).toBe('1fr 1fr');
+    await expect(canvas.getByTestId('grid-editor.undo')).toBeDisabled();
+    // 4. A drag of the grid as it now is writes, and is one step to undo.
+    await dragGuide(canvasElement, 1, 60);
+    await expect(cols()).not.toBe('4rem 1fr 2rem 1fr 4rem');
+    await expect(rows()).toBe('1fr 1fr');
+    await user.click(canvas.getByTestId('grid-editor.undo'));
+    await waitFor(() => expect(cols()).toBe('4rem 1fr 2rem 1fr 4rem'));
+    await expect(rows()).toBe('1fr 1fr');
+    await expect(canvas.getByTestId('grid-editor.undo')).toBeDisabled();
+  },
+};
+
+export const KeyboardSelectTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const keyboard = await realInput();
+    const cell = (id: string) => required(cells(canvasElement).find((cell) => cell.dataset.cell === id));
+    const selected = () =>
+      cells(canvasElement)
+        .filter((cell) => cell.getAttribute('aria-selected') === 'true')
+        .map((cell) => cell.dataset.cell);
+    const focused = () => canvasElement.ownerDocument.activeElement;
+    const ringed = (id: string) => getComputedStyle(cell(id)).boxShadow !== 'none';
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(3));
+    // 1. A press selects a cell; Tab then takes the focus to another, which shows it and is not selected.
+    await user.click(cell('middle'));
+    await waitFor(() => expect(selected()).toEqual(['middle']));
+    await expect(ringed('left')).toBe(false);
+    await keyboard.keyboard('{Shift>}{Tab}{/Shift}');
+    await waitFor(() => expect(focused()).toBe(cell('left')));
+    await expect(selected()).toEqual(['middle']);
+    await expect(ringed('left')).toBe(true);
+    // 2. The keys that edit a cell are for the cell with the focus: they leave the one selected elsewhere alone.
+    await keyboard.keyboard('{ArrowRight}');
+    await keyboard.keyboard('{Delete}');
+    await expect(cells(canvasElement)).toHaveLength(3);
+    await expect(cell('middle').dataset.placement).toBe('1 1 1 1');
+    // 3. Space selects the cell with the focus, which still shows the focus.
+    await keyboard.keyboard(' ');
+    await waitFor(() => expect(selected()).toEqual(['left']));
+    await expect(ringed('left')).toBe(true);
+    // 4. The arrow keys move the selected cell the focus is on, and no other.
+    await keyboard.keyboard('{Tab}');
+    await waitFor(() => expect(focused()).toBe(cell('middle')));
+    await keyboard.keyboard('{ArrowRight}');
+    await expect(cell('middle').dataset.placement).toBe('1 1 1 1');
+    await keyboard.keyboard(' ');
+    await waitFor(() => expect(selected()).toEqual(['middle']));
+    await keyboard.keyboard('{ArrowRight}');
+    await waitFor(() => expect(cell('middle').dataset.placement).toBe('2 1 1 1'));
+    await expect(cell('left').dataset.placement).toBe('0 1 1 1');
+    // 5. Delete removes it.
+    await keyboard.keyboard('{Delete}');
+    await waitFor(() => expect(cells(canvasElement).map((cell) => cell.dataset.cell)).toEqual(['heading', 'left']));
+  },
+};
+
 /**
  * Two columns with a gap between them.
  *
@@ -390,6 +505,35 @@ export const NestTest: Story = {
  */
 export const Gapped: Story = {
   args: { grid: GAPPED },
+};
+
+export const CountTest: Story = {
+  args: { grid: COLUMNS },
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const cols = () => text(canvasElement, 'grid-editor.story.cols');
+    const placed = () => cells(canvasElement).map((cell) => `${cell.dataset.cell}: ${cell.dataset.placement}`);
+    const choose = async (count: number) => {
+      await user.click(await canvas.findByTestId('grid-editor.columns'));
+      await user.click(await body.findByTestId(`grid-editor.columns.${count}`));
+    };
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
+    // 1. The page has two columns either side of a gap, so two is no change: nothing is written.
+    await choose(2);
+    await expect(cols()).toBe('4rem 1fr 2rem 1fr 4rem');
+    await expect(placed()).toEqual(['left: 1 0 1 1', 'right: 3 0 1 1']);
+    await expect(canvas.getByTestId('grid-editor.undo')).toBeDisabled();
+    // 2. A third column comes after the second, behind a gap like theirs; both cells stay where they were.
+    await choose(3);
+    await waitFor(() => expect(cols()).toBe('4rem 1fr 2rem 1fr 2rem 1fr 4rem'));
+    await expect(placed()).toEqual(['left: 1 0 1 1', 'right: 3 0 1 1']);
+    // 3. Taken away again it goes with its gap, and both cells are still there.
+    await choose(2);
+    await waitFor(() => expect(cols()).toBe('4rem 1fr 2rem 1fr 4rem'));
+    await expect(placed()).toEqual(['left: 1 0 1 1', 'right: 3 0 1 1']);
+  },
 };
 
 export const TrackSizeTest: Story = {
@@ -565,6 +709,7 @@ export const HoverRulersTest: Story = {
   args: HoverRulers.args,
   play: async ({ canvasElement }) => {
     const user = userEvent.setup();
+    const real = await realInput();
     /** The tracks of an axis whose handle is drawn. */
     const drawn = (axis: 'cols' | 'rows') =>
       query(canvasElement, `grid-editor.track.${axis}`).flatMap((track, index) =>
@@ -607,8 +752,9 @@ export const HoverRulersTest: Story = {
     // 3. On a handle the pointer is over one track only, and the handle of the other axis goes.
     await point(query(canvasElement, 'grid-editor.track.cols')[1]);
     await handles([1], []);
-    // 4. A selected track keeps its handle wherever the pointer is.
-    await user.click(query(canvasElement, 'grid-editor.track.cols')[1]);
+    // 4. A selected track keeps its handle wherever the pointer is. The press is the runner's own, so the focus it
+    //    leaves on the handle is a pointer's, which draws no other handle.
+    await real.click(query(canvasElement, 'grid-editor.track.cols')[1]);
     await waitFor(() =>
       expect(query(canvasElement, 'grid-editor.track.cols')[1].getAttribute('aria-pressed')).toBe('true'),
     );
@@ -618,6 +764,29 @@ export const HoverRulersTest: Story = {
     await handles([1], []);
     // 5. A cell takes the selection from the track, and no handle is left once the pointer is off the grid.
     await user.click(button('cell-4'));
+    await point(required(canvasElement.ownerDocument.body));
+    await handles([], []);
+    // 6. Tab takes the focus to the next cell, and with the keyboard's focus in the grid every handle is drawn.
+    const focused = () => canvasElement.ownerDocument.activeElement;
+    await real.keyboard('{Tab}');
+    await waitFor(() => expect(focused()).toBe(button('cell-5')));
+    await handles([0, 1, 2], [0, 1]);
+    // 7. Tab goes on to each handle, the columns' and then the rows', and they stay drawn while it is on one.
+    await real.keyboard('{Tab}');
+    await waitFor(() => expect(focused()).toBe(query(canvasElement, 'grid-editor.track.cols')[0]));
+    await real.keyboard('{Tab}{Tab}{Tab}');
+    await waitFor(() => expect(focused()).toBe(query(canvasElement, 'grid-editor.track.rows')[0]));
+    await handles([0, 1, 2], [0, 1]);
+    // 8. Enter on a handle selects its track.
+    await real.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(query(canvasElement, 'grid-editor.track.rows')[0].getAttribute('aria-pressed')).toBe('true'),
+    );
+    // 9. A press with the pointer takes the focus back, and only the selected track and the tracks under the
+    //    pointer keep their handles.
+    await real.click(button('cell-4'));
+    await handles([1], [1]);
+    await point(button('cell-4'));
     await point(required(canvasElement.ownerDocument.body));
     await handles([], []);
   },
