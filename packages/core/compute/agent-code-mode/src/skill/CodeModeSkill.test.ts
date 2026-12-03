@@ -11,7 +11,7 @@ import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { callTool } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import { Database, Feed, Ref, Type } from '@dxos/echo';
+import { Database, Feed, Obj, Ref, Type } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
 
@@ -75,8 +75,11 @@ const handlers = OperationHandlerSet.make(
     Operation.withHandler(({ task }) =>
       Effect.gen(function* () {
         const loaded = yield* Database.load(task);
-        const owner = loaded.owner ? yield* Database.load(loaded.owner) : undefined;
-        return owner?.name ?? '';
+        if (!Obj.instanceOf(Task, loaded) || loaded.owner === undefined) {
+          return '';
+        }
+        const owner = yield* Database.load(loaded.owner);
+        return Obj.instanceOf(Person, owner) ? owner.name : '';
       }),
     ),
   ),
