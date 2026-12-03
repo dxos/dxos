@@ -244,3 +244,6 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   - [x] The header row's menu has no "Remove row" (user, 2026-12-03): it only adds a row below.
   - [x] Tab in the last cell adds a row and puts the focus in its first cell (user, 2026-12-03). Story test
     `CellTest` step 6.
+- [x] **Grid lines for looking at a layout** (user, 2026-12-03): `GridView.Debug` draws the lines of every grid
+  under it, gray and one pixel of the screen thick at any scale; the sample deck's stories take a `gridLines`
+  arg and `GridLines` has it on. Stories `ui-react-ui-grid-layout-gridview--default`, `PlainTest`, `LinesTest`.

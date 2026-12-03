@@ -4,7 +4,16 @@
 
 // @import-as-namespace
 
-import React, { type CSSProperties, type PropsWithChildren, useMemo } from 'react';
+import React, {
+  type CSSProperties,
+  type PropsWithChildren,
+  createContext as createReactContext,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { createContext } from '@dxos/react-hooks';
 import { Util } from '@dxos/react-ui';
@@ -77,6 +86,77 @@ const shareList = (lines: readonly number[]): string => {
 };
 
 //
+// Debug
+//
+
+// A plain context with a default, since most grids are drawn under no `Debug` at all.
+const GridViewDebugContext = createReactContext(false);
+
+type GridViewDebugProps = PropsWithChildren<{
+  /** Whether the lines are drawn; a story's control turns them off without taking the element away. */
+  lines?: boolean;
+}>;
+
+/**
+ * Draws the lines of every grid under it over what the grid holds, however deep it is drawn: for looking at a
+ * layout, not for a reader. A grid with no size has no lines worked out, so its cells are outlined.
+ */
+const GridViewDebug = ({ children, lines = true }: GridViewDebugProps) => (
+  <GridViewDebugContext.Provider value={lines}>{children}</GridViewDebugContext.Provider>
+);
+
+GridViewDebug.displayName = 'GridView.Debug';
+
+/**
+ * The lines of a sized grid, each at its share of the grid so they stand at any size it is drawn at. A slide is
+ * drawn at its page's size and scaled to fit, down to a thumbnail, so a line's thickness is divided by that scale:
+ * it is one pixel of the screen at any of them.
+ */
+const GridViewLinesOverlay = ({ cols, rows }: GridViewLines) => {
+  const [width, height] = [cols[cols.length - 1] || 1, rows[rows.length - 1] || 1];
+  const overlay = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    const element = overlay.current;
+    const view = element?.ownerDocument.defaultView;
+    if (!element || !view) {
+      return;
+    }
+    const measure = () => {
+      const drawn = element.getBoundingClientRect().width;
+      if (drawn > 0 && element.offsetWidth > 0) {
+        setScale(drawn / element.offsetWidth);
+      }
+    };
+    measure();
+    // A scale is a transform, which no observer of an element's size sees; the window's size is what changes it.
+    view.addEventListener('resize', measure);
+    return () => view.removeEventListener('resize', measure);
+  }, []);
+  const line = `${1 / scale}px`;
+  return (
+    <div ref={overlay} aria-hidden data-testid='grid-view.lines' className='dx-cover z-10 pointer-events-none'>
+      {cols.map((position, index) => (
+        <div
+          key={`col-${index}`}
+          data-axis='cols'
+          className='absolute inset-y-0 -translate-x-1/2 bg-fg-subtle'
+          style={{ left: percent(position, width), width: line }}
+        />
+      ))}
+      {rows.map((position, index) => (
+        <div
+          key={`row-${index}`}
+          data-axis='rows'
+          className='absolute inset-x-0 -translate-y-1/2 bg-fg-subtle'
+          style={{ top: percent(position, height), height: line }}
+        />
+      ))}
+    </div>
+  );
+};
+
+//
 // Root
 //
 
@@ -103,13 +183,18 @@ type GridViewRootProps = PropsWithChildren<{
  */
 const GridViewRoot = Util.composable<HTMLDivElement, GridViewRootProps>(
   ({ children, grid, rem, lines: measured, ...props }, forwardedRef) => {
+    const debug = useContext(GridViewDebugContext);
     const sized = grid && isSized(grid) ? grid : undefined;
     const lines = useMemo(
       () => (sized ? (measured ?? { cols: gridLines(sized, 'cols'), rows: gridLines(sized, 'rows') }) : undefined),
       [sized, measured],
     );
     const { style, ...rest } = Util.composableProps<HTMLDivElement>(props, {
-      classNames: sized ? 'relative min-w-0 min-h-0' : undefined,
+      classNames: sized
+        ? 'relative min-w-0 min-h-0'
+        : debug
+          ? '[&>*]:outline-2 [&>*]:outline-dashed [&>*]:-outline-offset-1 [&>*]:outline-fg-subtle'
+          : undefined,
     });
     const tracks: CSSProperties =
       sized && lines
@@ -125,6 +210,7 @@ const GridViewRoot = Util.composable<HTMLDivElement, GridViewRootProps>(
     const element = (
       <div {...rest} style={{ display: 'grid', ...tracks, ...style }} ref={forwardedRef}>
         {children}
+        {debug && sized && lines && <GridViewLinesOverlay cols={lines.cols} rows={lines.rows} />}
       </div>
     );
     return sized && lines ? (
@@ -193,6 +279,11 @@ const GridViewCell = Util.composable<HTMLDivElement, GridViewCellProps>(
 
 GridViewCell.displayName = 'GridView.Cell';
 
-export { GridViewCell as Cell, GridViewRoot as Root, rectStyle, useGridView };
+export { GridViewCell as Cell, GridViewDebug as Debug, GridViewRoot as Root, rectStyle, useGridView };
 
-export type { GridViewCellProps as CellProps, GridViewLines as Lines, GridViewRootProps as RootProps };
+export type {
+  GridViewCellProps as CellProps,
+  GridViewDebugProps as DebugProps,
+  GridViewLines as Lines,
+  GridViewRootProps as RootProps,
+};
