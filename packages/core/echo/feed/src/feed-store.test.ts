@@ -1933,6 +1933,26 @@ describe('FeedStore branches', () => {
       }).pipe(Effect.provide(TestLayer)),
     );
 
+    it.effect('a limited walk skips a block whose id is not a string', () =>
+      Effect.gen(function* () {
+        const context = yield* setup;
+        const encode = (data: unknown) => new TextEncoder().encode(JSON.stringify(data));
+        const names = new Map<string, string>();
+        for (const [name, data] of [
+          ['array', { id: [] }],
+          ['object', { id: { x: 1 } }],
+          ['x1', { id: 'x' }],
+        ] as const) {
+          names.set(blockId(yield* context.append({}, encode(data))), name);
+        }
+        const walk = (request: Omit<WalkRequest, 'spaceId' | 'feedNamespace' | 'feedId'>) =>
+          context.store
+            .walk({ spaceId: context.spaceId, feedNamespace: namespace, feedId: context.feedId, ...request })
+            .pipe(Effect.map((walked) => walked.map((block) => names.get(blockId(block)))));
+        expect(yield* walk({ direction: 'asc', limit: 1 })).toEqual(['x1']);
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
     it.effect('a limited walk gives the items the whole walk gives, in every direction, path and cursor', () =>
       Effect.gen(function* () {
         const { walk, branchW, ids } = yield* items;

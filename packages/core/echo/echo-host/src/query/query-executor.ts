@@ -856,6 +856,8 @@ export class QueryExecutor extends Resource {
   readonly #feedStore: FeedStore | undefined;
   /** Feeds the current run reads from the feed store, keyed by feed id; set at the top of every run. */
   #storeFeeds = new Map<string, StoreFeed>();
+  /** Feeds the current run would read from the store, including those whose store row did not exist yet. */
+  #wantedStoreFeeds = new Set<string>();
   /** Per feed in scope with a `maxAge` (keyed `<spaceId>/<feedId>`), the time its rows expire before; set every run. */
   #feedCutoffs = new Map<string, number>();
   /** Recompiles the plan with this run's feed cutoffs; absent when the plan was not compiled. */
@@ -1117,9 +1119,10 @@ export class QueryExecutor extends Resource {
    */
   matchesHint(hint: InvalidationHint): boolean {
     if (hint.storeBlocks) {
-      const readsStore = (feedId: string) => this.#scopes.walkedFeeds.has(feedId) || this.#storeFeeds.has(feedId);
+      // A feed the run wanted counts even without its store row: its first block creates the row.
+      const readsStore = (feedId: string) => this.#scopes.walkedFeeds.has(feedId) || this.#wantedStoreFeeds.has(feedId);
       return hint.queueIds === undefined
-        ? this.#scopes.walkedFeeds.size > 0 || this.#storeFeeds.size > 0
+        ? this.#scopes.walkedFeeds.size > 0 || this.#wantedStoreFeeds.size > 0
         : [...hint.queueIds].some(readsStore);
     }
     if (!this.#scopes.isSimple) {
@@ -1203,7 +1206,11 @@ export class QueryExecutor extends Resource {
   private async _resolveWorkingSet(): Promise<{ workingSet: QueryItem[]; trace: ExecutionTrace }> {
     try {
       const now = Date.now();
-      ({ storeFeeds: this.#storeFeeds, feedCutoffs: this.#feedCutoffs } = await this.#readScopedFeeds(now));
+      ({
+        storeFeeds: this.#storeFeeds,
+        wantedStoreFeeds: this.#wantedStoreFeeds,
+        feedCutoffs: this.#feedCutoffs,
+      } = await this.#readScopedFeeds(now));
       // A compiled statement reads only the index, which holds nothing of a disabled feed; the cutoffs are
       // bound into the statement, so a run with any recompiles it.
       const plan =
@@ -1247,19 +1254,21 @@ export class QueryExecutor extends Resource {
    */
   async #readScopedFeeds(
     now: number,
-  ): Promise<{ storeFeeds: Map<string, StoreFeed>; feedCutoffs: Map<string, number> }> {
+  ): Promise<{ storeFeeds: Map<string, StoreFeed>; wantedStoreFeeds: Set<string>; feedCutoffs: Map<string, number> }> {
     const storeFeeds = new Map<string, StoreFeed>();
+    const wantedStoreFeeds = new Set<string>();
     const feedCutoffs = new Map<string, number>();
     const feedStore = this.#feedStore;
     const feedRefs = extractQueueRefs(extractFeedScopes(this.#uncompiledPlan)) ?? [];
     if (!feedStore || (feedRefs.length === 0 && this.#allFeedsSpaces.size === 0)) {
-      return { storeFeeds, feedCutoffs };
+      return { storeFeeds, wantedStoreFeeds, feedCutoffs };
     }
     const spaceIds = new Set([
       ...this.#allFeedsSpaces,
       ...feedRefs.flatMap((ref) => (ref.spaceId !== undefined && SpaceId.isValid(ref.spaceId) ? [ref.spaceId] : [])),
     ]);
     const addStoreFeed = async (spaceId: SpaceId, feedId: string) => {
+      wantedStoreFeeds.add(feedId);
       const feedNamespace = await this._runInRuntime(feedStore.getFeedNamespace({ spaceId, feedId }));
       if (feedNamespace !== undefined) {
         storeFeeds.set(feedId, { spaceId, feedNamespace });
@@ -1299,7 +1308,7 @@ export class QueryExecutor extends Resource {
         }
       }
     }
-    return { storeFeeds, feedCutoffs };
+    return { storeFeeds, wantedStoreFeeds, feedCutoffs };
   }
 
   /**
@@ -3554,23 +3563,26 @@ const parseLocalCursor = (cursor: string): { branch: string | null; block: strin
 
 /**
  * The direction of a walk: the natural order the plan asks for, ascending when it asks for none. A
- * walk has no other order, since its natural order is the walk itself.
+ * walk has no other order, since its natural order is the walk itself. The last order step decides, since it
+ * sorts the whole result again.
  */
 const walkDirection = (plan: QueryPlan.Plan): 'asc' | 'desc' => {
-  const orders = plan.steps.flatMap((step) => (step._tag === 'OrderStep' ? step.order : []));
-  const unsupported = orders.find((order) => order.kind !== 'natural');
+  const orderSteps = plan.steps.filter((step): step is QueryPlan.OrderStep => step._tag === 'OrderStep');
+  const unsupported = orderSteps.flatMap((step) => step.order).find((order) => order.kind !== 'natural');
   if (unsupported !== undefined) {
     throw new QueryError({
       message: `A walk accepts only the natural order, not the ${unsupported.kind} order.`,
       context: { query: null, order: unsupported.kind },
     });
   }
-  return orders[0]?.kind === 'natural' ? orders[0].direction : 'asc';
+  const order = orderSteps.at(-1)?.order[0];
+  return order?.kind === 'natural' ? order.direction : 'asc';
 };
 
 /**
  * The page a walk is cut to: the plan's limit, when it only selects, filters and orders before it. A walk counts what
- * the filters keep of each page, so reading pages until that many remain is enough.
+ * the filters keep of each page, so reading pages until that many remain is enough. A filter after the limit judges
+ * only the items the limit chose, so it leaves the walk whole.
  */
 const walkLimit = (plan: QueryPlan.Plan): number | undefined => {
   // The planner moves a trailing limit onto the order step, removing the limit step.
@@ -3584,7 +3596,12 @@ const walkLimit = (plan: QueryPlan.Plan): number | undefined => {
     'FilterStep',
     'LimitStep',
   ]);
-  const narrowing = plan.steps.some((step) => !passing.has(step._tag));
+  const limitIndex = plan.steps.findIndex((step) => step._tag === 'LimitStep');
+  const narrowing = plan.steps.some(
+    (step, index) =>
+      !passing.has(step._tag) ||
+      (limitIndex !== -1 && index > limitIndex && (step._tag === 'FilterStep' || step._tag === 'FilterDeletedStep')),
+  );
   return narrowing
     ? undefined
     : limit?._tag === 'LimitStep'

@@ -1495,15 +1495,18 @@ export class FeedStore {
         'request.limit',
         'a limited walk of a path finds items by the id in their blocks, which a sealed block hides',
       );
-      const rows = yield* walkItems({
-        feedPrivateId,
-        path,
-        forks: request.forks === true,
-        after,
-        direction: request.direction,
-        limit: request.limit,
-        notExpired,
-      });
+      // One snapshot, so a trim between choosing the items and reading their blocks cannot drop one.
+      const rows = yield* inTransaction(
+        walkItems({
+          feedPrivateId,
+          path,
+          forks: request.forks === true,
+          after,
+          direction: request.direction,
+          limit: request.limit,
+          notExpired,
+        }),
+      );
       return yield* this.#openRows(rows, request.spaceId, request.feedNamespace);
     }
 
@@ -2343,6 +2346,12 @@ export type WalkRequest = {
 const ITEM_KEY =
   "CASE WHEN json_valid(CAST(blocks.data AS TEXT)) THEN json_extract(CAST(blocks.data AS TEXT), '$.id') END";
 
+/** True when a block's `id` is a JSON string; `json_extract` returns an array or object id as JSON text too. */
+const ITEM_KEY_IS_TEXT = "json_type(CAST(blocks.data AS TEXT), '$.id') = 'text'";
+
+/** The item id a block carries, or NULL when it has none that is a string. */
+const ITEM_STRING_KEY = `CASE WHEN json_valid(CAST(blocks.data AS TEXT)) AND ${ITEM_KEY_IS_TEXT} THEN json_extract(CAST(blocks.data AS TEXT), '$.id') END`;
+
 /** Where a block is on a walk: its branch on the path, its local order, and its rank among the fork bases there. */
 type WalkPosition = readonly [segment: number, insertionId: number, rank: number];
 
@@ -2374,6 +2383,7 @@ const walkItems = (args: {
     const sql = yield* SqlClient.SqlClient;
     const { feedPrivateId, path, notExpired } = args;
     const itemKey = sql.literal(ITEM_KEY);
+    const stringKey = sql.literal(ITEM_STRING_KEY);
     const desc = args.direction === 'desc';
     const sign = desc ? -1 : 1;
 
@@ -2407,7 +2417,7 @@ const walkItems = (args: {
         off.length === 0
           ? []
           : yield* sql<ItemRow>`
-              SELECT insertionId, branch, ${itemKey} AS itemKey FROM blocks
+              SELECT insertionId, branch, ${stringKey} AS itemKey FROM blocks
               WHERE blocks.insertionId IN ${sql.in(off.map((row) => row.baseInsertionId))}
               ${notExpired}
               ORDER BY blocks.insertionId ASC
@@ -2455,7 +2465,7 @@ const walkItems = (args: {
         }
         const rows = yield* sql<StoredPredecessor>`
             SELECT insertionId, branch FROM blocks
-            WHERE blocks.feedPrivateId = ${feedPrivateId} AND ${itemKey} = ${key}
+            WHERE blocks.feedPrivateId = ${feedPrivateId} AND ${itemKey} = ${key} AND ${sql.literal(ITEM_KEY_IS_TEXT)}
             ${notExpired}
           `;
         const blocks = rows.flatMap((row) => {
@@ -2476,7 +2486,7 @@ const walkItems = (args: {
     let bound: WalkPosition | undefined;
     if (args.after !== undefined) {
       const [row] = yield* sql<ItemRow>`
-          SELECT insertionId, branch, ${itemKey} AS itemKey FROM blocks
+          SELECT insertionId, branch, ${stringKey} AS itemKey FROM blocks
           WHERE blocks.insertionId = ${args.after.insertionId}
           ${notExpired}
         `;
@@ -2512,7 +2522,7 @@ const walkItems = (args: {
                 ? sql`AND blocks.insertionId >= ${from}`
                 : sql`AND blocks.insertionId > ${from}`;
         const rows = yield* sql<ItemRow>`
-            SELECT insertionId, branch, ${itemKey} AS itemKey FROM blocks
+            SELECT insertionId, branch, ${stringKey} AS itemKey FROM blocks
             WHERE blocks.feedPrivateId = ${feedPrivateId} AND blocks.branch IS ${branch}
               AND blocks.insertionId <= ${cutoff} ${range}
             ${notExpired}
