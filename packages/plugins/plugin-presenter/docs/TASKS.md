@@ -174,15 +174,17 @@ Design: [DESIGN.md §10](./DESIGN.md). Component: `@dxos/react-ui-slides` `Templ
   not by frontmatter.
 - [x] **`SlideEditor`** — a template and a slide's text in; select, type, join and take apart regions; no track
   editing. Undo, keyboard and multi-select.
-- [ ] **Images in `SlideEditor`** — set a region's image (URL and fit), as `GridEditor` does.
+- [x] **Images in `SlideEditor`** — `SlideEditor.Image` sets the selected region's picture (address, fit, remove);
+  a region of one image titled `cover` or `contain` gives the picture its box (`regionImage`, D-122).
 - [x] **One renderer** — `MarkdownSlide` draws the edited and the presented slide; only the region with the caret
   is an editor.
 - [x] **Half-pixel test** — `IdenticalTest` fails when a region's content box differs between the two modes.
 - [ ] **`gridToTemplate`** — converts a nested, track-list `<Grid>` to a template and its regions.
-- [ ] **Remove `GridEditor`**, `grid-edit.ts` and the track-list `<Grid>` markup, after images are in `SlideEditor`.
+- [ ] **Remove `GridEditor`**, `grid-edit.ts` and the track-list `<Grid>` markup; images are in `SlideEditor`, so
+  nothing waits on it but the go-ahead (DESIGN.md §10, open question 4).
 - [x] **ECHO `Presentation.Template`** (`org.dxos.type.slideTemplate@0.1.0`), `Slide.template`,
   `Presentation.templates`, and `useSlideTemplate`, which `Slide.Content` draws a slide's markdown on.
-- [x] **`PLUGIN.mdl`** — `SlideTemplate`, F-15 and decisions D-116 to D-121.
+- [x] **`PLUGIN.mdl`** — `SlideTemplate`, F-15 and decisions D-116 to D-122.
 - [ ] **In the app** — a surface for the template editor and for the slide's region editor (DESIGN.md §10, open
   question 3).
 

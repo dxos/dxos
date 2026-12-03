@@ -210,6 +210,24 @@ describe('MarkdownSlide', () => {
     }
   });
 
+  test('a region that holds one picture and says how it fits gives the picture its box', ({ expect }) => {
+    const template = gridTemplate({ name: 'cards', cols: [1, 1], rows: [1] });
+    const content = [
+      '![A chart](https://example.com/a.png "cover")',
+      '',
+      '::b1::',
+      '',
+      '![](https://example.com/b.png)',
+    ];
+    const markup = renderToStaticMarkup(<MarkdownSlide content={content.join('\n')} template={template} />);
+    expect(markup).toMatch(/data-region="a1"[^>]*data-fit="cover"/);
+    // The title said how the picture fits, so it is not the picture's.
+    expect(markup).toMatch(/<img[^>]*alt="A chart"/);
+    expect(markup).not.toContain('title="cover"');
+    // A picture that says nothing of its fit is markdown like any other.
+    expect(markup).not.toMatch(/data-region="b1"[^>]*data-fit/);
+  });
+
   test('code block renders its source inside pre', ({ expect }) => {
     const markup = render(['```ts {2}', 'const a = 1;', 'const b = 2;', '```'].join('\n'));
     expect(markup).toMatch(/<pre[^>]*>(?:(?!<\/pre>).)*const a = 1;(?:(?!<\/pre>).)*<\/pre>/s);

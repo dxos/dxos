@@ -44,6 +44,9 @@ const DefaultStory = ({ content, template }: StoryProps) => {
             <Panel.Body>
               <SlideEditor.Content />
             </Panel.Body>
+            <Panel.Footer>
+              <SlideEditor.Image classNames='p-1' />
+            </Panel.Footer>
           </Panel.Root>
         </SlideEditor.Root>
       </Splitter.Panel>
@@ -136,7 +139,10 @@ type Story = StoryObj<typeof meta>;
  * 5. Select "left" and "right": "Join regions" is off, since the box of those two would lie over "middle".
  * 6. Select a region and press Delete: it says nothing, and its marker is gone from the markdown.
  * 7. "Undo" and "Redo" (or Cmd/Ctrl-Z) step through each of these; everything typed in one box is one step.
- * 8. There is nothing here that moves a line of the page: the template has an editor of its own.
+ * 8. Select the empty footer and press "Image": type an address under the slide, and the picture takes the whole
+ *    region; the button beside it switches between fitting inside the region and filling it, and the cross takes
+ *    the picture out. "Image" is off for a region that already says something.
+ * 9. There is nothing here that moves a line of the page: the template has an editor of its own.
  */
 export const Default: Story = {
   args: { content: CONTENT, template: PAGE },
@@ -350,6 +356,63 @@ export const EditTest: Story = {
     await fireEvent.keyDown(frame(canvasElement, 'middle'), { key: 'Delete' });
     await waitFor(() => expect(markdown(canvasElement)).not.toContain('::middle::'));
     await expect(frames(canvasElement)).toHaveLength(5);
+  },
+};
+
+/** A picture small enough to write here: one grey pixel. */
+const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAICAgP///ywAAAAAAQABAAACAkQBADs=';
+
+export const ImageTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const original = CONTENT;
+    await waitFor(() => expect(frames(canvasElement)).toHaveLength(5));
+    const picture = await canvas.findByTestId('slide-editor.picture');
+    // 1. A picture is for one region that says nothing yet: not for none, and not for one with text.
+    await expect(picture).toBeDisabled();
+    await userEvent.click(frame(canvasElement, 'left'));
+    await expect(picture).toBeDisabled();
+    await userEvent.click(frame(canvasElement, 'footer'));
+    await waitFor(() => expect(picture).toBeEnabled());
+    await expect(canvas.queryByTestId('slide-editor.image')).toBeNull();
+    // 2. Asking for a picture opens its address, and writes nothing until there is one.
+    await userEvent.click(picture);
+    const address = await canvas.findByTestId('slide-editor.image-url');
+    await expect(markdown(canvasElement)).toBe(original);
+    await fireEvent.change(address, { target: { value: PIXEL } });
+    await waitFor(() => expect(markdown(canvasElement)).toContain(`::footer::\n\n![](${PIXEL} "contain")`));
+    // 3. The picture has the whole of its region, in the editor as it is presented.
+    const edited = slideOf(canvasElement.querySelector('[data-testid="slide-editor.content"]'));
+    const presented = slideOf(canvasElement.querySelector('[data-testid="slide-editor.story.presented"]'));
+    for (const slide of [edited, presented]) {
+      const region = slide.querySelector<HTMLElement>('[data-region="footer"]');
+      await waitFor(() => expect(region?.dataset.fit).toBe('contain'));
+      const box = region?.getBoundingClientRect();
+      const image = region?.querySelector('img')?.getBoundingClientRect();
+      await expect(Math.abs((image?.width ?? 0) - (box?.width ?? Number.NaN))).toBeLessThanOrEqual(HALF_PIXEL);
+      await expect(Math.abs((image?.height ?? 0) - (box?.height ?? Number.NaN))).toBeLessThanOrEqual(HALF_PIXEL);
+    }
+    await expectSame(drawn(edited), drawn(presented));
+    // 4. The button beside the address says what it would do, and does it.
+    const fit = await canvas.findByTestId('slide-editor.image-fit');
+    await expect(fit.dataset.fit).toBe('contain');
+    await userEvent.click(fit);
+    await waitFor(() => expect(markdown(canvasElement)).toContain(`![](${PIXEL} "cover")`));
+    await waitFor(() => expect(edited.querySelector<HTMLElement>('[data-region="footer"]')?.dataset.fit).toBe('cover'));
+    // 5. The change of fit is a step of its own to undo, and the address is another.
+    await userEvent.click(await canvas.findByTestId('slide-editor.undo'));
+    await waitFor(() => expect(markdown(canvasElement)).toContain(`![](${PIXEL} "contain")`));
+    await userEvent.click(await canvas.findByTestId('slide-editor.undo'));
+    await waitFor(() => expect(markdown(canvasElement)).toBe(original));
+    await userEvent.click(await canvas.findByTestId('slide-editor.redo'));
+    await waitFor(() => expect(markdown(canvasElement)).toContain(`![](${PIXEL} "contain")`));
+    // 6. The cross takes the picture out: the region says nothing, and can be given a picture again.
+    await userEvent.click(frame(canvasElement, 'footer'));
+    await userEvent.click(await canvas.findByTestId('slide-editor.image-clear'));
+    await waitFor(() => expect(markdown(canvasElement)).not.toContain('::footer::'));
+    await waitFor(() => expect(canvas.queryByTestId('slide-editor.image')).toBeNull());
+    await expect(picture).toBeEnabled();
   },
 };
 

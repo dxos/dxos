@@ -386,7 +386,7 @@ its far line, so no line moves that was not dragged.
 - **`<Grid>` inside a region** stays for what flows (a row of cards, the flow variant): counts only. Track lists
   and grids nested for layout, which Phase 7 added and never shipped to `main`, go away; `gridToTemplate` converts
   the ones in stories and samples. _As built:_ the DXOS deck's four grids of cards are templates (see below), and
-  `GridEditor` with its track-editing markup is still in the package until image editing is in `SlideEditor`.
+  `GridEditor` with its track-editing markup is still in the package (open question 4).
 - **What the slide editor loses:** split, drag a boundary, make even, size to fit. They are template edits now.
   An `auto` track has no equivalent: a template's sizes are known without measuring.
 
@@ -406,6 +406,9 @@ picks a variant with no gutter on that side.
   was as tall as its content, and a centred layout is one cell of the content area with its content centred in it.
 - `SlideEditor` (`Root`, `Toolbar`, `Content`) draws the real `MarkdownSlide` and lays region frames over it: select,
   type in place, join and take apart regions, undo. It edits a slide on a named layout by the layout's template.
+- A region is given to a picture by one image whose title says how it fits (`![alt](src "cover")`, or
+  `"contain"`); `SlideEditor.Image` sets its address and fit and takes it out. An image with no such title is
+  drawn as markdown draws it, so slides already written do not change.
 - The DXOS deck (`plugin-debug/src/samples/cloudflare`): `templates.ts` holds four pages (`cards-4x2`, `cards-3`,
   `rows-4`, `points-2x5`), `deck.ts` names one per slide, and `makeStudioDeck` makes each an object the
   presentation owns. `stack` joins `a1+b1` for the card that leads. No slide of the deck writes `<Grid>` or `<Cell>`.
@@ -418,7 +421,8 @@ picks a variant with no gutter on that side.
 2. Whether a dragged track that leaves the 1rem grid keeps a fractional `rem` (as designed) or its far line is
    rounded (as shipped).
 3. Where the template editor and the slide's region editor appear in the app: neither is wired into a surface yet.
-4. Removing `GridEditor`, `grid-edit.ts` and the track-list `<Grid>` markup, once images are edited in `SlideEditor`.
+4. Removing `GridEditor`, `grid-edit.ts` and the track-list `<Grid>` markup: `SlideEditor` now does what it did but
+   edit tracks, and nothing in the plugin uses it.
 5. Whether the fixed title row of `two-cols-header` (8rem) is right, or a title needs two lines.
 
 ## Phases

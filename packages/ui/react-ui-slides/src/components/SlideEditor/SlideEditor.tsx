@@ -17,6 +17,9 @@ import React, {
 
 import { createContext, useControllableState } from '@dxos/react-hooks';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
+import * as Button from '@dxos/react-ui/Button';
+import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Input from '@dxos/react-ui/Input';
 import type * as Theme from '@dxos/react-ui/Theme';
 import * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
@@ -24,9 +27,12 @@ import { mx } from '@dxos/ui-theme';
 import { translationKey } from '#translations';
 
 import {
+  DEFAULT_IMAGE_FIT,
   IMAGE_REGION,
+  type ImageFit,
   type PlacedRegion,
   type PlacedRegions,
+  type RegionImage,
   type RegionIssue,
   joinPlacedRegions,
   joinRegions,
@@ -34,6 +40,8 @@ import {
   layoutTemplate,
   parseSlide,
   placeRegions,
+  regionImage,
+  regionImageMarkdown,
   setRegionContent,
   splitPlacedRegion,
   splitRegions,
@@ -56,6 +64,9 @@ const NOTHING_PLACED: PlacedRegions = { placed: [], unplaced: [], issues: [] };
 /** The slide and what was selected on it, so that undoing an edit also puts the selection back. */
 type Snapshot = { value: string; selection: readonly string[] };
 
+/** The picture of the one selected box, by the box's first cell; its address is empty until one is typed. */
+type SelectedImage = RegionImage & { key: string };
+
 type SlideEditorContextValue = {
   value: string;
   /** The page the slide is given; without one the slide is laid out by its own `layout:`. */
@@ -70,6 +81,10 @@ type SlideEditorContextValue = {
   selection: readonly string[];
   /** The box being typed in. */
   editing?: string;
+  /** The picture being set: the selected box's, where it holds one or was asked for one. */
+  image?: SelectedImage;
+  /** Whether the selected box can be given a picture: it is the only one selected, and says nothing yet. */
+  canPicture: boolean;
   canJoin: boolean;
   canSplit: boolean;
   canUndo: boolean;
@@ -81,6 +96,10 @@ type SlideEditorContextValue = {
   onJoin: () => void;
   onSplit: () => void;
   onClear: () => void;
+  /** Asks the selected box for a picture, which it has once an address is typed. */
+  onPicture: () => void;
+  /** Sets the picture of the box of `key`; with none, the box is emptied. */
+  onImageChange: (key: string, image: RegionImage | undefined) => void;
   onUndo: () => void;
   onRedo: () => void;
 };
@@ -180,6 +199,44 @@ const SlideEditorRoot = ({ children, value: valueProp, defaultValue, template, o
     [write, placed, selection],
   );
 
+  // A box asked for a picture has none to read back until an address is typed, so what was asked is kept here.
+  const [picturing, setPicturing] = useState<{ key: string; fit: ImageFit }>();
+  const only =
+    selection.length === 1 && editing === undefined
+      ? placed.find((region) => boxKey(region) === selection[0])
+      : undefined;
+  const image = useMemo<SelectedImage | undefined>(() => {
+    if (!only) {
+      return undefined;
+    }
+    const key = boxKey(only);
+    const pictured = regionImage(only.content);
+    if (pictured) {
+      return { key, ...pictured };
+    }
+    return picturing?.key === key && only.content.length === 0
+      ? { key, src: '', alt: '', fit: picturing.fit }
+      : undefined;
+  }, [only, picturing]);
+  const canPicture = only !== undefined && image === undefined && only.content.length === 0;
+
+  const handlePicture = useCallback(() => {
+    if (only) {
+      setPicturing({ key: boxKey(only), fit: DEFAULT_IMAGE_FIT });
+    }
+  }, [only]);
+
+  const handleImageChange = useCallback(
+    (key: string, next: RegionImage | undefined) => {
+      setPicturing(next ? { key, fit: next.fit } : undefined);
+      // Everything typed into one picture's address is one step to undo; a change of fit is a step of its own.
+      write(setRegionContent(placed, key, next ? regionImageMarkdown(next) : ''), {
+        step: { key: `image:${key}:${next?.fit}` },
+      });
+    },
+    [write, placed],
+  );
+
   const restore = useCallback(
     (snapshot: Snapshot | undefined) => {
       if (snapshot) {
@@ -215,6 +272,8 @@ const SlideEditorRoot = ({ children, value: valueProp, defaultValue, template, o
       issues={issues}
       selection={selection}
       editing={editing}
+      image={image}
+      canPicture={canPicture}
       canJoin={canJoin}
       canSplit={canSplit}
       canUndo={history.canUndo}
@@ -225,6 +284,8 @@ const SlideEditorRoot = ({ children, value: valueProp, defaultValue, template, o
       onJoin={handleJoin}
       onSplit={handleSplit}
       onClear={handleClear}
+      onPicture={handlePicture}
+      onImageChange={handleImageChange}
       onUndo={handleUndo}
       onRedo={handleRedo}
     >
@@ -243,7 +304,7 @@ type SlideEditorToolbarProps = Util.ThemedClassName<{}>;
 
 /** The edits a slide takes on its template: its regions joined and taken apart. The template has an editor of its own. */
 const SlideEditorToolbar = ({ classNames }: SlideEditorToolbarProps) => {
-  const { canJoin, canSplit, canUndo, canRedo, onJoin, onSplit, onUndo, onRedo } =
+  const { canJoin, canSplit, canPicture, canUndo, canRedo, onJoin, onSplit, onPicture, onUndo, onRedo } =
     useSlideEditorContext('SlideEditor.Toolbar');
 
   const menu = useMenuBuilder(
@@ -292,14 +353,88 @@ const SlideEditorToolbar = ({ classNames }: SlideEditorToolbarProps) => {
           },
           onSplit,
         )
+        .separator('line')
+        .action(
+          'picture',
+          {
+            label: label('slide.image.label'),
+            icon: 'ph--image--regular',
+            disabled: !canPicture,
+            testId: 'slide-editor.picture',
+          },
+          onPicture,
+        )
         .build(),
-    [canJoin, canSplit, canUndo, canRedo, onJoin, onSplit, onUndo, onRedo],
+    [canJoin, canSplit, canPicture, canUndo, canRedo, onJoin, onSplit, onPicture, onUndo, onRedo],
   );
 
   return <ActionToolbar {...menu} alwaysActive data-testid='slide-editor.toolbar' classNames={classNames} />;
 };
 
 SlideEditorToolbar.displayName = 'SlideEditor.Toolbar';
+
+//
+// Image
+//
+
+const FIT_ICONS: Record<ImageFit, string> = {
+  cover: 'ph--arrows-out--regular',
+  contain: 'ph--arrows-in--regular',
+};
+
+type SlideEditorImageProps = Util.ThemedClassName<{}>;
+
+/**
+ * The picture of the selected region: its address, how it fits the region's box, and a way to take it out. It draws
+ * nothing unless one region is selected that holds a picture or was asked for one, so a host can leave it in place.
+ */
+const SlideEditorImage = ({ classNames }: SlideEditorImageProps) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  const { image, onImageChange } = useSlideEditorContext('SlideEditor.Image');
+  if (!image) {
+    return null;
+  }
+
+  const { key, ...picture } = image;
+  const other = picture.fit === 'cover' ? 'contain' : 'cover';
+  return (
+    <div
+      role='group'
+      aria-label={t('slide.image.label')}
+      data-testid='slide-editor.image'
+      data-box={key}
+      className={mx('flex items-center gap-1 min-w-0', classNames)}
+    >
+      <Input.Root
+        autoFocus
+        aria-label={t('slide.image-url.label')}
+        placeholder={t('slide.image-url.placeholder')}
+        data-testid='slide-editor.image-url'
+        value={picture.src}
+        onChange={(event) => onImageChange(key, { ...picture, src: event.target.value.trim() })}
+      />
+      <Button.Root
+        icon={FIT_ICONS[other]}
+        iconOnly
+        variant='ghost'
+        label={t(`slide.image-fit.${other}.label`)}
+        data-testid='slide-editor.image-fit'
+        data-fit={picture.fit}
+        onClick={() => onImageChange(key, { ...picture, fit: other })}
+      />
+      <Button.Root
+        icon='ph--x--regular'
+        iconOnly
+        variant='ghost'
+        label={t('slide.image-clear.label')}
+        data-testid='slide-editor.image-clear'
+        onClick={() => onImageChange(key, undefined)}
+      />
+    </div>
+  );
+};
+
+SlideEditorImage.displayName = 'SlideEditor.Image';
 
 //
 // Content
@@ -471,10 +606,16 @@ const RegionFrame = ({ region, page }: RegionFrameProps) => {
   );
 };
 
-export { SlideEditorContent as Content, SlideEditorRoot as Root, SlideEditorToolbar as Toolbar };
+export {
+  SlideEditorContent as Content,
+  SlideEditorImage as Image,
+  SlideEditorRoot as Root,
+  SlideEditorToolbar as Toolbar,
+};
 
 export type {
   SlideEditorContentProps as ContentProps,
+  SlideEditorImageProps as ImageProps,
   SlideEditorRootProps as RootProps,
   SlideEditorToolbarProps as ToolbarProps,
 };

@@ -23,12 +23,14 @@ import { mx } from '@dxos/ui-theme';
 import {
   CELL_ROLES,
   IMAGE_REGION,
+  type ImageFit,
   LAYOUT_SLOTS,
   SLIDE_COLORS,
   type SlideFrontmatter,
   type SlotName,
   SURFACE_ROLES,
   type SurfaceRole,
+  isImageFit,
   layoutRegions,
   layoutTemplate,
   layRegions,
@@ -49,7 +51,7 @@ import {
 } from '../SlideTheme/index.ts';
 import * as TemplateView from '../TemplateView/TemplateView.tsx';
 import { SlideBackground, imageStyle } from './SlideBackground.tsx';
-import { theme } from './theme.ts';
+import { fitImage, theme } from './theme.ts';
 
 export type SlideSurfaceRole = SurfaceRole;
 
@@ -118,7 +120,9 @@ export const MarkdownSlide = ({
       // What names no cell of the page is drawn after the leading cell's own, so a slide never hides what it says.
       const drawn =
         leading !== undefined && keys.includes(leading) ? [...parts, ...unplaced.map(({ content }) => content)] : parts;
-      const root: Root = { type: 'root', children: drawn.flatMap((part) => part.children) };
+      const written: Root = { type: 'root', children: drawn.flatMap((part) => part.children) };
+      const picture = regionPicture(written);
+      const root = picture?.root ?? written;
       const cell = laidOut.cells.find((cell) => templateCellKey(cell) === keys[0]);
       return {
         key: keys.join('+'),
@@ -126,6 +130,7 @@ export const MarkdownSlide = ({
         placement,
         cell,
         role: cell && templateCellRole(laidOut, cell),
+        fit: picture?.fit,
         // An empty box is null so that a layout can tell content from nothing.
         content: hasContent(root)
           ? toJsxRuntime(prepareRoot(root, current), { Fragment, jsx, jsxs, components })
@@ -200,7 +205,7 @@ export const MarkdownSlide = ({
                 {ownLayout && parsed.layout === 'image' && boxes.some((box) => box.content !== null) && (
                   <div data-scrim aria-hidden className='dx-cover pointer-events-none bg-scrim-surface' />
                 )}
-                {boxes.map(({ key, hidden, placement, cell, role, content }) =>
+                {boxes.map(({ key, hidden, placement, cell, role, fit, content }) =>
                   ownLayout && key === IMAGE_REGION ? (
                     <TemplateView.Cell
                       key={key}
@@ -217,6 +222,7 @@ export const MarkdownSlide = ({
                       classNames={mx(
                         'gap-8',
                         cell?.classNames,
+                        fitImage,
                         hidden && 'invisible',
                         ownLayout && key === outlinedSlot && ACTIVE_SLOT,
                       )}
@@ -224,6 +230,7 @@ export const MarkdownSlide = ({
                       data-slot={ownLayout ? key : undefined}
                       data-active={(ownLayout && key === outlinedSlot) || undefined}
                       data-role={role}
+                      data-fit={fit}
                     >
                       {content}
                     </TemplateView.Cell>
@@ -607,6 +614,33 @@ const renderInline = (markdown: string | undefined): ReactNode => {
     jsxs,
     components,
   });
+};
+
+/** What a node holds that is drawn: its elements and its text, but for the white space between blocks. */
+const drawnChildren = (children: readonly ElementContent[] | Root['children']) =>
+  children.filter((child) => child.type === 'element' || (child.type === 'text' && child.value.trim().length > 0));
+
+/**
+ * The picture a region gives its box to: one image is all the region holds, and its title says how it fits. The
+ * title is the region's, not the picture's, so it is not drawn as one.
+ */
+const regionPicture = (root: Root): { fit: ImageFit; root: Root } | undefined => {
+  const [paragraph, ...others] = drawnChildren(root.children);
+  if (others.length > 0 || paragraph?.type !== 'element' || paragraph.tagName !== 'p') {
+    return undefined;
+  }
+  const [image, ...beside] = drawnChildren(paragraph.children);
+  if (beside.length > 0 || image?.type !== 'element' || image.tagName !== 'img') {
+    return undefined;
+  }
+  const { title, ...properties } = image.properties;
+  if (!isImageFit(title)) {
+    return undefined;
+  }
+  return {
+    fit: title,
+    root: { type: 'root', children: [{ ...paragraph, children: [{ ...image, properties }] }] },
+  };
 };
 
 const prepareRoot = (root: Root, step: number): Root => ({

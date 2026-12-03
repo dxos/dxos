@@ -11,6 +11,7 @@ export * from './grid-edit.ts';
 export * from './layout-templates.ts';
 export * from './notes.ts';
 export * from './parse.ts';
+export * from './region-image.ts';
 export * from './regions.ts';
 export * from './remark-slidev.ts';
 export * from './slots.ts';

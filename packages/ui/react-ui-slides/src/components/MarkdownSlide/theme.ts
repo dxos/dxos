@@ -48,16 +48,21 @@ const span =
   '[--slide-col-span:1] [--slide-row-span:1] ' +
   '[grid-column:span_var(--slide-col-span,1)] [grid-row:span_var(--slide-row-span,1)]';
 
+/** A box that says how its picture fits gives it the whole box, out of flow so the picture takes the box's size. */
+export const fitImage =
+  'data-[fit]:overflow-hidden ' +
+  'data-[fit]:[&_img]:absolute data-[fit]:[&_img]:inset-0 data-[fit]:[&_img]:size-full ' +
+  'data-[fit]:[&_img]:max-w-none data-[fit]:[&_img]:max-h-none ' +
+  'data-[fit=cover]:[&_img]:object-cover data-[fit=contain]:[&_img]:object-contain';
+
 // `role` sizes a cell's text and `align` sets it across the cell's width. `fit` gives the cell's image the whole cell, out of flow so the
 // image takes the cell's size rather than giving the row its own.
 const cellPlacement =
   'data-[align=center]:text-center data-[align=end]:text-end ' +
   // A cell that states its role sets its own text at the role's size, which the renderer writes on the cell.
   'data-[role]:[&>p]:text-[length:var(--slide-cell-text)] data-[role=header]:[&>p]:leading-tight ' +
-  'data-[fit]:relative data-[fit]:min-h-0 data-[fit]:overflow-hidden ' +
-  'data-[fit]:[&_img]:absolute data-[fit]:[&_img]:inset-0 data-[fit]:[&_img]:size-full ' +
-  'data-[fit]:[&_img]:max-w-none data-[fit]:[&_img]:max-h-none ' +
-  'data-[fit=cover]:[&_img]:object-cover data-[fit=contain]:[&_img]:object-contain';
+  'data-[fit]:relative data-[fit]:min-h-0 ' +
+  fitImage;
 
 // A grid lays down equal tracks from the counts `<Grid cols rows>` set; `minmax(0,1fr)` keeps a long word in one cell
 // from widening the track it sits in. Rows are auto by default, so a grid grows to hold what it is given.
