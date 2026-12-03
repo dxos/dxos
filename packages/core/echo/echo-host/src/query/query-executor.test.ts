@@ -309,11 +309,18 @@ describe('QueryExecutor', () => {
       { _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: {} },
     ]);
 
+    const walkAll = Query.select(Filter.everything()).from([
+      { _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: { branch: 'all' } },
+    ]);
+
     // The limit picks a, and the filter after it drops a.
-    expect(await run(walk.orderBy(Order.natural('asc')).limit(1).select(Filter.type(typeB)))).toEqual([]);
+    for (const query of [walk, walkAll]) {
+      expect(await run(query.orderBy(Order.natural('asc')).limit(1).select(Filter.type(typeB)))).toEqual([]);
+    }
     // An order that disagrees with an earlier one re-sorts what the limit chose, whichever comes last.
     expect(await run(walk.orderBy(Order.natural('desc')).orderBy(Order.natural('asc')).limit(1))).toEqual(['a']);
     expect(await run(walk.orderBy(Order.natural('asc')).limit(1).orderBy(Order.natural('desc')))).toEqual(['a']);
+    expect(await run(walk.orderBy(Order.natural('desc')).limit(1).orderBy(Order.natural('asc')))).toEqual(['b']);
     // A subquery walks with its own plan, not the limit and filters of the query that holds it.
     const names = walk.select(Filter.type(typeA)).project('name');
     expect(
