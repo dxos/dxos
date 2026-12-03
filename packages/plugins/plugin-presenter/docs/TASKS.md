@@ -116,6 +116,8 @@ Design: `.agents/superpowers/specs/2026-12-02-slide-grid-editor-design.md`. Comp
 - [x] **Make even and size to fit** act on the tracks a cell is seen in: the nearest grid around it that the axis divides (`trackAt`).
 - [x] **Aspect ratio** — `GridEditor.Content aspectRatio` draws the grid at a ratio (a slide's `16 / 9`) fitted inside its space; a cell's text starts at the cell's edge.
 - [x] **Cell placement** — `<Cell align="start|center|end">` sets a cell's text (toolbar toggle; the default is not written) and `<Cell fit="cover|contain">` sizes its image to the cell (a button beside the image's address); the renderer reads both (`cellProperties`, theme `cellPlacement`), story `tags/Tags` `CellPlacement`.
+- [x] **Boundaries are the lines seen** — a handle stands only where cells end (`trackBoundaries`), along those cells; a drag sizes every track of the cells either side in proportion, so a cell that spans tracks shrinks as one.
+- [x] **Snap to the middle** — a dragged boundary within 8px of the middle of its two cells takes it; two tracks that are the whole axis are then written as even.
 - [ ] **Source highlighting of indented cells** — the markdown editor reads a cell's text indented four spaces as code, so a heading there is not styled as one; the slide itself renders it correctly.
 - [ ] **Renderer reads track lists** — `remark-slidev` `gridProperties` and `MarkdownSlide` only understand counts, so a presented slide does not yet draw sized tracks.
 - [ ] **Slide editor opens the grid editor** on a slide's grid (decides schematic vs drawn with the slide theme).
@@ -126,7 +128,6 @@ Design: `.agents/superpowers/specs/2026-12-02-slide-grid-editor-design.md`. Comp
 Next phase (user TODO, 2026-12-02):
 
 - [ ] **Editor above the cell** — while a cell is being edited, show its editor hovering above the cell.
-- [ ] **Snap to even** — with two columns or two rows, a dragged boundary snaps to the even split.
 - [ ] **Drag and drop** — move a cell, or content, between cells.
 - [ ] **Multi-select** — select several cells and act on them together.
 

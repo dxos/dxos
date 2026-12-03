@@ -234,40 +234,100 @@ export const setTrack = (grid: Grid, path: GridPath, axis: GridAxis, index: numb
       : target;
   });
 
+/** A run of tracks, both ends included. */
+export type GridTrackRun = { from: number; to: number };
+
+/** A line between two tracks of an axis that at least one cell ends on, so that it is seen and can be dragged. */
+export type GridBoundary = {
+  /** The track the boundary follows. */
+  index: number;
+  /** The tracks from the boundary before this one, or the grid's edge, to the one after: what a drag of it sizes. */
+  tracks: GridTrackRun;
+  /** Where cells end on it, as runs of the other axis's tracks; a cell that spans across it leaves a break. */
+  extents: GridTrackRun[];
+};
+
 /**
- * The boundary after track `index` moved, in the grid at `path`: `sizes` are the two tracks either side of it as
- * they now measure. Two shares trade what they had between them, so the tracks beyond keep their size; a track
- * that was sized to fit or explicitly takes the measured size, and a share beside it takes up the difference.
+ * The boundaries of an axis that are seen. A line every cell spans across divides nothing on screen, so it is no
+ * boundary: the tracks either side of it are sized together, as the one cell they look like.
+ */
+export const trackBoundaries = (grid: Grid, axis: GridAxis): GridBoundary[] => {
+  const count = gridTracks(grid, axis).length;
+  const edges = new Map<number, Set<number>>();
+  for (const placement of placeCells(grid)) {
+    const [start, span, crossStart, crossSpan] =
+      axis === 'cols'
+        ? [placement.col, placement.colSpan, placement.row, placement.rowSpan]
+        : [placement.row, placement.rowSpan, placement.col, placement.colSpan];
+    // The cell ends on the line before its first track and on the line after its last.
+    for (const index of [start - 1, start + span - 1]) {
+      if (index < 0 || index >= count - 1) {
+        continue;
+      }
+      const cross = edges.get(index) ?? new Set<number>();
+      for (let at = crossStart; at < crossStart + crossSpan; at++) {
+        cross.add(at);
+      }
+      edges.set(index, cross);
+    }
+  }
+
+  const indexes = [...edges.keys()].sort((a, b) => a - b);
+  return indexes.map((index, at) => ({
+    index,
+    tracks: { from: at === 0 ? 0 : indexes[at - 1] + 1, to: at === indexes.length - 1 ? count - 1 : indexes[at + 1] },
+    extents: [...(edges.get(index) ?? [])]
+      .sort((a, b) => a - b)
+      .reduce<GridTrackRun[]>((runs, cross) => {
+        const last = runs[runs.length - 1];
+        if (last && last.to === cross - 1) {
+          last.to = cross;
+        } else {
+          runs.push({ from: cross, to: cross });
+        }
+        return runs;
+      }, []),
+  }));
+};
+
+/**
+ * The tracks from `index` on sized as they now measure, in the grid at `path`: one size for each. The shares among
+ * them divide what they had between them by those sizes, so the tracks beyond keep theirs; a track that was sized
+ * to fit or explicitly takes its measured size, and a share beside it takes up the difference.
  */
 export const resizeTracks = (
   grid: Grid,
   path: GridPath,
   axis: GridAxis,
   index: number,
-  sizes: readonly [number, number],
+  sizes: readonly number[],
 ): Grid =>
   updateGrid(grid, path, (target) => {
     const tracks = gridTracks(target, axis);
-    const before = tracks[index];
-    const after = tracks[index + 1];
-    const total = sizes[0] + sizes[1];
-    if (!before || !after || !(total > 0)) {
+    const run = tracks.slice(index, index + sizes.length);
+    if (run.length !== sizes.length || !sizes.every((size) => size >= 0)) {
+      return target;
+    }
+
+    const shares = run.flatMap((track, at) => (track.unit === 'fr' ? [{ at, value: track.value }] : []));
+    const share = shares.reduce((sum, { value }) => sum + value, 0);
+    const measured = shares.reduce((sum, { at }) => sum + sizes[at], 0);
+    if (shares.length > 0 && !(measured > 0)) {
       return target;
     }
 
     const next = [...tracks];
-    if (before.unit === 'fr' && after.unit === 'fr') {
-      const share = before.value + after.value;
-      const value = Math.round(((share * sizes[0]) / total) * 100) / 100;
-      next[index] = { unit: 'fr', value };
-      next[index + 1] = { unit: 'fr', value: Math.round((share - value) * 100) / 100 };
-    } else {
-      if (before.unit !== 'fr') {
-        next[index] = { unit: 'px', value: Math.round(sizes[0]) };
+    let given = 0;
+    run.forEach((track, at) => {
+      if (track.unit !== 'fr') {
+        next[index + at] = { unit: 'px', value: Math.round(sizes[at]) };
+        return;
       }
-      if (after.unit !== 'fr') {
-        next[index + 1] = { unit: 'px', value: Math.round(sizes[1]) };
-      }
-    }
+      // The last share takes what is left, so rounding the others never changes what the run adds up to.
+      const last = at === shares[shares.length - 1].at;
+      const value = Math.round((last ? share - given : (share * sizes[at]) / measured) * 100) / 100;
+      given += value;
+      next[index + at] = { unit: 'fr', value };
+    });
     return { ...target, [axis]: next };
   });

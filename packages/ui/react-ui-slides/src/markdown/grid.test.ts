@@ -17,6 +17,7 @@ import {
   setTrack,
   splitCell,
   trackAt,
+  trackBoundaries,
 } from './grid-edit.ts';
 import { unindentGrids } from './grid-indent.ts';
 import {
@@ -282,6 +283,38 @@ describe('tracks of a grid', () => {
     const grid = resizeTracks(parse('<Grid cols="auto 1fr 200px">\n\n</Grid>'), [], 'cols', 0, [320.4, 500]);
     expect(formatTracks(grid.cols)).toBe('320px 1fr 200px');
     expect(formatTracks(resizeTracks(grid, [], 'cols', 1, [400, 300]).cols)).toBe('320px 1fr 300px');
+  });
+
+  test('a run of tracks is sized together, the shares in it dividing what they had', () => {
+    const grid = resizeTracks(parse('<Grid cols="1fr 1fr 1fr 3fr">\n\n</Grid>'), [], 'cols', 0, [50, 50, 200]);
+    expect(formatTracks(grid.cols)).toBe('0.5fr 0.5fr 2fr 3fr');
+    const mixed = resizeTracks(parse('<Grid cols="auto 1fr 1fr">\n\n</Grid>'), [], 'cols', 0, [66.6, 133.4, 300]);
+    expect(formatTracks(mixed.cols)).toBe('67px 0.62fr 1.38fr');
+  });
+
+  test('a line every cell spans across is no boundary, and the tracks beside it are sized as one', () => {
+    const grid = parse(
+      '<Grid cols="3" rows="auto 1fr">\n\n<Cell colSpan="3">\n\nHead\n\n</Cell>\n\n' +
+        '<Cell colSpan="2">\n\nWide\n\n</Cell>\n\n<Cell>\n\nOne\n\n</Cell>\n\n</Grid>',
+    );
+    // Only the line between "Wide" and "One" is seen, and only along the row they share.
+    expect(trackBoundaries(grid, 'cols')).toEqual([
+      { index: 1, tracks: { from: 0, to: 2 }, extents: [{ from: 1, to: 1 }] },
+    ]);
+    expect(trackBoundaries(grid, 'rows')).toEqual([
+      { index: 0, tracks: { from: 0, to: 1 }, extents: [{ from: 0, to: 2 }] },
+    ]);
+  });
+
+  test('each boundary sizes the tracks up to the boundaries either side of it', () => {
+    const grid = parse(
+      '<Grid cols="3">\n\n<Cell>\n\nA\n\n</Cell>\n\n<Cell>\n\nB\n\n</Cell>\n\n<Cell>\n\nC\n\n</Cell>\n\n</Grid>',
+    );
+    expect(trackBoundaries(grid, 'cols').map(({ index, tracks }) => ({ index, tracks }))).toEqual([
+      { index: 0, tracks: { from: 0, to: 1 } },
+      { index: 1, tracks: { from: 1, to: 2 } },
+    ]);
+    expect(trackBoundaries(grid, 'rows')).toEqual([]);
   });
 
   test('sizing an implied row writes the rows out', () => {

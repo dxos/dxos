@@ -32,6 +32,7 @@ import {
   type Grid,
   type GridAxis,
   type GridBlock,
+  type GridBoundary,
   type GridCell,
   type GridPath,
   type GridPlacement,
@@ -52,6 +53,7 @@ import {
   setTrack,
   splitCell,
   trackAt,
+  trackBoundaries,
 } from '../../markdown/index.ts';
 import { type GridCellEditor, defaultCellEditors, imageMarkdown } from './cell-editors.tsx';
 
@@ -554,6 +556,8 @@ const GridView = ({ grid, path, aspectRatio }: GridViewProps) => {
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const placements = useMemo(() => placeCells(grid), [grid]);
   const rows = gridTracks(grid, 'rows');
+  const cols = useTrackSizes(element, 'cols', grid);
+  const measuredRows = useTrackSizes(element, 'rows', grid);
   const style: CSSProperties = {
     gridTemplateColumns: grid.cols.map(trackCss).join(' '),
     gridTemplateRows: rows.map(trackCss).join(' '),
@@ -571,8 +575,8 @@ const GridView = ({ grid, path, aspectRatio }: GridViewProps) => {
       {grid.cells.map((cell, index) => (
         <CellView key={index} cell={cell} path={[...path, index]} placement={placements[index]} />
       ))}
-      <TrackHandles element={element} grid={grid} path={path} axis='cols' />
-      <TrackHandles element={element} grid={grid} path={path} axis='rows' />
+      <TrackHandles element={element} grid={grid} path={path} axis='cols' tracks={cols} cross={measuredRows} />
+      <TrackHandles element={element} grid={grid} path={path} axis='rows' tracks={measuredRows} cross={cols} />
     </div>
   );
 };
@@ -637,8 +641,11 @@ const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
   );
 };
 
-/** The narrowest a drag leaves a track, in the grid's own pixels. */
+/** The narrowest a drag leaves the tracks of a cell, in the grid's own pixels. */
 const MIN_TRACK = 24;
+
+/** How near the middle, in screen pixels, a dragged boundary is taken to it. */
+const SNAP_DISTANCE = 8;
 
 type TrackSizes = { sizes: number[]; gap: number };
 
@@ -677,20 +684,44 @@ const useTrackSizes = (element: HTMLElement | null, axis: GridAxis, grid: Grid):
   return state;
 };
 
-type TrackHandlesProps = { element: HTMLElement | null; grid: Grid; path: GridPath; axis: GridAxis };
+/** Where track `index` starts, from the start of the grid. */
+const trackStart = ({ sizes, gap }: TrackSizes, index: number): number =>
+  sizes.slice(0, index).reduce((sum, size) => sum + size, 0) + gap * index;
 
-type TrackDrag = { index: number; start: number; sizes: readonly [number, number]; scale: number; step: GridStep };
+const sum = (sizes: readonly number[]): number => sizes.reduce((total, size) => total + size, 0);
 
-/** One handle in each gap between two tracks of an axis; dragging it moves the boundary. */
-const TrackHandles = ({ element, grid, path, axis }: TrackHandlesProps) => {
+type TrackHandlesProps = {
+  element: HTMLElement | null;
+  grid: Grid;
+  path: GridPath;
+  axis: GridAxis;
+  /** The axis's tracks as laid out, and those of the other axis, which a handle is drawn along. */
+  tracks: TrackSizes;
+  cross: TrackSizes;
+};
+
+type TrackDrag = {
+  boundary: GridBoundary;
+  start: number;
+  /** The tracks the boundary sizes, as they measured when the drag began. */
+  sizes: readonly number[];
+  scale: number;
+  step: GridStep;
+};
+
+/**
+ * A handle on each boundary between cells of an axis, along the cells that end on it. Dragging one moves the boundary
+ * between the cells either side: where a cell spans several tracks they are sized together, in proportion.
+ */
+const TrackHandles = ({ element, grid, path, axis, tracks, cross }: TrackHandlesProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const { onEdit } = useGridEditorContext('GridEditor.TrackHandles');
-  const { sizes, gap } = useTrackSizes(element, axis, grid);
+  const boundaries = useMemo(() => trackBoundaries(grid, axis), [grid, axis]);
   const drag = useRef<TrackDrag | undefined>(undefined);
   const drags = useRef(0);
   const horizontal = axis === 'cols';
 
-  const handlePointerDown = (index: number) => (event: PointerEvent<HTMLDivElement>) => {
+  const handlePointerDown = (boundary: GridBoundary) => (event: PointerEvent<HTMLDivElement>) => {
     if (!element) {
       return;
     }
@@ -701,12 +732,12 @@ const TrackHandles = ({ element, grid, path, axis }: TrackHandlesProps) => {
     const rect = element.getBoundingClientRect();
     const scale = (horizontal ? rect.width / element.offsetWidth : rect.height / element.offsetHeight) || 1;
     drag.current = {
-      index,
+      boundary,
       start: horizontal ? event.clientX : event.clientY,
-      sizes: [sizes[index], sizes[index + 1]],
+      sizes: tracks.sizes.slice(boundary.tracks.from, boundary.tracks.to + 1),
       scale,
       // Every move of one drag is the same step, so undo puts the boundary back where the drag found it.
-      step: { key: `drag:${axis}:${path.join('.')}:${index}:${++drags.current}` },
+      step: { key: `drag:${axis}:${path.join('.')}:${boundary.index}:${++drags.current}` },
     };
   };
 
@@ -715,40 +746,75 @@ const TrackHandles = ({ element, grid, path, axis }: TrackHandlesProps) => {
     if (!active) {
       return;
     }
-    const total = active.sizes[0] + active.sizes[1];
-    if (total <= MIN_TRACK * 2) {
+    const { index, tracks: run } = active.boundary;
+    const before = active.sizes.slice(0, index - run.from + 1);
+    const after = active.sizes.slice(index - run.from + 1);
+    const [beforeSize, afterSize] = [sum(before), sum(after)];
+    const total = beforeSize + afterSize;
+    if (!(beforeSize > 0) || !(afterSize > 0) || total <= MIN_TRACK * 2) {
       return;
     }
+
     const delta = ((horizontal ? event.clientX : event.clientY) - active.start) / active.scale;
-    const first = Math.min(Math.max(active.sizes[0] + delta, MIN_TRACK), total - MIN_TRACK);
-    onEdit((grid) => ({ grid: resizeTracks(grid, path, axis, active.index, [first, total - first]) }), active.step);
+    const dragged = Math.min(Math.max(beforeSize + delta, MIN_TRACK), total - MIN_TRACK);
+    // The two cells are the same size when their tracks differ by the gaps each spans across.
+    const middle = (total + (after.length - before.length) * tracks.gap) / 2;
+    const snapped = Math.abs(dragged - middle) <= SNAP_DISTANCE / active.scale;
+    const size = snapped ? middle : dragged;
+    const sizes = [
+      ...before.map((track) => (track * size) / beforeSize),
+      ...after.map((track) => (track * (total - size)) / afterSize),
+    ];
+    onEdit(
+      (grid) => ({
+        grid:
+          // Two tracks that are the whole axis are written as even, which they then stay at any size.
+          snapped && active.sizes.length === 2 && tracks.sizes.length === 2
+            ? distributeTracks(grid, path, axis)
+            : resizeTracks(grid, path, axis, run.from, sizes),
+      }),
+      active.step,
+    );
   };
 
   const handlePointerUp = () => {
     drag.current = undefined;
   };
 
-  return sizes.slice(0, -1).map((_, index) => {
-    const position = sizes.slice(0, index + 1).reduce((sum, size) => sum + size, 0) + gap * index;
-    return (
-      <div
-        key={index}
-        role='separator'
-        aria-orientation={horizontal ? 'vertical' : 'horizontal'}
-        aria-label={t(horizontal ? 'grid.resize-columns.label' : 'grid.resize-rows.label')}
-        data-testid={`grid-editor.handle.${axis}`}
-        className={
-          horizontal
-            ? 'absolute z-10 inset-y-0 cursor-col-resize rounded-full bg-accent-bg opacity-0 hover:opacity-60 active:opacity-100 touch-none'
-            : 'absolute z-10 inset-x-0 cursor-row-resize rounded-full bg-accent-bg opacity-0 hover:opacity-60 active:opacity-100 touch-none'
-        }
-        style={horizontal ? { left: position, width: gap } : { top: position, height: gap }}
-        onPointerDown={handlePointerDown(index)}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-      />
-    );
+  if (tracks.sizes.length === 0 || cross.sizes.length === 0) {
+    return null;
+  }
+
+  return boundaries.flatMap((boundary) => {
+    const position = trackStart(tracks, boundary.index + 1) - tracks.gap;
+    return boundary.extents
+      .filter((extent) => extent.to < cross.sizes.length)
+      .map((extent) => {
+        const from = trackStart(cross, extent.from);
+        const length = trackStart(cross, extent.to) + cross.sizes[extent.to] - from;
+        return (
+          <div
+            key={`${boundary.index}:${extent.from}`}
+            role='separator'
+            aria-orientation={horizontal ? 'vertical' : 'horizontal'}
+            aria-label={t(horizontal ? 'grid.resize-columns.label' : 'grid.resize-rows.label')}
+            data-testid={`grid-editor.handle.${axis}`}
+            className={mx(
+              'absolute z-10 rounded-full bg-accent-bg opacity-0 hover:opacity-60 active:opacity-100 touch-none',
+              horizontal ? 'cursor-col-resize' : 'cursor-row-resize',
+            )}
+            style={
+              horizontal
+                ? { left: position, width: tracks.gap, top: from, height: length }
+                : { top: position, height: tracks.gap, left: from, width: length }
+            }
+            onPointerDown={handlePointerDown(boundary)}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+          />
+        );
+      });
   });
 };
 

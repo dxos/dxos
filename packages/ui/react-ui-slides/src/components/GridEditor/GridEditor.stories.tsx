@@ -4,7 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useLayoutEffect, useState } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -105,7 +105,8 @@ type Story = StoryObj<typeof meta>;
  * 2. Type in the cell: the markup on the right follows each key, indented two spaces for each tag around it.
  * 3. Open "Split into columns" and choose 3: the cell becomes three even cells, and a nested `<Grid cols="3">`
  *    appears in the markup.
- * 4. Drag the boundary between the body's two columns: `cols` on the body's grid changes ratio as you drag.
+ * 4. Drag the boundary between the body's two columns: `cols` on the body's grid changes ratio as you drag, and
+ *    near the middle the boundary takes the middle, where the grid is written as `cols="2"`.
  * 5. Select "Highlights" and press "Make columns even": the body's two columns become even, though the cell's own
  *    grid has only rows.
  * 6. With the same cell selected press "Size column to fit": the body's second column becomes `auto`.
@@ -313,6 +314,55 @@ export const AspectTest: Story = {
     await expect(drawn.width / drawn.height).toBeCloseTo(4 / 3, 1);
     await expect(drawn.width).toBeLessThanOrEqual(space.width);
     await expect(drawn.height).toBeLessThanOrEqual(space.height);
+  },
+};
+
+/** Drags a boundary's handle along its axis, to `to` in the viewport. */
+const dragHandle = async (handle: HTMLElement, axis: 'x' | 'y', to: number) => {
+  const box = handle.getBoundingClientRect();
+  const from = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, pointerId: 1 };
+  await fireEvent.pointerDown(handle, from);
+  await fireEvent.pointerMove(handle, { ...from, ...(axis === 'x' ? { clientX: to } : { clientY: to }) });
+  await fireEvent.pointerUp(handle, from);
+};
+
+export const SpanDragTest: Story = {
+  args: Spans.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(4));
+    // 1. Three columns, but one boundary to drag: every cell spans across the line between the first two.
+    const handles = await canvas.findAllByTestId('grid-editor.handle.cols');
+    await expect(handles).toHaveLength(1);
+    // 2. The handle stands only between the two cells it divides, not across the header and footer.
+    const [, wide, one] = cells(canvasElement);
+    await expect(handles[0].getBoundingClientRect().height).toBeCloseTo(wide.getBoundingClientRect().height, 0);
+    // 3. Dragged to the edge, the cell of two columns gives up both of them, not only the one beside the boundary.
+    const [root] = await canvas.findAllByRole('grid');
+    await dragHandle(handles[0], 'x', root.getBoundingClientRect().left);
+    await waitFor(() => expect(wide.getBoundingClientRect().width).toBeLessThan(48));
+    await expect(one.getBoundingClientRect().width).toBeGreaterThan(root.getBoundingClientRect().width * 0.8);
+  },
+};
+
+export const SnapTest: Story = {
+  args: {
+    content: lines('<Grid cols="2fr 1fr">', '<Cell>', 'A', '</Cell>', '<Cell>', 'B', '</Cell>', '</Grid>'),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
+    const [root] = await canvas.findAllByRole('grid');
+    const { left, width } = root.getBoundingClientRect();
+    const handle = () => canvas.getByTestId('grid-editor.handle.cols');
+    // 1. Let go near the middle, the boundary takes the middle: the two columns are written as even.
+    await dragHandle(handle(), 'x', left + width / 2 + 5);
+    await waitFor(() => expect(canvasElement.textContent).toContain('<Grid cols="2">'));
+    const [first, second] = cells(canvasElement);
+    await expect(first.getBoundingClientRect().width).toBeCloseTo(second.getBoundingClientRect().width, 0);
+    // 2. Further from the middle it stays where it is put.
+    await dragHandle(handle(), 'x', left + width / 4);
+    await waitFor(() => expect(canvasElement.textContent).toContain('<Grid cols="0.5fr 1.5fr">'));
   },
 };
 
