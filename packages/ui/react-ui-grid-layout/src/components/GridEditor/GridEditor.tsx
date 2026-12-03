@@ -82,7 +82,10 @@ type GridSelection = {
  */
 type GridEditorPart = 'tracks' | 'cells' | 'nesting' | 'alignment' | 'history';
 
-/** When the rulers are shown: `hover` is while the pointer or the focus is in the grid, or a track is selected. */
+/**
+ * When the rulers are shown: `hover` is while the pointer or the focus is in the grid, or a track is selected. A
+ * fitted grid then keeps no space for them, and they lie over what is around it.
+ */
 type GridEditorRulers = 'always' | 'hover';
 
 /** What an edit leaves: the grid, and the selection when the edit moves it. */
@@ -248,7 +251,7 @@ type GridEditorRootProps = PropsWithChildren<{
    * frame, and the host selects a cell through `useGridEditor`.
    */
   fitted?: boolean;
-  /** When the rulers are shown, which is always where not said; the space they take is kept either way. */
+  /** When the rulers are shown, which is always where not said. */
   rulers?: GridEditorRulers;
 }>;
 
@@ -966,7 +969,7 @@ const GridPage = (props: GridPageProps) => {
  */
 const FittedPage = ({ renderCell, describeCell }: GridPageProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { grid, rem, selection, trail, lines, onLines, offers } = useGridEditorContext('GridEditor.Page');
+  const { grid, rem, selection, trail, lines, onLines, offers, rulers } = useGridEditorContext('GridEditor.Page');
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const tracks = useMemo<Grid>(() => ({ cols: grid.cols, rows: grid.rows, cells: grid.cells }), [grid]);
 
@@ -989,8 +992,13 @@ const FittedPage = ({ renderCell, describeCell }: GridPageProps) => {
   });
 
   return (
-    // The rulers' space is padding, so the pointer over a ruler that is not shown is still over the page.
-    <div className='group/grid-page ps-6 pt-6 w-fit max-w-full'>
+    <div
+      className={mx(
+        'group/grid-page w-fit max-w-full',
+        // Rulers that come and go lie over what is around the grid, so that nothing moves as they do.
+        rulers === 'always' && (offers('tracks') ? 'ps-6 pt-6' : 'ps-3 pt-3'),
+      )}
+    >
       <div className='relative w-fit max-w-full'>
         <GridView.Root
           grid={tracks}
@@ -1199,6 +1207,8 @@ const TrackRuler = ({ axis }: AxisProps) => {
   const { horizontal, lines, total } = useAxis(axis, 'GridEditor.Ruler');
   // A selected track keeps both rulers shown, so what the toolbar acts on stays in view from the toolbar.
   const quiet = rulers === 'hover' && selection.cols.length === 0 && selection.rows.length === 0;
+  // A ruler that states no size is only what selects a track, and is half as deep.
+  const labelled = offers('tracks');
 
   return (
     <div
@@ -1207,9 +1217,10 @@ const TrackRuler = ({ axis }: AxisProps) => {
       data-testid={`grid-editor.ruler.${axis}`}
       className={mx(
         'absolute pointer-events-auto',
-        horizontal ? 'inset-x-0 bottom-full h-6' : 'inset-y-0 right-full w-6',
-        quiet &&
-          'opacity-0 transition-opacity group-hover/grid-page:opacity-100 group-focus-within/grid-page:opacity-100',
+        horizontal ? 'inset-x-0 bottom-full' : 'inset-y-0 right-full',
+        horizontal ? (labelled ? 'h-6' : 'h-3') : labelled ? 'w-6' : 'w-3',
+        // Not drawn, a ruler takes no press either, so what it lies over is still pressed through it.
+        quiet && 'invisible group-hover/grid-page:visible group-focus-within/grid-page:visible',
       )}
     >
       {grid[axis].map((track, index) => {
@@ -1239,7 +1250,7 @@ const TrackRuler = ({ axis }: AxisProps) => {
             }
           >
             {/* A size that cannot be changed is not stated: the ruler is then only what selects a track. */}
-            {offers('tracks') && (
+            {labelled && (
               <span className={mx('whitespace-nowrap', !horizontal && '[writing-mode:vertical-rl] rotate-180')}>
                 {formatGridTracks([track])}
               </span>

@@ -496,10 +496,23 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   and column of it, each as one change. _Agent calls:_ what a block does, and that typing or Escape gives it up.
   Paste into a block is not built. The rulers select a column or a
   row; the toolbar adds, moves and removes the selected cell's column or row and aligns the column.
-- **Rulers** are shown only while the table has the pointer or the focus, or a column or row is selected on one
-  _(user, 2026-12-03, on asking why a table had an empty row above and column beside it)_. It is a third generic
-  option of `GridEditor`, `rulers='hover'`. _Agent call:_ their space is kept, so nothing moves when they appear;
-  a table therefore stands one ruler's width in from the text.
+- **The caret crosses the table** _(user, 2026-12-03)_ as it crosses lines of text. From the text, a key that would
+  step over the table goes into it: down into the top row and up into the bottom row, at the cell under or over
+  the caret; right from the end of the line before into the first cell, left from the start of the line after
+  into the last. In the table, left and right go on from the end of a row to the start of the next, and a key at
+  the table's edge goes out to the line there; a table at the start or the end of the document has no line to go
+  out to, and the key stays. `tableEditorWidgets` takes `onEnter` and binds the arrows ahead of the widgets' own
+  block keys, which put the focus in a block's first stop whichever way it is entered; `leaveTable` takes the
+  crossing. _Found on the way:_ those block keys had been putting the focus in the table's toolbar, which is not
+  shown, so the caret stopped over a table; each cell is now a stated focus stop.
+- **Nothing but the table takes space** _(user, 2026-12-03: "hover should be over the content, don't reserve
+  space")_. The rulers and the toolbar are shown only while the table has the pointer or the focus (the rulers
+  also while a column or a row is selected on one), and lie over what is around the table: the rulers along its
+  top and left edges, the toolbar over them. The rulers are a third generic option of `GridEditor`,
+  `rulers='hover'`, under which a fitted grid keeps no space for them; a ruler that states no size is half as
+  deep. _Agent calls:_ the toolbar floats too, since a ruler with no space of its own would lie on a toolbar that
+  kept its row; over a table at the start of the document the toolbar is drawn under the table, where it is not
+  cut off. _Cost:_ while a table is in use its toolbar covers the line above it.
 - **In the document** (`tableEditor()`, `@dxos/react-ui-editor`): a block widget through the editor's widget host.
   Each edit is one transaction over the table's own range (only the text that differs), so the editor's undo takes
   it back in one step and another table is byte for byte what it was. "Edit as markdown" shows the table's source

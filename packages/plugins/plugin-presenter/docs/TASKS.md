@@ -218,5 +218,8 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   - [ ] `@dxos/react-ui-editor` is published and now depends on `@dxos/react-ui-grid-layout`, which is private: the
     grid layout package needs a trusted publisher and its `private` flag removed before the next release.
   - [ ] Not tried in Composer itself: a table in a real document (story and story tests only).
-  - [x] The rulers show only while the table has the pointer or the focus, or a track is selected (user,
-    2026-12-03): `GridEditor.Root` `rulers='hover'`. Their space is kept, so a table is indented by it.
+  - [x] The rulers and the toolbar show only while the table has the pointer or the focus, over what is around
+    the table, with no space kept for either (user, 2026-12-03): `GridEditor.Root` `rulers='hover'`, and the
+    toolbar floats in the widget's frame.
+  - [x] The arrow keys carry the caret from the text into a table and out again (user, 2026-12-03):
+    `tableEditorWidgets` `onEnter`, `leaveTable` with a crossing. Story tests `CrossTest`, `OverlayTest`.

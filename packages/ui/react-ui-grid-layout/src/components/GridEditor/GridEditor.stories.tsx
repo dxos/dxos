@@ -229,8 +229,8 @@ export const Fitted: Story = {
  * A fitted grid whose rulers are shown only while it is in use.
  *
  * Test:
- * 1. At rest there is no ruler, and the grid is where it would be beside its rulers.
- * 2. Move the pointer over the grid, or put the focus in a cell: both rulers appear.
+ * 1. At rest there is no ruler, and no space is kept for one: the grid starts where the content does.
+ * 2. Move the pointer over the grid, or put the focus in a cell: both rulers appear, over what is around the grid.
  * 3. Press a ruler, then move the pointer away: the rulers stay while the track is selected.
  * 4. Press a cell and move the focus out of the grid: the rulers go.
  */
@@ -434,11 +434,11 @@ export const HoverRulersTest: Story = {
       ...query(canvasElement, 'grid-editor.ruler.cols'),
       ...query(canvasElement, 'grid-editor.ruler.rows'),
     ];
-    const shown = (opacity: string) =>
+    const shown = (visibility: 'visible' | 'hidden') =>
       waitFor(async () => {
         await expect(rulers()).toHaveLength(2);
         for (const ruler of rulers()) {
-          await expect(getComputedStyle(ruler).opacity).toBe(opacity);
+          await expect(getComputedStyle(ruler).visibility).toBe(visibility);
         }
       });
     const button = (id: string) =>
@@ -448,26 +448,29 @@ export const HoverRulersTest: Story = {
             undefined,
         ),
       ).getByTestId('grid-editor.story.cell');
-    // 1. At rest neither ruler is shown, and their space is kept beside the grid.
-    await shown('0');
+    // 1. At rest neither ruler is shown, and no space is kept for them: the grid starts where the content does.
+    await shown('hidden');
     const [page] = query(canvasElement, 'grid-editor.fitted');
+    const [content] = query(canvasElement, 'grid-editor.content');
     const [cols] = query(canvasElement, 'grid-editor.ruler.cols');
     await expect(cols.getBoundingClientRect().bottom).toBeCloseTo(page.getBoundingClientRect().top, 0);
+    await expect(page.getBoundingClientRect().left).toBeCloseTo(content.getBoundingClientRect().left, 0);
+    await expect(page.getBoundingClientRect().top).toBeCloseTo(content.getBoundingClientRect().top, 0);
     // 2. The focus in a cell shows both, and they go when it leaves the grid.
     button('cell-0').focus();
-    await shown('1');
+    await shown('visible');
     button('cell-0').blur();
-    await shown('0');
+    await shown('hidden');
     // 3. A selected track keeps them shown wherever the focus is.
     await user.click(query(canvasElement, 'grid-editor.track.cols')[1]);
     await waitFor(() =>
       expect(query(canvasElement, 'grid-editor.track.cols')[1].getAttribute('aria-pressed')).toBe('true'),
     );
     query(canvasElement, 'grid-editor.track.cols')[1].blur();
-    await shown('1');
+    await shown('visible');
     // 4. A cell takes the selection from the track, and the rulers go with the focus.
     await user.click(button('cell-4'));
     button('cell-4').blur();
-    await shown('0');
+    await shown('hidden');
   },
 };

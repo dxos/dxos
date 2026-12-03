@@ -3,12 +3,13 @@
 //
 
 import { syntaxTree } from '@codemirror/language';
-import { type EditorState, type Extension } from '@codemirror/state';
-import { Decoration, type EditorView } from '@codemirror/view';
+import { type EditorState, type Extension, Prec } from '@codemirror/state';
+import { type Command, Decoration, type EditorView, keymap } from '@codemirror/view';
 import { type Tree } from '@lezer/common';
 import { type FunctionComponent } from 'react';
 
 import {
+  WIDGET_ROOT_ATTRIBUTE,
   type WidgetDef,
   type WidgetMatcher,
   type WidgetProps,
@@ -26,6 +27,17 @@ export type TableEditorWidgetProps = WidgetProps<{
   index: number;
   table: MarkdownTable;
 }>;
+
+/** The side of a table the caret crosses: `top` and `bottom` by a key that moves a line, `start` and `end` along one. */
+export type TableEdge = 'top' | 'bottom' | 'start' | 'end';
+
+/** The caret crossing between the text and a table: by which edge, and how far across the page it was, in pixels. */
+export type TableCrossing = { edge: TableEdge; x: number };
+
+/** Puts the focus in the table drawn in `root` at the cell a crossing arrives at; false where it holds no cell. */
+export type TableEnter = (root: HTMLElement, crossing: TableCrossing) => boolean;
+
+const tableWidgetId = (index: number): string => `table-${index}`;
 
 /** Where each table of a parse starts; kept by tree, since every table of a build asks. */
 const tableStarts = new WeakMap<Tree, readonly TableRange[]>();
@@ -110,16 +122,79 @@ export const showTableSource = (view: EditorView, index: number): boolean => {
   return true;
 };
 
-/** Puts the caret after the document's table at `index`, and the focus back in the text. */
-export const leaveTable = (view: EditorView, index: number): boolean => {
+/** The place in the line of `pos` nearest to `x` on the page, on the row of the line that faces the table. */
+const placeInLine = (view: EditorView, pos: number, x: number, above: boolean): number => {
+  const line = view.state.doc.lineAt(pos);
+  const block = view.lineBlockAt(pos);
+  // A wrapped line is several rows: the last of them is what lies over a table, and the first what lies under it.
+  const y = view.documentTop + (above ? block.bottom - 2 : block.top + 2);
+  return Math.min(line.to, Math.max(line.from, view.posAtCoords({ x, y }, false)));
+};
+
+/**
+ * Puts the focus back in the text, with the caret after the document's table at `index`. With a `crossing` the
+ * caret goes on from the table as it would from a line of text: to the line over it or under it, as far across as
+ * it was, or to the end of the line before it or the start of the line after. False where there is no such line.
+ */
+export const leaveTable = (view: EditorView, index: number, crossing?: TableCrossing): boolean => {
   const range = getTableRange(view.state, index);
   if (!range) {
     return false;
   }
-  view.dispatch({ selection: { anchor: range.to } });
+  const before = crossing?.edge === 'top' || crossing?.edge === 'start';
+  if (crossing && (before ? range.from === 0 : range.to === view.state.doc.length)) {
+    return false;
+  }
+  const anchor = !crossing
+    ? range.to
+    : crossing.edge === 'start'
+      ? range.from - 1
+      : crossing.edge === 'end'
+        ? range.to + 1
+        : placeInLine(view, before ? range.from - 1 : range.to + 1, crossing.x, before);
+  view.dispatch({ selection: { anchor }, scrollIntoView: crossing !== undefined });
   view.focus();
   return true;
 };
+
+/**
+ * Moves the caret from the text into the table its next step would cross: a table is skipped by the caret as one
+ * step, so the step that would skip it goes to its nearest cell. Not with text selected, which a step extends.
+ */
+const enterTable =
+  (onEnter: TableEnter, forward: boolean, vertical: boolean): Command =>
+  (view) => {
+    const { main } = view.state.selection;
+    if (!main.empty) {
+      return false;
+    }
+    const tables = tablesOf(view.state);
+    const index = forward
+      ? tables.findIndex(({ from }) => from > main.head)
+      : tables.findLastIndex(({ to }) => to < main.head);
+    const range = tables[index];
+    if (!range) {
+      return false;
+    }
+    const { head } = vertical ? view.moveVertically(main, forward) : view.moveByChar(main, forward);
+    const root = view.contentDOM.querySelector<HTMLElement>(`[${WIDGET_ROOT_ATTRIBUTE}="${tableWidgetId(index)}"]`);
+    if (!root || (forward ? head < range.from : head > range.to)) {
+      return false;
+    }
+    const edge: TableEdge = vertical ? (forward ? 'top' : 'bottom') : forward ? 'start' : 'end';
+    return onEnter(root, { edge, x: view.coordsAtPos(main.head)?.left ?? 0 });
+  };
+
+const tableKeymap = (onEnter: TableEnter): Extension =>
+  // Before the widgets' own arrows, which put the focus in the first stop of a block whichever way it is entered.
+  Prec.highest(
+    keymap.of([
+      { key: 'ArrowDown', run: enterTable(onEnter, true, true) },
+      { key: 'ArrowUp', run: enterTable(onEnter, false, true) },
+      { key: 'ArrowRight', run: enterTable(onEnter, true, false) },
+      { key: 'ArrowLeft', run: enterTable(onEnter, false, false) },
+    ]),
+  );
 
 const createTableMatcher = (def: WidgetDef<TableEditorWidgetProps>): WidgetMatcher => ({
   nodes: ['Table'],
@@ -134,7 +209,7 @@ const createTableMatcher = (def: WidgetDef<TableEditorWidgetProps>): WidgetMatch
     const index = tablesOf(state).findIndex((range) => range.from === from);
     const widget = createWidget({
       def,
-      id: `table-${index}`,
+      id: tableWidgetId(index),
       props: { _tag: 'table', range: { from, to }, index, table },
       notifier,
       signature: state.sliceDoc(from, to),
@@ -143,13 +218,22 @@ const createTableMatcher = (def: WidgetDef<TableEditorWidgetProps>): WidgetMatch
   },
 });
 
+export type TableEditorWidgetsOptions = {
+  /** Given, an arrow key in the text that would step over a table goes into it instead. */
+  onEnter?: TableEnter;
+};
+
 /**
  * Draws each table of a writable document as `Component`, a table editor, in place of the drawn table. A read-only
  * document, a table inside a quote or a list, and a table whose markdown is being shown keep what `table` draws.
  * Needs `table` (which `decorateMarkdown` includes) and a `widgetHost` to mount the component.
  */
-export const tableEditorWidgets = (Component: FunctionComponent<TableEditorWidgetProps>): Extension => [
+export const tableEditorWidgets = (
+  Component: FunctionComponent<TableEditorWidgetProps>,
+  { onEnter }: TableEditorWidgetsOptions = {},
+): Extension => [
   widgetsCore,
   widgetMatchersFacet.of(createTableMatcher({ block: true, keepAlive: true, Component })),
   tableEditing.of(true),
+  onEnter ? tableKeymap(onEnter) : [],
 ];

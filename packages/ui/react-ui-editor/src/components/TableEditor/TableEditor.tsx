@@ -25,6 +25,8 @@ import type * as Util from '@dxos/react-ui/Util';
 import {
   type MarkdownTable,
   type TableAlign,
+  type TableCrossing,
+  type TableEdge,
   getTableCell,
   insertTableColumn,
   insertTableRow,
@@ -55,6 +57,12 @@ import {
   tableToGrid,
 } from './table-grid.ts';
 
+/**
+ * Leaves the table for whatever is around it: by Escape, or with a `crossing` by an arrow key at the table's edge.
+ * Gives whether it left, since there may be nothing past that edge.
+ */
+type TableEditorLeave = (crossing?: TableCrossing) => boolean;
+
 /** Makes the table an edit leaves from the table as it stands. */
 type TableEdit = (table: MarkdownTable) => MarkdownTable;
 
@@ -62,8 +70,8 @@ type TableEditorContextValue = {
   table: MarkdownTable;
   /** Writes back what `edit` makes of the table; nothing where it leaves the table as it is. */
   onEdit: (edit: TableEdit) => void;
-  /** Leaves the table for whatever is around it. */
-  onLeave?: () => void;
+  /** Leaves the table for whatever is around it; false where nothing is there to leave for. */
+  onLeave?: TableEditorLeave;
 };
 
 const [TableEditorProvider, useTableEditorContext] = createContext<TableEditorContextValue>('TableEditor');
@@ -135,8 +143,8 @@ const rangeText = (table: MarkdownTable, { top, bottom, left, right }: TableRang
 type TableEditorRootProps = PropsWithChildren<{
   value: MarkdownTable;
   onChange: (table: MarkdownTable) => void;
-  /** Called when Escape is pressed in a cell. */
-  onLeave?: () => void;
+  /** Called when Escape is pressed in a cell, or an arrow key at the table's edge. */
+  onLeave?: TableEditorLeave;
 }>;
 
 /**
@@ -424,39 +432,92 @@ const focusedCell = (from: Element): TablePosition | undefined => {
   return id ? tableCellPosition(id) : undefined;
 };
 
+/** The cell with the focus goes on to another cell, or out of the table by one of its edges. */
+type ArrowTarget = { cell: TablePosition } | { edge: TableEdge };
+
+/** Whether an input's whole text is selected, as it is in a cell a key arrived at. */
+const allSelected = ({ selectionStart, selectionEnd, value }: HTMLInputElement): boolean =>
+  value.length > 0 && selectionStart === 0 && selectionEnd === value.length;
+
 /**
- * The cell an arrow key goes to from `from`. Up and down always leave the cell; left and right do once the caret has
- * no text left to cross that way. With the whole text selected, as it is in a cell a key arrived at, or with a block
- * of cells `held`, every arrow is the table's, and at the table's edge the target is `from` itself, so the key does
- * not drop the selection the next key needs. None with a modifier other than Shift held, or while the text is being
- * composed, which leaves the key to the text.
+ * Where an arrow key goes from `from`. Up and down always leave the cell; left and right do once the caret has no
+ * text left to cross that way, or with `all` of the text selected, and go on in reading order: from the end of a row
+ * to the start of the next. Past the first or the last cell, or over the top or the bottom, is out of the table.
+ * A block of cells is `bounded` by the table: the target at an edge is then `from` itself where `all` holds, so the
+ * key does not drop the selection the next key needs. None with a modifier other than Shift held, or while the text
+ * is being composed, which leaves the key to the text.
  */
 const arrowTarget = (
   event: KeyboardEvent<HTMLInputElement>,
   from: TablePosition,
   rows: number,
   cols: number,
-  held: boolean,
-): TablePosition | undefined => {
+  all: boolean,
+  bounded: boolean,
+): ArrowTarget | undefined => {
   if (event.altKey || event.metaKey || event.ctrlKey || event.nativeEvent.isComposing) {
     return undefined;
   }
   const { row, col } = from;
   const { selectionStart, selectionEnd, value } = event.currentTarget;
-  const all = held || (value.length > 0 && selectionStart === 0 && selectionEnd === value.length);
-  const stay = all ? from : undefined;
+  const out = (edge: TableEdge): ArrowTarget | undefined => (!bounded ? { edge } : all ? { cell: from } : undefined);
   switch (event.key) {
     case 'ArrowUp':
-      return row > 0 ? { row: row - 1, col } : stay;
+      return row > 0 ? { cell: { row: row - 1, col } } : out('top');
     case 'ArrowDown':
-      return row + 1 < rows ? { row: row + 1, col } : stay;
+      return row + 1 < rows ? { cell: { row: row + 1, col } } : out('bottom');
     case 'ArrowLeft':
-      return all || selectionEnd === 0 ? (col > 0 ? { row, col: col - 1 } : stay) : undefined;
+      if (!all && selectionEnd !== 0) {
+        return undefined;
+      }
+      return col > 0
+        ? { cell: { row, col: col - 1 } }
+        : bounded || row === 0
+          ? out('start')
+          : { cell: { row: row - 1, col: cols - 1 } };
     case 'ArrowRight':
-      return all || selectionStart === value.length ? (col + 1 < cols ? { row, col: col + 1 } : stay) : undefined;
+      if (!all && selectionStart !== value.length) {
+        return undefined;
+      }
+      return col + 1 < cols
+        ? { cell: { row, col: col + 1 } }
+        : bounded || row + 1 === rows
+          ? out('end')
+          : { cell: { row: row + 1, col: 0 } };
     default:
       return undefined;
   }
+};
+
+/**
+ * Puts the focus in the cell of the table drawn in `root` that a caret arrives at from outside it: the first or the
+ * last cell along the line, or the cell of the top or the bottom row that lies under or over where the caret was.
+ * False where `root` holds no table.
+ */
+const focusEdge = (root: Element, { edge, x }: TableCrossing): boolean => {
+  const cells = [...root.querySelectorAll<HTMLInputElement>(`[${CONTENT_ATTRIBUTE}] [${CELL_ATTRIBUTE}]`)];
+  const placed = cells.flatMap((cell) => {
+    const position = tableCellPosition(cell.getAttribute(CELL_ATTRIBUTE) ?? '');
+    return position ? [{ cell, ...position }] : [];
+  });
+  const last = Math.max(...placed.map(({ row }) => row));
+  const across = (cell: HTMLInputElement) => {
+    const { left, right } = cell.getBoundingClientRect();
+    return Math.max(left - x, x - right, 0);
+  };
+  const row = placed.filter(({ row }) => row === (edge === 'top' || edge === 'start' ? 0 : last));
+  const target =
+    edge === 'start'
+      ? row.at(0)
+      : edge === 'end'
+        ? row.at(-1)
+        : row.toSorted((first, second) => across(first.cell) - across(second.cell)).at(0);
+  if (!target) {
+    return false;
+  }
+  target.cell.focus();
+  target.cell.select();
+  return true;
 };
 
 /**
@@ -582,19 +643,32 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
       case 'ArrowRight': {
         // With Shift the key moves the far corner of the block; without, the focus.
         const from = event.shiftKey && range ? tableRangeHead(range) : { row, col };
-        const target = arrowTarget(event, from, rows, cols, range !== undefined);
+        const all = range !== undefined || allSelected(event.currentTarget);
+        const target = arrowTarget(event, from, rows, cols, all, range !== undefined || event.shiftKey);
         if (!target) {
+          break;
+        }
+        if ('edge' in target) {
+          commit();
+          const { left } = event.currentTarget.getBoundingClientRect();
+          if (onLeave?.({ edge: target.edge, x: left })) {
+            event.preventDefault();
+          } else if (all) {
+            // Nothing lies past this edge, and the key must not drop the selection the next key needs.
+            event.preventDefault();
+            selectOnly();
+          }
           break;
         }
         event.preventDefault();
         if (event.shiftKey) {
           commit();
-          onSelect(selectRange({ row, col }, target));
+          onSelect(selectRange({ row, col }, target.cell));
           // The whole text selected is what says the next key is the table's and not the text's.
           event.currentTarget.select();
-        } else if (target.row !== row || target.col !== col) {
+        } else if (target.cell.row !== row || target.cell.col !== col) {
           commit();
-          focusCell(event.currentTarget, target);
+          focusCell(event.currentTarget, target.cell);
         } else {
           selectOnly();
         }
@@ -617,9 +691,7 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
           break;
         }
         type(undefined);
-        if (onLeave) {
-          onLeave();
-        } else {
+        if (!onLeave?.()) {
           event.currentTarget.blur();
         }
         break;
@@ -635,6 +707,8 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
       </span>
       <Input.Root
         {...{ [CELL_ATTRIBUTE]: cell.id }}
+        // Stated, since it is how an editor the table is drawn in finds where the focus goes in a block.
+        tabIndex={0}
         variant='subdued'
         aria-label={t('table.cell.label', { row: row + 1, column: col + 1 })}
         data-testid='table-editor.cell'
@@ -674,10 +748,11 @@ const TableEditorContent = ({ classNames }: TableEditorContentProps) => {
   );
 };
 
-export { TableEditorContent as Content, TableEditorRoot as Root, TableEditorToolbar as Toolbar };
+export { TableEditorContent as Content, TableEditorRoot as Root, TableEditorToolbar as Toolbar, focusEdge };
 
 export type {
   TableEditorContentProps as ContentProps,
+  TableEditorLeave as Leave,
   TableEditorRootProps as RootProps,
   TableEditorToolbarProps as ToolbarProps,
 };

@@ -9,12 +9,14 @@ import { GridEditor } from '@dxos/react-ui-grid-layout';
 import type * as Theme from '@dxos/react-ui/Theme';
 import {
   type MarkdownTable,
+  type TableCrossing,
   type TableEditorWidgetProps,
   leaveTable,
   showTableSource,
   tableEditorWidgets,
   writeTable,
 } from '@dxos/ui-editor';
+import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
@@ -26,7 +28,7 @@ const label = (key: string): Theme.Label => [key, { ns: translationKey }];
 const inMenu = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest('[role="menu"]') !== null;
 
-/** The table and its toolbar, which is shown while the pointer or the focus is in the table. */
+/** The table, which is all that takes space in the document: its toolbar and its rulers lie over what is around it. */
 const TableEditorFrame = ({ children }: PropsWithChildren) => {
   const { onSelect } = GridEditor.useGridEditor('TableEditorFrame');
   // A selection is what the toolbar acts on, so it goes when the focus leaves the table for the text around it.
@@ -37,14 +39,14 @@ const TableEditorFrame = ({ children }: PropsWithChildren) => {
     }
   };
   return (
-    <div className='group flex flex-col w-fit max-w-full' data-testid='table-editor' onBlur={handleBlur}>
+    <div className='group relative w-fit max-w-full' data-testid='table-editor' onBlur={handleBlur}>
       {children}
     </div>
   );
 };
 
 /** A table of the document as its editor, which writes each edit back over the table's own markdown. */
-const TableEditorWidget = ({ view, index, table }: TableEditorWidgetProps) => {
+const TableEditorWidget = ({ view, index, table, range }: TableEditorWidgetProps) => {
   const handleChange = useCallback(
     (next: MarkdownTable) => {
       if (view) {
@@ -53,11 +55,10 @@ const TableEditorWidget = ({ view, index, table }: TableEditorWidgetProps) => {
     },
     [view, index],
   );
-  const handleLeave = useCallback(() => {
-    if (view) {
-      leaveTable(view, index);
-    }
-  }, [view, index]);
+  const handleLeave = useCallback<TableEditor.Leave>(
+    (crossing?: TableCrossing) => (view ? leaveTable(view, index, crossing) : false),
+    [view, index],
+  );
   const sourceAction = useCallback<GridEditor.MenuExtension>(
     (menu) =>
       menu.separator('line').action(
@@ -79,11 +80,20 @@ const TableEditorWidget = ({ view, index, table }: TableEditorWidgetProps) => {
   return (
     <TableEditor.Root value={table} onChange={handleChange} onLeave={handleLeave}>
       <TableEditorFrame>
-        <TableEditor.Toolbar
-          classNames='invisible group-hover:visible group-focus-within:visible has-[[aria-expanded=true]]:visible'
-          actions={sourceAction}
-        />
         <TableEditor.Content />
+        <div
+          data-testid='table-editor.bar'
+          className={mx(
+            // Shown while the pointer or the focus is in the table. Its padding reaches the table across the ruler,
+            // so the pointer on its way to the toolbar never leaves the table.
+            'absolute start-0 z-10 w-max invisible',
+            'group-hover:visible group-focus-within:visible has-[[aria-expanded=true]]:visible',
+            // Nothing can be drawn above the start of the document, where it would be cut off.
+            range.from === 0 ? 'top-full pt-1' : 'bottom-full pb-4',
+          )}
+        >
+          <TableEditor.Toolbar classNames='border border-separator rounded-md bg-base-surface' actions={sourceAction} />
+        </div>
       </TableEditorFrame>
     </TableEditor.Root>
   );
@@ -92,7 +102,8 @@ const TableEditorWidget = ({ view, index, table }: TableEditorWidgetProps) => {
 /**
  * Draws each GFM table of a writable markdown document as a table editor, in place: cells to type in, a toolbar to
  * add, remove and move rows and columns and to align a column, and a way back to the table's markdown. Each edit is
- * one change of the document, over the table alone. A read-only document keeps the drawn table.
+ * one change of the document, over the table alone. The arrow keys carry the caret from the text into the table and
+ * out again as they would across lines of text. A read-only document keeps the drawn table.
  * Needs `decorateMarkdown` (for its `table`) and a `widgetHost`, which mounts the editor.
  */
-export const tableEditor = (): Extension => tableEditorWidgets(TableEditorWidget);
+export const tableEditor = (): Extension => tableEditorWidgets(TableEditorWidget, { onEnter: TableEditor.focusEdge });
