@@ -124,10 +124,10 @@ type Story = StoryObj<typeof meta>;
  *    block, copy takes it as text, and the toolbar acts on every row and column of it.
  * 4. With a cell selected, the toolbar over the table adds, moves and removes a column or a row, and its three
  *    alignment buttons show how the column is aligned; pressing the one that is on clears it. The toolbar is shown
- *    only while the table has the pointer or the focus, over what is around the table: the table alone takes space
- *    in the document.
- * 5. The pointer over a cell draws one handle over its column and one at the right of its row, and no other. A
- *    press on a handle selects the column or the row and opens a menu that adds, moves or removes it, each item
+ *    only while the table has the focus, when it has a cell to act on, over what is around the table: the table
+ *    alone takes space in the document.
+ * 5. The pointer over a cell draws one handle over its column and one at the right of its row, and no other: the
+ *    same round button for both. A press on a handle selects the column or the row and opens a menu that adds, moves or removes it, each item
  *    with an icon; the header row's menu only adds a row below or removes the row.
  * 6. The header row has the background a drawn markdown table gives it; the table's lines are faint, and its left
  *    line is not cut off.
@@ -413,6 +413,11 @@ export const OverlayTest: Story = {
         await expect(drawn(0, 'cols')).toEqual(cols);
         await expect(drawn(0, 'rows')).toEqual(rows);
       });
+    /** Where a cell of the first table is drawn. */
+    const frameOf = (id: string) =>
+      required(
+        frame.querySelector<HTMLElement>(`[data-testid="grid-editor.cell"][data-cell="${id}"]`),
+      ).getBoundingClientRect();
     // 1. At rest the table is all there is: no toolbar and no handle is drawn, and no space is kept for either
     //    beyond the one pixel its outer line is drawn in, which starts where the text does.
     await bar('hidden');
@@ -435,7 +440,7 @@ export const OverlayTest: Story = {
     cell(0, 'r1c1').focus();
     await bar('visible');
     await handles([], []);
-    await expect(part('table-editor.bar').getBoundingClientRect().bottom).toBeLessThanOrEqual(table.top + 1);
+    await expect(part('grid-editor.toolbar').getBoundingClientRect().bottom).toBeLessThanOrEqual(table.top + 1);
     await expect(part('grid-editor.fitted').getBoundingClientRect().top).toBe(table.top);
     // 5. The pointer over a cell draws the handle over its column and the one at the right of its row, and no
     //    other; they follow the pointer from cell to cell.
@@ -444,6 +449,18 @@ export const OverlayTest: Story = {
     const [over, beside] = [handle(0, 'cols', 1), handle(0, 'rows', 1)].map((part) => part.getBoundingClientRect());
     await expect(over.bottom).toBeLessThanOrEqual(table.top + 1);
     await expect(beside.left).toBeGreaterThanOrEqual(table.right - 1);
+    //    Both are the one round button, at the middle of the column and of the row.
+    for (const { width, height } of [over, beside]) {
+      await expect([width, height]).toEqual([over.width, over.width]);
+    }
+    await expect(parseFloat(getComputedStyle(handle(0, 'rows', 1)).borderRadius)).toBeGreaterThanOrEqual(
+      over.width / 2,
+    );
+    const [column, row] = [frameOf('r0c1'), frameOf('r1c0')];
+    await expect(Math.abs(over.left + over.width / 2 - (column.left + column.width / 2))).toBeLessThan(1);
+    await expect(Math.abs(beside.top + beside.height / 2 - (row.top + row.height / 2))).toBeLessThan(1);
+    //    The toolbar is over them and covers neither.
+    await expect(part('grid-editor.toolbar').getBoundingClientRect().bottom).toBeLessThanOrEqual(over.top);
     //    A press on either reaches it: the toolbar, which is shown too, does not lie over a handle.
     await bar('visible');
     for (const part of [handle(0, 'cols', 1), handle(0, 'rows', 1)]) {

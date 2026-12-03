@@ -85,9 +85,10 @@ type GridSelection = {
 type GridEditorPart = 'tracks' | 'cells' | 'nesting' | 'alignment' | 'history';
 
 /**
- * When the rulers are shown. Under `hover` a ruler is one handle: that of the track the pointer is over, with those
- * of the selected tracks and of an open menu. A fitted grid then keeps no space for the rulers, and a handle lies
- * over what is around the grid: over it and after it, where a document has room.
+ * When the rulers are shown. Under `hover` a ruler is one handle, a round button the same for every track: that of
+ * the track the pointer is over, with those of the selected tracks and of an open menu. A fitted grid then keeps no
+ * space for the rulers, and a handle lies over what is around the grid: over it and after it, where a document has
+ * room.
  */
 type GridEditorRulers = 'always' | 'hover';
 
@@ -1231,8 +1232,8 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
   const [group, setGroup] = useState<HTMLDivElement | null>(null);
   const [hovered, setHovered] = useState<number>();
   const single = rulers === 'hover';
-  // A ruler that states no size is only what selects a track, and is narrower.
-  const labelled = offers('tracks');
+  // A ruler that states no size is only what selects a track, and is narrower; a handle states none.
+  const labelled = offers('tracks') && !single;
   // A ruler with no space of its own goes after the grid: before it a document may have no room at all.
   const after = fitted && single;
 
@@ -1266,7 +1267,7 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
         'absolute',
         single ? 'pointer-events-none' : 'pointer-events-auto',
         horizontal ? 'inset-x-0 bottom-full' : after ? 'inset-y-0 left-full' : 'inset-y-0 right-full',
-        horizontal ? (labelled ? 'h-6' : 'h-4') : labelled ? 'w-6' : 'w-4',
+        horizontal ? (labelled || single ? 'h-6' : 'h-4') : labelled || single ? 'w-6' : 'w-4',
       )}
     >
       {grid[axis].map((track, index) => {
@@ -1282,13 +1283,24 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
             className={mx(
               'absolute grid place-items-center overflow-hidden border border-separator text-xs text-fg-subtle',
               'hover:bg-hover-surface aria-pressed:z-[1] aria-pressed:border-focus aria-pressed:text-fg',
-              horizontal ? 'inset-y-0 -ms-px' : 'inset-x-0 -mt-px',
-              // Alone over what is around the grid, a handle needs a ground of its own to be read on.
-              single && 'pointer-events-auto rounded-xs bg-base-surface',
-              single && index !== hovered && 'invisible aria-pressed:visible aria-expanded:visible',
+              single
+                ? [
+                    // Alone over what is around the grid, a handle needs a ground of its own to be read on.
+                    'size-5 rounded-full bg-group-surface text-fg pointer-events-auto -translate-x-1/2 -translate-y-1/2',
+                    horizontal ? 'top-1/2' : 'left-1/2',
+                    index !== hovered && 'invisible aria-pressed:visible aria-expanded:visible',
+                  ]
+                : horizontal
+                  ? 'inset-y-0 -ms-px'
+                  : 'inset-x-0 -mt-px',
             )}
             style={
-              horizontal ? { left: from, width: `calc(${size} + 1px)` } : { top: from, height: `calc(${size} + 1px)` }
+              single
+                ? // The same button at the middle of every track, whatever the track's size.
+                  { [horizontal ? 'left' : 'top']: `calc(${from} + ${size} / 2)` }
+                : horizontal
+                  ? { left: from, width: `calc(${size} + 1px)` }
+                  : { top: from, height: `calc(${size} + 1px)` }
             }
             onClick={(event) =>
               onSelect((selection) =>
@@ -1298,18 +1310,12 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
               )
             }
           >
-            {/* A size that cannot be changed is not stated: the handle then shows only that it opens a menu. */}
             {labelled ? (
               <span className={mx('whitespace-nowrap', !horizontal && '[writing-mode:vertical-rl] rotate-180')}>
                 {formatGridTracks([track])}
               </span>
             ) : (
-              actions && (
-                <Icon.Icon
-                  icon={horizontal ? 'ph--dots-three--regular' : 'ph--dots-three-vertical--regular'}
-                  size='sm'
-                />
-              )
+              single && <Icon.Icon icon='ph--dots-three--regular' size='sm' />
             )}
           </button>
         );

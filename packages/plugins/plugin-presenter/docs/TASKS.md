@@ -233,3 +233,5 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
     shows no text selected in the cell it grew from; every menu item has an icon; fainter lines; a line before
     the alignment buttons; and a bug: the toolbar's padding took the press meant for a column's handle. Story
     tests `OverlayTest`, `SelectionTest`, `StructureTest`, `HoverRulersTest`.
+  - [x] The handles are one round icon button, the same over a column and beside a row (user, 2026-12-03). The
+    toolbar is shown only with the focus (agent call: under the pointer alone its buttons were switched off).

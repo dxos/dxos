@@ -80,17 +80,16 @@ const TableEditorWidget = ({ view, index, table, range }: TableEditorWidgetProps
   return (
     <TableEditor.Root value={table} onChange={handleChange} onLeave={handleLeave}>
       <TableEditorFrame>
-        {/* Over the toolbar, whose padding crosses the columns' handles: a press there is the handle's. */}
-        <TableEditor.Content classNames='relative z-20' />
+        <TableEditor.Content />
         <div
           data-testid='table-editor.bar'
           className={mx(
-            // Shown while the pointer or the focus is in the table. Its padding reaches the table under the columns'
-            // handles, so the pointer on its way to the toolbar never leaves the table.
+            // Shown while the focus is in the table or one of its menus is open: with no cell selected it has
+            // nothing to act on. A margin, which takes no press, keeps it clear of the columns' handles.
             'absolute start-0 z-10 w-max invisible',
-            'group-hover:visible group-focus-within:visible has-[[aria-expanded=true]]:visible',
+            'group-focus-within:visible has-[[aria-expanded=true]]:visible',
             // Nothing can be drawn above the start of the document, where it would be cut off.
-            range.from === 0 ? 'top-full pt-1' : 'bottom-full pb-4',
+            range.from === 0 ? 'top-full mt-1' : 'bottom-full mb-6',
           )}
         >
           <TableEditor.Toolbar classNames='border border-separator rounded-md bg-base-surface' actions={sourceAction} />

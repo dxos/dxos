@@ -503,7 +503,8 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   _(user, 2026-12-03)_.
 - **A handle for the column and the row under the pointer** _(user, 2026-12-03: "rather than showing the
   top/right hover row/column, show a hover menu at the appropriate row/column")_: one over the column and one at
-  the right of the row, and no other. A press selects the column or the row and opens a menu that adds, moves or
+  the right of the row, and no other: the same round icon button for both, at the middle of the column and of
+  the row _(user, 2026-12-03, changed from a bar as long as the track)_. A press selects the column or the row and opens a menu that adds, moves or
   removes it, each item with an icon _(user)_. `GridEditor.Content` takes `trackActions`, the menu of one track;
   the toolbar's menus and the handles' list the same actions (`useTableActions`). The header stays the header
   _(user)_: its menu only adds a row below or removes the row. _Agent calls:_ the toolbar's menu of rows says the
@@ -511,7 +512,7 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   is open; the focus alone draws none, since the toolbar serves the keys; each handle is named ("Row 2") for a
   screen reader. _Left as it was:_ the first row under the header can still be moved up into the header's place.
   _Bug fixed (user, "the hover row above the table isn't clickable"):_ the toolbar's padding lay over the
-  columns' handles and took their press; the table is now drawn over it.
+  columns' handles and took their press; the toolbar now keeps clear of them by a margin, which takes no press.
 - **The caret crosses the table** _(user, 2026-12-03)_ as it crosses lines of text. From the text, a key that would
   step over the table goes into it: down into the top row and up into the bottom row, at the cell under or over
   the caret; right from the end of the line before into the first cell, left from the start of the line after
@@ -522,10 +523,13 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   crossing. _Found on the way:_ those block keys had been putting the focus in the table's toolbar, which is not
   shown, so the caret stopped over a table; each cell is now a stated focus stop.
 - **Nothing but the table takes space** _(user, 2026-12-03: "hover should be over the content, don't reserve
-  space")_. The toolbar is shown only while the table has the pointer or the focus, and a handle only at the column
-  and the row the pointer is over; both lie over what is around the table: a column's handle on its top edge, a
+  space")_. The toolbar is shown only while the table has the focus, and a handle only at the column and the row
+  the pointer is over; both lie over what is around the table: a column's handle on its top edge, a
   row's on its right, the toolbar over them. The table's lines are fainter than a laid-out grid's
-  _(user, 2026-12-03)_: `border-separator-subtle` on a fitted grid. The rulers are a third generic option of `GridEditor`,
+  _(user, 2026-12-03)_: `border-separator-subtle` on a fitted grid. _Agent call (user: "hover toolbar above
+  doesn't show hover highlights"):_ under the pointer alone the toolbar had no cell to act on, so all but "Edit as
+  markdown" was switched off and did not answer the pointer; it is no longer shown then. The other way, acting on
+  the cell last under the pointer, was not taken: the pointer crosses other rows on its way to the toolbar. The rulers are a third generic option of `GridEditor`,
   `rulers='hover'`, under which a fitted grid keeps no space for them; a ruler that states no size is 16px
   deep, and the rows' ruler of a fitted grid is after the grid, since before it a document may have no room. The
   one pixel the grid's outer line is drawn in is kept: without it the editor cut the table's left line off
