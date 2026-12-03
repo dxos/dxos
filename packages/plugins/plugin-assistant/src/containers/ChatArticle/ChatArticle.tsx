@@ -28,7 +28,15 @@ import * as Panel from '@dxos/react-ui/Panel';
 import { Merge } from '@dxos/util';
 
 import { Chat as ChatComponent, type ChatRootProps } from '#components';
-import { useChatModel, useChatServices, usePlatform, usePresets, usePromptActions, useSelectionContext } from '#hooks';
+import {
+  useChatModel,
+  useChatServices,
+  useMarkFeedRead,
+  usePlatform,
+  usePresets,
+  usePromptActions,
+  useSelectionContext,
+} from '#hooks';
 import { AssistantCapabilities } from '#types';
 
 import { AssistantNamespace } from '../../namespace.ts';
@@ -80,6 +88,7 @@ const ChatEditor = forwardRef<HTMLDivElement, ChatArticleProps>(
     useEffect(() => setThread(undefined), [chat?.id]);
     const chatModel = useChatModel({ db, chat, preset, runtime, registry, settings, sender, thread });
     const [feedSnapshot] = useObject(chat?.feed);
+    useMarkFeedRead(Obj.getReactiveOrUndefined(feedSnapshot));
     const handleEvent = useCallback<NonNullable<ChatRootProps['onEvent']>>(
       (event) => {
         if (event.type === 'open-fork') {
