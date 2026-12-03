@@ -145,4 +145,15 @@ decision D-2: The Player keeps @dxos/plugin-deck's Pane for its chrome
   by: user:burdon
   why: rebuilding the plank chrome from react-ui primitives would change the player's look; the dependency is noted
     in tools/autocue/DESIGN.md for a later pass.
+
+decision D-3: The root type is Flow (org.dxos.type.autocue.flow), not Demo
+  date: 2026-12-03
+  by: user:burdon
+  why: the object is what a person authors and records from; a recorded take inside a bundle stays a demo.
+
+decision D-4: The player's side panel is one Autocue companion with its own tab bar
+  date: 2026-12-03
+  by: user:burdon
+  why: the plank keeps Composer's layout (article plus companion) while the views (chapters, spec, recording, prompt,
+    script) stay together behind a secondary tab bar rather than crowding the companion strip with one each.
 ```
