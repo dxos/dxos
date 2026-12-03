@@ -62,25 +62,25 @@ const centered = (name: LayoutName, classNames = APART): Template =>
 const vertical = (name: LayoutName, classNames?: string): Template =>
   single(name, { align: 'center', ...(classNames !== undefined && { classNames }) });
 
-/** A column read as its own block is centred in its half rather than hung from the top. */
+/** What is said beside a picture is centred against it; a column of a row of columns starts at the top. */
 const block = { align: 'center' } as const;
 
 const twoCols = (bleed: BleedSide | undefined): Template => {
   switch (bleed) {
     case 'left':
       return page('two-cols', [column(HALF), gutter(GAP), share, gutter(MARGIN.x)], ROWS, {
-        default: { col: 0, row: 0, rowSpan: 3, ...block },
-        right: { col: 2, row: 1, ...block },
+        default: { col: 0, row: 0, rowSpan: 3 },
+        right: { col: 2, row: 1 },
       });
     case 'right':
       return page('two-cols', [gutter(MARGIN.x), share, gutter(GAP), column(HALF)], ROWS, {
-        default: { col: 1, row: 1, ...block },
-        right: { col: 3, row: 0, rowSpan: 3, ...block },
+        default: { col: 1, row: 1 },
+        right: { col: 3, row: 0, rowSpan: 3 },
       });
     default:
       return page('two-cols', TWO_COLS, ROWS, {
-        default: { col: 1, row: 1, ...block },
-        right: { col: 3, row: 1, ...block },
+        default: { col: 1, row: 1 },
+        right: { col: 3, row: 1 },
       });
   }
 };

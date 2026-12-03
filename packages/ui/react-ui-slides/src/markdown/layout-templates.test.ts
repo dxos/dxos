@@ -44,6 +44,22 @@ describe('layout templates', () => {
     expect(formatGridTracks(layoutTemplate('two-cols-header')?.rows ?? [])).toBe('4rem 8rem 2rem 1fr 4rem');
   });
 
+  test('the columns of a layout start at the top, with or without bleed', ({ expect }) => {
+    const columns = [
+      layoutTemplate('two-cols'),
+      layoutTemplate('two-cols', 'left'),
+      layoutTemplate('two-cols', 'right'),
+      layoutTemplate('three-cols'),
+      layoutTemplate('two-cols-header'),
+      layoutTemplate('two-by-two'),
+    ];
+    expect(columns.flatMap((template) => template?.cells.map((cell) => cell.align) ?? [])).toEqual(
+      columns.flatMap((template) => template?.cells.map(() => undefined) ?? []),
+    );
+    // What is said beside a picture stays centred against it.
+    expect(layoutTemplate('image-left')?.cells.map((cell) => cell.align)).toEqual([undefined, 'center']);
+  });
+
   test('bleed takes a column to the page’s edge, and the others keep the lines they had', ({ expect }) => {
     const plain = layoutTemplate('two-cols');
     const left = layoutTemplate('two-cols', 'left');

@@ -2122,6 +2122,13 @@ decision D-140: A slide is given a template the Presentation keeps in the layout
   rejected: A second picker beside the layout's. Writing the template's name to the slide's frontmatter, which a rename of the template would break.
 ```
 
+```mdl
+decision D-141: The columns of a layout start at the top of their cells. `two-cols`, with or without `bleed`, had centred each column in its half.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [F-15.2, F-6.2]
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using

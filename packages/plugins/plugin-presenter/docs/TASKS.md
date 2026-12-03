@@ -257,3 +257,6 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   regions. Picking a page sets the slide's `template` (`Presentation.setSlideTemplate`) and leaves the markdown as
   it is; picking a layout clears it and writes `layout:`. Tests: `Presentation.test.ts` (`setSlideTemplate`), story
   test `TemplatePick`. Not tried in Composer itself. Open: the change of page is not a step of the editor's undo.
+- [x] **Columns start at the top** (user, 2026-12-03): the columns of `two-cols`, with or without `bleed`, no
+  longer centre what they hold; the text beside the picture of `image-left` and `image-right` still does. Test:
+  `layout-templates.test.ts`.

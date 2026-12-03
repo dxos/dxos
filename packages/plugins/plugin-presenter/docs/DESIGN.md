@@ -352,7 +352,8 @@ Template  { ...Grid, name?, width = 2560, height = 1440, unit?: number }
   (a gutter, a gap); a slide cannot put anything there.
 - **Region properties** _(agent call)_: `align` and `justify` place a region's content (`start | center | end`),
   `role` picks the theme's text size, and `classNames` passes literal Tailwind classes through. The named layouts
-  need all four (a centred `fact`, a `two-cols` column centred in its half).
+  need all four (a centred `fact`, the text of `image-left` centred beside its picture). The columns of `two-cols`
+  start at the top _(user, 2026-12-03: "by default columns should be top aligned (not centered)")_.
 - **Units**: a template writes only `fr` and `rem`, so its sizes are known without measuring. `px` and `auto` are
   for the `<Grid>` a slide writes in a region, which is drawn by the same view.
 - **Unit of the guides** _(user, 2026-12-03: "the grid unit should be a property; default is 1 rem")_: `unit` is how
