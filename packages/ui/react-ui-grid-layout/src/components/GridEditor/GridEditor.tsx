@@ -7,6 +7,7 @@
 import React, {
   type CSSProperties,
   type Dispatch,
+  Fragment,
   type KeyboardEvent,
   type PointerEvent,
   type PropsWithChildren,
@@ -21,7 +22,7 @@ import React, {
 } from 'react';
 
 import { createContext, useComposedRefs, useControllableState } from '@dxos/react-hooks';
-import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
+import { ActionMenu, ActionToolbar, type MenuAction, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Input from '@dxos/react-ui/Input';
 import type * as Theme from '@dxos/react-ui/Theme';
@@ -84,7 +85,8 @@ type GridEditorPart = 'tracks' | 'cells' | 'nesting' | 'alignment' | 'history';
 
 /**
  * When the rulers are shown: `hover` is while the pointer or the focus is in the grid, or a track is selected. A
- * fitted grid then keeps no space for them, and they lie over what is around it.
+ * fitted grid then keeps no space for them, and they lie over what is around it: over the grid and after it, where
+ * a document has room.
  */
 type GridEditorRulers = 'always' | 'hover';
 
@@ -794,10 +796,15 @@ GridEditorToolbar.displayName = 'GridEditor.Toolbar';
 /** What a cell draws in place of its label; a way to show a grid with what would fill it. */
 type GridCellRenderer = (cell: GridCell, state: { role?: string; selected: boolean }) => ReactNode;
 
+/** What a host offers for one track: a press on its ruler selects the track and opens these as a menu. */
+type GridTrackActions = (axis: GridAxis, index: number) => MenuAction[];
+
 type GridEditorContentProps = {
   renderCell?: GridCellRenderer;
   /** What each cell is called where it has no name, and what it is for, in the caller's words. */
   describeCell?: GridCellDescriber;
+  /** A menu for each track, opened from its ruler; give the same function each time. */
+  trackActions?: GridTrackActions;
 };
 
 /** The space the rulers take beside the page and the line under it that says which grid is edited, in pixels. */
@@ -817,7 +824,7 @@ const ARROWS: Record<string, { col: number; row: number }> = {
  * Escape drops a drag in progress, then the selection, then goes back to the grid around.
  */
 const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps>(
-  ({ renderCell, describeCell, ...props }, forwardedRef) => {
+  ({ renderCell, describeCell, trackActions, ...props }, forwardedRef) => {
     const {
       dragging,
       selection,
@@ -916,7 +923,7 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
         onKeyDown={handleKeyDown}
         ref={ref}
       >
-        <GridPage renderCell={renderCell} describeCell={describeCell} />
+        <GridPage renderCell={renderCell} describeCell={describeCell} trackActions={trackActions} />
       </div>
     );
   },
@@ -931,14 +938,14 @@ type Draft = { placement: Placement; valid: boolean };
 
 type Drawing = { origin: { col: number; row: number }; x: number; y: number; moved: boolean };
 
-type GridPageProps = Pick<GridEditorContentProps, 'renderCell' | 'describeCell'>;
+type GridPageProps = Pick<GridEditorContentProps, 'renderCell' | 'describeCell' | 'trackActions'>;
 
-const GridPage = (props: GridPageProps) => {
+const GridPage = ({ trackActions, ...props }: GridPageProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const { grid, trail, fitted } = useGridEditorContext('GridEditor.Page');
   const ratio = grid.width / grid.height;
   if (fitted) {
-    return <FittedPage {...props} />;
+    return <FittedPage {...props} trackActions={trackActions} />;
   }
   return (
     <div
@@ -948,8 +955,8 @@ const GridPage = (props: GridPageProps) => {
     >
       {/* The grid is drawn by the same view a grid is presented through, and the editor's parts lie over it. */}
       <GridView.Root grid={grid} classNames='dx-cover'>
-        <TrackRuler axis='cols' />
-        <TrackRuler axis='rows' />
+        <TrackRuler axis='cols' actions={trackActions} />
+        <TrackRuler axis='rows' actions={trackActions} />
         <GridSurface {...props} />
       </GridView.Root>
       <p
@@ -967,7 +974,7 @@ const GridPage = (props: GridPageProps) => {
  * A grid at the size of what its cells hold. The cells are drawn first, by the browser's own sizing of the tracks;
  * the lines it arrives at are then read back, and the editor's parts are laid over the cells on those lines.
  */
-const FittedPage = ({ renderCell, describeCell }: GridPageProps) => {
+const FittedPage = ({ renderCell, describeCell, trackActions }: GridPageProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const { grid, rem, selection, trail, lines, onLines, offers, rulers } = useGridEditorContext('GridEditor.Page');
   const [element, setElement] = useState<HTMLDivElement | null>(null);
@@ -995,8 +1002,9 @@ const FittedPage = ({ renderCell, describeCell }: GridPageProps) => {
     <div
       className={mx(
         'group/grid-page w-fit max-w-full',
-        // Rulers that come and go lie over what is around the grid, so that nothing moves as they do.
-        rulers === 'always' && (offers('tracks') ? 'ps-6 pt-6' : 'ps-3 pt-3'),
+        // Rulers that come and go lie over what is around the grid, so that nothing moves as they do. The grid's
+        // outer line is drawn a pixel outside it, and is cut off where it is flush with what scrolls.
+        rulers === 'always' ? (offers('tracks') ? 'ps-6 pt-6' : 'ps-4 pt-4') : 'ps-px pt-px',
       )}
     >
       <div className='relative w-fit max-w-full'>
@@ -1027,8 +1035,8 @@ const FittedPage = ({ renderCell, describeCell }: GridPageProps) => {
           // The view of a sized grid is placed in the flow, so what covers the cells is an element around it.
           <div className='dx-cover pointer-events-none'>
             <GridView.Root grid={grid} lines={lines} classNames='size-full'>
-              <TrackRuler axis='cols' />
-              <TrackRuler axis='rows' />
+              <TrackRuler axis='cols' actions={trackActions} />
+              <TrackRuler axis='rows' actions={trackActions} />
               <GridSurface describeCell={describeCell} />
             </GridView.Root>
           </div>
@@ -1200,15 +1208,20 @@ const useAxis = (axis: GridAxis, consumer: string) => {
   return { horizontal, lines: horizontal ? cols : rows, total: horizontal ? grid.width : grid.height };
 };
 
-/** The tracks of an axis along the page's edge: a press selects one, and with Shift, Cmd or Ctrl held adds another. */
-const TrackRuler = ({ axis }: AxisProps) => {
+/**
+ * The tracks of an axis along the page's edge: a press selects one, and with Shift, Cmd or Ctrl held adds another.
+ * Where the host has `actions` for a track, the press also opens them as a menu.
+ */
+const TrackRuler = ({ axis, actions }: AxisProps & { actions?: GridTrackActions }) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { grid, selection, onSelect, offers, rulers } = useGridEditorContext('GridEditor.Ruler');
+  const { grid, selection, onSelect, offers, rulers, fitted } = useGridEditorContext('GridEditor.Ruler');
   const { horizontal, lines, total } = useAxis(axis, 'GridEditor.Ruler');
   // A selected track keeps both rulers shown, so what the toolbar acts on stays in view from the toolbar.
   const quiet = rulers === 'hover' && selection.cols.length === 0 && selection.rows.length === 0;
-  // A ruler that states no size is only what selects a track, and is half as deep.
+  // A ruler that states no size is only what selects a track, and is narrower.
   const labelled = offers('tracks');
+  // A ruler with no space of its own goes after the grid: before it a document may have no room at all.
+  const after = fitted && rulers === 'hover';
 
   return (
     <div
@@ -1217,18 +1230,18 @@ const TrackRuler = ({ axis }: AxisProps) => {
       data-testid={`grid-editor.ruler.${axis}`}
       className={mx(
         'absolute pointer-events-auto',
-        horizontal ? 'inset-x-0 bottom-full' : 'inset-y-0 right-full',
-        horizontal ? (labelled ? 'h-6' : 'h-3') : labelled ? 'w-6' : 'w-3',
+        horizontal ? 'inset-x-0 bottom-full' : after ? 'inset-y-0 left-full' : 'inset-y-0 right-full',
+        horizontal ? (labelled ? 'h-6' : 'h-4') : labelled ? 'w-6' : 'w-4',
         // Not drawn, a ruler takes no press either, so what it lies over is still pressed through it.
         quiet && 'invisible group-hover/grid-page:visible group-focus-within/grid-page:visible',
       )}
     >
       {grid[axis].map((track, index) => {
         const [from, size] = [percent(lines[index], total), percent(lines[index + 1] - lines[index], total)];
-        return (
+        const button = (
           <button
-            key={index}
             type='button'
+            aria-label={t(horizontal ? 'grid.track-columns.label' : 'grid.track-rows.label', { index: index + 1 })}
             aria-pressed={selection[axis].includes(index)}
             data-testid={`grid-editor.track.${axis}`}
             data-index={index}
@@ -1256,6 +1269,14 @@ const TrackRuler = ({ axis }: AxisProps) => {
               </span>
             )}
           </button>
+        );
+        return actions ? (
+          // Built on the first press: a ruler has a menu for every track, and each menu is a state machine.
+          <ActionMenu key={index} deferUntilOpen actions={() => actions(axis, index)}>
+            {button}
+          </ActionMenu>
+        ) : (
+          <Fragment key={index}>{button}</Fragment>
         );
       })}
     </div>
@@ -1729,4 +1750,5 @@ export type {
   GridSelection as Selection,
   GridSize as Size,
   GridEditorToolbarProps as ToolbarProps,
+  GridTrackActions as TrackActions,
 };

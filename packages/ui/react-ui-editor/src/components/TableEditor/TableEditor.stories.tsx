@@ -15,6 +15,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import {
   type MarkdownTable,
+  type TableAlign,
   type WidgetState,
   createBasicExtensions,
   createMarkdownExtensions,
@@ -113,19 +114,22 @@ type Story = StoryObj<typeof meta>;
  * Test:
  * 1. Click a cell and type: the text is written when the cell is left. Tab and Shift-Tab go to the next cell and
  *    the one before, Enter to the cell below, Escape back to the text. The arrow keys go to the cell beside, above
- *    or below; left and right move the caret first while it has text to cross, and go on from the end of a row to
- *    the start of the next.
+ *    or below, where the caret is put at the end of the text; left and right move the caret first while it has
+ *    text to cross, and go on from the end of a row to the start of the next.
  * 2. The arrow keys carry the caret across the table as across lines of text: down from the line over it into its
  *    top row and out under its bottom row, right from the end of the line before it into its first cell and out
  *    past its last, and back the same ways.
  * 3. Shift with an arrow, a click with Shift, or a press dragged across cells selects a block of cells. Delete
  *    empties the block, copy takes it as text, and the toolbar acts on every row and column of it.
- * 4. With a cell selected, or a column or a row picked on a ruler, the toolbar over the table adds, moves and
- *    removes a column or a row, and aligns the column. The toolbar and the rulers are shown only while the table
- *    has the pointer or the focus, over what is around the table: the table alone takes space in the document.
- * 5. Only the table being edited changes on the right, and its columns are written at equal width.
- * 6. Cmd-Z in the text takes back one edit at a time.
- * 7. "Edit as markdown" shows the table's source in the document; moving the caret out of it draws the table again.
+ * 4. With a cell selected, the toolbar over the table adds, moves and removes a column or a row, and its three
+ *    alignment buttons show how the column is aligned; pressing the one that is on clears it. The toolbar and the
+ *    handles (columns over the table, rows at its right) are shown only while the table has the pointer or the
+ *    focus, over what is around the table: the table alone takes space in the document.
+ * 5. A press on a handle selects its column or its row and opens a menu that adds, moves or removes it.
+ * 6. The header row has the background a drawn markdown table gives it, and the table's left line is not cut off.
+ * 7. Only the table being edited changes on the right, and its columns are written at equal width.
+ * 8. Cmd-Z in the text takes back one edit at a time.
+ * 9. "Edit as markdown" shows the table's source in the document; moving the caret out of it draws the table again.
  */
 export const Default: Story = {
   args: { text: TEXT },
@@ -135,6 +139,8 @@ export const Default: Story = {
 export const ReadOnly: Story = {
   args: { text: TEXT, readOnly: true },
 };
+
+const ALIGNMENTS: readonly TableAlign[] = ['left', 'center', 'right'];
 
 const required = <T,>(value: T | null | undefined): T => {
   if (value === undefined || value === null) {
@@ -161,6 +167,12 @@ const harness = (canvasElement: HTMLElement) => {
     await user.click(within(editors()[table]).getByTestId(`table-editor.${menu}`));
     await user.click(await body.findByTestId(`table-editor.${menu}.${item}`));
   };
+  /** One of the three alignment buttons of a table's toolbar. */
+  const align = (table: number, value: TableAlign) =>
+    within(editors()[table]).getByTestId(`table-editor.align.${value}`);
+  /** One of the handles of a table: a column's over it, a row's at its right. */
+  const handle = (table: number, axis: 'cols' | 'rows', index: number) =>
+    required(editors()[table].querySelectorAll<HTMLElement>(`[data-testid="grid-editor.track.${axis}"]`)[index]);
   const ready = () => waitFor(() => expect(editors()).toHaveLength(2));
   /** Undoes one change of the document, as the key does in the text. */
   const undo = async () => {
@@ -173,7 +185,7 @@ const harness = (canvasElement: HTMLElement) => {
       ctrlKey: !mac,
     });
   };
-  return { source, editors, cell, tables, pick, ready, undo };
+  return { source, body, editors, cell, tables, pick, align, handle, ready, undo };
 };
 
 export const CellTest: Story = {
@@ -232,16 +244,24 @@ export const ArrowTest: Story = {
     await expect(active()).toBe(cell(0, 'r2c1'));
     await user.keyboard('{ArrowUp}{ArrowUp}');
     await expect(active()).toBe(cell(0, 'r0c1'));
-    // 2. A cell a key arrived at has its text selected, so left and right go straight on, and from the end of a row
-    //    to the start of the next.
+    // 2. A cell a key arrived at has the caret at the end of its text and nothing selected, so right goes straight
+    //    on, and from the end of a row to the start of the next; left has the text to cross first.
+    await expect(cell(0, 'r0c1').selectionStart).toBe('Qty'.length);
     await expect(cell(0, 'r0c1').selectionEnd).toBe('Qty'.length);
     await user.keyboard('{ArrowRight}');
     await expect(active()).toBe(cell(0, 'r0c2'));
     await user.keyboard('{ArrowRight}');
     await expect(active()).toBe(cell(0, 'r1c0'));
+    await expect(cell(0, 'r1c0').selectionStart).toBe('Apple'.length);
+    await user.keyboard('{ArrowLeft}');
+    await expect(active()).toBe(cell(0, 'r1c0'));
+    cell(0, 'r1c0').setSelectionRange(0, 0);
     await user.keyboard('{ArrowLeft}');
     await expect(active()).toBe(cell(0, 'r0c2'));
-    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    cell(0, 'r0c2').setSelectionRange(0, 0);
+    await user.keyboard('{ArrowLeft}');
+    cell(0, 'r0c1').setSelectionRange(0, 0);
+    await user.keyboard('{ArrowLeft}');
     await expect(active()).toBe(cell(0, 'r0c0'));
     // 3. With the caret inside the text the key is the text's; at the text's end it goes to the next cell.
     cell(0, 'r0c0').setSelectionRange(1, 1);
@@ -328,12 +348,23 @@ export const CrossTest: Story = {
     await waitFor(() => expect(line()).toBe(''));
     await user.keyboard('{ArrowRight}');
     await waitFor(() => expect(line()).toBe('Text between the tables.'));
-    // 4. Left comes back the same way.
+    // 4. Left comes back the same way, once the caret has crossed the text of each cell it arrives at the end of.
     await user.keyboard('{ArrowLeft}{ArrowLeft}');
     await waitFor(() => expect(active()).toBe(cell(0, 'r2c2')));
-    await user.keyboard('{ArrowLeft}'.repeat(8));
-    await expect(active()).toBe(cell(0, 'r0c0'));
-    await user.keyboard('{ArrowLeft}');
+    /** Left with the caret at the start of the text of the cell that has the focus. */
+    const left = async () => {
+      const input = active();
+      if (input instanceof HTMLInputElement) {
+        input.setSelectionRange(0, 0);
+      }
+      await user.keyboard('{ArrowLeft}');
+    };
+    for (const id of ['r2c1', 'r2c0', 'r1c2', 'r1c1', 'r1c0', 'r0c2', 'r0c1', 'r0c0']) {
+      await left();
+      await expect(active()).toBe(cell(0, id));
+      await expect(cell(0, id).selectionStart).toBe(cell(0, id).value.length);
+    }
+    await left();
     await waitFor(() => expect(line()).toBe(''));
     await user.keyboard('{ArrowLeft}');
     await waitFor(() => expect(line()).toBe('A table of fruit.'));
@@ -363,22 +394,32 @@ export const OverlayTest: Story = {
           await expect(getComputedStyle(overlay).visibility).toBe(visibility);
         }
       });
-    // 1. At rest the table is all there is: nothing is shown, and no space is kept for the toolbar or the rulers.
+    // 1. At rest the table is all there is: nothing is shown, and no space is kept for the toolbar or the rulers
+    //    beyond the one pixel its outer line is drawn in, which starts where the text does.
     await shown('hidden');
     const [table, box] = [part('grid-editor.fitted').getBoundingClientRect(), frame.getBoundingClientRect()];
-    await expect(Math.abs(box.height - table.height)).toBeLessThan(1);
-    await expect(Math.abs(box.left - table.left)).toBeLessThan(1);
+    await expect(box.height - table.height).toBeLessThanOrEqual(1);
+    await expect(table.left - box.left).toBeCloseTo(1, 0);
     const text = required(canvasElement.querySelector<HTMLElement>('.cm-line') ?? undefined);
-    await expect(Math.abs(text.getBoundingClientRect().left - table.left)).toBeLessThan(1);
-    // 2. With the focus in a cell the toolbar and the rulers lie over what is around the table, which does not move.
+    await expect(Math.abs(text.getBoundingClientRect().left - box.left)).toBeLessThan(1);
+    // 2. The line down the table's left is inside what the editor draws, so it is not cut off.
+    const scroller = required(canvasElement.querySelector<HTMLElement>('.cm-scroller') ?? undefined);
+    const first = part('grid-editor.cell').getBoundingClientRect();
+    await expect(first.left).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().left);
+    // 3. The header row has the background of a drawn table's, and the rows under it have none.
+    const ground = (id: string) => getComputedStyle(required(cell(0, id).parentElement)).backgroundColor;
+    await expect(ground('r0c0')).not.toBe(ground('r1c0'));
+    await expect(ground('r0c2')).toBe(ground('r0c0'));
+    // 4. With the focus in a cell the toolbar and the column handles lie over the table and the row handles at its
+    //    right, over what is around the table, which does not move.
     await user.click(cell(0, 'r1c1'));
     await shown('visible');
     const [bar, cols, rows] = overlays().map((overlay) => overlay.getBoundingClientRect());
     await expect(cols.bottom).toBeLessThanOrEqual(table.top + 1);
-    await expect(rows.right).toBeLessThanOrEqual(table.left + 1);
+    await expect(rows.left).toBeGreaterThanOrEqual(table.right - 1);
     await expect(bar.bottom).toBeLessThanOrEqual(table.top + 1);
     await expect(part('grid-editor.fitted').getBoundingClientRect().top).toBe(table.top);
-    // 3. They go as the focus leaves the table.
+    // 5. They go as the focus leaves the table.
     await user.keyboard('{Escape}');
     await shown('hidden');
   },
@@ -388,7 +429,7 @@ export const SelectionTest: Story = {
   args: Default.args,
   play: async ({ canvasElement }) => {
     const user = userEvent.setup();
-    const { source, editors, cell, tables, pick, ready, undo } = harness(canvasElement);
+    const { source, editors, cell, tables, pick, align, ready, undo } = harness(canvasElement);
     await ready();
     const active = () => canvasElement.ownerDocument.activeElement;
     const fruit = () => tables()[0];
@@ -428,7 +469,7 @@ export const SelectionTest: Story = {
     await undo();
     await waitFor(() => expect(source()).toBe(TEXT));
     // 5. The toolbar acts on every column and every row of the block, each as one change.
-    await pick(user, 0, 'align', 'center');
+    await user.click(align(0, 'center'));
     await waitFor(() => expect(fruit().align).toEqual(['center', 'center', undefined]));
     await pick(user, 0, 'column', 'move-after');
     await waitFor(() => expect(fruit().header).toEqual(['Note', 'Name', 'Qty']));
@@ -476,7 +517,7 @@ export const StructureTest: Story = {
   args: Default.args,
   play: async ({ canvasElement }) => {
     const user = userEvent.setup();
-    const { source, cell, tables, pick, ready, undo } = harness(canvasElement);
+    const { source, body, cell, tables, pick, align, handle, ready, undo } = harness(canvasElement);
     await ready();
     const fruit = () => tables()[0];
     // 1. A column is added after the selected cell's, and removed again.
@@ -520,11 +561,17 @@ export const StructureTest: Story = {
     await undo();
     await waitFor(() => expect(fruit().rows[0]).toEqual(['3', 'Apple', 'ripe']));
     await expect(fruit().header).toEqual(['Qty', 'Name', 'Note']);
-    // 5. Aligning a column changes the delimiter row and how the column is drawn.
+    // 5. The three alignment buttons show how the selected cell's column is aligned; one changes the delimiter row
+    //    and how the column is drawn.
+    const on = () => ALIGNMENTS.filter((value) => align(0, value).getAttribute('data-state') === 'on');
+    await user.click(cell(0, 'r1c0'));
+    await waitFor(() => expect(on()).toEqual(['right']));
     await user.click(cell(0, 'r1c2'));
+    await waitFor(() => expect(on()).toEqual([]));
     await expect(getComputedStyle(cell(0, 'r1c2')).textAlign).not.toBe('center');
-    await pick(user, 0, 'align', 'center');
+    await user.click(align(0, 'center'));
     await waitFor(() => expect(fruit().align).toEqual(['right', 'left', 'center']));
+    await waitFor(() => expect(on()).toEqual(['center']));
     await expect(
       source()
         .split('\n')
@@ -532,7 +579,40 @@ export const StructureTest: Story = {
     ).toMatch(/\| :-+: \|$/);
     await waitFor(() => expect(getComputedStyle(cell(0, 'r1c2')).textAlign).toBe('center'));
     await expect(cell(0, 'r1c2').dataset.align).toBe('center');
-    // 6. The other table and the text around both are byte for byte what they were.
+    // 6. The button that is on clears the alignment; another takes its place.
+    await user.click(align(0, 'center'));
+    await waitFor(() => expect(fruit().align).toEqual(['right', 'left', undefined]));
+    await waitFor(() => expect(on()).toEqual([]));
+    await user.click(align(0, 'right'));
+    await waitFor(() => expect(fruit().align).toEqual(['right', 'left', 'right']));
+    await user.click(align(0, 'left'));
+    await waitFor(() => expect(fruit().align).toEqual(['right', 'left', 'left']));
+    await waitFor(() => expect(on()).toEqual(['left']));
+    // 7. A press on a row's handle selects the row and opens its menu, which acts on that row.
+    await user.click(handle(0, 'rows', 1));
+    await waitFor(() => expect(handle(0, 'rows', 1).getAttribute('aria-pressed')).toBe('true'));
+    await user.click(await body.findByTestId('table-editor.row.insert-after'));
+    await waitFor(() =>
+      expect(fruit().rows).toEqual([
+        ['3', 'Apple', 'ripe'],
+        ['', '', ''],
+        ['12', 'Fig', ''],
+      ]),
+    );
+    await user.click(handle(0, 'rows', 2));
+    await user.click(await body.findByTestId('table-editor.row.remove'));
+    await waitFor(() => expect(fruit().rows).toHaveLength(2));
+    // 8. A column's handle does the same for the column, and the top row's menu cannot move it up.
+    await user.click(handle(0, 'cols', 0));
+    await user.click(await body.findByTestId('table-editor.column.remove'));
+    await waitFor(() => expect(fruit().header).toEqual(['Name', 'Note']));
+    await undo();
+    await waitFor(() => expect(fruit().header).toEqual(['Qty', 'Name', 'Note']));
+    await user.click(handle(0, 'rows', 0));
+    const up = await body.findByTestId('table-editor.row.move-before');
+    await expect(up.hasAttribute('data-disabled') || up.getAttribute('aria-disabled') === 'true').toBe(true);
+    await user.keyboard('{Escape}');
+    // 9. The other table and the text around both are byte for byte what they were.
     await expect(source()).toContain(`\n\nText between the tables.\n\n${KEYS}\n\nThe end.\n`);
     await expect(source().startsWith('# Tables\n\nA table of fruit.\n\n| ')).toBe(true);
   },

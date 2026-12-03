@@ -18,6 +18,7 @@ import React, {
 import { createContext } from '@dxos/react-hooks';
 import { GridEditor } from '@dxos/react-ui-grid-layout';
 import { type GridCell } from '@dxos/react-ui-grid-layout/model';
+import { createMenuAction } from '@dxos/react-ui-menu';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Input from '@dxos/react-ui/Input';
 import type * as Theme from '@dxos/react-ui/Theme';
@@ -186,7 +187,183 @@ const TableEditorRoot = ({ children, value, onChange, onLeave }: TableEditorRoot
 // Toolbar
 //
 
-const ALIGNMENTS: readonly (TableAlign | undefined)[] = [undefined, 'left', 'center', 'right'];
+const ALIGNMENTS: readonly TableAlign[] = ['left', 'center', 'right'];
+
+const ALIGN_ICON: Record<TableAlign, string> = {
+  left: 'ph--text-align-left--regular',
+  center: 'ph--text-align-center--regular',
+  right: 'ph--text-align-right--regular',
+};
+
+/** One edit of whole columns or rows, as a toolbar's menu and a ruler's menu both list it. */
+type TableAction = {
+  id: string;
+  properties: { label: Theme.Label; disabled?: boolean; testId: string };
+  invoke: () => void;
+};
+
+/**
+ * The edits of whole columns and whole rows, for the columns or the rows named: the toolbar names those of the
+ * selection, a ruler the track it stands at. The selection follows what an edit moved.
+ */
+const useTableActions = () => {
+  const { table, onEdit } = useTableEditorContext('TableEditor.Actions');
+  const { onSelect } = GridEditor.useGridEditor('TableEditor.Actions');
+  const [rowCount, colCount] = [tableRowCount(table), table.header.length];
+
+  return useMemo(() => {
+    const edit = (change: TableEdit, axis?: Axis, to?: (index: number) => number) => {
+      onEdit(change);
+      if (axis && to) {
+        onSelect((selection) => renumber(selection, axis, to));
+      }
+    };
+
+    const columnActions = (cols: readonly number[]): TableAction[] => {
+      if (cols.length === 0) {
+        return [];
+      }
+      const [first, last] = [cols[0], cols[cols.length - 1]];
+      return [
+        {
+          id: 'column-insert-before',
+          properties: { label: label('table.column.insert-before.label'), testId: 'table-editor.column.insert-before' },
+          invoke: () =>
+            edit(
+              (table) => insertTableColumn(table, first),
+              'cols',
+              () => first,
+            ),
+        },
+        {
+          id: 'column-insert-after',
+          properties: { label: label('table.column.insert-after.label'), testId: 'table-editor.column.insert-after' },
+          invoke: () =>
+            edit(
+              (table) => insertTableColumn(table, last + 1),
+              'cols',
+              () => last + 1,
+            ),
+        },
+        {
+          id: 'column-move-before',
+          properties: {
+            label: label('table.column.move-before.label'),
+            disabled: first === 0,
+            testId: 'table-editor.column.move-before',
+          },
+          invoke: () =>
+            edit(
+              each(cols, (table, col) => moveTableColumn(table, col, col - 1)),
+              'cols',
+              (col) => col - 1,
+            ),
+        },
+        {
+          id: 'column-move-after',
+          properties: {
+            label: label('table.column.move-after.label'),
+            disabled: last === colCount - 1,
+            testId: 'table-editor.column.move-after',
+          },
+          invoke: () =>
+            edit(
+              each(cols.toReversed(), (table, col) => moveTableColumn(table, col, col + 1)),
+              'cols',
+              (col) => col + 1,
+            ),
+        },
+        {
+          id: 'column-remove',
+          properties: {
+            label: label('table.column.remove.label'),
+            disabled: cols.length === colCount,
+            testId: 'table-editor.column.remove',
+          },
+          invoke: () =>
+            edit(
+              each(cols.toReversed(), (table, col) => removeTableColumn(table, col)),
+              'cols',
+              () => Math.min(first, colCount - cols.length - 1),
+            ),
+        },
+      ];
+    };
+
+    const rowActions = (rows: readonly number[]): TableAction[] => {
+      if (rows.length === 0) {
+        return [];
+      }
+      const [first, last] = [rows[0], rows[rows.length - 1]];
+      return [
+        {
+          id: 'row-insert-before',
+          properties: { label: label('table.row.insert-before.label'), testId: 'table-editor.row.insert-before' },
+          invoke: () =>
+            edit(
+              (table) => insertTableRow(table, first),
+              'rows',
+              () => first,
+            ),
+        },
+        {
+          id: 'row-insert-after',
+          properties: { label: label('table.row.insert-after.label'), testId: 'table-editor.row.insert-after' },
+          invoke: () =>
+            edit(
+              (table) => insertTableRow(table, last + 1),
+              'rows',
+              () => last + 1,
+            ),
+        },
+        {
+          id: 'row-move-before',
+          properties: {
+            label: label('table.row.move-before.label'),
+            disabled: first === 0,
+            testId: 'table-editor.row.move-before',
+          },
+          invoke: () =>
+            edit(
+              each(rows, (table, row) => moveTableRow(table, row, row - 1)),
+              'rows',
+              (row) => row - 1,
+            ),
+        },
+        {
+          id: 'row-move-after',
+          properties: {
+            label: label('table.row.move-after.label'),
+            disabled: last === rowCount - 1,
+            testId: 'table-editor.row.move-after',
+          },
+          invoke: () =>
+            edit(
+              each(rows.toReversed(), (table, row) => moveTableRow(table, row, row + 1)),
+              'rows',
+              (row) => row + 1,
+            ),
+        },
+        {
+          id: 'row-remove',
+          properties: {
+            label: label('table.row.remove.label'),
+            disabled: rows.length === rowCount,
+            testId: 'table-editor.row.remove',
+          },
+          invoke: () =>
+            edit(
+              each(rows.toReversed(), (table, row) => removeTableRow(table, row)),
+              'rows',
+              () => Math.min(first, rowCount - rows.length - 1),
+            ),
+        },
+      ];
+    };
+
+    return { edit, columnActions, rowActions };
+  }, [onEdit, onSelect, rowCount, colCount]);
+};
 
 type TableEditorToolbarProps = Util.ThemedClassName<{
   /** A host's own actions, after the table's. */
@@ -195,22 +372,17 @@ type TableEditorToolbarProps = Util.ThemedClassName<{
 
 /** The edits of the rows and the columns the selection names: those its cells cover, or those a ruler selected. */
 const TableEditorToolbar = ({ classNames, actions }: TableEditorToolbarProps) => {
-  const { table, onEdit } = useTableEditorContext('TableEditor.Toolbar');
-  const { selection, onSelect } = GridEditor.useGridEditor('TableEditor.Toolbar');
+  const { table } = useTableEditorContext('TableEditor.Toolbar');
+  const { selection } = GridEditor.useGridEditor('TableEditor.Toolbar');
+  const { edit, columnActions, rowActions } = useTableActions();
   const target = useMemo(() => targetOf(selection), [selection]);
-  const [rowCount, colCount] = [tableRowCount(table), table.header.length];
   const { align } = table;
 
   const tableActions = useCallback<GridEditor.MenuExtension>(
     (menu) => {
       const { rows, cols } = target;
-      /** Writes the edit, and has the selection follow the rows or the columns it moved. */
-      const edit = (change: TableEdit, axis?: Axis, to?: (index: number) => number) => {
-        onEdit(change);
-        if (axis && to) {
-          onSelect((selection) => renumber(selection, axis, to));
-        }
-      };
+      // The alignment every selected column has; none where they differ or none is stated.
+      const aligned = ALIGNMENTS.find((value) => cols.length > 0 && cols.every((col) => align[col] === value));
       return menu
         .group(
           'column',
@@ -223,73 +395,9 @@ const TableEditorToolbar = ({ classNames, actions }: TableEditorToolbarProps) =>
             testId: 'table-editor.column',
           },
           (group) => {
-            if (cols.length === 0) {
-              return;
+            for (const { id, properties, invoke } of columnActions(cols)) {
+              group.action(id, properties, invoke);
             }
-            const [first, last] = [cols[0], cols[cols.length - 1]];
-            group
-              .action(
-                'column-insert-before',
-                { label: label('table.column.insert-before.label'), testId: 'table-editor.column.insert-before' },
-                () =>
-                  edit(
-                    (table) => insertTableColumn(table, first),
-                    'cols',
-                    () => first,
-                  ),
-              )
-              .action(
-                'column-insert-after',
-                { label: label('table.column.insert-after.label'), testId: 'table-editor.column.insert-after' },
-                () =>
-                  edit(
-                    (table) => insertTableColumn(table, last + 1),
-                    'cols',
-                    () => last + 1,
-                  ),
-              )
-              .action(
-                'column-move-before',
-                {
-                  label: label('table.column.move-before.label'),
-                  disabled: first === 0,
-                  testId: 'table-editor.column.move-before',
-                },
-                () =>
-                  edit(
-                    each(cols, (table, col) => moveTableColumn(table, col, col - 1)),
-                    'cols',
-                    (col) => col - 1,
-                  ),
-              )
-              .action(
-                'column-move-after',
-                {
-                  label: label('table.column.move-after.label'),
-                  disabled: last === colCount - 1,
-                  testId: 'table-editor.column.move-after',
-                },
-                () =>
-                  edit(
-                    each(cols.toReversed(), (table, col) => moveTableColumn(table, col, col + 1)),
-                    'cols',
-                    (col) => col + 1,
-                  ),
-              )
-              .action(
-                'column-remove',
-                {
-                  label: label('table.column.remove.label'),
-                  disabled: cols.length === colCount,
-                  testId: 'table-editor.column.remove',
-                },
-                () =>
-                  edit(
-                    each(cols.toReversed(), (table, col) => removeTableColumn(table, col)),
-                    'cols',
-                    () => Math.min(first, colCount - cols.length - 1),
-                  ),
-              );
           },
         )
         .group(
@@ -303,102 +411,42 @@ const TableEditorToolbar = ({ classNames, actions }: TableEditorToolbarProps) =>
             testId: 'table-editor.row',
           },
           (group) => {
-            if (rows.length === 0) {
-              return;
+            for (const { id, properties, invoke } of rowActions(rows)) {
+              group.action(id, properties, invoke);
             }
-            const [first, last] = [rows[0], rows[rows.length - 1]];
-            group
-              .action(
-                'row-insert-before',
-                { label: label('table.row.insert-before.label'), testId: 'table-editor.row.insert-before' },
-                () =>
-                  edit(
-                    (table) => insertTableRow(table, first),
-                    'rows',
-                    () => first,
-                  ),
-              )
-              .action(
-                'row-insert-after',
-                { label: label('table.row.insert-after.label'), testId: 'table-editor.row.insert-after' },
-                () =>
-                  edit(
-                    (table) => insertTableRow(table, last + 1),
-                    'rows',
-                    () => last + 1,
-                  ),
-              )
-              .action(
-                'row-move-before',
-                {
-                  label: label('table.row.move-before.label'),
-                  disabled: first === 0,
-                  testId: 'table-editor.row.move-before',
-                },
-                () =>
-                  edit(
-                    each(rows, (table, row) => moveTableRow(table, row, row - 1)),
-                    'rows',
-                    (row) => row - 1,
-                  ),
-              )
-              .action(
-                'row-move-after',
-                {
-                  label: label('table.row.move-after.label'),
-                  disabled: last === rowCount - 1,
-                  testId: 'table-editor.row.move-after',
-                },
-                () =>
-                  edit(
-                    each(rows.toReversed(), (table, row) => moveTableRow(table, row, row + 1)),
-                    'rows',
-                    (row) => row + 1,
-                  ),
-              )
-              .action(
-                'row-remove',
-                {
-                  label: label('table.row.remove.label'),
-                  disabled: rows.length === rowCount,
-                  testId: 'table-editor.row.remove',
-                },
-                () =>
-                  edit(
-                    each(rows.toReversed(), (table, row) => removeTableRow(table, row)),
-                    'rows',
-                    () => Math.min(first, rowCount - rows.length - 1),
-                  ),
-              );
           },
         )
         .group(
           'align',
           {
             label: label('table.align.label'),
-            icon: 'ph--text-align-left--regular',
             iconOnly: true,
-            variant: 'dropdownMenu',
-            disabled: cols.length === 0,
-            testId: 'table-editor.align',
+            variant: 'toggleGroup',
+            selectCardinality: 'single',
+            value: aligned ? `align-${aligned}` : '',
           },
           (group) => {
-            for (const value of cols.length === 0 ? [] : ALIGNMENTS) {
-              const name = value ?? 'none';
+            for (const value of ALIGNMENTS) {
               group.action(
-                `align-${name}`,
+                `align-${value}`,
                 {
-                  label: label(`table.align.${name}.label`),
-                  checked: cols.every((col) => align[col] === value),
-                  testId: `table-editor.align.${name}`,
+                  label: label(`table.align.${value}.label`),
+                  icon: ALIGN_ICON[value],
+                  checked: aligned === value,
+                  disabled: cols.length === 0,
+                  testId: `table-editor.align.${value}`,
                 },
-                () => edit(each(cols, (table, col) => setTableColumnAlign(table, col, value))),
+                // Pressed again, the alignment in force is taken off: a column need not state one.
+                () =>
+                  edit(
+                    each(cols, (table, col) => setTableColumnAlign(table, col, aligned === value ? undefined : value)),
+                  ),
               );
             }
           },
         );
     },
-    [target, rowCount, colCount, align, onEdit, onSelect],
+    [target, align, edit, columnActions, rowActions],
   );
 
   return <GridEditor.Toolbar classNames={classNames} gridActions={tableActions} cellActions={actions} />;
@@ -415,13 +463,20 @@ const CONTENT_ATTRIBUTE = 'data-table-editor';
 
 const CELL_ATTRIBUTE = 'data-table-cell';
 
-/** Puts the focus in the cell at `position` of the table `from` is in, with its text selected as a key lands there. */
+/** Puts the focus in a cell with the caret after its text, as a key lands there. */
+const arrive = (cell: HTMLInputElement) => {
+  cell.focus();
+  cell.setSelectionRange(cell.value.length, cell.value.length);
+};
+
+/** Puts the focus in the cell at `position` of the table `from` is in. */
 const focusCell = (from: Element, position: TablePosition) => {
   const cell = from
     .closest(`[${CONTENT_ATTRIBUTE}]`)
     ?.querySelector<HTMLInputElement>(`[${CELL_ATTRIBUTE}="${tableCellId(position)}"]`);
-  cell?.focus();
-  cell?.select();
+  if (cell) {
+    arrive(cell);
+  }
 };
 
 /** The place of the cell with the focus in the table `from` is in; none while the focus is elsewhere. */
@@ -435,14 +490,15 @@ const focusedCell = (from: Element): TablePosition | undefined => {
 /** The cell with the focus goes on to another cell, or out of the table by one of its edges. */
 type ArrowTarget = { cell: TablePosition } | { edge: TableEdge };
 
-/** Whether an input's whole text is selected, as it is in a cell a key arrived at. */
+/** Whether an input's whole text is selected, as it is in the cell a block of cells grew from. */
 const allSelected = ({ selectionStart, selectionEnd, value }: HTMLInputElement): boolean =>
   value.length > 0 && selectionStart === 0 && selectionEnd === value.length;
 
 /**
  * Where an arrow key goes from `from`. Up and down always leave the cell; left and right do once the caret has no
  * text left to cross that way, or with `all` of the text selected, and go on in reading order: from the end of a row
- * to the start of the next. Past the first or the last cell, or over the top or the bottom, is out of the table.
+ * to the start of the next. The caret arrives after a cell's text, so right goes straight on and left crosses it.
+ * Past the first or the last cell, or over the top or the bottom, is out of the table.
  * A block of cells is `bounded` by the table: the target at an edge is then `from` itself where `all` holds, so the
  * key does not drop the selection the next key needs. None with a modifier other than Shift held, or while the text
  * is being composed, which leaves the key to the text.
@@ -515,8 +571,7 @@ const focusEdge = (root: Element, { edge, x }: TableCrossing): boolean => {
   if (!target) {
     return false;
   }
-  target.cell.focus();
-  target.cell.select();
+  arrive(target.cell);
   return true;
 };
 
@@ -701,7 +756,10 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
 
   return (
     // The text is written twice: once unseen, which is what makes the column as wide as it, and once to be typed in.
-    <div className='relative w-full' onPointerEnter={handlePointerEnter}>
+    <div
+      className={mx('relative w-full', cell.role === TABLE_HEADER_ROLE && 'bg-group-alt-surface')}
+      onPointerEnter={handlePointerEnter}
+    >
       <span aria-hidden className='invisible block min-w-12 px-3 py-1 whitespace-pre'>
         {text || ' '}
       </span>
@@ -735,15 +793,27 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
 
 type TableEditorContentProps = Util.ThemedClassName<{}>;
 
-/** The table: a cell to type in on every crossing, and a ruler over the columns and beside the rows to select one. */
+/**
+ * The table: a cell to type in on every crossing, and a ruler over the columns and beside the rows, where a press
+ * selects one and opens its menu.
+ */
 const TableEditorContent = ({ classNames }: TableEditorContentProps) => {
+  const { columnActions, rowActions } = useTableActions();
   const renderCell = useCallback<GridEditor.CellRenderer>((cell) => <TableEditorCell cell={cell} />, []);
+  const trackActions = useCallback<GridEditor.TrackActions>(
+    (axis, index) =>
+      (axis === 'cols' ? columnActions([index]) : rowActions([index])).map(({ id, properties, invoke }) =>
+        createMenuAction(id, invoke, properties),
+      ),
+    [columnActions, rowActions],
+  );
   return (
     <GridEditor.Content
       {...{ [CONTENT_ATTRIBUTE]: true }}
       classNames={classNames}
       data-testid='table-editor.content'
       renderCell={renderCell}
+      trackActions={trackActions}
     />
   );
 };

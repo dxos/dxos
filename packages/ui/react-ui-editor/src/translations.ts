@@ -58,7 +58,6 @@ export const translations = [
         'table.row.move-after.label': 'Move row down',
         'table.row.remove.label': 'Remove row',
         'table.align.label': 'Align column',
-        'table.align.none.label': 'No alignment',
         'table.align.left.label': 'Align left',
         'table.align.center.label': 'Align center',
         'table.align.right.label': 'Align right',

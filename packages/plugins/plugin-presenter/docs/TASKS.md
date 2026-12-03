@@ -223,3 +223,8 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
     toolbar floats in the widget's frame.
   - [x] The arrow keys carry the caret from the text into a table and out again (user, 2026-12-03):
     `tableEditorWidgets` `onEnter`, `leaveTable` with a crossing. Story tests `CrossTest`, `OverlayTest`.
+  - [x] Five corrections (user, 2026-12-03): the table's left line is no longer cut off; a cell a key arrives at
+    has the caret at the end of its text; each row has a handle at the table's right, and each column one over
+    it, that selects it and opens its menu (`GridEditor.Content` `trackActions`); the header row has the drawn
+    table's background; alignment is three toggle buttons. Story tests `ArrowTest`, `OverlayTest`,
+    `StructureTest`.

@@ -448,14 +448,17 @@ export const HoverRulersTest: Story = {
             undefined,
         ),
       ).getByTestId('grid-editor.story.cell');
-    // 1. At rest neither ruler is shown, and no space is kept for them: the grid starts where the content does.
+    // 1. At rest neither ruler is shown, and no space is kept for them beyond the pixel the grid's outer line is
+    //    drawn in: the grid starts where the content does. The rows' ruler is after the grid, the columns' over it.
     await shown('hidden');
     const [page] = query(canvasElement, 'grid-editor.fitted');
     const [content] = query(canvasElement, 'grid-editor.content');
     const [cols] = query(canvasElement, 'grid-editor.ruler.cols');
+    const [rows] = query(canvasElement, 'grid-editor.ruler.rows');
     await expect(cols.getBoundingClientRect().bottom).toBeCloseTo(page.getBoundingClientRect().top, 0);
-    await expect(page.getBoundingClientRect().left).toBeCloseTo(content.getBoundingClientRect().left, 0);
-    await expect(page.getBoundingClientRect().top).toBeCloseTo(content.getBoundingClientRect().top, 0);
+    await expect(rows.getBoundingClientRect().left).toBeCloseTo(page.getBoundingClientRect().right, 0);
+    await expect(page.getBoundingClientRect().left - content.getBoundingClientRect().left).toBeCloseTo(1, 0);
+    await expect(page.getBoundingClientRect().top - content.getBoundingClientRect().top).toBeCloseTo(1, 0);
     // 2. The focus in a cell shows both, and they go when it leaves the grid.
     button('cell-0').focus();
     await shown('visible');

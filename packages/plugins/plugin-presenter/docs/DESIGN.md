@@ -489,13 +489,22 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   there is nothing to turn back.
 - **Editing**: click a cell and type; the text is written when the cell is left. Tab and Shift-Tab move between
   cells, Enter moves down, Escape drops what was typed and returns to the text. The arrow keys move between cells
-  _(user, 2026-12-03)_: up and down always, left and right once the caret has no text left to cross or the whole
-  text is selected, as it is in a cell a key arrived at. A block of cells is selected _(user, 2026-12-03)_ by
+  _(user, 2026-12-03)_: up and down always, left and right once the caret has no text left to cross. A cell a key
+  arrives at has the caret at the end of its text, with nothing selected _(user, 2026-12-03, changed from the
+  whole text selected)_, so right goes straight on and left crosses the text first. A block of cells is selected _(user, 2026-12-03)_ by
   Shift with an arrow, a click with Shift, or a press dragged across cells; it grows from the cell with the focus,
   which keeps it. Delete empties the block, copy takes it as tab-separated text, and the toolbar acts on every row
   and column of it, each as one change. _Agent calls:_ what a block does, and that typing or Escape gives it up.
-  Paste into a block is not built. The rulers select a column or a
-  row; the toolbar adds, moves and removes the selected cell's column or row and aligns the column.
+  Paste into a block is not built. The toolbar adds, moves and removes the selected cell's column or row, and
+  aligns the column with three buttons, left, center and right, of which the one on is the column's alignment
+  _(user, 2026-12-03, changed from a menu)_; _agent call:_ the button that is on clears the alignment, since the
+  menu's "none" has no button. The header row has the background a drawn markdown table gives it
+  _(user, 2026-12-03)_.
+- **A handle for each column and each row** _(user, 2026-12-03: "show hover column on right to select row and
+  or show row menu")_: a press selects the column or the row and opens a menu that adds, moves or removes it.
+  The rows' handles are at the table's right, the columns' over it. `GridEditor.Content` takes `trackActions`,
+  the menu of one track; the toolbar's menus and the handles' list the same actions (`useTableActions`). _Agent
+  calls:_ a column's handle has the menu as a row's does, and each handle is named ("Row 2") for a screen reader.
 - **The caret crosses the table** _(user, 2026-12-03)_ as it crosses lines of text. From the text, a key that would
   step over the table goes into it: down into the top row and up into the bottom row, at the cell under or over
   the caret; right from the end of the line before into the first cell, left from the start of the line after
@@ -507,10 +516,12 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   shown, so the caret stopped over a table; each cell is now a stated focus stop.
 - **Nothing but the table takes space** _(user, 2026-12-03: "hover should be over the content, don't reserve
   space")_. The rulers and the toolbar are shown only while the table has the pointer or the focus (the rulers
-  also while a column or a row is selected on one), and lie over what is around the table: the rulers along its
-  top and left edges, the toolbar over them. The rulers are a third generic option of `GridEditor`,
-  `rulers='hover'`, under which a fitted grid keeps no space for them; a ruler that states no size is half as
-  deep. _Agent calls:_ the toolbar floats too, since a ruler with no space of its own would lie on a toolbar that
+  also while a column or a row is selected on one), and lie over what is around the table: the columns' handles along its
+  top edge, the rows' along its right, the toolbar over them. The rulers are a third generic option of `GridEditor`,
+  `rulers='hover'`, under which a fitted grid keeps no space for them; a ruler that states no size is 16px
+  deep, and the rows' ruler of a fitted grid is after the grid, since before it a document may have no room. The
+  one pixel the grid's outer line is drawn in is kept: without it the editor cut the table's left line off
+  _(user, 2026-12-03: "the left edge is missing")_. _Agent calls:_ the toolbar floats too, since a ruler with no space of its own would lie on a toolbar that
   kept its row; over a table at the start of the document the toolbar is drawn under the table, where it is not
   cut off. _Cost:_ while a table is in use its toolbar covers the line above it.
 - **In the document** (`tableEditor()`, `@dxos/react-ui-editor`): a block widget through the editor's widget host.
