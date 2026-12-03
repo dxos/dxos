@@ -106,7 +106,9 @@ Design: [DESIGN.md](./DESIGN.md).
 
 ## Phase 7: Grid editor
 
-Design: `.agents/superpowers/specs/2026-12-02-slide-grid-editor-design.md`. Component: `@dxos/react-ui-slides` `GridEditor`; story `ui/react-ui-slides/GridEditor`.
+Design: `.agents/superpowers/specs/2026-12-02-slide-grid-editor-design.md`. The component was `@dxos/react-ui-slides` `GridEditor`.
+
+_Removed 2026-12-03 (user): `GridEditor`, its cell editors and `grid-edit.ts` are deleted; `SlideEditor` and `TemplateEditor` replace them (Phases 8 and 9). The `<Grid>` markup, its parser and writer (`grid.ts`, `grid-indent.ts`) and its track lists stay. The ticked items below record what the editor did; its open items are closed with it._
 
 - [x] **Model and markup** — `<Grid cols rows>` with counts or track lists (`2fr 1fr auto 640px`), a grid nested in a cell, spans kept; parse, serialize and edits in `src/markdown/grid.ts` and `grid-edit.ts`, with unit tests.
 - [x] **`GridEditor`** — select, split into n even columns or rows, drag a boundary, make even, size to fit, remove; markdown and image cell editors; the markup edited both ways.
@@ -123,25 +125,15 @@ Design: `.agents/superpowers/specs/2026-12-02-slide-grid-editor-design.md`. Comp
 - [x] **The theme at Google Slides' proportions** — `h1` 100, `p` and list items 64, the footer 36 (28/18/10pt), so a cell with no role renders at the body role's size and the editor and the slide agree; the other tags keep their proportion to the body (`h2` 80, `h3` 64, `h4`, tables and code 52, a quote 76). Cards are the exception, sized for a card three or four to a row: title 64, list 44, text 40, and 48 in a flow grid as before. The Figma title and brand slides are unchanged. `PLUGIN.mdl` D-113 still states the old footer and body sizes.
 - [ ] **Source highlighting of indented cells** — the markdown editor reads a cell's text indented four spaces as code, so a heading there is not styled as one; the slide itself renders it correctly.
 - [ ] **Renderer reads track lists** — `remark-slidev` `gridProperties` and `MarkdownSlide` only understand counts, so a presented slide does not yet draw sized tracks. When it does, its `gap-8` has the same fault the editor had: a `2fr 1fr` grid over a `cols="3"` one would miss by a third of the gap (about 11 canvas px), so the gap wants to become the cells' margin there too; the flow variant draws its arrows in the gap and needs its own answer.
-- [ ] **Slide editor opens the grid editor** on a slide's grid (decides schematic vs drawn with the slide theme).
-- [ ] **`PLUGIN.mdl`** records what was built, with its changelog decision.
-- [ ] **Size column to fit** collapses a markdown cell to its minimum in the editor: CodeMirror gives the track no intrinsic width.
-- [ ] **Numeric track size** — a field for a ratio or pixel size that is awkward to reach by dragging.
 
 Next phase (user TODO, 2026-12-02):
 
 - [x] **Editor toolbar above the cell** — while the caret is in a cell's editor the editor's toolbar (headings, formatting, lists, blocks) stands in a popup above the cell, or under it when that would cover the grid's own toolbar. It is `Editor.FloatingToolbar` in `react-ui-editor`, for any editor with no room for a toolbar of its own: shown while focus is in the editor, the toolbar or a menu it opened; a press on it leaves the caret in the editor; no dismissable layer, so Escape still returns to the cell. `Editor.View` now feeds the toolbar's formatting state itself. Stories `react-ui-editor/EditorToolbar` `Floating`, `GridEditor` `FloatingToolbarTest`.
-- [ ] **Drag and drop** — move a cell, or content, between cells.
 - [x] **Multi-select** — a click with Shift, Cmd or Ctrl held adds a cell to the selection or takes it out, and focus goes to the cell rather than into its text; in the cell being typed in the same click still extends the text selection. With focus on a cell, Cmd/Ctrl-A selects every cell and Escape leaves that one. Role, alignment, "Make even", "Size to fit", "Image" and "Remove cell" act on every selected cell as one step to undo, which also restores the selection; the toolbar shows a role or alignment only where the cells share it; a split stays one cell at a time. `removeCells` in `grid-edit.ts` follows a cell through the folding of a nested grid. Story `GridEditor` `MultiSelectTest`.
-  - [ ] Shift-arrow to extend the selection from the keys; Delete on a cell to remove the selection.
 - [x] **Cell toolbar owns alignment** — the toolbar over a cell being edited offers no task list and no table (`showTaskList`, `showTable` on the editor toolbar in `react-ui-editor`) and ends with align left, center and right, which write the cell's `align`. The grid's own toolbar no longer has alignment or the role selector, so a cell's `role` is set in the markup, and alignment is one cell at a time.
 - [x] **Bento grid** — cells stand edge to edge with no gap and no rounded corners, and no border of their own: the lines are a layer of frames over the cells (`grid-editor.frame`), placed on the same tracks but out of the grid's flow, so the cells are laid out the same with the lines as without. A frame starts a line's width before its tracks so two cells share one line; a selected cell's frame stands over its neighbours', which shows its orange line whole. With no gap, tracks divide a grid's whole size, so two thirds across `cols="2fr 1fr"` is where the last column of `cols="3"` starts (they were a third of the gap apart). A boundary's handle is centred on the shared line. The space outside the page is the darker `deck-surface`. Story `GridEditor` `TrackAlignTest`.
 - [x] **Show as presented** — a toggle at the end of the grid's toolbar draws each cell as the slide presents it, in the editor's own grid (`preview`, `defaultPreview`, `onPreviewChange` on `GridEditor.Root`). The tracks are the editor's and each cell's editor stays laid out, unseen, under the slide's drawing of the cell (`MarkdownSlideFragment`, in canvas pixels at the grid's scale), so no cell moves or changes size, a track sized to its text included; the lines layer, the handles and the selection are off and the grid is inert. It is not what `MarkdownSlide` presents today, which still ignores sized tracks and keeps `gap-8` (see Renderer reads track lists). Story `GridEditor` `PreviewTest`.
 - [x] **The slide's theme in the editor** — the grid is painted from the deck's theme in both modes (`slideThemeClasses`, `useSlideThemeStyle`), and a cell's editor sets the slide's own type (`slideTypography` in `cell-editors.tsx`): its fonts and colors, headings at the theme's sizes as a share of the body's, normal weight and tight, a list's text set in by the slide's indent in canvas pixels (`--cm-bullet-list-indent` / `--cm-ordered-list-indent`, which `@dxos/ui-editor` reads and defaults to its own 24/36px), and the blank line between two blocks as tall as the gap the presented cell leaves (`BLOCK_GAP`, the `gap-8` of `PRESENTED`, block margins off). Text then stands within a pixel of the same place edited and presented, at any size of the grid. Stories `GridEditor` `PreviewTest`, `PresentedTextTest`.
-  - [ ] The arrow keys step over the short blank line between two blocks; a click or the right arrow from the line before reaches it.
-  - [ ] The presented cell's block spacing is the editor's (`gap-8`, no list margins), not yet `MarkdownSlide`'s own, which sets blocks of a `<Cell>` with no gap; it moves with Renderer reads track lists.
-  - [ ] A card is presented with its own padding, which the editor does not set.
-  - [ ] A cell whose text the editor shrinks to fit is presented at the full size.
 - [x] **Snap to other grids' lines** — a dragged boundary is taken to the middle or to a track line of any grid it is not inside (`snapLines`, within `SNAP_DISTANCE` screen pixels; the middle wins a tie). A snapped size is written exactly (`resizeTracks` `exact`: shares to `SHARE_PRECISION` places, in lowest whole terms when they stand in a whole ratio, so a third is `1fr 2fr`); a free drag still rounds to two places. Story `GridEditor` `SnapLinesTest`.
 
 ## Phase 8: Template editor
@@ -180,8 +172,9 @@ Design: [DESIGN.md §10](./DESIGN.md). Component: `@dxos/react-ui-slides` `Templ
   is an editor.
 - [x] **Half-pixel test** — `IdenticalTest` fails when a region's content box differs between the two modes.
 - [ ] **`gridToTemplate`** — converts a nested, track-list `<Grid>` to a template and its regions.
-- [ ] **Remove `GridEditor`**, `grid-edit.ts` and the track-list `<Grid>` markup; images are in `SlideEditor`, so
-  nothing waits on it but the go-ahead (DESIGN.md §10, open question 4).
+- [x] **Remove `GridEditor`**, its cell editors and `grid-edit.ts` (user, 2026-12-03). The `<Grid>` markup, `grid.ts`,
+  `grid-indent.ts` and the track lists are kept: whether a template writes a `<Grid>` hierarchy is open
+  (DESIGN.md §10, open question 4).
 - [x] **ECHO `Presentation.Template`** (`org.dxos.type.slideTemplate@0.1.0`), `Slide.template`,
   `Presentation.templates`, and `useSlideTemplate`, which `Slide.Content` draws a slide's markdown on.
 - [x] **`PLUGIN.mdl`** — `SlideTemplate`, F-15 and decisions D-116 to D-122.

@@ -385,8 +385,9 @@ its far line, so no line moves that was not dragged.
   the slide's margins, named as a spreadsheet names them (`a1`, `b2`), under a title row whose cell is `default`.
 - **`<Grid>` inside a region** stays for what flows (a row of cards, the flow variant): counts only. Track lists
   and grids nested for layout, which Phase 7 added and never shipped to `main`, go away; `gridToTemplate` converts
-  the ones in stories and samples. _As built:_ the DXOS deck's four grids of cards are templates (see below), and
-  `GridEditor` with its track-editing markup is still in the package (open question 4).
+  the ones in stories and samples. _As built:_ the DXOS deck's four grids of cards are templates (see below).
+  `GridEditor` and its edits (`grid-edit.ts`) are removed; the `<Grid>` markup, its parser and writer (`grid.ts`,
+  `grid-indent.ts`) and its track lists are kept until open question 4 is settled.
 - **What the slide editor loses:** split, drag a boundary, make even, size to fit. They are template edits now.
   An `auto` track has no equivalent: a template's sizes are known without measuring.
 
@@ -421,8 +422,8 @@ picks a variant with no gutter on that side.
 2. Whether a dragged track that leaves the 1rem grid keeps a fractional `rem` (as designed) or its far line is
    rounded (as shipped).
 3. Where the template editor and the slide's region editor appear in the app: neither is wired into a surface yet.
-4. Removing `GridEditor`, `grid-edit.ts` and the track-list `<Grid>` markup: `SlideEditor` now does what it did but
-   edit tracks, and nothing in the plugin uses it.
+4. Whether a template writes a `<Grid>` hierarchy as its output. Until that is settled the `<Grid>` markup, its
+   track lists and `grid.ts` stay; `gridToTemplate` and the removal of track lists wait on it.
 5. Whether the fixed title row of `two-cols-header` (8rem) is right, or a title needs two lines.
 
 ## Phases
@@ -444,7 +445,7 @@ picks a variant with no gutter on that side.
    filter.
 5. **Assistant skill** + eval.
 6. **Slide editor** — toolbar, split and companion preview, two-way cursor sync (§8).
-7. **Grid editor** — the nested `<Grid>` editor of the spec named in §10; superseded by phases 8 to 10.
+7. **Grid editor** — the nested `<Grid>` editor of the spec named in §10; superseded by phases 8 to 10 and removed.
 8. **Template editor** — hardened and generic (§10).
 9. **Slide editor on a template** — one renderer for edited and presented (§10).
 10. **Layouts as templates** — the named layouts and the plugin-debug DXOS deck (§10).
@@ -481,6 +482,7 @@ Each phase updates `PLUGIN.mdl` (features, scenarios, QA, `## Changelog`) and sh
 | Q21 | How does a slide name a page? | `Slide.template`, a reference to a `Presentation.Template` the presentation owns       | agent |
 | Q22 | Text whose marker names no cell? | Drawn after the leading cell's content, never dropped                              | agent |
 | Q23 | The deck's grids of cards?   | Templates from `gridTemplate`, cells named `a1`, `b2`; a slide joins cells it needs wide | agent |
+| Q24 | Remove the grid editor?      | Yes: `GridEditor` and `grid-edit.ts` go; the `<Grid>` markup and track lists stay for now | user |
 
 ## References
 
