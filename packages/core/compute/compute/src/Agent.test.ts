@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, test } from 'vitest';
 import { Database, DXN, Feed, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { feedHeadPositionAtom, markFeedRead } from '@dxos/schema';
+import { feedHeadCursorAtom, markFeedRead } from '@dxos/schema';
 
 import * as Agent from './Agent.ts';
 
@@ -44,7 +44,7 @@ describe('Agent.unreadAtom', () => {
     const append = (text: string) =>
       EffectEx.runPromise(Feed.append(feed, [Obj.make(Note, { text })]).pipe(Effect.provide(Database.layer(db))));
     const registry = Registry.make();
-    const head = feedHeadPositionAtom(feed);
+    const head = feedHeadCursorAtom(feed);
     registry.mount(head);
     const read = () => markFeedRead(feed, registry.get(head));
     const unread = () => [Agent.unreadAtom(session), Agent.unreadAtom(subject)].map((atom) => registry.get(atom));
@@ -53,7 +53,7 @@ describe('Agent.unreadAtom', () => {
 
     read();
     await append('reply');
-    await expect.poll(() => registry.get(head)).toBe(0);
+    await expect.poll(() => registry.get(head)).toBe('0');
     await expect.poll(unread).toEqual([true, true]);
 
     read();

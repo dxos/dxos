@@ -14,7 +14,7 @@ import { DXN } from '@dxos/keys';
 
 import {
   FeedAnnotation,
-  feedHeadPositionAtom,
+  feedHeadCursorAtom,
   feedUnreadAtom,
   getFeedRef,
   isFeedOwnerSchema,
@@ -72,21 +72,21 @@ describe('FeedReadAnnotation', () => {
     const append = (name: string) =>
       EffectEx.runPromise(Feed.append(feed, [Obj.make(Contact, { name })]).pipe(Effect.provide(Database.layer(db))));
     const registry = Registry.make();
-    const head = feedHeadPositionAtom(feed);
+    const head = feedHeadCursorAtom(feed);
     const unread = feedUnreadAtom(feed);
     registry.mount(head);
     registry.mount(unread);
     const read = () => markFeedRead(feed, registry.get(head));
 
     await append('alice');
-    await expect.poll(() => registry.get(head)).toBe(0);
+    await expect.poll(() => registry.get(head)).toBe('0');
     expect(registry.get(unread)).toBe(false);
 
     read();
     expect(registry.get(unread)).toBe(false);
 
     await append('bob');
-    await expect.poll(() => registry.get(head)).toBe(1);
+    await expect.poll(() => registry.get(head)).toBe('1');
     expect(registry.get(unread)).toBe(true);
 
     read();
@@ -108,13 +108,13 @@ describe('FeedReadAnnotation', () => {
       return EffectEx.runPromise(Feed.append(feed, [item]).pipe(Effect.provide(Database.layer(db))));
     };
     const registry = Registry.make();
-    const head = feedHeadPositionAtom(feed);
+    const head = feedHeadCursorAtom(feed);
     const unread = feedUnreadAtom(feed);
     registry.mount(head);
     registry.mount(unread);
 
     await append('alice', 0);
-    await expect.poll(() => registry.get(head)).toBe(0);
+    await expect.poll(() => registry.get(head)).toBe('0');
     markFeedRead(feed, registry.get(head));
     await append('bob', 1);
     await expect.poll(() => registry.get(unread)).toBe(true);
@@ -122,7 +122,7 @@ describe('FeedReadAnnotation', () => {
     await append('carol');
     const items = db.query(Query.select(Filter.everything()).from(feed));
     await expect.poll(async () => (await items.run()).length).toBe(3);
-    expect(registry.get(head)).toBe(1);
+    expect(registry.get(head)).toBe('1');
     expect(registry.get(unread)).toBe(true);
 
     // A view that first reads the feed now, with more pending items than it reads at first, still finds the unread one.
@@ -132,7 +132,7 @@ describe('FeedReadAnnotation', () => {
     await expect.poll(async () => (await items.run()).length).toBe(23);
     const fresh = Registry.make();
     fresh.mount(feedUnreadAtom(feed));
-    await expect.poll(() => fresh.get(feedHeadPositionAtom(feed))).toBe(1);
+    await expect.poll(() => fresh.get(feedHeadCursorAtom(feed))).toBe('1');
     expect(fresh.get(feedUnreadAtom(feed))).toBe(true);
   });
 });

@@ -45,32 +45,33 @@ export const getFeedRef = (obj: Obj.Unknown): Ref.Unknown | undefined => {
 };
 
 /**
- * Set on a feed to the position of the newest item a view has shown. One value for the space, so a feed one member
- * has read is read for everyone. A concurrent write can leave a lower position, which shows read items as unread
- * until a view catches up, never the reverse. A feed no view has opened has none and is never unread.
+ * Set on a feed to the cursor of the newest item a view has shown. One value for the space, so a feed one member has
+ * read is read for everyone. A concurrent write can leave an earlier cursor, which shows read items as unread until a
+ * view catches up, never the reverse. A feed no view has opened has none and is never unread.
  */
 export const FeedReadAnnotation = Annotation.make({
   id: 'org.dxos.annotation.feed-read',
-  schema: Schema.Number,
+  schema: Feed.Cursor,
 });
 
-/** Stands for "nothing positioned yet" in {@link FeedReadAnnotation}. */
-const NONE_READ = -1;
-
-/** How many of a feed's newest items {@link feedHeadPositionAtom} reads first, past local writes still pending. */
+/** How many of a feed's newest items {@link feedHeadCursorAtom} reads first, past local writes still pending. */
 const PENDING_WINDOW = 16;
 
+/** The later of two cursors in append order. */
+const laterCursor = (left: Feed.Cursor, right: Feed.Cursor): Feed.Cursor =>
+  Feed.compareCursors(left, right) >= 0 ? left : right;
+
 /**
- * The position of the feed's newest positioned item on any branch, or -1 while it has none. EDGE stamps a position onto
- * an item after it is written, which changes the item but not which item is newest, so this follows the items as well
- * as the query. Local writes wait for a position, so this reads the newest few items and takes the highest position
- * among them, reading eight times as many while every item read is pending. While a wider read loads, it keeps the
- * last position it had.
+ * The cursor of the feed's newest positioned item on any branch, or {@link Feed.START} while it has none. EDGE stamps a
+ * position onto an item after it is written, which changes the item but not which item is newest, so this follows the
+ * items as well as the query. Local writes wait for a position, so this reads the newest few items and takes the latest
+ * cursor among them, reading eight times as many while every item read is pending. While a wider read loads, it keeps
+ * the last cursor it had.
  */
-export const feedHeadPositionAtom = Atom.family((feed: Feed.Feed): Atom.Atom<number> => {
+export const feedHeadCursorAtom = Atom.family((feed: Feed.Feed): Atom.Atom<Feed.Cursor> => {
   const db = Obj.getDatabase(feed);
   if (!db) {
-    return Atom.make(NONE_READ);
+    return Atom.make(Feed.START);
   }
   const scope = Scope.feed(Obj.getURI(feed, { prefer: 'absolute' }).toString(), { walk: { branch: 'all' } });
   const windows: ReturnType<typeof db.query>[] = [];
@@ -84,25 +85,25 @@ export const feedHeadPositionAtom = Atom.family((feed: Feed.Feed): Atom.Atom<num
   return Atom.make((get) => {
     for (let index = 0; ; index++) {
       const items = get(newest(index).atom);
-      const positions = items.map((item) => Feed.getPosition(get(Entity.atom(item)))).filter(Number.isFinite);
-      if (positions.length > 0) {
-        return Math.max(...positions);
+      const cursors = items.flatMap((item) => Feed.getCursor(get(Entity.atom(item))) ?? []);
+      if (cursors.length > 0) {
+        return cursors.reduce(laterCursor);
       }
       if (items.length < PENDING_WINDOW * 8 ** index) {
-        return Option.getOrElse(get.self<number>(), () => NONE_READ);
+        return Option.getOrElse(get.self<Feed.Cursor>(), () => Feed.START);
       }
     }
   });
 });
 
 /**
- * Records that a view has shown the feed up to `position`, from {@link feedHeadPositionAtom}. Only moves forward, and
- * starts tracking a feed nobody has viewed.
+ * Records that a view has shown the feed up to `cursor`, from {@link feedHeadCursorAtom}. Only moves forward, and starts
+ * tracking a feed nobody has viewed.
  */
-export const markFeedRead = (feed: Feed.Feed, position: number): void => {
+export const markFeedRead = (feed: Feed.Feed, cursor: Feed.Cursor): void => {
   const read = Option.getOrUndefined(Annotation.get(feed, FeedReadAnnotation));
-  if (read === undefined || position > read) {
-    Obj.update(feed, (feed) => Annotation.set(feed, FeedReadAnnotation, position));
+  if (read === undefined || Feed.compareCursors(cursor, read) > 0) {
+    Obj.update(feed, (feed) => Annotation.set(feed, FeedReadAnnotation, cursor));
   }
 };
 
@@ -110,6 +111,6 @@ export const markFeedRead = (feed: Feed.Feed, position: number): void => {
 export const feedUnreadAtom = Atom.family((feed: Feed.Feed): Atom.Atom<boolean> =>
   Atom.make((get) => {
     const read = Option.getOrUndefined(get(Annotation.atom(feed, FeedReadAnnotation)));
-    return read !== undefined && get(feedHeadPositionAtom(feed)) > read;
+    return read !== undefined && Feed.compareCursors(get(feedHeadCursorAtom(feed)), read) > 0;
   }),
 );
