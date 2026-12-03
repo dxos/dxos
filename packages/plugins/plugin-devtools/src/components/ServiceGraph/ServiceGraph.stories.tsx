@@ -3,17 +3,19 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import { expect, userEvent, within } from 'storybook/test';
+import React from 'react';
+import { expect, within } from 'storybook/test';
 
-import { withLayout, withTheme } from '@dxos/react-ui/testing';
+import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 
+import { SERVICE_ARRANGEMENTS, ServiceGraph } from './ServiceGraph.tsx';
 import { ServiceGraphView } from './ServiceGraphView.tsx';
-import { SERVICES } from './testing.ts';
+import { LARGE_SERVICES, SERVICES } from './testing.ts';
 
 const meta = {
   title: 'plugins/plugin-devtools/components/ServiceGraph',
   component: ServiceGraphView,
-  decorators: [withTheme()],
+  decorators: [withRegistry, withTheme()],
   parameters: { layout: 'fullscreen' },
   args: { hostId: 'local', services: SERVICES },
 } satisfies Meta<typeof ServiceGraphView>;
@@ -27,15 +29,32 @@ export const Default: Story = {
   decorators: [withLayout({ layout: 'column', classNames: 'w-(--dx-r1-size)' })],
 };
 
-/** As the devtools article draws it: the card beside the graph. */
+/** As the devtools article draws it: one card per provider, framed by host, the selected one's full card beside it. */
 export const Article: Story = {
   decorators: [withLayout({ layout: 'fullscreen' })],
   args: { orientation: 'horizontal' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByTestId('service-graph')).toBeInTheDocument();
-    const label = await canvas.findByText('detector');
-    await userEvent.click(label);
-    await expect(await canvas.findByTestId('service-graph.selection')).toBeInTheDocument();
+    const cards = await canvas.findAllByTestId('service-graph.node');
+    await expect(cards).toHaveLength(SERVICES.length);
+    // The arrows are the requirements, so a card on the canvas lists none.
+    await expect(canvas.queryAllByTestId('service-requirement')).toHaveLength(0);
   },
+};
+
+/** The larger stack in each arrangement side by side: the illustrator's semantic grid and the canvas's topological ones. */
+export const Arrangements: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: LARGE_SERVICES },
+  render: ({ hostId, services }) => (
+    <div className='dx-fill grid grid-cols-3 grid-rows-2 gap-px bg-separator'>
+      {SERVICE_ARRANGEMENTS.map((arrangement) => (
+        <div key={arrangement} className='relative bg-base-surface' data-testid={`arrangement.${arrangement}`}>
+          <ServiceGraph hostId={hostId} services={services} arrangement={arrangement} />
+          <div className='absolute top-2 left-2 rounded-sm bg-modal-surface px-2 py-1 text-sm'>{arrangement}</div>
+        </div>
+      ))}
+    </div>
+  ),
 };

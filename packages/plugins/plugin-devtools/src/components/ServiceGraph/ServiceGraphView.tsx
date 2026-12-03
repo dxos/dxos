@@ -9,17 +9,23 @@ import { ServiceCard } from '@dxos/react-ui-trace';
 import { mx } from '@dxos/ui-theme';
 
 import { type ServiceNode } from './layout.ts';
-import { ServiceGraph } from './ServiceGraph.tsx';
+import { type ServiceArrangement, ServiceGraph } from './ServiceGraph.tsx';
 
 export type ServiceGraphViewProps = {
   hostId: string;
   services: readonly ServiceBroker.ServiceInfo[];
+  arrangement?: ServiceArrangement;
   /** Where the selected provider's card sits: under the graph in a narrow panel, beside it in an article. */
   orientation?: 'vertical' | 'horizontal';
 };
 
 /** The service graph with the card of the selected provider. */
-export const ServiceGraphView = ({ hostId, services, orientation = 'vertical' }: ServiceGraphViewProps) => {
+export const ServiceGraphView = ({
+  hostId,
+  services,
+  arrangement,
+  orientation = 'vertical',
+}: ServiceGraphViewProps) => {
   const [selected, setSelected] = useState<{ id: string; node: ServiceNode }>();
   // The card follows the live service list, not the snapshot taken at selection.
   const service = useMemo(() => {
@@ -35,6 +41,7 @@ export const ServiceGraphView = ({ hostId, services, orientation = 'vertical' }:
         <ServiceGraph
           hostId={hostId}
           services={services}
+          arrangement={arrangement}
           selected={selected?.id}
           onSelect={(id, node) => setSelected(id && node ? { id, node } : undefined)}
         />

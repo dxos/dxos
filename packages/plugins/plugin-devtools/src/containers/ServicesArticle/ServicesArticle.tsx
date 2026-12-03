@@ -2,15 +2,23 @@
 // Copyright 2026 DXOS.org
 //
 
-import React from 'react';
+import React, { useState } from 'react';
 
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
+import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { ServiceGraphView } from '../../components/ServiceGraph/index.ts';
+import {
+  SERVICE_ARRANGEMENTS,
+  type ServiceArrangement,
+  ServiceGraphView,
+} from '../../components/ServiceGraph/index.ts';
 import { DevtoolsNamespace } from '../../namespace.ts';
 import { HOST_ID, useServices } from '../ServicesPanel/useServices.ts';
+
+const isArrangement = (value: string): value is ServiceArrangement =>
+  SERVICE_ARRANGEMENTS.some((arrangement) => arrangement === value);
 
 export type ServicesArticleProps = {
   role?: string;
@@ -20,16 +28,31 @@ export type ServicesArticleProps = {
 export const ServicesArticle = ({ role }: ServicesArticleProps) => {
   const { t } = Hooks.useTranslation(DevtoolsNamespace.key);
   const services = useServices();
+  const [arrangement, setArrangement] = useState<ServiceArrangement>('semantic');
   const remote = services.filter((service) => service.host !== HOST_ID).length;
   return (
     <Panel.Root role={role}>
       <Panel.Header>
         <Toolbar.Root>
           <Toolbar.Text>{t('services-count.label', { local: services.length - remote, remote })}</Toolbar.Text>
+          <Toolbar.Separator variant='gap' />
+          <Toolbar.ToggleGroup
+            type='single'
+            value={arrangement}
+            // Radix emits '' when the active item is toggled off; ignore it so an arrangement is always selected.
+            onValueChange={(next) => isArrangement(next) && setArrangement(next)}
+            aria-label={t('services-arrangement.label')}
+          >
+            {SERVICE_ARRANGEMENTS.map((option) => (
+              <ToggleGroup.Item key={option} value={option} data-testid={`services-article.arrangement.${option}`}>
+                {t(`services-arrangement-${option}.label`)}
+              </ToggleGroup.Item>
+            ))}
+          </Toolbar.ToggleGroup>
         </Toolbar.Root>
       </Panel.Header>
       <Panel.Body>
-        <ServiceGraphView hostId={HOST_ID} services={services} orientation='horizontal' />
+        <ServiceGraphView hostId={HOST_ID} services={services} arrangement={arrangement} orientation='horizontal' />
       </Panel.Body>
     </Panel.Root>
   );

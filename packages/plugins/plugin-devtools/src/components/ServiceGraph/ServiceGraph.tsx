@@ -2,40 +2,208 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useCallback, useMemo } from 'react';
+import * as Schema from 'effect/Schema';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 import type * as ServiceBroker from '@dxos/compute/ServiceBroker';
-import { type Scene, SvgFile } from '@dxos/diagram';
-import * as SceneSvg from '@dxos/plugin-illustrator/SceneSvg';
-import type * as Util from '@dxos/react-ui/Util';
+import {
+  type Arrangement,
+  type CreateProps,
+  type GraphLayoutOptions,
+  type GraphModel,
+  type GraphShape,
+  type NodeViewProps,
+  createNodeRegistry,
+  defaultNodePrototypes,
+  defaultNodeTypes,
+} from '@dxos/react-ui-canvas';
+import { Graph2DView } from '@dxos/react-ui-canvas-editor';
+import { ServiceCard, serviceName } from '@dxos/react-ui-trace';
+import * as Tag from '@dxos/react-ui/Tag';
+import { type Layer, type Node, type Point, nodeBase } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
-import { type ServiceNode, layout, toDsl } from './layout.ts';
+import { BOX, PITCH, type ServiceFrame, type ServiceNode, depthLayout, layout, toDsl } from './layout.ts';
 
-export type ServiceGraphProps = Util.ThemedClassName<{
+const SERVICE_NODE_KIND = 'service';
+
+/** A box that shows one service, or one requirement no listed service satisfies; the node id is its DSL id. */
+const ServiceNodeSchema = Schema.Struct({ kind: Schema.Literal(SERVICE_NODE_KIND), ...nodeBase });
+
+const createServiceNode = (props: CreateProps): Node => ({ kind: SERVICE_NODE_KIND, ...props });
+
+/** Host frames sit on a layer of their own under the cards and arrows, as the illustrator draws them. */
+const BACKDROP_LAYER: Layer = { id: 'backdrop', name: 'Hosts', z: 'a0' };
+const GRAPH_LAYER: Layer = { id: 'graph', name: 'Services', z: 'a1' };
+
+/**
+ * How the cards are placed: `semantic` takes the illustrator engine's grid layout, framed by host; `depth` is the
+ * compact topological layout of `depthLayout`; the rest are the canvas's own arrangements. Only `semantic` frames hosts.
+ */
+export type ServiceArrangement = 'semantic' | 'depth' | Extract<Arrangement, 'crossings' | 'rank' | 'force'>;
+
+export const SERVICE_ARRANGEMENTS: readonly ServiceArrangement[] = ['semantic', 'depth', 'crossings', 'rank', 'force'];
+
+/** The canvas arranges these itself; the others come with positions. */
+const isCanvasArrangement = (
+  arrangement: ServiceArrangement,
+): arrangement is Extract<Arrangement, ServiceArrangement> => arrangement !== 'semantic' && arrangement !== 'depth';
+
+const BINDING_HUE = { local: 'emerald', host: 'neutral', remote: 'sky', missing: 'error' } as const;
+
+/** Node views get no host props, so what each box stands for reaches them through context. */
+const ServiceNodeContext = createContext<{ hostId: string; lookup: (id: string) => ServiceNode | undefined }>({
+  hostId: '',
+  lookup: () => undefined,
+});
+
+/** A provider as its card, without the requirement rows the canvas draws as arrows; an unsatisfied requirement as a tag. */
+const ServiceNodeView = ({ node, selected }: NodeViewProps) => {
+  const { hostId, lookup } = useContext(ServiceNodeContext);
+  const target = lookup(node.id);
+  if (target?.kind === 'service') {
+    const { service } = target;
+    return (
+      <div
+        className={mx('dx-cover overflow-hidden rounded-md', selected && 'ring-2 ring-accent-text')}
+        data-testid='service-graph.node'
+      >
+        <ServiceCard service={service} location={service.host === hostId ? 'local' : 'remote'} requirements={false} />
+      </div>
+    );
+  }
+
+  if (target?.kind === 'external') {
+    return (
+      <div
+        className={mx(
+          'dx-cover flex flex-col items-center justify-center gap-1 rounded-md border-2 px-3',
+          target.binding === 'missing' ? 'border-dashed border-error-text' : 'border-dotted border-separator',
+          selected && 'ring-2 ring-accent-text',
+        )}
+        data-testid='service-graph.external'
+      >
+        <span className='truncate font-mono'>{serviceName(target.key)}</span>
+        <Tag.Tag hue={BINDING_HUE[target.binding]}>{target.binding}</Tag.Tag>
+      </div>
+    );
+  }
+
+  return null;
+};
+
+const REGISTRY = createNodeRegistry(
+  {
+    ...defaultNodeTypes,
+    [SERVICE_NODE_KIND]: {
+      name: 'Service',
+      icon: 'ph--plugs-connected--regular',
+      schema: ServiceNodeSchema,
+      component: ServiceNodeView,
+      create: createServiceNode,
+      defaultSize: { width: 3, height: 2 },
+      resizable: false,
+      palette: false,
+      portsPerSide: 1,
+      bare: true,
+    },
+  },
+  defaultNodePrototypes,
+);
+
+/** A host's frame as the canvas's own diagram shape: the illustrator's tinted box and title, locked in place. */
+const frameShape = (frame: ServiceFrame): GraphShape => ({
+  kind: 'diagram',
+  size: frame.size,
+  label: frame.host,
+  layer: BACKDROP_LAYER.id,
+  locked: true,
+  fields: { element: frame.element, ...(frame.heading && { heading: frame.heading }) },
+});
+
+const EMPTY_LAYOUT = layout('');
+
+/** Cards and pitch match the illustrator layout's, so its positions land on slots the same size. */
+const LAYOUT: GraphLayoutOptions = {
+  size: BOX,
+  pitch: PITCH,
+  layers: [BACKDROP_LAYER, GRAPH_LAYER],
+  link: { path: 'curve', ends: { head: 'arrow' }, layer: GRAPH_LAYER.id },
+};
+
+export type ServiceGraphProps = {
   /** The viewer's own host: its frame is drawn first and tinted as local. */
   hostId: string;
   services: readonly ServiceBroker.ServiceInfo[];
+  arrangement?: ServiceArrangement;
   /** The selected box's DSL id. */
   selected?: string;
   onSelect?: (id: string | undefined, node: ServiceNode | undefined) => void;
-}>;
+};
 
 /**
- * The services and their dependencies, drawn by the illustrator: one frame per host, one box per provider, and a
- * dashed `depends-on` arrow per requirement. A provider not yet built is drawn with a dashed outline.
+ * The services and their dependencies on a canvas: one frame per host, one service card per provider, and a dashed
+ * arrow per requirement. The illustrator's semantic engine places the cards; they can then be dragged.
  */
-export const ServiceGraph = ({ classNames, hostId, services, selected, onSelect }: ServiceGraphProps) => {
-  const { source, nodes } = useMemo(() => toDsl(hostId, services), [hostId, services]);
-  // Keyed on the source alone, so a service being built or called restyles without a relayout.
-  const objects = useMemo(() => layout(source).objects, [source]);
-  const styled = useMemo(() => objects.map((object) => styleObject(object, nodes.get(object.id))), [objects, nodes]);
-  // Drawn at the scene's own scale and scrolled: fitted to a panel, a graph of dozens of services is unreadable.
-  const size = useMemo(() => {
-    const [, , width, height] = SvgFile.resolveScene(objects).viewBox.split(' ').map(Number);
-    return { width, height };
-  }, [objects]);
+export const ServiceGraph = ({ hostId, services, arrangement = 'semantic', selected, onSelect }: ServiceGraphProps) => {
+  const { source, nodes, edges } = useMemo(() => toDsl(hostId, services), [hostId, services]);
+  const semantic = arrangement === 'semantic';
+  // Keyed on the source alone, so a service being built or called re-renders its card without a relayout.
+  const laidOut = useMemo(
+    () =>
+      semantic
+        ? layout(source)
+        : arrangement === 'depth'
+          ? { ...EMPTY_LAYOUT, positions: depthLayout([...nodes.keys()], edges) }
+          : EMPTY_LAYOUT,
+    [semantic, arrangement, source, nodes, edges],
+  );
+  // Drags are kept per arrangement, so switching back finds the cards where they were left.
+  const [moved, setMoved] = useState<Partial<Record<ServiceArrangement, Record<string, Point>>>>({});
+  const handlePositionsChange = useCallback(
+    (next: Record<string, Point>) => setMoved((current) => ({ ...current, [arrangement]: next })),
+    [arrangement],
+  );
 
+  const positions = useMemo(
+    () => ({
+      ...laidOut.positions,
+      ...Object.fromEntries(laidOut.frames.map((frame) => [frame.id, frame.center])),
+      ...moved[arrangement],
+    }),
+    [laidOut, moved, arrangement],
+  );
+
+  const graph = useMemo<GraphModel>(
+    () => ({
+      // Frames first, so they paint under the cards.
+      nodes: [
+        ...laidOut.frames.map(({ id, host }) => ({ id, label: host })),
+        ...[...nodes.keys()].map((id) => ({ id, label: id })),
+      ],
+      edges: edges.map(({ from, to }) => ({
+        id: `${from}>${to}`,
+        from,
+        to,
+        overrides: { stroke: 'dashed' as const },
+      })),
+    }),
+    [laidOut, nodes, edges],
+  );
+
+  const layoutOptions = useMemo<GraphLayoutOptions>(() => {
+    const frames = new Map(laidOut.frames.map((frame) => [frame.id, frame]));
+    return {
+      ...LAYOUT,
+      ...(isCanvasArrangement(arrangement) && { arrange: arrangement }),
+      shape: (node) => {
+        const frame = frames.get(node.id);
+        return frame ? frameShape(frame) : { kind: SERVICE_NODE_KIND, layer: GRAPH_LAYER.id };
+      },
+    };
+  }, [laidOut, arrangement]);
+
+  const context = useMemo(() => ({ hostId, lookup: (id: string) => nodes.get(id) }), [hostId, nodes]);
   const selection = useMemo(() => (selected ? [selected] : []), [selected]);
   const handleSelectionChange = useCallback(
     (ids: readonly string[]) => {
@@ -46,26 +214,19 @@ export const ServiceGraph = ({ classNames, hostId, services, selected, onSelect 
   );
 
   return (
-    <div className={mx('dx-cover overflow-auto p-4', classNames)} data-testid='service-graph'>
-      <div style={size}>
-        <SceneSvg.SceneSvg
-          classNames='max-w-none'
-          objects={styled}
+    <div className='dx-cover' data-testid='service-graph'>
+      <ServiceNodeContext.Provider value={context}>
+        <Graph2DView
+          graph={graph}
+          layout={layoutOptions}
+          nodes={REGISTRY}
+          positions={positions}
+          onPositionsChange={handlePositionsChange}
           selection={selection}
           onSelectionChange={handleSelectionChange}
+          refitKey={`${arrangement}:${source}`}
         />
-      </div>
+      </ServiceNodeContext.Provider>
     </div>
   );
-};
-
-/** Draws an unbuilt provider's box dashed; the drawn object carries the DSL id of the box it stands for. */
-const styleObject = (object: Scene.WorldObject, node: ServiceNode | undefined): Scene.WorldObject => {
-  if (node?.kind !== 'service' || node.service.built) {
-    return object;
-  }
-  return {
-    ...object,
-    elements: object.elements.map((element) => (element.kind === 'rect' ? { ...element, stroke: 'dashed' } : element)),
-  };
 };

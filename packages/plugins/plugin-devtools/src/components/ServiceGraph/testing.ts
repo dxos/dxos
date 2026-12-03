@@ -67,3 +67,62 @@ export const SERVICES: ServiceBroker.ServiceInfo[] = [
     calls: 1,
   }),
 ];
+
+const chain = (
+  id: string,
+  requires: readonly [string, ServiceBroker.Binding][],
+  extra: Partial<ServiceBroker.ServiceInfo> = {},
+): ServiceBroker.ServiceInfo =>
+  service({
+    id: `system/${id}`,
+    key: `@dxos/compute-runtime/${id}`,
+    host: 'local',
+    requires: requires.map(([key, binding]) => ({
+      key: binding === 'local' ? `@dxos/compute-runtime/${key}` : key,
+      binding,
+    })),
+    ...extra,
+  });
+
+/** A deeper local stack, a dozen providers over a few host-supplied keys, to compare arrangements on. */
+export const LARGE_SERVICES: ServiceBroker.ServiceInfo[] = [
+  chain('Registry', [['effect/persistence/KeyValueStore', 'host']]),
+  chain('Database', [['@dxos/echo/Database/Service', 'host']]),
+  chain('Feeds', [
+    ['Database', 'local'],
+    ['@dxos/echo/Feed/Service', 'host'],
+  ]),
+  chain('ProcessManager', [
+    ['Registry', 'local'],
+    ['Database', 'local'],
+  ]),
+  chain('TriggerDispatcher', [
+    ['ProcessManager', 'local'],
+    ['Feeds', 'local'],
+  ]),
+  chain('OperationInvoker', [['ProcessManager', 'local']], {
+    kind: 'contract',
+    version: '0.2.0',
+    methods: ['invoke'],
+    calls: 12,
+  }),
+  chain('Scheduler', [
+    ['TriggerDispatcher', 'local'],
+    ['OperationInvoker', 'local'],
+  ]),
+  chain('AgentMailbox', [
+    ['Feeds', 'local'],
+    ['OperationInvoker', 'local'],
+  ]),
+  chain('AgentRuntime', [
+    ['AgentMailbox', 'local'],
+    ['Scheduler', 'local'],
+    ['org.dxos.platform.ai', 'missing'],
+  ]),
+  chain('TraceMonitor', [['ProcessManager', 'local']], { built: false }),
+  chain('Blobs', [['effect/persistence/KeyValueStore', 'host']], { built: false }),
+  chain('Indexer', [
+    ['Database', 'local'],
+    ['Blobs', 'local'],
+  ]),
+];

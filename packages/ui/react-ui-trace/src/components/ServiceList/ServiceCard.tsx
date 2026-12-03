@@ -35,10 +35,12 @@ export type ServiceCardProps = {
   service: ServiceBroker.ServiceInfo;
   /** Which side of the mesh the service runs on, as seen by the viewer's host; shown as a tag when given. */
   location?: 'local' | 'remote';
+  /** Whether each requirement gets a row; off where the requirements are drawn some other way, e.g. as graph edges. */
+  requirements?: boolean;
 };
 
 /** One provider of a host: its contract's methods, and where each of its requirements is bound. */
-export const ServiceCard = ({ service, location }: ServiceCardProps) => {
+export const ServiceCard = ({ service, location, requirements = true }: ServiceCardProps) => {
   const name = serviceName(service.key);
   return (
     <Card.Root grid data-testid='service-card' data-service={name} data-built={service.built}>
@@ -94,20 +96,21 @@ export const ServiceCard = ({ service, location }: ServiceCardProps) => {
           </div>
         </Card.Row>
       )}
-      {service.requires.map((requirement) => (
-        <Card.Row
-          key={requirement.key}
-          icon={BINDING_ICON[requirement.binding]}
-          trailing={
-            <Tag.Tag hue={BINDING_HUE[requirement.binding]} data-testid='service-binding'>
-              {requirement.binding}
-            </Tag.Tag>
-          }
-          data-testid='service-requirement'
-        >
-          <Card.Text classNames='font-mono truncate'>{serviceName(requirement.key)}</Card.Text>
-        </Card.Row>
-      ))}
+      {requirements &&
+        service.requires.map((requirement) => (
+          <Card.Row
+            key={requirement.key}
+            icon={BINDING_ICON[requirement.binding]}
+            trailing={
+              <Tag.Tag hue={BINDING_HUE[requirement.binding]} data-testid='service-binding'>
+                {requirement.binding}
+              </Tag.Tag>
+            }
+            data-testid='service-requirement'
+          >
+            <Card.Text classNames='font-mono truncate'>{serviceName(requirement.key)}</Card.Text>
+          </Card.Row>
+        ))}
     </Card.Root>
   );
 };

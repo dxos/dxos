@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { layout, toDsl } from './layout.ts';
+import { depthLayout, layout, toDsl } from './layout.ts';
 import { SERVICES } from './testing.ts';
 
 describe('ServiceGraph layout', () => {
@@ -31,6 +31,7 @@ describe('ServiceGraph layout', () => {
     expect(source).toContain('edge s1 depends-on s0');
     // Detector → the translator EDGE serves.
     expect(source).toContain('edge s2 depends-on s4');
+    expect(toDsl('local', SERVICES).edges).toContainEqual({ from: 's1', to: 's0' });
   });
 
   test('ignores build state, so building a service does not move it', ({ expect }) => {
@@ -40,10 +41,42 @@ describe('ServiceGraph layout', () => {
 
   test('lays every box out', ({ expect }) => {
     const { source, nodes } = toDsl('local', SERVICES);
-    const ids = new Set(layout(source).objects.map((object) => object.id));
+    const { positions, frames } = layout(source);
     for (const id of nodes.keys()) {
-      expect(ids.has(id)).toBe(true);
+      expect(positions[id]).toBeDefined();
     }
-    expect(layout(toDsl('local', []).source).objects).toEqual([]);
+    expect(frames.map(({ id, host }) => `${id}:${host}`)).toEqual(['h0:local', 'h1:edge']);
+    expect(layout(toDsl('local', []).source).positions).toEqual({});
+  });
+});
+
+describe('depthLayout', () => {
+  test('puts every requirer above what it requires, and wraps a wide layer', ({ expect }) => {
+    const ids = ['app', 'a', 'b', 'c', 'base'];
+    const edges = [
+      { from: 'app', to: 'a' },
+      { from: 'app', to: 'b' },
+      { from: 'app', to: 'c' },
+      { from: 'a', to: 'base' },
+      { from: 'b', to: 'base' },
+      { from: 'c', to: 'base' },
+    ];
+    const positions = depthLayout(ids, edges, { maxColumns: 2 });
+    for (const { from, to } of edges) {
+      expect(positions[from].y).toBeLessThan(positions[to].y);
+    }
+    // Three boxes at one depth in rows of two take two rows.
+    expect(new Set(['a', 'b', 'c'].map((id) => positions[id].y)).size).toBe(2);
+  });
+
+  test('survives a cycle', ({ expect }) => {
+    const positions = depthLayout(
+      ['a', 'b'],
+      [
+        { from: 'a', to: 'b' },
+        { from: 'b', to: 'a' },
+      ],
+    );
+    expect(Object.keys(positions)).toHaveLength(2);
   });
 });
