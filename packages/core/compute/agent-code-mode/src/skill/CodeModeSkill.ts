@@ -76,7 +76,7 @@ export const API = trim`
 
   - \`Filter.type(T, props?)\` takes a type you resolved, never a typename string.
   - Change a stored object only with \`Obj.update\`. A \`Ref<typename>\` field takes \`Ref.make(obj)\`,
-    never an id or a URI string; \`yield* Database.load(ref)\` loads one. An object's id is \`obj.id\`, its
+    never an id or a URI string; \`yield* Database.load(ref)\` loads one, and \`ref.uri\` is its URI. An object's id is \`obj.id\`, its
     URI \`Obj.getURI(obj)\`, and an object known by its URI (\`echo://…\`) is \`yield* Database.resolve(uri)\`.
   - A failed load or operation fails the program; \`errors.md\` shows how to contain one. A ref that may
     not load: \`const result = yield* Effect.result(Database.load(ref))\`, then \`result._tag === 'Success'\`
