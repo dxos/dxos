@@ -28,7 +28,9 @@ import { translationKey } from '#translations';
 
 import {
   CELL_ALIGNMENTS,
+  CELL_ROLES,
   type CellAlignment,
+  type CellRole,
   type Grid,
   type GridAxis,
   type GridBlock,
@@ -55,6 +57,7 @@ import {
   trackAt,
   trackBoundaries,
 } from '../../markdown/index.ts';
+import { theme } from '../MarkdownSlide/theme.ts';
 import { type GridCellEditor, defaultCellEditors, imageMarkdown } from './cell-editors.tsx';
 
 /** What an edit leaves: the grid, and the cell to select in it when the edit moves the selection. */
@@ -73,18 +76,18 @@ const HISTORY_LIMIT = 100;
 /** A pause in typing longer than this starts a new step to undo. */
 const TYPING_STEP = 1_000;
 
-const DEFAULT_FONT_SIZE = 16;
-
-const MIN_FONT_SIZE = 8;
+/** The smallest a cell's text is made to fit, in canvas pixels. */
+const MIN_FONT_SIZE = 24;
 
 type GridEditorContextValue = {
   /** The grid being edited; absent when the text holds none. */
   grid: Grid | undefined;
   selected: GridPath | undefined;
   editors: readonly GridCellEditor[];
-  /** The size a cell's text is drawn at, and the smallest it is made to fit; the same when it is never made smaller. */
-  fontSize: number;
-  minFontSize: number;
+  /** The size a cell of each role draws its text at, in canvas pixels. */
+  fontSizes: Record<CellRole, number>;
+  /** The smallest text is made so that it fits its cell; absent, it is never made smaller. */
+  minFontSize: number | undefined;
   onSelect: (path: GridPath | undefined) => void;
   /** Writes back what `edit` makes of the grid as it stands when called. */
   onEdit: (edit: (grid: Grid) => GridChange, step?: GridStep) => void;
@@ -103,6 +106,10 @@ const label = (key: string, count?: number): Theme.Label => [
   count === undefined ? { ns: translationKey } : { ns: translationKey, count },
 ];
 
+/** What a cell is for: the role it states, or the body of the slide when it states none the dialect knows. */
+const cellRole = (attributes: Record<string, string>): CellRole =>
+  CELL_ROLES.find((role) => role === attributes.role) ?? CELL_ROLES[0];
+
 const samePath = (a: GridPath | undefined, b: GridPath): boolean =>
   a !== undefined && a.length === b.length && a.every((index, at) => index === b[at]);
 
@@ -118,9 +125,12 @@ type GridEditorRootProps = PropsWithChildren<{
   editors?: readonly GridCellEditor[];
   /** Makes a cell's text smaller, down to `minFontSize`, when it would not otherwise fit the cell. */
   autoSize?: boolean;
-  /** The size a cell's text is drawn at, in pixels. */
-  fontSize?: number;
-  /** The smallest `autoSize` makes it. */
+  /**
+   * The size a cell of each role draws its text at, in the slide canvas's pixels, so text keeps its size against the
+   * grid as the grid is drawn larger or smaller; a role left out takes the slide theme's.
+   */
+  fontSizes?: Partial<Record<CellRole, number>>;
+  /** The smallest `autoSize` makes it, in the same pixels. */
   minFontSize?: number;
 }>;
 
@@ -134,9 +144,10 @@ const GridEditorRoot = ({
   onChange,
   editors = defaultCellEditors,
   autoSize = true,
-  fontSize = DEFAULT_FONT_SIZE,
+  fontSizes: fontSizesProp,
   minFontSize = MIN_FONT_SIZE,
 }: GridEditorRootProps) => {
+  const fontSizes = useMemo(() => ({ ...theme.cellText, ...fontSizesProp }), [fontSizesProp]);
   const block = useMemo<GridBlock | undefined>(() => findGrids(value)[0], [value]);
   const [selected, setSelected] = useState<GridPath>();
   const [depth, setDepth] = useState({ undo: 0, redo: 0 });
@@ -242,8 +253,8 @@ const GridEditorRoot = ({
       grid={grid}
       selected={active}
       editors={editors}
-      fontSize={fontSize}
-      minFontSize={autoSize ? Math.min(minFontSize, fontSize) : fontSize}
+      fontSizes={fontSizes}
+      minFontSize={autoSize ? minFontSize : undefined}
       onSelect={setSelected}
       onEdit={handleEdit}
       onCreate={handleCreate}
@@ -265,6 +276,12 @@ GridEditorRoot.displayName = 'GridEditor.Root';
 
 const SPLIT_COUNTS = [2, 3, 4] as const;
 
+const ROLE_ICONS: Record<CellRole, string> = {
+  header: 'ph--text-h--regular',
+  body: 'ph--paragraph--regular',
+  footer: 'ph--text-underline--regular',
+};
+
 const ALIGN_ICONS: Record<CellAlignment, string> = {
   start: 'ph--text-align-left--regular',
   center: 'ph--text-align-center--regular',
@@ -285,6 +302,7 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
   const align = alignable
     ? (CELL_ALIGNMENTS.find((value) => value === cell.attributes.align) ?? CELL_ALIGNMENTS[0])
     : undefined;
+  const role = alignable ? cellRole(cell.attributes) : undefined;
   const hasGrid = grid !== undefined;
   const hasCell = cell !== undefined;
   const selectedKey = selected?.join('.');
@@ -426,6 +444,35 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
       )
       .separator('line')
       .group(
+        'role',
+        {
+          label: label('grid.role.label'),
+          icon: ROLE_ICONS[role ?? CELL_ROLES[0]],
+          iconOnly: true,
+          variant: 'dropdownMenu',
+          applyActive: true,
+          disabled: !alignable,
+          testId: 'grid-editor.role',
+        },
+        (group) => {
+          for (const value of CELL_ROLES) {
+            group.action(
+              `role-${value}`,
+              {
+                label: label(`grid.role.${value}.label`),
+                icon: ROLE_ICONS[value],
+                checked: role === value,
+                testId: `grid-editor.role.${value}`,
+              },
+              () =>
+                onEdit((grid) => ({
+                  grid: setCellAttribute(grid, path, 'role', value === CELL_ROLES[0] ? undefined : value),
+                })),
+            );
+          }
+        },
+      )
+      .group(
         'align',
         {
           label: label('grid.align.label'),
@@ -481,6 +528,7 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
     blank,
     alignable,
     align,
+    role,
     canUndo,
     canRedo,
     onEdit,
@@ -592,7 +640,12 @@ const GridView = ({ grid, path, aspectRatio }: GridViewProps) => {
     <div
       ref={setElement}
       role='grid'
-      className={mx('relative grid min-w-0 min-h-0 gap-2', aspectRatio === undefined && 'size-full')}
+      className={mx(
+        'relative grid min-w-0 min-h-0 gap-2',
+        aspectRatio === undefined && 'size-full',
+        // The size a cell's text is measured against, as a slide's is against its canvas.
+        path.length === 0 && '[container-type:size]',
+      )}
       style={style}
     >
       {grid.cells.map((cell, index) => (
@@ -627,7 +680,9 @@ const CellView = ({ cell, path, placement }: CellViewProps) => {
 type LeafCellProps = { content: string; attributes: Record<string, string>; path: GridPath; style: CSSProperties };
 
 const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
-  const { selected, editors, fontSize, minFontSize, onSelect, onEdit } = useGridEditorContext('GridEditor.Cell');
+  const { selected, editors, fontSizes, minFontSize, onSelect, onEdit } = useGridEditorContext('GridEditor.Cell');
+  const role = cellRole(attributes);
+  const fontSize = fontSizes[role];
   // A stop of its own for the arrow keys: Enter goes into the editor and Escape returns here.
   const focusGroup = useFocusGroup({ tabBehavior: 'limited' });
   const isSelected = samePath(selected, path);
@@ -641,6 +696,7 @@ const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
       aria-selected={isSelected}
       data-testid='grid-editor.cell'
       data-align={attributes.align}
+      data-role={role}
       className={mx(
         'min-w-8 min-h-8 overflow-hidden rounded-sm border border-separator bg-base-surface outline-none',
         'aria-selected:border-focus data-[align=center]:text-center data-[align=end]:text-end',
@@ -655,7 +711,7 @@ const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
           attributes={attributes}
           selected={isSelected}
           fontSize={fontSize}
-          minFontSize={minFontSize}
+          minFontSize={Math.min(minFontSize ?? fontSize, fontSize)}
           onAttributeChange={(name, value) => onEdit((grid) => ({ grid: setCellAttribute(grid, path, name, value) }))}
           onChange={(content) =>
             onEdit((grid) => ({ grid: setCellContent(grid, path, content) }), { key: step, within: TYPING_STEP })

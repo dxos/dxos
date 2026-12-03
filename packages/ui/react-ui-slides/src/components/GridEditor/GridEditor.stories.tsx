@@ -23,14 +23,13 @@ type StoryProps = {
   content: string;
   /** Width over height the grid is drawn at; absent, it fills the pane. */
   aspectRatio?: number;
-  /** Whether a cell's text is made smaller to fit, and the sizes it is drawn between. */
+  /** Whether a cell's text is made smaller to fit, and the least size it is made, in canvas pixels. */
   autoSize?: boolean;
-  fontSize?: number;
   minFontSize?: number;
 };
 
 /** The grid beside the markup that draws it: an edit to either shows in the other at once. */
-const DefaultStory = ({ content, aspectRatio, autoSize, fontSize, minFontSize }: StoryProps) => {
+const DefaultStory = ({ content, aspectRatio, autoSize, minFontSize }: StoryProps) => {
   const split = useSplit();
   const [value, setValue] = useState(content);
   useLayoutEffect(() => setValue(content), [content]);
@@ -38,13 +37,7 @@ const DefaultStory = ({ content, aspectRatio, autoSize, fontSize, minFontSize }:
   return (
     <Splitter.Root {...split} orientation='horizontal' resizable classNames='size-full'>
       <Splitter.Panel position='start'>
-        <GridEditor.Root
-          value={value}
-          onChange={setValue}
-          autoSize={autoSize}
-          fontSize={fontSize}
-          minFontSize={minFontSize}
-        >
+        <GridEditor.Root value={value} onChange={setValue} autoSize={autoSize} minFontSize={minFontSize}>
           <Panel.Root>
             <Panel.Header>
               <GridEditor.Toolbar />
@@ -80,22 +73,30 @@ const grid = ({ cols = '1', rows }: { cols?: string; rows?: string }, ...cells: 
 
 /**
  * A slide's usual shape: a header and a footer sized to fit, and between them a body that takes the rest. The footer
- * is three cells, with the name in the first and the slide's number set to the end of the last.
+ * is three cells, with the name in the first and the slide's number set to the end of the last. Each cell says which
+ * it is, so its text takes the theme's size for a title, for content or for a footer.
  */
 const page = (body: string | Grid): string =>
   serializeGrid(
     grid(
       { rows: 'auto 1fr auto' },
-      cell('# Quarterly review'),
+      cell('Quarterly review', { role: 'header' }),
       cell(body),
-      cell(grid({ cols: '3' }, cell('DXOS'), cell(''), cell('<SlideCurrentNo />', { align: 'end' }))),
+      cell(
+        grid(
+          { cols: '3' },
+          cell('DXOS', { role: 'footer' }),
+          cell('', { role: 'footer' }),
+          cell('<SlideCurrentNo />', { role: 'footer', align: 'end' }),
+        ),
+      ),
     ),
   );
 
 const meta = {
   title: 'ui/react-ui-slides/GridEditor',
   render: DefaultStory,
-  args: { aspectRatio: 16 / 9, autoSize: true, fontSize: 16, minFontSize: 8 },
+  args: { aspectRatio: 16 / 9, autoSize: true, minFontSize: 24 },
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: {
     layout: 'fullscreen',
@@ -125,6 +126,8 @@ type Story = StoryObj<typeof meta>;
  * 8. Select the empty cell made in step 3 and press "Image", then paste an image URL into the field.
  * 9. Select the image under "Highlights" and press "Fill the cell" beside its address: the image covers the cell
  *    and the cell's tag gains `fit="cover"`; "Fit inside the cell" shows the whole image again.
+ *     Open "Role" with the title selected: it is a header, and its text is the largest; choose "Body" and it takes
+ *     the size of the text under it. Resize the pane: every cell's text keeps its size against the grid.
  * 10. Select "DXOS" in the footer and press "Align center", then "Align right": the text moves and the cell's tag
  *     takes `align`; "Align left" takes the attribute off again.
  * 11. Press "Remove cell" until one cell of the split is left: the nested grid collapses back into its cell.
@@ -391,9 +394,15 @@ const CROWDED = lines(
   '</Grid>',
 );
 
-const textSize = (cell: HTMLElement): number => {
+/** A cell's text size in the slide canvas's pixels: what it is drawn at, over the scale the grid is drawn at. */
+const textSize = (canvasElement: HTMLElement, cell: HTMLElement): number => {
   const editor = cell.querySelector('.cm-editor');
-  return editor ? parseFloat(getComputedStyle(editor).fontSize) : Number.NaN;
+  const root = canvasElement.querySelector('[role="grid"]');
+  if (!editor || !root) {
+    return Number.NaN;
+  }
+  const { width, height } = root.getBoundingClientRect();
+  return parseFloat(getComputedStyle(editor).fontSize) / Math.min(width / 2560, height / 1440);
 };
 
 const overflows = (cell: HTMLElement): boolean => {
@@ -402,17 +411,17 @@ const overflows = (cell: HTMLElement): boolean => {
 };
 
 export const AutoSizeTest: Story = {
-  args: { content: CROWDED, fontSize: 16, minFontSize: 8 },
+  args: { content: CROWDED, minFontSize: 24 },
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
     const [crowded, short] = cells(canvasElement);
-    // 1. Text with room to spare is drawn at the default size.
-    await waitFor(() => expect(textSize(short)).toBe(16));
+    // 1. Text with room to spare is drawn at the theme's size for body text.
+    await waitFor(() => expect(textSize(canvasElement, short)).toBeCloseTo(64, 0));
     // 2. Text that would overflow is made smaller, but never smaller than the least size.
-    await waitFor(() => expect(textSize(crowded)).toBeLessThan(16));
-    await expect(textSize(crowded)).toBeGreaterThanOrEqual(8);
+    await waitFor(() => expect(textSize(canvasElement, crowded)).toBeLessThan(63));
+    await expect(textSize(canvasElement, crowded)).toBeGreaterThan(23);
     // 3. It then fits, unless it is already as small as it may be made.
-    await expect(overflows(crowded) && textSize(crowded) > 8).toBe(false);
+    await expect(overflows(crowded) && textSize(canvasElement, crowded) > 25).toBe(false);
   },
 };
 
@@ -421,9 +430,49 @@ export const AutoSizeOffTest: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
     const [crowded] = cells(canvasElement);
-    // 1. With the option off the text keeps the default size, and the cell scrolls what does not fit.
-    await waitFor(() => expect(textSize(crowded)).toBe(16));
+    // 1. With the option off the text keeps the theme's size, and the cell scrolls what does not fit.
+    await waitFor(() => expect(textSize(canvasElement, crowded)).toBeCloseTo(64, 0));
     await expect(overflows(crowded)).toBe(true);
+  },
+};
+
+export const RoleTest: Story = {
+  args: {
+    content: lines(
+      '<Grid rows="auto 1fr auto">',
+      '<Cell role="header">',
+      'Title',
+      '</Cell>',
+      '<Cell>',
+      'Body',
+      '</Cell>',
+      '<Cell role="footer">',
+      'Foot',
+      '</Cell>',
+      '</Grid>',
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(3));
+    const [header, content, footer] = cells(canvasElement);
+    const headers = () => (canvasElement.textContent?.split('<Cell role="header">').length ?? 1) - 1;
+    // 1. Each cell's text takes the theme's size for its role; a cell that states none is body text.
+    await waitFor(() => expect(textSize(canvasElement, header)).toBeCloseTo(100, 0));
+    await expect(textSize(canvasElement, content)).toBeCloseTo(64, 0);
+    await expect(textSize(canvasElement, footer)).toBeCloseTo(36, 0);
+    // 2. The toolbar names the selected cell's role and changes it, in the markup and in the size drawn.
+    await userEvent.pointer({ keys: '[MouseLeft]', target: content });
+    await userEvent.click(await canvas.findByTestId('grid-editor.role'));
+    await userEvent.click(await body.findByTestId('grid-editor.role.header'));
+    await waitFor(() => expect(headers()).toBe(2));
+    await waitFor(() => expect(textSize(canvasElement, cells(canvasElement)[1])).toBeCloseTo(100, 0));
+    // 3. Body is what a cell is without a role, so choosing it takes the attribute off.
+    await userEvent.click(await canvas.findByTestId('grid-editor.role'));
+    await userEvent.click(await body.findByTestId('grid-editor.role.body'));
+    await waitFor(() => expect(headers()).toBe(1));
+    await waitFor(() => expect(textSize(canvasElement, cells(canvasElement)[1])).toBeCloseTo(64, 0));
   },
 };
 

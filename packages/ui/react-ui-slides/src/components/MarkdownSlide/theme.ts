@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+import { type CellRole } from '../../markdown/index.ts';
+
 // A card's title size and its icon's, which is one title line (the title at `leading-tight`). They are set on the card
 // itself, so a grid that narrows its cards can set both a step down and a card nested in one of them starts afresh.
 const cardScale = '[--slide-card-title:56px] [--slide-card-icon:70px]';
@@ -46,10 +48,12 @@ const span =
   '[--slide-col-span:1] [--slide-row-span:1] ' +
   '[grid-column:span_var(--slide-col-span,1)] [grid-row:span_var(--slide-row-span,1)]';
 
-// `align` sets a cell's text across its width. `fit` gives the cell's image the whole cell, out of flow so the
+// `role` sizes a cell's text and `align` sets it across the cell's width. `fit` gives the cell's image the whole cell, out of flow so the
 // image takes the cell's size rather than giving the row its own.
 const cellPlacement =
   'data-[align=center]:text-center data-[align=end]:text-end ' +
+  // A cell that states its role sets its own text at the role's size, which the renderer writes on the cell.
+  'data-[role]:[&>p]:text-[length:var(--slide-cell-text)] data-[role=header]:[&>p]:leading-tight ' +
   'data-[fit]:relative data-[fit]:min-h-0 data-[fit]:overflow-hidden ' +
   'data-[fit]:[&_img]:absolute data-[fit]:[&_img]:inset-0 data-[fit]:[&_img]:size-full ' +
   'data-[fit]:[&_img]:max-w-none data-[fit]:[&_img]:max-h-none ' +
@@ -100,11 +104,20 @@ const gridFlow =
 const headingColor = 'text-[color:var(--slide-heading,var(--slide-accent))]';
 const subheadingColor = 'text-[color:var(--slide-subheading,var(--slide-accent))]';
 
+/** The canvas every size in the theme is written for. */
+export const CANVAS = { width: 2560, height: 1440 } as const;
+
 /** Classes for the 2560×1440 slide canvas (`SlideFrame` scales it to fit); colors and fonts come from `--slide-*` variables. */
 export const theme = {
   root: 'leading-relaxed',
 
   padding: 'px-40 py-16',
+
+  /**
+   * The size of a cell's text by the role the cell takes, in canvas pixels: the sizes Google Slides gives a title, body
+   * text and a footer (28, 18 and 10pt on a slide 405pt high), at this canvas's height.
+   */
+  cellText: { header: 100, body: 64, footer: 36 } satisfies Record<CellRole, number>,
 
   nodes: {
     // Headings set tight, so a title that wraps takes two short lines rather than the body's relaxed spacing.

@@ -354,6 +354,20 @@ describe('parseSlide', () => {
     expect(slide.issues).toEqual([]);
   });
 
+  test('<Cell role> says what a cell is for, and a role the dialect has no name for falls away', () => {
+    const slide = parseSlide(
+      '<Grid>\n\n<Cell role="header">\n\nTitle\n\n</Cell>\n\n<Cell>\n\nText\n\n</Cell>\n\n' +
+        '<Cell role="aside">\n\nNote\n\n</Cell>\n\n</Grid>',
+    );
+    const [header, plain, unknown] = elements(slide.slots.default, 'slide-cell');
+    expect(header.properties.cellRole).toBe('header');
+    expect(plain.properties.cellRole).toBeUndefined();
+    expect(unknown.properties.cellRole).toBeUndefined();
+    // Never the ARIA attribute, which would name a role the element does not have.
+    expect(header.properties.role).toBeUndefined();
+    expect(slide.issues).toEqual([{ kind: 'html', message: expect.stringContaining('Invalid <Cell> role "aside"') }]);
+  });
+
   test('a cell alignment or fit the dialect has no name for falls away with an issue', () => {
     const slide = parseSlide('<Grid>\n\n<Cell align="right" fit="fill">\n\nText\n\n</Cell>\n\n</Grid>');
     const [cell] = elements(slide.slots.default, 'slide-cell');

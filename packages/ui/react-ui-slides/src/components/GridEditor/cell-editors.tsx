@@ -23,6 +23,7 @@ import {
 import { translationKey } from '#translations';
 
 import { IMAGE_FITS, type ImageFit, isSafeUrl } from '../../markdown/index.ts';
+import { CANVAS } from '../MarkdownSlide/theme.ts';
 
 export type GridCellEditorProps = {
   /** The cell's markdown. */
@@ -30,7 +31,7 @@ export type GridCellEditorProps = {
   /** The cell tag's attributes, as written. */
   attributes: Record<string, string>;
   selected: boolean;
-  /** The size text is drawn at, in pixels, and the smallest it may be made so that it fits the cell. */
+  /** The size text is drawn at, in the slide canvas's pixels, and the smallest it may be made to fit the cell. */
   fontSize: number;
   minFontSize: number;
   onChange: (content: string) => void;
@@ -72,8 +73,14 @@ const cellTypeScale = EditorView.theme({
   },
 });
 
-/** The finest step the search for a size that fits takes, in pixels. */
-const FONT_STEP = 0.5;
+/** The finest step the search for a size that fits takes, in canvas pixels. */
+const FONT_STEP = 1;
+
+/**
+ * One canvas pixel at the size the grid is drawn: the grid is a size container, so its text grows and shrinks with it
+ * as a slide's does with its canvas.
+ */
+const CANVAS_PIXEL = `min(100cqw / ${CANVAS.width}, 100cqh / ${CANVAS.height})`;
 
 const fits = ({ scrollWidth, scrollHeight, clientWidth, clientHeight }: HTMLElement): boolean =>
   // Scroll sizes are whole pixels, so a fraction of one is not an overflow.
@@ -82,7 +89,7 @@ const fits = ({ scrollWidth, scrollHeight, clientWidth, clientHeight }: HTMLElem
 /** Draws the editor's text at `size`, or at the largest size down to `min` at which nothing overflows the cell. */
 const fitText = (view: EditorView, size: number, min: number) => {
   const draw = (value: number) => {
-    view.dom.style.fontSize = `${value}px`;
+    view.dom.style.fontSize = `calc(${CANVAS_PIXEL} * ${value})`;
   };
   draw(size);
   if (min < size && !fits(view.scrollDOM)) {

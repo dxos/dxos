@@ -63,6 +63,14 @@ export const CELL_ALIGNMENTS = ['start', 'center', 'end'] as const;
 export type CellAlignment = (typeof CELL_ALIGNMENTS)[number];
 
 /**
+ * What `<Cell role>` says a cell is for, which sets the size its text is drawn at: a slide's title, its content, or
+ * the line at its foot. The first is what a cell is when it says nothing.
+ */
+export const CELL_ROLES = ['body', 'header', 'footer'] as const;
+
+export type CellRole = (typeof CELL_ROLES)[number];
+
+/**
  * How `<Cell fit>` sizes an image to its cell: `cover` fills the cell and crops what falls outside, `contain` shows
  * the whole image inside it. A cell that states neither draws the image no larger than it is.
  */
@@ -695,12 +703,18 @@ const oneOf = <T extends string>(
   return found;
 };
 
-/** Where a `<Cell>` sets its text across its width, and how an image fills it. */
+/** What a `<Cell>` is for, where it sets its text across its width, and how an image fills it. */
 const cellProperties = (tag: ContainerTag, attributes: Record<string, string>, issues: SlideIssue[]): Properties => {
   const align = oneOf(tag, 'align', attributes.align, CELL_ALIGNMENTS, issues);
   const fit = oneOf(tag, 'fit', attributes.fit, IMAGE_FITS, issues);
+  // Named apart from the ARIA attribute, which the role of a cell is not.
+  const cellRole = oneOf(tag, 'role', attributes.role, CELL_ROLES, issues);
   // Text starts at the cell's edge unless it says otherwise, so the default is not carried.
-  return { ...(align && align !== CELL_ALIGNMENTS[0] && { align }), ...(fit && { fit }) };
+  return {
+    ...(align && align !== CELL_ALIGNMENTS[0] && { align }),
+    ...(fit && { fit }),
+    ...(cellRole && { cellRole }),
+  };
 };
 
 /**

@@ -255,6 +255,17 @@ describe('MarkdownSlide', () => {
     expect(classes).toContain('data-[fit=cover]:[&amp;_img]:object-cover');
   });
 
+  test('a cell that states its role carries the size the theme gives that role', ({ expect }) => {
+    const html = render(
+      '<Grid rows="2">\n\n<Cell role="header">\n\nTitle\n\n</Cell>\n\n<Cell>\n\nText\n\n</Cell>\n\n</Grid>',
+    );
+    const header = html.match(/<div [^>]*data-role="header"[^>]*>/)?.[0] ?? '';
+    expect(header).toMatch(/--slide-cell-text: ?100px/);
+    expect(html).not.toMatch(/ role="header"/);
+    // A cell that states none keeps the theme's own text size.
+    expect(html.match(/--slide-cell-text: ?\d/g)).toHaveLength(1);
+  });
+
   test('click tags straight inside a grid leave no box, so what they reveal stays the grid\u2019s children', ({
     expect,
   }) => {

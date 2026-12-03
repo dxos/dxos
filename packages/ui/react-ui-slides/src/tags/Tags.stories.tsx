@@ -135,7 +135,7 @@ export const CellSpans: Story = {
 
 /**
  * What a cell says about its own content: `fit` gives an image the whole cell, cropped to it (`cover`) or shown whole
- * inside it (`contain`), and `align` sets the cell's text across its width.
+ * inside it (`contain`), `align` sets the cell's text across its width, and `role` sizes it as a title or a footer.
  */
 export const CellPlacement: Story = {
   args: {
@@ -155,13 +155,13 @@ export const CellPlacement: Story = {
       '',
       '</Cell>',
       '',
-      '<Cell align="center">',
+      '<Cell align="center" role="header">',
       '',
       'Centred',
       '',
       '</Cell>',
       '',
-      '<Cell align="end">',
+      '<Cell align="end" role="footer">',
       '',
       'At the end',
       '',
@@ -190,6 +190,9 @@ export const CellPlacement: Story = {
     // 3. Each cell's text is set where the cell asked.
     await expect(getComputedStyle(centred).textAlign).toBe('center');
     await expect(getComputedStyle(end).textAlign).toBe('end');
+    // 4. A cell that states its role sets its text at the theme's size for it.
+    await expect(getComputedStyle(await query(centred, 'p')).fontSize).toBe('100px');
+    await expect(getComputedStyle(await query(end, 'p')).fontSize).toBe('36px');
   },
 };
 

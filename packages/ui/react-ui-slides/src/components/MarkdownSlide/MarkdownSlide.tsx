@@ -21,6 +21,7 @@ import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 
 import {
+  CELL_ROLES,
   LAYOUT_SLOTS,
   SLIDE_COLORS,
   type SlideFrontmatter,
@@ -415,7 +416,7 @@ const TRACK_PROPERTIES: Record<string, Record<string, string>> = {
 /** The attributes a layout tag's classes read as `data-*`. */
 const PLACEMENT_PROPERTIES: Record<string, Record<string, string>> = {
   'slide-grid': { align: 'dataAlign' },
-  'slide-cell': { align: 'dataAlign', fit: 'dataFit' },
+  'slide-cell': { align: 'dataAlign', fit: 'dataFit', cellRole: 'dataRole' },
 };
 
 /** The headings a card takes as its title. */
@@ -585,6 +586,10 @@ const prepareElement = (element: Element, step: number, inPre: boolean, variant?
     if (Number.isInteger(count) && count >= 1) {
       declarations.push(`${property}: ${count}`);
     }
+  }
+  const role = element.tagName === 'slide-cell' ? CELL_ROLES.find((role) => role === properties.cellRole) : undefined;
+  if (role) {
+    declarations.push(`--slide-cell-text: ${theme.cellText[role]}px`);
   }
   if (declarations.length > 0) {
     properties.style = declarations.join('; ');
