@@ -83,11 +83,14 @@ import {
   type EngineEdit,
   type MenuAnchor,
   type MenuLeadSection,
+  type ViewState,
   drawnGrid,
   keep,
   useSceneLook,
+  viewAspects,
 } from '../editor/index.ts';
 import { CameraShare, FOLLOW_GLIDE_MS } from './camera-share.ts';
+import { camera2D } from './camera2d.ts';
 import { fromTool2D, toTool2D } from './tools2d.ts';
 
 /** The shortcuts the shared editor's command table handles, which the 2D engine leaves to it. */
@@ -178,7 +181,7 @@ export type Dimension2DOptions = {
   atoms?: CanvasAtoms;
   /**
    * The engine keeps its own shortcuts, undo, clipboard and context menu, for a host that gives the editor no history or
-   * codec (`CanvasEditor`).
+   * codec (`Editor2D`).
    */
   standalone?: boolean;
   /**
@@ -274,7 +277,7 @@ export const createDimension2D =
     const percent = Atom.keepAlive(
       Atom.make((get) => {
         const authored = get(camera.authored);
-        return authored ? Math.round((get(canvas.camera).zoom / authored.zoom) * 100) : undefined;
+        return authored ? camera2D.percent(get(canvas.camera), authored) : undefined;
       }),
     );
     const move = (command: (controller: CanvasController) => void) =>
@@ -285,10 +288,18 @@ export const createDimension2D =
         return isolation ? { path: get(canvas.path), isolate: isolation.composite } : { path: get(canvas.path) };
       }),
     );
+    // The view state over the engine's own atoms, filled as `createViewState`'s is, so the aspects are built the same way.
+    const view: ViewState = {
+      atoms: { selection, tool, editing: path, parts },
+      select: (ids) => registry.set(selection, ids),
+      setTool: (next) => registry.set(tool, next),
+      open: (next) => engine.controller?.navigation.openView(next.length > 0 ? next : [root], { select: [] }),
+      setParts: (next) => registry.set(parts, next),
+    };
     const navigation: EditorNavigation = {
-      atoms: { path, place, zoomable, percent },
+      atoms: { path: view.atoms.editing, place, zoomable, percent },
       commands: {
-        open: (next) => engine.controller?.navigation.openView(next.length > 0 ? next : [root], { select: [] }),
+        open: view.open,
         openPlace: (next, select = []) => engine.controller?.navigation.openPlace(next, { animate: false, select }),
         fit: () => move((controller) => controller.navigation.fit()),
         actual: () => move((controller) => controller.navigation.resetZoom()),
@@ -658,19 +669,7 @@ export const createDimension2D =
 
     return {
       navigation,
-      selection: {
-        atoms: { selection, parts },
-        commands: {
-          select: (ids) => registry.set(selection, ids),
-          setParts: (next) => registry.set(parts, next),
-        },
-      },
-      tools: {
-        atoms: { tool },
-        commands: {
-          setTool: (next) => registry.set(tool, next),
-        },
-      },
+      ...viewAspects(view),
       Root,
       Viewport,
       shortcuts: !options.standalone,

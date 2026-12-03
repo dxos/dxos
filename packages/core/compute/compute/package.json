@@ -109,11 +109,6 @@
       "types": "./dist/types/src/types/SpecReview.d.ts",
       "import": "./dist/lib/types/SpecReview.mjs"
     },
-    "./Runnable": {
-      "source": "./src/Runnable.ts",
-      "types": "./dist/types/src/Runnable.d.ts",
-      "import": "./dist/lib/Runnable.mjs"
-    },
     "./Script": {
       "source": "./src/types/Script.ts",
       "types": "./dist/types/src/types/Script.d.ts",
@@ -124,10 +119,10 @@
       "types": "./dist/types/src/Service.d.ts",
       "import": "./dist/lib/Service.mjs"
     },
-    "./ServiceResolver": {
-      "source": "./src/ServiceResolver.ts",
-      "types": "./dist/types/src/ServiceResolver.d.ts",
-      "import": "./dist/lib/ServiceResolver.mjs"
+    "./ServiceBroker": {
+      "source": "./src/ServiceBroker.ts",
+      "types": "./dist/types/src/ServiceBroker.d.ts",
+      "import": "./dist/lib/ServiceBroker.mjs"
     },
     "./ShellService": {
       "source": "./src/ShellService.ts",

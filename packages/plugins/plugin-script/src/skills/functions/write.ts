@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Obj } from '@dxos/echo';
 
+import { adviseScript } from './advice.ts';
 import { WriteScript } from './definitions.ts';
 
 export default WriteScript.pipe(
@@ -23,7 +24,8 @@ export default WriteScript.pipe(
         }
         script.changed = true;
       });
-      return { script: Obj.getURI(script) };
+      const advice = adviseScript(source);
+      return { script: Obj.getURI(script), ...(advice ? { advice } : {}) };
     }),
   ),
 );

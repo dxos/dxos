@@ -17,7 +17,7 @@ import { ProcessManager } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Registry } from '@dxos/echo';
 
 import { type SpaceServices } from '../chat-model.ts';
@@ -58,11 +58,9 @@ export const makeStubSpaceLayer = (
 export const makeTestRuntime: Effect.Effect<
   Capabilities.ProcessManagerRuntime,
   never,
-  ProcessManager.Service | Operation.Service | ServiceResolver.ServiceResolver | Scope.Scope
+  ProcessManager.Service | Operation.Service | ServiceBroker.ServiceBroker | Scope.Scope
 > = Effect.gen(function* () {
-  const services = yield* Effect.context<
-    ProcessManager.Service | Operation.Service | ServiceResolver.ServiceResolver
-  >();
+  const services = yield* Effect.context<ProcessManager.Service | Operation.Service | ServiceBroker.ServiceBroker>();
   const manager = PluginManager.make({
     pluginLoader: (id: string) => Effect.die(new Error(`No plugins in test runtime: ${id}`)),
     plugins: [],

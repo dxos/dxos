@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { Client } from '@dxos/client';
 import { Config } from '@dxos/config';
-import { Database, Feed, Filter, Obj, type Type } from '@dxos/echo';
+import { Database, Feed, Filter } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
 import * as Subscription from '@dxos/plugin-magazine/Subscription';
 
@@ -68,49 +68,4 @@ export const feedFor = (source: string): Effect.Effect<Feed.Feed, never, Databas
       return existing;
     }
     return yield* Database.add(Feed.make({ name: source, kind }));
-  });
-
-/** The identity of a foreign key, for dedupe. */
-export const keyId = (key: { readonly source: string; readonly id: string }): string => `${key.source}|${key.id}`;
-
-/** The foreign keys of an object, as {@link keyId}s. */
-export const keysOf = (object: Obj.Unknown | Obj.Snapshot): string[] => Obj.getMeta(object).keys.map(keyId);
-
-/** The items of one type a feed holds. */
-export const items = <T extends Type.AnyObj>(
-  feed: Feed.Feed,
-  type: T,
-): Effect.Effect<Type.InstanceType<T>[], never, Database.Service> =>
-  Feed.query(feed, Filter.type(type)).run.pipe(Effect.map((found) => [...found]));
-
-/**
- * Appends the items whose foreign key the feed does not hold yet, so a rerun of an ingest adds only what is new.
- * `alsoKeyedBy` names further identities an item is a duplicate under (the same story under another link). Returns how
- * many were added.
- */
-export const appendNew = <T extends Type.AnyObj>(
-  feed: Feed.Feed,
-  type: T,
-  candidates: ReadonlyArray<Type.InstanceType<T>>,
-  alsoKeyedBy: (item: Type.InstanceType<T>) => string[] = () => [],
-): Effect.Effect<number, never, Database.Service> =>
-  Effect.gen(function* () {
-    const identities = (item: Type.InstanceType<T>) => [...keysOf(item), ...alsoKeyedBy(item)];
-    const known = new Set((yield* items(feed, type)).flatMap(identities));
-    const fresh = candidates.filter((item) => {
-      if (keysOf(item).length === 0) {
-        return false;
-      }
-      const ids = identities(item);
-      if (ids.length === 0 || ids.some((id) => known.has(id))) {
-        return false;
-      }
-      ids.forEach((id) => known.add(id));
-      return true;
-    });
-    for (let start = 0; start < fresh.length; start += 200) {
-      yield* Feed.append(feed, fresh.slice(start, start + 200));
-    }
-    yield* Database.flush();
-    return fresh.length;
   });

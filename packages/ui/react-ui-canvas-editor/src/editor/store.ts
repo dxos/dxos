@@ -20,16 +20,18 @@ export type MenuAnchor = {
 };
 
 /**
- * A dimension's own view state, for one that keeps it outside an engine (3D, a test viewport): what is selected, the
- * tool in hand and the drill path. 2D's are the engine's own atoms.
+ * A dimension's view state: what is selected, the tool in hand, the drill path and the opened parts, as atoms the editor's
+ * aspects read, and the writes. Every dimension fills it: `createViewState` holds the atoms itself (3D, a test viewport),
+ * and 2D bridges its engine's own (`CanvasAtoms`), so no state is held twice. The atoms are read-only here, since a
+ * bridged one may be derived (2D's drill path); every write goes through the commands.
  */
 export type ViewAtoms = {
-  selection: Atom.Writable<readonly string[]>;
-  tool: Atom.Writable<ActiveTool>;
+  selection: Atom.Atom<readonly string[]>;
+  tool: Atom.Atom<ActiveTool>;
   /** The drill path into the scene's layouts: the root layout first; empty when the scene's own layout is open. */
-  editing: Atom.Writable<readonly string[]>;
+  editing: Atom.Atom<readonly string[]>;
   /** Dimension-specific: only 3D opens an element to its faces, edges and points. */
-  parts: Atom.Writable<PartSelection | undefined>;
+  parts: Atom.Atom<PartSelection | undefined>;
 };
 
 export type ViewState = {
@@ -44,9 +46,9 @@ export type ViewState = {
   setParts: (parts: PartSelection | undefined) => void;
 };
 
-/** Fresh view state, kept alive for the editor's lifetime (strict-mode remounts reuse it). */
+/** Fresh view state that holds its own atoms, kept alive for the editor's lifetime (strict-mode remounts reuse it). */
 export const createViewState = (registry: Registry.AtomRegistry): ViewState => {
-  const atoms: ViewAtoms = {
+  const atoms = {
     selection: Atom.keepAlive(Atom.make<readonly string[]>([])),
     tool: Atom.keepAlive(Atom.make<ActiveTool>({ id: 'select' })),
     editing: Atom.keepAlive(Atom.make<readonly string[]>([])),
@@ -71,15 +73,19 @@ export const createViewState = (registry: Registry.AtomRegistry): ViewState => {
 };
 
 /**
- * `selection` without the elements `before` held and `after` does not; an id neither holds stays, since a gesture
- * selects what it made before the host's document holds it.
+ * `selection` without the elements some layout held `before` and no layout holds `after`; an id no layout held `before`
+ * stays, since a gesture selects what it made before the host's document holds it. A shape that went into a hull is
+ * stored in the hull's group and still drawn in the open layout, so it stays selected, and leaves once deleted there.
  */
 export const withoutRemoved = (
   selection: readonly string[],
-  before: Scene.LayoutRecord | undefined,
-  after: Scene.LayoutRecord | undefined,
-): readonly string[] =>
-  selection.filter((id) => before?.elements[id] === undefined || after?.elements[id] !== undefined);
+  before: readonly Scene.LayoutRecord[],
+  after: readonly Scene.LayoutRecord[],
+): readonly string[] => {
+  const held = (layouts: readonly Scene.LayoutRecord[], id: string) =>
+    layouts.some((layout) => layout.elements[id] !== undefined);
+  return selection.filter((id) => !held(before, id) || held(after, id));
+};
 
 /** The editor's own state beside the dimension's: gesture previews, the context menu, notices and the playhead. */
 export type EditorAtoms = {

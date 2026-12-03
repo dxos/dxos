@@ -157,14 +157,3 @@ export const layoutHorizontal = (x: number, y: number, w: number, n: number) => 
     return [sx + i * dx, y];
   };
 };
-
-/**
- * Vertical position generator.
- */
-export const layoutVertical = (x: number, y: number, h: number, n: number) => {
-  const dy = n > 1 ? h / (n - 1) : 0;
-  const sy = y - ((n - 1) * dy) / 2;
-  return (i: number): Point => {
-    return [x, sy + i * dy];
-  };
-};

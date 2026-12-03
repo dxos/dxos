@@ -8,13 +8,6 @@ import { waitForCondition } from '@dxos/async';
 
 import { WATCHDOG_CHECK_INTERVAL, WATCHDOG_START_TIMEOUT, WATCHDOG_STOP_TIMEOUT } from './defs.ts';
 
-export const waitForPidCreation = async (pidFile: string) =>
-  waitForCondition({
-    condition: () => existsSync(pidFile),
-    timeout: WATCHDOG_START_TIMEOUT,
-    interval: WATCHDOG_CHECK_INTERVAL,
-  });
-
 export const waitForPidDeletion = async (pidFile: string) =>
   waitForCondition({
     condition: () => !existsSync(pidFile),

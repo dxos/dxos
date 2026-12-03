@@ -9,8 +9,8 @@ import React, { type ComponentType, type PropsWithChildren } from 'react';
 import { type ViewPlace, type ViewportProps } from '@dxos/react-ui-canvas';
 
 import { type CameraOps, type Dimension, type DimensionContext, type DimensionSolids } from '../config.ts';
-import { createViewState } from '../store.ts';
-import { type EditorNavigation, useSceneLook } from './context.ts';
+import { type ViewState, createViewState } from '../store.ts';
+import { type EditorNavigation, type EditorSelection, type EditorTools, useSceneLook } from './context.ts';
 import { keep } from './host.ts';
 
 export type ViewDimensionOptions<C> = {
@@ -21,6 +21,15 @@ export type ViewDimensionOptions<C> = {
   /** Group and Ungroup's layout edits, where the dimension has any. */
   solids?: DimensionSolids;
 };
+
+/** The selection and tool aspects over a dimension's view state, the same for every dimension whichever holds the atoms. */
+export const viewAspects = (view: ViewState): { selection: EditorSelection; tools: EditorTools } => ({
+  selection: {
+    atoms: { selection: view.atoms.selection, parts: view.atoms.parts },
+    commands: { select: view.select, setParts: view.setParts },
+  },
+  tools: { atoms: { tool: view.atoms.tool }, commands: { setTool: view.setTool } },
+});
 
 /**
  * A dimension whose viewport holds no state of its own (3D, a test viewport): the selection, tool and drill path are
@@ -165,11 +174,7 @@ export const createViewDimension =
 
     return {
       navigation,
-      selection: {
-        atoms: { selection: view.atoms.selection, parts: view.atoms.parts },
-        commands: { select: view.select, setParts: view.setParts },
-      },
-      tools: { atoms: { tool: view.atoms.tool }, commands: { setTool: view.setTool } },
+      ...viewAspects(view),
       Root,
       Viewport,
       ...(solids ? { solids } : {}),

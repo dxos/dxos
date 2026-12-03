@@ -49,15 +49,21 @@ type Block = { key: string; from: number; to: number; chapter?: number };
  * (an `after` step, a human-only one) stay as dimmed text.
  */
 export const SpecView = ({ spec, current, onSelect }: SpecViewProps) => {
+  // A chapter no step was recorded as (a beat within a step) keeps the step before it highlighted.
+  const active = spec.steps.reduce(
+    (latest, { chapter }) => (chapter !== undefined && chapter <= current && chapter > latest ? chapter : latest),
+    -1,
+  );
   const currentRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     // Recent Chromium returns a promise here, which React would take for a cleanup function.
     void currentRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [current]);
+  }, [active]);
 
+  // Numbered from the test's own header, since the file's line numbers (often in the hundreds) mean nothing here.
   const lineNumber = (index: number) => (
     <span aria-hidden className='inline-block w-8 shrink-0 select-none pe-2 text-end text-fg-subtle tabular-nums'>
-      {spec.line + index}
+      {index + 1}
     </span>
   );
   const renderLines = (from: number, to: number) =>
@@ -86,13 +92,14 @@ export const SpecView = ({ spec, current, onSelect }: SpecViewProps) => {
     <div
       role='document'
       aria-label={`${spec.path} test ${spec.test}`}
+      title={`${spec.path}:${spec.line}`}
       className='flex flex-col gap-1 py-2 font-mono text-xs leading-5'
     >
       {blocks
         .filter((block) => block.to >= block.from)
         .map((block) => {
           const recorded = block.chapter !== undefined;
-          const isCurrent = recorded && block.chapter === current;
+          const isCurrent = recorded && block.chapter === active;
           const classNames = mx(
             'block w-full border-s-2 px-2 py-0.5 text-start',
             isCurrent ? 'border-accent-text bg-current-surface' : 'border-separator',

@@ -39,14 +39,8 @@ export const CanvasViewNode = Schema.Struct({
 });
 export type CanvasViewNode = Schema.Schema.Type<typeof CanvasViewNode>;
 
-/** What an unnamed drawing is called where its id would otherwise show (a linked scene's title, the picker). */
-export const UNTITLED_DRAWING = 'Untitled drawing';
-
 /** Separates a linked drawing's URI from its scene id; neither a URI nor a scene id contains it. */
 const LINK_SEPARATOR = '|';
-
-/** The id a linked drawing's scene takes in this drawing's store, so it never collides with a local one. */
-export const linkedViewId = (uri: string, scene: ViewId): ViewId => `${uri}${LINK_SEPARATOR}${scene}`;
 
 /** The drawing and scene a linked scene id names, or none for a local scene. */
 export const parseLinkedViewId = (id: ViewId): { uri: string; scene: ViewId } | undefined => {

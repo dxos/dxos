@@ -25,9 +25,6 @@ export const DIALECT = 'org.dxos.spec.features';
 /** The software dialect, which extends the code, app, plugin, QA and storage dialects. */
 export { SOFTWARE_DIALECT };
 
-/** Whether the spec uses the software dialect, whose `feat` blocks its map views draw. */
-export const usesDialect = (spec: Pick<Spec.Spec, 'dialects'>): boolean => spec.dialects.includes(SOFTWARE_DIALECT);
-
 /** Where a feature's card sits on its spec's canvas. */
 export const Position = Schema.Struct({ x: Schema.Number, y: Schema.Number });
 export type Position = Schema.Schema.Type<typeof Position>;

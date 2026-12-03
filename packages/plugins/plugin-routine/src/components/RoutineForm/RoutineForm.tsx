@@ -7,6 +7,7 @@ import React, { type PropsWithChildren, type RefObject, useCallback, useMemo, us
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
+import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { type Database, DXN, Entity, Filter, Obj, Query, Ref, Scope, Type } from '@dxos/echo';
 import { useObject, useQuery, useResolveRef } from '@dxos/echo-react';
@@ -46,7 +47,7 @@ const GeneralForm = Schema.make<Schema.Codec<GeneralForm, any>>(GeneralFields);
 
 const RunnableActionForm = Schema.Struct({
   kind: Schema.Literal('runnable'),
-  operation: Ref.Ref(Operation.PersistentOperation).pipe(Schema.annotate({ title: 'Operation' }), Schema.optional),
+  operation: Ref.Ref(Operation.Operation).pipe(Schema.annotate({ title: 'Operation' }), Schema.optional),
 });
 
 const InstructionsActionForm = Schema.Struct({
@@ -76,7 +77,7 @@ const RoutineFormSchema = Schema.make<Schema.Codec<RoutineFormValues, any>>(
 /** Flat view of the action union (`Partial` collapses a discriminated union to its common keys). */
 type ActionFormInput = {
   readonly kind?: Routine.Kind;
-  readonly operation?: Ref.Ref<Operation.PersistentOperation>;
+  readonly operation?: Schema.Schema.Type<typeof RunnableActionForm>['operation'];
 };
 
 export type RoutineFormProps = {
@@ -334,10 +335,7 @@ const ActionKindToggle = ({ value, onChange }: { value: Routine.Kind; onChange: 
 };
 
 /** Bind the routine's action to an operation (or clear it). */
-const applyActionOperation = (
-  routine: Routine.Routine,
-  operation: Ref.Ref<Operation.PersistentOperation> | undefined,
-): void => {
+const applyActionOperation = (routine: Routine.Routine, operation: ActionFormInput['operation']): void => {
   Obj.update(routine, (routine) => {
     routine.spec = operation ? { kind: 'runnable', runnable: operation } : undefined;
   });
@@ -364,14 +362,16 @@ const getOperationOptions = (results: Entity.Any[]): { id: string; label: string
 // Hooks
 //
 
-/** Operations available to bind as an action (space-resident plus registry / plugin-provided). */
+/** Operations available to bind as an action: registry records (space-resident and plugin-provided) and Scripts. */
 const useOperations = (db: Database.Database) =>
   useQuery(
     db,
-    Query.select(Filter.type(DXN.make(Type.getTypename(Operation.PersistentOperation)))).from(
-      Scope.space(),
-      Scope.registry(),
-    ),
+    Query.select(
+      Filter.or(
+        Filter.type(DXN.make(Type.getTypename(Operation.PersistentOperation))),
+        Filter.type(DXN.make(Type.getTypename(Script.Script))),
+      ),
+    ).from(Scope.space(), Scope.registry()),
   );
 
 /** Subscribe to the routine and derive its primary (first) trigger. */

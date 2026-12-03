@@ -267,8 +267,6 @@ const PALETTES: Record<LookTone, Record<Look, Palette>> = { light: LIGHT_PALETTE
  */
 export type Grid = BackgroundGrid;
 
-export const GRIDS: readonly Grid[] = ['dots', 'lines', 'none'];
-
 /** The palette the overlay draws with. */
 const LookContext = createContext<Palette>(DARK_PALETTES.glass);
 

@@ -19,7 +19,7 @@ portal or instance places — so the editor records, undoes and shares 2D edits 
 render lists; the document is the scene model alone. Selection, tool, drill path, camera and display are the
 editor's, mirrored into the engine's atoms both ways.
 
-`CanvasEditor`, react-ui-canvas-editor's standalone 2D editor for its stories, its end-to-end suites and
+`Editor2D`, react-ui-canvas-editor's standalone 2D editor for its stories, its end-to-end suites and
 plugin-canvas's data-flow sample, is `SceneEditor` with the 2D config for a host with no history or codec: the engine
 keeps its own shortcuts, undo, clipboard and context menu, the crumbs, camera bar and tool rail are the editor's, and the
 engine's action bar, display panel and inspectors stay where the editor's parts do not model them yet. Requirements F-1
@@ -363,7 +363,7 @@ One folder per component under `src/components`, stories beside it, all behind t
 barrel. Rendering is DOM with the camera as one CSS transform, SVG for the link and control layers
 (decision 7); no third-party canvas engine, and d3 only as pure functions (decision 8). The tool rail, display
 panel, inspector panel and inspectors are the core's, shared with 3D. They live in react-ui-canvas-editor, with the
-engine's own chrome (`Toolbar`, `Breadcrumbs`, the panels `CanvasEditor` frames) and the 2D adapter (`Dimension2D`);
+engine's own chrome (`Toolbar`, `Breadcrumbs`, the panels `Editor2D` frames) and the 2D adapter (`Dimension2D`);
 react-ui-canvas keeps the surface.
 
 ```mdl
@@ -371,8 +371,9 @@ component Canvas
   desc: >
     The surface: one View of the document under a camera, with the control frame over it. `Canvas.Root`
     takes the document and the scene to draw and builds the engine's draw state from it; react-ui-canvas-editor's
-    `SceneEditor` (and `CanvasEditor`, its 2D alias) sets the inspector panel around it through the `shell`
-    slot. Owns the pointer state machine, the key table and navigation between depths; commands live in a
+    `SceneEditor` (and `Editor2D`, its 2D alias) sets the inspector panel around it through the `shell`
+    slot. With its pointer machine it is `Interaction2D`, the counterpart of 3D's `Interaction3D`. Owns the
+    pointer state machine, the key table and navigation between depths; commands live in a
     React-free `CanvasController` organised by aspect (selection, editing, tools, time, navigation, look). Owns
     NO model — every change leaves through `onIntent`, `onModelIntent` or `onTransaction`, after the layout's
     mode (`constrain`).
@@ -659,7 +660,7 @@ feat F-2: Grid and snapping
 feat F-3: Selection and editing
   uses: [Canvas, create, DrawState, layer, link, NodeStyle, update, View]
   req F-3.1: Nodes and links are selected together in one set; Delete removes either.
-  req F-3.2: A marquee replaces the selection, Shift toggles its hits in it, Alt subtracts ([D-88]).
+  req F-3.2: A marquee replaces the selection, Shift toggles its hits in it, Alt subtracts ([D-88]); the selection holds until the release, so Escape part way through leaves it as it was ([D-91]).
   req F-3.3: A port drag creates a link; dropping on empty canvas leaves a free end; dragging an end
     re-attaches it, previewed as created while hovering a valid drop.
   req F-3.4: A selected spline offers the midpoint of every span; pressing one inserts a control point
@@ -1940,6 +1941,36 @@ decision D-88: A Shift marquee toggles its hits in the selection, where it used 
   for: user:richburdon
   affects: [F-3.2]
   why: A Shift click already toggles in both dimensions, so a Shift sweep that only adds is the odd one out, and one rule shared by 2D and 3D cannot mean two things.
+```
+
+```mdl
+decision D-89: The standalone 2D editor is `Editor2D` (it was `CanvasEditor`), and its 3D counterpart is `Editor3D`, `SceneEditor` with the 3D config. A part that exists in both dimensions is named `<Thing>2D` and `<Thing>3D`, and "editor" names only a whole editor. Amends [D-62].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  why: The audit of the two editors found their counterparts named apart (`CanvasEditor` against no 3D name at all, `Scene3DEditor` for 3D's interaction layer), so a reader could not tell which parts match; COMMON-CORE-PLAN Phase J.1.
+```
+
+```mdl
+decision D-90: `Interaction2D` names `Canvas.Root` with its pointer machine (`usePointerMachine`) as the counterpart of 3D's `Interaction3D`. It is a name in the specs and docs, not an export.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Canvas]
+  why: `Canvas.Root` is the engine root that hosts, `Scene2DView` and the 2D viewport already import, so a second export for the same component would give one thing two names; COMMON-CORE-PLAN Phase J.2.
+  rejected:
+    - A facade component exported as `Interaction2D`: it would wrap `Canvas.Root` without adding behaviour, and every caller would pick between two names.
+```
+
+```mdl
+decision D-91: A marquee changes the selection only on its release, as in 3D: a press on empty canvas no longer clears the selection as the box starts, so Escape part way through a sweep leaves the selection as it was. A click on empty canvas still clears it, as a sweep that touched nothing.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.2]
+  why: The two dimensions share the marquee rule (D-88) and the Escape rule (cancel the drag, then the selection), and 2D's early clear made Escape lose a selection that 3D keeps.
+  rejected:
+    - Restore the selection on Escape: it keeps the early clear, which still shows the selection gone while the box is out, unlike 3D.
 ```
 
 ## Appendix: Extension Definitions

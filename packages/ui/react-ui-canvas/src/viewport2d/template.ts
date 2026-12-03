@@ -11,7 +11,7 @@
 import { DSL } from '@dxos/diagram';
 import { type NodeKind, type Scene, type ViewId } from '@dxos/scene';
 
-import { type NodeRegistry, type RenderList2D, templateCompositeId, templateType } from '../model/index.ts';
+import { type NodeRegistry, type RenderList2D, templateType } from '../model/index.ts';
 import { toRenderLists2D } from './render-list.ts';
 
 /** What a template compiled to, or why it did not. */
@@ -60,7 +60,3 @@ export const templateComposite = (registry: NodeRegistry, composite: ViewId): Re
 
 /** A kind's template source, when it has one. */
 export const templateSource = (registry: NodeRegistry, kind: NodeKind): string | undefined => registry[kind]?.template;
-
-/** The composite a node of `kind` would be an instance of, when the kind is a template tool. */
-export const templateIdOf = (registry: NodeRegistry, kind: NodeKind): ViewId | undefined =>
-  templateSource(registry, kind) === undefined ? undefined : templateCompositeId(kind);

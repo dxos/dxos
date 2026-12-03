@@ -1,0 +1,133 @@
+---
+id: org.dxos.plugin.edgar
+name: EdgarPlugin
+version: 0.1.0
+---
+
+A headless data plugin that answers plugin-finance's company questions from [SEC EDGAR](https://www.sec.gov/edgar),
+keyless. It has no UI: it contributes handlers for two plugin-finance operation contracts, so plugin-finance's
+instrument surfaces and finance skill get SEC data whenever this plugin is enabled.
+
+- `org.dxos.plugin.finance#GetInstrumentFundamentals` — a `FundamentalsSnapshot` of the latest filed figures, read by
+  the snapshot type's EDGAR concept mapping; with a price, also market cap, P/E and P/B.
+- `org.dxos.plugin.finance#GetCompanyFinancials` — the last fiscal years of revenue, profit, cash flow and balance
+  sheet figures, in USD, with the filer's name and latest cover-page shares outstanding.
+
+Both resolve the instrument's symbol to a CIK through EDGAR's ticker list and read the company facts (XBRL) document,
+through the EDGE CORS proxy with a user agent that names the DXOS project contact, as EDGAR's fair-access policy asks.
+
+It also contributes the `edgar` research source to plugin-finance's research pipeline: company filings (8-K, 10-Q, 10-K,
+S-1), Form 4 insider trades and the 13F holdings of a few well-known filers, run by its own `plugin-edgar:ingest` task
+into the pipeline's `sec-filings`, `sec-insider-trades` and `sec-13f` feeds.
+
+## Dependencies
+
+```mdl
+uses org.dxos.spec.changelog: The dialect of this spec's `## Changelog` and its attribution rules.
+```
+
+```mdl
+uses org.dxos.plugin.finance: The operation contracts this plugin handles, the `Instrument`, `FundamentalsSnapshot` and `Observation` types, and the research pipeline's source contract.
+```
+
+## Extensions
+
+The following extension dialects are used in this document.
+Each extension is defined in the Appendix or resolved via its URI.
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `scenario` | `org.dxos.mdl.scenario@1.0` |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
+## Features
+
+```mdl
+feat F-1: Company data from SEC EDGAR
+
+  req F-1.1: The plugin handles org.dxos.plugin.finance#GetInstrumentFundamentals and
+    org.dxos.plugin.finance#GetCompanyFinancials; an instrument without a symbol fails with
+    `InstrumentMissingSymbolError`, a symbol EDGAR does not list with `EdgarTickerNotFoundError`, and any other failure
+    with `EdgarFetchError`.
+
+  req F-1.2: Every request goes through the EDGE CORS proxy with a user agent naming the DXOS project contact; the
+    ticker list is fetched once per session.
+
+  req F-1.3: Annual history counts only year-long periods (340 to 380 days) from annual reports (10-K, 20-F, 40-F and
+    amendments), so quarters an annual report restates never become or replace a year. A fiscal year is named for
+    the year it ends in.
+
+  req F-1.4: Each field reads every concept a company has reported it under (revenue as `Revenues`,
+    `RevenueFromContractWithCustomerExcludingAssessedTax` or `SalesRevenueNet`); for a period, the latest filing
+    wins, so restatements replace earlier figures.
+
+  req F-1.5: Free cash flow is operating cash flow less capital expenditure, present only when both are.
+
+  req F-1.6: Company financials are in USD, named for the filer's `entityName`, with shares outstanding from the
+    latest `dei:EntityCommonStockSharesOutstanding`, and source `SEC EDGAR company facts`.
+```
+
+```mdl
+feat F-2: Research source
+
+  req F-2.1: The `edgar` source writes company filings to `sec-filings`, Form 4 transactions to
+    `sec-insider-trades` (one observation per transaction, keyed `<accession>#<n>`) and 13F share holdings to
+    `sec-13f`, for the pipeline's listed tickers and filers; a Form 4 already stored is not fetched again.
+
+  req F-2.2: Requests stay well under EDGAR's 10 a second, with a pause after each.
+
+  req F-2.3: A filing feed is paged until it reaches past the window, and ends on a short or repeated page.
+
+  req F-2.4: 13F put and call rows and principal-amount rows are not counted as share holdings.
+```
+
+## Acceptance
+
+```mdl
+scenario T-1: Ten fiscal years across a change of revenue concept
+  given: Apple's company facts, which report revenue as `SalesRevenueNet` before fiscal 2018 and
+    `RevenueFromContractWithCustomerExcludingAssessedTax` after
+  when: the annual history is extracted
+  then:
+    - fiscal years 2017 to 2026, oldest first; fiscal 2026 ends 2026-09-26
+    - fiscal 2026 revenue 478,834,000,000, net income 132,175,000,000, free cash flow 145,097,000,000 − 9,041,000,000
+    - over twenty years every year has revenue, and fiscal 2012 is the year's 156,508,000,000, not its fourth quarter
+```
+
+```mdl
+scenario T-2: Company financials name the filer
+  given: Apple's company facts
+  when: op:GetCompanyFinancials runs for `AAPL` with 5 years
+  then: name `Apple Inc.`, currency USD, shares outstanding 14,532,182,000, fiscal years 2022 to 2026
+```
+
+## Changelog
+
+Every change to this spec adds a decision, newest last. See `org.dxos.spec.changelog` for the attribution rules.
+
+```mdl
+decision D-1: SEC EDGAR moves out of plugin-finance into its own plugin, plugin-edgar.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-1, F-2]
+```
+
+```mdl
+decision D-2: The plugin handles plugin-finance's GetInstrumentFundamentals and GetCompanyFinancials contracts and defines no operations of its own. Fills in [D-1].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.1]
+  why: plugin-finance's surfaces and skill invoke the contracts, so they work with whichever data plugin answers them.
+```
+
+```mdl
+decision D-3: The research sources are a `ResearchSource` this plugin hands plugin-finance's ingest from its own `ingest` task, writing into the same feeds. Fills in [D-1].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.1]
+  why: This plugin depends on plugin-finance, so plugin-finance's ingest cannot import EDGAR; the shared feeds are what extraction reads.
+  rejected: An Effect service plugin-finance's runner resolves, which still needs a runner that depends on this plugin.
+```

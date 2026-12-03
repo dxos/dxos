@@ -11,12 +11,11 @@ import path from 'node:path';
 import * as AppAnnotation from '@dxos/app-toolkit/AppAnnotation';
 import { CommandConfig } from '@dxos/cli-util';
 import { type Space } from '@dxos/client/echo';
-import { getUserFunctionIdInMetadata, setUserFunctionIdInMetadata } from '@dxos/compute-runtime';
+import { getUserFunctionIdInMetadata } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import * as Script from '@dxos/compute/Script';
 import { Annotation, Collection, Database, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { incrementSemverPatch } from '@dxos/edge-compute';
-import { type UploadFunctionResponseBody } from '@dxos/protocols';
 import { Text } from '@dxos/schema';
 
 import { CliError } from '../../../util/errors.ts';
@@ -49,51 +48,6 @@ export const loadFunctionObject: (
     return yield* Effect.fail(new CliError({ message: `Function ECHO object not found for ${functionId}` }));
   }
 
-  return functionObject;
-});
-
-/**
- * @deprecated
- */
-export const upsertFunctionObject: (opts: {
-  space: Space;
-  existingObject: Operation.PersistentOperation | undefined;
-  uploadResult: UploadFunctionResponseBody;
-  filePath: string;
-  name?: string;
-}) => Effect.Effect<Operation.PersistentOperation, never, CommandConfig> = Effect.fn(function* ({
-  space,
-  existingObject,
-  uploadResult,
-  filePath,
-  name,
-}) {
-  const { verbose } = yield* CommandConfig;
-  let functionObject;
-  if (existingObject) {
-    functionObject = existingObject;
-  } else {
-    functionObject = Obj.make(Operation.PersistentOperation, {
-      [Obj.Meta]: { version: uploadResult.version },
-      name: path.basename(filePath, path.extname(filePath)),
-    });
-    space.db.add(functionObject);
-  }
-  Obj.update(functionObject, (functionObject) => {
-    const meta = Obj.getMeta(functionObject);
-    meta.key = uploadResult.meta.key ?? meta.key;
-    meta.version = uploadResult.version;
-    functionObject.name = name ?? uploadResult.meta.name ?? functionObject.name;
-    functionObject.description = uploadResult.meta.description;
-    functionObject.inputSchema = uploadResult.meta.inputSchema;
-    functionObject.outputSchema = uploadResult.meta.outputSchema;
-  });
-  Obj.update(functionObject, (functionObject) =>
-    setUserFunctionIdInMetadata(Obj.getMeta(functionObject), uploadResult.functionId),
-  );
-  if (verbose) {
-    yield* Console.log('Upserted function object', functionObject.id);
-  }
   return functionObject;
 });
 

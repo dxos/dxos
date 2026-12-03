@@ -28,6 +28,17 @@ export interface DataSourceCursor {
   cursor: number | string;
 }
 
+/**
+ * A position the authority assigned to a feed block after the block was indexed. It applies to the
+ * index row only while that row still holds this block, so a newer block of the same object keeps its own.
+ */
+export interface FeedPositionUpdate {
+  spaceId: SpaceId;
+  queueId: string;
+  insertionId: number;
+  position: number;
+}
+
 export interface IndexDataSource {
   readonly sourceName: string; // e.g. queue, automerge, etc.
 
@@ -59,6 +70,8 @@ export interface IndexDataSource {
    * With `opts.countCatchUp`, `catchUp` counts the entries `opts.limit` left for a later read that the
    * index already holds under an earlier version, as opposed to entries it has never read. Counting
    * reads past the limit, so a caller asks for it only when it will use the number.
+   *
+   * `positions` are feed positions assigned since the blocks they name were returned as objects.
    */
   getChangedObjects(
     ctx: Context,
@@ -71,6 +84,7 @@ export interface IndexDataSource {
       activity?: DocumentActivity[];
       more?: boolean;
       catchUp?: number;
+      positions?: FeedPositionUpdate[];
     },
     SqlError.SqlError
   >;

@@ -43,6 +43,8 @@ Messages, newest first:
 
 1. Create a script, ask the assistant to count each contact's emails, run it once, and see the counts
    (plugin-script `PLUGIN.mdl` QA-3, `autocue/run-once.mjs`).
+2. Then ask for it to run on every new email: the agent adds a routine whose trigger on the Inbox feed fires the
+   script; a new email from `carol` takes her count to 2 (plugin-script `PLUGIN.mdl` QA-4, same autocue).
 
 ## Checks
 
