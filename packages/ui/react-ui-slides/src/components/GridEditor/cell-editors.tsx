@@ -37,6 +37,8 @@ export type GridCellEditorProps = {
   onChange: (content: string) => void;
   /** Writes an attribute on the cell's tag, or takes it off when `value` is absent. */
   onAttributeChange: (name: string, value: string | undefined) => void;
+  /** The grid's own box, which what an editor floats beside its cell stays inside. */
+  boundary?: Element | null;
 };
 
 /** An editor for one kind of cell; the first whose `match` accepts a cell's markdown draws it. */
@@ -123,7 +125,7 @@ const fittedText = (size: number, min: number): Extension => [
   }),
 ];
 
-const MarkdownCell = ({ content, fontSize, minFontSize, onChange }: GridCellEditorProps) => {
+const MarkdownCell = ({ content, fontSize, minFontSize, boundary, onChange }: GridCellEditorProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const themeMode = Hooks.useThemeMode();
   const placeholder = t('grid.cell.placeholder');
@@ -150,6 +152,8 @@ const MarkdownCell = ({ content, fontSize, minFontSize, onChange }: GridCellEdit
         value={content}
         onChange={onChange}
       />
+      {/* A cell has no room for a toolbar, and the grid has no search to open. */}
+      <Editor.FloatingToolbar showSearch={false} boundary={boundary} />
     </Editor.Root>
   );
 };

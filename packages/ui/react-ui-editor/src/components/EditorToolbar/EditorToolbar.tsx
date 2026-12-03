@@ -67,18 +67,33 @@ export type EditorToolbarProps = Util.ThemedClassName<
   {
     role?: string;
     attendableId?: string;
+    /** Draw the toolbar as active whatever has attention, for a toolbar that is shown only while its editor is in use. */
+    alwaysActive?: boolean;
     /** Handler for executing actions. Required when customActions use Operation.invoke. */
     onAction?: (action: MenuAction, params: AppGraphNode.InvokeProps) => void;
   } & (EditorToolbarActionGraphProps & EditorToolbarFeatureFlags)
 >;
 
-export const EditorToolbar = memo(({ classNames, role, attendableId, onAction, ...props }: EditorToolbarProps) => {
-  const menuActions = useMarkdownMenuActions(props);
+export const EditorToolbar = memo(
+  ({ classNames, role, attendableId, alwaysActive, onAction, ...props }: EditorToolbarProps) => {
+    const menuActions = useMarkdownMenuActions(props);
 
-  return <ActionToolbar {...menuActions} attendableId={attendableId} onAction={onAction} classNames={classNames} />;
-});
+    return (
+      <ActionToolbar
+        {...menuActions}
+        attendableId={attendableId}
+        alwaysActive={alwaysActive}
+        onAction={onAction}
+        classNames={classNames}
+      />
+    );
+  },
+);
 
-export type EditorToolbarMenuProps = Omit<EditorToolbarProps, 'role' | 'attendableId' | 'classNames'> & {
+export type EditorToolbarMenuProps = Omit<
+  EditorToolbarProps,
+  'role' | 'attendableId' | 'alwaysActive' | 'classNames'
+> & {
   /** The trigger. */
   children: ReactNode;
 };

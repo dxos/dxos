@@ -101,6 +101,9 @@ type GridEditorContextValue = {
 
 const [GridEditorProvider, useGridEditorContext] = createContext<GridEditorContextValue>('GridEditor');
 
+/** The box the grid is drawn in, which what floats beside a cell stays inside, clear of the toolbar over the grid. */
+const [GridBoundaryProvider, useGridBoundary] = createContext<{ boundary: HTMLElement | null }>('GridEditor.Content');
+
 const label = (key: string, count?: number): Theme.Label => [
   key,
   count === undefined ? { ns: translationKey } : { ns: translationKey, count },
@@ -566,7 +569,8 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
       itemSelector: CELL_SELECTOR,
       memorizeCurrent: true,
     });
-    const ref = useComposedRefs(forwardedRef, focusRef);
+    const [boundary, setBoundary] = useState<HTMLElement | null>(null);
+    const ref = useComposedRefs(forwardedRef, focusRef, setBoundary);
 
     // Taken before a cell's editor sees it, so one history answers the key wherever focus is in the grid.
     const handleKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -596,7 +600,9 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
         ref={ref}
       >
         {grid ? (
-          <GridView grid={grid} path={[]} aspectRatio={aspectRatio} />
+          <GridBoundaryProvider boundary={boundary}>
+            <GridView grid={grid} path={[]} aspectRatio={aspectRatio} />
+          </GridBoundaryProvider>
         ) : (
           <p role='status' className='size-full grid place-items-center text-fg-subtle'>
             {t('grid.empty.message')}
@@ -681,6 +687,7 @@ type LeafCellProps = { content: string; attributes: Record<string, string>; path
 
 const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
   const { selected, editors, fontSizes, minFontSize, onSelect, onEdit } = useGridEditorContext('GridEditor.Cell');
+  const { boundary } = useGridBoundary('GridEditor.Cell');
   const role = cellRole(attributes);
   const fontSize = fontSizes[role];
   // A stop of its own for the arrow keys: Enter goes into the editor and Escape returns here.
@@ -712,6 +719,7 @@ const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
           selected={isSelected}
           fontSize={fontSize}
           minFontSize={Math.min(minFontSize ?? fontSize, fontSize)}
+          boundary={boundary}
           onAttributeChange={(name, value) => onEdit((grid) => ({ grid: setCellAttribute(grid, path, name, value) }))}
           onChange={(content) =>
             onEdit((grid) => ({ grid: setCellContent(grid, path, content) }), { key: step, within: TYPING_STEP })

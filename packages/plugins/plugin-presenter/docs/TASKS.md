@@ -130,7 +130,7 @@ Design: `.agents/superpowers/specs/2026-12-02-slide-grid-editor-design.md`. Comp
 
 Next phase (user TODO, 2026-12-02):
 
-- [ ] **Editor above the cell** — while a cell is being edited, show its editor hovering above the cell.
+- [x] **Editor toolbar above the cell** — while the caret is in a cell's editor the editor's toolbar (headings, formatting, lists, blocks) stands in a popup above the cell, or under it when that would cover the grid's own toolbar. It is `Editor.FloatingToolbar` in `react-ui-editor`, for any editor with no room for a toolbar of its own: shown while focus is in the editor, the toolbar or a menu it opened; a press on it leaves the caret in the editor; no dismissable layer, so Escape still returns to the cell. `Editor.View` now feeds the toolbar's formatting state itself. Stories `react-ui-editor/EditorToolbar` `Floating`, `GridEditor` `FloatingToolbarTest`.
 - [ ] **Drag and drop** — move a cell, or content, between cells.
 - [ ] **Multi-select** — select several cells and act on them together.
 

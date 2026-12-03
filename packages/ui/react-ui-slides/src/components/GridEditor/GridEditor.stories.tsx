@@ -6,6 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useLayoutEffect, useState } from 'react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
+import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Splitter from '@dxos/react-ui/Splitter';
@@ -100,7 +101,7 @@ const meta = {
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: {
     layout: 'fullscreen',
-    translations: [...translations, ...menuTranslations],
+    translations: [...translations, ...editorTranslations, ...menuTranslations],
   },
 } satisfies Meta<StoryProps>;
 
@@ -114,6 +115,7 @@ type Story = StoryObj<typeof meta>;
  * Test:
  * 1. Click a cell: its border takes the selection colour (orange) and the toolbar's buttons enable.
  * 2. Type in the cell: the markup on the right follows each key, indented two spaces for each tag around it.
+ *    The editor's toolbar stands above the cell while the caret is in it: select a word and press Bold.
  *    Keep typing past the cell's height: the text is made smaller to fit, down to the least size, then scrolls.
  * 3. Open "Split into columns" and choose 3: the cell becomes three even cells, and a nested `<Grid cols="3">`
  *    appears in the markup.
@@ -559,5 +561,41 @@ export const FocusTest: Story = {
     await expect(first.getAttribute('aria-selected')).toBe('false');
     await userEvent.keyboard('{ArrowLeft}');
     await waitFor(() => expect(active()).toBe(first));
+  },
+};
+
+export const FloatingToolbarTest: Story = {
+  args: { content: TWO_CELLS },
+  play: async ({ canvasElement }) => {
+    const document = canvasElement.ownerDocument;
+    const body = within(document.body);
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
+    const [first, second] = cells(canvasElement);
+    // 1. No editor toolbar while a cell is only selected.
+    first.focus();
+    await waitFor(() => expect(first.getAttribute('aria-selected')).toBe('true'));
+    await expect(body.queryByTestId('editor.floating-toolbar')).toBeNull();
+    // 2. Enter goes into the cell's editor, and its toolbar stands above the cell.
+    await userEvent.keyboard('{Enter}');
+    const toolbar = await body.findByTestId('editor.floating-toolbar');
+    await waitFor(() =>
+      expect(toolbar.getBoundingClientRect().bottom).toBeLessThanOrEqual(first.getBoundingClientRect().top + 1),
+    );
+    // 3. A press on it formats the cell's text, and the caret stays in the cell.
+    await userEvent.click(await within(toolbar).findByTestId('editor.toolbar.strong'));
+    await waitFor(() => expect(canvasElement.textContent).toContain('**'));
+    await expect(first.contains(document.activeElement) && document.activeElement !== first).toBe(true);
+    // 4. One toolbar at a time: it follows the caret to another cell.
+    await userEvent.click(second.querySelector('.cm-content') ?? second);
+    await waitFor(() => expect(body.getAllByTestId('editor.floating-toolbar')).toHaveLength(1));
+    await waitFor(() =>
+      expect(body.getByTestId('editor.floating-toolbar').getBoundingClientRect().left).toBeGreaterThanOrEqual(
+        second.getBoundingClientRect().left - 1,
+      ),
+    );
+    // 5. Escape returns to the cell, and the toolbar goes.
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(second));
+    await waitFor(() => expect(body.queryByTestId('editor.floating-toolbar')).toBeNull());
   },
 };
