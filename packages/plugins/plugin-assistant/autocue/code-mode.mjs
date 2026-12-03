@@ -18,15 +18,16 @@ const DOCUMENT = 'Launch notes';
 const PROMPT = '[data-testid="assistant.prompt"] .cm-content';
 const SETTINGS_KEY = 'org.dxos.plugin.assistant';
 const TURN_TIMEOUT = 240_000;
-const REQUEST = `Find out how documents are made in this workspace, then make one called "${DOCUMENT}" with three bullet points for a product launch.`;
+const REQUEST = `Find how documents are made here, then make "${DOCUMENT}" with three launch bullets.`;
 
 const row = (label) =>
   `[data-testid="deck.sidebar"] [role="treeitem"]:not([aria-expanded]):has([data-testid="treeItem.heading"]:text-is("${label}"))`;
 const heading = (label) => `${row(label)} [data-testid="treeItem.heading"]`;
 const working = (label) => `${row(label)} .dx-attention-glyph[data-mark="star"]:not([data-mark-hue])`;
 
-const caption = async (demo, value, position) => {
-  await demo.caption({ value, subtitle: SUBTITLE, position });
+// The prompt and the thread's newest lines sit at the bottom of the plank, so captions go at the top.
+const caption = async (demo, value) => {
+  await demo.caption({ value, subtitle: SUBTITLE, position: 'top' });
   await demo.sleep({ ms: 1_800 });
 };
 
@@ -42,12 +43,8 @@ const expand = async (page, label) => {
   }
 };
 
-/** The thread's text, the composer excluded. */
-const threadText = (page) =>
-  page.evaluate(() => {
-    const composer = document.querySelector('[data-testid="assistant.prompt"]')?.innerText ?? '';
-    return document.body.innerText.replace(composer, '');
-  });
+/** A turn's programs, each folded into one line. */
+const PROGRAMS = '[data-testid="assistant.tool-run"]';
 
 export const steps = [
   {
@@ -64,19 +61,28 @@ export const steps = [
         const saved = JSON.parse(localStorage.getItem(key) ?? '{}');
         localStorage.setItem(key, JSON.stringify({ ...saved, codeMode: true }));
       }, SETTINGS_KEY);
-      await page.reload();
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 180_000 });
       await page.locator('[data-testid="deck.sidebar"]').first().waitFor({ state: 'visible', timeout: 120_000 });
-      const url = await page.evaluate(async (chatName) => {
-        const client = globalThis.__DXOS__.client;
-        const space = client.spaces.default ?? client.spaces.get()[0];
-        const options = { spaceId: space.id };
-        const invoke = (key, input) => globalThis.composer.invoke(key, input, options);
-        const { object: chat } = await invoke('org.dxos.operation.assistant.createChat', { name: chatName });
-        await invoke('org.dxos.operation.space.addObject', { object: chat });
-        await space.db.flush();
-        return `${location.origin}/w/${space.id}/db/org.dxos.type.assistant.chat+${chat.id}`;
-      }, CHAT);
-      await page.goto(url);
+      const url = await page.evaluate(
+        async ({ chatName, documentName }) => {
+          const client = globalThis.__DXOS__.client;
+          const space = client.spaces.default ?? client.spaces.get()[0];
+          // A take starts clean: what an earlier take made under these names would share their rows.
+          const { Filter } = globalThis.__DXOS__;
+          const earlier = await space.db.query(Filter.everything()).run();
+          earlier
+            .filter((object) => [chatName, documentName].includes(object.name))
+            .forEach((object) => space.db.remove(object));
+          const options = { spaceId: space.id };
+          const invoke = (key, input) => globalThis.composer.invoke(key, input, options);
+          const { object: chat } = await invoke('org.dxos.operation.assistant.createChat', { name: chatName });
+          await invoke('org.dxos.operation.space.addObject', { object: chat });
+          await space.db.flush();
+          return `${location.origin}/w/${space.id}/db/org.dxos.type.assistant.chat+${chat.id}`;
+        },
+        { chatName: CHAT, documentName: DOCUMENT },
+      );
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 180_000 });
       await page.locator(PROMPT).first().waitFor({ state: 'visible', timeout: 60_000 });
       for (const selector of [
         'li[role="status"]:has-text("Privacy Notice") button:has-text("Close")',
@@ -100,14 +106,21 @@ export const steps = [
       await demo.cut();
       await demo.title({ value: 'Code mode', subtitle: 'Skills, resources and search', hold: 3_600 });
       await caption(demo, 'Ask for something no enabled skill covers');
-      await demo.type({ selector: `${PROMPT} >> nth=0`, value: REQUEST, delay: 30 });
+      // A take restarted from this step finds what the last one typed.
+      await page.locator(PROMPT).first().click();
+      await page.keyboard.press('ControlOrMeta+A');
+      await page.keyboard.press('Backspace');
+      await demo.type({ selector: `${PROMPT} >> nth=0`, value: REQUEST, delay: 25 });
       await demo.press({ key: 'Enter' });
       await page.locator(working(CHAT)).waitFor({ timeout: 60_000 });
-      await caption(demo, 'Its first program searches the skills, their docs, operations and types');
+      await caption(
+        demo,
+        'It writes programs, and the first one searches the skills, their docs, operations and types',
+      );
       await demo.speed({ factor: 6 });
-      await page.waitForFunction(() => document.body.innerText.includes('search('), null, { timeout: TURN_TIMEOUT });
+      await page.locator(PROGRAMS).first().waitFor({ state: 'visible', timeout: TURN_TIMEOUT });
       await demo.speed({ factor: 1 });
-      await demo.sleep({ ms: 3_000 });
+      await demo.sleep({ ms: 2_000 });
     },
   },
   {
@@ -118,11 +131,16 @@ export const steps = [
       await demo.speed({ factor: 6 });
       await page.locator(working(CHAT)).waitFor({ state: 'detached', timeout: TURN_TIMEOUT });
       await demo.speed({ factor: 1 });
-      const text = await threadText(page);
-      const searched = text.indexOf('search(');
-      if (searched < 0) {
-        throw new Error('no program called search');
+      // The programs are folded into one line each; opening the first shows the search it ran.
+      await demo.click({ selector: `${PROGRAMS} >> nth=0`, label: 'Programs' });
+      const controls = await page.locator(PROGRAMS).first().getAttribute('aria-controls');
+      const first = page.locator(`[id="${controls}"]`);
+      await first.waitFor({ state: 'visible', timeout: 10_000 });
+      if (!(await first.innerText()).includes('search(')) {
+        throw new Error('the first program did not call search');
       }
+      await caption(demo, 'Search found the operation, and the next program called it');
+      await demo.sleep({ ms: 4_000 });
       await expand(page, 'Collections');
       await page.locator(row(DOCUMENT)).first().waitFor({ state: 'visible', timeout: 30_000 });
       await demo.sleep({ ms: 2_000 });
