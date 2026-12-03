@@ -1,0 +1,74 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, test } from 'vitest';
+
+import { formatTemplateTracks, normalizeTemplate, templateCellKey, templateLines } from '../template/index.ts';
+import { LAYOUTS } from './frontmatter.ts';
+import { IMAGE_REGION, layoutRegions, layoutTemplate } from './layout-templates.ts';
+import { LAYOUT_SLOTS } from './slots.ts';
+
+describe('layout templates', () => {
+  test('every layout but none is a template that stands as written', ({ expect }) => {
+    for (const layout of LAYOUTS) {
+      const template = layoutTemplate(layout);
+      if (layout === 'none') {
+        expect(template).toBeUndefined();
+        continue;
+      }
+      expect(template?.name).toBe(layout);
+      // Nothing is dropped or renamed when the template is read as data: no cell overlaps or shares a name.
+      expect(normalizeTemplate(template)).toBe(template);
+    }
+  });
+
+  test('a layout’s regions are its slots, with the first in reading order first', ({ expect }) => {
+    for (const [layout, slots] of Object.entries(LAYOUT_SLOTS)) {
+      const template = LAYOUTS.filter((name) => name === layout).map((name) => layoutTemplate(name))[0];
+      expect(template?.cells.map(templateCellKey)).toEqual(slots);
+    }
+    expect(layoutTemplate('image-left')?.cells.map(templateCellKey)).toEqual([IMAGE_REGION, 'default']);
+  });
+
+  test('margins and gaps are tracks, at the sizes the slide theme pads and spaces by', ({ expect }) => {
+    const twoCols = layoutTemplate('two-cols');
+    expect(formatTemplateTracks(twoCols?.cols ?? [])).toBe('10rem 1fr 4rem 1fr 10rem');
+    expect(formatTemplateTracks(twoCols?.rows ?? [])).toBe('4rem 1fr 4rem');
+    expect(twoCols && templateLines(twoCols, 'cols')).toEqual([0, 160, 1248, 1312, 2400, 2560]);
+    const threeCols = layoutTemplate('three-cols');
+    expect(threeCols && templateLines(threeCols, 'cols')).toEqual([0, 160, 864, 928, 1632, 1696, 2400, 2560]);
+    expect(formatTemplateTracks(layoutTemplate('two-cols-header')?.rows ?? [])).toBe('4rem 8rem 2rem 1fr 4rem');
+  });
+
+  test('bleed takes a column to the page’s edge, and the others keep the lines they had', ({ expect }) => {
+    const plain = layoutTemplate('two-cols');
+    const left = layoutTemplate('two-cols', 'left');
+    const right = layoutTemplate('two-cols', 'right');
+    expect(left && templateLines(left, 'cols')).toEqual([0, 1248, 1312, 2400, 2560]);
+    expect(right && templateLines(right, 'cols')).toEqual([0, 160, 1248, 1312, 2560]);
+    expect(left?.cells[0]).toMatchObject({ name: 'default', col: 0, row: 0, rowSpan: 3 });
+    expect(right?.cells[1]).toMatchObject({ name: 'right', col: 3, row: 0, rowSpan: 3 });
+    expect(plain?.cells.map(templateCellKey)).toEqual(left?.cells.map(templateCellKey));
+
+    const third = layoutTemplate('three-cols', 'left');
+    const even = layoutTemplate('three-cols');
+    // The columns are as wide as they are without bleed: a third of the page less its two gaps.
+    expect(third && templateLines(third, 'cols').map(Math.round)).toEqual([0, 811, 875, 1685, 1749, 2400, 2560]);
+    expect(even && templateLines(even, 'cols').length).toBe(8);
+  });
+
+  test('what a slide says before any marker, and under ::left:: where no region has that name, is the default region’s', ({
+    expect,
+  }) => {
+    const regions = [{ keys: [] }, { keys: ['left'] }, { keys: ['right'] }];
+    const keys = (layout: 'two-cols' | 'two-cols-header' | 'image-left') => {
+      const template = layoutTemplate(layout);
+      return template && layoutRegions(template, regions).map((region) => region.keys.join('+'));
+    };
+    expect(keys('two-cols')).toEqual(['default', 'default', 'right']);
+    expect(keys('two-cols-header')).toEqual(['default', 'left', 'right']);
+    // The picture's cell comes first on the page, and still takes nothing the slide says.
+    expect(keys('image-left')).toEqual(['default', 'default', 'right']);
+  });
+});

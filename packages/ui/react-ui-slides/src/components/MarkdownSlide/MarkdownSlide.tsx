@@ -22,12 +22,15 @@ import { mx } from '@dxos/ui-theme';
 
 import {
   CELL_ROLES,
+  IMAGE_REGION,
   LAYOUT_SLOTS,
   SLIDE_COLORS,
   type SlideFrontmatter,
   type SlotName,
   SURFACE_ROLES,
   type SurfaceRole,
+  layoutRegions,
+  layoutTemplate,
   layRegions,
   parseSlide,
   parseSourceRange,
@@ -44,11 +47,13 @@ import {
   useSlideThemeStyle,
 } from '../SlideTheme/index.ts';
 import * as TemplateView from '../TemplateView/TemplateView.tsx';
-import { ActiveSlotContext, layouts } from './layouts.tsx';
-import { SlideBackground } from './SlideBackground.tsx';
+import { SlideBackground, imageStyle } from './SlideBackground.tsx';
 import { theme } from './theme.ts';
 
 export type SlideSurfaceRole = SurfaceRole;
+
+/** The outline of the region the editor's cursor is in, in canvas pixels; only layouts with more than one draw it. */
+const ACTIVE_SLOT = 'outline-dashed outline-4 outline-offset-[16px] outline-focus';
 
 export type MarkdownSlideProps = Util.ThemedClassName<{
   /** One slide's markdown, optionally starting with a `---` frontmatter block. */
@@ -92,48 +97,52 @@ export const MarkdownSlide = ({
     [parsed.frontmatter, image],
   );
 
-  const slots = useMemo((): Record<SlotName, ReactNode> => {
-    const current = step ?? Number.POSITIVE_INFINITY;
-    // An empty slot is null so layouts can tell content from nothing.
-    const render = (slot: SlotName) =>
-      hasContent(parsed.slots[slot])
-        ? toJsxRuntime(prepareRoot(parsed.slots[slot], current), { Fragment, jsx, jsxs, components })
-        : null;
-    return {
-      'default': render('default'),
-      'left': render('left'),
-      'middle': render('middle'),
-      'right': render('right'),
-      'bottom-left': render('bottom-left'),
-      'bottom-right': render('bottom-right'),
-    };
-  }, [parsed, step]);
+  // A slide is laid out on a page: the one it is given, or the one its layout is. `none` lays nothing out.
+  const laidOut = useMemo(
+    () => template ?? layoutTemplate(parsed.layout, parsed.frontmatter.bleed),
+    [template, parsed.layout, parsed.frontmatter.bleed],
+  );
+  const ownLayout = template === undefined;
 
   // A box of the page is drawn from the template alone, so what it holds can never move another.
   const boxes = useMemo(() => {
-    if (!template) {
+    if (!laidOut) {
       return undefined;
     }
     const current = step ?? Number.POSITIVE_INFINITY;
-    return layRegions(template, parsed.regions).boxes.map(({ keys, placement, parts }) => {
+    const regions = ownLayout ? layoutRegions(laidOut, parsed.regions) : parsed.regions;
+    return layRegions(laidOut, regions).boxes.map(({ keys, placement, parts }) => {
       const root: Root = { type: 'root', children: parts.flatMap((part) => part.children) };
-      const cell = template.cells.find((cell) => templateCellKey(cell) === keys[0]);
+      const cell = laidOut.cells.find((cell) => templateCellKey(cell) === keys[0]);
       return {
         key: keys.join('+'),
         hidden: keys[0] === hiddenRegion,
         placement,
         cell,
-        role: cell && templateCellRole(template, cell),
+        role: cell && templateCellRole(laidOut, cell),
+        // An empty box is null so that a layout can tell content from nothing.
         content: hasContent(root)
           ? toJsxRuntime(prepareRoot(root, current), { Fragment, jsx, jsxs, components })
           : null,
       };
     });
-  }, [template, parsed, step, hiddenRegion]);
+  }, [laidOut, ownLayout, parsed, step, hiddenRegion]);
+
+  const unlaid = useMemo(
+    () =>
+      laidOut || !hasContent(parsed.slots.default)
+        ? null
+        : toJsxRuntime(prepareRoot(parsed.slots.default, step ?? Number.POSITIVE_INFINITY), {
+            Fragment,
+            jsx,
+            jsxs,
+            components,
+          }),
+    [laidOut, parsed, step],
+  );
 
   const deckStyle = useSlideThemeStyle();
   const themeStyle = useMemo(() => slideStyle(deckStyle, parsed.frontmatter), [deckStyle, parsed.frontmatter]);
-  const Layout = layouts[parsed.layout];
   // Layouts without a `left` slot render `::left::` content inside the first region.
   const outlinedSlot = activeSlot === 'left' && !LAYOUT_SLOTS[parsed.layout]?.includes('left') ? 'default' : activeSlot;
 
@@ -175,27 +184,53 @@ export const MarkdownSlide = ({
         {/* The footer is this slide's: a slide embedded in it is part of its content, and draws none of its own. */}
         <SlideFooterProvider>
           <RenderSurfaceContext.Provider value={renderSurface}>
-            <ActiveSlotContext.Provider value={outlinedSlot}>
-              {template && boxes ? (
-                <TemplateView.Root template={template} classNames='size-full' data-layout='template'>
-                  {boxes.map(({ key, hidden, placement, cell, role, content }) => (
+            {laidOut && boxes ? (
+              <TemplateView.Root
+                template={laidOut}
+                classNames='size-full'
+                data-layout={ownLayout ? parsed.layout : 'template'}
+              >
+                {/* The picture is painted by `SlideBackground`; a scrim keeps any content on top of it readable. */}
+                {ownLayout && parsed.layout === 'image' && boxes.some((box) => box.content !== null) && (
+                  <div data-scrim aria-hidden className='dx-cover pointer-events-none bg-scrim-surface' />
+                )}
+                {boxes.map(({ key, hidden, placement, cell, role, content }) =>
+                  ownLayout && key === IMAGE_REGION ? (
+                    <TemplateView.Cell
+                      key={key}
+                      placement={placement}
+                      data-image
+                      style={imageStyle(frontmatter.image, frontmatter.backgroundPosition, frontmatter.backgroundFit)}
+                    />
+                  ) : (
                     <TemplateView.Cell
                       key={key}
                       placement={placement}
                       align={cell?.align}
                       justify={cell?.justify}
-                      classNames={mx('gap-8', cell?.classNames, hidden && 'invisible')}
+                      classNames={mx(
+                        'gap-8',
+                        cell?.classNames,
+                        hidden && 'invisible',
+                        ownLayout && key === outlinedSlot && ACTIVE_SLOT,
+                      )}
                       data-region={key}
+                      data-slot={ownLayout ? key : undefined}
+                      data-active={(ownLayout && key === outlinedSlot) || undefined}
                       data-role={role}
                     >
                       {content}
                     </TemplateView.Cell>
-                  ))}
-                </TemplateView.Root>
-              ) : (
-                <Layout slots={slots} frontmatter={frontmatter} />
-              )}
-            </ActiveSlotContext.Provider>
+                  ),
+                )}
+              </TemplateView.Root>
+            ) : (
+              <div data-layout={parsed.layout} className='relative size-full'>
+                <div data-slot='default' className='contents'>
+                  {unlaid}
+                </div>
+              </div>
+            )}
           </RenderSurfaceContext.Provider>
         </SlideFooterProvider>
       </div>

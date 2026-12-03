@@ -119,13 +119,34 @@ describe('MarkdownSlide', () => {
     expect(markup).toMatch(/data-slot="default"[^>]*>(?:(?!data-slot).)*Left side/s);
   });
 
-  test('bleed: right moves padding off the frame and keeps none on the right column', ({ expect }) => {
-    const markup = render(
-      ['---', 'layout: two-cols', 'bleed: right', '---', '', 'Left', '', '::right::', '', 'Right'].join('\n'),
-    );
-    expect(markup).toMatch(/data-layout="two-cols" class="(?![^"]*px-40)[^"]*"/);
-    expect(markup).toMatch(/data-slot="default"[^>]*class="[^"]*pl-40[^"]*"/);
-    expect(markup).toMatch(/data-slot="right"[^>]*class="(?![^"]*p[rxy]-)[^"]*"/);
+  test('bleed: right takes the right column to the edges of the page, and leaves the left inside its margins', ({
+    expect,
+  }) => {
+    const slide = (bleed?: string) =>
+      render(
+        [
+          '---',
+          'layout: two-cols',
+          ...(bleed ? [`bleed: ${bleed}`] : []),
+          '---',
+          '',
+          'Left',
+          '',
+          '::right::',
+          'Right',
+        ].join('\n'),
+      );
+    const box = (markup: string, slot: string) => {
+      const [, style = ''] = new RegExp(`data-slot="${slot}"[^>]*style="([^"]*)"`).exec(markup) ?? [];
+      // To a hundredth of a percent, which is a quarter of a canvas pixel.
+      return style.replace(/\s/g, '').replace(/[\d.]+/g, (value) => String(Math.round(Number(value) * 100) / 100));
+    };
+    // The margins are 160 by 64 of 2560 by 1440: 6.25% across and about 4.44% down.
+    expect(box(slide(), 'default')).toBe('left:6.25%;top:4.44%;width:42.5%;height:91.11%');
+    expect(box(slide(), 'right')).toBe('left:51.25%;top:4.44%;width:42.5%;height:91.11%');
+    expect(box(slide('right'), 'default')).toBe(box(slide(), 'default'));
+    expect(box(slide('right'), 'right')).toBe('left:51.25%;top:0%;width:48.75%;height:100%');
+    expect(box(slide('left'), 'default')).toBe('left:0%;top:0%;width:48.75%;height:100%');
   });
 
   test('three-cols places ::middle:: and ::right:: content in their columns', ({ expect }) => {

@@ -1,0 +1,195 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { type Template, type TemplateCell, type TemplateTrack, templateCellKey } from '../template/index.ts';
+import { type BleedSide, type LayoutName } from './frontmatter.ts';
+
+/** The canvas every layout is drawn on. */
+const PAGE = { width: 2560, height: 1440 } as const;
+
+/** The page's margins and the space between two regions, in `rem`: the slide theme's `px-40 py-16` and `gap-16`. */
+const MARGIN = { x: 10, y: 4 } as const;
+const GAP = 4;
+
+/** Half the page, and a third of it less the gaps: the widths of a column that reaches the page's edge. */
+const HALF = (PAGE.width / 16 - GAP) / 2;
+const THIRD = Math.round(((PAGE.width / 16 - 2 * GAP) / 3) * 10_000) / 10_000;
+
+const share: TemplateTrack = { unit: 'fr', value: 1 };
+const gutter = (value: number): TemplateTrack => ({ unit: 'rem', value, role: 'gutter' });
+const column = (value: number): TemplateTrack => ({ unit: 'rem', value });
+const header = (value: number): TemplateTrack => ({ unit: 'rem', value, role: 'header' });
+
+/** Larger headings for layouts that carry a single statement. */
+const EMPHASIS = '[&_h1]:text-[184px] [&_h1]:leading-tight [&_h2]:text-[100px]';
+
+/** A centred slide is a few large blocks (a mark, a name, a date), so they are spaced to be read apart. */
+const APART = 'gap-32';
+
+type Region = Pick<TemplateCell, 'col' | 'row'> &
+  Partial<Pick<TemplateCell, 'colSpan' | 'rowSpan' | 'align' | 'justify' | 'classNames' | 'role'>>;
+
+const page = (
+  name: LayoutName,
+  cols: TemplateTrack[],
+  rows: TemplateTrack[],
+  regions: Record<string, Region>,
+): Template => ({
+  name,
+  ...PAGE,
+  cols,
+  rows,
+  cells: Object.entries(regions).map(([region, { colSpan = 1, rowSpan = 1, ...cell }], index) => ({
+    id: `cell-${index + 1}`,
+    name: region,
+    colSpan,
+    rowSpan,
+    ...cell,
+  })),
+});
+
+const COLS = [gutter(MARGIN.x), share, gutter(MARGIN.x)];
+const ROWS = [gutter(MARGIN.y), share, gutter(MARGIN.y)];
+const TWO_COLS = [gutter(MARGIN.x), share, gutter(GAP), share, gutter(MARGIN.x)];
+const THREE_COLS = [gutter(MARGIN.x), share, gutter(GAP), share, gutter(GAP), share, gutter(MARGIN.x)];
+
+/** One region inside the page's margins. */
+const single = (name: LayoutName, region: Omit<Region, 'col' | 'row'> = {}): Template =>
+  page(name, COLS, ROWS, { default: { col: 1, row: 1, ...region } });
+
+const centered = (name: LayoutName, classNames = APART): Template =>
+  single(name, { align: 'center', justify: 'center', classNames });
+
+const vertical = (name: LayoutName, classNames?: string): Template =>
+  single(name, { align: 'center', ...(classNames !== undefined && { classNames }) });
+
+/** A column read as its own block is centred in its half rather than hung from the top. */
+const block = { align: 'center' } as const;
+
+const twoCols = (bleed: BleedSide | undefined): Template => {
+  switch (bleed) {
+    case 'left':
+      return page('two-cols', [column(HALF), gutter(GAP), share, gutter(MARGIN.x)], ROWS, {
+        default: { col: 0, row: 0, rowSpan: 3, ...block },
+        right: { col: 2, row: 1, ...block },
+      });
+    case 'right':
+      return page('two-cols', [gutter(MARGIN.x), share, gutter(GAP), column(HALF)], ROWS, {
+        default: { col: 1, row: 1, ...block },
+        right: { col: 3, row: 0, rowSpan: 3, ...block },
+      });
+    default:
+      return page('two-cols', TWO_COLS, ROWS, {
+        default: { col: 1, row: 1, ...block },
+        right: { col: 3, row: 1, ...block },
+      });
+  }
+};
+
+const threeCols = (bleed: BleedSide | undefined): Template => {
+  switch (bleed) {
+    case 'left':
+      return page(
+        'three-cols',
+        [column(THIRD), gutter(GAP), column(THIRD), gutter(GAP), share, gutter(MARGIN.x)],
+        ROWS,
+        {
+          default: { col: 0, row: 0, rowSpan: 3 },
+          middle: { col: 2, row: 1 },
+          right: { col: 4, row: 1 },
+        },
+      );
+    case 'right':
+      return page(
+        'three-cols',
+        [gutter(MARGIN.x), share, gutter(GAP), column(THIRD), gutter(GAP), column(THIRD)],
+        ROWS,
+        {
+          default: { col: 1, row: 1 },
+          middle: { col: 3, row: 1 },
+          right: { col: 5, row: 0, rowSpan: 3 },
+        },
+      );
+    default:
+      return page('three-cols', THREE_COLS, ROWS, {
+        default: { col: 1, row: 1 },
+        middle: { col: 3, row: 1 },
+        right: { col: 5, row: 1 },
+      });
+  }
+};
+
+/** The cell of a layout's template that the slide's `image:` fills, in place of anything the slide says. */
+export const IMAGE_REGION = 'image';
+
+const TEMPLATES: Partial<Record<LayoutName, Template>> = {
+  'default': single('default'),
+  'cover': vertical('cover', EMPHASIS),
+  'center': centered('center'),
+  'section': vertical('section', EMPHASIS),
+  'intro': vertical('intro'),
+  'end': centered('end', `${APART} uppercase tracking-widest`),
+  'fact': centered('fact', `${APART} ${EMPHASIS}`),
+  'statement': centered('statement', `${APART} ${EMPHASIS}`),
+  'quote': vertical('quote', '[&_blockquote]:text-[96px]'),
+  // A template's rows are sized by the template, never by what they hold, so the title has a row of one line.
+  'two-cols-header': page(
+    'two-cols-header',
+    TWO_COLS,
+    [gutter(MARGIN.y), header(8), gutter(2), share, gutter(MARGIN.y)],
+    {
+      default: { col: 1, row: 1, colSpan: 3 },
+      left: { col: 1, row: 3 },
+      right: { col: 3, row: 3 },
+    },
+  ),
+  'two-by-two': page('two-by-two', TWO_COLS, [gutter(MARGIN.y), share, gutter(3), share, gutter(MARGIN.y)], {
+    'default': { col: 1, row: 1 },
+    'right': { col: 3, row: 1 },
+    'bottom-left': { col: 1, row: 3 },
+    'bottom-right': { col: 3, row: 3 },
+  }),
+  // The picture is painted behind the slide; what is said over it stands above the scrim that keeps it readable.
+  'image': single('image', { classNames: 'relative' }),
+  'image-left': page('image-left', [column(PAGE.width / 32), gutter(MARGIN.x), share, gutter(MARGIN.x)], ROWS, {
+    [IMAGE_REGION]: { col: 0, row: 0, rowSpan: 3 },
+    default: { col: 2, row: 1, ...block },
+  }),
+  'image-right': page('image-right', [gutter(MARGIN.x), share, gutter(MARGIN.x), column(PAGE.width / 32)], ROWS, {
+    default: { col: 1, row: 1, ...block },
+    [IMAGE_REGION]: { col: 3, row: 0, rowSpan: 3 },
+  }),
+  'full': page('full', [share], [share], { default: { col: 0, row: 0 } }),
+};
+
+/**
+ * The template a named layout is: its regions are the layout's slots, and the page's margins and the gaps between
+ * regions are tracks of their own. `bleed:` moves a column's tracks to the page's edge. `none` has no template, since
+ * it lays nothing out.
+ */
+export const layoutTemplate = (layout: LayoutName, bleed?: BleedSide): Template | undefined => {
+  switch (layout) {
+    case 'two-cols':
+      return twoCols(bleed);
+    case 'three-cols':
+      return threeCols(bleed);
+    default:
+      return TEMPLATES[layout];
+  }
+};
+
+/**
+ * What a slide says, by the cells of its layout's template. What comes before any marker is the `default` region's,
+ * wherever that stands on the page, and `::left::` is too on a layout whose first region has no name of its own to
+ * write, as Slidev's `two-cols` has it.
+ */
+export const layoutRegions = <T extends { keys: readonly string[] }>(
+  template: Template,
+  regions: readonly T[],
+): T[] => {
+  const keys = template.cells.map(templateCellKey);
+  const first = keys.includes('default') ? ['default'] : [];
+  const named = (key: string) => (key === 'left' && !keys.includes('left') && first.length > 0 ? 'default' : key);
+  return regions.map((region) => ({ ...region, keys: region.keys.length === 0 ? first : region.keys.map(named) }));
+};

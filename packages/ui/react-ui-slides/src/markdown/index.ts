@@ -8,6 +8,7 @@ export * from './frontmatter.ts';
 export * from './grid.ts';
 export * from './grid-indent.ts';
 export * from './grid-edit.ts';
+export * from './layout-templates.ts';
 export * from './notes.ts';
 export * from './parse.ts';
 export * from './regions.ts';
