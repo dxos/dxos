@@ -247,3 +247,10 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 - [x] **Grid lines for looking at a layout** (user, 2026-12-03): `GridView.Debug` draws the lines of every grid
   under it, gray and one pixel of the screen thick at any scale; the sample deck's stories take a `gridLines`
   arg and `GridLines` has it on. Stories `ui-react-ui-grid-layout-gridview--default`, `PlainTest`, `LinesTest`.
+- [x] **Templates are added and removed in the app** (user, 2026-12-03): every presentation has the `Templates`
+  folder, which lists its pages and then the layouts; `New template` adds a page and opens it; a page is deleted by
+  the space's Delete, which undo takes back; the first edit of a layout adds a copy the plank then writes to
+  (`DefaultTemplateArticle`). Tests: `app-graph-builder.test.ts`, `Presentation.test.ts` (`addTemplate`),
+  `delete-slide.test.ts` (`deleting a page`), story test `CopyTest`. Not tried in Composer itself.
+- [ ] **Give a slide a page the presentation keeps**: nothing in the app sets a slide's `template`; the layout
+  picker of the slide toolbar is where it belongs.

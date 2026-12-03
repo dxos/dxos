@@ -224,6 +224,18 @@ component TemplateArticle
 ```
 
 ```mdl
+component DefaultTemplateArticle
+  desc: |
+    Article for a built-in template (F-15.2), opened from the `Templates` folder under a Presentation. It is the
+    same page editor as `TemplateArticle`. The built-in template is not changed: the first edit adds a copy of the
+    page to the Presentation, and that edit and every later one made in the plank are written to the copy. A
+    read-only host shows the page without the tools that change it, and adds nothing.
+  props:
+    presentation: Presentation
+    layout: string
+```
+
+```mdl
 component SectionPicker
   desc: |
     Toolbar picker ("Add to presentation") over the space's objects that links the chosen object into the
@@ -645,7 +657,7 @@ feat F-14: Deck Footer and Slide Number
 
 ```mdl
 feat F-15: Slide Templates
-  uses: [Presentation, Slide, SlideTemplate, MarkdownSlide, SlideEditorArticle, TemplateArticle]
+  uses: [Presentation, Slide, SlideTemplate, MarkdownSlide, SlideEditorArticle, TemplateArticle, DefaultTemplateArticle]
 
   req F-15.1: Every markdown slide is drawn on a template: the `SlideTemplate` its `Slide` names, else the built-in template of its frontmatter's `layout`. The `none` layout has no template and lays nothing out.
   req F-15.2: Each layout of F-6.2 but `none` is a built-in template whose cells are the layout's slots; the page's margins and the gaps between cells are tracks. `bleed:` moves a column's tracks to the page's edge.
@@ -657,8 +669,10 @@ feat F-15: Slide Templates
   req F-15.8: A cell of a template may hold a grid of its own. Only a cell with no grid is a region; a region's name is unique across the whole page, and a second cell of a name is dropped when the page is read. A region in a grid takes its text size from the cell that holds the grid unless it states its own.
   req F-15.9: One implementation draws every grid: a template's page, a grid in a cell, and the `<Grid>` and `<Cell>` a slide writes in a region. The `cols` and `rows` of a written `<Grid>` take a count or a list of sizes in `fr`, `rem`, `px` or `auto`.
   req F-15.10: Where the host is not read-only, the slide editor's preview (F-10.3) is the slide's region editor: a region is selected, typed in, given a picture, and joined to or taken apart from its neighbours on the slide itself. Every such edit is written to the slide's markdown, which stays the source of truth. F-10.4 and F-10.5 hold as they do for the preview. A read-only host shows the slide alone.
-  req F-15.11: A `SlideTemplate` opens in its own plank as the page editor (`TemplateArticle`), and its edits are written to the template. A Presentation lists its templates in a `Templates` folder under its node; the folder is not a slide and takes no part in reordering the slides.
+  req F-15.11: A `SlideTemplate` opens in its own plank as the page editor (`TemplateArticle`), and its edits are written to the template. Every Presentation has a `Templates` folder under its node, which lists the templates it keeps and then the built-in templates of F-15.2; the folder is not a slide and takes no part in reordering the slides.
   req F-15.12: A guide dragged in the page editor is put on a magnetic line, else on a line of the template's `unit`. Tracks that are no longer whole shares of each other are written in `rem`, each with its far line on a whole unit.
+  req F-15.13: Where the host is not read-only, the `Templates` folder adds a template to its Presentation, which opens in the page editor. A template a Presentation keeps is renamed and deleted as any object is, and undo gives a deleted one back; a slide that names a deleted template is drawn on the built-in template of its layout. A built-in template is neither renamed nor deleted.
+  req F-15.14: A built-in template opens in the page editor (`DefaultTemplateArticle`) and is not changed by it. The first edit adds a copy of the page to the Presentation, named after the layout, and that edit and every later one made in the plank are written to the copy.
 ```
 
 ## Acceptance
@@ -2078,6 +2092,23 @@ decision D-137: The grid layer moves to `@dxos/react-ui-grid-layout` now, ahead 
   affects: [SlideTemplate, TemplateArticle]
   why: The markdown table editor the user asked for next is built on the grid editor in `@dxos/react-ui-editor`, which the slides package depends on, so the grid cannot stay in the slides package.
   rejected: Re-exporting the grid from the slides package, which would leave two places to import one model from.
+```
+
+```mdl
+decision D-138: A template is added to and removed from a Presentation in the app. A built-in template cannot be removed, and an edit of one makes a new template, since the built-in ones cannot be edited.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [TemplateArticle, DefaultTemplateArticle, F-15.11, F-15.13, F-15.14]
+```
+
+```mdl
+decision D-139: The `Templates` folder is under every Presentation and lists the built-in templates after the ones the Presentation keeps. A new template is the default page (side gutters, a header row, a footer row, no cells). Removing a template is the object's own Delete, and the slides that name it keep naming it. The copy of a built-in template is made by the first edit, in the plank that is open, and is named after the layout. Fills in [D-138].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [TemplateArticle, DefaultTemplateArticle, F-15.11, F-15.13, F-15.14]
+  why: The folder is where a template is added, so it cannot wait for the first template. A slide that keeps naming a deleted template gets its page back when the delete is undone. A drag reports many edits, so the plank that made the copy keeps writing to it; opening the copy's own plank in the middle of a drag would end the drag.
+  rejected: Clearing the `template` of every slide that names a deleted template, which undo could not put back. A read-only built-in template with a separate action that copies it.
 ```
 
 ## Appendix: Extension Definitions

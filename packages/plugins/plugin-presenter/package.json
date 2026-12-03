@@ -81,6 +81,11 @@
       "types": "./dist/types/src/translations.d.ts",
       "import": "./dist/lib/translations.mjs"
     },
+    "./DefaultTemplate": {
+      "source": "./src/types/DefaultTemplate.ts",
+      "types": "./dist/types/src/types/DefaultTemplate.d.ts",
+      "import": "./dist/lib/DefaultTemplate.mjs"
+    },
     "./Presentation": {
       "source": "./src/types/Presentation.ts",
       "types": "./dist/types/src/types/Presentation.d.ts",
@@ -137,6 +142,9 @@
   "types": "dist/types/src/index.d.ts",
   "typesVersions": {
     "*": {
+      "DefaultTemplate": [
+        "dist/types/src/types/DefaultTemplate.d.ts"
+      ],
       "Presentation": [
         "dist/types/src/types/Presentation.d.ts"
       ],

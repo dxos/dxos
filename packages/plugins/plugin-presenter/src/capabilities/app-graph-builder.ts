@@ -14,17 +14,19 @@ import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppNode from '@dxos/app-toolkit/AppNode';
 import * as AppNodeMatcher from '@dxos/app-toolkit/AppNodeMatcher';
+import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as ReadOnly from '@dxos/app-toolkit/ReadOnly';
 import * as Operation from '@dxos/compute/Operation';
 import { Obj } from '@dxos/echo';
 import * as DeckCapabilities from '@dxos/plugin-deck/DeckCapabilities';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import { makeTemplate } from '@dxos/react-ui-slides/dialect';
 import { isNonNullable } from '@dxos/util';
 import * as Position from '@dxos/util/Position';
 
 import { contentTitle, slideSourcesAtom } from '#deck';
 import { meta } from '#meta';
-import { Presentation, PresenterOperation, SlideEditorViewState } from '#types';
+import { DefaultTemplate, Presentation, PresenterOperation, SlideEditorViewState } from '#types';
 
 import { isPresenting } from '../paths.ts';
 
@@ -74,9 +76,13 @@ export const createSectionsExtension = () =>
 /** The segment of the folder of a presentation's pages, under the presentation's node. */
 export const TEMPLATES_SEGMENT = 'templates';
 
+/** The type of that folder's node. */
+export const TEMPLATES_TYPE = `${meta.profile.key}.templates`;
+
 /**
- * The pages a presentation's slides are laid out on, in a folder of their own under it. The folder is no object, so
- * rearranging the presentation's children, which writes its slides, leaves the pages out.
+ * The pages a presentation's slides are laid out on, in a folder of their own under it: the pages it keeps, then the
+ * layouts every presentation has, which are no objects and so are neither renamed nor deleted. The folder is no
+ * object either, so rearranging the presentation's children, which writes its slides, leaves the pages out.
  */
 export const createTemplatesExtension = () =>
   AppGraphBuilder.createExtension({
@@ -84,34 +90,79 @@ export const createTemplatesExtension = () =>
     match: (node) => (Obj.instanceOf(Presentation.Presentation, node.data) ? Option.some(node.data) : Option.none()),
     connector: (presentation, get) => {
       const db = Obj.getDatabase(presentation);
+      if (!db) {
+        return Effect.succeed([]);
+      }
+
       const templates = (get(Obj.atomProperty(presentation, 'templates')) ?? [])
         .map((ref) => get(Obj.atomReactive(ref)))
         .filter(isNonNullable)
         .filter((template) => !Obj.isDeleted(template));
-      if (!db || templates.length === 0) {
-        return Effect.succeed([]);
-      }
-
       return Effect.succeed([
         AppGraphNode.make({
           id: TEMPLATES_SEGMENT,
-          type: `${meta.profile.key}.templates`,
+          type: TEMPLATES_TYPE,
           data: TEMPLATES_SEGMENT,
           properties: {
             label: ['templates.label', { ns: meta.profile.key }],
             icon: 'ph--layout--regular',
             role: 'branch',
             position: Position.last,
+            presentation,
           },
-          nodes: templates
-            // A page is not moved out of its presentation, whose slides name it.
-            .map((template) =>
-              AppNode.makeObject({ get, db, object: template, navigable: true, draggable: false, droppable: false }),
-            )
-            .filter(isNonNullable),
+          nodes: [
+            ...templates
+              // A page is not moved out of its presentation, whose slides name it.
+              .map((template) =>
+                AppNode.makeObject({ get, db, object: template, navigable: true, draggable: false, droppable: false }),
+              )
+              .filter(isNonNullable),
+            ...DefaultTemplate.LAYOUT_NAMES.map((layout) =>
+              AppGraphNode.make({
+                id: DefaultTemplate.segment(layout),
+                type: DefaultTemplate.TYPE,
+                data: DefaultTemplate.make(presentation, layout),
+                properties: {
+                  label: [`layout.${layout}.label`, { ns: meta.profile.key }],
+                  icon: 'ph--layout--regular',
+                  draggable: false,
+                  droppable: false,
+                  testId: 'presenter.default-template',
+                },
+              }),
+            ),
+          ],
         }),
       ]);
     },
+  });
+
+/** A page is added to a presentation from its folder of pages, and opens in the page editor. */
+export const createTemplateActionsExtension = (readOnly: Atom.Atom<boolean>) =>
+  AppGraphBuilder.createExtension({
+    id: 'presentationTemplateActions',
+    match: (node, get) => {
+      const presentation = node.properties.presentation;
+      return !get(readOnly) && node.type === TEMPLATES_TYPE && Obj.instanceOf(Presentation.Presentation, presentation)
+        ? Option.some({ presentation, nodeId: node.id })
+        : Option.none();
+    },
+    actions: ({ presentation, nodeId }) =>
+      Effect.succeed([
+        {
+          id: `${meta.profile.key}.add-template`,
+          data: Effect.fnUntraced(function* () {
+            const template = Presentation.addTemplate(presentation, makeTemplate());
+            yield* Operation.invoke(LayoutOperation.Open, { subject: [`${nodeId}/${template.id}`] });
+          }),
+          properties: {
+            label: ['add-template.label', { ns: meta.profile.key }],
+            icon: 'ph--plus--regular',
+            disposition: 'list-item-primary',
+            testId: 'presenter.add-template',
+          },
+        },
+      ]),
   });
 
 /** An owned slide's companion shows the rendered slide beside its editor. */
@@ -218,6 +269,7 @@ export default Capability.makeModule(
 
     const sectionsExtensions = yield* createSectionsExtension();
     const templatesExtensions = yield* createTemplatesExtension();
+    const templateActionsExtensions = yield* createTemplateActionsExtension(readOnly);
     const slidePreviewExtensions = yield* createSlidePreviewExtension(readOnly);
     const slideActionsExtensions = yield* createSlideActionsExtension(readOnly);
 
@@ -225,6 +277,7 @@ export default Capability.makeModule(
       ...companionExtensions,
       ...sectionsExtensions,
       ...templatesExtensions,
+      ...templateActionsExtensions,
       ...slidePreviewExtensions,
       ...slideActionsExtensions,
     ]);

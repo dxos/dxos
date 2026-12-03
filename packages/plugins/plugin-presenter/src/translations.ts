@@ -57,6 +57,8 @@ export const translations = [
       [PresenterNamespace.key]: {
         'plugin.name': 'Presenter',
         'templates.label': 'Templates',
+        'add-template.label': 'New template',
+        'template-copy.name': '{{name}} copy',
         'toggle-presentation.label': 'Present',
         'slide-pending.label': 'Loading…',
         'theme-group.label': 'Theme',

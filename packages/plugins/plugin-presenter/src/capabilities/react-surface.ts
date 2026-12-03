@@ -13,6 +13,7 @@ import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import * as Position from '@dxos/util/Position';
 
 import {
+  DefaultTemplateArticle,
   DocumentArticle,
   PresentationArticle,
   PresentationProperties,
@@ -21,7 +22,7 @@ import {
   SlidePreviewArticle,
   TemplateArticle,
 } from '#containers';
-import { Presentation, SlideEditorViewState } from '#types';
+import { DefaultTemplate, Presentation, SlideEditorViewState } from '#types';
 
 import { PresenterNamespace } from '../namespace.ts';
 
@@ -72,6 +73,18 @@ export default Capability.makeModule(() =>
         filter: AppSurface.object(AppSurface.Article, Presentation.Template),
         component: TemplateArticle,
         props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
+      }),
+      Surface.create({
+        id: 'defaultTemplate',
+        filter: Surface.makeFilter(AppSurface.Article, (data): data is AppSurface.ArticleData<DefaultTemplate.Data> =>
+          DefaultTemplate.isData(data.subject),
+        ),
+        component: DefaultTemplateArticle,
+        props: ({ role, data: { subject } }) => ({
+          role,
+          presentation: subject.presentation,
+          layout: subject.layout,
+        }),
       }),
       Surface.create({
         id: 'presentationProperties',

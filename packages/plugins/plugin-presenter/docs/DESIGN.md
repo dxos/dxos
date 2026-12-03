@@ -468,6 +468,18 @@ picks a variant with no gutter on that side.
   stored page (`Presentation.setPage`, only the fields that differ). It is listed under its presentation in a
   `Templates` folder. _Agent call:_ the folder is not an object, because rearranging a presentation's children
   writes its `slides`, and a page among them would be written there too.
+- **Templates are added and removed in the app** _(user, 2026-12-03: "add and remove (can't remove defaults); edit
+  creates a new template since we can't edit the defaults")_. Every presentation has the `Templates` folder, which
+  lists the pages it keeps and then the layouts every presentation has (`DefaultTemplate` nodes, which are not
+  objects, so nothing renames or deletes them). The folder's `New template` action
+  (`createTemplateActionsExtension`) adds the default page with `Presentation.addTemplate` and opens it. A page the
+  presentation keeps is deleted by the space's own Delete (`SpaceOperation.RemoveObjects`), and undo gives it back.
+  A layout opens in `DefaultTemplateArticle`: the first edit adds a copy of the page, named `<layout> copy`, and
+  the plank writes to that copy from then on. _Agent calls:_ the slides that name a deleted page keep naming it, so
+  undo restores them, and meanwhile they are drawn on their layout (a deleted object reads as none). The plank that
+  made a copy stays where it is rather than opening the copy's own plank, because a drag reports many edits and a
+  new plank would end it; closed and opened again, it shows the layout as it always was. _Cost:_ 17 layouts are
+  listed under every presentation.
 
 **The markdown table editor** _(user todo, 2026-12-03; built by `agent:claude-code` for `user:richburdon`)_
 
@@ -562,7 +574,8 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
 
 1. Whether the markdown editor should keep the keyboard after a click on the slide, now that the slide is edited
    in place (see the conflict above).
-2. Whether the `Templates` folder is where a template is made and removed; today a template is made only in code.
+2. Whether the plank of a layout should change to the copy's own once its first edit has made the copy.
+3. Where a slide is given a page the presentation keeps; today only code sets a slide's `template`.
 
 ## Phases
 

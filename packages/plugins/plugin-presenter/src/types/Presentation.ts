@@ -126,6 +126,16 @@ export const makeSlide = (content: Obj.Unknown, props: Omit<Partial<Slide>, 'con
 /** A page as an object a presentation can keep and its slides can name. */
 export const makeTemplate = (template: PageTemplate): Template => Obj.make(Template, template);
 
+/** Adds a page to a presentation, which owns it from then on; returns the stored template. */
+export const addTemplate = (presentation: Presentation, page: PageTemplate): Template => {
+  const template = makeTemplate(page);
+  Obj.update(presentation, (presentation) => {
+    presentation.templates = [...(presentation.templates ?? []), Ref.make(template)];
+    Obj.setParent(template, presentation);
+  });
+  return template;
+};
+
 /**
  * The page a stored template states, as the renderer and the page editor take it; none where what is stored is not a
  * page that can be drawn.

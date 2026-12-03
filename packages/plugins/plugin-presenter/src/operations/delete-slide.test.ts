@@ -4,11 +4,13 @@
 
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
+import { gridTemplate } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
 import { Presentation } from '#types';
@@ -41,6 +43,40 @@ describe('deleting a slide', () => {
         const restoredContent = yield* Database.load(restored.content);
         expect(restoredContent.id).toBe(content.id);
         expect(Obj.instanceOf(Text.Text, restoredContent) && restoredContent.content).toBe('# Two');
+      },
+      Effect.provide(OperationTestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+});
+
+// A page a presentation keeps is an object, so the navtree's Delete is the same operation.
+describe('deleting a page', () => {
+  it.effect(
+    'leaves the slide laid out on it with no page until undo gives the page back',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const template = Presentation.makeTemplate(gridTemplate({ name: 'cards', cols: [1, 1], rows: [1] }));
+        const presentation = yield* Database.add(
+          Presentation.make({ name: 'Deck', slides: [{ content: '# One', template }] }),
+        );
+        yield* Database.flush();
+        const slide = yield* Database.load(presentation.slides[0]);
+        // What the renderer reads: a deleted page reads as none, and the slide's own layout lays it out.
+        const registry = AtomRegistry.make();
+        const page = () => (slide.template ? registry.get(Obj.atom(slide.template))?.name : undefined);
+        expect(page()).toBe('cards');
+
+        const removed = yield* Operation.invoke(SpaceOperation.RemoveObjects, { objects: [template] });
+        yield* Database.flush();
+        expect(Obj.isDeleted(template)).toBe(true);
+        expect(page()).toBeUndefined();
+        expect(uris(presentation)).toHaveLength(1);
+
+        yield* Operation.invoke(SpaceOperation.RestoreObjects, removed);
+        yield* Database.flush();
+        expect(Obj.isDeleted(template)).toBe(false);
+        expect(page()).toBe('cards');
       },
       Effect.provide(OperationTestLayer),
       TestHelpers.provideTestContext,

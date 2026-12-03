@@ -80,6 +80,28 @@ describe('Presentation', () => {
     expect(await contents(presentation)).toEqual(['a', 'b', 'c']);
   });
 
+  test('addTemplate gives a presentation a page of its own, after those it has', async ({ expect }) => {
+    const { db } = await setup();
+    const presentation = db.add(Presentation.make({ slides: ['a'] }));
+    await db.flush({ indexes: true });
+    expect(presentation.templates).toBeUndefined();
+
+    const page = gridTemplate({ name: 'cards', cols: [1, 1], rows: [1], title: 8 });
+    const first = Presentation.addTemplate(presentation, page);
+    const second = Presentation.addTemplate(presentation, { ...page, name: 'more' });
+    await db.flush({ indexes: true });
+    expect(presentation.templates?.map((ref) => ref.target?.id)).toEqual([first.id, second.id]);
+    expect(Obj.getDatabase(first)).toBe(db);
+    expect(Obj.getParent(second)?.id).toBe(presentation.id);
+    expect(Presentation.getPage(first)).toEqual(page);
+
+    // The presentation owns its pages, so they go when it does.
+    db.remove(presentation);
+    await db.flush({ indexes: true });
+    expect(Obj.isDeleted(first)).toBe(true);
+    expect(Obj.isDeleted(second)).toBe(true);
+  });
+
   test('a stored page keeps a grid in a cell, and the unit its guides are put on', async ({ expect }) => {
     const { db } = await setup();
     const flat = gridTemplate({ name: 'cards', cols: [1], rows: [1], title: 8 });
