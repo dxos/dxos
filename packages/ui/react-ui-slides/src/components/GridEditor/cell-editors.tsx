@@ -2,8 +2,10 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Extension } from '@codemirror/state';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { type Extension, Prec } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
+import { tags } from '@lezer/highlight';
 import * as Atom from 'effect/reactivity/Atom';
 import React, { type ComponentType, useMemo } from 'react';
 
@@ -21,6 +23,7 @@ import {
   editorClassNames,
   scrollbarAutohide,
 } from '@dxos/ui-editor';
+import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
@@ -31,8 +34,11 @@ import {
   IMAGE_FITS,
   type ImageFit,
   isSafeUrl,
+  serializeCell,
 } from '../../markdown/index.ts';
-import { CANVAS } from '../MarkdownSlide/theme.ts';
+import { MarkdownSlideFragment } from '../MarkdownSlide/index.ts';
+import { CANVAS, theme } from '../MarkdownSlide/theme.ts';
+import { useSlideColorScheme } from '../SlideTheme/index.ts';
 
 export type GridCellEditorProps = {
   /** The cell's markdown. */
@@ -42,6 +48,8 @@ export type GridCellEditorProps = {
   /** The cell tag's attributes, as written. */
   attributes: Record<string, string>;
   selected: boolean;
+  /** Draws the cell as the slide presents it, in the box the editor gives it. */
+  preview?: boolean;
   /** The size text is drawn at, in the slide canvas's pixels, and the smallest it may be made to fit the cell. */
   fontSize: number;
   minFontSize: number;
@@ -66,25 +74,57 @@ export type GridCellEditor = {
 /** Text starts at the cell's edge: a document's centred column would set a wide cell's title adrift in it. */
 const CELL_SLOTS = { content: { className: 'w-full px-3! py-2!' } };
 
+/** A heading's size as a share of the body's, which the cell's own font size then scales with the rest. */
+const headingSize = (level: number): string => `${theme.headingText[level - 1] / theme.cellText.body}em`;
+
+const HEADING_LEADING = '1.25';
+
 /**
- * The editor's type scale in em: the document editor's is in rem, which a cell's own font size could not scale. Each
- * line height is that of the heading that takes it, as a ratio of the heading's size.
+ * The slide's type in the editor, so a cell reads the same edited as presented: the theme's fonts and colors, and its
+ * heading sizes in em, where the document editor's are in rem, which a cell's own font size could not scale.
  */
-const cellTypeScale = EditorView.theme({
+const slideType = EditorView.theme({
   '&': {
     '--text-base': '1em',
-    '--text-base--line-height': '1.5',
-    '--text-lg': '1.125em',
-    '--text-lg--line-height': '1.5',
-    '--text-xl': '1.25em',
-    '--text-xl--line-height': '1.4',
-    '--text-2xl': '1.5em',
-    '--text-2xl--line-height': '1.4',
-    '--text-3xl': '1.875em',
-    '--text-3xl--line-height': '1.35',
-    '--text-4xl--line-height': '1.3',
+    '--text-lg': headingSize(4),
+    '--text-xl': headingSize(3),
+    '--text-2xl': headingSize(2),
+    '--text-3xl': headingSize(1),
+    '--text-base--line-height': HEADING_LEADING,
+    '--text-lg--line-height': HEADING_LEADING,
+    '--text-xl--line-height': HEADING_LEADING,
+    '--text-2xl--line-height': HEADING_LEADING,
+    '--text-3xl--line-height': HEADING_LEADING,
+    '--text-4xl--line-height': HEADING_LEADING,
+    '--color-cm-heading': 'var(--slide-heading, var(--slide-accent))',
+    'color': 'var(--slide-fg)',
+  },
+  '& .cm-scroller': {
+    fontFamily: 'var(--slide-font-body)',
+  },
+  // A cell that sets a title sets it tight, as the slide does; the cell says which with the variable.
+  '& .cm-line': {
+    lineHeight: 'var(--grid-cell-leading, 1.625)',
+  },
+  '& .cm-line span': {
+    fontFamily: 'inherit',
   },
 });
+
+/** A heading in the slide's own face and weight, which the document editor sets light. */
+const slideHighlight = HighlightStyle.define([
+  {
+    tag: tags.heading,
+    fontFamily: 'var(--slide-font-heading) !important',
+    fontWeight: '400 !important',
+    // Tight, as the slide sets a heading, where the editor would have it inherit the line's.
+    lineHeight: `${HEADING_LEADING} !important`,
+  },
+  { tag: tags.heading4, textTransform: 'uppercase' },
+]);
+
+// Over the document editor's own rules, which are as specific and as important, and would otherwise win by their place.
+const slideTypography: Extension = Prec.highest([slideType, syntaxHighlighting(slideHighlight)]);
 
 /** The finest step the search for a size that fits takes, in canvas pixels. */
 const FONT_STEP = 1;
@@ -123,7 +163,7 @@ const fitText = (view: EditorView, size: number, min: number) => {
 
 /** Keeps the text fitted as it is edited and as the cell is resized. */
 const fittedText = (size: number, min: number): Extension => [
-  cellTypeScale,
+  slideTypography,
   ViewPlugin.define((view) => {
     const observer = new ResizeObserver(() => fitText(view, size, min));
     observer.observe(view.scrollDOM);
@@ -142,10 +182,16 @@ const ALIGN_ICONS: Record<CellAlignment, string> = {
   end: 'ph--text-align-right--regular',
 };
 
+/** A box of the cell's size in canvas pixels, drawn at the grid's scale, which the grid writes on itself. */
+const PRESENTED =
+  'absolute top-0 left-0 origin-top-left w-[calc(100%/var(--grid-canvas-scale))] ' +
+  'h-[calc(100%/var(--grid-canvas-scale))] [scale:var(--grid-canvas-scale)]';
+
 const MarkdownCell = ({
   content,
   tag,
   attributes,
+  preview,
   fontSize,
   minFontSize,
   boundary,
@@ -153,7 +199,9 @@ const MarkdownCell = ({
   onAttributeChange,
 }: GridCellEditorProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const themeMode = Hooks.useThemeMode();
+  // The slide's own scheme where its theme forces one, so the caret and the selection show on its background.
+  const appMode = Hooks.useThemeMode();
+  const themeMode = useSlideColorScheme() ?? appMode;
   const placeholder = t('grid.cell.placeholder');
   const extensions = useMemo(
     () => [
@@ -210,10 +258,13 @@ const MarkdownCell = ({
     [alignable, align, attributeChange],
   );
 
+  const markup = useMemo(() => serializeCell({ tag, attributes, content }), [tag, attributes, content]);
+
   return (
     <Editor.Root>
       <Editor.View
-        classNames={editorClassNames()}
+        // Presented, the editor stays laid out under the slide's drawing, so a track sized to its text keeps its size.
+        classNames={mx(editorClassNames(), preview && 'invisible')}
         extensions={extensions}
         // The cell around it is the stop Escape returns to; a second one here would draw a second ring.
         focusable={false}
@@ -221,13 +272,22 @@ const MarkdownCell = ({
         onChange={onChange}
       />
       {/* A cell has no room for a toolbar; the grid has no search to open, and a slide is no place for a task list or a table. */}
-      <Editor.FloatingToolbar
-        showSearch={false}
-        showTaskList={false}
-        showTable={false}
-        customActions={alignActions}
-        boundary={boundary}
-      />
+      {!preview && (
+        <Editor.FloatingToolbar
+          showSearch={false}
+          showTaskList={false}
+          showTable={false}
+          customActions={alignActions}
+          boundary={boundary}
+        />
+      )}
+      {preview && (
+        <div className='dx-cover px-3 py-2 overflow-hidden'>
+          <div className='relative size-full'>
+            <MarkdownSlideFragment classNames={PRESENTED} content={markup} />
+          </div>
+        </div>
+      )}
     </Editor.Root>
   );
 };

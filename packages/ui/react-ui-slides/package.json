@@ -51,6 +51,7 @@
   ],
   "dependencies": {
     "@codemirror/autocomplete": "catalog:",
+    "@codemirror/language": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
     "@dxos/keys": "workspace:*",
@@ -74,6 +75,7 @@
     "@fontsource/mali": "catalog:",
     "@fontsource/opendyslexic": "catalog:",
     "@fontsource/poiret-one": "catalog:",
+    "@lezer/highlight": "catalog:",
     "hast-util-to-jsx-runtime": "catalog:",
     "remark-frontmatter": "catalog:",
     "remark-gfm": "catalog:",

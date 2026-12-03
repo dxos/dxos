@@ -144,8 +144,10 @@ type Story = StoryObj<typeof meta>;
  *     "Size column to fit": each of their columns is fitted, and one Undo puts them back. "Split" is off while several are
  *     selected. Shift-click one of them again to take it out; with focus on a cell, Cmd/Ctrl-A selects every cell
  *     and Escape leaves only that one. "Remove cell" takes out every selected cell.
- * 17. Press "Show as presented" at the end of the toolbar: the slide is drawn as it is presented, with nothing to
- *     edit, and the toolbar's edits are off. Press it again: the grid comes back with the same cell selected.
+ * 17. Press "Show as presented" at the end of the toolbar: each cell is drawn as the slide presents it, in the slide's
+ *     own theme and type, which the editor sets too. No cell moves or changes size; the borders, the handles and the
+ *     selection go, and the footer's counter is drawn in place of its tag. Press it again: the editors come back with
+ *     the same cell selected.
  */
 export const Default: Story = {
   args: {
@@ -715,19 +717,49 @@ export const PreviewTest: Story = {
     await waitFor(() => expect(cells(canvasElement)).toHaveLength(8));
     await userEvent.pointer({ keys: '[MouseLeft]', target: cells(canvasElement)[0] });
     await waitFor(() => expect(canvas.getByTestId('grid-editor.remove-cell')).toBeEnabled());
-    // 1. The toggle draws the slide as it is presented: no cell to edit, and the slide's own text in its place.
+    const boxes = () =>
+      [...cells(canvasElement)].map((cell) => {
+        const { left, top, width, height } = cell.getBoundingClientRect();
+        return [left, top, width, height];
+      });
+    const edited = boxes();
+    // Where the title's own text is drawn, by the editor or by the slide.
+    const titleText = (selector: string) => {
+      const root = cells(canvasElement)[0].querySelector(selector);
+      const walker = document.createTreeWalker(root ?? canvasElement, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      while (walker.nextNode()) {
+        if (walker.currentNode.textContent?.trim() === 'Quarterly review') {
+          range.selectNodeContents(walker.currentNode);
+        }
+      }
+      const { left, top, width, height } = range.getBoundingClientRect();
+      return [left, top, width, height];
+    };
+    const editedTitle = titleText('.cm-content');
+    // 1. The toggle draws each cell as the slide presents it, and no cell moves or changes size.
     await userEvent.click(await canvas.findByTestId('grid-editor.preview'));
-    await waitFor(() => expect(cells(canvasElement)).toHaveLength(0));
-    await waitFor(() => expect(content.querySelector('[data-slide]')).not.toBeNull());
-    await expect(within(content).getByText('Quarterly review')).toBeVisible();
-    await expect(content.querySelector('.cm-editor')).toBeNull();
-    // 2. Nothing is selected to act on, so the toolbar's edits are off.
+    await waitFor(() => expect(content.querySelectorAll('[data-slide-fragment]')).toHaveLength(7));
+    await expect(boxes()).toEqual(edited);
+    const [title] = content.querySelectorAll<HTMLElement>('[data-slide-fragment]');
+    await expect(within(title).getByText('Quarterly review')).toBeVisible();
+    // The editor sets the slide's own type, so the title's text stands where it stood, at the size it was.
+    titleText('[data-slide-fragment]').forEach((value, index) =>
+      expect(Math.abs(value - editedTitle[index])).toBeLessThan(1),
+    );
+    await expect(content.querySelector('.cm-editor')).not.toBeVisible();
+    // 2. What the editor shows as markup is drawn: the counter is a number's place, not its tag.
+    await expect(content.querySelector('[data-slide-counter="current"]')).not.toBeNull();
+    // 3. There is nothing to edit: no handle, no selection, and the toolbar's edits are off.
+    await expect(canvas.queryAllByTestId('grid-editor.handle.cols')).toHaveLength(0);
+    await expect([...cells(canvasElement)].some((cell) => cell.getAttribute('aria-selected') === 'true')).toBe(false);
     await expect(canvas.getByTestId('grid-editor.preview')).toHaveAttribute('aria-pressed', 'true');
     await expect(canvas.getByTestId('grid-editor.remove-cell')).toBeDisabled();
     await expect(canvas.getByTestId('grid-editor.split-columns')).toBeDisabled();
-    // 3. The same toggle brings the grid back, with the cell that was selected.
+    // 4. The same toggle brings the editors back where they were, with the cell that was selected.
     await userEvent.click(canvas.getByTestId('grid-editor.preview'));
-    await waitFor(() => expect(cells(canvasElement)).toHaveLength(8));
+    await waitFor(() => expect(content.querySelector('[data-slide-fragment]')).toBeNull());
+    await expect(boxes()).toEqual(edited);
     await expect(cells(canvasElement)[0].getAttribute('aria-selected')).toBe('true');
   },
 };
