@@ -8,6 +8,7 @@ import {
   MIN_TRACK_SIZE,
   type Placement,
   REM_SIZE,
+  type TemplateAxis,
   evenOutTracks,
   lineSnapTargets,
   moveLine,
@@ -16,7 +17,6 @@ import {
   sameTracks,
   snapTo,
   snapToGrid,
-  type TemplateAxis,
   trackLines,
 } from './layout.ts';
 
@@ -111,9 +111,9 @@ export const makeTemplate = ({
   height = DEFAULT_TEMPLATE_SIZE.height,
   cols = 3,
   rows = 2,
-  gutter = 10,
-  header = 15,
-  footer = 8,
+  gutter = DEFAULT_TEMPLATE_EDGES.left,
+  header = DEFAULT_TEMPLATE_EDGES.header,
+  footer = DEFAULT_TEMPLATE_EDGES.footer,
 }: TemplateOptions = {}): Template => ({
   ...(name !== undefined && { name }),
   width,
@@ -263,7 +263,8 @@ export const addTemplateCell = (
   }
   const id = nextCellId(template);
   const { col, row, colSpan, rowSpan } = placement;
-  const cell: TemplateCell = { id, ...(name !== undefined && { name }), col, row, colSpan, rowSpan };
+  const named = name === undefined ? '' : toCellName(name);
+  const cell: TemplateCell = { id, ...(named.length > 0 && { name: named }), col, row, colSpan, rowSpan };
   return { template: { ...template, cells: [...template.cells, cell] }, id };
 };
 
@@ -305,6 +306,30 @@ export const templateCellRole = (
   }
   return rows.length > 0 && rows.every((row) => row.role === 'footer') ? 'footer' : 'body';
 };
+
+/** What a cell is filled by: its name where it has one, else its id. */
+export const templateCellKey = (cell: Pick<TemplateCell, 'id' | 'name'>): string => cell.name ?? cell.id;
+
+/** Text as a cell may be named: lower case, words joined by hyphens, nothing a marker could not carry. */
+export const toCellName = (text: string): string =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+/**
+ * The cell `id` named `text`, as a name may be written; unnamed for no text, and unchanged where the name is
+ * another cell's name or id, which that cell goes by once it has no name.
+ */
+export const renameTemplateCell = (template: Template, id: string, text: string): Template => {
+  const name = toCellName(text);
+  const taken = template.cells.some((cell) => cell.id !== id && (cell.id === name || cell.name === name));
+  return taken ? template : setTemplateCellProperties(template, [id], { name: name.length > 0 ? name : undefined });
+};
+
+/** The sizes a gutter, a header row and a footer row are given when one is added, in `rem`. */
+export const DEFAULT_TEMPLATE_EDGES = { left: 10, right: 10, header: 15, footer: 8 } as const;
 
 export type TemplateCellProperties = Partial<Pick<TemplateCell, 'name' | 'role' | 'align' | 'justify' | 'classNames'>>;
 
@@ -415,7 +440,8 @@ export const setTemplateEdge = (template: Template, edge: TemplateEdge, size: nu
 
 /**
  * A template read from data that may not be one: `undefined` where it does not decode or has no tracks; a cell that
- * leaves the tracks, lies over an earlier cell or repeats an id is dropped, so what is drawn never overlaps.
+ * leaves the tracks, lies over an earlier cell or repeats an id is dropped, so what is drawn never overlaps, and a
+ * name another cell goes by is taken off, so content keyed by a name has one cell to go to.
  */
 export const normalizeTemplate = (value: unknown): Template | undefined => {
   if (!Schema.is(Template)(value) || value.cols.length === 0 || value.rows.length === 0) {
@@ -423,8 +449,16 @@ export const normalizeTemplate = (value: unknown): Template | undefined => {
   }
   const template = value;
   const kept = template.cells.reduce<TemplateCell[]>((cells, cell) => {
-    const fits = cells.every((other) => other.id !== cell.id) && cellFits({ ...template, cells }, cell);
-    return fits ? [...cells, cell] : cells;
+    if (cells.some((other) => other.id === cell.id) || !cellFits({ ...template, cells }, cell)) {
+      return cells;
+    }
+    const { name, ...unnamed } = cell;
+    const taken =
+      name !== undefined &&
+      (cells.some((other) => other.name === name) ||
+        template.cells.some((other) => other !== cell && other.id === name));
+    return [...cells, taken ? unnamed : cell];
   }, []);
-  return kept.length === template.cells.length ? template : { ...template, cells: kept };
+  const same = kept.length === template.cells.length && kept.every((cell, index) => cell === template.cells[index]);
+  return same ? template : { ...template, cells: kept };
 };

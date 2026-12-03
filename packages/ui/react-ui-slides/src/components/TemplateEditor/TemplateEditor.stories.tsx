@@ -20,6 +20,7 @@ import {
   addTemplateCell,
   formatTemplateTracks,
   makeTemplate,
+  templateCellKey,
   templateCellRole,
   templateToHtml,
 } from '../../template/index.ts';
@@ -35,12 +36,17 @@ type StoryProps = {
 const DefaultStory = ({ template }: StoryProps) => {
   const split = useSplit();
   const [value, setValue] = useState(template);
+  const [writes, setWrites] = useState(0);
   useLayoutEffect(() => setValue(template), [template]);
+  const handleChange = (template: Template) => {
+    setValue(template);
+    setWrites((writes) => writes + 1);
+  };
 
   return (
     <Splitter.Root {...split} orientation='horizontal' resizable classNames='size-full'>
       <Splitter.Panel position='start'>
-        <TemplateEditor.Root value={value} onChange={setValue}>
+        <TemplateEditor.Root value={value} onChange={handleChange}>
           <Panel.Root>
             <Panel.Header>
               <TemplateEditor.Toolbar />
@@ -56,15 +62,23 @@ const DefaultStory = ({ template }: StoryProps) => {
         <Panel.Root>
           <Panel.Body>
             <dl className='size-full overflow-auto p-4 font-mono text-xs'>
-              <dt className='text-fg-subtle'>cols</dt>
+              <dt className='text-fg-subtle'>size</dt>
+              <dd data-testid='template-editor.story.size'>
+                {value.width} × {value.height}
+              </dd>
+              <dt className='mt-2 text-fg-subtle'>writes</dt>
+              <dd data-testid='template-editor.story.writes'>{writes}</dd>
+              <dt className='mt-2 text-fg-subtle'>cols</dt>
               <dd data-testid='template-editor.story.cols'>{formatTemplateTracks(value.cols)}</dd>
               <dt className='mt-2 text-fg-subtle'>rows</dt>
               <dd data-testid='template-editor.story.rows'>{formatTemplateTracks(value.rows)}</dd>
               <dt className='mt-2 text-fg-subtle'>cells</dt>
               {value.cells.map((cell) => (
                 <dd key={cell.id}>
-                  {cell.name ?? cell.id} ({templateCellRole(value, cell)}): col {cell.col}, row {cell.row},{' '}
+                  {templateCellKey(cell)} ({templateCellRole(value, cell)}): col {cell.col}, row {cell.row},{' '}
                   {cell.colSpan} × {cell.rowSpan}
+                  {cell.align && `, ${cell.align} down`}
+                  {cell.justify && `, ${cell.justify} across`}
                 </dd>
               ))}
               <dt className='mt-2 text-fg-subtle'>tailwind</dt>
@@ -90,10 +104,10 @@ const PAGE = makeTemplate();
 /** The page with a title over the main grid, a body two columns wide, an aside, and a footer; one track left free. */
 const LAID_OUT = withCells(
   PAGE,
-  { name: 'Title', col: 1, row: 0, colSpan: 3, rowSpan: 1 },
-  { name: 'Body', col: 1, row: 1, colSpan: 2, rowSpan: 2 },
-  { name: 'Aside', col: 3, row: 1, colSpan: 1, rowSpan: 1 },
-  { name: 'Footer', col: 1, row: 3, colSpan: 3, rowSpan: 1 },
+  { name: 'title', col: 1, row: 0, colSpan: 3, rowSpan: 1 },
+  { name: 'body', col: 1, row: 1, colSpan: 2, rowSpan: 2 },
+  { name: 'aside', col: 3, row: 1, colSpan: 1, rowSpan: 1 },
+  { name: 'footer', col: 1, row: 3, colSpan: 3, rowSpan: 1 },
 );
 
 const meta = {
@@ -133,6 +147,13 @@ type Story = StoryObj<typeof meta>;
  * 10. Open "Columns of the main grid" and choose 5: the main grid has five even columns and the title and footer
  *    still span it; the gutters keep their width.
  * 11. Press "Undo" (or Cmd/Ctrl-Z) repeatedly: each step comes back in turn, a whole drag as one step.
+ * 12. Tab to a guide (it shows) and press the arrow keys: it moves a rem a press, ten with Shift.
+ * 13. Start dragging a guide and press Escape: the guide goes back, and "writes" on the right does not change. A
+ *     drag that is let go adds one to it, however far it went.
+ * 14. Double-click a cell and type a name: it is kept in lower case with hyphens, and the markup names the cell.
+ * 15. Select a cell and use the three menus before the bin to set its content down and across it and to say what
+ *     it holds; the markup on the right takes the classes.
+ * 16. Open "Page": take the left gutter away and the cells stand a column earlier. Open "Page size" and pick 4:3.
  */
 export const Default: Story = {
   args: { template: LAID_OUT },
@@ -177,6 +198,13 @@ const trackCenter = (canvasElement: HTMLElement, col: number, row: number) => ({
 });
 
 type Point = { clientX: number; clientY: number };
+
+const required = <T,>(value: T | undefined): T => {
+  if (value === undefined) {
+    throw new Error('Not found');
+  }
+  return value;
+};
 
 /** Presses on `element` at `from`, or at its middle, moves through each of `via`, and lets go at `to`. */
 const drag = async (
@@ -368,48 +396,42 @@ export const ArrangeTest: Story = {
     const placement = (name: string) => cell(name)?.dataset.placement;
     const handle = (edge: string) =>
       query(canvasElement, 'template-editor.cell-handle').find((handle) => handle.dataset.edge === edge);
-    const required = <T,>(value: T | undefined): T => {
-      if (value === undefined) {
-        throw new Error('Not found');
-      }
-      return value;
-    };
     await waitFor(() => expect(cells(canvasElement)).toHaveLength(4));
-    await expect(placement('Aside')).toBe('3 1 1 1');
+    await expect(placement('aside')).toBe('3 1 1 1');
     // 1. Dragging a cell moves it a whole track at a time, and selects it.
-    await drag(required(cell('Aside')), trackCenter(canvasElement, 3, 2));
-    await waitFor(() => expect(placement('Aside')).toBe('3 2 1 1'));
-    await expect(cell('Aside')?.getAttribute('aria-selected')).toBe('true');
+    await drag(required(cell('aside')), trackCenter(canvasElement, 3, 2));
+    await waitFor(() => expect(placement('aside')).toBe('3 2 1 1'));
+    await expect(cell('aside')?.getAttribute('aria-selected')).toBe('true');
     // 2. Onto tracks another cell covers it does not go.
-    await drag(required(cell('Aside')), trackCenter(canvasElement, 2, 2));
-    await expect(placement('Aside')).toBe('3 2 1 1');
+    await drag(required(cell('aside')), trackCenter(canvasElement, 2, 2));
+    await expect(placement('aside')).toBe('3 2 1 1');
     // 3. The one selected cell has a handle on each edge and corner; an edge dragged takes the guide nearest.
     await waitFor(() => expect(query(canvasElement, 'template-editor.cell-handle')).toHaveLength(8));
     await drag(required(handle('0:-1')), { clientY: center(guide(canvasElement, 'rows', 0)).clientY + 6 });
-    await waitFor(() => expect(placement('Aside')).toBe('3 1 1 2'));
+    await waitFor(() => expect(placement('aside')).toBe('3 1 1 2'));
     // 4. It stops at a cell in its way: the title covers the header row.
     await drag(required(handle('0:-1')), { clientY: center(guide(canvasElement, 'rows', 0)).clientY - 60 });
-    await expect(placement('Aside')).toBe('3 1 1 2');
+    await expect(placement('aside')).toBe('3 1 1 2');
     // 5. A corner moves two edges: the body gives up its second column and its second row.
-    await drag(required(cell('Body')), {});
-    await waitFor(() => expect(cell('Body')?.getAttribute('aria-selected')).toBe('true'));
+    await drag(required(cell('body')), {});
+    await waitFor(() => expect(cell('body')?.getAttribute('aria-selected')).toBe('true'));
     await drag(required(handle('1:1')), {
       clientX: center(guide(canvasElement, 'cols', 1)).clientX + 4,
       clientY: center(guide(canvasElement, 'rows', 1)).clientY - 4,
     });
-    await waitFor(() => expect(placement('Body')).toBe('1 1 1 1'));
+    await waitFor(() => expect(placement('body')).toBe('1 1 1 1'));
     // 6. The arrow keys move the selected cell a track; Delete removes it.
-    required(cell('Body')).focus();
+    required(cell('body')).focus();
     await userEvent.keyboard('{ArrowRight}');
-    await waitFor(() => expect(placement('Body')).toBe('2 1 1 1'));
+    await waitFor(() => expect(placement('body')).toBe('2 1 1 1'));
     await userEvent.keyboard('{ArrowDown}');
-    await waitFor(() => expect(placement('Body')).toBe('2 2 1 1'));
+    await waitFor(() => expect(placement('body')).toBe('2 2 1 1'));
     await userEvent.keyboard('{Delete}');
     await waitFor(() => expect(cells(canvasElement)).toHaveLength(3));
     // 7. Ctrl-Z in the page brings it back where it was.
-    required(cell('Aside')).focus();
+    required(cell('aside')).focus();
     await userEvent.keyboard('{Control>}z{/Control}');
-    await waitFor(() => expect(placement('Body')).toBe('2 2 1 1'));
+    await waitFor(() => expect(placement('body')).toBe('2 2 1 1'));
   },
 };
 
@@ -435,5 +457,163 @@ export const MainGridTest: Story = {
     await userEvent.click(await canvas.findByTestId('template-editor.columns'));
     await userEvent.click(await body.findByTestId('template-editor.columns.2'));
     await waitFor(() => expect(placements(canvasElement)).toEqual(['1 0 2 1', '1 1 2 1', '1 2 2 1']));
+  },
+};
+
+export const KeyboardTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const user = userEvent.setup();
+    await waitFor(() => expect(query(canvasElement, 'template-editor.guide.cols')).toHaveLength(4));
+    // 1. A guide says where it stands, in rem, and takes focus.
+    const gutter = guide(canvasElement, 'cols', 0);
+    await expect(gutter.getAttribute('aria-valuenow')).toBe('10');
+    gutter.focus();
+    await expect(gutter).toHaveFocus();
+    // 2. An arrow key moves it a rem, and ten with Shift held; the other axis's arrows do nothing to it.
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe('11rem 1fr 1fr 1fr 10rem'));
+    await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+    await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe('21rem 1fr 1fr 1fr 10rem'));
+    await user.keyboard('{ArrowLeft}{ArrowDown}');
+    await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe('20rem 1fr 1fr 1fr 10rem'));
+    await expect(guide(canvasElement, 'cols', 0).getAttribute('aria-valuenow')).toBe('20');
+    // 3. A run of presses on one guide is one step to undo.
+    await userEvent.click(await canvas.findByTestId('template-editor.undo'));
+    await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe(EVEN_COLS));
+    await expect(await canvas.findByTestId('template-editor.undo')).toBeDisabled();
+  },
+};
+
+export const DragTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const writes = () => Number(text(canvasElement, 'template-editor.story.writes'));
+    const pointer = { pointerId: 1, button: 0 };
+    await waitFor(() => expect(query(canvasElement, 'template-editor.guide.cols')).toHaveLength(4));
+    const from = center(guide(canvasElement, 'cols', 1));
+    const away = { ...from, clientX: from.clientX - onScreen(canvasElement, NUDGE) };
+    // 1. A drag shows where the guide is on the way and writes nothing until it is let go; then it writes once.
+    await fireEvent.pointerDown(guide(canvasElement, 'cols', 1), { ...pointer, ...from });
+    await fireEvent.pointerMove(guide(canvasElement, 'cols', 1), { ...pointer, ...from, clientX: from.clientX - 5 });
+    await fireEvent.pointerMove(guide(canvasElement, 'cols', 1), { ...pointer, ...away });
+    await waitFor(() =>
+      expect(
+        query(canvasElement, 'template-editor.track.cols')
+          .map((track) => track.textContent)
+          .join(' '),
+      ).toBe(NUDGED_COLS),
+    );
+    await expect(writes()).toBe(0);
+    await expect(text(canvasElement, 'template-editor.story.cols')).toBe(EVEN_COLS);
+    await fireEvent.pointerUp(guide(canvasElement, 'cols', 1), { ...pointer, ...away });
+    await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe(NUDGED_COLS));
+    await expect(writes()).toBe(1);
+    // 2. Escape drops a drag: the guide goes back, and letting go afterwards writes nothing.
+    const again = center(guide(canvasElement, 'cols', 0));
+    const wider = { ...again, clientX: again.clientX + onScreen(canvasElement, 100) };
+    await fireEvent.pointerDown(guide(canvasElement, 'cols', 0), { ...pointer, ...again });
+    await fireEvent.pointerMove(guide(canvasElement, 'cols', 0), { ...pointer, ...wider });
+    await waitFor(() => expect(query(canvasElement, 'template-editor.track.cols')[0].textContent).toBe('16rem'));
+    await fireEvent.keyDown(guide(canvasElement, 'cols', 0), { key: 'Escape' });
+    await waitFor(() => expect(query(canvasElement, 'template-editor.track.cols')[0].textContent).toBe('10rem'));
+    await fireEvent.pointerMove(guide(canvasElement, 'cols', 0), { ...pointer, ...wider });
+    await fireEvent.pointerUp(guide(canvasElement, 'cols', 0), { ...pointer, ...wider });
+    await expect(query(canvasElement, 'template-editor.track.cols')[0].textContent).toBe('10rem');
+    await expect(writes()).toBe(1);
+    // 3. A cell dragged across three tracks is one write as well.
+    const aside = cells(canvasElement).find((cell) => cell.dataset.region === 'aside');
+    if (!aside) {
+      throw new Error('No aside');
+    }
+    await drag(aside, trackCenter(canvasElement, 3, 2), center(aside), [trackCenter(canvasElement, 3, 2)]);
+    await waitFor(() => expect(placements(canvasElement)).toContain('3 2 1 1'));
+    await expect(writes()).toBe(2);
+  },
+};
+
+export const PropertiesTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const region = (name: string) => cells(canvasElement).find((cell) => cell.dataset.region === name);
+    const html = () => text(canvasElement, 'template-editor.story.html') ?? '';
+    const choose = async (menu: string, item: string) => {
+      await user.click(await canvas.findByTestId(`template-editor.${menu}`));
+      await user.click(await body.findByTestId(`template-editor.${menu}.${item}`));
+    };
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(4));
+    // 1. With no cell selected there is nothing to set.
+    await expect(await canvas.findByTestId('template-editor.align')).toBeDisabled();
+    // 2. A selected cell's content is set down and across it, and the markup takes the classes.
+    const title = region('title');
+    if (!title) {
+      throw new Error('No title');
+    }
+    await drag(title, {});
+    await waitFor(() => expect(region('title')?.getAttribute('aria-selected')).toBe('true'));
+    await choose('align', 'center');
+    await choose('justify', 'end');
+    await waitFor(() => expect(html()).toContain('row-start-1 flex flex-col min-w-0 min-h-0 justify-center items-end'));
+    // 3. A cell in the header row is a header until it says otherwise.
+    await expect(region('title')?.dataset.role).toBe('header');
+    await choose('role', 'body');
+    await waitFor(() => expect(region('title')?.dataset.role).toBe('body'));
+    await choose('role', 'auto');
+    await waitFor(() => expect(region('title')?.dataset.role).toBe('header'));
+    // 4. A double click names the cell; the name is kept as a marker can carry it, and a name in use is refused.
+    await user.dblClick(required(region('title')));
+    const name = await canvas.findByTestId('template-editor.cell-name');
+    await user.clear(name);
+    await user.type(name, 'Main Heading!{Enter}');
+    await waitFor(() => expect(region('main-heading')).toBeDefined());
+    await expect(html()).toContain('data-region="main-heading"');
+    await user.dblClick(required(region('main-heading')));
+    await user.clear(await canvas.findByTestId('template-editor.cell-name'));
+    await user.type(await canvas.findByTestId('template-editor.cell-name'), 'body{Enter}');
+    await waitFor(() => expect(query(canvasElement, 'template-editor.cell-name')).toHaveLength(0));
+    await expect(cells(canvasElement).filter((cell) => cell.dataset.region === 'body')).toHaveLength(1);
+    await expect(region('main-heading')).toBeDefined();
+  },
+};
+
+export const PageTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    // A menu of switches stays open after one is thrown, so it is closed here to leave each step where it began.
+    const choose = async (menu: string, item: string) => {
+      const trigger = await canvas.findByTestId(`template-editor.${menu}`);
+      await user.click(trigger);
+      await user.click(await body.findByTestId(item));
+      if (trigger.getAttribute('aria-expanded') === 'true') {
+        await user.keyboard('{Escape}');
+      }
+      await waitFor(() => expect(trigger.getAttribute('aria-expanded')).not.toBe('true'));
+    };
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(4));
+    // 1. Without the left gutter every cell stands a column earlier.
+    await choose('page-menu', 'template-editor.edge.left');
+    await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe('1fr 1fr 1fr 10rem'));
+    await expect(placements(canvasElement)).toEqual(['0 0 3 1', '0 1 2 2', '2 1 1 1', '0 3 3 1']);
+    // 2. Put back, they stand where they did.
+    await choose('page-menu', 'template-editor.edge.left');
+    await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe(EVEN_COLS));
+    await expect(placements(canvasElement)).toEqual(['1 0 3 1', '1 1 2 2', '3 1 1 1', '1 3 3 1']);
+    // 3. The footer row goes with the cell that stood wholly in it.
+    await choose('page-menu', 'template-editor.edge.footer');
+    await waitFor(() => expect(text(canvasElement, 'template-editor.story.rows')).toBe('15rem 1fr 1fr'));
+    await expect(cells(canvasElement)).toHaveLength(3);
+    // 4. The page takes another ratio: its stated tracks keep their sizes and the page is drawn at the new shape.
+    await choose('size', 'template-editor.size.4-3');
+    await waitFor(() => expect(text(canvasElement, 'template-editor.story.size')).toBe('1920 × 1440'));
+    const page = query(canvasElement, 'template-editor.page')[0].getBoundingClientRect();
+    await expect(Math.abs(page.width / page.height - 4 / 3)).toBeLessThan(0.01);
+    await expect(text(canvasElement, 'template-editor.story.cols')).toBe(EVEN_COLS);
   },
 };

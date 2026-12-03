@@ -35,12 +35,15 @@ import {
   normalizeTemplate,
   placeTemplateCell,
   removeTemplateCells,
+  renameTemplateCell,
   setMainCount,
   setTemplateCellProperties,
   setTemplateEdge,
   setTemplateSize,
+  templateCellKey,
   templateCellRole,
   templateLines,
+  toCellName,
 } from './template.ts';
 
 type Track = { unit: 'fr' | 'px' | 'rem'; value: number; main?: boolean };
@@ -372,6 +375,30 @@ describe('template', () => {
     const outside = { id: 'outside', col: 4, row: 3, colSpan: 2, rowSpan: 1 };
     const twice = { ...page.cells[2], col: 3, row: 1 };
     expect(normalizeTemplate({ ...page, cells: [...page.cells, over, outside, twice] })?.cells).toEqual(page.cells);
+  });
+
+  test('a cell is named as a marker can carry it, and no two cells share a name', ({ expect }) => {
+    expect(toCellName('  Main Heading! ')).toBe('main-heading');
+    expect(toCellName('bottom_left 2')).toBe('bottom-left-2');
+    expect(toCellName('—')).toBe('');
+    const page = laidOut();
+    const key = (template: Template, id: string) =>
+      template.cells.filter((cell) => cell.id === id).map(templateCellKey);
+    expect(key(page, 'cell-1')).toEqual(['title']);
+    expect(key(renameTemplateCell(page, 'cell-1', 'Main Heading'), 'cell-1')).toEqual(['main-heading']);
+    // A name another cell has, or another cell's id, is refused; a cell keeps its own.
+    expect(renameTemplateCell(page, 'cell-1', 'Body')).toBe(page);
+    expect(renameTemplateCell(page, 'cell-1', 'cell-2')).toBe(page);
+    expect(renameTemplateCell(page, 'cell-1', 'TITLE')).toBe(page);
+    // With no name a cell goes by its id.
+    expect(key(renameTemplateCell(page, 'cell-1', ' '), 'cell-1')).toEqual(['cell-1']);
+    // A cell is named the same way when it is added.
+    const added = addTemplateCell(makeTemplate(), { col: 1, row: 1, colSpan: 1, rowSpan: 1 }, 'Left Side');
+    expect(added.template.cells.map(templateCellKey)).toEqual(['left-side']);
+    // Data that names two cells alike keeps the name on the first.
+    const twice = { ...page, cells: page.cells.map((cell) => ({ ...cell, name: 'same' })) };
+    expect(normalizeTemplate(twice)?.cells.map(templateCellKey)).toEqual(['same', 'cell-2', 'cell-3']);
+    expect(normalizeTemplate(page)).toBe(page);
   });
 
   test('a template is written as Tailwind classes', ({ expect }) => {
