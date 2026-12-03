@@ -6,7 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useLayoutEffect, useState } from 'react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
-import { type Placement, REM_SIZE, addGridCell, formatGridTracks, gridCellKey } from '@dxos/react-ui-grid-layout';
+import { type Placement, addGridCell, formatGridTracks, gridCellKey } from '@dxos/react-ui-grid-layout';
 import { translations as gridLayoutTranslations } from '@dxos/react-ui-grid-layout/translations';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -123,10 +123,10 @@ type Story = StoryObj<typeof meta>;
  *
  * Test:
  * 1. The page is 16:9 on the darker surround, with a ruler above it and one to its left naming every track's size.
- * 2. Drag the dashed guide after the first main column left until that column is half the next: it takes that
- *    line, and the rulers and the tracks on the right read `0.5fr 1fr 1fr`. Drag it back: `1fr 1fr 1fr` again.
- * 3. Drag the same guide anywhere else: it moves a rem at a time. Only the column before it is given a new size,
- *    still in `fr`; the other two stay `1fr` and give way together.
+ * 2. Drag the dashed guide after the first main column left until that column is half the next: the rulers and
+ *    the tracks on the right read `0.5fr 1fr 1fr`. Drag it back: `1fr 1fr 1fr` again.
+ * 3. Drag the same guide anywhere: it stops only where its column is `0.5fr`, `1fr`, `1.5fr` and so on. Only that
+ *    column is given a new size; the other two stay `1fr` and give way together.
  * 4. Drag the left gutter's guide to widen the gutter, then drag the right gutter's guide towards the same width:
  *    it takes the mirror of the left one, and the two gutters read the same number of rem; the main columns stay
  *    shares.
@@ -141,7 +141,8 @@ type Story = StoryObj<typeof meta>;
  * 10. Open "Columns of the main grid" and choose 5: the main grid has five even columns and the title and footer
  *    still span it; the gutters keep their width.
  * 11. Press "Undo" (or Cmd/Ctrl-Z) repeatedly: each step comes back in turn, a whole drag as one step.
- * 12. Tab to a guide (it shows) and press the arrow keys: it moves a rem a press, ten with Shift.
+ * 12. Tab to a gutter's guide (it shows) and press the arrow keys: it moves a rem a press, ten with Shift. The
+ *     guide of a column in `fr` moves half a share a press, a whole one with Shift.
  * 13. Start dragging a guide and press Escape: the guide goes back, and "writes" on the right does not change. A
  *     drag that is let go adds one to it, however far it went.
  * 14. Double-click a cell and type a name: it is kept in lower case with hyphens, and the markup names the cell.
@@ -171,14 +172,11 @@ const EVEN_COLS = '10rem 1fr 1fr 1fr 10rem';
 const EVEN_ROWS = '15rem 1fr 1fr 8rem';
 
 /**
- * The columns after the guide between the first two main ones is dragged `NUDGE` canvas pixels left, onto the grid:
- * the first main column is 39rem, said in the shares that make it so.
+ * The columns after the guide between the first two main ones is dragged `NUDGE` canvas pixels left: the first main
+ * column is half the next, the nearest size a column in `fr` can have there.
  */
-const NUDGE = 120;
-const NUDGED_COLS = '10rem 0.7723fr 1fr 1fr 10rem';
-
-/** The columns where the first main one is half the next. */
-const HALF_COLS = '10rem 0.5fr 1fr 1fr 10rem';
+const NUDGE = 240;
+const NUDGED_COLS = '10rem 0.5fr 1fr 1fr 10rem';
 
 const query = (canvasElement: HTMLElement, testId: string) => [
   ...canvasElement.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`),
@@ -242,24 +240,19 @@ export const GuideTest: Story = {
     await waitFor(() => expect(query(canvasElement, 'grid-editor.guide.cols')).toHaveLength(4));
     await expect(query(canvasElement, 'grid-editor.guide.rows')).toHaveLength(3);
     await expect(text(canvasElement, 'template-editor.story.cols')).toBe(EVEN_COLS);
-    // 2. Dragged off any line the guide takes the grid. The column before it alone is given a size, a share still;
-    //    the other two give way together, and the gutters stay.
+    // 2. A dragged guide sizes the column before it alone, half a share at a time; the other two give way
+    //    together, the gutters stay, and the guide stands where the shares put it.
     const before = widths();
     const from = center(guide(canvasElement, 'cols', 1));
-    const distance = onScreen(canvasElement, NUDGE);
-    await drag(guide(canvasElement, 'cols', 1), { clientX: from.clientX - distance });
+    await drag(guide(canvasElement, 'cols', 1), { clientX: from.clientX - onScreen(canvasElement, NUDGE) });
     await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe(NUDGED_COLS));
     const after = widths();
-    const rem = onScreen(canvasElement, REM_SIZE);
-    await expect(Math.abs(after[1] - (before[1] - distance))).toBeLessThan(rem);
-    await expect(Math.abs(after[2] - (before[2] + distance / 2))).toBeLessThan(rem);
-    await expect(Math.abs(after[3] - (before[3] + distance / 2))).toBeLessThan(rem);
+    // The ruler's segments are whole pixels wide.
+    await expect(Math.abs(after[1] * 2 - after[2])).toBeLessThan(2);
+    await expect(Math.abs(after[2] - after[3])).toBeLessThan(0.1);
     await expect(Math.abs(after[0] - before[0])).toBeLessThan(0.1);
     await expect(Math.abs(after[4] - before[4])).toBeLessThan(0.1);
-    await expect(Math.abs(center(guide(canvasElement, 'cols', 1)).clientX - (from.clientX - distance))).toBeLessThan(
-      rem,
-    );
-    // 3. A row's guide moves the same way: the header row takes a whole number of rem, and the main rows share on.
+    // 3. A guide after a row in rem gives that row a whole number of rem, and the main rows share on.
     const row = center(guide(canvasElement, 'rows', 0));
     await drag(guide(canvasElement, 'rows', 0), { clientY: row.clientY + onScreen(canvasElement, 60) });
     await waitFor(() => expect(text(canvasElement, 'template-editor.story.rows')).toBe('19rem 1fr 1fr 8rem'));
@@ -281,13 +274,13 @@ export const SnapTest: Story = {
     // 1. Let go near where its column is half the next, the guide takes that line, which a ruler says in a figure.
     const half = page.left + onScreen(canvasElement, 160 + (PAGE.width - 320) / 5);
     await drag(guide(canvasElement, 'cols', 1), { clientX: half + 5 });
-    await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe(HALF_COLS));
+    await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe(NUDGED_COLS));
     // A drag is measured from where it began: passing over the grid on the way leaves nothing behind.
     const [start, away] = [center(guide(canvasElement, 'cols', 1)), middle - onScreen(canvasElement, NUDGE)];
     await drag(guide(canvasElement, 'cols', 1), { clientX: middle + 5 }, start, [{ clientX: away }]);
     await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe(EVEN_COLS));
     await drag(guide(canvasElement, 'cols', 1), { clientX: half + 5 }, undefined, [{ clientX: away }]);
-    await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe(HALF_COLS));
+    await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe(NUDGED_COLS));
     // 2. Let go near where it is as large as the next, it takes that line: the columns are even again.
     await drag(guide(canvasElement, 'cols', 1), { clientX: middle + 5 });
     await waitFor(() => expect(text(canvasElement, 'template-editor.story.cols')).toBe(EVEN_COLS));
@@ -336,7 +329,7 @@ export const DistributeTest: Story = {
     await user.click(await canvas.findByTestId('grid-editor.distribute'));
     // The two take the same number of shares, and the third keeps the size it had.
     await waitFor(() =>
-      expect(text(canvasElement, 'template-editor.story.cols')).toBe('10rem 0.8862fr 0.8862fr 1fr 10rem'),
+      expect(text(canvasElement, 'template-editor.story.cols')).toBe('10rem 0.75fr 0.75fr 1fr 10rem'),
     );
     // All three main columns the same size are one share each again.
     await shiftClick(track('cols', 3));
@@ -637,27 +630,27 @@ export const UnitTest: Story = {
       await user.click(await body.findByTestId(`template-editor.unit.${unit}`));
     };
     await waitFor(() => expect(query(canvasElement, 'grid-editor.guide.cols')).toHaveLength(4));
-    /** The line after the first main column, in rem from the page's edge. */
-    const line = () => Number(guide(canvasElement, 'cols', 1).getAttribute('aria-valuenow'));
-    /** Drags the guide after the first main column `distance` canvas pixels along. */
+    /** The line after the left gutter, in rem from the page's edge. */
+    const line = () => Number(guide(canvasElement, 'cols', 0).getAttribute('aria-valuenow'));
+    /** Drags the left gutter's guide `distance` canvas pixels along. */
     const dragBy = async (distance: number) => {
-      const from = center(guide(canvasElement, 'cols', 1));
-      await drag(guide(canvasElement, 'cols', 1), { clientX: from.clientX + onScreen(canvasElement, distance) });
+      const from = center(guide(canvasElement, 'cols', 0));
+      await drag(guide(canvasElement, 'cols', 0), { clientX: from.clientX + onScreen(canvasElement, distance) });
     };
-    // 1. With no unit stated a guide stops every rem: from 906.67 pixels across to 800, which is 50rem.
-    await dragBy(800 - PAGE.width / 2 + (PAGE.width - 320) / 6);
-    await waitFor(() => expect(line()).toBe(50));
-    await expect(text(canvasElement, 'template-editor.story.cols')).toBe('10rem 0.8fr 1fr 1fr 10rem');
-    // 2. Every two rem: from 800 to 822, where the nearest line is 832 and a rem apart it would be 816.
+    // 1. With no unit stated a guide after a track in rem stops every rem: from 160 pixels across to 197, 12rem.
+    await dragBy(37);
+    await waitFor(() => expect(line()).toBe(12));
+    await expect(text(canvasElement, 'template-editor.story.cols')).toBe('12rem 1fr 1fr 1fr 10rem');
+    // 2. Every two rem: from 192 to 214, where the nearest line is 224 and a rem apart it would be 208.
     await setUnit(2);
     await waitFor(() => expect(text(canvasElement, 'template-editor.story.unit')).toBe('2'));
     await dragBy(22);
-    await waitFor(() => expect(line()).toBe(52));
-    // 3. Every half rem: from 832 to 792, half a rem short of 50, which a rem apart would be 50.
+    await waitFor(() => expect(line()).toBe(14));
+    // 3. Every half rem: from 224 to 200, half a rem past 12, which a rem apart would be 13.
     await setUnit(0.5);
     await waitFor(() => expect(text(canvasElement, 'template-editor.story.unit')).toBe('0.5'));
-    await dragBy(-40);
-    await waitFor(() => expect(line()).toBe(49.5));
+    await dragBy(-24);
+    await waitFor(() => expect(line()).toBe(12.5));
     // 4. The unit is part of the page: undoing takes it back with the guides.
     await setUnit(1);
     await waitFor(() => expect(text(canvasElement, 'template-editor.story.unit')).toBe('1'));

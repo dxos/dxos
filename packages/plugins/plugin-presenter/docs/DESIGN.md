@@ -374,16 +374,21 @@ Template  { ...Grid, name?, width = 2560, height = 1440, unit?: number }
 **Resizing** _(user, 2026-12-03: "dragging the right edge always resizes the column", "everything that has "fr"
 anywhere is preserved")_: a guide sizes the track before it and writes no other track anew.
 
-- A track in `fr` stays in `fr`: it takes the shares that put its line where it was dragged (`1.566fr`), so the
-  tracks after it keep what they state and move along, and the other shares give way in proportion.
+- A track in `fr` stays in `fr`, half a share at a time _(user, 2026-12-03: "0.5 increments of fr", "not real
+  numbers")_: it takes the multiple of `0.5fr` whose line is nearest the pointer, so the tracks after it keep what
+  they state and move along, and the other shares give way in proportion. Its guide stands where the shares put
+  it, on no line of the unit. With two `1fr` columns the stops are a third, a half, three fifths and two thirds
+  of what the two share.
 - A stated size takes a whole number of units. The shares give way together _(user: "1", both columns evenly)_, so
   the columns either side of a gutter keep their ratio when the gutter's right edge is dragged.
 - Where no share follows the guide nothing after it can give way, and the track after it changes: the guide after
   the last main column sizes the right gutter. In a grid with no share the two tracks the guide divides trade.
-- _Agent calls:_ a share is written to four places _(approved by the user, 2026-12-03: "Keep fractions")_. The
-  guide after a share takes the line where the share is as large as the next one, half of it or twice it; every
-  guide still takes the middle of the page and the mirror of another guide. A stated size goes down to one unit,
-  since a gutter is narrower than a column may be. "Distribute evenly" keeps each track's unit.
+- _Agent calls:_ every guide still takes the middle of the page and the mirror of another guide, where the tracks
+  can give that line. A stated size goes down to one unit, since a gutter is narrower than a column may be. An
+  arrow key moves a share's guide half a share (a whole one with Shift), since a move of one unit would round back
+  to the share it had. "Distribute evenly" keeps each track's unit; it and a size typed on the ruler are not held
+  to the half share (two columns of `0.5fr` and `1fr` made even are `0.75fr` each).
+- First built with any fraction of a share (`1.566fr`), which the user approved and then corrected the same day.
 - This replaces the first rule (2026-12-02), under which main tracks that were no longer whole shares of each
   other were all rewritten in `rem`.
 

@@ -26,6 +26,12 @@ export const SNAP_DISTANCE = 8;
 /** The narrowest a drag leaves a track, in canvas pixels. */
 export const MIN_TRACK_SIZE = 48;
 
+/** How far apart the shares are that a dragged track in `fr` is given, so a ruler never reads an odd fraction. */
+export const SHARE_STEP = 0.5;
+
+/** How many steps a guide is moved by a key held with Shift: of a stated size, and of a share. */
+const COARSE_STEPS = { stated: 10, share: 2 } as const;
+
 /** How many decimal places a size in `rem` is written to. */
 const SIZE_PRECISION = 4;
 
@@ -122,6 +128,8 @@ export type MoveLineOptions = {
   rem?: number;
   /** How far apart the sizes are that a stated track is given, in pixels; any size where it is not said. */
   grid?: number;
+  /** How far apart the shares are that a track in `fr` is given; any number of shares where it is not said. */
+  share?: number;
   /** The least a share is left, in canvas pixels; a stated size goes down to one step of `grid`. */
   min?: number;
 };
@@ -129,15 +137,16 @@ export type MoveLineOptions = {
 /**
  * The line after track `index` put at `position`, by the size of the track before it alone: a stated size changes,
  * a share takes more or fewer shares, and every other track is left as it is written, so the shares give way in
- * proportion, as shares do. With no share after the line nothing there can give way, and the track after the line is
- * the one that changes; with no share at all the two tracks the line divides trade.
+ * proportion, as shares do. With `share`, the track takes the multiple of it whose line is nearest `position`, so
+ * the line stands where those shares put it. With no share after the line nothing there can give way, and the track
+ * after the line is the one that changes; with no share at all the two tracks the line divides trade.
  */
 export const moveLine = <T extends SizedTrack>(
   tracks: readonly T[],
   total: number,
   index: number,
   position: number,
-  { min = MIN_TRACK_SIZE, rem = REM_SIZE, grid = 0 }: MoveLineOptions = {},
+  { min = MIN_TRACK_SIZE, rem = REM_SIZE, grid = 0, share = 0 }: MoveLineOptions = {},
 ): T[] => {
   if (index < 0 || index >= tracks.length - 1) {
     return [...tracks];
@@ -179,7 +188,19 @@ export const moveLine = <T extends SizedTrack>(
     if (!(space > min && fewest <= most)) {
       return [...tracks];
     }
-    const value = part < 1 ? clamp((part * others - before) / (1 - part), fewest, most) : most;
+    const free = part < 1 ? clamp((part * others - before) / (1 - part), fewest, most) : most;
+    const stepped = (): number => {
+      const [low, high] = [Math.ceil(fewest / share) * share, Math.floor(most / share) * share];
+      if (low > high) {
+        return sharesOf(track);
+      }
+      const under = clamp(Math.floor(free / share) * share, low, high);
+      const over = clamp(under + share, low, high);
+      // Shares are not even steps of the line, so the nearer line is chosen, not the nearer number.
+      const off = (value: number) => Math.abs(shareLineAt(tracks, sizes, sized, value) - position);
+      return off(over) < off(under) ? over : under;
+    };
+    const value = share > 0 ? stepped() : free;
     return tracks.map((other, at) =>
       at === sized ? { ...other, unit: 'fr', value: round(value, SIZE_PRECISION) } : other,
     );
@@ -199,31 +220,48 @@ export const moveLine = <T extends SizedTrack>(
   return tracks.map((other, at) => (at === sized ? sizedTrack(other, placed, rem) : other));
 };
 
-/**
- * Where the line after a share is taken when dragged near: where the track before it takes as many shares as the
- * nearest share after it, half as many and twice as many, which a ruler can still say in a few figures. None where
- * the track before the line is no share, or no share follows it.
- */
-export const shareSnapTargets = (
-  tracks: readonly SizedTrack[],
-  total: number,
-  index: number,
-  rem = REM_SIZE,
-): number[] => {
-  const track = tracks[index];
-  const next = tracks.slice(index + 1).find(isShare);
-  if (!track || !isShare(track) || !next) {
-    return [];
-  }
-  const sizes = resolveTracks(tracks, total, rem);
+/** Where the line after the share at `index` stands were that track to take `value` shares. */
+const shareLineAt = (tracks: readonly SizedTrack[], sizes: readonly number[], index: number, value: number): number => {
   const space = sum(sizes.filter((_, at) => isShare(tracks[at])));
   const stated = sum(sizes.slice(0, index + 1).filter((_, at) => !isShare(tracks[at])));
-  const others = shareOf(tracks) - sharesOf(track);
+  const others = shareOf(tracks) - sharesOf(tracks[index]);
   const before = shareOf(tracks.slice(0, index));
-  return [0.5, 1, 2].map((times) => {
-    const value = sharesOf(next) * times;
-    return stated + (space * (before + value)) / (others + value);
-  });
+  return stated + (space * (before + value)) / (others + value);
+};
+
+export type StepLineOptions = MoveLineOptions & {
+  /** A larger step: ten of a stated size, and a whole share. */
+  coarse?: boolean;
+};
+
+/**
+ * The line after track `index` moved one step forwards (`direction` of 1) or back (-1), as a key moves it. A share
+ * before it takes `share` more or fewer shares, since no nearer line is one it can stand on; a stated size is moved
+ * `grid`, or one `rem` where there is none.
+ */
+export const stepLine = <T extends SizedTrack>(
+  tracks: readonly T[],
+  total: number,
+  index: number,
+  direction: number,
+  { coarse = false, ...options }: StepLineOptions = {},
+): T[] => {
+  const { rem = REM_SIZE, grid = 0, share = SHARE_STEP } = options;
+  const track = tracks[index];
+  if (!track || index >= tracks.length - 1) {
+    return [...tracks];
+  }
+  const sizes = resolveTracks(tracks, total, rem);
+  const shared = share > 0 && isShare(track) && tracks.slice(index + 1).some(isShare);
+  const position = shared
+    ? shareLineAt(
+        tracks,
+        sizes,
+        index,
+        Math.max(sharesOf(track) + direction * share * (coarse ? COARSE_STEPS.share : 1), 0),
+      )
+    : trackLines(sizes)[index + 1] + direction * (grid > 0 ? grid : rem) * (coarse ? COARSE_STEPS.stated : 1);
+  return moveLine(tracks, total, index, position, { ...options, share });
 };
 
 /** The size a track states for itself, as a ruler writes it: `2fr`, `20rem`, `320px`. */

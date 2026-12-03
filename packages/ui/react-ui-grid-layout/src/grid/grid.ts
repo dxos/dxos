@@ -8,6 +8,8 @@ import {
   type GridAxis,
   type Placement,
   REM_SIZE,
+  SHARE_STEP,
+  type StepLineOptions,
   type TrackSize,
   evenOutTracks,
   lineSnapTargets,
@@ -16,9 +18,9 @@ import {
   resolveTracks,
   sameTracks,
   setTrackSize,
-  shareSnapTargets,
   snapTo,
   snapToGrid,
+  stepLine,
   trackLines,
 } from './layout.ts';
 
@@ -194,16 +196,18 @@ export type GridSnapOptions = {
   step?: number;
 };
 
+export type GridStepOptions = Pick<GridSnapOptions, 'step'> & Pick<StepLineOptions, 'coarse'>;
+
 /** The size of each track written out, as a ruler names them: `10rem 1fr 1fr 10rem`. */
 export const formatGridTracks = (tracks: readonly GridTrack[]): string =>
   tracks.map(({ unit, value }) => `${value}${unit}`).join(' ');
 
 /**
- * The guide after track `index` dragged to `position`, in pixels. It sizes the track before it and no other: a
- * stated size changes, a share takes more or fewer shares, and the shares give way (see {@link moveLine}). Within
- * `snapDistance` of the middle of the grid, of the mirror of another guide, of where a share is as large as the next
- * share, half or twice it or, in a grid with no share, of the middle of the two tracks it divides, the guide takes
- * that line; anywhere else it takes the nearest line `step` apart.
+ * The guide after track `index` dragged to `position`, in pixels. It sizes the track before it and no other (see
+ * {@link moveLine}): a stated size takes the nearest size `step` apart, and a share the multiple of `SHARE_STEP`
+ * whose line is nearest, so no track is written with an odd fraction. Within `snapDistance` of the middle of the
+ * grid, of the mirror of another guide or, in a grid with no share, of the middle of the two tracks it divides, the
+ * guide takes that line where the tracks can give it.
  */
 export const moveGridGuide = (
   grid: SizedGrid,
@@ -217,20 +221,34 @@ export const moveGridGuide = (
     return grid;
   }
   const [total, rem] = [axisLength(grid, axis), remOf(grid)];
-  const move = (placed: number, grid: number) => moveLine(tracks, total, index, placed, { grid, rem });
+  const move = (placed: number, grid: number) =>
+    moveLine(tracks, total, index, placed, { grid, rem, share: SHARE_STEP });
   const [middle, ...lines] = lineSnapTargets(gridLines(grid, axis), index);
   // The middle of two tracks makes them even only where the two trade, which is where no track is a share.
   const shared = tracks.some((track) => track.unit === 'fr');
-  const targets = [...(shared ? shareSnapTargets(tracks, total, index, rem) : [middle]), ...lines];
-  const target = snapTo(position, targets, snapDistance);
+  const target = snapTo(position, shared ? lines : [middle, ...lines], snapDistance);
   const snapped = target === undefined ? undefined : move(target, 0);
-  // A line the tracks cannot give is no line to take: the guide then stops on the grid like any other.
+  // A line the tracks cannot give is no line to take: the guide then stops like any other.
   const reached =
     snapped !== undefined &&
     target !== undefined &&
     Math.abs(trackLines(resolveTracks(snapped, total, rem))[index + 1] - target) < REACH;
   return withTracks(grid, axis, reached ? snapped : move(snapToGrid(position, step), step));
 };
+
+/** The guide after track `index` moved a step forwards (`direction` of 1) or back (-1), as a key moves it. */
+export const stepGridGuide = (
+  grid: SizedGrid,
+  axis: GridAxis,
+  index: number,
+  direction: number,
+  { step = remOf(grid), coarse }: GridStepOptions = {},
+): SizedGrid =>
+  withTracks(
+    grid,
+    axis,
+    stepLine(grid[axis], axisLength(grid, axis), index, direction, { grid: step, rem: remOf(grid), coarse }),
+  );
 
 /**
  * Track `index` of an axis given the size written for it. The shares give way to it; where none is left, the nearest

@@ -670,7 +670,7 @@ feat F-15: Slide Templates
   req F-15.9: One implementation draws every grid: a template's page, a grid in a cell, and the `<Grid>` and `<Cell>` a slide writes in a region. The `cols` and `rows` of a written `<Grid>` take a count or a list of sizes in `fr`, `rem`, `px` or `auto`.
   req F-15.10: Where the host is not read-only, the slide editor's preview (F-10.3) is the slide's region editor: a region is selected, typed in, given a picture, and joined to or taken apart from its neighbours on the slide itself. Every such edit is written to the slide's markdown, which stays the source of truth. F-10.4 and F-10.5 hold as they do for the preview. A read-only host shows the slide alone.
   req F-15.11: A `SlideTemplate` opens in its own plank as the page editor (`TemplateArticle`), and its edits are written to the template. Every Presentation has a `Templates` folder under its node, which lists the templates it keeps and then the built-in templates of F-15.2; the folder is not a slide and takes no part in reordering the slides.
-  req F-15.12: A guide dragged in the page editor sizes the track before it and writes no other track anew. A track in `fr` stays in `fr` and takes the shares that put its line on a magnetic line, else on a line of the template's `unit`; a stated size takes a whole number of units. The tracks in `fr` give way together, so two columns a gutter divides keep their ratio when the gutter is sized. Where no track in `fr` follows the guide, the track after it is the one that changes.
+  req F-15.12: A guide dragged in the page editor sizes the track before it and writes no other track anew. A track in `fr` stays in `fr` and takes a multiple of half a share (`0.5fr`, `1fr`, `1.5fr`), the one whose line is nearest; a stated size takes a whole number of the template's `unit`. No drag writes any other fraction. The tracks in `fr` give way together, so two columns a gutter divides keep their ratio when the gutter is sized. Where no track in `fr` follows the guide, the track after it is the one that changes.
   req F-15.13: Where the host is not read-only, the `Templates` folder adds a template to its Presentation, which opens in the page editor. A template a Presentation keeps is renamed and deleted as any object is, and undo gives a deleted one back; a slide that names a deleted template is drawn on the built-in template of its layout. A built-in template is neither renamed nor deleted.
   req F-15.14: A built-in template opens in the page editor (`DefaultTemplateArticle`) and is not changed by it. The first edit adds a copy of the page to the Presentation, named after the layout, and that edit and every later one made in the plank are written to the copy.
   req F-15.15: The layout picker of the slide editor's toolbar (F-10.1) lists the templates the Presentation keeps ahead of the layouts, each drawn with its regions. Picking a template makes the slide name it and leaves the slide's markdown as it is; picking a layout makes the slide name no template and writes the layout as F-10.2 says.
@@ -2176,6 +2176,23 @@ decision D-147: Approve [D-146]: a dragged share keeps its fraction of a share (
   date: 2026-12-03
   by: user:richburdon
   affects: [F-15.12]
+```
+
+```mdl
+decision D-148: Correction of [D-147]: fractions are supported, but no drag writes an arbitrary number. A dragged track is a whole number of the grid's unit in `rem`, or a multiple of half a share in `fr`.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [F-15.12]
+```
+
+```mdl
+decision D-149: A dragged share takes the multiple of half a share whose line is nearest the pointer, so its guide stands where those shares put it and on no line of the unit. The guide after a share no longer takes the lines of [D-146] (as large as the next share, half, twice), which the steps already are. An arrow key moves such a guide half a share, a whole one with Shift. A size typed on the ruler, and the size "Distribute evenly" gives, are not held to the step. Fills in [D-148].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.12, F-15.16]
+  why: A share on a step and a line on the unit cannot both be had, and the share is what the ruler reads. A key that moved the line one unit would round back to the share it had and do nothing.
+  rejected: Rounding to the nearer number of shares, which is not the nearer line. Steps of a quarter share, which the correction names as an example but not as the rule.
 ```
 
 ## Appendix: Extension Definitions

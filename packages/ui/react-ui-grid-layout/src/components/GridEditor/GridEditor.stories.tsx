@@ -120,6 +120,19 @@ const EVEN: Grid = {
   cells: [],
 };
 
+/** A gutter each side of two even columns with a gap between them, as a page of two columns has. */
+const GAPPED: Grid = {
+  cols: [
+    { unit: 'rem', value: 4, role: 'gutter' },
+    { unit: 'fr', value: 1 },
+    { unit: 'rem', value: 2, role: 'gutter' },
+    { unit: 'fr', value: 1 },
+    { unit: 'rem', value: 4, role: 'gutter' },
+  ],
+  rows: [{ unit: 'fr', value: 1 }],
+  cells: [],
+};
+
 /** A heading over three cells, the middle of which holds a grid of its own with two cells. */
 const NESTED: Grid = {
   ...EVEN,
@@ -184,7 +197,7 @@ type Story = StoryObj<typeof meta>;
  *
  * Test:
  * 1. The grid fills the panel beside its rulers, whatever the panel's shape; resize the window and it follows.
- * 2. Drag a guide: it stops every rem, and only the column before it is given a new size, still in `fr`.
+ * 2. Drag a guide: only the column before it is given a new size, still in `fr`, half a share at a time.
  * 3. Drag across empty tracks to draw a cell; drag a cell to move it; double-click it to name it.
  * 4. The cell "middle" shows the grid it holds. Double-click it: the editor shows that grid alone, and the line
  *    under it reads "Grid / middle". Guides, tracks and cells are now those of that grid.
@@ -201,14 +214,14 @@ export const Blank: Story = {
   args: { grid: EVEN },
 };
 
-/** Guides stop every two rem. */
+/** The guide of a track in rem stops every two rem. */
 export const CoarseUnit: Story = {
-  args: { grid: EVEN, unit: 2 },
+  args: { grid: GAPPED, unit: 2 },
 };
 
-/** Guides stop every half rem. */
+/** The guide of a track in rem stops every half rem. */
 export const FineUnit: Story = {
-  args: { grid: EVEN, unit: 0.5 },
+  args: { grid: GAPPED, unit: 0.5 },
 };
 
 /**
@@ -284,24 +297,36 @@ export const FillTest: Story = {
       return Math.max((space.width - page.width) / 48, (space.height - page.height) / 72);
     };
     await waitFor(() => expect(spare()).toBeLessThan(1));
-    // With no unit stated a guide stops every rem, and the column before it is still a share.
-    await expect((await dragGuide(canvasElement, 0, 37)) % 1).toBe(0);
-    await expect(text(canvasElement, 'grid-editor.story.cols')).toMatch(/^[\d.]+fr 1fr 1fr$/);
+    // A column in `fr` stays in `fr`, and takes half a share at a time: a short drag leaves it, a longer one moves it.
+    const [first] = query(canvasElement, 'grid-editor.track.cols');
+    const width = first.getBoundingClientRect().width;
+    const pointer = { pointerId: 1, button: 0 };
+    const [guide] = guides(canvasElement);
+    const box = guide.getBoundingClientRect();
+    const from = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+    await fireEvent.pointerDown(guide, { ...pointer, ...from });
+    await fireEvent.pointerMove(guide, { ...pointer, ...from, clientX: from.clientX + width / 20 });
+    await fireEvent.pointerUp(guide, { ...pointer, ...from, clientX: from.clientX + width / 20 });
+    await expect(text(canvasElement, 'grid-editor.story.cols')).toBe('1fr 1fr 1fr');
+    await dragGuide(canvasElement, 0, width * 0.3);
+    await expect(text(canvasElement, 'grid-editor.story.cols')).toBe('1.5fr 1fr 1fr');
   },
 };
 
 export const CoarseUnitTest: Story = {
   args: CoarseUnit.args,
   play: async ({ canvasElement }) => {
-    await expect((await dragGuide(canvasElement, 0, 37)) % 2).toBe(0);
+    await expect((await dragGuide(canvasElement, 0, 45)) % 2).toBe(0);
+    await expect(text(canvasElement, 'grid-editor.story.cols')).toMatch(/^\d+rem 1fr 2rem 1fr 4rem$/);
   },
 };
 
 export const FineUnitTest: Story = {
   args: FineUnit.args,
   play: async ({ canvasElement }) => {
-    const line = await dragGuide(canvasElement, 0, 37);
+    const line = await dragGuide(canvasElement, 0, 41);
     await expect((line * 2) % 1).toBe(0);
+    await expect(text(canvasElement, 'grid-editor.story.cols')).toMatch(/^[\d.]+rem 1fr 2rem 1fr 4rem$/);
   },
 };
 
@@ -350,19 +375,6 @@ export const NestTest: Story = {
   },
 };
 
-/** A gutter each side of two even columns with a gap between them, as a page of two columns has. */
-const GAPPED: Grid = {
-  cols: [
-    { unit: 'rem', value: 4, role: 'gutter' },
-    { unit: 'fr', value: 1 },
-    { unit: 'rem', value: 2, role: 'gutter' },
-    { unit: 'fr', value: 1 },
-    { unit: 'rem', value: 4, role: 'gutter' },
-  ],
-  rows: [{ unit: 'fr', value: 1 }],
-  cells: [],
-};
-
 /**
  * Two columns with a gap between them.
  *
@@ -371,7 +383,9 @@ const GAPPED: Grid = {
  * 2. Double-click the gap, type `4` and press Enter: the gap is 4rem, and the columns keep their ratio.
  * 3. Type a size that is no size (`wide`): Enter leaves it open, and Escape puts it away with nothing changed.
  * 4. Drag the right edge of the second column: it alone is given a new size, still in `fr`; the gap moves along
- *    and keeps its size, and the fourth column gives way. Near twice the fourth column the edge stops at `2fr`.
+ *    and keeps its size, and the fourth column gives way. The edge stops only where the column is `0.5fr`, `1fr`,
+ *    `1.5fr`, `2fr` and so on.
+ * 7. Tab to that edge and press the arrow keys: half a share a press, a whole one with Shift.
  * 5. Drag the right edge of the gap: the gap is given a new size in rem, and the columns keep their ratio.
  * 6. Drag the right edge of the fourth column: nothing after it can give way, so the gutter after it changes.
  */
@@ -434,17 +448,16 @@ export const GuideTest: Story = {
     const cols = () => text(canvasElement, 'grid-editor.story.cols') ?? '';
     const sizes = () => cols().split(' ');
     await waitFor(() => expect(query(canvasElement, 'grid-editor.track.cols')).toHaveLength(5));
-    // 1. Near where a column is twice the next one its right edge takes that line: the column is `2fr`, a share
-    //    still, and every other track is as it was written.
-    const third = track(1).getBoundingClientRect().width / 3;
-    await dragGuide(canvasElement, 1, third + 3);
+    // 1. The right edge of a column sizes that column, half a share at a time: dragged to where it is twice the
+    //    next it is `2fr`, a share still, and every other track is as it was written.
+    const shared = track(1).getBoundingClientRect().width + track(3).getBoundingClientRect().width;
+    await dragGuide(canvasElement, 1, shared / 6 + 3);
     await expect(cols()).toBe('4rem 2fr 2rem 1fr 4rem');
-    // 2. Anywhere else the edge stops on a rem, and the column takes the shares that put it there.
-    await expect((await dragGuide(canvasElement, 1, -37)) % 1).toBe(0);
-    await expect(cols()).toMatch(/^4rem [\d.]+fr 2rem 1fr 4rem$/);
-    const share = Number.parseFloat(sizes()[1]);
-    await expect(share).toBeLessThan(2);
-    await expect(share).toBeGreaterThan(1);
+    // 2. Dragged back to where it is one and a half times the next, a fifteenth of the two columns, it is `1.5fr`;
+    //    it stands on no line between the two.
+    await dragGuide(canvasElement, 1, -shared / 15 - 3);
+    await expect(cols()).toBe('4rem 1.5fr 2rem 1fr 4rem');
+    const share = 1.5;
     // 3. The right edge of the gap sizes the gap, in whole rem; the columns keep the ratio they had.
     await dragGuide(canvasElement, 2, 37);
     await expect(cols()).toMatch(new RegExp(`^4rem ${share}fr \\d+rem 1fr 4rem$`));
@@ -456,6 +469,12 @@ export const GuideTest: Story = {
     // 5. Each drag is one step to undo.
     await user.click(await canvas.findByTestId('grid-editor.undo'));
     await waitFor(() => expect(cols()).toBe(`4rem ${share}fr ${gap} 1fr 4rem`));
+    // 6. An arrow key moves the column's edge half a share, and a whole share with Shift.
+    guides(canvasElement)[1].focus();
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(cols()).toBe(`4rem 2fr ${gap} 1fr 4rem`));
+    await user.keyboard('{Shift>}{ArrowLeft}{/Shift}');
+    await waitFor(() => expect(cols()).toBe(`4rem 1fr ${gap} 1fr 4rem`));
   },
 };
 
