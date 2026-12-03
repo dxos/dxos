@@ -111,3 +111,26 @@ export const UpdateMenuItem = ({ manager }: UpdateMenuItemProps) => {
 };
 
 UpdateMenuItem.displayName = 'UpdateMenuItem';
+
+// Every state with an update to act on; the web skips `available` and goes straight to `ready`.
+const PENDING_UPDATE: ReadonlySet<AppUpdate.Status['kind']> = new Set(['available', 'downloading', 'ready']);
+
+/**
+ * Accent dot on the help-menu trigger while an update is waiting.
+ */
+export const UpdateIndicator = ({ manager }: UpdateMenuItemProps) => {
+  const status = useAtomValue(manager.status);
+  if (!PENDING_UPDATE.has(status.kind)) {
+    return null;
+  }
+
+  return (
+    <span
+      aria-hidden
+      data-testid='help-menu.update-indicator'
+      className='pointer-events-none absolute top-1 end-1 size-2 rounded-full bg-accent-bg'
+    />
+  );
+};
+
+UpdateIndicator.displayName = 'UpdateIndicator';

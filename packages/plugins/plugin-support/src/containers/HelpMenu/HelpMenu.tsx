@@ -21,7 +21,7 @@ import { ABOUT_DIALOG, SHORTCUTS_DIALOG } from '../../constants.ts';
 import { SupportNamespace } from '../../namespace.ts';
 import { downloadUrl } from './download.ts';
 import { menuCaptionClasses } from './styles.ts';
-import { UpdateMenuItem } from './UpdateMenuItem.tsx';
+import { UpdateIndicator, UpdateMenuItem } from './UpdateMenuItem.tsx';
 
 const DOCS_URL = 'https://dxos.org/docs/app-framework/introduction/';
 const DISCORD_URL = 'https://dxos.org/discord';
@@ -53,8 +53,9 @@ export const HelpMenu = () => {
   return (
     <Menu.Root positioning={{ placement: 'left-end' }}>
       <Menu.Trigger asChild>
-        <StatusBar.Item>
+        <StatusBar.Item classNames='relative'>
           <Button.Root variant='ghost' icon='ph--info--regular' iconOnly label={t('help-menu.label')} />
+          {updateManager && <UpdateIndicator manager={updateManager} />}
         </StatusBar.Item>
       </Menu.Trigger>
       <Menu.Content>
