@@ -311,8 +311,25 @@ describe('QueryExecutor', () => {
 
     // The limit picks a, and the filter after it drops a.
     expect(await run(walk.orderBy(Order.natural('asc')).limit(1).select(Filter.type(typeB)))).toEqual([]);
-    // The last order decides which item the limit keeps.
+    // An order that disagrees with an earlier one re-sorts what the limit chose, whichever comes last.
     expect(await run(walk.orderBy(Order.natural('desc')).orderBy(Order.natural('asc')).limit(1))).toEqual(['a']);
+    expect(await run(walk.orderBy(Order.natural('asc')).limit(1).orderBy(Order.natural('desc')))).toEqual(['a']);
+    // A subquery walks with its own plan, not the limit and filters of the query that holds it.
+    const names = walk.select(Filter.type(typeA)).project('name');
+    expect(
+      await run(
+        Query.select(Filter.type(typeB, { name: Filter.in(names) }))
+          .from([{ _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: {} }])
+          .limit(1),
+      ),
+    ).toEqual([]);
+    expect(
+      await run(
+        Query.select(Filter.type(typeA, { name: Filter.in(names) }))
+          .from([{ _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: {} }])
+          .limit(1),
+      ),
+    ).toEqual(['a']);
   });
 
   test('every page of a limited backward walk of the root stays on the root', async ({ expect }) => {

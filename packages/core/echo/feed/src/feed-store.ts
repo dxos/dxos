@@ -1473,7 +1473,7 @@ export class FeedStore {
 
     const target =
       request.branch !== undefined ? request.branch : request.direction === 'desc' ? (after?.branch ?? null) : null;
-    const path = yield* sql<BranchRow>`
+    const readPath = sql<BranchRow>`
         WITH RECURSIVE path(branchId, baseBranchId, baseInsertionId, forkInsertionId, depth) AS (
           SELECT branchId, baseBranchId, baseInsertionId, forkInsertionId, 0
             FROM branches WHERE feedPrivateId = ${feedPrivateId} AND branchId = ${target ?? ROOT_BRANCH_ROW}
@@ -1495,21 +1495,25 @@ export class FeedStore {
         'request.limit',
         'a limited walk of a path finds items by the id in their blocks, which a sealed block hides',
       );
-      // One snapshot, so a trim between choosing the items and reading their blocks cannot drop one.
+      // One snapshot from the path to the blocks, so an append or trim between the reads cannot drop an item.
+      const limit = request.limit;
       const rows = yield* inTransaction(
-        walkItems({
-          feedPrivateId,
-          path,
-          forks: request.forks === true,
-          after,
-          direction: request.direction,
-          limit: request.limit,
-          notExpired,
-        }),
+        Effect.flatMap(readPath, (path) =>
+          walkItems({
+            feedPrivateId,
+            path,
+            forks: request.forks === true,
+            after,
+            direction: request.direction,
+            limit,
+            notExpired,
+          }),
+        ),
       );
       return yield* this.#openRows(rows, request.spaceId, request.feedNamespace);
     }
 
+    const path = yield* readPath;
     const sequence: Block[] = [];
     const onPath = new Set(path.map((row) => row.branchId));
     const forksAt = new Map<number, Block[]>();

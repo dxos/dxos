@@ -1403,6 +1403,7 @@ export class QueryExecutor extends Resource {
   async #walkAll(
     scope: QueryAST.FeedScope,
     range: QueryPlan.SelectStep['feedCursorRange'],
+    direction: 'asc' | 'desc',
     select: (items: QueryItem[]) => Promise<QueryItem[]>,
     limit: number | undefined,
   ): Promise<{ selected: QueryItem[]; read: number }> {
@@ -1418,7 +1419,6 @@ export class QueryExecutor extends Resource {
         context: { query: null },
       });
     }
-    const direction = walkDirection(this.#uncompiledPlan);
     const after = range?.begin ? parseLocalCursor(range.begin)?.block : undefined;
     const read = (pageLimit: number | undefined) =>
       this._runInRuntime(
@@ -1496,6 +1496,7 @@ export class QueryExecutor extends Resource {
   async #walkFeed(
     scope: QueryAST.FeedScope,
     range: QueryPlan.SelectStep['feedCursorRange'],
+    direction: 'asc' | 'desc',
     select: (items: QueryItem[]) => QueryItem[],
     keep: (items: QueryItem[]) => Promise<QueryItem[]>,
     limit: number | undefined,
@@ -1512,7 +1513,6 @@ export class QueryExecutor extends Resource {
         context: { query: null },
       });
     }
-    const direction = walkDirection(this.#uncompiledPlan);
     const cursor = range?.begin ? parseLocalCursor(range.begin) : undefined;
     // Fixed for every page: a later page resumes after a block that may sit on a branch off the walk's own.
     const branch =
@@ -1629,7 +1629,7 @@ export class QueryExecutor extends Resource {
         throw new ContextDisposedError();
       }
 
-      const result = await this._execStep(step, workingSet);
+      const result = await this._execStep(step, workingSet, plan);
       workingSet = result.workingSet;
       trace.children.push(result.trace);
     }
@@ -1638,7 +1638,11 @@ export class QueryExecutor extends Resource {
     return { workingSet, trace };
   }
 
-  private async _execStep(step: QueryPlan.Step, workingSet: QueryItem[]): Promise<StepExecutionResult> {
+  private async _execStep(
+    step: QueryPlan.Step,
+    workingSet: QueryItem[],
+    plan: QueryPlan.Plan,
+  ): Promise<StepExecutionResult> {
     if (this._ctx.disposed) {
       return { workingSet, trace: ExecutionTrace.makeEmpty() };
     }
@@ -1651,7 +1655,7 @@ export class QueryExecutor extends Resource {
         trace = ExecutionTrace.makeEmpty();
         break;
       case 'SelectStep':
-        ({ workingSet: newWorkingSet, trace } = await this._execSelectStep(step, workingSet));
+        ({ workingSet: newWorkingSet, trace } = await this._execSelectStep(step, workingSet, plan));
         break;
       case 'FilterStep':
         ({ workingSet: newWorkingSet, trace } = await this._execFilterStep(step, workingSet));
@@ -1692,7 +1696,12 @@ export class QueryExecutor extends Resource {
     return { workingSet: newWorkingSet, trace };
   }
 
-  private async _execSelectStep(step: QueryPlan.SelectStep, workingSet: QueryItem[]): Promise<StepExecutionResult> {
+  /** `plan` is the plan that owns `step`, which for a subquery is not the query's own. */
+  private async _execSelectStep(
+    step: QueryPlan.SelectStep,
+    workingSet: QueryItem[],
+    plan: QueryPlan.Plan,
+  ): Promise<StepExecutionResult> {
     workingSet = [...workingSet];
 
     const execSpaceScopes = step.scope.filter((s): s is QueryAST.SpaceScope => s._tag === 'space');
@@ -1715,14 +1724,11 @@ export class QueryExecutor extends Resource {
       // The walk itself is the window, so the selector applies without the cursor range the walk consumed.
       const select = (items: QueryItem[]) =>
         selectStoreItems({ ...step, feedCursorRange: undefined, feedScan: undefined }, items);
+      const walk = walkPlan(plan, step);
       // A page of a walk counts what the plan keeps of it; the filter steps run again on the result, unchanged.
-      const narrowing = this.#uncompiledPlan.steps.filter(
-        (planStep): planStep is QueryPlan.FilterStep | QueryPlan.FilterDeletedStep =>
-          planStep._tag === 'FilterStep' || planStep._tag === 'FilterDeletedStep',
-      );
       const keep = async (items: QueryItem[]) => {
         let kept = select(items);
-        for (const planStep of narrowing) {
+        for (const planStep of walk.filters) {
           kept = (
             planStep._tag === 'FilterStep'
               ? await this._execFilterStep(planStep, kept)
@@ -1733,20 +1739,9 @@ export class QueryExecutor extends Resource {
       };
       const { selected, read } =
         walkScopes[0].walk?.branch === 'all'
-          ? await this.#walkAll(
-              walkScopes[0],
-              step.feedCursorRange,
-              keep,
-              step.limit ?? walkLimit(this.#uncompiledPlan),
-            )
-          : await this.#walkFeed(
-              walkScopes[0],
-              step.feedCursorRange,
-              select,
-              keep,
-              step.limit ?? walkLimit(this.#uncompiledPlan),
-            );
-      workingSet.push(...(step.limit === undefined ? selected : selected.slice(0, step.limit)));
+          ? await this.#walkAll(walkScopes[0], step.feedCursorRange, walk.direction, keep, walk.limit)
+          : await this.#walkFeed(walkScopes[0], step.feedCursorRange, walk.direction, select, keep, walk.limit);
+      workingSet.push(...(walk.cut === undefined ? selected : selected.slice(0, walk.cut)));
       trace.documentsLoaded += read;
       trace.objectCount = workingSet.length;
       return { workingSet, trace };
@@ -3561,54 +3556,65 @@ const parseLocalCursor = (cursor: string): { branch: string | null; block: strin
   return { branch: branch === '' ? null : branch, block: cursor.slice(separator + 1) };
 };
 
-/**
- * The direction of a walk: the natural order the plan asks for, ascending when it asks for none. A
- * walk has no other order, since its natural order is the walk itself. The last order step decides, since it
- * sorts the whole result again.
- */
-const walkDirection = (plan: QueryPlan.Plan): 'asc' | 'desc' => {
-  const orderSteps = plan.steps.filter((step): step is QueryPlan.OrderStep => step._tag === 'OrderStep');
-  const unsupported = orderSteps.flatMap((step) => step.order).find((order) => order.kind !== 'natural');
-  if (unsupported !== undefined) {
-    throw new QueryError({
-      message: `A walk accepts only the natural order, not the ${unsupported.kind} order.`,
-      context: { query: null, order: unsupported.kind },
-    });
-  }
-  const order = orderSteps.at(-1)?.order[0];
-  return order?.kind === 'natural' ? order.direction : 'asc';
+/** How a walk reads; see {@link walkPlan}. */
+type WalkPlan = {
+  direction: 'asc' | 'desc';
+  /** The items a walk may stop at, counted after `filters`. */
+  limit?: number;
+  /** The items the select step keeps of the walk. */
+  cut?: number;
+  filters: (QueryPlan.FilterStep | QueryPlan.FilterDeletedStep)[];
 };
 
+const WALK_STEPS = new Set([
+  'SelectStep',
+  'OrderStep',
+  'ClearWorkingSetStep',
+  'FilterDeletedStep',
+  'FilterStep',
+  'LimitStep',
+]);
+
+const isWalkFilter = (step: QueryPlan.Step): step is QueryPlan.FilterStep | QueryPlan.FilterDeletedStep =>
+  step._tag === 'FilterStep' || step._tag === 'FilterDeletedStep';
+
 /**
- * The page a walk is cut to: the plan's limit, when it only selects, filters and orders before it. A walk counts what
- * the filters keep of each page, so reading pages until that many remain is enough. A filter after the limit judges
- * only the items the limit chose, so it leaves the walk whole.
+ * How the walk of `select` reads, judged from `plan`, the plan that owns it. It runs in the plan's natural order,
+ * ascending when it asks for none, since its natural order is the walk itself. It may stop once it keeps `limit` items
+ * only when those are the items the rest of the plan keeps: orders that disagree mean a later order re-sorts what an
+ * earlier limit chose, and a filter after the limit judges only what the limit chose. Otherwise it reads everything
+ * and leaves the limit to the plan.
  */
-const walkLimit = (plan: QueryPlan.Plan): number | undefined => {
-  // The planner moves a trailing limit onto the order step, removing the limit step.
-  const ordered = plan.steps.find((step) => step._tag === 'OrderStep');
-  const limit = plan.steps.find((step) => step._tag === 'LimitStep');
-  const passing = new Set([
-    'SelectStep',
-    'OrderStep',
-    'ClearWorkingSetStep',
-    'FilterDeletedStep',
-    'FilterStep',
-    'LimitStep',
-  ]);
-  const limitIndex = plan.steps.findIndex((step) => step._tag === 'LimitStep');
-  const narrowing = plan.steps.some(
-    (step, index) =>
-      !passing.has(step._tag) ||
-      (limitIndex !== -1 && index > limitIndex && (step._tag === 'FilterStep' || step._tag === 'FilterDeletedStep')),
+const walkPlan = (plan: QueryPlan.Plan, select: QueryPlan.SelectStep): WalkPlan => {
+  const steps = flattenSqlSteps(plan.steps);
+  const orderSteps = steps.filter((step): step is QueryPlan.OrderStep => step._tag === 'OrderStep');
+  const directions = orderSteps.flatMap((step) =>
+    step.order.map((order) => {
+      if (order.kind !== 'natural') {
+        throw new QueryError({
+          message: `A walk accepts only the natural order, not the ${order.kind} order.`,
+          context: { query: null, order: order.kind },
+        });
+      }
+      return order.direction;
+    }),
   );
-  return narrowing
-    ? undefined
-    : limit?._tag === 'LimitStep'
-      ? limit.limit
-      : ordered?._tag === 'OrderStep'
-        ? ordered.limit
-        : undefined;
+  const direction = directions[0] ?? 'asc';
+  if (directions.some((other) => other !== direction)) {
+    return { direction, filters: [] };
+  }
+  // The planner moves a trailing limit onto the select and order steps, removing the limit step.
+  const limitIndex = steps.findIndex((step) => step._tag === 'LimitStep');
+  const holderIndex =
+    limitIndex !== -1 ? limitIndex : steps.findIndex((step) => step._tag === 'OrderStep' && step.limit !== undefined);
+  const holder = steps[holderIndex];
+  const planLimit =
+    holder?._tag === 'LimitStep' ? holder.limit : holder?._tag === 'OrderStep' ? holder.limit : undefined;
+  const whole =
+    steps.some((step) => !WALK_STEPS.has(step._tag)) ||
+    (holderIndex !== -1 && steps.some((step, index) => index > holderIndex && isWalkFilter(step)));
+  const limit = select.limit ?? (whole ? undefined : planLimit);
+  return { direction, limit, cut: select.limit, filters: limit === undefined ? [] : steps.filter(isWalkFilter) };
 };
 
 /** A cursor's position, or `unsatisfiable` when it does not name one. */
