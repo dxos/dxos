@@ -7,6 +7,7 @@ import { type Components, toJsxRuntime } from 'hast-util-to-jsx-runtime';
 import React, {
   type ComponentType,
   type MouseEvent,
+  type PropsWithChildren,
   type ReactNode,
   createContext,
   useCallback,
@@ -20,6 +21,7 @@ import * as Icon from '@dxos/react-ui/Icon';
 import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 
+import { type GridPath, type SizedGrid, gridAt, gridCellKey, sameGridPath } from '../../grid/index.ts';
 import {
   CELL_ROLES,
   IMAGE_REGION,
@@ -37,10 +39,12 @@ import {
   leadingRegionKey,
   parseSlide,
   parseSourceRange,
+  parseTracks,
 } from '../../markdown/index.ts';
 import * as SlideFooter from '../../SlideFooter.ts';
 import * as SlideTheme from '../../SlideTheme.ts';
-import { type Template, templateCellKey, templateCellRole } from '../../template/index.ts';
+import { type Template, TEMPLATE_REM_SIZE, templateRegions } from '../../template/index.ts';
+import * as GridView from '../GridView/GridView.tsx';
 import { useSlideScrim } from '../scrim.ts';
 import { SlideCurrentNo, SlideFooterProvider, SlidesTotal, useSlideFooter } from '../SlideDeck/index.ts';
 import {
@@ -49,9 +53,12 @@ import {
   useSlideColorScheme,
   useSlideThemeStyle,
 } from '../SlideTheme/index.ts';
-import * as TemplateView from '../TemplateView/TemplateView.tsx';
 import { SlideBackground, imageStyle } from './SlideBackground.tsx';
 import { fitImage, theme } from './theme.ts';
+
+const NO_PATH: GridPath = [];
+
+type GridRootProps = { 'classNames'?: string; 'data-layout'?: string };
 
 export type SlideSurfaceRole = SurfaceRole;
 
@@ -116,20 +123,22 @@ export const MarkdownSlide = ({
     const regions = ownLayout ? layoutRegions(laidOut, parsed.regions) : parsed.regions;
     const { boxes, unplaced } = layRegions(laidOut, regions);
     const leading = leadingRegionKey(laidOut);
-    return boxes.map(({ keys, placement, parts }) => {
+    const leaves = new Map(templateRegions(laidOut).map((region) => [gridCellKey(region.cell), region]));
+    return boxes.map(({ keys, path, placement, parts }) => {
       // What names no cell of the page is drawn after the leading cell's own, so a slide never hides what it says.
       const drawn =
         leading !== undefined && keys.includes(leading) ? [...parts, ...unplaced.map(({ content }) => content)] : parts;
       const written: Root = { type: 'root', children: drawn.flatMap((part) => part.children) };
       const picture = regionPicture(written);
       const root = picture?.root ?? written;
-      const cell = laidOut.cells.find((cell) => templateCellKey(cell) === keys[0]);
+      const leaf = leaves.get(keys[0]);
       return {
         key: keys.join('+'),
         hidden: keys[0] === hiddenRegion,
+        path,
         placement,
-        cell,
-        role: cell && templateCellRole(laidOut, cell),
+        cell: leaf?.cell,
+        role: leaf?.role,
         fit: picture?.fit,
         // An empty box is null so that a layout can tell content from nothing.
         content: hasContent(root)
@@ -176,6 +185,59 @@ export const MarkdownSlide = ({
   // The scrim is painted by the canvas around this slide, which the slide's own variables never reach.
   useSlideScrim(parsed.frontmatter.scrim);
 
+  // One grid of the page: the boxes a slide fills, and each cell that holds a grid drawn as that grid in turn.
+  const drawGrid = (grid: SizedGrid, path: GridPath, props: GridRootProps): ReactNode => (
+    <GridView.Root grid={grid} {...props}>
+      {/* The picture is painted by `SlideBackground`; a scrim keeps any content on top of it readable. */}
+      {path.length === 0 && ownLayout && parsed.layout === 'image' && boxes?.some((box) => box.content !== null) && (
+        <div data-scrim aria-hidden className='dx-cover pointer-events-none bg-scrim-surface' />
+      )}
+      {grid.cells.map((cell) => {
+        const inner = cell.grid && gridAt(grid, [cell.id]);
+        return (
+          inner && (
+            <GridView.Cell key={cell.id} placement={cell} classNames={cell.classNames} data-grid={cell.id}>
+              {drawGrid(inner, [...path, cell.id], { classNames: 'size-full' })}
+            </GridView.Cell>
+          )
+        );
+      })}
+      {boxes
+        ?.filter((box) => sameGridPath(box.path, path))
+        .map(({ key, hidden, placement, cell, role, fit, content }) =>
+          ownLayout && key === IMAGE_REGION ? (
+            <GridView.Cell
+              key={key}
+              placement={placement}
+              data-image
+              style={imageStyle(frontmatter.image, frontmatter.backgroundPosition, frontmatter.backgroundFit)}
+            />
+          ) : (
+            <GridView.Cell
+              key={key}
+              placement={placement}
+              align={cell?.align}
+              justify={cell?.justify}
+              classNames={mx(
+                'gap-8',
+                cell?.classNames,
+                fitImage,
+                hidden && 'invisible',
+                ownLayout && key === outlinedSlot && ACTIVE_SLOT,
+              )}
+              data-region={key}
+              data-slot={ownLayout ? key : undefined}
+              data-active={(ownLayout && key === outlinedSlot) || undefined}
+              data-role={role}
+              data-fit={fit}
+            >
+              {content}
+            </GridView.Cell>
+          ),
+        )}
+    </GridView.Root>
+  );
+
   return (
     <div
       data-slide
@@ -196,47 +258,10 @@ export const MarkdownSlide = ({
         <SlideFooterProvider>
           <RenderSurfaceContext.Provider value={renderSurface}>
             {laidOut && boxes ? (
-              <TemplateView.Root
-                template={laidOut}
-                classNames='size-full'
-                data-layout={ownLayout ? parsed.layout : 'template'}
-              >
-                {/* The picture is painted by `SlideBackground`; a scrim keeps any content on top of it readable. */}
-                {ownLayout && parsed.layout === 'image' && boxes.some((box) => box.content !== null) && (
-                  <div data-scrim aria-hidden className='dx-cover pointer-events-none bg-scrim-surface' />
-                )}
-                {boxes.map(({ key, hidden, placement, cell, role, fit, content }) =>
-                  ownLayout && key === IMAGE_REGION ? (
-                    <TemplateView.Cell
-                      key={key}
-                      placement={placement}
-                      data-image
-                      style={imageStyle(frontmatter.image, frontmatter.backgroundPosition, frontmatter.backgroundFit)}
-                    />
-                  ) : (
-                    <TemplateView.Cell
-                      key={key}
-                      placement={placement}
-                      align={cell?.align}
-                      justify={cell?.justify}
-                      classNames={mx(
-                        'gap-8',
-                        cell?.classNames,
-                        fitImage,
-                        hidden && 'invisible',
-                        ownLayout && key === outlinedSlot && ACTIVE_SLOT,
-                      )}
-                      data-region={key}
-                      data-slot={ownLayout ? key : undefined}
-                      data-active={(ownLayout && key === outlinedSlot) || undefined}
-                      data-role={role}
-                      data-fit={fit}
-                    >
-                      {content}
-                    </TemplateView.Cell>
-                  ),
-                )}
-              </TemplateView.Root>
+              drawGrid(laidOut, NO_PATH, {
+                'classNames': 'size-full',
+                'data-layout': ownLayout ? parsed.layout : 'template',
+              })
             ) : (
               <div data-layout={parsed.layout} className='relative size-full'>
                 <div data-slot='default' className='contents'>
@@ -343,9 +368,13 @@ type SlideSurfaceProps = { 'uri'?: string; 'role'?: string; 'className'?: string
 // `className` carries the classes the card's variant gives its icon.
 type SlideIconProps = { icon?: string; className?: string };
 
+// A written grid's track lists, where it sizes its tracks one by one; a count is laid down by the theme's classes.
+type SlideGridProps = PropsWithChildren<{ 'data-cols'?: string; 'data-rows'?: string }>;
+
 type SlideComponents = Partial<Components> & {
   [tag: `slide-${string}`]:
     | ComponentType<SlideCodeProps>
+    | ComponentType<SlideGridProps>
     | ComponentType<SlideSurfaceProps>
     | ComponentType<SlideIconProps>
     | ComponentType;
@@ -371,6 +400,23 @@ const SlideSurface = ({ uri = '', role, className, 'data-step': dataStep }: Slid
     </div>
   );
 };
+
+/** A `<Grid>` written in a slide: the same view a template's grid is drawn by, with the tracks the markup states. */
+const SlideGrid = ({ children, ...props }: SlideGridProps) => {
+  const { 'data-cols': cols, 'data-rows': rows } = props;
+  const grid = useMemo(() => {
+    const [colTracks, rowTracks] = [cols ? parseTracks(cols) : undefined, rows ? parseTracks(rows) : undefined];
+    return colTracks || rowTracks ? { cols: colTracks ?? [], rows: rowTracks ?? [], cells: [] } : undefined;
+  }, [cols, rows]);
+  return (
+    <GridView.Root {...props} grid={grid} rem={TEMPLATE_REM_SIZE}>
+      {children}
+    </GridView.Root>
+  );
+};
+
+/** A `<Cell>` of a written grid, which takes the next free track or the tracks its span asks for. */
+const SlideCell = ({ children, ...props }: PropsWithChildren) => <GridView.Cell {...props}>{children}</GridView.Cell>;
 
 /** A card's icon: decorative, since the title beside it already names the card. */
 const SlideIcon = ({ icon = '', className }: SlideIconProps) => <Icon.Icon icon={icon} classNames={className} />;
@@ -424,6 +470,8 @@ const CodeBlock = ({ language, meta, source = '', 'data-source': dataSource }: S
 const components: SlideComponents = {
   'slide-code': CodeBlock,
   'slide-surface': SlideSurface,
+  'slide-grid': SlideGrid,
+  'slide-cell': SlideCell,
   'slide-icon': SlideIcon,
   'slide-current-no': SlideCurrentNo,
   'slide-total': SlidesTotal,
@@ -535,6 +583,9 @@ const TRACK_PROPERTIES: Record<string, Record<string, string>> = {
   'slide-cell': { colSpan: '--slide-col-span', rowSpan: '--slide-row-span' },
   'slide-card': { colSpan: '--slide-col-span', rowSpan: '--slide-row-span' },
 };
+
+/** The track lists a written grid states, and the `data-*` each is handed to its view as. */
+const TRACK_LISTS: Record<string, string> = { colTracks: 'dataCols', rowTracks: 'dataRows' };
 
 /** The attributes a layout tag's classes read as `data-*`. */
 const PLACEMENT_PROPERTIES: Record<string, Record<string, string>> = {
@@ -672,13 +723,16 @@ const prepareElement = (element: Element, step: number, inPre: boolean, variant?
     tagName = element.children.some((child) => child.type === 'element' && BLOCK_TAGS.has(child.tagName))
       ? 'div'
       : 'span';
-  } else if (
-    tagName === 'slide-box' ||
-    tagName === 'slide-grid' ||
-    tagName === 'slide-cell' ||
-    tagName === 'slide-body'
-  ) {
+  } else if (tagName === 'slide-box' || tagName === 'slide-body') {
     tagName = 'div';
+  } else if (tagName === 'slide-grid') {
+    // A written grid keeps its tag, which is drawn by the view every grid is drawn by; its track lists go with it.
+    for (const [attribute, property] of Object.entries(TRACK_LISTS)) {
+      if (typeof properties[attribute] === 'string') {
+        properties[property] = properties[attribute];
+      }
+      delete properties[attribute];
+    }
   } else if (tagName === 'slide-card') {
     // An article: a card is a titled, self-contained piece, which is what the element means.
     tagName = 'article';

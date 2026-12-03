@@ -13,7 +13,8 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
-import { type Template, addTemplateCell, makeTemplate, setTemplateCellProperties } from '../../template/index.ts';
+import { addGridCell, setGridCellProperties } from '../../grid/index.ts';
+import { type Template, makeTemplate } from '../../template/index.ts';
 import { useSplit } from '../../testing/TestContainer.tsx';
 import { SlideFrame } from '../canvas.tsx';
 import { MarkdownSlide } from '../MarkdownSlide/index.ts';
@@ -71,7 +72,7 @@ const DefaultStory = ({ content, template }: StoryProps) => {
 };
 
 /** A header over three columns, over a footer, between gutters: `10rem 1fr 1fr 1fr 10rem` by `15rem 1fr 1fr 8rem`. */
-const PAGE = setTemplateCellProperties(
+const PAGE = setGridCellProperties(
   [
     { name: 'title', col: 1, row: 0, colSpan: 3, rowSpan: 1 },
     { name: 'left', col: 1, row: 1, colSpan: 1, rowSpan: 2 },
@@ -79,14 +80,75 @@ const PAGE = setTemplateCellProperties(
     { name: 'right', col: 3, row: 1, colSpan: 1, rowSpan: 2 },
     { name: 'footer', col: 1, row: 3, colSpan: 3, rowSpan: 1 },
   ].reduce(
-    (template, { name, ...placement }) => addTemplateCell(template, placement, name).template,
+    (template, { name, ...placement }) => addGridCell(template, placement, name).grid,
     makeTemplate({ name: 'three-columns' }),
   ),
   ['cell-1'],
   { align: 'end' },
 );
 
+/**
+ * The same page with one cell under the title in place of the three columns, and in that cell a grid of its own:
+ * two columns with a gutter between them, and two rows.
+ */
+const NESTED_PAGE: Template = {
+  ...makeTemplate({ name: 'cards' }),
+  cells: [
+    { id: 'title', col: 1, row: 0, colSpan: 3, rowSpan: 1, align: 'end' },
+    {
+      id: 'cards',
+      col: 1,
+      row: 1,
+      colSpan: 3,
+      rowSpan: 2,
+      grid: {
+        cols: [
+          { unit: 'fr', value: 1 },
+          { unit: 'rem', value: 4, role: 'gutter' },
+          { unit: 'fr', value: 1 },
+        ],
+        rows: [
+          { unit: 'fr', value: 1 },
+          { unit: 'fr', value: 1 },
+        ],
+        cells: [
+          { id: 'one', col: 0, row: 0, colSpan: 1, rowSpan: 1 },
+          { id: 'two', col: 2, row: 0, colSpan: 1, rowSpan: 1 },
+          { id: 'three', col: 0, row: 1, colSpan: 1, rowSpan: 1 },
+          { id: 'four', col: 2, row: 1, colSpan: 1, rowSpan: 1 },
+        ],
+      },
+    },
+    { id: 'footer', col: 1, row: 3, colSpan: 3, rowSpan: 1 },
+  ],
+};
+
 const lines = (...text: string[]) => text.join('\n');
+
+const NESTED_CONTENT = lines(
+  '# A grid in a cell',
+  '',
+  '::one::',
+  '',
+  '### One',
+  '',
+  'A cell of the page holds a grid.',
+  '',
+  '::two::',
+  '',
+  '### Two',
+  '',
+  'Its cells are regions as any other.',
+  '',
+  '::three::',
+  '',
+  '### Three',
+  '',
+  '::four::',
+  '',
+  '### Four',
+  '',
+);
 
 const CONTENT = lines(
   '# A slide on a template',
@@ -175,6 +237,18 @@ const TWO_COLS = lines(
  */
 export const Layout: Story = {
   args: { content: TWO_COLS },
+};
+
+/**
+ * A page one of whose cells holds a grid: the regions are the cells of both, and two are joined only within one grid.
+ *
+ * Test:
+ * 1. Six regions are framed: the title, the footer, and the four cells of the grid under the title.
+ * 2. Select "One" and Shift-click "Two", then join them: one box over both and the gutter between them.
+ * 3. Select the title and Shift-click "Three": they stand in different grids, and the join button stays disabled.
+ */
+export const Nested: Story = {
+  args: { content: NESTED_CONTENT, template: NESTED_PAGE },
 };
 
 /** A page with nothing on it yet. */
@@ -285,6 +359,60 @@ export const IdenticalTest: Story = {
     for (const key of ['title:box', 'right:box', 'footer:box']) {
       await expect(after.get(key)).toEqual(before.get(key));
     }
+  },
+};
+
+export const NestedTest: Story = {
+  args: Nested.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const editor = () => slideOf(canvasElement.querySelector('[data-testid="slide-editor.content"]'));
+    const presented = () => slideOf(canvasElement.querySelector('[data-testid="slide-editor.story.presented"]'));
+    // 1. The regions are the cells with no grid of their own, across both grids, in the order they are read.
+    await waitFor(() => expect(frames(canvasElement)).toHaveLength(6));
+    await expect(frames(canvasElement).map((frame) => frame.dataset.box)).toEqual([
+      'title',
+      'one',
+      'two',
+      'three',
+      'four',
+      'footer',
+    ]);
+    await expect(frame(canvasElement, 'one').dataset.grid).toBe('cards');
+    await expect(frame(canvasElement, 'title').dataset.grid).toBeUndefined();
+    await waitFor(() => expect(drawn(presented()).size).toBeGreaterThan(8));
+    // 2. Edited and presented, the slide is the same drawing, the grid in the cell included.
+    await expectSame(drawn(editor()), drawn(presented()));
+    // 3. A frame stands exactly on the box it frames, whichever grid the box is in.
+    const onBoxes = async () => {
+      const slide = editor();
+      for (const region of frames(canvasElement)) {
+        const box = slide.querySelector(`[data-region="${region.dataset.region}"]`)?.getBoundingClientRect();
+        const own = region.getBoundingClientRect();
+        await expect(Math.abs(own.left - (box?.left ?? Number.NaN))).toBeLessThanOrEqual(HALF_PIXEL);
+        await expect(Math.abs(own.top - (box?.top ?? Number.NaN))).toBeLessThanOrEqual(HALF_PIXEL);
+        await expect(Math.abs(own.width - (box?.width ?? Number.NaN))).toBeLessThanOrEqual(HALF_PIXEL);
+        await expect(Math.abs(own.height - (box?.height ?? Number.NaN))).toBeLessThanOrEqual(HALF_PIXEL);
+      }
+    };
+    await onBoxes();
+    // 4. Regions of different grids make no box: there is nothing to join.
+    await userEvent.click(frame(canvasElement, 'title'));
+    await fireEvent.click(frame(canvasElement, 'three'), { shiftKey: true });
+    await expect(await canvas.findByTestId('slide-editor.join')).toBeDisabled();
+    // 5. Two neighbours of one grid are joined, over the gutter between them, and the slide is still one drawing.
+    await userEvent.click(frame(canvasElement, 'one'));
+    await fireEvent.click(frame(canvasElement, 'two'), { shiftKey: true });
+    await userEvent.click(await canvas.findByTestId('slide-editor.join'));
+    await waitFor(() => expect(frames(canvasElement)).toHaveLength(5));
+    await expect(frame(canvasElement, 'one').dataset.region).toBe('one+two');
+    await expect(frame(canvasElement, 'one').dataset.placement).toBe('0 0 3 1');
+    await expect(markdown(canvasElement)).toContain('::one+two::');
+    await expectSame(drawn(editor()), drawn(presented()));
+    await onBoxes();
+    // 6. Taken apart, each is its own region again.
+    await userEvent.click(await canvas.findByTestId('slide-editor.split'));
+    await waitFor(() => expect(frames(canvasElement)).toHaveLength(6));
   },
 };
 

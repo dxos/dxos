@@ -9,6 +9,7 @@ import { EID } from '@dxos/keys';
 
 import * as SlideTheme from '../SlideTheme.ts';
 import { type SlideIssue } from './frontmatter.ts';
+import { MAX_TRACKS, formatTracks, parseTracks } from './grid.ts';
 import { REGION_NAMES } from './split.ts';
 
 /** Content regions of a slide, selected by `::name::` markers. */
@@ -100,9 +101,6 @@ export const iconSymbol = (value: string): string | undefined => {
   }
   return ICON_SYMBOL.test(value) ? value : undefined;
 };
-
-/** The widest grid, and the furthest a cell may span: a slide holds no more legibly. */
-export const MAX_TRACKS = 12;
 
 /** Named table styles a `<Table>` may request; the first is the plain markdown table. */
 export const TABLE_VARIANTS = ['default', 'rows', 'cards', 'outline'] as const;
@@ -688,12 +686,47 @@ const gridAlignment = (
   return undefined;
 };
 
+/** A value that sizes tracks one by one, as against a count of even ones. */
+const TRACK_LIST = /fr|rem|px|auto/;
+
+/**
+ * The tracks an axis of a `<Grid>` lays down: a count of even tracks, which the theme's classes lay down, or a list
+ * sizing each (`2fr 1fr`, `8rem auto`), which the grid states itself.
+ */
+const gridTracks = (
+  tag: ContainerTag,
+  name: string,
+  value: string | undefined,
+  issues: SlideIssue[],
+): { count?: number; tracks?: string } => {
+  if (value === undefined || !TRACK_LIST.test(value)) {
+    const count = trackCount(tag, name, value, issues);
+    return count ? { count } : {};
+  }
+  const tracks = parseTracks(value);
+  if (!tracks) {
+    issues.push({
+      kind: 'html',
+      message: `Invalid ${tagLabel(tag)} ${name} "${value}"; up to ${MAX_TRACKS} sizes in fr, rem or px, or auto, expected, ignored.`,
+    });
+    return {};
+  }
+  const written = formatTracks(tracks);
+  return written === String(tracks.length) ? { count: tracks.length } : { tracks: written };
+};
+
 /** The tracks a `<Grid>` lays down, and where it stands in the space left to it. */
 const gridProperties = (tag: ContainerTag, attributes: Record<string, string>, issues: SlideIssue[]): Properties => {
-  const cols = trackCount(tag, 'cols', attributes.cols, issues);
-  const rows = trackCount(tag, 'rows', attributes.rows, issues);
+  const cols = gridTracks(tag, 'cols', attributes.cols, issues);
+  const rows = gridTracks(tag, 'rows', attributes.rows, issues);
   const align = gridAlignment(tag, attributes.align, issues);
-  return { ...(cols && { cols }), ...(rows && { rows }), ...(align && { align }) };
+  return {
+    ...(cols.count && { cols: cols.count }),
+    ...(rows.count && { rows: rows.count }),
+    ...(cols.tracks && { colTracks: cols.tracks }),
+    ...(rows.tracks && { rowTracks: rows.tracks }),
+    ...(align && { align }),
+  };
 };
 
 /** One of `values` a tag asks for by `name`, or none when it asks for none or for something else. */

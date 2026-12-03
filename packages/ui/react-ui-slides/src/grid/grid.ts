@@ -1,0 +1,398 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import * as Schema from 'effect/Schema';
+
+import {
+  type GridAxis,
+  MIN_TRACK_SIZE,
+  type Placement,
+  REM_SIZE,
+  evenOutTracks,
+  lineSnapTargets,
+  moveLine,
+  placementsOverlap,
+  resolveTracks,
+  sameTracks,
+  snapTo,
+  snapToGrid,
+  trackLines,
+} from './layout.ts';
+
+/**
+ * One row or column of a grid. A share (`fr`) divides what the stated sizes leave; `rem` and `px` are sizes of their
+ * own; `auto` is the size of what the track holds, and its `value` is not read.
+ */
+export const GridTrack = Schema.Struct({
+  unit: Schema.Literals(['fr', 'rem', 'px', 'auto']),
+  value: Schema.Number.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  /**
+   * What the track is for, in the words of whatever uses the grid. The grid reads only whether there is one: a track
+   * with a role stands apart from the main run of tracks and keeps a stated size.
+   */
+  role: Schema.optional(Schema.String),
+});
+export type GridTrack = Schema.Schema.Type<typeof GridTrack>;
+
+const TrackIndex = Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)));
+const TrackSpan = Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)));
+
+/** Where a cell's content stands along an axis of the cell. */
+export const GridCellAlign = Schema.Literals(['start', 'center', 'end']);
+export type GridCellAlign = Schema.Schema.Type<typeof GridCellAlign>;
+
+const cellFields = {
+  id: Schema.String,
+  name: Schema.optional(Schema.String),
+  col: TrackIndex,
+  row: TrackIndex,
+  colSpan: TrackSpan,
+  rowSpan: TrackSpan,
+  /** What the cell is for, in the words of whatever uses the grid; the grid keeps it and never reads it. */
+  role: Schema.optional(Schema.String),
+  /** Where content stands down the cell, and across it; from the start of each where not stated. */
+  align: Schema.optional(GridCellAlign),
+  justify: Schema.optional(GridCellAlign),
+  /** Classes the cell's element takes as written; only ones the stylesheet already holds have any effect. */
+  classNames: Schema.optional(Schema.String),
+};
+
+/**
+ * A cell of a grid: the rectangle of tracks it covers. With no grid of its own it holds whatever is laid out on it,
+ * by `id`; with one it holds that grid's cells and nothing else.
+ */
+export interface GridCell extends Schema.Schema.Type<Schema.Struct<typeof cellFields>> {
+  readonly grid?: Grid | undefined;
+}
+
+/** Tracks for each axis, whose boundaries are the grid's guides, and the cells laid on them: the unit that nests. */
+export interface Grid {
+  readonly cols: readonly GridTrack[];
+  readonly rows: readonly GridTrack[];
+  readonly cells: readonly GridCell[];
+}
+
+export const GridCell: Schema.Codec<GridCell> = Schema.Struct({
+  ...cellFields,
+  grid: Schema.optional(Schema.suspend((): Schema.Codec<Grid> => Grid)),
+});
+
+/** Every cell is placed explicitly, so a track can be left empty (a gutter) and no two cells overlap. */
+export const Grid = Schema.Struct({
+  cols: Schema.Array(GridTrack),
+  rows: Schema.Array(GridTrack),
+  cells: Schema.Array(GridCell),
+});
+
+/**
+ * A grid and the size it is laid out at, in pixels, which its lines are worked out from; `rem` is how many of those
+ * pixels a `rem` is, 16 where it is not said.
+ */
+export type SizedGrid = Grid & { readonly width: number; readonly height: number; readonly rem?: number };
+
+/** `count` tracks that share the space evenly. */
+export const evenGridTracks = (count: number): GridTrack[] =>
+  Array.from({ length: count }, () => ({ unit: 'fr', value: 1 }));
+
+const mainTracks = evenGridTracks;
+
+const remOf = (grid: SizedGrid): number => grid.rem ?? REM_SIZE;
+
+const axisLength = (grid: SizedGrid, axis: GridAxis): number => (axis === 'cols' ? grid.width : grid.height);
+
+/** The lines of an axis in pixels: the grid's edge, each guide, and the far edge. */
+export const gridLines = (grid: SizedGrid, axis: GridAxis): number[] =>
+  trackLines(resolveTracks(grid[axis], axisLength(grid, axis), remOf(grid)));
+
+/** The main grid's tracks on an axis: where the run of them starts and how many there are. */
+export const gridMainRun = (grid: SizedGrid, axis: GridAxis): { from: number; count: number } => {
+  const tracks = grid[axis];
+  const from = tracks.findIndex((track) => track.role === undefined);
+  const end = tracks.findLastIndex((track) => track.role === undefined);
+  return from < 0 ? { from: tracks.length, count: 0 } : { from, count: end - from + 1 };
+};
+
+const start = (cell: Placement, axis: GridAxis): number => (axis === 'cols' ? cell.col : cell.row);
+
+const span = (cell: Placement, axis: GridAxis): number => (axis === 'cols' ? cell.colSpan : cell.rowSpan);
+
+const along = <T extends Placement>(cell: T, axis: GridAxis, from: number, to: number): T =>
+  axis === 'cols' ? { ...cell, col: from, colSpan: to - from } : { ...cell, row: from, rowSpan: to - from };
+
+/**
+ * The main grid with `count` even tracks on an axis. Tracks are added and taken at its end: a cell across the whole
+ * main grid stays across it, a cell wholly in a track that goes is removed, and the tracks after the main grid keep
+ * their cells.
+ */
+export const setGridMainCount = (grid: SizedGrid, axis: GridAxis, count: number): SizedGrid => {
+  const run = gridMainRun(grid, axis);
+  if (count < 1 || count === run.count) {
+    return grid;
+  }
+  const end = run.from + run.count;
+  const nextEnd = run.from + count;
+  const tracks = grid[axis];
+  const cells = grid.cells.flatMap((cell) => {
+    const from = start(cell, axis);
+    const to = from + span(cell, axis);
+    const nextFrom = from >= end ? from + nextEnd - end : from;
+    const follows = to > end || (to === end && from <= run.from);
+    const nextTo = follows ? to + nextEnd - end : Math.min(to, nextEnd);
+    return nextTo > nextFrom ? [along(cell, axis, nextFrom, nextTo)] : [];
+  });
+  return {
+    ...grid,
+    [axis]: [...tracks.slice(0, run.from), ...mainTracks(count), ...tracks.slice(end)],
+    cells,
+  };
+};
+
+/** A track of the main grid, which shares the space with the others when their sizes allow. */
+const isMain = (track: GridTrack): boolean => track.role === undefined;
+
+const withTracks = (grid: SizedGrid, axis: GridAxis, tracks: readonly GridTrack[]): SizedGrid =>
+  sameTracks(tracks, grid[axis]) ? grid : { ...grid, [axis]: tracks };
+
+export type GridSnapOptions = {
+  /** How near a line a dragged guide is taken to it, in pixels. */
+  snapDistance?: number;
+  /** How far apart the lines are that a guide is otherwise put on, in pixels; one `rem` if not said, `0` for none. */
+  step?: number;
+};
+
+/** The size of each track written out, as a ruler names them: `10rem 1fr 1fr 10rem`. */
+export const formatGridTracks = (tracks: readonly GridTrack[]): string =>
+  tracks.map(({ unit, value }) => `${value}${unit}`).join(' ');
+
+/**
+ * The guide after track `index` dragged to `position`, in pixels. Within `snapDistance` of the middle of the
+ * two tracks it divides, of the middle of the grid, of the mirror of another guide or, between two shares, of a third
+ * of them, it takes that line; anywhere else it takes the nearest line `step` apart. Main tracks stay shares while
+ * their sizes are whole shares of each other, and are otherwise written in `rem`.
+ */
+export const moveGridGuide = (
+  grid: SizedGrid,
+  axis: GridAxis,
+  index: number,
+  position: number,
+  { snapDistance = 0, step = remOf(grid) }: GridSnapOptions = {},
+): SizedGrid => {
+  const tracks = grid[axis];
+  if (index < 0 || index >= tracks.length - 1) {
+    return grid;
+  }
+  const lines = gridLines(grid, axis);
+  const [least, most] = [lines[index] + MIN_TRACK_SIZE, lines[index + 2] - MIN_TRACK_SIZE];
+  const thirds = tracks[index].unit === 'fr' && tracks[index + 1].unit === 'fr';
+  const targets = lineSnapTargets(lines, index, thirds).filter((target) => target >= least && target <= most);
+  const placed = snapTo(position, targets, snapDistance) ?? snapToGrid(position, step);
+  return withTracks(
+    grid,
+    axis,
+    moveLine(tracks, axisLength(grid, axis), index, placed, { grid: step, rem: remOf(grid), shareable: isMain }),
+  );
+};
+
+/** The tracks at `indexes` of an axis made the same size, sharing what they had between them. */
+export const distributeGridTracks = (
+  grid: SizedGrid,
+  axis: GridAxis,
+  indexes: readonly number[],
+  step = remOf(grid),
+): SizedGrid =>
+  withTracks(
+    grid,
+    axis,
+    evenOutTracks(grid[axis], axisLength(grid, axis), indexes, { grid: step, rem: remOf(grid), shareable: isMain }),
+  );
+
+/** Whether a cell may stand at `placement`: inside the grid and over no other cell but the one named by `except`. */
+export const gridCellFits = (grid: Grid, placement: Placement, except?: string): boolean =>
+  placement.col >= 0 &&
+  placement.row >= 0 &&
+  placement.colSpan >= 1 &&
+  placement.rowSpan >= 1 &&
+  placement.col + placement.colSpan <= grid.cols.length &&
+  placement.row + placement.rowSpan <= grid.rows.length &&
+  grid.cells.every((cell) => cell.id === except || !placementsOverlap(cell, placement));
+
+const nextCellId = (grid: SizedGrid): string => {
+  const taken = new Set(grid.cells.map((cell) => cell.id));
+  for (let index = 1; ; index++) {
+    const id = `cell-${index}`;
+    if (!taken.has(id)) {
+      return id;
+    }
+  }
+};
+
+/** A new cell over `placement`, and its id; the grid unchanged, and no id, where a cell may not stand. */
+export const addGridCell = (grid: SizedGrid, placement: Placement, name?: string): { grid: SizedGrid; id?: string } => {
+  if (!gridCellFits(grid, placement)) {
+    return { grid };
+  }
+  const id = nextCellId(grid);
+  const { col, row, colSpan, rowSpan } = placement;
+  const named = name === undefined ? '' : toCellName(name);
+  const cell: GridCell = { id, ...(named.length > 0 && { name: named }), col, row, colSpan, rowSpan };
+  return { grid: { ...grid, cells: [...grid.cells, cell] }, id };
+};
+
+/** The cell `id` moved or resized to `placement`; unchanged where it may not stand. */
+export const placeGridCell = (grid: SizedGrid, id: string, placement: Placement): SizedGrid => {
+  const cell = grid.cells.find((cell) => cell.id === id);
+  const same =
+    cell !== undefined &&
+    cell.col === placement.col &&
+    cell.row === placement.row &&
+    cell.colSpan === placement.colSpan &&
+    cell.rowSpan === placement.rowSpan;
+  if (!cell || same || !gridCellFits(grid, placement, id)) {
+    return grid;
+  }
+  const { col, row, colSpan, rowSpan } = placement;
+  return {
+    ...grid,
+    cells: grid.cells.map((other) => (other.id === id ? { ...other, col, row, colSpan, rowSpan } : other)),
+  };
+};
+
+export const removeGridCells = (grid: SizedGrid, ids: readonly string[]): SizedGrid => {
+  const cells = grid.cells.filter((cell) => !ids.includes(cell.id));
+  return cells.length === grid.cells.length ? grid : { ...grid, cells };
+};
+
+/** What a cell is filled by: its name where it has one, else its id. */
+export const gridCellKey = (cell: Pick<GridCell, 'id' | 'name'>): string => cell.name ?? cell.id;
+
+/** Text as a cell may be named: lower case, words joined by hyphens, nothing a marker could not carry. */
+export const toCellName = (text: string): string =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+/**
+ * The cell `id` named `text`, as a name may be written; unnamed for no text, and unchanged where the name is
+ * another cell's name or id, which that cell goes by once it has no name.
+ */
+export const renameGridCell = (grid: SizedGrid, id: string, text: string): SizedGrid => {
+  const name = toCellName(text);
+  const taken = grid.cells.some((cell) => cell.id !== id && (cell.id === name || cell.name === name));
+  return taken ? grid : setGridCellProperties(grid, [id], { name: name.length > 0 ? name : undefined });
+};
+
+export type GridCellProperties = Partial<Pick<GridCell, 'name' | 'role' | 'align' | 'justify' | 'classNames'>>;
+
+/** The cells named by `ids` with `properties` set; a property given as `undefined` is taken off the cell. */
+export const setGridCellProperties = (
+  grid: SizedGrid,
+  ids: readonly string[],
+  properties: { [Key in keyof GridCellProperties]: GridCellProperties[Key] | undefined },
+): SizedGrid => {
+  const keys = GRID_CELL_PROPERTIES.filter((key) => key in properties);
+  const changes = (cell: GridCell) => keys.some((key) => cell[key] !== properties[key]);
+  if (!grid.cells.some((cell) => ids.includes(cell.id) && changes(cell))) {
+    return grid;
+  }
+  return {
+    ...grid,
+    cells: grid.cells.map((cell) => {
+      if (!ids.includes(cell.id)) {
+        return cell;
+      }
+      const { name, role, align, justify, classNames, ...placed } = cell;
+      const next = { name, role, align, justify, classNames, ...properties };
+      return {
+        ...placed,
+        ...(next.name !== undefined && { name: next.name }),
+        ...(next.role !== undefined && { role: next.role }),
+        ...(next.align !== undefined && { align: next.align }),
+        ...(next.justify !== undefined && { justify: next.justify }),
+        ...(next.classNames !== undefined && { classNames: next.classNames }),
+      };
+    }),
+  };
+};
+
+const GRID_CELL_PROPERTIES = ['name', 'role', 'align', 'justify', 'classNames'] as const;
+
+/** A grid's cells that can stand: one that leaves the tracks, lies over an earlier cell or repeats an id is dropped. */
+const standingCells = (grid: Grid): GridCell[] =>
+  grid.cells.reduce<GridCell[]>(
+    (cells, cell) =>
+      cells.some((other) => other.id === cell.id) || !gridCellFits({ ...grid, cells }, cell) ? cells : [...cells, cell],
+    [],
+  );
+
+const idsOf = (grid: Grid): string[] => grid.cells.flatMap((cell) => [cell.id, ...(cell.grid ? idsOf(cell.grid) : [])]);
+
+type SeenKeys = { ids: Set<string>; names: Set<string>; all: ReadonlySet<string> };
+
+/**
+ * A grid as it can be drawn, with every key of the tree its own. `seen` holds the ids and names met so far, in the
+ * order the tree is read, so of two cells that go by one key the earlier keeps it.
+ */
+const normalizeCells = <T extends Grid>(grid: T, seen: SeenKeys): T => {
+  // A cell that repeats an id met earlier in the tree goes first, so it keeps no later cell off its tracks.
+  const standing = standingCells({ ...grid, cells: grid.cells.filter((cell) => !seen.ids.has(cell.id)) });
+  standing.forEach((cell) => seen.ids.add(cell.id));
+  const kept = standing.map((cell) => {
+    const { name, grid: inner, ...placed } = cell;
+    const named = name !== undefined && !seen.names.has(name) && !(seen.all.has(name) && name !== cell.id);
+    if (named) {
+      seen.names.add(name);
+    }
+    // A grid with no tracks divides nothing, so its cell is a region.
+    const nested = inner && inner.cols.length > 0 && inner.rows.length > 0 ? normalizeCells(inner, seen) : undefined;
+    const same = (name === undefined || named) && nested === inner;
+    return same ? cell : { ...placed, ...(named && { name }), ...(nested && { grid: nested }) };
+  });
+  const same = kept.length === grid.cells.length && kept.every((cell, index) => cell === grid.cells[index]);
+  return same ? grid : { ...grid, cells: kept };
+};
+
+/** The grid with `track` put in at `index` of an axis: a cell from there on moves along, and one across it grows. */
+export const insertGridTrack = <T extends Grid>(grid: T, axis: GridAxis, index: number, track: GridTrack): Grid & T => {
+  const tracks = grid[axis];
+  const at = Math.min(Math.max(index, 0), tracks.length);
+  return {
+    ...grid,
+    [axis]: [...tracks.slice(0, at), track, ...tracks.slice(at)],
+    cells: grid.cells.map((cell) => {
+      const from = start(cell, axis);
+      const to = from + span(cell, axis);
+      return along(cell, axis, from >= at ? from + 1 : from, to > at ? to + 1 : to);
+    }),
+  };
+};
+
+/** The grid without the track at `index` of an axis: a cell wholly in it is removed, and one reaching into it loses it. */
+export const removeGridTrack = <T extends Grid>(grid: T, axis: GridAxis, index: number): Grid & T => {
+  const tracks = grid[axis];
+  if (index < 0 || index >= tracks.length) {
+    return grid;
+  }
+  return {
+    ...grid,
+    [axis]: tracks.filter((_, at) => at !== index),
+    cells: grid.cells.flatMap((cell) => {
+      const from = start(cell, axis);
+      const to = from + span(cell, axis);
+      const [nextFrom, nextTo] = [from > index ? from - 1 : from, to > index ? to - 1 : to];
+      return nextTo > nextFrom ? [along(cell, axis, nextFrom, nextTo)] : [];
+    }),
+  };
+};
+
+/**
+ * A grid read from data that may not be one: `undefined` where it does not decode or has no tracks; a cell that
+ * leaves the tracks, lies over an earlier cell or repeats an id of the tree is dropped, so what is drawn never
+ * overlaps, and a name another cell of the tree goes by is taken off, so content keyed by a name has one cell to go to.
+ */
+export const normalizeGrid = <T extends Grid>(value: T): T | undefined =>
+  value.cols.length === 0 || value.rows.length === 0
+    ? undefined
+    : normalizeCells(value, { ids: new Set(), names: new Set(), all: new Set(idsOf(value)) });

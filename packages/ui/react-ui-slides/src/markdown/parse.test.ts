@@ -385,6 +385,23 @@ describe('parseSlide', () => {
     expect(slide.issues).toEqual([{ kind: 'html', message: expect.stringContaining('Invalid <Grid> cols') }]);
   });
 
+  test('<Grid> sizes its tracks one by one, as a template does, and a list it cannot read falls away', () => {
+    const slide = parseSlide('<Grid cols="2fr 1fr" rows="8rem auto 240px">\n\nCells\n\n</Grid>');
+    const [grid] = elements(slide.slots.default, 'slide-grid');
+    expect(grid.properties.colTracks).toBe('2fr 1fr');
+    expect(grid.properties.rowTracks).toBe('8rem auto 240px');
+    expect(grid.properties.cols).toBeUndefined();
+    expect(slide.issues).toEqual([]);
+    // Even shares are a count, which is what the theme lays down.
+    const even = parseSlide('<Grid cols="1fr 1fr 1fr">\n\nCells\n\n</Grid>');
+    expect(elements(even.slots.default, 'slide-grid')[0].properties.cols).toBe(3);
+    const broken = parseSlide('<Grid cols="2fr wide">\n\nCells\n\n</Grid>');
+    expect(elements(broken.slots.default, 'slide-grid')[0].properties.colTracks).toBeUndefined();
+    expect(broken.issues).toEqual([
+      { kind: 'html', message: expect.stringContaining('Invalid <Grid> cols "2fr wide"') },
+    ]);
+  });
+
   test('<Card variant> names a style of its own', () => {
     const slide = parseSlide('<Card variant="outline">\n\n### Title\n\nText\n\n</Card>');
     const [card] = elements(slide.slots.default, 'slide-card');

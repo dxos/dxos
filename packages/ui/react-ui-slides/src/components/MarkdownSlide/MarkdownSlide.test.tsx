@@ -137,10 +137,31 @@ describe('MarkdownSlide', () => {
           'Right',
         ].join('\n'),
       );
+    const styleOf = (markup: string, attribute: string) => {
+      const [tag = ''] = new RegExp(`<div[^>]*${attribute}[^>]*>`).exec(markup) ?? [];
+      return (/style="([^"]*)"/.exec(tag)?.[1] ?? '').replace(/\s*([:;/])\s*/g, '$1');
+    };
+    /** The tracks of an axis as the page states them, in percent of the page. */
+    const tracks = (markup: string, axis: 'columns' | 'rows') =>
+      (new RegExp(`grid-template-${axis}:([^;]*)`).exec(styleOf(markup, 'data-layout="two-cols"'))?.[1] ?? '')
+        .split(' ')
+        .map((track) => parseFloat(track));
+    /** Where a cell stands on an axis: the tracks before it, and the tracks it covers. */
+    const along = (markup: string, slot: string, axis: 'column' | 'row') => {
+      const [, start, span] =
+        new RegExp(`grid-${axis}:(\\d+)/span (\\d+)`).exec(styleOf(markup, `data-slot="${slot}"`)) ?? [];
+      const sizes = tracks(markup, axis === 'column' ? 'columns' : 'rows');
+      const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+      return [
+        sum(sizes.slice(0, Number(start) - 1)),
+        sum(sizes.slice(Number(start) - 1, Number(start) - 1 + Number(span))),
+      ];
+    };
+    // To a hundredth of a percent, which is a quarter of a canvas pixel.
+    const percent = (value: number) => `${Math.round(value * 100) / 100}%`;
     const box = (markup: string, slot: string) => {
-      const [, style = ''] = new RegExp(`data-slot="${slot}"[^>]*style="([^"]*)"`).exec(markup) ?? [];
-      // To a hundredth of a percent, which is a quarter of a canvas pixel.
-      return style.replace(/\s/g, '').replace(/[\d.]+/g, (value) => String(Math.round(Number(value) * 100) / 100));
+      const [[left, width], [top, height]] = [along(markup, slot, 'column'), along(markup, slot, 'row')];
+      return `left:${percent(left)};top:${percent(top)};width:${percent(width)};height:${percent(height)}`;
     };
     // The margins are 160 by 64 of 2560 by 1440: 6.25% across and about 4.44% down.
     expect(box(slide(), 'default')).toBe('left:6.25%;top:4.44%;width:42.5%;height:91.11%');
@@ -292,6 +313,16 @@ describe('MarkdownSlide', () => {
     );
     // The card lays the two out on rows of its own, which a grid replaces with its own (see the grid's classes).
     expect(markup).toMatch(/<article [^>]*class="[^"]*\[&amp;\[data-icon\]\]:grid /);
+  });
+
+  test('a written grid is drawn by the view a template is drawn by, with the tracks it states', ({ expect }) => {
+    const sized = render('<Grid cols="2fr 1fr" rows="8rem auto">\n\n<Cell>\n\nA\n\n</Cell>\n\n</Grid>');
+    // A rem is 16 pixels of the canvas, as on a template.
+    expect(sized).toMatch(/data-cols="2fr 1fr"[^>]*style="[^"]*grid-template-columns:minmax\(0,2fr\) minmax\(0,1fr\)/);
+    expect(sized).toMatch(/grid-template-rows:128px auto/);
+    // A count leaves the tracks to the theme's classes, which read the count.
+    const counted = render('<Grid cols="3">\n\nCells\n\n</Grid>');
+    expect(counted).toContain('style="display:grid;--slide-grid-cols:3"');
   });
 
   test('a grid publishes its alignment, and its rows hold a header track where it holds icon cards', ({ expect }) => {

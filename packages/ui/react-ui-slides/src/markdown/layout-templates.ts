@@ -2,7 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Template, type TemplateCell, type TemplateTrack, templateCellKey } from '../template/index.ts';
+import { type GridCell, type GridTrack, gridCellKey } from '../grid/index.ts';
+import { type Template } from '../template/index.ts';
 import { type BleedSide, type LayoutName } from './frontmatter.ts';
 import { DEFAULT_REGION } from './regions.ts';
 
@@ -17,10 +18,10 @@ const GAP = 4;
 const HALF = (PAGE.width / 16 - GAP) / 2;
 const THIRD = Math.round(((PAGE.width / 16 - 2 * GAP) / 3) * 10_000) / 10_000;
 
-const share: TemplateTrack = { unit: 'fr', value: 1 };
-const gutter = (value: number): TemplateTrack => ({ unit: 'rem', value, role: 'gutter' });
-const column = (value: number): TemplateTrack => ({ unit: 'rem', value });
-const header = (value: number): TemplateTrack => ({ unit: 'rem', value, role: 'header' });
+const share: GridTrack = { unit: 'fr', value: 1 };
+const gutter = (value: number): GridTrack => ({ unit: 'rem', value, role: 'gutter' });
+const column = (value: number): GridTrack => ({ unit: 'rem', value });
+const header = (value: number): GridTrack => ({ unit: 'rem', value, role: 'header' });
 
 /** Larger headings for layouts that carry a single statement. */
 const EMPHASIS = '[&_h1]:text-[184px] [&_h1]:leading-tight [&_h2]:text-[100px]';
@@ -28,15 +29,10 @@ const EMPHASIS = '[&_h1]:text-[184px] [&_h1]:leading-tight [&_h2]:text-[100px]';
 /** A centred slide is a few large blocks (a mark, a name, a date), so they are spaced to be read apart. */
 const APART = 'gap-32';
 
-type Region = Pick<TemplateCell, 'col' | 'row'> &
-  Partial<Pick<TemplateCell, 'colSpan' | 'rowSpan' | 'align' | 'justify' | 'classNames' | 'role'>>;
+type Region = Pick<GridCell, 'col' | 'row'> &
+  Partial<Pick<GridCell, 'colSpan' | 'rowSpan' | 'align' | 'justify' | 'classNames' | 'role'>>;
 
-const page = (
-  name: LayoutName,
-  cols: TemplateTrack[],
-  rows: TemplateTrack[],
-  regions: Record<string, Region>,
-): Template => ({
+const page = (name: LayoutName, cols: GridTrack[], rows: GridTrack[], regions: Record<string, Region>): Template => ({
   name,
   ...PAGE,
   cols,
@@ -198,7 +194,7 @@ export type GridTemplateOptions = {
    */
   block?: number;
   /** Where content stands down a cell of the grid. */
-  align?: TemplateCell['align'];
+  align?: GridCell['align'];
   /** Whether a card alone in a cell takes the cell's height. */
   fill?: boolean;
 };
@@ -221,12 +217,12 @@ export const gridTemplate = ({
   align,
   fill,
 }: GridTemplateOptions): Template => {
-  const spaced = (tracks: readonly TemplateTrack[]): TemplateTrack[] =>
+  const spaced = (tracks: readonly GridTrack[]): GridTrack[] =>
     tracks.flatMap((track, index) => [...(index > 0 ? [gutter(gap)] : []), track]);
-  const shares = (values: readonly number[]): TemplateTrack[] => values.map((value) => ({ unit: 'fr', value }));
+  const shares = (values: readonly number[]): GridTrack[] => values.map((value) => ({ unit: 'fr', value }));
   // A grid of a stated height is rows of that height's shares, between two tracks that share what is left.
   const total = rows.reduce((sum, value) => sum + value, 0);
-  const sized = (height: number): TemplateTrack[] =>
+  const sized = (height: number): GridTrack[] =>
     rows.map((value) => column(Math.round(((height - gap * (rows.length - 1)) * value * 10_000) / total) / 10_000));
   const above = (title === undefined ? 1 : 3) + (block === undefined ? 0 : 1);
   const classNames = fill ? FILL : undefined;
@@ -267,7 +263,7 @@ export const layoutRegions = <T extends { keys: readonly string[] }>(
   template: Template,
   regions: readonly T[],
 ): T[] => {
-  const keys = template.cells.map(templateCellKey);
+  const keys = template.cells.map(gridCellKey);
   const aliased = !keys.includes('left') && keys.includes(DEFAULT_REGION);
   return regions.map((region) => ({
     ...region,

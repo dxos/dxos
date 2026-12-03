@@ -4,7 +4,8 @@
 
 import { describe, test } from 'vitest';
 
-import { type Template, addTemplateCell, makeTemplate } from '../template/index.ts';
+import { addGridCell } from '../grid/index.ts';
+import { type Template, makeTemplate } from '../template/index.ts';
 import {
   type PlacedRegion,
   joinPlacedRegions,
@@ -25,7 +26,7 @@ const page = (): Template =>
     { name: 'middle', col: 2, row: 1, colSpan: 1, rowSpan: 2 },
     { name: 'right', col: 3, row: 1, colSpan: 1, rowSpan: 2 },
     { name: 'footer', col: 1, row: 3, colSpan: 3, rowSpan: 1 },
-  ].reduce((template, { name, ...placement }) => addTemplateCell(template, placement, name).template, makeTemplate());
+  ].reduce((template, { name, ...placement }) => addGridCell(template, placement, name).grid, makeTemplate());
 
 const boxes = (placed: readonly PlacedRegion[]) =>
   placed.map(({ keys, placement: { col, row, colSpan, rowSpan }, content }) => [
@@ -168,5 +169,67 @@ describe('regions', () => {
       ['right', '3 1 1 2', ''],
     ]);
     expect(splitPlacedRegion(template, typed, 'left')).toBe(typed);
+  });
+
+  test('a cell that holds a grid gives its place to that grid\u2019s cells, and regions join only within one grid', ({
+    expect,
+  }) => {
+    /** A title over a cell that holds two cards with a gutter between them. */
+    const template: Template = {
+      ...makeTemplate({ cols: 1, rows: 1, footer: 0 }),
+      cells: [
+        { id: 'title', name: 'default', col: 1, row: 0, colSpan: 1, rowSpan: 1 },
+        {
+          id: 'cards',
+          col: 1,
+          row: 1,
+          colSpan: 1,
+          rowSpan: 1,
+          grid: {
+            cols: [
+              { unit: 'fr', value: 1 },
+              { unit: 'rem', value: 2, role: 'gutter' },
+              { unit: 'fr', value: 1 },
+            ],
+            rows: [{ unit: 'fr', value: 1 }],
+            cells: [
+              { id: 'a1', col: 0, row: 0, colSpan: 1, rowSpan: 1 },
+              { id: 'b1', col: 2, row: 0, colSpan: 1, rowSpan: 1 },
+            ],
+          },
+        },
+      ],
+    };
+    const laid = placeRegions(
+      template,
+      splitRegions('# Title\n\n::a1::\nOne\n\n::b1::\nTwo\n\n::cards::\nNo region').regions,
+    );
+    expect(laid.placed.map(({ keys, path }) => [keys.join('+'), path])).toEqual([
+      ['default', []],
+      ['a1', ['cards']],
+      ['b1', ['cards']],
+    ]);
+    // The cell that holds the grid is no region: what is written for it is kept and reported.
+    expect(laid.issues.map(({ keys }) => keys)).toEqual([['cards']]);
+    expect(laid.unplaced.map(({ keys }) => keys)).toEqual([['cards']]);
+
+    // Two cells of the inner grid make one box of it, over the gutter between them.
+    expect(mergedPlacement(template, ['a1', 'b1'])).toEqual({ col: 0, row: 0, colSpan: 3, rowSpan: 1 });
+    const joined = joinPlacedRegions(template, laid.placed, ['a1', 'b1']);
+    expect(joined.map(({ keys, path }) => [keys.join('+'), path])).toEqual([
+      ['default', []],
+      ['a1+b1', ['cards']],
+    ]);
+    expect(splitPlacedRegion(template, joined, 'b1').map(({ keys, path }) => [keys.join('+'), path])).toEqual([
+      ['default', []],
+      ['a1', ['cards']],
+      ['b1', ['cards']],
+    ]);
+    // Cells of different grids make no box, written or joined.
+    expect(mergedPlacement(template, ['default', 'a1'])).toBeUndefined();
+    expect(joinPlacedRegions(template, laid.placed, ['default', 'a1'])).toBe(laid.placed);
+    const across = placeRegions(template, splitRegions('::default+a1::\nBoth').regions);
+    expect(across.issues).toHaveLength(1);
+    expect(across.placed[0].content).toBe('Both');
   });
 });

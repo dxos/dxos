@@ -3,12 +3,15 @@
 //
 
 import {
+  type Grid,
+  type GridCell,
+  type GridPath,
   type Placement,
-  type Template,
-  type TemplateCell,
+  gridCellKey,
   placementsOverlap,
-  templateCellKey,
-} from '../template/index.ts';
+  sameGridPath,
+} from '../grid/index.ts';
+import { type TemplateRegion, templateRegions } from '../template/index.ts';
 import { SLOT_LINE, fencedLines } from './split.ts';
 import { slideTokens } from './tokens.ts';
 
@@ -77,9 +80,11 @@ export const joinRegions = ({ frontmatter, regions, notes }: SlideRegions): stri
   return body.length > 0 ? `${head}${head.length > 0 ? '\n' : ''}${body}\n` : head;
 };
 
-/** The cells of a template in the order they are read: row by row, each from its start. */
-export const cellsInReadingOrder = (template: Template): TemplateCell[] =>
-  template.cells.toSorted((a, b) => a.row - b.row || a.col - b.col);
+/**
+ * The cells of a template a slide fills, in the order they are read: row by row, each from its start, a cell that
+ * holds a grid giving its place to the cells of that grid.
+ */
+export const cellsInReadingOrder = (template: Grid): GridCell[] => templateRegions(template).map(({ cell }) => cell);
 
 /** The cell a layout's first slot is, wherever it stands on the page. */
 export const DEFAULT_REGION = 'default';
@@ -88,21 +93,35 @@ export const DEFAULT_REGION = 'default';
  * The cell that takes what a slide says before any marker: the one named `default`, as a layout's first slot is, or
  * else the first in reading order. None on a page with no cells.
  */
-export const leadingRegionKey = (template: Template): string | undefined => {
-  const keys = cellsInReadingOrder(template).map(templateCellKey);
+export const leadingRegionKey = (template: Grid): string | undefined => {
+  const keys = cellsInReadingOrder(template).map(gridCellKey);
   return keys.includes(DEFAULT_REGION) ? DEFAULT_REGION : keys[0];
 };
 
+const gridOf = (template: Grid, path: GridPath): Grid | undefined =>
+  path.reduce<Grid | undefined>((grid, id) => grid?.cells.find((cell) => cell.id === id)?.grid, template);
+
 /**
- * The box that cells named `keys` cover as one: the smallest that holds them all, so a gutter between two of them is
- * part of it. There is none where a key names no cell, or where the box would lie over a cell that is not named.
+ * The box that cells named `keys` cover as one, and the grid it is a box of: the smallest that holds them all, so a
+ * gutter between two of them is part of it. There is none where a key names no cell, where the cells stand in
+ * different grids, or where the box would lie over a cell of that grid that is not named.
  */
-export const mergedPlacement = (template: Template, keys: readonly string[]): Placement | undefined => {
-  const cells = keys.map((key) => template.cells.find((cell) => templateCellKey(cell) === key));
-  const named = cells.filter((cell) => cell !== undefined);
-  if (named.length === 0 || named.length !== cells.length) {
+export const mergedRegion = (
+  template: Grid,
+  keys: readonly string[],
+  regions: readonly TemplateRegion[] = templateRegions(template),
+): { path: GridPath; placement: Placement } | undefined => {
+  const found = keys.map((key) => regions.find(({ cell }) => gridCellKey(cell) === key));
+  const known = found.filter((region) => region !== undefined);
+  if (known.length === 0 || known.length !== found.length) {
     return undefined;
   }
+  const [{ path }] = known;
+  const grid = gridOf(template, path);
+  if (!grid || known.some((region) => !sameGridPath(region.path, path))) {
+    return undefined;
+  }
+  const named = known.map(({ cell }) => cell);
   const col = Math.min(...named.map((cell) => cell.col));
   const row = Math.min(...named.map((cell) => cell.row));
   const placement = {
@@ -111,14 +130,20 @@ export const mergedPlacement = (template: Template, keys: readonly string[]): Pl
     colSpan: Math.max(...named.map((cell) => cell.col + cell.colSpan)) - col,
     rowSpan: Math.max(...named.map((cell) => cell.row + cell.rowSpan)) - row,
   };
-  const others = template.cells.filter((cell) => !named.includes(cell));
-  return others.some((cell) => placementsOverlap(cell, placement)) ? undefined : placement;
+  const others = grid.cells.filter((cell) => !named.includes(cell));
+  return others.some((cell) => placementsOverlap(cell, placement)) ? undefined : { path, placement };
 };
+
+/** The tracks that cells named `keys` cover as one in the grid they share; see `mergedRegion`. */
+export const mergedPlacement = (template: Grid, keys: readonly string[]): Placement | undefined =>
+  mergedRegion(template, keys)?.placement;
 
 /** One box of a slide's page: one cell of its template, or several drawn as one. */
 export type RegionBox = {
   /** The cells the box covers, in reading order; the first is the cell whose properties the box takes. */
   keys: readonly string[];
+  /** The grid the box is a box of: the cells that lead to it, none for the page's own. */
+  path: GridPath;
   placement: Placement;
 };
 
@@ -141,20 +166,20 @@ type Laid<T> = {
 
 /**
  * Lays what a slide wrote on its template. What is written before the first marker goes to the cell named `default`,
- * as a layout's does to its first slot, or else to the first cell. A region of several cells joins them where they make a box that covers no other
- * cell; where they do not, or a later region claims a cell an earlier one joined, the content is drawn with the first
- * cell it names and the problem is reported.
+ * as a layout's does to its first slot, or else to the first cell. A region of several cells joins them where they
+ * stand in one grid and make a box that covers no other cell of it; where they do not, or a later region claims a
+ * cell an earlier one joined, the content is drawn with the first cell it names and the problem is reported.
  */
-export const layRegions = <T>(template: Template, regions: readonly Written<T>[]): Laid<T> => {
-  const cells = cellsInReadingOrder(template);
-  const order = cells.map(templateCellKey);
+export const layRegions = <T>(template: Grid, regions: readonly Written<T>[]): Laid<T> => {
+  const leaves = templateRegions(template);
+  const order = leaves.map(({ cell }) => gridCellKey(cell));
   const inOrder = (keys: readonly string[]) => order.filter((key) => keys.includes(key));
   const leading = leadingRegionKey(template);
   const issues: RegionIssue[] = [];
   const unplaced: Written<T>[] = [];
 
   // Joined boxes are settled first, so that a region of one cell knows whether its cell is still its own.
-  const joined: { keys: string[]; placement: Placement; parts: T[] }[] = [];
+  const joined: { keys: string[]; path: GridPath; placement: Placement; parts: T[] }[] = [];
   const single = new Map<string, T[]>();
   const add = (key: string, content: T) => {
     const box = joined.find((box) => box.keys.includes(key));
@@ -166,10 +191,10 @@ export const layRegions = <T>(template: Template, regions: readonly Written<T>[]
   };
 
   for (const region of regions.filter((region) => region.keys.length > 1)) {
-    const placement = mergedPlacement(template, region.keys);
+    const merged = mergedRegion(template, region.keys, leaves);
     const claimed = joined.some((box) => box.keys.some((key) => region.keys.includes(key)));
-    if (placement && !claimed) {
-      joined.push({ keys: inOrder(region.keys), placement, parts: [region.content] });
+    if (merged && !claimed) {
+      joined.push({ keys: inOrder(region.keys), ...merged, parts: [region.content] });
     }
   }
 
@@ -205,14 +230,14 @@ export const layRegions = <T>(template: Template, regions: readonly Written<T>[]
     }
   }
 
-  const boxes = cells.flatMap((cell) => {
-    const key = templateCellKey(cell);
+  const boxes = leaves.flatMap(({ cell, path }) => {
+    const key = gridCellKey(cell);
     const box = joined.find((box) => box.keys.includes(key));
     if (box) {
-      return box.keys[0] === key ? [{ keys: box.keys, placement: box.placement, parts: box.parts }] : [];
+      return box.keys[0] === key ? [box] : [];
     }
     const { col, row, colSpan, rowSpan } = cell;
-    return [{ keys: [key], placement: { col, row, colSpan, rowSpan }, parts: single.get(key) ?? [] }];
+    return [{ keys: [key], path, placement: { col, row, colSpan, rowSpan }, parts: single.get(key) ?? [] }];
   });
 
   return { boxes, unplaced, issues };
@@ -227,10 +252,10 @@ export type PlacedRegions = {
 };
 
 /** A slide's regions, as markdown, laid on its template: one text to a box. */
-export const placeRegions = (template: Template, regions: readonly SlideRegion[]): PlacedRegions => {
+export const placeRegions = (template: Grid, regions: readonly SlideRegion[]): PlacedRegions => {
   const { boxes, unplaced, issues } = layRegions(template, regions);
   return {
-    placed: boxes.map(({ keys, placement, parts }) => ({ keys, placement, content: joinContent(parts) })),
+    placed: boxes.map(({ keys, path, placement, parts }) => ({ keys, path, placement, content: joinContent(parts) })),
     unplaced: unplaced.filter((region) => region.content.length > 0),
     issues,
   };
@@ -240,7 +265,7 @@ export const placeRegions = (template: Template, regions: readonly SlideRegion[]
  * The regions that write `placed` back: the leading cell's content with no marker where it stands alone, so a slide
  * of one region is plain markdown, and every other box under its marker.
  */
-export const toRegions = (template: Template, { placed, unplaced }: Omit<PlacedRegions, 'issues'>): SlideRegion[] => {
+export const toRegions = (template: Grid, { placed, unplaced }: Omit<PlacedRegions, 'issues'>): SlideRegion[] => {
   const leading = leadingRegionKey(template);
   return [
     ...placed.map((region) =>
@@ -262,25 +287,31 @@ export const setRegionContent = (
 
 /**
  * `placed` with the boxes that hold `keys` joined into one, saying what they said in reading order; unchanged where
- * they are already one box, or where the box they would make covers a cell that is not among them.
+ * they are already one box, where they stand in different grids, or where the box they would make covers a cell
+ * that is not among them.
  */
 export const joinPlacedRegions = (
-  template: Template,
+  template: Grid,
   placed: readonly PlacedRegion[],
   keys: readonly string[],
 ): readonly PlacedRegion[] => {
   const boxes = placed.filter((region) => region.keys.some((key) => keys.includes(key)));
   const all = boxes.flatMap((region) => region.keys);
-  const placement = mergedPlacement(template, all);
-  if (boxes.length < 2 || !placement) {
+  const merged = mergedRegion(template, all);
+  if (boxes.length < 2 || !merged) {
     return placed;
   }
   // A joined box stands on the gutters between its cells as well, which a check of cells alone does not see.
-  const covered = placed.filter((region) => !boxes.includes(region) && placementsOverlap(region.placement, placement));
+  const covered = placed.filter(
+    (region) =>
+      !boxes.includes(region) &&
+      sameGridPath(region.path, merged.path) &&
+      placementsOverlap(region.placement, merged.placement),
+  );
   if (covered.length > 0) {
     return placed;
   }
-  const box: PlacedRegion = { keys: all, placement, content: joinContent(boxes.map((region) => region.content)) };
+  const box: PlacedRegion = { keys: all, ...merged, content: joinContent(boxes.map((region) => region.content)) };
   return placed.flatMap((region) => (region === boxes[0] ? [box] : boxes.includes(region) ? [] : [region]));
 };
 
@@ -289,7 +320,7 @@ export const joinPlacedRegions = (
  * keeps what the box said.
  */
 export const splitPlacedRegion = (
-  template: Template,
+  template: Grid,
   placed: readonly PlacedRegion[],
   key: string,
 ): readonly PlacedRegion[] => {
@@ -297,9 +328,10 @@ export const splitPlacedRegion = (
   if (!box || box.keys.length < 2) {
     return placed;
   }
-  const cells = cellsInReadingOrder(template).filter((cell) => box.keys.includes(templateCellKey(cell)));
+  const cells = cellsInReadingOrder(template).filter((cell) => box.keys.includes(gridCellKey(cell)));
   const apart = cells.map(({ col, row, colSpan, rowSpan }, index): PlacedRegion => ({
     keys: [box.keys[index]],
+    path: box.path,
     placement: { col, row, colSpan, rowSpan },
     content: index === 0 ? box.content : '',
   }));

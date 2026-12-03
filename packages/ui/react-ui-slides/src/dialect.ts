@@ -9,4 +9,5 @@
 export * from './markdown/index.ts';
 export * as SlideFooter from './SlideFooter.ts';
 export * as SlideTheme from './SlideTheme.ts';
+export * from './grid/index.ts';
 export * from './template/index.ts';

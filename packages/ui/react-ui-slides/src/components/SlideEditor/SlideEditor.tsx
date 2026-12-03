@@ -26,6 +26,7 @@ import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
+import { gridCellKey, gridPlacementRect } from '../../grid/index.ts';
 import {
   DEFAULT_IMAGE_FIT,
   IMAGE_REGION,
@@ -47,11 +48,11 @@ import {
   splitRegions,
   toRegions,
 } from '../../markdown/index.ts';
-import { type Template, placementRect, templateCellKey, templateCellRole } from '../../template/index.ts';
+import { type Template, templateRegions } from '../../template/index.ts';
 import { SlideFrame } from '../canvas.tsx';
+import { type HistoryStep, useHistory } from '../GridEditor/history.ts';
+import { GridView } from '../GridView/index.ts';
 import { MarkdownSlide } from '../MarkdownSlide/index.ts';
-import { type HistoryStep, useHistory } from '../TemplateEditor/history.ts';
-import { TemplateView } from '../TemplateView/index.ts';
 import { RegionEditor } from './region-editor.tsx';
 
 /** A box of the page is known by the first cell it covers, which stays the same when cells are joined to it. */
@@ -530,15 +531,11 @@ const SlideEditorContent = Util.composable<HTMLDivElement, SlideEditorContentPro
       <SlideFrame>
         <MarkdownSlide content={value} template={template} hiddenRegion={editing} />
         {page && (
-          <TemplateView.Root
-            template={page}
-            classNames='absolute top-0 left-0 size-full'
-            data-testid='slide-editor.frames'
-          >
+          <GridView.Root grid={page} classNames='absolute top-0 left-0 size-full' data-testid='slide-editor.frames'>
             {frames.map((region) => (
               <RegionFrame key={boxKey(region)} region={region} page={page} />
             ))}
-          </TemplateView.Root>
+          </GridView.Root>
         )}
       </SlideFrame>
     </div>
@@ -553,7 +550,7 @@ type RegionFrameProps = { region: PlacedRegion; page: Template };
 const RegionFrame = ({ region, page }: RegionFrameProps) => {
   const { selection, editing, onSelect, onEditing, onContentChange } = useSlideEditorContext('SlideEditor.Region');
   const key = boxKey(region);
-  const cell = page.cells.find((cell) => templateCellKey(cell) === key);
+  const role = useMemo(() => templateRegions(page).find(({ cell }) => gridCellKey(cell) === key)?.role, [page, key]);
   const selected = selection.includes(key);
   const open = editing === key;
 
@@ -570,7 +567,8 @@ const RegionFrame = ({ region, page }: RegionFrameProps) => {
     onEditing(undefined);
   };
 
-  const { cols, rows } = TemplateView.useTemplateView('SlideEditor.Region');
+  // A box of a grid in a cell stands where that grid's lines put it on the page.
+  const rect = useMemo(() => gridPlacementRect(page, region.path, region.placement), [page, region]);
   const { col, row, colSpan, rowSpan } = region.placement;
 
   return (
@@ -581,7 +579,8 @@ const RegionFrame = ({ region, page }: RegionFrameProps) => {
       data-testid='slide-editor.region'
       data-box={key}
       data-region={region.keys.join('+')}
-      data-role={cell && templateCellRole(page, cell)}
+      data-role={role}
+      data-grid={region.path.join('/') || undefined}
       data-placement={`${col} ${row} ${colSpan} ${rowSpan}`}
       data-editing={open || undefined}
       className={mx(
@@ -591,7 +590,7 @@ const RegionFrame = ({ region, page }: RegionFrameProps) => {
         selected && 'outline-[6px] -outline-offset-[6px] outline-solid outline-focus',
         !open && 'cursor-pointer',
       )}
-      style={TemplateView.rectStyle(page, placementRect(cols, rows, region.placement))}
+      style={rect && GridView.rectStyle(page, rect)}
       onClick={handleClick}
       onDoubleClick={() => onEditing(key)}
       onFocus={(event) => {
