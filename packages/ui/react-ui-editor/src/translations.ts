@@ -2,6 +2,7 @@
 // Copyright 2023 DXOS.org
 //
 
+import { translations as gridTranslations } from '@dxos/react-ui-grid-layout/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 
 export const translationKey = '@dxos/react-ui-editor';
@@ -42,7 +43,29 @@ export const translations = [
         'view-mode.preview.label': 'Preview',
         'view-mode.source.label': 'Source',
         'view-mode.readonly.label': 'Read only',
+
+        'table.cell.label': 'Row {{row}}, column {{column}}',
+        'table.column.label': 'Column',
+        'table.column.insert-before.label': 'Insert column before',
+        'table.column.insert-after.label': 'Insert column after',
+        'table.column.move-before.label': 'Move column before',
+        'table.column.move-after.label': 'Move column after',
+        'table.column.remove.label': 'Remove column',
+        'table.row.label': 'Row',
+        'table.row.insert-before.label': 'Insert row above',
+        'table.row.insert-after.label': 'Insert row below',
+        'table.row.move-before.label': 'Move row up',
+        'table.row.move-after.label': 'Move row down',
+        'table.row.remove.label': 'Remove row',
+        'table.align.label': 'Align column',
+        'table.align.none.label': 'No alignment',
+        'table.align.left.label': 'Align left',
+        'table.align.center.label': 'Align center',
+        'table.align.right.label': 'Align right',
+        'table.source.label': 'Edit as markdown',
       },
     },
   },
+  // The table editor is drawn by the grid editor, whose labels come with it.
+  ...gridTranslations,
 ] as const satisfies Theme.Resource[];

@@ -26385,6 +26385,9 @@ importers:
       '@dxos/react-hooks':
         specifier: workspace:*
         version: link:../react-primitives/react-hooks
+      '@dxos/react-ui-grid-layout':
+        specifier: workspace:*
+        version: link:../react-ui-grid-layout
       '@dxos/react-ui-menu':
         specifier: workspace:*
         version: link:../react-ui-menu

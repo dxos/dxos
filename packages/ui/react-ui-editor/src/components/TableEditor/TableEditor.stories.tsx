@@ -1,0 +1,314 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { EditorView } from '@codemirror/view';
+import { type Meta, type StoryObj } from '@storybook/react-vite';
+import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
+
+import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
+import * as Button from '@dxos/react-ui/Button';
+import * as Hooks from '@dxos/react-ui/Hooks';
+import { withLayout, withTheme } from '@dxos/react-ui/testing';
+import * as Toolbar from '@dxos/react-ui/Toolbar';
+import {
+  type MarkdownTable,
+  type WidgetState,
+  createBasicExtensions,
+  createMarkdownExtensions,
+  createThemeExtensions,
+  decorateMarkdown,
+  parseTable,
+  widgetHost,
+} from '@dxos/ui-editor';
+
+import { translations } from '#translations';
+
+import { useTextEditor } from '../../hooks/index.ts';
+import { tableEditor } from './index.ts';
+
+type StoryProps = {
+  /** The markdown the document starts with. */
+  text: string;
+  /** A document that cannot be edited, which keeps the drawn table. */
+  readOnly?: boolean;
+};
+
+/** A markdown document whose tables are edited in place, beside its source as each edit leaves it. */
+const DefaultStory = ({ text, readOnly }: StoryProps) => {
+  const themeMode = Hooks.useThemeMode();
+  const [widgets, setWidgets] = useState<WidgetState[]>([]);
+  const [source, setSource] = useState(text);
+  const extensions = useMemo(
+    () => [
+      createThemeExtensions({ themeMode }),
+      createBasicExtensions({ lineWrapping: true, readOnly }),
+      createMarkdownExtensions(),
+      decorateMarkdown(),
+      widgetHost({ setWidgets }),
+      tableEditor(),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) {
+          setSource(update.state.doc.toString());
+        }
+      }),
+    ],
+    [themeMode, readOnly],
+  );
+  const { parentRef, view } = useTextEditor({ initialValue: text, extensions }, [extensions]);
+
+  return (
+    <div className='flex flex-col size-full'>
+      <Toolbar.Root>
+        <Button.Root
+          data-testid='table-editor.story.home'
+          onClick={() => {
+            view?.dispatch({ selection: { anchor: 0 } });
+            view?.focus();
+          }}
+        >
+          Caret to the start
+        </Button.Root>
+      </Toolbar.Root>
+      <div className='grid grid-cols-2 dx-grow'>
+        <div className='relative'>
+          <div ref={parentRef} className='dx-cover p-4 overflow-auto' />
+          {widgets.map(({ id, root, Component, props }) => (
+            <div key={id}>{createPortal(<Component {...props} />, root)}</div>
+          ))}
+        </div>
+        <pre data-testid='table-editor.story.source' className='overflow-auto p-4 font-mono text-xs'>
+          {source}
+        </pre>
+      </div>
+    </div>
+  );
+};
+
+const FRUIT = ['| Name | Qty | Note |', '| :--- | --: | --- |', '| Apple | 3 | ripe |', '| Fig | 12 | |'].join('\n');
+
+const KEYS = ['| Key | Value |', '| --- | --- |', '| a | 1 |'].join('\n');
+
+const TEXT = ['# Tables', 'A table of fruit.', FRUIT, 'Text between the tables.', KEYS, 'The end.', ''].join('\n\n');
+
+const meta = {
+  title: 'ui/react-ui-editor/TableEditor',
+  render: DefaultStory,
+  decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
+  parameters: {
+    layout: 'fullscreen',
+    translations: [...translations, ...menuTranslations],
+  },
+} satisfies Meta<StoryProps>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+/**
+ * A document with two tables, each drawn as its editor; the markdown on the right is the document as it stands.
+ *
+ * Test:
+ * 1. Click a cell and type: the text is written when the cell is left. Tab and Shift-Tab go to the next cell and
+ *    the one before, Enter to the cell below, Escape back to the text.
+ * 2. With a cell selected, or a column or a row picked on a ruler, the toolbar over the table adds, moves and
+ *    removes a column or a row, and aligns the column.
+ * 3. Only the table being edited changes on the right, and its columns are written at equal width.
+ * 4. Cmd-Z in the text takes back one edit at a time.
+ * 5. "Edit as markdown" shows the table's source in the document; moving the caret out of it draws the table again.
+ */
+export const Default: Story = {
+  args: { text: TEXT },
+};
+
+/** A document that cannot be edited: the tables are drawn, with nothing to edit them. */
+export const ReadOnly: Story = {
+  args: { text: TEXT, readOnly: true },
+};
+
+const required = <T,>(value: T | null | undefined): T => {
+  if (value === undefined || value === null) {
+    throw new Error('Not found');
+  }
+  return value;
+};
+
+/** What the tests read and press in the story. */
+const harness = (canvasElement: HTMLElement) => {
+  const body = within(canvasElement.ownerDocument.body);
+  const source = () => canvasElement.querySelector('[data-testid="table-editor.story.source"]')?.textContent ?? '';
+  const editors = () => [...canvasElement.querySelectorAll<HTMLElement>('[data-testid="table-editor"]')];
+  const cell = (table: number, id: string) =>
+    required(editors()[table]?.querySelector<HTMLInputElement>(`[data-table-cell="${id}"]`));
+  /** The tables of the document's markdown, in order. */
+  const tables = (): MarkdownTable[] =>
+    source()
+      .split(/\n{2,}/)
+      .filter((block) => block.startsWith('|'))
+      .map((block) => required(parseTable(block)));
+  /** Picks an item of one of a table's toolbar menus. */
+  const pick = async (user: ReturnType<typeof userEvent.setup>, table: number, menu: string, item: string) => {
+    await user.click(within(editors()[table]).getByTestId(`table-editor.${menu}`));
+    await user.click(await body.findByTestId(`table-editor.${menu}.${item}`));
+  };
+  const ready = () => waitFor(() => expect(editors()).toHaveLength(2));
+  /** Undoes one change of the document, as the key does in the text. */
+  const undo = async () => {
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    await fireEvent.keyDown(required(canvasElement.querySelector('.cm-content')), {
+      key: 'z',
+      code: 'KeyZ',
+      keyCode: 90,
+      metaKey: mac,
+      ctrlKey: !mac,
+    });
+  };
+  return { source, editors, cell, tables, pick, ready, undo };
+};
+
+export const CellTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const { source, cell, tables, ready, undo } = harness(canvasElement);
+    await ready();
+    await expect(source()).toBe(TEXT);
+    // 1. What is typed in a cell is written when the cell is left, as that cell alone, at equal column widths.
+    await user.click(cell(0, 'r1c2'));
+    await user.clear(cell(0, 'r1c2'));
+    await user.type(cell(0, 'r1c2'), 'sweet');
+    await expect(source()).toBe(TEXT);
+    await user.keyboard('{Tab}');
+    const edited = [
+      '| Name  | Qty | Note  |',
+      '| :---- | --: | ----- |',
+      '| Apple |   3 | sweet |',
+      '| Fig   |  12 |       |',
+    ].join('\n');
+    await waitFor(() => expect(source()).toBe(TEXT.replace(FRUIT, edited)));
+    // 2. Tab went to the next cell, Shift-Tab goes back, Enter goes down, and the table kept the focus throughout.
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toBe(cell(0, 'r2c0')));
+    await user.keyboard('{Shift>}{Tab}{/Shift}');
+    await expect(canvasElement.ownerDocument.activeElement).toBe(cell(0, 'r1c2'));
+    await expect(cell(0, 'r1c2').value).toBe('sweet');
+    await user.keyboard('{Enter}');
+    await expect(canvasElement.ownerDocument.activeElement).toBe(cell(0, 'r2c2'));
+    // 3. The other table and the text around both are byte for byte what they were.
+    await expect(source()).toContain(`\n\nText between the tables.\n\n${KEYS}\n\nThe end.\n`);
+    // 4. One undo takes the whole edit back.
+    await undo();
+    await waitFor(() => expect(source()).toBe(TEXT));
+    await waitFor(() => expect(cell(0, 'r1c2').value).toBe('ripe'));
+    // 5. Escape drops what was typed and leaves the table for the text.
+    await user.click(cell(1, 'r1c0'));
+    await user.type(cell(1, 'r1c0'), 'zzz');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement?.classList.contains('cm-content')).toBe(true));
+    await expect(source()).toBe(TEXT);
+    await expect(tables()[1].rows).toEqual([['a', '1']]);
+  },
+};
+
+export const StructureTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const { source, cell, tables, pick, ready, undo } = harness(canvasElement);
+    await ready();
+    const fruit = () => tables()[0];
+    // 1. A column is added after the selected cell's, and removed again.
+    await user.click(cell(0, 'r1c1'));
+    await pick(user, 0, 'column', 'insert-after');
+    await waitFor(() => expect(fruit().header).toEqual(['Name', 'Qty', '', 'Note']));
+    await expect(fruit().align).toEqual(['left', 'right', undefined, undefined]);
+    await expect(fruit().rows[0]).toEqual(['Apple', '3', '', 'ripe']);
+    await pick(user, 0, 'column', 'remove');
+    await waitFor(() => expect(fruit().header).toEqual(['Name', 'Qty', 'Note']));
+    // 2. A row is added under the selected cell's, and removed again.
+    await user.click(cell(0, 'r1c0'));
+    await pick(user, 0, 'row', 'insert-after');
+    await waitFor(() =>
+      expect(fruit().rows).toEqual([
+        ['Apple', '3', 'ripe'],
+        ['', '', ''],
+        ['Fig', '12', ''],
+      ]),
+    );
+    await pick(user, 0, 'row', 'remove');
+    await waitFor(() =>
+      expect(fruit().rows).toEqual([
+        ['Apple', '3', 'ripe'],
+        ['Fig', '12', ''],
+      ]),
+    );
+    // 3. A column moves with its alignment, and a row moves under the one below it.
+    await user.click(cell(0, 'r1c0'));
+    await pick(user, 0, 'column', 'move-after');
+    await waitFor(() => expect(fruit().header).toEqual(['Qty', 'Name', 'Note']));
+    await expect(fruit().align).toEqual(['right', 'left', undefined]);
+    await pick(user, 0, 'row', 'move-after');
+    await waitFor(() =>
+      expect(fruit().rows).toEqual([
+        ['12', 'Fig', ''],
+        ['3', 'Apple', 'ripe'],
+      ]),
+    );
+    // 4. One undo takes back the one move.
+    await undo();
+    await waitFor(() => expect(fruit().rows[0]).toEqual(['3', 'Apple', 'ripe']));
+    await expect(fruit().header).toEqual(['Qty', 'Name', 'Note']);
+    // 5. Aligning a column changes the delimiter row and how the column is drawn.
+    await user.click(cell(0, 'r1c2'));
+    await expect(getComputedStyle(cell(0, 'r1c2')).textAlign).not.toBe('center');
+    await pick(user, 0, 'align', 'center');
+    await waitFor(() => expect(fruit().align).toEqual(['right', 'left', 'center']));
+    await expect(
+      source()
+        .split('\n')
+        .find((line) => line.startsWith('| -')),
+    ).toMatch(/\| :-+: \|$/);
+    await waitFor(() => expect(getComputedStyle(cell(0, 'r1c2')).textAlign).toBe('center'));
+    await expect(cell(0, 'r1c2').dataset.align).toBe('center');
+    // 6. The other table and the text around both are byte for byte what they were.
+    await expect(source()).toContain(`\n\nText between the tables.\n\n${KEYS}\n\nThe end.\n`);
+    await expect(source().startsWith('# Tables\n\nA table of fruit.\n\n| ')).toBe(true);
+  },
+};
+
+export const SourceTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const { source, editors, cell, ready } = harness(canvasElement);
+    await ready();
+    const lines = () => [...canvasElement.querySelectorAll('.cm-line')].map((line) => line.textContent);
+    await expect(lines()).not.toContain('| Key | Value |');
+    // 1. The table's markdown takes the editor's place, with the caret in it, and the other table stays as drawn.
+    await user.click(cell(1, 'r1c0'));
+    await user.click(within(editors()[1]).getByTestId('table-editor.source'));
+    await waitFor(() => expect(editors()).toHaveLength(1));
+    await waitFor(() => expect(lines()).toContain('| Key | Value |'));
+    await expect(canvasElement.ownerDocument.activeElement?.classList.contains('cm-content')).toBe(true);
+    await expect(source()).toBe(TEXT);
+    // 2. Moving the caret out of the markdown draws the table again.
+    await user.click(canvas.getByTestId('table-editor.story.home'));
+    await waitFor(() => expect(editors()).toHaveLength(2));
+    await expect(cell(1, 'r1c0').value).toBe('a');
+    await expect(source()).toBe(TEXT);
+  },
+};
+
+export const ReadOnlyTest: Story = {
+  args: ReadOnly.args,
+  play: async ({ canvasElement }) => {
+    // The tables are drawn, and nothing that edits one is there.
+    await waitFor(() => expect(canvasElement.querySelectorAll('.cm-content table')).toHaveLength(2));
+    await expect(canvasElement.querySelectorAll('[data-testid="table-editor"]')).toHaveLength(0);
+    await expect(canvasElement.querySelectorAll('[data-testid="table-editor.cell"]')).toHaveLength(0);
+    await expect(canvasElement.querySelectorAll('[data-testid="grid-editor.toolbar"]')).toHaveLength(0);
+    await expect(canvasElement.querySelector('.cm-content table')?.textContent).toContain('Apple');
+  },
+};
