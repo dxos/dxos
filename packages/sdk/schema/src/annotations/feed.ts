@@ -58,9 +58,10 @@ export const FeedReadAnnotation = Annotation.make({
 const NONE_READ = -1;
 
 /**
- * The position of the feed's newest item on any branch, or -1 while it has none. EDGE stamps a position onto an item
- * after it is written, which changes the item but not which item is newest, so this follows the item as well as the
- * query.
+ * The position of the feed's newest positioned item on any branch, or -1 while it has none. EDGE stamps a position onto
+ * an item after it is written, which changes the item but not which item is newest, so this follows the item as well
+ * as the query. While the newest item waits for its position, this keeps the last position it had, so a pending local
+ * write never hides an unread item behind it.
  */
 export const feedHeadPositionAtom = Atom.family((feed: Feed.Feed): Atom.Atom<number> => {
   const head = Obj.getDatabase(feed)?.query(
@@ -72,7 +73,7 @@ export const feedHeadPositionAtom = Atom.family((feed: Feed.Feed): Atom.Atom<num
   return Atom.make((get) => {
     const [item] = head ? get(head.atom) : [];
     const position = item ? Feed.getPosition(get(Entity.atom(item))) : NONE_READ;
-    return Number.isFinite(position) ? position : NONE_READ;
+    return Number.isFinite(position) ? position : Option.getOrElse(get.self<number>(), () => NONE_READ);
   });
 });
 

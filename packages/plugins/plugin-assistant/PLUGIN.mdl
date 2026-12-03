@@ -591,7 +591,7 @@ test QA-5: A working agent marks its chat and its companion's subject in the nav
     attention glyph: a sparkle in the text colour that pulses in place of the presence dots (still,
     under reduced motion). A companion chat marks the object it is a companion to instead, so a
     document shows that the assistant is working on it. The star stays while you look at something
-    else and clears when the turn ends.
+    else, and when the turn ends it turns into the still amber star of QA-8.
   actors: human
   status: unverified
   given:
@@ -605,15 +605,15 @@ test QA-5: A working agent marks its chat and its companion's subject in the nav
       expect: the chat's navtree glyph shows the agent star while the agent works
     - name: The star stays while you look elsewhere
       do: Open "Launch plan" from the navtree and hover the chat's glyph.
-      expect: the chat's row keeps the star; its tooltip reads "Assistant is working"; the star
-        clears when the reply finishes
+      expect: the chat's row keeps the star; its tooltip reads "Assistant is working"; when the
+        reply finishes the star stops pulsing and turns amber
     - name: The companion's subject shows the agent star
       do: Open the companion's Assistant tab on "Launch plan" and send a prompt about the document.
       expect: the document's navtree glyph shows the agent star
     - name: The subject keeps the star while you look elsewhere
       do: Open "Trip ideas" from the navtree and hover the document's glyph.
       expect: the document's row keeps the star; its tooltip reads "Assistant is working on this";
-        the star clears when the reply finishes
+        when the reply finishes the star stops pulsing and turns amber
 ```
 
 
@@ -989,7 +989,7 @@ decision D-33: "Try again" on a failed request resumes a prompt the agent alread
 decision D-34: A turn that ends while nobody has its chat open leaves a still amber star in the chat's glyph, and in a companion chat's subject's, until anyone opens the chat. Unread is shared by the space and survives a reload.
   date: 2026-12-01
   by: user:wittjosiah
-  affects: [QA-8]
+  affects: [QA-5, QA-8]
   rejected:
     - Unread per member: you would see the star for replies other members had already read. A keyed record per member can split it later.
 ```
@@ -999,7 +999,7 @@ decision D-35: A chat is unread while the newest item on its feed, on any branch
   date: 2026-12-01
   by: user:wittjosiah
   affects: [QA-8]
-  why: The feed already records what came last, so nothing has to write a mark when a turn ends, and anything that appends to the chat, an agent on EDGE or one connected over MCP, makes it unread. Reading the newest item walks the feed backwards with a limit, which costs a page rather than the feed, and only rows on screen read it. Positions come from EDGE and order items the same way on every peer, so two open views never fight over the marker. The marker only moves forward, and a concurrent write that leaves it lower shows read items as unread until a view catches up, never the reverse. An item counts once EDGE has positioned it. EDGE stamps the position onto an item already on screen, which does not change which item is newest, so `feedHeadPositionAtom` follows the item as well as the query.
+  why: The feed already records what came last, so nothing has to write a mark when a turn ends, and anything that appends to the chat, an agent on EDGE or one connected over MCP, makes it unread. Reading the newest item walks the feed backwards with a limit, which costs a page rather than the feed, and only rows on screen read it. Positions come from EDGE and order items the same way on every peer, so two open views never fight over the marker. The marker only moves forward, and a concurrent write that leaves it lower shows read items as unread until a view catches up, never the reverse. An item counts once EDGE has positioned it, and one still waiting for its position never hides an unread item before it: while the newest item waits, `feedHeadPositionAtom` keeps the last position it read. EDGE stamps the position onto an item already on screen, which does not change which item is newest, so `feedHeadPositionAtom` follows the item as well as the query.
   rejected:
     - An `unread` flag the agent sets and an open view clears: the agent had to know whether a view on its own peer had the chat open, and the two writers raced on one field.
     - A turn count and a per-member read position on `Chat`: the chat's schema changed and every member's view wrote to one shared record.
