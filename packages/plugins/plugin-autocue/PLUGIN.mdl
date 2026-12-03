@@ -173,3 +173,11 @@ decision D-4: The player's side panel is one Autocue companion with its own tab 
   why: the plank keeps Composer's layout (article plus companion) while the views (chapters, spec, recording, prompt,
     script) stay together behind a secondary tab bar rather than crowding the companion strip with one each.
 ```
+
+```mdl
+decision D-5: Objects stored as org.dxos.type.autocue.demo are not migrated to Flow
+  date: 2026-12-03
+  by: user:burdon
+  why: the break from D-3 is intentional: the plugin is labs-only and the old type lived a few days, so old objects
+    no longer open; re-create them as Flows (same name and url).
+```

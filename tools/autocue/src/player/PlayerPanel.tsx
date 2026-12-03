@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React from 'react';
+import React, { useId } from 'react';
 
 import * as Pane from '@dxos/plugin-deck/Pane';
 import * as Layout from '@dxos/react-ui/Layout';
@@ -94,6 +94,7 @@ export type PlayerTabsProps = PlayerPanelProps & {
 export const PlayerTabs = ({ view, onViewChange, attendableId, ...props }: PlayerTabsProps) => {
   const tabs = PLAYER_VIEW_TABS.filter(({ id }) => hasView(props.demo, id));
   const current = tabs.some((tab) => tab.id === view) ? view : 'chapters';
+  const panelId = useId();
   return (
     <>
       <Pane.Toolbar>
@@ -104,12 +105,15 @@ export const PlayerTabs = ({ view, onViewChange, attendableId, ...props }: Playe
           maxTabs={3}
           value={current}
           onValueChange={(id) => isPlayerView(id) && onViewChange(id)}
+          panelId={panelId}
         />
       </Pane.Toolbar>
       <Pane.Content asChild>
         <ScrollArea.Root orientation='vertical'>
           <ScrollArea.Viewport>
-            <PlayerPanel {...props} view={current} />
+            <div id={panelId} role='tabpanel' aria-labelledby={Pane.tabId(panelId, current)}>
+              <PlayerPanel {...props} view={current} />
+            </div>
           </ScrollArea.Viewport>
         </ScrollArea.Root>
       </Pane.Content>
