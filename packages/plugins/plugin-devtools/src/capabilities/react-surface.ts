@@ -48,6 +48,7 @@ import {
   DebugGraph,
   DevtoolsOverviewContainer,
   RegistryArticle,
+  ServicesArticle,
   ServicesPanel,
   ToolsExplorerContainer,
 } from '#containers';
@@ -109,6 +110,12 @@ export default Capability.makeModule(
         id: 'cli',
         filter: AppSurface.literal(DebugSurface.Page, Devtools.Cli),
         component: CliArticle,
+        props: ({ role }) => ({ role }),
+      }),
+      Surface.create({
+        id: 'services',
+        filter: AppSurface.literal(DebugSurface.Page, Devtools.Services),
+        component: ServicesArticle,
         props: ({ role }) => ({ role }),
       }),
       Surface.create({

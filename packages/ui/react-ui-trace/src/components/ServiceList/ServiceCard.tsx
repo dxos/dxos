@@ -25,7 +25,7 @@ const BINDING_ICON = {
 } as const;
 
 /** How a reader names a service: the last segment of its key, skipping a generic trailing `Service`. */
-const shortName = (key: string) => {
+export const serviceName = (key: string): string => {
   const segments = key.split('/').filter(Boolean);
   const last = segments.at(-1) === 'Service' ? segments.at(-2) : segments.at(-1);
   return last?.split('.').at(-1) ?? key;
@@ -39,7 +39,7 @@ export type ServiceCardProps = {
 
 /** One provider of a host: its contract's methods, and where each of its requirements is bound. */
 export const ServiceCard = ({ service, location }: ServiceCardProps) => {
-  const name = shortName(service.key);
+  const name = serviceName(service.key);
   return (
     <Card.Root grid data-testid='service-card' data-service={name} data-built={service.built}>
       <Card.Header>
@@ -105,7 +105,7 @@ export const ServiceCard = ({ service, location }: ServiceCardProps) => {
           }
           data-testid='service-requirement'
         >
-          <Card.Text classNames='font-mono truncate'>{shortName(requirement.key)}</Card.Text>
+          <Card.Text classNames='font-mono truncate'>{serviceName(requirement.key)}</Card.Text>
         </Card.Row>
       ))}
     </Card.Root>
