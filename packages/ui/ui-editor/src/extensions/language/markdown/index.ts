@@ -12,3 +12,4 @@ export * from './image.ts';
 export * from './link.ts';
 export * from './substitutions.ts';
 export * from './table.ts';
+export * from './table-model.ts';
