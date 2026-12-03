@@ -278,6 +278,70 @@ describe('QueryExecutor', () => {
     const results = (await executor.getResults()).map((result) => nameOf(result.documentJson));
     expect(results).toEqual(['z', 'x']);
   });
+
+  test('a limited walk keeps the items after one whose first block a trim deletes between pages', async ({
+    expect,
+  }) => {
+    const { runtime, dispose } = createTestSqliteRuntime();
+    onTestFinished(() => dispose());
+    const spaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    const [typeA, typeB] = [DXN.make('com.example.type.a', '0.1.0'), DXN.make('com.example.type.b', '0.1.0')];
+    const [a, b] = [EntityId.random(), EntityId.random()];
+    const feed = { spaceId, feedId, feedNamespace: FeedProtocol.WellKnownNamespaces.data };
+    const { indexEngine, feedStore } = await RuntimeProvider.runPromise(runtime)(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const indexEngine = new IndexEngine(sql);
+        yield* indexEngine.migrate();
+        const feedStore = new FeedStore({ localActorId: 'actor-id', assignPositions: true });
+        yield* feedStore.migrate();
+        // a, then b, then a again: the walk places a at its first block, before b.
+        yield* feedStore.appendLocal(
+          [
+            { id: a, [ATTR_TYPE]: typeA, name: 'a' },
+            { id: b, [ATTR_TYPE]: typeB, name: 'b' },
+            { id: a, [ATTR_TYPE]: typeA, name: 'a v2' },
+          ].map((data) => ({ ...feed, data: EchoFeedCodec.encode(data) })),
+        );
+        return { indexEngine, feedStore };
+      }),
+    );
+    // Before the second page, retention deletes the first block of a, the one the walk resumes after.
+    let walks = 0;
+    const trimming = new Proxy(feedStore, {
+      get: (target, property, receiver) =>
+        property === 'walk'
+          ? (request: Parameters<FeedStore['walk']>[0]) =>
+              walks++ === 1
+                ? Effect.flatMap(target.setFeedOptions({ ...feed, options: { retention: { maxLength: 2 } } }), () =>
+                    target.walk(request),
+                  )
+                : target.walk(request)
+          : Reflect.get(target, property, receiver),
+    });
+    const executor = new QueryExecutor({
+      indexEngine,
+      runtime,
+      automergeHost: new AutomergeHost({ runtime }),
+      spaceStateManager: new SpaceStateManager({ runtime }),
+      queryId: 'test',
+      query: Query.select(Filter.type(typeB))
+        .from([{ _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: {} }])
+        .limit(1).ast,
+      reactivity: QueryReactivity.ONE_SHOT,
+      executor: 'memory',
+      feedStore: trimming,
+    });
+    await executor.open();
+    onTestFinished(async () => {
+      await executor.close();
+    });
+    await executor.execQuery();
+
+    expect(walks).toBeGreaterThan(1);
+    expect((await executor.getResults()).map((result) => nameOf(result.documentJson))).toEqual(['b']);
+  });
 });
 
 /** The `name` property of a result's serialized document. */

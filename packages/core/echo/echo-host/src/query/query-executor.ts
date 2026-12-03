@@ -1575,22 +1575,32 @@ export class QueryExecutor extends Resource {
 
     // The store places each item and resolves the cursor to its item, so a page needs no blocks before it.
     const selected: QueryItem[] = [];
+    const seen = new Set<string>();
     let read = 0;
     let after = cursor?.block;
+    let restarts = 0;
     let walkIndex = 0;
     for (let pageLimit = limit; ; pageLimit *= 2) {
       const page = await walk({ direction, limit: pageLimit, ...(after !== undefined ? { after } : {}) });
       read += page.length;
+      // A page resumes after the first block of the last item before it. A trim between pages can delete that block,
+      // and the store then has nothing to resume after, so the walk starts again and skips the items it has met.
+      if (page.length === 0 && after !== cursor?.block && restarts++ < MAX_WALK_RESTARTS) {
+        after = cursor?.block;
+        continue;
+      }
       // The store gives a page in the walk's direction; an item's content folds forward.
       const blocks = direction === 'desc' ? [...page].reverse() : page;
       const { items } = foldWalk(blocks);
       const ordered = [...items.entries()].sort(
         ([, left], [, right]) => (direction === 'desc' ? -1 : 1) * (left.first - right.first),
       );
+      const fresh = ordered.filter(([objectId]) => !seen.has(objectId));
+      fresh.forEach(([objectId]) => seen.add(objectId));
       // Pages meet in walk order, so the place of an item counts on from the page before.
       selected.push(
         ...(await keep(
-          ordered.flatMap(([objectId, item]) =>
+          fresh.flatMap(([objectId, item]) =>
             toItem(blocks, objectId, item, direction === 'desc' ? -walkIndex++ : walkIndex++),
           ),
         )),
@@ -1599,7 +1609,7 @@ export class QueryExecutor extends Resource {
       if (selected.length >= limit || items.size < pageLimit || last === undefined) {
         return { selected, read };
       }
-      after = EchoFeedCodec.blockId(blocks[last.last].actorId, blocks[last.last].sequence);
+      after = EchoFeedCodec.blockId(blocks[last.first].actorId, blocks[last.first].sequence);
     }
   }
 
@@ -3511,6 +3521,9 @@ type WalkedItem = { first: number; last: number; data: Obj.JSON | null };
  * Each item of `blocks`, read in walk order: placed at its first block, with the content of its latest one,
  * and the item of each block.
  */
+/** How many times a limited walk starts again after a trim deleted the block it was to resume after. */
+const MAX_WALK_RESTARTS = 3;
+
 const foldWalk = (
   blocks: readonly FeedProtocol.Block[],
 ): { items: Map<string, WalkedItem>; blockItems: (string | undefined)[] } => {
