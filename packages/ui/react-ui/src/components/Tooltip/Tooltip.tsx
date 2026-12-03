@@ -34,6 +34,14 @@ const OPEN_DELAY = 600;
 
 type TooltipSide = 'top' | 'right' | 'bottom' | 'left';
 
+/**
+ * Whether the element is the trigger of a popup that is open (a menu, a popover), whose tooltip would cover the popup:
+ * the popup's layer coming up gives its trigger a leave and an enter, which reads as a fresh hover. A disclosure's
+ * button, which states `aria-expanded` with no `aria-haspopup`, keeps its tooltip.
+ */
+const hasOpenPopup = (trigger: Element): boolean =>
+  trigger.hasAttribute('aria-haspopup') && trigger.getAttribute('aria-expanded') === 'true';
+
 /** The Root's `openDelay`, read by the Trigger, which runs the hover delay itself (DESIGN.md follow-up 33). */
 const OpenDelayContext = createContext(OPEN_DELAY);
 
@@ -141,8 +149,9 @@ const TooltipTriggerImpl = forwardRef<HTMLButtonElement, TooltipPrimitive.Trigge
             return;
           }
           cancel();
+          const trigger = event.currentTarget;
           timer.current = setTimeout(() => {
-            if (!pressed.current) {
+            if (!pressed.current && !hasOpenPopup(trigger)) {
               tooltip.setOpen(true);
             }
           }, openDelay);
