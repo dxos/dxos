@@ -904,6 +904,41 @@ test QA-3: Build and present a Presentation
       expect: the child leaves the folder and the pager shows "0 / 0"; undo brings the slide back
 ```
 
+```mdl
+test QA-5: Edit a slide template
+  desc: Change the page of a template a Presentation keeps: size a track with a guide and on the ruler, edit the grid in a cell, and set the page's size.
+  actors: human
+  covers: [F-15.8, F-15.11, F-15.12, F-15.16]
+  status: unverified        # driven by autocue/templates.mjs
+  given:
+    - an identity exists
+    - space: a space is open
+    - plugin-presenter enabled
+    - a Presentation with a template named "Cards": a title over one cell, "cards", which holds a grid of three columns
+  steps:
+    - name: Open the template
+      do: Open "Cards" under the Presentation's Templates.
+      expect: the page editor shows the page, with a ruler that states the size of each track
+    - name: Drag a guide
+      do: Drag the guide under the title row down.
+      expect: the ruler states the title row's new size, a whole number of rem; no other track is written anew
+    - name: Type a track's size
+      do: Double-click the title row's size on the ruler, type `8rem` and press Enter.
+      expect: the title row is 8rem again
+    - name: Edit the grid in a cell
+      do: Select the cell "cards" and click "Edit the grid in the cell".
+      expect: the editor shows the three columns of the cell's grid, and names it "Grid / cards"
+    - name: Size a column of it
+      do: Drag the guide after the first column of the cell's grid to the right.
+      expect: the ruler states the first column's new size in rem, and the other two columns share what is left
+    - name: Edit the outer grid
+      do: Click "Edit the outer grid".
+      expect: the editor shows the page's grid again, and the cell "cards" is selected
+    - name: Set the page's size
+      do: Choose 4:3 in the page's size menu.
+      expect: the page is drawn at 4:3, and the template's stored width is no longer 2560
+```
+
 ## Changelog
 
 ```mdl
@@ -2219,6 +2254,15 @@ decision D-152: Correction of [D-113]: the footer is 36px type, not 28px. The sl
   for: user:richburdon
   affects: [F-14.4]
   why: A cell with no role is drawn at the body's size, so the editor and the presented slide agree only where the theme's sizes are the ones the editor shows.
+```
+
+```mdl
+decision D-153: A test, QA-5, walks the page editor on a template a Presentation keeps, and the flow `autocue/templates.mjs` records it on the `TemplateArticle` story.
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [QA-5]
+  why: The pull request that adds templates shows its stills only; dragging a guide and editing a nested grid do not fit in one.
 ```
 
 ## Appendix: Extension Definitions

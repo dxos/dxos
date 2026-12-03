@@ -44,7 +44,7 @@ const DefaultStory = ({ layout }: StoryArgs) => {
         data-name={copy?.name}
         data-width={copy?.width}
         data-unit={copy?.unit}
-        className='p-1 text-xs text-description'
+        className='p-1 text-xs text-description bg-base-surface'
       >
         {copies.length} · {copy?.name} {copy?.width} × {copy?.height}
       </p>

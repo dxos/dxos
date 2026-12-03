@@ -68,7 +68,7 @@ const DefaultStory = () => {
         data-width={stored?.width}
         data-unit={stored?.unit}
         data-cols={stored?.cols.length}
-        className='p-1 text-xs text-description'
+        className='p-1 text-xs text-description bg-base-surface'
       >
         {stored?.name} {stored?.width} × {stored?.height}
       </p>
