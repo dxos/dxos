@@ -39,7 +39,7 @@ export const translations = [
         'plan-usage-loading.label': 'Loading plan usage…',
         'plan-usage-unavailable.label': 'Plan usage is unavailable.',
         'plan-usage-empty.label': 'This plan reports no usage limits.',
-        'plan-usage-failed.title': 'Could not read Claude plan usage',
+        'plan-usage-scope.label': 'Plan usage needs a full Claude login; a `claude setup-token` token cannot read it.',
         'plan-usage-session.label': 'Current session',
         'plan-usage-week.label': 'Current week (all models)',
         'plan-usage-week-opus.label': 'Current week (Opus)',

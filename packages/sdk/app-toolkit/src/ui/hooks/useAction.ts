@@ -6,12 +6,14 @@ import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as PluginManagerProvider from '@dxos/app-framework/PluginManagerProvider';
 import type * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import { log } from '@dxos/log';
 
 import * as AppAction from '../../app-graph/AppAction.ts';
+import { NoOperationInvokerError } from '../../errors.ts';
 import * as LayoutOperation from '../../operations/LayoutOperation.ts';
 
 const DEFAULT_TOAST_ID = 'org.dxos.app-toolkit.action-failed';
@@ -38,7 +40,9 @@ export type UseActionResult = {
  * missing service surfaces as one), and interrupts it on {@link UseActionResult.cancel} or unmount.
  */
 export const useAction = (action: AppAction.Runnable, { errorToast = {} }: UseActionOptions = {}): UseActionResult => {
-  const invoker = Hooks.useOperationInvoker();
+  // Looked up without throwing: a component that only acts on a click must still render where no invoker is
+  // contributed (a story, a test); the action fails when run instead.
+  const [invoker] = Hooks.useCapabilities(Capabilities.OperationInvoker);
   const { capabilities } = PluginManagerProvider.usePluginManager();
   const [pending, setPending] = useState(false);
   // A ref rather than state, so two clicks in one render cannot both start the action.
@@ -55,15 +59,18 @@ export const useAction = (action: AppAction.Runnable, { errorToast = {} }: UseAc
       running.current = controller;
       setPending(true);
       const { action, errorToast } = latest.current;
+      const effect: Effect.Effect<unknown, Error> = invoker
+        ? AppAction.provide(action, { invoker, capabilities }, params)
+        : Effect.fail(new NoOperationInvokerError());
       void Effect.runPromiseExit(
-        AppAction.provide(action, { invoker, capabilities }, params).pipe(
+        effect.pipe(
           Effect.catchCause((cause) => {
             if (Cause.hasInterruptsOnly(cause)) {
               return Effect.void;
             }
             const failure = Cause.squash(cause);
             log.catch(failure);
-            return errorToast === false
+            return errorToast === false || !invoker
               ? Effect.void
               : invoker
                   .invoke(LayoutOperation.AddToast, {

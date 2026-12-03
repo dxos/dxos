@@ -30,17 +30,23 @@ export const ClaudeCodeUsage = ({ connection }: ClaudeCodeUsageProps) => {
   // A server-custodied token holds a placeholder here, which the usage endpoint cannot take.
   const readable = token !== undefined && !isManagedAccessToken(token) ? token : undefined;
   const [limits, setLimits] = useState<Limit[]>();
+  // Shown in the section rather than as a toast: it repeats on every visit to the page.
+  const [failure, setFailure] = useState<'scope' | 'error'>();
   const load = ToolkitHooks.useAction(
     () =>
       readable === undefined
         ? Effect.void
-        : getUsage(readable).pipe(Effect.tap((usage) => Effect.sync(() => setLimits(toLimits(usage))))),
-    {
-      errorToast: {
-        id: `${ClaudeNamespace.key}/plan-usage`,
-        title: ['plan-usage-failed.title', { ns: ClaudeNamespace.key }],
-      },
-    },
+        : getUsage(readable).pipe(
+            Effect.tap((usage) =>
+              Effect.sync(() => {
+                setFailure(undefined);
+                setLimits(toLimits(usage));
+              }),
+            ),
+            // The endpoint wants the `user:profile` scope, which a `claude setup-token` token never has.
+            Effect.tapError((error) => Effect.sync(() => setFailure(error.status === 403 ? 'scope' : 'error'))),
+          ),
+    { errorToast: false },
   );
   const { run } = load;
   useEffect(() => run(), [run, readable]);
@@ -63,7 +69,11 @@ export const ClaudeCodeUsage = ({ connection }: ClaudeCodeUsageProps) => {
         />
       }
     >
-      {limits === undefined ? (
+      {failure ? (
+        <Status.Empty>
+          {t(failure === 'scope' ? 'plan-usage-scope.label' : 'plan-usage-unavailable.label')}
+        </Status.Empty>
+      ) : limits === undefined ? (
         <Status.Empty>{t(load.pending ? 'plan-usage-loading.label' : 'plan-usage-unavailable.label')}</Status.Empty>
       ) : limits.length === 0 ? (
         <Status.Empty>{t('plan-usage-empty.label')}</Status.Empty>
