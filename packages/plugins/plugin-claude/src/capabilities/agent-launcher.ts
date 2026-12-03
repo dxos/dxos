@@ -5,12 +5,12 @@
 import type { Child } from '@tauri-apps/plugin-shell';
 import * as Effect from 'effect/Effect';
 
+import { AGENT_KEY_PREFIX } from '@dxos/agent-runtime/claude-code';
 import * as Capability from '@dxos/app-framework/Capability';
 import { log } from '@dxos/log';
 import { isTauri } from '@dxos/util';
 
 import * as HelperClient from '../agents/HelperClient.ts';
-import { AGENT_KEY_PREFIX } from '../constants.ts';
 import * as ClaudeCapabilities from '../types/ClaudeCapabilities.ts';
 
 /** How long the helper may take to report its port before the start counts as failed. */

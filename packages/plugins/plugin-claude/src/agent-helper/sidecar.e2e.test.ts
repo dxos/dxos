@@ -13,13 +13,13 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
+import { AcpAgent } from '@dxos/agent-runtime/claude-code';
 import { TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 
-import * as AcpAgent from '../agents/AcpAgent.ts';
 import * as HelperClient from '../agents/HelperClient.ts';
 
 //

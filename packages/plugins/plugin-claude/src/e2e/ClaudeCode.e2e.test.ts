@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect } from 'vitest';
 
 import { AgentService, type SessionProcessDefinition } from '@dxos/agent-runtime';
+import { AcpAgent, CLAUDE_CODE_TOKEN_SOURCE, ClaudeCodeProcess } from '@dxos/agent-runtime/claude-code';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as NodeShell from '@dxos/compute-runtime/node-shell';
 import * as Agent from '@dxos/compute/Agent';
@@ -26,10 +27,8 @@ import * as TasksOperationHandlerSet from '@dxos/plugin-tasks/TasksOperationHand
 import { Text } from '@dxos/schema';
 import { Message, Milestone, Outline, RemoteSession, Task, TaskSet } from '@dxos/types';
 
-import * as AcpAgent from '../agents/AcpAgent.ts';
 import * as ComposerMcp from '../agents/ComposerMcp.ts';
-import { CLAUDE_CODE_AGENT, CLAUDE_CODE_TOKEN_SOURCE } from '../constants.ts';
-import * as ClaudeCodeProcess from '../process/ClaudeCodeProcess.ts';
+import { CLAUDE_CODE_AGENT } from '../constants.ts';
 import {
   type Decision,
   HAS_CREDENTIAL,

@@ -9,9 +9,9 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
+import { type AcpAgent, AgentError } from '@dxos/agent-runtime/claude-code';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
-import { AgentError } from '../errors.ts';
 import type * as ClaudeCapabilities from '../types/ClaudeCapabilities.ts';
 import * as McpRelay from './McpRelay.ts';
 import * as Protocol from './Protocol.ts';
@@ -143,3 +143,16 @@ export const make = (start: () => Promise<Endpoint>): HelperClient => {
     current: () => current,
   };
 };
+
+/**
+ * Connects to an agent helper the host started itself (a demo, a test harness) rather than the one Composer launches:
+ * its `port` and `token` are known up front.
+ */
+export const connectTo =
+  ({ port, token, agent }: { port: number; token: string; agent: string }): AcpAgent.AgentOptions['connect'] =>
+  (cwd, toolsToken) =>
+    Effect.succeed(
+      createWebSocketStream(Protocol.acpUrl({ port, agent, cwd, ...(toolsToken ? { mcpToken: toolsToken } : {}) }), {
+        protocols: [Protocol.SUBPROTOCOL, Protocol.tokenProtocol(token)],
+      }),
+    );

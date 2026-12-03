@@ -10,6 +10,7 @@ import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as RpcTest from 'effect/rpc/RpcTest';
 
+import { AgentError } from '@dxos/agent-runtime/claude-code';
 import { AiContext, TrajectoryStore } from '@dxos/assistant';
 import { type RemoteProcessManager } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
@@ -24,7 +25,6 @@ import { AccessToken } from '@dxos/link';
 import { MANAGED_ACCESS_TOKEN } from '@dxos/protocols';
 import { type ContentBlock, Outline, Repo, TaskSet } from '@dxos/types';
 
-import { AgentError } from '../errors.ts';
 import * as ClaudeChoices from './ClaudeChoices.ts';
 import * as EdgeAgent from './EdgeAgent.ts';
 import * as EdgeProtocol from './EdgeProtocol.ts';

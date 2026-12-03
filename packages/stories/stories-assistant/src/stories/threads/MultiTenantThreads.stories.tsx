@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Atom from 'effect/reactivity/Atom';
 import { expect, within } from 'storybook/test';
 
+import { AcpAgent } from '@dxos/agent-runtime/claude-code';
 import { Model } from '@dxos/ai';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as Capability from '@dxos/app-framework/Capability';
@@ -17,7 +18,7 @@ import { Filter, Obj, Ref } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
 import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabilities';
 import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
-import * as AcpAgent from '@dxos/plugin-claude/AcpAgent';
+import * as HelperClient from '@dxos/plugin-claude/HelperClient';
 import * as DrawingSkill from '@dxos/plugin-illustrator/DrawingSkill';
 import * as Cell from '@dxos/storybook-testing/Cell';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
@@ -246,7 +247,7 @@ const ClaudeCodeLive = Plugin.define(
               AcpAgent.makeTurnProducer({
                 id: 'claude-code',
                 sessions,
-                connect: AcpAgent.connectTo({ port: helper.port, token: helper.token, agent: 'claude-code' }),
+                connect: HelperClient.connectTo({ port: helper.port, token: helper.token, agent: 'claude-code' }),
                 workspace: () => Effect.succeed(helper.cwd),
                 mode: () => 'acceptEdits',
               })(context),

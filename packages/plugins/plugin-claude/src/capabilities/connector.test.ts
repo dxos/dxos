@@ -8,11 +8,11 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import { expect } from 'vitest';
 
+import { CLAUDE_CODE_TOKEN_SOURCE } from '@dxos/agent-runtime/claude-code';
 import { Database } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { AccessToken, Connection } from '@dxos/link';
 
-import { CLAUDE_CODE_TOKEN_SOURCE } from '../constants.ts';
 import { ClaudeCodeConnector } from './connector.ts';
 
 const form = Effect.fromNullishOr(ClaudeCodeConnector.credentialForm).pipe(Effect.orDie);

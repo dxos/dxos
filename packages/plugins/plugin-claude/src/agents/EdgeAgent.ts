@@ -17,6 +17,7 @@ import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 
 import { type MakeTurnProducer, type TurnRequest } from '@dxos/agent-runtime';
+import { AgentError, Projection } from '@dxos/agent-runtime/claude-code';
 import * as Capability from '@dxos/app-framework/Capability';
 import { AiAssistantError, AiContext, TrajectoryStore } from '@dxos/assistant';
 import { type Client } from '@dxos/client';
@@ -37,9 +38,7 @@ import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import { isManagedAccessToken } from '@dxos/protocols';
 import { type ContentBlock, Message, Repo } from '@dxos/types';
 
-import { AgentError } from '../errors.ts';
 import * as EdgeProtocol from './EdgeProtocol.ts';
-import * as Projection from './Projection.ts';
 import * as Workspace from './Workspace.ts';
 
 /** How often a running turn's events are read. */

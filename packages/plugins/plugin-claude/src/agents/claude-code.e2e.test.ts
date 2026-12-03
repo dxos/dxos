@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { AcpAgent } from '@dxos/agent-runtime/claude-code';
 import { TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Trace from '@dxos/compute/Trace';
@@ -20,7 +21,6 @@ import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { type ContentBlock } from '@dxos/types';
 
 import { serve } from '../agent-helper/server.ts';
-import * as AcpAgent from './AcpAgent.ts';
 import * as Protocol from './Protocol.ts';
 
 //

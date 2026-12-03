@@ -17,8 +17,8 @@ import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { type ContentBlock, Message } from '@dxos/types';
 
+import { makeFakeAgent } from '../testing/fake-agent.ts';
 import * as AcpAgent from './AcpAgent.ts';
-import { makeFakeAgent } from './testing/fake-agent.ts';
 
 /** A fresh in-memory "process" of `app`: sessions it hosted before survive, as on an agent's disk. */
 const inMemory = (app: acp.AgentApp): acp.Stream => {

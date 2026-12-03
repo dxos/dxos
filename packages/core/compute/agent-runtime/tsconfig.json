@@ -43,6 +43,9 @@
       "path": "../../echo/echo-client"
     },
     {
+      "path": "../../protocols"
+    },
+    {
       "path": "../ai"
     },
     {

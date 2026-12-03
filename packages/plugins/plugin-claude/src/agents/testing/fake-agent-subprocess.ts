@@ -4,7 +4,7 @@
 
 import * as acp from '@agentclientprotocol/sdk';
 
-import { makeFakeAgent } from './fake-agent.ts';
+import { makeFakeAgent } from '@dxos/agent-runtime/testing';
 
 // The fake agent as a process speaking ACP on stdio, for the helper's tests to launch.
 const input = new ReadableStream<Uint8Array>({

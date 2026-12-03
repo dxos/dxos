@@ -4,12 +4,11 @@
 
 import * as Effect from 'effect/Effect';
 
+import { AGENT_KEY_PREFIX } from '@dxos/agent-runtime/claude-code';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as KvsStore from '@dxos/effect/KvsStore';
 
 import { ClaudeCapabilities, State } from '#types';
-
-import { AGENT_KEY_PREFIX } from '../constants.ts';
 
 export default Capability.makeModule(() =>
   Effect.sync(() => {

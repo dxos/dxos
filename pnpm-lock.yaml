@@ -4980,6 +4980,9 @@ importers:
 
   packages/core/compute/agent-runtime:
     dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: 'catalog:'
+        version: 1.7.0(zod@4.6.7)
       '@dxos/ai':
         specifier: workspace:*
         version: link:../ai
@@ -4998,6 +5001,9 @@ importers:
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../../common/effect
+      '@dxos/errors':
+        specifier: workspace:*
+        version: link:../../../common/errors
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../../common/keys
@@ -5010,6 +5016,9 @@ importers:
       '@dxos/mcp-client':
         specifier: workspace:*
         version: link:../mcp-client
+      '@dxos/protocols':
+        specifier: workspace:*
+        version: link:../../protocols
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../../sdk/schema
@@ -5029,9 +5038,6 @@ importers:
       '@dxos/client-protocol':
         specifier: workspace:*
         version: link:../../../sdk/client-protocol
-      '@dxos/errors':
-        specifier: workspace:*
-        version: link:../../../common/errors
       '@dxos/permission':
         specifier: workspace:*
         version: link:../../../common/permission
@@ -12594,6 +12600,9 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
+      '@dxos/agent-runtime':
+        specifier: workspace:*
+        version: link:../../core/compute/agent-runtime
       '@dxos/assistant':
         specifier: workspace:*
         version: link:../../core/compute/assistant
@@ -23661,6 +23670,9 @@ importers:
 
   packages/stories/stories-assistant:
     dependencies:
+      '@dxos/agent-runtime':
+        specifier: workspace:*
+        version: link:../../core/compute/agent-runtime
       '@dxos/ai':
         specifier: workspace:*
         version: link:../../core/compute/ai
