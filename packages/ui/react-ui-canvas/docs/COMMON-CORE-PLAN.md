@@ -1349,6 +1349,12 @@ task, each verified by the package unit tests, a typecheck, the storybook runner
   `Canvas.Root` already has its importers, and a facade adding no behaviour would give one component two names.
   SPEC-3D's `component Scene3DEditor` becomes `component Interaction3D` (D-89); D-20 keeps the old
   name in `affects`, as the changelog is append-only. No e2e spec opened a `Scene3DEditor` story, so none changed.
+- [x] Make the stories symmetric: each dimension has an `Editor<N>` folder (the whole editor) and an `Interaction<N>`
+      folder (the bare layer's tool tests). `Interaction2D` gains Select, Create, Links and Move tests on bare
+      `Canvas.Root`; `Editor3D` gains Readonly, Docked, Floating and a `Themes` group; the 2D-only groups file under
+      `Editor2D`.
+- Finding (agent, 2026-12-02): a plain marquee press on empty 2D canvas clears the selection as it starts, where 3D
+  keeps it until the release; the 2D Escape test uses a Shift marquee, and the gap is left for a ruling.
 
 ### Task J.3: The 3D interaction layer moves into `react-ui-canvas`
 
