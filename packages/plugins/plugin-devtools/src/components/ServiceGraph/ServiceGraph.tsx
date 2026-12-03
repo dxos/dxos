@@ -147,16 +147,18 @@ export type ServiceGraphProps = {
  */
 export const ServiceGraph = ({ hostId, services, arrangement = 'semantic', selected, onSelect }: ServiceGraphProps) => {
   const { source, nodes, edges } = useMemo(() => toDsl(hostId, services), [hostId, services]);
-  const semantic = arrangement === 'semantic';
-  // Keyed on the source alone, so a service being built or called re-renders its card without a relayout.
+  // Everything structural is keyed on the source alone, which a service being built or called leaves as it is: its card
+  // re-renders from `nodes` with no relayout and no new graph.
+  const ids = useMemo(() => [...nodes.keys()], [source]);
+  const structuralEdges = useMemo(() => edges, [source]);
   const laidOut = useMemo(
     () =>
-      semantic
+      arrangement === 'semantic'
         ? layout(source)
         : arrangement === 'depth'
-          ? { ...EMPTY_LAYOUT, positions: depthLayout([...nodes.keys()], edges) }
+          ? { ...EMPTY_LAYOUT, positions: depthLayout(ids, structuralEdges) }
           : EMPTY_LAYOUT,
-    [semantic, arrangement, source, nodes, edges],
+    [arrangement, source, ids, structuralEdges],
   );
   // Drags are kept per arrangement, so switching back finds the cards where they were left.
   const [moved, setMoved] = useState<Partial<Record<ServiceArrangement, Record<string, Point>>>>({});
@@ -177,18 +179,15 @@ export const ServiceGraph = ({ hostId, services, arrangement = 'semantic', selec
   const graph = useMemo<GraphModel>(
     () => ({
       // Frames first, so they paint under the cards.
-      nodes: [
-        ...laidOut.frames.map(({ id, host }) => ({ id, label: host })),
-        ...[...nodes.keys()].map((id) => ({ id, label: id })),
-      ],
-      edges: edges.map(({ from, to }) => ({
+      nodes: [...laidOut.frames.map(({ id, host }) => ({ id, label: host })), ...ids.map((id) => ({ id, label: id }))],
+      edges: structuralEdges.map(({ from, to }) => ({
         id: `${from}>${to}`,
         from,
         to,
         overrides: { stroke: 'dashed' as const },
       })),
     }),
-    [laidOut, nodes, edges],
+    [laidOut, ids, structuralEdges],
   );
 
   const layoutOptions = useMemo<GraphLayoutOptions>(() => {

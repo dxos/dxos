@@ -1,4 +1,5 @@
 ---
+'@dxos/echo': minor
 '@dxos/plugin-markdown': minor
 ---
 

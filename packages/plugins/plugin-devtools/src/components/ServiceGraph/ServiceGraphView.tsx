@@ -9,7 +9,7 @@ import { ServiceCard } from '@dxos/react-ui-trace';
 import * as Layout from '@dxos/react-ui/Layout';
 import { mx } from '@dxos/ui-theme';
 
-import { type ServiceNode } from './layout.ts';
+import { serviceIds } from './layout.ts';
 import { type ServiceArrangement, ServiceGraph } from './ServiceGraph.tsx';
 
 export type ServiceGraphViewProps = {
@@ -27,14 +27,9 @@ export const ServiceGraphView = ({
   arrangement,
   orientation = 'vertical',
 }: ServiceGraphViewProps) => {
-  const [selected, setSelected] = useState<{ id: string; node: ServiceNode }>();
-  // The card follows the live service list, not the snapshot taken at selection.
-  const service = useMemo(() => {
-    const node = selected?.node;
-    return node?.kind === 'service'
-      ? (services.find(({ host, id }) => host === node.service.host && id === node.service.id) ?? node.service)
-      : undefined;
-  }, [selected, services]);
+  // The DSL id names the same provider across updates, so the card follows the live list and goes when it does; an external box selects with no card.
+  const [selected, setSelected] = useState<string>();
+  const service = useMemo(() => (selected ? serviceIds(services).get(selected) : undefined), [selected, services]);
 
   return (
     <Layout.Flex column={orientation === 'vertical'} classNames='dx-fill'>
@@ -44,8 +39,8 @@ export const ServiceGraphView = ({
           hostId={hostId}
           services={services}
           arrangement={arrangement}
-          selected={selected?.id}
-          onSelect={(id, node) => setSelected(id && node ? { id, node } : undefined)}
+          selected={selected}
+          onSelect={(id) => setSelected(id)}
         />
       </div>
       {service && (

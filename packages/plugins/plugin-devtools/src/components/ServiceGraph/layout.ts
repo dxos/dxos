@@ -58,7 +58,43 @@ const FRAME_INSET = 12;
 
 /** The DSL ids `toDsl` writes: `h…` for a host's frame, `s…` for a provider, `x…` for an unsatisfied requirement. */
 const FRAME_ID = /^h\d+$/;
-const BOX_ID = /^[sx]\d+$/;
+const BOX_ID = /^[sx][0-9a-z]+$/;
+
+/** FNV-1a, in base 36: short and deterministic, so an id names the same box across updates. */
+const hash = (text: string): string => {
+  let value = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) {
+    value = Math.imul(value ^ text.charCodeAt(index), 0x01000193) >>> 0;
+  }
+  return value.toString(36);
+};
+
+/** Mints `prefix` + hash ids, suffixing a repeat so equal names still get distinct ids. */
+const idMinter = (prefix: string) => {
+  const taken = new Set<string>();
+  return (name: string): string => {
+    const base = `${prefix}${hash(name)}`;
+    let id = base;
+    for (let count = 1; taken.has(id); count++) {
+      id = `${base}z${count}`;
+    }
+    taken.add(id);
+    return id;
+  };
+};
+
+/**
+ * Each provider's DSL id, derived from its host, key and id rather than its place in the list, so selection and dragged
+ * positions stay with the same provider as others come and go. Providers equal on all three (two of one tag may share
+ * the default id) are told apart by order of appearance.
+ */
+export const serviceIds = (services: readonly ServiceBroker.ServiceInfo[]): Map<string, ServiceBroker.ServiceInfo> => {
+  const mint = idMinter('s');
+  return new Map(services.map((service) => [mint(`${service.host}\n${service.key}\n${service.id}`), service]));
+};
+
+/** Lifecycles from broadest to narrowest, as `ServiceBroker.describe` ranks them. */
+const LIFECYCLE_RANK: Record<string, number> = { application: 0, space: 1, process: 2, call: 3 };
 
 /**
  * Writes the services as illustrator DSL: one frame per host, one box per provider, and a `depends-on` edge from each
@@ -68,11 +104,12 @@ const BOX_ID = /^[sx]\d+$/;
  */
 export const toDsl = (hostId: string, services: readonly ServiceBroker.ServiceInfo[]): ServiceGraphSource => {
   const nodes = new Map<string, ServiceNode>();
-  const serviceIds = new Map<ServiceBroker.ServiceInfo, string>();
-  services.forEach((service, index) => {
-    serviceIds.set(service, `s${index}`);
-    nodes.set(`s${index}`, { kind: 'service', service });
-  });
+  const idOf = new Map<ServiceBroker.ServiceInfo, string>();
+  for (const [id, service] of serviceIds(services)) {
+    idOf.set(service, id);
+    nodes.set(id, { kind: 'service', service });
+  }
+  const mintExternal = idMinter('x');
 
   const hosts = new Map<string, ServiceBroker.ServiceInfo[]>();
   for (const service of services) {
@@ -89,7 +126,7 @@ export const toDsl = (hostId: string, services: readonly ServiceBroker.ServiceIn
     lines.push(`group h${index} ${DSL.formatString(host)} color=${color} {`);
     for (const service of hosts.get(host) ?? []) {
       lines.push(
-        `  node ${serviceIds.get(service)} ${DSL.formatString(serviceName(service.key))} ref=${DSL.formatString(service.id)}`,
+        `  node ${idOf.get(service)} ${DSL.formatString(serviceName(service.key))} ref=${DSL.formatString(service.id)}`,
       );
     }
     lines.push('}');
@@ -98,15 +135,15 @@ export const toDsl = (hostId: string, services: readonly ServiceBroker.ServiceIn
   const externals = new Map<string, string>();
   const edges = new Map<string, ServiceEdge>();
   for (const service of services) {
-    const from = serviceIds.get(service);
+    const from = idOf.get(service);
     for (const requirement of service.requires) {
       const provider = findProvider(services, service, requirement);
-      let to = provider && serviceIds.get(provider);
+      let to = provider && idOf.get(provider);
       if (!to) {
         const externalKey = `${requirement.binding}:${requirement.key}`;
         to = externals.get(externalKey);
         if (!to) {
-          to = `x${externals.size}`;
+          to = mintExternal(externalKey);
           externals.set(externalKey, to);
           nodes.set(to, { kind: 'external', key: requirement.key, binding: requirement.binding });
           const style = requirement.binding === 'missing' ? 'color=red stroke=dashed' : 'color=grey stroke=dotted';
@@ -129,7 +166,10 @@ export const toDsl = (hostId: string, services: readonly ServiceBroker.ServiceIn
   };
 };
 
-/** The listed provider a requirement binds to: one in the requirer's own host when bound locally, another's when remote. */
+/**
+ * The listed provider a requirement binds to, as the resolver binds it: locally, one of the requirer's own host that
+ * `describe` would let supply it; remotely, a contract another host serves.
+ */
 const findProvider = (
   services: readonly ServiceBroker.ServiceInfo[],
   requirer: ServiceBroker.ServiceInfo,
@@ -137,9 +177,21 @@ const findProvider = (
 ): ServiceBroker.ServiceInfo | undefined => {
   switch (requirement.binding) {
     case 'local':
-      return services.find((service) => service.key === requirement.key && service.host === requirer.host);
+      return services.find(
+        (service) =>
+          service.key === requirement.key &&
+          service.host === requirer.host &&
+          service.lifecycle !== 'call' &&
+          (LIFECYCLE_RANK[service.lifecycle] ?? 0) <= (LIFECYCLE_RANK[requirer.lifecycle] ?? 0),
+      );
     case 'remote':
-      return services.find((service) => service.key === requirement.key && service.host !== requirer.host);
+      return services.find(
+        (service) =>
+          service.key === requirement.key &&
+          service.host !== requirer.host &&
+          service.kind === 'contract' &&
+          service.served,
+      );
     default:
       return undefined;
   }

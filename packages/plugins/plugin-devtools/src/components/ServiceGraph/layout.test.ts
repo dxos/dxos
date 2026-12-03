@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { depthLayout, layout, toDsl } from './layout.ts';
+import { depthLayout, layout, serviceIds, toDsl } from './layout.ts';
 import { SERVICES } from './testing.ts';
 
 describe('ServiceGraph layout', () => {
@@ -26,12 +26,36 @@ describe('ServiceGraph layout', () => {
   });
 
   test('binds a requirement to a listed provider on the side its binding names', ({ expect }) => {
-    const { source } = toDsl('local', SERVICES);
+    const [processManager, triggerDispatcher, detector, , translator] = [...serviceIds(SERVICES).keys()];
+    const { source, edges } = toDsl('local', SERVICES);
     // Trigger dispatcher → process manager, in the same host.
-    expect(source).toContain('edge s1 depends-on s0');
+    expect(source).toContain(`edge ${triggerDispatcher} depends-on ${processManager}`);
     // Detector → the translator EDGE serves.
-    expect(source).toContain('edge s2 depends-on s4');
-    expect(toDsl('local', SERVICES).edges).toContainEqual({ from: 's1', to: 's0' });
+    expect(source).toContain(`edge ${detector} depends-on ${translator}`);
+    expect(edges).toContainEqual({ from: triggerDispatcher, to: processManager });
+  });
+
+  test('binds only to a provider the resolver would use', ({ expect }) => {
+    const [processManager, triggerDispatcher, detector, history, translator] = SERVICES;
+    // A `call` provider is another host's, so it cannot stand in locally.
+    const perCall = { ...processManager, lifecycle: 'call' };
+    // Only a served contract resolves remotely.
+    const unserved = { ...translator, served: false };
+    const services = [perCall, triggerDispatcher, detector, history, unserved];
+    const ids = [...serviceIds(services).keys()];
+    const { edges } = toDsl('local', services);
+    expect(edges).not.toContainEqual({ from: ids[1], to: ids[0] });
+    expect(edges).not.toContainEqual({ from: ids[2], to: ids[4] });
+  });
+
+  test("keeps a provider's id when others come and go", ({ expect }) => {
+    const before = serviceIds(SERVICES);
+    const after = serviceIds(SERVICES.slice(1));
+    for (const [id, service] of after) {
+      expect(before.get(id)).toBe(service);
+    }
+    // Two providers equal on host, key and id still get distinct ids.
+    expect(serviceIds([SERVICES[0], SERVICES[0]]).size).toBe(2);
   });
 
   test('ignores build state, so building a service does not move it', ({ expect }) => {
