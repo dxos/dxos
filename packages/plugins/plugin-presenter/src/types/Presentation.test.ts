@@ -80,6 +80,68 @@ describe('Presentation', () => {
     expect(await contents(presentation)).toEqual(['a', 'b', 'c']);
   });
 
+  test('a stored page keeps a grid in a cell, and the unit its guides are put on', async ({ expect }) => {
+    const { db } = await setup();
+    const flat = gridTemplate({ name: 'cards', cols: [1], rows: [1], title: 8 });
+    const page = {
+      ...flat,
+      unit: 0.5,
+      cells: flat.cells.map((cell) =>
+        cell.id === 'a1'
+          ? {
+              ...cell,
+              id: 'cards',
+              grid: {
+                cols: [
+                  { unit: 'fr' as const, value: 1 },
+                  { unit: 'rem' as const, value: 2, role: 'gutter' },
+                  { unit: 'fr' as const, value: 1 },
+                ],
+                rows: [{ unit: 'fr' as const, value: 1 }],
+                cells: [
+                  { id: 'a1', col: 0, row: 0, colSpan: 1, rowSpan: 1 },
+                  {
+                    id: 'b1',
+                    col: 2,
+                    row: 0,
+                    colSpan: 1,
+                    rowSpan: 1,
+                    // A grid two deep.
+                    grid: {
+                      cols: [{ unit: 'fr' as const, value: 1 }],
+                      rows: [
+                        { unit: 'fr' as const, value: 1 },
+                        { unit: 'fr' as const, value: 1 },
+                      ],
+                      cells: [{ id: 'b1-top', col: 0, row: 0, colSpan: 1, rowSpan: 1 }],
+                    },
+                  },
+                ],
+              },
+            }
+          : cell,
+      ),
+    };
+    expect(normalizeTemplate(page)).toEqual(page);
+    const template = Presentation.makeTemplate(page);
+    db.add(Presentation.make({ slides: [{ content: 'a', template }] }));
+    await db.flush({ indexes: true });
+    const { name, width, height, unit, cols, rows, cells } = await Ref.make(template).load();
+    expect(normalizeTemplate({ name, width, height, unit, cols, rows, cells })).toEqual(page);
+    // An edit inside the nested grid is an edit of the stored object.
+    Obj.update(template, (template) => {
+      const holder = template.cells.find((cell) => cell.id === 'cards');
+      if (holder?.grid) {
+        holder.grid.cols[1].value = 4;
+      }
+    });
+    expect(template.cells.find((cell) => cell.id === 'cards')?.grid?.cols[1]).toEqual({
+      unit: 'rem',
+      value: 4,
+      role: 'gutter',
+    });
+  });
+
   test('make takes the deck\u2019s footer, and a presentation made without one has none', async ({ expect }) => {
     const { db } = await setup();
     const footer = { left: 'DXOS', right: '<SlideCurrentNo /> / <SlidesTotal />' };

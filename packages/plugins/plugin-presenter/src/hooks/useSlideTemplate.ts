@@ -20,7 +20,15 @@ export const useSlideTemplate = (slide: Presentation.Slide | undefined): Templat
     if (!page) {
       return undefined;
     }
-    const { name, width, height, cols, rows, cells } = page;
-    return normalizeTemplate({ ...(name !== undefined && { name }), width, height, cols, rows, cells });
+    const { name, width, height, unit, cols, rows, cells } = page;
+    return normalizeTemplate({
+      ...(name !== undefined && { name }),
+      ...(unit !== undefined && { unit }),
+      width,
+      height,
+      cols,
+      rows,
+      cells,
+    });
   }, [page]);
 };
