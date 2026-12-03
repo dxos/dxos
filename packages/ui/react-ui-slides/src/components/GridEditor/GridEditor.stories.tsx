@@ -338,6 +338,24 @@ export const AspectTest: Story = {
   },
 };
 
+export const TrackAlignTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(8));
+    const left = (path: string) => {
+      const cell = canvasElement.querySelector(`[data-path="${path}"]`);
+      return cell?.getBoundingClientRect().left ?? Number.NaN;
+    };
+    // 1. The same share of the same width is the same line: two thirds across the body (`2fr 1fr`) is where the
+    //    footer's last of three columns starts.
+    await waitFor(() => expect(left('1.1.0')).toBeGreaterThan(0));
+    await expect(Math.abs(left('1.1.0') - left('2.2'))).toBeLessThan(0.5);
+    // 2. Both grids start at the header's edge.
+    await expect(Math.abs(left('1.0') - left('0'))).toBeLessThan(0.5);
+    await expect(Math.abs(left('2.0') - left('0'))).toBeLessThan(0.5);
+  },
+};
+
 /** Drags a boundary's handle along its axis, to `to` in the viewport. */
 const dragHandle = async (handle: HTMLElement, axis: 'x' | 'y', to: number) => {
   const box = handle.getBoundingClientRect();

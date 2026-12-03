@@ -579,7 +579,7 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
       <div
         {...Util.composableProps(props, {
           // A size container, so a grid held to a ratio can be measured against the space it has to fit.
-          classNames: 'grid place-items-center size-full min-w-0 min-h-0 p-2 [container-type:size]',
+          classNames: 'grid place-items-center size-full min-w-0 min-h-0 p-1 [container-type:size]',
         })}
         {...focusGroup}
         data-testid='grid-editor.content'
@@ -636,7 +636,9 @@ const GridView = ({ grid, path, aspectRatio }: GridViewProps) => {
       role='grid'
       aria-multiselectable
       className={mx(
-        'relative grid min-w-0 min-h-0 gap-2',
+        // No gap: the space between cells is the cells' own margin, so tracks share the grid's whole size and the
+        // same share is the same line in two grids of one size.
+        'relative grid min-w-0 min-h-0',
         aspectRatio === undefined && 'size-full',
         // The size a cell's text is measured against, as a slide's is against its canvas.
         path.length === 0 && '[container-type:size]',
@@ -695,7 +697,7 @@ const LeafCell = ({ content, tag, attributes, path, style }: LeafCellProps) => {
       data-align={attributes.align}
       data-role={role}
       className={mx(
-        'min-w-8 min-h-8 overflow-hidden rounded-sm border border-separator bg-base-surface outline-none',
+        'm-1 min-w-8 min-h-8 overflow-hidden rounded-sm border border-separator bg-base-surface outline-none',
         'aria-selected:border-focus data-[align=center]:text-center data-[align=end]:text-end',
       )}
       style={style}
@@ -729,7 +731,10 @@ const MIN_TRACK = 24;
 /** How near the middle, in screen pixels, a dragged boundary is taken to it. */
 const SNAP_DISTANCE = 8;
 
-type TrackSizes = { sizes: number[]; gap: number };
+/** The space between two cells, which is a handle's width: the margin (`m-1`) of the cell on each side. */
+const CELL_SPACE = 8;
+
+type TrackSizes = { sizes: number[] };
 
 /**
  * The tracks of an axis as the browser laid them out. Read from the computed template, which resolves shares and
@@ -737,7 +742,7 @@ type TrackSizes = { sizes: number[]; gap: number };
  * own box stays the same.
  */
 const useTrackSizes = (element: HTMLElement | null, axis: GridAxis, grid: Grid): TrackSizes => {
-  const [state, setState] = useState<TrackSizes>({ sizes: [], gap: 0 });
+  const [state, setState] = useState<TrackSizes>({ sizes: [] });
   useLayoutEffect(() => {
     if (!element) {
       return;
@@ -746,13 +751,10 @@ const useTrackSizes = (element: HTMLElement | null, axis: GridAxis, grid: Grid):
       const computed = getComputedStyle(element);
       const template = axis === 'cols' ? computed.gridTemplateColumns : computed.gridTemplateRows;
       const sizes = template.split(' ').map(parseFloat).filter(Number.isFinite);
-      const gap = parseFloat(axis === 'cols' ? computed.columnGap : computed.rowGap) || 0;
       setState((current) =>
-        current.gap === gap &&
-        current.sizes.length === sizes.length &&
-        current.sizes.every((size, index) => size === sizes[index])
+        current.sizes.length === sizes.length && current.sizes.every((size, index) => size === sizes[index])
           ? current
-          : { sizes, gap },
+          : { sizes },
       );
     };
     measure();
@@ -766,11 +768,10 @@ const useTrackSizes = (element: HTMLElement | null, axis: GridAxis, grid: Grid):
   return state;
 };
 
-/** Where track `index` starts, from the start of the grid. */
-const trackStart = ({ sizes, gap }: TrackSizes, index: number): number =>
-  sizes.slice(0, index).reduce((sum, size) => sum + size, 0) + gap * index;
-
 const sum = (sizes: readonly number[]): number => sizes.reduce((total, size) => total + size, 0);
+
+/** Where track `index` starts, from the start of the grid. */
+const trackStart = ({ sizes }: TrackSizes, index: number): number => sum(sizes.slice(0, index));
 
 type TrackHandlesProps = {
   element: HTMLElement | null;
@@ -839,8 +840,7 @@ const TrackHandles = ({ element, grid, path, axis, tracks, cross }: TrackHandles
 
     const delta = ((horizontal ? event.clientX : event.clientY) - active.start) / active.scale;
     const dragged = Math.min(Math.max(beforeSize + delta, MIN_TRACK), total - MIN_TRACK);
-    // The two cells are the same size when their tracks differ by the gaps each spans across.
-    const middle = (total + (after.length - before.length) * tracks.gap) / 2;
+    const middle = total / 2;
     const snapped = Math.abs(dragged - middle) <= SNAP_DISTANCE / active.scale;
     const size = snapped ? middle : dragged;
     const sizes = [
@@ -868,12 +868,13 @@ const TrackHandles = ({ element, grid, path, axis, tracks, cross }: TrackHandles
   }
 
   return boundaries.flatMap((boundary) => {
-    const position = trackStart(tracks, boundary.index + 1) - tracks.gap;
+    const position = trackStart(tracks, boundary.index + 1) - CELL_SPACE / 2;
     return boundary.extents
       .filter((extent) => extent.to < cross.sizes.length)
       .map((extent) => {
-        const from = trackStart(cross, extent.from);
-        const length = trackStart(cross, extent.to) + cross.sizes[extent.to] - from;
+        // As long as the cells it divides, which stand a margin inside their tracks.
+        const from = trackStart(cross, extent.from) + CELL_SPACE / 2;
+        const length = trackStart(cross, extent.to) + cross.sizes[extent.to] - from - CELL_SPACE / 2;
         return (
           <div
             key={`${boundary.index}:${extent.from}`}
@@ -887,8 +888,8 @@ const TrackHandles = ({ element, grid, path, axis, tracks, cross }: TrackHandles
             )}
             style={
               horizontal
-                ? { left: position, width: tracks.gap, top: from, height: length }
-                : { top: position, height: tracks.gap, left: from, width: length }
+                ? { left: position, width: CELL_SPACE, top: from, height: length }
+                : { top: position, height: CELL_SPACE, left: from, width: length }
             }
             onPointerDown={handlePointerDown(boundary)}
             onPointerMove={handlePointerMove}
