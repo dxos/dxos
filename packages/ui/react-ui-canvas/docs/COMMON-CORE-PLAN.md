@@ -1367,11 +1367,18 @@ task, each verified by the package unit tests, a typecheck, the storybook runner
 
 ### Task J.4: One dimension model
 
-- [ ] Add `camera2D: CameraOps<Camera>`, so both dimensions give `DimensionConfig.camera` the same operations
+- [x] Add `camera2D: CameraOps<Camera>`, so both dimensions give `DimensionConfig.camera` the same operations
       (`fit`, `reset`, `zoom`, `percent`).
-- [ ] Extract the state source `createDimension2D` and `createViewDimension` each build (selection, tool, drill path,
+- [x] Extract the state source `createDimension2D` and `createViewDimension` each build (selection, tool, drill path,
       camera) as one interface. Open question: the 2D engine owns these atoms by design (bridged from `CanvasAtoms`
       so no state is held twice), so the interface must accept atoms it does not create.
+- Ruling (agent, 2026-12-02): `DimensionConfig.camera` went in SPEC D-54, so the operations live beside each dimension
+  instead: `dimensions/camera2d.ts` and `camera3d.ts` (moved out of `config3d.tsx`). 2D's camera bar keeps the engine's
+  animated `fit`, `resetZoom` and `zoomBy`, which know its fit inset and fit mode, and reads its percent from
+  `camera2D`. The open question is settled by making `ViewState`'s atoms read-only: `createViewState` still holds
+  writable ones for 3D, and 2D fills the same type with its bridges over `CanvasAtoms` (its drill path is derived, so it
+  could not be writable). `viewAspects(view)` builds the Selection and Tools aspects for both. The camera stays out of
+  the view state: it is the host's (`DimensionContext.camera`) in both dimensions. SPEC D-64.
 
 ### Task J.5: 3D keys as a hook
 

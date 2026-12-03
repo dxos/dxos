@@ -10,26 +10,23 @@ import {
   SNAP,
   exportSTL,
   faceName,
-  fitCamera,
   importMesh,
   loadManifold,
   partsSummary,
   selectedFace,
   sheetsGroup,
   sheetsUngroup,
-  zoomBy,
-  zoomPercent,
 } from '@dxos/react-ui-canvas/3d';
-import { type NamedStyle3D, Scene, bounds3D, findLayout, resolveLayout3D } from '@dxos/scene';
+import { type NamedStyle3D, Scene } from '@dxos/scene';
 
 import {
-  type CameraOps,
   type DimensionConfig,
   type EditorCatalog,
   type ExtraCommandDef,
   createPropertyForm,
   createViewDimension,
 } from '../editor/index.ts';
+import { camera3D } from './camera3d.ts';
 import {
   ELEMENT_FORM_FIELDS,
   ELEMENT_FORM_OVERRIDES,
@@ -153,22 +150,6 @@ const COMMANDS_3D: readonly ExtraCommandDef[] = [
     },
   },
 ];
-
-/** The camera bar's maths over the orbit camera: fit the open layout, look at its middle, zoom along the view. */
-export const camera3D: CameraOps<Scene.Camera3D> = {
-  fit: (camera, document, layout, size) => {
-    const record = findLayout(document, layout);
-    const elements = record?.dim === '3d' ? resolveLayout3D(document, record) : {};
-    return fitCamera(camera, bounds3D(elements), size);
-  },
-  reset: (authored, document, layout) => {
-    const record = findLayout(document, layout);
-    const bounds = bounds3D(record?.dim === '3d' ? resolveLayout3D(document, record) : {});
-    return bounds.radius > 0 ? { ...authored, target: { ...bounds.center } } : authored;
-  },
-  zoom: zoomBy,
-  percent: zoomPercent,
-};
 
 /** The 3D editor's dimension: Babylon's viewport, the 3D tools and maths, and the 3D property form. */
 export const config3d: DimensionConfig<Scene.Camera3D> = {
