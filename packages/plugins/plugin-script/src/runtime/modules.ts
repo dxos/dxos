@@ -20,9 +20,12 @@ export const SCRIPT_MODULES: Readonly<Record<string, ModuleRunner.ModuleLoader>>
   'effect/Option': () => import('effect/Option'),
   'effect/Record': () => import('effect/Record'),
   'effect/Schema': () => import('effect/Schema'),
+  'effect/Stream': () => import('effect/Stream'),
   'effect/String': () => import('effect/String'),
   '@dxos/compute/Operation': () => import('@dxos/compute/Operation'),
   '@dxos/echo': () => import('@dxos/echo'),
   '@dxos/keys': () => import('@dxos/keys'),
+  '@dxos/pipeline': () => import('@dxos/pipeline'),
+  '@dxos/pipeline-email': () => import('@dxos/pipeline-email'),
   '@dxos/types': () => import('@dxos/types'),
 };

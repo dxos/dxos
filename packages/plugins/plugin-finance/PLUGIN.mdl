@@ -4,29 +4,43 @@ name: FinancePlugin
 version: 0.1.0
 ---
 
-Finance research over public sources that need no API key. Every source follows one shape:
-**external source → ECHO feed → extract**. An ingest reads a source and appends its items to an
-ECHO `Feed` of their own, each carrying a foreign key to its origin (`Obj.Meta.keys`, e.g.
-`{ source: 'sec.gov', id: <accession> }`, `{ source: 'news.google.com', id: <guid> }`), deduped on
-that key so reruns are idempotent. Extraction reads the feeds, never the network, and writes one
-RDF fact store, recording each item's foreign key as the provenance of its facts.
+The finance domain for `DXOS` Composer: one model for instruments, accounts, portfolios, lots, transactions and
+valuations that brokers, banks and documents feed; a portfolio dashboard; instrument research; operations and a skill
+through which the assistant records transactions from statements; and a research pipeline over public market sources.
 
-Text items — news headlines, press releases, central-bank and statistics releases, Reddit posts,
-crypto news — are magazine `Subscription.Post` objects (the plugin reuses plugin-magazine's feed
-parsing and post type) and go through LLM extraction with a finance vocabulary pack, a ticker
-mention index, sentiment and event classification. Structured rows — daily prices, FINRA short
-volume, SEC Form 4 insider trades, 13F holdings, company filings, House disclosure filings — are
-`Observation` objects and become facts deterministically, with no model calls, on the same
-predicates and the same company entities, so one query joins a company's news sentiment with its
-prices and insider trades.
+Connectors write into the model and never own it. plugin-ibkr creates `Finance.Portfolio` objects bound to its
+connector and fills their accounts, lots, transactions and valuations from Flex reports; the assistant records
+transactions read from broker statements through `op:AddTransactions`; a Script over a synced mailbox, outside the
+plugin, records the bank transfers read from email through the same operation.
 
-The plugin itself is headless and contributes the types; the pipeline runs as the opt-in
-`plugin-finance:run` moon task against a local, persistent client.
+Data plugins answer the questions the plugin asks about an instrument and never own the model either. The plugin
+defines the operation contracts — `op:GetInstrumentFundamentals`, `op:GetCompanyFinancials` and `op:GetPriceHistory` —
+and the `FundamentalsSnapshot` type with its SEC EDGAR concept mapping; plugin-edgar handles the first two from SEC
+EDGAR company facts and plugin-yahoo the third from Yahoo Finance. Without a data plugin an operation has no handler.
+
+The research pipeline follows one shape for every public source: **external source → ECHO feed → extract**. An ingest
+reads a source and appends its items to an ECHO `Feed` of their own, each carrying a foreign key to its origin
+(`Obj.Meta.keys`, e.g. `{ source: 'sec.gov', id: <accession> }`, `{ source: 'news.google.com', id: <guid> }`), deduped
+on that key so reruns are idempotent. Extraction reads the feeds, never the network, and writes one RDF fact store,
+recording each item's foreign key as the provenance of its facts.
+
+Text items — news headlines, press releases, central-bank and statistics releases, Reddit posts, crypto news — are
+magazine `Subscription.Post` objects (the plugin reuses plugin-magazine's feed parsing and post type) and go through LLM
+extraction with a finance vocabulary pack, a ticker mention index, sentiment and event classification. Structured rows
+— daily prices, FINRA short volume, SEC Form 4 insider trades, 13F holdings, company filings, House disclosure filings
+— are `Observation` objects and become facts deterministically, with no model calls, on the same predicates and the
+same company entities, so one query joins a company's news sentiment with its prices and insider trades. The pipeline
+runs as the opt-in `plugin-finance:run` moon task against a local, persistent client. A `ResearchSource` is one group
+of upstream sources an ingest runs: this plugin owns the text, FINRA and House groups, and plugin-edgar and plugin-yahoo
+contribute the SEC EDGAR and price groups through their own ingest tasks into the same feeds.
 
 ## Dependencies
 
 ```mdl
 uses org.dxos.spec.changelog: The dialect of this spec's `## Changelog` and its attribution rules.
+```
+
+```mdl
 uses org.dxos.plugin.magazine: Feed parsing (`FeedParser`) and the `Subscription.Post` text item type.
 ```
 
@@ -35,18 +49,27 @@ uses org.dxos.plugin.magazine: Feed parsing (`FeedParser`) and the `Subscription
 The following extension dialects are used in this document.
 Each extension is defined in the Appendix or resolved via its URI.
 
-| Term       | URI                         |
-| ---------- | --------------------------- |
-| `feat`     | `org.dxos.mdl.feat@1.0`     |
-| `scenario` | `org.dxos.mdl.scenario@1.0` |
-| `decision` | `org.dxos.mdl.decision@1.0` |
+| Term        | URI                          |
+| ----------- | ---------------------------- |
+| `type`      | `org.dxos.mdl.type@1.0`      |
+| `op`        | `org.dxos.mdl.op@1.1`        |
+| `component` | `org.dxos.mdl.component@1.0` |
+| `feat`      | `org.dxos.mdl.feat@1.0`      |
+| `scenario`  | `org.dxos.mdl.scenario@1.0`  |
+| `decision`  | `org.dxos.mdl.decision@1.0`  |
 
 ### Types registered by this plugin
 
 | Type                  | Source                               |
 | --------------------- | ------------------------------------ |
 | `Feed.Feed`           | `@dxos/echo`                         |
+| `Finance.Account`     | this plugin                          |
+| `Finance.Instrument`  | this plugin                          |
+| `Finance.Lot`         | this plugin                          |
 | `Finance.Observation` | this plugin                          |
+| `Finance.Portfolio`   | this plugin                          |
+| `Finance.Transaction` | this plugin                          |
+| `Finance.Valuation`   | this plugin                          |
 | `Subscription.Post`   | `@dxos/plugin-magazine/Subscription` |
 
 ### Sources
@@ -58,12 +81,292 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `central-banks`      | Federal Reserve press and speeches, ECB, Bank of England, BEA           | `Post`        | LLM           |
 | `reddit`             | r/investing, r/stocks, r/SecurityAnalysis, r/wallstreetbets             | `Post`        | LLM           |
 | `crypto`             | CoinDesk, The Block                                                     | `Post`        | LLM           |
-| `sec-filings`        | EDGAR company feeds: 8-K, 10-Q, 10-K, S-1                               | `Observation` | deterministic |
-| `sec-insider-trades` | EDGAR Form 4 XML                                                        | `Observation` | deterministic |
-| `sec-13f`            | EDGAR 13F information tables of a few well-known filers                 | `Observation` | deterministic |
-| `prices`             | Yahoo Finance chart endpoint, daily bars                                | `Observation` | deterministic |
+| `sec-filings`        | EDGAR company feeds: 8-K, 10-Q, 10-K, S-1 (plugin-edgar)                | `Observation` | deterministic |
+| `sec-insider-trades` | EDGAR Form 4 XML (plugin-edgar)                                         | `Observation` | deterministic |
+| `sec-13f`            | EDGAR 13F information tables of a few well-known filers (plugin-edgar)  | `Observation` | deterministic |
+| `prices`             | Yahoo Finance chart endpoint, daily bars (plugin-yahoo)                 | `Observation` | deterministic |
 | `finra-short-volume` | FINRA daily short-sale volume files                                     | `Observation` | deterministic |
 | `house-disclosures`  | House Clerk financial-disclosure index (periodic transaction reports)   | `Observation` | deterministic |
+
+
+## Model
+
+```mdl
+type Instrument
+  desc: |
+    DXN typename: org.dxos.type.finance.instrument@0.1.0.
+    A tradable security. Static identity only; prices and fundamentals are fetched at view time. Identity lives on
+    `Obj.Meta.keys`: ISIN, CUSIP, IBKR conid and `ticker/<exchange>`; a symbol alone never names an exchange.
+  fields:
+    name: string
+    symbol: string
+    exchange?: string
+    assetClass?: AssetClass       # stock, etf, mutual_fund, adr, reit, warrant, option, future, bond, crypto, cash, other
+    currency?: string
+    sector?: string
+    industry?: string
+    country?: string
+    description?: string
+```
+
+```mdl
+type Portfolio
+  desc: |
+    DXN typename: org.dxos.type.finance.portfolio@0.1.0.
+    A group of accounts and their history. Accounts and lots are child objects; the owned feed holds transactions,
+    valuations and any raw reports a connector keeps. `connector` names the connector that syncs it, which offers
+    "Connect" in the portfolio toolbar.
+  fields:
+    name?: string
+    baseCurrency?: string         # ISO 4217; totals are reported in it
+    connector?: string            # e.g. ibkr
+    feed: Ref<Feed>               # owned; cascades with the portfolio
+    dashboard?: { cells: Record<tile, CellLayout> }   # the viewer's tile arrangement
+```
+
+```mdl
+type Account
+  desc: |
+    DXN typename: org.dxos.type.finance.account@0.1.0.
+    An account at an institution — brokerage, checking, savings or card — keyed by the institution's account id; a
+    child of its portfolio when it has one.
+  fields:
+    name: string
+    institution: string
+    kind?: AccountKind            # brokerage, checking, savings, credit-card, other
+    number?: string               # as printed; may be masked
+    currency?: string
+```
+
+```mdl
+type Lot
+  desc: |
+    DXN typename: org.dxos.type.finance.lot@0.1.0.
+    A tax lot, child of its portfolio. Open lots have no `sold` date and carry mark price, value and unrealized gain;
+    closed lots carry proceeds and realized gain. Amounts are in `currency`; `fxRate` converts them to base.
+  fields:
+    portfolio: Ref<Portfolio>
+    account?: Ref<Account>
+    instrument: Ref<Instrument>
+    symbol: string
+    quantity: number
+    acquired?: string
+    sold?: string
+    costBasis?: number
+    markPrice?: number
+    value?: number
+    proceeds?: number
+    unrealizedPnl?: number
+    realizedPnl?: number
+    currency?: string
+    fxRate?: number
+```
+
+```mdl
+type Transaction
+  desc: |
+    DXN typename: org.dxos.type.finance.transaction@0.1.0.
+    One movement of money or securities. `amount` is the signed cash effect in `currency`: negative for money leaving
+    the account. Keyed by its origin (broker transaction id, email message id, statement row id); a row with no id is
+    keyed by its content.
+  fields:
+    kind: TransactionKind         # buy, sell, dividend, interest, fee, tax, deposit, withdrawal, transfer, payment, refund, other
+    date: string
+    amount: number
+    currency: string
+    account?: Ref<Account>
+    instrument?: Ref<Instrument>
+    symbol?: string
+    quantity?: number
+    price?: number
+    commission?: number
+    counterparty?: string
+    description?: string
+    fxRate?: number
+```
+
+```mdl
+type Valuation
+  desc: |
+    DXN typename: org.dxos.type.finance.valuation@0.1.0.
+    The value of one account on one day, in `currency`: holdings plus cash. The dashboard's NAV walk reads these.
+  fields:
+    account?: Ref<Account>
+    date: string
+    currency: string
+    total: number
+    cash?: number
+    holdings?: number
+```
+
+```mdl
+type Observation
+  desc: |
+    DXN typename: org.dxos.type.finance.observation@0.1.0.
+    One row of structured market data in a research feed. `values` and `labels` are stored as records; each kind's
+    fields are declared by `ObservationFields` and enforced when an observation is made.
+  fields:
+    kind: ObservationKind         # price, short-volume, insider-trade, holding, filing, congress-filing
+    symbol?: string
+    issuer?: string
+    date: string
+    link?: string
+    values: Record<string, number>
+    labels: Record<string, string>
+```
+
+## Operations
+
+```mdl
+op MaterializeInstrument
+  key: org.dxos.operation.finance.materializeInstrument
+  desc: |
+    Finds or creates an Instrument by any of its foreign keys and folds newly learned keys onto a match. Stamps a
+    tradingview.com key when the exchange is known.
+  input:
+    key: ForeignKey
+    symbol: string
+    name?: string
+    exchange?: string
+    assetClass?: AssetClass
+    currency?: string
+    extraKeys?: ForeignKey[]
+  output:
+    instrument: Ref<Instrument>
+    created: boolean
+  effects: [echo:read, echo:write]
+```
+
+```mdl
+op GetInstrumentFundamentals
+  key: org.dxos.operation.finance.getInstrumentFundamentals
+  desc: |
+    Fetches filing-based fundamentals from SEC EDGAR company facts; with a price, also market cap (shares outstanding
+    from dei or us-gaap), P/E (diluted EPS) and P/B (stockholders' equity). A contract: plugin-edgar handles it.
+  input:
+    instrument: Ref<Instrument>
+    price?: number
+  output: FundamentalsSnapshot
+  effects: [http, echo:read]
+```
+
+```mdl
+op GetCompanyFinancials
+  key: org.dxos.operation.finance.getCompanyFinancials
+  desc: |
+    A company's annual income statement, cash flow and balance sheet figures over its recent fiscal years, oldest
+    first, with its registered name and latest shares outstanding. A contract: plugin-edgar handles it for SEC filers.
+  input:
+    instrument: Ref<Instrument>
+    years?: number                     # default 10
+  output:
+    name?: string
+    currency: string
+    sharesOutstanding?: number
+    years: AnnualFinancials[]          # fiscalYear, end, revenue?, grossProfit?, operatingIncome?, netIncome?, eps?, operatingCashFlow?, capex?, freeCashFlow?, dividendsPaid?, dilutedShares?, cash?, longTermDebt?, equity?, assets?, liabilities?
+    source: string
+  effects: [http, echo:read]
+```
+
+```mdl
+op GetPriceHistory
+  key: org.dxos.operation.finance.getPriceHistory
+  desc: |
+    An instrument's closing prices over a range: daily for a year, weekly for five and ten years, monthly for its whole
+    history. A contract: plugin-yahoo handles it.
+  input:
+    instrument: Ref<Instrument>
+    range?: '1y' | '5y' | '10y' | 'max'
+  output:
+    currency?: string
+    prices: { date, close }[]
+    source: string
+  effects: [http, echo:read]
+```
+
+```mdl
+op AddTransactions
+  key: org.dxos.operation.finance.addTransactions
+  desc: |
+    Records transactions read from a document under one account, in a portfolio's feed or the space. Finds or
+    creates the account; links each symbol to an instrument already in the space, else materializes one. Rows already
+    recorded are skipped.
+  input:
+    portfolio?: Ref<Portfolio>
+    account?: { name, institution, number?, currency?, kind? }
+    transactions: TransactionInput[]   # kind, date, amount, currency, symbol?, exchange?, quantity?, price?, commission?, counterparty?, description?, id?
+  output:
+    added: number
+    skipped: number
+    account?: Ref<Account>
+  effects: [echo:read, echo:write]
+```
+
+```mdl
+op GetPortfolioSummary
+  key: org.dxos.operation.finance.getPortfolioSummary
+  desc: Holdings by instrument, allocation by currency, the transaction count and the latest value of a portfolio.
+  input:
+    portfolio: Ref<Portfolio>
+  output:
+    baseCurrency: string
+    total: number
+    holdings: { symbol, quantity, value, costBasis?, unrealizedPnl?, currency }[]
+    allocation: { group, value, weight }[]
+    transactions: number
+    valuedAt?: string
+  effects: [echo:read]
+```
+
+## Components
+
+```mdl
+component PortfolioArticle
+  desc: |
+    The portfolio dashboard surface. Reads the portfolio's accounts, lots, instruments, transactions and valuations,
+    builds the dashboard model and renders PortfolioDashboard. Its toolbar carries the actions other plugins
+    contribute to the portfolio (a connector's import and sync). ⌘/Ctrl-Shift-H toggles privacy mode.
+  props:
+    subject: Portfolio
+```
+
+```mdl
+component PortfolioDashboard
+  desc: |
+    Presentational dashboard over a computed model: filters and display options, hero KPIs, the value chart
+    (react-ui-plot `line`), composition bars, returns and cash & P&L figures, holdings, quarterly performance and
+    ledger tables (react-ui-table), and fees (react-ui-plot `bar`).
+  layout: |
+    ┌──────────────────────────────────────────────────────────┐
+    │ [Accounts ▾] [Asset classes ▾]          [USD ▾] [👁]      │
+    ├─────────────┬─────────────┬─────────────┬────────────────┤
+    │ Value       │ Total P&L   │ TWR ann.    │ MWR (XIRR)     │
+    ├─────────────┴─────────────┴─────────────┴────────────────┤
+    │ Value vs net deposits   [Value|TWR|Return] [All…6M]      │
+    ├──────────────────────────┬───────────────────────────────┤
+    │ Composition [Class|…]    │ Returns     │ Cash & P&L      │
+    ├──────────────────────────┴───────────────────────────────┤
+    │ Holdings                                                 │
+    ├──────────────────────────┬───────────────────────────────┤
+    │ Quarterly performance    │ Fees paid                     │
+    ├──────────────────────────┴───────────────────────────────┤
+    │ Transactions [All|Trades|Cash|Income|Fees & tax|Spending]│
+    └──────────────────────────────────────────────────────────┘
+```
+
+```mdl
+component InstrumentArticle
+  desc: An Instrument's TradingView chart and SEC EDGAR fundamentals, fetched through op:GetInstrumentFundamentals.
+  props:
+    subject: Instrument
+```
+
+```mdl
+component InstrumentCard
+  desc: An Instrument's identity fields and a compact chart.
+  props:
+    subject: Instrument
+```
 
 ## Features
 
@@ -106,8 +409,137 @@ feat F-2: One fact store
 ```mdl
 feat F-3: The plugin
 
-  req F-3.1: The plugin is headless and contributes a schema module registering the types in the
-    table above.
+  req F-3.1: The plugin contributes a schema module registering the types in the table above, the operations above
+    and the finance skill.
+
+  req F-3.2: Portfolios and instruments can be created from the space's create menu.
+```
+
+```mdl
+feat F-4: One finance model
+
+  req F-4.1: Connectors and importers write Finance objects; no connector defines its own instrument, portfolio, lot or
+    transaction type.
+
+  req F-4.2: Every imported object carries a foreign key to its origin, and an import appends only objects whose key is
+    not recorded, so a rerun adds nothing. Two identical fills on one day with distinct ids stay distinct.
+
+  req F-4.3: An instrument found by any of its keys gains the keys it was found without.
+
+  req F-4.4: Every amount carries its currency; a lot or transaction in a currency other than the base carries its
+    rate to base, and the latest such rate converts amounts that carry none.
+```
+
+```mdl
+feat F-5: Recording transactions from documents
+
+  req F-5.1: The finance skill tells the assistant to read a statement, report or notification, extract every
+    transaction row with a signed amount, and record them through op:AddTransactions in one call per account.
+
+  req F-5.2: A re-import of the same document adds nothing.
+
+  req F-5.3: The assistant reports how many rows were added and skipped, and lists rows it could not read; it never
+    invents a row.
+```
+
+```mdl
+feat F-6: Portfolio dashboard
+
+  Every amount is computed in the portfolio's base currency and converted only for display; dates are day-precision.
+
+  req F-6.1: Hero figures: portfolio value with its equity and cash split; total P&L as value minus net deposits and as
+    a share of net deposits; annualized time-weighted return; money-weighted return (XIRR), shown as n/a while any
+    filter is active.
+
+  req F-6.2: The main chart has three modes — value with net deposits (dashed), time-weighted return, and return on
+    invested capital — and ranges All, 5Y, 3Y, 1Y (default), YTD and 6M. Every mode is re-based to the first visible
+    day: TWR as (1+T_i)/(1+T_start) − 1, return against the value at the start plus the flows since.
+
+  req F-6.3: Daily NAV is walked from the first valuation to today, carrying each account's last valuation over days
+    without one. Without valuations, each account is valued today at its holdings plus the cash its ledger leaves; a
+    portfolio without lots holds the net quantity of its trades at average cost, marked at the last trade price.
+
+  req F-6.4: Time-weighted return chains returns (V_t − cf − V_prev) / V_prev between measured values, where cf is the
+    deposits, withdrawals and transfers since the previous measurement; flows on days whose value is carried forward
+    wait for the next measured day. The leading near-zero ramp is skipped and moves above 50% are treated as artefacts.
+
+  req F-6.5: Composition is a bar per group with its value and share, grouped by asset class (default), account,
+    currency or holding.
+
+  req F-6.6: Holdings show one row per instrument across accounts: symbol, name, class, weight, market value,
+    unrealized P&L, cost, the accounts that hold it, quantity, last price and currency. Selecting a row opens the
+    instrument.
+
+  req F-6.7: Returns list TWR, annualized TWR, MWR, simple return and annualized simple return.
+
+  req F-6.8: Cash & P&L list unrealized, realized, dividends, tax withheld, interest, fees (commissions included),
+    deposits, withdrawals and net deposits; a figure that is not tracked shows a dash, not zero.
+
+  req F-6.9: The account filter is a multi-select listing each account with its current weight; bank and card accounts
+    are left out by default. Every panel recomputes from the selection.
+
+  req F-6.10: The asset-class filter is a multi-select listing classes by current weight. It narrows the hero value,
+    composition and holdings; series and returns ignore it, since valuations are per account, not per class.
+
+  req F-6.11: Privacy mode (button, or ⌘/Ctrl-Shift-H) blurs every absolute amount, masks chart values and table
+    amounts, and leaves percentages visible. It is remembered per viewer.
+
+  req F-6.12: The display currency converts every base amount at the latest rate; native amounts (prices, a
+    transaction's own amount) are unchanged. It is remembered per viewer.
+
+  req F-6.13: Quarterly performance lists start value, net flows, end value, gain (ΔV − flows) and time-weighted return
+    per calendar quarter, with the median quarter and the count of quarters that gained.
+
+  req F-6.14: Fees paid are a bar per account.
+
+  req F-6.15: The transaction ledger lists date, account, type, instrument, quantity, price, native amount, base amount
+    and note, newest first, with tabs all, trades, cash, income, fees & tax and spending.
+
+  req F-6.16: Panels are tiles on a board that a viewer moves and resizes; the arrangement is kept with the portfolio.
+
+  req F-6.17: A tile's controls (chart mode and range, composition grouping, ledger tabs) sit at the end of its header,
+    level with the title; its content starts at the title's edge, and tables show the tile's surface.
+```
+
+```mdl
+feat F-8: Finance space template
+
+  A space template seeds every finance surface with data: a household portfolio over about three years (brokerage,
+  retirement and checking accounts with lots, transactions and valuations), a trading account known only from its
+  statement, and the instruments both hold. Content spec: `src/samples/finance/CONTENT.md`.
+
+  req F-8.1: The "Finance" template creates two portfolios, four accounts, eight instruments and a "Finance" collection
+    holding them, with dates relative to the day the space is created.
+```
+
+```mdl
+feat F-7: Dashboard, later
+
+  Requirements from the dashboard brief that are not built yet; each needs data or credentials the plugin does not
+  have today.
+
+  req F-7.1: Importers for Revolut, XTB, Portu, PKO BP, Kraken and BitGo statements, and live crypto wallets (ETH with
+    ERC-20 balances, BTC by xpub), as Finance objects with per-file provenance (filename, sha256, parser and version,
+    extraction kind).
+
+  req F-7.2: Holdings replayed from transactions (FIFO, split-adjusted), with the latest position snapshot authoritative
+    and inferred in-kind transfers between brokers carrying cost basis.
+
+  req F-7.3: Daily prices and FX history (split-adjusted closes, forward-filled), and benchmarks (SPY, MSCI World)
+    simulated with the portfolio's own flows, as dashed chart series that are off by default.
+
+  req F-7.4: Country exposure, splitting ETFs by curated weights.
+
+  req F-7.5: Bank flows: income, invested, spending, FX and fees per month, savings rate, and income against
+    consumption.
+
+  req F-7.6: Tax views: PIT-38 realized gains in PLN with FIFO and NBP D-1 rates, loss carry-forward, a tax-loss
+    harvest helper, and the IKE/IKZE contribution tracker.
+
+  req F-7.7: Reconciliation: ingest coverage, sign conventions, fee totals against broker summaries, and computed
+    values against recorded anchors within 2%.
+
+  req F-7.8: Drag-to-zoom on the main chart.
 ```
 
 ## Acceptance
@@ -125,6 +557,59 @@ scenario T-2: One ticker across sources
   when: `plugin-finance:query` runs for a ticker.
   then: Each day shows the ticker's news sentiment, close, daily return, short-volume ratio and
     insider trades, all read from the one fact store.
+```
+
+
+```mdl
+scenario T-3: The dashboard opens on a portfolio
+  given: A portfolio with accounts, lots, transactions and a year of valuations.
+  when: The portfolio is opened.
+  then: The hero shows value, P&L, TWR and MWR; the chart shows value against net deposits for the last year; holdings,
+    composition, returns, cash & P&L, quarters, fees and the ledger are filled.
+```
+
+```mdl
+scenario T-4: Chart modes and ranges
+  given: The dashboard is open.
+  when: TWR % and then All are chosen.
+  then: The chart shows the time-weighted return from the first valuation, starting at 0%.
+```
+
+```mdl
+scenario T-5: Filtering by account
+  given: The dashboard is open with the default selection.
+  when: Only the retirement account is selected.
+  then: Value, chart, holdings, composition and ledger show that account alone, and MWR reads n/a.
+```
+
+```mdl
+scenario T-6: Filtering by asset class
+  given: The dashboard is open.
+  when: Only stocks are selected.
+  then: Holdings and composition list stocks only, and the hero value is their sum.
+```
+
+```mdl
+scenario T-7: Privacy mode
+  given: The dashboard is open.
+  when: Privacy mode is turned on.
+  then: Every absolute amount is blurred or masked, percentages stay visible, and the choice survives a reload.
+```
+
+```mdl
+scenario T-8: The assistant records a broker statement
+  given: A portfolio and a PDF broker statement in the space.
+  when: The assistant is asked to record the statement's transactions in the portfolio.
+  then: Each row becomes a Transaction under the statement's account, the dashboard's ledger shows them, and asking
+    again adds nothing.
+```
+
+```mdl
+scenario T-9: Bank notifications become transactions
+  given: A mailbox with bank transaction notifications among other mail.
+  when: The bank-transfers Script runs over the mailbox.
+  then: Each bank transfer, in or out, becomes one deposit or transfer under its account; card payments, refunds, cash
+    withdrawals and other mail are skipped, and a second run adds nothing.
 ```
 
 ## Changelog
@@ -195,4 +680,222 @@ decision D-8: Text extraction runs without thinking. Fills in [D-3].
   for: user:dmaretskyi
   affects: [F-2.3]
   why: On a 150-headline sample it found 0.97 facts per item against 0.71 with thinking, 93% on finance terms, at half the cost.
+```
+
+```mdl
+decision D-9: Finance gets one shared domain model in plugin-finance — instruments, accounts, portfolios, lots, transactions and valuations — that plugin-ibkr and other sources write into, with the existing IBKR data issues fixed in the same change.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-4.1, F-4.2, F-4.4]
+```
+
+```mdl
+decision D-10: plugin-finance renders portfolios: the portfolio Article is a plugin-finance surface.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-3.1, F-6.1]
+```
+
+```mdl
+decision D-11: The portfolio dashboard implements the dashboard brief: base-currency analytics, hero KPIs, a value/TWR/return chart with ranges, composition, holdings, returns, cash & P&L, quarterly performance, fees, the ledger, account and asset-class filters, privacy mode and display currency, built on the existing react-ui charts and tables.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-6.1, F-6.2, F-6.5, F-6.6, F-6.7, F-6.8, F-6.9, F-6.10, F-6.11, F-6.12, F-6.13, F-6.14, F-6.15]
+```
+
+```mdl
+decision D-12: The assistant reads a broker statement PDF and records its transactions. Fills in [D-9].
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-5.1, F-5.2, F-5.3]
+```
+
+```mdl
+decision D-13: Instrument research — the SEC EDGAR client, fundamentals, MaterializeInstrument, GetInstrumentFundamentals and the instrument surfaces — moves from plugin-ibkr to plugin-finance. Fills in [D-9].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.3]
+  why: An instrument is broker-agnostic, and this plugin already reads EDGAR for research.
+```
+
+```mdl
+decision D-14: A portfolio names its syncing connector in `connector`, and its type's connector-auth annotation resolves the Connect action from that field. Fills in [D-9].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.1]
+  why: Keeps plugin-finance free of any connector id while an IBKR portfolio still offers Connect.
+  rejected: A portfolio type per connector, which splits the model D-9 unifies.
+```
+
+```mdl
+decision D-15: Observation keeps record-typed `values` and `labels`; each kind's fields are a schema enforced when an observation is made. Fills in [D-4].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  why: Typing at creation catches malformed rows without migrating stored observations.
+```
+
+```mdl
+decision D-16: Transactions dedupe by foreign key only. A row whose source gives it no id is keyed by its content; content is never a second identity. Fills in [D-9].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.2]
+  why: Two identical fills on one day with distinct trade ids are two transactions.
+```
+
+```mdl
+decision D-17: Series and returns ignore the asset-class filter; it narrows the hero value, composition and holdings. MWR is not computed while any filter is active. Fills in [D-11].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.1, F-6.10]
+  why: Valuations are recorded per account, not per class, so a per-class value series does not exist.
+```
+
+```mdl
+decision D-18: The value chart is a new `line` type in react-ui-plot (time axis, dashed series, masked values); composition is a bar list and fees a react-ui-plot bar chart; tables are react-ui-table's DynamicTable. Fills in [D-11].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.2, F-6.5, F-6.11, F-6.14]
+  why: Plot's `xy` type draws a dot per point on an ordinal axis, unreadable for a daily series over years.
+```
+
+```mdl
+decision D-19: Importers beyond IBKR, live wallets, price and FX history, benchmarks, country exposure, bank flows, Polish tax views, reconciliation and drag-to-zoom are specified as F-7 and not built. Fills in [D-11].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.1, F-7.2, F-7.3, F-7.4, F-7.5, F-7.6, F-7.7, F-7.8]
+  why: Each needs statement files, price feeds or credentials that this change does not have.
+```
+
+```mdl
+decision D-20: Privacy mode and display currency are remembered per viewer in browser storage, and a dashboard without valuations is valued from today's holdings. Fills in [D-11].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.3, F-6.11, F-6.12]
+  why: They are viewing preferences, not portfolio data; holdings are the only value a portfolio filled from documents has.
+```
+
+```mdl
+decision D-21: A portfolio without lots — one recorded from statements — holds the net quantity of its trades at average cost, marked at the last trade price, and an account without valuations is worth its holdings plus the cash its ledger leaves. Fills in [D-20].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.3]
+  why: The broker-statement scenario otherwise showed a value of zero and a loss of every deposit.
+  rejected: Waiting for the full FIFO replay of [F-7.2], which leaves statement-fed portfolios unreadable until then.
+```
+
+```mdl
+decision D-22: The portfolio dashboard is built from the shared board and dashboard components: panels are react-ui-board tiles, and KPI cards, chart ranges and an activity matrix come from react-ui-dashboard.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-6.16]
+```
+
+```mdl
+decision D-23: The tile arrangement is saved on the portfolio as `dashboard.cells`, tiles missing from it take their default place, and the board opens at its top-left corner. Fills in [D-22].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.16]
+  why: The arrangement belongs to the portfolio, so it follows it across devices; a page of tiles is read from the top, so a board centred on open hides the headline figures.
+  rejected: Browser storage, which keeps the arrangement on one device only.
+```
+
+```mdl
+decision D-24: A flow on a day without a valuation is counted at the next valuation, not on the day it lands. Fills in [D-11].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.4]
+  why: With weekly statements, a mid-week deposit read against a carried value showed as a loss and then a gain, turning a 32% return into −26%.
+```
+
+```mdl
+decision D-25: Tile controls move into the tile header, aligned to the end beside the title, and tile content aligns with the title. Fills in [D-22].
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-6.17]
+```
+
+```mdl
+decision D-26: The finance space template lives in plugin-finance and is contributed by its own space-templates capability.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.1]
+  why: plugin-finance is private, and the public plugin that holds most templates cannot depend on a private package.
+  rejected: A template in plugin-debug, which fails the public-dependency check.
+```
+
+```mdl
+decision D-27: SEC EDGAR and Yahoo Finance move out of plugin-finance into separate plugins, plugin-edgar and plugin-yahoo.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [GetInstrumentFundamentals, GetCompanyFinancials, GetPriceHistory]
+```
+
+```mdl
+decision D-28: plugin-finance keeps the operation contracts — GetInstrumentFundamentals, GetCompanyFinancials, GetPriceHistory — and `FundamentalsSnapshot` with its EDGAR concept mapping; plugin-edgar and plugin-yahoo contribute the handlers. Fills in [D-27].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [GetInstrumentFundamentals, GetCompanyFinancials, GetPriceHistory, FundamentalsSnapshot]
+  why: The instrument surfaces and the finance skill invoke the operations by contract, so they keep working with whichever data plugin is enabled.
+  rejected: Contracts in each data plugin, which would make plugin-finance depend on plugins that depend on it.
+```
+
+```mdl
+decision D-29: The research ingest runs a list of `ResearchSource`s, defaulting to this plugin's text, FINRA and House groups; plugin-edgar and plugin-yahoo contribute the SEC EDGAR and price groups and ingest them into the same feeds through their own `ingest` tasks. Fills in [D-27].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.1, F-1.3]
+  why: The data plugins depend on plugin-finance, so its ingest cannot import their sources; the shared feeds are the interface extraction already reads.
+  rejected: A runner in a package depending on all three plugins, which moves the pipeline's runner out of the plugin it exercises.
+```
+
+```mdl
+decision D-30: The bank-mail importer records only bank transfers in and out; retail transactions are skipped.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [T-9]
+```
+
+```mdl
+decision D-31: The bank-mail importer is a Script that plugin-script writes and runs, and it extracts with `@dxos/pipeline` stages.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [T-9]
+```
+
+```mdl
+decision D-32: The Script writes its stages in its own source rather than importing a package of them: bank extraction is one-off and gets no package of its own.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [T-9]
+```
+
+```mdl
+decision D-33: The Script resolves `op:AddTransactions` by key with `Database.resolve('dxn:org.dxos.operation.finance.addTransactions')` and records each account's transfers through it.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [T-9, AddTransactions]
+```
+
+```mdl
+decision D-34: The Script reads only transfer mail of the banks it knows, with one pattern per bank wording in English and Polish, keys each transaction by the message's Gmail id, and groups each run's transfers by account. Fills in [D-30], [D-32] and [D-33].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [T-9, AddTransactions]
+  why: Transfers are all the Script keeps, so it needs no classifier of other mail; AddTransactions already finds or creates the account and skips rows recorded before, so the Gmail id makes a rerun add nothing. The fuller classifier and parser stay in stories-finance's offline Gmail CLI.
+  rejected: [a script that writes Finance.Transaction objects itself — it would duplicate AddTransactions' account matching and dedupe]
 ```

@@ -8,55 +8,103 @@ import * as Schema from 'effect/Schema';
 
 import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN, Ref } from '@dxos/echo';
+import { Database, DXN, Feed, Ref } from '@dxos/echo';
+import * as Finance from '@dxos/plugin-finance/Finance';
 
 import * as Ibkr from './Ibkr.ts';
 
-const ForeignKey = Schema.Struct({
-  source: Schema.String,
-  id: Schema.String,
+/** What materializing one report into the finance model changed. */
+export const MaterializeSummary = Schema.Struct({
+  accounts: Schema.Number.annotate({ description: 'Accounts the report covers.' }),
+  lots: Schema.Number.annotate({ description: 'Lots created or updated.' }),
+  removedLots: Schema.Number.annotate({ description: 'Open lots no longer held, removed.' }),
+  transactions: Schema.Number.annotate({ description: 'Trades and cash transactions newly recorded.' }),
+  valuations: Schema.Number.annotate({ description: 'Daily account valuations newly recorded.' }),
+});
+export type MaterializeSummary = Schema.Schema.Type<typeof MaterializeSummary>;
+
+const ReportCounts = Schema.Struct({
+  fetchedAt: Schema.String,
+  positions: Schema.Number,
+  trades: Schema.Number,
+  cash: Schema.Number,
+  materialized: MaterializeSummary,
 });
 
-/** Fetches a fresh Flex report from IBKR and appends it to the feed; driven by the daily timer trigger. */
+const LedgerTypes = [
+  Feed.Feed,
+  Ibkr.Report,
+  Finance.Portfolio,
+  Finance.Account,
+  Finance.Instrument,
+  Finance.Lot,
+  Finance.Transaction,
+  Finance.Valuation,
+];
+
+/** Fetches a fresh Flex report into the portfolio's feed and materializes it; driven by the daily timer trigger. */
 export const SyncPortfolioReport = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.ibkr.syncPortfolioReport'),
     name: 'Sync IBKR portfolio',
-    description: 'Fetch the latest Interactive Brokers Flex report and store it for offline reads.',
+    description:
+      'Fetch the latest Interactive Brokers Flex report into the portfolio and update its accounts, lots, transactions and valuations.',
     icon: 'ph--arrows-clockwise--regular',
   },
-  input: Schema.Struct({}),
-  output: Schema.Struct({
-    fetchedAt: Schema.String,
-    positions: Schema.Number,
-    trades: Schema.Number,
-    cash: Schema.Number,
+  input: Schema.Struct({
+    portfolio: Ref.Ref(Finance.Portfolio).annotate({
+      description: 'Interactive Brokers portfolio (a Finance Portfolio with connector "ibkr") to sync.',
+    }),
   }),
-  services: [Credential.CredentialsService, Database.Service],
+  output: ReportCounts,
+  types: LedgerTypes,
+  services: [Credential.CredentialsService, Database.Service, Operation.Service],
 });
 
-/** Appends a manually supplied raw Flex report XML to the feed, bypassing the rate-limited IBKR fetch. */
+/** Stores a manually supplied raw Flex report XML in the portfolio's feed and materializes it, without calling IBKR. */
 export const ImportPortfolioReport = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.ibkr.importPortfolioReport'),
     name: 'Import IBKR report',
-    description: 'Store a raw Interactive Brokers Flex report XML for offline reads, without calling IBKR.',
+    description:
+      'Store a raw Interactive Brokers Flex report XML in the portfolio and update its accounts, lots, transactions and valuations, without calling IBKR.',
     icon: 'ph--upload-simple--regular',
   },
   input: Schema.Struct({
+    portfolio: Ref.Ref(Finance.Portfolio).annotate({
+      description: 'Interactive Brokers portfolio (a Finance Portfolio with connector "ibkr") to import into.',
+    }),
     /** Raw Flex Web Service `<FlexQueryResponse>` document. */
     xml: Schema.String,
   }),
-  output: Schema.Struct({
-    fetchedAt: Schema.String,
-    positions: Schema.Number,
-    trades: Schema.Number,
-    cash: Schema.Number,
-  }),
-  services: [Database.Service],
+  output: ReportCounts,
+  types: LedgerTypes,
+  services: [Database.Service, Operation.Service],
 });
 
-/** Returns the open positions and cash balances from the most recent stored report. */
+/** Materializes a stored report (by default the latest) into the portfolio's finance objects. */
+export const MaterializeReport = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.ibkr.materializeReport'),
+    name: 'Materialize IBKR report',
+    description:
+      'Update the portfolio’s accounts, instruments, lots, transactions and valuations from a stored Flex report.',
+    icon: 'ph--stack--regular',
+  },
+  input: Schema.Struct({
+    portfolio: Ref.Ref(Finance.Portfolio).annotate({
+      description: 'Interactive Brokers portfolio (a Finance Portfolio with connector "ibkr") to update.',
+    }),
+    report: Schema.optional(Ref.Ref(Ibkr.Report)).annotate({
+      description: 'When set, materialize this report instead of the latest one in the portfolio feed.',
+    }),
+  }),
+  output: MaterializeSummary,
+  types: LedgerTypes,
+  services: [Database.Service, Operation.Service],
+});
+
+/** Returns the open positions and cash balances from the portfolio's most recent stored report. */
 export const GetPortfolio = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.ibkr.getPortfolio'),
@@ -64,89 +112,37 @@ export const GetPortfolio = Operation.make({
     description: 'Read the current Interactive Brokers open positions and cash balances from the latest sync.',
     icon: 'ph--chart-pie--regular',
   },
-  input: Schema.Struct({}),
+  input: Schema.Struct({
+    portfolio: Schema.optional(Ref.Ref(Finance.Portfolio)).annotate({
+      description: 'Portfolio to read; omitted, the first Interactive Brokers portfolio in the space.',
+    }),
+  }),
   output: Schema.Struct({
     fetchedAt: Schema.optional(Schema.String),
     positions: Schema.Array(Ibkr.Position),
     cash: Schema.Array(Ibkr.Cash),
   }),
+  types: [Finance.Portfolio, Ibkr.Report],
   services: [Database.Service],
 });
 
-/** Returns the trade history from the most recent stored report. */
+/** Returns the last week of trades from the portfolio's most recent stored report. */
 export const GetTrades = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.ibkr.getTrades'),
     name: 'Get IBKR trades',
-    description: 'Read the Interactive Brokers trade history from the latest sync.',
+    description: 'Read the Interactive Brokers trades of the last 7 days from the latest sync.',
     icon: 'ph--receipt--regular',
   },
-  input: Schema.Struct({}),
+  input: Schema.Struct({
+    portfolio: Schema.optional(Ref.Ref(Finance.Portfolio)).annotate({
+      description: 'Portfolio to read; omitted, the first Interactive Brokers portfolio in the space.',
+    }),
+  }),
   output: Schema.Struct({
     fetchedAt: Schema.optional(Schema.String),
     trades: Schema.Array(Ibkr.Trade),
   }),
+  types: [Finance.Portfolio, Ibkr.Report],
   services: [Database.Service],
-});
-
-/** Find-or-create an Instrument keyed by a foreign id. */
-export const MaterializeInstrument = Operation.make({
-  meta: {
-    key: DXN.make('org.dxos.operation.ibkr.materializeInstrument'),
-    name: 'Materialize instrument',
-    description: 'Find or create a tradable Instrument keyed by ticker/exchange foreign id (idempotent).',
-    icon: 'ph--chart-line-up--regular',
-  },
-  input: Schema.Struct({
-    key: ForeignKey,
-    name: Schema.optional(Schema.String),
-    symbol: Schema.String,
-    exchange: Schema.optional(Schema.String),
-    assetClass: Schema.optional(Ibkr.AssetClass),
-    extraKeys: Schema.optional(Schema.Array(ForeignKey)),
-  }),
-  output: Schema.Struct({
-    instrument: Ref.Ref(Ibkr.Instrument),
-    created: Schema.Boolean,
-  }),
-  services: [Database.Service],
-});
-
-/** Fetches a compact fundamentals snapshot for an Instrument from SEC EDGAR. */
-export const GetInstrumentFundamentals = Operation.make({
-  meta: {
-    key: DXN.make('org.dxos.operation.ibkr.getInstrumentFundamentals'),
-    name: 'Get instrument fundamentals',
-    description: 'Fetch filing-based fundamentals for a tradable Instrument from SEC EDGAR company facts.',
-    icon: 'ph--chart-bar--regular',
-  },
-  input: Schema.Struct({
-    instrument: Ref.Ref(Ibkr.Instrument),
-  }),
-  output: Ibkr.FundamentalsSnapshot,
-  services: [Database.Service],
-});
-
-/** Syncs tax lots from the portfolio's latest stored Flex report into persisted Lot objects. */
-export const SyncLots = Operation.make({
-  meta: {
-    key: DXN.make('org.dxos.operation.ibkr.syncLots'),
-    name: 'Sync IBKR lots',
-    description: 'Materialize tax lots from the latest stored Flex report as child Lot objects on the portfolio.',
-    icon: 'ph--stack--regular',
-  },
-  input: Schema.Struct({
-    account: Ref.Ref(Ibkr.Portfolio),
-    report: Schema.optional(Ref.Ref(Ibkr.Report)).annotate({
-      description: 'When set, sync lots from this report instead of the latest feed snapshot.',
-    }),
-  }),
-  output: Schema.Struct({
-    synced: Schema.Number,
-    created: Schema.Number,
-    updated: Schema.Number,
-    removed: Schema.Number,
-  }),
-  types: [Ibkr.Lot, Ibkr.Instrument, Ibkr.Portfolio, Ibkr.Report],
-  services: [Database.Service, Operation.Service],
 });

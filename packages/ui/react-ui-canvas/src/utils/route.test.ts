@@ -19,6 +19,7 @@ import {
   sideToward,
   smartPoints,
   splinePath,
+  stretchLane,
   viewLinkGeometry,
 } from './route.ts';
 
@@ -390,5 +391,115 @@ describe('orthogonal routes', () => {
     const first = orthoPoints(end(0, 0, 'right'), end(100, 60, 'left'));
     const second = orthoPoints(end(0, 0, 'right'), end(100, 60, 'left'));
     expect(first).toEqual(second);
+  });
+});
+
+describe('stretchLane', () => {
+  const lane = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+    { x: 100, y: 200 },
+    { x: 300, y: 200 },
+  ];
+
+  test('ends that move together move the whole lane', ({ expect }) => {
+    expect(stretchLane(lane, { x: 10, y: 5 }, { x: 10, y: 5 })).toEqual(
+      lane.map(({ x, y }) => ({ x: x + 10, y: y + 5 })),
+    );
+  });
+
+  test('an end that moves alone drags its bend along, so every segment stays straight', ({ expect }) => {
+    expect(stretchLane(lane, { x: 0, y: 0 }, { x: 20, y: 30 })).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 230 },
+      { x: 320, y: 230 },
+    ]);
+    expect(stretchLane(lane, { x: 20, y: 30 }, { x: 0, y: 0 })).toEqual([
+      { x: 20, y: 30 },
+      { x: 100, y: 30 },
+      { x: 100, y: 200 },
+      { x: 300, y: 200 },
+    ]);
+  });
+
+  test('a lane of one segment takes the offset in a dogleg at its middle', ({ expect }) => {
+    expect(
+      stretchLane(
+        [
+          { x: 0, y: 0 },
+          { x: 200, y: 0 },
+        ],
+        { x: 0, y: 0 },
+        { x: 0, y: 40 },
+      ),
+    ).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 40 },
+      { x: 200, y: 40 },
+    ]);
+  });
+
+  test('a run one end collapses is not read as the other axis by the other end', ({ expect }) => {
+    expect(
+      stretchLane(
+        [
+          { x: 0, y: 0 },
+          { x: 0, y: 100 },
+          { x: 100, y: 100 },
+        ],
+        { x: 20, y: 30 },
+        { x: 0, y: -100 },
+      ),
+    ).toEqual([
+      { x: 20, y: 30 },
+      { x: 60, y: 30 },
+      { x: 60, y: 0 },
+      { x: 100, y: 0 },
+    ]);
+  });
+
+  test('a repeated corner stays a corner', ({ expect }) => {
+    expect(
+      stretchLane(
+        [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+          { x: 100, y: 0 },
+          { x: 100, y: 100 },
+          { x: 200, y: 100 },
+          { x: 200, y: 200 },
+        ],
+        { x: 0, y: 30 },
+        { x: 0, y: 0 },
+      ),
+    ).toEqual([
+      { x: 0, y: 30 },
+      { x: 100, y: 30 },
+      { x: 100, y: 100 },
+      { x: 200, y: 100 },
+      { x: 200, y: 200 },
+    ]);
+  });
+
+  test('points along a straight run are not bends, so the run takes a dogleg rather than tilting', ({ expect }) => {
+    expect(
+      stretchLane(
+        [
+          { x: 0, y: 0 },
+          { x: 40, y: 0 },
+          { x: 160, y: 0 },
+          { x: 200, y: 0 },
+        ],
+        { x: 0, y: 0 },
+        { x: 0, y: 30 },
+      ),
+    ).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 30 },
+      { x: 200, y: 30 },
+    ]);
   });
 });

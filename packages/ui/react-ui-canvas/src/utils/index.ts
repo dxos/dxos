@@ -13,6 +13,7 @@ export * from './compose.ts';
 export * from './diagram.ts';
 export * from './diagram-shape.ts';
 export * from './dnd.ts';
+export * from './edge-pan.ts';
 export * from './edits.ts';
 export * from './frames.ts';
 export * from './highlight.ts';

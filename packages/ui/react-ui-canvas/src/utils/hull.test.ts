@@ -16,13 +16,16 @@ import {
   type Wall,
   enclose,
   fitHulls,
+  freeCellNear,
+  hullAt,
   hullMembers,
   hullOutline,
   hullRegions,
   hullTiles,
+  joinHull,
   tilesOutline,
 } from './hull.ts';
-import { type LatticeSpec, cellBounds } from './lattice.ts';
+import { type LatticeSpec, cellBounds, coveredCells } from './lattice.ts';
 import { latticeEnds, latticeRoute } from './route.ts';
 import { createNode } from './shapes.ts';
 
@@ -548,5 +551,85 @@ describe('hull routing', () => {
       0,
       false,
     ]);
+  });
+});
+
+describe('joining a hull', () => {
+  /** The centre of the lattice cell at `col`, `row`. */
+  const centreOf = (col: number, row: number): Point => {
+    const { x, y, width, height } = cellBounds({ col, row, spanX: 1, spanY: 1 }, spec);
+    return { x: x + width / 2, y: y + height / 2 };
+  };
+
+  test('the hull under a point is the innermost, and never one being moved or inside one', ({ expect }) => {
+    const nodes = [hull('outer'), hull('inner', 'box', 'outer'), cell('a', 0, 0, 'outer'), cell('b', 1, 0, 'inner')];
+    const scene = fitHulls(sceneOf(nodes), spec);
+    expect(hullAt(scene, centreOf(1, 0), [])).toBe('inner');
+    expect(hullAt(scene, centreOf(0, 0), [])).toBe('outer');
+    expect(hullAt(scene, centreOf(1, 0), ['inner'])).toBe('outer');
+    expect(hullAt(scene, centreOf(1, 0), ['outer'])).toBeUndefined();
+    expect(hullAt(scene, centreOf(5, 5), [])).toBeUndefined();
+  });
+
+  test('a point in the notch of a perimeter is outside it, and inside a box', ({ expect }) => {
+    expect(hullAt(fitHulls(sceneOf(corner('perimeter')), spec), centreOf(1, 1), [])).toBeUndefined();
+    expect(hullAt(fitHulls(sceneOf(corner('box')), spec), centreOf(1, 1), [])).toBe('h');
+  });
+
+  test('a node joins a hull or leaves every hull, and one carried by another stays with it', ({ expect }) => {
+    const scene = sceneOf(corner());
+    expect(joinHull(scene, ['x'], 'h').nodes.x.parent).toBe('h');
+    expect(joinHull(scene, ['a'], undefined).nodes.a.parent).toBeUndefined();
+    const nested = sceneOf([...corner(), hull('g', 'box', 'h'), cell('d', 1, 1, 'g')]);
+    const moved = joinHull(nested, ['g', 'd'], undefined);
+    expect([moved.nodes.g.parent, moved.nodes.d.parent]).toEqual([undefined, 'g']);
+  });
+
+  test('a node already in the hull, or locked, is left as it is', ({ expect }) => {
+    const scene = sceneOf(corner());
+    expect(joinHull(scene, ['a'], 'h')).toBe(scene);
+    const locked = sceneOf([...corner().filter((node) => node.id !== 'x'), { ...cell('x', 3, 0), locked: true }]);
+    expect(joinHull(locked, ['x'], 'h')).toBe(locked);
+  });
+
+  test('on a lattice a node put onto a member takes the free cell beside it nearest where it was put', ({ expect }) => {
+    // X dropped onto A: the cell under A is C's, so it goes above A, nearer than the one to its left.
+    const dropped = sceneOf(corner().map((node) => (node.id === 'x' ? { ...node, center: centreOf(0, 0) } : node)));
+    const joined = joinHull(dropped, ['x'], 'h', spec);
+    expect(joined.nodes.x.parent).toBe('h');
+    expect(joined.nodes.x.center).toEqual(centreOf(0, -1));
+    expect(joined.nodes.a.center).toEqual(centreOf(0, 0));
+    // Dropped onto B, below its centre: the notch under B is free and nearer than the cell above.
+    const below = { ...centreOf(1, 0), y: centreOf(1, 0).y + 40 };
+    const notch = sceneOf(corner().map((node) => (node.id === 'x' ? { ...node, center: below } : node)));
+    expect(joinHull(notch, ['x'], 'h', spec).nodes.x.center).toEqual(centreOf(1, 1));
+  });
+
+  test('a node put on a free cell keeps it', ({ expect }) => {
+    const dropped = sceneOf(corner().map((node) => (node.id === 'x' ? { ...node, center: centreOf(1, 1) } : node)));
+    expect(joinHull(dropped, ['x'], 'h', spec).nodes.x.center).toEqual(centreOf(1, 1));
+  });
+
+  test('the free cell nearest a drop is found by distance, however many rings out it lies', ({ expect }) => {
+    // Columns 384 apart, rows 256: (0,7) is 1792 away and nearer than (5,0) at 1920, though three rings further out.
+    const tall: LatticeSpec = { width: 256, height: 128, gutterX: 128, gutterY: 128 };
+    const one = (col: number, row: number) => ({ col, row, spanX: 1, spanY: 1 });
+    const occupied = new Map<string, string>();
+    for (let row = -6; row <= 6; row++) {
+      for (let col = -6; col <= 6; col++) {
+        if (col !== 5 || row !== 0) {
+          coveredCells(one(col, row)).forEach((key) => occupied.set(key, `n${col},${row}`));
+        }
+      }
+    }
+    for (let col = -7; col <= 7; col++) {
+      coveredCells(one(col, -7)).forEach((key) => occupied.set(key, `n${col},-7`));
+      if (col !== 0) {
+        coveredCells(one(col, 7)).forEach((key) => occupied.set(key, `n${col},7`));
+      }
+    }
+    const { x, y, width, height } = cellBounds(one(0, 0), tall);
+    const centre = { x: x + width / 2, y: y + height / 2 };
+    expect(freeCellNear(one(0, 0), centre, occupied, tall)).toEqual(one(0, 7));
   });
 });

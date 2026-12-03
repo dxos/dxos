@@ -191,3 +191,28 @@ describe('gutter route', () => {
     expect(first).not.toEqual(second);
   });
 });
+
+describe('links of a move in flight', () => {
+  test('a lane is routed where its shapes land and stretched to where they are drawn', ({ expect }) => {
+    const landed: RenderList2D = {
+      id: 's',
+      nodes: { a: cellNode('a', 0, 0), b: cellNode('b', 1, 1) },
+      links: {},
+    };
+    const link = createLink({ path: 'smart', id: 'ab', z: 'ab', source: { node: 'a' }, target: { node: 'b' } });
+    // B is drawn 40 px right and 30 px down of its cell, between cells.
+    const b = landed.nodes.b;
+    const drawn: RenderList2D = {
+      ...landed,
+      nodes: { ...landed.nodes, b: { ...b, center: { x: b.center.x + 40, y: b.center.y + 30 } } },
+    };
+    const [routed] = viewLinkGeometry(landed, defaultNodeRegistry, [link], spec);
+    const [stretched] = viewLinkGeometry(landed, defaultNodeRegistry, [link], spec, undefined, drawn);
+    const [plain] = viewLinkGeometry(drawn, defaultNodeRegistry, [link], spec);
+    // The landed route keeps its start, and its end follows B.
+    expect(stretched.source.point).toEqual(routed.source.point);
+    expect(stretched.target.point).toEqual({ x: routed.target.point.x + 40, y: routed.target.point.y + 30 });
+    // Between cells the link would otherwise take the plain route.
+    expect(stretched.path).not.toEqual(plain.path);
+  });
+});
