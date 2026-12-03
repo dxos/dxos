@@ -3613,7 +3613,8 @@ const walkPlan = (plan: QueryPlan.Plan, select: QueryPlan.SelectStep): WalkPlan 
   const whole =
     steps.some((step) => !WALK_STEPS.has(step._tag)) ||
     (holderIndex !== -1 && steps.some((step, index) => index > holderIndex && isWalkFilter(step)));
-  const limit = select.limit ?? (whole ? undefined : planLimit);
+  // The planner caps the select step with a trailing limit even past an earlier limit, so its cap is no licence.
+  const limit = whole ? undefined : (select.limit ?? planLimit);
   return { direction, limit, cut: select.limit, filters: limit === undefined ? [] : steps.filter(isWalkFilter) };
 };
 

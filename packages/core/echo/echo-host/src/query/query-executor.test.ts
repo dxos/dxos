@@ -316,6 +316,8 @@ describe('QueryExecutor', () => {
     // The limit picks a, and the filter after it drops a.
     for (const query of [walk, walkAll]) {
       expect(await run(query.orderBy(Order.natural('asc')).limit(1).select(Filter.type(typeB)))).toEqual([]);
+      // A later limit caps the select step, which must not pull the filter before the first limit.
+      expect(await run(query.orderBy(Order.natural('asc')).limit(1).select(Filter.type(typeB)).limit(2))).toEqual([]);
     }
     // An order that disagrees with an earlier one re-sorts what the limit chose, whichever comes last.
     expect(await run(walk.orderBy(Order.natural('desc')).orderBy(Order.natural('asc')).limit(1))).toEqual(['a']);

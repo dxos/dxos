@@ -1433,6 +1433,11 @@ export class FeedStore {
    * `limit` reads only the blocks it passes before its last item, and looks each item up by its id.
    */
   walk = Effect.fn('FeedStore.walk')({ self: this }, function* (this: FeedStore, request: WalkRequest) {
+    assertArgument(
+      request.limit === undefined || (Number.isSafeInteger(request.limit) && request.limit >= 0),
+      'request.limit',
+      'a walk counts whole items, so its limit is a non-negative integer',
+    );
     const sql = yield* SqlClient.SqlClient;
     const [feed] = yield* sql<{ feedPrivateId: number }>`
         SELECT feedPrivateId FROM feeds WHERE spaceId = ${request.spaceId} AND feedId = ${request.feedId}

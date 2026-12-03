@@ -1920,6 +1920,7 @@ describe('FeedStore branches', () => {
       Effect.gen(function* () {
         const { walk, branchW, ids } = yield* items;
         expect(yield* walk({ direction: 'desc', limit: 0 })).toEqual([]);
+        expect(Exit.isFailure(yield* Effect.exit(walk({ direction: 'desc', limit: 1.5 })))).toBe(true);
         expect(yield* walk({ direction: 'desc', limit: 1 })).toEqual(['z1']);
         // x2 is newer than y1, but x is placed at x1.
         expect(yield* walk({ direction: 'desc', limit: 2 })).toEqual(['z1', 'y1']);
