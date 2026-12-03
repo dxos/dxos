@@ -501,7 +501,9 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   menu's "none" has no button. The header row has the background a drawn markdown table gives it
   _(user, 2026-12-03)_.
 - **A handle for each column and each row** _(user, 2026-12-03: "show hover column on right to select row and
-  or show row menu")_: a press selects the column or the row and opens a menu that adds, moves or removes it.
+  or show row menu")_: a press selects the column or the row and opens a menu that adds, moves or removes it. The header row's menu has
+  no "Insert row above" _(user, 2026-12-03)_; _agent call:_ nor has the toolbar's, while the selection takes in
+  the header row.
   The rows' handles are at the table's right, the columns' over it. `GridEditor.Content` takes `trackActions`,
   the menu of one track; the toolbar's menus and the handles' list the same actions (`useTableActions`). _Agent
   calls:_ a column's handle has the menu as a row's does, and each handle is named ("Row 2") for a screen reader.

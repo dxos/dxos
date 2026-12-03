@@ -295,17 +295,24 @@ const useTableActions = () => {
         return [];
       }
       const [first, last] = [rows[0], rows[rows.length - 1]];
+      // A row put over the header would become the header, so the header row offers none.
+      const above: TableAction[] =
+        first === 0
+          ? []
+          : [
+              {
+                id: 'row-insert-before',
+                properties: { label: label('table.row.insert-before.label'), testId: 'table-editor.row.insert-before' },
+                invoke: () =>
+                  edit(
+                    (table) => insertTableRow(table, first),
+                    'rows',
+                    () => first,
+                  ),
+              },
+            ];
       return [
-        {
-          id: 'row-insert-before',
-          properties: { label: label('table.row.insert-before.label'), testId: 'table-editor.row.insert-before' },
-          invoke: () =>
-            edit(
-              (table) => insertTableRow(table, first),
-              'rows',
-              () => first,
-            ),
-        },
+        ...above,
         {
           id: 'row-insert-after',
           properties: { label: label('table.row.insert-after.label'), testId: 'table-editor.row.insert-after' },

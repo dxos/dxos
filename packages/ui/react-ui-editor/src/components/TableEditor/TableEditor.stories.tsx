@@ -125,7 +125,8 @@ type Story = StoryObj<typeof meta>;
  *    alignment buttons show how the column is aligned; pressing the one that is on clears it. The toolbar and the
  *    handles (columns over the table, rows at its right) are shown only while the table has the pointer or the
  *    focus, over what is around the table: the table alone takes space in the document.
- * 5. A press on a handle selects its column or its row and opens a menu that adds, moves or removes it.
+ * 5. A press on a handle selects its column or its row and opens a menu that adds, moves or removes it; the header
+ *    row's menu has no "Insert row above".
  * 6. The header row has the background a drawn markdown table gives it, and the table's left line is not cut off.
  * 7. Only the table being edited changes on the right, and its columns are written at equal width.
  * 8. Cmd-Z in the text takes back one edit at a time.
@@ -602,7 +603,8 @@ export const StructureTest: Story = {
     await user.click(handle(0, 'rows', 2));
     await user.click(await body.findByTestId('table-editor.row.remove'));
     await waitFor(() => expect(fruit().rows).toHaveLength(2));
-    // 8. A column's handle does the same for the column, and the top row's menu cannot move it up.
+    // 8. A column's handle does the same for the column; the header row's menu cannot move it up, and has no row
+    //    to add above it.
     await user.click(handle(0, 'cols', 0));
     await user.click(await body.findByTestId('table-editor.column.remove'));
     await waitFor(() => expect(fruit().header).toEqual(['Name', 'Note']));
@@ -611,6 +613,8 @@ export const StructureTest: Story = {
     await user.click(handle(0, 'rows', 0));
     const up = await body.findByTestId('table-editor.row.move-before');
     await expect(up.hasAttribute('data-disabled') || up.getAttribute('aria-disabled') === 'true').toBe(true);
+    await expect(body.queryByTestId('table-editor.row.insert-before')).toBeNull();
+    await expect(body.queryByTestId('table-editor.row.insert-after')).not.toBeNull();
     await user.keyboard('{Escape}');
     // 9. The other table and the text around both are byte for byte what they were.
     await expect(source()).toContain(`\n\nText between the tables.\n\n${KEYS}\n\nThe end.\n`);
