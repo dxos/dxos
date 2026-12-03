@@ -64,7 +64,6 @@ import {
   setGridCellProperties,
   setGridMainCount,
   setGridTrackSize,
-  stepGridGuide,
   trackIndexAt,
   trackLines,
   uniqueGridKeys,
@@ -642,7 +641,7 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
           },
           () =>
             onEdit((grid, { cols, rows }) => ({
-              grid: distributeGridTracks(distributeGridTracks(grid, 'cols', cols), 'rows', rows),
+              grid: distributeGridTracks(distributeGridTracks(grid, 'cols', cols, step), 'rows', rows, step),
             })),
         );
     const alignment = (menu: GridEditorMenu) =>
@@ -1479,6 +1478,9 @@ type GuideDrag = {
   drag: GridDrag;
 };
 
+/** How many lines of the grid a guide moves for an arrow key held with Shift. */
+const KEY_STRIDE = 10;
+
 const round = (value: number, places: number): number => Math.round(value * 10 ** places) / 10 ** places;
 
 /**
@@ -1542,9 +1544,9 @@ const GuideHandles = ({ axis }: AxisProps) => {
     // The arrow keys otherwise move the selected cell.
     event.preventDefault();
     event.stopPropagation();
-    const coarse = event.shiftKey;
+    const stride = (step > 0 ? step : rem) * (event.shiftKey ? KEY_STRIDE : 1);
     onEdit(
-      (grid) => ({ grid: stepGridGuide(grid, axis, index, direction, { step, coarse }) }),
+      (grid) => ({ grid: moveGridGuide(grid, axis, index, lines[index + 1] + direction * stride, { step }) }),
       // A run of presses on one guide is one step to undo.
       { key: `guide-key:${axis}:${index}`, within: 1_000 },
     );

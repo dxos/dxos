@@ -98,10 +98,11 @@ import { GridEditor } from '@dxos/react-ui-grid-layout';
 `omit` removes a part's toolbar actions, guides, handles and keys. Give the same array on each render.
 
 A guide stands on every line between two tracks. Dragging one sizes the track before it and writes no other
-track anew. A track in `fr` stays in `fr` and takes a multiple of half a share (`SHARE_STEP`), the one whose line
-is nearest; a stated size takes a whole number of units. The `fr` tracks give way together, so two columns either
-side of a gutter keep their ratio when the gutter is sized. Where no `fr` track follows the guide, the track after
-it changes. An arrow key on a guide moves it a step: half a share, or one unit.
+track anew. The track is written in `rem`, a whole number of units, whatever it was: a column in `fr` that is
+dragged becomes one in `rem`. Near a line where a main track (one with no `role`) would be a multiple of half a
+share of the others (`SHARE_STEP`), the guide takes that line and the track is written in `fr`. The other `fr`
+tracks give way together, so two columns either side of a gutter keep their ratio when the gutter is sized. Where
+no `fr` track follows the guide, the track after it changes.
 
 A ruler prints each track's size. Double-click a size, or press Enter on a track, to type a new one: `2fr`,
 `20rem` or `320px`; a number alone keeps the track's unit. The `fr` tracks take what is left. Where none is left,

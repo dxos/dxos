@@ -26,11 +26,8 @@ export const SNAP_DISTANCE = 8;
 /** The narrowest a drag leaves a track, in canvas pixels. */
 export const MIN_TRACK_SIZE = 48;
 
-/** How far apart the shares are that a dragged track in `fr` is given, so a ruler never reads an odd fraction. */
+/** How far apart the shares are that a dragged track is given as a share, so a ruler never reads an odd fraction. */
 export const SHARE_STEP = 0.5;
-
-/** How many steps a guide is moved by a key held with Shift: of a stated size, and of a share. */
-const COARSE_STEPS = { stated: 10, share: 2 } as const;
 
 /** How many decimal places a size in `rem` is written to. */
 const SIZE_PRECISION = 4;
@@ -123,30 +120,83 @@ const sizedTrack = <T extends SizedTrack>(track: T, size: number, rem: number): 
     ? { ...track, value: Math.round(size) }
     : { ...track, unit: 'rem', value: round(size / rem, SIZE_PRECISION) };
 
-export type MoveLineOptions = {
+export type MoveLineOptions<T> = {
   /** How many pixels a `rem` is. */
   rem?: number;
-  /** How far apart the sizes are that a stated track is given, in pixels; any size where it is not said. */
+  /** How far apart the sizes are that a track is given, in pixels; any size where it is not said. */
   grid?: number;
-  /** How far apart the shares are that a track in `fr` is given; any number of shares where it is not said. */
+  /** How far apart the shares are that a track is given where its line is on one; never a share where not said. */
   share?: number;
-  /** The least a share is left, in canvas pixels; a stated size goes down to one step of `grid`. */
+  /** Which tracks that state a size may be written as a share again; by default none. */
+  shareable?: (track: T) => boolean;
+  /** The least a column is left, in canvas pixels; a track that states its size goes down to one step of `grid`. */
   min?: number;
 };
 
+type ShareFrame = { all: number; stated: number; others: number; before: number };
+
 /**
- * The line after track `index` put at `position`, by the size of the track before it alone: a stated size changes,
- * a share takes more or fewer shares, and every other track is left as it is written, so the shares give way in
- * proportion, as shares do. With `share`, the track takes the multiple of it whose line is nearest `position`, so
- * the line stands where those shares put it. With no share after the line nothing there can give way, and the track
- * after the line is the one that changes; with no share at all the two tracks the line divides trade.
+ * What track `index` and the shares have between them (`all`), the stated sizes before it, and the shares of the
+ * other tracks: all of them, and those before it.
+ */
+const shareFrame = (tracks: readonly SizedTrack[], sizes: readonly number[], index: number): ShareFrame => ({
+  all: sum(sizes.filter((_, at) => at === index || isShare(tracks[at]))),
+  stated: sum(sizes.slice(0, index).filter((_, at) => !isShare(tracks[at]))),
+  others: shareOf(tracks.filter((_, at) => at !== index)),
+  before: shareOf(tracks.slice(0, index)),
+});
+
+/** The multiples of `share` either side of the shares that put the track's line at `position`, each with its line. */
+const stopsNear = (
+  { all, stated, others, before }: ShareFrame,
+  position: number,
+  share: number,
+): { value: number; line: number }[] => {
+  // Short of the whole of it, where no number of shares is enough.
+  const part = clamp((position - stated) / all, 0, 0.99);
+  const free = Math.max((part * others - before) / (1 - part), 0);
+  const under = Math.max(Math.floor(free / share) * share, share);
+  return [under, under + share].map((value) => ({
+    value,
+    line: stated + (all * (before + value)) / (others + value),
+  }));
+};
+
+/**
+ * The lines nearest `position` that the line after track `index` stands on when that track takes a multiple of
+ * `share` shares: the one before and the one after. None where the track is not, and may not be, a share, or no
+ * share follows it.
+ */
+export const shareStops = <T extends SizedTrack>(
+  tracks: readonly T[],
+  total: number,
+  index: number,
+  position: number,
+  { rem = REM_SIZE, share = SHARE_STEP, shareable = isShare }: MoveLineOptions<T> = {},
+): number[] => {
+  const track = tracks[index];
+  const follows = tracks.slice(index + 1).some(isShare);
+  if (!track || !follows || !(share > 0) || !(isShare(track) || shareable(track))) {
+    return [];
+  }
+  const frame = shareFrame(tracks, resolveTracks(tracks, total, rem), index);
+  return stopsNear(frame, position, share).map(({ line }) => line);
+};
+
+/**
+ * The line after track `index` put at `position`, by the size of the track before it alone. That track is written as
+ * a size, a line of `grid` wide, whatever it was: a share that is dragged becomes a size, and the other shares give
+ * way in proportion, as shares do. Where the line is on one that `share` shares would give (see {@link shareStops}),
+ * a track that is or may be a share takes those shares. Every other track is left as it is written. With no share
+ * after the line nothing there can give way, and the track after the line is the one that changes; with no share at
+ * all the two tracks the line divides trade.
  */
 export const moveLine = <T extends SizedTrack>(
   tracks: readonly T[],
   total: number,
   index: number,
   position: number,
-  { min = MIN_TRACK_SIZE, rem = REM_SIZE, grid = 0, share = 0 }: MoveLineOptions = {},
+  { min = MIN_TRACK_SIZE, rem = REM_SIZE, grid = 0, share = 0, shareable = isShare }: MoveLineOptions<T> = {},
 ): T[] => {
   if (index < 0 || index >= tracks.length - 1) {
     return [...tracks];
@@ -174,94 +224,44 @@ export const moveLine = <T extends SizedTrack>(
     );
   }
 
-  const sized = sharesBefore < shares ? index : index + 1;
-  const track = tracks[sized];
-  if (isShare(track)) {
-    // What the line has of the shared space before it, were the track to take `value` shares.
-    const others = shares - sharesOf(track);
-    const before = sharesBefore - sharesOf(track);
-    const stated = sum(sizes.slice(0, index + 1).filter((_, at) => !isShare(tracks[at])));
-    const part = (position - stated) / space;
-    const least = Math.min(...tracks.flatMap((other, at) => (at !== sized && isShare(other) ? [sharesOf(other)] : [])));
-    // No narrower than a track may be, and no wider than leaves the narrowest other share that much.
-    const [fewest, most] = [(min * others) / (space - min), (least * space) / min - others];
-    if (!(space > min && fewest <= most)) {
+  if (sharesBefore === shares) {
+    // The shares before the line move it too, so the stated size after it changes by more than the line is dragged.
+    const sized = index + 1;
+    const least = Math.min(...tracks.flatMap((other) => (isShare(other) ? [sharesOf(other)] : [])));
+    const [shrink, grow] = [floor(sized) - sizes[sized], space - (min * shares) / least];
+    if (shrink > grow) {
       return [...tracks];
     }
-    const free = part < 1 ? clamp((part * others - before) / (1 - part), fewest, most) : most;
-    const stepped = (): number => {
-      const [low, high] = [Math.ceil(fewest / share) * share, Math.floor(most / share) * share];
-      if (low > high) {
-        return sharesOf(track);
-      }
-      const under = clamp(Math.floor(free / share) * share, low, high);
-      const over = clamp(under + share, low, high);
-      // Shares are not even steps of the line, so the nearer line is chosen, not the nearer number.
-      const off = (value: number) => Math.abs(shareLineAt(tracks, sizes, sized, value) - position);
-      return off(over) < off(under) ? over : under;
-    };
-    const value = share > 0 ? stepped() : free;
-    return tracks.map((other, at) =>
-      at === sized ? { ...other, unit: 'fr', value: round(value, SIZE_PRECISION) } : other,
-    );
+    const size = sizes[sized] + clamp(((lines[index + 1] - position) * shares) / sharesBefore, shrink, grow);
+    const placed = clamp(snapToGrid(size, grid), sizes[sized] + shrink, sizes[sized] + grow);
+    return tracks.map((other, at) => (at === sized ? sizedTrack(other, placed, rem) : other));
   }
 
-  const least = Math.min(...tracks.flatMap((other) => (isShare(other) ? [sharesOf(other)] : [])));
-  // The shares before the line move it too, so the stated size changes by more than the line is dragged.
-  const moved = position - lines[index + 1];
-  const change = sized === index ? moved / (1 - sharesBefore / shares) : (-moved * shares) / sharesBefore;
-  const [shrink, grow] = [floor(sized) - sizes[sized], space - (min * shares) / least];
-  if (shrink > grow) {
-    return [...tracks];
-  }
-  // Shares before the line make the size no whole step of the grid though the line is on it; the size is what is read.
-  const size = sizes[sized] + clamp(change, shrink, grow);
-  const placed = clamp(snapToGrid(size, grid), sizes[sized] + shrink, sizes[sized] + grow);
-  return tracks.map((other, at) => (at === sized ? sizedTrack(other, placed, rem) : other));
-};
-
-/** Where the line after the share at `index` stands were that track to take `value` shares. */
-const shareLineAt = (tracks: readonly SizedTrack[], sizes: readonly number[], index: number, value: number): number => {
-  const space = sum(sizes.filter((_, at) => isShare(tracks[at])));
-  const stated = sum(sizes.slice(0, index + 1).filter((_, at) => !isShare(tracks[at])));
-  const others = shareOf(tracks) - sharesOf(tracks[index]);
-  const before = shareOf(tracks.slice(0, index));
-  return stated + (space * (before + value)) / (others + value);
-};
-
-export type StepLineOptions = MoveLineOptions & {
-  /** A larger step: ten of a stated size, and a whole share. */
-  coarse?: boolean;
-};
-
-/**
- * The line after track `index` moved one step forwards (`direction` of 1) or back (-1), as a key moves it. A share
- * before it takes `share` more or fewer shares, since no nearer line is one it can stand on; a stated size is moved
- * `grid`, or one `rem` where there is none.
- */
-export const stepLine = <T extends SizedTrack>(
-  tracks: readonly T[],
-  total: number,
-  index: number,
-  direction: number,
-  { coarse = false, ...options }: StepLineOptions = {},
-): T[] => {
-  const { rem = REM_SIZE, grid = 0, share = SHARE_STEP } = options;
   const track = tracks[index];
-  if (!track || index >= tracks.length - 1) {
+  const frame = shareFrame(tracks, sizes, index);
+  const { all, stated, others, before } = frame;
+  const least = Math.min(...tracks.flatMap((other, at) => (at !== index && isShare(other) ? [sharesOf(other)] : [])));
+  // A column is left no narrower than a track may be, and no wider than leaves the narrowest share that much.
+  const [narrowest, widest] = [isShare(track) ? min : floor(index), all - (min * others) / least];
+  if (narrowest > widest) {
     return [...tracks];
   }
-  const sizes = resolveTracks(tracks, total, rem);
-  const shared = share > 0 && isShare(track) && tracks.slice(index + 1).some(isShare);
-  const position = shared
-    ? shareLineAt(
-        tracks,
-        sizes,
-        index,
-        Math.max(sharesOf(track) + direction * share * (coarse ? COARSE_STEPS.share : 1), 0),
-      )
-    : trackLines(sizes)[index + 1] + direction * (grid > 0 ? grid : rem) * (coarse ? COARSE_STEPS.stated : 1);
-  return moveLine(tracks, total, index, position, { ...options, share });
+
+  if (share > 0 && (isShare(track) || shareable(track))) {
+    const stop = stopsNear(frame, position, share).find(({ value, line }) => {
+      const width = (all * value) / (others + value);
+      return Math.abs(line - position) < SIZE_TOLERANCE && width >= narrowest && width <= widest;
+    });
+    if (stop) {
+      return tracks.map((other, at) => (at === index ? { ...other, unit: 'fr', value: stop.value } : other));
+    }
+  }
+
+  // The shares before the line move it too, so the size changes by more than the line is dragged.
+  const ratio = before / others;
+  const size = clamp((position - stated - all * ratio) / (1 - ratio), narrowest, widest);
+  const placed = clamp(snapToGrid(size, grid), narrowest, widest);
+  return tracks.map((other, at) => (at === index ? sizedTrack(other, placed, rem) : other));
 };
 
 /** The size a track states for itself, as a ruler writes it: `2fr`, `20rem`, `320px`. */
@@ -322,14 +322,14 @@ export const setTrackSize = <T extends SizedTrack>(
 
 /**
  * The tracks at `indexes` made the same size, with what they had between them, so the others keep their sizes. Each
- * keeps its unit: shares take the same number of shares, and stated sizes the same size. Shares that are then all
- * the shares there are, and all alike, are one share each.
+ * is written as that size, on a line of `grid` where a share is left to take the difference. Where no share is left
+ * and one of them was a share, or they are every track that may be one, those are one share each instead.
  */
 export const evenOutTracks = <T extends SizedTrack>(
   tracks: readonly T[],
   total: number,
   indexes: readonly number[],
-  { rem = REM_SIZE }: Pick<MoveLineOptions, 'rem'> = {},
+  { rem = REM_SIZE, grid = 0, shareable = isShare }: Pick<MoveLineOptions<T>, 'rem' | 'grid' | 'shareable'> = {},
 ): T[] => {
   const picked = [...new Set(indexes)].filter((index) => index >= 0 && index < tracks.length);
   if (picked.length < 2) {
@@ -337,24 +337,17 @@ export const evenOutTracks = <T extends SizedTrack>(
   }
   const sizes = resolveTracks(tracks, total, rem);
   const mean = sum(picked.map((index) => sizes[index])) / picked.length;
-  const flexible = picked.filter((index) => isShare(tracks[index]));
-  const others = shareOf(tracks) - shareOf(flexible.map((index) => tracks[index]));
-  // What the shares divide once the picked stated sizes are the mean.
-  const space = total - sum(tracks.map((track, at) => (isShare(track) ? 0 : picked.includes(at) ? mean : sizes[at])));
-  const each = others > 0 ? (mean * others) / (space - flexible.length * mean) : 1;
-  if (!(each > 0 && Number.isFinite(each))) {
-    return [...tracks];
-  }
-  const value = round(each, SIZE_PRECISION);
-  const evened = tracks.map((track, at) => {
+  const flexible = (track: T) => isShare(track) || shareable(track);
+  const left = tracks.some((track, at) => isShare(track) && !picked.includes(at));
+  const every = tracks.every((track, at) => !flexible(track) || picked.includes(at));
+  const shared = !left && (every || picked.some((index) => isShare(tracks[index])));
+  const size = left ? snapToGrid(mean, grid) : mean;
+  return tracks.map((track, at) => {
     if (!picked.includes(at)) {
       return track;
     }
-    return isShare(track) ? { ...track, unit: 'fr', value } : sizedTrack(track, mean, rem);
+    return shared && flexible(track) ? { ...track, unit: 'fr', value: 1 } : sizedTrack(track, size, rem);
   });
-  // Shares that are all alike say so plainly: one each.
-  const alike = flexible.length > 0 && evened.every((track) => !isShare(track) || sharesOf(track) === value);
-  return alike ? evened.map((track) => (isShare(track) ? { ...track, value: 1 } : track)) : evened;
 };
 
 export const sameTracks = (a: readonly SizedTrack[], b: readonly SizedTrack[]): boolean =>

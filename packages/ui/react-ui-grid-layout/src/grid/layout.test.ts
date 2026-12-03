@@ -15,9 +15,9 @@ import {
   placementsOverlap,
   resolveTracks,
   setTrackSize,
+  shareStops,
   snapTo,
   snapToGrid,
-  stepLine,
   trackIndexAt,
   trackLines,
 } from './layout.ts';
@@ -73,56 +73,46 @@ describe('layout', () => {
     expect(lineSnapTargets([0, 100, 300, 900, 1000], 2)).toEqual([650, 500, 1000, 900, 700, 0]);
   });
 
-  test('a share is given half a share at a time, the multiple whose line is nearest', ({ expect }) => {
-    const share = 0.5;
-    const lineOf = (tracks: Track[]) => Math.round(trackLines(resolveTracks(tracks, WIDTH))[2]);
-    // Two columns a gap divides: lines stand where 0.5, 1, 1.5 and 2 shares put them, and nowhere between.
-    expect([0.5, 1, 1.5, 2].map((value) => lineOf(COLUMNS.with(1, fr(value))))).toEqual([885, 1248, 1466, 1611]);
-    expect(moveLine(COLUMNS, WIDTH, 1, 1440, { share })).toEqual(COLUMNS.with(1, fr(1.5)));
-    expect(moveLine(COLUMNS, WIDTH, 1, 1340, { share })).toEqual(COLUMNS);
-    expect(moveLine(COLUMNS, WIDTH, 1, 1600, { share })).toEqual(COLUMNS.with(1, fr(2)));
-    // The nearer line is taken, not the nearer number: 1070 is nearer the line of 1 share than of 0.5.
-    expect(moveLine(COLUMNS, WIDTH, 1, 1070, { share })).toEqual(COLUMNS);
-    expect(moveLine(COLUMNS, WIDTH, 1, 1060, { share })).toEqual(COLUMNS.with(1, fr(0.5)));
-    // A share that is on no step is put on one, and one never goes below a step.
-    expect(moveLine(COLUMNS.with(1, fr(1.566)), WIDTH, 1, 1440, { share })).toEqual(COLUMNS.with(1, fr(1.5)));
-    expect(moveLine(COLUMNS, WIDTH, 1, 0, { share })).toEqual(COLUMNS.with(1, fr(0.5)));
-    // A stated size is not a share: it takes the grid, as before.
-    expect(moveLine(COLUMNS, WIDTH, 0, 197, { share, grid: 16 })).toEqual(COLUMNS.with(0, rem(12)));
-  });
-
-  test('a key moves a line a step: half a share, or a line of the grid', ({ expect }) => {
-    expect(stepLine(COLUMNS, WIDTH, 1, 1)).toEqual(COLUMNS.with(1, fr(1.5)));
-    expect(stepLine(COLUMNS, WIDTH, 1, -1)).toEqual(COLUMNS.with(1, fr(0.5)));
-    expect(stepLine(COLUMNS, WIDTH, 1, 1, { coarse: true })).toEqual(COLUMNS.with(1, fr(2)));
-    // Never to no share at all.
-    expect(stepLine(COLUMNS.with(1, fr(0.5)), WIDTH, 1, -1)).toEqual(COLUMNS.with(1, fr(0.5)));
-    // A stated size moves a rem, a line of the grid where there is one, and ten with Shift.
-    expect(stepLine(COLUMNS, WIDTH, 0, 1)).toEqual(COLUMNS.with(0, rem(11)));
-    expect(stepLine(COLUMNS, WIDTH, 0, -1, { grid: 32 })).toEqual(COLUMNS.with(0, rem(8)));
-    expect(stepLine(COLUMNS, WIDTH, 0, 1, { coarse: true })).toEqual(COLUMNS.with(0, rem(20)));
-    // With no share after it the last column's line sizes the gutter after it.
-    expect(stepLine(COLUMNS, WIDTH, 3, 1)).toEqual(COLUMNS.with(4, rem(9)));
-    expect(stepLine(COLUMNS, WIDTH, 4, 1)).toEqual(COLUMNS);
-  });
-
-  test('a line sizes the share before it, and every other track is left as it is written', ({ expect }) => {
+  test('a share that is dragged becomes a size, and the other shares give way', ({ expect }) => {
     const lineOf = (tracks: Track[], total: number, index: number) =>
       trackLines(resolveTracks(tracks, total))[index + 1];
-    // Two columns a gap divides: the column grows, the gap moves along, and the other column gives way.
+    // Two columns a gap divides: the column is a size, the gap moves along, and the other column gives way.
     const wider = moveLine(COLUMNS, WIDTH, 1, 1440);
-    expect(wider).toEqual([rem(10), fr(1.4286), rem(4), fr(1), rem(10)]);
-    expect(resolveTracks(wider, WIDTH).map(Math.round)).toEqual([160, 1280, 64, 896, 160]);
+    expect(wider).toEqual(COLUMNS.with(1, rem(80)));
+    expect(resolveTracks(wider, WIDTH)).toEqual([160, 1280, 64, 896, 160]);
+    // On a grid the size is a line of it.
+    expect(moveLine(COLUMNS, WIDTH, 1, 1435, { grid: 16 })).toEqual(COLUMNS.with(1, rem(80)));
     // Shares on both sides give way together, so the line still lands where it is put.
     const middle = moveLine(PAGE, WIDTH, 2, 1800);
-    expect(middle).toEqual([rem(10), fr(1), fr(1.7333), fr(1), rem(10)]);
-    expect(lineOf(middle, WIDTH, 2)).toBeCloseTo(1800, 0);
-    expect(moveLine(PAGE, WIDTH, 1, 1280)).toEqual([rem(10), fr(2), fr(1), fr(1), rem(10)]);
-    expect(moveLine(PAGE, WIDTH, 1, 608)).toEqual([rem(10), fr(0.5), fr(1), fr(1), rem(10)]);
+    expect(middle).toEqual(PAGE.with(2, rem(65)));
+    expect(lineOf(middle, WIDTH, 2)).toBe(1800);
     // Never narrower than the least a track may be, nor so wide that another share is.
-    expect(resolveTracks(moveLine(COLUMNS, WIDTH, 1, 0), WIDTH)[1]).toBeCloseTo(48, 0);
-    expect(resolveTracks(moveLine(COLUMNS, WIDTH, 1, 5000), WIDTH)[3]).toBeCloseTo(48, 0);
+    expect(moveLine(COLUMNS, WIDTH, 1, 0)).toEqual(COLUMNS.with(1, rem(3)));
+    expect(resolveTracks(moveLine(COLUMNS, WIDTH, 1, 5000), WIDTH)[3]).toBe(48);
     expect(moveLine(PAGE, WIDTH, 4, 100)).toEqual(PAGE);
+  });
+
+  test('on the line that half shares give, a track is those shares', ({ expect }) => {
+    const share = 0.5;
+    // Two columns a gap divides: the lines where the first is 1 and 1.5 shares, either side of 1400.
+    const stops = shareStops(COLUMNS, WIDTH, 1, 1400);
+    expect(stops.map(Math.round)).toEqual([1248, 1466]);
+    expect(shareStops(COLUMNS, WIDTH, 1, 0).map(Math.round)).toEqual([885, 1248]);
+    expect(moveLine(COLUMNS, WIDTH, 1, stops[1], { share })).toEqual(COLUMNS.with(1, fr(1.5)));
+    expect(moveLine(COLUMNS, WIDTH, 1, stops[0], { share })).toEqual(COLUMNS);
+    // Off such a line it is a size, and with no step said it is never a share.
+    expect(moveLine(COLUMNS, WIDTH, 1, stops[1] - 8, { share })).toEqual(COLUMNS.with(1, rem(81.1)));
+    expect(moveLine(COLUMNS, WIDTH, 1, stops[1])).toEqual(COLUMNS.with(1, rem(81.6)));
+    // A column a drag left as a size is a share again on such a line, where it may be one; a gutter never is.
+    const sized = COLUMNS.with(1, rem(80));
+    const main = (track: Track) => track.value !== 4 && track.value !== 10;
+    expect(shareStops(sized, WIDTH, 1, 1400)).toEqual([]);
+    expect(shareStops(sized, WIDTH, 1, 1400, { shareable: main }).map(Math.round)).toEqual([1248, 1466]);
+    expect(moveLine(sized, WIDTH, 1, 1248, { share, shareable: main })).toEqual(COLUMNS);
+    expect(moveLine(sized, WIDTH, 1, 1248, { share })).toEqual(COLUMNS.with(1, rem(68)));
+    expect(shareStops(COLUMNS, WIDTH, 2, 1400, { shareable: main })).toEqual([]);
+    // No share follows the last column, so its line has no such stop.
+    expect(shareStops(COLUMNS, WIDTH, 3, 2300)).toEqual([]);
   });
 
   test('a line sizes the stated size before it, and the shares give way together', ({ expect }) => {
@@ -194,17 +184,28 @@ describe('layout', () => {
     expect(setTrackSize(columns, WIDTH, 9, rem(1))).toEqual(columns);
   });
 
-  test('tracks are made even among themselves, each in the unit it has', ({ expect }) => {
+  test('tracks are made even among themselves', ({ expect }) => {
     const sized = [rem(10), rem(34), rem(59), rem(47), rem(10)];
+    const main = (track: Track) => track.value !== 10;
     expect(evenOutTracks(sized, WIDTH, [1, 2])).toEqual([rem(10), rem(46.5), rem(46.5), rem(47), rem(10)]);
     expect(evenOutTracks([rem(6), fr(1), fr(1), fr(1), rem(14)], WIDTH, [0, 4])).toEqual(PAGE);
-    // Shares stay shares, and the share between two that are not neighbours keeps its size.
-    expect(evenOutTracks([fr(1), fr(2), fr(3)], 600, [0, 2])).toEqual([fr(1), fr(1), fr(1)]);
-    expect(evenOutTracks([fr(1), fr(3), fr(4)], 800, [0, 1])).toEqual([fr(2), fr(2), fr(4)]);
-    // A stated size and a share: each keeps its unit, and the other share gives way.
-    const mixed = evenOutTracks(COLUMNS, WIDTH, [0, 1]);
-    expect(mixed).toEqual([rem(39), fr(0.5735), rem(4), fr(1), rem(10)]);
-    expect(resolveTracks(mixed, WIDTH)[1]).toBeCloseTo(624, 0);
+    // A share is left to take the difference: the two are sizes, on the grid where there is one.
+    expect(evenOutTracks([fr(0.5), fr(1), fr(1)], 1000, [0, 1])).toEqual([rem(18.75), rem(18.75), fr(1)]);
+    expect(evenOutTracks([fr(0.5), fr(1), fr(1)], 1000, [0, 1], { grid: 16 })).toEqual([rem(19), rem(19), fr(1)]);
+    // No share is left: those that were shares, or may be, are one share each.
+    expect(evenOutTracks([fr(1), fr(2), fr(3)], 600, [0, 1, 2])).toEqual([fr(1), fr(1), fr(1)]);
+    expect(evenOutTracks([rem(10), rem(80), rem(4), fr(1), rem(10)], WIDTH, [1, 3], { shareable: main })).toEqual(
+      COLUMNS,
+    );
+    expect(evenOutTracks(sized, WIDTH, [1, 2, 3], { shareable: main })).toEqual(PAGE);
+    // Tracks that may be shares are not made so while one of them is left out.
+    expect(evenOutTracks(sized, WIDTH, [1, 2], { shareable: main })).toEqual([
+      rem(10),
+      rem(46.5),
+      rem(46.5),
+      rem(47),
+      rem(10),
+    ]);
     expect(evenOutTracks(sized, WIDTH, [2])).toEqual(sized);
   });
 

@@ -263,8 +263,9 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 - [x] **Type a track's size on the ruler** (user, 2026-12-03): double click a size, or Enter on a track; the
   ratio of two columns a gutter divides is typed (`2fr`). Tests: `layout.test.ts`, story test `TrackSizeTest`
   (`ui-react-ui-grid-layout-grideditor--gapped`).
-- [x] **A guide sizes the track before it** (user, 2026-12-03): a share stays a share, half a share at a time
-  (`0.5fr`, `1fr`, `1.5fr`; never `1.566fr`), the tracks after it move along, and the shares give way together; a gutter's right edge sizes the gutter and the columns
+- [x] **A guide sizes the track before it** (user, 2026-12-03): a column in `fr` that is dragged is written in
+  `rem` on the unit, and in `fr` again near the line of a half share (`0.5fr`, `1fr`, `1.5fr`; never `1.566fr`);
+  the tracks after it move along, and the other shares give way together; a gutter's right edge sizes the gutter and the columns
   keep their ratio. Tests: `layout.test.ts`, `template.test.ts`, story tests `GuideTest`
   (`ui-react-ui-grid-layout-grideditor--gapped`) and `GuideTest`, `SnapTest`, `DistributeTest`, `UnitTest` of the
   template editor. Tried by hand in `DefaultTemplateArticle`'s story; not tried in Composer itself.

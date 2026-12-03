@@ -371,24 +371,28 @@ Template  { ...Grid, name?, width = 2560, height = 1440, unit?: number }
   it. _Agent call:_ the Effect Schema lives with the editor and stays free of ECHO; the ECHO type wraps it in
   plugin-presenter (`Template@0.1.0`), where the first consumer is. ECHO holds the recursive schema with no cast.
 
-**Resizing** _(user, 2026-12-03: "dragging the right edge always resizes the column", "everything that has "fr"
-anywhere is preserved")_: a guide sizes the track before it and writes no other track anew.
+**Resizing** _(user, 2026-12-03: "dragging the right edge always resizes the column"; "when resizing a column
+that has a fr designation, change to units of rem (based on properties) and snap to 0.5fr units")_: a guide sizes
+the track before it and writes no other track anew.
 
-- A track in `fr` stays in `fr`, half a share at a time _(user, 2026-12-03: "0.5 increments of fr", "not real
-  numbers")_: it takes the multiple of `0.5fr` whose line is nearest the pointer, so the tracks after it keep what
-  they state and move along, and the other shares give way in proportion. Its guide stands where the shares put
-  it, on no line of the unit. With two `1fr` columns the stops are a third, a half, three fifths and two thirds
-  of what the two share.
+- The track is written in `rem`, a whole number of the unit, whatever it was: a column in `fr` that is dragged
+  becomes one in `rem`. The tracks after it keep what they state and move along, and the other shares give way in
+  proportion.
+- The lines where the track would be a multiple of half a share of the others (`0.5fr`, `1fr`, `1.5fr`) are
+  magnetic: near one the guide takes it and the track is written in `fr` _(user: "not real numbers")_. With two
+  `1fr` columns those lines are a third, a half, three fifths and two thirds of what the two share.
 - A stated size takes a whole number of units. The shares give way together _(user: "1", both columns evenly)_, so
   the columns either side of a gutter keep their ratio when the gutter's right edge is dragged.
 - Where no share follows the guide nothing after it can give way, and the track after it changes: the guide after
   the last main column sizes the right gutter. In a grid with no share the two tracks the guide divides trade.
-- _Agent calls:_ every guide still takes the middle of the page and the mirror of another guide, where the tracks
-  can give that line. A stated size goes down to one unit, since a gutter is narrower than a column may be. An
-  arrow key moves a share's guide half a share (a whole one with Shift), since a move of one unit would round back
-  to the share it had. "Distribute evenly" keeps each track's unit; it and a size typed on the ruler are not held
-  to the half share (two columns of `0.5fr` and `1fr` made even are `0.75fr` each).
-- First built with any fraction of a share (`1.566fr`), which the user approved and then corrected the same day.
+- _Agent calls:_ a main track a drag left in `rem` is a share again on such a line, so a drag can be taken back; a
+  track with a role (gutter, header, footer) never is. Every guide still takes the middle of the page and the
+  mirror of another guide, where the tracks can give that line. A stated size goes down to one unit, since a
+  gutter is narrower than a column may be. An arrow key moves a guide one unit. "Distribute evenly" writes sizes
+  on the unit while a share is left to take the difference, and one share each where the picked tracks are the
+  main tracks that share the space. A size typed on the ruler is as typed.
+- Built twice before the same day and corrected by the user each time: any fraction of a share (`1.566fr`), then
+  half shares only with no `rem` (the guide then stood on no line of the unit).
 - This replaces the first rule (2026-12-02), under which main tracks that were no longer whole shares of each
   other were all rewritten in `rem`.
 

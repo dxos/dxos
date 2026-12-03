@@ -77,17 +77,20 @@ describe('template', () => {
     expect(moveGridGuide(template, 'cols', 0, 160)).toBe(template);
   });
 
-  test('a guide sizes the column before it, and a share stays a share, in halves', ({ expect }) => {
-    // The first main column takes the half share whose line is nearest; no other track is written anew.
+  test('a column in fr that is dragged becomes one in rem, and a share again on a half share', ({ expect }) => {
+    // The first main column takes a whole number of rem; the other two stay shares and give way together.
     const sized = moveGridGuide(template, 'cols', 1, 1100);
-    expect(cols(sized)).toBe('10rem 1.5fr 1fr 1fr 10rem');
-    expect(gridLines(sized, 'cols')[2]).toBe(1120);
+    expect(cols(sized)).toBe('10rem 59rem 1fr 1fr 10rem');
+    expect(gridLines(sized, 'cols').slice(2, 4)).toEqual([1104, 1752]);
     expect(Schema.is(Template)(sized)).toBe(true);
-    expect(cols(moveGridGuide(template, 'cols', 1, 1275))).toBe('10rem 2fr 1fr 1fr 10rem');
-    expect(cols(moveGridGuide(template, 'cols', 1, 612))).toBe('10rem 0.5fr 1fr 1fr 10rem');
-    // Between two such lines there is none to stand on: the nearer one is taken, here the one it was on.
-    expect(moveGridGuide(template, 'cols', 1, 980)).toBe(template);
-    expect(cols(moveGridGuide(sized, 'cols', 1, 900))).toBe(EVEN);
+    // Near the line where it is twice the next column, or half of it, the guide takes it: a share, in halves.
+    expect(cols(moveGridGuide(template, 'cols', 1, 1275, { snapDistance: 8 }))).toBe('10rem 2fr 1fr 1fr 10rem');
+    expect(cols(moveGridGuide(template, 'cols', 1, 612, { snapDistance: 8 }))).toBe('10rem 0.5fr 1fr 1fr 10rem');
+    expect(cols(moveGridGuide(template, 'cols', 1, 980, { snapDistance: 8 }))).toBe('10rem 51rem 1fr 1fr 10rem');
+    // A column a drag left in rem is a share again near such a line: here even with the others.
+    expect(cols(moveGridGuide(sized, 'cols', 1, 900, { snapDistance: 8 }))).toBe(EVEN);
+    // A gutter is never a share, however near the line.
+    expect(cols(moveGridGuide(template, 'cols', 0, 612, { snapDistance: 8 }))).toBe('38rem 1fr 1fr 1fr 10rem');
     // Columns that are all in rem stay in rem: the two the guide divides trade.
     const uneven = { ...template, cols: template.cols.map((col, index) => ({ ...col, ...REM[index] })) };
     expect(cols(uneven)).toBe('10rem 30rem 75rem 35rem 10rem');
@@ -101,12 +104,10 @@ describe('template', () => {
     expect(rows(moveGridGuide(template, 'rows', 2, 1205, { snapDistance: 8 }))).toBe('15rem 1fr 1fr 15rem');
   });
 
-  test('selected tracks are made even, each in the unit it has', ({ expect }) => {
+  test('selected tracks are made even', ({ expect }) => {
     const sized = moveGridGuide(template, 'cols', 1, 1100);
-    const evened = distributeGridTracks(sized, 'cols', [1, 2]);
-    expect(cols(evened)).toBe('10rem 1.25fr 1.25fr 1fr 10rem');
-    // The third column keeps the size it had.
-    expect(gridLines(evened, 'cols')[3]).toBe(gridLines(sized, 'cols')[3]);
+    // The third column is left to share what the two leave, so they are sizes on the grid.
+    expect(cols(distributeGridTracks(sized, 'cols', [1, 2]))).toBe('10rem 50rem 50rem 1fr 10rem');
     // All three main columns the same size are one share each again.
     expect(cols(distributeGridTracks(sized, 'cols', [1, 2, 3]))).toBe(EVEN);
     const gutters = moveGridGuide(template, 'cols', 0, 96);
@@ -360,8 +361,8 @@ describe('template', () => {
     expect(dragged(197, 2)).toBe(12);
     expect(dragged(214, 2)).toBe(14);
     expect(dragged(214, 0.5)).toBe(13.5);
-    // A column in `fr` is on no such line: it stands where its shares put it, whatever the unit.
-    expect(cols(moveGridGuide(template, 'cols', 1, 1100, { step: 32 }))).toBe('10rem 1.5fr 1fr 1fr 10rem');
+    // A column in `fr` that is dragged takes the unit as well.
+    expect(cols(moveGridGuide(template, 'cols', 1, 1100, { step: 32 }))).toBe('10rem 58rem 1fr 1fr 10rem');
     // The unit is stated only where it is not the usual one.
     expect(setTemplateUnit(template, 2).unit).toBe(2);
     expect(setTemplateUnit(setTemplateUnit(template, 2), 1)).toEqual(template);
