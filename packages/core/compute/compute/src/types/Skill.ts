@@ -11,10 +11,7 @@ import * as Schema from 'effect/Schema';
 import { ToolId } from '@dxos/ai';
 import { Annotation, Database, DXN, Filter, Format, Obj, Ref, Registry, Type, URI } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
-// Text is referenced in the inferred type of Skill (via Template.Template → Ref.Ref(Text.Text));
-// the import lets TypeScript name it in the emitted .d.ts.
-// eslint-disable-next-line unused-imports/no-unused-imports
-import { type Text } from '@dxos/schema';
+import { Text } from '@dxos/schema';
 
 import * as Operation from '../Operation.ts';
 import * as Template from './Template.ts';
@@ -70,6 +67,15 @@ export class Skill extends Type.makeObject<Skill>(DXN.make('org.dxos.type.skill'
     agentCanEnable: Schema.optional(Schema.Boolean).annotate({
       description: 'Whether an agent is allowed to auto-enable this skill in a conversation.',
     }),
+
+    /**
+     * Documents the instructions link to by name, read on demand rather than loaded with the skill: the spec's
+     * `references/` and `assets/` files. A plugin's skill links registry objects (e.g. its `PLUGIN.mdl` spec);
+     * a skill written in a space links objects there, usually `Text`.
+     */
+    resources: Schema.optional(Schema.Record(Schema.String, Ref.Ref(Obj.Unknown))).annotate({
+      description: 'Documents the instructions link to by name, read on demand.',
+    }),
   }).pipe(
     Annotation.LabelAnnotation.set(['name']),
     Annotation.IconAnnotation.set({ icon: 'ph--student--regular', hue: 'amber' }),
@@ -90,9 +96,11 @@ export const make: {
       name: string;
       /** Opt into MCP projection; see {@link McpPromptAnnotation}. Stored in meta, not as a field. */
       mcpPrompt?: boolean;
-    } & Partial<Skill>,
+      /** Resources by name: markdown text becomes a `Text` object, a ref is linked as is. */
+      resources?: Readonly<Record<string, string | Ref.Ref<Obj.Unknown>>>;
+    } & Omit<Partial<Skill>, 'resources'>,
   ): Skill;
-} = ({ key, version, mcpPrompt, tools = [], instructions = Template.make(), ...props }) => {
+} = ({ key, version, mcpPrompt, tools = [], instructions = Template.make(), resources, ...props }) => {
   const annotations: Annotation.Dictionary = {};
   if (mcpPrompt !== undefined) {
     Annotation.setDictionary(annotations, McpPromptAnnotation, mcpPrompt);
@@ -101,9 +109,58 @@ export const make: {
     [Obj.Meta]: { key, version, annotations },
     tools,
     instructions,
+    ...(resources === undefined ? {} : { resources: makeResources(resources) }),
     ...props,
   });
 };
+
+/** Resource refs from markdown text (each becomes a `Text` object) or existing refs. */
+export const makeResources = (
+  resources: Readonly<Record<string, string | Ref.Ref<Obj.Unknown>>>,
+): Record<string, Ref.Ref<Obj.Unknown>> =>
+  Object.fromEntries(
+    Object.entries(resources).map(([name, resource]) => [
+      name,
+      typeof resource === 'string' ? Ref.make(Text.make({ content: resource })) : resource,
+    ]),
+  );
+
+/** The names of a skill's resources, in the order they were declared. */
+export const getResourceNames = (skill: Skill): string[] => Object.keys(skill.resources ?? {});
+
+/**
+ * The text of one resource, as {@link resourceText} reads it; `undefined` when the skill has no resource by that name.
+ */
+export const loadResource = Effect.fnUntraced(function* (skill: Skill, name: string) {
+  const ref = skill.resources?.[name];
+  if (ref === undefined) {
+    return undefined;
+  }
+  return yield* resourceText(yield* Database.load(ref));
+});
+
+/** Fields a resource's readable text is held in, most specific first. */
+const TEXT_FIELDS = ['content', 'text', 'description'];
+
+/**
+ * The readable text of a resource object: its `content`, `text` or `description` string, or the `Text` such a field
+ * refers to (a spec's `content`); else its JSON.
+ */
+export const resourceText = Effect.fnUntraced(function* (target: Obj.Unknown) {
+  for (const field of TEXT_FIELDS) {
+    const value: unknown = Reflect.get(target, field);
+    if (typeof value === 'string') {
+      return value;
+    }
+    if (Ref.isRef(value)) {
+      const linked = yield* Database.load(value);
+      if (Obj.instanceOf(Text.Text, linked)) {
+        return linked.content;
+      }
+    }
+  }
+  return JSON.stringify(Obj.toJSON(target), null, 2);
+});
 
 /**
  * Annotation opting a skill into MCP projection: it becomes a prompt and is loadable by name
