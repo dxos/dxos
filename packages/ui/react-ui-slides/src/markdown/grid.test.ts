@@ -8,8 +8,10 @@ import {
   cellAt,
   distributeTracks,
   gridAt,
+  leafPaths,
   placeCells,
   removeCell,
+  removeCells,
   resizeTracks,
   rowCount,
   setCellAttribute,
@@ -69,6 +71,8 @@ const INDENTED = [
   '  </Cell>',
   '</Grid>',
 ].join('\n\n');
+
+const TWO = '<Grid cols="2">\n\n<Cell>\n\nA\n\n</Cell>\n\n<Cell>\n\nB\n\n</Cell>\n\n</Grid>';
 
 /** Markup with its indentation taken out, to compare what was written where the indentation is not the point. */
 const flat = (grid: Grid): string => unindentGrids(serializeGrid(grid)).text;
@@ -270,6 +274,38 @@ describe('removeCell', () => {
   test('the root keeps one empty cell', () => {
     const { grid } = removeCell(parse('<Grid>\n\n<Cell>\n\nA\n\n</Cell>\n\n</Grid>'), [0]);
     expect(flat(grid)).toBe('<Grid>\n\n<Cell>\n\n</Cell>\n\n</Grid>');
+  });
+});
+
+describe('removeCells', () => {
+  test('cells of one row go together, and their tracks with them', () => {
+    const row = parse(
+      '<Grid cols="2fr 1fr 3fr">\n\n<Cell>\n\nA\n\n</Cell>\n\n<Cell>\n\nB\n\n</Cell>\n\n<Cell>\n\nC\n\n</Cell>\n\n</Grid>',
+    );
+    const removed = removeCells(row, [[2], [0]]);
+    expect(formatTracks(removed.grid.cols)).toBe('1');
+    expect(removed.grid.cells.map((cell) => cell.content)).toEqual(['B']);
+    expect(removed.path).toEqual([0]);
+  });
+
+  test('every cell of a nested grid takes the cell around it with them', () => {
+    const { grid, path } = removeCells(parse(NESTED), leafPaths(parse(NESTED)).slice(1));
+    expect(flat(grid)).toBe('<Grid cols="2fr">\n\n<Cell>\n\n# Title\n\n</Cell>\n\n</Grid>');
+    expect(path).toEqual([0]);
+  });
+
+  test('a cell is still found after the grid around it folds', () => {
+    // The second cell holds two rows, the first of them split into two columns.
+    const rows = splitCell(parse(TWO), [1], 'rows', 2);
+    const nested = splitCell(setCellContent(rows.grid, [1, 1], 'Z'), [1, 0], 'cols', 2);
+    const start = setCellContent(nested.grid, [1, 0, 1], 'Y');
+    expect(leafPaths(start)).toEqual([[0], [1, 0, 0], [1, 0, 1], [1, 1]]);
+    // Taking out the second row folds its grid away, which moves the columns up a level.
+    const { grid } = removeCells(start, [
+      [1, 0, 1],
+      [1, 1],
+    ]);
+    expect(leafPaths(grid).map((path) => cellAt(grid, path)?.content)).toEqual(['A', 'B']);
   });
 });
 

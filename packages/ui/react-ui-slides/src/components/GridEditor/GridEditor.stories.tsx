@@ -138,6 +138,10 @@ type Story = StoryObj<typeof meta>;
  * 13. Click into a cell's text and press Escape: the cell keeps its one orange border and the caret leaves the text.
  * 14. Press the arrow keys: the selection moves to the cell in that direction; Enter puts the caret back in.
  * 15. Rest the pointer on a toolbar button, move away, and rest on it again: its tooltip opens once and stays.
+ * 16. Click a cell, then click two more with Shift (or Cmd/Ctrl) held: all three take the orange border. Press
+ *     "Align center": each of them is centred, and one Undo puts all three back. "Split" is off while several are
+ *     selected. Shift-click one of them again to take it out; with focus on a cell, Cmd/Ctrl-A selects every cell
+ *     and Escape leaves only that one. "Remove cell" takes out every selected cell.
  */
 export const Default: Story = {
   args: {
@@ -597,5 +601,62 @@ export const FloatingToolbarTest: Story = {
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(document.activeElement).toBe(second));
     await waitFor(() => expect(body.queryByTestId('editor.floating-toolbar')).toBeNull());
+  },
+};
+
+const THREE_CELLS = lines(
+  '<Grid cols="3">',
+  ...['A', 'B', 'C'].flatMap((text) => ['<Cell>', text, '</Cell>']),
+  '</Grid>',
+);
+
+export const MultiSelectTest: Story = {
+  args: { content: THREE_CELLS },
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const active = () => canvasElement.ownerDocument.activeElement;
+    const selected = () => [...cells(canvasElement)].map((cell) => cell.getAttribute('aria-selected') === 'true');
+    const shiftClick = async (index: number) => {
+      await user.keyboard('{Shift>}');
+      await user.pointer({ keys: '[MouseLeft]', target: cells(canvasElement)[index] });
+      await user.keyboard('{/Shift}');
+    };
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(3));
+    // 1. A click selects one cell; with Shift held it adds another, and focus goes to that cell, not into its text.
+    await user.pointer({ keys: '[MouseLeft]', target: cells(canvasElement)[0] });
+    await waitFor(() => expect(selected()).toEqual([true, false, false]));
+    await shiftClick(2);
+    await waitFor(() => expect(selected()).toEqual([true, false, true]));
+    await expect(active()).toBe(cells(canvasElement)[2]);
+    // 2. An edit of a cell is made to each of them, as one step to undo, and they stay selected.
+    await user.click(await canvas.findByTestId('grid-editor.align.center'));
+    await waitFor(() => expect(canvasElement.textContent?.match(/<Cell align="center">/g)).toHaveLength(2));
+    await expect(cells(canvasElement)[1].dataset.align).toBeUndefined();
+    await user.click(await canvas.findByTestId('grid-editor.undo'));
+    await waitFor(() => expect(canvasElement.textContent).not.toContain('align='));
+    await expect(selected()).toEqual([true, false, true]);
+    // 3. A split is of one cell at a time.
+    await expect(await canvas.findByTestId('grid-editor.split-columns')).toBeDisabled();
+    // 4. The same click on a selected cell takes it out, and focus goes to one still selected.
+    await shiftClick(2);
+    await waitFor(() => expect(selected()).toEqual([true, false, false]));
+    await expect(active()).toBe(cells(canvasElement)[0]);
+    await expect(await canvas.findByTestId('grid-editor.split-columns')).toBeEnabled();
+    // 5. On a cell, Ctrl-A selects every cell and Escape leaves the one with focus.
+    await user.keyboard('{Control>}a{/Control}');
+    await waitFor(() => expect(selected()).toEqual([true, true, true]));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(selected()).toEqual([true, false, false]));
+    // 6. "Remove cell" takes out every selected cell, and their columns with them.
+    await shiftClick(1);
+    await waitFor(() => expect(selected()).toEqual([true, true, false]));
+    await user.click(await canvas.findByTestId('grid-editor.remove-cell'));
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(1));
+    await expect(cells(canvasElement)[0].textContent).toContain('C');
+    await expect(selected()).toEqual([true]);
+    // 7. One undo brings both back, selected as they were.
+    await user.click(await canvas.findByTestId('grid-editor.undo'));
+    await waitFor(() => expect(selected()).toEqual([true, true, false]));
   },
 };

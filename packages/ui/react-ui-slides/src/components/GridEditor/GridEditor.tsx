@@ -6,9 +6,12 @@
 
 import React, {
   type CSSProperties,
+  type Dispatch,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   type PropsWithChildren,
+  type SetStateAction,
   useCallback,
   useLayoutEffect,
   useMemo,
@@ -45,8 +48,9 @@ import {
   findGrids,
   gridTracks,
   isGrid,
+  leafPaths,
   placeCells,
-  removeCell,
+  removeCells,
   replaceGrid,
   resizeTracks,
   serializeGrid,
@@ -67,7 +71,7 @@ type GridChange = { grid: Grid; path?: GridPath };
 type GridStep = { key: string; within?: number };
 
 /** The text and the selection as they stood before an edit. */
-type GridSnapshot = { value: string; selected: GridPath | undefined };
+type GridSnapshot = { value: string; selection: readonly GridPath[] };
 
 type GridHistory = { undo: GridSnapshot[]; redo: GridSnapshot[]; step?: string; at: number };
 
@@ -82,13 +86,14 @@ const MIN_FONT_SIZE = 24;
 type GridEditorContextValue = {
   /** The grid being edited; absent when the text holds none. */
   grid: Grid | undefined;
-  selected: GridPath | undefined;
+  /** The cells selected, the last of them the one the keys and the edits of a single cell act on. */
+  selection: readonly GridPath[];
   editors: readonly GridCellEditor[];
   /** The size a cell of each role draws its text at, in canvas pixels. */
   fontSizes: Record<CellRole, number>;
   /** The smallest text is made so that it fits its cell; absent, it is never made smaller. */
   minFontSize: number | undefined;
-  onSelect: (path: GridPath | undefined) => void;
+  onSelect: Dispatch<SetStateAction<readonly GridPath[]>>;
   /** Writes back what `edit` makes of the grid as it stands when called. */
   onEdit: (edit: (grid: Grid) => GridChange, step?: GridStep) => void;
   /** Writes a first grid into text that holds none. */
@@ -113,8 +118,39 @@ const label = (key: string, count?: number): Theme.Label => [
 const cellRole = (attributes: Record<string, string>): CellRole =>
   CELL_ROLES.find((role) => role === attributes.role) ?? CELL_ROLES[0];
 
-const samePath = (a: GridPath | undefined, b: GridPath): boolean =>
-  a !== undefined && a.length === b.length && a.every((index, at) => index === b[at]);
+const NO_SELECTION: readonly GridPath[] = [];
+
+const samePath = (a: GridPath, b: GridPath): boolean =>
+  a.length === b.length && a.every((index, at) => index === b[at]);
+
+const hasPath = (paths: readonly GridPath[], path: GridPath): boolean => paths.some((other) => samePath(other, path));
+
+const withoutPath = (paths: readonly GridPath[], path: GridPath): readonly GridPath[] =>
+  paths.filter((other) => !samePath(other, path));
+
+/** The selection of `path` alone. */
+const selectOnly =
+  (path: GridPath) =>
+  (selection: readonly GridPath[]): readonly GridPath[] =>
+    selection.length === 1 && samePath(selection[0], path) ? selection : [path];
+
+/** The selection with `path` the last of it: among the others when it is one of them, else alone. */
+const selectLast =
+  (path: GridPath) =>
+  (selection: readonly GridPath[]): readonly GridPath[] => {
+    if (!hasPath(selection, path)) {
+      return [path];
+    }
+    return samePath(selection[selection.length - 1], path) ? selection : [...withoutPath(selection, path), path];
+  };
+
+/** Shift, Cmd or Ctrl held with a click, which then adds to the selection or takes from it. */
+const isModified = (event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): boolean =>
+  event.shiftKey || event.metaKey || event.ctrlKey;
+
+const pathKey = (path: GridPath): string => path.join('.');
+
+const cellPath = (cell: HTMLElement): GridPath | undefined => cell.dataset.path?.split('.').map(Number);
 
 //
 // Root
@@ -152,13 +188,13 @@ const GridEditorRoot = ({
 }: GridEditorRootProps) => {
   const fontSizes = useMemo(() => ({ ...theme.cellText, ...fontSizesProp }), [fontSizesProp]);
   const block = useMemo<GridBlock | undefined>(() => findGrids(value)[0], [value]);
-  const [selected, setSelected] = useState<GridPath>();
+  const [selection, setSelection] = useState(NO_SELECTION);
   const [depth, setDepth] = useState({ undo: 0, redo: 0 });
 
   // Edits read through a ref so a drag, which writes many times between renders, never builds on a stale grid.
-  const latest = useRef({ value, block, selected, onChange });
+  const latest = useRef({ value, block, selection, onChange });
   useLayoutEffect(() => {
-    latest.current = { value, block, selected, onChange };
+    latest.current = { value, block, selection, onChange };
   });
 
   const history = useRef<GridHistory>({ undo: [], redo: [], at: 0 });
@@ -174,10 +210,10 @@ const GridEditorRoot = ({
     }
   }, [value]);
 
-  const write = useCallback((next: string, block: GridBlock | undefined, selected: GridPath | undefined) => {
+  const write = useCallback((next: string, block: GridBlock | undefined, selection: readonly GridPath[]) => {
     const { value, onChange } = latest.current;
-    latest.current = { value: next, block, selected, onChange };
-    setSelected(selected);
+    latest.current = { value: next, block, selection, onChange };
+    setSelection(selection);
     setDepth({ undo: history.current.undo.length, redo: history.current.redo.length });
     if (next !== value) {
       written.current.push(next);
@@ -186,13 +222,13 @@ const GridEditorRoot = ({
   }, []);
 
   const record = useCallback((step?: GridStep) => {
-    const { value, selected } = latest.current;
+    const { value, selection } = latest.current;
     const log = history.current;
     const now = Date.now();
     const joins =
       step !== undefined && log.step === step.key && (step.within === undefined || now - log.at < step.within);
     if (!joins) {
-      log.undo = [...log.undo, { value, selected }].slice(-HISTORY_LIMIT);
+      log.undo = [...log.undo, { value, selection }].slice(-HISTORY_LIMIT);
     }
     log.redo = [];
     log.step = step?.key;
@@ -201,7 +237,7 @@ const GridEditorRoot = ({
 
   const handleEdit = useCallback(
     (edit: (grid: Grid) => GridChange, step?: GridStep) => {
-      const { value, block, selected } = latest.current;
+      const { value, block, selection } = latest.current;
       if (!block) {
         return;
       }
@@ -210,7 +246,7 @@ const GridEditorRoot = ({
       if (next !== value) {
         record(step);
       }
-      write(next, { from: block.from, to: block.from + serializeGrid(grid).length, grid }, path ?? selected);
+      write(next, { from: block.from, to: block.from + serializeGrid(grid).length, grid }, path ? [path] : selection);
     },
     [record, write],
   );
@@ -226,7 +262,7 @@ const GridEditorRoot = ({
     const next =
       value.trim().length > 0 ? `${value.replace(/\n*$/, '')}\n\n${serializeGrid(grid)}\n` : serializeGrid(grid);
     record();
-    write(next, findGrids(next)[0], [0]);
+    write(next, findGrids(next)[0], [[0]]);
   }, [record, write]);
 
   const restore = useCallback(
@@ -236,12 +272,12 @@ const GridEditorRoot = ({
       if (!snapshot) {
         return;
       }
-      const { value, selected } = latest.current;
+      const { value, selection } = latest.current;
       const to = from === 'undo' ? 'redo' : 'undo';
       log[from] = log[from].slice(0, -1);
-      log[to] = [...log[to], { value, selected }];
+      log[to] = [...log[to], { value, selection }];
       log.step = undefined;
-      write(snapshot.value, findGrids(snapshot.value)[0], snapshot.selected);
+      write(snapshot.value, findGrids(snapshot.value)[0], snapshot.selection);
     },
     [write],
   );
@@ -249,16 +285,20 @@ const GridEditorRoot = ({
   const handleRedo = useCallback(() => restore('redo'), [restore]);
 
   const grid = block?.grid;
-  const active = grid && selected && cellAt(grid, selected) ? selected : undefined;
+  // A cell that an edit elsewhere took away is no longer selected.
+  const active = useMemo(
+    () => (grid ? selection.filter((path) => cellAt(grid, path) !== undefined) : NO_SELECTION),
+    [grid, selection],
+  );
 
   return (
     <GridEditorProvider
       grid={grid}
-      selected={active}
+      selection={active}
       editors={editors}
       fontSizes={fontSizes}
       minFontSize={autoSize ? minFontSize : undefined}
-      onSelect={setSelected}
+      onSelect={setSelection}
       onEdit={handleEdit}
       onCreate={handleCreate}
       canUndo={depth.undo > 0}
@@ -293,22 +333,33 @@ const ALIGN_ICONS: Record<CellAlignment, string> = {
 
 type GridEditorToolbarProps = Util.ThemedClassName<{}>;
 
-/** The edits that act on the selected cell and the grid around it. */
+/** A card sets its own text, so only a plain cell takes a role or an alignment. */
+const isPlainCell = (cell: GridCell | undefined): cell is GridCell =>
+  cell !== undefined && !isGrid(cell.content) && cell.tag !== 'card';
+
+const cellAlign = (cell: GridCell): CellAlignment =>
+  CELL_ALIGNMENTS.find((value) => value === cell.attributes.align) ?? CELL_ALIGNMENTS[0];
+
+/** What every one of `values` is; nothing where they differ, or there are none. */
+const shared = <T,>(values: readonly T[]): T | undefined =>
+  values.every((value) => value === values[0]) ? values[0] : undefined;
+
+/** The edits that act on the selected cells and the grids around them. */
 const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
-  const { grid, selected, onEdit, onCreate, canUndo, canRedo, onUndo, onRedo } =
+  const { grid, selection, onEdit, onCreate, canUndo, canRedo, onUndo, onRedo } =
     useGridEditorContext('GridEditor.Toolbar');
-  const cell = grid && selected ? cellAt(grid, selected) : undefined;
-  const leaf = cell !== undefined && !isGrid(cell.content);
-  const blank = leaf && typeof cell.content === 'string' && cell.content.trim().length === 0;
-  // A card sets its own text, so only a plain cell takes an alignment.
-  const alignable = leaf && cell.tag !== 'card';
-  const align = alignable
-    ? (CELL_ALIGNMENTS.find((value) => value === cell.attributes.align) ?? CELL_ALIGNMENTS[0])
-    : undefined;
-  const role = alignable ? cellRole(cell.attributes) : undefined;
+  const cells = grid ? selection.flatMap((path) => cellAt(grid, path) ?? []) : [];
+  const plain = cells.filter(isPlainCell);
+  // A split gives a cell a grid of its own, and the selection goes into it, so one cell at a time.
+  const splittable = cells.length === 1 && !isGrid(cells[0].content);
+  const blank =
+    cells.length > 0 && cells.every((cell) => typeof cell.content === 'string' && cell.content.trim().length === 0);
+  const alignable = plain.length > 0;
+  const align = shared(plain.map(cellAlign));
+  const role = shared(plain.map((cell) => cellRole(cell.attributes)));
   const hasGrid = grid !== undefined;
-  const hasCell = cell !== undefined;
-  const selectedKey = selected?.join('.');
+  const hasCell = cells.length > 0;
+  const selectionKey = selection.map(pathKey).join(' ');
 
   const menu = useMenuBuilder(() => {
     const builder = MenuBuilder.make()
@@ -350,18 +401,25 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
         .build();
     }
 
-    const path = selectedKey === undefined ? [] : selectedKey.split('.').map(Number);
+    const paths: GridPath[] =
+      selectionKey.length === 0 ? [] : selectionKey.split(' ').map((key) => key.split('.').map(Number));
+    const path = paths[paths.length - 1] ?? [];
     const split = (axis: GridAxis, count: number) => onEdit((grid) => splitCell(grid, path, axis, count));
+    // None of these moves a cell, so every selected cell is still where its path says after the one before it.
+    const each = (edit: (grid: Grid, path: GridPath) => Grid) =>
+      onEdit((grid) => ({ grid: paths.reduce((grid, path) => edit(grid, path), grid) }));
     const distribute = (axis: GridAxis) =>
-      onEdit((grid) => {
+      each((grid, path) => {
         const track = trackAt(grid, path, axis);
-        return { grid: track ? distributeTracks(grid, track.path, axis) : grid };
+        return track ? distributeTracks(grid, track.path, axis) : grid;
       });
     const fit = (axis: GridAxis) =>
-      onEdit((grid) => {
+      each((grid, path) => {
         const track = trackAt(grid, path, axis);
-        return { grid: track ? setTrack(grid, track.path, axis, track.index, { unit: 'auto' }) : grid };
+        return track ? setTrack(grid, track.path, axis, track.index, { unit: 'auto' }) : grid;
       });
+    const setAttribute = (name: string, value: string | undefined) =>
+      each((grid, path) => (isPlainCell(cellAt(grid, path)) ? setCellAttribute(grid, path, name, value) : grid));
 
     return builder
       .group(
@@ -371,7 +429,7 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
           icon: 'ph--columns--regular',
           iconOnly: true,
           variant: 'dropdownMenu',
-          disabled: !leaf,
+          disabled: !splittable,
           testId: 'grid-editor.split-columns',
         },
         (group) => {
@@ -391,7 +449,7 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
           icon: 'ph--rows--regular',
           iconOnly: true,
           variant: 'dropdownMenu',
-          disabled: !leaf,
+          disabled: !splittable,
           testId: 'grid-editor.split-rows',
         },
         (group) => {
@@ -467,10 +525,7 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
                 checked: role === value,
                 testId: `grid-editor.role.${value}`,
               },
-              () =>
-                onEdit((grid) => ({
-                  grid: setCellAttribute(grid, path, 'role', value === CELL_ROLES[0] ? undefined : value),
-                })),
+              () => setAttribute('role', value === CELL_ROLES[0] ? undefined : value),
             );
           }
         },
@@ -498,10 +553,7 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
                 testId: `grid-editor.align.${value}`,
               },
               // The default is the absence of the attribute, so the markup says only what differs from it.
-              () =>
-                onEdit((grid) => ({
-                  grid: setCellAttribute(grid, path, 'align', value === CELL_ALIGNMENTS[0] ? undefined : value),
-                })),
+              () => setAttribute('align', value === CELL_ALIGNMENTS[0] ? undefined : value),
             );
           }
         },
@@ -510,7 +562,7 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
       .action(
         'image',
         { label: label('grid.image.label'), icon: 'ph--image--regular', disabled: !blank, testId: 'grid-editor.image' },
-        () => onEdit((grid) => ({ grid: setCellContent(grid, path, imageMarkdown('')) })),
+        () => each((grid, path) => setCellContent(grid, path, imageMarkdown(''))),
       )
       .action(
         'remove-cell',
@@ -520,14 +572,14 @@ const GridEditorToolbar = ({ classNames }: GridEditorToolbarProps) => {
           disabled: !hasCell,
           testId: 'grid-editor.remove-cell',
         },
-        () => onEdit((grid) => removeCell(grid, path)),
+        () => onEdit((grid) => removeCells(grid, paths)),
       )
       .build();
   }, [
     hasGrid,
-    selectedKey,
+    selectionKey,
     hasCell,
-    leaf,
+    splittable,
     blank,
     alignable,
     align,
@@ -563,7 +615,7 @@ const CELL_SELECTOR = '[role="gridcell"]';
 const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps>(
   ({ aspectRatio, ...props }, forwardedRef) => {
     const { t } = Hooks.useTranslation(translationKey);
-    const { grid, onUndo, onRedo } = useGridEditorContext('GridEditor.Content');
+    const { grid, selection, onSelect, onUndo, onRedo } = useGridEditorContext('GridEditor.Content');
     const { ref: focusRef, ...focusGroup } = useFocusGroup({
       axis: 'grid',
       itemSelector: CELL_SELECTOR,
@@ -572,10 +624,46 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
     const [boundary, setBoundary] = useState<HTMLElement | null>(null);
     const ref = useComposedRefs(forwardedRef, focusRef, setBoundary);
 
+    // A modified click takes a cell into the selection, or out of it, in place of putting the caret in the cell.
+    const handleMouseDownCapture = (event: MouseEvent<HTMLDivElement>) => {
+      const cell = event.target instanceof Element ? event.target.closest<HTMLElement>(CELL_SELECTOR) : null;
+      const path = cell ? cellPath(cell) : undefined;
+      if (!cell || !path || event.button !== 0 || !isModified(event)) {
+        return;
+      }
+      // In the cell being typed in, the same click extends the selection of its text.
+      const active = cell.ownerDocument.activeElement;
+      if (active !== cell && cell.contains(active)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const next = hasPath(selection, path) ? withoutPath(selection, path) : [...selection, path];
+      if (next.length === 0) {
+        return;
+      }
+      onSelect(next);
+      // Focus goes to a selected cell itself, so the keys act on the selection and on no cell's text.
+      const last = pathKey(next[next.length - 1]);
+      boundary?.querySelector<HTMLElement>(`${CELL_SELECTOR}[data-path="${last}"]`)?.focus();
+    };
+
     // Taken before a cell's editor sees it, so one history answers the key wherever focus is in the grid.
     const handleKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
       const modifier = (event.metaKey || event.ctrlKey) && !event.altKey;
       const key = event.key.toLowerCase();
+      // With focus on a cell, and not in its text, the keys act on the selection.
+      const path = event.target instanceof HTMLElement && event.target.matches(CELL_SELECTOR) && cellPath(event.target);
+      if (grid && path && modifier && key === 'a') {
+        event.preventDefault();
+        onSelect([...withoutPath(leafPaths(grid), path), path]);
+        return;
+      }
+      if (path && key === 'escape' && selection.length > 1) {
+        event.preventDefault();
+        onSelect([path]);
+        return;
+      }
       if (!modifier || (key !== 'z' && key !== 'y')) {
         return;
       }
@@ -596,6 +684,7 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
         })}
         {...focusGroup}
         data-testid='grid-editor.content'
+        onMouseDownCapture={handleMouseDownCapture}
         onKeyDownCapture={handleKeyDownCapture}
         ref={ref}
       >
@@ -646,6 +735,7 @@ const GridView = ({ grid, path, aspectRatio }: GridViewProps) => {
     <div
       ref={setElement}
       role='grid'
+      aria-multiselectable
       className={mx(
         'relative grid min-w-0 min-h-0 gap-2',
         aspectRatio === undefined && 'size-full',
@@ -686,13 +776,13 @@ const CellView = ({ cell, path, placement }: CellViewProps) => {
 type LeafCellProps = { content: string; attributes: Record<string, string>; path: GridPath; style: CSSProperties };
 
 const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
-  const { selected, editors, fontSizes, minFontSize, onSelect, onEdit } = useGridEditorContext('GridEditor.Cell');
+  const { selection, editors, fontSizes, minFontSize, onSelect, onEdit } = useGridEditorContext('GridEditor.Cell');
   const { boundary } = useGridBoundary('GridEditor.Cell');
   const role = cellRole(attributes);
   const fontSize = fontSizes[role];
   // A stop of its own for the arrow keys: Enter goes into the editor and Escape returns here.
   const focusGroup = useFocusGroup({ tabBehavior: 'limited' });
-  const isSelected = samePath(selected, path);
+  const isSelected = hasPath(selection, path);
   const Component = editors.find((editor) => editor.match(content))?.component;
   const step = `cell:${path.join('.')}`;
   return (
@@ -702,6 +792,7 @@ const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
       tabIndex={0}
       aria-selected={isSelected}
       data-testid='grid-editor.cell'
+      data-path={pathKey(path)}
       data-align={attributes.align}
       data-role={role}
       className={mx(
@@ -709,14 +800,16 @@ const LeafCell = ({ content, attributes, path, style }: LeafCellProps) => {
         'aria-selected:border-focus data-[align=center]:text-center data-[align=end]:text-end',
       )}
       style={style}
-      onPointerDown={() => onSelect(path)}
-      onFocusCapture={() => onSelect(path)}
+      onPointerDown={(event) => !isModified(event) && onSelect(selectOnly(path))}
+      // Focus arriving on one of several selected cells leaves the others selected.
+      onFocusCapture={() => onSelect(selectLast(path))}
     >
       {Component && (
         <Component
           content={content}
           attributes={attributes}
-          selected={isSelected}
+          // A cell shows controls of its own only while it is the one cell selected.
+          selected={isSelected && selection.length === 1}
           fontSize={fontSize}
           minFontSize={Math.min(minFontSize ?? fontSize, fontSize)}
           boundary={boundary}

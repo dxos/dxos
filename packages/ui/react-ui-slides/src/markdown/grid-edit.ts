@@ -189,6 +189,46 @@ export const removeCell = (grid: Grid, path: GridPath): GridEdit => {
   };
 };
 
+/** The path of every cell that holds content of its own, in reading order. */
+export const leafPaths = (grid: Grid, path: GridPath = []): GridPath[] =>
+  grid.cells.flatMap((cell, index) =>
+    isGrid(cell.content) ? leafPaths(cell.content, [...path, index]) : [[...path, index]],
+  );
+
+const comparePaths = (a: GridPath, b: GridPath): number => {
+  const at = a.findIndex((index, depth) => index !== b[depth]);
+  return at < 0 || at >= b.length ? a.length - b.length : a[at] - b[at];
+};
+
+/**
+ * The grid without the cells at `paths`, each taken out as `removeCell` takes one out; the cell to select is the one
+ * left where the first of them stood.
+ */
+export const removeCells = (grid: Grid, paths: readonly GridPath[]): GridEdit => {
+  // Last first, so a cell's going never moves a sibling still to go.
+  let pending = [...paths].sort(comparePaths).reverse();
+  let edit: GridEdit = { grid, path: pending.at(-1) ?? [] };
+  while (pending.length > 0) {
+    const [path, ...rest] = pending;
+    const parentPath = path.slice(0, -1);
+    const parent = gridAt(edit.grid, parentPath);
+    pending = rest;
+    if (!parent?.cells[path[path.length - 1]]) {
+      continue;
+    }
+    edit = removeCell(edit.grid, path);
+    // A nested grid left with one cell folds into the cell around it, which brings that cell's own up a level.
+    if (parentPath.length > 0 && parent.cells.length <= 2) {
+      pending = rest.map((other) =>
+        other.length > parentPath.length && parentPath.every((index, depth) => other[depth] === index)
+          ? [...parentPath, ...other.slice(parentPath.length + 1)]
+          : other,
+      );
+    }
+  }
+  return edit;
+};
+
 /** The tracks of an axis, with the rows a grid only implies written out so one of them can be sized. */
 export const gridTracks = (grid: Grid, axis: GridAxis): GridTrack[] => {
   if (axis === 'cols') {

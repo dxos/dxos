@@ -132,7 +132,8 @@ Next phase (user TODO, 2026-12-02):
 
 - [x] **Editor toolbar above the cell** — while the caret is in a cell's editor the editor's toolbar (headings, formatting, lists, blocks) stands in a popup above the cell, or under it when that would cover the grid's own toolbar. It is `Editor.FloatingToolbar` in `react-ui-editor`, for any editor with no room for a toolbar of its own: shown while focus is in the editor, the toolbar or a menu it opened; a press on it leaves the caret in the editor; no dismissable layer, so Escape still returns to the cell. `Editor.View` now feeds the toolbar's formatting state itself. Stories `react-ui-editor/EditorToolbar` `Floating`, `GridEditor` `FloatingToolbarTest`.
 - [ ] **Drag and drop** — move a cell, or content, between cells.
-- [ ] **Multi-select** — select several cells and act on them together.
+- [x] **Multi-select** — a click with Shift, Cmd or Ctrl held adds a cell to the selection or takes it out, and focus goes to the cell rather than into its text; in the cell being typed in the same click still extends the text selection. With focus on a cell, Cmd/Ctrl-A selects every cell and Escape leaves that one. Role, alignment, "Make even", "Size to fit", "Image" and "Remove cell" act on every selected cell as one step to undo, which also restores the selection; the toolbar shows a role or alignment only where the cells share it; a split stays one cell at a time. `removeCells` in `grid-edit.ts` follows a cell through the folding of a nested grid. Story `GridEditor` `MultiSelectTest`.
+  - [ ] Shift-arrow to extend the selection from the keys; Delete on a cell to remove the selection.
 
 ## Phase 8: Later
 
