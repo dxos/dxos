@@ -380,13 +380,34 @@ export const SnapTest: Story = {
   },
 };
 
-/** More text than a cell of the first column has room for at the default size, beside a cell with room to spare. */
+const BULLETS = [
+  'Revenue grew in every region, led by the two newest',
+  'Churn fell for the third quarter in a row',
+  'Support tickets are answered in under four hours',
+  'The mobile app now holds half of all sessions',
+  'Hiring is on plan in engineering and behind in sales',
+  'Two enterprise pilots became annual contracts',
+  'Infrastructure cost per customer is down a fifth',
+  'The partner program signed its first ten resellers',
+];
+
+const STEPS = [
+  'Close the open pilots before the end of the month',
+  'Publish the pricing page for the new plans',
+  'Move the remaining customers to the new billing system',
+  'Hire the two account executives the plan calls for',
+  'Ship offline mode to everyone on the mobile app',
+  'Review the security audit and schedule its fixes',
+  'Run the customer survey and report what it finds',
+  'Set the goals for next quarter with each team',
+];
+
+/** A bullet list and a numbered list, more than a cell has room for at the default size, beside a cell with room to spare. */
 const CROWDED = lines(
   '<Grid cols="2">',
   '<Cell>',
-  Array.from({ length: 40 }, (_, index) => `Point ${index + 1} of a cell that holds more than it has room for.`).join(
-    '\n\n',
-  ),
+  BULLETS.map((item) => `- ${item}`).join('\n'),
+  STEPS.map((item, index) => `${index + 1}. ${item}`).join('\n'),
   '</Cell>',
   '<Cell>',
   'Short',

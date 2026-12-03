@@ -6,7 +6,7 @@ import { type CellRole } from '../../markdown/index.ts';
 
 // A card's title size and its icon's, which is one title line (the title at `leading-tight`). They are set on the card
 // itself, so a grid that narrows its cards can set both a step down and a card nested in one of them starts afresh.
-const cardScale = '[--slide-card-title:56px] [--slide-card-icon:70px]';
+const cardScale = '[--slide-card-title:64px] [--slide-card-icon:80px]';
 const cardTitle =
   'text-[length:var(--slide-card-title)] leading-tight font-(family-name:--slide-font-heading) text-balance';
 
@@ -20,7 +20,7 @@ const cardIcon = 'shrink-0 size-(--slide-card-icon) text-(color:--slide-accent)'
 // inside the card's padding: at the title's start edge, or centred under the icon, where the text then starts under
 // the title (the icon's width and the row's 24px gap).
 const cardList =
-  'flex flex-col gap-2 list-none text-[40px] leading-snug opacity-80 [counter-reset:slide-card-item] ' +
+  'flex flex-col gap-2 list-none text-[44px] leading-snug opacity-80 [counter-reset:slide-card-item] ' +
   '[--slide-card-indent:1.2em] [--slide-card-marker:1.2em] [--slide-card-marker-align:start] ' +
   '[[data-icon]>*>&]:[--slide-card-indent:calc(var(--slide-card-icon)+24px)] ' +
   '[[data-icon]>*>&]:[--slide-card-marker:var(--slide-card-icon)] ' +
@@ -107,6 +107,12 @@ const subheadingColor = 'text-[color:var(--slide-subheading,var(--slide-accent))
 /** The canvas every size in the theme is written for. */
 export const CANVAS = { width: 2560, height: 1440 } as const;
 
+/**
+ * Text is sized as Google Slides sizes it: a title, body text and a footer are 28, 18 and 10pt on a slide 405pt high,
+ * which at this canvas's height are 100, 64 and 36px; every other size keeps its proportion to the body's, but a card's,
+ * which is set for the width of a card three or four to a row.
+ */
+
 /** Classes for the 2560×1440 slide canvas (`SlideFrame` scales it to fit); colors and fonts come from `--slide-*` variables. */
 export const theme = {
   root: 'leading-relaxed',
@@ -114,37 +120,37 @@ export const theme = {
   padding: 'px-40 py-16',
 
   /**
-   * The size of a cell's text by the role the cell takes, in canvas pixels: the sizes Google Slides gives a title, body
-   * text and a footer (28, 18 and 10pt on a slide 405pt high), at this canvas's height.
+   * The size of a cell's text by the role the cell takes, in canvas pixels: the theme's own sizes for a title (`h1`),
+   * body text (`p`) and the footer.
    */
   cellText: { header: 100, body: 64, footer: 36 } satisfies Record<CellRole, number>,
 
   nodes: {
     // Headings set tight, so a title that wraps takes two short lines rather than the body's relaxed spacing.
-    h1: `text-[80px] leading-tight ${headingColor} font-(family-name:--slide-font-heading) text-balance`,
-    h2: `text-[60px] leading-tight ${subheadingColor} font-(family-name:--slide-font-heading) text-balance`,
-    h3: `text-[48px] leading-tight ${subheadingColor} font-(family-name:--slide-font-heading) text-balance`,
-    h4: 'text-[40px] leading-tight uppercase font-(family-name:--slide-font-heading) text-balance',
+    h1: `text-[100px] leading-tight ${headingColor} font-(family-name:--slide-font-heading) text-balance`,
+    h2: `text-[80px] leading-tight ${subheadingColor} font-(family-name:--slide-font-heading) text-balance`,
+    h3: `text-[64px] leading-tight ${subheadingColor} font-(family-name:--slide-font-heading) text-balance`,
+    h4: 'text-[52px] leading-tight uppercase font-(family-name:--slide-font-heading) text-balance',
 
-    p: 'text-[48px]',
+    p: 'text-[64px]',
     a: 'text-(color:--slide-accent) underline',
     // Color alone marks bold text, so the weight a browser gives <strong> is reset.
     strong: `font-normal ${subheadingColor}`,
-    blockquote: 'my-[16px] ps-12 border-l-[8px] border-(--slide-accent) text-[56px] italic',
+    blockquote: 'my-[16px] ps-12 border-l-[8px] border-(--slide-accent) text-[76px] italic',
     img: 'max-w-full max-h-full object-contain',
 
-    ul: 'my-[16px] ml-12 leading-relaxed list-disc',
-    ol: 'my-[16px] ml-24 leading-relaxed list-decimal',
-    li: 'pl-6 text-[48px]',
+    ul: 'my-[16px] ml-16 leading-relaxed list-disc',
+    ol: 'my-[16px] ml-32 leading-relaxed list-decimal',
+    li: 'pl-6 text-[64px]',
 
-    table: 'my-[32px] text-[40px] border-collapse',
+    table: 'my-[32px] text-[52px] border-collapse',
     th: 'px-6 py-2 border border-(--slide-separator) text-left',
     td: 'px-6 py-2 border border-(--slide-separator)',
 
     // Important: the highlighter's prism style sets `font-family` and padding inline on the <pre> and its <code>.
     // Clipped: a slide cannot scroll, so a line too long for the box is cut at its padding rather than spilling out.
     pre: 'w-full mx-0 my-[32px] p-12! overflow-hidden! bg-(--slide-code) font-(family-name:--slide-font-mono)! [&_code]:font-(family-name:--slide-font-mono)! [&_.linenumber]:opacity-40',
-    code: 'p-0 text-[40px]',
+    code: 'p-0 text-[52px]',
     inlineCode: 'px-2 rounded-sm bg-(--slide-code) text-info-text font-(family-name:--slide-font-mono)',
   },
 
@@ -157,19 +163,19 @@ export const theme = {
     list: {
       cards: {
         list: 'flex flex-col gap-6 my-[16px] list-none',
-        li: 'px-10 py-6 rounded-[20px] bg-(--slide-code) text-[48px]',
+        li: 'px-10 py-6 rounded-[20px] bg-(--slide-code) text-[64px]',
       },
       steps: {
         list: 'flex flex-col gap-6 my-[16px] list-none [counter-reset:slide-step]',
         // The counter is positioned, not a flex item: a flex `li` would break `**bold**`, a nested list or a second
         // paragraph out of the text's flow and space them with the row's gap.
         li:
-          'relative ps-28 pe-10 py-6 rounded-[20px] bg-(--slide-code) text-[48px] [counter-increment:slide-step] ' +
+          'relative ps-28 pe-10 py-6 rounded-[20px] bg-(--slide-code) text-[64px] [counter-increment:slide-step] ' +
           'before:absolute before:start-10 before:content-[counter(slide-step)] before:text-(color:--slide-accent)',
       },
       outline: {
         list: 'flex flex-col gap-6 my-[16px] list-none',
-        li: 'px-10 py-8 rounded-[20px] border-4 border-(--slide-accent) text-[48px]',
+        li: 'px-10 py-8 rounded-[20px] border-4 border-(--slide-accent) text-[64px]',
       },
       // A row of cards with an arrow in each gap, for a progression. The item's own markdown names its parts:
       // emphasis is the label beside the counter, strong is the title, and the rest is the body — so four cards
@@ -177,8 +183,8 @@ export const theme = {
       flow: {
         list: 'grid grid-flow-col auto-cols-fr gap-24 my-[16px] list-none [counter-reset:slide-step]',
         li:
-          'relative px-10 py-12 rounded-[20px] bg-(--slide-code) text-[32px] leading-normal [counter-increment:slide-step] ' +
-          'before:content-[counter(slide-step)] before:text-[28px] before:opacity-60 ' +
+          'relative px-10 py-12 rounded-[20px] bg-(--slide-code) text-[44px] leading-normal [counter-increment:slide-step] ' +
+          'before:content-[counter(slide-step)] before:text-[36px] before:opacity-60 ' +
           // The arrow sits in the gap after every card but the last; it is decoration, so it never reaches the text.
           // Its box is the gap's own width (`w-24` for `gap-24`), so the glyph is centred between the two cards.
           "after:content-['→'] after:absolute after:start-full after:top-1/2 after:w-24 after:text-center " +
@@ -186,9 +192,9 @@ export const theme = {
           'after:text-[88px] after:leading-none after:opacity-70 last:after:content-none ' +
           // During a build the arrow waits for the card it points at, which is laid out but not yet revealed.
           '[&:has(+li.invisible)]:after:content-none ' +
-          '[&_em]:not-italic [&_em]:uppercase [&_em]:tracking-wide [&_em]:text-[28px] [&_em]:opacity-60 ' +
+          '[&_em]:not-italic [&_em]:uppercase [&_em]:tracking-wide [&_em]:text-[36px] [&_em]:opacity-60 ' +
           '[&_em]:before:content-["·"] [&_em]:before:mx-2 ' +
-          '[&_strong]:block [&_strong]:mt-5 [&_strong]:mb-3 [&_strong]:text-[44px] [&_strong]:leading-tight ' +
+          '[&_strong]:block [&_strong]:mt-5 [&_strong]:mb-3 [&_strong]:text-[60px] [&_strong]:leading-tight ' +
           '[&_strong]:font-(family-name:--slide-font-heading) ' +
           // The title keeps the card's color and a bold weight; a descendant rule outranks the class on <strong>.
           '[&_strong]:text-[color:inherit] [&_strong]:font-bold ' +
@@ -199,7 +205,7 @@ export const theme = {
           '[&_:is(ul,ol)]:my-2 [&_:is(ul,ol)]:ml-10 [&_li]:pl-2 [&_li]:text-[length:inherit] [&_li]:leading-snug',
         // A loose item wraps its content in a paragraph, which would otherwise take the slide's body size and
         // undo the card's.
-        p: 'text-[32px] leading-normal',
+        p: 'text-[44px] leading-normal',
       },
     },
     box: {
@@ -295,7 +301,7 @@ export const theme = {
         h1: `px-10 pt-8 ${cardTitle}`,
         h2: `px-10 pt-8 ${cardTitle}`,
         h3: `px-10 pt-8 ${cardTitle}`,
-        p: 'px-10 pb-8 pt-4 text-[32px] leading-snug opacity-80 last:pb-10 [&:has(>img)]:contents',
+        p: 'px-10 pb-8 pt-4 text-[40px] leading-snug opacity-80 last:pb-10 [&:has(>img)]:contents',
         header: `px-10 pt-8 ${cardHeader}`,
         icon: cardIcon,
         body: cardBody,
@@ -308,7 +314,7 @@ export const theme = {
         h1: `px-10 pt-8 text-(color:--slide-accent) ${cardTitle}`,
         h2: `px-10 pt-8 text-(color:--slide-accent) ${cardTitle}`,
         h3: `px-10 pt-8 text-(color:--slide-accent) ${cardTitle}`,
-        p: 'px-10 pb-8 pt-4 text-[32px] leading-snug opacity-80 last:pb-10 [&:has(>img)]:contents',
+        p: 'px-10 pb-8 pt-4 text-[40px] leading-snug opacity-80 last:pb-10 [&:has(>img)]:contents',
         header: `px-10 pt-8 ${cardHeader}`,
         icon: cardIcon,
         body: cardBody,
@@ -322,7 +328,7 @@ export const theme = {
         h1: `pt-8 ${cardTitle}`,
         h2: `pt-8 ${cardTitle}`,
         h3: `pt-8 ${cardTitle}`,
-        p: 'pt-4 text-[32px] leading-snug opacity-80 [&:has(>img)]:contents',
+        p: 'pt-4 text-[40px] leading-snug opacity-80 [&:has(>img)]:contents',
         header: `pt-8 ${cardHeader}`,
         icon: cardIcon,
         body: cardBody,
@@ -333,17 +339,17 @@ export const theme = {
     table: {
       // Rules between rows only, as a printed table sets them.
       rows: {
-        table: 'w-full my-[32px] text-[40px] border-collapse',
+        table: 'w-full my-[32px] text-[52px] border-collapse',
         th: 'px-6 py-6 border-b-4 border-(--slide-accent) text-left uppercase text-(color:--slide-accent)',
         td: 'px-6 py-6 border-b border-(--slide-separator)',
       },
       cards: {
-        table: 'w-full my-[32px] text-[40px] border-separate border-spacing-y-4',
+        table: 'w-full my-[32px] text-[52px] border-separate border-spacing-y-4',
         th: 'px-10 py-4 text-left uppercase text-(color:--slide-accent)',
         td: 'px-10 py-6 bg-(--slide-code) first:rounded-s-[20px] last:rounded-e-[20px]',
       },
       outline: {
-        table: 'w-full my-[32px] text-[40px] border-collapse',
+        table: 'w-full my-[32px] text-[52px] border-collapse',
         th: 'px-8 py-6 border-4 border-(--slide-accent) text-left uppercase',
         td: 'px-8 py-6 border-4 border-(--slide-accent)',
       },
@@ -357,8 +363,8 @@ export const theme = {
   footer: {
     root:
       'absolute inset-x-40 bottom-0 h-16 grid grid-cols-3 items-center gap-8 pointer-events-none ' +
-      'text-[28px] leading-normal opacity-60 [&_a]:pointer-events-auto ' +
-      '[&_img]:inline-block [&_img]:h-8 [&_img]:w-auto [&_img]:max-w-none [&_img]:align-middle',
+      'text-[36px] leading-normal opacity-60 [&_a]:pointer-events-auto ' +
+      '[&_img]:inline-block [&_img]:h-10 [&_img]:w-auto [&_img]:max-w-none [&_img]:align-middle',
     left: 'min-w-0 truncate text-start',
     center: 'min-w-0 truncate text-center',
     right: 'min-w-0 truncate text-end',

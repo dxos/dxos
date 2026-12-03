@@ -302,7 +302,7 @@ export const IconCards: Story = {
     ]);
     for (const { icon, title } of headers) {
       // The icon is one title line tall and stands on the title's first line, at the card's padding.
-      await expect(getComputedStyle(title).fontSize).toBe('56px');
+      await expect(getComputedStyle(title).fontSize).toBe('64px');
       await expect(getComputedStyle(icon).height).toBe(getComputedStyle(title).lineHeight);
       await expect(icon.getBoundingClientRect().top).toBeCloseTo(title.getBoundingClientRect().top, 0);
       await expect(icon.getBoundingClientRect().right).toBeLessThan(title.getBoundingClientRect().left);
@@ -323,7 +323,7 @@ export const IconCards: Story = {
         const box = item.getBoundingClientRect();
         // The slide is scaled to fit the story, so a computed length is converted to the screen's pixels.
         const scale = box.width / item.offsetWidth;
-        await expect(style.fontSize).toBe('40px');
+        await expect(style.fontSize).toBe('44px');
         await expect(marker.content).toBe('"•"');
         await expect(marker.textAlign).toBe('center');
         await expect(box.left).toBeCloseTo(icon.getBoundingClientRect().left, 0);
@@ -1156,11 +1156,11 @@ export const FlowNestedList: Story = {
       for (const item of list.querySelectorAll('li')) {
         // No line of an item runs past the card: the text wraps inside it.
         await expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth);
-        // The card's own size, where a plain nested list would take the slide's 48px.
+        // The card's own size, where a plain nested list would take the slide's 64px.
         await expect(getComputedStyle(item).fontSize).toBe(getComputedStyle(card).fontSize);
         await expect(getComputedStyle(item, '::after').content).toBe('none');
       }
     }
-    await expect(getComputedStyle(cards[0]).fontSize).toBe('32px');
+    await expect(getComputedStyle(cards[0]).fontSize).toBe('44px');
   },
 };

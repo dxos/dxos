@@ -56,7 +56,7 @@ const ImagePane = ({ frontmatter }: { frontmatter: SlideFrontmatter }) => (
 );
 
 // Larger headings for layouts that carry a single statement.
-const emphasis = '[&_h1]:text-[160px] [&_h1]:leading-tight [&_h2]:text-[96px]';
+const emphasis = '[&_h1]:text-[184px] [&_h1]:leading-tight [&_h2]:text-[100px]';
 
 const centered = ({ name, className }: { name: LayoutName; className?: string }): Layout => {
   const CenteredLayout = ({ slots }: LayoutProps) => (
@@ -206,7 +206,7 @@ export const layouts: Record<LayoutName, Layout> = {
   'end': centered({ name: 'end', className: 'uppercase tracking-widest' }),
   'fact': centered({ name: 'fact', className: emphasis }),
   'statement': centered({ name: 'statement', className: emphasis }),
-  'quote': vertical({ name: 'quote', className: '[&_blockquote]:text-[72px]' }),
+  'quote': vertical({ name: 'quote', className: '[&_blockquote]:text-[96px]' }),
   'two-cols': TwoColsLayout,
   'two-cols-header': TwoColsHeaderLayout,
   'three-cols': ThreeColsLayout,

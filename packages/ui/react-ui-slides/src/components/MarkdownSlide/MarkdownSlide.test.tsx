@@ -309,8 +309,8 @@ describe('MarkdownSlide', () => {
     expect(classes).toContain('[&amp;&gt;article]:[--slide-card-title:48px]');
     expect(classes).toContain('[&amp;&gt;article]:[--slide-card-icon:60px]');
     const card = markup.match(/<article [^>]*class="([^"]*)"/)?.[1] ?? '';
-    expect(card).toContain('[--slide-card-title:56px]');
-    expect(card).toContain('[--slide-card-icon:70px]');
+    expect(card).toContain('[--slide-card-title:64px]');
+    expect(card).toContain('[--slide-card-icon:80px]');
     // The arrow into a row's first child falls outside the grid, which cuts it, so nothing here counts columns.
     expect(classes).toContain('overflow-x-clip');
     expect(markup).not.toContain('data-row-end');
@@ -443,7 +443,7 @@ describe('MarkdownSlide', () => {
       /<h3 [^>]*class="px-10 pt-8 text-\[length:var\(--slide-card-title\)\] leading-tight font-\(family-name:--slide-font-heading\) text-balance"/,
     );
     expect(markup).toMatch(
-      /<p [^>]*class="px-10 pb-8 pt-4 text-\[32px\] leading-snug opacity-80 last:pb-10 \[&amp;:has\(&gt;img\)\]:contents"[^>]*>Text/,
+      /<p [^>]*class="px-10 pb-8 pt-4 text-\[40px\] leading-snug opacity-80 last:pb-10 \[&amp;:has\(&gt;img\)\]:contents"[^>]*>Text/,
     );
   });
 
@@ -452,25 +452,25 @@ describe('MarkdownSlide', () => {
     const lists = markup.match(/<(?:ul|ol) [^>]*>/g) ?? [];
     expect(lists).toHaveLength(3);
     for (const list of lists) {
-      // The card's own list classes, not the slide's (`ml-12 list-disc`), whose markers hang outside the padding.
-      expect(list).toMatch(/class="px-10 [^"]*list-none[^"]*text-\[40px\]/);
-      expect(list).not.toContain('ml-12');
+      // The card's own list classes, not the slide's (`ml-16 list-disc`), whose markers hang outside the padding.
+      expect(list).toMatch(/class="px-10 [^"]*list-none[^"]*text-\[44px\]/);
+      expect(list).not.toContain('ml-16');
       expect(list).not.toContain('data-variant');
     }
     const items = markup.match(/<li [^>]*>/g) ?? [];
     expect(items).toHaveLength(3);
     for (const item of items) {
       expect(item).toContain('ps-(--slide-card-indent)');
-      expect(item).not.toContain('text-[48px]');
+      expect(item).not.toContain('text-[64px]');
     }
   });
 
   test('a list outside a card, or a styled list inside one, is not the card\u2019s', ({ expect }) => {
-    expect(render('- one')).toMatch(/<ul [^>]*class="[^"]*ml-12[^"]*list-disc/);
+    expect(render('- one')).toMatch(/<ul [^>]*class="[^"]*ml-16[^"]*list-disc/);
     const markup = render('<Card>\n\n<List variant="steps">\n\n1. first\n   - nested\n\n</List>\n\n</Card>');
     expect(markup).toMatch(/<ol [^>]*data-variant="steps"/);
     // A list nested in a styled list still starts clean, as it does outside a card.
-    expect(markup).toMatch(/<ul [^>]*class="[^"]*ml-12[^"]*list-disc/);
+    expect(markup).toMatch(/<ul [^>]*class="[^"]*ml-16[^"]*list-disc/);
   });
 });
 
