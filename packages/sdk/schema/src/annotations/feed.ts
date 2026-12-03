@@ -3,9 +3,10 @@
 //
 
 import * as Option from 'effect/Option';
+import * as Atom from 'effect/reactivity/Atom';
 import * as Schema from 'effect/Schema';
 
-import { Annotation, Obj, Ref, Type } from '@dxos/echo';
+import { Annotation, Entity, Feed, Filter, Obj, Order, Query, Ref, Scope, Type } from '@dxos/echo';
 
 /**
  * Identifies a schema as an object that owns a canonical feed, naming the property that holds the
@@ -42,3 +43,54 @@ export const getFeedRef = (obj: Obj.Unknown): Ref.Unknown | undefined => {
   const candidate: unknown = Obj.getValue(obj, [annotation.value.property]);
   return Ref.isRef(candidate) ? candidate : undefined;
 };
+
+/**
+ * Set on a feed to the position of the newest item a view has shown. One value for the space, so a feed one member
+ * has read is read for everyone. A concurrent write can leave a lower position, which shows read items as unread
+ * until a view catches up, never the reverse. A feed no view has opened has none and is never unread.
+ */
+export const FeedReadAnnotation = Annotation.make({
+  id: 'org.dxos.annotation.feed-read',
+  schema: Schema.Number,
+});
+
+/** Stands for "nothing positioned yet" in {@link FeedReadAnnotation}. */
+const NONE_READ = -1;
+
+/**
+ * The position of the feed's newest item on any branch, or -1 while it has none. EDGE stamps a position onto an item
+ * after it is written, which changes the item but not which item is newest, so this follows the item as well as the
+ * query.
+ */
+export const feedHeadPositionAtom = Atom.family((feed: Feed.Feed): Atom.Atom<number> => {
+  const head = Obj.getDatabase(feed)?.query(
+    Query.select(Filter.everything())
+      .from(Scope.feed(Obj.getURI(feed, { prefer: 'absolute' }).toString(), { walk: { branch: 'all' } }))
+      .orderBy(Order.natural('desc'))
+      .limit(1),
+  );
+  return Atom.make((get) => {
+    const [item] = head ? get(head.atom) : [];
+    const position = item ? Feed.getPosition(get(Entity.atom(item))) : NONE_READ;
+    return Number.isFinite(position) ? position : NONE_READ;
+  });
+});
+
+/**
+ * Records that a view has shown the feed up to `position`, from {@link feedHeadPositionAtom}. Only moves forward, and
+ * starts tracking a feed nobody has viewed.
+ */
+export const markFeedRead = (feed: Feed.Feed, position: number): void => {
+  const read = Option.getOrUndefined(Annotation.get(feed, FeedReadAnnotation));
+  if (read === undefined || position > read) {
+    Obj.update(feed, (feed) => Annotation.set(feed, FeedReadAnnotation, position));
+  }
+};
+
+/** Whether the feed has a positioned item past what a view has shown. */
+export const feedUnreadAtom = Atom.family((feed: Feed.Feed): Atom.Atom<boolean> =>
+  Atom.make((get) => {
+    const read = Option.getOrUndefined(get(Annotation.atom(feed, FeedReadAnnotation)));
+    return read !== undefined && get(feedHeadPositionAtom(feed)) > read;
+  }),
+);
