@@ -10,6 +10,7 @@ import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 
 import * as ClaudeChoices from '../agents/ClaudeChoices.ts';
 import * as CodeAgent from '../agents/CodeAgent.ts';
+import { claudeCodeToken } from '../claude-code-token.ts';
 import { CLAUDE_CODE_AGENT } from '../constants.ts';
 import { ClaudeCodeProcess } from '../process/index.ts';
 
@@ -25,6 +26,8 @@ export default Capability.makeModule(
       icon: 'px--anthropic--regular',
       choices: ClaudeChoices.CHOICES,
       mode: (chat) => chat.session?.agentMode,
+      // The space's subscription token, so the agent signs in as the connected account rather than the machine's.
+      credential: claudeCodeToken,
       // Read by the ACP adapter as Agent SDK options: Composer's lookups run without a permission card each.
       sessionMeta: ({ server, readOnlyTools, chat }) => ({
         claudeCode: {
@@ -39,7 +42,7 @@ export default Capability.makeModule(
     return [
       Capability.contribute(AssistantCapabilities.Agent, { ...agent, ownModel: true }),
       Capability.contribute(
-        AssistantCapabilities.AgentProcess,
+        AssistantCapabilities.SessionProcess,
         ClaudeCodeProcess.make({
           ...options,
           mcpEndpoint: (connection) =>

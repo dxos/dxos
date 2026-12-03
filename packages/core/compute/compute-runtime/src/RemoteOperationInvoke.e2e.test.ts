@@ -18,7 +18,7 @@ import * as Scope from 'effect/Scope';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { DXN, SpaceId } from '@dxos/keys';
 
@@ -31,6 +31,7 @@ import * as RemoteProcessManager from './RemoteProcessManager.ts';
 import * as RemoteTraceMonitor from './RemoteTraceMonitor.ts';
 import { LocalRemoteHost } from './testing/index.ts';
 import * as UnifiedProcessManager from './UnifiedProcessManager.ts';
+import * as Verifier from './Verifier.ts';
 
 /**
  * `invoke(op, input, { on: 'edge' })` end to end, as an app runs it: the process-backed invoker over the
@@ -98,7 +99,7 @@ const messageOf = (exit: Exit.Exit<unknown, unknown>): string =>
   Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : '';
 
 const TestLayer = Layer.mergeAll(
-  Layer.succeed(ServiceResolver.ServiceResolver, ServiceResolver.empty),
+  Layer.succeed(ServiceBroker.ServiceBroker, ServiceBroker.empty),
   KeyValueStore.layerMemory,
   OperationHandlerSet.provide(handlers),
   Registry.layer,
@@ -122,16 +123,17 @@ const withInvoker = Effect.fn(
     body: (harness: Harness) => Effect.Effect<void, unknown, Scope.Scope>,
   ) {
     const registry = yield* Registry.AtomRegistry;
-    const resolver = yield* ServiceResolver.ServiceResolver;
+    const resolver = yield* ServiceBroker.ServiceBroker;
     const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
     const traceSink = yield* Trace.TraceSink;
     const kv = yield* KeyValueStore.KeyValueStore;
     const makeManager = (prefix: string) =>
       new ProcessManager.Impl({
+        verifier: Verifier.make(),
         registry,
         kvStore: KeyValueStore.prefix(kv, prefix),
         traceSink,
-        serviceResolver: resolver,
+        serviceBroker: resolver,
         handlerSet,
         idGenerator: ProcessManager.UUIDProcessIdGenerator,
       });

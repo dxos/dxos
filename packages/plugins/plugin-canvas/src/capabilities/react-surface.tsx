@@ -30,7 +30,7 @@ export default Capability.makeModule(() =>
           AppSurface.companion(AppSurface.Article, Drawing.Drawing),
         ),
         component: CanvasDsl,
-        props: ({ role, data: { companionTo } }) => ({ role, drawing: companionTo }),
+        props: ({ role, data: { attendableId, companionTo } }) => ({ role, attendableId, drawing: companionTo }),
       }),
     ]),
   ),

@@ -5,10 +5,9 @@
 import React from 'react';
 
 import { type ViewportProps } from '@dxos/react-ui-canvas';
-import { Scene3DView, toTheme3D } from '@dxos/react-ui-canvas/3d';
+import { Interaction3D, Scene3DView, toTheme3D } from '@dxos/react-ui-canvas/3d';
 import { type Scene } from '@dxos/scene';
 
-import { Scene3DEditor } from '../components/index.ts';
 import { drillPath } from '../editor/index.ts';
 import { toTool3D } from './tools3d.ts';
 
@@ -29,14 +28,15 @@ export const Viewport3D = ({
   grid,
   snap,
   axes,
+  debug,
   theme,
-  face,
+  parts,
   camera,
   onSelect,
   onIntent,
   onEdit,
   onContextMenu,
-  onFaceChange,
+  onPartsChange,
   onCameraChange,
   onResize,
   children,
@@ -58,7 +58,7 @@ export const Viewport3D = ({
     );
   }
   return (
-    <Scene3DEditor
+    <Interaction3D
       document={document}
       scene={scene}
       editing={editing}
@@ -69,7 +69,8 @@ export const Viewport3D = ({
       grid={grid}
       snap={snap}
       axes={axes}
-      face={face}
+      debug={debug}
+      parts={parts}
       camera={camera}
       onSelect={onSelect}
       onIntent={onIntent}
@@ -77,11 +78,11 @@ export const Viewport3D = ({
         onEdit(drillPath(path, document.scenes.find((record) => record.id === scene)?.layout ?? layout, layout))
       }
       onContextMenu={onContextMenu}
-      onFaceChange={onFaceChange}
+      onPartsChange={onPartsChange}
       onCameraChange={onCameraChange}
       onResize={onResize}
     >
       {children}
-    </Scene3DEditor>
+    </Interaction3D>
   );
 };

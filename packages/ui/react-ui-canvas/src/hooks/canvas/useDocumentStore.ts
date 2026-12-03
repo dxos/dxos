@@ -17,6 +17,7 @@ import { type SceneEdit, collapseHulls } from '../../utils/index.ts';
 import {
   type LayoutWrite,
   applyLayoutWrites,
+  constrainDrawn,
   constrainEdit,
   drawnDocument,
   drawnLists2D,
@@ -134,9 +135,11 @@ export const useDocumentStore = (
         }
         const { document: doc, constrain: mode, context: editor, onIntent: write, ...handlers } = latest.current;
         const shown = drawnOf(doc);
-        // What is stored closes each hull into its group first; the mode is asked about the scene as drawn, which is
-        // the same thing wherever there is no hull.
-        const closed = collapseHulls(lists);
+        // What is stored closes each hull into its group first, once the mode has placed the scene as drawn: inside the
+        // group a hull's shapes are where the mode never sees them. Wherever there is no hull the two are the same.
+        const closed = collapseHulls(
+          shown.hulls && mode ? constrainDrawn(shown.document, last.current, lists, mode, editor()) : lists,
+        );
         const writes = layoutWrites(doc, collapseHulls(last.current), closed);
         const asked = shown.hulls || closed !== lists ? layoutWrites(shown.document, last.current, lists) : writes;
         // Whether the layout's mode refuses or rewrites one of the writes to a stored layout.

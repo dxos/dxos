@@ -16,7 +16,7 @@ import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Routine from '@dxos/compute/Routine';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trigger from '@dxos/compute/Trigger';
 import type * as TriggerEvent from '@dxos/compute/TriggerEvent';
 import { Database, type Error as EchoError, EID, Filter, Key, Obj, Query, Ref, Type } from '@dxos/echo';
@@ -29,7 +29,7 @@ import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 
 import { ConnectorSpec } from '#types';
 
-import { connectionDeckSubject } from './constants.ts';
+import { SYNC_TEMPLATE_ID, connectionDeckSubject } from './constants.ts';
 import {
   ConnectionAuthExpiredError,
   ConnectionSyncError,
@@ -38,7 +38,6 @@ import {
   isUnauthorizedError,
 } from './errors.ts';
 import { ConnectorNamespace } from './namespace.ts';
-import * as SyncTemplate from './SyncTemplate.ts';
 
 /**
  * The binding between a local object (a Mailbox, a Calendar) and the remote feed a `Connection` syncs
@@ -274,7 +273,7 @@ export const triggerOfRoutine = (routine: Routine.Routine): Trigger.Trigger | un
 
 /**
  * The space's {@link Trigger.ManagerService}. The monitor has space affinity, so it is
- * resolved through the app's {@link Capabilities.ServiceResolver} rather than taken from the ambient
+ * resolved through the app's {@link Capabilities.ServiceBroker} rather than taken from the ambient
  * runtime; resolution fails where no such capability exists (CLI, workerd), which is why this layer
  * carries an error channel.
  */
@@ -282,14 +281,14 @@ export const triggerMonitorLayer = (
   spaceId: Key.SpaceId,
 ): Layer.Layer<
   Trigger.ManagerService,
-  Capability.NotFoundError | ServiceResolver.ServiceNotAvailableError,
+  Capability.NotFoundError | ServiceBroker.ServiceNotAvailableError,
   Capability.Service
 > =>
   Layer.unwrap(
-    Capability.get(Capabilities.ServiceResolver).pipe(
+    Capability.get(Capabilities.ServiceBroker).pipe(
       Effect.map((resolver) =>
-        ServiceResolver.provide({ space: spaceId }, Trigger.ManagerService).pipe(
-          Layer.provide(Layer.succeed(ServiceResolver.ServiceResolver, resolver)),
+        ServiceBroker.provide({ space: spaceId }, Trigger.ManagerService).pipe(
+          Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, resolver)),
         ),
       ),
     ),
@@ -696,7 +695,7 @@ export const syncOrOfferRoutine = ({
         const result = yield* invoker.invoke(SpaceOperation.OpenObjectForm, {
           target: db,
           typename: Type.getTypename(Routine.Routine),
-          defaults: { templateId: SyncTemplate.ID, subject: subject ?? connection },
+          defaults: { templateId: SYNC_TEMPLATE_ID, subject: subject ?? connection },
           navigable: false,
         });
         const created = result?.target;

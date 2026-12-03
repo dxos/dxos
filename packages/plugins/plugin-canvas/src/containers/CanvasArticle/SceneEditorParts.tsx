@@ -4,13 +4,16 @@
 
 import React, { type PropsWithChildren } from 'react';
 
-import { type EditorCatalog, SceneEditor } from '@dxos/react-ui-canvas-editor';
+import { type EditorCatalog, SceneEditor, SceneRadialMenu } from '@dxos/react-ui-canvas-editor';
+
+import { Settings } from '#types';
 
 /** The editor's floating panels over its viewport, drawn over `children`, and its inspector. */
 export const SceneEditorParts = ({
   catalogs,
+  contextMenu = Settings.DEFAULT_CONTEXT_MENU,
   children,
-}: PropsWithChildren<{ catalogs?: readonly EditorCatalog[] }>) => (
+}: PropsWithChildren<{ catalogs?: readonly EditorCatalog[]; contextMenu?: Settings.ContextMenuChoice }>) => (
   <>
     <SceneEditor.Viewport>
       {children}
@@ -19,7 +22,7 @@ export const SceneEditorParts = ({
       <SceneEditor.Actions />
       <SceneEditor.Camera />
       <SceneEditor.Display />
-      <SceneEditor.ContextMenu />
+      {contextMenu === 'radial' ? <SceneRadialMenu /> : <SceneEditor.ContextMenu />}
       <SceneEditor.Notice />
       <SceneEditor.Timeline />
     </SceneEditor.Viewport>

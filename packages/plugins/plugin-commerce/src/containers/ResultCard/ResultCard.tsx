@@ -7,7 +7,6 @@ import React, { type MouseEvent, useCallback } from 'react';
 import { useObject } from '@dxos/echo-react';
 import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
-import * as Layout from '@dxos/react-ui/Layout';
 import * as SystemButton from '@dxos/react-ui/SystemButton';
 import * as Util from '@dxos/react-ui/Util';
 
@@ -28,8 +27,7 @@ export type ResultCardProps = {
  * Created with `composable()` so it carries the COMPOSABLE marker and can be the child of
  * `Focus.Item asChild` (a DXOS Slot that injects current/keyboard/click wiring + forwards ref).
  *
- * `Card.Header` is a 3-slot subgrid (icon · content · action); the star toggle occupies the
- * leading icon slot and title + price occupy the centre `1fr` content slot.
+ * The star toggle is the header's leading square, beside the title's first line, and the price is the body.
  */
 export const ResultCard = Util.composable<HTMLDivElement, ResultCardProps>(
   ({ subject, current, starred = false, onToggleStar, classNames, ...props }, forwardedRef) => {
@@ -51,23 +49,21 @@ export const ResultCard = Util.composable<HTMLDivElement, ResultCardProps>(
 
     return (
       <Card.Root
+        grid
         ref={forwardedRef}
         classNames={['dx-hover cursor-pointer', current && 'dx-current', classNames]}
         {...props}
       >
-        {imageUrl && (
-          <Card.Poster alt={result.title ?? t('product.label')} src={imageUrl} fit='cover' classNames='rounded-t-xs' />
-        )}
+        {imageUrl && <Card.Poster alt={result.title ?? t('product.label')} src={imageUrl} fit='cover' />}
         <Card.Header>
-          <Layout.Block>
-            <SystemButton.Star variant='ghost' iconOnly pressed={starred} onClick={handleToggleStar} />
-          </Layout.Block>
-          <Layout.Flex column gap='xs' classNames='min-w-0 py-2'>
-            <Card.Title lines={2}>{result.title}</Card.Title>
-            {price && <span className='text-sm text-fg-muted'>{price}</span>}
-          </Layout.Flex>
-          <Layout.Block rail='end' />
+          <SystemButton.Star variant='ghost' iconOnly pressed={starred} onClick={handleToggleStar} />
+          <Card.Title lines={2}>{result.title}</Card.Title>
         </Card.Header>
+        {price && (
+          <Card.Body>
+            <Card.Description>{price}</Card.Description>
+          </Card.Body>
+        )}
       </Card.Root>
     );
   },

@@ -134,6 +134,18 @@ Use `mcp__github__pull_request_read` to check for unresolved review threads. For
 - If you disagree or need clarification, reply explaining why.
 - If already addressed by your commits, reply confirming.
 
+### CodeRabbit gets one round
+
+A land starts after the main review, when the user says land, so CodeRabbit's findings get **at
+most one round of fixes**: take its unresolved findings once, fix the real ones (verify each
+against the code first), batch them into one push, and reply once to any you decline. After that
+round, stop responding to CodeRabbit: no fixes, replies, resolves or status reports on its later
+comments, reviews or summary edits. Each push makes it review again, so answering every round
+loops forever and the PR never lands. Spend the time on CI, conflicts and the merge queue.
+
+A finding the user points at themselves is theirs, not CodeRabbit's, and is handled like any
+other request.
+
 ---
 
 ## Step 7.5 — Rewrite the changeset
@@ -144,7 +156,7 @@ parent's branch, never `main`). Review rounds and scope changes since the PR ope
 body stale; when it no longer summarizes the PR, rewrite the body from scratch (never append a
 sentence per fix), commit with `scope: description`, and push. A body that still describes the PR
 stays as it is. Rules for the body and bump level:
-[`agents/instructions/changesets.md`](../../../agents/instructions/changesets.md).
+[`.agents/instructions/changesets.md`](../../../.agents/instructions/changesets.md).
 
 ---
 
@@ -185,7 +197,7 @@ On each event:
 
 ### Review comment event
 
-1. Read the comment.
+1. Read the comment. If it is CodeRabbit's and its one round (Step 7) is spent, skip it silently.
 2. If it requests a change: apply it, commit, push, optionally reply.
 3. If it approves: note it in checklist, check if auto-merge can now be enabled.
 4. If it requests changes that are out of scope or incorrect: reply explaining why.

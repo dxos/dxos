@@ -12,14 +12,24 @@ import { defaultNodeRegistry } from '../components/index.ts';
 import { type RenderList2D } from '../model/index.ts';
 import {
   DEFAULT_LAYER,
+  createLink,
   diagramLinkMarkup,
   diagramNodeMarkup,
   linkGeometry,
   nodeTitle,
   sortByZ,
 } from '../utils/index.ts';
-import { ROOT_VIEW_ID, readViews, rootOf, seedContent, updateCanvasRecord, writeViews } from './content.ts';
-import { BACKDROP_LAYER, SceneHandler, elementId } from './handler.ts';
+import {
+  ROOT_VIEW_ID,
+  isLinkRecord,
+  isNodeRecord,
+  readViews,
+  rootOf,
+  seedContent,
+  updateCanvasRecord,
+  writeViews,
+} from './content.ts';
+import { BACKDROP_LAYER, SceneHandler, adoptDrawn, elementId } from './handler.ts';
 
 const face = {
   id: 'face',
@@ -45,7 +55,7 @@ describe('SceneHandler', () => {
     expect(Object.keys(root.nodes).sort()).toEqual(['face/caption', 'face/eye', 'face/head']);
     expect(Object.keys(root.links)).toEqual(['face/look']);
     const head = root.nodes[elementId('face', 'head')];
-    expect(isRectNode(head) && [head.center, head.size, head.label, head.style?.hue]).toEqual([
+    expect(isRectNode(head) && [head.center, head.size, head.label, head.overrides?.color]).toEqual([
       { x: 192, y: 128 },
       { width: 256, height: 128 },
       'Head',
@@ -54,7 +64,7 @@ describe('SceneHandler', () => {
     const eye = root.nodes[elementId('face', 'eye')];
     expect(isEllipseNode(eye) && [eye.center, eye.size.width]).toEqual([{ x: 128, y: 96 }, 32]);
     expect(root.links['face/look'].source).toEqual({ node: 'face/head' });
-    expect(root.links['face/look'].type).toBe('smart');
+    expect([root.links['face/look'].kind, root.links['face/look'].path]).toEqual(['link', 'smart']);
 
     const { scene, unmanaged } = SceneHandler.read(content);
     expect(unmanaged).toBe(0);
@@ -82,7 +92,7 @@ describe('SceneHandler', () => {
     const scene = rootOf(content);
     // A kind's node holds fields the engine does not declare, which is the whole point of a kind.
     const node: Node & Record<string, unknown> = {
-      type: 'card',
+      kind: 'card',
       id: elementId('deck', 'card-1'),
       z: 'a1',
       center: { x: 100, y: 64 },
@@ -104,7 +114,7 @@ describe('SceneHandler', () => {
     const rebuilt: ContentMap = {};
     applyCommands(rebuilt, commands, SceneHandler);
     const rebuiltNode = readViews(rebuilt)[ROOT_VIEW_ID].nodes[elementId('deck', 'card-1')];
-    expect([rebuiltNode.type, nodeTitle(defaultNodeRegistry, rebuiltNode), Reflect.get(rebuiltNode, 'data')]).toEqual([
+    expect([rebuiltNode.kind, nodeTitle(defaultNodeRegistry, rebuiltNode), Reflect.get(rebuiltNode, 'data')]).toEqual([
       'card',
       'Calendar',
       { tone: 'event', variant: 'simple', fill: 0.55 },
@@ -183,9 +193,9 @@ describe('SceneHandler', () => {
     };
     const content: ContentMap = {};
     applyCommands(content, [{ op: 'upsert-object', object }], SceneHandler);
-    // What the canvas draws: the link's own line style.
+    // What the canvas draws: the link's own stroke.
     const drawn = Object.values(content).flatMap((record) =>
-      record.kind === 'link' ? [`${record.link.id.split('/').pop()}:${record.link.style?.lineStyle}`] : [],
+      record.kind === 'link' ? [`${record.link.id.split('/').pop()}:${record.link.overrides?.stroke}`] : [],
     );
     expect(drawn).toEqual([
       'link-0:undefined',
@@ -243,7 +253,7 @@ describe('SceneHandler', () => {
           w: 256,
           h: 128,
           text: 'Types',
-          type: 'card',
+          component: 'card',
           data: { icon: 'brackets-curly', items: rows },
         },
       ],
@@ -285,7 +295,7 @@ describe('SceneHandler', () => {
     const before = readViews(content);
     const root = before[ROOT_VIEW_ID];
     const byhand = {
-      type: 'rect' as const,
+      kind: 'rect' as const,
       id: 'byhand',
       z: 'z',
       center: { x: 640, y: 640 },
@@ -295,6 +305,66 @@ describe('SceneHandler', () => {
     expect(SceneHandler.read(content).unmanaged).toBe(1);
     applyCommands(content, [{ op: 'remove-object', objectId: 'face' }], SceneHandler);
     expect(Object.keys(readViews(content)[ROOT_VIEW_ID].nodes)).toEqual(['byhand']);
+  });
+
+  const withoutIdentity = (record: unknown): boolean =>
+    (isNodeRecord(record) || isLinkRecord(record)) && record.dsl === undefined;
+
+  test('shapes drawn by hand that the DSL can say are adopted under an object of their own', ({ expect }) => {
+    const content: ContentMap = {};
+    applyCommands(content, [{ op: 'upsert-object', object: { ...face, id: 'drawn' } }], SceneHandler);
+    const before = readViews(content);
+    const root = before[ROOT_VIEW_ID];
+    const box = (id: string, x: number, parent?: string) => ({
+      kind: 'rect' as const,
+      id,
+      z: `z${id}`,
+      center: { x, y: 640 },
+      size: { width: 128, height: 64 },
+      ...(parent ? { parent } : {}),
+    });
+    const hull = { ...box('hull', 0), kind: 'hull' as const };
+    const links = {
+      joined: createLink({ path: 'smart', id: 'joined', z: 'zl', source: { node: 'a' }, target: { node: 'b' } }),
+      free: createLink({
+        path: 'smart',
+        id: 'free',
+        z: 'zf',
+        source: { node: 'a' },
+        target: { point: { x: 0, y: 0 } },
+      }),
+    };
+    writeViews(content, {
+      ...before,
+      [ROOT_VIEW_ID]: {
+        ...root,
+        nodes: {
+          ...root.nodes,
+          a: box('a', 640),
+          b: box('b', 960),
+          hull,
+          held: box('held', 0, 'hull'),
+          turned: { ...box('turned', 1280), rotation: 30 },
+        },
+        links: { ...root.links, ...links },
+      },
+      part: { ...root, id: 'part', nodes: { inner: box('inner', 0) }, links: {} },
+    });
+    // A hull has no DSL form, so neither has what it holds; a link to a free point has none either. A part's shape is
+    // left too, since a rebuild draws the text in the root scene, and so is a turned shape, since the text has no rotation.
+    expect(adoptDrawn(content).sort()).toEqual(['a', 'b', 'joined']);
+    expect(
+      Object.entries(content)
+        .filter(([, record]) => withoutIdentity(record))
+        .map(([key]) => key)
+        .sort(),
+    ).toEqual(['link:free', 'node:held', 'node:hull', 'node:inner', 'node:turned']);
+    // The name a DSL object already has is not reused.
+    expect(
+      SceneHandler.read(content)
+        .scene.objects.map(({ id }) => id)
+        .sort(),
+    ).toEqual(['drawn', 'drawn-2']);
   });
 
   test('a laid-out connector binds each end to the box it lands on, past the group around it', ({ expect }) => {
@@ -346,22 +416,23 @@ describe('SceneHandler', () => {
     );
     const root = readViews(content)[ROOT_VIEW_ID];
     const link = root.links[elementId('edges', 'a-b-0')];
-    // The caption is the link's own text, not a shape beside it.
-    expect([link.type, link.source, link.target, link.ends, link.text]).toEqual([
+    // The caption is the link's own label, not a shape beside it.
+    expect([link.path, link.source, link.target, link.tail, link.head, link.label]).toEqual([
       'smart',
       { node: 'a/box' },
       { node: 'b/box' },
-      { end: 'arrow' },
+      undefined,
+      'arrow',
       'calls',
     ]);
     expect(root.nodes[elementId('edges', 'a-b-0-label')]).toBeUndefined();
-    // A crow's foot is the canvas's `many` end.
-    expect(root.links[elementId('edges', 'a-b-1')].ends).toEqual({ end: 'many' });
+    // A crow's foot is the canvas's own marker of that name.
+    expect(root.links[elementId('edges', 'a-b-1')].head).toBe('crowsfoot');
     // The group is a guide (off the lattice) titled at its top-left corner; its title is no shape of its own.
     const group = root.nodes[elementId('group', 'frame')];
-    expect(isRectNode(group) && [group.label, group.style]).toEqual([
+    expect(isRectNode(group) && [group.label, group.overrides]).toEqual([
       'Group',
-      expect.objectContaining({ lineStyle: 'dashed', guide: true, alignHorizontal: 'left', alignVertical: 'top' }),
+      expect.objectContaining({ stroke: 'dashed', guide: true, align: 'left', valign: 'top' }),
     ]);
     expect(root.nodes[elementId('group', 'label')]).toBeUndefined();
     // The group is decoration, on a backdrop layer below the boxes and links it groups.
@@ -396,7 +467,7 @@ describe('SceneHandler', () => {
     seedContent(again);
     applyCommands(again, [{ op: 'upsert-object', object }], SceneHandler);
     const node = readViews(again)[ROOT_VIEW_ID].nodes[elementId('group', 'frame')];
-    expect(isRectNode(node) && [node.label, node.style?.alignHorizontal, node.style?.alignVertical]).toEqual([
+    expect(isRectNode(node) && [node.label, node.overrides?.align, node.overrides?.valign]).toEqual([
       'Group',
       'left',
       'top',
@@ -447,22 +518,30 @@ describe('SceneHandler', () => {
           SceneHandler,
         );
       }
-      expect(nodeOf(content, 'frame').style).toMatchObject({ hue: 'violet', guide: true, lineStyle: 'dashed' });
+      expect(nodeOf(content, 'frame').overrides).toMatchObject({ color: 'violet', guide: true, stroke: 'dashed' });
 
       applyCommands(
         content,
         [{ op: 'upsert-elements', objectId: 'group', elements: [{ ...frame, x: 40, color: 'green' }] }],
         SceneHandler,
       );
-      expect(nodeOf(content, 'frame').style).toMatchObject({ hue: 'green', guide: true, lineStyle: 'dashed' });
+      expect(nodeOf(content, 'frame').overrides).toMatchObject({ color: 'green', guide: true, stroke: 'dashed' });
       expect(labelOf(content, 'frame')).toBe('Renamed');
+    });
+
+    test('a titled box in a grid is printed in it', ({ expect }) => {
+      const grid = { kind: 'grid' as const, id: 'grid', x: 0, y: 0, w: 1000, h: 600, cols: 1 };
+      const content = titled([grid, { ...frame, parent: 'grid' }, label]);
+      expect(nodeOf(content, 'frame').parent).toBeDefined();
+      const [{ elements }] = SceneHandler.read(content).scene.objects;
+      expect(elements.find(({ id }) => id === 'frame')).toMatchObject({ kind: 'rect', parent: 'grid' });
     });
 
     test('removing a title clears it from its box and keeps the box', ({ expect }) => {
       const content = titled([{ ...frame, color: 'violet' }, label]);
       applyCommands(content, [{ op: 'remove-elements', objectId: 'group', elementIds: ['frame-title'] }], SceneHandler);
       expect(labelOf(content, 'frame')).toBeUndefined();
-      expect(nodeOf(content, 'frame').style).toMatchObject({ hue: 'violet' });
+      expect(nodeOf(content, 'frame').overrides).toMatchObject({ color: 'violet' });
       const [object] = SceneHandler.read(content).scene.objects;
       expect(object.elements.map(({ id }) => id)).toEqual(['frame']);
     });
@@ -632,7 +711,7 @@ describe('SceneHandler on a canvas of diagram shapes', () => {
         route && link.connector ? diagramLinkMarkup(link, link.connector, route, SvgFile.markerIds('dx')) : []
       ).map(SvgFile.serialize);
       expect(markup.join('')).toContain(`marker-end="url(#dx-arrow)"`);
-      expect(markup.join('')).toContain(link.text ?? '');
+      expect(markup.join('')).toContain(link.label ?? '');
     }
 
     // The canvas reads back the DSL it was given, at the box's new place.

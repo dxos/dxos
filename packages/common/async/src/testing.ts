@@ -88,11 +88,6 @@ export const until = <T = void>(cb: UntilCallback<T>, timeout?: number): Promise
 };
 
 /**
- * Wait until promise resolves.
- */
-export const untilPromise = <T = void>(cb: () => Promise<T>) => cb();
-
-/**
  * Wait until error is thrown.
  */
 export const untilError = (cb: () => Promise<any>) => {

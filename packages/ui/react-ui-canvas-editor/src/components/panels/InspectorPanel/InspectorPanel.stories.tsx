@@ -13,8 +13,8 @@ import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { translations as uiTranslations } from '@dxos/react-ui/translations';
 import { type Layer } from '@dxos/scene';
 
-import { CanvasEditor } from '../../../dimensions/index.ts';
-import { type InspectorMode } from '../../CanvasEditor/index.ts';
+import { Editor2D } from '../../../dimensions/index.ts';
+import { type InspectorMode } from '../../Editor2D/index.ts';
 
 const box = (x: number, y = 0) => ({ x, y, width: 256, height: 128 });
 
@@ -50,7 +50,7 @@ const DefaultStory = ({ select }: StoryArgs) => {
   // The panel's toolbar docks and floats the inspectors.
   const [inspectors, setInspectors] = useState<InspectorMode>('floating');
   return (
-    <CanvasEditor.Root
+    <Editor2D.Root
       document={document}
       onIntent={onIntent}
       onModelIntent={onModelIntent}
@@ -58,11 +58,11 @@ const DefaultStory = ({ select }: StoryArgs) => {
       inspectors={inspectors}
       onInspectorsChange={setInspectors}
     >
-      <CanvasEditor.Properties />
-      <CanvasEditor.Layers />
-      <CanvasEditor.Objects />
-      <CanvasEditor.Objects />
-    </CanvasEditor.Root>
+      <Editor2D.Properties />
+      <Editor2D.Layers />
+      <Editor2D.Objects />
+      <Editor2D.Objects />
+    </Editor2D.Root>
   );
 };
 
@@ -103,5 +103,7 @@ export const Test: Story = {
     await waitFor(() =>
       expect(within(dock).getByTestId('dock-section-properties')).toHaveAttribute('data-state', 'closed'),
     );
+    // 4. A title is chrome: a select-all on the page leaves it unselected.
+    await expect(getComputedStyle(within(dock).getByRole('button', { name: 'Properties' })).userSelect).toBe('none');
   },
 };

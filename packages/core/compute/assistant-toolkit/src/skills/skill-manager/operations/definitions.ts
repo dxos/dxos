@@ -4,8 +4,9 @@
 
 import * as Schema from 'effect/Schema';
 
-import { Harness } from '@dxos/assistant';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Registry, Type } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
@@ -40,6 +41,9 @@ const ListedSkill = Schema.Struct({
   operations: Schema.optional(Schema.Array(ListedOperation)).annotate({
     description: 'Its operations; given when looked up by key.',
   }),
+  resources: Schema.optional(Schema.Array(Schema.String)).annotate({
+    description: 'The names of the documents its instructions link to; given when looked up by key.',
+  }),
 });
 
 export interface ListedSkill extends Schema.Schema.Type<typeof ListedSkill> {}
@@ -53,6 +57,64 @@ const ListedType = Schema.Struct({
 });
 
 export interface ListedType extends Schema.Schema.Type<typeof ListedType> {}
+
+/** One hit of `search`: a skill, a passage of a skill's instructions or resource, an operation, or a type. */
+const SearchHit = Schema.Struct({
+  kind: Schema.Literals(['skill', 'resource', 'operation', 'type']),
+  key: Schema.String.annotate({
+    description: "The skill's, operation's or type's key (a type's versioned DXN); a resource's skill key.",
+  }),
+  name: Schema.optional(Schema.String),
+  description: Schema.optional(Schema.String),
+  resource: Schema.optional(Schema.String).annotate({
+    description: "The resource's name; absent for a passage of the skill's instructions.",
+  }),
+  passage: Schema.optional(Schema.String).annotate({ description: 'The passage that matched, for a resource.' }),
+  skill: Schema.optional(Schema.String).annotate({ description: "An operation's skill." }),
+  tool: Schema.optional(Schema.String).annotate({ description: "An operation's tool name." }),
+  input: Schema.optional(Schema.String).annotate({ description: "An operation's input." }),
+  fields: Schema.optional(Schema.String).annotate({ description: "A type's fields with their types." }),
+  enabled: Schema.optional(Schema.Boolean).annotate({
+    description: "Whether the skill (or the operation's skill) is enabled in this conversation.",
+  }),
+  agentCanEnable: Schema.optional(Schema.Boolean),
+});
+
+export interface SearchHit extends Schema.Schema.Type<typeof SearchHit> {}
+
+export const Search = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.assistantToolkit.search'),
+    name: 'Search',
+    description:
+      'Searches the documentation: skills, the passages of their instructions and resources, operations (with their ' +
+      'input) and types, best match first. Use it before guessing at an API or an operation.',
+    icon: 'ph--magnifying-glass--regular',
+  },
+  input: Schema.Struct({
+    query: Schema.String.annotate({ description: 'Words to look for, e.g. "relation source target".' }),
+    limit: Schema.optional(Schema.Number).annotate({ description: 'Hits at most; 10 by default.' }),
+  }),
+  output: Schema.Array(SearchHit),
+  services: [Registry.Service, Database.Service],
+});
+
+export const ReadSkill = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.assistantToolkit.readSkill'),
+    name: 'Read skill',
+    description:
+      "Reads a skill's instructions, or with `resource` one of the documents they link to. The instructions end " +
+      'with the names of its resources.',
+    icon: 'ph--book-open--regular',
+  },
+  input: Schema.Struct({
+    key: Schema.String.annotate({ description: 'The skill key.' }),
+    resource: Schema.optional(Schema.String).annotate({ description: 'A resource name; omit for the instructions.' }),
+  }),
+  output: Schema.String,
+  services: [Registry.Service, Database.Service],
+});
 
 export const QuerySkills = Operation.make({
   meta: {
@@ -72,7 +134,7 @@ export const QuerySkills = Operation.make({
     keys: Schema.optional(Schema.Array(Schema.String)).annotate({ description: 'Skills to return in full.' }),
   }),
   output: Schema.Array(ListedSkill),
-  services: [Registry.Service, Harness.HarnessService],
+  services: [Registry.Service, Agent.Service, Process.ManagerService, Database.Service],
 });
 
 export const QueryOperations = Operation.make({
@@ -90,7 +152,7 @@ export const QueryOperations = Operation.make({
     keys: Schema.optional(Schema.Array(Schema.String)).annotate({ description: 'Operations to return in full.' }),
   }),
   output: Schema.Array(ListedOperation),
-  services: [Registry.Service, Harness.HarnessService],
+  services: [Registry.Service, Agent.Service, Process.ManagerService, Database.Service],
 });
 
 export const QueryTypes = Operation.make({
@@ -134,7 +196,7 @@ export const EnableSkills = Operation.make({
       }),
     ),
   }),
-  services: [Registry.Service, Database.Service, Harness.HarnessService],
+  services: [Registry.Service, Database.Service, Agent.Service, Process.ManagerService],
 });
 
 const McpConnection = Schema.Struct({
@@ -157,7 +219,7 @@ export const QueryMcpConnections = Operation.make({
   },
   input: Schema.Struct({}),
   output: Schema.Array(McpConnection),
-  services: [Database.Service, Registry.Service, Harness.HarnessService],
+  services: [Database.Service, Registry.Service, Agent.Service, Process.ManagerService],
 });
 
 export const SetMcpConnection = Operation.make({
@@ -175,7 +237,7 @@ export const SetMcpConnection = Operation.make({
     enabled: Schema.Boolean,
   }),
   output: McpConnection,
-  services: [Database.Service, Registry.Service, Harness.HarnessService],
+  services: [Database.Service, Registry.Service, Agent.Service, Process.ManagerService],
 });
 
 export const AddMcpConnection = Operation.make({
@@ -207,5 +269,5 @@ export const AddMcpConnection = Operation.make({
       description: 'Why the server could not be reached just now; the connection is still added.',
     }),
   }),
-  services: [Database.Service, Harness.HarnessService],
+  services: [Database.Service, Agent.Service, Process.ManagerService],
 });

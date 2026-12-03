@@ -16,7 +16,7 @@ import type { Database } from '@dxos/echo';
 
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
-import type { Dialect, SandboxOperation } from './Dialect.ts';
+import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
 import { type EvalToolkitOptions, evaluate } from './eval-tool.ts';
 import type * as Sandbox from './Sandbox.ts';
 
@@ -36,6 +36,8 @@ export type Options = {
   /** Services the code runs against: the database it reads and writes, and `Operation.invoke`'s handler. */
   readonly runtime: Context.Context<Database.Service | Operation.Service>;
   readonly operations: readonly SandboxOperation[];
+  /** See `BindingsContext.lookupOperation`; a worker sandbox asks it over `Sandbox.lookupOperation`. */
+  readonly lookupOperation?: LookupOperation;
   /** Dialects this runner serves; defaults to {@link DIALECTS}. */
   readonly dialects?: Partial<Record<Operation.ScriptDialect, Dialect>>;
   /** Keys of the skills the conversation has bound; see `BindingsContext.skills`. */
@@ -87,6 +89,7 @@ export const make = (options: Options): Operation.ScriptRunner => {
           // and a process it spawns belong to that process rather than to whoever asked for the script.
           runtime: runtime === undefined ? options.runtime : Context.merge(options.runtime, runtime.context),
           operations: options.operations,
+          ...(options.lookupOperation !== undefined ? { lookupOperation: options.lookupOperation } : {}),
           ...(options.skills !== undefined ? { skills: options.skills } : {}),
           ...(options.onEvaluated !== undefined ? { onEvaluated: options.onEvaluated } : {}),
           ...(options.toolCallId !== undefined ? { toolCallId: options.toolCallId } : {}),

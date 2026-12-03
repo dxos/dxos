@@ -233,10 +233,6 @@ export const removeTargets = (timeline: Timeline, targets: ReadonlySet<string>):
   return kept.length === entries.length ? timeline : { ...timeline, tracks: Object.fromEntries(kept) };
 };
 
-/** Whether `property` of `target` has a track. */
-export const hasTrack = (timeline: Timeline | undefined, target: string, property: string): boolean =>
-  timeline?.tracks[trackId(target, property)] !== undefined;
-
 /** The times of every key on the tracks of `targets`, ascending and without repeats. */
 export const keyTimes = (timeline: Timeline | undefined, targets: Iterable<string>): number[] => {
   if (!timeline) {
