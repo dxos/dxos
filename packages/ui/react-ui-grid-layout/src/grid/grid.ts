@@ -9,12 +9,14 @@ import {
   MIN_TRACK_SIZE,
   type Placement,
   REM_SIZE,
+  type TrackSize,
   evenOutTracks,
   lineSnapTargets,
   moveLine,
   placementsOverlap,
   resolveTracks,
   sameTracks,
+  setTrackSize,
   snapTo,
   snapToGrid,
   trackLines,
@@ -221,6 +223,17 @@ export const moveGridGuide = (
     moveLine(tracks, axisLength(grid, axis), index, placed, { grid: step, rem: remOf(grid), shareable: isMain }),
   );
 };
+
+/**
+ * Track `index` of an axis given the size written for it. The shares give way to it; where none is left, the nearest
+ * main track takes what is left. Unchanged where the size cannot be had.
+ */
+export const setGridTrackSize = (grid: SizedGrid, axis: GridAxis, index: number, size: TrackSize): SizedGrid =>
+  withTracks(
+    grid,
+    axis,
+    setTrackSize(grid[axis], axisLength(grid, axis), index, size, { rem: remOf(grid), shareable: isMain }),
+  );
 
 /** The tracks at `indexes` of an axis made the same size, sharing what they had between them. */
 export const distributeGridTracks = (

@@ -361,6 +361,12 @@ Template  { ...Grid, name?, width = 2560, height = 1440, unit?: number }
   `Template`, not on `Grid`, as told: the generic editor takes it as a prop, so nothing in the grid model needs it.
   It would move to `Grid` only if a grid in a cell, or the table editor to come, needs a unit of its own that
   travels with the data.
+- **A track's size is typed on the ruler** _(user, 2026-12-03: "how do you change that ratio", then option 1,
+  "both")_: two columns a gutter divides share no guide, so no drag changes their ratio. A double click on a
+  track's size, or Enter on the track, opens it to be typed (`2fr`, `20rem`, `320px`; a number alone keeps the
+  unit), in the generic editor (`parseTrackSize`, `setTrackSize`, `setGridTrackSize`). The shares take what is
+  left; with none left the next main track becomes `1fr`, so the tracks still fill the page. _Agent call:_ double
+  click, not the single click first offered, because a click already selects the track.
 - **ECHO** _(user)_: a custom template is an ECHO object the slide refers to, so editing it changes every slide on
   it. _Agent call:_ the Effect Schema lives with the editor and stays free of ECHO; the ECHO type wraps it in
   plugin-presenter (`Template@0.1.0`), where the first consumer is. ECHO holds the recursive schema with no cast.
@@ -583,6 +589,11 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
    in place (see the conflict above).
 2. Whether the plank of a layout should change to the copy's own once its first edit has made the copy.
 3. Whether giving a slide a page should be a step of the editor's undo, as picking a layout is.
+4. What a dragged guide moves _(user, 2026-12-03: "always drag a column guide and everything to the right moves
+   with it? except for the right-side gutter?")_. Proposed: a guide sizes the track before it, what follows keeps
+   its size and moves, and the `fr` tracks after it take the change; where no `fr` track follows, it sizes the
+   track after it, as now. The unit already says which tracks expand, so no new annotation is needed. The editor
+   does not show a track's `role` (`gutter`, `header`), nor set one.
 
 ## Phases
 

@@ -10,10 +10,12 @@ import {
   lineSnapTargets,
   moveLine,
   nearestLineIndex,
+  parseTrackSize,
   placementBetween,
   placementRect,
   placementsOverlap,
   resolveTracks,
+  setTrackSize,
   snapTo,
   snapToGrid,
   trackIndexAt,
@@ -123,6 +125,48 @@ describe('layout', () => {
     // Never narrower than the least a track may be.
     expect(moveLine(PAGE, WIDTH, 0, 5)).toEqual([rem(3), fr(1), fr(1), fr(1), rem(10)]);
     expect(resolveTracks(moveLine(PAGE, WIDTH, 0, 5000), WIDTH)[1]).toBe(48);
+  });
+
+  test('a size is read as a ruler writes one', ({ expect }) => {
+    expect(parseTrackSize('2fr')).toEqual(fr(2));
+    expect(parseTrackSize(' 20 REM ')).toEqual(rem(20));
+    expect(parseTrackSize('320px')).toEqual(px(320));
+    expect(parseTrackSize('.5fr')).toEqual(fr(0.5));
+    // A number alone is in the unit the track already has.
+    expect(parseTrackSize('3', 'fr')).toEqual(fr(3));
+    expect(parseTrackSize('12')).toEqual(rem(12));
+    for (const text of ['', 'wide', '0fr', '-2rem', '2em', '1fr 2fr', 'auto']) {
+      expect(parseTrackSize(text)).toBeUndefined();
+    }
+  });
+
+  test('a track is given a size, and the shares take what is left', ({ expect }) => {
+    // Two columns either side of a gap: the ratio of the two is a size typed for one.
+    const columns = [rem(10), fr(1), rem(4), fr(1), rem(10)];
+    expect(setTrackSize(columns, WIDTH, 1, fr(2))).toEqual([rem(10), fr(2), rem(4), fr(1), rem(10)]);
+    expect(setTrackSize(columns, WIDTH, 2, rem(8))).toEqual([rem(10), fr(1), rem(8), fr(1), rem(10)]);
+    const stated = setTrackSize(columns, WIDTH, 1, rem(40));
+    expect(stated).toEqual([rem(10), rem(40), rem(4), fr(1), rem(10)]);
+    expect(resolveTracks(stated, WIDTH)).toEqual([160, 640, 64, 1536, 160]);
+
+    // With no share left the next main track takes the rest, so the tracks still fill the page.
+    const main = (track: Track) => track.main === true;
+    const fixed = [rem(10), { ...rem(40), main: true }, rem(4), { ...rem(96), main: true }, rem(10)];
+    expect(setTrackSize(fixed, WIDTH, 1, rem(30), { shareable: main })).toEqual([
+      rem(10),
+      { ...rem(30), main: true },
+      rem(4),
+      { ...fr(1), main: true },
+      rem(10),
+    ]);
+    // The last main track gives the rest to the one before it.
+    expect(setTrackSize(fixed, WIDTH, 3, rem(50), { shareable: main })[1]).toEqual({ ...fr(1), main: true });
+
+    // Unchanged: the size it has, no track to take the rest, and a share left too narrow.
+    expect(setTrackSize(columns, WIDTH, 1, fr(1))).toEqual(columns);
+    expect(setTrackSize(fixed, WIDTH, 1, rem(30))).toEqual(fixed);
+    expect(setTrackSize(columns, WIDTH, 2, rem(135))).toEqual(columns);
+    expect(setTrackSize(columns, WIDTH, 9, rem(1))).toEqual(columns);
   });
 
   test('tracks are made even among themselves', ({ expect }) => {

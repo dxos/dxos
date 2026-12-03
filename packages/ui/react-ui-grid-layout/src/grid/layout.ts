@@ -245,6 +245,58 @@ export const moveLine = <T extends SizedTrack>(
   return expressTracks(tracks, next, { ...options, exact: index + 1 });
 };
 
+/** The size a track states for itself, as a ruler writes it: `2fr`, `20rem`, `320px`. */
+export type TrackSize = { readonly unit: 'fr' | 'px' | 'rem'; readonly value: number };
+
+const WRITTEN_SIZE = /^(\d*\.?\d+)\s*([a-z]*)$/;
+
+const WRITTEN_UNITS: Readonly<Record<string, TrackSize['unit']>> = { fr: 'fr', px: 'px', rem: 'rem' };
+
+/**
+ * A size as a ruler writes one (`2fr`, `20rem`, `320px`); a number alone is in `unit`. `undefined` for anything else,
+ * and for a size of nothing.
+ */
+export const parseTrackSize = (text: string, unit: TrackSize['unit'] = 'rem'): TrackSize | undefined => {
+  const written = WRITTEN_SIZE.exec(text.trim().toLowerCase());
+  const value = written ? round(Number(written[1]), SIZE_PRECISION) : 0;
+  const stated = written?.[2] ? WRITTEN_UNITS[written[2]] : unit;
+  return stated && value > 0 ? { unit: stated, value } : undefined;
+};
+
+export type SetTrackSizeOptions<T> = Pick<ExpressTracksOptions<T>, 'rem' | 'shareable'> & {
+  /** The least a share is left, in canvas pixels. */
+  min?: number;
+};
+
+/**
+ * Track `index` given `size`. The shares give way to a stated size, as shares do. Where the change leaves no share
+ * to take what is left, the nearest track after it that may share the space (else the nearest before it) becomes one
+ * share, so the tracks still fill the axis. Unchanged where no track can take what is left, or a share would be left
+ * narrower than the least a track may be.
+ */
+export const setTrackSize = <T extends SizedTrack>(
+  tracks: readonly T[],
+  total: number,
+  index: number,
+  size: TrackSize,
+  { rem = REM_SIZE, min = MIN_TRACK_SIZE, shareable = isShare }: SetTrackSizeOptions<T> = {},
+): T[] => {
+  const track = tracks[index];
+  if (!track || !(size.value > 0) || (track.unit === size.unit && track.value === size.value)) {
+    return [...tracks];
+  }
+  const sized = tracks.map((other, at) => (at === index ? { ...other, unit: size.unit, value: size.value } : other));
+  const order = tracks.map((_, at) => at);
+  const spare = sized.some(isShare)
+    ? undefined
+    : [...order.slice(index + 1), ...order.slice(0, index).reverse()].find((at) => shareable(tracks[at]));
+  const next = sized.map((other, at) => (at === spare ? { ...other, unit: 'fr' as const, value: 1 } : other));
+  const sizes = resolveTracks(next, total, rem);
+  const filled = Math.abs(sum(sizes) - total) < SIZE_TOLERANCE;
+  const wide = next.every((other, at) => !isShare(other) || sizes[at] >= min);
+  return filled && wide ? next : [...tracks];
+};
+
 /** The tracks at `indexes` each given the mean of what they had between them, so the others keep their sizes. */
 export const evenOutTracks = <T extends SizedTrack>(
   tracks: readonly T[],

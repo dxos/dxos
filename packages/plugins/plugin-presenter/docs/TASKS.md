@@ -260,3 +260,8 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 - [x] **Columns start at the top** (user, 2026-12-03): the columns of `two-cols`, with or without `bleed`, no
   longer centre what they hold; the text beside the picture of `image-left` and `image-right` still does. Test:
   `layout-templates.test.ts`.
+- [x] **Type a track's size on the ruler** (user, 2026-12-03): double click a size, or Enter on a track; the
+  ratio of two columns a gutter divides is typed (`2fr`). Tests: `layout.test.ts`, story test `TrackSizeTest`
+  (`ui-react-ui-grid-layout-grideditor--gapped`).
+- [ ] **What a dragged guide moves**: waits on the user (DESIGN.md §10, open question 4). The drag of a gutter's
+  ruler segment that was offered first is not built.

@@ -674,6 +674,7 @@ feat F-15: Slide Templates
   req F-15.13: Where the host is not read-only, the `Templates` folder adds a template to its Presentation, which opens in the page editor. A template a Presentation keeps is renamed and deleted as any object is, and undo gives a deleted one back; a slide that names a deleted template is drawn on the built-in template of its layout. A built-in template is neither renamed nor deleted.
   req F-15.14: A built-in template opens in the page editor (`DefaultTemplateArticle`) and is not changed by it. The first edit adds a copy of the page to the Presentation, named after the layout, and that edit and every later one made in the plank are written to the copy.
   req F-15.15: The layout picker of the slide editor's toolbar (F-10.1) lists the templates the Presentation keeps ahead of the layouts, each drawn with its regions. Picking a template makes the slide name it and leaves the slide's markdown as it is; picking a layout makes the slide name no template and writes the layout as F-10.2 says.
+  req F-15.16: The ruler of the page editor states each track's size, and takes a new one typed for a track (`2fr`, `20rem`, `320px`; a number alone keeps the track's unit). The tracks that share the space take what is left; where none is left, the next main track becomes one share, so the tracks still fill the page. What is no size, and a size that would leave a share narrower than a track may be, is not entered.
 ```
 
 ## Acceptance
@@ -2127,6 +2128,23 @@ decision D-141: The columns of a layout start at the top of their cells. `two-co
   date: 2026-12-03
   by: user:richburdon
   affects: [F-15.2, F-6.2]
+```
+
+```mdl
+decision D-142: A track's size is typed on the ruler of the page editor, since no guide lies between two columns that a gutter divides and so no drag changes their ratio.
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [TemplateArticle, DefaultTemplateArticle, F-15.16]
+```
+
+```mdl
+decision D-143: The size is opened by a double click on it, or Enter on the track, and is written in the editor's own words (`2fr`, `20rem`, `320px`). Where the size typed leaves no track to share the space, the next main track becomes one share. Fills in [D-142].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.16]
+  why: A click already selects a track, which the toolbar's edits act on. Tracks that state every size and do not add up to the page would leave part of it outside the grid.
+  rejected: Opening the size on a single click. Refusing a stated size where no share is left.
 ```
 
 ## Appendix: Extension Definitions

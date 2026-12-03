@@ -97,6 +97,10 @@ import { GridEditor } from '@dxos/react-ui-grid-layout';
 
 `omit` removes a part's toolbar actions, guides, handles and keys. Give the same array on each render.
 
+A ruler prints each track's size. Double-click a size, or press Enter on a track, to type a new one: `2fr`,
+`20rem` or `320px`; a number alone keeps the track's unit. The `fr` tracks take what is left. Where none is left,
+the next main track becomes `1fr`. A fitted grid states no sizes and takes none.
+
 With `fitted`, `renderCell` draws live cells: an `auto` track is as wide as its content, and a press goes to what
 the cell holds. The host selects a cell through `useGridEditor().onSelect`. The rulers still select a track.
 

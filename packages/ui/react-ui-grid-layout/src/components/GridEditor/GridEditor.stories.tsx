@@ -345,6 +345,77 @@ export const NestTest: Story = {
   },
 };
 
+/** A gutter each side of two even columns with a gap between them, as a page of two columns has. */
+const GAPPED: Grid = {
+  cols: [
+    { unit: 'rem', value: 4, role: 'gutter' },
+    { unit: 'fr', value: 1 },
+    { unit: 'rem', value: 2, role: 'gutter' },
+    { unit: 'fr', value: 1 },
+    { unit: 'rem', value: 4, role: 'gutter' },
+  ],
+  rows: [{ unit: 'fr', value: 1 }],
+  cells: [],
+};
+
+/**
+ * Two columns with a gap between them, which no guide divides.
+ *
+ * Test:
+ * 1. Double-click the size of the second column on the ruler, type `2fr` and press Enter: it is twice the fourth.
+ * 2. Double-click the gap, type `4` and press Enter: the gap is 4rem, and the columns keep their ratio.
+ * 3. Type a size that is no size (`wide`): Enter leaves it open, and Escape puts it away with nothing changed.
+ */
+export const Gapped: Story = {
+  args: { grid: GAPPED },
+};
+
+export const TrackSizeTest: Story = {
+  args: Gapped.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const track = (index: number) => required(query(canvasElement, 'grid-editor.track.cols')[index]);
+    const cols = () => text(canvasElement, 'grid-editor.story.cols');
+    await waitFor(() => expect(query(canvasElement, 'grid-editor.track.cols')).toHaveLength(5));
+    // 1. A size typed for one of two columns a gap divides is their ratio, which no guide can be dragged to.
+    await user.dblClick(track(1));
+    const size = await canvas.findByTestId('grid-editor.track-size');
+    await expect(size).toHaveValue('1fr');
+    await expect(track(1).getAttribute('aria-pressed')).toBe('true');
+    await user.keyboard('2fr{Enter}');
+    await waitFor(() => expect(cols()).toBe('4rem 2fr 2rem 1fr 4rem'));
+    await expect(canvas.queryByTestId('grid-editor.track-size')).toBeNull();
+    // The keyboard is the track's again, and Enter opens the size it now has.
+    await expect(canvasElement.ownerDocument.activeElement).toBe(track(1));
+    await user.keyboard('{Enter}');
+    await expect(await canvas.findByTestId('grid-editor.track-size')).toHaveValue('2fr');
+    // 2. Escape leaves the size as it was, whatever was typed.
+    await user.keyboard('5fr{Escape}');
+    await waitFor(() => expect(canvas.queryByTestId('grid-editor.track-size')).toBeNull());
+    await expect(cols()).toBe('4rem 2fr 2rem 1fr 4rem');
+    // 3. A number alone is in the unit the track has; the shares give way and keep their ratio.
+    await user.dblClick(track(2));
+    await user.keyboard('4{Enter}');
+    await waitFor(() => expect(cols()).toBe('4rem 2fr 4rem 1fr 4rem'));
+    // 4. What is no size is not entered: the input stays, marked, until a size is typed.
+    await user.dblClick(track(3));
+    await user.keyboard('wide{Enter}');
+    await expect(await canvas.findByTestId('grid-editor.track-size')).toHaveAttribute('aria-invalid', 'true');
+    await expect(cols()).toBe('4rem 2fr 4rem 1fr 4rem');
+    await user.clear(await canvas.findByTestId('grid-editor.track-size'));
+    await user.keyboard('20rem{Enter}');
+    await waitFor(() => expect(cols()).toBe('4rem 2fr 4rem 20rem 4rem'));
+    // 5. With no share left to take the rest the size typed is still had: the next column becomes the share.
+    await user.dblClick(track(1));
+    await user.keyboard('30rem{Enter}');
+    await waitFor(() => expect(cols()).toBe('4rem 30rem 4rem 1fr 4rem'));
+    // 6. Each size entered is one step to undo.
+    await user.click(await canvas.findByTestId('grid-editor.undo'));
+    await waitFor(() => expect(cols()).toBe('4rem 2fr 4rem 20rem 4rem'));
+  },
+};
+
 export const OmitTest: Story = {
   args: { grid: NESTED, omit: ['tracks', 'nesting'] },
   play: async ({ canvasElement }) => {
@@ -360,6 +431,9 @@ export const OmitTest: Story = {
     for (const action of ['undo', 'redo', 'align', 'justify', 'remove-cell']) {
       await expect(canvas.queryByTestId(`grid-editor.${action}`)).not.toBeNull();
     }
+    // A ruler that states no size takes none.
+    await user.dblClick(required(query(canvasElement, 'grid-editor.track.cols')[0]));
+    await expect(canvas.queryByTestId('grid-editor.track-size')).toBeNull();
     // 2. A cell that holds a grid is not opened, and what is offered still edits.
     const middle = required(cells(canvasElement).find((cell) => cell.dataset.cell === 'middle'));
     await user.dblClick(middle);

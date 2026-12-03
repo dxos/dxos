@@ -53,6 +53,7 @@ import {
   nearestLineIndex,
   nestGridCell,
   normalizeGrid,
+  parseTrackSize,
   placeGridCell,
   placementBetween,
   placementRect,
@@ -62,6 +63,7 @@ import {
   setGridAt,
   setGridCellProperties,
   setGridMainCount,
+  setGridTrackSize,
   trackIndexAt,
   trackLines,
   uniqueGridKeys,
@@ -1220,14 +1222,18 @@ type TrackRulerProps = AxisProps & {
   actions?: GridTrackActions;
 };
 
+/** The size being typed for a track; `invalid` once it was entered and could not be had. */
+type TrackSizing = { index: number; text: string; invalid?: boolean };
+
 /**
  * The tracks of an axis along the page's edge: a press selects one, and with Shift, Cmd or Ctrl held adds another.
  * Where the host has `actions` for a track, the press also opens them as a menu. Under `hover` only the handle of
- * the track under the pointer is drawn, with those of the selected tracks and of an open menu.
+ * the track under the pointer is drawn, with those of the selected tracks and of an open menu. A ruler that states
+ * its tracks' sizes takes a new one for a track: a double click, or Enter, opens it to be typed.
  */
 const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { grid, selection, onSelect, offers, rulers, fitted } = useGridEditorContext('GridEditor.Ruler');
+  const { grid, selection, onSelect, onEdit, offers, rulers, fitted } = useGridEditorContext('GridEditor.Ruler');
   const { horizontal, lines, total } = useAxis(axis, 'GridEditor.Ruler');
   const [group, setGroup] = useState<HTMLDivElement | null>(null);
   const [hovered, setHovered] = useState<number>();
@@ -1236,6 +1242,44 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
   const labelled = offers('tracks') && !single;
   // A ruler with no space of its own goes after the grid: before it a document may have no room at all.
   const after = fitted && single;
+  // A fitted grid's tracks are as large as what they hold, so there is no size to state.
+  const sizable = labelled && !fitted;
+  const [sizing, setSizing] = useState<TrackSizing>();
+  // Giving the keyboard back to the track takes it from the input, which must not then enter what a key dismissed.
+  const settled = useRef(false);
+
+  const openSize = (index: number) => {
+    settled.current = false;
+    onSelect({ ...NO_SELECTION, [axis]: [index] });
+    setSizing({ index, text: formatGridTracks([grid[axis][index]]) });
+  };
+
+  /** Ends the typing, and gives the keyboard back to the track when a key ended it. */
+  const closeSize = (refocus: boolean) => {
+    if (refocus && sizing) {
+      settled.current = true;
+      group?.querySelector<HTMLElement>(`[data-index="${sizing.index}"]`)?.focus();
+    }
+    setSizing(undefined);
+  };
+
+  /** Writes the size typed; whether it could be had. */
+  const enterSize = (): boolean => {
+    const track = sizing && grid[axis][sizing.index];
+    const size = track && parseTrackSize(sizing.text, track.unit === 'auto' ? 'fr' : track.unit);
+    if (!sizing || !track || !size) {
+      return false;
+    }
+    if (size.unit === track.unit && size.value === track.value) {
+      return true;
+    }
+    const { index } = sizing;
+    if (setGridTrackSize(grid, axis, index, size) === grid) {
+      return false;
+    }
+    onEdit((grid) => ({ grid: setGridTrackSize(grid, axis, index, size) }));
+    return true;
+  };
 
   useEffect(() => {
     if (!single || !page || !group) {
@@ -1305,6 +1349,18 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
                   : { ...NO_SELECTION, [axis]: [index] },
               )
             }
+            onDoubleClick={sizable ? () => openSize(index) : undefined}
+            onKeyDown={
+              sizable
+                ? (event) => {
+                    if (event.key === 'Enter') {
+                      // Enter would otherwise press the button, which selects the track and no more.
+                      event.preventDefault();
+                      openSize(index);
+                    }
+                  }
+                : undefined
+            }
           >
             {single ? (
               <span
@@ -1335,6 +1391,45 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
           <Fragment key={index}>{button}</Fragment>
         );
       })}
+      {sizing && sizing.index < grid[axis].length && (
+        <Input.Root
+          autoFocus
+          aria-label={t('grid.track-size.label')}
+          aria-invalid={sizing.invalid ? true : undefined}
+          data-testid='grid-editor.track-size'
+          classNames={mx(
+            // Wider than a narrow track, so it lies over its neighbours, in the middle of its own.
+            'absolute z-20 w-20 text-center pointer-events-auto aria-invalid:text-error-text',
+            horizontal ? 'top-0 -translate-x-1/2' : 'start-0 -translate-y-1/2',
+          )}
+          style={{
+            [horizontal ? 'left' : 'top']: percent((lines[sizing.index] + lines[sizing.index + 1]) / 2, total),
+          }}
+          value={sizing.text}
+          onFocus={(event) => event.target.select()}
+          onChange={(event) => setSizing({ index: sizing.index, text: event.target.value })}
+          onBlur={() => {
+            if (!settled.current) {
+              enterSize();
+              closeSize(false);
+            }
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            // Typing a size is not a key for the page: Delete would remove a cell and the arrows move one.
+            event.stopPropagation();
+            if (event.key === 'Enter') {
+              if (enterSize()) {
+                closeSize(true);
+              } else {
+                setSizing({ ...sizing, invalid: true });
+              }
+            } else if (event.key === 'Escape') {
+              closeSize(true);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

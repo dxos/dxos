@@ -27,6 +27,7 @@ export const translations = [
         'grid.ruler-rows.label': 'Rows',
         'grid.track-columns.label': 'Column {{index}}',
         'grid.track-rows.label': 'Row {{index}}',
+        'grid.track-size.label': 'Track size',
         'grid.cells.label': 'Cells',
         'grid.align.label': 'Place content down the cell',
         'grid.align.start.label': 'Top',
