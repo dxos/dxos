@@ -638,7 +638,7 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
       <div
         {...Util.composableProps(props, {
           // A size container, so a grid held to a ratio can be measured against the space it has to fit.
-          classNames: 'grid place-items-center size-full min-w-0 min-h-0 p-1 [container-type:size]',
+          classNames: 'grid place-items-center size-full min-w-0 min-h-0 p-2 bg-deck-surface [container-type:size]',
         })}
         {...focusGroup}
         data-testid='grid-editor.content'
@@ -647,7 +647,7 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
         ref={ref}
       >
         {preview ? (
-          <SlideFrame classNames='size-full'>
+          <SlideFrame classNames='size-full' scrim='var(--color-deck-surface)'>
             <MarkdownSlide content={value} />
           </SlideFrame>
         ) : grid ? (
@@ -699,8 +699,7 @@ const GridView = ({ grid, path, aspectRatio }: GridViewProps) => {
       role='grid'
       aria-multiselectable
       className={mx(
-        // No gap: the space between cells is the cells' own margin, so tracks share the grid's whole size and the
-        // same share is the same line in two grids of one size.
+        // No gap, so tracks share the grid's whole size and the same share is the same line in two grids of one size.
         'relative grid min-w-0 min-h-0',
         aspectRatio === undefined && 'size-full',
         // The size a cell's text is measured against, as a slide's is against its canvas.
@@ -760,8 +759,10 @@ const LeafCell = ({ content, tag, attributes, path, style }: LeafCellProps) => {
       data-align={attributes.align}
       data-role={role}
       className={mx(
-        'm-1 min-w-8 min-h-8 overflow-hidden rounded-sm border border-separator bg-base-surface outline-none',
-        'aria-selected:border-focus data-[align=center]:text-center data-[align=end]:text-end',
+        // Drawn a border's width over the cell before it, so two cells share the one line between them; a selected
+        // cell stands over its neighbours, which shows its border whole.
+        'relative -ms-px -mt-px min-w-8 min-h-8 overflow-hidden border border-separator bg-base-surface outline-none',
+        'aria-selected:z-[1] aria-selected:border-focus data-[align=center]:text-center data-[align=end]:text-end',
       )}
       style={style}
       onPointerDown={(event) => !isModified(event) && onSelect(selectOnly(path))}
@@ -794,8 +795,11 @@ const MIN_TRACK = 24;
 /** How near the middle, in screen pixels, a dragged boundary is taken to it. */
 const SNAP_DISTANCE = 8;
 
-/** The space between two cells, which is a handle's width: the margin (`m-1`) of the cell on each side. */
-const CELL_SPACE = 8;
+/** How wide a boundary's handle is, centred on the line two cells share. */
+const HANDLE_SIZE = 8;
+
+/** The width of a cell's border, which is how far a cell is drawn over the one before it. */
+const BORDER = 1;
 
 type TrackSizes = { sizes: number[] };
 
@@ -931,13 +935,13 @@ const TrackHandles = ({ element, grid, path, axis, tracks, cross }: TrackHandles
   }
 
   return boundaries.flatMap((boundary) => {
-    const position = trackStart(tracks, boundary.index + 1) - CELL_SPACE / 2;
+    const position = trackStart(tracks, boundary.index + 1) - (HANDLE_SIZE + BORDER) / 2;
     return boundary.extents
       .filter((extent) => extent.to < cross.sizes.length)
       .map((extent) => {
-        // As long as the cells it divides, which stand a margin inside their tracks.
-        const from = trackStart(cross, extent.from) + CELL_SPACE / 2;
-        const length = trackStart(cross, extent.to) + cross.sizes[extent.to] - from - CELL_SPACE / 2;
+        // As long as the cells it divides, which start a border before their tracks.
+        const from = trackStart(cross, extent.from) - BORDER;
+        const length = trackStart(cross, extent.to) + cross.sizes[extent.to] - from;
         return (
           <div
             key={`${boundary.index}:${extent.from}`}
@@ -951,8 +955,8 @@ const TrackHandles = ({ element, grid, path, axis, tracks, cross }: TrackHandles
             )}
             style={
               horizontal
-                ? { left: position, width: CELL_SPACE, top: from, height: length }
-                : { top: position, height: CELL_SPACE, left: from, width: length }
+                ? { left: position, width: HANDLE_SIZE, top: from, height: length }
+                : { top: position, height: HANDLE_SIZE, left: from, width: length }
             }
             onPointerDown={handlePointerDown(boundary)}
             onPointerMove={handlePointerMove}
