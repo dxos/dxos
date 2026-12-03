@@ -57,27 +57,41 @@ export const FeedReadAnnotation = Annotation.make({
 /** Stands for "nothing positioned yet" in {@link FeedReadAnnotation}. */
 const NONE_READ = -1;
 
-/** How many of a feed's newest items {@link feedHeadPositionAtom} reads to get past local writes still pending. */
+/** How many of a feed's newest items {@link feedHeadPositionAtom} reads first, past local writes still pending. */
 const PENDING_WINDOW = 16;
 
 /**
  * The position of the feed's newest positioned item on any branch, or -1 while it has none. EDGE stamps a position onto
  * an item after it is written, which changes the item but not which item is newest, so this follows the items as well
  * as the query. Local writes wait for a position, so this reads the newest few items and takes the highest position
- * among them; when every one of them is pending, it keeps the last position it had.
+ * among them, reading eight times as many while every item read is pending. While a wider read loads, it keeps the
+ * last position it had.
  */
 export const feedHeadPositionAtom = Atom.family((feed: Feed.Feed): Atom.Atom<number> => {
-  const newest = Obj.getDatabase(feed)?.query(
-    Query.select(Filter.everything())
-      .from(Scope.feed(Obj.getURI(feed, { prefer: 'absolute' }).toString(), { walk: { branch: 'all' } }))
-      .orderBy(Order.natural('desc'))
-      .limit(PENDING_WINDOW),
-  );
+  const db = Obj.getDatabase(feed);
+  if (!db) {
+    return Atom.make(NONE_READ);
+  }
+  const scope = Scope.feed(Obj.getURI(feed, { prefer: 'absolute' }).toString(), { walk: { branch: 'all' } });
+  const windows: ReturnType<typeof db.query>[] = [];
+  const newest = (index: number) =>
+    (windows[index] ??= db.query(
+      Query.select(Filter.everything())
+        .from(scope)
+        .orderBy(Order.natural('desc'))
+        .limit(PENDING_WINDOW * 8 ** index),
+    ));
   return Atom.make((get) => {
-    const positions = (newest ? get(newest.atom) : [])
-      .map((item) => Feed.getPosition(get(Entity.atom(item))))
-      .filter(Number.isFinite);
-    return positions.length > 0 ? Math.max(...positions) : Option.getOrElse(get.self<number>(), () => NONE_READ);
+    for (let index = 0; ; index++) {
+      const items = get(newest(index).atom);
+      const positions = items.map((item) => Feed.getPosition(get(Entity.atom(item)))).filter(Number.isFinite);
+      if (positions.length > 0) {
+        return Math.max(...positions);
+      }
+      if (items.length < PENDING_WINDOW * 8 ** index) {
+        return Option.getOrElse(get.self<number>(), () => NONE_READ);
+      }
+    }
   });
 });
 
