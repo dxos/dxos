@@ -1554,6 +1554,75 @@ describe('FeedStore retention', () => {
   );
 });
 
+describe('FeedStore position changes', () => {
+  const data = WellKnownNamespaces.data;
+
+  /** A replica holding two of its own blocks, which the authority positions at 10 and 11. */
+  const setup = Effect.gen(function* () {
+    const store = new FeedStore({ localActorId: ALICE, assignPositions: false });
+    yield* store.migrate();
+    const spaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    yield* store.appendLocal([0, 1].map(() => ({ spaceId, feedId, feedNamespace: data, data: new Uint8Array([1]) })));
+    yield* store.setPosition({
+      spaceId,
+      blocks: [0, 1].map((sequence) => ({
+        feedId,
+        feedNamespace: data,
+        actorId: ALICE,
+        sequence,
+        position: 10 + sequence,
+      })),
+    });
+    const changes = (after: number) =>
+      store.queryPositionChanges({ spaceId, feedNamespace: data, after, through: Number.MAX_SAFE_INTEGER, limit: -1 });
+    return { store, spaceId, feedId, changes };
+  });
+
+  it.effect('logs a position reassigned below one already logged under a new change id', () =>
+    Effect.gen(function* () {
+      const { store, spaceId, feedId, changes } = yield* setup;
+      const first = yield* changes(-1);
+      expect(first.map(({ position }) => position)).toEqual([10, 11]);
+      const head = yield* store.positionChangeHead();
+      expect(head).toBe(first[1].changeId);
+
+      // The authority's storage is replaced: positions are stripped, and the pull gives the same blocks
+      // lower ones, beside a block the replica did not hold.
+      yield* store.resetSyncState({ spaceId, feedNamespace: data, serverToken: 'new' });
+      expect(yield* changes(head)).toEqual([]);
+      const { blocks } = yield* store.query({ requestId: 'q', spaceId, feedNamespace: data, position: -1 });
+      const pulled = blocks.map(({ insertionId: _insertionId, branch: _branch, ...block }) => block);
+      yield* store.append({
+        requestId: 'pull',
+        spaceId,
+        feedNamespace: data,
+        blocks: [
+          ...pulled.map((block, index) => ({ ...block, position: index })),
+          { ...pulled[1], actorId: 'bob', sequence: 0, position: 2 },
+        ],
+      });
+
+      const reassigned = yield* changes(head);
+      expect(reassigned.map(({ feedId, position }) => ({ feedId, position }))).toEqual([
+        { feedId, position: 0 },
+        { feedId, position: 1 },
+      ]);
+      expect(reassigned[0].changeId).toBeGreaterThan(head);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('drops the logged changes of deleted blocks', () =>
+    Effect.gen(function* () {
+      const { store, spaceId, feedId, changes } = yield* setup;
+      yield* store.deleteOldestBlocks({ spaceId, feedNamespace: data, feedId, count: 1 });
+      expect((yield* changes(-1)).map(({ position }) => position)).toEqual([11]);
+      const sql = yield* SqlClient.SqlClient;
+      expect(yield* sql`SELECT insertionId FROM position_changes`).toHaveLength(1);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+});
+
 describe('FeedStore branches', () => {
   const namespace = FeedProtocol.WellKnownNamespaces.data;
 

@@ -100,6 +100,7 @@ describe('feed migrations', () => {
         'trimmed_blocks.id': 0,
         'branches.feedPrivateId': 1,
         'branches.branchId': 1,
+        'position_changes.changeId': 0,
       });
     }).pipe(Effect.provide(TestLayer)),
   );

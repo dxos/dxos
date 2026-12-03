@@ -980,12 +980,9 @@ export class EntityMetaIndex implements Index {
   );
 
   /**
-   * Record ids of a feed's rows whose current block is one of `blocks`. A row written before
-   * `queueInsertionId` existed is matched by its block's position instead, which is unique per feed.
-   */
-  /**
    * Gives feed rows the positions their blocks were assigned after being indexed, and returns the
-   * rows it changed. A row that has since moved on to a newer block of its object keeps that block's position.
+   * rows it changed. A row that has since moved on to a newer block of its object keeps that block's
+   * position, and a row that already holds the position is left alone.
    */
   setQueuePositions = Effect.fn('EntityMetaIndex.setQueuePositions')(
     (
@@ -995,12 +992,17 @@ export class EntityMetaIndex implements Index {
         Effect.forEach(updates, ({ spaceId, queueId, insertionId, position }) =>
           this.#sql<{ recordId: number }>`UPDATE objectMeta SET queuePosition = ${position}
             WHERE spaceId = ${spaceId} AND queueId = ${queueId} AND queueInsertionId = ${insertionId}
+              AND queuePosition IS NOT ${position}
             RETURNING recordId`.pipe(Effect.map((rows) => rows.map(({ recordId }) => ({ recordId, position })))),
         ),
         (rows) => rows.flat(),
       ),
   );
 
+  /**
+   * Record ids of a feed's rows whose current block is one of `blocks`. A row written before
+   * `queueInsertionId` existed is matched by its block's position instead, which is unique per feed.
+   */
   selectRecordIdsForBlocks = Effect.fn('EntityMetaIndex.selectRecordIdsForBlocks')(
     (query: {
       spaceId: SpaceId;

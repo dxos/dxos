@@ -249,8 +249,8 @@ export class FeedStore {
     this.#feedOptions.clear();
     this.#cursorTokens.clear();
     this.#heads.clear();
-    this.#positionWrites++;
-    this.#positionHeads.clear();
+    this.#positionChangeWrites++;
+    this.#positionChangeHead = undefined;
   }
 
   #ensureCursorToken = Effect.fn('Feed.ensureCursorToken')(
@@ -326,70 +326,92 @@ export class FeedStore {
       return this.#heads.get(`${spaceId}|${feedNamespace}`) ?? -1;
     });
 
-  /**
-   * Highest position per `spaceId|feedNamespace`, read on demand and dropped once a write may have
-   * raised it, so a caught-up reader asks again without touching the database.
-   */
-  readonly #positionHeads = new Map<string, number>();
+  /** Highest id in `position_changes`, cached until the store logs another change. */
+  #positionChangeHead: number | undefined;
 
-  /** Counts position writes, so a read that a write overtook does not cache what it read. */
-  #positionWrites = 0;
-
-  #forgetPositionHead(spaceId: string, feedNamespace: string): void {
-    this.#positionWrites++;
-    this.#positionHeads.delete(`${spaceId}|${feedNamespace}`);
-  }
+  /** Counts logged position changes, so a read that a log write overtook does not cache what it read. */
+  #positionChangeWrites = 0;
 
   /**
-   * Highest position held in a space/namespace, or -1 when none of its blocks is positioned.
+   * Logs that the blocks with these insertion ids took a position after they were inserted, each under
+   * a new change id. The caller owns the transaction.
    */
-  positionHead = (
-    spaceId: string,
-    feedNamespace: string,
-  ): Effect.Effect<number, SqlError.SqlError, SqlClient.SqlClient> =>
+  #logPositionChanges = (
+    insertionIds: readonly number[],
+  ): Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient> =>
     Effect.gen({ self: this }, function* () {
-      const key = `${spaceId}|${feedNamespace}`;
-      const cached = this.#positionHeads.get(key);
-      if (cached !== undefined) {
-        return cached;
+      if (insertionIds.length === 0) {
+        return;
       }
-      const writes = this.#positionWrites;
-      const head = yield* this.#maxPosition(spaceId, feedNamespace);
-      if (writes === this.#positionWrites) {
-        this.#positionHeads.set(key, head);
+      const sql = yield* SqlClient.SqlClient;
+      this.#positionChangeWrites++;
+      this.#positionChangeHead = undefined;
+      for (const chunk of chunked(insertionIds, IN_CHUNK)) {
+        // REPLACE deletes a block's earlier row, so the insert gives it a new, higher id.
+        yield* sql`INSERT OR REPLACE INTO position_changes ${sql.insert(EffectArray.map(chunk, (insertionId) => ({ insertionId })))}`;
+      }
+    });
+
+  /** Deletes the logged position changes of the blocks `scope` selects, before the blocks are deleted. */
+  #dropPositionChanges = (scope: Statement.Fragment): Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient> =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM position_changes WHERE insertionId IN (SELECT blocks.insertionId FROM blocks WHERE ${scope})`;
+    });
+
+  /**
+   * Highest change id the store has logged for a position set after its block was inserted, or -1 when
+   * it has logged none. Change ids are local and only grow, across every space and namespace.
+   */
+  positionChangeHead = (): Effect.Effect<number, SqlError.SqlError, SqlClient.SqlClient> =>
+    Effect.gen({ self: this }, function* () {
+      if (this.#positionChangeHead !== undefined) {
+        return this.#positionChangeHead;
+      }
+      const sql = yield* SqlClient.SqlClient;
+      const writes = this.#positionChangeWrites;
+      const rows = yield* sql<{ head: number | null }>`SELECT MAX(changeId) AS head FROM position_changes`;
+      const head = rows[0]?.head ?? -1;
+      if (writes === this.#positionChangeWrites) {
+        this.#positionChangeHead = head;
       }
       return head;
     });
 
   /**
-   * Blocks positioned after `after` among those inserted up to `through`, in position order: how a
-   * reader that has read the namespace up to `through` finds the positions assigned since it read them.
+   * Positions set after insertion, logged after change id `after`, on blocks of a space/namespace
+   * inserted up to `through`, in change order: how a reader that has read the namespace up to
+   * `through` finds the positions its blocks took since. Each block appears once, with the position it
+   * holds now; a block whose position was cleared again is left out.
    */
-  queryPositioned = (request: {
+  queryPositionChanges = (request: {
     spaceId: string;
     feedNamespace: string;
     after: number;
     through: number;
     limit: number;
   }): Effect.Effect<
-    readonly { feedId: string; insertionId: number; position: number }[],
+    readonly { changeId: number; feedId: string; insertionId: number; position: number }[],
     SqlError.SqlError,
     SqlClient.SqlClient
   > =>
     Effect.gen({ self: this }, function* () {
       const sql = yield* SqlClient.SqlClient;
       const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace);
-      return yield* sql<{ feedId: string; insertionId: number; position: number }>`
-        SELECT feeds.feedId, blocks.insertionId, blocks.position
-        FROM blocks
+      // CROSS JOIN keeps the log first, so SQLite walks it from `after` by its primary key.
+      return yield* sql<{ changeId: number; feedId: string; insertionId: number; position: number }>`
+        SELECT position_changes.changeId, feeds.feedId, blocks.insertionId, blocks.position
+        FROM position_changes
+        CROSS JOIN blocks ON blocks.insertionId = position_changes.insertionId
         JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
-        WHERE feeds.spaceId = ${request.spaceId} AND feeds.feedNamespace = ${request.feedNamespace}
-          AND blocks.position > ${request.after} AND blocks.insertionId <= ${request.through}
+        WHERE position_changes.changeId > ${request.after}
+          AND feeds.spaceId = ${request.spaceId} AND feeds.feedNamespace = ${request.feedNamespace}
+          AND blocks.position IS NOT NULL AND blocks.insertionId <= ${request.through}
           ${notExpired}
-        ORDER BY blocks.position ASC
+        ORDER BY position_changes.changeId ASC
         LIMIT ${request.limit}
       `;
-    }).pipe(Effect.withSpan('FeedStore.queryPositioned'));
+    }).pipe(Effect.withSpan('FeedStore.queryPositionChanges'));
 
   /**
    * Highest position held in a space/namespace, or -1 when none of its blocks is positioned.
@@ -1029,20 +1051,22 @@ export class FeedStore {
         return 0;
       }
 
-      const deletedRows = yield* sql<{ insertionId: number }>`
-        DELETE FROM blocks
-        WHERE insertionId IN (
-          SELECT blocks.insertionId
-          FROM blocks
-          JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
-          WHERE feeds.spaceId = ${opts.spaceId}
-            AND feeds.feedNamespace = ${opts.feedNamespace}
-            AND feeds.feedId = ${opts.feedId}
-          ORDER BY blocks.insertionId ASC
-          LIMIT ${opts.count}
-        )
-        RETURNING insertionId
-      `;
+      const scope = sql`blocks.insertionId IN (
+        SELECT blocks.insertionId
+        FROM blocks
+        JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
+        WHERE feeds.spaceId = ${opts.spaceId}
+          AND feeds.feedNamespace = ${opts.feedNamespace}
+          AND feeds.feedId = ${opts.feedId}
+        ORDER BY blocks.insertionId ASC
+        LIMIT ${opts.count}
+      )`;
+      const deletedRows = yield* sql.withTransaction(
+        Effect.gen({ self: this }, function* () {
+          yield* this.#dropPositionChanges(scope);
+          return yield* sql<{ insertionId: number }>`DELETE FROM blocks WHERE ${scope} RETURNING insertionId`;
+        }),
+      );
 
       return deletedRows.length;
     }).pipe(Effect.withSpan('FeedStore.deleteOldestBlocks'));
@@ -1174,6 +1198,14 @@ export class FeedStore {
       // Feeds holding a branch row that still waits for its fork point, which a block of this batch may be.
       const pendingForks = yield* this.#feedsWithPendingForks([...feedPrivateIds.values()]);
 
+      // A replica's upsert returns a fresh row and an existing row it repositioned alike; only an existing
+      // row has an insertion id at or below this one.
+      const lastInsertionId =
+        !this.#options.assignPositions && request.blocks.some((block) => block.position != null)
+          ? ((yield* sql<{ last: number | null }>`SELECT MAX(insertionId) AS last FROM blocks`)[0]?.last ?? -1)
+          : -1;
+      const repositioned: number[] = [];
+
       const positions: number[] = [];
       let displaced = 0;
       let moved = 0;
@@ -1237,6 +1269,9 @@ export class FeedStore {
         }
 
         if (!this.#options.assignPositions) {
+          if (inserted.length > 0 && inserted[0].position != null && inserted[0].insertionId <= lastInsertionId) {
+            repositioned.push(inserted[0].insertionId);
+          }
           continue;
         }
 
@@ -1262,17 +1297,19 @@ export class FeedStore {
 
         // Defensive: existing row carries no position (e.g. inserted via an earlier
         // assignPositions=false path). Back-fill it so the caller can mark it positioned.
-        yield* sql`
+        const backfilled = yield* sql<{ insertionId: number }>`
           UPDATE blocks SET position = ${positionToInsert}
           WHERE feedPrivateId = ${feedPrivateId}
             AND actorId = ${block.actorId}
             AND sequence = ${block.sequence}
+          RETURNING insertionId
         `;
+        repositioned.push(...backfilled.map(({ insertionId }) => insertionId));
         positions.push(positionToInsert!);
         maxPositions.set(request.feedNamespace, positionToInsert!);
       }
 
-      this.#forgetPositionHead(request.spaceId!, request.feedNamespace);
+      yield* this.#logPositionChanges(repositioned);
       return { positions, displaced, moved, feedPrivateIds: [...feedPrivateIds.values()] };
     });
 
@@ -1792,6 +1829,7 @@ export class FeedStore {
             INSERT INTO trimmed_blocks (feedPrivateId, insertionId, position)
             SELECT feedPrivateId, insertionId, position FROM blocks WHERE ${scope}
           `;
+          yield* this.#dropPositionChanges(scope);
           const deleted = yield* sql<{ insertionId: number }>`DELETE FROM blocks WHERE ${scope} RETURNING insertionId`;
           return { block, deleted: deleted.length };
         }),
@@ -1824,6 +1862,7 @@ export class FeedStore {
         Effect.gen({ self: this }, function* () {
           // A push batch is almost always one feed, so resolve each feed once rather than per block.
           const feedPrivateIds = new Map<string, number>();
+          const repositioned: number[] = [];
           let displaced = 0;
           let moved = 0;
           for (const block of request.blocks) {
@@ -1838,18 +1877,20 @@ export class FeedStore {
             });
             displaced += evicted.displaced;
             moved += evicted.moved;
-            yield* sql`
+            const updated = yield* sql<{ insertionId: number }>`
               UPDATE blocks SET position = ${block.position}
               WHERE feedPrivateId = ${feedPrivateId} AND actorId = ${block.actorId} AND sequence = ${block.sequence}
+              RETURNING insertionId
             `;
+            repositioned.push(...updated.map(({ insertionId }) => insertionId));
           }
+          yield* this.#logPositionChanges(repositioned);
           return { displaced, moved };
         }),
       );
 
       if (request.blocks.length > 0) {
         const namespaces = new Set(request.blocks.map((block) => block.feedNamespace));
-        namespaces.forEach((feedNamespace) => this.#forgetPositionHead(request.spaceId, feedNamespace));
         this.#emitBlocksChanged(request.spaceId, namespaces.size === 1 ? request.blocks[0].feedNamespace : undefined);
       }
       return result;
@@ -2171,6 +2212,7 @@ export class FeedStore {
         INSERT INTO trimmed_blocks (feedPrivateId, insertionId, position)
         SELECT feedPrivateId, insertionId, position FROM blocks WHERE ${scope}
       `;
+      yield* this.#dropPositionChanges(scope);
       const deleted = yield* sql<{ insertionId: number }>`DELETE FROM blocks WHERE ${scope} RETURNING insertionId`;
       return { deleted: deleted.length, more: overflow !== undefined };
     });

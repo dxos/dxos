@@ -137,6 +137,36 @@ describe('FeedDataSource', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('reports a position reassigned below one it already reported', () =>
+    Effect.gen(function* () {
+      const { source, append, spaceId, feedStore, feedIds } = yield* setup;
+      const data = FeedProtocol.WellKnownNamespaces.data;
+      yield* append(data, 2);
+      const blocks = (yield* feedStore.query({ spaceId, feedNamespace: data, unpositionedOnly: true })).blocks;
+      const position = (start: number) =>
+        feedStore.setPosition({
+          spaceId,
+          blocks: blocks.map((block, index) => ({
+            feedId: feedIds.data,
+            feedNamespace: data,
+            actorId: block.actorId,
+            sequence: block.sequence,
+            position: start + index,
+          })),
+        });
+      const first = yield* source.getChangedObjects(Context.default(), [], { limit: 50 });
+      yield* position(10);
+      const next = yield* source.getChangedObjects(Context.default(), first.cursors, { limit: 50 });
+      expect(next.positions?.map(({ position }) => position)).toEqual([10, 11]);
+
+      // The authority's storage was replaced, and it gives the blocks lower positions.
+      yield* feedStore.resetSyncState({ spaceId, feedNamespace: data, serverToken: 'new' });
+      yield* position(0);
+      const reassigned = yield* source.getChangedObjects(Context.default(), next.cursors, { limit: 50 });
+      expect(reassigned.positions?.map(({ position }) => position)).toEqual([0, 1]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('shares one read between the legs of a pass', () =>
     Effect.gen(function* () {
       const { source, append } = yield* setup;

@@ -391,6 +391,15 @@ decision D-14: The feed source keeps a second cursor per namespace (`positions/<
   rejected: [re-emitting the positioned block as an object — an older block of an object would overwrite the newer row, reading the position from the blocks table at query time — couples the index to the feed store's tables]
 ```
 
+```mdl
+decision D-15: The positions cursor holds the feed store's last position change id (a feed cursor, `token|changeId`) instead of the highest position, and the source reports the changes logged after it, each with the position its block holds now. Revises [D-14].
+  date: 2026-12-03
+  by: user:wittjosiah
+  affects: [F-5.1]
+  why: A reset, a clear or an eviction strips positions in place, and the authority can then reassign positions at or below the cursor, which a cursor on positions never reads again. A change id is local and only grows, so every reassignment is new to the reader.
+  rejected: [a per-namespace positions epoch that rereads from the start on a reset — a full reread for every reset; the server token in the cursor — misses clears and evictions]
+```
+
 ---
 
 ## Appendix: Extension Definitions

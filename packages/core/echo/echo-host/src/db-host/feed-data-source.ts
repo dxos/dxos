@@ -64,7 +64,8 @@ const POSITIONS_PREFIX = 'positions/';
 
 /**
  * Resource id of the cursor that follows the positions assigned in one namespace, beside its
- * namespace cursor; its value is the highest position the index has caught up with.
+ * namespace cursor; its value is a feed cursor holding the store's last position change id the index
+ * has caught up with.
  */
 export const positionsResourceId = (feedNamespace: string): string => `${POSITIONS_PREFIX}${feedNamespace}`;
 
@@ -182,6 +183,8 @@ export class FeedDataSource implements IndexDataSource {
    * Positions assigned, since the index read them, to blocks of each namespace in `namespaceCursors`.
    * A local block is indexed as soon as it is written, and its position arrives later from the
    * authority, in place; the namespace cursor, which follows insertion order, never meets it again.
+   * The positions cursor follows the store's position change ids rather than positions, so a position
+   * the authority reassigns below one it gave before is read too.
    */
   #readPositions(
     cursors: readonly DataSourceCursor[],
@@ -203,10 +206,16 @@ export class FeedDataSource implements IndexDataSource {
         }
         const resourceId = positionsResourceId(feedNamespace);
         const stored = cursors.find((other) => other.spaceId === spaceId && other.resourceId === resourceId);
-        const storedPosition = stored === undefined || stored.cursor === '' ? NaN : Number(stored.cursor);
-        const after = Number.isInteger(storedPosition) ? storedPosition : -1;
+        // A cursor another store issued, or one that held a position, reads every logged change again.
+        const storedChange =
+          typeof stored?.cursor === 'string' &&
+          stored.cursor !== '' &&
+          (yield* this._feedStore.isCursorCurrent(spaceId, FeedProtocol.FeedCursor.make(stored.cursor)))
+            ? FeedProtocol.decodeFeedCursor(FeedProtocol.FeedCursor.make(stored.cursor)).insertionId
+            : NaN;
+        const after = Number.isInteger(storedChange) ? storedChange : -1;
         // Read before anything else this pass, so a position assigned after it is above it.
-        const head = yield* this._feedStore.positionHead(spaceId, feedNamespace);
+        const head = yield* this._feedStore.positionChangeHead();
         if (head <= after) {
           if (stored) {
             updatedCursors.push(stored);
@@ -225,7 +234,7 @@ export class FeedDataSource implements IndexDataSource {
         const blocks =
           through < 0 || remaining <= 0
             ? []
-            : yield* this._feedStore.queryPositioned({
+            : yield* this._feedStore.queryPositionChanges({
                 spaceId,
                 feedNamespace,
                 after,
@@ -241,7 +250,10 @@ export class FeedDataSource implements IndexDataSource {
         updatedCursors.push({
           spaceId,
           resourceId,
-          cursor: String(truncated ? (blocks.at(-1)?.position ?? after) : head),
+          cursor: FeedProtocol.encodeFeedCursor(
+            yield* this._feedStore.getServerToken(spaceId),
+            truncated ? (blocks.at(-1)?.changeId ?? after) : head,
+          ),
         });
       }
       return { updates, cursors: updatedCursors, more };

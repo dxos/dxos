@@ -326,6 +326,15 @@ decision D-12: Trimmed blocks are logged in a `trimmed_blocks` table in the trim
   why: The log makes removing trimmed items from the index crash-safe; without the sync change, a replica whose cursor block was trimmed re-pulled the whole namespace on every sync.
 ```
 
+```mdl
+decision D-13: Every position the store sets on a block it already holds is logged in a `position_changes` table under a new local change id (one row per block, replaced on each change, deleted with the block), and readers follow positions by change id.
+  date: 2026-12-03
+  by: user:wittjosiah
+  affects: [position_changes]
+  why: Positions are stripped in place on a reset, a clear or an eviction, and reassigned positions can be lower than ones a reader already read; a local id that only grows orders those reassignments where a position cannot.
+  rejected: [SQLite triggers on blocks.position — the migration runner splits statements on `;`, which breaks a trigger body, and the authority would log changes no reader needs]
+```
+
 ---
 
 ## Appendix: Extension Definitions
