@@ -4,11 +4,17 @@
 
 import { type GridPlacement, SHARE_PRECISION } from '../../markdown/index.ts';
 
-/** A track whose size is known without measuring what it holds: a share of what is left, or canvas pixels. */
-export type SizedTrack = { readonly unit: 'fr' | 'px'; readonly value: number };
+/**
+ * A track whose size is known without measuring what it holds: a share (`fr`) of what the sized tracks leave, or a
+ * size in canvas pixels (`px`) or in `rem`.
+ */
+export type SizedTrack = { readonly unit: 'fr' | 'px' | 'rem'; readonly value: number };
 
 /** A rectangle in the pixels of the canvas. */
 export type LayoutRect = { left: number; top: number; width: number; height: number };
+
+/** How many canvas pixels one `rem` is: what CSS makes it on a slide, whose canvas is scaled as a whole. */
+export const REM_SIZE = 16;
 
 /** How near a line a dragged one is taken to it, in screen pixels. */
 export const SNAP_DISTANCE = 8;
@@ -16,7 +22,11 @@ export const SNAP_DISTANCE = 8;
 /** The narrowest a drag leaves a track, in canvas pixels. */
 export const MIN_TRACK_SIZE = 48;
 
-const SHARE_TOLERANCE = 1e-3;
+/** The largest share tracks are written with; sizes in no ratio of whole shares this small are written in `rem`. */
+export const MAX_SHARE = 6;
+
+/** How far a track may be from the size its share gives it and still be written as that share, in canvas pixels. */
+const SIZE_TOLERANCE = 0.5;
 
 const round = (value: number, places: number): number => {
   const scale = 10 ** places;
@@ -25,20 +35,30 @@ const round = (value: number, places: number): number => {
 
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
 
-const shareOf = (tracks: readonly SizedTrack[]): number =>
-  sum(tracks.map((track) => (track.unit === 'fr' ? track.value : 0)));
+const clamp = (value: number, least: number, most: number): number => Math.min(Math.max(value, least), most);
 
-/** How many canvas pixels one share is: what the explicit sizes leave of `total`, divided among the shares. */
-const pixelsPerShare = (tracks: readonly SizedTrack[], total: number): number => {
-  const shares = shareOf(tracks);
-  const fixed = sum(tracks.map((track) => (track.unit === 'px' ? track.value : 0)));
-  return shares > 0 ? Math.max(total - fixed, 0) / shares : 0;
+const isShare = (track: SizedTrack): boolean => track.unit === 'fr';
+
+const shareOf = (tracks: readonly SizedTrack[]): number =>
+  sum(tracks.map((track) => (isShare(track) ? track.value : 0)));
+
+/** The size a track states for itself; none for a share. */
+const statedSize = (track: SizedTrack): number => {
+  switch (track.unit) {
+    case 'px':
+      return track.value;
+    case 'rem':
+      return track.value * REM_SIZE;
+    case 'fr':
+      return 0;
+  }
 };
 
-/** The size of each track along an axis `total` long, as CSS grid sizes `px` and `fr` tracks with no gap. */
+/** The size of each track along an axis `total` long, as CSS grid sizes them with no gap. */
 export const resolveTracks = (tracks: readonly SizedTrack[], total: number): number[] => {
-  const perShare = pixelsPerShare(tracks, total);
-  return tracks.map((track) => (track.unit === 'px' ? track.value : track.value * perShare));
+  const shares = shareOf(tracks);
+  const perShare = shares > 0 ? Math.max(total - sum(tracks.map(statedSize)), 0) / shares : 0;
+  return tracks.map((track) => (isShare(track) ? track.value * perShare : statedSize(track)));
 };
 
 /** Where each track starts, and where the last ends: one line more than there are tracks. */
@@ -69,67 +89,145 @@ export const snapTo = (value: number, targets: readonly number[], distance: numb
     undefined,
   );
 
+/** `value` on the nearest line of a grid `step` apart; as it is when there is no grid. */
+export const snapToGrid = (value: number, step: number): number => (step > 0 ? Math.round(value / step) * step : value);
+
 /**
  * Where the line after track `index` is taken when dragged near: the middle of the two tracks it divides, the middle
- * of the axis, and the mirror of every other line, which is where it makes the two sides of the page the same.
+ * of the axis, and the mirror of every other line, which is where it makes the two sides of the page the same. With
+ * `thirds`, also where it leaves one of its two tracks twice the other, which shares can still say.
  */
-export const lineSnapTargets = (lines: readonly number[], index: number): number[] => {
+export const lineSnapTargets = (lines: readonly number[], index: number, thirds = false): number[] => {
   const line = index + 1;
   const total = lines[lines.length - 1];
+  const [from, to] = [lines[line - 1], lines[line + 1]];
   const mirrors = lines.flatMap((other, at) => (at === line ? [] : [total - other]));
-  return [(lines[line - 1] + lines[line + 1]) / 2, total / 2, ...mirrors];
-};
-
-/** Shares all written as one when they are the same, as a grid of even tracks is written. */
-const normalizeShares = <T extends SizedTrack>(tracks: readonly T[]): T[] => {
-  const shares = tracks.flatMap((track) => (track.unit === 'fr' ? [track.value] : []));
-  const even = shares.every((share) => Math.abs(share - shares[0]) < SHARE_TOLERANCE);
-  return tracks.map((track) => (even && track.unit === 'fr' && track.value !== 1 ? { ...track, value: 1 } : track));
+  return [
+    (from + to) / 2,
+    total / 2,
+    ...mirrors,
+    ...(thirds ? [from + (to - from) / 3, from + ((to - from) * 2) / 3] : []),
+  ];
 };
 
 /**
- * `tracks` with those named in `sizes` given a size in canvas pixels. Each keeps its unit: a share is rewritten as
- * the shares that size is worth, so every other track keeps the size it had.
+ * The fewest whole shares that give tracks these sizes, none more than `MAX_SHARE`: `[1, 2, 1]` for sizes of 350, 700
+ * and 350. `undefined` when the sizes stand in no such ratio.
  */
-export const sizeTracks = <T extends SizedTrack>(
-  tracks: readonly T[],
-  total: number,
-  sizes: ReadonlyMap<number, number>,
-): T[] => {
-  const perShare = pixelsPerShare(tracks, total);
-  return normalizeShares(
-    tracks.map((track, index) => {
-      const size = sizes.get(index);
-      if (size === undefined || !(size >= 0)) {
-        return track;
-      }
-      if (track.unit === 'px') {
-        return { ...track, value: Math.round(size) };
-      }
-      return perShare > 0 ? { ...track, value: round(size / perShare, SHARE_PRECISION) } : track;
-    }),
-  );
+export const wholeShares = (sizes: readonly number[]): number[] | undefined => {
+  const least = Math.min(...sizes);
+  if (sizes.length === 0 || !(least > 0)) {
+    return undefined;
+  }
+  for (let unit = 1; unit <= MAX_SHARE; unit++) {
+    const shares = sizes.map((size) => (size / least) * unit);
+    const whole = shares.every(
+      (share) =>
+        Math.round(share) <= MAX_SHARE && Math.abs(share - Math.round(share)) * (least / unit) < SIZE_TOLERANCE,
+    );
+    if (whole) {
+      return shares.map((share) => Math.round(share));
+    }
+  }
+  return undefined;
 };
 
-/** The line after track `index` put at `position`, by sizing the two tracks it divides. */
+/** A track stating `size` for itself: in the pixels it was stated in, else in `rem`. */
+const sizedTrack = <T extends SizedTrack>(track: T, size: number): T =>
+  track.unit === 'px'
+    ? { ...track, value: Math.round(size) }
+    : { ...track, unit: 'rem', value: round(size / REM_SIZE, SHARE_PRECISION) };
+
+export type ExpressTracksOptions<T> = {
+  /** How far apart the lines are that a share's edge is put on when it becomes a size, in canvas pixels. */
+  grid?: number;
+  /** A line left where it is: the one a drag put there. */
+  exact?: number;
+  /** Which tracks share the space when their sizes allow; by default those that already do. */
+  shareable?: (track: T) => boolean;
+};
+
+/**
+ * `tracks` written so that they have `sizes`. The tracks that share the space are written as whole shares when their
+ * sizes stand in a ratio of them, and otherwise all in `rem`, each line between two of them on the grid; every other
+ * track states its size.
+ */
+export const expressTracks = <T extends SizedTrack>(
+  tracks: readonly T[],
+  sizes: readonly number[],
+  { grid = REM_SIZE, exact, shareable = isShare }: ExpressTracksOptions<T> = {},
+): T[] => {
+  const shared = tracks.map((track) => isShare(track) || shareable(track));
+  const order = shared.flatMap((flexible, index) => (flexible ? [index] : []));
+  const shares = wholeShares(order.map((index) => sizes[index]));
+  if (shares) {
+    return tracks.map((track, index) =>
+      shared[index] ? { ...track, unit: 'fr', value: shares[order.indexOf(index)] } : sizedTrack(track, sizes[index]),
+    );
+  }
+
+  // A line between two tracks that shared the space moves to the grid, so neither is a fraction of a `rem`.
+  const lines = trackLines(sizes).map((line, index) => {
+    const [before, after] = [tracks[index - 1], tracks[index]];
+    const divides = before && after && shared[index - 1] && shared[index] && (isShare(before) || isShare(after));
+    return divides && index !== exact ? snapToGrid(line, grid) : line;
+  });
+  return tracks.map((track, index) => sizedTrack(track, lines[index + 1] - lines[index]));
+};
+
+export type MoveLineOptions<T> = ExpressTracksOptions<T> & {
+  /** The least a track is left, in canvas pixels. */
+  min?: number;
+};
+
+/**
+ * The line after track `index` put at `position`. Between two tracks of one kind it sizes those two. Between a track
+ * that states its size and one that shares the space only the stated size changes, and every share gives way to it
+ * in proportion, as shares do.
+ */
 export const moveLine = <T extends SizedTrack>(
   tracks: readonly T[],
   total: number,
   index: number,
   position: number,
+  { min = MIN_TRACK_SIZE, ...options }: MoveLineOptions<T> = {},
 ): T[] => {
-  const lines = trackLines(resolveTracks(tracks, total));
   if (index < 0 || index >= tracks.length - 1) {
     return [...tracks];
   }
-  return sizeTracks(
-    tracks,
-    total,
-    new Map([
-      [index, position - lines[index]],
-      [index + 1, lines[index + 2] - position],
-    ]),
-  );
+  const sizes = resolveTracks(tracks, total);
+  const lines = trackLines(sizes);
+  const [before, after] = [tracks[index], tracks[index + 1]];
+
+  if (isShare(before) !== isShare(after)) {
+    const stated = isShare(before) ? index + 1 : index;
+    const shares = shareOf(tracks);
+    const sharesBefore = shareOf(tracks.slice(0, index + 1));
+    const space = sum(sizes.filter((_, at) => isShare(tracks[at])));
+    const least = Math.min(...tracks.flatMap((track) => (isShare(track) ? [track.value] : [])));
+    // The shares before the line move it too, so the stated size changes by more than the line is dragged.
+    const moved = position - lines[index + 1];
+    const change = stated === index ? moved / (1 - sharesBefore / shares) : (-moved * shares) / sharesBefore;
+    const [shrink, grow] = [min - sizes[stated], space - (min * shares) / least];
+    if (shrink > grow) {
+      return [...tracks];
+    }
+    const size = sizes[stated] + clamp(change, shrink, grow);
+    return tracks.map((track, at) => (at === stated ? sizedTrack(track, size) : track));
+  }
+
+  const [least, most] = [lines[index] + min, lines[index + 2] - min];
+  if (least > most) {
+    return [...tracks];
+  }
+  const placed = clamp(position, least, most);
+  const next = sizes.map((size, at) => {
+    if (at === index) {
+      return placed - lines[index];
+    }
+    return at === index + 1 ? lines[index + 2] - placed : size;
+  });
+  return expressTracks(tracks, next, { ...options, exact: index + 1 });
 };
 
 /** The tracks at `indexes` each given the mean of what they had between them, so the others keep their sizes. */
@@ -137,6 +235,7 @@ export const evenOutTracks = <T extends SizedTrack>(
   tracks: readonly T[],
   total: number,
   indexes: readonly number[],
+  options: ExpressTracksOptions<T> = {},
 ): T[] => {
   const picked = [...new Set(indexes)].filter((index) => index >= 0 && index < tracks.length);
   if (picked.length < 2) {
@@ -144,8 +243,15 @@ export const evenOutTracks = <T extends SizedTrack>(
   }
   const sizes = resolveTracks(tracks, total);
   const mean = sum(picked.map((index) => sizes[index])) / picked.length;
-  return sizeTracks(tracks, total, new Map(picked.map((index) => [index, mean])));
+  return expressTracks(
+    tracks,
+    sizes.map((size, index) => (picked.includes(index) ? mean : size)),
+    options,
+  );
 };
+
+export const sameTracks = (a: readonly SizedTrack[], b: readonly SizedTrack[]): boolean =>
+  a.length === b.length && a.every((track, index) => track.unit === b[index].unit && track.value === b[index].value);
 
 /** The rectangle of tracks from one track to another, whichever way round they are given. */
 export const placementBetween = (

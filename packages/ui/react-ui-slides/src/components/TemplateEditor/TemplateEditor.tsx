@@ -28,15 +28,16 @@ import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
-import { type CellRole, type GridAxis, type GridPlacement, formatTrack } from '../../markdown/index.ts';
+import { type CellRole, type GridAxis, type GridPlacement } from '../../markdown/index.ts';
 import { type HistoryStep, useHistory } from './history.ts';
-import { SNAP_DISTANCE, nearestLineIndex, placementBetween, placementRect, trackIndexAt } from './layout.ts';
+import { REM_SIZE, SNAP_DISTANCE, nearestLineIndex, placementBetween, placementRect, trackIndexAt } from './layout.ts';
 import {
   type Template,
   type TemplateCell,
   addTemplateCell,
   cellFits,
   distributeTemplateTracks,
+  formatTemplateTracks,
   makeTemplate,
   moveGuide,
   placeTemplateCell,
@@ -62,6 +63,8 @@ type TemplateEdit = (template: Template, selection: TemplateSelection) => Templa
 
 type TemplateEditorContextValue = {
   template: Template;
+  /** How far apart the lines are that a dragged guide is put on, in canvas pixels. */
+  grid: number;
   selection: TemplateSelection;
   onSelect: Dispatch<SetStateAction<TemplateSelection>>;
   /** Writes back what `edit` makes of the template as it stands when called. */
@@ -129,6 +132,8 @@ type TemplateEditorRootProps = PropsWithChildren<{
   value?: Template;
   defaultValue?: Template;
   onChange?: (template: Template) => void;
+  /** How far apart the lines are that a dragged guide is put on, in `rem`; `0` for no grid. */
+  gridSize?: number;
 }>;
 
 /**
@@ -140,6 +145,7 @@ const TemplateEditorRoot = ({
   value,
   defaultValue = DEFAULT_TEMPLATE,
   onChange,
+  gridSize = 1,
 }: TemplateEditorRootProps) => {
   const [template = DEFAULT_TEMPLATE, setTemplate] = useControllableState({
     prop: value,
@@ -218,6 +224,7 @@ const TemplateEditorRoot = ({
   return (
     <TemplateEditorProvider
       template={template}
+      grid={gridSize * REM_SIZE}
       selection={active}
       onSelect={setSelection}
       onEdit={handleEdit}
@@ -243,7 +250,8 @@ type TemplateEditorToolbarProps = Util.ThemedClassName<{}>;
 
 /** The edits that act on the main grid, on the selected tracks and on the selected cells. */
 const TemplateEditorToolbar = ({ classNames }: TemplateEditorToolbarProps) => {
-  const { selection, onEdit, canUndo, canRedo, onUndo, onRedo } = useTemplateEditorContext('TemplateEditor.Toolbar');
+  const { grid, selection, onEdit, canUndo, canRedo, onUndo, onRedo } =
+    useTemplateEditorContext('TemplateEditor.Toolbar');
   const canDistribute = selection.cols.length > 1 || selection.rows.length > 1;
   const hasCell = selection.cells.length > 0;
 
@@ -323,7 +331,12 @@ const TemplateEditorToolbar = ({ classNames }: TemplateEditorToolbarProps) => {
         },
         () =>
           onEdit((template, { cols, rows }) => ({
-            template: distributeTemplateTracks(distributeTemplateTracks(template, 'cols', cols), 'rows', rows),
+            template: distributeTemplateTracks(
+              distributeTemplateTracks(template, 'cols', cols, grid),
+              'rows',
+              rows,
+              grid,
+            ),
           })),
       )
       .separator('line')
@@ -338,7 +351,7 @@ const TemplateEditorToolbar = ({ classNames }: TemplateEditorToolbarProps) => {
         () => onEdit((template, { cells }) => ({ template: removeTemplateCells(template, cells) })),
       )
       .build();
-  }, [canUndo, canRedo, canDistribute, hasCell, onEdit, onUndo, onRedo]);
+  }, [grid, canUndo, canRedo, canDistribute, hasCell, onEdit, onUndo, onRedo]);
 
   return <ActionToolbar {...menu} alwaysActive data-testid='template-editor.toolbar' classNames={classNames} />;
 };
@@ -597,7 +610,7 @@ const TrackRuler = ({ axis }: AxisProps) => {
             }
           >
             <span className={mx('whitespace-nowrap', !horizontal && '[writing-mode:vertical-rl] rotate-180')}>
-              {formatTrack(track)}
+              {formatTemplateTracks([track])}
             </span>
           </button>
         );
@@ -654,16 +667,19 @@ type GuideDrag = {
   index: number;
   /** How far from the guide's line the pointer took hold of it, in canvas pixels. */
   offset: number;
+  /** The template the drag took hold of: every move starts from it, so units follow where the guide ends up. */
+  from: Template;
   step: HistoryStep;
 };
 
 /**
  * A handle on each guide of an axis, the whole length of the page. Dragging one moves the line between the two tracks
- * it divides; near the middle of them, the middle of the page or the mirror of another guide it takes that line.
+ * it divides; near the middle of them, the middle of the page or the mirror of another guide it takes that line,
+ * and anywhere else the nearest line of the grid.
  */
 const GuideHandles = ({ axis }: AxisProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { template, onEdit } = useTemplateEditorContext('TemplateEditor.Guides');
+  const { template, grid, onEdit } = useTemplateEditorContext('TemplateEditor.Guides');
   const page = useTemplatePage('TemplateEditor.Guides');
   const horizontal = axis === 'cols';
   const lines = horizontal ? page.cols : page.rows;
@@ -690,6 +706,7 @@ const GuideHandles = ({ axis }: AxisProps) => {
     drag.current = {
       index,
       offset: lines[index + 1] - pointer.at,
+      from: template,
       // Every move of one drag is the same step, so undo puts the guide back where the drag found it.
       step: { key: `guide:${axis}:${index}:${++drags.current}` },
     };
@@ -703,7 +720,12 @@ const GuideHandles = ({ axis }: AxisProps) => {
     }
     const position = pointer.at + active.offset;
     onEdit(
-      (template) => ({ template: moveGuide(template, axis, active.index, position, SNAP_DISTANCE / pointer.scale) }),
+      () => ({
+        template: moveGuide(active.from, axis, active.index, position, {
+          snapDistance: SNAP_DISTANCE / pointer.scale,
+          grid,
+        }),
+      }),
       active.step,
     );
   };

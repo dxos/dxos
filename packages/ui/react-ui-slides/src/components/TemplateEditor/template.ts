@@ -14,12 +14,15 @@ import {
 } from '../../markdown/index.ts';
 import {
   MIN_TRACK_SIZE,
+  REM_SIZE,
   evenOutTracks,
   lineSnapTargets,
   moveLine,
   placementsOverlap,
   resolveTracks,
+  sameTracks,
   snapTo,
+  snapToGrid,
   trackLines,
 } from './layout.ts';
 
@@ -28,11 +31,11 @@ export const TemplateTrackRole = Schema.Literals(['header', 'footer', 'gutter'])
 export type TemplateTrackRole = Schema.Schema.Type<typeof TemplateTrackRole>;
 
 /**
- * One row or column of the page. A share (`fr`) divides what the explicit sizes leave; `px` is in the pixels of the
- * page's canvas. No track is sized to fit, since a template's cells hold nothing to measure.
+ * One row or column of the page. A share (`fr`) divides what the stated sizes leave; `rem` is a size of its own, 16
+ * pixels of the page's canvas. No track is sized to fit, since a template's cells hold nothing to measure.
  */
 export const TemplateTrack = Schema.Struct({
-  unit: Schema.Literals(['fr', 'px']),
+  unit: Schema.Literals(['fr', 'rem']),
   value: Schema.Number.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
   /** Absent for a track of the main grid. */
   role: Schema.optional(TemplateTrackRole),
@@ -58,7 +61,7 @@ export type TemplateCell = Schema.Schema.Type<typeof TemplateCell>;
  * them. Flat, with every cell placed explicitly, so a track can be left empty (a gutter) and no two cells overlap.
  */
 export const Template = Schema.Struct({
-  /** The size of the page's canvas, which `px` tracks are measured in. */
+  /** The size of the page's canvas, in pixels. */
   width: Schema.Number.pipe(Schema.check(Schema.isGreaterThan(0))),
   height: Schema.Number.pipe(Schema.check(Schema.isGreaterThan(0))),
   cols: Schema.Array(TemplateTrack),
@@ -73,7 +76,7 @@ export type TemplateOptions = {
   /** How many columns and rows the main grid has. */
   cols?: number;
   rows?: number;
-  /** The width of the margin each side, and the heights of the header and footer rows; `0` leaves one out. */
+  /** The width of the margin each side, and the heights of the header and footer rows, in `rem`; `0` leaves one out. */
   gutter?: number;
   header?: number;
   footer?: number;
@@ -82,7 +85,7 @@ export type TemplateOptions = {
 const mainTracks = (count: number): TemplateTrack[] => Array.from({ length: count }, () => ({ unit: 'fr', value: 1 }));
 
 const edgeTrack = (role: TemplateTrackRole, size: number): TemplateTrack[] =>
-  size > 0 ? [{ unit: 'px', value: size, role }] : [];
+  size > 0 ? [{ unit: 'rem', value: size, role }] : [];
 
 /** A page with a gutter each side of an even main grid, a header row above it and a footer row below; no cells. */
 export const makeTemplate = ({
@@ -90,9 +93,9 @@ export const makeTemplate = ({
   height = 1440,
   cols = 3,
   rows = 2,
-  gutter = 160,
-  header = 240,
-  footer = 120,
+  gutter = 10,
+  header = 15,
+  footer = 8,
 }: TemplateOptions = {}): Template => ({
   width,
   height,
@@ -150,16 +153,35 @@ export const setMainCount = (template: Template, axis: GridAxis, count: number):
   };
 };
 
+/** A track of the main grid, which shares the space with the others when their sizes allow. */
+const isMain = (track: TemplateTrack): boolean => track.role === undefined;
+
+const withTracks = (template: Template, axis: GridAxis, tracks: readonly TemplateTrack[]): Template =>
+  sameTracks(tracks, template[axis]) ? template : { ...template, [axis]: tracks };
+
+export type TemplateSnapOptions = {
+  /** How near a line a dragged guide is taken to it, in canvas pixels. */
+  snapDistance?: number;
+  /** How far apart the lines of the grid are that a guide is otherwise put on, in canvas pixels; `0` for none. */
+  grid?: number;
+};
+
+/** The size of each track written out, as a ruler names them: `10rem 1fr 1fr 10rem`. */
+export const formatTemplateTracks = (tracks: readonly TemplateTrack[]): string =>
+  tracks.map(({ unit, value }) => `${value}${unit}`).join(' ');
+
 /**
  * The guide after track `index` dragged to `position`, in canvas pixels. Within `snapDistance` of the middle of the
- * two tracks it divides, of the middle of the page or of the mirror of another guide, it takes that line instead.
+ * two tracks it divides, of the middle of the page, of the mirror of another guide or, between two shares, of a third
+ * of them, it takes that line; anywhere else it takes the nearest line of the grid. Main tracks stay shares while
+ * their sizes are whole shares of each other, and are otherwise written in `rem`.
  */
 export const moveGuide = (
   template: Template,
   axis: GridAxis,
   index: number,
   position: number,
-  snapDistance = 0,
+  { snapDistance = 0, grid = REM_SIZE }: TemplateSnapOptions = {},
 ): Template => {
   const tracks = template[axis];
   if (index < 0 || index >= tracks.length - 1) {
@@ -167,27 +189,28 @@ export const moveGuide = (
   }
   const lines = templateLines(template, axis);
   const [least, most] = [lines[index] + MIN_TRACK_SIZE, lines[index + 2] - MIN_TRACK_SIZE];
-  if (least > most) {
-    return template;
-  }
-  const dragged = Math.min(Math.max(position, least), most);
-  const targets = lineSnapTargets(lines, index).filter((target) => target >= least && target <= most);
-  // A line put by hand lands on a whole pixel; a snapped one is put exactly where the line it takes is.
-  const placed = snapTo(dragged, targets, snapDistance) ?? Math.round(dragged);
-  if (Math.abs(placed - lines[index + 1]) < 1e-6) {
-    return template;
-  }
-  return { ...template, [axis]: moveLine(tracks, axisLength(template, axis), index, placed) };
+  const thirds = tracks[index].unit === 'fr' && tracks[index + 1].unit === 'fr';
+  const targets = lineSnapTargets(lines, index, thirds).filter((target) => target >= least && target <= most);
+  const placed = snapTo(position, targets, snapDistance) ?? snapToGrid(position, grid);
+  return withTracks(
+    template,
+    axis,
+    moveLine(tracks, axisLength(template, axis), index, placed, { grid, shareable: isMain }),
+  );
 };
 
 /** The tracks at `indexes` of an axis made the same size, sharing what they had between them. */
-export const distributeTemplateTracks = (template: Template, axis: GridAxis, indexes: readonly number[]): Template => {
-  const tracks = template[axis];
-  const next = evenOutTracks(tracks, axisLength(template, axis), indexes);
-  return next.every((track, index) => track.unit === tracks[index].unit && track.value === tracks[index].value)
-    ? template
-    : { ...template, [axis]: next };
-};
+export const distributeTemplateTracks = (
+  template: Template,
+  axis: GridAxis,
+  indexes: readonly number[],
+  grid = REM_SIZE,
+): Template =>
+  withTracks(
+    template,
+    axis,
+    evenOutTracks(template[axis], axisLength(template, axis), indexes, { grid, shareable: isMain }),
+  );
 
 /** Whether a cell may stand at `placement`: inside the page and over no other cell but the one named by `except`. */
 export const cellFits = (template: Template, placement: GridPlacement, except?: string): boolean =>
@@ -257,7 +280,9 @@ export const templateCellRole = (template: Template, cell: GridPlacement): CellR
   return rows.length > 0 && rows.every((row) => row.role === 'footer') ? 'footer' : 'body';
 };
 
-const gridTrack = ({ unit, value }: TemplateTrack): GridTrack => ({ unit, value });
+/** A slide's grid has no `rem`, so a stated size is written in the canvas pixels it comes to. */
+const gridTrack = ({ unit, value }: TemplateTrack): GridTrack =>
+  unit === 'fr' ? { unit, value } : { unit: 'px', value: Math.round(value * REM_SIZE) };
 
 /**
  * The template as the `<Grid>` a slide is written with: the same tracks, and its cells in reading order with their
