@@ -114,6 +114,7 @@ Design: `.agents/superpowers/specs/2026-12-02-slide-grid-editor-design.md`. Comp
 - [x] **Keyboard** — arrow keys move between cells, Enter goes into a cell's editor, Escape returns to the cell; the selected cell takes the theme's selection colour (`border-focus`).
 - [x] **Indented markup** — what each tag wraps is written two spaces in; `unindentGrids` takes the indentation out before markdown reads the slide, so flush grids read as before and source ranges still point at the written text.
 - [x] **Make even and size to fit** act on the tracks a cell is seen in: the nearest grid around it that the axis divides (`trackAt`).
+- [x] **Aspect ratio** — `GridEditor.Content aspectRatio` draws the grid at a ratio (a slide's `16 / 9`) fitted inside its space; a cell's text starts at the cell's edge.
 - [ ] **Source highlighting of indented cells** — the markdown editor reads a cell's text indented four spaces as code, so a heading there is not styled as one; the slide itself renders it correctly.
 - [ ] **Renderer reads track lists** — `remark-slidev` `gridProperties` and `MarkdownSlide` only understand counts, so a presented slide does not yet draw sized tracks.
 - [ ] **Slide editor opens the grid editor** on a slide's grid (decides schematic vs drawn with the slide theme).

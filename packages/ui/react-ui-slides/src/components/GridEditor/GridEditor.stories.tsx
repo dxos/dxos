@@ -21,10 +21,12 @@ import { GridEditor } from './index.ts';
 type StoryProps = {
   /** The markup the story starts from; both panes then edit the same text. */
   content: string;
+  /** Width over height the grid is drawn at; absent, it fills the pane. */
+  aspectRatio?: number;
 };
 
 /** The grid beside the markup that draws it: an edit to either shows in the other at once. */
-const DefaultStory = ({ content }: StoryProps) => {
+const DefaultStory = ({ content, aspectRatio }: StoryProps) => {
   const split = useSplit();
   const [value, setValue] = useState(content);
   useLayoutEffect(() => setValue(content), [content]);
@@ -38,7 +40,7 @@ const DefaultStory = ({ content }: StoryProps) => {
               <GridEditor.Toolbar />
             </Panel.Header>
             <Panel.Body>
-              <GridEditor.Content />
+              <GridEditor.Content aspectRatio={aspectRatio} />
             </Panel.Body>
           </Panel.Root>
         </GridEditor.Root>
@@ -62,13 +64,24 @@ const grid = ({ cols = '1', rows }: { cols?: string; rows?: string }, ...cells: 
   cells,
 });
 
-/** A slide's usual shape: a header and a footer sized to fit, and between them a body that takes the rest. */
+/**
+ * A slide's usual shape: a header and a footer sized to fit, and between them a body that takes the rest. The footer
+ * is three cells, with the name in the first and the slide's number in the last.
+ */
 const page = (body: string | Grid): string =>
-  serializeGrid(grid({ rows: 'auto 1fr auto' }, cell('# Quarterly review'), cell(body), cell('DXOS · Q3 2026')));
+  serializeGrid(
+    grid(
+      { rows: 'auto 1fr auto' },
+      cell('# Quarterly review'),
+      cell(body),
+      cell(grid({ cols: '3' }, cell('DXOS'), cell(''), cell('<SlideCurrentNo />'))),
+    ),
+  );
 
 const meta = {
   title: 'ui/react-ui-slides/GridEditor',
   render: DefaultStory,
+  args: { aspectRatio: 16 / 9 },
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: {
     layout: 'fullscreen',
@@ -265,7 +278,7 @@ export const DistributeTest: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     // 1. "Highlights" stands in a grid of rows, itself the second of the body's two uneven columns.
-    await waitFor(() => expect(cells(canvasElement)).toHaveLength(6));
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(8));
     await expect(canvasElement.textContent).toContain('<Grid cols="2fr 1fr">');
     await userEvent.pointer({ keys: '[MouseLeft]', target: cells(canvasElement)[2] });
     await waitFor(() => expect(cells(canvasElement)[2].getAttribute('aria-selected')).toBe('true'));
@@ -277,6 +290,21 @@ export const DistributeTest: Story = {
     await userEvent.click(await canvas.findByTestId('grid-editor.distribute-rows'));
     await waitFor(() => expect(canvasElement.textContent).toContain('<Grid rows="3">'));
     await expect(canvasElement.textContent).toContain('<Grid rows="auto 1fr auto">');
+  },
+};
+
+export const AspectTest: Story = {
+  args: { ...Default.args, aspectRatio: 4 / 3 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(8));
+    // 1. The grid is drawn at the ratio asked for, inside the space the content has.
+    const space = (await canvas.findByTestId('grid-editor.content')).getBoundingClientRect();
+    const [root] = await canvas.findAllByRole('grid');
+    const drawn = root.getBoundingClientRect();
+    await expect(drawn.width / drawn.height).toBeCloseTo(4 / 3, 1);
+    await expect(drawn.width).toBeLessThanOrEqual(space.width);
+    await expect(drawn.height).toBeLessThanOrEqual(space.height);
   },
 };
 

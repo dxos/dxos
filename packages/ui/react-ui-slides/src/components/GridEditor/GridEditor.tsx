@@ -22,6 +22,7 @@ import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu'
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Theme from '@dxos/react-ui/Theme';
 import * as Util from '@dxos/react-ui/Util';
+import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
@@ -412,7 +413,10 @@ GridEditorToolbar.displayName = 'GridEditor.Toolbar';
 // Content
 //
 
-type GridEditorContentProps = {};
+type GridEditorContentProps = {
+  /** Width over height the grid is drawn at (a slide's is `16 / 9`), fitted inside the space; absent, it fills it. */
+  aspectRatio?: number;
+};
 
 const CELL_SELECTOR = '[role="gridcell"]';
 
@@ -420,50 +424,55 @@ const CELL_SELECTOR = '[role="gridcell"]';
  * The grid itself: every cell in its tracks, with a handle on each boundary between two of them. The arrow keys move
  * between the cells; Enter goes into a cell's editor and Escape comes back out to the cell.
  */
-const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps>((props, forwardedRef) => {
-  const { t } = Hooks.useTranslation(translationKey);
-  const { grid, onUndo, onRedo } = useGridEditorContext('GridEditor.Content');
-  const { ref: focusRef, ...focusGroup } = useFocusGroup({
-    axis: 'grid',
-    itemSelector: CELL_SELECTOR,
-    memorizeCurrent: true,
-  });
-  const ref = useComposedRefs(forwardedRef, focusRef);
+const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps>(
+  ({ aspectRatio, ...props }, forwardedRef) => {
+    const { t } = Hooks.useTranslation(translationKey);
+    const { grid, onUndo, onRedo } = useGridEditorContext('GridEditor.Content');
+    const { ref: focusRef, ...focusGroup } = useFocusGroup({
+      axis: 'grid',
+      itemSelector: CELL_SELECTOR,
+      memorizeCurrent: true,
+    });
+    const ref = useComposedRefs(forwardedRef, focusRef);
 
-  // Taken before a cell's editor sees it, so one history answers the key wherever focus is in the grid.
-  const handleKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
-    const modifier = (event.metaKey || event.ctrlKey) && !event.altKey;
-    const key = event.key.toLowerCase();
-    if (!modifier || (key !== 'z' && key !== 'y')) {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    if (key === 'y' || event.shiftKey) {
-      onRedo();
-    } else {
-      onUndo();
-    }
-  };
+    // Taken before a cell's editor sees it, so one history answers the key wherever focus is in the grid.
+    const handleKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
+      const modifier = (event.metaKey || event.ctrlKey) && !event.altKey;
+      const key = event.key.toLowerCase();
+      if (!modifier || (key !== 'z' && key !== 'y')) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (key === 'y' || event.shiftKey) {
+        onRedo();
+      } else {
+        onUndo();
+      }
+    };
 
-  return (
-    <div
-      {...Util.composableProps(props, { classNames: 'size-full min-w-0 min-h-0 p-2' })}
-      {...focusGroup}
-      data-testid='grid-editor.content'
-      onKeyDownCapture={handleKeyDownCapture}
-      ref={ref}
-    >
-      {grid ? (
-        <GridView grid={grid} path={[]} />
-      ) : (
-        <p role='status' className='size-full grid place-items-center text-fg-subtle'>
-          {t('grid.empty.message')}
-        </p>
-      )}
-    </div>
-  );
-});
+    return (
+      <div
+        {...Util.composableProps(props, {
+          // A size container, so a grid held to a ratio can be measured against the space it has to fit.
+          classNames: 'grid place-items-center size-full min-w-0 min-h-0 p-2 [container-type:size]',
+        })}
+        {...focusGroup}
+        data-testid='grid-editor.content'
+        onKeyDownCapture={handleKeyDownCapture}
+        ref={ref}
+      >
+        {grid ? (
+          <GridView grid={grid} path={[]} aspectRatio={aspectRatio} />
+        ) : (
+          <p role='status' className='size-full grid place-items-center text-fg-subtle'>
+            {t('grid.empty.message')}
+          </p>
+        )}
+      </div>
+    );
+  },
+);
 
 GridEditorContent.displayName = 'GridEditor.Content';
 
@@ -479,19 +488,26 @@ const trackCss = (track: GridTrack): string => {
   }
 };
 
-type GridViewProps = { grid: Grid; path: GridPath };
+type GridViewProps = { grid: Grid; path: GridPath; aspectRatio?: number };
 
-const GridView = ({ grid, path }: GridViewProps) => {
+const GridView = ({ grid, path, aspectRatio }: GridViewProps) => {
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const placements = useMemo(() => placeCells(grid), [grid]);
   const rows = gridTracks(grid, 'rows');
   const style: CSSProperties = {
     gridTemplateColumns: grid.cols.map(trackCss).join(' '),
     gridTemplateRows: rows.map(trackCss).join(' '),
+    // As wide as the space allows without the ratio making it taller than the space.
+    ...(aspectRatio !== undefined && { aspectRatio, width: `min(100cqw, 100cqh * ${aspectRatio})` }),
   };
 
   return (
-    <div ref={setElement} role='grid' className='relative grid size-full min-w-0 min-h-0 gap-2' style={style}>
+    <div
+      ref={setElement}
+      role='grid'
+      className={mx('relative grid min-w-0 min-h-0 gap-2', aspectRatio === undefined && 'size-full')}
+      style={style}
+    >
       {grid.cells.map((cell, index) => (
         <CellView key={index} cell={cell} path={[...path, index]} placement={placements[index]} />
       ))}

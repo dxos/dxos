@@ -14,7 +14,6 @@ import {
   createMarkdownExtensions,
   createThemeExtensions,
   decorateMarkdown,
-  documentSlots,
   editorClassNames,
   scrollbarAutohide,
 } from '@dxos/ui-editor';
@@ -41,6 +40,9 @@ export type GridCellEditor = {
 // Markdown
 //
 
+/** Text starts at the cell's edge: a document's centred column would set a wide cell's title adrift in it. */
+const CELL_SLOTS = { content: { className: 'w-full px-3! py-2!' } };
+
 const MarkdownCell = ({ content, onChange }: GridCellEditorProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const themeMode = Hooks.useThemeMode();
@@ -49,7 +51,7 @@ const MarkdownCell = ({ content, onChange }: GridCellEditorProps) => {
     () => [
       // The grid keeps the one history, across every cell and the tracks; a tab stop so Enter on the cell finds it.
       createBasicExtensions({ history: false, lineWrapping: true, placeholder, tabbable: true }),
-      createThemeExtensions({ themeMode, slots: documentSlots }),
+      createThemeExtensions({ themeMode, slots: CELL_SLOTS }),
       createMarkdownExtensions(),
       decorateMarkdown(),
       scrollbarAutohide(),
