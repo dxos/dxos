@@ -16,11 +16,16 @@ import { unindentGrids } from './grid-indent.ts';
 import { type SlotName, SLOTS, remarkSlidev } from './remark-slidev.ts';
 import { isolateSlotMarkers } from './split.ts';
 
+/** What a slide says under one marker, ready to draw; with no keys, what it says before the first. */
+export type SlideRegionHast = { keys: readonly string[]; content: HastRoot };
+
 /** A single slide parsed into renderable slots plus its metadata. */
 export type ParsedSlide = {
   frontmatter: SlideFrontmatter;
   layout: LayoutName;
   slots: Record<SlotName, HastRoot>;
+  /** The same content by the cells its markers name, for a slide drawn on a template; the first has no keys. */
+  regions: readonly SlideRegionHast[];
   notes?: string;
   clicks: number;
   issues: SlideIssue[];
@@ -63,11 +68,12 @@ export const parseSlide = (content: string): ParsedSlide => {
     issues.push({ kind: 'theme', message: `Unknown theme "${frontmatter.theme}"; using "default".` });
   }
 
-  const toHast = (slot: SlotName): HastRoot => {
-    const root = hastProcessor.runSync(slidev?.slots[slot] ?? { type: 'root', children: [] });
+  const drawn = (tree: MdastRoot): HastRoot => {
+    const root = hastProcessor.runSync(tree);
     root.children.forEach((child) => markSource(child, toSource));
     return root;
   };
+  const toHast = (slot: SlotName): HastRoot => drawn(slidev?.slots[slot] ?? { type: 'root', children: [] });
 
   return {
     frontmatter,
@@ -80,6 +86,7 @@ export const parseSlide = (content: string): ParsedSlide => {
       'bottom-left': toHast('bottom-left'),
       'bottom-right': toHast('bottom-right'),
     },
+    regions: (slidev?.regions ?? []).map(({ keys, content }) => ({ keys, content: drawn(content) })),
     notes: slidev?.notes,
     clicks: slidev?.clicks ?? 0,
     issues,

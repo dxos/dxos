@@ -9,6 +9,7 @@ import { EID } from '@dxos/keys';
 
 import * as SlideTheme from '../SlideTheme.ts';
 import { type SlideIssue } from './frontmatter.ts';
+import { REGION_NAMES } from './split.ts';
 
 /** Content regions of a slide, selected by `::name::` markers. */
 export const SLOTS = ['default', 'left', 'middle', 'right', 'bottom-left', 'bottom-right'] as const;
@@ -127,7 +128,12 @@ export type SlidevData = {
   clicks: number;
   issues: SlideIssue[];
   slots: Record<SlotName, Root>;
+  /** The same content by the cells its markers name, for a slide on a template; the first has no keys. */
+  regions: SlideRegionRoot[];
 };
+
+/** What a slide says under one marker, which may name several cells; with no keys, what it says before the first. */
+export type SlideRegionRoot = { keys: readonly string[]; content: Root };
 
 declare module 'mdast' {
   interface RootContentMap {
@@ -234,7 +240,6 @@ const PHRASING_PARENTS = new Set([
 const COMMENT = /^<!--((?:(?!-->)[\s\S])*)-->$/;
 const TAG = /<!--[\s\S]*?-->|<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
 const ATTRIBUTE = /([A-Za-z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-export const SLOT_MARKER = /^::([a-z]+(?:-[a-z]+)*)::$/;
 const URL_SCHEME = /^([a-z][a-z0-9+.-]*):/i;
 const SAFE_SCHEMES = new Set(['http', 'https', 'mailto', 'echo']);
 const DATA_IMAGE = /^data:image\//i;
@@ -393,24 +398,33 @@ const transformSlide = (tree: Root): SlidevData => {
     'bottom-right': { type: 'root', children: [] },
   };
   let slot: SlotName = 'default';
+  const regions: SlideRegionRoot[] = [{ keys: [], content: { type: 'root', children: [] } }];
   for (const node of body.children) {
-    const name = slotMarker(node);
+    const keys = regionMarker(node);
+    const name = keys?.length === 1 && isSlotName(keys[0]) ? keys[0] : undefined;
     if (name) {
       slot = name;
     } else {
+      // A marker no layout knows is text to a layout, and a region to a template.
       slots[slot].children.push(node);
+    }
+    if (keys) {
+      regions.push({ keys, content: { type: 'root', children: [] } });
+    } else {
+      regions[regions.length - 1].content.children.push(node);
     }
   }
 
-  return { frontmatter, notes, clicks, issues, slots };
+  return { frontmatter, notes, clicks, issues, slots, regions };
 };
 
-const slotMarker = (node: RootContent): SlotName | undefined => {
+const regionMarker = (node: RootContent): string[] | undefined => {
   if (node.type !== 'paragraph' || node.children.length !== 1 || node.children[0].type !== 'text') {
     return undefined;
   }
-  const name = SLOT_MARKER.exec(node.children[0].value.trim())?.[1];
-  return name !== undefined && isSlotName(name) ? name : undefined;
+  const text = node.children[0].value.trim();
+  const names = text.startsWith('::') && text.endsWith('::') ? REGION_NAMES.exec(text.slice(2, -2))?.[1] : undefined;
+  return names === undefined ? undefined : [...new Set(names.split('+'))];
 };
 
 const OBJECT_URI = /^(echo|eid):/i;

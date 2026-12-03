@@ -28,11 +28,13 @@ import {
   type SlotName,
   SURFACE_ROLES,
   type SurfaceRole,
+  layRegions,
   parseSlide,
   parseSourceRange,
 } from '../../markdown/index.ts';
 import * as SlideFooter from '../../SlideFooter.ts';
 import * as SlideTheme from '../../SlideTheme.ts';
+import { type Template, templateCellKey, templateCellRole } from '../../template/index.ts';
 import { useSlideScrim } from '../scrim.ts';
 import { SlideCurrentNo, SlideFooterProvider, SlidesTotal, useSlideFooter } from '../SlideDeck/index.ts';
 import {
@@ -41,6 +43,7 @@ import {
   useSlideColorScheme,
   useSlideThemeStyle,
 } from '../SlideTheme/index.ts';
+import * as TemplateView from '../TemplateView/TemplateView.tsx';
 import { ActiveSlotContext, layouts } from './layouts.tsx';
 import { SlideBackground } from './SlideBackground.tsx';
 import { theme } from './theme.ts';
@@ -60,6 +63,13 @@ export type MarkdownSlideProps = Util.ThemedClassName<{
   onSourceClick?: (range: [start: number, end: number]) => void;
   /** The slide's own image (a generated artifact's URL), placed as frontmatter `image:` would be, over it. */
   image?: string;
+  /**
+   * The page the slide is laid out on: each of its cells holds what the slide says under the marker that names it,
+   * in place of the slide's `layout:`.
+   */
+  template?: Template;
+  /** A box of the template, by its first cell, that an editor is drawing in the slide's place: it keeps its room and shows nothing. */
+  hiddenRegion?: string;
 }>;
 
 /**
@@ -73,6 +83,8 @@ export const MarkdownSlide = ({
   activeSlot,
   onSourceClick,
   image,
+  template,
+  hiddenRegion,
 }: MarkdownSlideProps) => {
   const parsed = useMemo(() => parseSlide(content), [content]);
   const frontmatter = useMemo(
@@ -96,6 +108,28 @@ export const MarkdownSlide = ({
       'bottom-right': render('bottom-right'),
     };
   }, [parsed, step]);
+
+  // A box of the page is drawn from the template alone, so what it holds can never move another.
+  const boxes = useMemo(() => {
+    if (!template) {
+      return undefined;
+    }
+    const current = step ?? Number.POSITIVE_INFINITY;
+    return layRegions(template, parsed.regions).boxes.map(({ keys, placement, parts }) => {
+      const root: Root = { type: 'root', children: parts.flatMap((part) => part.children) };
+      const cell = template.cells.find((cell) => templateCellKey(cell) === keys[0]);
+      return {
+        key: keys.join('+'),
+        hidden: keys[0] === hiddenRegion,
+        placement,
+        cell,
+        role: cell && templateCellRole(template, cell),
+        content: hasContent(root)
+          ? toJsxRuntime(prepareRoot(root, current), { Fragment, jsx, jsxs, components })
+          : null,
+      };
+    });
+  }, [template, parsed, step, hiddenRegion]);
 
   const deckStyle = useSlideThemeStyle();
   const themeStyle = useMemo(() => slideStyle(deckStyle, parsed.frontmatter), [deckStyle, parsed.frontmatter]);
@@ -142,7 +176,25 @@ export const MarkdownSlide = ({
         <SlideFooterProvider>
           <RenderSurfaceContext.Provider value={renderSurface}>
             <ActiveSlotContext.Provider value={outlinedSlot}>
-              <Layout slots={slots} frontmatter={frontmatter} />
+              {template && boxes ? (
+                <TemplateView.Root template={template} classNames='size-full' data-layout='template'>
+                  {boxes.map(({ key, hidden, placement, cell, role, content }) => (
+                    <TemplateView.Cell
+                      key={key}
+                      placement={placement}
+                      align={cell?.align}
+                      justify={cell?.justify}
+                      classNames={mx('gap-8', cell?.classNames, hidden && 'invisible')}
+                      data-region={key}
+                      data-role={role}
+                    >
+                      {content}
+                    </TemplateView.Cell>
+                  ))}
+                </TemplateView.Root>
+              ) : (
+                <Layout slots={slots} frontmatter={frontmatter} />
+              )}
             </ActiveSlotContext.Provider>
           </RenderSurfaceContext.Provider>
         </SlideFooterProvider>

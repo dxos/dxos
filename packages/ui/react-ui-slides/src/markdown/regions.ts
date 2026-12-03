@@ -9,16 +9,8 @@ import {
   placementsOverlap,
   templateCellKey,
 } from '../template/index.ts';
-import { fencedLines } from './split.ts';
+import { SLOT_LINE, fencedLines } from './split.ts';
 import { slideTokens } from './tokens.ts';
-
-const NAME = '[a-z0-9]+(?:-[a-z0-9]+)*';
-
-/**
- * A line that starts a region of a slide on a template: `::name::` for one cell, `::left+right::` for the cells
- * between them drawn as one. Any cell name is taken, where a layout's slot markers take only the slots it knows.
- */
-export const REGION_LINE = new RegExp(`^ {0,3}::(${NAME}(?:\\+${NAME})*)::\\s*$`);
 
 /** The marker that starts the region of `keys`. */
 export const regionMarker = (keys: readonly string[]): string => `::${keys.join('+')}::`;
@@ -47,7 +39,7 @@ export const splitRegions = (content: string): SlideRegions => {
 
   const written: { keys: readonly string[]; lines: string[] }[] = [{ keys: [], lines: [] }];
   lines.forEach((line, index) => {
-    const marker = fenced[index] ? null : REGION_LINE.exec(line);
+    const marker = fenced[index] ? null : SLOT_LINE.exec(line);
     if (marker) {
       written.push({ keys: [...new Set(marker[1].split('+'))], lines: [] });
     } else {
@@ -111,42 +103,47 @@ export const mergedPlacement = (template: Template, keys: readonly string[]): Pl
   return others.some((cell) => placementsOverlap(cell, placement)) ? undefined : placement;
 };
 
-/** What a slide says in one box of its template: one cell, or several drawn as one. */
-export type PlacedRegion = {
+/** One box of a slide's page: one cell of its template, or several drawn as one. */
+export type RegionBox = {
   /** The cells the box covers, in reading order; the first is the cell whose properties the box takes. */
   keys: readonly string[];
   placement: Placement;
-  content: string;
 };
+
+/** What a slide says in one box of its template. */
+export type PlacedRegion = RegionBox & { content: string };
 
 /** A region a slide wrote that its template could not place as written; the slide is still drawn. */
 export type RegionIssue = { keys: readonly string[]; message: string };
 
-export type PlacedRegions = {
-  /** Every box of the page, with or without content, in reading order. */
-  placed: readonly PlacedRegion[];
-  /** Regions that name no cell of the template: kept so writing the slide back loses nothing. */
-  unplaced: readonly SlideRegion[];
+/** What a slide wrote for some cells, whatever form the writing is held in. */
+type Written<T> = { keys: readonly string[]; content: T };
+
+type Laid<T> = {
+  /** Every box of the page, with or without content, in reading order, and what was written for it, in order. */
+  boxes: readonly (RegionBox & { parts: readonly T[] })[];
+  /** What names no cell of the template: kept so writing the slide back loses nothing. */
+  unplaced: readonly Written<T>[];
   issues: readonly RegionIssue[];
 };
 
 /**
- * Lays a slide's regions on its template. Text before the first marker goes to the first cell, as a layout's does to
- * its first slot. A region of several cells joins them where they make a box that covers no other cell; where they
- * do not, or a later region claims a cell an earlier one joined, the content is drawn with the first cell it names and
- * the problem is reported.
+ * Lays what a slide wrote on its template. What is written before the first marker goes to the first cell, as a
+ * layout's does to its first slot. A region of several cells joins them where they make a box that covers no other
+ * cell; where they do not, or a later region claims a cell an earlier one joined, the content is drawn with the first
+ * cell it names and the problem is reported.
  */
-export const placeRegions = (template: Template, regions: readonly SlideRegion[]): PlacedRegions => {
+export const layRegions = <T>(template: Template, regions: readonly Written<T>[]): Laid<T> => {
   const cells = cellsInReadingOrder(template);
   const order = cells.map(templateCellKey);
   const inOrder = (keys: readonly string[]) => order.filter((key) => keys.includes(key));
   const issues: RegionIssue[] = [];
-  const unplaced: SlideRegion[] = [];
+  const unplaced: Written<T>[] = [];
 
   // Joined boxes are settled first, so that a region of one cell knows whether its cell is still its own.
-  const joined: { keys: string[]; placement: Placement; parts: string[] }[] = [];
-  const single = new Map<string, string[]>();
-  const add = (key: string, content: string) => {
+  const joined: { keys: string[]; placement: Placement; parts: T[] }[] = [];
+  const single = new Map<string, T[]>();
+  const add = (key: string, content: T) => {
     const box = joined.find((box) => box.keys.includes(key));
     if (box) {
       box.parts.push(content);
@@ -167,7 +164,7 @@ export const placeRegions = (template: Template, regions: readonly SlideRegion[]
     if (region.keys.length === 0) {
       if (order.length > 0) {
         add(order[0], region.content);
-      } else if (region.content.length > 0) {
+      } else {
         unplaced.push(region);
       }
       continue;
@@ -195,17 +192,35 @@ export const placeRegions = (template: Template, regions: readonly SlideRegion[]
     }
   }
 
-  const placed = cells.flatMap((cell): PlacedRegion[] => {
+  const boxes = cells.flatMap((cell) => {
     const key = templateCellKey(cell);
     const box = joined.find((box) => box.keys.includes(key));
     if (box) {
-      return box.keys[0] === key ? [{ keys: box.keys, placement: box.placement, content: joinContent(box.parts) }] : [];
+      return box.keys[0] === key ? [{ keys: box.keys, placement: box.placement, parts: box.parts }] : [];
     }
     const { col, row, colSpan, rowSpan } = cell;
-    return [{ keys: [key], placement: { col, row, colSpan, rowSpan }, content: joinContent(single.get(key) ?? []) }];
+    return [{ keys: [key], placement: { col, row, colSpan, rowSpan }, parts: single.get(key) ?? [] }];
   });
 
-  return { placed, unplaced, issues };
+  return { boxes, unplaced, issues };
+};
+
+export type PlacedRegions = {
+  /** Every box of the page, with or without content, in reading order. */
+  placed: readonly PlacedRegion[];
+  /** Regions that name no cell of the template: kept so writing the slide back loses nothing. */
+  unplaced: readonly SlideRegion[];
+  issues: readonly RegionIssue[];
+};
+
+/** A slide's regions, as markdown, laid on its template: one text to a box. */
+export const placeRegions = (template: Template, regions: readonly SlideRegion[]): PlacedRegions => {
+  const { boxes, unplaced, issues } = layRegions(template, regions);
+  return {
+    placed: boxes.map(({ keys, placement, parts }) => ({ keys, placement, content: joinContent(parts) })),
+    unplaced: unplaced.filter((region) => region.content.length > 0),
+    issues,
+  };
 };
 
 /**

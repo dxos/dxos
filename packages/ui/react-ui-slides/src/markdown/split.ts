@@ -36,8 +36,16 @@ const findSeparators = (lines: string[]): number[] => {
   return lines.flatMap((line, index) => (!fenced[index] && SEPARATOR.test(line) ? [index] : []));
 };
 
-// Only the slot names the renderer knows, indented at most as far as markdown allows before it becomes code.
-export const SLOT_LINE = /^ {0,3}::(default|left|middle|right|bottom-left|bottom-right)::\s*$/;
+const REGION_NAME = '[a-z0-9]+(?:-[a-z0-9]+)*';
+
+/** What a marker may hold between its colons: one name, or several joined by `+`. */
+export const REGION_NAMES = new RegExp(`^(${REGION_NAME}(?:\\+${REGION_NAME})*)$`);
+
+/**
+ * A line that starts a region of a slide: `::name::` for a layout's slot or a template's cell, `::left+right::` for the
+ * cells between them drawn as one. Indented at most as far as markdown allows before it becomes code.
+ */
+export const SLOT_LINE = new RegExp(`^ {0,3}::(${REGION_NAME}(?:\\+${REGION_NAME})*)::\\s*$`);
 
 /**
  * Puts a blank line around every `::name::` line outside fenced code, so a marker written without blank lines
