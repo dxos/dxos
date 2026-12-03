@@ -257,6 +257,7 @@ const describeKind = (value: unknown): string =>
 
 /** The Skill Manager's lookups by DXN: the model guesses one it is told only by tool name. */
 const ENABLE_SKILLS = String(SkillManagerSkill.Operations.EnableSkills.meta.key);
+const QUERY_TYPES = String(SkillManagerSkill.Operations.QueryTypes.meta.key);
 
 const EFFECT_OPERATIONS = trim`
   ### Operations
