@@ -180,6 +180,66 @@ export const layoutTemplate = (layout: LayoutName, bleed?: BleedSide): Template 
   }
 };
 
+/** A card that is all a region holds takes the region's height, as a card in a row of cards does. */
+const FILL = '[&>article:only-child]:grow';
+
+export type GridTemplateOptions = {
+  name: string;
+  /** The share of the page's width each column takes, and of its height each row. */
+  cols: readonly number[];
+  rows: readonly number[];
+  /** The height of a row above the grid for the slide's title, in `rem`; left out, the grid starts at the margin. */
+  title?: number;
+  /** The space between two cells, in `rem`. */
+  gap?: number;
+  /** Where content stands down a cell of the grid. */
+  align?: TemplateCell['align'];
+  /** Whether a card alone in a cell takes the cell's height. */
+  fill?: boolean;
+};
+
+/** The name of a grid's cell: its column's letter and its row's number, as a spreadsheet names one (`b2`). */
+export const gridCellName = (col: number, row: number): string => `${String.fromCharCode(97 + col)}${row + 1}`;
+
+/**
+ * A page of even cells inside the slide's margins, under a title row where one is asked for: the page a slide that
+ * lists like things (cards, a table of points) is written on. The title's cell is `default`, so the slide's heading
+ * needs no marker; the grid's cells are named by {@link gridCellName}.
+ */
+export const gridTemplate = ({ name, cols, rows, title, gap = GAP, align, fill }: GridTemplateOptions): Template => {
+  const tracks = (shares: readonly number[]): TemplateTrack[] =>
+    shares.flatMap((value, index) => [...(index > 0 ? [gutter(gap)] : []), { unit: 'fr' as const, value }]);
+  const first = title === undefined ? 1 : 3;
+  const classNames = fill ? FILL : undefined;
+  return {
+    name,
+    ...PAGE,
+    cols: [gutter(MARGIN.x), ...tracks(cols), gutter(MARGIN.x)],
+    rows: [
+      gutter(MARGIN.y),
+      ...(title === undefined ? [] : [header(title), gutter(gap / 2)]),
+      ...tracks(rows),
+      gutter(MARGIN.y),
+    ],
+    cells: [
+      ...(title === undefined
+        ? []
+        : [{ id: 'title', name: DEFAULT_REGION, col: 1, row: 1, colSpan: cols.length * 2 - 1, rowSpan: 1 }]),
+      ...rows.flatMap((_, row) =>
+        cols.map((_, col) => ({
+          id: gridCellName(col, row),
+          col: 1 + col * 2,
+          row: first + row * 2,
+          colSpan: 1,
+          rowSpan: 1,
+          ...(align !== undefined && { align }),
+          ...(classNames !== undefined && { classNames }),
+        })),
+      ),
+    ],
+  };
+};
+
 /**
  * What a slide says, by the cells of its layout's template: `::left::` is the first region's on a layout whose first
  * region has no name of its own to write, as Slidev's `two-cols` has it.

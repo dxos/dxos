@@ -6,6 +6,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 
+import { gridTemplate } from '../../markdown/index.ts';
 import { SlideFooterProvider, SlidePositionProvider } from '../SlideDeck/index.ts';
 import { SlideThemeProvider } from '../SlideTheme/index.ts';
 import { MarkdownSlide, parseLineHighlights, parseLineNumbers } from './MarkdownSlide.tsx';
@@ -180,6 +181,32 @@ describe('MarkdownSlide', () => {
       ['bottom-right', 'Four'],
     ]) {
       expect(markup).toMatch(new RegExp(`data-slot="${slot}"[^>]*>(?:(?!data-slot).)*${text}`, 's'));
+    }
+  });
+
+  test('a slide on a grid template fills the cells it names, joins the ones it writes as one, and hides nothing', ({
+    expect,
+  }) => {
+    const template = gridTemplate({ name: 'cards', cols: [1, 1], rows: [1], title: 8 });
+    const content = ['# Title', '', '::a1::', '', 'One', '', '::b1::', '', 'Two', '', '::nowhere::', '', 'Kept'].join(
+      '\n',
+    );
+    const markup = renderToStaticMarkup(<MarkdownSlide content={content} template={template} />);
+    expect(markup).toContain('data-layout="template"');
+    expect(markup).toMatch(/data-region="default"[^>]*>(?:(?!data-region).)*Title(?:(?!data-region).)*Kept/s);
+    expect(markup).toMatch(/data-region="a1"[^>]*>(?:(?!data-region).)*One/s);
+    expect(markup).toMatch(/data-region="b1"[^>]*>(?:(?!data-region).)*Two/s);
+
+    const joined = renderToStaticMarkup(
+      <MarkdownSlide content={['# Title', '', '::a1+b1::', '', 'Both'].join('\n')} template={template} />,
+    );
+    expect(joined).toMatch(/data-region="a1\+b1"[^>]*data-placement="1 3 3 1"/);
+    expect(joined).not.toContain('data-region="b1"');
+
+    // The same slide on no template of its own still says everything, on its layout's one region.
+    const plain = render(content);
+    for (const text of ['Title', 'One', 'Two', 'Kept']) {
+      expect(plain).toContain(text);
     }
   });
 

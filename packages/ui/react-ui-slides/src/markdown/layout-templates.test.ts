@@ -6,8 +6,8 @@ import { describe, test } from 'vitest';
 
 import { formatTemplateTracks, normalizeTemplate, templateCellKey, templateLines } from '../template/index.ts';
 import { LAYOUTS } from './frontmatter.ts';
-import { IMAGE_REGION, layoutRegions, layoutTemplate } from './layout-templates.ts';
-import { layRegions, leadingRegionKey } from './regions.ts';
+import { IMAGE_REGION, gridTemplate, layoutRegions, layoutTemplate } from './layout-templates.ts';
+import { layRegions, leadingRegionKey, mergedPlacement } from './regions.ts';
 import { LAYOUT_SLOTS } from './slots.ts';
 
 describe('layout templates', () => {
@@ -57,6 +57,25 @@ describe('layout templates', () => {
     // The columns are as wide as they are without bleed: a third of the page less its two gaps.
     expect(third && templateLines(third, 'cols').map(Math.round)).toEqual([0, 811, 875, 1685, 1749, 2400, 2560]);
     expect(even && templateLines(even, 'cols').length).toBe(8);
+  });
+
+  test('a grid template is even cells under a title, named by column and row, with a gap between each two', ({
+    expect,
+  }) => {
+    const template = gridTemplate({ name: 'cards', cols: [1, 2], rows: [1, 1], title: 8, align: 'center' });
+    expect(normalizeTemplate(template)).toBe(template);
+    expect(formatTemplateTracks(template.cols)).toBe('10rem 1fr 4rem 2fr 10rem');
+    expect(formatTemplateTracks(template.rows)).toBe('4rem 8rem 2rem 1fr 4rem 1fr 4rem');
+    expect(template.cells.map(templateCellKey)).toEqual(['default', 'a1', 'b1', 'a2', 'b2']);
+    expect(leadingRegionKey(template)).toBe('default');
+    expect(template.cells[0]).toMatchObject({ col: 1, row: 1, colSpan: 3 });
+    expect(template.cells[4]).toMatchObject({ col: 3, row: 5, align: 'center' });
+    expect(mergedPlacement(template, ['a1', 'b1'])).toEqual({ col: 1, row: 3, colSpan: 3, rowSpan: 1 });
+
+    // With no title, the first cell of the grid is what an unmarked slide fills.
+    const bare = gridTemplate({ name: 'grid', cols: [1, 1, 1], rows: [1] });
+    expect(formatTemplateTracks(bare.rows)).toBe('4rem 1fr 4rem');
+    expect(leadingRegionKey(bare)).toBe('a1');
   });
 
   test('what a slide says before any marker, and under ::left:: where no region has that name, is the default region’s', ({

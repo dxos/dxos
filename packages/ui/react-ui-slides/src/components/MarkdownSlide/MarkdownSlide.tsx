@@ -32,6 +32,7 @@ import {
   layoutRegions,
   layoutTemplate,
   layRegions,
+  leadingRegionKey,
   parseSlide,
   parseSourceRange,
 } from '../../markdown/index.ts';
@@ -111,8 +112,13 @@ export const MarkdownSlide = ({
     }
     const current = step ?? Number.POSITIVE_INFINITY;
     const regions = ownLayout ? layoutRegions(laidOut, parsed.regions) : parsed.regions;
-    return layRegions(laidOut, regions).boxes.map(({ keys, placement, parts }) => {
-      const root: Root = { type: 'root', children: parts.flatMap((part) => part.children) };
+    const { boxes, unplaced } = layRegions(laidOut, regions);
+    const leading = leadingRegionKey(laidOut);
+    return boxes.map(({ keys, placement, parts }) => {
+      // What names no cell of the page is drawn after the leading cell's own, so a slide never hides what it says.
+      const drawn =
+        leading !== undefined && keys.includes(leading) ? [...parts, ...unplaced.map(({ content }) => content)] : parts;
+      const root: Root = { type: 'root', children: drawn.flatMap((part) => part.children) };
       const cell = laidOut.cells.find((cell) => templateCellKey(cell) === keys[0]);
       return {
         key: keys.join('+'),
