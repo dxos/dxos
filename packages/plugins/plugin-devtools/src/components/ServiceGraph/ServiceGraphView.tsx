@@ -6,6 +6,7 @@ import React, { useMemo, useState } from 'react';
 
 import type * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { ServiceCard } from '@dxos/react-ui-trace';
+import * as Layout from '@dxos/react-ui/Layout';
 import { mx } from '@dxos/ui-theme';
 
 import { type ServiceNode } from './layout.ts';
@@ -36,7 +37,8 @@ export const ServiceGraphView = ({
   }, [selected, services]);
 
   return (
-    <div className={mx('dx-fill flex', orientation === 'vertical' ? 'flex-col' : 'flex-row')}>
+    <Layout.Flex column={orientation === 'vertical'} classNames='dx-fill'>
+      {/* The canvas fills its box absolutely, so the box is positioned. */}
       <div className='relative dx-grow'>
         <ServiceGraph
           hostId={hostId}
@@ -48,12 +50,12 @@ export const ServiceGraphView = ({
       </div>
       {service && (
         <div
-          className={mx('shrink-0 overflow-auto p-2', orientation === 'vertical' ? 'max-h-[40%]' : 'w-[22rem]')}
+          className={mx('shrink-0 overflow-auto p-2', orientation === 'vertical' ? 'max-h-1/2' : 'w-(--dx-r1-size)')}
           data-testid='service-graph.selection'
         >
           <ServiceCard service={service} location={service.host === hostId ? 'local' : 'remote'} />
         </div>
       )}
-    </div>
+    </Layout.Flex>
   );
 };

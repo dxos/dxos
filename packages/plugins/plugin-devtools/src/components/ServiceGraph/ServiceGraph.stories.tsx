@@ -6,6 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
 import { expect, within } from 'storybook/test';
 
+import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 
 import { SERVICE_ARRANGEMENTS, ServiceGraph } from './ServiceGraph.tsx';
@@ -48,13 +49,14 @@ export const Arrangements: Story = {
   decorators: [withLayout({ layout: 'fullscreen' })],
   args: { services: LARGE_SERVICES },
   render: ({ hostId, services }) => (
-    <div className='dx-fill grid grid-cols-3 grid-rows-2 gap-px bg-separator'>
+    // A hairline gap over the separator colour draws the grid lines between panes.
+    <Layout.Grid cols={3} rows={2} classNames='dx-fill gap-px bg-separator'>
       {SERVICE_ARRANGEMENTS.map((arrangement) => (
         <div key={arrangement} className='relative bg-base-surface' data-testid={`arrangement.${arrangement}`}>
           <ServiceGraph hostId={hostId} services={services} arrangement={arrangement} />
           <div className='absolute top-2 left-2 rounded-sm bg-modal-surface px-2 py-1 text-sm'>{arrangement}</div>
         </div>
       ))}
-    </div>
+    </Layout.Grid>
   ),
 };
