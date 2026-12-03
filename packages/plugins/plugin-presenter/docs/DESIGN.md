@@ -488,7 +488,7 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   _Changed from the plan_, which had grid edits turned back into table edits; with nothing left to edit on the grid
   there is nothing to turn back.
 - **Editing**: click a cell and type; the text is written when the cell is left. Tab and Shift-Tab move between
-  cells, Enter moves down, Escape drops what was typed and returns to the text. The arrow keys move between cells
+  cells, Enter moves down, Escape drops what was typed and returns to the text. Tab in the last cell adds a row and goes to its first cell _(user, 2026-12-03)_; the text and the row are each one step to take back. The arrow keys move between cells
   _(user, 2026-12-03)_: up and down always, left and right once the caret has no text left to cross. A cell a key
   arrives at has the caret at the end of its text, with nothing selected _(user, 2026-12-03, changed from the
   whole text selected)_, so right goes straight on and left crosses the text first. A block of cells is selected _(user, 2026-12-03)_ by

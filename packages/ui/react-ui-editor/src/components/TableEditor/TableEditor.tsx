@@ -10,6 +10,7 @@ import React, {
   type PropsWithChildren,
   type RefObject,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -81,6 +82,8 @@ type TableEditorContextValue = {
   table: MarkdownTable;
   /** Kept as a ref: the pointer moves far more often than anything is drawn from where it was. */
   pointer: RefObject<PointerTrail>;
+  /** A cell that is not drawn yet and takes the focus once it is: the first of a row a key has just added. */
+  awaited: RefObject<TablePosition | undefined>;
   /** Writes back what `edit` makes of the table; nothing where it leaves the table as it is. */
   onEdit: (edit: TableEdit) => void;
   /** Leaves the table for whatever is around it; false where nothing is there to leave for. */
@@ -177,6 +180,7 @@ const TableEditorRoot = ({ children, value, onChange, onLeave }: TableEditorRoot
     latest.current = value;
   });
   const pointer = useRef<PointerTrail>({ entered: 0 });
+  const awaited = useRef<TablePosition | undefined>(undefined);
   const handleEdit = useCallback(
     (edit: TableEdit) => {
       const next = edit(latest.current);
@@ -189,7 +193,7 @@ const TableEditorRoot = ({ children, value, onChange, onLeave }: TableEditorRoot
   );
 
   return (
-    <TableEditorProvider table={value} pointer={pointer} onEdit={handleEdit} onLeave={onLeave}>
+    <TableEditorProvider table={value} pointer={pointer} awaited={awaited} onEdit={handleEdit} onLeave={onLeave}>
       <GridEditor.Root value={grid} omit={OMITTED} fitted rulers='hover'>
         {children}
       </GridEditor.Root>
@@ -647,7 +651,7 @@ const focusEdge = (root: Element, { edge, x }: TableCrossing): boolean => {
  */
 const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { table, pointer, onEdit, onLeave } = useTableEditorContext('TableEditor.Cell');
+  const { table, pointer, awaited, onEdit, onLeave } = useTableEditorContext('TableEditor.Cell');
   const { selection, onSelect } = GridEditor.useGridEditor('TableEditor.Cell');
   const { row, col } = cell;
   const value = getTableCell(table, row, col) ?? '';
@@ -668,6 +672,15 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
     pending.current = text;
     setDraft(text);
   };
+
+  // The cell a key added its row for is first drawn after the key, so it takes the focus here.
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (awaited.current?.row === row && awaited.current.col === col && input.current) {
+      awaited.current = undefined;
+      arrive(input.current);
+    }
+  }, [awaited, row, col]);
 
   const commit = () => {
     const typed = pending.current;
@@ -764,6 +777,10 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
         const next = index + (event.shiftKey ? -1 : 1);
         if (next >= 0 && next < rows * cols) {
           focusCell(event.currentTarget, { row: Math.floor(next / cols), col: next % cols });
+        } else if (next === rows * cols) {
+          // Past the last cell the table goes on: a row is added and its first cell takes the focus.
+          awaited.current = { row: rows, col: 0 };
+          onEdit((table) => insertTableRow(table, rows));
         }
         break;
       }
@@ -851,6 +868,7 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
       </span>
       <Input.Root
         {...{ [CELL_ATTRIBUTE]: cell.id }}
+        ref={input}
         // Stated, since it is how an editor the table is drawn in finds where the focus goes in a block.
         tabIndex={0}
         variant='subdued'

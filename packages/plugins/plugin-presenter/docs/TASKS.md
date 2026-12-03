@@ -242,3 +242,5 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
     checked (user): one that cannot be made is left out of the menu, a column's say left and right, and several
     rows or columns are named as several. Story test `StructureTest` steps 7 to 9.
   - [x] The header row's menu has no "Remove row" (user, 2026-12-03): it only adds a row below.
+  - [x] Tab in the last cell adds a row and puts the focus in its first cell (user, 2026-12-03). Story test
+    `CellTest` step 6.

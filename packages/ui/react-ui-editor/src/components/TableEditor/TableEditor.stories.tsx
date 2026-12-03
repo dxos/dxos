@@ -113,7 +113,8 @@ type Story = StoryObj<typeof meta>;
  *
  * Test:
  * 1. Click a cell and type: the text is written when the cell is left. Tab and Shift-Tab go to the next cell and
- *    the one before, Enter to the cell below, Escape back to the text. The arrow keys go to the cell beside, above
+ *    the one before, Enter to the cell below, Escape back to the text. Tab in the last cell adds a row and goes to
+ *    its first cell. The arrow keys go to the cell beside, above
  *    or below, where the caret is put at the end of the text; left and right move the caret first while it has
  *    text to cross, and go on from the end of a row to the start of the next.
  * 2. The arrow keys carry the caret across the table as across lines of text: down from the line over it into its
@@ -248,6 +249,36 @@ export const CellTest: Story = {
     await waitFor(() => expect(canvasElement.ownerDocument.activeElement?.classList.contains('cm-content')).toBe(true));
     await expect(source()).toBe(TEXT);
     await expect(tables()[1].rows).toEqual([['a', '1']]);
+    // 6. Tab in the last cell writes what was typed, adds a row, and puts the focus in the new row's first cell;
+    //    Shift-Tab in the first cell stays there.
+    await user.click(cell(1, 'r1c1'));
+    await user.type(cell(1, 'r1c1'), '0');
+    await user.keyboard('{Tab}');
+    await waitFor(() =>
+      expect(tables()[1].rows).toEqual([
+        ['a', '10'],
+        ['', ''],
+      ]),
+    );
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toBe(cell(1, 'r2c0')));
+    await user.keyboard('b{Tab}2{Tab}');
+    await waitFor(() =>
+      expect(tables()[1].rows).toEqual([
+        ['a', '10'],
+        ['b', '2'],
+        ['', ''],
+      ]),
+    );
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toBe(cell(1, 'r3c0')));
+    await user.click(cell(1, 'r0c0'));
+    await user.keyboard('{Shift>}{Tab}{/Shift}');
+    await expect(canvasElement.ownerDocument.activeElement).toBe(cell(1, 'r0c0'));
+    await expect(tables()[1].rows).toHaveLength(3);
+    //    The row and the text are each one step to take back.
+    await undo();
+    await waitFor(() => expect(tables()[1].rows).toHaveLength(2));
+    // 7. The first table is byte for byte what it was.
+    await expect(source().startsWith(TEXT.slice(0, TEXT.indexOf(KEYS)))).toBe(true);
   },
 };
 
