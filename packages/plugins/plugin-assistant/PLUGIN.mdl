@@ -715,7 +715,8 @@ test QA-9: Code mode looks up what it needs, then does the work
         operation
     - name: The agent acts on what it found
       do: Wait for the turn to finish.
-      expect: a later program invokes the create operation, and "Launch notes" opens with three bullets
+      expect: the create operation is invoked after `search`, in the same program or a later one, and "Launch notes"
+        opens with three bullets
       note: |
         The model chooses its own programs, so the number of `eval` calls varies; the expectation is on
         `search` coming before the write, not on the count.
