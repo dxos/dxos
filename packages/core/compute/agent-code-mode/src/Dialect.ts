@@ -131,10 +131,10 @@ export type InstructionsContext = {
 export const renderTypes = (
   types: readonly SandboxType[] | undefined,
   name: (type: SandboxType) => string = ({ typename }) => typename,
-  lookup: string = `\`${Operation.toolName(SkillManagerSkill.Operations.QueryTypes)}\``,
+  lookup: string = `the Skill Manager's \`${Operation.toolName(SkillManagerSkill.Operations.QueryTypes)}\`, which searches every registered type`,
 ): string =>
   types === undefined
-    ? `### Types\n\nTypes are not listed here: find them, and their fields, with the Skill Manager's ${lookup}, which searches every registered type.`
+    ? `### Types\n\nTypes are not listed here: find them, and their fields, with ${lookup}.`
     : types.length === 0
       ? '### Types\n\nNo types are registered.'
       : trim`

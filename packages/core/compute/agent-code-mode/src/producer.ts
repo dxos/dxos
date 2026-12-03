@@ -177,7 +177,10 @@ const runCodeModeTurn = ({
               // The prompt states the Skill Manager's lookups and the enabled skills, with their operations; the model
               // looks up every other skill, operation and type through the lookups. A bound Skill Manager is stated as
               // its code-mode form, since its own instructions list every skill, but its operations stay callable.
-              const lookups = SkillManagerSkill.makeForCodeMode({ sameProgram: dialect.lookupOperations === true });
+              const lookups = SkillManagerSkill.makeForCodeMode({
+                sameProgram: dialect.lookupOperations === true,
+                search: dialect.skill !== undefined,
+              });
               const stated = [SkillManagerSkill.key, ...(own ? [Skill.getKey(own)] : [])];
               const enabled = skills.filter(
                 (skill) => !stated.includes(Obj.getMeta(skill).key?.replace(/^dxn:/, '') ?? ''),

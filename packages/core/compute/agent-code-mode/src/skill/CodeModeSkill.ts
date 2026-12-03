@@ -78,7 +78,9 @@ export const API = trim`
   - Change a stored object only with \`Obj.update\`. A \`Ref<typename>\` field takes \`Ref.make(obj)\`,
     never an id or a URI string; \`yield* Database.load(ref)\` loads one. An object's id is \`obj.id\`, its
     URI \`Obj.getURI(obj)\`, and an object known by its URI (\`echo://…\`) is \`yield* Database.resolve(uri)\`.
-  - A failed load or operation fails the program; \`errors.md\` shows how to contain one.
+  - A failed load or operation fails the program; \`errors.md\` shows how to contain one. A ref that may
+    not load: \`const result = yield* Effect.result(Database.load(ref))\`, then \`result._tag === 'Success'\`
+    and \`result.success\` (never \`result.value\`).
   - \`yield*\` works only directly in the body, not in a callback: loop with \`for … of\`. This is
     Effect 4: \`Effect.catch\`, \`Effect.catchCause\`, \`Effect.result\` (not \`catchAll\`, \`either\`).
   - Read, query and update objects with \`Database\` and \`Obj\`, not a skill's tools. Do not guess

@@ -134,7 +134,7 @@ export const EffectDialect: Dialect = {
 
     How to write the code, and the API in scope, are the Code mode skill's instructions below.
 
-    ${renderTypes(types, ({ dxn }) => dxn, `\`${QUERY_TYPES}\` (\`{ query }\`, words in the type or field names)`)}
+    ${renderTypes(types, ({ dxn }) => dxn, '`yield* search(words)`, words in the type or field names: a type comes with its fields')}
 
     ${operations.some((operation) => operation.definition) ? EFFECT_OPERATIONS : NO_OPERATIONS}
 
@@ -255,7 +255,6 @@ const describeKind = (value: unknown): string =>
   value === null || value === undefined ? String(value) : `a ${typeof value}`;
 
 /** The Skill Manager's lookups by DXN: the model guesses one it is told only by tool name. */
-const QUERY_TYPES = String(SkillManagerSkill.Operations.QueryTypes.meta.key);
 const ENABLE_SKILLS = String(SkillManagerSkill.Operations.EnableSkills.meta.key);
 
 const EFFECT_OPERATIONS = trim`
@@ -310,7 +309,7 @@ const renderHit = (hit: SkillManagerSkill.Operations.SearchHit): string => {
   switch (hit.kind) {
     case 'resource':
       return trim`
-        [${hit.resource ?? 'instructions'} of skill \`${hit.key}\`${hit.enabled ? '' : ', not enabled'}] whole: \`yield* read('${hit.key}'${hit.resource === undefined ? '' : `, '${hit.resource}'`})\`
+        [${hit.resource ?? 'instructions'} of skill \`${hit.key}\`${hit.enabled || hit.key === CodeModeSkill.key ? '' : ', not enabled'}] whole: \`yield* read('${hit.key}'${hit.resource === undefined ? '' : `, '${hit.resource}'`})\`
         ${hit.passage ?? ''}
       `;
     case 'operation':
@@ -327,6 +326,9 @@ const renderHit = (hit: SkillManagerSkill.Operations.SearchHit): string => {
         `read: \`yield* read('${hit.key}')\``
       );
     case 'type':
-      return `[type] \`${hit.key}\` (${hit.description}) — \`yield* Database.resolve('${hit.key}')\``;
+      return [
+        `[type] \`${hit.key}\` (${hit.description}) — \`yield* Database.resolve('${hit.key}')\``,
+        ...(hit.fields ? [`  fields: ${hit.fields}`] : []),
+      ].join('\n');
   }
 };

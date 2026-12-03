@@ -92,38 +92,54 @@ export const make = () =>
  */
 export const makeForCodeMode = ({
   sameProgram = false,
+  search = false,
 }: {
   /** Whether the dialect resolves an enabled skill's operations in the program that enabled it. */
   sameProgram?: boolean;
-} = {}) =>
-  Skill.make({
+  /** Whether the dialect binds `search` and `read`, which then are how skills, operations and types are found. */
+  search?: boolean;
+} = {}) => {
+  const enabling = trim`
+    - An operation whose skill is not enabled cannot be called yet. Enable the skill with Enable skills (only one
+      you may enable); ${
+        sameProgram
+          ? 'its operations resolve right after that, in the same program, and its instructions are stated from your next eval call.'
+          : 'its instructions and operations are stated from your next eval call.'
+      }
+  `;
+  return Skill.make({
     key,
     name,
     description,
     instructions: Template.make({
-      source: trim`
-        The skills enabled in this conversation are stated in this prompt, with their operations. Every other skill,
-        its operations and the workspace's types are found with the Skill Manager's operations, which the Operations
-        section lists with the code that calls each.
+      source: search
+        ? trim`
+            The skills enabled in this conversation are named in this prompt. \`yield* search(words)\` finds the rest:
+            skills, the passages of their instructions and resources, operations with their input, and types with their
+            fields; \`yield* read(key, resource?)\` reads a skill or one of its resources whole.
 
-        - Query skills lists the skills, each saying whether it is enabled here and whether you may enable it;
-          passing keys in \`keys\` gives a skill's instructions and operations.
-        - Query operations searches the operations of the skills you can use by what they do (\`query\`), or lists
-          one skill's (\`skill\`). Look an operation up by passing its key in \`keys\` before calling it: that gives
-          its input. Call it the way the Operations section calls the stated ones, by its \`key\` or its \`tool\` name.
-        - An operation whose skill is not enabled cannot be called yet. Enable the skill with Enable skills (only one
-          you may enable); ${
-            sameProgram
-              ? 'its operations resolve right after that, in the same program, and its instructions are stated from your next eval call.'
-              : 'its instructions and operations are stated from your next eval call.'
-          }
-        - Query types searches the registered types (\`query\`); pass \`typenames\` to get their fields.
-      `,
+            ${enabling}
+            - Query skills, Query operations and Query types list everything \`search\` ranks, when you need the whole list.
+          `
+        : trim`
+            The skills enabled in this conversation are stated in this prompt, with their operations. Every other skill,
+            its operations and the workspace's types are found with the Skill Manager's operations, which the Operations
+            section lists with the code that calls each.
+
+            - Query skills lists the skills, each saying whether it is enabled here and whether you may enable it;
+              passing keys in \`keys\` gives a skill's instructions and operations.
+            - Query operations searches the operations of the skills you can use by what they do (\`query\`), or lists
+              one skill's (\`skill\`). Look an operation up by passing its key in \`keys\` before calling it: that gives
+              its input. Call it the way the Operations section calls the stated ones, by its \`key\` or its \`tool\` name.
+            ${enabling}
+            - Query types searches the registered types (\`query\`); pass \`typenames\` to get their fields.
+          `,
     }),
     tools: Skill.toolDefinitions({
       operations: [Search, ReadSkill, QuerySkills, EnableSkills, QueryOperations, QueryTypes],
     }),
   });
+};
 
 export { SkillManagerHandlers as Handlers } from './operations/index.ts';
 export * as Operations from './operations/definitions.ts';

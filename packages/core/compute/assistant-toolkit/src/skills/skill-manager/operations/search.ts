@@ -4,7 +4,7 @@
 
 import * as Effect from 'effect/Effect';
 
-import { type TypeDescription, describeTypes } from '@dxos/assistant/Describe';
+import { type TypeDescription, describeTypes, renderFields } from '@dxos/assistant/Describe';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, type Entity, Filter, Obj, Query, Ref, Registry, Scope, Type } from '@dxos/echo';
@@ -110,7 +110,16 @@ export default Search.pipe(
       for (const type of describeTypes(types)) {
         const score = typeScore(type, terms);
         if (score > 0) {
-          hits.push({ score, hit: { kind: 'type', key: type.dxn, name: type.typename, description: type.kind } });
+          hits.push({
+            score,
+            hit: {
+              kind: 'type',
+              key: type.dxn,
+              name: type.typename,
+              description: type.kind,
+              fields: renderFields(type.fields),
+            },
+          });
         }
       }
 

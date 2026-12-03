@@ -73,6 +73,7 @@ const SearchHit = Schema.Struct({
   skill: Schema.optional(Schema.String).annotate({ description: "An operation's skill." }),
   tool: Schema.optional(Schema.String).annotate({ description: "An operation's tool name." }),
   input: Schema.optional(Schema.String).annotate({ description: "An operation's input." }),
+  fields: Schema.optional(Schema.String).annotate({ description: "A type's fields with their types." }),
   enabled: Schema.optional(Schema.Boolean).annotate({
     description: "Whether the skill (or the operation's skill) is enabled in this conversation.",
   }),
