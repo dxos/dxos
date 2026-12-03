@@ -113,10 +113,7 @@ export const steps = [
       await demo.type({ selector: `${PROMPT} >> nth=0`, value: REQUEST, delay: 25 });
       await demo.press({ key: 'Enter' });
       await page.locator(working(CHAT)).waitFor({ timeout: 60_000 });
-      await caption(
-        demo,
-        'It writes programs, and the first one searches the skills, their docs, operations and types',
-      );
+      await caption(demo, 'Its first program calls search');
       await demo.speed({ factor: 6 });
       await page.locator(PROGRAMS).first().waitFor({ state: 'visible', timeout: TURN_TIMEOUT });
       await demo.speed({ factor: 1 });
@@ -143,7 +140,7 @@ export const steps = [
         throw new Error('the first program did not call search');
       }
       await body.scrollIntoViewIfNeeded();
-      await caption(demo, 'Search found the operation, and the next program called it');
+      await caption(demo, 'Search returned the operation to call');
       await demo.sleep({ ms: 4_000 });
       await expand(page, 'Collections');
       await page.locator(row(DOCUMENT)).first().waitFor({ state: 'visible', timeout: 30_000 });
@@ -164,7 +161,7 @@ export const steps = [
       'The agent works on the same objects you do, in a local-first space that syncs to everyone who shares it.',
     run: async ({ demo, page }) => {
       await page.mouse.move(700, 400);
-      await caption(demo, `"${DOCUMENT}" is in the space, made by the program the agent wrote`);
+      await caption(demo, `"${DOCUMENT}", made by its program`);
       await demo.sleep({ ms: 10_000 });
     },
   },
