@@ -1,6 +1,6 @@
 ---
 '@dxos/echo': minor
-'@dxos/schema': minor
+'@dxos/plugin-assistant': minor
 ---
 
-`FeedReadAnnotation` records, on a feed, the `Feed.Cursor` of the newest item a view has shown, shared by the space. `feedHeadCursorAtom` follows the cursor of the feed's newest item on any branch, `markFeedRead` moves the marker up to it, and `feedUnreadAtom` is true while a positioned item is past the marker. A feed no view has opened is never unread. `Feed.compareCursors` in `@dxos/echo` orders two cursors by append order. `Agent.unreadAtom` in `@dxos/compute` applies it to a session's feed and to an object's companion sessions. An open chat view marks its feed read, and the navtree glyph shows a still amber star on a chat or companion subject with unread items.
+The navtree shows a still amber star on a chat, or on a companion chat's subject, when its agent replied while nobody had it open, and opening the chat clears the star for everyone in the space. `FeedReadAnnotation` stores the newest `Feed.Cursor` a view has shown, `feedUnreadAtom` and `Agent.unreadAtom` compare it with the feed's newest item on any branch, and `Feed.compareCursors` orders two cursors by append order.
