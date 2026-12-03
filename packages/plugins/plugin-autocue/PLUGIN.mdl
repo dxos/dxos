@@ -33,7 +33,9 @@ type Flow
   fields:
     name?: string
     url?: string    # the bundle folder, its index.html, or its autocue.json
+```
 
+```mdl
 type Manifest
   desc: The bundle's `autocue.json` (`autocue@1`), from `@dxos/autocue/player`; specified in
     `.agents/skills/autocue/FORMAT.md`.
@@ -49,12 +51,16 @@ component BundlePlayer
     url?: string
   state:
     status: loading | ready | error
+```
 
+```mdl
 component AutocueArticle
   desc: The article surface for a Flow; a Panel around BundlePlayer, without the player's own side panel.
   props:
     subject: Flow
+```
 
+```mdl
 component AutocueCompanion
   desc: The Flow plank's "Autocue" companion; the player's side panel (Chapters, Spec, Recording, Prompt, Script)
     behind its own tab bar, following and seeking the plank's player through a session shared per Flow.
@@ -67,7 +73,9 @@ component AutocueCompanion
 ```mdl
 feat F-1: Link a bundle
   req F-1.1: The create-object menu offers a Flow with a name and URL.
+```
 
+```mdl
 feat F-2: Play a bundle
   req F-2.1: The article fetches `<url>/autocue.json` and plays the bundle's demos, chapters, spec, recording and prompt.
   req F-2.2: Bundle-relative video, poster and archive paths resolve against the bundle's URL, not the app's.
@@ -81,7 +89,9 @@ feat F-2: Play a bundle
 scenario T-1: Play a hosted bundle
   given: a Flow whose url is a dx.pub bundle
   then: the article shows the first demo's video, with its chapters in the Autocue companion
+```
 
+```mdl
 scenario T-2: Bad URL
   given: a Flow whose url answers 404
   then: the article says the bundle could not be loaded and names the URL
@@ -139,18 +149,24 @@ decision D-1: A new private plugin-autocue hosts the Player, not plugin-video
   by: user:burdon
   why: a bundle (several demos, chapters, spec, prompt) is a different object from plugin-video's Video, and a
     separate plugin keeps both small.
+```
 
+```mdl
 decision D-2: The Player keeps @dxos/plugin-deck's Pane for its chrome
   date: 2026-11-01
   by: user:burdon
   why: rebuilding the plank chrome from react-ui primitives would change the player's look; the dependency is noted
     in tools/autocue/DESIGN.md for a later pass.
+```
 
+```mdl
 decision D-3: The root type is Flow (org.dxos.type.autocue.flow), not Demo
   date: 2026-12-03
   by: user:burdon
   why: the object is what a person authors and records from; a recorded take inside a bundle stays a demo.
+```
 
+```mdl
 decision D-4: The player's side panel is one Autocue companion with its own tab bar
   date: 2026-12-03
   by: user:burdon
