@@ -74,6 +74,18 @@ export type GridCellEditor = {
 /** Text starts at the cell's edge: a document's centred column would set a wide cell's title adrift in it. */
 const CELL_SLOTS = { content: { className: 'w-full px-3! py-2!' } };
 
+/**
+ * One canvas pixel at the size the grid is drawn: the grid is a size container, so its text grows and shrinks with it
+ * as a slide's does with its canvas.
+ */
+const CANVAS_PIXEL = `min(100cqw / ${CANVAS.width}, 100cqh / ${CANVAS.height})`;
+
+/** The space between two blocks of a cell, in canvas pixels: the `gap-8` the presented cell is given. */
+const BLOCK_GAP = 32;
+
+/** How far the slide sets a list's text in from the cell's edge, in canvas pixels: the `ml-*` of the list and the `pl-6` of its item. */
+const LIST_INDENT = { bullet: 88, ordered: 152 };
+
 /** A heading's size as a share of the body's, which the cell's own font size then scales with the rest. */
 const headingSize = (level: number): string => `${theme.headingText[level - 1] / theme.cellText.body}em`;
 
@@ -97,6 +109,8 @@ const slideType = EditorView.theme({
     '--text-3xl--line-height': HEADING_LEADING,
     '--text-4xl--line-height': HEADING_LEADING,
     '--color-cm-heading': 'var(--slide-heading, var(--slide-accent))',
+    '--cm-bullet-list-indent': `calc(${CANVAS_PIXEL} * ${LIST_INDENT.bullet})`,
+    '--cm-ordered-list-indent': `calc(${CANVAS_PIXEL} * ${LIST_INDENT.ordered})`,
     'color': 'var(--slide-fg)',
   },
   '& .cm-scroller': {
@@ -109,18 +123,23 @@ const slideType = EditorView.theme({
   '& .cm-line span': {
     fontFamily: 'inherit',
   },
-});
-
-/** A heading in the slide's own face and weight, which the document editor sets light. */
-const slideHighlight = HighlightStyle.define([
-  {
-    tag: tags.heading,
+  '& .cm-slide-heading': {
     fontFamily: 'var(--slide-font-heading) !important',
     fontWeight: '400 !important',
-    // Tight, as the slide sets a heading, where the editor would have it inherit the line's.
-    lineHeight: `${HEADING_LEADING} !important`,
   },
-  { tag: tags.heading4, textTransform: 'uppercase' },
+  '& .cm-line:has(.cm-slide-heading)': {
+    lineHeight: HEADING_LEADING,
+  },
+  // The blank line markdown puts between two blocks is as tall as the space the slide leaves between them.
+  '& .cm-line:has(> br:only-child):not(:first-child):not(:last-child)': {
+    lineHeight: `calc(${CANVAS_PIXEL} * ${BLOCK_GAP})`,
+  },
+});
+
+/** Marks a heading for the theme above, which sets it in the slide's own face and weight. */
+const slideHighlight = HighlightStyle.define([
+  { tag: [tags.heading, tags.heading1, tags.heading2, tags.heading3], class: 'cm-slide-heading' },
+  { tag: tags.heading4, class: 'cm-slide-heading uppercase' },
 ]);
 
 // Over the document editor's own rules, which are as specific and as important, and would otherwise win by their place.
@@ -128,12 +147,6 @@ const slideTypography: Extension = Prec.highest([slideType, syntaxHighlighting(s
 
 /** The finest step the search for a size that fits takes, in canvas pixels. */
 const FONT_STEP = 1;
-
-/**
- * One canvas pixel at the size the grid is drawn: the grid is a size container, so its text grows and shrinks with it
- * as a slide's does with its canvas.
- */
-const CANVAS_PIXEL = `min(100cqw / ${CANVAS.width}, 100cqh / ${CANVAS.height})`;
 
 const fits = ({ scrollWidth, scrollHeight, clientWidth, clientHeight }: HTMLElement): boolean =>
   // Scroll sizes are whole pixels, so a fraction of one is not an overflow.
@@ -185,7 +198,10 @@ const ALIGN_ICONS: Record<CellAlignment, string> = {
 /** A box of the cell's size in canvas pixels, drawn at the grid's scale, which the grid writes on itself. */
 const PRESENTED =
   'absolute top-0 left-0 origin-top-left w-[calc(100%/var(--grid-canvas-scale))] ' +
-  'h-[calc(100%/var(--grid-canvas-scale))] [scale:var(--grid-canvas-scale)]';
+  'h-[calc(100%/var(--grid-canvas-scale))] [scale:var(--grid-canvas-scale)] ' +
+  // The blocks stand one gap apart and no more, as the editor's lines do, whether the cell's tag wraps them or not.
+  'flex flex-col gap-8 [&>div]:flex [&>div]:flex-col [&>div]:gap-8 ' +
+  '[&_ul]:my-0 [&_ol]:my-0 [&_blockquote]:my-0 [&_table]:my-0';
 
 const MarkdownCell = ({
   content,

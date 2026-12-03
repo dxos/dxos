@@ -709,6 +709,28 @@ export const MultiSelectTest: Story = {
   },
 };
 
+/** Where each run of text in the grid's cells is drawn, by the text, read under `selector` in each cell. */
+const textBoxes = (canvasElement: HTMLElement, selector: string): Map<string, number[]> => {
+  const boxes = new Map<string, number[]>();
+  for (const cell of cells(canvasElement)) {
+    const root = cell.querySelector(selector);
+    if (!root) {
+      continue;
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode.textContent?.trim() ?? '';
+      const range = document.createRange();
+      range.selectNodeContents(walker.currentNode);
+      const { left, top, width, height } = range.getBoundingClientRect();
+      if (text.length > 1 && width > 0) {
+        boxes.set(text, [left, top, width, height]);
+      }
+    }
+  }
+  return boxes;
+};
+
 export const PreviewTest: Story = {
   args: Default.args,
   play: async ({ canvasElement }) => {
@@ -723,20 +745,7 @@ export const PreviewTest: Story = {
         return [left, top, width, height];
       });
     const edited = boxes();
-    // Where the title's own text is drawn, by the editor or by the slide.
-    const titleText = (selector: string) => {
-      const root = cells(canvasElement)[0].querySelector(selector);
-      const walker = document.createTreeWalker(root ?? canvasElement, NodeFilter.SHOW_TEXT);
-      const range = document.createRange();
-      while (walker.nextNode()) {
-        if (walker.currentNode.textContent?.trim() === 'Quarterly review') {
-          range.selectNodeContents(walker.currentNode);
-        }
-      }
-      const { left, top, width, height } = range.getBoundingClientRect();
-      return [left, top, width, height];
-    };
-    const editedTitle = titleText('.cm-content');
+    const editedTitle = textBoxes(canvasElement, '.cm-content').get('Quarterly review');
     // 1. The toggle draws each cell as the slide presents it, and no cell moves or changes size.
     await userEvent.click(await canvas.findByTestId('grid-editor.preview'));
     await waitFor(() => expect(content.querySelectorAll('[data-slide-fragment]')).toHaveLength(7));
@@ -744,9 +753,8 @@ export const PreviewTest: Story = {
     const [title] = content.querySelectorAll<HTMLElement>('[data-slide-fragment]');
     await expect(within(title).getByText('Quarterly review')).toBeVisible();
     // The editor sets the slide's own type, so the title's text stands where it stood, at the size it was.
-    titleText('[data-slide-fragment]').forEach((value, index) =>
-      expect(Math.abs(value - editedTitle[index])).toBeLessThan(1),
-    );
+    const presentedTitle = textBoxes(canvasElement, '[data-slide-fragment]').get('Quarterly review');
+    presentedTitle?.forEach((value, index) => expect(Math.abs(value - (editedTitle?.[index] ?? 0))).toBeLessThan(1));
     await expect(content.querySelector('.cm-editor')).not.toBeVisible();
     // 2. What the editor shows as markup is drawn: the counter is a number's place, not its tag.
     await expect(content.querySelector('[data-slide-counter="current"]')).not.toBeNull();
@@ -761,5 +769,30 @@ export const PreviewTest: Story = {
     await waitFor(() => expect(content.querySelector('[data-slide-fragment]')).toBeNull());
     await expect(boxes()).toEqual(edited);
     await expect(cells(canvasElement)[0].getAttribute('aria-selected')).toBe('true');
+  },
+};
+
+/** A heading over a list in each column: the blocks of a cell stand the same distance apart edited and presented. */
+export const PresentedTextTest: Story = {
+  args: Columns.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(7));
+    const texts = ['Quarterly review', 'Now', 'Pricing', 'Next', 'Two launches', 'Later', 'New regions', 'DXOS'];
+    await waitFor(() =>
+      expect([...textBoxes(canvasElement, '.cm-content').keys()]).toEqual(expect.arrayContaining(texts)),
+    );
+    const edited = textBoxes(canvasElement, '.cm-content');
+    // 1. Presented, every heading and every list item is drawn where the editor drew it, at the same size.
+    await userEvent.click(await canvas.findByTestId('grid-editor.preview'));
+    await waitFor(() =>
+      expect(textBoxes(canvasElement, '[data-slide-fragment]').size).toBeGreaterThanOrEqual(texts.length),
+    );
+    const presented = textBoxes(canvasElement, '[data-slide-fragment]');
+    for (const text of texts) {
+      const [was, now] = [edited.get(text) ?? [], presented.get(text) ?? []];
+      await expect(now).toHaveLength(4);
+      now.forEach((value, index) => expect(Math.abs(value - was[index]), text).toBeLessThan(1));
+    }
   },
 };
