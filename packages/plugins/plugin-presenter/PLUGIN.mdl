@@ -69,8 +69,8 @@ type SlideTemplate
   desc: |
     A page a slide is laid out on (`Presentation.Template`). Typename `org.dxos.type.slideTemplate@0.1.0`. It holds
     the page's size, the tracks of each axis and the cells a slide fills; the fields are those of the `Template`
-    schema in `@dxos/react-ui-slides`, which is a `Grid` and the size of its page, and which also draws and edits
-    it. A cell may hold a grid of its own, with tracks and cells as the page has, to any depth; a cell with no grid
+    schema in `@dxos/react-ui-slides`, which is a `Grid` of `@dxos/react-ui-grid-layout` and the size of its page;
+    the two packages draw and edit it. A cell may hold a grid of its own, with tracks and cells as the page has, to any depth; a cell with no grid
     is a region, which a slide fills. A track is a share (`fr`) of what the sized tracks leave, or a size in `rem`
     (16 canvas pixels), so a margin or the gap between two cells is a track of its own. No track of a template is
     sized by what it holds. A cell covers a box of tracks and overlaps no other cell of its grid, and a region has
@@ -2061,6 +2061,23 @@ decision D-135: A Presentation's templates are listed in a `Templates` folder un
   affects: [TemplateArticle, F-15.11]
   why: Reordering a Presentation's children writes its `slides` from every child that is an object, so a template listed among the slides would be written into them.
   rejected: Template nodes among the slides.
+```
+
+```mdl
+decision D-136: The generic grid layer's package is `@dxos/react-ui-grid-layout`. `@dxos/react-ui-grid`, the data grid, keeps its name, and the types keep theirs (`Grid`, `GridCell`, `GridTrack`, `GridView`, `GridEditor`). Fills in [D-126].
+  date: 2026-12-03
+  by: user:richburdon
+  affects: [SlideTemplate, TemplateArticle]
+```
+
+```mdl
+decision D-137: The grid layer moves to `@dxos/react-ui-grid-layout` now, ahead of its second user. The package has a `/model` entry with no React, which the `Template` schema and a stored `SlideTemplate` read, and the slides package exports none of the grid. Fills in [D-136].
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SlideTemplate, TemplateArticle]
+  why: The markdown table editor the user asked for next is built on the grid editor in `@dxos/react-ui-editor`, which the slides package depends on, so the grid cannot stay in the slides package.
+  rejected: Re-exporting the grid from the slides package, which would leave two places to import one model from.
 ```
 
 ## Appendix: Extension Definitions

@@ -369,18 +369,18 @@ the unit. Main tracks stay `fr` while they are whole shares of each other and ar
 _Decided (user, 2026-12-03):_ a track that leaves the shares keeps its far line on a whole unit; there is no
 fractional `rem`. A track already in `rem` keeps its far line where it is.
 
-**Two layers, one package** _(user, 2026-12-03: "we should factor out the generic grid editor independent of the
+**Two layers, two packages** _(user, 2026-12-03: "we should factor out the generic grid editor independent of the
 template")_
 
-Both stay in `@dxos/react-ui-slides`; the generic layer imports nothing of pages, slides, regions, presentations or
-roles. Checked by `grep` over `src/grid`, `components/GridView` and `components/GridEditor` for any import of
-`template/`, `markdown/`, `editor/`, `testing/` or a slide component: none. (The editor's labels are in the
-package's one translations file, under `grid.*`.)
+The generic layer is `@dxos/react-ui-grid-layout` (private until it has a publisher); the template stays in
+`@dxos/react-ui-slides`, which depends on it. The grid package imports nothing of pages, slides, regions,
+presentations or roles, and cannot: it does not depend on the slides package. Its labels are its own translations,
+under `grid.*`, which a host registers beside the slides package's.
 
-| Layer    | Model (`@dxos/react-ui-slides/dialect`)                                                   | Components                  |
-| -------- | ----------------------------------------------------------------------------------------- | --------------------------- |
-| Grid     | `src/grid`: `Grid`, `GridCell`, `GridTrack`, `SizedGrid`, pure edits, tree helpers, export | `GridView`, `GridEditor`    |
-| Template | `src/template`: `Template`, page size, unit, edge tracks, roles, `templateRegions`        | `TemplateEditor`            |
+| Layer    | Model, with no React                                                                                    | Components               |
+| -------- | ------------------------------------------------------------------------------------------------------- | ------------------------ |
+| Grid     | `@dxos/react-ui-grid-layout/model`: `Grid`, `GridCell`, `GridTrack`, `SizedGrid`, pure edits, tree, export | `GridView`, `GridEditor` |
+| Template | `@dxos/react-ui-slides/dialect`: `Template`, page size, unit, edge tracks, roles, `templateRegions`     | `TemplateEditor`         |
 
 - `GridView` (`Root`, `Cell`, `rectStyle`) is the one drawing of a grid: a real CSS grid. A grid with a size writes
   its tracks as shares of that size, so nothing a cell holds moves a line; a grid without one writes CSS track
@@ -398,9 +398,12 @@ package's one translations file, under `grid.*`.)
 - `gridToTailwind` and `gridToHtml` write the same hierarchy as nested elements with literal classes
   (`grid grid-cols-[10rem_1fr_1fr_10rem]`, `col-start-2 col-span-2`) _(user)_. Generated at build or copy time
   only: Tailwind does not compile class names made at run time, so at run time tracks are inline styles.
-- **Package** _(user, 2026-12-03)_: when the generic layer moves out, its package is `@dxos/react-ui-grid-layout`.
+- **Package** _(user, 2026-12-03)_: the generic layer's package is `@dxos/react-ui-grid-layout`.
   `@dxos/react-ui-grid` (the dx-grid data grid) is not renamed, and the types keep their names (`Grid`, `GridCell`,
-  `GridTrack`, `GridView`, `GridEditor`). The move waits for a second user of the grid (see TASKS.md, Later).
+  `GridTrack`, `GridView`, `GridEditor`). Moved on 2026-12-03, ahead of its second user, the markdown table editor
+  (see TASKS.md, Later), which cannot depend on the slides package. Entries: the root (model, `GridView`,
+  `GridEditor`, `useHistory`), `/model` (the model alone, for a schema or a parser) and `/translations`. Neither
+  the slides package nor its `/dialect` entry exports the grid any more; a caller imports it from its own package.
 
 **A slide on a template** _(agent calls, for review)_
 
@@ -471,7 +474,7 @@ picks a variant with no gutter on that side.
 1. Templates nest inline; a template draws through the one Grid and Cell implementation.
 2. A dragged guide keeps rounding its track's far line to a whole unit; no fractional `rem`.
 3. The title row of `two-cols-header` stays a fixed 8rem, one line.
-4. The generic layer's package, when it moves, is `@dxos/react-ui-grid-layout`.
+4. The generic layer's package is `@dxos/react-ui-grid-layout` (moved 2026-12-03).
 5. The editors' place in the app: as above.
 
 **Open questions**
@@ -525,7 +528,7 @@ Each phase updates `PLUGIN.mdl` (features, scenarios, QA, `## Changelog`) and sh
 | Q10 | Do templates nest?           | Inline: a cell may hold a grid; drawn by the one Grid and Cell implementation          | user |
 | Q11 | Off-grid track on a drag?    | Its far line is rounded to a whole unit (default 1rem); no fractional rem              | user |
 | Q12 | `two-cols-header` title row? | Fixed at 8rem, one line                                                                | user |
-| Q13 | Generic grid package name?   | `@dxos/react-ui-grid-layout` when it moves; `@dxos/react-ui-grid` keeps its name       | user |
+| Q13 | Generic grid package name?   | `@dxos/react-ui-grid-layout`; `@dxos/react-ui-grid` keeps its name                      | user |
 | Q14 | Editors in the app?          | Region editor replaces the slide preview; a template opens in its own plank            | user |
 | Q10 | Slide editor toolbar?        | Formatting, slide tools (layout, clicks, slots, objects, background, notes), view      | user |
 | Q11 | Editor for markdown docs?    | No; Presentation slides only, slide tools may join plugin-markdown's toolbar later     | user |
@@ -537,7 +540,7 @@ Each phase updates `PLUGIN.mdl` (features, scenarios, QA, `## Changelog`) and sh
 | Q17 | Where do templates live?     | An ECHO object the slide refers to; content stays text keyed by region                 | user |
 | Q18 | Edited equals presented?     | One renderer, guides as an overlay, a half-pixel story test                            | user |
 | Q19 | Region markup?               | Slidev slot markers for any cell; `::a+b::` merges; unmarked text fills `default`      | agent |
-| Q20 | Its own package?             | Not yet: self-contained directory in react-ui-slides; the name needs the user          | agent |
+| Q20 | Its own package?             | Yes, moved 2026-12-03 to `@dxos/react-ui-grid-layout`, with a React-free `/model` entry | agent |
 | Q21 | How does a slide name a page? | `Slide.template`, a reference to a `Presentation.Template` the presentation owns       | agent |
 | Q22 | Text whose marker names no cell? | Drawn after the leading cell's content, never dropped                              | agent |
 | Q23 | The deck's grids of cards?   | Templates from `gridTemplate`, cells named `a1`, `b2`; a slide joins cells it needs wide | agent |

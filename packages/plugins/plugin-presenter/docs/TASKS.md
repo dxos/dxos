@@ -138,8 +138,9 @@ Next phase (user TODO, 2026-12-02):
 
 ## Phase 8: Template editor
 
-Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-slides` `GridView`, `GridEditor`,
-`TemplateEditor`; stories `ui/react-ui-slides/GridEditor` and `ui/react-ui-slides/TemplateEditor`. Branch
+Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` `GridView`,
+`GridEditor`; `@dxos/react-ui-slides` `TemplateEditor`; stories `ui/react-ui-grid-layout/GridEditor` and
+`ui/react-ui-slides/TemplateEditor`. Branch
 `claude/jovial-clarke-b15275`.
 
 - [x] **Spike** — `Template` schema and pure edits, `TemplateEditor.Root` / `Toolbar` / `Content`, snapping to
@@ -165,8 +166,9 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-slides` `Grid
 - [x] **Unit of the guides** (user, 2026-12-03) — `GridEditor` prop `unit` (rem, default 1); `Template.unit`,
   edited beside the page size; tests at 0.5, 2 and absent.
 - [ ] **Property tests** of `moveLine` and `expressTracks`.
-- [ ] **Its own package** — `@dxos/react-ui-grid-layout` (user, 2026-12-03), when a second user of the grid needs
-  it (see Phase 11).
+- [x] **Its own package** — `@dxos/react-ui-grid-layout` (user, 2026-12-03), private: the model (`/model`, no
+  React), `GridView`, `GridEditor` and their translations moved out of `@dxos/react-ui-slides`, which depends on it
+  and exports none of it.
 
 ## Phase 9: Slide editor on a template
 
@@ -209,9 +211,9 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-slides` `Grid
 
 - [ ] **Presenter view** — notes, next slide, timer.
 - [ ] **Markdown table editor on the grid editor** — user todo, 2026-12-03: "use the grid editor to create a
-  react-ui-editor markdown table editor". It is the second user of the generic grid, so it is the trigger for
-  moving `src/grid`, `GridView` and `GridEditor` into `@dxos/react-ui-grid-layout` (user, 2026-12-03):
-  `@dxos/react-ui-editor` must not depend on `@dxos/react-ui-slides`. The generic layer's API must not assume a
+  react-ui-editor markdown table editor". It is the second user of the generic grid, which is why the grid
+  is its own package, `@dxos/react-ui-grid-layout` (moved 2026-12-03): `@dxos/react-ui-editor` must not depend on
+  `@dxos/react-ui-slides`. The generic layer's API must not assume a
   page, a canvas size or slides. _Agent observation, not a decision:_ `@dxos/react-ui-grid` (dx-grid) depends on
   `@dxos/react-ui-editor`, and a GFM table has no track sizes, spans or nesting, so the table editor's design
   should weigh dx-grid cells against the layout `GridEditor`.
