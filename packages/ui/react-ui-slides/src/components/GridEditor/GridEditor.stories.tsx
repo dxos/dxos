@@ -145,7 +145,7 @@ type Story = StoryObj<typeof meta>;
  *     selected. Shift-click one of them again to take it out; with focus on a cell, Cmd/Ctrl-A selects every cell
  *     and Escape leaves only that one. "Remove cell" takes out every selected cell.
  * 17. Press "Show as presented" at the end of the toolbar: each cell is drawn as the slide presents it, in the slide's
- *     own theme and type, which the editor sets too. No cell moves or changes size; the borders, the handles and the
+ *     own theme and type, which the editor sets too. No cell moves or changes size; the lines, the handles and the
  *     selection go, and the footer's counter is drawn in place of its tag. Press it again: the editors come back with
  *     the same cell selected.
  */
@@ -378,9 +378,10 @@ export const SpanDragTest: Story = {
     // 1. Three columns, but one boundary to drag: every cell spans across the line between the first two.
     const handles = await canvas.findAllByTestId('grid-editor.handle.cols');
     await expect(handles).toHaveLength(1);
-    // 2. The handle stands only between the two cells it divides, not across the header and footer.
+    // 2. The handle stands only between the two cells it divides, not across the header and footer: as long as the
+    //    cells and the line above them.
     const [, wide, one] = cells(canvasElement);
-    await expect(handles[0].getBoundingClientRect().height).toBeCloseTo(wide.getBoundingClientRect().height, 0);
+    await expect(handles[0].getBoundingClientRect().height).toBeCloseTo(wide.getBoundingClientRect().height + 1, 0);
     // 3. Dragged to the edge, the cell of two columns gives up both of them, not only the one beside the boundary.
     const [root] = await canvas.findAllByRole('grid');
     await dragHandle(handles[0], 'x', root.getBoundingClientRect().left);
@@ -709,6 +710,28 @@ export const MultiSelectTest: Story = {
   },
 };
 
+/** Where each run of text in the grid's cells is drawn, by the text, read under `selector` in each cell. */
+const textBoxes = (canvasElement: HTMLElement, selector: string): Map<string, number[]> => {
+  const boxes = new Map<string, number[]>();
+  for (const cell of cells(canvasElement)) {
+    const root = cell.querySelector(selector);
+    if (!root) {
+      continue;
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode.textContent?.trim() ?? '';
+      const range = document.createRange();
+      range.selectNodeContents(walker.currentNode);
+      const { left, top, width, height } = range.getBoundingClientRect();
+      if (text.length > 1 && width > 0) {
+        boxes.set(text, [left, top, width, height]);
+      }
+    }
+  }
+  return boxes;
+};
+
 export const PreviewTest: Story = {
   args: Default.args,
   play: async ({ canvasElement }) => {
@@ -723,20 +746,12 @@ export const PreviewTest: Story = {
         return [left, top, width, height];
       });
     const edited = boxes();
-    // Where the title's own text is drawn, by the editor or by the slide.
-    const titleText = (selector: string) => {
-      const root = cells(canvasElement)[0].querySelector(selector);
-      const walker = document.createTreeWalker(root ?? canvasElement, NodeFilter.SHOW_TEXT);
-      const range = document.createRange();
-      while (walker.nextNode()) {
-        if (walker.currentNode.textContent?.trim() === 'Quarterly review') {
-          range.selectNodeContents(walker.currentNode);
-        }
-      }
-      const { left, top, width, height } = range.getBoundingClientRect();
-      return [left, top, width, height];
-    };
-    const editedTitle = titleText('.cm-content');
+    const editedTitle = textBoxes(canvasElement, '.cm-content').get('Quarterly review');
+    // The lines are frames over the cells, which have no border of their own: the selected cell's frame is marked.
+    const frames = () => canvas.queryAllByTestId('grid-editor.frame');
+    await expect(frames()).toHaveLength(8);
+    await expect(frames().filter((frame) => frame.hasAttribute('data-selected'))).toHaveLength(1);
+    await expect(getComputedStyle(cells(canvasElement)[0]).borderTopWidth).toBe('0px');
     // 1. The toggle draws each cell as the slide presents it, and no cell moves or changes size.
     await userEvent.click(await canvas.findByTestId('grid-editor.preview'));
     await waitFor(() => expect(content.querySelectorAll('[data-slide-fragment]')).toHaveLength(7));
@@ -744,13 +759,13 @@ export const PreviewTest: Story = {
     const [title] = content.querySelectorAll<HTMLElement>('[data-slide-fragment]');
     await expect(within(title).getByText('Quarterly review')).toBeVisible();
     // The editor sets the slide's own type, so the title's text stands where it stood, at the size it was.
-    titleText('[data-slide-fragment]').forEach((value, index) =>
-      expect(Math.abs(value - editedTitle[index])).toBeLessThan(1),
-    );
+    const presentedTitle = textBoxes(canvasElement, '[data-slide-fragment]').get('Quarterly review');
+    presentedTitle?.forEach((value, index) => expect(Math.abs(value - (editedTitle?.[index] ?? 0))).toBeLessThan(1));
     await expect(content.querySelector('.cm-editor')).not.toBeVisible();
     // 2. What the editor shows as markup is drawn: the counter is a number's place, not its tag.
     await expect(content.querySelector('[data-slide-counter="current"]')).not.toBeNull();
-    // 3. There is nothing to edit: no handle, no selection, and the toolbar's edits are off.
+    // 3. There is nothing to edit: no line, no handle, no selection, and the toolbar's edits are off.
+    await expect(frames()).toHaveLength(0);
     await expect(canvas.queryAllByTestId('grid-editor.handle.cols')).toHaveLength(0);
     await expect([...cells(canvasElement)].some((cell) => cell.getAttribute('aria-selected') === 'true')).toBe(false);
     await expect(canvas.getByTestId('grid-editor.preview')).toHaveAttribute('aria-pressed', 'true');
@@ -760,6 +775,32 @@ export const PreviewTest: Story = {
     await userEvent.click(canvas.getByTestId('grid-editor.preview'));
     await waitFor(() => expect(content.querySelector('[data-slide-fragment]')).toBeNull());
     await expect(boxes()).toEqual(edited);
+    await expect(frames()).toHaveLength(8);
     await expect(cells(canvasElement)[0].getAttribute('aria-selected')).toBe('true');
+  },
+};
+
+/** A heading over a list in each column: the blocks of a cell stand the same distance apart edited and presented. */
+export const PresentedTextTest: Story = {
+  args: Columns.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(7));
+    const texts = ['Quarterly review', 'Now', 'Pricing', 'Next', 'Two launches', 'Later', 'New regions', 'DXOS'];
+    await waitFor(() =>
+      expect([...textBoxes(canvasElement, '.cm-content').keys()]).toEqual(expect.arrayContaining(texts)),
+    );
+    const edited = textBoxes(canvasElement, '.cm-content');
+    // 1. Presented, every heading and every list item is drawn where the editor drew it, at the same size.
+    await userEvent.click(await canvas.findByTestId('grid-editor.preview'));
+    await waitFor(() =>
+      expect(textBoxes(canvasElement, '[data-slide-fragment]').size).toBeGreaterThanOrEqual(texts.length),
+    );
+    const presented = textBoxes(canvasElement, '[data-slide-fragment]');
+    for (const text of texts) {
+      const [was, now] = [edited.get(text) ?? [], presented.get(text) ?? []];
+      await expect(now).toHaveLength(4);
+      now.forEach((value, index) => expect(Math.abs(value - was[index]), text).toBeLessThan(1));
+    }
   },
 };

@@ -699,7 +699,7 @@ const useCanvasScale = (element: HTMLElement | null): number => {
 type GridStyle = CSSProperties & { '--grid-canvas-scale'?: number };
 
 const GridView = ({ grid, path, aspectRatio }: GridViewProps) => {
-  const { preview } = useGridEditorContext('GridEditor.Grid');
+  const { preview, selection } = useGridEditorContext('GridEditor.Grid');
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const isRoot = path.length === 0;
   const scale = useCanvasScale(isRoot ? element : null);
@@ -740,6 +740,12 @@ const GridView = ({ grid, path, aspectRatio }: GridViewProps) => {
       ))}
       {!preview && (
         <>
+          {grid.cells.map(
+            (cell, index) =>
+              !isGrid(cell.content) && (
+                <CellFrame key={index} placement={placements[index]} selected={hasPath(selection, [...path, index])} />
+              ),
+          )}
           <TrackHandles element={element} grid={grid} path={path} axis='cols' tracks={cols} cross={measuredRows} />
           <TrackHandles element={element} grid={grid} path={path} axis='rows' tracks={measuredRows} cross={cols} />
         </>
@@ -748,14 +754,35 @@ const GridView = ({ grid, path, aspectRatio }: GridViewProps) => {
   );
 };
 
+/** The tracks a cell covers, stated outright where the model says it lands, so the handles and the cells cannot disagree. */
+const placementStyle = ({ col, row, colSpan, rowSpan }: GridPlacement): CSSProperties => ({
+  gridColumn: `${col + 1} / span ${colSpan}`,
+  gridRow: `${row + 1} / span ${rowSpan}`,
+});
+
+type CellFrameProps = { placement: GridPlacement; selected: boolean };
+
+/**
+ * The lines around a cell, out of the grid's flow so the cells are laid out the same with them as without. A frame
+ * starts a line's width before its tracks, so two cells share one line; a selected cell's stands over its neighbours'.
+ */
+const CellFrame = ({ placement, selected }: CellFrameProps) => (
+  <div
+    aria-hidden
+    data-testid='grid-editor.frame'
+    data-selected={selected || undefined}
+    className={mx(
+      'absolute -top-px -start-px bottom-0 end-0 pointer-events-none border border-(--slide-separator)',
+      'data-[selected]:z-[1] data-[selected]:border-focus',
+    )}
+    style={placementStyle(placement)}
+  />
+);
+
 type CellViewProps = { cell: GridCell; path: GridPath; placement: GridPlacement };
 
 const CellView = ({ cell, path, placement }: CellViewProps) => {
-  // Placed explicitly, where the model says the cell lands, so the handles and the cells cannot disagree.
-  const style: CSSProperties = {
-    gridColumn: `${placement.col + 1} / span ${placement.colSpan}`,
-    gridRow: `${placement.row + 1} / span ${placement.rowSpan}`,
-  };
+  const style = placementStyle(placement);
 
   if (isGrid(cell.content)) {
     return (
@@ -791,14 +818,9 @@ const LeafCell = ({ content, tag, attributes, path, style }: LeafCellProps) => {
       data-path={pathKey(path)}
       data-align={attributes.align}
       data-role={role}
-      data-preview={preview || undefined}
       className={mx(
-        // Drawn a border's width over the cell before it, so two cells share the one line between them; a selected
-        // cell stands over its neighbours, which shows its border whole.
-        'relative -ms-px -mt-px min-w-8 min-h-8 overflow-hidden border border-(--slide-separator) outline-none',
-        'aria-selected:z-[1] aria-selected:border-focus data-[align=center]:text-center data-[align=end]:text-end',
-        // The border keeps its width when presented, so no cell moves by it.
-        'data-[preview]:border-transparent data-[role=header]:[--grid-cell-leading:1.25]',
+        'relative min-w-8 min-h-8 overflow-hidden outline-none',
+        'data-[align=center]:text-center data-[align=end]:text-end data-[role=header]:[--grid-cell-leading:1.25]',
       )}
       style={style}
       onPointerDown={(event) => !isModified(event) && onSelect(selectOnly(path))}
@@ -835,7 +857,7 @@ const SNAP_DISTANCE = 8;
 /** How wide a boundary's handle is, centred on the line two cells share. */
 const HANDLE_SIZE = 8;
 
-/** The width of a cell's border, which is how far a cell is drawn over the one before it. */
+/** The width of the line between two cells, which a cell's frame draws that far before the tracks the cell covers. */
 const BORDER = 1;
 
 type TrackSizes = { sizes: number[] };
@@ -1020,7 +1042,7 @@ const TrackHandles = ({ element, grid, path, axis, tracks, cross }: TrackHandles
     return boundary.extents
       .filter((extent) => extent.to < cross.sizes.length)
       .map((extent) => {
-        // As long as the cells it divides, which start a border before their tracks.
+        // As long as the frames of the cells it divides, which start a line before their tracks.
         const from = trackStart(cross, extent.from) - BORDER;
         const length = trackStart(cross, extent.to) + cross.sizes[extent.to] - from;
         return (
