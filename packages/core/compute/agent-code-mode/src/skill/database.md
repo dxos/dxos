@@ -20,6 +20,19 @@ const created = yield* Database.add(Obj.make(Task, { title: 'New', status: 'open
 yield* print('created', created.id);
 ```
 
+## Keys from elsewhere
+
+An object copied from another system (an email, an issue) keeps that system's id as a foreign key,
+so a second import finds it instead of adding it again. Keys go in the props under `Obj.Meta`;
+`Obj.make` has no third argument for them:
+
+```js
+const key = { source: 'com.example.mail', id: 'message-42' };
+const [known] = yield* Database.query(Filter.foreignKeys(Task, [key])).run;
+const imported = known ?? (yield* Database.add(Obj.make(Task, { [Obj.Meta]: { keys: [key] }, title: 'Reply', status: 'open' })));
+yield* print(Obj.getMeta(imported).keys);
+```
+
 ## Update
 
 `Obj.update` is synchronous and is the only way to change a stored object. Assigning a property

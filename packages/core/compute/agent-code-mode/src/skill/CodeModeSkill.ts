@@ -53,7 +53,7 @@ export const API = trim`
   ### In scope
 
   - \`Database\`, \`Filter\`, \`Query\`, \`Order\`, \`Obj\`, \`Relation\`, \`Ref\`, \`Type\`, \`DXN\`,
-    \`Operation\`, \`Effect\` — the DXOS modules.
+    \`Operation\`, \`Feed\`, \`Effect\` — the DXOS modules.
   - \`yield* print(...values)\` — strings verbatim, an object as a card (its fields, refs, and the code
     that fetches its relations, children and referrers), anything else as JSON. Print the object
     itself, not \`JSON.stringify\` of it.

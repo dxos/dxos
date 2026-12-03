@@ -7,7 +7,7 @@ import * as Schema from 'effect/Schema';
 
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Filter, Obj, Order, Query, Ref, Relation, Type, URI } from '@dxos/echo';
+import { Database, Feed, Filter, Obj, Order, Query, Ref, Relation, Type, URI } from '@dxos/echo';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { DXN } from '@dxos/keys';
 import { trim } from '@dxos/util';
@@ -84,6 +84,7 @@ export const EffectDialect: Dialect = {
       Order,
       Obj,
       Relation,
+      Feed,
       // Operations return references, and code wraps what it is handed: a reference made of one is that reference.
       Ref: {
         ...Ref,

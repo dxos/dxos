@@ -12,9 +12,11 @@ import * as Schema from 'effect/Schema';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
+import { ScriptRunner } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Routine from '@dxos/compute/Routine';
+import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, DXN, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
@@ -38,6 +40,13 @@ const TestMonitor = Layer.succeed(Trigger.ManagerService, {
   resetTrigger: () => Effect.void,
 });
 
+/** The inputs each script run is handed, by a runner that evaluates nothing. */
+const scriptInputs: unknown[] = [];
+
+const TestScriptRunner = ScriptRunner.layer({
+  run: (request) => Effect.sync(() => (scriptInputs.push(request.input), { output: '' })),
+});
+
 /**
  * Stand-in for a connector's sync operation: like `GoogleOperation.GoogleMailSync` it destructures a
  * required input, so a run that supplies none throws before the handler body.
@@ -58,12 +67,13 @@ const TestLayer = AssistantTestLayer({
       }),
     ),
   ),
-  types: [Routine.Routine, Trigger.Trigger, Operation.PersistentOperation],
+  types: [Routine.Routine, Trigger.Trigger, Operation.PersistentOperation, Script.Script],
   disableLlmMemoization: true,
   // `RunRoutine` declares `Capability.Service`; an empty manager discharges it (the handler never reads it).
   extraServices: Layer.mergeAll(
     Layer.succeed(Capability.Service, CapabilityManager.make({ registry: Registry.make() })),
     TestMonitor,
+    TestScriptRunner,
   ),
 });
 
@@ -132,6 +142,27 @@ describe('RunRoutine', () => {
 
         expect(received).toEqual(['on-client']);
         expect(monitorInvocations).toEqual([]);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'runs a routine whose runnable is a script',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        scriptInputs.length = 0;
+        const script = yield* Database.add(Script.make({ name: 'Scan', source: 'return 1;' }));
+        const trigger = Trigger.make({ enabled: true, spec: Trigger.specTimer('*/10 * * * *'), input: { label: 'x' } });
+        const routine = yield* Database.add(
+          makeRoutine({ name: 'Scripted', spec: { kind: 'runnable', runnable: Ref.make(script) }, trigger }),
+        );
+        yield* Database.flush();
+
+        yield* Operation.invoke(RoutineOperation.RunRoutine, { routine: Ref.make(routine) });
+
+        expect(scriptInputs).toEqual([{ label: 'x' }]);
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,

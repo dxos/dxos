@@ -90,6 +90,13 @@ const delegatingRunner: Operation.ScriptRunner = {
         }).pipe(Effect.provide(runtime.context), Effect.orDie),
 };
 
+/** Answers with the input it was handed, as the handler saw it. */
+const Optional = Operation.make({
+  meta: { key: DXN.make('com.example.operation.optional'), name: 'Optional' },
+  input: Schema.Struct({ sender: Schema.optional(Schema.String) }),
+  output: Schema.String,
+});
+
 const failingRunner: Operation.ScriptRunner = {
   run: () => Effect.fail(new Operation.ScriptError({ message: 'no backend here' })),
 };
@@ -107,10 +114,26 @@ const testLayer = (runner: Operation.ScriptRunner) =>
     // The backend is a layer the runtime depends on; no caller names it.
     Layer.provide(ScriptRunner.layer(runner)),
     Layer.provide(KeyValueStore.layerMemory),
-    Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.make(FromScript))),
+    Layer.provideMerge(
+      OperationHandlerSet.provide(
+        OperationHandlerSet.make(
+          FromScript,
+          Optional.pipe(Operation.withHandler((input) => Effect.succeed(JSON.stringify(input)))),
+        ),
+      ),
+    ),
     Layer.provideMerge(Registry.layer),
     Layer.provide(Trace.layerNoop),
   );
+
+describe('operation input', () => {
+  it.effect('an operation whose fields are all optional is handed the empty object when invoked with none', () =>
+    Effect.gen(function* () {
+      // As the trigger dispatcher and a manual routine run hold it: a definition of no static input type.
+      expect(yield* Operation.invoke(Operation.toDefinition(Optional), undefined)).toBe('{}');
+    }).pipe(Effect.provide(testLayer(makeEchoRunner().runner))),
+  );
+});
 
 describe('script operations', () => {
   it.effect('a client invokes one like any other operation', () => {

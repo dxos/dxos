@@ -13,7 +13,7 @@ import { invariant } from '@dxos/invariant';
 
 import { RoutineOperation } from '#types';
 
-// A routine's action is its `runnable`: either an Operation (invoked directly) or the routine's owned
+// A routine's action is its `runnable`: either an Operation or Script (invoked directly) or the routine's owned
 // Instructions object (run as a background process — the same path triggers use — without creating a new
 // Chat session object).
 const handler: Operation.WithHandler<typeof RoutineOperation.RunRoutine> = RoutineOperation.RunRoutine.pipe(
@@ -50,11 +50,12 @@ const handler: Operation.WithHandler<typeof RoutineOperation.RunRoutine> = Routi
 
       invariant(spec?.kind === 'runnable', 'Routine has no action to run.');
       const operation = yield* Database.load(spec.runnable);
-      invariant(Obj.instanceOf(Operation.PersistentOperation, operation), 'Routine has no action to run.');
+      // A `Script` object is as runnable as an operation record, as it is when a trigger fires it.
+      invariant(Operation.isStored(operation), 'Routine has no action to run.');
       // Built by the dispatcher's own payload builder against a synthetic tick, so a manual run resolves
       // `{{event.*}}`/`{{trigger.*}}` templates exactly as a scheduled fire would.
       const input = trigger ? createInvocationPayload(trigger, { tick: Date.now() }) : undefined;
-      yield* Operation.invoke(Operation.deserialize(operation), input);
+      yield* Operation.invoke(Operation.toDefinition(operation), input);
     }),
   ),
 );
