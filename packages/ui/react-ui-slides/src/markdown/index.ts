@@ -10,6 +10,7 @@ export * from './grid-indent.ts';
 export * from './grid-edit.ts';
 export * from './notes.ts';
 export * from './parse.ts';
+export * from './regions.ts';
 export * from './remark-slidev.ts';
 export * from './slots.ts';
 export * from './split.ts';
