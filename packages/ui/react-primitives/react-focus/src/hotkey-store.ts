@@ -30,17 +30,6 @@ export const initHotkeys = (target: Document | ShadowRoot = document): void => {
   hotkeyStore.init({ target });
 };
 
-/**
- * Stop listening and drop every registration.
- *
- * This is the whole app's store, so a single owner tearing it down takes every other component's
- * bindings with it. Only a root that called `initHotkeys` should call this — a capability or story
- * that merely registered commands unregisters those instead.
- */
-export const destroyHotkeys = (): void => {
-  hotkeyStore.destroy();
-};
-
 // Scopes are shared: two groups can hold overlapping chains (`root/a` and `root/a/b` both hold
 // `root`), so the last holder — not the first to unmount — is what retires one. Keyed by store,
 // since `holdHotkeyScope` takes one: a count shared across stores would let a release in one leave

@@ -11,7 +11,7 @@ import {
   type BackgroundGrid,
   type CanvasShellProps,
   type ConstrainIntent,
-  type FaceSelection,
+  type PartSelection,
   type SceneMenuCommand,
   type ThemeMode,
   type ThemeRegistry,
@@ -91,6 +91,8 @@ export type ExtraCommandDef = {
   label: string;
   icon: string;
   enabled: (state: { selection: readonly string[]; readonly: boolean }) => boolean;
+  /** Offered in a locked scene too, since it changes nothing (a copy). */
+  locked?: boolean;
   run: (context: ExtraCommandContext) => void | Promise<void>;
 };
 
@@ -193,6 +195,38 @@ export type DimensionInspector = {
  * A dimension's aspects for one editor (COMMON-CORE Expectation 0): the shared hooks read them, so each dimension
  * supplies its own navigation, selection and tools behind the same parts.
  */
+/** The intents a dimension makes for Group and Ungroup, each nothing where the selection is not one for it. */
+export type DimensionGrouping = {
+  group: (context: {
+    document: Scene.SceneDocument;
+    model: string;
+    layout: string;
+    selection: readonly string[];
+    id: string;
+  }) => ModelIntent | undefined;
+  ungroup: (context: {
+    document: Scene.SceneDocument;
+    model: string;
+    layout: string;
+    id: string;
+  }) => ModelIntent | undefined;
+};
+
+/**
+ * Group and Ungroup as a layout edit, where the dimension makes something other than a group of the selection (3D:
+ * a solid of drawn sheets that close); each undefined where the selection is not one for it, and Group groups.
+ */
+export type DimensionSolids = {
+  group: (
+    layout: Scene.LayoutRecord | undefined,
+    selection: readonly string[],
+  ) => { intent: LayoutIntent; select: readonly string[] } | undefined;
+  ungroup: (
+    layout: Scene.LayoutRecord | undefined,
+    id: string | undefined,
+  ) => { intent: LayoutIntent; select: readonly string[] } | undefined;
+};
+
 export type Dimension = {
   navigation: EditorNavigation;
   selection: EditorSelection;
@@ -213,6 +247,13 @@ export type Dimension = {
    * clipboard and grouping), so every surface of the command table shows the engine's state.
    */
   edits?: Partial<Record<SceneMenuCommand, EngineEdit>>;
+  /**
+   * How the dimension places a group: the model's `group` and `ungroup` intents with where its editor draws the group
+   * and its members. Without it the model places them itself, as 3D has it.
+   */
+  grouping?: DimensionGrouping;
+  /** Group and Ungroup's layout edits, tried before the model's group. */
+  solids?: DimensionSolids;
   /** The aids as the engine draws them; without them the display panel shows the host's display. */
   aids?: DimensionAids;
   /**
@@ -220,8 +261,24 @@ export type Dimension = {
    * drawn inside `Root`, so it reads the dimension's engine.
    */
   MenuLead?: ComponentType<{ anchor: MenuAnchor }>;
+  /** The same items as `MenuLead`, as data, for a menu that lays its items out itself (`SceneRadialMenu`). */
+  menuLead?: (anchor: MenuAnchor) => MenuLeadSection | undefined;
   inspector?: DimensionInspector;
 };
+
+/** One of a dimension's own menu items: a choice for the part that was pressed. */
+export type MenuLeadItem = {
+  id: string;
+  label: string;
+  icon?: string;
+  /** Whether it is the part's current choice. */
+  checked?: boolean;
+  disabled?: boolean;
+  run: () => void;
+};
+
+/** A dimension's own section of the menu (2D: a link end's marker), named for the part it is for. */
+export type MenuLeadSection = { label: string; icon?: string; items: readonly MenuLeadItem[] };
 
 /**
  * Everything that differs between the 2D and 3D editors; the rest of `SceneEditor` (panels, inspectors, commands,
@@ -258,8 +315,8 @@ export type DimensionConfig<C = unknown> = {
   propertyForm: ComponentType<PropertyFormProps>;
   /** The form edits a whole selection (values the elements share, mixed where they differ), not only one element. */
   propertyFormSelection?: boolean;
-  /** A line over the properties form (3D: the selected face). */
-  propertyInfo?: (state: { face?: FaceSelection }) => ReactNode;
+  /** A line over the properties form (3D: the selected face, or how many parts are selected). */
+  propertyInfo?: (state: { parts?: PartSelection }) => ReactNode;
   sections?: readonly SectionDef[];
   /** The element fields the Timeline panel keys (`placementFields` when unset). */
   animatable?: AnimatableFields;

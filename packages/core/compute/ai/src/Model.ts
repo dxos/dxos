@@ -303,12 +303,3 @@ export type Capabilities = {
 export interface Registry {
   getCapabilities(model: string): Capabilities | undefined;
 }
-
-// TODO(burdon): Need dynamic registry (that can request available models).
-export class MockRegistry implements Registry {
-  constructor(private readonly _models: Map<string, Capabilities>) {}
-
-  getCapabilities(model: string) {
-    return this._models.get(model);
-  }
-}

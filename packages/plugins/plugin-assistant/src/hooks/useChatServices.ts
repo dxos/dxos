@@ -18,7 +18,7 @@ export type UseChatServicesProps = {
  * Resolves the shared {@link Capabilities.ProcessManagerRuntime} for the given space.
  *
  * The runtime itself is space-agnostic; the returned value can be used to run
- * effects that pipe through {@link ServiceResolver.provide} (or the
+ * effects that pipe through {@link ServiceBroker.provide} (or the
  * `useSpaceCallback`/`useSpaceService` hooks) with the resolved {@link Key.SpaceId}.
  */
 export const useChatServices = ({ id }: UseChatServicesProps) => {

@@ -57,6 +57,14 @@ const config: Plugin.PluginConfig = Plugin.config({
     AppCapability.skillDefinition(
       () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
     ),
+    /** Only the page a dev server serves can reach the shell route this provider runs commands through. */
+    AppCapability.serviceProvider(
+      () => import('./src/capabilities/shell-service.ts', { with: { type: 'module-url' } }),
+      {
+        name: 'ShellService',
+        environments: ['browser'],
+      },
+    ),
     AppCapability.operationHandler(
       () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),
       {

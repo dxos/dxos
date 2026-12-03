@@ -2,7 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type EdgeFunctionEnv, type SerializedError } from './edge/index.ts';
+import { type EdgeFunctionEnv, ErrorCodec, type SerializedError } from './edge/index.ts';
+import type * as ProcessProtocol from './ProcessProtocol.ts';
 import { type WorkingSetService } from './working-set.ts';
 
 //
@@ -41,6 +42,12 @@ export type Env = Partial<Pick<EdgeFunctionEnv.Env, 'DATA_SERVICE' | 'QUEUE_SERV
   /** EDGE's registry of the types every published plugin contributes; resolves a type the bundle does not hold. */
   readonly TYPE_REGISTRY?: TypeRegistry;
   /**
+   * EDGE's registry of what its enabled plugins publish — types, skills and operation records. The host makes it a
+   * source of each invocation's registry (the compute runtime's `registrySource`), so a registry query or a registry URI reaches whichever
+   * plugin contributes the entity. Supersedes {@link TYPE_REGISTRY}, which EDGE keeps for hosts published before it.
+   */
+  readonly REGISTRY?: Registry;
+  /**
    * EDGE's hosted blob store, the default file storage of every bundle: the host registers it as the `edge` blob
    * backend and offers it as a file backend, so no plugin contributes one on EDGE. Without it a bundle stores inline.
    */
@@ -63,6 +70,20 @@ export interface TypeRegistry {
    */
   resolveType(typename: string, version?: string): Promise<TypeRecord | undefined>;
 }
+
+/** EDGE's registry of what its enabled plugins publish. */
+export interface Registry extends TypeRegistry {
+  /** Every enabled plugin's types. */
+  listTypes(): Promise<TypeRecord[]>;
+  /** Every enabled plugin's skills, with the operation records their tools name. */
+  listSkills(): Promise<SkillCatalog>;
+}
+
+/** The skills of EDGE's enabled plugins and the operation records (`Obj.toJSON`) their tools resolve against. */
+export type SkillCatalog = {
+  readonly skills: readonly SkillRecord[];
+  readonly operations: readonly object[];
+};
 
 /** One invocation of an operation the bundle's primary plugin handles. */
 export type InvokeRequest = {
@@ -102,8 +123,153 @@ export type InvocationScope = {
   readonly services?: HostServices;
   /** Runs an operation the bundle does not handle, re-entering EDGE's router. Version 2. */
   readonly operations?: OperationHost;
+  /**
+   * Calls a contract another plugin provides, re-entering EDGE's service router. A host built before it ignores it,
+   * and its handlers then find no provider for a contract their own plugin does not provide.
+   */
+  readonly contracts?: ContractHost;
   /** The caller's working set, which the invocation's database opens from; a host built before it ignores it. */
   readonly workingSet?: WorkingSetService;
+  /**
+   * `Agent.Service` for the conversation the invocation works for, served by the EDGE process that hosts the session.
+   * The bundle's operations get it as their `Agent.Service`; a bundle with none provides no `Agent.Service`. A host
+   * built before it ignores it.
+   */
+  readonly agent?: AgentSession;
+};
+
+/**
+ * `Agent.Service` across the bundle boundary (EDGE spec `org.dxos.edge.agent-service-bridge`). Each verb crosses as one
+ * {@link AgentSession.call} with its arguments and result in JSON form (see {@link AgentVerbs}); the processes a verb
+ * names (`spawn`, a session's live process) are driven through {@link AgentSession.process} and
+ * {@link AgentSession.processRpc}, the `RemoteProcessManager.Control` surface in {@link ProcessProtocol} shapes.
+ */
+export interface AgentSession {
+  call<Verb extends AgentVerb>(
+    verb: Verb,
+    args: AgentVerbs[Verb]['args'],
+  ): Promise<AgentResult<AgentVerbs[Verb]['result']>>;
+  process<Op extends AgentProcessOp>(
+    request: AgentProcessRequests[Op]['request'] & { readonly op: Op },
+  ): Promise<AgentResult<AgentProcessRequests[Op]['result']>>;
+  /** The process's RPC group, as effect-rpc over HTTP: the request is served by the process's own endpoint. */
+  processRpc(spaceId: string, pid: string, request: Request): Promise<Response>;
+}
+
+/** A verb's outcome; a failure is data, since Workers RPC drops an error's class (`NoCurrentSessionError` by name). */
+export type AgentResult<Value> =
+  | { readonly ok: true; readonly value: Value }
+  | { readonly ok: false; readonly error: Failure };
+
+/** An `Agent.Service` URI (a session, feed, agent or object) as a string. */
+type Uri = string;
+
+/** `ContentBlock`s in their JSON form. */
+type ContentJson = readonly unknown[];
+
+/**
+ * Every `Agent.ServiceApi` member but `hydrate` (a no-op in a bundle), with its JSON arguments and result. A session or
+ * object travels as its URI; the bundle resolves the URIs it receives in its own space database.
+ */
+export type AgentVerbs = {
+  /** Opens the session's process with the options it was created with; EDGE takes no per-open options. */
+  open: { args: [session: Uri]; result: null };
+  getContext: { args: [session: Uri]; result: Uri[] };
+  addContext: { args: [session: Uri, context: Uri[]]; result: null };
+  submitPrompt: {
+    args: [
+      session: Uri,
+      prompt: string | ContentJson,
+      options?: { sender?: { name?: string; identityDid?: string; email?: string }; thread?: string },
+    ];
+    result: null;
+  };
+  /** Whether the session is working on a turn, now: a live atom would hold an RPC open past the invocation. */
+  running: { args: [session: Uri]; result: boolean };
+  waitForCompletion: { args: [session: Uri]; result: null };
+  terminate: { args: [session: Uri]; result: null };
+  /** The session's live process, whose ephemeral trace the bundle reads through {@link AgentSession.process}. */
+  sessionProcess: { args: [session: Uri]; result: ProcessProtocol.ProcessInfo | null };
+  currentSession: { args: []; result: Uri };
+  currentFeed: { args: []; result: Uri };
+  currentAgent: { args: []; result: Uri | null };
+  currentThread: { args: []; result: string | null };
+  enqueueMessage: { args: [content: ContentJson]; result: null };
+  /** `at` is an ISO-8601 instant. */
+  setAlarm: { args: [at: string, message: string | null]; result: null };
+  listSessions: { args: [options?: { agent?: Uri }]; result: Uri[] };
+  listAgents: { args: []; result: Uri[] };
+  /** Spawns one of the host's processes by key, stamped with the caller's session, agent and thread. */
+  spawn: {
+    args: [request: ProcessProtocol.SpawnProcessRequest, options?: { session?: Uri; thread?: string }];
+    result: ProcessProtocol.ProcessInfo;
+  };
+  delegate: {
+    args: [
+      request: {
+        target: { kind: 'thread' } | { kind: 'session'; session?: Uri } | { kind: 'agent'; agent: Uri };
+        message?: ContentJson;
+        task?: Uri;
+        purpose?: string;
+      },
+    ];
+    result: { thread?: string; session?: Uri };
+  };
+  waitForThread: { args: [thread: string]; result: string };
+};
+
+export type AgentVerb = keyof AgentVerbs;
+
+/** `RemoteProcessManager.Control` verbs on a process a verb named, in {@link ProcessProtocol} shapes. */
+export type AgentProcessRequests = {
+  status: { request: ProcessTarget; result: ProcessProtocol.ProcessInfo };
+  submitInput: { request: ProcessTarget & { readonly input: unknown; readonly idempotencyKey?: string }; result: null };
+  terminate: { request: ProcessTarget & { readonly idempotencyKey?: string }; result: null };
+  readEvents: { request: ProcessTarget & { readonly cursor: number }; result: ProcessProtocol.ProcessEventsResponse };
+};
+
+export type AgentProcessOp = keyof AgentProcessRequests;
+
+type ProcessTarget = { readonly spaceId: string; readonly pid: string };
+
+/** What serves each verb, one function per verb; a throw becomes the verb's failure. */
+export type AgentVerbHandlers = {
+  readonly [Verb in AgentVerb]: (...args: AgentVerbs[Verb]['args']) => Promise<AgentVerbs[Verb]['result']>;
+};
+
+/** What serves each process verb; a throw becomes its failure. */
+export type AgentProcessHandlers = {
+  readonly [Op in AgentProcessOp]: (
+    request: AgentProcessRequests[Op]['request'],
+  ) => Promise<AgentProcessRequests[Op]['result']>;
+};
+
+/** Runs `verb` on its handler, returning a throw as a {@link Failure}, which keeps the error's name across RPC. */
+export const callAgentVerb = <Verb extends AgentVerb>(
+  handlers: AgentVerbHandlers,
+  verb: Verb,
+  args: AgentVerbs[Verb]['args'],
+): Promise<AgentResult<AgentVerbs[Verb]['result']>> => settle(() => handlers[verb](...args));
+
+/** Runs a process verb on its handler; see {@link callAgentVerb}. */
+export const callAgentProcess = <Op extends AgentProcessOp>(
+  handlers: AgentProcessHandlers,
+  request: AgentProcessRequests[Op]['request'] & { readonly op: Op },
+): Promise<AgentResult<AgentProcessRequests[Op]['result']>> => settle(() => handlers[request.op](request));
+
+const settle = async <Value>(run: () => Promise<Value>): Promise<AgentResult<Value>> => {
+  try {
+    return { ok: true, value: await run() };
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: 'failed',
+        message: error instanceof Error ? error.message : String(error),
+        ...(error instanceof Error ? { name: error.name, stack: error.stack, encoded: ErrorCodec.encode(error) } : {}),
+      },
+    };
+  }
 };
 
 /** An identity EDGE verified. */
@@ -168,10 +334,37 @@ export interface OperationHost {
   invoke(operationKey: string, input: unknown, options: OperationOptions): Promise<InvokeResult>;
 }
 
+/**
+ * One call of a member of a service contract the bundle's primary plugin provides. Services have their own verb: a
+ * contract is not an operation, is not listed among the catalog's operations, and is not reached by `invoke`.
+ */
+export type ServiceCallRequest = {
+  /** The contract's key. */
+  readonly service: string;
+  /** The member, as the host names it: `call/<method>` or `get/<property>`. */
+  readonly member: string;
+  /** The member's payload as the JSON text of its schema; empty for a member that takes nothing. */
+  readonly payload: string;
+  /** The space the call runs in; without one the provider gets no database. */
+  readonly spaceId?: string;
+};
+
+/** A member's result as the JSON text of its schema, a stream's items as one array; a failure is data, as for `invoke`. */
+export type ServiceCallResult =
+  | { readonly ok: true; readonly value: string }
+  | { readonly ok: false; readonly error: Failure };
+
+/** EDGE's service router, for contracts other plugins provide. */
+export interface ContractHost {
+  call(service: string, member: string, payload: string, options: OperationOptions): Promise<ServiceCallResult>;
+}
+
 /** Why an invocation failed. */
 export type ErrorCode =
   /** The primary plugin handles no operation with the key. */
   | 'operation-not-found'
+  /** The primary plugin provides no contract with the key. */
+  | 'service-not-found'
   /** The request is malformed, or names a space the isolate has no bindings for. */
   | 'invalid-request'
   /** The plugin failed to activate, or the handler failed. */
@@ -203,6 +396,8 @@ export type PluginRecord = {
 /** A skill as data: its instructions are resolved, since their `Text` lives in no database. */
 export type SkillRecord = {
   readonly key: string;
+  /** The skill's version (`Obj.getMeta(skill).version`), so a versioned `dxn:` reference can address it. */
+  readonly version?: string;
   readonly name: string;
   readonly description?: string;
   readonly instructions?: string;
@@ -213,6 +408,42 @@ export type SkillRecord = {
    * the skill manager refuses one without it.
    */
   readonly agentCanEnable?: boolean;
+};
+
+/**
+ * A lifecycle hook the bundle's plugin contributes (`AppCapabilities.HookDefinition`), as data: its operation is named
+ * by key and is one of the catalog's operations, so the hook runs in the bundle.
+ */
+export type HookRecord = {
+  /** Stable id the trace names the hook by. */
+  readonly key: string;
+  /** Id of the plugin that contributes the hook; settings turn hooks on and off by plugin. */
+  readonly plugin: string;
+  readonly event: 'end-request';
+  /** Key of the skill that must be bound for the hook to fire; absent fires for every conversation. */
+  readonly skill?: string;
+  /** Key of the operation the hook runs. */
+  readonly operation: string;
+  /**
+   * The operation's input, a JSON object. Typed `object`, as the catalog's operations are, since the catalog crosses
+   * Workers RPC, whose types reject `unknown` values.
+   */
+  readonly input?: object;
+  /** Runs in the background: the request settles without waiting for it. */
+  readonly async?: boolean;
+};
+
+/**
+ * A service contract the bundle's plugin provides to other plugins. EDGE indexes it by `key` and sends the contract's
+ * calls to the bundle's {@link Entrypoint.callService}.
+ */
+export type ServiceRecord = {
+  /** The contract's key. */
+  readonly key: string;
+  readonly version: string;
+  /** The id of the provider, which is the contract's key unless the provider names itself. */
+  readonly provider: string;
+  readonly lifecycle: string;
 };
 
 /** An ECHO type the bundle contributes. */
@@ -239,6 +470,10 @@ export type Catalog = {
   readonly plugin: PluginRecord;
   readonly operations: readonly object[];
   readonly skills: readonly SkillRecord[];
+  /** Absent from a catalog written by a host published before hooks were listed. */
+  readonly hooks?: readonly HookRecord[];
+  /** Absent from a catalog written by a host published before services were listed. */
+  readonly services?: readonly ServiceRecord[];
   readonly types: readonly TypeRecord[];
   readonly failures: readonly FailureRecord[];
   /** The {@link PROTOCOL_VERSION} of the host that produced the catalog; absent before versioning. */
@@ -251,6 +486,11 @@ export interface Entrypoint {
   describe(): Promise<Catalog>;
   /** Runs an operation of the primary plugin. */
   invoke(request: InvokeRequest, scope?: InvocationScope): Promise<InvokeResult>;
+  /**
+   * Runs one member of a contract the primary plugin provides. Present in a bundle whose catalog lists `services`;
+   * EDGE calls it for no other bundle.
+   */
+  callService(request: ServiceCallRequest, scope?: InvocationScope): Promise<ServiceCallResult>;
   /** The {@link PROTOCOL_VERSION} of the bundle's host, without activating the plugin. */
   protocolVersion(): Promise<number>;
 }

@@ -34,6 +34,7 @@
     "@dxos/animation": "workspace:*",
     "@dxos/diagram": "workspace:*",
     "@dxos/echo": "workspace:*",
+    "@dxos/effect": "workspace:*",
     "@dxos/react-hooks": "workspace:*",
     "@dxos/react-ui-animation": "workspace:*",
     "@dxos/react-ui-canvas": "workspace:*",

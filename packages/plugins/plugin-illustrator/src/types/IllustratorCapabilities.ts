@@ -173,12 +173,6 @@ export const copyLabel = (variant: Pick<DrawingVariant, 'label'>): Theme.Label =
   { ns: IllustratorNamespace.key, defaultValue: `Copy as ${variant.label}` },
 ];
 
-/** The "Edit in …" label of the action converting a drawing to `variant`, keyed per variant so known ones translate. */
-export const editLabel = (variant: Pick<DrawingVariant, 'label'>): Theme.Label => [
-  `edit-in-${variantSlug(variant)}.label`,
-  { ns: IllustratorNamespace.key, defaultValue: `Edit in ${variant.label}` },
-];
-
 /**
  * Refit requests, a counter per canvas URI: the drawing operations an agent calls (`Draw`, `Edit`) bump it, and a
  * variant's view reframes its scene when it changes, so an edit the viewer did not make is brought into view.

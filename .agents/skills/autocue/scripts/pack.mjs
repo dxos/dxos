@@ -301,14 +301,51 @@ const specOf = (recording, chapters) => {
     }
     return undefined;
   };
+  const matched = steps.map((step) => chapterOf(step));
+
+  // A flow often words a step differently from the spec ("Run it once" as "Run once adds only the new mail"), so a
+  // step left unmatched takes the chapter, between its neighbours' chapters, that shares the most words with it.
+  const words = (text) =>
+    new Set(
+      normalize(text)
+        .split(' ')
+        .filter((word) => word.length > 2),
+    );
+  steps.forEach((step, position) => {
+    if (matched[position] !== undefined) {
+      return;
+    }
+    const after = matched.slice(0, position).findLast((chapter) => chapter !== undefined) ?? -1;
+    const before = matched.slice(position + 1).find((chapter) => chapter !== undefined) ?? chapters.length;
+    const stepWords = [words(step.name), words(step.do)];
+    let best;
+    let bestScore = 0;
+    for (let index = after + 1; index < before; index++) {
+      if (used.has(index)) {
+        continue;
+      }
+      const titleWords = words(chapters[index].title);
+      const score = Math.max(
+        ...stepWords.map((set) => [...set].filter((word) => titleWords.has(word)).length / Math.max(1, set.size)),
+      );
+      if (score > bestScore) {
+        bestScore = score;
+        best = index;
+      }
+    }
+    if (best !== undefined && bestScore >= 0.5) {
+      used.add(best);
+      matched[position] = best;
+    }
+  });
 
   return {
     path: file,
     test,
     line: start + 1,
     lines,
-    steps: steps.map(({ name, start: from, end: to, ...step }) => {
-      const chapter = chapterOf({ name, ...step });
+    steps: steps.map(({ name, start: from, end: to }, position) => {
+      const chapter = matched[position];
       return { name, start: from, end: to, ...(chapter !== undefined ? { chapter } : {}) };
     }),
   };

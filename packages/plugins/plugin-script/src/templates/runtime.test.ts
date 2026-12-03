@@ -1,0 +1,29 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, expect, test } from 'vitest';
+
+import { SCRIPT_RUNTIME_PACKAGES } from '@dxos/edge-compute/script-runtime';
+
+import { templates } from './index.ts';
+
+// The removed script API the legacy templates still import; no runtime serves it, so they deploy nowhere.
+const REMOVED_API = 'dxos:functions';
+
+const BARE_IMPORT = /from '([^'./][^']*)'/g;
+
+const importsOf = (source: string) => [...source.matchAll(BARE_IMPORT)].map(([, specifier]) => specifier);
+
+const isServed = (specifier: string) =>
+  SCRIPT_RUNTIME_PACKAGES.some((entry) => specifier === entry || specifier.startsWith(`${entry}/`));
+
+describe('script runtime', () => {
+  test.each(templates.filter(({ source }) => !importsOf(source).includes(REMOVED_API)))(
+    'serves every package the $name template imports',
+    ({ source }) => {
+      const missing = importsOf(source).filter((specifier) => !specifier.startsWith('https:') && !isServed(specifier));
+      expect(missing).toEqual([]);
+    },
+  );
+});

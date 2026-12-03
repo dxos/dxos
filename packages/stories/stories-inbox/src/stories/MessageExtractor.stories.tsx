@@ -16,9 +16,9 @@ import * as Role from '@dxos/app-framework/Role';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as Hooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Service from '@dxos/compute/Service';
 import { Feed, Filter, Obj, Tag, Type } from '@dxos/echo';
 import { type ObjectExtractor } from '@dxos/extractor';
 import { mockAiService } from '@dxos/extractor/testing';
@@ -155,19 +155,21 @@ const MockAiServicePlugin = Plugin.define(
 ).pipe(
   Plugin.addModule({
     id: 'ai-service',
-    // Restart-scoped: the process manager snapshots LayerSpecs once at boot (see AppCapability.layerSpec).
+    // Restart-scoped: the process manager snapshots providers once at boot (see AppCapability.serviceProvider).
     activatesOn: ActivationEvents.Startup,
-    provides: [Capabilities.LayerSpec],
+    provides: [Capabilities.ServiceProvider],
     activate: () =>
       Effect.succeed([
         Capability.contribute(
-          Capabilities.LayerSpec,
-          LayerSpec.make({ affinity: 'application', requires: [], provides: [AiService.AiService] }, () =>
-            // Mock model: `generateText` returns a static summary (for SummarizeMessageExtractor),
-            // and `generateObject` returns a canned flight payload (for the template-driven
-            // TripMessageExtractor), so both extractors run end-to-end without a real provider.
-            mockAiService({ text: MOCK_SUMMARY, object: MOCK_FLIGHT_PAYLOAD }),
-          ),
+          Capabilities.ServiceProvider,
+          Service.provide(AiService.AiService, {
+            lifecycle: 'application',
+            make: () =>
+              // Mock model: `generateText` returns a static summary (for SummarizeMessageExtractor),
+              // and `generateObject` returns a canned flight payload (for the template-driven
+              // TripMessageExtractor), so both extractors run end-to-end without a real provider.
+              mockAiService({ text: MOCK_SUMMARY, object: MOCK_FLIGHT_PAYLOAD }),
+          }),
         ),
       ]),
   }),
@@ -181,7 +183,7 @@ const MockAiServicePlugin = Plugin.define(
  *    creates Trip + Booking + Segment AND tags the message `travel`.
  *  - `SummarizeMessageExtractor` (plugin-inbox) — body exceeds the 200-char threshold so
  *    summarize matches. `MockAiServicePlugin` (defined above) contributes a fake
- *    `AiService` LayerSpec so the operation can run end-to-end and persist a
+ *    `AiService` provider so the operation can run end-to-end and persist a
  *    `Markdown.Document` with the mock summary content.
  *  - `ImportantMessageExtractor` (story-local, defined above) — always matches; tags
  *    the message `important` and produces no objects.
@@ -332,7 +334,7 @@ export const Default: Story = {};
  * show up in the MessageHeader. The summary path proves the full
  * `ExtractMessage` → `Operation.invoke(ExtractSummaryFromMessage)` → mock AiService →
  * `Markdown.make(...)` → `db.add` → `ExtractedFrom` chain works in a non-AssistantPlugin
- * runtime when an `AiService` LayerSpec is contributed by another plugin.
+ * runtime when an `AiService` provider is contributed by another plugin.
  */
 export const Test: Story = {
   play: async ({ canvasElement }) => {
@@ -385,7 +387,7 @@ export const Test: Story = {
     await userEvent.click(runAllItem as HTMLElement);
     // Each extractor's `tags` lands in `mailbox.tags`; the trip extractor persists
     // Trip + Booking + Segment + ExtractedFrom; summarize persists a Markdown.Document +
-    // ExtractedFrom courtesy of the mock AiService LayerSpec contributed above.
+    // ExtractedFrom courtesy of the mock AiService provider contributed above.
 
     // Scope all chip assertions to the MessageHeader so we don't accidentally match strings
     // from the seeded message body (e.g. `From: SFO`). The header contains both the per-object

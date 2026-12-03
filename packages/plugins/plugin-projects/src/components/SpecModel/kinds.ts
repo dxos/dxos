@@ -34,8 +34,6 @@ export const kindStyle = (kind: string): KindStyle => EXTERNAL_STYLE[kind] ?? st
 /** The independently toggled groups of a definition graph: what the code is made of, what it must do, and how it is checked. */
 export type KindGroup = 'concepts' | 'requirements' | 'qa';
 
-export const KIND_GROUPS: readonly KindGroup[] = ['concepts', 'requirements', 'qa'];
-
 const GROUP_OF: Record<string, KindGroup> = {
   feat: 'requirements',
   req: 'requirements',

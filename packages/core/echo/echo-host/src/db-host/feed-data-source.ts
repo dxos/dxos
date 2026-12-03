@@ -4,13 +4,19 @@
 
 import * as Effect from 'effect/Effect';
 import type * as SqlClient from 'effect/sql/SqlClient';
+import type * as SqlError from 'effect/sql/SqlError';
 
 import { type Context } from '@dxos/context';
 import { EchoFeedCodec } from '@dxos/echo-protocol';
 import { type ObjectJSON } from '@dxos/echo/internal';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { type FeedOptions, type FeedStore } from '@dxos/feed';
-import { type DataSourceCursor, type IndexDataSource, type IndexerObject } from '@dxos/index-core';
+import {
+  type DataSourceCursor,
+  type FeedPositionUpdate,
+  type IndexDataSource,
+  type IndexerObject,
+} from '@dxos/index-core';
 import { failedInvariant } from '@dxos/invariant';
 import type { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -53,6 +59,19 @@ const parseBackfillResourceId = (resourceId: string): { feedNamespace: string; f
   return separator > 0 ? { feedNamespace: rest.slice(0, separator), feedId: rest.slice(separator + 1) } : undefined;
 };
 
+/** Prefix of a positions cursor's resource id, `positions/<namespace>`. */
+const POSITIONS_PREFIX = 'positions/';
+
+/**
+ * Resource id of the cursor that follows the positions assigned in one namespace, beside its
+ * namespace cursor; its value is `<token>|<position>`, the highest position the index has caught up
+ * with and the token of the store that assigned it ({@link FeedStore.getPositionToken}).
+ */
+export const positionsResourceId = (feedNamespace: string): string => `${POSITIONS_PREFIX}${feedNamespace}`;
+
+const isPositionsCursor = (cursor: DataSourceCursor): boolean =>
+  cursor.resourceId !== null && cursor.resourceId.startsWith(POSITIONS_PREFIX);
+
 const isIndexingDisabled = (options: FeedOptions | undefined): boolean => options?.indexing?.enabled === false;
 
 /** Whether the feed's index holds every branch; absent, it holds only the main branch. */
@@ -69,12 +88,15 @@ export type FeedPassReport = {
   skippedFeeds: Map<SpaceId, Set<string>>;
   /** Backfill cursors that reached {@link BACKFILL_FINISHED}, for the host to delete. */
   finishedBackfills: Map<SpaceId, Set<string>>;
+  /** Feeds whose blocks were positioned after they were indexed, keyed by space; their readers need invalidating. */
+  repositionedFeeds: Map<SpaceId, Set<string>>;
 };
 
 const makeEmptyReport = (): FeedPassReport => ({
   spaces: new Set(),
   skippedFeeds: new Map(),
   finishedBackfills: new Map(),
+  repositionedFeeds: new Map(),
 });
 
 const addTo = (map: Map<SpaceId, Set<string>>, spaceId: SpaceId, value: string) => {
@@ -157,11 +179,96 @@ export class FeedDataSource implements IndexDataSource {
     });
   }
 
+  /**
+   * Positions assigned, since the index read them, to blocks of each namespace in `namespaceCursors`.
+   * A local block is indexed as soon as it is written, and its position arrives later from the
+   * authority, in place; the namespace cursor, which follows insertion order, never meets it again.
+   */
+  #readPositions(
+    cursors: readonly DataSourceCursor[],
+    namespaceCursors: readonly DataSourceCursor[],
+    limit: number,
+  ): Effect.Effect<
+    { updates: FeedPositionUpdate[]; cursors: DataSourceCursor[]; more: boolean },
+    SqlError.SqlError,
+    SqlClient.SqlClient
+  > {
+    return Effect.gen({ self: this }, function* () {
+      const updates: FeedPositionUpdate[] = [];
+      const updatedCursors: DataSourceCursor[] = [];
+      let more = false;
+      for (const cursor of namespaceCursors) {
+        const { spaceId, resourceId: feedNamespace } = cursor;
+        if (!spaceId || feedNamespace === null || !this._feedNamespaces.includes(feedNamespace)) {
+          continue;
+        }
+        const resourceId = positionsResourceId(feedNamespace);
+        const stored = cursors.find((other) => other.spaceId === spaceId && other.resourceId === resourceId);
+        // Read before the head, so a reset that lands between the two reads changes the token the cursor keeps.
+        const token = yield* this._feedStore.getPositionToken(spaceId, feedNamespace);
+        // A position names a slot only under the token that assigned it, so a cursor kept under another
+        // token, or one that predates tokens, reads every position again.
+        const storedCursor =
+          typeof stored?.cursor === 'string' && stored.cursor !== ''
+            ? FeedProtocol.decodeFeedCursor(FeedProtocol.FeedCursor.make(stored.cursor))
+            : undefined;
+        const after =
+          storedCursor !== undefined && storedCursor.token === token && Number.isInteger(storedCursor.insertionId)
+            ? storedCursor.insertionId
+            : -1;
+        // Read before anything else this pass, so a position assigned after it is above it.
+        const head = yield* this._feedStore.positionHead(spaceId, feedNamespace);
+        if (head <= after) {
+          if (stored) {
+            updatedCursors.push(stored);
+          }
+          continue;
+        }
+
+        // A cursor this store did not issue reads the namespace again from its start, positions and all.
+        const through =
+          typeof cursor.cursor === 'string' &&
+          cursor.cursor !== '' &&
+          (yield* this._feedStore.isCursorCurrent(spaceId, FeedProtocol.FeedCursor.make(cursor.cursor)))
+            ? (FeedProtocol.decodeFeedCursor(FeedProtocol.FeedCursor.make(cursor.cursor)).insertionId ?? -1)
+            : -1;
+        const remaining = limit - updates.length;
+        const blocks =
+          through < 0 || remaining <= 0
+            ? []
+            : yield* this._feedStore.queryPositioned({
+                spaceId,
+                feedNamespace,
+                after,
+                through,
+                limit: Number.isFinite(remaining) ? remaining : -1,
+              });
+        for (const block of blocks) {
+          updates.push({ spaceId, queueId: block.feedId, insertionId: block.insertionId, position: block.position });
+          addTo(this.#report.repositionedFeeds, spaceId, block.feedId);
+        }
+        const truncated = remaining <= 0 || blocks.length === remaining;
+        more ||= truncated;
+        updatedCursors.push({
+          spaceId,
+          resourceId,
+          cursor: FeedProtocol.encodeFeedCursor(token, truncated ? (blocks.at(-1)?.position ?? after) : head),
+        });
+      }
+      return { updates, cursors: updatedCursors, more };
+    });
+  }
+
   getChangedObjects(
     _ctx: Context,
     cursors: DataSourceCursor[],
     opts?: { limit?: number; objects?: boolean },
-  ): Effect.Effect<{ objects: IndexerObject[]; cursors: DataSourceCursor[]; more: boolean }> {
+  ): Effect.Effect<{
+    objects: IndexerObject[];
+    cursors: DataSourceCursor[];
+    positions?: FeedPositionUpdate[];
+    more: boolean;
+  }> {
     // Feed blocks carry no document activity, so an activity-only read would fetch every new block
     // just to discard it; returning no cursors also spares the activity leg its cursor write.
     if (opts?.objects === false) {
@@ -185,7 +292,7 @@ export class FeedDataSource implements IndexDataSource {
         cursor.resourceId !== null && parseBackfillResourceId(cursor.resourceId) !== undefined;
       let augmentedCursors = [
         ...cursors.filter((c) => c.resourceId !== null && isBackfill(c)),
-        ...cursors.filter((c) => c.resourceId !== null && !isBackfill(c)),
+        ...cursors.filter((c) => c.resourceId !== null && !isBackfill(c) && !isPositionsCursor(c)),
       ];
       // Only its backfill reads a feed being backfilled, or the backfill's older blocks would overwrite newer ones.
       const backfilling = new Set(
@@ -207,6 +314,11 @@ export class FeedDataSource implements IndexDataSource {
           }
         }
       }
+
+      // Positions first, read against each namespace cursor as the pass found it: a block it reads
+      // further on carries whatever position it has by then.
+      const positions = yield* this.#readPositions(cursors, augmentedCursors, opts?.limit ?? Infinity);
+      updatedCursors.push(...positions.cursors);
 
       // Limit per call, but we might have multiple spaces.
       // We should distribute limit or just fill up to limit.
@@ -339,7 +451,12 @@ export class FeedDataSource implements IndexDataSource {
 
       // A spent limit may have stopped mid-feed or skipped feeds; the store cannot say which, so the
       // next pass finds out, and reads empty if there was nothing left.
-      return { objects, cursors: updatedCursors, more: remainingLimit <= 0 };
+      return {
+        objects,
+        cursors: updatedCursors,
+        positions: positions.updates,
+        more: remainingLimit <= 0 || positions.more,
+      };
     }).pipe(RuntimeProvider.provide(this._runtime), Effect.withSpan('FeedDataSource.getChangedObjects'), Effect.orDie);
   }
 }

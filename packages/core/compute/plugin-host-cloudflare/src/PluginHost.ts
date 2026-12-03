@@ -16,8 +16,9 @@ import * as Plugin from '@dxos/app-framework/Plugin';
 import * as PluginManifest from '@dxos/app-framework/PluginManifest';
 import { wrapFunctionHandler } from '@dxos/compute-runtime/protocol';
 import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
-import { type Entity } from '@dxos/echo';
+import { type Entity, Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { BaseError, messageOf } from '@dxos/errors';
 import { ServiceContainer, createFunctionContext } from '@dxos/functions-runtime-cloudflare';
@@ -30,6 +31,8 @@ import * as HostServices from './HostServices.ts';
 import * as Output from './Output.ts';
 import * as PluginActivation from './PluginActivation.ts';
 import * as PluginCatalog from './PluginCatalog.ts';
+import * as PluginService from './PluginService.ts';
+import * as RegistrySource from './RegistrySource.ts';
 import * as RequestContext from './RequestContext.ts';
 import * as TypeSource from './TypeSource.ts';
 
@@ -40,6 +43,8 @@ import * as TypeSource from './TypeSource.ts';
 export const PROTOCOL_VERSION: number = PluginProtocol.PROTOCOL_VERSION;
 
 export class OperationNotFoundError extends BaseError.extend('OperationNotFoundError', 'Operation not found') {}
+
+export class ServiceNotFoundError extends BaseError.extend('ServiceNotFoundError', 'Service not found') {}
 
 export class InvalidRequestError extends BaseError.extend('InvalidRequestError', 'Invalid plugin host request') {}
 
@@ -53,6 +58,12 @@ export interface Host {
     env: PluginProtocol.Env,
     scope?: PluginProtocol.InvocationScope,
   ): Promise<PluginProtocol.InvokeResult>;
+  /** Runs one member of a contract the primary plugin provides; a failure is returned as data, as for `invoke`. */
+  callService(
+    request: PluginProtocol.ServiceCallRequest,
+    env: PluginProtocol.Env,
+    scope?: PluginProtocol.InvocationScope,
+  ): Promise<PluginProtocol.ServiceCallResult>;
 }
 
 export type Options = {
@@ -90,25 +101,23 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
 
   const describe = async () => PluginCatalog.make(await getActivation());
 
+  /** Runs `handler` in one invocation's context; `operationKey` names the invocation in its trace. */
   const run = async (
-    request: PluginProtocol.InvokeRequest,
+    activation: PluginActivation.Activation,
+    handler: Operation.WithHandler<Operation.Definition.Any>,
+    operationKey: string,
+    request: { readonly input?: unknown; readonly spaceId?: string },
     env: PluginProtocol.Env,
     scope: PluginProtocol.InvocationScope,
   ): Promise<unknown> => {
-    const activation = await getActivation();
-    const operationKey = operationKeyName(request.operationKey);
-    const handler = activation.operationHandlers.find(
-      (entry) => operationKeyName(String(entry.meta.key)) === operationKey,
-    );
-    if (!handler) {
-      throw new OperationNotFoundError({ context: { key: request.operationKey } });
-    }
     const spaceId = request.spaceId;
     if (spaceId !== undefined && !SpaceId.isValid(spaceId)) {
       throw new InvalidRequestError({ message: `Invalid spaceId: ${spaceId}` });
     }
-    if (scope.conversation !== undefined && spaceId === undefined) {
-      throw new InvalidRequestError({ message: 'A conversation is read from a space, and the request names none.' });
+    if ((scope.conversation !== undefined || scope.agent !== undefined) && spaceId === undefined) {
+      throw new InvalidRequestError({
+        message: 'An agent session or a conversation is served in a space, and the request names none.',
+      });
     }
 
     // Built before the seed and the cancel listener: these ids are not the handler's, and a throw here holds nothing.
@@ -143,7 +152,15 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
       // Set once the invocation's context exists; a nested call can only return after that.
       let serviceContainer: ServiceContainer | undefined;
       // Innermost first: the nested-operation service captures the context every wrapper outside it provides.
-      const withOperations = HostServices.withOperations(handler, {
+      const contracts: PluginService.Options = {
+        local: activation.serviceHandlers,
+        host: scope.contracts,
+        spaceId,
+        conversation: scope.conversation,
+        pid,
+        idSeed: scope.idSeed,
+      };
+      const withOperations = HostServices.withOperations(PluginService.withContracts(handler, contracts), {
         refreshWorkingSet: async () => serviceContainer?.refreshWorkingSet(),
         handlers: activation.operationHandlers,
         host: scope.operations,
@@ -152,19 +169,20 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
         pid,
         idSeed: scope.idSeed,
       });
-      const contextual = RequestContext.withConversation(
+      const contextual = RequestContext.withAgentService(
         RequestContext.withCancellation(
           withCapabilities(
-            HostServices.withHostServices(
-              withOperations,
-              scope.services,
-              activation.capabilities.getAll(Capabilities.HostServiceAdapter),
-            ),
+            HostServices.withHostServices(withOperations, scope.services, [
+              ...activation.capabilities.getAll(Capabilities.HostServiceAdapter),
+              ...HostServices.builtinAdapters,
+            ]),
             activation.capabilities,
           ),
           cancellation.signal,
         ),
-        scope.conversation,
+        scope.agent,
+        spaceId,
+        async () => serviceContainer?.refreshWorkingSet(),
       );
       // Inside the try: it serializes the operation's schema, and a throw must still dispose the cancel listener.
       const func = wrapFunctionHandler(contextual, {
@@ -172,7 +190,7 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
         types: spaceId === undefined ? undefined : [...activation.registeredTypes],
         registry,
         toolkits: [...activation.toolkits],
-        typeSource: env.TYPE_REGISTRY === undefined ? undefined : TypeSource.fromRegistry(env.TYPE_REGISTRY),
+        registrySource: registry === undefined ? undefined : edgeRegistry(env, registry),
         // EDGE's hosted blob store, the default storage of the file backend every bundle is offered.
         blobBackends: FileStorage.blobBackends(env),
         // Another bundle's nested call passes the objects it holds by reference.
@@ -195,8 +213,10 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
       }
       throw error;
     } finally {
-      // First, before anything awaited: a pending `waitForCancel` pins the invocation until the isolate is killed.
+      // First, before anything awaited: a pending `waitForCancel` pins the invocation until the isolate is killed, and
+      // so does a verb still in flight on the session target (a forked `waitForCompletion`, a detached stream).
       cancellation.dispose();
+      disposeStub(scope.agent);
       try {
         await EffectEx.runPromise(Scope.close(serviceScope, Exit.void));
       } finally {
@@ -207,23 +227,58 @@ export const make = (makePlugins: () => PluginActivation.Plugins, options: Optio
 
   const invoke: Host['invoke'] = async (request, env, scope = {}) => {
     try {
-      return { ok: true, output: Output.encode(await run(request, env, scope)) };
+      const activation = await getActivation();
+      const operationKey = operationKeyName(request.operationKey);
+      const handler = activation.operationHandlers.find(
+        (entry) => operationKeyName(String(entry.meta.key)) === operationKey,
+      );
+      if (!handler) {
+        throw new OperationNotFoundError({ context: { key: request.operationKey } });
+      }
+      return { ok: true, output: Output.encode(await run(activation, handler, operationKey, request, env, scope)) };
     } catch (error) {
       log.error('plugin operation failed', { operationKey: request.operationKey, error });
       return { ok: false, error: toFailure(error) };
     }
   };
 
-  return { describe, invoke };
+  const callService: Host['callService'] = async (request, env, scope = {}) => {
+    try {
+      const activation = await getActivation();
+      const handler = activation.serviceHandlers.get(request.service);
+      if (!handler) {
+        throw new ServiceNotFoundError({ context: { key: request.service } });
+      }
+      const reply = await run(
+        activation,
+        handler,
+        request.service,
+        { input: { member: request.member, payload: request.payload }, spaceId: request.spaceId },
+        env,
+        scope,
+      );
+      if (typeof reply !== 'object' || reply === null || !('value' in reply) || typeof reply.value !== 'string') {
+        throw new Error(`The service ${request.service} returned no result for ${request.member}.`);
+      }
+      return { ok: true, value: reply.value };
+    } catch (error) {
+      log.error('plugin service call failed', { service: request.service, member: request.member, error });
+      return { ok: false, error: toFailure(error) };
+    }
+  };
+
+  return { describe, invoke, callService };
 };
 
 const toFailure = (error: unknown): PluginProtocol.Failure => ({
   code:
     error instanceof OperationNotFoundError
       ? 'operation-not-found'
-      : error instanceof InvalidRequestError
-        ? 'invalid-request'
-        : 'failed',
+      : error instanceof ServiceNotFoundError
+        ? 'service-not-found'
+        : error instanceof InvalidRequestError
+          ? 'invalid-request'
+          : 'failed',
   message: messageOf(error) ?? String(error),
   ...(error instanceof Error ? { name: error.name, stack: error.stack, encoded: ErrorCodec.encode(error) } : {}),
 });
@@ -290,14 +345,38 @@ const makeContext = async (
 };
 
 /**
- * The primary's skills, which a skill bound by registry URI resolves only through, and its operation records, which
- * the tool resolver projects a skill's tools from; no other plugin's, since a bundle reads none of theirs (D-88).
+ * The primary's skills, which a skill bound by registry URI resolves through first, and its operation records, which
+ * the tool resolver projects a skill's tools from. Every other plugin's come from EDGE's registry ({@link edgeRegistry}).
  */
 const registryEntities = (activation: PluginActivation.Activation): Entity.Unknown[] => [
   // Made per invocation: `make()` mints ids, which workerd allows only inside a request.
   ...activation.skills.map((definition) => definition.make()),
   ...activation.operationHandlers.flatMap(operationRecord),
 ];
+
+/**
+ * EDGE's registry as the invocation registry's source, so a registry query or URI reaches whichever enabled plugin
+ * publishes the entity; an EDGE that serves only `TYPE_REGISTRY` resolves types alone. The primary's entities, already
+ * registered, win for a key both hold.
+ */
+const edgeRegistry = (env: PluginProtocol.Env, own: readonly Entity.Unknown[]): RegistrySource.Source | undefined => {
+  if (env.REGISTRY !== undefined) {
+    return RegistrySource.fromRegistry(env.REGISTRY, {
+      skills: new Set(
+        own.flatMap((entity) => (Obj.instanceOf(Skill.Skill, entity) ? keyOf(Skill.getKey(entity)) : [])),
+      ),
+      operations: new Set(
+        own.flatMap((entity) =>
+          Obj.instanceOf(Operation.PersistentOperation, entity) ? keyOf(Operation.getKey(entity)) : [],
+        ),
+      ),
+    });
+  }
+  return env.TYPE_REGISTRY === undefined ? undefined : { resolve: TypeSource.fromRegistry(env.TYPE_REGISTRY) };
+};
+
+/** A registry key without the `dxn:` prefix, or none. */
+const keyOf = (key: string | undefined): string[] => (key === undefined ? [] : [RegistrySource.bareKey(key)]);
 
 /**
  * An operation's registry record, as `registry-sync` publishes it: none for a `skipRegistry` operation, which is hidden
@@ -339,3 +418,11 @@ const withTimeout = <T>(promise: Promise<T>, timeout: number): Promise<T> =>
       },
     );
   });
+
+/** Releases a Workers RPC stub the invocation was passed; a plain object (a test's fake) has nothing to release. */
+const disposeStub = (stub: object | undefined): void => {
+  const dispose = stub !== undefined && Symbol.dispose in stub ? stub[Symbol.dispose] : undefined;
+  if (typeof dispose === 'function') {
+    dispose.call(stub);
+  }
+};

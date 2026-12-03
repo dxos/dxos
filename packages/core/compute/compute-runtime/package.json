@@ -72,14 +72,15 @@
     "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/operation": "workspace:*",
+    "@dxos/permission": "workspace:*",
     "@dxos/protocols": "workspace:*",
+    "@dxos/rpc": "workspace:*",
     "@dxos/util": "workspace:*",
     "@effect/ai-anthropic": "catalog:",
     "effect": "catalog:",
     "jsonata": "catalog:"
   },
   "devDependencies": {
-    "@dxos/permission": "workspace:*",
     "@dxos/types": "workspace:*",
     "@effect/vitest": "catalog:",
     "vitest": "catalog:"

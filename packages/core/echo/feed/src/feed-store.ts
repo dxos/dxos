@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as EffectArray from 'effect/Array';
 import * as Clock from 'effect/Clock';
 import * as EffectContext from 'effect/Context';
 import * as Effect from 'effect/Effect';
@@ -248,6 +249,8 @@ export class FeedStore {
     this.#feedOptions.clear();
     this.#cursorTokens.clear();
     this.#heads.clear();
+    this.#positionWrites++;
+    this.#positionHeads.clear();
   }
 
   #ensureCursorToken = Effect.fn('Feed.ensureCursorToken')(
@@ -278,6 +281,20 @@ export class FeedStore {
    */
   getServerToken = (spaceId: string): Effect.Effect<string, SqlError.SqlError, SqlClient.SqlClient> =>
     this.#ensureCursorToken(spaceId);
+
+  /**
+   * Token of the store that assigned the positions this store holds for a space/namespace: its own
+   * token on a position authority, otherwise the token of the server it last pulled from, or the
+   * empty string before it has pulled. A reader that remembers a position keeps this beside it,
+   * since a position names a slot in that store's numbering only.
+   */
+  getPositionToken = (
+    spaceId: SpaceId,
+    feedNamespace: string,
+  ): Effect.Effect<string, SqlError.SqlError, SqlClient.SqlClient> =>
+    this.#options.assignPositions
+      ? this.#ensureCursorToken(spaceId)
+      : Effect.map(this.getSyncState({ spaceId, feedNamespace }), ({ serverToken }) => serverToken ?? '');
 
   /**
    * Whether this store issued `cursor` for the space. {@link query} rejects any other cursor, since its
@@ -322,6 +339,71 @@ export class FeedStore {
       this.#noteHead(spaceId, feedNamespace, rows[0]?.head ?? -1);
       return this.#heads.get(`${spaceId}|${feedNamespace}`) ?? -1;
     });
+
+  /**
+   * Highest position per `spaceId|feedNamespace`, read on demand and dropped once a write may have
+   * raised it, so a caught-up reader asks again without touching the database.
+   */
+  readonly #positionHeads = new Map<string, number>();
+
+  /** Counts position writes, so a read that a write overtook does not cache what it read. */
+  #positionWrites = 0;
+
+  #forgetPositionHead(spaceId: string, feedNamespace: string): void {
+    this.#positionWrites++;
+    this.#positionHeads.delete(`${spaceId}|${feedNamespace}`);
+  }
+
+  /**
+   * Highest position held in a space/namespace, or -1 when none of its blocks is positioned.
+   */
+  positionHead = (
+    spaceId: string,
+    feedNamespace: string,
+  ): Effect.Effect<number, SqlError.SqlError, SqlClient.SqlClient> =>
+    Effect.gen({ self: this }, function* () {
+      const key = `${spaceId}|${feedNamespace}`;
+      const cached = this.#positionHeads.get(key);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const writes = this.#positionWrites;
+      const head = yield* this.#maxPosition(spaceId, feedNamespace);
+      if (writes === this.#positionWrites) {
+        this.#positionHeads.set(key, head);
+      }
+      return head;
+    });
+
+  /**
+   * Blocks positioned after `after` among those inserted up to `through`, in position order: how a
+   * reader that has read the namespace up to `through` finds the positions assigned since it read them.
+   */
+  queryPositioned = (request: {
+    spaceId: string;
+    feedNamespace: string;
+    after: number;
+    through: number;
+    limit: number;
+  }): Effect.Effect<
+    readonly { feedId: string; insertionId: number; position: number }[],
+    SqlError.SqlError,
+    SqlClient.SqlClient
+  > =>
+    Effect.gen({ self: this }, function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace);
+      return yield* sql<{ feedId: string; insertionId: number; position: number }>`
+        SELECT feeds.feedId, blocks.insertionId, blocks.position
+        FROM blocks
+        JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
+        WHERE feeds.spaceId = ${request.spaceId} AND feeds.feedNamespace = ${request.feedNamespace}
+          AND blocks.position > ${request.after} AND blocks.insertionId <= ${request.through}
+          ${notExpired}
+        ORDER BY blocks.position ASC
+        LIMIT ${request.limit}
+      `;
+    }).pipe(Effect.withSpan('FeedStore.queryPositioned'));
 
   /**
    * Highest position held in a space/namespace, or -1 when none of its blocks is positioned.
@@ -826,6 +908,7 @@ export class FeedStore {
           `;
         }),
       );
+      this.#forgetPositionHead(opts.spaceId, opts.feedNamespace);
       this.#emitBlocksChanged(opts.spaceId, opts.feedNamespace);
     }).pipe(Effect.withSpan('FeedStore.resetSyncState'), SpanAttributes.annotateSpace(opts.spaceId));
 
@@ -842,7 +925,7 @@ export class FeedStore {
     feedNamespace: string;
     position: number;
   }): Effect.Effect<number, SqlError.SqlError, SqlClient.SqlClient> =>
-    Effect.gen(function* () {
+    Effect.gen({ self: this }, function* () {
       const sql = yield* SqlClient.SqlClient;
       const rows = yield* sql<{ insertionId: number }>`
         UPDATE blocks SET position = NULL
@@ -852,6 +935,9 @@ export class FeedStore {
           AND position > ${opts.position}
         RETURNING insertionId
       `;
+      if (rows.length > 0) {
+        this.#forgetPositionHead(opts.spaceId, opts.feedNamespace);
+      }
       return rows.length;
     }).pipe(Effect.withSpan('FeedStore.clearPositionsAbove'), SpanAttributes.annotateSpace(opts.spaceId));
 
@@ -1204,6 +1290,7 @@ export class FeedStore {
         maxPositions.set(request.feedNamespace, positionToInsert!);
       }
 
+      this.#forgetPositionHead(request.spaceId!, request.feedNamespace);
       return { positions, displaced, moved, feedPrivateIds: [...feedPrivateIds.values()] };
     });
 
@@ -1241,7 +1328,7 @@ export class FeedStore {
       const missing = feedIds.filter((feedId) => !feedPrivateIds.has(feedId));
       for (const chunk of chunked(missing, FEED_INSERT_CHUNK)) {
         const rows = yield* sql<{ feedId: string; feedPrivateId: number }>`
-          INSERT INTO feeds ${sql.insert(chunk.map((feedId) => ({ spaceId, feedId, feedNamespace: namespace })))}
+          INSERT INTO feeds ${sql.insert(EffectArray.map(chunk, (feedId) => ({ spaceId, feedId, feedNamespace: namespace })))}
           RETURNING feedId, feedPrivateId
         `;
         for (const row of rows) {
@@ -1780,6 +1867,7 @@ export class FeedStore {
 
       if (request.blocks.length > 0) {
         const namespaces = new Set(request.blocks.map((block) => block.feedNamespace));
+        namespaces.forEach((feedNamespace) => this.#forgetPositionHead(request.spaceId, feedNamespace));
         this.#emitBlocksChanged(request.spaceId, namespaces.size === 1 ? request.blocks[0].feedNamespace : undefined);
       }
       return result;
@@ -2237,10 +2325,14 @@ const FEED_INSERT_CHUNK = 30;
 /** Block keys per lookup, at three variables each. */
 const BLOCK_KEY_CHUNK = 30;
 
-const chunked = <T>(items: readonly T[], size: number): T[][] => {
-  const chunks: T[][] = [];
+// Sliced batch by batch: `Array.chunksOf` copies the remaining suffix per chunk, which is quadratic.
+const chunked = <T>(items: readonly T[], size: number): EffectArray.NonEmptyArray<T>[] => {
+  const chunks: EffectArray.NonEmptyArray<T>[] = [];
   for (let start = 0; start < items.length; start += size) {
-    chunks.push(items.slice(start, start + size));
+    const chunk = items.slice(start, start + size);
+    if (EffectArray.isArrayNonEmpty(chunk)) {
+      chunks.push(chunk);
+    }
   }
   return chunks;
 };

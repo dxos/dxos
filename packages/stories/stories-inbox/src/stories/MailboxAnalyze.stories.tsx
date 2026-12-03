@@ -584,7 +584,7 @@ const StoryProcessPlugin = Plugin.define(
     ),
   ),
   // The assistant Settings capability the TracePanel (Trace/SwarmTrace cells) requires — contributed
-  // directly rather than by installing AssistantPlugin, whose AiService LayerSpec would displace the
+  // directly rather than by installing AssistantPlugin, whose AiService provider would displace the
   // per-variant story AiService (the canned trip payloads broke with AiModelNotAvailableError).
   Plugin.addModule(
     Capability.inlineModule('AssistantSettings', { provides: [AssistantCapabilities.Settings] }, () =>
@@ -674,7 +674,7 @@ const meta = {
       PreviewPlugin.make(),
       ProgressPlugin.make(),
       TripPlugin.make(),
-      // Both provide the `AiService` LayerSpec, so exactly one is registered per variant: the trip
+      // Both provide the `AiService` provider, so exactly one is registered per variant: the trip
       // seed needs the canned flight payloads; every other variant targets local Ollama.
       args.seed === 'trip' ? StoryTripAiPlugin() : StoryAiPlugin.make({ ai: 'ollama' }),
       StoryModulesPlugin(),

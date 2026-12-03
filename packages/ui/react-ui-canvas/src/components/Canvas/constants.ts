@@ -23,9 +23,6 @@ export const DEFAULT_MARGIN = 2;
 /** Zoom factor of one toolbar step. */
 export const ZOOM_STEP = 1.25;
 
-/** The first breadcrumb in isolation, which reads `Objects` and leads back out. */
-export const OBJECTS_CRUMB = '\u0000objects';
-
 /**
  * The light scheme scoped on the canvas under a dark app: the theme's tokens resolve with `light-dark()` against the
  * element's colour scheme, and the variables the `.dark` class sets go back to the root's light values.

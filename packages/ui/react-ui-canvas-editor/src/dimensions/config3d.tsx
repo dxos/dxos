@@ -6,33 +6,42 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import React from 'react';
 
-import { SNAP, exportSTL, fitCamera, importMesh, loadManifold, zoomBy, zoomPercent } from '@dxos/react-ui-canvas/3d';
-import { type NamedStyle3D, Scene, bounds3D, findLayout, resolveLayout3D } from '@dxos/scene';
-
-import { faceName } from '../components/index.ts';
 import {
-  type CameraOps,
+  SNAP,
+  exportSTL,
+  faceName,
+  importMesh,
+  loadManifold,
+  partsSummary,
+  selectedFace,
+  sheetsGroup,
+  sheetsUngroup,
+} from '@dxos/react-ui-canvas/3d';
+import { type NamedStyle3D, Scene } from '@dxos/scene';
+
+import {
   type DimensionConfig,
   type EditorCatalog,
   type ExtraCommandDef,
   createPropertyForm,
   createViewDimension,
 } from '../editor/index.ts';
+import { camera3D } from './camera3d.ts';
 import {
   ELEMENT_FORM_FIELDS,
   ELEMENT_FORM_OVERRIDES,
   ElementForm,
   elementFormIntents,
   elementFormValues,
-} from './element-form.ts';
+} from './element-form3d.ts';
 import { SOLID_COMMANDS, freeId } from './solid-commands.ts';
 import { TOOLS_3D } from './tools3d.ts';
 import { Viewport3D } from './Viewport3D.tsx';
 
 const NEU_STYLES = {
-  body: { name: 'Body', hue: 'neutral' } satisfies NamedStyle3D,
-  accent: { name: 'Accent', hue: 'blue' } satisfies NamedStyle3D,
-  ghost: { name: 'Ghost', hue: 'violet', surface: 'tint' } satisfies NamedStyle3D,
+  body: { name: 'Body', color: 'neutral' } satisfies NamedStyle3D,
+  accent: { name: 'Accent', color: 'blue' } satisfies NamedStyle3D,
+  ghost: { name: 'Ghost', color: 'violet', fill: 'tint' } satisfies NamedStyle3D,
 };
 
 /** The 3D looks, each a default style catalog: CAD's flat parts, Presentation's lit materials, Neu's matte solids. */
@@ -41,18 +50,18 @@ export const CATALOGS_3D: readonly EditorCatalog[] = [
     id: 'cad',
     name: 'CAD',
     styles: {
-      part: { name: 'Part', hue: 'neutral', border: true } satisfies NamedStyle3D,
-      highlight: { name: 'Highlight', hue: 'amber', border: true } satisfies NamedStyle3D,
-      clearance: { name: 'Clearance', hue: 'sky', surface: 'glass' } satisfies NamedStyle3D,
+      part: { name: 'Part', color: 'neutral', stroke: 'solid' } satisfies NamedStyle3D,
+      highlight: { name: 'Highlight', color: 'amber', stroke: 'solid' } satisfies NamedStyle3D,
+      clearance: { name: 'Clearance', color: 'sky', fill: 'glass' } satisfies NamedStyle3D,
     },
   },
   {
     id: 'presentation',
     name: 'Presentation',
     styles: {
-      metal: { name: 'Metal', hue: 'neutral', metalness: 0.9, roughness: 0.3 } satisfies NamedStyle3D,
-      glass: { name: 'Glass', hue: 'sky', surface: 'glass' } satisfies NamedStyle3D,
-      glow: { name: 'Glow', hue: 'amber', emissive: 0.8 } satisfies NamedStyle3D,
+      metal: { name: 'Metal', color: 'neutral', metalness: 0.9, roughness: 0.3 } satisfies NamedStyle3D,
+      glass: { name: 'Glass', color: 'sky', fill: 'glass' } satisfies NamedStyle3D,
+      glow: { name: 'Glow', color: 'amber', emissive: 0.8 } satisfies NamedStyle3D,
     },
   },
   // Each Neu look is held in its mode whatever the app's, as 2D's are.
@@ -142,26 +151,14 @@ const COMMANDS_3D: readonly ExtraCommandDef[] = [
   },
 ];
 
-/** The camera bar's maths over the orbit camera: fit the open layout, look at its middle, zoom along the view. */
-export const camera3D: CameraOps<Scene.Camera3D> = {
-  fit: (camera, document, layout, size) => {
-    const record = findLayout(document, layout);
-    const elements = record?.dim === '3d' ? resolveLayout3D(document, record) : {};
-    return fitCamera(camera, bounds3D(elements), size);
-  },
-  reset: (authored, document, layout) => {
-    const record = findLayout(document, layout);
-    const bounds = bounds3D(record?.dim === '3d' ? resolveLayout3D(document, record) : {});
-    return bounds.radius > 0 ? { ...authored, target: { ...bounds.center } } : authored;
-  },
-  zoom: zoomBy,
-  percent: zoomPercent,
-};
-
 /** The 3D editor's dimension: Babylon's viewport, the 3D tools and maths, and the 3D property form. */
 export const config3d: DimensionConfig<Scene.Camera3D> = {
   dim: '3d',
-  create: createViewDimension({ Viewport: Viewport3D, camera: camera3D }),
+  create: createViewDimension({
+    Viewport: Viewport3D,
+    camera: camera3D,
+    solids: { group: sheetsGroup, ungroup: sheetsUngroup },
+  }),
   tools: TOOLS_3D,
   // A paste lands a major grid unit further along each ground axis; a gizmo snaps as the renderer's grid does.
   geometry: { pasteOffset: (pasted) => ({ x: pasted, y: 0, z: pasted }), snap: SNAP },
@@ -171,11 +168,18 @@ export const config3d: DimensionConfig<Scene.Camera3D> = {
     guides: false,
   },
   propertyForm: PropertyForm3D,
-  propertyInfo: ({ face }) =>
-    face ? (
+  propertyInfo: ({ parts }) => {
+    const face = selectedFace(parts);
+    const summary = partsSummary(parts?.parts ?? []);
+    return face ? (
       <p className='px-2 pt-2 text-sm text-fg-muted' data-testid='properties-face'>
         Face: {faceName(face.normal)}
       </p>
-    ) : null,
+    ) : summary ? (
+      <p className='px-2 pt-2 text-sm text-fg-muted' data-testid='properties-parts'>
+        Selected: {summary}
+      </p>
+    ) : null;
+  },
   commands: COMMANDS_3D,
 };

@@ -14,14 +14,15 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import { TrajectoryStore } from '@dxos/assistant';
 import * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
-import * as AssistantChat from '@dxos/assistant/Chat';
 import { Event } from '@dxos/async';
+import * as Agent from '@dxos/compute/Agent';
 import { Database, Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { useIdentity, useMembers } from '@dxos/halo-react';
 import { PublicKey, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
+import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
 import {
   type ChatThreadController,
   type ChatThreadEvent,
@@ -276,7 +277,8 @@ const ChatRoot = ({
           prepare: async () => {
             await onSubmit?.(text);
             const currentDb = (chat && Obj.getDatabase(chat)) || db;
-            if (currentDb) {
+            // A model with no conversation behind it (a replay) has nothing to bind mentions to.
+            if (currentDb && chatModel.context) {
               await bindMentions(chatModel.context, currentDb, text);
             }
           },
@@ -643,6 +645,9 @@ const ChatThread = ({
   }, [forks, t]);
   const getForks = useCallback((message: Message.Message) => forkMarkers.get(message.id), [forkMarkers]);
   const identity = useIdentity();
+  // Read-only decorations plugins contribute for rendered markdown, such as pills for their links.
+  const renderExtensions = Hooks.useCapabilities(MarkdownCapabilities.RenderExtension);
+  const extensions = useMemo(() => renderExtensions.flat(), [renderExtensions]);
   // Embedded objects resolve against the chat's database (the fallback one while it is transient).
   const objectImage = useMemo(() => objectCardWidget(db), [db]);
   // A block reference's chip reads the object's name once it is loaded — resolved through the
@@ -670,6 +675,11 @@ const ChatThread = ({
   const model = useFeedModel(messages, { stops: 'prompt' });
   useInPlaceUpdates(model, messages);
   const streaming = useAtomValue(getChatModelState(chatModel).streaming);
+  const retryable = useAtomValue(getChatModelState(chatModel).retryable);
+  const modelError = useAtomValue(getChatModelState(chatModel).error);
+  // Try again reruns the model's last request, so it is offered only while that request's own error is showing.
+  const canRetry =
+    retryable && !readonly && toastError !== undefined && Option.getOrUndefined(modelError) === toastError;
   useEffect(() => {
     // The answer streams above any prompts still waiting for the agent, which end the thread.
     const last = messages[messages.length - 1 - tail];
@@ -750,6 +760,7 @@ const ChatThread = ({
         viewType={viewType}
         registry={chatRegistry}
         objectImage={objectImage}
+        extensions={extensions}
         getObjectLabel={getObjectLabel}
         userHue={userHue}
         userDid={identity.did}
@@ -779,16 +790,29 @@ const ChatThread = ({
       >
         <Toast.Header icon='ph--warning--regular'>{t('ai-service-error.label')}</Toast.Header>
         <Toast.Description>{toastError?.message}</Toast.Description>
-        {toastAction && onViewUsage && (
+        {((toastAction && onViewUsage) || canRetry) && (
           <Toast.Footer>
-            <Toast.ActionTrigger
-              onClick={() => {
-                setToastError(undefined);
-                onViewUsage();
-              }}
-            >
-              {t(toastAction.labelKey)}
-            </Toast.ActionTrigger>
+            {canRetry && (
+              <Toast.ActionTrigger
+                data-testid='assistant.error.retry'
+                onClick={() => {
+                  setToastError(undefined);
+                  event.emit({ type: 'retry' });
+                }}
+              >
+                {t('retry-request.label')}
+              </Toast.ActionTrigger>
+            )}
+            {toastAction && onViewUsage && (
+              <Toast.ActionTrigger
+                onClick={() => {
+                  setToastError(undefined);
+                  onViewUsage();
+                }}
+              >
+                {t(toastAction.labelKey)}
+              </Toast.ActionTrigger>
+            )}
           </Toast.Footer>
         )}
       </Toast.Root>
@@ -984,7 +1008,9 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
     ({ title, ...props }: Task.Draft) => {
       const db = chat && Obj.getDatabase(chat);
       if (chat && db) {
-        AssistantChat.addTask(db, chat, title, props);
+        Effect.runSync(
+          Agent.addTask(chat, title, props).pipe(Effect.provideService(Database.Service, Database.makeService(db))),
+        );
       }
     },
     [chat],
@@ -996,7 +1022,9 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
     (task: Task.Task) => {
       const db = chat && Obj.getDatabase(chat);
       if (chat && db) {
-        AssistantChat.deleteTask(db, chat, tasks, task);
+        Effect.runSync(
+          Agent.deleteTask(chat, tasks, task).pipe(Effect.provideService(Database.Service, Database.makeService(db))),
+        );
       }
     },
     [chat, tasks],
@@ -1179,14 +1207,18 @@ const ChatSuggestions = ({ classNames, suggestions, onSelect }: ChatSuggestionsP
           key={text}
           classNames='max-w-full'
           icon='ph--lightning--regular'
-          label={text}
           size='sm'
           data-testid='chat.suggestion'
           onClick={() => {
             event.emit({ type: 'submit', text });
             onSelect?.(text);
           }}
-        />
+        >
+          {/* A prompt longer than the composer would otherwise spill out of both sides of its chip. */}
+          <span className='min-w-0 truncate' title={text}>
+            {text}
+          </span>
+        </Button.Root>
       ))}
     </div>
   );

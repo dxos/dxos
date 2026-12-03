@@ -148,9 +148,13 @@ types; `VIEWS.md` keeps the reasoning behind the containers.
   draw no background of their own. The properties panel renders it as a group with the hue picker.
 - **Ports** come from the node's own `ports` when it carries them (how compute nodes with schema-derived
   inputs/outputs will express them, see `MIGRATION.md`), else the type's `NodeDef.ports(node)`, else
-  `portsPerSide` (default 3) ports spread along each side, named `<side><index>` (`e2` is the east centre) and
-  listed centre-first so automatic links prefer the centre. A port is drawn at the major grid line nearest its
-  offset, kept within its side; ports that land on one point collapse to the first, so a small node keeps fewer.
+  `portsPerSide` (default 3) ports along each side, named `<side><index>` (`e2` is the east centre) and
+  listed centre-first so automatic links prefer the centre. A side's ports stand a whole number of half major
+  cells apart about its middle, each on a half line of the major grid and none nearer a corner than half a cell
+  (`portPitch`): of the gaps that do so, the one nearest the side's length over its count, then the one with
+  more ports on whole lines, then the wider. A side with no such gap takes the same rule on the minor grid,
+  then on half of it, and then is shared evenly. Ports that land on one point collapse to
+  the first.
   The ellipse declares one port per side: only the frame's side centres lie on the curve.
 - **Automatic links**: when either endpoint has no `port`, the router picks the port pair with the shortest
   distance; it is recomputed whenever the projection re-emits, so re-arranging the diagram re-attaches links. A
@@ -476,7 +480,8 @@ packages/ui/react-ui-canvas/src/          the SURFACE (2D engine, 3D renderer, r
   kinds/                   ElementKindSpec, kindRegistry, kindNodeDef
   viewport2d/              render lists ↔ Layout2D (toRenderLists2D) and the writes a gesture leaves (layoutWrites)
   lift/                    a 2D layout lifted into 3D (liftScene, camera2DTo3D), type-only on the renderer
-  three/                   `./3d`: the Babylon renderer, manifold solids, Scene3DView; `three/io` is `./io`
+  three/                   `./3d`: the Babylon renderer, manifold solids, Scene3DView, and Interaction3D (3D's
+                           interaction layer, which Scene3DView hosts); `three/io` is `./io`
   components/              Canvas (Root + Viewport, with a `shell` slot), SceneLayer, ControlFrame, Grid, LatticeGrid,
                            PartEditor, Background, FrameHeader, SceneContextMenu, Scene2DView
   hooks/, builder/, generator/ (`./motion`, `./generator-worker`), testing/ (`./testing`)
@@ -484,11 +489,13 @@ packages/ui/react-ui-canvas/src/          the SURFACE (2D engine, 3D renderer, r
 
 packages/ui/react-ui-canvas-editor/src/   the APPLICATION (depends on react-ui-canvas; never the reverse)
   editor/                  SceneEditor, the config contract, store, commands, history, clipboard, timeline, sections
-  dimensions/              config2d / config3d, tools2d / tools3d, Viewport2D / Viewport3D, the canvas bridge, element forms
-  components/              panels, inspectors, Toolbar, Breadcrumbs, StyleGrid, Scene3DEditor, CanvasEditor (the
-                           engine's own chrome over Canvas.Root, for stories and the e2e suites)
+  dimensions/              config2d / config3d, tools2d / tools3d, Viewport2D / Viewport3D, the canvas bridge, element
+                           forms, and Editor2D / Editor3D (SceneEditor.Root over each config, for hosts with no
+                           history or codec: stories, the e2e suites, samples)
+  components/              panels, inspectors, Toolbar, Breadcrumbs, StyleGrid, and the Editor2D, Editor3D and
+                           Interaction3D stories
   views/                   Graph2DView
-  testing/, playwright/    fixtures; e2e over the CanvasEditor stories
+  testing/, playwright/    fixtures; e2e over the Editor2D stories
 ```
 
 `.oxlintrc.json` forbids react-ui-canvas from importing the editor package, and `src/entries.test.ts` checks the same

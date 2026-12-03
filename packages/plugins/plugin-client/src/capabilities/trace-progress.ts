@@ -32,7 +32,7 @@ export default Capability.makeModule(
 
     const monitor = yield* Capabilities.ProcessManager;
     const processManagerRuntime = yield* Capabilities.ProcessManagerRuntime;
-    const resolver = yield* Capabilities.ServiceResolver;
+    const resolver = yield* Capabilities.ServiceBroker;
 
     // Edge-only cancel. Soft-fails (the meter has already cleared locally), but never silently: an
     // unresolvable manager or a rejected request means the run may still be going on the edge.

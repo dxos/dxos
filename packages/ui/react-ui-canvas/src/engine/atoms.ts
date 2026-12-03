@@ -17,9 +17,9 @@ import {
   type LayerId,
   type LinkEnds,
   type LinkId,
-  type LinkType,
+  type LinkPath,
   type NodeId,
-  type NodeType,
+  type NodeKind,
   type Point,
   type PolylineBend,
   type Side,
@@ -27,7 +27,7 @@ import {
 } from '@dxos/scene';
 
 import { type Camera, type Tool } from '../model/index.ts';
-import { type Clipboard, type Inside, type PartKey } from '../utils/index.ts';
+import { type Clipboard, type Inside, type MarqueeMode, type PartKey } from '../utils/index.ts';
 
 export type Handle = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
 
@@ -43,15 +43,25 @@ export type MenuLinkEnd = { link: LinkId; end: LinkEnd };
 export type Drag =
   /** Screen-space pan; `last` is the previous pointer position. */
   | { kind: 'pan'; last: Point }
-  /** Marquee in scene coordinates; shift adds the hits to the selection, alt subtracts them. */
-  | { kind: 'marquee'; from: Point; to: Point; mode: 'replace' | 'add' | 'subtract' }
+  /** Marquee in scene coordinates; shift toggles the hits in the selection, alt subtracts them. */
+  | { kind: 'marquee'; from: Point; to: Point; mode: MarqueeMode }
   /**
    * Moving the selection; `anchor` is the pressed node's top-left, which is what snaps to the grid,
    * and `delta` the resulting scene-space offset applied transiently to every selected node. With
    * `copy` (⌘ held) the originals stay and copies land at `delta` instead. `raw` is the pointer's own offset, which
-   * the nodes follow while the drag is in flight; `delta` is where they land.
+   * the nodes follow while the drag is in flight; `delta` is where they land. `into` is the hull the pointer is over
+   * (`hull` unset: none), which the drop puts the nodes in; absent (⌥ held, or a copy), the drop keeps their hulls.
    */
-  | { kind: 'move'; ids: NodeId[]; origin: Point; anchor: Point; delta: Point; raw?: Point; copy?: boolean }
+  | {
+      kind: 'move';
+      ids: NodeId[];
+      origin: Point;
+      anchor: Point;
+      delta: Point;
+      raw?: Point;
+      copy?: boolean;
+      into?: { hull?: NodeId };
+    }
   /** Resizing one node by a handle; `bounds` is the transient result. */
   | { kind: 'resize'; id: NodeId; handle: Handle; start: Bounds; bounds: Bounds }
   /**
@@ -62,7 +72,7 @@ export type Drag =
    */
   | {
       kind: 'link';
-      type: LinkType;
+      path: LinkPath;
       source: Endpoint;
       from: Point;
       fromSide: Side;
@@ -75,17 +85,17 @@ export type Drag =
    * Drawing a new node with a tool. `dropped` marks one dragged in from the palette or a host's
    * draggable, which previews as its frame alone: the pointer already carries the drag's own preview.
    */
-  | { kind: 'create'; type: NodeType; from: Point; to: Point; dropped?: boolean }
+  | { kind: 'create'; node: NodeKind; from: Point; to: Point; dropped?: boolean }
   /**
    * Drawing a node vertex by vertex (`NodeDef.createFromPoints`): `points` are those placed, in scene coordinates, and
    * `to` the pointer, where the next segment runs. It outlasts each press, ending when the line is finished or dropped.
    */
-  | { kind: 'vertices'; type: NodeType; points: Point[]; to: Point }
+  | { kind: 'vertices'; node: NodeKind; points: Point[]; to: Point }
   /**
    * Drawing a node in one stroke (`NodeDef.freehand`): `points` are the pointer's path since the press, in scene
    * coordinates. It ends with the press, when the stroke lands as a node.
    */
-  | { kind: 'freehand'; type: NodeType; points: Point[]; times: number[] }
+  | { kind: 'freehand'; node: NodeKind; points: Point[]; times: number[] }
   /**
    * Moving one vertex of a node in vertex edit mode; `points` are all its vertices and `bends` its bent segments, in
    * scene coordinates. With `bend`, it is a control of that segment that moves (`handle` says which), and the
@@ -158,8 +168,8 @@ export type CanvasAtoms = {
   /** The selected control point of a selected spline, if any. */
   point: Atom.Writable<ControlPointRef | undefined>;
   tool: Atom.Writable<Tool>;
-  /** The link type a port drag creates under the select tool: orthogonal until a link tool is picked, then the last one. */
-  linkType: Atom.Writable<LinkType>;
+  /** The path of a link a port drag creates under the select tool: orthogonal until a link tool is picked, then the last one. */
+  linkPath: Atom.Writable<LinkPath>;
   /** The end markers the next link drawn takes: those last set on a link (none, if they were cleared); unset until then. */
   linkEnds: Atom.Writable<LinkEnds | undefined>;
   /** The background grid drawn. */
@@ -180,7 +190,7 @@ export type CanvasAtoms = {
    * node's embedded content is inert, so a press anywhere on it selects and moves it.
    */
   active: Atom.Writable<NodeId | undefined>;
-  /** Frames show their id, type and geometry. */
+  /** Frames show their id, kind and geometry. */
   debug: Atom.Writable<boolean>;
   /** The time the view shows and whether it plays (ANIMATION.md §5.1): the host samples the document at it. */
   clock: Clock;
@@ -206,7 +216,7 @@ export const createCanvasAtoms = (root: ViewId): CanvasAtoms => ({
   layer: Atom.keepAlive(Atom.make<LayerId | undefined>(undefined)),
   point: Atom.keepAlive(Atom.make<ControlPointRef | undefined>(undefined)),
   tool: Atom.keepAlive(Atom.make<Tool>({ kind: 'select' })),
-  linkType: Atom.keepAlive(Atom.make<LinkType>('ortho')),
+  linkPath: Atom.keepAlive(Atom.make<LinkPath>('ortho')),
   linkEnds: Atom.keepAlive(Atom.make<LinkEnds | undefined>(undefined)),
   grid: Atom.keepAlive(Atom.make<boolean>(true)),
   snap: Atom.keepAlive(Atom.make<boolean>(true)),

@@ -57,7 +57,7 @@ const skillDefinition = Effect.fnUntraced(function* () {
     ),
 
     // Run the conversational agent as a supervisor: delegate in-progress plan tasks to sub-agents
-    // and fold their results back into the conversation (consumed by the AgentService LayerSpec).
+    // and fold their results back into the conversation (consumed by the AgentService provider).
     Capability.contribute(RoutineCapabilities.AgentDelegationStrategy, DelegationStrategy.make()),
   ];
 });

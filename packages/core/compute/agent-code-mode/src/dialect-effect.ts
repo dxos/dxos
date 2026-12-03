@@ -2,12 +2,12 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 
-import { describeInput, describeTypes } from '@dxos/assistant/Describe';
+import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Filter, Obj, Order, Query, Ref, Relation, Type, URI } from '@dxos/echo';
+import { Database, Feed, Filter, Obj, Order, Query, Ref, Relation, Type, URI } from '@dxos/echo';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { DXN } from '@dxos/keys';
 import { trim } from '@dxos/util';
@@ -17,13 +17,15 @@ import {
   type BindingsContext,
   type Dialect,
   type InstructionsContext,
+  type LookupOperation,
   NO_OPERATIONS,
   type SandboxOperation,
   printingConsole,
   renderOperation,
   renderTypes,
 } from './Dialect.ts';
-import { type DocEntry, STATIC_DOCS, loadDocs } from './docs/index.ts';
+import { toObjectURI } from './refs.ts';
+import * as CodeModeSkill from './skill/CodeModeSkill.ts';
 
 /**
  * The repo's own ECHO API, written as an Effect program: `yield* Database.query(Filter.type(...)).run`.
@@ -35,32 +37,60 @@ import { type DocEntry, STATIC_DOCS, loadDocs } from './docs/index.ts';
  * dialect to an in-process `Sandbox` (see the note there).
  *
  * The model's code is the body of an `Effect.gen`, so `yield*` is available without it having to
- * remember the wrapper. Types and operations are both reached by DXN through `Database.resolve`, and
- * the detailed reference lives in `DOCS` for the model to read on demand rather than in the prompt.
+ * remember the wrapper. Types and operations are both reached by DXN through `Database.resolve`. The API reference is
+ * code mode's own skill, stated in every turn, and the detailed reference is that skill's resources, which the model
+ * finds with `search` and reads with `read` rather than in the prompt.
  */
 export const EffectDialect: Dialect = {
   name: 'effect',
+  database: true,
+  skill: CodeModeSkill.make,
+  skillInstructions: (key) => `yield* read('${key}')`,
+  lookupOperations: true,
 
+  // Named only: `search` gives an operation's input.
   operations: (operations) =>
-    [renderOperationList(operations), renderEffectTools(operations)].filter((part) => part !== '').join('\n\n'),
+    [renderOperationNames(operations), renderEffectTools(operations)].filter((part) => part !== '').join('\n\n'),
 
-  // `DOCS` is assembled ahead of the program so the model reads it as the plain object it is told it is.
-  wrap: (code) =>
-    `const DOCS = Object.freeze({ ...(await runEffect(loadDocs)), ...catalog });\n` +
-    `return await runEffect(Effect.gen(function* () {\n${code}\n}));`,
+  wrap: (code) => `return await runEffect(Effect.gen(function* () {\n${code}\n}));`,
 
-  bindings: ({ runtime, operations, skills, print }: BindingsContext) => {
+  bindings: ({ runtime, operations, lookupOperation, skills, print }: BindingsContext) => {
     const describe = makeDescriber({ syntax: EFFECT_HINTS, skills });
+    // A print built without `yield*` runs when the program ends: told nothing printed, a model runs it all again.
+    const unyielded = new Set<Effect.Effect<void>>();
+    const printEffect = (...values: unknown[]): Effect.Effect<void> => {
+      const effect: Effect.Effect<void> = Effect.suspend(() => {
+        unyielded.delete(effect);
+        return Effect.forEach(values, describe).pipe(
+          Effect.map((lines) => print(...lines)),
+          Effect.provideContext(runtime),
+        );
+      });
+      unyielded.add(effect);
+      return effect;
+    };
+    const run = RuntimeProvider.runPromise(Effect.succeed(runtime));
     return {
       // The namespaces the code is written against, exactly as a module would import them.
       Effect,
-      Database: { ...Database, resolve: resolveWith(operations) },
-      Filter,
+      Database: { ...Database, resolve: resolveWith(operations, lookupOperation), load },
+      // A type named by its typename alone (`'org.dxos.type.document'`), as printed objects name it, filters as its DXN.
+      Filter: {
+        ...Filter,
+        type: (input: Parameters<typeof Filter.type>[0], props?: Parameters<typeof Filter.type>[1]) =>
+          Filter.type(typeof input === 'string' && !input.includes(':') ? URI.make(`dxn:${input}`) : input, props),
+      },
       Query,
       Order,
       Obj,
       Relation,
-      Ref,
+      Feed,
+      // Operations return references, and code wraps what it is handed: a reference made of one is that reference.
+      Ref: {
+        ...Ref,
+        make: (target: Ref.Ref<Obj.Unknown> | Parameters<typeof Ref.make>[0]) =>
+          Ref.isRef(target) ? target : Ref.make(target),
+      },
       Type,
       DXN,
       Operation,
@@ -73,78 +103,41 @@ export const EffectDialect: Dialect = {
 
       // Described against the code's own database, so a printed object carries the relations, children
       // and referrers around it — what the model cannot see by reading its fields.
-      print: (...values: unknown[]) =>
-        Effect.forEach(values, describe).pipe(
-          Effect.map((lines) => print(...lines)),
-          Effect.provideContext(runtime),
-        ),
+      print: printEffect,
       console: printingConsole(print),
 
-      /** Supplied by `wrap`, not by the model: the static half of `DOCS`. */
-      loadDocs,
-
-      /** Supplied by `wrap`, not by the model: the half of `DOCS` listing what this turn can resolve. */
-      catalog: renderCatalog({
-        operations,
-        types: describeTypes(Context.get(runtime, Database.Service).db),
-      }),
+      // Run on the host, through the Skill Manager's operations: the documentation is in the host's registry and
+      // space, which a sandbox in a worker does not hold.
+      search: (query: unknown) =>
+        typeof query === 'string'
+          ? search(query).pipe(Effect.provideContext(runtime))
+          : Effect.fail(
+              new ArgumentError({ message: `\`search\` takes words as a string; this is ${describeKind(query)}.` }),
+            ),
+      read: (key: unknown, resource?: unknown) =>
+        typeof key === 'string' && (resource === undefined || typeof resource === 'string')
+          ? Operation.invoke(SkillManagerSkill.Operations.ReadSkill, {
+              key,
+              ...(resource === undefined ? {} : { resource }),
+            }).pipe(Effect.provideContext(runtime))
+          : Effect.fail(
+              new ArgumentError({ message: '`read` takes a skill key and, optionally, a resource name, as strings.' }),
+            ),
 
       /** Supplied by `wrap`, not by the model: runs its program against the turn's services. */
-      runEffect: RuntimeProvider.runPromise(Effect.succeed(runtime)),
+      runEffect: <A, E>(effect: Effect.Effect<A, E>) =>
+        run(effect.pipe(Effect.ensuring(Effect.suspend(() => Effect.forEach([...unyielded], (left) => left))))),
     };
   },
 
   instructions: ({ operations, types }: InstructionsContext) => trim`
     ## Code mode
 
-    You have exactly one tool, \`eval\`. Its \`code\` is the body of an \`Effect.gen\` generator run
-    against this workspace, so \`yield*\` is available and you must NOT write the wrapper yourself.
-    It returns whatever the code printed: a value you do not \`print\` never reaches you. Do not use
-    \`import\` or \`require\` — the modules below are already in scope.
+    How to write the code, and the API in scope, are the Code mode skill's instructions below.
 
-    Prefer one \`eval\` call that does the whole job — resolve, query, change, print — over a call
-    per step. Each call is a fresh program: nothing defined in an earlier call exists in the next,
-    so load again what you need. Print the specific values you need to reason about, not long lists of whole objects.
-    Stay on the objects the request names or the conversation is attached to: reading or changing
-    others the request did not ask about spends calls and risks unasked-for writes.
+    ${renderTypes(types, ({ dxn }) => dxn, '`yield* search(words)`, words in the type or field names: a type comes with its fields')}
 
-    ### In scope
-
-    - \`Database\`, \`Filter\`, \`Query\`, \`Order\`, \`Obj\`, \`Relation\`, \`Ref\`, \`Type\`, \`DXN\`,
-      \`Operation\`, \`Effect\` — the DXOS modules, as a source file would import them.
-    - \`print(...values)\` — an effect: \`yield* print('count', tasks.length)\`. Strings go through
-      verbatim. An object prints as a card: its type, id, label and fields, refs as \`→ type id "label"\`,
-      then counts of its relations, children and referrers with the exact code that fetches each —
-      the only way to see that those exist. Print the object itself, never \`JSON.stringify\` it.
-      Anything else prints as JSON, long strings and arrays cut with a \`…[+N chars]\` / \`… N more\`
-      marker.
-    - \`DOCS\` — the full reference for this API: a plain object mapping file names to markdown
-      strings. Read the file you need before writing anything this prompt does not show, a long one in
-      slices (\`yield* print(DOCS['queries.md'].slice(0, 1000))\`); \`README.md\` shows how to grep
-      them all. These are all of its entries:
-    ${DOC_ENTRIES.map(({ name, covers }) => `  - \`${name}\` — ${covers}`).join('\n')}
-
-    ### Types and operations are resolved by DXN
-
-    \`\`\`js
-    const Task = yield* Database.resolve('dxn:com.example.type.task:0.1.0');
-    const tasks = yield* Database.query(Filter.type(Task, { status: 'open' })).run;
-    Obj.update(tasks[0], (task) => { task.status = 'done'; });
-    const created = yield* Database.add(Obj.make(Task, { title: 'New', status: 'open' }));
-    yield* Database.flush();
-    yield* print('created', created.id);
-    \`\`\`
-
-    \`Obj.update\` is the only way to change a stored object. A \`Ref<typename>\` field takes
-    \`Ref.make(obj)\` of an object you hold — never an id or a URI string. A failed load or operation
-    fails the whole program; \`DOCS['errors.md']\` shows how to contain one.
-
-    Do not guess at a helper this prompt or \`DOCS\` does not show: an unshown name fails as \`is not
-    a function\` and costs a call.
-
-    ${renderTypes(types, ({ dxn }) => dxn)}
-
-    ${operations.some((operation) => operation.definition) ? renderEffectOperations(operations) : NO_OPERATIONS}
+    ${operations.some((operation) => operation.definition) ? EFFECT_OPERATIONS : NO_OPERATIONS}
 
     ${renderEffectTools(operations)}
   `,
@@ -159,64 +152,17 @@ const EFFECT_HINTS: HintSyntax = {
     `yield* Database.query(Query.select(Filter.id('${id}')).referencedBy('${type}'${field === undefined ? '' : `, '${field}'`})).run`,
 };
 
-/** The `DOCS` entries generated per evaluation from what the turn can resolve. */
-const CATALOG_DOCS: readonly DocEntry[] = [
-  { name: 'catalog/types.md', covers: 'Every type this workspace can resolve: its DXN, kind and fields.' },
-  { name: 'catalog/operations.md', covers: 'Every operation this turn can resolve: its DXN, description and input.' },
-];
-
-const DOC_ENTRIES: readonly DocEntry[] = [...STATIC_DOCS, ...CATALOG_DOCS];
-
-/**
- * The catalog files of `DOCS`, from the same renderers as the prompt. Built from the registry the
- * code runs against, so the list is what `Database.resolve` will actually answer there.
- */
-const renderCatalog = ({
-  operations,
-  types,
-}: {
-  operations: readonly SandboxOperation[];
-  types: ReturnType<typeof describeTypes>;
-}): Record<string, string> => ({
-  'catalog/types.md': trim`
-    # Types
-
-    Resolve one with \`yield* Database.resolve('<dxn>')\`. \`README.md\` shows how to list every key.
-
-    ${renderTypes(types, ({ dxn }) => dxn)}
-  `,
-  'catalog/operations.md': trim`
-    # Operations
-
-    Resolve one with \`yield* Database.resolve('<dxn>')\` and run it with
-    \`yield* Operation.invoke(op, input)\`. \`README.md\` shows how to list every key.
-
-    ${operations.some((operation) => operation.definition) ? renderOperationList(operations) : NO_OPERATIONS}
-  `,
-});
-
 /** The key an operation is resolved and documented under: its own DXN, as `Operation.meta.key` holds it. */
 const operationKey = (definition: Operation.Definition.Any): string => String(definition.meta.key);
 
 /**
  * `Database.resolve`, answering the turn's bound operations itself: a definition is code that lives
  * with its handler rather than an entity the registry holds, so the registry cannot resolve one.
- * Every other DXN — a type, an object — goes to the real resolver.
+ * Every other DXN — a type, an object — goes to the real resolver. A key it cannot find, or finds only as a stored
+ * operation record, is then asked of `lookupOperation`, which knows the operations of a skill enabled since the
+ * evaluation began.
  */
-/** An object's legacy ECHO DXN (`dxn:echo:<space>:<id>`, `@` for this space), which models still write. */
-const LEGACY_ECHO_DXN = /^dxn:echo:([A-Z0-9]+|@):([0-9A-Z]{26})$/;
-
-/** The object URI a legacy ECHO DXN names, since no resolver reads that form any more; any other string as is. */
-export const fromLegacyEchoDXN = (ref: string): URI.URI => {
-  const match = LEGACY_ECHO_DXN.exec(ref);
-  if (!match) {
-    return URI.make(ref);
-  }
-  const [, space, id] = match;
-  return URI.make(space === '@' ? `echo:///${id}` : `echo://${space}/${id}`);
-};
-
-const resolveWith = (operations: readonly SandboxOperation[]) => {
+const resolveWith = (operations: readonly SandboxOperation[], lookupOperation?: LookupOperation) => {
   // Keyed without the `dxn:` prefix: the Skill Manager reports an operation by its registry key, which may omit it.
   const definitions = new Map(
     operations.flatMap(({ definition }) =>
@@ -224,37 +170,111 @@ const resolveWith = (operations: readonly SandboxOperation[]) => {
     ),
   );
   return (ref: URI.URI | Ref.Ref<Obj.Unknown>, schema?: Type.AnyEntity) => {
+    if (typeof ref !== 'string' && !Ref.isRef(ref)) {
+      return Effect.fail(
+        new ArgumentError({
+          message: `\`Database.resolve\` takes a DXN or URI string, or a Ref; this is ${describeKind(ref)}.`,
+        }),
+      );
+    }
     const definition = typeof ref === 'string' ? definitions.get(bareKey(ref)) : undefined;
     if (definition !== undefined) {
       return Effect.succeed(definition);
     }
-    const target = typeof ref === 'string' ? fromLegacyEchoDXN(ref) : ref;
-    return schema === undefined ? Database.resolve(target) : Database.resolve(target, schema);
+    const target = typeof ref === 'string' ? URI.make(toObjectURI(ref) ?? ref) : ref;
+    const resolved = schema === undefined ? Database.resolve(target) : Database.resolve(target, schema);
+    // `Database.resolve` neither asks the type sources (EDGE's published types) nor finds a versionless type DXN.
+    const entity =
+      typeof target === 'string' && DXN.isDXN(target)
+        ? Effect.gen(function* () {
+            const { db } = yield* Database.Service;
+            const type = yield* Effect.tryPromise(() => resolveTypeOf(db, target)).pipe(
+              Effect.orElseSucceed(() => undefined),
+            );
+            return type !== undefined && schema === undefined ? type : yield* resolved;
+          })
+        : resolved;
+    if (typeof ref !== 'string' || schema !== undefined || lookupOperation === undefined) {
+      return entity;
+    }
+    const lookup = lookupOperation(bareKey(ref));
+    return entity.pipe(
+      Effect.matchCauseEffect({
+        // The original failure, not the lookup's miss, is what tells the model what it named wrong.
+        onFailure: (cause) =>
+          lookup.pipe(
+            Effect.flatMap((found) => (found === undefined ? Effect.failCause(cause) : Effect.succeed(found))),
+          ),
+        // A space that stores its operations answers with the stored record, which `Operation.invoke` cannot run.
+        onSuccess: (value): Effect.Effect<unknown> =>
+          Obj.instanceOf(Operation.PersistentOperation, value)
+            ? lookup.pipe(Effect.map((found) => found ?? value))
+            : Effect.succeed(value),
+      }),
+    );
   };
+};
+
+/**
+ * A type by its DXN, from the registry or the type sources; a DXN without a version (as operation inputs and printed
+ * objects name types) is the newest version registered.
+ */
+export const resolveTypeOf = async (db: Database.Database, uri: URI.URI): Promise<unknown> => {
+  const resolved = await db.graph.createRefResolver({ context: { space: db.spaceId } }).resolveType?.(uri);
+  if (resolved !== undefined || !DXN.isDXN(uri) || DXN.getVersion(uri) !== undefined) {
+    return resolved;
+  }
+  const typename = DXN.getName(uri);
+  return db.registry
+    .list()
+    .filter((entity): entity is Type.AnyEntity => Type.isType(entity) && Type.getTypename(entity) === typename)
+    .sort((left, right) =>
+      Type.getVersion(right).localeCompare(Type.getVersion(left), undefined, { numeric: true }),
+    )[0];
 };
 
 const bareKey = (key: string): string => key.replace(/^dxn:/, '');
 
-const renderEffectOperations = (operations: readonly SandboxOperation[]): string => trim`
+/** `Database.load`, which also takes an object, since operation outputs hold objects and code loads what it gets. */
+const load = <T>(ref: Ref.Ref<T> | T, options?: Parameters<typeof Database.load>[1]) =>
+  Ref.isRef(ref)
+    ? Database.load(ref, options)
+    : Obj.isObject(ref)
+      ? Effect.succeed(ref)
+      : Effect.fail(
+          new ArgumentError({
+            message: `\`Database.load\` takes a Ref, such as a \`Ref<…>\` field; this is ${describeKind(ref)}.`,
+          }),
+        );
+
+/** A value code passed that a binding cannot take: the model's mistake, reported as one rather than as a defect. */
+class ArgumentError extends Schema.TaggedError<ArgumentError>('ArgumentError')('ArgumentError', {
+  message: Schema.String,
+}) {}
+
+const describeKind = (value: unknown): string =>
+  value === null || value === undefined ? String(value) : `a ${typeof value}`;
+
+/** The Skill Manager's lookups by DXN: the model guesses one it is told only by tool name. */
+const ENABLE_SKILLS = String(SkillManagerSkill.Operations.EnableSkills.meta.key);
+
+const EFFECT_OPERATIONS = trim`
   ### Operations
 
-  The skills' instructions describe their capabilities as tools; in code mode they are NOT tools. Resolve an
-  operation by its DXN and invoke it the way any other DXOS code does (\`DOCS['operations.md']\` has
-  the details):
-
-  \`\`\`js
-  const Example = yield* Database.resolve('dxn:com.example.operation.example');
-  const result = yield* Operation.invoke(Example, { ...input });
-  \`\`\`
-
-  Each \`input\` below is the operation's own schema: pass objects you hold (or \`Ref.make(obj)\`)
-  where it takes an object or a \`Ref<typename>\`, never an id or a URI string. A skill that spells a
-  reference as a \`{"/": "echo:..."}\` envelope or a URI string is describing the tool form; this
-  reference wins. Most of what an operation does to one object is a line of \`Obj\`/\`Database\`
-  code; prefer that.
-
-  ${renderOperationList(operations)}
+  Skills describe their capabilities as tools; here they are operations, not listed in this prompt.
+  Find one with \`yield* search(words)\`: an operation comes with its DXN, the skills' tool name and its input; one of a skill not enabled yet comes with that skill, which the
+  Skill Manager's \`${ENABLE_SKILLS}\` (\`{ keys }\`) enables. Then run it: \`yield* Operation.invoke(yield* Database.resolve('<dxn>'), input)\`. Pass an object or
+  \`Ref.make(obj)\` where the input takes one, never an id or a URI string. In an output, a typename is
+  that object and a \`Ref<typename>\` a reference. Prefer plain \`Obj\`/\`Database\` code when it does
+  the job.
 `;
+
+/** Operations by tool name and DXN, for a notice that more became available: `search` gives their inputs. */
+const renderOperationNames = (operations: readonly SandboxOperation[]): string =>
+  operations
+    .flatMap(({ name, definition }) => (definition ? [`- \`${name}\` — \`${operationKey(definition)}\``] : []))
+    .join('\n') +
+  (operations.some(({ definition }) => definition) ? '\n\n`yield* search(name)` gives their inputs.' : '');
 
 /** The tools no operation backs, which `Tools` binds by name; nothing when there are none. */
 const renderEffectTools = (operations: readonly SandboxOperation[]): string => {
@@ -271,19 +291,45 @@ const renderEffectTools = (operations: readonly SandboxOperation[]): string => {
     `;
 };
 
-/** One line per operation backed by a definition, naming the DXN it resolves by. */
-const renderOperationList = (operations: readonly SandboxOperation[]): string =>
-  operations
-    .flatMap((operation) => {
-      const { definition } = operation;
-      return definition
-        ? [
-            renderOperation(
-              operation,
-              () => `yield* Database.resolve('${operationKey(definition)}')`,
-              describeInput(definition.input),
-            ),
-          ]
-        : [];
-    })
-    .join('\n');
+/**
+ * What `search` returns: the host's search, as text the model prints, each hit with the code that goes further — reads
+ * the whole document, enables the skill, or calls the operation.
+ */
+const search = (query: string): Effect.Effect<string, never, Operation.Service> =>
+  Operation.invoke(SkillManagerSkill.Operations.Search, { query }).pipe(
+    Effect.map((hits) =>
+      hits.length === 0
+        ? `Nothing matches ${JSON.stringify(query)}; try other words.`
+        : hits.map(renderHit).join('\n\n'),
+    ),
+    // A host without the Skill Manager's handlers has no documentation to search; say so rather than fail the program.
+    Effect.catchCause(() => Effect.succeed('Search is not available here.')),
+  );
+
+const renderHit = (hit: SkillManagerSkill.Operations.SearchHit): string => {
+  switch (hit.kind) {
+    case 'resource':
+      return trim`
+        [${hit.resource ?? 'instructions'} of skill \`${hit.key}\`${hit.enabled || hit.key === CodeModeSkill.key ? '' : ', not enabled'}] whole: \`yield* read(${JSON.stringify(hit.key)}${hit.resource === undefined ? '' : `, ${JSON.stringify(hit.resource)}`})\`
+        ${hit.passage ?? ''}
+      `;
+    case 'operation':
+      return [
+        `[operation] \`${hit.key}\`${hit.tool ? ` (\`${hit.tool}\`)` : ''} — ${hit.description ?? hit.name ?? ''}`,
+        ...(hit.input === undefined ? [] : [`  input: ${hit.input}`]),
+        `  run: \`yield* Operation.invoke(yield* Database.resolve('${hit.key}'), input)\`` +
+          (hit.enabled ? '' : ` once skill \`${hit.skill}\` is enabled (\`${ENABLE_SKILLS}\`)`),
+      ].join('\n');
+    case 'skill':
+      return (
+        `[skill] \`${hit.key}\` — ${hit.name}${hit.description ? `: ${hit.description}` : ''} ` +
+        `(${hit.enabled ? 'enabled' : hit.agentCanEnable ? 'not enabled; you may enable it' : 'not enabled'}) ` +
+        `read: \`yield* read('${hit.key}')\``
+      );
+    case 'type':
+      return [
+        `[type] \`${hit.key}\` (${hit.description}) — \`yield* Database.resolve('${hit.key}')\``,
+        ...(hit.fields ? [`  fields: ${hit.fields}`] : []),
+      ].join('\n');
+  }
+};

@@ -13,6 +13,7 @@ import { type ClientServicesRpc, makeHandlersFromRpc } from '@dxos/client-protoc
 import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as AnimatorPlugin from '@dxos/plugin-animator/AnimatorPlugin';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
+import * as AutocuePlugin from '@dxos/plugin-autocue/AutocuePlugin';
 import * as BloggerPlugin from '@dxos/plugin-blogger/BloggerPlugin';
 import * as BlueskyPlugin from '@dxos/plugin-bluesky/BlueskyPlugin';
 import * as BoardPlugin from '@dxos/plugin-board/BoardPlugin';
@@ -38,10 +39,12 @@ import * as DevtoolsPlugin from '@dxos/plugin-devtools/DevtoolsPlugin';
 import * as DiscordPlugin from '@dxos/plugin-discord/DiscordPlugin';
 import * as DoctorPlugin from '@dxos/plugin-doctor/DoctorPlugin';
 import * as DuffelPlugin from '@dxos/plugin-duffel/DuffelPlugin';
+import * as EdgarPlugin from '@dxos/plugin-edgar/EdgarPlugin';
 import * as ExcalidrawPlugin from '@dxos/plugin-excalidraw/ExcalidrawPlugin';
 import * as ExplorerPlugin from '@dxos/plugin-explorer/ExplorerPlugin';
 import * as FileSystemPlugin from '@dxos/plugin-file-system/FileSystemPlugin';
 import * as FilePlugin from '@dxos/plugin-file/FilePlugin';
+import * as FinancePlugin from '@dxos/plugin-finance/FinancePlugin';
 import * as FreeqPlugin from '@dxos/plugin-freeq/FreeqPlugin';
 import * as GamePlugin from '@dxos/plugin-game/GamePlugin';
 import * as GitHubPlugin from '@dxos/plugin-github/GitHubPlugin';
@@ -102,6 +105,7 @@ import * as UmlPlugin from '@dxos/plugin-uml/UmlPlugin';
 import * as VideoPlugin from '@dxos/plugin-video/VideoPlugin';
 import * as VoxelPlugin from '@dxos/plugin-voxel/VoxelPlugin';
 import * as WnfsPlugin from '@dxos/plugin-wnfs/WnfsPlugin';
+import * as YahooPlugin from '@dxos/plugin-yahoo/YahooPlugin';
 import * as ZenPlugin from '@dxos/plugin-zen/ZenPlugin';
 import { isTruthy } from '@dxos/util';
 
@@ -152,6 +156,7 @@ export const getDefaults = ({ isDev, isLocal, isMobile }: PluginConfig): string[
     // Dev-only defaults (`isDev`: the `dev` environment or local `DX_DEV=true` — not preview, not a
     // plain `serve`). Sidekick is also gated on `isDev` for availability, not just defaults (below).
     isDev && [
+      AutocuePlugin.meta.profile.key,
       BloggerPlugin.meta.profile.key,
       BookmarksPlugin.meta.profile.key,
       CallsPlugin.meta.profile.key,
@@ -215,7 +220,7 @@ const codeModeTurnProducer =
     return Effect.tryPromise(() => import('@dxos/agent-code-mode')).pipe(
       Effect.matchEffect({
         onFailure: standard,
-        onSuccess: ({ EffectDialect, WorkerSandbox, WorkerSandboxBrowser, makeCodeModeTurnProducer }) => {
+        onSuccess: ({ WorkerSandbox, WorkerSandboxBrowser, makeCodeModeTurnProducer }) => {
           const [client] = capabilities.getAll(ClientCapabilities.Client);
           if (client === undefined) {
             return standard('no client to connect the sandbox worker to');
@@ -227,7 +232,7 @@ const codeModeTurnProducer =
               () => new Worker(new URL('./workers/code-mode-worker.ts', import.meta.url), { type: 'module' }),
             ),
           });
-          return makeCodeModeTurnProducer({ dialect: EffectDialect, sandbox })(options);
+          return makeCodeModeTurnProducer({ sandbox })(options);
         },
       }),
     );
@@ -268,6 +273,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
       // Code mode offers the model only its `eval` tool, which the script does not call.
       config.scriptedModel ? { aiServiceMiddleware: scriptedAiServiceMiddleware } : { codeModeTurnProducer },
     ),
+    AutocuePlugin.make(),
     BoardPlugin.make(),
     BookmarksPlugin.make(),
     CallsPlugin.make(),
@@ -351,7 +357,9 @@ const experimental: Plugin.Plugin[] = [
   BlueskyPlugin.make(),
   BrainPlugin.make(),
   DuffelPlugin.make(),
+  EdgarPlugin.make(),
   FilePlugin.make(),
+  FinancePlugin.make(),
   FreeqPlugin.make(),
   GitHubPlugin.make(),
   HandpanPlugin.make(),
@@ -377,5 +385,6 @@ const experimental: Plugin.Plugin[] = [
   VideoPlugin.make(),
   VoxelPlugin.make(),
   WnfsPlugin.make(),
+  YahooPlugin.make(),
   ZenPlugin.make(),
 ];

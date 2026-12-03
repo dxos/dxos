@@ -199,6 +199,19 @@ export const zoomBy = (camera: Scene.Camera3D, factor: number): Scene.Camera3D =
   distance: Math.max(1e-3, camera.distance * factor),
 });
 
+/**
+ * Zooms by `factor` about the pixel `at`, as a pinch or the wheel does: what the view shows there, at the target's
+ * depth, stays under the pointer, where `zoomBy` keeps the middle of the view.
+ */
+export const zoomAt = (camera: Scene.Camera3D, factor: number, at: Delta, viewport: Viewport): Scene.Camera3D => {
+  const zoomed = zoomBy(camera, factor);
+  // The factor as it was applied, which a camera already at its nearest falls short of.
+  const applied = zoomed.distance / camera.distance;
+  // A point that far off the middle is `applied` times as far once zoomed, so the target takes up the difference.
+  const off = { x: (at.x - viewport.width / 2) * (applied - 1), y: (at.y - viewport.height / 2) * (applied - 1) };
+  return { ...zoomed, target: panBy(camera, off, viewport).target };
+};
+
 /** The share of the view a fitted scene leaves as a margin round its bounds. */
 const FIT_MARGIN = 1.15;
 

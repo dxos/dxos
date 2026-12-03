@@ -9,11 +9,11 @@ states everything both dimensions share; this spec states only what 3D adds or d
 viewport and its camera, gizmos, face selection, drag-to-create with height, solids, mesh import and export,
 materials and the coloured axes.
 
-The 3D viewport (`Viewport3D`) draws the open scene's 3D layouts with Babylon through `Scene3DEditor`, which picks
+The 3D viewport (`Viewport3D`) draws the open scene's 3D layouts with Babylon through `Interaction3D`, which picks
 with a ray against the scene and the ground plane, runs every gesture in memory and reports its end to the editor as
 one `LayoutIntent`. As a picture it is `Scene3DView`: the authored view alone, with no grid and no orbit. The renderer,
-the solids, `Scene3DView` and mesh import and export are react-ui-canvas's `/3d` and `/io` entries; `Viewport3D`,
-`config3d`, `tools3d` and `Scene3DEditor` are react-ui-canvas-editor's.
+the solids, `Scene3DView`, `Interaction3D` and mesh import and export are react-ui-canvas's `/3d` and `/io` entries;
+`Viewport3D`, `config3d` and `tools3d` are react-ui-canvas-editor's.
 
 ## Dependencies
 
@@ -41,8 +41,9 @@ uses org.dxos.scene: The data the 3D viewport reads and writes — `Layout3D`, `
 type Tool3D
   desc: >
     What a left press does in the 3D viewport, mapped from the editor's tool: select, orbit (the hand), a gizmo's
-    move, rotate or scale, extrude a face, link two elements, create an element of a kind, or place a model object.
-  literals: 'select' | 'orbit' | 'move' | 'rotate' | 'scale' | 'extrude' | 'link' | { create: kind } | { place: object }
+    move, rotate or scale, extrude a face, link two elements, draw a line, create an element of a kind, or place a
+    model object.
+  literals: 'select' | 'orbit' | 'move' | 'rotate' | 'scale' | 'extrude' | 'link' | 'line' | { create: kind } | { place: object }
 ```
 
 ## Components
@@ -50,27 +51,27 @@ type Tool3D
 ```mdl
 component Viewport3D
   desc: >
-    The 3D viewport the editor draws: `Scene3DEditor` over the open scene, or `Scene3DView` as a picture. The look
+    The 3D viewport the editor draws: `Interaction3D` over the open scene, or `Scene3DView` as a picture. The look
     is the display panel's when it is a 3D look, CAD otherwise.
 ```
 
 ```mdl
-component Scene3DEditor
+component Interaction3D
   desc: >
-    Arranges a 3D layout: picking, gizmos, linking, creating and placing on the ground, face selection and extrusion,
+    The 3D interaction layer, which `Viewport3D` mounts. Arranges a 3D layout: picking, gizmos, linking, creating and placing on the ground, face selection and extrusion,
     and drilling into a composite's parts with the rest of the scene faded. Locked, only select and orbit work.
   props:
-    document, scene, editing, selection, tool: Tool3D, readonly, theme, grid, snap, axes, face, camera
+    document, scene, editing, selection, tool: Tool3D, readonly, theme, grid, snap, axes, debug, parts, camera
   emits:
-    onSelect, onIntent, onEdit, onContextMenu, onFaceChange, onCameraChange, onResize
+    onSelect, onIntent, onEdit, onContextMenu, onPartsChange, onCameraChange, onResize
 ```
 
 ```mdl
 component SceneRenderer3D
   desc: >
     The Babylon renderer under both: draws the render list (each element of the layout and of every composite's parts
-    inside its frame, keyed by its path), outlines the selection, draws its bounding boxes, a selected face, the ground
-    grid, the axes and the gizmos, and picks.
+    inside its frame, keyed by its path), outlines the selection, draws its bounding boxes, an opened element's selected
+    faces, edges and points, the ground grid, the axes and the gizmos, and picks.
 ```
 
 ## Features
@@ -80,7 +81,8 @@ feat F-1: Camera
   req F-1.1: The camera orbits a target: a drag with the hand (Orbit) or the middle button orbits, Shift pans, and
     the wheel zooms; the right button opens the context menu, as in 2D.
   req F-1.2: A trackpad pinch zooms, a two-finger swipe orbits the way the fingers move (Shift pans) where 2D pans,
-    and a mouse-wheel notch zooms.
+    and a mouse-wheel notch zooms. A pinch and a notch zoom about the pointer: what the view shows under it, at the
+    target's depth, stays under it. The zoom bar's steps keep the middle of the view ([D-78]).
   req F-1.3: Holding Cmd lends the left button to the camera whatever the tool: a drag orbits, and Cmd+Shift pans.
   req F-1.4: Fit frames the bounds of the open layout's elements from the same angle; actual size keeps the authored
     camera and looks at the content's centre; zoom moves the camera nearer or further, and the readout is how near it
@@ -91,15 +93,49 @@ feat F-1: Camera
 feat F-2: Selection, gizmos and faces
   uses: [org.dxos.scene]
   req F-2.1: A click selects, Shift toggles and empty space clears; a selection is drawn in the theme's focus colour
-    as a silhouette outline and a world-aligned bounding box per element ([org.dxos.scene#D-58]).
+    as a silhouette outline and a world-aligned bounding box per element ([org.dxos.scene#D-58]). The box stays round
+    its element on every frame of a drag, before the document has the move.
   req F-2.2: Move, Rotate and Scale put a gizmo on the one selected element; it moves the mesh in memory and its
     release is one intent in the open layout's coordinates. A scale sets the scale it ends at ([org.dxos.scene#D-48]).
+    A scale handle sizes the element in step with its travel: the side it pulls follows the handle, and the even
+    handle keeps the element's proportions.
   req F-2.3: Snapping moves a gizmo by the grid unit, turns it by 15 degrees and scales by a tenth, and places a new
     element on a grid point ([org.dxos.scene#D-64]).
-  req F-2.4: Double-clicking a plain element selects the face it lands on, drawn as a translucent pane in the
-    selection colour over that side of its bounds; the Properties section names it. Double-clicking a composite drills
-    into its parts instead ([org.dxos.scene#D-86], [org.dxos.scene#D-87]).
-  req F-2.5: Escape cancels a shape being sized, then clears a selected face, then drills out of a composite.
+  req F-2.4: Double-clicking a plain element opens it to its parts with the face it lands on selected, drawn as a
+    translucent pane in the selection colour over the face's own outline, or over that side of its bounds where its
+    surface there is not flat ([F-4.5]); the Properties section names it. Double-clicking a composite drills into its
+    parts instead ([org.dxos.scene#D-86], [org.dxos.scene#D-87], [F-2.9]).
+  req F-2.5: Escape cancels a shape being sized, then closes an opened element, then drills out of a composite.
+  req F-2.6: The select-all chord selects every element of the open layout, as in 2D. The editor takes the chord, so
+    the browser does not select the page's text.
+  req F-2.7: A selected group, which draws no mesh of its own, is drawn selected through its members: each is
+    outlined, and one box goes round them all.
+  req F-2.8: With Select, a drag that starts on empty space sweeps a marquee, a box drawn as 2D draws its own. On
+    release the elements of the open layout whose bounds the box overlaps on screen become the selection; with Shift
+    held at the press each is toggled in it (one selected leaves, the rest join), and with Alt they leave it. The outline tested is the hull of the bounds' corners
+    as the camera shows them, so a sweep past the empty corner of an element's screen rectangle misses it. Within a
+    click's slop the press is still a click, which clears; Escape drops the sweep and leaves the selection as it
+    was. A drag that starts on an element, or with any other tool, sweeps nothing. While an element is opened the
+    sweep picks its parts instead ([F-2.9]) ([D-36], [D-37], [D-38], [D-39]).
+  req F-2.9: An opened element ([F-2.4]) gives its faces, edges and points to Select; one element is opened at a
+    time, and it stays the selection while it is. Its parts are read from the triangles it is drawn with and are not
+    stored: a face is a flat patch ([F-4.5]) unless it turns by less than a crease of 20 degrees into two neighbours
+    or more, as the facets of a curve do; an edge is where two such faces meet, and a point is where an edge ends, so
+    a sphere offers none and a cylinder its two ends alone, and a face a moved corner folded in two is two faces with
+    the fold an edge ([D-47]). A click picks the part under it: a point within 8 pixels, else an edge within 6, else the face; Shift
+    toggles that part. A drag, which may start on the element, sweeps a marquee whose release picks the parts that lie
+    wholly inside the box (a point inside it, an edge with both ends inside, a face with every corner inside); the
+    keys change the selection as they do for elements, and a sweep that finds nothing leaves the element open. Only
+    parts that face the camera are picked: a face whose outline turns towards it, an edge of such a face, a point of
+    such an edge. Each selected face is tinted, each selected edge is drawn as a bar and each selected point as a dot,
+    over the element and at a fixed size on screen. Only what is selected is marked: while parts of an element are
+    selected the element itself is not outlined, and no corner that is not selected carries a mark ([D-57]). With
+    Select, the part the pointer is over, which a click there would pick, is shown slighter: a small dot on a point,
+    a thin bar on an edge, an outline round a face ([D-59]). The
+    Properties section counts what is selected. A click anywhere else, or Escape, closes the element; Extrude acts on
+    the selected face while one face alone is selected ([F-4.2]) ([D-39], [D-40], [D-41], [D-42], [D-43], [D-44]). A
+    part the element's solid no longer has, after an undo or an edit under it, leaves the selection, and an element
+    that is gone is closed; a whole side stays selected, since every element has it ([D-50]).
 ```
 
 ```mdl
@@ -119,10 +155,99 @@ feat F-4: Solids
   uses: [org.dxos.scene]
   req F-4.1: Join makes a union of the selection and Subtract a difference of two (the first is the base, the
     second the tool cut from it), each a new solid element selected after it is made ([org.dxos.scene#D-52]).
-  req F-4.2: Extrude drags a face along its normal by the distance the pointer moves along it on screen; a selected
-    face is the one extruded, wherever the drag starts.
+  req F-4.2: Extrude drags a face along its normal so that the face stays under the pointer: the point pressed goes
+    where the pointer is along the normal as the screen shows it, at any depth ([D-28], [D-29]); a face that is the
+    one part selected ([F-2.9]) is the one extruded, wherever the drag starts.
   req F-4.3: A solid is recomputed with Manifold when drawn, the WASM module loaded on first use; a solid that cannot
-    be built draws the operands that exist, each as itself.
+    be built draws the operands that exist, each as itself. A solid that another solid is built from is built as it
+    stands, moved, turned and resized ([D-35]).
+  req F-4.4: Line draws a line across a flat face, between two points of the face's boundary, by a drag or by two
+    clicks. An end is held on a corner or the middle of an edge the pointer is near, else on the place of the edge
+    nearest the pointer, a whole number of grid steps along it when snapping. The line is stored as a `score` element
+    that names the element it lies on, in that element's own coordinates, so it moves, turns and resizes with the
+    element; it is deleted with it, and it is not drawn while a solid stands in for it ([D-30], [D-31], [D-34]).
+    Off a face's boundary Line draws a free line instead ([F-4.9]).
+  req F-4.5: A face is the flat patch of an element's surface under the pointer, read from the triangles the element
+    is drawn with: a whole side, each part a line cut a side into, or a face a cut left, whatever way it faces. With
+    Extrude each is outlined on its own under the pointer, a double-click selects it ([F-2.4]), and a drag extrudes it
+    alone, along its own normal ([D-32], [D-33], [D-34]).
+  req F-4.6: A face that is not the whole of a side is extruded as a region: pushed in, the solid loses the prism under
+    it, as deep as the drag goes and no deeper than the solid goes behind the face, which cuts right through; pulled
+    out, the solid gains the prism over it. The `extrude` solid stores the region's outline as its `profile`
+    ([D-30], [D-34]).
+  req F-4.7: With Move, and parts of an opened element selected ([F-2.9]), the gizmo stands on the middle of the
+    parts' corners (a point's one, an edge's two, a face's ring, each once) and a drag of an arrow moves those
+    corners along that axis: a whole number of grid steps when snapping, free with Alt. With one face alone
+    selected the gizmo is turned so its up arrow is square to that face, out of the element, and the other two lie
+    in it, so the face is moved along its own normal however it is tilted; otherwise its arrows are the world's
+    ([D-58]). The faces about the corners
+    follow: one whose corners all move, or move in its plane, stays flat, and one with a corner moved out of its
+    plane folds in two along the diagonal its triangles already ran. The drag is drawn as it goes and written on
+    release as one `reshape` intent, which adds a `move` solid over the element (`target`, the corners as
+    `vertices`, and `by`) or, where the element is already a move of those corners, goes on with it. The solid is
+    then selected and open with the same parts selected where they now are, so the next drag needs no new selection.
+    With no part selected, and with Rotate and Scale, the gizmo is the element's as before; while it stands on parts
+    a drag on the body slides nothing. A move that names a corner the solid under it no longer has, that turns
+    the solid inside out, or that pushes a part of it through another, cannot be built ([F-4.3]). A drag never writes
+    one: the shape drawn, and the move written on release, is the furthest of the drag whose solid can be built, and
+    the gizmo is stood back on the parts where the drag went further ([D-45], [D-46], [D-47], [D-48], [D-49], [D-50],
+    [D-51], [org.dxos.scene#D-130]).
+  req F-4.8: Delete (or Backspace), with faces selected of an opened element ([F-2.9]), erases those faces and leaves
+    the element: each is no longer drawn, so the element shows open there, its walls with no thickness, both sides of
+    them drawn and lit, and the pointer over the opening finds what is behind it. The faces are written as `erase`
+    solids, one a face and each over the one before (`target`, the face's normal as `face`, and its outline as
+    `profile` where it is not a whole side), in one edit, so one undo brings them all back; the last is then selected
+    and open with nothing selected of it. The solid stays closed: its volume, what Extrude, Move, Join and Subtract
+    build over it, the mesh it exports and the faces, edges and points it offers are the whole solid's, the erased
+    face's among them. An erased whole side is the faces as far along its normal as the solid reaches; an erased
+    region is cut out of the face along its outline. An erased face carries through an extrusion, a move and a
+    further erasure built over its solid, named by where it is: one that such an edit moves out of its place is
+    drawn again, and a union or a difference of the solid is drawn whole. A selected edge erases the two faces it
+    lies between, and a selected point the faces round it, with the faces selected, each once. With an element
+    opened and nothing selected, Delete does nothing; with none opened it removes the selected elements ([D-52],
+    [D-53], [D-54], [D-55], [D-56], [D-57], [org.dxos.scene#D-131]).
+  req F-4.9: Line draws a free line click by click, as SketchUp does, on the ground, on a body and off it into space.
+    The pointer is marked where a click would put a point, which is the first of these that holds: with a key held
+    for a world axis and a line under way, on that axis from the line's last point; on an end of an edge already
+    drawn or a corner of a body, else the middle of an edge or of a body's edge, that it is within the detent of;
+    on the place of an edge, drawn or a body's, that it is within a few pixels of, a whole step along it; with a
+    line under way, on the world axis through the line's last point that it is within the detent of on screen, the
+    nearest of them, a whole step along it, and the line is then drawn in that axis's colour; on the face of a body
+    under it, on the face's plane; else on the work plane under it. Each is on a whole step of the grid when
+    snapping, free with Alt. The first click starts the line, and a line follows the pointer from it; each further
+    click writes the segment from the last point as an `edge` element of its own. A line begun by a click on the
+    boundary of a body's face scores that face where it ends on the boundary under the pointer or while the pointer
+    is over the face ([F-4.4]), and is otherwise an edge from there. Where the segment meets or crosses an edge
+    already drawn, both are cut there, and a part of it that lies along an edge is not written again. A loop is
+    looked for in every plane the segment shares with an edge at a point of it; the edges of the bodies standing by
+    are sides a loop may run along. A click that closes a loop writes a `face` element for each smallest loop the
+    segment is a side of, with an `edge` for each side that was a body's edge alone, which ends the line; a loop
+    that runs along one body's edges and nothing else is a face that body already has, and writes none; a face the
+    segment crosses is replaced by the two it is cut into. Escape or a double-click ends the line open, and a tool change does too.
+    Each click is one edit, so an undo takes back the last segment with the faces it made, and the line being
+    drawn goes on from the point before. An edge is drawn as a thin line, as wide on screen at any zoom; a face as
+    a flat sheet with no thickness, unlit, a little see-through, its two sides in two tones. An edge and a face are
+    elements as a body is: a click on a face selects that face alone, and one within a few pixels of an edge that
+    edge alone, before the face behind it; both are swept by the marquee and removed by Delete. A selected edge is
+    drawn in the selection's colour and thicker, a selected face tinted with it; neither is outlined or boxed.
+    Deleting an edge deletes the faces it is a side of; deleting a face leaves its edges, and no line drawn later
+    brings it back but one drawn again along one of its sides. Move, Rotate and Scale act on an edge; a face is
+    moved, by its edges, and is not turned or resized by itself; an edge that is not selected does not follow one
+    that is. Neither has parts: a double-click opens nothing, Extrude and a score find no face on them, no solid is
+    built from them but a shell ([F-4.10]), and STL export leaves them out ([D-64], [D-69], [D-70], [D-71], [D-72],
+    [D-73], [D-74], [D-75], [D-76], [D-77], [D-79], [D-80], [D-81], [D-82], [D-83], [D-84],
+    [org.dxos.scene#D-134]).
+  req F-4.10: Group (⌘G) over drawn faces that close, or that leave one flat rim open, makes them one `shell` solid,
+    in one edit, and selects it; the faces' edges may be selected with them. The solid caps the rim, is drawn in
+    place of the faces and their edges, and moves, extrudes, joins and is cut as a body is. Ungroup (⇧⌘G) on it
+    puts the faces back, where it moved them, and selects them. Any other selection is grouped as before. A shell
+    whose faces stop closing draws them as they are and reports why ([D-85], [org.dxos.scene#D-138]).
+  req F-4.11: A drag held to one direction — a gizmo arrow, an extrude or a face pulled, or a body moved with X, Y or
+    Z held — takes its length from a point the pointer is within 8 px of: a corner or edge middle of another body, or
+    an end or middle of a drawn edge, projected onto that direction. It holds only while the pointer is that near,
+    ahead of flush sides and the grid; Alt, or snapping off, frees it. The point is marked in the snap colour with a
+    dashed guide from it to the dragged part's matching point, both gone on release, on moving away or on Escape. A
+    body dragged free is held on any of those points as it is on the corners of the body under it ([D-86], [D-87]).
 ```
 
 ```mdl
@@ -139,8 +264,11 @@ feat F-6: Looks and materials
     solids), each a default style catalog: CAD offers Part, Highlight and Clearance, Presentation Metal, Glass and
     Glow, the two Neu looks Body, Accent and Ghost. Every look can be picked in a read-only scene and in a
     host that stores no look.
-  req F-6.2: An element's `Style3D` draws as a material over its hue and tone: a solid, tinted or glass surface,
-    edges, opacity, metalness, roughness and glow.
+  req F-6.2: An element's `Style3D` (`color`, `fill`, `stroke`, `corners`, `opacity`, `metalness`, `roughness`,
+    `emissive`) draws as a material over its colour: a `solid`, `tint` or `glass` fill, edges where it states a
+    `stroke` other than `none`, a cube's corners rounded where it states `corners` other than `none`, and opacity,
+    metalness, roughness and glow. A material draws a colour's hue and not its tone, and a hex or `rgb()` literal as
+    written; a `pattern` fill draws solid.
   req F-6.3: Neu Light is always light and Neu Dark always dark, whatever the app's mode: its bodies and the ground
     plane under them are the 2D Neu ground of that mode (`NEU_PALETTE`), lit softly, each solid body casting a soft
     contact shadow at its foot; an element's hue draws only as its edges, or as a rim on a solid sphere.
@@ -154,6 +282,10 @@ feat F-7: Display
     centre; the display panel offers the lines grid and no guides.
   req F-7.2: The axes are drawn in red, green and blue: x and z across the ground grid, lifted off it, and y rising
     from its centre.
+  req F-7.3: With Debug on, the hidden geometry is drawn: every edge of every triangle each drawn element is made
+    of, once, in thin lines over the bodies, so the far side, the diagonals inside a flat face, the slivers a join
+    left and the triangles of an erased face all show. The lines stand and turn with their element, are made anew
+    when its triangles change, and take no part in picking ([D-61], [D-62]).
 ```
 
 ```mdl
@@ -353,6 +485,612 @@ decision D-20: The 3D renderer, the solids, `Scene3DView` and mesh import and ex
   for: user:richburdon
   affects: [Viewport3D, Scene3DEditor, SceneRenderer3D]
   why: react-ui-scene is removed, and its 3D parts split along the surface and the application as the 2D ones do.
+```
+
+```mdl
+decision D-21: A 3D look is written in the normalized vocabulary: its type names and attributes are standardized so that they are consistent, and its colour property takes the same generic colour patterns and named theme colours as every other.
+  date: 2026-11-24
+  by: user:richburdon
+  affects: [F-6.2]
+```
+
+```mdl
+decision D-22: `Style3D` states what it shares with the 2D look in the 2D look's words: `color`, `fill` (the surface: `solid`, `tint`, `glass`), `stroke` (the solid's edges, drawn where one other than `none` is stated), `corners` (rounded where one other than `none` is stated) and `opacity`; `metalness`, `roughness` and `emissive` stay its own. A material draws a colour's hue and not its tone, and a `pattern` fill, which has no material, draws solid. A Neu body is still edged whatever its `stroke`, as [D-13] says of `border`. Fills in [D-21], with the scene model's words ([org.dxos.scene#D-113]).
+  date: 2026-11-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.2, F-6.3]
+  why: With the shared fields named alike, a style lifts to 3D and flattens to 2D field for field.
+```
+
+```mdl
+decision D-23: When a 3D object moves, its bounding box moves with it.
+  date: 2026-11-24
+  by: user:richburdon
+  affects: [F-2.1]
+```
+
+```mdl
+decision D-24: The select-all chord on the main canvas selects all the objects on the canvas, in 3D as in 2D, and nothing in the inspectors.
+  date: 2026-11-24
+  by: user:richburdon
+  affects: [F-2.6]
+```
+
+```mdl
+decision D-25: The 3D scale tool scales linearly as its handle is dragged.
+  date: 2026-11-24
+  by: user:richburdon
+  affects: [F-2.2]
+```
+
+```mdl
+decision D-26: A scale handle's travel along its axis is added to the element's half-length on that axis, so the side it pulls follows the handle. The even handle's travel is added to the height, and the other axes keep their proportion to it. Fills in [D-25].
+  date: 2026-11-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.2]
+  why: The gizmo's own step multiplies the size on every pointer move, so the growth compounds and depends on how often the pointer reports.
+```
+
+```mdl
+decision D-27: A selected group is outlined through its members, with one box round them all.
+  date: 2026-11-26
+  by: user:richburdon
+  affects: [F-2.7]
+```
+
+```mdl
+decision D-28: The face an extrusion pulls follows the pointer; it does not move faster or slower than it.
+  date: 2026-11-27
+  by: user:richburdon
+  affects: [F-4.2]
+```
+
+```mdl
+decision D-29: An extrusion's distance is where the pointer's ray meets the face's normal through the point pressed, not the drag's length times the world length of a pixel at that point. Past the point of the screen the normal vanishes at, the face goes ten camera distances and no further. Fills in [D-28].
+  date: 2026-11-27
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.2]
+  why: A perspective view shows a world unit larger the nearer it is, so a distance scaled at the press ran ahead of the pointer as the face came at the camera and fell behind as it went away.
+```
+
+```mdl
+decision D-30: Lines can be drawn across the surface of a face to cut it out, as in SketchUp: given a cube, a line from the middle of one side of a face to the middle of the adjacent side makes a triangle, and pushing the triangle chamfers the corner.
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-4.4, F-4.6]
+```
+
+```mdl
+decision D-31: The lines drawn across a face are stored.
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-4.4]
+```
+
+```mdl
+decision D-32: Once lines bisect a surface, both parts of the surface are selectable and extrudable.
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-4.5]
+```
+
+```mdl
+decision D-33: The face a chamfer leaves is selectable and extrudable: the solid is no longer a cube.
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-4.5]
+```
+
+```mdl
+decision D-34: A cut line is a `score` element beside the element it lies on (`target`, the face's normal `face`, and its points `along`), in that element's own coordinates; it cuts nothing by itself. A face is read from the drawn triangles: the loop of the flat patch under the pointer, split by the scores whose ends lie on its boundary. A face that is the only one on its side of the bounds is extruded as before, by moving that side; any other is extruded as a region, an `extrude` solid with the region's outline as `profile`, built as the target less (pushed) or plus (pulled) a prism over it. The rail gains Line, before Extrude. The model's part is [org.dxos.scene#D-129]. Fills in [D-30], [D-31], [D-32] and [D-33].
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.4, F-4.5, F-4.6, F-2.4]
+  why: Solids are closed operation trees, so a region pushed or pulled is one more operation over the solid it stands on, and a line that is stored apart from the geometry leaves that solid as it was until a region is extruded. Reading faces from the triangles makes a face a cut left the same thing as a side of a box.
+  rejected: Splitting the stored solid's faces when a line is drawn (there is no stored mesh to split; a solid is rebuilt from its operations each time it is drawn). Storing a line in layout coordinates (it would stay behind when its element moved).
+```
+
+```mdl
+decision D-35: A solid that another solid is built from is built where its own element puts it: resized, turned, then moved about the layout's origin, as its item draws it. The solid asked for is still left unplaced, since its item places it.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.3]
+  why: A solid that had been moved was built at its unmoved place when it was extruded or joined again, so the result jumped back; a region's outline is also given in the layout's coordinates, which only agree with the target where the target is built as it stands.
+```
+
+```mdl
+decision D-36: Dragging the background with the Select tool adds objects, faces, edges and points to the selection.
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-2.8]
+```
+
+```mdl
+decision D-37: The marquee selects whole elements for now: a plain sweep replaces the selection, Shift adds its hits and Alt takes them away, on release, as the 2D marquee does and through the same rule (`marqueeSelection`) and the same drawn box (`Marquee`). An element is under the box where the hull of its world bounds' corners on screen overlaps it. Faces, edges and points join the sweep once a selection can hold them: today it holds element ids and one face. Fills in [D-36].
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.8]
+  why: A face, an edge and a point have no place in the selection yet, so sweeping them waits on the parts model; whole elements need none, and 2D already settles what the keys do.
+```
+
+```mdl
+decision D-38: Holding Shift toggles the objects a marquee sweeps: one that is selected leaves the selection and the rest join it, as a Shift click toggles the one under it. The rule is the one 2D shares, so a Shift marquee toggles there too. Changes what [D-37] says Shift does.
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-2.8]
+```
+
+```mdl
+decision D-39: A marquee picks whole objects, and the faces, edges and points of an object only inside an object that has been opened. Narrows [D-36].
+  date: 2026-11-28
+  by: user:richburdon
+  affects: [F-2.8, F-2.9]
+```
+
+```mdl
+decision D-40: The selection of parts is `PartSelection`, the opened element and a list of `Part`s (`{ part: 'face', normal, region? }`, `{ part: 'edge', ends }`, `{ part: 'point', at }`), which takes the place of the one selected face (`FaceSelection`, `face`, `onFaceChange`) in the viewport contract as `parts` and `onPartsChange`. An element is opened exactly while it is set, with no parts or some. A part is named by its coordinates in the element's own space, as a face's `region` already was, and two parts are the same where those coordinates agree to a ten-thousandth of a unit: an edge from either end, a face's outline from any start. Nothing is stored. 2D has no parts, and its dimension never sets them. Fills in [D-39].
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.4, F-2.9]
+  why: One list holds a face, an edge and a point alike, so a marquee, a click and the drawing each read one thing, and the single face Extrude needs is the list with one face in it; the element's own coordinates keep a selected part on the element as it moves, turns and resizes.
+```
+
+```mdl
+decision D-41: Edges and points are read from the triangles the element is drawn with, as faces are ([D-32]): a flat face is one that meets every neighbour at a crease of 20 degrees or more, an edge is where two flat faces meet, and a point is where an edge ends. The facets of a sphere or of a cylinder's side run smoothly into each other and are no faces, so a sphere offers no parts and a cylinder its two ends, with no edge round a rim and no point on it. A face that runs smoothly into a neighbour on any side (the top of a block whose edges are rounded) is not offered either.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9]
+  why: A solid stores operations, not corners, so the corners can only come from what is drawn; without the crease every facet of a sphere would be a face with three edges and three points, which are an artefact of how finely it is drawn and nothing the user made.
+```
+
+```mdl
+decision D-42: A marquee picks a part that lies wholly inside the box, where it picks an element the box only touches ([D-37]).
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9]
+  why: Three edges and three faces meet at every corner of a box, so a box drawn round one corner to pick it would take all six with it if touching were enough; whole containment lets a small box pick a point, a longer one an edge and a wide one a face.
+```
+
+```mdl
+decision D-43: A marquee and a click pick only the parts that face the camera: a face whose outline, as projected, turns towards it, an edge of such a face and a point of such an edge.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9]
+  why: A box round the near side of a body also holds the far side on screen, and picking parts nobody can see would select what the user did not aim at; orbiting brings the far side round to be picked.
+```
+
+```mdl
+decision D-44: In an opened element a click with Select picks the part under the pointer, a point within 8 pixels before an edge within 6 before the face, and Shift toggles it; a marquee there may start on the element; a click anywhere else, or Escape, closes it. Other tools leave an opened element as they left a selected face.
+  date: 2026-11-28
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.5, F-2.9]
+  why: A point is the smallest target and a face the largest, so the smaller wins where they overlap; a part in the middle of a body has no empty space beside it to start a sweep from, and with Select a drag on a body does nothing else.
+```
+
+```mdl
+decision D-45: Moving points, edges and faces is stored as a move op on the solid's op tree, not as a stored mesh.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.7]
+```
+
+```mdl
+decision D-46: A `move` solid names the corners it moves by where they are in the solid it is built over (`vertices`, one string of `x,y,z` points as a `profile` is, and `by`, a vector as `face` is), since a solid's corners have no ids: they are read from its triangles each time it is built. The prop is `vertices` because `.dx` already has a `corners` attribute. A change to an earlier step of the tree can leave a later move naming a corner that is no longer there; the build then fails and names the corner, so the solid draws its operand ([F-4.3]) rather than a shape the move was silently left out of. A vertex within 0.0005 of the solid's size of a named corner is that corner. Solids are 3D only, so the op and its intent are too. Fills in [D-45].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.7]
+  why: While edits only add steps on top, as the editor's do, no step under a move changes, so naming by place cannot go stale; ids for corners would need the mesh stored, which [D-45] decided against.
+```
+
+```mdl
+decision D-47: A face with a corner moved out of its plane folds along whichever diagonal the solid's triangles already ran; the build does not choose one. On a cube the two halves of one side may fold as a ridge and those of the next as a valley, for the same corner. So that the halves can still be selected, a flat patch is a face unless it turns gently (by less than 20 degrees) into two neighbours or more: a facet of a curve does so on either hand, a half of a fold on one. Changes the rule of [D-41], under which a face that turned gently into any neighbour was no face.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9, F-4.7]
+  why: Choosing the fold needs the faces known before the triangles, which the solids do not keep; and under the old rule a corner moved a little took the faces at it, and with them the corner itself, out of what can be selected, so it could not be moved again.
+```
+
+```mdl
+decision D-48: The intent that moves a solid's corners is `reshape`, since `move` is the intent that moves whole elements; it is handled wherever `extrude` is, and 2D refuses it ([org.dxos.scene#D-130]).
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.7]
+  why: One intent name cannot mean two edits, and the stored op keeps the word the decision used ([D-45]).
+```
+
+```mdl
+decision D-49: A `reshape` of exactly the corners a `move` solid left, where that solid stands unmoved and nothing else is built from it, adds its `by` to that solid's instead of making another: dragging the same corners again is one step of the tree. Any other reshape stacks a new solid.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.7]
+  why: A drag in several goes would otherwise leave a solid per go, each hiding the last; the sum is the same shape, and an undo still takes back one drag.
+```
+
+```mdl
+decision D-50: After a move the new solid is selected and open with the same parts selected at their moved places, and the gizmo stands on them again. A selected part the open element's solid does not have (an undo took the move back, or a peer changed the solid) leaves the selection, matched by place within a thousandth; a whole side, which is named by its normal alone, stays; an element that is no longer in the layout is closed. Only Move acts on parts: Rotate and Scale keep the element's gizmo. The drag is of the gizmo's arrows alone, and a body is not slid while the gizmo stands on parts.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9, F-4.7]
+  why: A part is named by where it is, so a move must carry the names along or the next drag would need the parts picked again; and marks left at corners the solid no longer has show a selection that nothing acts on.
+```
+
+```mdl
+decision D-51: A `move` whose solid passes through itself cannot be built: after the corners move, an edge of one triangle through the inside of another it shares no corner with fails the build, as a volume that is not positive already did. The editor asks the geometry source (`GeometrySource.problem`) about the solid a `reshape` would write before it draws or writes it, and holds a drag at the furthest move that can be built. Meshes of more than 1000 triangles are not tested. Fills in [D-45].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.7]
+  why: A top edge lowered past the bottom keeps a positive volume, so the volume check let it through, and the editor wrote a solid that drew as the element it was meant to change; every pair of triangles is tested, which is affordable only for the small meshes that offer corners to move.
+```
+
+```mdl
+decision D-52: A removed face leaves the object open there, drawn with no thickness to its walls, rather than turning the object into a shell with a wall thickness.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.8]
+```
+
+```mdl
+decision D-53: An erased face is a mark on a solid that is still closed: the `erase` operation builds its target unchanged, and the face is left out only of the triangles drawn (`MeshData.drawn`). Volume, the operations built over the solid and mesh export read the closed solid. 3D only, as `extrude` is: a 2D layout refuses the `erase` intent. Fills in [D-52].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.8]
+  why: Manifold builds only closed solids, so a solid with a face truly gone could not be extruded, moved, joined or cut again; a face that is only not drawn keeps every later operation working, and an open face with no thickness is what was asked for, which is a matter of what is drawn.
+```
+
+```mdl
+decision D-54: Erased faces follow the operations that build over one solid (`extrude`, `move`, `erase`), each carried to where its solid stands, and are named by where they are: a normal, and a ring for a region. A whole side is the triangles as far along the normal as the solid reaches; a region is cut out of the flat faces on its ring's plane, the rest of those faces drawn as new triangles. A face a later operation moved off its place is drawn again, with no error, and a union or a difference is drawn whole.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.8]
+  why: A solid's faces are not stored, so an erased one can only be named by position, as an extrusion's region and a move's corners are; a mesh's triangles do not follow a line scored across a face, so a region has to be cut out rather than picked out; and what a boolean builds is a new closed surface on which an operand's face may no longer exist.
+```
+
+```mdl
+decision D-55: The faces, edges and points of a solid with a face erased are the closed solid's: the erased face is still offered, the edges and points round the opening with it, and Extrude and Move act on them as before. Only a pointer over the opening passes through, since it finds what is drawn.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9, F-4.8]
+  why: Parts are read from the solid's triangles, and reading them from what is drawn would take the corners and edges of the opening's rim away from Move, and make every part depend on which faces happen to be erased.
+```
+
+```mdl
+decision D-56: Delete acts at the level that is open. With no element opened it removes the selected elements. With one opened it erases the faces selected of it, whatever edges and points are selected with them, and with no face selected it does nothing: the element is removed only once it is closed. The erased faces are one edit, and the solid it leaves is selected and open with nothing selected, so a second Delete does nothing.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.8]
+  why: Inside an opened element the keys act on its parts, as a click and a marquee do, so a Delete that removed the whole element there would take away more than was selected; an edge or a point has no surface to stop drawing, and a second press after an erasure must not remove the object.
+```
+
+```mdl
+decision D-57: Only the selected object, face, edge or points are highlighted: if a face or an edge is selected then the containing object is not, and corners that are not selected carry no mark. An element opened with nothing selected of it is itself the selection, so it is outlined. Removing an edge erases the faces it lies between and removing a point the faces round it, as one edit, since a solid has no edge or point apart from its faces. Changes [D-56] (Delete on an edge or a point did nothing) and drops the corner dots of [D-43].
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-2.9, F-4.8]
+```
+
+```mdl
+decision D-58: When a face is selected, the axis it is moved along is perpendicular to the face: the Move gizmo's up arrow is square to the one selected face, and a snapped drag lands on a whole step along that arrow. Several parts, an edge or a point keep the world's axes.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.7]
+```
+
+```mdl
+decision D-59: With Select, the part of an opened element under the pointer is shown before it is clicked, slighter than a selected one: a 7px dot on a point, a 2px bar on an edge, the outline Extrude already draws round a face. It is the part a click there would pick, by the same rule, and it is not a selection: nothing acts on it. Asked for once the corner dots went ([D-57]).
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9]
+  why: With no mark on an unselected corner there is nothing to aim a click at, and a point is picked within 8px and an edge within 6px, which is too fine to find blind; a hover mark shows the target without marking what is not selected.
+```
+
+```mdl
+decision D-60: A sliver, a triangle whose least height is under the tolerance faces are read with (1e-4), is no part of any face: the outline of a face, and the faces, edges and points an element offers, are read without it, and a triangle counts towards a face only where it faces within 2.5 degrees of the face's normal. A region's prism reaches 1e-5 of the solid's size past its face, a tenth of what it did, so the lip it leaves is such a sliver; and the outline an extrusion or an erasure stores is the face's as the solid has it, not rounded to the layout's thousandths.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9, F-4.2, F-4.8]
+  why: A cube with a top edge lowered and its tilted top pulled out offered 5 of its 8 faces: the prism's wall leans out of line with the side beside it, the join left a lip 5e-5 wide there, and the lip's triangles, lying within the tolerance of both faces' planes, were counted into each and broke its outline, so a pick there fell back to a side of the bounds. A rounded outline of a slanted face stands up to 5e-4 off the face, more than the prism's reach, which leaves a gap instead of a join.
+```
+
+```mdl
+decision D-61: A debug toggle shows all hidden geometry.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-7.3]
+```
+
+```mdl
+decision D-62: Hidden geometry is the triangles: the edges of every triangle of each drawn element's whole solid, an erased face's included, drawn over the bodies in a colour of their own. The elements a solid is built from, which are hidden, are not drawn. Fills in [D-61].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.3]
+  why: A face that will not pick is a question about the triangles it is read from, which nothing showed; the operands of a solid lie where the solid does, so drawn with it they would hide what the aid is for.
+```
+
+```mdl
+decision D-63: A pick reports the normal of the triangle it hit, not the vertices' normals, which shading blends across faces that meet at less than 30 degrees. A face's direction is taken as a world axis only within a twentieth of a degree of it, where it was 2.5. A flat patch is a face only where the element's flat faces hold one on its plane, so a facet of a sphere, which a triangle's normal now finds, is still none.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.9, F-4.2]
+  why: A cube with a top edge lowered and its top pulled out has a new face that leans 14 degrees out over the side under it; the two share their corners, so a pick on either got a normal blended between them, which is on neither's plane, and fell back to the side of the bounds. The wide snap to an axis would do the same to any face within 2.5 degrees of one.
+```
+
+```mdl
+decision D-64: Drawing a connected triangle creates a surface.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.9]
+```
+
+```mdl
+decision D-65: A line drawn with Line off a face is one `wire` element, however many clicks it takes: the first two write it and each further click rewrites its points, so it is one thing to select, move and delete, and every click is one undo step. A line an element a segment would leave a triangle as three elements with nothing that says they are one. Fills in [D-64]. 3D only: 2D's Line tool draws links.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: What closes into a surface has to be one ring of points in order, which a single element already is; three elements would need their shared ends found and kept together through every move.
+```
+
+```mdl
+decision D-66: A surface is a wire that is closed and flat, not a kind of its own: the same element is a line until its last point is its first, and a surface from then on, drawn filled. A closed wire whose points are not on one plane stays a line.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: Closing a line is then one flag on the element that is already there, which an undo takes back to the open line; a second kind would have to replace the element at the moment it closes.
+```
+
+```mdl
+decision D-67: A free line's point goes, in order: on a point of a wire or a corner of a body that the pointer is within the detent of; else on the work plane under the pointer, on a whole grid step when snapping. A press on the boundary of a body's face still starts a score there while no free line is being drawn, so a free line cannot start on a body's corner; one under way takes every click.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.4, F-4.9]
+  why: A line has to be able to end exactly where another starts for the two to connect, and to land on the grid like every other thing made on the ground; the score was there first, and a face's boundary is where it starts.
+```
+
+```mdl
+decision D-68: A line that starts on an end of an open wire is that wire going on, from whichever end, and a click on its other end closes it. So three lines drawn one after another, each from the last one's end, make a triangle. Joining two different wires, and a line that meets another in its middle, are not handled: the click puts a point there and the wires stay apart.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: A triangle is as often drawn as three lines as in one go, and "connected" has to mean the same either way; taking a wire up from its end needs no search for loops among separate elements.
+```
+
+```mdl
+decision D-69: Drawn lines follow SketchUp's model: each segment of a line drawn with Line is an edge of its own, and surfaces are found from closed loops of edges. Solids stay recipes, the operation trees they are, for now.
+  date: 2026-11-29
+  by: user:richburdon
+  supersedes: D-65
+  affects: [F-4.9]
+```
+
+```mdl
+decision D-70: A drawn rectangle must look like a surface, not like a solid.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.9]
+```
+
+```mdl
+decision D-71: A surface is a `face` element of its own that names the edges round it, written at the click that closes them and kept from then on; it is not worked out from the edges each time the scene is drawn. A connected triangle still makes a surface ([D-64]). Fills in [D-69].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-66
+  affects: [F-4.9]
+  why: A surface that is deleted has to stay deleted while its edges remain, which a surface worked out from the edges cannot do; and a stored one has an id to select, to delete and to undo by.
+  rejected:
+    - Surfaces found afresh from all the edges at each draw, which fills every closed loop again, a deleted one included.
+```
+
+```mdl
+decision D-72: A corner is a place, not an element: two edges are joined where an end of each lies within 1e-4 of the layout's unit of the other's, and an edge's middle is written on the layout's thousandths with its ends about it, so edges moved together stay joined. Fills in [D-69].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: A solid's corners are already named by where they are ([D-46]), and a click snaps onto an end exactly; a corner kept as an element would have to be created, shared and cleaned up by every edit of an edge.
+  rejected:
+    - A `vertex` element that edges name, which is a third kind to keep in step and makes moving one edge move its neighbours whether that is wanted or not.
+```
+
+```mdl
+decision D-73: Faces are made only at the click that draws a line, and only through that line. The edges that lie on the work plane are walked as a flat map: at each corner the walk takes the next edge round, so each walk is a smallest loop, and a loop is kept where it is walked the way that puts its inside on one side, which leaves out the map's outer rim; an edge that ends in nothing is walked both ways and bounds nothing. Each such loop that has a piece of the new line as a side gets a face, unless a face already names those edges. A face stored before the click that is no longer a smallest loop, because the line crosses it, is deleted, and the loops it was cut into get faces by the same rule. A piece of the line that lies along an edge already drawn counts as a side though nothing is written for it, so drawing along a side of a deleted face makes that face again. Fills in [D-69] and [D-71].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-68
+  affects: [F-4.9]
+  why: Looking only at loops through the new line is what keeps a deleted surface deleted when a line is drawn elsewhere, and it is SketchUp's own way to heal one: draw over a side. Smallest loops are what make a diagonal two triangles and a second rectangle a surface of its own that shares a side with the first.
+  rejected:
+    - Filling every closed loop on the plane after each click, which brings back deleted surfaces.
+    - Loops off the work plane, which need the plane of each loop found among edges in space; an edge off the plane takes no part.
+```
+
+```mdl
+decision D-74: A line is cut where it meets what is drawn: at every end of an edge that it runs over and at every place it crosses an edge, and an edge is cut where the line ends on it or crosses it. The first piece of a cut edge keeps the edge's id and the others are new edges; the faces that named the edge name its pieces in its place. A piece of the line that lies along an edge already there is not written. All of a click, the cut edges, the new edges and the faces ended, renamed and made, is one `batch` intent, so one undo takes back the click. Fills in [D-69].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: A loop can only be walked through corners, so a line that ends in the middle of an edge has to make a corner there, and two edges lying one over the other would be two sides where there is one; keeping the id on the first piece leaves a selection and other peers' references pointing at something that is still there.
+```
+
+```mdl
+decision D-75: A free line's point goes, in order: on an end of an edge, or on a corner of a body once the line is under way, that the pointer is within the detent of; on the middle of an edge within the detent; on the grid point under the pointer where that point lies on an edge; on the place of an edge within 6 pixels of the pointer; else on the work plane under the pointer, on a whole grid step when snapping. A click that makes a face ends the line, as closing a loop does in SketchUp; a click on the point the line stands at does nothing. A press on the boundary of a body's face still starts a score there while no free line is being drawn.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-67
+  affects: [F-4.4, F-4.9]
+  why: A line has to end exactly on an end, or on an edge, of another for the two to make a corner; the grid point comes before the nearest place on an edge so that a line drawn across a rectangle on the grid lands on its side at a grid point and not a hair off it.
+```
+
+```mdl
+decision D-76: An edge is drawn as a line 1.5 pixels wide at every zoom, in one neutral tone that is dark on a light ground and light on a dark one, and takes no light. A face is drawn as a flat sheet with no thickness: unlit, 85% opaque, its front in a light tone and its back in a darker, bluer one, the front being the side that faces up, or along x, or along z, whichever of those the face has any of first. Selected, an edge is 3 pixels wide in the selection's colour and a face is tinted more than half way to it; neither gets the outline or the box a selected body has. A face whose edges do not close is not drawn. Fills in [D-70].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: What made the rectangle read as a solid was a bar with thickness along its line, lit like a body, round a fill lit like a body's top; a hairline that does not grow with zoom, and a sheet that takes no light and shows what is under it, are what a surface with no volume looks like. The outline and the box are drawn round a volume, so on a sheet they brought the slab back.
+  rejected:
+    - Bars along the edges, as a free line had, which have thickness and shade.
+    - One tone for both sides, which hides which way a face is turned once faces are extruded.
+```
+
+```mdl
+decision D-77: A click picks an edge within 6 pixels of the pointer before the face or the ground behind it, and never before a body in front of it. A selected face is moved by the Move gizmo, which stands on its middle and carries its edges; the release is one `move` over them. Rotate and Scale stand on an edge but not on a face. An edge that is not selected is not moved with one that is, though they share a corner, so a face with a side moved out of its loop stops being drawn until the side is back. Edges and faces are not solids: a double-click opens nothing, Extrude, Join, Subtract, Erase and a score refuse them, and STL export leaves them out. 3D only: 2D's Line tool draws links. Fills in [D-69].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-2.2, F-4.9]
+  why: An edge has no area for the pointer to be on, and one that bounds a face would never be reached if the face were picked first. Moving the neighbours of a selected edge is SketchUp's behaviour and needs corners that edges share; it is left out with them ([D-72]) rather than done half way.
+```
+
+```mdl
+decision D-78: Pinch zoom zooms into the current location of the cursor, and so does the wheel: the camera's target moves so that what is under the pointer, at the target's depth, stays there. The zoom bar's steps, which have no pointer, keep the middle.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-1.2]
+```
+
+```mdl
+decision D-79: A pyramid can be put on a cube with the Line tool: lines drawn from the cube into space make surfaces.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.9]
+```
+
+```mdl
+decision D-80: A free line's point is the first of: a held axis key's axis from the line's last point; an end of a drawn edge or a corner of a body within the detent, else the middle of an edge, drawn or a body's; the place on such an edge within 6 pixels, a whole step along it from its start; a world axis through the last point that the pointer is within the detent of on screen; the face of a body under the pointer, on a whole step of the world's grid where the face faces along a world axis and of the face's own two directions where it does not; the work plane. Changes [D-75], whose point never left the work plane but by snapping.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: A line that can only land on the ground cannot reach a block's top or a point above it; something already there is what a click most often means, so it comes first, and the work plane, which is always under the pointer, comes last.
+```
+
+```mdl
+decision D-81: With a line under way, a pointer within 8 pixels on screen of a world axis through the line's last point is held to that axis, the nearest where two qualify, and the line being drawn takes the axis's colour: red, green or blue. Within the detent of the last point itself no axis holds. A held X, Y or Z key holds its axis whatever else is near, as it does for a move; with the command or control key it holds none, since a chord's letter is not reported as let go.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: A point in space has no surface under the pointer to say how far away it is; an axis through a known point does, and it is how SketchUp raises a line off a face. A chord left the Z of an undo held, which pinned every line after it to z.
+```
+
+```mdl
+decision D-82: A line begun by a click on the boundary of a body's face is a `score` only where it would end on that boundary under the pointer (within the detent) or with the pointer over that face; any other line from there is a free line whose first point is where it began. A drag from a face's boundary is a score or nothing, as before.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.4, F-4.9]
+  why: A second click used to end a score on the nearest place of the boundary wherever the pointer was, so a line from a block's corner up to a point above it scored the top instead of rising from it.
+```
+
+```mdl
+decision D-83: Drawing looks for a loop in every plane that holds the new segment and another edge at a point of it, where it looked on the work plane alone; the work plane is one more such plane where the segment lies in it. Faces are still made only for loops the segment is a side of.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: The side of a pyramid is a loop on a slant that no drawing plane names; the planes a loop through the segment can lie in are exactly those it shares with an edge it meets, so no plane has to be chosen first.
+```
+
+```mdl
+decision D-84: The edges of the bodies in the layout (the edges its solid offers) are sides a loop may run along, cut where a drawn edge ends on them. A face made along one writes an `edge` element there in the same edit, once however many faces run along it, so a face names only elements. A loop whose every side lies along a body's edges makes no face.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.9]
+  why: A triangle from an apex to two corners of a block is closed by the block's own edge, which no one drew; written on demand, the face keeps its rule of naming edges and the block is left as it is. Without the last rule a line drawn along a block's edge would lay a second face over the block's own.
+```
+
+```mdl
+decision D-85: Making a solid of drawn faces is Group's work where the selection is faces that close: the 3D dimension gives the editor's Group and Ungroup a layout edit to try first (a `shell` intent; a delete of the shell with a move of its edges), and Group groups any selection it declines. The solid is built from the faces' triangles, their corners welded where edges meet, the open rim's polygon triangulated as a cap, and every triangle turned to face out by the sign of the volume they bound, then handed to Manifold as a mesh. It is rebuilt when any of the faces' edges changes. A build that does not close reports it, and the faces are drawn two-sided in its place. Fills in [org.dxos.scene#D-137] and [org.dxos.scene#D-138].
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.10]
+  why: Rich asked for it to be like the 2D group action, so it takes Group's keys, slot and single undo step rather than a shortcut and button of its own; plain G already toggles snapping. Orienting by shared sides and then by volume is what lets faces drawn in any order, each turned whichever way its edges happened to run, close one way round.
+  rejected:
+    - A Make solid button and a G shortcut of its own, the first proposal.
+
+decision D-86: Point inference holds a drag only while the pointer is near the point.
+  date: 2026-11-29
+  by: user:richburdon
+  affects: [F-4.11]
+  why: A drag that stays on a point after the pointer leaves it lands somewhere the pointer no longer shows.
+  rejected:
+    - A sticky hold, kept until the pointer is pulled clearly away.
+
+decision D-87: The points are each other item's box corners and box edge middles, and each drawn edge's two ends and its middle; a face offers none, since its edges offer its corners. The length is the point's offset from where the drag started, along the direction: for a pull the point pressed, for a body moved with an axis held the point grabbed, and for a gizmo arrow the gizmo's own middle, which is the only point of the item the gizmo knows. It runs only with snapping on, as the grid and flush sides do, and the dragged item and an extrude's preview offer no points.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.11]
+  why: Box corners are what a body's corner snap already used, so a body's inferred points and its free snap points are one set. A gizmo drag has no pressed point on the body, so its middle is what lands on the point's coordinate.
+  rejected:
+    - Inferring from the mesh's own vertices, which a curved or imported mesh has thousands of.
+
+decision D-88: `Tool3D` names `'line'`, the Line tool's value in `tools3d`, which the type left out when the tool was added.
+  date: 2026-11-29
+  by: agent:claude-code
+  for: user:richburdon
+  why: The spec's type is the contract the editor's `Tool3D` follows; a value missing from it is a tool the spec does not say exists.
+```
+
+```mdl
+decision D-89: The 3D interaction layer is `Interaction3D` (it was `Scene3DEditor`), in react-ui-canvas-editor's `components/Interaction3D`, with its stories filed under `components/3d/Interaction3D`. "Editor" names only a whole editor, `Editor3D`.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Interaction3D, Viewport3D]
+  why: `Scene3DEditor` is the pointer and key layer `Viewport3D` mounts, not an editor, and its name read as the 3D editor's; COMMON-CORE-PLAN Phase J.2.
+```
+
+```mdl
+decision D-90: `Interaction3D` and its modules (aim, chain, create, erase, face, frame, gizmo, marquee, move, parts, reshape, sheets, target, tools) move from react-ui-canvas-editor to react-ui-canvas's `three/Interaction3D`, exported from `@dxos/react-ui-canvas/3d` beside `Scene3DView`. `Viewport3D` stays in the editor, and the stories stay with the editor's fixtures.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Interaction3D, Viewport3D]
+  why: The layer imports only `@dxos/scene`, `@dxos/react-ui`, `@dxos/ui-theme` and react-ui-canvas itself, so it belongs with the surface, as 2D's pointer machine does; the move adds no package edge. COMMON-CORE-PLAN Phase J.3.
+```
+
+```mdl
+decision D-91: The 3D interaction layer's keys are a hook, `useSceneKeys3D`, the counterpart of 2D's `useSceneKeys`: it holds the window listeners for the held keys (Alt frees a gesture from the grid; X, Y or Z holds a drag and a line to that axis) and names a key on the scene by the shared bindings (`keyAction`), so Escape is `cancel`, Delete and Backspace are `delete` and the command key with A is `selectAll`, as in 2D. A key typed in a panel over the scene names no action.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Interaction3D, F-2.5]
+  why: The layer matched raw keys inline and kept two window listeners in its body, so its chords could drift from the bindings the toolbar prints and 2D honours; COMMON-CORE-PLAN Phase J.5. Matching the bindings means Escape, Delete and Backspace held with the command key no longer act in 3D, as they do not in 2D.
 ```
 
 ---

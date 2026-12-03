@@ -124,11 +124,15 @@ export const make = (start: () => Promise<Endpoint>): HelperClient => {
     close: (server) => Effect.promise(() => relay.close(server)),
   };
 
-  const connect = (agent: string, cwd: string, mcpToken?: string) =>
+  const connect = (agent: string, cwd: string, mcpToken?: string, credential?: string) =>
     endpoint.pipe(
       Effect.map(({ port, token }) =>
         createWebSocketStream(Protocol.acpUrl({ port, agent, cwd, mcpToken }), {
-          protocols: [Protocol.SUBPROTOCOL, Protocol.tokenProtocol(token)],
+          protocols: [
+            Protocol.SUBPROTOCOL,
+            Protocol.tokenProtocol(token),
+            ...(credential === undefined ? [] : [Protocol.credentialProtocol(credential)]),
+          ],
         }),
       ),
     );
