@@ -10,6 +10,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import type * as Translations from '@dxos/app-framework/Translations';
 import * as AppGraphBuilder from '@dxos/app-graph/AppGraphBuilder';
+import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppNode from '@dxos/app-toolkit/AppNode';
 import * as AppNodeMatcher from '@dxos/app-toolkit/AppNodeMatcher';
@@ -19,6 +20,7 @@ import { Obj } from '@dxos/echo';
 import * as DeckCapabilities from '@dxos/plugin-deck/DeckCapabilities';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { isNonNullable } from '@dxos/util';
+import * as Position from '@dxos/util/Position';
 
 import { contentTitle, slideSourcesAtom } from '#deck';
 import { meta } from '#meta';
@@ -66,6 +68,49 @@ export const createSectionsExtension = () =>
           })
           .filter(isNonNullable),
       );
+    },
+  });
+
+/** The segment of the folder of a presentation's pages, under the presentation's node. */
+export const TEMPLATES_SEGMENT = 'templates';
+
+/**
+ * The pages a presentation's slides are laid out on, in a folder of their own under it. The folder is no object, so
+ * rearranging the presentation's children, which writes its slides, leaves the pages out.
+ */
+export const createTemplatesExtension = () =>
+  AppGraphBuilder.createExtension({
+    id: 'presentationTemplates',
+    match: (node) => (Obj.instanceOf(Presentation.Presentation, node.data) ? Option.some(node.data) : Option.none()),
+    connector: (presentation, get) => {
+      const db = Obj.getDatabase(presentation);
+      const templates = (get(Obj.atomProperty(presentation, 'templates')) ?? [])
+        .map((ref) => get(Obj.atomReactive(ref)))
+        .filter(isNonNullable)
+        .filter((template) => !Obj.isDeleted(template));
+      if (!db || templates.length === 0) {
+        return Effect.succeed([]);
+      }
+
+      return Effect.succeed([
+        AppGraphNode.make({
+          id: TEMPLATES_SEGMENT,
+          type: `${meta.profile.key}.templates`,
+          data: TEMPLATES_SEGMENT,
+          properties: {
+            label: ['templates.label', { ns: meta.profile.key }],
+            icon: 'ph--layout--regular',
+            role: 'branch',
+            position: Position.last,
+          },
+          nodes: templates
+            // A page is not moved out of its presentation, whose slides name it.
+            .map((template) =>
+              AppNode.makeObject({ get, db, object: template, navigable: true, draggable: false, droppable: false }),
+            )
+            .filter(isNonNullable),
+        }),
+      ]);
     },
   });
 
@@ -172,12 +217,14 @@ export default Capability.makeModule(
     });
 
     const sectionsExtensions = yield* createSectionsExtension();
+    const templatesExtensions = yield* createTemplatesExtension();
     const slidePreviewExtensions = yield* createSlidePreviewExtension(readOnly);
     const slideActionsExtensions = yield* createSlideActionsExtension(readOnly);
 
     return Capability.contribute(AppCapabilities.AppGraphBuilder, [
       ...companionExtensions,
       ...sectionsExtensions,
+      ...templatesExtensions,
       ...slidePreviewExtensions,
       ...slideActionsExtensions,
     ]);

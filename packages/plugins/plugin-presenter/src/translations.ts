@@ -3,6 +3,7 @@
 //
 
 import { Type } from '@dxos/echo';
+import { translations as slidesTranslations } from '@dxos/react-ui-slides/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 import { Text } from '@dxos/schema';
 
@@ -54,6 +55,7 @@ export const translations = [
       },
       [PresenterNamespace.key]: {
         'plugin.name': 'Presenter',
+        'templates.label': 'Templates',
         'toggle-presentation.label': 'Present',
         'slide-pending.label': 'Loading…',
         'theme-group.label': 'Theme',
@@ -115,4 +117,6 @@ export const translations = [
       },
     },
   },
+  // The region and page editors are drawn by the slides package, which names their controls.
+  ...slidesTranslations,
 ] as const satisfies Theme.Resource[];

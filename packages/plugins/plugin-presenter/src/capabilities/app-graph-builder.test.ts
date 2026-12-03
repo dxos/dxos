@@ -13,10 +13,11 @@ import * as AppGraphBuilder from '@dxos/app-graph/AppGraphBuilder';
 import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as AppNode from '@dxos/app-toolkit/AppNode';
 import * as ContainerModel from '@dxos/app-toolkit/ContainerModel';
-import { Obj } from '@dxos/echo';
+import { Obj, Ref } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import { makeTemplate } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 import { isNonNullable } from '@dxos/util';
 
@@ -24,7 +25,12 @@ import { slideSourcesAtom } from '#deck';
 import { Presentation } from '#types';
 
 import { PresenterNamespace } from '../namespace.ts';
-import { createSectionsExtension, createSlideActionsExtension } from './app-graph-builder.ts';
+import {
+  TEMPLATES_SEGMENT,
+  createSectionsExtension,
+  createSlideActionsExtension,
+  createTemplatesExtension,
+} from './app-graph-builder.ts';
 
 const ROOT_ID = 'root';
 
@@ -41,7 +47,7 @@ describe('presentation sections', () => {
 
   const setup = async () => {
     const { db } = await builder.createDatabase({
-      types: [Presentation.Presentation, Presentation.Slide, Text.Text, Markdown.Document],
+      types: [Presentation.Presentation, Presentation.Slide, Presentation.Template, Text.Text, Markdown.Document],
     });
     const presentation = db.add(Presentation.make({ name: 'Deck', slides: ['# One\n\nBody', 'No heading'] }));
     const notes = db.add(Markdown.make({ name: 'Notes', content: '# Notes' }));
@@ -63,6 +69,7 @@ describe('presentation sections', () => {
       }),
     );
     AppGraphBuilder.addExtension(graphBuilder, Effect.runSync(createSectionsExtension()));
+    AppGraphBuilder.addExtension(graphBuilder, Effect.runSync(createTemplatesExtension()));
     AppGraphBuilder.addExtension(graphBuilder, Effect.runSync(createSlideActionsExtension(Atom.make(false))));
 
     const graph = graphBuilder.graph;
@@ -150,5 +157,35 @@ describe('presentation sections', () => {
     await expect.poll(() => deck().map((source) => source.kind)).toEqual(['text', 'text']);
     await AppGraphBuilder.flush(graphBuilder);
     expect(children().map((child) => child.data.id)).toEqual(deck().map((source) => source.id));
+  });
+
+  test('its pages stand in a folder under it, which rearranging its slides leaves out', async ({ expect }) => {
+    const { db, registry, graph, graphBuilder, presentation, children, parent } = await setup();
+    expect(children().map((node) => node.data.id)).toEqual(slideIds(presentation));
+
+    const template = Presentation.makeTemplate(makeTemplate({ name: 'Cover' }));
+    Obj.update(presentation, (presentation) => {
+      presentation.templates = [Ref.make(template)];
+      Obj.setParent(template, presentation);
+    });
+    await db.flush();
+    await AppGraphBuilder.flush(graphBuilder);
+
+    const folder = children().find((node) => node.data === TEMPLATES_SEGMENT);
+    expect(folder?.properties.label).toEqual(['templates.label', { ns: PresenterNamespace.key }]);
+    if (!folder) {
+      throw new Error('The presentation has no folder of pages.');
+    }
+    AppGraph.expandSync(graph, folder.id, 'child');
+    await AppGraphBuilder.flush(graphBuilder);
+    expect(registry.get(graph.connections(folder.id, 'child')).map((node) => node.data.id)).toEqual([template.id]);
+
+    const order = slideIds(presentation);
+    parent()?.properties.onRearrange(
+      children()
+        .map((child) => child.data)
+        .reverse(),
+    );
+    expect(slideIds(presentation)).toEqual([...order].reverse());
   });
 });

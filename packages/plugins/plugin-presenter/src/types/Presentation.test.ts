@@ -140,6 +140,25 @@ describe('Presentation', () => {
       value: 4,
       role: 'gutter',
     });
+
+    // The page editor reads the stored page and writes back what it made of it, the grid in the cell included.
+    const read = Presentation.getPage(template);
+    expect(read?.unit).toBe(0.5);
+    expect(read?.cells.find((cell) => cell.id === 'cards')?.grid?.cols[1].value).toBe(4);
+    if (!read) {
+      throw new Error('The stored page is not one that can be drawn.');
+    }
+    const { unit: _, ...edited } = {
+      ...read,
+      width: 1920,
+      cells: read.cells.map((cell) =>
+        cell.grid ? { ...cell, grid: { ...cell.grid, cells: cell.grid.cells.filter(({ id }) => id !== 'b1') } } : cell,
+      ),
+    };
+    Presentation.setPage(template, edited);
+    expect(Presentation.getPage(template)).toEqual(edited);
+    expect(template.unit).toBeUndefined();
+    expect(template.cells.find((cell) => cell.id === 'cards')?.grid?.cells.map(({ id }) => id)).toEqual(['a1']);
   });
 
   test('make takes the deck\u2019s footer, and a presentation made without one has none', async ({ expect }) => {

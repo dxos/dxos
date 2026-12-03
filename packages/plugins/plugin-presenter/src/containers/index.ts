@@ -11,3 +11,4 @@ export const SlideArticle: ComponentType<any> = lazy(() => import('./SlideArticl
 export const SlideObjectArticle: ComponentType<any> = lazy(() => import('./SlideObjectArticle/index.ts'));
 export const SlideEditorArticle: ComponentType<any> = lazy(() => import('./SlideEditorArticle/index.ts'));
 export const SlidePreviewArticle: ComponentType<any> = lazy(() => import('./SlidePreviewArticle/index.ts'));
+export const TemplateArticle: ComponentType<any> = lazy(() => import('./TemplateArticle/index.ts'));

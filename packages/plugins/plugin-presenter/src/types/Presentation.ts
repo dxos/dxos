@@ -9,7 +9,7 @@ import * as Skill from '@dxos/compute/Skill';
 import { Annotation, Collection, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 import * as MediaArtifact from '@dxos/plugin-studio/MediaArtifact';
 import * as Variant from '@dxos/plugin-studio/Variant';
-import { Template as PageTemplate, SlideFooter, SlideTheme } from '@dxos/react-ui-slides/dialect';
+import { Template as PageTemplate, SlideFooter, SlideTheme, normalizeTemplate } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
 import { PresenterNamespace } from '../namespace.ts';
@@ -125,6 +125,63 @@ export const makeSlide = (content: Obj.Unknown, props: Omit<Partial<Slide>, 'con
 
 /** A page as an object a presentation can keep and its slides can name. */
 export const makeTemplate = (template: PageTemplate): Template => Obj.make(Template, template);
+
+/**
+ * The page a stored template states, as the renderer and the page editor take it; none where what is stored is not a
+ * page that can be drawn.
+ */
+export const getPage = (template: Obj.Snapshot<Template> | Template): PageTemplate | undefined => {
+  const { name, width, height, unit, cols, rows, cells } = template;
+  return normalizeTemplate({
+    ...(name !== undefined && { name }),
+    ...(unit !== undefined && { unit }),
+    width,
+    height,
+    cols,
+    rows,
+    cells,
+  });
+};
+
+type MutableCell = Obj.Mutable<Template>['cells'][number];
+type MutableGrid = NonNullable<MutableCell['grid']>;
+
+/** A grid as plain data of its own, since what the page editor hands on is frozen and shared with its history. */
+const mutableGrid = (grid: Pick<PageTemplate, 'cols' | 'rows' | 'cells'>): MutableGrid => ({
+  cols: grid.cols.map((track) => ({ ...track })),
+  rows: grid.rows.map((track) => ({ ...track })),
+  cells: grid.cells.map(({ grid: inner, ...cell }) => ({ ...cell, ...(inner && { grid: mutableGrid(inner) }) })),
+});
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Writes an edited page to its stored template; only what differs is written, so a dragged guide rewrites no cell. */
+export const setPage = (template: Template, page: PageTemplate): void => {
+  const { cols, rows, cells } = mutableGrid(page);
+  Obj.update(template, (template) => {
+    if (template.name !== page.name) {
+      template.name = page.name;
+    }
+    if (template.width !== page.width) {
+      template.width = page.width;
+    }
+    if (template.height !== page.height) {
+      template.height = page.height;
+    }
+    if (template.unit !== page.unit) {
+      template.unit = page.unit;
+    }
+    if (!same(template.cols, cols)) {
+      template.cols = cols;
+    }
+    if (!same(template.rows, rows)) {
+      template.rows = rows;
+    }
+    if (!same(template.cells, cells)) {
+      template.cells = cells;
+    }
+  });
+};
 
 type MakeProps = {
   name?: string;

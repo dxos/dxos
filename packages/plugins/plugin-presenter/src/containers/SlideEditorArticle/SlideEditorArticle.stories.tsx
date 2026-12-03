@@ -4,7 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useEffect } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import * as ProcessManagerPlugin from '@dxos/app-framework/ProcessManagerPlugin';
 import { withPluginManager } from '@dxos/app-framework/testing';
@@ -320,7 +320,13 @@ export const LayoutCompletion: Story = {
     await expect(option).toHaveTextContent('Quote');
     await userEvent.click(option);
     await waitFor(() => expect(editor.textContent).toContain('layout: quote'));
-    await waitFor(() => expect(preview(canvasElement).queryByText('Collaboration')).toBeNull());
+    await waitFor(() =>
+      expect(
+        canvasElement.querySelector('[data-testid="presenter.slide-editor.preview"] [data-layout="quote"]'),
+      ).not.toBeNull(),
+    );
+    // The layout has no cell for the right column, which the slide still says, after what its first cell holds.
+    await expect(preview(canvasElement).getByText('Collaboration')).toBeVisible();
   },
 };
 
@@ -336,5 +342,56 @@ export const SourceClick: Story = {
     await waitFor(() => expect(editor.textContent).toBe('# One# Two'));
     await expect(await preview(canvasElement).findByRole('heading', { name: 'One' })).toBeVisible();
     await expect(preview(canvasElement).getByRole('heading', { name: 'Two' })).toBeVisible();
+  },
+};
+
+const regionFrame = (canvasElement: HTMLElement, key: string) =>
+  waitFor(() => {
+    const frame = canvasElement.querySelector<HTMLElement>(`[data-testid="slide-editor.region"][data-box="${key}"]`);
+    if (!frame) {
+      throw new Error(`No region ${key}`);
+    }
+    return frame;
+  }, LOAD_TIMEOUT);
+
+/**
+ * The slide under the markdown is edited by region: what is typed in a region, and regions joined, are written to
+ * the markdown, and the markdown editor's own undo takes a region's edit back.
+ */
+export const RegionEdit: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const editor = await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
+    await expect(await preview(canvasElement).findByRole('heading', { name: 'Collaboration' })).toBeVisible();
+
+    // 1. A region opened on the slide takes what is typed, which the markdown then says.
+    await userEvent.dblClick(await regionFrame(canvasElement, 'right'));
+    const open = await waitFor(() => {
+      const content = canvasElement.querySelector<HTMLElement>('[data-editing] .cm-content');
+      if (!content) {
+        throw new Error('No region is open');
+      }
+      return content;
+    });
+    open.focus();
+    canvasElement.ownerDocument.execCommand('insertText', false, 'Seen. ');
+    await waitFor(() => expect(editor.textContent).toContain('Seen. # Collaboration'));
+    await fireEvent.keyDown(open, { key: 'Escape' });
+    await waitFor(() => expect(canvasElement.querySelector('[data-editing]')).toBeNull());
+
+    // 2. Two regions joined are one in the markdown, and one box on the slide.
+    await fireEvent.click(await regionFrame(canvasElement, 'default'));
+    await fireEvent.click(await regionFrame(canvasElement, 'right'), { shiftKey: true });
+    await userEvent.click(await canvas.findByTestId('slide-editor.join'));
+    await waitFor(() => expect(editor.textContent).toContain('::default+right::'));
+    await waitFor(() => expect(canvasElement.querySelectorAll('[data-testid="slide-editor.region"]')).toHaveLength(1));
+
+    // 3. The join was made through the markdown editor, so its undo takes the join back.
+    await userEvent.click(editor);
+    const modifier = /mac/i.test(navigator.platform) ? 'Meta' : 'Control';
+    await userEvent.keyboard(`{${modifier}>}z{/${modifier}}`);
+    await waitFor(() => expect(editor.textContent).not.toContain('::default+right::'));
+    await expect(editor.textContent).toContain('Seen. # Collaboration');
+    await waitFor(() => expect(canvasElement.querySelectorAll('[data-testid="slide-editor.region"]')).toHaveLength(2));
   },
 };

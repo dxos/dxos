@@ -803,8 +803,8 @@ export const Footer: Story = {
     await expect(footerPart(deck, 'left')).toBe('DXOS');
     await expect(footerPart(deck, 'right')).toBe('2 / 4');
 
-    // 2. An overlay inside the slide's bottom padding: the slide's layout still covers the whole slide, and the
-    // footer stands on its bottom edge, no taller than the padding (64 of the canvas's 1440).
+    // 2. An overlay inside the slide's bottom margin, which is a row of its page: the slide's layout still covers the
+    // whole slide, and the footer stands on its bottom edge, no taller than the margin (64 of the canvas's 1440).
     const slide = find(deck, '[data-slide]');
     const layout = find(slide, '[data-layout]');
     const box = slide.getBoundingClientRect();
@@ -812,7 +812,6 @@ export const Footer: Story = {
     await expect(layout.getBoundingClientRect().height).toBeCloseTo(box.height, 0);
     await expect(footer.getBoundingClientRect().bottom).toBeCloseTo(box.bottom, 0);
     await expect(footer.getBoundingClientRect().height).toBeCloseTo(64 * scale, 0);
-    await expect(getComputedStyle(layout).paddingBottom).toBe('64px');
     // The slide's content ends above it.
     const lastLine = find(slide, 'li:last-of-type');
     await expect(lastLine.getBoundingClientRect().bottom).toBeLessThan(footer.getBoundingClientRect().top);

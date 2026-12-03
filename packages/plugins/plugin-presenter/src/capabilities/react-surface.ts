@@ -19,6 +19,7 @@ import {
   SlideArticle,
   SlideObjectArticle,
   SlidePreviewArticle,
+  TemplateArticle,
 } from '#containers';
 import { Presentation, SlideEditorViewState } from '#types';
 
@@ -65,6 +66,12 @@ export default Capability.makeModule(() =>
         ),
         component: SlidePreviewArticle,
         props: ({ role, data: { companionTo } }) => ({ role, subject: companionTo }),
+      }),
+      Surface.create({
+        id: 'template',
+        filter: AppSurface.object(AppSurface.Article, Presentation.Template),
+        component: TemplateArticle,
+        props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
       }),
       Surface.create({
         id: 'presentationProperties',

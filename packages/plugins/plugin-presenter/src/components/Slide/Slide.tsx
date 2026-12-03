@@ -34,8 +34,8 @@ import { ObjectSurface } from './ObjectSurface.tsx';
 
 // TODO(burdon): Factor the Deck and Slide families out to a react-ui-presenter package.
 
-/** Options for markdown slides: click step (default: all revealed), the outlined slot, and source clicks. */
-type MarkdownOptions = Pick<MarkdownSlideProps, 'step' | 'activeSlot' | 'onSourceClick'>;
+/** Options for markdown slides: click step (default: all revealed), the outlined slot, source clicks, and a region left undrawn. */
+type MarkdownOptions = Pick<MarkdownSlideProps, 'step' | 'activeSlot' | 'onSourceClick' | 'hiddenRegion'>;
 
 //
 // Root

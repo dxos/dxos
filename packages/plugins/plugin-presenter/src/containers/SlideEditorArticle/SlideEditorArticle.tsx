@@ -64,13 +64,13 @@ import { slideEditorSyncAtom, useObjectOptions } from '#hooks';
 import { Presentation, PresenterOperation, SlideEditorViewState, SlideViewState } from '#types';
 
 import { PresenterNamespace } from '../../namespace.ts';
-import { SlidePreview } from '../SlidePreviewArticle/SlidePreview.tsx';
+import { SlideRegions } from '../SlidePreviewArticle/SlidePreview.tsx';
 
 export type SlideEditorArticleProps = AppSurface.ObjectArticleProps<Text.Text>;
 
 /**
  * Edits one owned slide: formatting and slide tools above the markdown, and the rendered slide below it (or in
- * the plank's companion), kept in step with the cursor.
+ * the plank's companion), kept in step with the cursor, where the slide's regions are edited in place.
  */
 export const SlideEditorArticle = ({ role, subject, attendableId }: SlideEditorArticleProps) => {
   const { t } = UiHooks.useTranslation(PresenterNamespace.key);
@@ -100,7 +100,7 @@ export const SlideEditorArticle = ({ role, subject, attendableId }: SlideEditorA
               </Splitter.Panel>
               <Splitter.ResizeTrigger />
               <Splitter.Panel position='end' classNames='relative'>
-                <SlidePreview subject={subject} />
+                <SlideEditorRegions subject={subject} />
                 <Button.Root
                   classNames='absolute top-1 end-1 z-[1]'
                   label={t('close-preview.label')}
@@ -177,6 +177,39 @@ const SlideEditorContent = ({ subject }: SlideEditorContentProps) => {
   }, [controller, select]);
 
   return <Editor.View classNames={editorClassNames()} extensions={extensions} />;
+};
+
+/**
+ * The slide's regions under its markdown. An edit to a region is a change made through the markdown editor, so the
+ * editor's own undo takes it back and its caret keeps its place.
+ */
+const SlideEditorRegions = ({ subject }: SlideEditorContentProps) => {
+  const { controller } = useEditorContext('SlideEditorRegions');
+  const handleChange = useCallback(
+    (next: string) => {
+      const view = controller?.view;
+      if (!view) {
+        return;
+      }
+      const current = view.state.doc.toString();
+      const limit = Math.min(current.length, next.length);
+      let from = 0;
+      while (from < limit && current[from] === next[from]) {
+        from++;
+      }
+      let kept = 0;
+      while (kept < limit - from && current[current.length - 1 - kept] === next[next.length - 1 - kept]) {
+        kept++;
+      }
+      if (from < current.length - kept || from < next.length - kept) {
+        // Only what differs is replaced, so the caret and other people's carets stay where the text they are in stays.
+        view.dispatch({ changes: { from, to: current.length - kept, insert: next.slice(from, next.length - kept) } });
+      }
+    },
+    [controller],
+  );
+
+  return <SlideRegions subject={subject} onChange={handleChange} />;
 };
 
 type SlideEditorToolbarsProps = Pick<SlideEditorArticleProps, 'subject' | 'attendableId'> & {
