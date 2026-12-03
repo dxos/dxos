@@ -90,3 +90,15 @@ const roots = yield* Database.query(Filter.and(Filter.type(Task), Filter.hasPare
 ## Counting
 
 There is no count query to reach for: run the query and print `.length`.
+
+## Feeds
+
+A feed (a mailbox's messages, a log) holds its items apart from the space: `Database.query` over the
+space does not find them, however many there are. Query the feed itself:
+
+```js
+const messages = yield* Feed.query(feed, Filter.type(Task)).run;
+const all = yield* Database.query(Query.select(Filter.id(feed.id)).children()).run;
+```
+
+`yield* Feed.append(feed, [Obj.make(...)])` adds items to one.

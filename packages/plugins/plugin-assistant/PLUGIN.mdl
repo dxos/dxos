@@ -693,6 +693,35 @@ test QA-8: A turn that finishes unseen leaves an amber star until anyone opens t
       expect: the amber star clears from the document's row
 ```
 
+```mdl
+test QA-9: Code mode looks up what it needs, then does the work
+  desc: |
+    With code mode on, the agent answers by writing programs, not by calling a tool per action. It knows
+    only the skills the chat has enabled; anything else it finds with `yield* search(words)`, which reads
+    the skills, their resources (a plugin's spec among them), operations and types, and `yield* read`, which
+    returns one whole. The agent then acts on what it found in the same program or the next.
+  actors: human
+  status: unverified
+  given:
+    - an identity exists
+    - space: a space is open
+    - code mode: "Code mode (experimental)" is on in the assistant settings
+    - chat: a new chat "Launch notes", open in a plank
+  steps:
+    - name: Ask for something the chat has no skill for yet
+      do: Ask the assistant to find out how documents are made here, then make one called "Launch notes"
+        with three bullet points.
+      expect: the agent's first program calls `search`, and its result lists the markdown skill's create
+        operation
+    - name: The agent acts on what it found
+      do: Wait for the turn to finish.
+      expect: the create operation is invoked after `search`, in the same program or a later one, and "Launch notes"
+        opens with three bullets
+      note: |
+        The model chooses its own programs, so the number of `eval` calls varies; the expectation is on
+        `search` coming before the write, not on the count.
+```
+
 ## Changelog
 
 ```mdl
@@ -1018,6 +1047,17 @@ decision D-36: QA-5 and QA-8 run while no other member has "Trip ideas", or "Lau
   for: user:wittjosiah
   affects: [QA-5, QA-8]
   why: Unread is shared by the space [D-34], so another member's open view moves the read marker and clears the amber star the steps expect, while the app behaves as designed.
+```
+
+```mdl
+decision D-37: QA-9 records code mode finding a skill with `search` before it acts, as the demo of skill resources.
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-9]
+  why: Code mode's documentation moved into the Code mode skill's resources and `search`; a walkthrough in Composer shows the lookup and the write it leads to in one turn.
+  rejected:
+    - A storybook chat: it does not run Composer's code mode engine, which the host supplies.
 ```
 
 ---

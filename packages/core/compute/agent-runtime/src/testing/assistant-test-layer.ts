@@ -331,7 +331,7 @@ export const AssistantTestBaseLayer = ({
         }),
       ),
     ),
-    Layer.provideMerge(registryLayer({ initial: skills })),
+    Layer.provideMerge(registryLayer({ initial: skills.flatMap(Skill.registryEntities) })),
     Layer.provideMerge(OpaqueToolkit.providerLayer(toolkit)),
     Layer.provideMerge(OperationHandlerSet.provide(operationHandlersSet)),
     Layer.provideMerge(KeyValueStore.layerMemory),
@@ -348,7 +348,7 @@ const seedDatabaseRegistry = (skills: readonly Skill.Skill[]): Layer.Layer<never
         return;
       }
       const { db } = yield* Database.Service;
-      db.registry.add(skills);
+      db.registry.add(skills.flatMap(Skill.registryEntities));
     }),
   );
 

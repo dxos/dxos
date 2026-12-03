@@ -11,19 +11,19 @@ import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { callTool } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import { type Database, Feed, Ref, Type } from '@dxos/echo';
+import { Database, Feed, Obj, Ref, Type } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
 
-import { EffectDialect } from './dialect-effect.ts';
-import { EVAL_TOOL_NAME, STATE_TRAILER, makeEvalToolkit } from './eval-tool.ts';
-import * as Sandbox from './Sandbox.ts';
+import { EffectDialect } from '../dialect-effect.ts';
+import { EVAL_TOOL_NAME, STATE_TRAILER, makeEvalToolkit } from '../eval-tool.ts';
+import * as Sandbox from '../Sandbox.ts';
 
 /** What the code printed, without the trailer every result the model reads ends with. */
 const untrailed = (text: string): string => text.replace(`\n\n${STATE_TRAILER}`, '');
 
 /**
- * Every snippet `DOCS` shows the model, run through the Effect dialect against a real database:
+ * Every snippet the code mode skill's resources show the model, run through the Effect dialect against a real database:
  * a doc that names an API which does not exist, or does not behave as described, costs the model a
  * call, so the docs are tested like code.
  */
@@ -62,7 +62,27 @@ const Score = Operation.make({
   output: Schema.Number,
 });
 
+/** Names a task's owner: the operation whose `Ref` input `operations.md` says to pass as `Ref.make`. */
+const OwnerOf = Operation.make({
+  meta: { key: DXN.make('com.example.operation.ownerOf'), name: 'Owner of' },
+  input: Schema.Struct({ task: Ref.Ref(Task) }),
+  output: Schema.String,
+  services: [Database.Service],
+});
+
 const handlers = OperationHandlerSet.make(
+  OwnerOf.pipe(
+    Operation.withHandler(({ task }) =>
+      Effect.gen(function* () {
+        const loaded = yield* Database.load(task);
+        if (!Obj.instanceOf(Task, loaded) || loaded.owner === undefined) {
+          return '';
+        }
+        const owner = yield* Database.load(loaded.owner);
+        return Obj.instanceOf(Person, owner) ? owner.name : '';
+      }),
+    ),
+  ),
   Score.pipe(
     Operation.withHandler(({ title }) =>
       title.length === 0 ? Effect.fail(new ScoreFailed({ title })) : Effect.succeed(title.length),
@@ -82,7 +102,10 @@ const run = Effect.fnUntraced(function* (code: string) {
     dialect: EffectDialect,
     sandbox: Sandbox.inProcess,
     runtime,
-    operations: [{ name: 'score', parameters: {}, definition: Score, invoke: () => Effect.void }],
+    operations: [
+      { name: 'score', parameters: {}, definition: Score, invoke: () => Effect.void },
+      { name: 'ownerOf', parameters: {}, definition: OwnerOf, invoke: () => Effect.void },
+    ],
   });
   const result = yield* callTool(yield* toolkit.handlers, {
     _tag: 'toolCall',
@@ -110,7 +133,7 @@ const SETUP = `
   yield* Database.flush();
 `;
 
-describe('DOCS', () => {
+describe('code mode skill resources', () => {
   it.effect(
     'database.md: create, update, refs, relations and parents',
     Effect.fnUntraced(
@@ -127,6 +150,28 @@ describe('DOCS', () => {
           yield* print(owner.name, Obj.getParent(task)?.name);
         `);
         expect(output).toEqual('Ada Launch');
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'database.md: a foreign key finds the object a second import would add again',
+    Effect.fnUntraced(
+      function* (_) {
+        const output = yield* run(`
+          ${SETUP}
+          for (const pass of [1, 2]) {
+            const key = { source: 'com.example.mail', id: 'message-42' };
+            const [known] = yield* Database.query(Filter.foreignKeys(Task, [key])).run;
+            const imported = known ?? (yield* Database.add(Obj.make(Task, { [Obj.Meta]: { keys: [key] }, title: 'Reply', status: 'open' })));
+            yield* Database.flush();
+            yield* print(pass, known !== undefined, Obj.getMeta(imported).keys.map((key) => key.id).join(','));
+          }
+          yield* print('tasks', (yield* Database.query(Filter.type(Task, { title: 'Reply' })).run).length);
+        `);
+        expect(output.split('\n')).toEqual(['1 false message-42', '2 true message-42', 'tasks 1']);
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
@@ -219,6 +264,30 @@ describe('DOCS', () => {
   );
 
   it.effect(
+    'queries.md: a feed holds its items apart from the space',
+    Effect.fnUntraced(
+      function* (_) {
+        const output = yield* run(`
+          ${SETUP}
+          const feed = yield* Database.add(Feed.make());
+          yield* Feed.append(feed, [Obj.make(Task, { title: 'Logged', status: 'open' })]);
+          yield* Database.flush();
+
+          const space = yield* Database.query(Filter.type(Task, { title: 'Logged' })).run;
+          yield* print('space', space.length);
+          const logged = yield* Feed.query(feed, Filter.type(Task)).run;
+          yield* print('feed', logged.map((task) => task.title).join(','));
+          const children = yield* Database.query(Query.select(Filter.id(feed.id)).children()).run;
+          yield* print('children', children.map((task) => task.title).join(','));
+        `);
+        expect(output.split('\n')).toEqual(['space 0', 'feed Logged', 'children Logged']);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
     'printing.md: an object prints as a card whose fetch lines return what they count',
     Effect.fnUntraced(
       function* (_) {
@@ -272,6 +341,26 @@ describe('DOCS', () => {
   );
 
   it.effect(
+    'operations.md: a ref input takes `Ref.make(obj)`, and a URI string is named as the mistake',
+    Effect.fnUntraced(
+      function* (_) {
+        const output = yield* run(`
+          ${SETUP}
+          const OwnerOf = yield* Database.resolve('dxn:com.example.operation.ownerOf');
+          yield* print(yield* Operation.invoke(OwnerOf, { task: Ref.make(task) }));
+          const exit = yield* Effect.exit(Operation.invoke(OwnerOf, { task: Obj.getURI(task) }));
+          yield* print(exit._tag, exit._tag === 'Failure' ? String(exit.cause) : exit.value);
+        `);
+        const [first, second] = output.split('\n');
+        expect(first).toEqual('Ada');
+        expect(second).toMatch(/^Failure .*Expected Ref<dxn:com\.example\.type\.task>, got "echo:\/\//);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
     'operations.md and errors.md: Effect.exit contains a failed operation',
     Effect.fnUntraced(
       function* (_) {
@@ -287,24 +376,6 @@ describe('DOCS', () => {
           }
         `);
         expect(output).toEqual('score 14\nfailed true');
-      },
-      Effect.provide(TestLayer),
-      TestHelpers.provideTestContext,
-    ),
-  );
-
-  it.effect(
-    'README.md: the grep recipe finds lines across files',
-    Effect.fnUntraced(
-      function* (_) {
-        const output = yield* run(`
-          const grep = (pattern) =>
-            Object.entries(DOCS).flatMap(([file, text]) =>
-              text.split('\\n').flatMap((line, index) => (pattern.test(line) ? [\`\${file}:\${index + 1}: \${line}\`] : [])),
-            );
-          yield* print(grep(/Relation\\.make|sourceOf/).length > 0, grep(/Relation\\.make/)[0].split(':')[0]);
-        `);
-        expect(output).toEqual('true database.md');
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
