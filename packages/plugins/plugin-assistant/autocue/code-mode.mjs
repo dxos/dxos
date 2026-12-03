@@ -18,7 +18,7 @@ const DOCUMENT = 'Launch notes';
 const PROMPT = '[data-testid="assistant.prompt"] .cm-content';
 const SETTINGS_KEY = 'org.dxos.plugin.assistant';
 const TURN_TIMEOUT = 240_000;
-const REQUEST = `Find how documents are made here, then make "${DOCUMENT}" with three launch bullets.`;
+const REQUEST = `Find how documents are made here, then make "${DOCUMENT}" with three bullets on launching the new prompt.`;
 
 const row = (label) =>
   `[data-testid="deck.sidebar"] [role="treeitem"]:not([aria-expanded]):has([data-testid="treeItem.heading"]:text-is("${label}"))`;
@@ -131,14 +131,18 @@ export const steps = [
       await demo.speed({ factor: 6 });
       await page.locator(working(CHAT)).waitFor({ state: 'detached', timeout: TURN_TIMEOUT });
       await demo.speed({ factor: 1 });
-      // The programs are folded into one line each; opening the first shows the search it ran.
+      // A turn's programs fold into one group, and each program into one line; open the first to show its search.
       await demo.click({ selector: `${PROGRAMS} >> nth=0`, label: 'Programs' });
-      const controls = await page.locator(PROGRAMS).first().getAttribute('aria-controls');
-      const first = page.locator(`[id="${controls}"]`);
-      await first.waitFor({ state: 'visible', timeout: 10_000 });
-      if (!(await first.innerText()).includes('search(')) {
+      const program = '[data-testid="assistant.tool-call"] >> nth=0';
+      await page.locator(program).waitFor({ state: 'visible', timeout: 10_000 });
+      await demo.click({ selector: program, label: 'First program' });
+      const controls = await page.locator(program).getAttribute('aria-controls');
+      const body = page.locator(`[id="${controls}"]`);
+      await body.waitFor({ state: 'visible', timeout: 10_000 });
+      if (!(await body.innerText()).includes('search(')) {
         throw new Error('the first program did not call search');
       }
+      await body.scrollIntoViewIfNeeded();
       await caption(demo, 'Search found the operation, and the next program called it');
       await demo.sleep({ ms: 4_000 });
       await expand(page, 'Collections');
