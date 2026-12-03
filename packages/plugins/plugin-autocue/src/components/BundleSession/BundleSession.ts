@@ -32,7 +32,7 @@ type Entry = {
 
 const INITIAL: BundleSnapshot = { bundle: { status: 'loading' } };
 
-/** Sessions by Flow object id; a plank and its companions mount and unmount together, so entries are small and few. */
+/** Sessions by Flow object id, held while a plank or its companion shows them (see `release`). */
 const entries = new Map<string, Entry>();
 
 const getEntry = (id: string): Entry => {
@@ -44,16 +44,23 @@ const getEntry = (id: string): Entry => {
   return entry;
 };
 
+/** Updates a held session; a late update (a player's controller cleared as it unmounts) cannot revive a released one. */
 const update = (id: string, next: Partial<BundleSnapshot>) => {
-  const entry = getEntry(id);
+  const entry = entries.get(id);
+  if (!entry) {
+    return;
+  }
   entry.snapshot = { ...entry.snapshot, ...next };
   entry.listeners.forEach((listener) => listener());
 };
 
-/** Loads `url` into the session unless it already holds it; a load for a url since replaced is dropped. */
+/**
+ * Loads `url` into the session unless it holds it or is loading it; a failed load is retried. A load for a url since
+ * replaced, or for a session since released, is dropped.
+ */
 const load = (id: string, url: string) => {
   const entry = getEntry(id);
-  if (entry.snapshot.url === url) {
+  if (entry.snapshot.url === url && entry.snapshot.bundle.status !== 'error') {
     return;
   }
   if (entry.fiber) {
@@ -61,7 +68,7 @@ const load = (id: string, url: string) => {
   }
   update(id, { url, bundle: { status: 'loading' }, player: undefined });
   const settle = (bundle: BundleState) => {
-    if (getEntry(id).snapshot.url === url) {
+    if (entries.get(id) === entry && entry.snapshot.url === url) {
       update(id, { bundle });
     }
   };
@@ -75,13 +82,32 @@ const load = (id: string, url: string) => {
   );
 };
 
+/**
+ * Drops a session once nothing shows it: its pending load is interrupted and its manifest freed. Deferred a tick, so a
+ * plank handing over to its companion (or a remount) keeps the session rather than loading it again.
+ */
+const release = (id: string, entry: Entry) =>
+  setTimeout(() => {
+    if (entry.listeners.size === 0 && entries.get(id) === entry) {
+      entries.delete(id);
+      if (entry.fiber) {
+        void Effect.runFork(Fiber.interrupt(entry.fiber));
+      }
+    }
+  });
+
 /** The shared session for a Flow object; loads its bundle from `url` (the article and every companion pass it). */
 export const useBundleSession = (id: string, url: string | undefined) => {
   const subscribe = useCallback(
     (listener: () => void) => {
       const entry = getEntry(id);
       entry.listeners.add(listener);
-      return () => entry.listeners.delete(listener);
+      return () => {
+        entry.listeners.delete(listener);
+        if (entry.listeners.size === 0) {
+          release(id, entry);
+        }
+      };
     },
     [id],
   );
