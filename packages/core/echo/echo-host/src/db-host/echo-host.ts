@@ -525,6 +525,14 @@ export class EchoHost extends Resource {
     await this.indexStatus.opened(() =>
       RuntimeProvider.runPromise(this._runtime)(countIndexBacklog({ pin, spaceIds: this._spaceStateManager.spaceIds })),
     );
+    // The index holds only some feeds' blocks (main branches of indexed feeds), so a query reading a feed from the
+    // store re-runs on the store's own signal.
+    this._feedStore.onNewBlocks.on(this._ctx, ({ feedIds }) => {
+      this._queryService.invalidateQueries({
+        ...(feedIds !== undefined ? { queueIds: new Set(feedIds.filter(EntityId.isValid)) } : {}),
+        storeBlocks: true,
+      });
+    });
     this._spaceStateManager.spaceDocumentListUpdated.on(this._ctx, (e) => {
       const previous = this._spaceDocumentIds.get(e.spaceId);
       this._spaceDocumentIds.set(e.spaceId, new Set(e.documentIds));
@@ -673,7 +681,7 @@ export class EchoHost extends Resource {
     }
 
     // A text query issued before this catch-up matched nothing and would never re-run on its own:
-    // the indexer is the sole invalidation source, and this pass is the only writer of the rows.
+    // the indexer is the only invalidation source for indexed rows, and this pass is the only writer of them.
     if (hint) {
       this._queryService.invalidateQueries(hint);
     }
@@ -2194,7 +2202,7 @@ export class EchoHost extends Resource {
         log.verbose('indexEngine update completed', summary);
       }
       await sleep(1);
-      // Invalidate queries after index update — the indexer is the sole invalidation source.
+      // Invalidate queries after index update; queries that read a feed from the store also re-run on its blocks.
       if (hint) {
         this._queryService.invalidateQueries(hint);
       }

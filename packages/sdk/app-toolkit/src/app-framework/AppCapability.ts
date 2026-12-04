@@ -118,6 +118,16 @@ export const serviceProvider: Maker<typeof Capabilities.ServiceProvider> = Capab
   { activatesOn: ActivationEvents.Startup, environments: ['browser', 'node', 'tauri', 'workerd'] },
 );
 
+/**
+ * Module maker contributing a {@link Capabilities.MachineProvider}: a source of machines (the host,
+ * sandboxes) for the process manager's `MachineService`.
+ */
+export const machineProvider: Maker<typeof Capabilities.MachineProvider> = Capability$.moduleMaker(
+  'MachineProvider',
+  Capabilities.MachineProvider,
+  { activatesOn: ActivationEvents.Startup, environments: ['browser', 'node', 'tauri', 'workerd'] },
+);
+
 /** Module maker contributing undo operation mappings. */
 export const undoMappings: Maker<typeof Capabilities.UndoMapping> = Capability$.moduleMaker(
   'UndoMappings',

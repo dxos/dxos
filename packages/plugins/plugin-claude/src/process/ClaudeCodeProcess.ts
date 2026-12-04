@@ -27,9 +27,9 @@ import { SessionControlRpcs } from '@dxos/agent-runtime';
 import { Alarm, type PendingState, SessionStore, TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
-import * as ShellService from '@dxos/compute/ShellService';
 import * as SqlService from '@dxos/compute/SqlService';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trace from '@dxos/compute/Trace';
@@ -48,9 +48,9 @@ export const KEY = 'org.dxos.plugin.claude.process.claude-code';
 export const DEFAULT_COMMAND: Command = { command: 'claude-agent-acp' };
 
 /** What starts the agent; it runs in the chat's workspace and speaks ACP on its standard streams. */
-export type Command = Pick<ShellService.SpawnOptions, 'command' | 'args' | 'env'>;
+export type Command = Pick<MachineService.SpawnOptions, 'command' | 'args' | 'env'>;
 
-/** How the agent runs, less how it is started: the process starts it through {@link ShellService}. */
+/** How the agent runs, less how it is started: the process starts it on the host through {@link MachineService}. */
 export type Options = Omit<AcpAgent.AgentOptions, 'connect'> & {
   command?: Command;
   /** The MCP server a connection exposes; see `SessionProcessOptions.mcpEndpoint`. */
@@ -59,7 +59,7 @@ export type Options = Omit<AcpAgent.AgentOptions, 'connect'> & {
 
 /**
  * Runs a chat on Claude Code: a durable process that starts the agent as an operating-system process
- * through {@link ShellService} and drives one turn per prompt over ACP. The agent runs on the space's
+ * on the host through {@link MachineService} and drives one turn per prompt over ACP. The agent runs on the space's
  * Claude subscription token (`claude setup-token`) when one is connected, as `CLAUDE_CODE_OAUTH_TOKEN`. Prompts and wake-ups queue on
  * the chat's feed exactly as they do for the assistant's own agent, so a prompt that arrives
  * mid-turn waits its turn and one left by a process that died is redelivered. The agent stays
@@ -73,7 +73,7 @@ export const make = (options: Options): SessionProcessDefinition =>
     // Typed queries match nothing for an unregistered type: `SessionStore` reads the queue with them,
     // the agent's subscription token is found with one, and the chat's MCP connections with others.
     types: [Agent.Session, Feed.Feed, ...TrajectoryStore.types, ...mcpServerTypes],
-    services: [Database.Service, Registry.Service, Credential.CredentialsService, ShellService.ShellService],
+    services: [Database.Service, Registry.Service, Credential.CredentialsService, MachineService.MachineService],
     // Where the host has one, `TrajectoryCache` keeps its checkpoints there, shared with the chat UI on this device.
     optionalServices: [SqlService.SqlService],
     rpcs: SessionControlRpcs,
@@ -88,7 +88,7 @@ export const make = (options: Options): SessionProcessDefinition =>
         }
         const chat = yield* Database.resolve(chatDxn, Agent.Session).pipe(Effect.orDie);
         const feed = yield* Database.load(chat.feed).pipe(Effect.orDie);
-        const shell = yield* ShellService.ShellService;
+        const machines = yield* MachineService.MachineService;
         const database = yield* Database.Service;
         const processScope = yield* Effect.scope;
         const clock = yield* Clock.Clock;
@@ -101,7 +101,9 @@ export const make = (options: Options): SessionProcessDefinition =>
             const scope = yield* Scope.fork(processScope);
             // Read per start, so a token connected or replaced since the last agent is the one it gets.
             const subscription = yield* claudeCodeToken.pipe(Effect.provideService(Database.Service, database));
-            const child = yield* shell
+            // Resolved per start: where the host cannot start processes (a browser), the agent fails to start.
+            const host = yield* machines.host;
+            const child = yield* host
               .spawn({
                 ...command,
                 cwd,

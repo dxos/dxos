@@ -23,6 +23,7 @@ import {
   UnifiedProcessManager,
   Verifier,
 } from '@dxos/compute-runtime';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
@@ -35,6 +36,8 @@ import { log } from '@dxos/log';
 // Explicit import so the emitted `.d.ts` references the package via its public
 // alias instead of a relative `node_modules` path (TS2883).
 import { OperationInvoker } from '@dxos/operation';
+
+import * as HostMachine from '#host-machine';
 
 import { Capabilities } from '../common/index.ts';
 import { Capability, Plugin } from '../core/index.ts';
@@ -108,6 +111,25 @@ const ProcessManagerSpec = Service.provide(Process.ManagerService, {
     Registry.AtomRegistry,
   ],
   make: () => UnifiedProcessManager.layer,
+});
+
+/**
+ * The machines each compute process can run commands on: this platform's host, where it can start processes, then
+ * every contributed {@link Capabilities.MachineProvider}. Read per process, so a provider contributed after boot is seen
+ * by the next process; per process, so whatever one spawns on the host ends with it.
+ */
+const MachineServiceSpec = Service.provide(MachineService.MachineService, {
+  lifecycle: 'process',
+  requires: [Capability.Service],
+  make: () =>
+    Layer.unwrap(
+      Effect.map(Capability.Service, (capabilities) =>
+        MachineService.layer([
+          ...(HostMachine.provider ? [HostMachine.provider] : []),
+          ...capabilities.getAll(Capabilities.MachineProvider),
+        ]),
+      ),
+    ),
 });
 
 /**
@@ -224,7 +246,7 @@ export default Capability.makeModule(
     );
 
     const layerStack = new LayerStack.LayerStack({
-      layers: [processManagerProvider, ProcessManagerSpec, ...providers],
+      layers: [processManagerProvider, ProcessManagerSpec, MachineServiceSpec, ...providers],
       services: Context.merge(fallbacks, ambient),
     });
     const serviceBroker = layerStack.getServiceBroker();

@@ -15,6 +15,7 @@ import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as PluginManifest from '@dxos/app-framework/PluginManifest';
 import { wrapFunctionHandler } from '@dxos/compute-runtime/protocol';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
@@ -395,13 +396,23 @@ const operationRecord = (handler: Operation.WithHandler<Operation.Definition.Any
   }
 };
 
-/** Gives the handler the plugins' capability manager, which operations that read contributed capabilities require. */
+/**
+ * Gives the handler the plugins' capability manager, which operations that read contributed capabilities require, and
+ * the machines the plugins contribute (EDGE has no host of its own). Provided outermost, so a `MachineService` EDGE
+ * serves to the invocation wins.
+ */
 const withCapabilities = (
   handler: Operation.WithHandler<Operation.Definition.Any>,
   capabilities: CapabilityManager.CapabilityManager,
 ): Operation.WithHandler<Operation.Definition.Any> => ({
   ...handler,
-  handler: (input: unknown) => handler.handler(input).pipe(Effect.provideService(Capability.Service, capabilities)),
+  handler: (input: unknown) =>
+    handler
+      .handler(input)
+      .pipe(
+        Effect.provide(MachineService.layer(capabilities.getAll(Capabilities.MachineProvider))),
+        Effect.provideService(Capability.Service, capabilities),
+      ),
 });
 
 const withTimeout = <T>(promise: Promise<T>, timeout: number): Promise<T> =>
