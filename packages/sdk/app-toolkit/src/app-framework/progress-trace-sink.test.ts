@@ -712,6 +712,20 @@ describe('cancel tombstone (run scope)', () => {
   });
 
   // A tombstone a later run passed through still ends at its TTL, so it cannot swallow a run's own interrupt for good.
+  test('an abort of a later run that has reported ends its meter', () => {
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress, { cancelProcess: () => {}, cancelScope: 'run' });
+    const key = 'mailbox-uri#sync';
+
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 1, total: 5 } }, { pid: 'link-1' }));
+    progress.cancel(key);
+    progress.register(key, { label: 'Syncing' });
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 2, total: 3 } }, { pid: 'run-2' }));
+    sink.write(statusMessage({ message: STATUS_CANCELLED, progress: { key } }, { pid: 'run-2' }));
+    expect(registry.get(progress.monitorAtom(key))?.status).not.toBe('running');
+  });
+
   test('the tombstone expires even while later runs pass it', () => {
     vi.useFakeTimers();
     onTestFinished(() => {

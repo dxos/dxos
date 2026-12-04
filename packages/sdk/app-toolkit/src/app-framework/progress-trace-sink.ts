@@ -80,9 +80,10 @@ type MonitorEntry = {
  * A cancelled key's tombstone (see {@link TraceSinkOptions.cancelScope}). `pid` scope
  * releases when a different pid arrives (the next local run); `run` scope releases on the run's
  * terminal status (an edge chain spans many pids, so pid identity cannot bound it), and lets through
- * a pid other than the cancelled one once a meter registered since the cancel is running.
+ * a pid other than the cancelled one once a meter registered since the cancel is running. `admitted` holds the pids
+ * let through, whose own abort ends their meter.
  */
-type Tombstone = { scope: 'pid'; pid: string } | { scope: 'run'; at: number; pid?: string };
+type Tombstone = { scope: 'pid'; pid: string } | { scope: 'run'; at: number; pid?: string; admitted?: Set<string> };
 
 /**
  * Backstop for a `run`-scoped tombstone whose releasing terminal never arrives — the emitting
@@ -350,11 +351,16 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
             }
             return;
           }
-          if (data.message === STATUS_CANCELLED) {
-            // Within the TTL an abort from another pid is taken for a link of the cancelled chain that had not
-            // reported before the cancel; EDGE aborts every in-flight invocation of the trigger.
+          const admitted = target.pid !== undefined && tombstone.admitted?.has(target.pid);
+          if (data.message === STATUS_CANCELLED && !admitted) {
+            // Within the TTL an abort from a pid that never reported is taken for a link of the cancelled chain that
+            // had not reported before the cancel; EDGE aborts every in-flight invocation of the trigger.
             markFinished(key, target.pid);
             return;
+          }
+          // A pid that has reported is a later run, so its own abort ends its meter.
+          if (target.pid !== undefined) {
+            (tombstone.admitted ??= new Set()).add(target.pid);
           }
         }
       } else if (target.pid === tombstone.pid) {
