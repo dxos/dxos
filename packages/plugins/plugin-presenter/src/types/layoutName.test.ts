@@ -40,4 +40,15 @@ describe('findTemplate', () => {
     // A page not yet among them counts as after them.
     expect(layoutName({ id: '01NEW', name: 'Cards' }, pages)).toBe('01new');
   });
+
+  test('a layout written as a page id still finds the page once the page sharing its name goes', ({ expect }) => {
+    const pages = [
+      { id: '01FIRST', name: 'Cards' },
+      { id: '01SECOND', name: 'Cards' },
+    ];
+    const written = layoutName(pages[1], pages);
+    expect(written).toBe('01second');
+    expect(findTemplate(pages.slice(1), written)?.id).toBe('01SECOND');
+    expect(findTemplate([{ ...pages[0], name: 'Other' }, pages[1]], written)?.id).toBe('01SECOND');
+  });
 });

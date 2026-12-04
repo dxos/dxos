@@ -225,7 +225,7 @@ const SlideEditorTemplate = ({ subject, presentation }: SlideEditorTemplateProps
         view.dispatch({ changes: { from: edit.from, to: edit.to, insert: edit.insert } });
       }
     },
-    [controller, layout],
+    [controller, layout, stored],
   );
 
   return (

@@ -229,7 +229,14 @@ export const layoutName = (template: Named, templates: readonly Named[] = []): s
  */
 export const findTemplate = <T extends Named>(templates: readonly T[], layout: string | undefined): T | undefined => {
   const wanted = toSlug(layout ?? '');
-  return wanted.length > 0 ? templates.find((template) => layoutName(template, templates) === wanted) : undefined;
+  if (wanted.length === 0) {
+    return undefined;
+  }
+  // By id as well, so a slide written while another page shared the name still finds its page once that one goes.
+  return (
+    templates.find((template) => layoutName(template, templates) === wanted) ??
+    templates.find((template) => toSlug(template.id) === wanted)
+  );
 };
 
 /** A slide to make: its markdown, and a page to lay it out on, which its frontmatter's `layout:` is set to name. */
