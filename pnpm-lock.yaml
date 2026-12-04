@@ -3015,6 +3015,9 @@ importers:
       '@dxos/plugin-video':
         specifier: workspace:*
         version: link:../../plugins/plugin-video
+      '@dxos/plugin-viewport':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-viewport
       '@dxos/plugin-voxel':
         specifier: workspace:*
         version: link:../../plugins/plugin-voxel
@@ -5387,6 +5390,9 @@ importers:
       '@dxos/plugin-file':
         specifier: workspace:*
         version: link:../../../plugins/plugin-file
+      '@dxos/plugin-finance':
+        specifier: workspace:*
+        version: link:../../../plugins/plugin-finance
       '@dxos/plugin-illustrator':
         specifier: workspace:*
         version: link:../../../plugins/plugin-illustrator
@@ -5405,6 +5411,9 @@ importers:
       '@dxos/plugin-sandbox':
         specifier: workspace:*
         version: link:../../../plugins/plugin-sandbox
+      '@dxos/plugin-script':
+        specifier: workspace:*
+        version: link:../../../plugins/plugin-script
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../../../plugins/plugin-space
@@ -12257,6 +12266,9 @@ importers:
       '@dxos/plugin-tldraw':
         specifier: workspace:*
         version: link:../plugin-tldraw
+      '@dxos/plugin-viewport':
+        specifier: workspace:*
+        version: link:../plugin-viewport
       '@dxos/plugin-voxel':
         specifier: workspace:*
         version: link:../plugin-voxel
@@ -21593,6 +21605,52 @@ importers:
       vite:
         specifier: ^8.3.8
         version: 8.3.8(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
+
+  packages/plugins/plugin-viewport:
+    dependencies:
+      '@dxos/app-framework':
+        specifier: workspace:*
+        version: link:../../sdk/app-framework
+      '@dxos/app-graph':
+        specifier: workspace:*
+        version: link:../../sdk/app-graph
+      '@dxos/app-toolkit':
+        specifier: workspace:*
+        version: link:../../sdk/app-toolkit
+      '@dxos/compute':
+        specifier: workspace:*
+        version: link:../../core/compute/compute
+      '@dxos/echo':
+        specifier: workspace:*
+        version: link:../../core/echo/echo
+      '@dxos/errors':
+        specifier: workspace:*
+        version: link:../../common/errors
+      '@dxos/plugin-attention':
+        specifier: workspace:*
+        version: link:../plugin-attention
+      '@dxos/types':
+        specifier: workspace:*
+        version: link:../../sdk/types
+      '@dxos/util':
+        specifier: workspace:*
+        version: link:../../common/util
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+      html-to-image:
+        specifier: 'catalog:'
+        version: 1.11.13
+    devDependencies:
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../common/effect
+      vite:
+        specifier: ^8.3.8
+        version: 8.3.8(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(patch_hash=cd5269e90ad2a4447bb2266e101250c008959a6c1168a57c132f6b50281f651b)(@opentelemetry/api@1.9.1)(@types/node@22.10.2)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(@vitest/ui@4.1.12)(happy-dom@20.7.0)(jsdom@29.1.1(@noble/hashes@1.8.0)(canvas@3.2.0))(vite@8.3.8(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/plugins/plugin-voxel:
     dependencies:

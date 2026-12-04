@@ -181,6 +181,7 @@
     "@dxos/plugin-typesafe": "workspace:*",
     "@dxos/plugin-uml": "workspace:*",
     "@dxos/plugin-video": "workspace:*",
+    "@dxos/plugin-viewport": "workspace:*",
     "@dxos/plugin-voxel": "workspace:*",
     "@dxos/plugin-wnfs": "workspace:*",
     "@dxos/plugin-yahoo": "workspace:*",

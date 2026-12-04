@@ -251,6 +251,9 @@
       "path": "../plugin-tldraw"
     },
     {
+      "path": "../plugin-viewport"
+    },
+    {
       "path": "../plugin-voxel"
     }
   ]

@@ -772,6 +772,9 @@
       "path": "packages/plugins/plugin-video/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-viewport/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-voxel/tsconfig.json"
     },
     {

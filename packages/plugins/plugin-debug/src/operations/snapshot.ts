@@ -9,7 +9,6 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppGraph from '@dxos/app-graph/AppGraph';
-import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import * as Operation from '@dxos/compute/Operation';
@@ -18,6 +17,7 @@ import { LogLevel } from '@dxos/log';
 import * as AttentionCapabilities from '@dxos/plugin-attention/AttentionCapabilities';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as ViewportIntrospect from '@dxos/plugin-viewport/ViewportIntrospect';
 import { SpaceState } from '@dxos/protocols/buf/dxos/client/invitation_pb';
 // UI-free subpath: the root barrel reaches the panel components.
 import { logBuffer } from '@dxos/react-ui-debug/log-buffer';
@@ -25,39 +25,12 @@ import { AnchoredTo, type Message, Thread } from '@dxos/types';
 
 import { DebugOperation } from '#types';
 
-type Translate = (label: unknown) => string | undefined;
-
-/** Best-effort localization: an i18n tuple degrades to its key when no translator is active. */
-const makeTranslate =
-  (translator: { t: (key: string, options?: unknown) => string } | undefined): Translate =>
-  (label) => {
-    if (typeof label === 'string') {
-      return label;
-    }
-    if (Array.isArray(label) && typeof label[0] === 'string') {
-      return translator ? translator.t(label[0], label[1]) : label[0];
-    }
-    return undefined;
-  };
-
-/** ECHO objects summarize to identity — a snapshot must be O(planks), never O(space). */
+/** The shared identity summary, plus the text of a markdown document — bounded by the one open plank. */
 const summarizeSubject = (data: unknown) => {
-  if (data == null || typeof data !== 'object') {
-    return undefined;
-  }
-  if (Obj.isObject(data)) {
-    return {
-      dxn: String(Obj.getURI(data)),
-      typename: Obj.getTypename(data),
-      name: Obj.getLabel(data),
-      // Bounded by the one open document, so the snapshot stays O(planks).
-      text: Obj.instanceOf(Markdown.Document, data) ? data.content.target?.content : undefined,
-    };
-  }
-  if ('id' in data && typeof data.id === 'string') {
-    return { id: data.id };
-  }
-  return undefined;
+  const summary = ViewportIntrospect.summarizeSubject(data);
+  return summary && Obj.isObject(data) && Obj.instanceOf(Markdown.Document, data)
+    ? { ...summary, text: data.content.target?.content }
+    : summary;
 };
 
 /** The comment threads on an object, with their messages loaded — the review companion's view of it. */
@@ -92,48 +65,6 @@ const collectComments = async (subject: unknown) => {
       };
     }),
   );
-};
-
-const OPERATION_DXN = /dxn:[^/]+/;
-
-/** Flattens the node's actions with one level of group expansion — what a menu would show. */
-const collectActions = (
-  graph: Parameters<typeof AppGraph.getActions>[0],
-  translate: Translate,
-  nodeId: string,
-): { id: string; label?: string; icon?: string; disabled?: boolean; operation?: string; group?: boolean }[] => {
-  const out: ReturnType<typeof collectActions> = [];
-  const walk = (items: readonly AppGraphNode.Node[], depth: number) => {
-    for (const item of items) {
-      const group = AppGraphNode.isActionGroup(item);
-      const properties = item.properties ?? {};
-      out.push({
-        id: item.id,
-        label: translate(properties.label),
-        icon: typeof properties.icon === 'string' ? properties.icon : undefined,
-        disabled: typeof properties.disabled === 'boolean' ? properties.disabled : undefined,
-        operation: item.id.match(OPERATION_DXN)?.[0],
-        group: group ? true : undefined,
-      });
-      if (group && depth < 1) {
-        walk(AppGraph.getActions(graph, item.id), depth + 1);
-      }
-    }
-  };
-  walk(AppGraph.getActions(graph, nodeId), 0);
-  return out;
-};
-
-/** Interim surface source until the surface registry (INTROSPECTION.md §3.2): dev builds wrap every mounted surface in `<dx-surface>`. */
-const collectSurfaces = () => {
-  if (typeof document === 'undefined') {
-    return [];
-  }
-  return Array.from(document.querySelectorAll('dx-surface')).map((el) => ({
-    id: el.getAttribute('data-id') ?? undefined,
-    role: el.getAttribute('data-role') ?? undefined,
-    component: el.getAttribute('data-component') ?? undefined,
-  }));
 };
 
 /** The app's own report of what an operation just did — read the way a user reads it, off the DOM. */
@@ -177,7 +108,7 @@ const handler: Operation.WithHandler<typeof DebugOperation.Snapshot> = DebugOper
       const attention = yield* Capability.getOption(AttentionCapabilities.Attention);
       const client = yield* Capability.getOption(ClientCapabilities.Client);
 
-      const translate = makeTranslate(Option.getOrUndefined(translator));
+      const translate = ViewportIntrospect.makeTranslate(Option.getOrUndefined(translator));
       const layout = Option.getOrUndefined(Option.map(layoutAtom, (atom) => registry.get(atom)));
       const graph = Option.getOrUndefined(Option.map(graphBuilder, (builder) => builder.graph));
 
@@ -190,7 +121,7 @@ const handler: Operation.WithHandler<typeof DebugOperation.Snapshot> = DebugOper
               label: node ? translate(node.properties?.label) : undefined,
               type: node?.type,
               subject: node ? summarizeSubject(node.data) : undefined,
-              actions: graph ? collectActions(graph, translate, id) : [],
+              actions: graph ? ViewportIntrospect.collectGraphActions(graph, translate, id) : [],
               comments: node ? await collectComments(node.data) : undefined,
             };
           }),
@@ -226,7 +157,8 @@ const handler: Operation.WithHandler<typeof DebugOperation.Snapshot> = DebugOper
         },
         attention: Option.getOrUndefined(attention)?.getCurrent().slice() ?? [],
         planks,
-        surfaces: collectSurfaces(),
+        // Interim surface source until the surface registry (INTROSPECTION.md §3.2).
+        surfaces: ViewportIntrospect.listMountedSurfaces(),
         spaces,
         toasts: collectToasts(),
         errors: collectErrors(since ?? Date.now() - DEFAULT_ERROR_WINDOW_MS),
