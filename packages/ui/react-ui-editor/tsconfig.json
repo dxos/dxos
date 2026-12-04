@@ -71,6 +71,9 @@
       "path": "../react-ui-attention"
     },
     {
+      "path": "../react-ui-grid-layout"
+    },
+    {
       "path": "../react-ui-list"
     },
     {

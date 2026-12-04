@@ -29,6 +29,7 @@ import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import * as Presentation from '@dxos/plugin-presenter/Presentation';
 import * as PresenterPlugin from '@dxos/plugin-presenter/PresenterPlugin';
 import { PresenterStoryPlugin } from '@dxos/plugin-presenter/testing';
+import { GridView } from '@dxos/react-ui-grid-layout';
 import * as Cell from '@dxos/storybook-testing/Cell';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
@@ -99,15 +100,29 @@ const decorators = (slide?: string) =>
     },
   });
 
-const meta: Meta = {
+type StoryArgs = {
+  /** Draws the lines of every slide's page, and of the grids in its cells, over the slide. */
+  gridLines: boolean;
+};
+
+const meta: Meta<StoryArgs> = {
   title: 'plugins/plugin-debug/samples/Deck',
   render: () => <ModuleContainer.Root />,
+  decorators: [
+    (Story, { args }) => (
+      <GridView.Debug lines={args.gridLines}>
+        <Story />
+      </GridView.Debug>
+    ),
+  ],
+  args: { gridLines: false },
+  argTypes: { gridLines: { control: 'boolean' } },
   parameters: { layout: 'fullscreen', translations },
 };
 
 export default meta;
 
-type Story = StoryObj;
+type Story = StoryObj<StoryArgs>;
 
 /** The markdown slides, then one per diagram, each a drawing rather than a picture of one. */
 export const Deck: Story = {
@@ -119,6 +134,24 @@ export const Deck: Story = {
     await canvas.findByTestId('presenter.slide-gallery.0', undefined, { timeout });
     const tiles = await canvas.findAllByTestId(/^presenter\.slide-gallery\.\d+$/, undefined, { timeout });
     await expect(tiles.length).toBe(SLIDES.length);
+    await expect(canvasElement.querySelector('[data-testid="grid-view.lines"]')).toBeNull();
+  },
+};
+
+/** The deck with the lines of every slide's page drawn over it, and of the grids in its cells: for looking at a layout. */
+export const GridLines: Story = {
+  decorators: decorators(),
+  args: { gridLines: true },
+  play: async ({ canvasElement }) => {
+    const timeout = 30_000;
+    await within(canvasElement).findByTestId('presenter.slide-gallery.0', undefined, { timeout });
+    await waitFor(
+      () =>
+        expect(canvasElement.querySelectorAll('[data-testid="grid-view.lines"]').length).toBeGreaterThanOrEqual(
+          SLIDES.length,
+        ),
+      { timeout },
+    );
   },
 };
 

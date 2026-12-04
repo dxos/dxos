@@ -3,6 +3,8 @@
 //
 
 import { Type } from '@dxos/echo';
+import { translations as gridLayoutTranslations } from '@dxos/react-ui-grid-layout/translations';
+import { translations as slidesTranslations } from '@dxos/react-ui-slides/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 import { Text } from '@dxos/schema';
 
@@ -42,8 +44,21 @@ export const translations = [
         'delete-object.label': 'Delete slide',
         'object-deleted.label': 'Slide deleted',
       },
+      [Type.getTypename(Presentation.Template)]: {
+        'typename.label': 'Slide template',
+        'typename.label_zero': 'Slide templates',
+        'typename.label_one': 'Slide template',
+        'typename.label_other': 'Slide templates',
+        'object-name.placeholder': 'New slide template',
+        'rename-object.label': 'Rename slide template',
+        'delete-object.label': 'Delete slide template',
+        'object-deleted.label': 'Slide template deleted',
+      },
       [PresenterNamespace.key]: {
         'plugin.name': 'Presenter',
+        'templates.label': 'Templates',
+        'add-template.label': 'New template',
+        'template-copy.name': '{{name}} copy',
         'toggle-presentation.label': 'Present',
         'slide-pending.label': 'Loading…',
         'theme-group.label': 'Theme',
@@ -105,4 +120,8 @@ export const translations = [
       },
     },
   },
+  // The region and page editors are drawn by the slides package and the grid editor under them by the grid layout
+  // package; each names its own controls.
+  ...slidesTranslations,
+  ...gridLayoutTranslations,
 ] as const satisfies Theme.Resource[];

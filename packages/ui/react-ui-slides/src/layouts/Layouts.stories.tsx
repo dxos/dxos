@@ -176,12 +176,12 @@ const CATALOGUE: Record<LayoutName, { content: string; selector: string; text: s
   },
   'image-left': {
     content: slide({ layout: 'image-left', image: IMAGE }, '# Image left', '', 'Content on the right.'),
-    selector: '[data-image] + [data-slot="default"]',
+    selector: '[data-slot="default"]',
     text: 'Content on the right',
   },
   'image-right': {
     content: slide({ layout: 'image-right', image: IMAGE }, '# Image right', '', 'Content on the left.'),
-    selector: '[data-slot="default"]:has(+ [data-image])',
+    selector: '[data-slot="default"]',
     text: 'Content on the left',
   },
   'full': {
@@ -239,6 +239,32 @@ export const ImageRight = layoutStory('image-right');
 export const Full = layoutStory('full');
 
 export const None = layoutStory('none');
+
+/** The picture takes the half of the slide the layout names, edge to edge, and the content the other. */
+const imageSide = (layout: 'image-left' | 'image-right'): Story => ({
+  args: { content: CATALOGUE[layout].content },
+  play: async ({ canvasElement }) => {
+    const slideElement = (await query(canvasElement, '[data-slide]')).getBoundingClientRect();
+    const image = (await query(canvasElement, `[data-layout="${layout}"] [data-image]`)).getBoundingClientRect();
+    const content = (
+      await query(canvasElement, `[data-layout="${layout}"] [data-slot="default"]`)
+    ).getBoundingClientRect();
+    const middle = slideElement.left + slideElement.width / 2;
+    await expect(Math.abs(image.width - slideElement.width / 2)).toBeLessThan(1);
+    await expect(Math.abs(image.height - slideElement.height)).toBeLessThan(1);
+    if (layout === 'image-left') {
+      await expect(Math.abs(image.left - slideElement.left)).toBeLessThan(1);
+      await expect(content.left).toBeGreaterThan(middle);
+    } else {
+      await expect(Math.abs(image.right - slideElement.right)).toBeLessThan(1);
+      await expect(content.right).toBeLessThan(middle);
+    }
+  },
+});
+
+export const ImageLeftSide = imageSide('image-left');
+
+export const ImageRightSide = imageSide('image-right');
 
 /** Text over a picture gets a scrim, so it stays readable; a picture with nothing on it does not. */
 export const ImageScrim: Story = {

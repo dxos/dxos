@@ -21,7 +21,7 @@ import { type SlideEditorViewState } from '#types';
 
 import { PresenterNamespace } from '../../namespace.ts';
 import { AddSlideButton } from '../AddSlideButton/AddSlideButton.tsx';
-import { LayoutPicker } from './LayoutPicker.tsx';
+import { LayoutPicker, type LayoutPickerProps } from './LayoutPicker.tsx';
 
 /** Snippets the toolbars insert at the cursor. */
 export type SlideInsert = 'click' | 'clicks' | 'column' | 'notes';
@@ -34,6 +34,10 @@ const label = (key: string): Theme.Label => [key, { ns: PresenterNamespace.key }
 export type SlideToolbarProps = ThemedClassName<{
   layout: LayoutName;
   onLayoutChange: (layout: LayoutName) => void;
+  /** The pages the slide's presentation keeps, the one the slide is laid out on, and what picks one. */
+  templates?: LayoutPickerProps['templates'];
+  template?: LayoutPickerProps['template'];
+  onTemplateChange?: LayoutPickerProps['onTemplateChange'];
   onInsert: (insert: SlideInsert) => void;
   background: BackgroundSettings;
   onBackgroundChange: (background: BackgroundSettings) => void;
@@ -59,6 +63,9 @@ export const SlideToolbar = ({
   classNames,
   layout,
   onLayoutChange,
+  templates,
+  template,
+  onTemplateChange,
   onInsert,
   background,
   onBackgroundChange,
@@ -95,7 +102,15 @@ export const SlideToolbar = ({
               {
                 label: label('slide-layout.label'),
                 variant: 'custom',
-                render: () => <LayoutPicker value={layout} onChange={onLayoutChange} />,
+                render: () => (
+                  <LayoutPicker
+                    value={layout}
+                    onChange={onLayoutChange}
+                    templates={templates}
+                    template={template}
+                    onTemplateChange={onTemplateChange}
+                  />
+                ),
               },
               () => {},
             )
@@ -180,6 +195,9 @@ export const SlideToolbar = ({
     [
       layout,
       onLayoutChange,
+      templates,
+      template,
+      onTemplateChange,
       onInsert,
       background,
       onBackgroundChange,
