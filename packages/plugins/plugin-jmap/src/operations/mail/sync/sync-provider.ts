@@ -381,6 +381,8 @@ const jmapIds = (
      * which case page counts are reported as before.
      */
     onEstimate?: (count: number) => void;
+    /** Whether an earlier run committed the id; the size leaves those out. */
+    isCommitted?: (id: string) => boolean;
   },
 ): Stream.Stream<string, JmapApiError, JmapMailApi> =>
   Stream.unwrap(
@@ -434,7 +436,8 @@ const jmapIds = (
           log('jmap sync: queried page', { position, count: ids.length, total });
           if (position === 0 && total !== undefined && options.onEstimate) {
             sized = true;
-            options.onEstimate(total);
+            // Committed mail the window lists again sits at its inclusive boundary, which this first page leads with.
+            options.onEstimate(total - ids.filter((id) => options.isCommitted?.(id)).length);
           }
           // Otherwise report each page's count as it arrives so the meter's retrieval total leads the fetch.
           if (!sized) {
@@ -503,6 +506,14 @@ const jmapEmails = (
     /** Incremental delta's created ids; when set, replaces the forward window (backward still runs). */
     forwardIds?: readonly string[];
   },
+): Stream.Stream<JmapMail.Email, JmapApiError, JmapMailApi | Cursor.Service> =>
+  Stream.unwrap(Effect.map(Cursor.Service, ({ dedupSet }) => jmapUncommitted(target, folders, config, dedupSet)));
+
+const jmapUncommitted = (
+  target: JmapMail.Target,
+  folders: readonly JmapMail.Mailbox[],
+  config: Parameters<typeof jmapEmails>[2],
+  dedupSet: ReadonlySet<string>,
 ): Stream.Stream<JmapMail.Email, JmapApiError, JmapMailApi | Cursor.Service> => {
   const idsFor = (window: Cursor.Window | undefined) => {
     if (!window) {
@@ -515,6 +526,7 @@ const jmapEmails = (
       now: config.now,
       onEnumerated: sized || !onEnumerated ? undefined : (count) => onEnumerated(count, window.direction),
       onEstimate: sized || !onEstimate ? undefined : (count) => onEstimate(count, window.direction),
+      isCommitted: (id) => dedupSet.has(id),
     });
   };
   const forward = config.forwardIds ? Stream.fromIterable(config.forwardIds) : idsFor(config.windows.forward);

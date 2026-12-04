@@ -238,8 +238,10 @@ const fetchMessagesForDateRange = (api: GoogleMailApiService, dateChunk: DateChu
 
         // The size covers the whole remaining backfill, which the fetch (cut by the run's cap) never lists, so a
         // second listing counts it. Gmail's `resultSizeEstimate` would save the calls, but it is often near
-        // one page however large the window is, and the harness counts the backlog down from this number.
+        // one page however large the window is, and the harness counts the backlog down from this number, so the
+        // count leaves out the committed mail a resumed window's day-rounded `before:` lists again.
         const count = listIds(false).pipe(
+          Stream.filter((id) => !isCommitted?.(id)),
           Stream.runCount,
           Effect.tap((size) => Effect.sync(() => onEstimate(size))),
           Effect.catch((error) =>

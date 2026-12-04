@@ -482,9 +482,10 @@ describe('runGoogleSync against a mock Gmail API', () => {
       ),
     );
 
-    // The 3 arrivals plus the 15 the backfill has left.
+    // The 3 arrivals plus the 15 the backfill has left; the committed mail its day-rounded query lists again is not counted.
     expect(totals.length).toBeGreaterThan(0);
-    expect(Math.min(...totals)).toBeGreaterThanOrEqual(18);
+    expect(Math.min(...totals)).toBe(18);
+    expect(Math.max(...totals)).toBe(18);
   });
 
   test('a forward window scan reports its total before it fetches', async ({ expect }) => {
