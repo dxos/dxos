@@ -11,55 +11,75 @@ import { Entity, JsonSchema, Obj, Type } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
 import type { PluginProtocol } from '@dxos/protocols';
 
+/** A record the cache holds, and whether it has outlived the cache's time to live. */
+export type CacheEntry = {
+  readonly record: PluginProtocol.TypeRecord;
+  readonly stale: boolean;
+};
+
 /** The published types an isolate has resolved, by `typename@version`. */
 export interface Cache {
-  get(key: string): PluginProtocol.TypeRecord | undefined;
+  get(key: string): CacheEntry | undefined;
   set(key: string, record: PluginProtocol.TypeRecord): void;
 }
 
 export type CacheOptions = {
   /** Most records held; past it the least recently used is dropped. */
   readonly capacity?: number;
+  /** Milliseconds a record stays fresh before the registry is asked again. */
+  readonly ttl?: number;
+  /** The clock, in milliseconds. */
+  readonly now?: () => number;
 };
 
 const DEFAULT_CAPACITY = 256;
+
+// A plugin can add a field to a type without bumping its version, so a record is only good until the next publish.
+const DEFAULT_TTL = 60_000;
 
 /**
  * A bounded least-recently-used cache of settled records. It holds values, never promises: a promise settled by a
  * later request than the one that created it is dropped by workerd, so concurrent lookups each ask the registry.
  */
-export const makeCache = ({ capacity = DEFAULT_CAPACITY }: CacheOptions = {}): Cache => {
+export const makeCache = ({
+  capacity = DEFAULT_CAPACITY,
+  ttl = DEFAULT_TTL,
+  now = Date.now,
+}: CacheOptions = {}): Cache => {
   // A `Map` iterates in insertion order, so re-inserting on read keeps the least recently used first.
-  const records = new Map<string, PluginProtocol.TypeRecord>();
+  const entries = new Map<string, { record: PluginProtocol.TypeRecord; storedAt: number }>();
   return {
     get: (key) => {
-      const record = records.get(key);
-      if (record !== undefined) {
-        records.delete(key);
-        records.set(key, record);
+      const entry = entries.get(key);
+      if (entry === undefined) {
+        return undefined;
       }
-      return record;
+      entries.delete(key);
+      entries.set(key, entry);
+      return { record: entry.record, stale: now() - entry.storedAt >= ttl };
     },
     set: (key, record) => {
-      records.delete(key);
-      records.set(key, record);
-      for (const oldest of records.keys()) {
-        if (records.size <= capacity) {
+      entries.delete(key);
+      entries.set(key, { record, storedAt: now() });
+      for (const oldest of entries.keys()) {
+        if (entries.size <= capacity) {
           break;
         }
-        records.delete(oldest);
+        entries.delete(oldest);
       }
     },
   };
 };
 
-/** The isolate's cache: every invocation builds its own type source, and a published type does not change under its DXN. */
+/** The isolate's cache: every invocation builds its own type source, and the isolate outlives them. */
 const isolateCache = makeCache();
 
 /**
  * A type source backed by EDGE's registry of published types: a typename DXN the invocation has not registered is
  * looked up there and rebuilt from the JSON Schema the contributing bundle's catalog carries. A type found is cached
- * for the isolate; an unknown type or a failure is not, since a later publish or retry may answer it.
+ * for the isolate until it goes stale, then asked for again, so a schema published since reaches a warm isolate; a
+ * registry failure meanwhile answers the stale record. An unknown type or a failure is not cached, since a later
+ * publish or retry may answer it.
  */
 export const fromRegistry =
   (
@@ -74,10 +94,15 @@ export const fromRegistry =
     const version = DXN.getVersion(uri);
     const key = `${typename}@${version ?? ''}`;
     const cached = cache.get(key);
-    if (cached !== undefined) {
-      return fromRecord(cached);
+    if (cached !== undefined && !cached.stale) {
+      return fromRecord(cached.record);
     }
-    const record = await registry.resolveType(typename, version);
+    const record = await registry.resolveType(typename, version).catch((error) => {
+      if (cached === undefined) {
+        throw error;
+      }
+      return cached.record;
+    });
     if (record === undefined) {
       return undefined;
     }
