@@ -500,11 +500,13 @@ describe('token accessors', () => {
     Cursor.extendRange(cursor, { maxKey: 20, minKey: 5 });
     Cursor.writeSyncState(cursor, { token: 't1', deltaIds: ['m1'] });
     Cursor.writeSyncState(cursor, { token: 't2' });
+    Cursor.writeBacklog(cursor, { count: 7, syncBackDays: 30 });
 
     expect(cursor.lastError).toBeUndefined();
     expect(cursor.max).toBe('20');
     expect(Cursor.readToken(cursor)).toBe('t2');
     expect(Cursor.readDeltaIds(cursor)).toEqual([]);
+    expect(Cursor.readBacklog(cursor, 30)).toBe(7);
   });
 
   test('round-trips the delta token, independently of max/min', async ({ expect }) => {
@@ -578,6 +580,23 @@ describe('token accessors', () => {
     Cursor.writeSyncState(cursor, { deltaIds: ['msg-3'] });
     Cursor.clearToken(cursor);
     expect(Cursor.readDeltaIds(cursor)).toEqual([]);
+  });
+
+  // A wider or narrower `syncBackDays` moves the horizon, so a count made under the old setting no longer sizes the window.
+  test('the backlog is read back only under the syncBackDays it was counted for', async ({ expect }) => {
+    const cursor = await makeExternalCursor();
+    expect(Cursor.readBacklog(cursor, undefined)).toBeUndefined();
+
+    Cursor.writeBacklog(cursor, { count: 40, syncBackDays: undefined });
+    expect(Cursor.readBacklog(cursor, undefined)).toBe(40);
+    expect(Cursor.readBacklog(cursor, 90)).toBeUndefined();
+
+    // Messages the count missed can make a countdown overshoot; it stops at zero.
+    Cursor.writeBacklog(cursor, { count: -3, syncBackDays: undefined });
+    expect(Cursor.readBacklog(cursor, undefined)).toBe(0);
+
+    Cursor.writeBacklog(cursor, undefined);
+    expect(Cursor.readBacklog(cursor, undefined)).toBeUndefined();
   });
 
   test('snapshot writes cost O(changed entry): unchanged rewrites write nothing', async ({ expect }) => {

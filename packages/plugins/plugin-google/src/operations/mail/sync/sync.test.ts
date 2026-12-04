@@ -112,6 +112,25 @@ const withDeletedMessages = (ids: readonly string[], dataset: GmailDataset): Lay
     }),
   ).pipe(Layer.provide(GoogleMailApi.mock(dataset)));
 
+/**
+ * A mock {@link GoogleMailApi} whose `resultSizeEstimate` is one more than the page it answers, as real Gmail's
+ * often is however large the query, so a test can tell an estimate from a count.
+ */
+const roughEstimateGmailApi = (dataset: GmailDataset): Layer.Layer<GoogleMailApi> =>
+  Layer.effect(
+    GoogleMailApi,
+    Effect.gen(function* () {
+      const inner = yield* GoogleMailApi;
+      return GoogleMailApi.of({
+        ...inner,
+        listMessages: (userId, query, pageSize, pageToken) =>
+          inner
+            .listMessages(userId, query, pageSize, pageToken)
+            .pipe(Effect.map((page) => ({ ...page, resultSizeEstimate: (page.messages?.length ?? 0) + 1 }))),
+      });
+    }),
+  ).pipe(Layer.provide(GoogleMailApi.mock(dataset)));
+
 /** Wraps a mock {@link GoogleMailApi} recording every `getMessage` id, so a test can assert which
  *  messages were downloaded (vs skipped as already-synced before fetch). */
 const countingGmailApi = (dataset: GmailDataset): { layer: Layer.Layer<GoogleMailApi>; fetched: string[] } => {
@@ -379,9 +398,10 @@ describe('runGoogleSync against a mock Gmail API', () => {
     expect(run.messages.at(-1)).toBe(Progress.STATUS_COMPLETE);
   });
 
-  // One meter for the whole chain: each run's total sizes the backfill it has left (Gmail's
-  // `resultSizeEstimate`), not just its own capped share, and its count is the messages it keeps. The
-  // progress sink places each run's numbers after the chain's, so the total is known from the first run.
+  // One meter for the whole chain: each run's total is the backfill it has left, not just its own capped
+  // share, and its count is the messages it keeps. The progress sink places each run's numbers after the
+  // chain's, so the total is known from the first run. Gmail only estimates a query's size, so the first run
+  // counts the window and later runs count down from it.
   test('each run of a capped sync reports a total covering the rest of the backfill', async ({ expect }) => {
     const now = new Date();
     const dataset = generateGmailDataset({ count: 25, seed: 31, start: subDays(now, 5), end: subDays(now, 1) });
@@ -404,7 +424,7 @@ describe('runGoogleSync against a mock Gmail API', () => {
       );
       const exit = await EffectEx.runPromise(
         Effect.exit(runGoogleSync({ binding: Ref.make(binding), maxMessages: 10 })).pipe(
-          Effect.provide(googleSyncTestServices(db, dataset, { traceLayer })),
+          Effect.provide(Layer.mergeAll(roughEstimateGmailApi(dataset), ambientSyncServices(db, { traceLayer }))),
         ),
       );
       const totals = progress.flatMap((update) => (update.total === undefined ? [] : [update.total]));
@@ -416,12 +436,8 @@ describe('runGoogleSync against a mock Gmail API', () => {
       runs.push(await runOnce());
     }
     expect(runs).toHaveLength(3);
-    // The first run sizes the whole backfill; the later ones size what is left, plus a day-granular
-    // query's already-synced boundary day.
     expect(runs.map((run) => run.current)).toEqual([10, 10, 5]);
-    expect(runs[0].total).toBe(25);
-    expect(runs[1].total).toBeGreaterThanOrEqual(15);
-    expect(runs[2].total).toBeGreaterThanOrEqual(5);
+    expect(runs.map((run) => run.total)).toEqual([25, 15, 5]);
   });
 
   test('initial backward, incremental forward, and widening syncBackDays reopens backfill', async ({ expect }) => {

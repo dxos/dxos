@@ -217,7 +217,7 @@ export const jmapMailSyncProvider = (): Layer.Layer<MailSync.MailSyncProvider, n
             const { token: capturedToken, createdIds, updatedIds, hasMoreDelta } = yield* resolveDelta;
 
             const source: MailSync.MailSyncSource = {
-              buildSource: ({ windows, filter, tagIndex, onEnumerated, onEstimate, onRetrieved }) => {
+              buildSource: ({ windows, filter, tagIndex, onEnumerated, onEstimate, backwardSized, onRetrieved }) => {
                 // Incremental replaces the forward window with the delta's created ids but keeps the
                 // backward backfill window, so each tick still makes backfill progress. When a user filter
                 // is set, the delta's account-wide created ids would bypass it — so fall back to the
@@ -233,6 +233,7 @@ export const jmapMailSyncProvider = (): Layer.Layer<MailSync.MailSyncProvider, n
                     now,
                     onEnumerated,
                     onEstimate,
+                    backwardSized,
                     onRetrieved,
                     forwardIds: ids,
                   }).pipe(
@@ -495,21 +496,27 @@ const jmapEmails = (
     filter?: string;
     now: Date;
     onEnumerated?: (count: number) => void;
-    onEstimate?: (count: number) => void;
+    onEstimate?: (count: number, direction: Cursor.Direction) => void;
+    /** The backward window's size is already known, so it reports neither page counts nor a size. */
+    backwardSized?: boolean;
     onRetrieved?: () => void;
     /** Incremental delta's created ids; when set, replaces the forward window (backward still runs). */
     forwardIds?: readonly string[];
   },
 ): Stream.Stream<JmapMail.Email, JmapApiError, JmapMailApi | Cursor.Service> => {
-  const idsFor = (window: Cursor.Window | undefined) =>
-    window
-      ? jmapIds(target, folders, window, {
-          filter: config.filter,
-          now: config.now,
-          onEnumerated: config.onEnumerated,
-          onEstimate: config.onEstimate,
-        })
-      : Stream.empty;
+  const idsFor = (window: Cursor.Window | undefined) => {
+    if (!window) {
+      return Stream.empty;
+    }
+    const sized = window.direction === 'backward' && config.backwardSized === true;
+    const onEstimate = config.onEstimate;
+    return jmapIds(target, folders, window, {
+      filter: config.filter,
+      now: config.now,
+      onEnumerated: sized ? undefined : config.onEnumerated,
+      onEstimate: sized || !onEstimate ? undefined : (count) => onEstimate(count, window.direction),
+    });
+  };
   const forward = config.forwardIds ? Stream.fromIterable(config.forwardIds) : idsFor(config.windows.forward);
 
   return jmapEmailsForIds(

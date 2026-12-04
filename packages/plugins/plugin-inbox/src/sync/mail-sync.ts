@@ -63,13 +63,19 @@ export type MailSyncSourceOptions = {
   /** Called with each enumeration page/chunk's id count, to accumulate the retrieval total. */
   readonly onEnumerated: (count: number) => void;
   /**
-   * Called with the provider's count, or estimate, of the messages a window holds, from the window's first
-   * query; a provider that sizes a window reports this in place of that window's `onEnumerated` counts. The
-   * backward window is the rest of the backfill, not just this run's share of it, so sizing it lets the
-   * meter's total cover every run of an `Operation.runAgain()` chain. Providers that cannot size a window
-   * leave it unused.
+   * Called with the number of messages a window holds; a provider that sizes a window reports this in place
+   * of that window's `onEnumerated` counts. The backward window is the rest of the backfill, not just this
+   * run's share of it, so sizing it lets the meter's total cover every run of an `Operation.runAgain()`
+   * chain. The harness keeps the backward count on the cursor and counts it down, so it must be exact: a
+   * provider whose API only estimates (Gmail's `resultSizeEstimate`) counts the window instead. Providers
+   * that cannot size a window leave it unused.
    */
-  readonly onEstimate: (count: number) => void;
+  readonly onEstimate: (count: number, direction: Cursor.Direction) => void;
+  /**
+   * The backward window's size is already known from an earlier run's count, so the provider reports neither
+   * {@link onEstimate} nor {@link onEnumerated} for it.
+   */
+  readonly backwardSized: boolean;
   /** Called once per item retrieved (full fetch), to advance progress. */
   readonly onRetrieved: () => void;
 };
@@ -552,9 +558,12 @@ export const runMailSync = (
     // The retrieval total: the ids each page/chunk enumerates (before any full fetch), plus the size of
     // every window the provider could size up front. Both lead the fetch, so the meter is determinate and
     // `total` leads `current`. A sized backward window is the whole remaining backfill, so the total spans
-    // the `runAgain` chain; each run re-sizes what is left, which corrects an estimate that was off.
+    // the `runAgain` chain. Its count is kept on the cursor (`backlog`) and counted down by each run, so
+    // the total stays the same across the chain rather than being re-sized, and re-estimated, every run.
     let enumerated = 0;
     let estimated = 0;
+    let backlog: number | undefined;
+    let backwardTaken = 0;
     let retrieved = 0;
     const reportTotal = () => reportStatus({ total: Math.max(progressCurrent, enumerated + estimated) });
     const addToTotal = (count: number) => {
@@ -562,10 +571,13 @@ export const runMailSync = (
       reportTotal();
       log('mail sync enumerated page', { provider: provider.name, page: count, enumerated });
     };
-    const addEstimate = (count: number) => {
+    const addEstimate = (count: number, direction: Cursor.Direction) => {
       estimated += count;
+      if (direction === 'backward') {
+        backlog = count;
+      }
       reportTotal();
-      log('mail sync sized window', { provider: provider.name, window: count, estimated });
+      log('mail sync sized window', { provider: provider.name, direction, window: count, estimated });
     };
 
     const threads = new Set<string>();
@@ -695,12 +707,22 @@ export const runMailSync = (
     const deltaHandledAtStart = deltaHandled.size;
     // Delta items lead the additions, so a window item taken means none of the delta was cut.
     let windowItemTaken = false;
+    const storedBacklog =
+      windows.backward && !backfillHeld ? Cursor.readBacklog(binding, targetOptions.syncBackDays) : undefined;
+    if (storedBacklog !== undefined) {
+      backlog = storedBacklog;
+      estimated += storedBacklog;
+      reportTotal();
+    }
+    // Keys below the forward window's start belong to the backward window; with no forward window, all do.
+    const forwardStart = windows.forward?.start.getTime() ?? Number.POSITIVE_INFINITY;
     const { deltaAdditions, windowAdditions, reconciles } = source.buildSource({
       windows: backfillHeld ? { ...windows, backward: undefined } : windows,
       filter: targetOptions.filter,
       tagIndex,
       onEnumerated: addToTotal,
       onEstimate: addEstimate,
+      backwardSized: storedBacklog !== undefined,
       onRetrieved: () => {
         retrieved += 1;
       },
@@ -737,6 +759,9 @@ export const runMailSync = (
             deltaHandled.add(item.foreignId);
           } else {
             windowItemTaken = true;
+            if (item.key < forwardStart) {
+              backwardTaken += 1;
+            }
           }
           return item;
         }),
@@ -844,6 +869,8 @@ export const runMailSync = (
       mailbox: Obj.getURI(mailbox),
       enumerated,
       estimated,
+      backlog,
+      backwardTaken,
       retrieved,
       taken,
       processed,
@@ -911,6 +938,15 @@ export const runMailSync = (
     } else if (deltaChanged) {
       // The token stays for the push to retry against, so the next run reads this delta again.
       Cursor.writeSyncState(binding, { deltaIds: [...deltaHandled] });
+    }
+    if (backlog !== undefined) {
+      // A run that reached the horizon leaves no backlog; a capped one leaves what it did not take.
+      Cursor.writeBacklog(
+        binding,
+        !capped && !backfillHeld
+          ? undefined
+          : { count: backlog - backwardTaken, syncBackDays: targetOptions.syncBackDays },
+      );
     }
     if (capped || hasMoreDelta || tagPush.pending.length > 0) {
       // More to sync — either additions capped, or the delta had more chunks. A durable re-run (rather

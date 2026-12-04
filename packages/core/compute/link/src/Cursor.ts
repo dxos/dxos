@@ -64,6 +64,14 @@ export const ExternalSpec = Schema.Struct({
    * a no-op without a feed lookup. Cleared whenever the token advances (see {@link writeSyncState}).
    */
   deltaIds: Schema.Array(Schema.String).pipe(Schema.optional),
+  /**
+   * Messages left in the backward window, as a provider counted them and less those committed since, for the
+   * `syncBackDays` setting the window was resolved with (unset for the default). A provider that can only
+   * estimate a window's size counts it once; later runs read the count back. See {@link readBacklog}.
+   */
+  backlog: Schema.Struct({ count: Schema.Number, syncBackDays: Schema.Number.pipe(Schema.optional) }).pipe(
+    Schema.optional,
+  ),
 });
 export type ExternalSpec = Schema.Schema.Type<typeof ExternalSpec>;
 
@@ -271,6 +279,33 @@ export const readTagHeads = (cursor: ExternalCursor): readonly string[] | undefi
 
 /** Reads the foreign ids the delta past the current token has already handled (see {@link ExternalSpec}). */
 export const readDeltaIds = (cursor: ExternalCursor): readonly string[] => cursor.spec.deltaIds ?? [];
+
+/**
+ * The backward window's remaining size as recorded by {@link writeBacklog}, or undefined when none was
+ * recorded or it was counted under another `syncBackDays`, which widens or narrows the window.
+ */
+export const readBacklog = (cursor: ExternalCursor, syncBackDays: number | undefined): number | undefined => {
+  const backlog = cursor.spec.backlog;
+  return backlog && backlog.syncBackDays === syncBackDays ? backlog.count : undefined;
+};
+
+/** Records the backward window's remaining size, or clears it (`undefined`) once backfill completes. */
+export const writeBacklog = (
+  cursor: ExternalCursor,
+  backlog: { count: number; syncBackDays: number | undefined } | undefined,
+): void => {
+  Obj.update(cursor, (cursor) => {
+    if (cursor.spec.kind !== 'external') {
+      return;
+    }
+    cursor.spec.backlog = backlog
+      ? {
+          count: Math.max(0, backlog.count),
+          ...(backlog.syncBackDays !== undefined ? { syncBackDays: backlog.syncBackDays } : {}),
+        }
+      : undefined;
+  });
+};
 
 /**
  * Advances the delta token and the tag-reconciliation base **together**, in one `Obj.update`.
