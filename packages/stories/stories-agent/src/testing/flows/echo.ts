@@ -3,21 +3,24 @@
 //
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import * as Chat from '@dxos/assistant/Chat';
 import { addressFromA1Notation, addressToA1Notation } from '@dxos/compute-hyperformula';
+import * as Agent from '@dxos/compute/Agent';
 import { Collection, Feed, Obj, Ref } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import {
   DIAGRAM_COMMANDS,
+  canvasDrawingSchemas,
   diagramFiles,
   echoDiagrams,
+  editDrawingContent,
   loadDiagramDrawings,
+  loadDrawingCanvas,
   makeEchoBenchmarks,
   makeEchoDesign,
+  readDrawingContent,
 } from '@dxos/plugin-canvas/Architecture';
 import * as CanvasPlugin from '@dxos/plugin-canvas/CanvasPlugin';
-import * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import * as Presentation from '@dxos/plugin-presenter/Presentation';
@@ -87,8 +90,8 @@ const draft = (text: string): string =>
 /** Whether a canvas record is a group's dashed frame (a node styled as a guide) rather than a box. */
 const isGroupFrame = (record: unknown): boolean => {
   const node = typeof record === 'object' && record !== null && 'node' in record ? record.node : undefined;
-  const style = typeof node === 'object' && node !== null && 'style' in node ? node.style : undefined;
-  return typeof style === 'object' && style !== null && 'guide' in style && style.guide === true;
+  const overrides = typeof node === 'object' && node !== null && 'overrides' in node ? node.overrides : undefined;
+  return typeof overrides === 'object' && overrides !== null && 'guide' in overrides && overrides.guide === true;
 };
 
 /** Seeds the DXOS Architecture template, then strips its ECHO design document, diagrams and sheet back to the outline. */
@@ -122,8 +125,8 @@ const seed: ActorFlow<EchoTarget>['seed'] = async ({ space }) => {
   for (const [id, name] of Object.entries(DIAGRAMS)) {
     const drawing = drawings.get(id);
     invariant(drawing, `no ${id} drawing`);
-    const canvas = await drawing.canvas.load();
-    const entries = Object.entries(canvas.content).filter(([key, record]) => {
+    invariant(await loadDrawingCanvas(drawing), `the ${id} drawing has no canvas`);
+    const entries = Object.entries(readDrawingContent(drawing)).filter(([key, record]) => {
       // Group frames stay, so the empty diagram shows its sections from the start.
       return (key.startsWith('node:') && !isGroupFrame(record)) || key.startsWith('link:');
     });
@@ -131,9 +134,9 @@ const seed: ActorFlow<EchoTarget>['seed'] = async ({ space }) => {
       ...entries.filter(([key]) => key.startsWith('node:')),
       ...entries.filter(([key]) => key.startsWith('link:')),
     ];
-    Obj.update(canvas, (canvas) => {
+    editDrawingContent(drawing, (content) => {
       for (const [key] of entries) {
-        delete canvas.content[key];
+        delete content[key];
       }
     });
   }
@@ -152,7 +155,7 @@ const seed: ActorFlow<EchoTarget>['seed'] = async ({ space }) => {
     }
   });
 
-  space.db.add(Chat.make({ name: WORDING_CHAT, feed: Ref.make(space.db.add(Feed.make())) }));
+  space.db.add(Agent.makeSession({ name: WORDING_CHAT, feed: Ref.make(space.db.add(Feed.make())) }));
   await space.db.flush({ indexes: true });
   return { blocks, records, cells };
 };
@@ -342,14 +345,13 @@ export const echoFlow: ActorFlow<EchoTarget> = {
   document: { name: DOCUMENT },
   seed,
   types: [
-    Drawing.Drawing,
-    Drawing.Canvas,
+    ...canvasDrawingSchemas,
     Presentation.Presentation,
     Presentation.Slide,
     Sheet.Sheet,
     Sheet.Chart,
     Collection.Collection,
-    Chat.Chat,
+    Agent.Session,
     Feed.Feed,
     Message.Message,
   ],
@@ -359,7 +361,7 @@ export const echoFlow: ActorFlow<EchoTarget> = {
     SheetPlugin.make(),
     ...(SCRIPTS[name]
       ? [
-          RoutinePlugin(),
+          RoutinePlugin.make(),
           AssistantPlugin.make({ aiServiceMiddleware: scriptedAssistant(SCRIPTS[name]) }),
           PreviewPlugin.make(),
           TasksPlugin.make(),

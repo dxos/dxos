@@ -22,7 +22,7 @@ import { Trigger as AsyncTrigger } from '@dxos/async';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Routine from '@dxos/compute/Routine';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { operationServiceLayerNoop } from '@dxos/compute/testing';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, DXN, EID, Filter, Key, Obj, Ref, URI } from '@dxos/echo';
@@ -37,12 +37,12 @@ import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as Harness from '@dxos/plugin-testing/Harness';
 import { Expando } from '@dxos/schema';
 
-import { meta } from '#meta';
 import { ConnectorSpec } from '#types';
 
 import * as Binding from './Binding.ts';
 import { autoSyncConnection } from './capabilities/connector-coordinator/auto-sync.ts';
 import { ConnectionAuthExpiredError, TargetAccountMismatchError } from './errors.ts';
+import { ConnectorNamespace } from './namespace.ts';
 
 await Harness.preload({ plugins: [ClientPlugin.make({})] });
 
@@ -361,7 +361,7 @@ describe('Binding.sync', () => {
     );
 
     expect(fired).toEqual([]);
-    expect(toasts).toEqual([`${meta.profile.key}.sync-routine-disabled`]);
+    expect(toasts).toEqual([`${ConnectorNamespace.key}.sync-routine-disabled`]);
   });
 
   test('a routine saved switched off fails as disabled instead of running', async ({ expect }) => {
@@ -394,8 +394,8 @@ describe('Binding.sync', () => {
     manager.contribute({ module: 'test', interface: ConnectorSpec.Connector, implementation: [connector] });
     manager.contribute({
       module: 'test',
-      interface: Capabilities.ServiceResolver,
-      implementation: ServiceResolver.fromContext(Context.make(Trigger.ManagerService, recordingMonitor)),
+      interface: Capabilities.ServiceBroker,
+      implementation: ServiceBroker.fromContext(Context.make(Trigger.ManagerService, recordingMonitor)),
     });
     manager.contribute({ module: 'test', interface: AppCapabilities.ProgressRegistry, implementation: progress });
     return manager;
@@ -1114,7 +1114,7 @@ describe('Binding.syncAll', () => {
   });
 
   /**
-   * Capabilities `Binding.runSync` reads: the connector registry, plus a `ServiceResolver` that
+   * Capabilities `Binding.runSync` reads: the connector registry, plus a `ServiceBroker` that
    * resolves the space's trigger monitor.
    */
   const makeCapabilities = ({ scheduled }: { scheduled: boolean }) => {
@@ -1126,8 +1126,8 @@ describe('Binding.syncAll', () => {
     });
     manager.contribute({
       module: 'test',
-      interface: Capabilities.ServiceResolver,
-      implementation: ServiceResolver.fromContext(Context.make(Trigger.ManagerService, recordingMonitor)),
+      interface: Capabilities.ServiceBroker,
+      implementation: ServiceBroker.fromContext(Context.make(Trigger.ManagerService, recordingMonitor)),
     });
     return manager;
   };

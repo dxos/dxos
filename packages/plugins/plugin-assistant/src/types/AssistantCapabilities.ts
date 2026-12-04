@@ -9,25 +9,36 @@ import type * as Atom from 'effect/reactivity/Atom';
 import * as Schema from 'effect/Schema';
 import * as Struct from 'effect/Struct';
 
-import type { AgentProcessDefinition, MakeTurnProducer } from '@dxos/agent-runtime';
+import type { MakeTurnProducer, SessionProcessDefinition } from '@dxos/agent-runtime';
 import * as Capability from '@dxos/app-framework/Capability';
 import type { AiContext } from '@dxos/assistant';
 import type * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
-import type * as Chat from '@dxos/assistant/Chat';
+import type * as ComputeAgent from '@dxos/compute/Agent';
 import type * as Instructions from '@dxos/compute/Instructions';
+import type * as Process from '@dxos/compute/Process';
 import { type Database, type Obj, type Ref, type Registry } from '@dxos/echo';
+import type { DXN } from '@dxos/keys';
 import { type Message } from '@dxos/types';
 
-import { meta } from '#meta';
-
+import { AssistantNamespace } from '../namespace.ts';
 import * as Assistant from './Assistant.ts';
 import * as Ollama from './Ollama.ts';
 
 export const Settings = Capability.makeSingleton<Atom.Writable<Assistant.Settings>>()(
-  `${meta.profile.key}.capability.settings`,
+  `${AssistantNamespace.key}.capability.settings`,
 );
 
-export const OllamaManager = Capability.makeSingleton<Ollama.Manager>()(`${meta.profile.key}.capability.ollamaManager`);
+/**
+ * A model a plugin serves beyond the built-in catalog (a scripted model, say), offered in the chat's model picker. The
+ * plugin also contributes the `AiModelResolver` that serves it.
+ */
+export type ModelPreset = { readonly model: DXN.DXN; readonly provider: DXN.DXN; readonly label: string };
+
+export const ModelPreset = Capability.make<ModelPreset>()(`${AssistantNamespace.key}.capability.modelPreset`);
+
+export const OllamaManager = Capability.makeSingleton<Ollama.Manager>()(
+  `${AssistantNamespace.key}.capability.ollamaManager`,
+);
 
 export const StateSchema = Schema.Struct({
   /** Map of primary object dxn to current chat dxn. */
@@ -38,11 +49,13 @@ export const StateSchema = Schema.Struct({
 
 export type AssistantState = Schema.Schema.Type<typeof StateSchema>;
 
-export const State = Capability.makeSingleton<Atom.Writable<AssistantState>>()(`${meta.profile.key}.capability.state`);
+export const State = Capability.makeSingleton<Atom.Writable<AssistantState>>()(
+  `${AssistantNamespace.key}.capability.state`,
+);
 
 /** Session-scoped cache of transient (not yet persisted) companion chats keyed by companion DXN string. */
 export const CompanionChatCache = Capability.makeSingleton<Atom.Writable<Record<string, Obj.Unknown | undefined>>>()(
-  `${meta.profile.key}.capability.companionChatCache`,
+  `${AssistantNamespace.key}.capability.companionChatCache`,
 );
 
 export const HomeSuggestionsCacheSchema = Schema.Record(
@@ -62,7 +75,7 @@ export type HomeSuggestionsCache = Schema.Schema.Type<typeof HomeSuggestionsCach
 
 /** Per-space cache of LLM-generated home starter prompts, persisted across page reloads. */
 export const HomeSuggestionsCache = Capability.makeSingleton<Atom.Writable<HomeSuggestionsCache>>()(
-  `${meta.profile.key}.capability.homeSuggestionsCache`,
+  `${AssistantNamespace.key}.capability.homeSuggestionsCache`,
 );
 
 /**
@@ -79,9 +92,9 @@ export const AgentTurnProducer = Capability.make<MakeTurnProducer>()(
 
 /**
  * Present when the host supplied `codeModeTurnProducer`, since without it code mode never runs whatever
- * `Settings.disableCodeMode` says.
+ * `Settings.codeMode` says.
  */
-export const CodeModeAvailable = Capability.make<true>()(`${meta.profile.key}.capability.codeModeAvailable`);
+export const CodeModeAvailable = Capability.make<true>()(`${AssistantNamespace.key}.capability.codeModeAvailable`);
 
 /**
  * Whether an agent can run on this device; one that cannot is still listed, with the reason as a
@@ -94,7 +107,7 @@ export type AgentLocation = 'local' | 'edge';
 
 /** A person's answer to a request block an agent added to a chat. */
 export type AgentResponse = {
-  chat: Chat.Chat;
+  chat: ComputeAgent.Session;
   /** The message holding the request block. */
   message: Message.Message;
   requestId: string;
@@ -138,21 +151,41 @@ export type Agent = {
   readonly respond?: (response: AgentResponse) => Effect.Effect<boolean, never, Database.Service>;
 };
 
-export const Agent = Capability.make<Agent>()(`${meta.profile.key}.capability.agent`);
+export const Agent = Capability.make<Agent>()(`${AssistantNamespace.key}.capability.agent`);
 
 /**
  * A durable process a chat can run on in place of the assistant's own agent process, named by its
  * key in `chat.session.process`. The agent service spawns it for such a chat; a chat that names
  * none runs on the assistant's.
  */
-export const AgentProcess = Capability.make<AgentProcessDefinition>()(`${meta.profile.key}.capability.agentProcess`);
+export const SessionProcess = Capability.make<SessionProcessDefinition>()(
+  `${AssistantNamespace.key}.capability.agentProcess`,
+);
+
+/**
+ * The authority a local chat's agent process acts with: its principal and the grants it holds. The first contribution
+ * that returns one for the session applies; a session none covers acts as itself with no grants. A call its grants do
+ * not cover is put to the person in the chat when the requirement is consentable, and refused otherwise.
+ */
+export type SessionAuthority = (session: ComputeAgent.Session) => Process.Authority | undefined;
+
+export const SessionAuthority = Capability.make<SessionAuthority>()(
+  `${AssistantNamespace.key}.capability.sessionAuthority`,
+);
+
+/** The authority the contributed {@link SessionAuthority}s give the session, if any. */
+export const findSessionAuthority = (
+  authorities: readonly SessionAuthority[],
+  session: ComputeAgent.Session,
+): Process.Authority | undefined =>
+  authorities.reduce<Process.Authority | undefined>((found, authority) => found ?? authority(session), undefined);
 
 /**
  * Slash commands the chat prompt completes and runs without the model. Each plugin contributes the
  * commands for its own verbs; skills are offered as commands beside them.
  */
 export const SlashCommands = Capability.make<readonly SlashCommand.SlashCommand[]>()(
-  `${meta.profile.key}.capability.slashCommands`,
+  `${AssistantNamespace.key}.capability.slashCommands`,
 );
 
 /** Context a chat receives when it runs against a subject object. */
@@ -175,8 +208,8 @@ export type SubjectContext = {
   appliesTo?: (subject: Obj.Unknown) => boolean;
   getBindings: (params: {
     subject: Obj.Unknown;
-    chat: Chat.Chat;
+    chat: ComputeAgent.Session;
   }) => Effect.Effect<SubjectBindings, Error, Database.Service | Registry.Service>;
 };
 
-export const SubjectContext = Capability.make<SubjectContext>()(`${meta.profile.key}.capability.subjectContext`);
+export const SubjectContext = Capability.make<SubjectContext>()(`${AssistantNamespace.key}.capability.subjectContext`);

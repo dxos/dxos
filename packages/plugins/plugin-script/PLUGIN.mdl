@@ -4,12 +4,12 @@ name: ScriptPlugin
 version: 0.1.0
 ---
 
-A scripting plugin for `DXOS` Composer that lets users write, deploy, and run custom TypeScript functions as
+A scripting plugin for `DXOS` Composer that lets users write and run custom TypeScript functions as
 ECHO objects inside their spaces.
-Scripts execute on the Cloudflare Workers-based EDGE runtime and can call DXOS SDK packages, Effect-TS,
-and a curated set of third-party libraries.
-An AI assistant skill wires CRUD, deploy, invoke, and inspection operations as tools so an agent can
-scaffold, iterate, and test scripts entirely within a chat session.
+A script is a module that defines an operation and `export default`s it with its handler; "Run once"
+runs it just in time in the app, against its space, and it can still be deployed to the EDGE runtime.
+An AI assistant skill wires writeScript and runScript as tools so an agent can write a script and check
+it entirely within a chat session.
 
 ## Extensions
 
@@ -24,6 +24,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `component` | `org.dxos.mdl.component@1.0`  |
 | `op`        | `org.dxos.mdl.op@1.1`         |
 | `test`      | `org.dxos.mdl.test@1.0`       |
+| `decision`  | `org.dxos.mdl.decision@1.0`   |
 
 ## Types
 
@@ -83,15 +84,15 @@ type DeployedFunction
 component ScriptArticle
   desc: |
     Primary editor surface for a Script object. Rendered for the Article and
-    Section roles. Shows a TypeScript CodeMirror editor with syntax highlight,
-    lint, and completion. Companion panels (Execute and Logs) are available
-    via the app graph for running and inspecting the script.
+    Section roles. Shows a CodeMirror editor with TypeScript syntax highlighting
+    but no type checking, so a script's imports are not marked as errors.
+    Companion panels (Execute and Logs) are available via the app graph for
+    running and inspecting the script.
   props:
     role: string
     subject: Script
     attendableId?: string
     settings?: Settings
-    env?: CompilerEnvironment
   layout: |
     ┌──────────────────────────────────────┐
     │ ScriptToolbar (run, deploy, …)       │
@@ -189,6 +190,46 @@ op update
   output: { function: string }
   effects: [echo:read, echo:write]
   note: Operation key `org.dxos.operation.script.update`.
+```
+
+```mdl
+op writeScript
+  key: org.dxos.operation.script.write
+  desc: Replaces the whole source of a Script object, and optionally its name, with a module in the operation dialect.
+  input:
+    script: Ref<Script>
+    source: string
+    name?: string
+  output: { script: string }
+  effects: [echo:read, echo:write]
+```
+
+```mdl
+op runScript
+  key: org.dxos.operation.script.runOnce
+  desc: |
+    Runs a Script object once in this app, against its space, by invoking a script operation over a
+    ref to it; answers what the script printed and returned.
+  input:
+    script: Ref<Script>
+    input?: unknown
+  output: { output: string, error?: string }
+  effects: [echo:read, echo:write]
+```
+
+```mdl
+op automateScript
+  key: org.dxos.operation.script.runOnNewItems
+  desc: |
+    Makes a Script run by itself on every new item in a feed: adds a routine whose trigger, a
+    subscription to the feed's items, fires the Script object directly — a Script is an operation, so
+    no deployed record stands between them.
+  input:
+    script: Ref<Script>
+    source: Ref<object>         # a Feed, or an object holding one (a Mailbox's `feed`)
+    name?: string
+  output: { routine: string }
+  effects: [echo:read, echo:write]
 ```
 
 ```mdl
@@ -293,6 +334,7 @@ op createScript
 
 ```mdl
 feat F-1: Script ECHO Object
+  uses: [Script]
 
   req F-1.1: Script objects are registered via `addSchemaModule` and visible in space object lists.
   req F-1.2: Script objects can be created from the navtree "+" menu.
@@ -306,8 +348,11 @@ feat F-1: Script ECHO Object
 
 ```mdl
 feat F-2: Script Editor
+  uses: [Script, ScriptArticle]
 
-  req F-2.1: ScriptArticle renders a TypeScript-aware CodeMirror editor for the Article role.
+  req F-2.1: ScriptArticle renders a CodeMirror editor with TypeScript syntax highlighting for the
+             Article role. It does not type-check the source: the runtime binds a script's imports
+             to host modules the editor's TypeScript environment cannot see.
   req F-2.2: Editor keybinding mode (default/vim/emacs) is configurable via plugin settings.
   req F-2.3: Changes to source are persisted to the Script ECHO object reactively.
   req F-2.4:
@@ -317,6 +362,7 @@ feat F-2: Script Editor
 
 ```mdl
 feat F-3: Deploy to EDGE
+  uses: [deploy, DeploymentDialog]
 
   req F-3.1: A Deploy button in the ScriptToolbar opens the DeploymentDialog.
   req F-3.2:
@@ -332,6 +378,7 @@ feat F-3: Deploy to EDGE
 
 ```mdl
 feat F-4: Execute Companion
+  uses: [invoke, Script, TestContainer]
 
   req F-4.1: An "Execute" companion node is added to every Script in the app graph.
   req F-4.2: TestContainer renders a form derived from the script's Operation input schema.
@@ -343,17 +390,50 @@ feat F-4: Execute Companion
 
 ```mdl
 feat F-5: Script Skill
+  uses: [runScript, Script, writeScript]
 
   req F-5.1: A skill with key `org.dxos.skill.script` is contributed via `addSkillDefinitionModule`.
-  req F-5.2: Skill tool set includes: create, read, update, delete, deploy, invoke,
-             inspectInvocations, queryDeployedFunctions, installFunction.
-  req F-5.3: System instructions describe the EDGE Operation pattern, required export format,
-             and available packages.
+  req F-5.2: Skill tool set is writeScript and runScript.
+  req F-5.3: The writeScript description states the operation dialect: the required default export, the
+             database idioms, and the modules a script may import.
   req F-5.4: Skill is agent-enabled; the assistant can activate it autonomously.
 ```
 
 ```mdl
+feat F-8: Run Once
+  uses: [runScript, Script, ScriptArticle]
+
+  req F-8.1: A "Run once" action in the ScriptToolbar runs the Script's current text in the app.
+  req F-8.2: The run invokes `Operation.makeScript` over a ref to the Script with the space's id, so the
+             process manager runs it through the `ScriptRunner` service this plugin provides per space.
+  req F-8.3: The runner serves the `typescript` and `javascript` dialects: a module whose default export
+             is an operation with its handler. Imports resolve only to a fixed list of host modules.
+  req F-8.4: What the script printed and returned shows under the editor; a script that fails shows its
+             error there rather than failing the action.
+  req F-8.5: A run with no input decodes as `{}` when the operation's input does not accept `undefined`.
+  req F-8.6: A script may import a type or an operation stored in the space by its DXN with an import
+             attribute, `import X from 'dxn:<nsid>' with { type: 'dx-type' | 'dx-operation' }`; the runner binds
+             it to the Type entity or the `Operation.Definition` the space holds for that DXN, and fails the
+             run when the attribute is missing or the space holds no match.
+  req F-8.7: `Database.resolve('dxn:<key>')` in a script answers the app's operation with that key, which
+             the script runs with `Operation.invoke`; any other DXN or URI resolves in the space's database.
+```
+
+```mdl
+feat F-9: Run On New Items
+  uses: [automateScript, Script]
+
+  req F-9.1: A trigger's `runnable` may reference a Script object; the trigger dispatcher resolves it with
+             `Operation.toDefinition` to a script operation over that object and spawns it like any other.
+  req F-9.2: automateScript adds a Routine whose action is the Script and whose one trigger, enabled, is a
+             subscription to the items of the given feed, or of the feed the given object holds (a Mailbox).
+  req F-9.3: The Script skill offers automateScript, and its instructions say to call it when the user
+             wants the script to run as new items arrive.
+```
+
+```mdl
 feat F-6: Notebook
+  uses: [Notebook, NotebookArticle, Script]
 
   req F-6.1: Notebook objects are registered and can be created from the navtree.
   req F-6.2: NotebookArticle renders each linked Script as a sequential cell.
@@ -362,6 +442,7 @@ feat F-6: Notebook
 
 ```mdl
 feat F-7: Plugin Settings
+  uses: [ScriptPluginSettings, Settings]
 
   req F-7.1: ScriptPluginSettings is rendered via the app settings surface.
   req F-7.2: Editor input mode is persisted in the Settings atom.
@@ -431,8 +512,7 @@ scenario T-7: Skill tools resolve
   when: AppCapabilities.SkillDefinition is queried for `org.dxos.skill.script`
   then:
     - skill is present
-    - tool set includes create, read, update, delete, deploy, invoke,
-      inspectInvocations, queryDeployedFunctions, and installFunction
+    - tool set is writeScript and runScript
 ```
 
 ```mdl
@@ -539,6 +619,423 @@ test QA-2: Showcase clip
     - name: Work in it
       do: Click across it as the clip gesture does.
       expect: the object responds to each click
+```
+
+```mdl
+test QA-3: Ask the assistant for a script and run it once
+  desc: |
+    The just-in-time path: a script the Composer agent writes into a Script object runs here, in the
+    app, against the space — no deploy. "Run once" invokes the Script as a script operation
+    (`Operation.makeScript` over a ref to the object), which the process manager hands to this
+    plugin's `ScriptRunner` for the `typescript` dialect.
+  actors: human
+  covers: [F-5, F-8]
+  status: unverified        # driven by autocue/run-once.mjs
+  given:
+    - an identity exists
+    - space: a space is open
+    - plugin-script and plugin-inbox are enabled
+    - mailbox: a mailbox in the space whose feed holds messages from alice@example.com (3),
+      bob@example.com (2) and carol@example.com (1)
+    - contacts: a table "Contacts" over a type with `email` and `emails` (number) fields, one row
+      per sender above, every `emails` 0
+  steps:
+    - name: Create the script
+      do: Click + on the space and choose Script. Name it "Count emails".
+      expect: the Script opens in the plank with the default template
+    - name: Open the assistant
+      do: Open the assistant companion beside the script.
+      expect: a chat opens with the script in its context
+    - name: Ask for the script
+      do: |
+        Type: "Write this script to go through my email and set the emails count of each person in
+        the Contacts table to the number of messages they sent me." and send it.
+      expect: the agent writes a module into the script — an operation exported with its handler —
+        and the editor shows it
+    - name: Run it once
+      do: Click "Run once" in the script toolbar.
+      expect: the output pane shows what the script printed and returned, with no error
+    - name: See the counts
+      do: Open the Contacts table.
+      expect: alice 3, bob 2, carol 1 in the emails column
+```
+
+```mdl
+test QA-4: Have the script run on every new email
+  desc: |
+    The second half of the email-counts demo: the script from QA-3 is attached to the mailbox's feed,
+    so a new email updates the Contacts table with no one clicking Run once. The trigger targets the
+    Script object itself.
+  actors: human
+  covers: [F-5, F-9]
+  status: unverified        # driven by autocue/run-once.mjs, after QA-3
+  given:
+    - the end state of QA-3: "Count emails" has run once and Contacts shows alice 3, bob 2, carol 1
+  steps:
+    - name: Ask to automate it
+      do: |
+        In the chat beside the table, type: "Now run the Count emails script automatically on every new email in my Inbox." and
+        send it.
+      expect: the agent calls automateScript; a routine whose action is the "Count emails" Script appears in the space
+    - name: A new email arrives
+      do: A message from carol@example.com is delivered to the Inbox.
+      expect: the routine's trigger fires the script
+    - name: See the count change
+      do: Open the Contacts table.
+      expect: carol 2; alice and bob unchanged
+```
+
+```mdl
+test QA-5: Run a script on new mail in the support story
+  desc: |
+    QA-4's flow in storybook, over the support demo's data: the stories-support generators send mail,
+    the "Count emails" Script counts each sender's email into the "Email counts" sheet, and
+    automateScript makes it run on every new message. Each run counts the whole mailbox and replaces
+    the sheet's table. No agent writes the script; the story
+    seeds the plugin's example script, so the flow is deterministic.
+  actors: human
+  covers: [F-8, F-9]
+  status: unverified        # driven by stories-assistant/autocue/sender-tally.mjs
+  given:
+    - the story `stories/stories-assistant/chat/SenderTally` RunOnNewMail, opened in isolation mode
+  steps:
+    - name: Send a few messages
+      do: Click "Send next message" three times.
+      expect: three messages from Ada, Chen and Ben; the sheet stays empty and Routines lists none
+    - name: Run the script once
+      do: Click Run once in the script's toolbar.
+      expect: the sheet holds the addresses of Ada, Chen and Ben with one message each
+    - name: Run it on new mail
+      do: Click "Run the script on new mail" in the Routines column.
+      expect: Routines lists "Count emails on new mail" with one trigger
+    - name: Send more messages
+      do: Click "Send next message" three times.
+      expect: the sheet updates with no Run once: Chen 2 and Ben 2, and a row for Dara
+```
+
+```mdl
+test QA-6: Import bank transfers from mail with a pipeline script
+  desc: |
+    A Script runs @dxos/pipeline stages written in its own source over a mailbox of bank mail and records
+    only the bank transfers, in and out, in the Bank portfolio through plugin-finance's AddTransactions,
+    which it resolves by key; card payments, refunds, cash withdrawals, statements, codes and offers are
+    skipped. Run once imports the mail so far, and automateScript makes the script run on each new message.
+    The story seeds the script and stories-finance's fictional bank mail, so the flow is deterministic.
+  actors: human
+  covers: [F-8, F-9]
+  status: unverified        # driven by stories-finance/autocue/bank-transfers-script.mjs
+  given:
+    - the story `stories/stories-finance/BankTransfersScript` Default, opened in isolation mode
+  steps:
+    - name: Run the script once
+      do: Click Run once in the script's toolbar.
+      expect: the Bank portfolio lists 7 transactions, each a deposit or a transfer; no card payment, refund or withdrawal
+    - name: Run it on new mail
+      do: Click "Run on new mail" in the portfolio column.
+      expect: the button reads "Runs on new mail"
+    - name: Deliver the rest of the mail
+      do: Click "Deliver next mail" until none is left.
+      expect: with no Run once, the portfolio gains the transfers to JAN PRZYKLADOWY and Mark Example, 9 in all; the payments, refund and statement delivered with them add nothing
+```
+
+```mdl
+test QA-7: Ask the agent in the support story for a script that counts email into a sheet
+  desc: |
+    QA-3's flow in storybook, over the support demo's data: the chat asks for a script, and the agent
+    writes it from WriteScript's guidance, whose one example script over a feed files follow-up tasks, so
+    nothing in view counts mail: it tallies senders by streaming the mailbox through a `@dxos/pipeline`
+    pipeline and writes the sheet through its operations. It runs the script once; a later Run once
+    counts the mail that arrived since. Then the chat asks for it to run on
+    every new email: the agent adds a routine, and new mail updates the sheet by itself.
+  actors: human
+  covers: [F-5, F-8, F-9]
+  status: unverified        # driven by stories-assistant/autocue/sender-tally-chat.mjs
+  given:
+    - the story `stories/stories-assistant/chat/SenderTally` Default, opened in isolation mode, with
+      no messages and an empty chat
+  steps:
+    - name: Mail arrives
+      do: Click "Send next message" six times.
+      expect: messages from Ada, Chen, Ben and Dara in the Messages column; the sheet is empty
+    - name: Ask the chat for a script
+      do: Type "Write a script that counts the emails from each sender into the Email counts sheet, and
+        run it." in the chat and send it.
+      expect: the prompt in the chat
+    - name: The agent writes the script and runs it
+      do: Wait for the agent to finish.
+      expect: the Count emails script counts the mailbox feed in a pipeline and writes the sheet with
+        setRange; the sheet holds ada 1, chen 2, ben 2 and dara 1
+    - name: Send more messages
+      do: Click "Send next message" twice.
+      expect: messages from Ada and Dara; the sheet is unchanged
+    - name: Run it once
+      do: Click Run once in the script's toolbar.
+      expect: the sheet holds ada 2 and dara 2, the other rows unchanged
+    - name: Ask the chat to run it on every new email
+      do: Type "Run it on every new email." in the chat and send it.
+      expect: the agent calls automateScript; Routines, under the script, lists a routine with one trigger
+    - name: New mail updates the sheet by itself
+      do: Click "Send next message" twice.
+      expect: with no Run once, the sheet gains a row for eli.novak@gmail.com with 1 and dara goes to 3
+  note: What the agent writes is model-behavioural; the checks read the sheet, not the source, and accept a row keyed
+    by the sender's name as well as its address.
+```
+
+## Changelog
+
+Every change to this spec adds a decision, newest last. See `lang/changelog.mdl` for the attribution rules.
+
+```mdl
+decision D-1: A script runs just in time in Composer, from the Script object's current text, rather than as a deployed EDGE function; a "Run once" action runs it, and how triggers run scripts is decided later.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-8, QA-3]
+```
+
+```mdl
+decision D-2: A script is written in the operation dialect: a whole module that defines an operation with `Operation.make` and `export default`s it with `Operation.withHandler`; "Run once" invokes it through `Operation.invoke` of a script operation, the path code mode uses, on a local script runtime.
+  date: 2026-11-30
+  by: user:dmaretskyi
+  affects: [F-8]
+```
+
+```mdl
+decision D-3: The local runtime transpiles the module with esbuild to CommonJS and binds each import to the app's own module instance from a fixed list (effect and its submodules, `@dxos/compute/Operation`, `@dxos/echo`, `@dxos/keys`, `@dxos/types`); any other import fails the run. It serves the `typescript` and `javascript` dialects, runs in the app's process, and gives the handler the space's `Database.Service`. Fills in [D-2].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.3]
+  why: The script's `Operation`, `Schema` and `Effect` must be the instances the runtime reads, or the default export is not recognised as an operation and decoding fails.
+  rejected: [bundling from the R2 package mirror, as deploy does — it would load second copies of every module]
+```
+
+```mdl
+decision D-4: The Script skill's tools become WriteScript (replace a Script object's whole source) and RunScript (run it once locally and return its output); the deploy, invoke and function-management tools leave the skill. Fills in [D-1].
+  date: 2026-11-30
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5, writeScript, runScript]
+  why: An agent offered Deploy would keep reaching for the path being retired.
+```
+
+```mdl
+decision D-5: The opening description and scenario T-7 state the Script skill's tool set as writeScript and runScript, and the description says scripts run just in time. Fills in [D-4].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [T-7]
+  why: The body still listed the deploy and function-management tools that D-4 removed from the skill.
+```
+
+```mdl
+decision D-6: Triggers run scripts by pointing at the Script object: `Trigger.runnable` and a routine's action are refs to `Operation.Operation`, the union of a registry record and a Script, and a new automateScript tool wraps a Script in a routine whose trigger subscribes to a feed's items. Fills in [D-1].
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [F-9, automateScript, QA-4]
+  why: A subscription to the feed's items fires on a new item at once; a `feed` trigger dispatches only items EDGE has sequenced, so in a space whose feed EDGE has not sequenced it never fires.
+  rejected: [an Operation record per Script that the trigger points at — a second object to keep in step with the script, a `feed` trigger — it waits on EDGE to sequence the feed]
+```
+
+```mdl
+decision D-7: QA-4's flow also runs in storybook as QA-5, in `stories-support` over the support demo's generated mail, with the script seeded instead of written by an agent. Fills in [D-6].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-5]
+  why: The user asked for the demo as a stories-support story reusing that package's code and data; a seeded script keeps the take deterministic.
+```
+
+```mdl
+decision D-8: A script imports a type or an operation stored in the space by DXN with an ES import attribute (`with { type: 'dx-type' | 'dx-operation' }`, prefixed so it cannot collide with a standard module type such as `json`). The local runner transpiles with esbuild `build`, every import external, rewriting each such import to a `dxn-import:<kind>:<dxn>` specifier that it resolves from the space when the script runs; deploy resolves the same imports at build time and inlines them. The writeScript description teaches the form. Fills in [D-3].
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-8.6, F-5.3, writeScript]
+  why: A stored type is otherwise reached by querying every type entity and matching its typename; the import names it directly.
+  rejected: [esbuild `transform`, which drops import attributes when it lowers an import to `require`]
+```
+
+```mdl
+decision D-9: Scripts are where a user writes and runs an importer, and a script extracts with `@dxos/pipeline` stages, as pipeline-email, pipeline-discord and pipeline-rdf do; the script runtime offers `@dxos/pipeline` to scripts.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-8.3, F-5.3]
+```
+
+```mdl
+decision D-10: The module list of [D-3] adds `effect/Stream` and `@dxos/pipeline`, and the writeScript description shows a pipeline over Stream with `Stage.map`, `Stage.filter` and `Stage.batch`. Fills in [D-9].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.3, F-5.3]
+  why: A pipeline's source is an Effect Stream, and a stage is built from `@dxos/pipeline`'s `Stage` constructors.
+  rejected: [adding them to the EDGE runtime's `SCRIPT_RUNTIME_PACKAGES` now — EDGE's next catalog bump fails until compute-service declares each package]
+```
+
+```mdl
+decision D-11: A one-off extraction, such as reading bank transfers from mail, is written as stages inside the script rather than as a new package the script imports.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-8.3, QA-6]
+```
+
+```mdl
+decision D-12: A script invokes another plugin's operation by resolving it with `Database.resolve('dxn:<key>')` and passing the result to `Operation.invoke`, the pattern agent code mode documents.
+  date: 2026-12-02
+  by: user:dmaretskyi
+  affects: [F-8.7, F-5.3]
+  rejected: [declaring a copy of the operation with `Operation.make` under its key, `OperationRegistry.resolve`]
+```
+
+```mdl
+decision D-13: The runner binds `@dxos/echo` for a script with a `Database.resolve` that answers an operation key from the app's `Capabilities.OperationHandlers`, the set the invoker runs, before it asks the database; the writeScript description shows the call. Fills in [D-12].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.7, F-5.3]
+  why: An operation definition is code beside its handler, not an entity the space holds, so the database's ref resolver answers `Entity not found`, and a `dx-operation` import ([D-8]) binds only an operation record the space holds; code mode's Effect dialect wraps `Database.resolve` the same way for its bound operations.
+  rejected: [adding the handler set to `Operation.ScriptRequirements` — it changes the compute contract every script backend serves]
+```
+
+```mdl
+decision D-14: QA-6 runs the bank-transfers script in storybook, in `stories-finance` over its fictional bank mail, with the script seeded. Fills in [D-9].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-6]
+  why: The user asked for the importer's demo to be recorded with autocue; a seeded script and fixed mail keep the take deterministic.
+```
+
+```mdl
+decision D-15: QA-5 moves to the `SenderTally` story in `stories-assistant`, beside a chat variant where the agent writes the script; its seeded script is the Script skill's worked example, which counts each sender's email into a sheet through the sheet operations and reads the mailbox from a cursor. Fills in [D-7].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-5]
+  why: The user asked for one SenderTally story with both a chat demonstration and a simpler hard-coded variant, the latter written in the style the skill teaches (sheets, pipelines, cursors); the chat harness lives in stories-assistant, which already depends on stories-support.
+```
+
+```mdl
+decision D-16: The SenderTally chat variant gets its own storybook test, QA-7, mirroring QA-3 over the support demo's data, so its demo has a spec to bind.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-7]
+  why: The user asked for the tally demo recorded with the chat variant; a flow binds a test, and QA-5 covers only the seeded script.
+```
+
+```mdl
+decision D-17: QA-7 ends by asking the chat to run the script on every new email, and the SenderTally chat story shows Routines under the script, beside the sheet. Fills in [D-16].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-7]
+  why: The user asked for the demo to finish with the routine that runs the script on each new message, placed in the script's column beside the sheet.
+```
+
+```mdl
+decision D-18: A script over a feed keeps the EDGE cursor (`Feed.CursorAnnotation`, read with `Filter.feedCursor`), and automateScript's trigger is a `feed` trigger; the SenderTally stories replicate their space to dev EDGE so the mailbox's items get positions. Revises [D-6].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [automateScript, F-9, QA-5, QA-7]
+  why: The user chose to connect the stories to EDGE so the script reads global positions with the existing cursor annotation rather than a new local one. A subscription fires on the local write, before EDGE positions the item, so a cursor query in that run misses it; a feed trigger fires once the item has its position.
+  rejected: [a `Feed.LocalCursorAnnotation` read with `Feed.walk` — a second annotation for the same checkpoint, keeping the subscription trigger — its runs precede the positions the script reads]
+```
+
+```mdl
+decision D-19: A script calls operations by key through a forwarding `Operation.Service`; the host resolves the key with `OperationRegistry` and runs the real definition. The script's `@dxos/echo` is the real module, unwrapped.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-8]
+  why: The user ruled that resolving an operation's handler is a service concern: the echo module stays unchanged, the script needs no operation implementation, and calls go out to the host, which resolves the handler and runs it.
+  rejected: [a `Database.resolve` that also answers operation DXNs — it patches the echo module to do the invoker's job, the caller-held key-only definition — the process reads input schema, services and permissions off the definition it is handed]
+```
+
+```mdl
+decision D-20: The script editor highlights TypeScript syntax but runs no TypeScript environment, so it shows no type errors, hover or type-aware completion. ScriptArticle keeps its `env` prop; its surface passes none for now. The notebook editor keeps its environment.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [ScriptArticle, F-2]
+  why: The user asked to stop type evaluation in the script editor, which marked a script's imports as errors since they resolve only to the runtime's host modules.
+```
+
+```mdl
+decision D-21: A script may also import `effect/Stream`, `@dxos/pipeline` and `@dxos/pipeline-email`, so it processes a feed as a pipeline and reuses the email stages. The Script skill's example streams the new mail through `statsStage` and adds its sender tally to the sheet. Extends [D-3].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-8.3]
+  why: The user asked for scripts to process the email feed with the DXOS pipeline and its existing email modules rather than with effect's `pipe` alone.
+  rejected: [the AI stages of `@dxos/pipeline-email` (summarize, extract) as the example — they need a language model service the script runtime does not provide]
+```
+
+```mdl
+decision D-22: A script names an app operation with a definition that carries only its key (`Operation.make({ meta: { key }, input: Schema.Any, output: Schema.Any })`) and invokes that; `Operation.invoke` takes no bare key. The host still runs the real definition it resolves, as code mode's sandbox does with its stand-ins. Revises [D-19].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-8.8]
+  why: The user chose stand-ins over a string overload of `Operation.invoke`, which changed a shared compute API that the host/forward split does not need.
+  rejected: [`Operation.invoke('dxn:…', input)` — a convenience that widens `@dxos/compute`'s API for scripts alone]
+```
+
+```mdl
+decision D-23: The example script is a TypeScript module of the plugin (`skills/examples/count-emails.script.ts`), type-checked with the package and imported as text with `?raw`; stories and tests seed that text. The Script skill no longer carries it, so the agent writes its script from WriteScript's guidance alone; for a script over a feed, the skill's instructions recommend reading from a cursor, processing with the pipeline and adding to what the object holds as the best way, unless the user asks for something else, and point to WriteScript for the code. Revises [D-15], [D-21].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [ScriptSkill, QA-5, QA-7]
+  why: The user asked for the example to be a source file with a compilation check, and for the chat to write a working script without seeing it, so the demo shows the agent writing the script rather than copying it.
+  rejected: [the example as a template string in the skill's instructions — nothing type-checks it, and the agent copies it verbatim, rules in the skill that every script over a feed must keep a cursor and use a pipeline — a policy the user's request should set, not the skill]
+```
+
+```mdl
+decision D-24: The SenderTally Default story has no play: it opens with an empty inbox and chat, and QA-7 sends the first mail and the prompt as steps. Revises QA-7's given.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-7]
+  why: The user saw the story's play send the prompt while the demo was still being set up off camera; asking for the script is part of what the demo shows, and every other demo starts after the countdown.
+  rejected: [keeping the play and recording from the first frame — the setup it does (loading the story, waiting for EDGE) would be on camera]
+```
+
+```mdl
+decision D-25: WriteScript's guidance puts the shape of a script over a feed straight after its first example, as four numbered steps (read from a cursor, process with a pipeline, add to what the object holds, save the cursor) and a whole script that follows them (`skills/examples/file-follow-ups.script.ts`: it files a task for each new message that asks a question). The script is type-checked with the package, imported as text and run by the module runner's tests. The rules follow it. WriteScript also returns advice when a script that queries a feed reads no cursor or runs no pipeline, and the Script skill tells the agent to act on it before running the script. Revises [D-23].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [WriteScript, QA-7]
+  why: With the advice as fragments in the rules, the agent followed the one-shot example's shape and recounted the whole mailbox in about half the demo takes (demo9 and demo11 of five). The user asked for the advice to be more prominent, with a generic example unlike the story's job.
+  rejected: [the count-emails example — it is the story's answer, so the agent would copy it rather than show it can write one, the cursor and pipeline as rules every script must follow — the user wants the best way recommended, not mandated, the example alone — in four takes the agent copied its structure and still dropped the cursor or the pipeline]
+```
+
+```mdl
+decision D-26: The Script skill and WriteScript's guidance name no domain's stages: they recommend a `@dxos/pipeline` pipeline and leave out `@dxos/pipeline-email` and its `statsStage`, which scripts may still import. A script that tallies with its own stage instead of `statsStage` follows the recommended shape. Revises [D-21].
+  date: 2026-12-02
+  by: user:wittjosiah
+  affects: [WriteScript, QA-7]
+  why: Using an email stage is an optimization, not part of the shape that matters (the cursor and the pipeline), and the Script skill is not about mail.
+  rejected: [advice that points a script tallying mail senders to `statsStage` — it teaches one domain's stage in a general skill]
+```
+
+```mdl
+decision D-27: A script calls an app operation the way [D-12] has it: it resolves the operation with `Database.resolve('dxn:<key>')` and invokes the result in its space. The forwarding `Operation.Service` and the key-only stand-ins go, and so do `OperationRegistry.host` and `OperationRegistry.forward`; the example script, WriteScript's guidance and the Sheet skill resolve the sheet's operations. Revises [D-19], [D-22].
+  date: 2026-12-02
+  by: user:wittjosiah
+  affects: [F-8.7, WriteScript, QA-7]
+  why: Main's `Database.resolve` reaches the same operations, since the runner binds it to the app's `Capabilities.OperationHandlers` on every local run, so the forwarding was a second way to do one thing.
+  rejected: [keeping both ways — the agent's guidance would teach two, and the spec held two decisions that rejected each other]
+```
+
+```mdl
+decision D-28: A script over a feed reads the whole feed on every run and makes a second run give the same result, replacing what the last run wrote or skipping what it already did; the EDGE cursor leaves the Script skill, WriteScript's guidance and advice, and both example scripts. automateScript's trigger is a subscription to the feed's items again, and the SenderTally stories no longer replicate to dev EDGE. Revises [D-18], [D-25].
+  date: 2026-12-02
+  by: user:wittjosiah
+  affects: [automateScript, F-9.2, WriteScript, QA-5, QA-7]
+  why: Reading from the cursor is an optimization, and it depends on EDGE positioning items written on this device, which waits on #14747; without it the agent's cursor query found no mail and the takes ran out of time debugging it. A subscription fires on every new item offline, which stories-finance's BankTransfersScript Flow needs. The cursor comes back later.
+  rejected: [keeping the cursor until #14747 lands — the agent's script still finds no mail in any space that does not replicate to EDGE]
 ```
 
 ---

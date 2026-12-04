@@ -8,11 +8,11 @@ import * as Effect from 'effect/Effect';
 import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { LanguageModelFixture } from '@dxos/ai/testing';
-import { AiContext } from '@dxos/assistant';
-import * as Agent from '@dxos/assistant/Agent';
-import * as Chat from '@dxos/assistant/Chat';
+import { AiContext, TrajectoryStore } from '@dxos/assistant';
+import * as Agent from '@dxos/compute/Agent';
+import * as Hook from '@dxos/compute/Hook';
 import * as Skill from '@dxos/compute/Skill';
-import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN, EntityId } from '@dxos/keys';
 import { Text } from '@dxos/schema';
@@ -27,12 +27,13 @@ const TestLayer = AssistantTestLayer({
   model: DXN.make('com.anthropic.model.claude-sonnet-5.default'),
   operationHandlers: PlanningHandlers,
   skills: [PlanningSkill.make()],
+  agent: { hooks: () => Hook.forPlugin('com.example.plugin.planning', PlanningSkill.hooks) },
   types: [
     Agent.Agent,
     Outline.Outline,
     Task.Task,
     Text.Text,
-    Chat.Chat,
+    Agent.Session,
     Skill.Skill,
     Feed.Feed,
     Message.Message,
@@ -41,7 +42,7 @@ const TestLayer = AssistantTestLayer({
   tracing: 'pretty',
 });
 
-/** Text the end-request hook enqueues; matching it proves the reminder reached the host's queue. */
+/** Text of the end-request hook's follow-up; matching it proves the reminder reached the queue. */
 const REMINDER = 'Your checklist still has unchecked items';
 
 const TASKS = ['Write a haiku about rain', 'Write a haiku about snow', 'Write a haiku about fog'];
@@ -64,17 +65,17 @@ describe('Planning skill', { tags: ['model-fixture'] }, () => {
         // "One task per turn" makes the first turn end with items still open, which is the state the
         // hook exists for. Without the reminder the process would simply succeed here.
         yield* agent.submitPrompt('Work through the checklist, completing one task per turn.');
-        // One call spans the continuation: the hook enqueues from inside the turn handler and arms
-        // the next alarm before it returns, so the process is never idle between turns.
+        // One call spans the continuation: the follow-up is queued from inside the turn handler, which
+        // arms the next alarm before it returns, so the process is never idle between turns.
         yield* agent.waitForCompletion();
 
-        const messages = yield* Feed.query(agent.feed, Filter.type(Message.Message)).run;
+        const messages = yield* TrajectoryStore.messages(agent.feed);
         expect(messages.some((message) => Message.extractText(message).includes(REMINDER))).toBe(true);
 
         // The reminder is only worth firing if it actually drives the plan to completion.
-        const tasks = yield* Chat.loadTasks(chat);
+        const tasks = yield* Agent.loadTasks(chat);
         expect(tasks.map((task) => task.title)).toEqual(TASKS);
-        expect(tasks.filter(Chat.isOpenTask)).toEqual([]);
+        expect(tasks.filter(Task.isOpen)).toEqual([]);
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
@@ -96,11 +97,11 @@ describe('Planning skill', { tags: ['model-fixture'] }, () => {
         // no settle window — the hook decides inside the turn handler, so completion is past it, and
         // the sibling case above is the control that proves completion does not precede the hook.
 
-        const messages = yield* Feed.query(agent.feed, Filter.type(Message.Message)).run;
+        const messages = yield* TrajectoryStore.messages(agent.feed);
         expect(messages.some((message) => Message.extractText(message).includes(REMINDER))).toBe(false);
 
-        const tasks = yield* Chat.loadTasks(chat);
-        expect(tasks.filter(Chat.isOpenTask).map((task) => task.title)).toEqual(TASKS.slice(1));
+        const tasks = yield* Agent.loadTasks(chat);
+        expect(tasks.filter(Task.isOpen).map((task) => task.title)).toEqual(TASKS.slice(1));
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
@@ -111,17 +112,17 @@ describe('Planning skill', { tags: ['model-fixture'] }, () => {
 
 /**
  * A session whose chat holds a seeded checklist — the chat the process runs on, which both the hook
- * and update-tasks reach through `Harness.getChat`. Seeding the items rather than having the model
+ * and update-tasks reach through `Agent.currentSession`. Seeding the items rather than having the model
  * author them keeps the two cases differing only in the prompt.
  */
 const setupChatWithChecklist = Effect.fnUntraced(function* () {
   const agent = yield* AgentService.createSession({ skills: [PlanningSkill.make()] });
   // The checklist goes on the session's own chat — the one the harness resolves for the
   // conversation. A second chat on the same feed would be invisible to the planning tools.
-  const chat = yield* Database.resolve(Obj.getURI(agent.chat), Chat.Chat);
+  const chat = yield* Database.resolve(Obj.getURI(agent.chat), Agent.Session);
   const { db } = yield* Database.Service;
   for (const title of TASKS) {
-    Chat.addTask(db, chat, title, { status: 'todo' });
+    yield* Agent.addTask(chat, title, { status: 'todo' });
   }
   yield* Database.flush();
   yield* agent.addContext([Ref.make(chat)]);

@@ -13,15 +13,18 @@ import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import * as Position from '@dxos/util/Position';
 
 import {
+  DefaultTemplateArticle,
   DocumentArticle,
   PresentationArticle,
   PresentationProperties,
   SlideArticle,
   SlideObjectArticle,
   SlidePreviewArticle,
+  TemplateArticle,
 } from '#containers';
-import { meta } from '#meta';
-import { Presentation, SlideEditorViewState } from '#types';
+import { DefaultTemplate, Presentation, SlideEditorViewState } from '#types';
+
+import { PresenterNamespace } from '../namespace.ts';
 
 export default Capability.makeModule(() =>
   Effect.succeed(
@@ -31,12 +34,12 @@ export default Capability.makeModule(() =>
         position: Position.first,
         filter: Surface.makeFilter(
           AppSurface.Article,
-          (data): data is AppSurface.ArticleData<{ type: typeof meta.profile.key; object: Markdown.Document }> =>
+          (data): data is AppSurface.ArticleData<{ type: typeof PresenterNamespace.key; object: Markdown.Document }> =>
             !!data.subject &&
             typeof data.subject === 'object' &&
             'type' in data.subject &&
             'object' in data.subject &&
-            data.subject.type === meta.profile.key &&
+            data.subject.type === PresenterNamespace.key &&
             Obj.instanceOf(Markdown.Document, data.subject.object),
         ),
         component: DocumentArticle,
@@ -64,6 +67,24 @@ export default Capability.makeModule(() =>
         ),
         component: SlidePreviewArticle,
         props: ({ role, data: { companionTo } }) => ({ role, subject: companionTo }),
+      }),
+      Surface.create({
+        id: 'template',
+        filter: AppSurface.object(AppSurface.Article, Presentation.Template),
+        component: TemplateArticle,
+        props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
+      }),
+      Surface.create({
+        id: 'defaultTemplate',
+        filter: Surface.makeFilter(AppSurface.Article, (data): data is AppSurface.ArticleData<DefaultTemplate.Data> =>
+          DefaultTemplate.isData(data.subject),
+        ),
+        component: DefaultTemplateArticle,
+        props: ({ role, data: { subject } }) => ({
+          role,
+          presentation: subject.presentation,
+          layout: subject.layout,
+        }),
       }),
       Surface.create({
         id: 'presentationProperties',

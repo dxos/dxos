@@ -5,8 +5,9 @@
 import { Type } from '@dxos/echo';
 import type * as Theme from '@dxos/react-ui/Theme';
 
-import { meta } from '#meta';
 import { ClaudeAgentSession, ClaudeManagedAgent } from '#types';
+
+import { ClaudeNamespace } from './namespace.ts';
 
 export const translations = [
   {
@@ -30,15 +31,21 @@ export const translations = [
         'rename-object.label': 'Rename session',
         'delete-object.label': 'Delete session',
       },
-      [meta.profile.key]: {
+      [ClaudeNamespace.key]: {
         'plugin.name': 'Claude',
-        'project-folder.label': 'Code folder on this device',
-        'project-folder.description':
-          'Where Claude Code on this computer works; each delegated task gets its own git worktree of it. Cloud sessions check out the repositories above instead.',
-        'project-folder.empty.label': 'Not set',
-        'project-folder.path.placeholder': '/Users/me/code/project',
-        'project-folder.choose.label': 'Choose folder…',
-        'project-folder.clear.label': 'Clear',
+        'software-config.label': 'Software',
+        'plan-usage.label': 'Plan usage',
+        'plan-usage-refresh.label': 'Refresh plan usage',
+        'plan-usage-loading.label': 'Loading plan usage…',
+        'plan-usage-unavailable.label': 'Plan usage is unavailable.',
+        'plan-usage-empty.label': 'This plan reports no usage limits.',
+        'plan-usage-scope.label': 'Plan usage needs a full Claude login; a `claude setup-token` token cannot read it.',
+        'plan-usage-session.label': 'Current session',
+        'plan-usage-week.label': 'Current week (all models)',
+        'plan-usage-week-opus.label': 'Current week (Opus)',
+        'plan-usage-week-sonnet.label': 'Current week (Sonnet)',
+        'plan-usage-used.label': '{{percent}}% used',
+        'plan-usage-used-resets.label': '{{percent}}% used · resets {{resetsAt}}',
       },
     },
   },

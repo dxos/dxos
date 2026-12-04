@@ -8,10 +8,13 @@
 // so `read.ts` can reconstruct the scene and edits can address records by id.
 //
 
-import { Scene } from '@dxos/diagram';
+import { Scene, SvgFile } from '@dxos/diagram';
+import { Shape } from '@dxos/scene';
 
 import {
   type CanvasContent,
+  type Color,
+  COLORS,
   type ConnectorProps,
   type Dash,
   type Fill,
@@ -21,13 +24,11 @@ import {
   type ShapeProps,
 } from './RecordBuilder.ts';
 
-export const DEFAULT_SCALE = 1;
-
 /** Canvas-px bounding box of an existing element another object's arrow may bind to. */
 export type ExternalBox = { x: number; y: number; w: number; h: number };
 
 export type RenderOptions = {
-  origin: Scene.Point;
+  origin: Shape.Point;
   scale: number;
   /** Fractional-index seed past the existing canvas content. */
   indexStart: number;
@@ -39,19 +40,31 @@ export type RenderOptions = {
 /** Stable record id for an element: `shape:<objectId>/<elementId>`. */
 export const shapeId = (objectId: string, elementId: string) => `shape:${objectId}/${elementId}`;
 
-const strokeToDash: Record<Scene.Stroke, Dash> = {
+// tldraw draws an outline on every shape, so `none` takes its default dash.
+const strokeToDash: Partial<Record<Shape.Stroke, Dash>> = {
   sketchy: 'draw',
   solid: 'solid',
   dashed: 'dashed',
   dotted: 'dotted',
 };
 
-const fillToFill: Record<Scene.Fill, Fill> = {
+const fillToFill: Record<Shape.Fill, Fill> = {
   none: 'none',
   solid: 'solid',
   pattern: 'pattern',
   // tldraw has no wash of a color; its semi-transparent fill keeps a backdrop light.
   tint: 'semi',
+  // tldraw has no material, so glass is a solid surface.
+  glass: 'solid',
+};
+
+/**
+ * tldraw colors a shape with one of the diagram's palette names: a name at tone 3 is its `light-` twin, and a color
+ * outside the palette (another hue, a CSS literal) takes tldraw's default.
+ */
+const toColor = (color: Shape.Color | undefined): Color | undefined => {
+  const { name } = SvgFile.drawnColor(color);
+  return COLORS.find((candidate) => candidate === name);
 };
 
 const boxKindToGeo = {
@@ -61,8 +74,8 @@ const boxKindToGeo = {
   triangle: 'triangle',
 } as const;
 
-const style = (element: Scene.Element): Pick<ShapeProps, 'color' | 'fill' | 'dash' | 'size'> => ({
-  color: element.color,
+const style = (element: Shape.Element): Pick<ShapeProps, 'color' | 'fill' | 'dash' | 'size'> => ({
+  color: toColor(element.color),
   fill: 'fill' in element && element.fill ? fillToFill[element.fill] : undefined,
   dash: element.stroke ? strokeToDash[element.stroke] : undefined,
   size: element.weight,
@@ -74,7 +87,7 @@ const style = (element: Scene.Element): Pick<ShapeProps, 'color' | 'fill' | 'das
  */
 export const renderObject = (object: Scene.WorldObject, options: RenderOptions): CanvasContent => {
   const { origin, scale, indexStart, external = {}, dialect = 'scene' } = options;
-  const point = (local: Scene.Point | { x: number; y: number }): Point => ({
+  const point = (local: Shape.Point | { x: number; y: number }): Point => ({
     x: origin.x + local.x * scale,
     y: origin.y + local.y * scale,
   });
@@ -95,7 +108,7 @@ export const renderObject = (object: Scene.WorldObject, options: RenderOptions):
   }
 
   // tldraw binds to the shape, so an endpoint's `#port` is dropped.
-  const ref = (value: string) => Scene.resolveRef(value, object.id);
+  const ref = (value: string) => Shape.resolveRef(value, object.id);
 
   for (const element of object.elements) {
     const handle = `${object.id}/${element.id}`;
@@ -152,7 +165,7 @@ export const renderObject = (object: Scene.WorldObject, options: RenderOptions):
           ...point(element),
           w: element.w !== undefined ? length(element.w) : undefined,
           text: element.text,
-          color: element.color,
+          color: toColor(element.color),
           size: element.weight,
         });
         break;
@@ -185,7 +198,7 @@ const splitHandle = (handle: string): [string, string] => {
 };
 
 /** Sample an arc (degrees, clockwise from +x, y-down screen coords) into spline points. */
-const sampleArc = ({ cx, cy, r, startAngle, endAngle }: Scene.Arc): Scene.Point[] => {
+const sampleArc = ({ cx, cy, r, startAngle, endAngle }: Shape.Arc): Shape.Point[] => {
   const sweep = endAngle - startAngle;
   const steps = Math.max(4, Math.ceil(Math.abs(sweep) / 22.5));
   return Array.from({ length: steps + 1 }, (_, i) => {

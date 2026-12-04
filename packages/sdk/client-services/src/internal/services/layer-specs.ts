@@ -4,10 +4,11 @@
 
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as SqlClient from 'effect/sql/SqlClient';
 
 import { RegisterService } from '@dxos/client-protocol';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
+import * as Service from '@dxos/compute/Service';
 import { ConfigService, resolveTelemetryTag } from '@dxos/config';
 import {
   EchoEdgeSubductionReplicatorLayer,
@@ -52,8 +53,10 @@ import {
   InboxService,
   InvitationsService,
   LoggingService,
+  MemoryService,
   NetworkService,
   QueryService,
+  RdfStoreService,
   SpacesService,
   SqlService,
   SystemService,
@@ -76,7 +79,7 @@ import {
   LocalBlobStoreService,
 } from '../blobs/index.ts';
 import { DevicesServiceLayer } from '../devices/index.ts';
-import { DevtoolsHostLayer, DevtoolsHostService } from '../devtools/index.ts';
+import { DevtoolsHostImplLayer, DevtoolsHostLayer, DevtoolsHostService } from '../devtools/index.ts';
 import {
   EdgeIdentityRecoveryManagerLayer,
   EdgeIdentityRecoveryManagerService,
@@ -99,6 +102,7 @@ import { LoggingServiceLayer } from '../logging/index.ts';
 import { IMetadataStoreService, SqliteMetadataStoreLayer } from '../metadata/index.ts';
 import { NetworkServiceLayer } from '../network/index.ts';
 import { valueEncoding } from '../pipeline/index.ts';
+import { MemoryHostLayer, RdfHostLayer, SpaceMemories, SpaceMemoriesLayer } from '../rdf/index.ts';
 import { SpaceManagerLayer, SpaceManagerService } from '../space/index.ts';
 import { DataSpaceManagerLayer, SigningContextProviderLayer, SpacesServiceLayer } from '../spaces/index.ts';
 import { SqlServiceLayer } from '../sql/index.ts';
@@ -130,7 +134,7 @@ const subductionEnabled = (options: ServiceStackServices): boolean =>
   !!options.edgeFeatures?.subductionReplicator && !!options.edgeAvailable;
 
 /**
- * The client stack as a list of {@link LayerSpec.LayerSpec}s for a `LayerStack` to aggregate: each
+ * The client stack as a list of {@link Service.AnyProvider}s for a `LayerStack` to aggregate: each
  * spec declares the tags it needs and the tags it provides, so build order — and which specs are
  * built at all — follows from the graph rather than from a hand-written `provideMerge` chain.
  *
@@ -148,7 +152,7 @@ const subductionEnabled = (options: ServiceStackServices): boolean =>
  * platform inputs and — when configured — the edge clients as the stack's ambient services.
  */
 /**
- * The client stack as {@link LayerSpec.LayerSpec}s for a `LayerStack` to aggregate: each spec
+ * The client stack as {@link Service.AnyProvider}s for a `LayerStack` to aggregate: each spec
  * declares the tags it needs and the tags it provides, so build order — and which specs are built at
  * all — follows from the graph rather than from a hand-written `provideMerge` chain.
  *
@@ -172,64 +176,76 @@ const subductionEnabled = (options: ServiceStackServices): boolean =>
 // there, which is what lets the stack declare its ambient requirements as tags.
 //
 
-/** Only included with a configured endpoint, so the tags exist exactly when the clients do. */
-export const EdgeClientsSpec = LayerSpec.make(
-  { affinity: 'application', requires: [ConfigService], provides: [EdgeConnectionService, EdgeHttpClientService] },
-  () =>
-    Layer.unwrap(
+/** Only included with a configured endpoint, so the tag exists exactly when the client does. */
+export const EdgeConnectionSpec = Service.provide(EdgeConnectionService, {
+  lifecycle: 'application',
+  requires: [ConfigService],
+  make: () =>
+    Layer.effect(
+      EdgeConnectionService,
       Effect.gen(function* () {
         const config = yield* ConfigService;
-        const endpoint = config.get('runtime.services.edge.url')!;
-        const clientTag = resolveTelemetryTag(config);
-        return Layer.mergeAll(
-          // Dialing is driven by `NetworkingEnabled` rather than open, so boot RPCs are not competing
-          // with the outbound connection.
-          Layer.sync(
-            EdgeConnectionService,
-            () => new EdgeClient(createStubEdgeIdentity(), { socketEndpoint: endpoint, clientTag, deferConnect: true }),
-          ),
-          Layer.sync(EdgeHttpClientService, () => new EdgeHttpClient(endpoint, { clientTag })),
-        );
+        // Dialing is driven by `NetworkingEnabled` rather than open, so boot RPCs are not competing
+        // with the outbound connection.
+        return new EdgeClient(createStubEdgeIdentity(), {
+          socketEndpoint: config.get('runtime.services.edge.url')!,
+          clientTag: resolveTelemetryTag(config),
+          deferConnect: true,
+        });
       }),
     ),
-);
+});
+
+/** Only included with a configured endpoint, so the tag exists exactly when the client does. */
+export const EdgeHttpClientSpec = Service.provide(EdgeHttpClientService, {
+  lifecycle: 'application',
+  requires: [ConfigService],
+  make: () =>
+    Layer.effect(
+      EdgeHttpClientService,
+      Effect.gen(function* () {
+        const config = yield* ConfigService;
+        return new EdgeHttpClient(config.get('runtime.services.edge.url')!, { clientTag: resolveTelemetryTag(config) });
+      }),
+    ),
+});
 
 export const SignalManagerSpec = (options: ServiceStackServices) => {
   const signalManager = options.signalManager;
   if (signalManager) {
-    return LayerSpec.make({ affinity: 'application', requires: [], provides: [SignalManagerService] }, () =>
-      Layer.succeed(SignalManagerService, signalManager),
-    );
+    return Service.provide(SignalManagerService, {
+      lifecycle: 'application',
+      make: () => Layer.succeed(SignalManagerService, signalManager),
+    });
   }
   // Edge is the only real signaling transport; without it there is no cross-process signaling, so
   // the spec takes the edge connection exactly when one will exist.
   const edgeSignaling = !!options.edgeFeatures?.signaling && !!options.edgeAvailable;
-  return LayerSpec.make(
-    {
-      affinity: 'application',
-      requires: edgeSignaling ? [EdgeConnectionService] : [],
-      provides: [SignalManagerService],
-    },
-    () =>
+  return Service.provide(SignalManagerService, {
+    lifecycle: 'application',
+    requires: edgeSignaling ? [EdgeConnectionService] : [],
+    make: () =>
       edgeSignaling
         ? Layer.effect(
             SignalManagerService,
             Effect.map(EdgeConnectionService, (edgeConnection) => new EdgeSignalManager({ edgeConnection })),
           )
         : Layer.sync(SignalManagerService, () => new MemorySignalManager(new MemorySignalManagerContext())),
-  );
+  });
 };
 
 export const TransportFactorySpec = (options: ServiceStackServices) => {
   const transportFactory = options.transportFactory;
   if (transportFactory) {
-    return LayerSpec.make({ affinity: 'application', requires: [], provides: [TransportFactoryService] }, () =>
-      Layer.succeed(TransportFactoryService, transportFactory),
-    );
+    return Service.provide(TransportFactoryService, {
+      lifecycle: 'application',
+      make: () => Layer.succeed(TransportFactoryService, transportFactory),
+    });
   }
-  return LayerSpec.make(
-    { affinity: 'application', requires: [ConfigService], provides: [TransportFactoryService] },
-    () =>
+  return Service.provide(TransportFactoryService, {
+    lifecycle: 'application',
+    requires: [ConfigService],
+    make: () =>
       Layer.effect(
         TransportFactoryService,
         Effect.gen(function* () {
@@ -241,268 +257,218 @@ export const TransportFactorySpec = (options: ServiceStackServices) => {
           );
         }),
       ),
-  );
+  });
 };
 
 //
 // Storage.
 //
 
-export const SqliteStorageSpec = LayerSpec.make(
-  { affinity: 'application', requires: [SqlClient.SqlClient], provides: [SqliteStorage.SqliteStorageService] },
-  () => SqliteStorage.SqliteStorageLayer(),
-);
+export const SqliteStorageSpec = Service.provide(SqliteStorage.SqliteStorageService, {
+  lifecycle: 'application',
+  requires: [SqlClient.SqlClient],
+  make: () => SqliteStorage.SqliteStorageLayer(),
+});
 
-export const HypercoreStorageDirectorySpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [SqliteStorage.SqliteStorageService],
-    provides: [HypercoreStorageDirectoryService],
-  },
-  () => SqliteStorage.HypercoreStorageDirectoryLayer(),
-);
+export const HypercoreStorageDirectorySpec = Service.provide(HypercoreStorageDirectoryService, {
+  lifecycle: 'application',
+  requires: [SqliteStorage.SqliteStorageService],
+  make: () => SqliteStorage.HypercoreStorageDirectoryLayer(),
+});
 
-export const KeyringSpec = LayerSpec.make(
-  { affinity: 'application', requires: [SqlClient.SqlClient], provides: [KeyringApiService] },
-  () => SqliteKeyringLayer(),
-);
+export const KeyringSpec = Service.provide(KeyringApiService, {
+  lifecycle: 'application',
+  requires: [SqlClient.SqlClient],
+  make: () => SqliteKeyringLayer(),
+});
 
-export const MetadataStoreSpec = LayerSpec.make(
-  { affinity: 'application', requires: [SqlClient.SqlClient], provides: [IMetadataStoreService] },
-  () => SqliteMetadataStoreLayer(),
-);
+export const MetadataStoreSpec = Service.provide(IMetadataStoreService, {
+  lifecycle: 'application',
+  requires: [SqlClient.SqlClient],
+  make: () => SqliteMetadataStoreLayer(),
+});
 
-export const HypercoreFactorySpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [KeyringApiService, HypercoreStorageDirectoryService],
-    provides: [HypercoreFactoryService],
-  },
-  () => HypercoreFactoryLayer({ hypercore: { valueEncoding, stats: true } }),
-);
+export const HypercoreFactorySpec = Service.provide(HypercoreFactoryService, {
+  lifecycle: 'application',
+  requires: [KeyringApiService, HypercoreStorageDirectoryService],
+  make: () => HypercoreFactoryLayer({ hypercore: { valueEncoding, stats: true } }),
+});
 
-export const HypercoreStoreSpec = LayerSpec.make(
-  { affinity: 'application', requires: [HypercoreFactoryService], provides: [HypercoreStoreService] },
-  () => HypercoreStoreLayer(),
-);
+export const HypercoreStoreSpec = Service.provide(HypercoreStoreService, {
+  lifecycle: 'application',
+  requires: [HypercoreFactoryService],
+  make: () => HypercoreStoreLayer(),
+});
 
-export const StorageMigrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [SqlClient.SqlClient], provides: [StorageMigrationService] },
-  () => storageMigrationLayer,
-);
+export const StorageMigrationSpec = Service.provide(StorageMigrationService, {
+  lifecycle: 'application',
+  requires: [SqlClient.SqlClient],
+  make: () => storageMigrationLayer,
+});
 
-export const StorageWatchdogSpec = LayerSpec.make(
-  { affinity: 'application', requires: [SqlClient.SqlClient, Hook.Controller], provides: [], eager: true },
-  () => storageWatchdogLayer(),
-);
+export const StorageWatchdogSpec = Service.sideEffect('@dxos/client-services/StorageWatchdog', {
+  lifecycle: 'application',
+  requires: [SqlClient.SqlClient, Hook.Controller],
+  make: () => storageWatchdogLayer(),
+});
 
-export const StorageLifecycleSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [SqlClient.SqlClient, StorageMigrationService, IMetadataStoreService, Hook.Controller],
-    provides: [],
-    eager: true,
-  },
-  () => storageLifecycleLayer,
-);
+export const StorageLifecycleSpec = Service.sideEffect('@dxos/client-services/StorageLifecycle', {
+  lifecycle: 'application',
+  requires: [SqlClient.SqlClient, StorageMigrationService, IMetadataStoreService, Hook.Controller],
+  make: () => storageLifecycleLayer,
+});
 
 //
 // Network.
 //
 
-export const StackReadinessSpec = LayerSpec.make(
-  { affinity: 'application', requires: [Hook.Controller], provides: [Readiness.StackReadinessService] },
-  () => Readiness.StackReadinessLayer,
-);
+export const StackReadinessSpec = Service.provide(Readiness.StackReadinessService, {
+  lifecycle: 'application',
+  requires: [Hook.Controller],
+  make: () => Readiness.StackReadinessLayer,
+});
 
 export const SwarmNetworkManagerSpec = (options: ServiceStackServices) =>
-  LayerSpec.make(
-    {
-      affinity: 'application',
-      requires: [SignalManagerService, TransportFactoryService],
-      provides: [SwarmNetworkManagerService],
-    },
-    () => SwarmNetworkManagerLayer({ connectionLog: options.connectionLog }),
-  );
+  Service.provide(SwarmNetworkManagerService, {
+    lifecycle: 'application',
+    requires: [SignalManagerService, TransportFactoryService],
+    make: () => SwarmNetworkManagerLayer({ connectionLog: options.connectionLog }),
+  });
 
 export const NetworkLifecycleSpec = (options: ServiceStackServices) =>
-  LayerSpec.make(
-    {
-      affinity: 'application',
-      requires: [Hook.Controller, SwarmNetworkManagerService, IdentityContract.ManagerService, SignalManagerService],
-      provides: [],
-      eager: true,
-    },
-    () => NetworkLifecycleLayer({ autoConnect: options.autoConnect }),
-  );
+  Service.sideEffect('@dxos/client-services/NetworkLifecycle', {
+    lifecycle: 'application',
+    requires: [Hook.Controller, SwarmNetworkManagerService, IdentityContract.ManagerService, SignalManagerService],
+    make: () => NetworkLifecycleLayer({ autoConnect: options.autoConnect }),
+  });
 
 //
 // Identity and spaces.
 //
 
 export const SpaceManagerSpec = (options: ServiceStackServices) =>
-  LayerSpec.make(
-    {
-      affinity: 'application',
-      requires: [Hook.Controller, HypercoreStoreService, SwarmNetworkManagerService, IMetadataStoreService],
-      provides: [SpaceManagerService],
-    },
-    () => SpaceManagerLayer({ disableP2pReplication: options.disableP2pReplication }),
-  );
+  Service.provide(SpaceManagerService, {
+    lifecycle: 'application',
+    requires: [Hook.Controller, HypercoreStoreService, SwarmNetworkManagerService, IMetadataStoreService],
+    make: () => SpaceManagerLayer({ disableP2pReplication: options.disableP2pReplication }),
+  });
 
 export const IdentityManagerSpec = (options: ServiceStackServices) =>
-  LayerSpec.make(
-    {
-      affinity: 'application',
-      requires: [Hook.Controller, IMetadataStoreService, KeyringApiService, HypercoreStoreService, SpaceManagerService],
-      provides: [IdentityContract.ManagerService],
-    },
-    () =>
+  Service.provide(IdentityContract.ManagerService, {
+    lifecycle: 'application',
+    requires: [Hook.Controller, IMetadataStoreService, KeyringApiService, HypercoreStoreService, SpaceManagerService],
+    make: () =>
       IdentityManagerLayer({
         devicePresenceOfflineTimeout: options.devicePresenceOfflineTimeout,
         devicePresenceAnnounceInterval: options.devicePresenceAnnounceInterval,
         edgeFeatures: options.edgeFeatures,
         automergeCredentials: options.automergeCredentials,
       }),
-  );
+  });
 
-export const IdentityProviderSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [IdentityContract.ManagerService],
-    provides: [IdentityContract.ProviderService],
-  },
-  () => identityProviderLayer,
-);
+export const IdentityProviderSpec = Service.provide(IdentityContract.ProviderService, {
+  lifecycle: 'application',
+  requires: [IdentityContract.ManagerService],
+  make: () => identityProviderLayer,
+});
 
-export const EdgeIdentityRecoverySpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [KeyringApiService, IdentityContract.ManagerService],
-    provides: [EdgeIdentityRecoveryManagerService],
-  },
-  () => EdgeIdentityRecoveryManagerLayer(),
-);
+export const EdgeIdentityRecoverySpec = Service.provide(EdgeIdentityRecoveryManagerService, {
+  lifecycle: 'application',
+  requires: [KeyringApiService, IdentityContract.ManagerService],
+  make: () => EdgeIdentityRecoveryManagerLayer(),
+});
 
-export const IdentityLifecycleSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [Hook.Controller, IdentityContract.ManagerService, EdgeIdentityRecoveryManagerService],
-    provides: [IdentityContract.LifecycleService],
-  },
-  () => IdentityLifecycleLayer,
-);
+export const IdentityLifecycleSpec = Service.provide(IdentityContract.LifecycleService, {
+  lifecycle: 'application',
+  requires: [Hook.Controller, IdentityContract.ManagerService, EdgeIdentityRecoveryManagerService],
+  make: () => IdentityLifecycleLayer,
+});
 
-export const SigningContextProviderSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [IdentityContract.ProviderService],
-    provides: [SpacesContract.SigningContextProviderService],
-  },
-  () => SigningContextProviderLayer,
-);
+export const SigningContextProviderSpec = Service.provide(SpacesContract.SigningContextProviderService, {
+  lifecycle: 'application',
+  requires: [IdentityContract.ProviderService],
+  make: () => SigningContextProviderLayer,
+});
 
 // The edge client is required only when configured, so the handler is built after it rather than
 // finding it absent; without it, edge-assisted admission is simply unavailable.
 export const InvitationsHandlerSpec = (options: ServiceStackServices) =>
-  LayerSpec.make(
-    {
-      affinity: 'application',
-      requires: [SwarmNetworkManagerService, ...(options.edgeAvailable ? [EdgeHttpClientService] : [])],
-      provides: [InvitationsHandlerService],
-    },
-    () => InvitationsHandlerLayer({ connectionProps: options.invitationConnectionDefaultProps }),
-  );
+  Service.provide(InvitationsHandlerService, {
+    lifecycle: 'application',
+    requires: [SwarmNetworkManagerService, ...(options.edgeAvailable ? [EdgeHttpClientService] : [])],
+    make: () => InvitationsHandlerLayer({ connectionProps: options.invitationConnectionDefaultProps }),
+  });
 
-export const InvitationsManagerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [Hook.Controller, InvitationsHandlerService, IMetadataStoreService],
-    provides: [InvitationsContract.ManagerService],
-  },
-  () => InvitationsManagerLayer(),
-);
+export const InvitationsManagerSpec = Service.provide(InvitationsContract.ManagerService, {
+  lifecycle: 'application',
+  requires: [Hook.Controller, InvitationsHandlerService, IMetadataStoreService],
+  make: () => InvitationsManagerLayer(),
+});
 
 export const EchoHostSpec = (options: ServiceStackServices) =>
-  LayerSpec.make(
-    {
-      affinity: 'application',
-      requires: [Hook.Controller, IdentityContract.ManagerService, SpaceManagerService, SqlClient.SqlClient],
-      provides: [EchoHostService],
-    },
-    () =>
+  Service.provide(EchoHostService, {
+    lifecycle: 'application',
+    requires: [Hook.Controller, IdentityContract.ManagerService, SpaceManagerService, SqlClient.SqlClient],
+    make: () =>
       echoHostLayer({
         useSubduction: options.edgeFeatures?.subductionReplicator,
         queryExecutor: options.queryExecutor,
       }),
-  );
+  });
 
 export const DataSpaceManagerSpec = (options: ServiceStackServices) =>
-  LayerSpec.make(
-    {
-      affinity: 'application',
-      requires: [
-        Hook.Controller,
-        SpaceManagerService,
-        IMetadataStoreService,
-        KeyringApiService,
-        SpacesContract.SigningContextProviderService,
-        HypercoreStoreService,
-        EchoHostService,
-        InvitationsContract.ManagerService,
-        // Read with `Effect.serviceOption`, so each is required only where it is also provided.
-        ...(options.disableP2pReplication ? [] : [MeshEchoReplicatorService]),
-        ...(subductionEnabled(options) ? [EdgeAutomergeReplicatorService] : []),
-      ],
-      provides: [SpacesContract.ManagerService],
-    },
-    () => DataSpaceManagerLayer({ runtimeProps: options, edgeFeatures: options.edgeFeatures }),
-  );
-
-export const InvitationFactoriesSpec = LayerSpec.make(
-  {
-    affinity: 'application',
+  Service.provide(SpacesContract.ManagerService, {
+    lifecycle: 'application',
     requires: [
-      InvitationsContract.ManagerService,
-      IdentityContract.ManagerService,
-      IdentityContract.LifecycleService,
+      Hook.Controller,
+      SpaceManagerService,
+      IMetadataStoreService,
       KeyringApiService,
-      SpacesContract.ManagerService,
       SpacesContract.SigningContextProviderService,
+      HypercoreStoreService,
+      EchoHostService,
+      InvitationsContract.ManagerService,
+      // Read with `Effect.serviceOption`, so each is required only where it is also provided.
+      ...(options.disableP2pReplication ? [] : [MeshEchoReplicatorService]),
+      ...(subductionEnabled(options) ? [EdgeAutomergeReplicatorService] : []),
     ],
-    provides: [],
-    eager: true,
-  },
-  () => InvitationFactoriesLayer,
-);
+    make: () => DataSpaceManagerLayer({ runtimeProps: options, edgeFeatures: options.edgeFeatures }),
+  });
+
+export const InvitationFactoriesSpec = Service.sideEffect('@dxos/client-services/InvitationFactories', {
+  lifecycle: 'application',
+  requires: [
+    InvitationsContract.ManagerService,
+    IdentityContract.ManagerService,
+    IdentityContract.LifecycleService,
+    KeyringApiService,
+    SpacesContract.ManagerService,
+    SpacesContract.SigningContextProviderService,
+  ],
+  make: () => InvitationFactoriesLayer,
+});
 
 // The edge client is required only when configured, so the manager is built after it rather than
 // finding it absent; without it, it stays dormant (see `EdgeAgentManager._open`).
 export const EdgeAgentManagerSpec = (options: ServiceStackServices) =>
-  LayerSpec.make(
-    {
-      affinity: 'application',
-      requires: [
-        Hook.Controller,
-        SpacesContract.ManagerService,
-        IdentityContract.ProviderService,
-        ...(options.edgeAvailable ? [EdgeHttpClientService] : []),
-      ],
-      provides: [EdgeAgentManagerService],
-    },
-    () => EdgeAgentManagerLayer({ edgeFeatures: options.edgeFeatures }),
-  );
+  Service.provide(EdgeAgentManagerService, {
+    lifecycle: 'application',
+    requires: [
+      Hook.Controller,
+      SpacesContract.ManagerService,
+      IdentityContract.ProviderService,
+      ...(options.edgeAvailable ? [EdgeHttpClientService] : []),
+    ],
+    make: () => EdgeAgentManagerLayer({ edgeFeatures: options.edgeFeatures }),
+  });
 
 // Eager: nothing asks for its tag — it exists to subscribe to space changes across devices.
-export const CrossDeviceSpaceSynchronizerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [Hook.Controller, SpacesContract.ManagerService],
-    provides: [CrossDeviceSpaceSynchronizerService],
-    eager: true,
-  },
-  () => CrossDeviceSpaceSynchronizerLayer,
-);
+export const CrossDeviceSpaceSynchronizerSpec = Service.provide(CrossDeviceSpaceSynchronizerService, {
+  lifecycle: 'application',
+  requires: [Hook.Controller, SpacesContract.ManagerService],
+  eager: true,
+  make: () => CrossDeviceSpaceSynchronizerLayer,
+});
 
 //
 // Replication. Each replicator provides its own tag as well as registering itself with the echo
@@ -510,347 +476,409 @@ export const CrossDeviceSpaceSynchronizerSpec = LayerSpec.make(
 // replication paths a space gets. The ones that need the edge are pruned without it.
 //
 
-export const MeshReplicatorSpec = LayerSpec.make(
-  { affinity: 'application', requires: [], provides: [MeshEchoReplicatorService] },
-  () => MeshEchoReplicatorLayer(),
-);
+export const MeshReplicatorSpec = Service.provide(MeshEchoReplicatorService, {
+  lifecycle: 'application',
+  make: () => MeshEchoReplicatorLayer(),
+});
 
-export const MeshReplicatorRegistrationSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [MeshEchoReplicatorService, EchoHostService, Hook.Controller],
-    provides: [],
-    eager: true,
-  },
-  () => registerReplicator(MeshEchoReplicatorService),
-);
+export const MeshReplicatorRegistrationSpec = Service.sideEffect('@dxos/client-services/MeshReplicatorRegistration', {
+  lifecycle: 'application',
+  requires: [MeshEchoReplicatorService, EchoHostService, Hook.Controller],
+  make: () => registerReplicator(MeshEchoReplicatorService),
+});
 
-export const EdgeSubductionReplicatorSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [EdgeConnectionService, EdgeHttpClientService],
-    provides: [EdgeAutomergeReplicatorService],
-  },
-  () => EchoEdgeSubductionReplicatorLayer(),
-);
+export const EdgeSubductionReplicatorSpec = Service.provide(EdgeAutomergeReplicatorService, {
+  lifecycle: 'application',
+  requires: [EdgeConnectionService, EdgeHttpClientService],
+  make: () => EchoEdgeSubductionReplicatorLayer(),
+});
 
-export const EdgeSubductionReplicatorRegistrationSpec = LayerSpec.make(
+/**
+ * Hands the identity manager the edge services its HALO needs to adopt a root edge holds and to
+ * replicate the HALO documents; they depend on the identity, so they cannot be constructor arguments.
+ */
+export const IdentityEdgeServicesSpec = (options: ServiceStackServices) =>
+  Service.sideEffect('@dxos/client-services/IdentityEdgeServices', {
+    lifecycle: 'application',
+    requires: [
+      IdentityContract.ManagerService,
+      EdgeHttpClientService,
+      // Read with `Effect.serviceOption`, so it is required only where it is also provided.
+      ...(subductionEnabled(options) ? [EdgeAutomergeReplicatorService] : []),
+    ],
+    make: () =>
+      Layer.effectDiscard(
+        Effect.gen(function* () {
+          const identityManager = yield* IdentityContract.ManagerService;
+          const edgeHttpClient = yield* EdgeHttpClientService;
+          const echoEdgeReplicator = yield* Effect.serviceOption(EdgeAutomergeReplicatorService);
+          yield* Effect.promise(() =>
+            identityManager.setEdgeServices({
+              edgeHttpClient,
+              echoEdgeReplicator: Option.getOrUndefined(echoEdgeReplicator),
+            }),
+          );
+        }),
+      ),
+  });
+
+export const EdgeSubductionReplicatorRegistrationSpec = Service.sideEffect(
+  '@dxos/client-services/EdgeSubductionReplicatorRegistration',
   {
-    affinity: 'application',
+    lifecycle: 'application',
     requires: [EdgeAutomergeReplicatorService, EchoHostService, Hook.Controller],
-    provides: [],
-    eager: true,
+    make: () => registerReplicator(EdgeAutomergeReplicatorService),
   },
-  () => registerReplicator(EdgeAutomergeReplicatorService),
 );
 
-export const FeedSyncerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [Hook.Controller, SqlClient.SqlClient, EchoHostService, EdgeConnectionService],
-    provides: [FeedSyncerService],
-    eager: true,
-  },
-  () =>
+export const FeedSyncerSpec = Service.provide(FeedSyncerService, {
+  lifecycle: 'application',
+  requires: [Hook.Controller, SqlClient.SqlClient, EchoHostService, EdgeConnectionService],
+  eager: true,
+  make: () =>
     FeedSyncerLayer({
       peerId: '',
-      syncNamespaces: [FeedProtocol.WellKnownNamespaces.data, FeedProtocol.WellKnownNamespaces.trace],
+      syncNamespaces: [
+        FeedProtocol.WellKnownNamespaces.data,
+        FeedProtocol.WellKnownNamespaces.trace,
+        // A space's memory replicates through its fact feed, which EDGE's memory follows as a replica.
+        FeedProtocol.WellKnownNamespaces.facts,
+      ],
     }),
-);
+});
 
 //
 // RPC services. Each handler keeps its own tag, and its registration with the router is a separate
 // spec — eager, because a registration provides nothing for anyone to ask for.
 //
 
-export const RpcRouterSpec = LayerSpec.make(
-  { affinity: 'application', requires: [], provides: [RpcRouter.RpcRouter] },
-  () => RpcRouter.layer,
-);
+export const RpcRouterSpec = Service.provide(RpcRouter.RpcRouter, {
+  lifecycle: 'application',
+  make: () => RpcRouter.layer,
+});
 
-export const SystemServiceSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [
-      RpcRouter.RpcRouter,
-      ConfigService,
-      Hook.Controller,
-      IdentityContract.ManagerService,
-      SpacesContract.ManagerService,
-      SwarmNetworkManagerService,
-    ],
-    provides: [SystemService.Tag],
-  },
-  () => SystemServiceLayer,
-);
+export const SystemServiceSpec = Service.provide(SystemService.Tag, {
+  lifecycle: 'application',
+  requires: [
+    RpcRouter.RpcRouter,
+    ConfigService,
+    Hook.Controller,
+    IdentityContract.ManagerService,
+    SpacesContract.ManagerService,
+    SwarmNetworkManagerService,
+  ],
+  make: () => SystemServiceLayer,
+});
 
-export const SystemServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [SystemService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(SystemService.Rpcs, SystemService.Tag),
-);
+export const SystemServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/SystemServiceRegistration', {
+  lifecycle: 'application',
+  requires: [SystemService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(SystemService.Rpcs, SystemService.Tag),
+});
 
-export const IdentityServiceSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [
-      Hook.Controller,
-      IdentityContract.ManagerService,
-      IdentityContract.LifecycleService,
-      EdgeIdentityRecoveryManagerService,
-      KeyringApiService,
-      SpacesContract.ManagerService,
-      SqlClient.SqlClient,
-      EchoHostService,
-    ],
-    provides: [IdentityService.Tag],
-  },
-  () => IdentityServiceLayer,
-);
+export const IdentityServiceSpec = Service.provide(IdentityService.Tag, {
+  lifecycle: 'application',
+  requires: [
+    Hook.Controller,
+    IdentityContract.ManagerService,
+    IdentityContract.LifecycleService,
+    EdgeIdentityRecoveryManagerService,
+    KeyringApiService,
+    SpacesContract.ManagerService,
+    SqlClient.SqlClient,
+    EchoHostService,
+  ],
+  make: () => IdentityServiceLayer,
+});
 
-export const IdentityServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [IdentityService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(IdentityService.Rpcs, IdentityService.Tag),
-);
+export const IdentityServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/IdentityServiceRegistration', {
+  lifecycle: 'application',
+  requires: [IdentityService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(IdentityService.Rpcs, IdentityService.Tag),
+});
 
-export const ContactsServiceSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [
-      IdentityContract.ManagerService,
-      SpaceManagerService,
-      SpacesContract.ManagerService,
-      Readiness.StackReadinessService,
-    ],
-    provides: [ContactsService.Tag],
-  },
-  () => ContactsServiceLayer,
-);
+export const ContactsServiceSpec = Service.provide(ContactsService.Tag, {
+  lifecycle: 'application',
+  requires: [
+    IdentityContract.ManagerService,
+    SpaceManagerService,
+    SpacesContract.ManagerService,
+    Readiness.StackReadinessService,
+  ],
+  make: () => ContactsServiceLayer,
+});
 
-export const ContactsServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [ContactsService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(ContactsService.Rpcs, ContactsService.Tag),
-);
+export const ContactsServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/ContactsServiceRegistration', {
+  lifecycle: 'application',
+  requires: [ContactsService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(ContactsService.Rpcs, ContactsService.Tag),
+});
 
 // The edge tags are required only when configured, so the service is built after them rather than
 // finding them absent; without them (and without a test relay) it still serves an empty inbox.
 export const InboxServiceSpec = (options: ServiceStackServices) =>
-  LayerSpec.make(
-    {
-      affinity: 'application',
-      requires: [
-        IdentityContract.ManagerService,
-        ...(options.edgeAvailable && !options.inboxRelay ? [EdgeHttpClientService, EdgeConnectionService] : []),
-      ],
-      provides: [InboxService.Tag],
-    },
-    () => InboxServiceLayer({ relay: options.inboxRelay }),
-  );
-
-export const InboxServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [InboxService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(InboxService.Rpcs, InboxService.Tag),
-);
-
-export const InvitationsServiceSpec = LayerSpec.make(
-  { affinity: 'application', requires: [InvitationsContract.ManagerService], provides: [InvitationsService.Tag] },
-  () => InvitationsServiceLayer,
-);
-
-export const InvitationsServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [InvitationsService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(InvitationsService.Rpcs, InvitationsService.Tag),
-);
-
-export const DevicesServiceSpec = LayerSpec.make(
-  { affinity: 'application', requires: [IdentityContract.ManagerService], provides: [DevicesService.Tag] },
-  () => DevicesServiceLayer,
-);
-
-export const DevicesServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [DevicesService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(DevicesService.Rpcs, DevicesService.Tag),
-);
-
-export const SpacesServiceSpec = LayerSpec.make(
-  {
-    affinity: 'application',
+  Service.provide(InboxService.Tag, {
+    lifecycle: 'application',
     requires: [
       IdentityContract.ManagerService,
-      SpaceManagerService,
-      EchoHostService,
-      SpacesContract.ManagerService,
-      Readiness.StackReadinessService,
+      ...(options.edgeAvailable && !options.inboxRelay ? [EdgeHttpClientService, EdgeConnectionService] : []),
     ],
-    provides: [SpacesService.Tag],
-  },
-  () => SpacesServiceLayer,
-);
+    make: () => InboxServiceLayer({ relay: options.inboxRelay }),
+  });
 
-export const SpacesServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [SpacesService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(SpacesService.Rpcs, SpacesService.Tag),
-);
+export const InboxServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/InboxServiceRegistration', {
+  lifecycle: 'application',
+  requires: [InboxService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(InboxService.Rpcs, InboxService.Tag),
+});
 
-export const NetworkServiceSpec = LayerSpec.make(
+export const InvitationsServiceSpec = Service.provide(InvitationsService.Tag, {
+  lifecycle: 'application',
+  requires: [InvitationsContract.ManagerService],
+  make: () => InvitationsServiceLayer,
+});
+
+export const InvitationsServiceRegistrationSpec = Service.sideEffect(
+  '@dxos/client-services/InvitationsServiceRegistration',
   {
-    affinity: 'application',
-    requires: [SwarmNetworkManagerService, SignalManagerService],
-    provides: [NetworkService.Tag],
+    lifecycle: 'application',
+    requires: [InvitationsService.Tag, RpcRouter.RpcRouter],
+    make: () => RegisterService(InvitationsService.Rpcs, InvitationsService.Tag),
   },
-  () => NetworkServiceLayer,
 );
 
-export const NetworkServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [NetworkService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(NetworkService.Rpcs, NetworkService.Tag),
-);
+export const DevicesServiceSpec = Service.provide(DevicesService.Tag, {
+  lifecycle: 'application',
+  requires: [IdentityContract.ManagerService],
+  make: () => DevicesServiceLayer,
+});
 
-export const EdgeAgentServiceSpec = LayerSpec.make(
+export const DevicesServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/DevicesServiceRegistration', {
+  lifecycle: 'application',
+  requires: [DevicesService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(DevicesService.Rpcs, DevicesService.Tag),
+});
+
+export const SpacesServiceSpec = Service.provide(SpacesService.Tag, {
+  lifecycle: 'application',
+  requires: [
+    IdentityContract.ManagerService,
+    SpaceManagerService,
+    EchoHostService,
+    SpacesContract.ManagerService,
+    Readiness.StackReadinessService,
+  ],
+  make: () => SpacesServiceLayer,
+});
+
+export const SpacesServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/SpacesServiceRegistration', {
+  lifecycle: 'application',
+  requires: [SpacesService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(SpacesService.Rpcs, SpacesService.Tag),
+});
+
+export const NetworkServiceSpec = Service.provide(NetworkService.Tag, {
+  lifecycle: 'application',
+  requires: [SwarmNetworkManagerService, SignalManagerService],
+  make: () => NetworkServiceLayer,
+});
+
+export const NetworkServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/NetworkServiceRegistration', {
+  lifecycle: 'application',
+  requires: [NetworkService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(NetworkService.Rpcs, NetworkService.Tag),
+});
+
+export const EdgeAgentServiceSpec = Service.provide(EdgeAgentService.Tag, {
+  lifecycle: 'application',
+  requires: [EdgeAgentManagerService, Readiness.StackReadinessService],
+  make: () => EdgeAgentServiceLayer,
+});
+
+export const EdgeAgentServiceRegistrationSpec = Service.sideEffect(
+  '@dxos/client-services/EdgeAgentServiceRegistration',
   {
-    affinity: 'application',
-    requires: [EdgeAgentManagerService, Readiness.StackReadinessService],
-    provides: [EdgeAgentService.Tag],
+    lifecycle: 'application',
+    requires: [EdgeAgentService.Tag, RpcRouter.RpcRouter],
+    make: () => RegisterService(EdgeAgentService.Rpcs, EdgeAgentService.Tag),
   },
-  () => EdgeAgentServiceLayer,
-);
-
-export const EdgeAgentServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [EdgeAgentService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(EdgeAgentService.Rpcs, EdgeAgentService.Tag),
 );
 
 //
 // Data, query and feed: thin projections of the echo host rather than package-local impls.
 //
 
-export const DataServiceSpec = LayerSpec.make(
-  { affinity: 'application', requires: [EchoHostService], provides: [DataService.Tag] },
-  () =>
+export const DataServiceSpec = Service.provide(DataService.Tag, {
+  lifecycle: 'application',
+  requires: [EchoHostService],
+  make: () =>
     Layer.effect(
       DataService.Tag,
       Effect.map(EchoHostService, (echoHost) => echoHost.dataService),
     ),
-);
+});
 
-export const DataServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [DataService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(DataService.Rpcs, DataService.Tag),
-);
+export const DataServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/DataServiceRegistration', {
+  lifecycle: 'application',
+  requires: [DataService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(DataService.Rpcs, DataService.Tag),
+});
 
-export const QueryServiceSpec = LayerSpec.make(
-  { affinity: 'application', requires: [EchoHostService], provides: [QueryService.Tag] },
-  () =>
+export const QueryServiceSpec = Service.provide(QueryService.Tag, {
+  lifecycle: 'application',
+  requires: [EchoHostService],
+  make: () =>
     Layer.effect(
       QueryService.Tag,
       Effect.map(EchoHostService, (echoHost) => echoHost.queryService),
     ),
-);
+});
 
-export const QueryServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [QueryService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(QueryService.Rpcs, QueryService.Tag),
-);
+export const QueryServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/QueryServiceRegistration', {
+  lifecycle: 'application',
+  requires: [QueryService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(QueryService.Rpcs, QueryService.Tag),
+});
 
-export const FeedServiceSpec = LayerSpec.make(
-  { affinity: 'application', requires: [EchoHostService], provides: [FeedService.Tag] },
-  () =>
+export const FeedServiceSpec = Service.provide(FeedService.Tag, {
+  lifecycle: 'application',
+  requires: [EchoHostService],
+  make: () =>
     Layer.effect(
       FeedService.Tag,
       Effect.map(EchoHostService, (echoHost) => echoHost.feedService),
     ),
-);
+});
 
-export const FeedServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [FeedService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(FeedService.Rpcs, FeedService.Tag),
-);
+export const FeedServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/FeedServiceRegistration', {
+  lifecycle: 'application',
+  requires: [FeedService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(FeedService.Rpcs, FeedService.Tag),
+});
 
-export const LoggingServiceSpec = LayerSpec.make(
-  { affinity: 'application', requires: [], provides: [LoggingService.Tag] },
-  () => LoggingServiceLayer,
-);
+export const LoggingServiceSpec = Service.provide(LoggingService.Tag, {
+  lifecycle: 'application',
+  make: () => LoggingServiceLayer,
+});
 
-export const LoggingServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [LoggingService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(LoggingService.Rpcs, LoggingService.Tag),
-);
+export const LoggingServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/LoggingServiceRegistration', {
+  lifecycle: 'application',
+  requires: [LoggingService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(LoggingService.Rpcs, LoggingService.Tag),
+});
 
-export const DevtoolsHostSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [
-      ConfigService,
-      KeyringApiService,
-      HypercoreStoreService,
-      SpaceManagerService,
-      IMetadataStoreService,
-      SpacesContract.ManagerService,
-      Readiness.StackReadinessService,
-      SignalManagerService,
-      SwarmNetworkManagerService,
-      SqlClient.SqlClient,
-      SqlExport.SqlExport,
-    ],
-    provides: [DevtoolsHost.Tag, DevtoolsHostService],
-  },
-  () => DevtoolsHostLayer,
-);
+export const DevtoolsHostImplSpec = Service.provide(DevtoolsHostService, {
+  lifecycle: 'application',
+  requires: [
+    ConfigService,
+    KeyringApiService,
+    HypercoreStoreService,
+    SpaceManagerService,
+    IMetadataStoreService,
+    SpacesContract.ManagerService,
+    Readiness.StackReadinessService,
+    SignalManagerService,
+    SwarmNetworkManagerService,
+    SqlClient.SqlClient,
+    SqlExport.SqlExport,
+  ],
+  make: () => DevtoolsHostImplLayer,
+});
 
-export const SqlServiceSpec = LayerSpec.make(
-  { affinity: 'application', requires: [SqlClient.SqlClient], provides: [SqlService.Tag] },
-  () => SqlServiceLayer,
-);
+export const DevtoolsHostSpec = Service.provide(DevtoolsHost.Tag, {
+  lifecycle: 'application',
+  requires: [DevtoolsHostService],
+  make: () => DevtoolsHostLayer,
+});
 
-export const SqlServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [SqlService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(SqlService.Rpcs, SqlService.Tag),
-);
+export const SqlServiceSpec = Service.provide(SqlService.Tag, {
+  lifecycle: 'application',
+  requires: [SqlClient.SqlClient],
+  make: () => SqlServiceLayer,
+});
 
-export const LocalBlobStoreSpec = LayerSpec.make(
-  { affinity: 'application', requires: [SqlClient.SqlClient], provides: [LocalBlobStoreService] },
-  () => LocalBlobStoreLayer,
-);
+export const SqlServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/SqlServiceRegistration', {
+  lifecycle: 'application',
+  requires: [SqlService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(SqlService.Rpcs, SqlService.Tag),
+});
+
+export const SpaceMemoriesSpec = Service.provide(SpaceMemories, {
+  lifecycle: 'application',
+  requires: [EchoHostService, SqlClient.SqlClient],
+  make: () => SpaceMemoriesLayer,
+});
+
+export const RdfStoreServiceSpec = Service.provide(RdfStoreService.Tag, {
+  lifecycle: 'application',
+  requires: [SpaceMemories],
+  make: () => RdfHostLayer,
+});
+
+export const MemoryServiceSpec = Service.provide(MemoryService.Tag, {
+  lifecycle: 'application',
+  requires: [SpaceMemories],
+  make: () => MemoryHostLayer,
+});
+
+export const MemoryServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/MemoryServiceRegistration', {
+  lifecycle: 'application',
+  requires: [MemoryService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(MemoryService.Rpcs, MemoryService.Tag),
+});
+
+export const RdfStoreServiceRegistrationSpec = Service.sideEffect('@dxos/client-services/RdfStoreServiceRegistration', {
+  lifecycle: 'application',
+  requires: [RdfStoreService.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(RdfStoreService.Rpcs, RdfStoreService.Tag),
+});
+
+export const LocalBlobStoreSpec = Service.provide(LocalBlobStoreService, {
+  lifecycle: 'application',
+  requires: [SqlClient.SqlClient],
+  make: () => LocalBlobStoreLayer,
+});
 
 /** Replicates with the edge only when one is configured; without it, blobs live on this device alone. */
 export const BlobReplicationSpec = (options: ServiceStackServices) =>
   options.edgeAvailable
-    ? LayerSpec.make(
-        {
-          affinity: 'application',
-          requires: [LocalBlobStoreService, EdgeHttpClientService, Hook.Controller],
-          provides: [BlobReplicationService],
-        },
-        () => BlobReplicationLayer,
-      )
-    : LayerSpec.make(
-        { affinity: 'application', requires: [LocalBlobStoreService], provides: [BlobReplicationService] },
-        () => BlobReplicationNoopLayer,
-      );
+    ? Service.provide(BlobReplicationService, {
+        lifecycle: 'application',
+        requires: [LocalBlobStoreService, EdgeHttpClientService, Hook.Controller],
+        make: () => BlobReplicationLayer,
+      })
+    : Service.provide(BlobReplicationService, {
+        lifecycle: 'application',
+        requires: [LocalBlobStoreService],
+        make: () => BlobReplicationNoopLayer,
+      });
 
-export const BlobStoreServiceSpec = LayerSpec.make(
+export const BlobStoreServiceSpec = Service.provide(BlobStoreService.Tag, {
+  lifecycle: 'application',
+  requires: [LocalBlobStoreService, BlobReplicationService],
+  make: () => BlobStoreServiceLayer,
+});
+
+export const BlobStoreServiceRegistrationSpec = Service.sideEffect(
+  '@dxos/client-services/BlobStoreServiceRegistration',
   {
-    affinity: 'application',
-    requires: [LocalBlobStoreService, BlobReplicationService],
-    provides: [BlobStoreService.Tag],
+    lifecycle: 'application',
+    requires: [BlobStoreService.Tag, RpcRouter.RpcRouter],
+    make: () => RegisterService(BlobStoreService.Rpcs, BlobStoreService.Tag),
   },
-  () => BlobStoreServiceLayer,
 );
 
-export const BlobStoreServiceRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [BlobStoreService.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(BlobStoreService.Rpcs, BlobStoreService.Tag),
-);
-
-export const DevtoolsHostRegistrationSpec = LayerSpec.make(
-  { affinity: 'application', requires: [DevtoolsHost.Tag, RpcRouter.RpcRouter], provides: [], eager: true },
-  () => RegisterService(DevtoolsHost.Rpcs, DevtoolsHost.Tag),
-);
+export const DevtoolsHostRegistrationSpec = Service.sideEffect('@dxos/client-services/DevtoolsHostRegistration', {
+  lifecycle: 'application',
+  requires: [DevtoolsHost.Tag, RpcRouter.RpcRouter],
+  make: () => RegisterService(DevtoolsHost.Rpcs, DevtoolsHost.Tag),
+});
 
 /**
  * Every spec the client stack is built from, with the option-driven ones applied.
  */
-export const clientServiceSpecs = (options: ServiceStackServices): LayerSpec.LayerSpec[] => [
-  ...(options.edgeAvailable ? [EdgeClientsSpec] : []),
+export const clientServiceSpecs = (options: ServiceStackServices): Service.AnyProvider[] => [
+  ...(options.edgeAvailable ? [EdgeConnectionSpec, EdgeHttpClientSpec] : []),
   SignalManagerSpec(options),
   TransportFactorySpec(options),
 
@@ -884,6 +912,7 @@ export const clientServiceSpecs = (options: ServiceStackServices): LayerSpec.Lay
 
   ...(options.disableP2pReplication ? [] : [MeshReplicatorSpec, MeshReplicatorRegistrationSpec]),
   ...(subductionEnabled(options) ? [EdgeSubductionReplicatorSpec, EdgeSubductionReplicatorRegistrationSpec] : []),
+  ...(options.edgeAvailable ? [IdentityEdgeServicesSpec(options)] : []),
   FeedSyncerSpec,
 
   RpcRouterSpec,
@@ -915,10 +944,16 @@ export const clientServiceSpecs = (options: ServiceStackServices): LayerSpec.Lay
   LoggingServiceRegistrationSpec,
   SqlServiceSpec,
   SqlServiceRegistrationSpec,
+  SpaceMemoriesSpec,
+  RdfStoreServiceSpec,
+  RdfStoreServiceRegistrationSpec,
+  MemoryServiceSpec,
+  MemoryServiceRegistrationSpec,
   LocalBlobStoreSpec,
   BlobReplicationSpec(options),
   BlobStoreServiceSpec,
   BlobStoreServiceRegistrationSpec,
+  DevtoolsHostImplSpec,
   DevtoolsHostSpec,
   DevtoolsHostRegistrationSpec,
 ];

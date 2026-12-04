@@ -11,14 +11,10 @@ import * as Schema from 'effect/Schema';
 import { ToolId } from '@dxos/ai';
 import { Annotation, Database, DXN, Filter, Format, Obj, Ref, Registry, Type, URI } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
-// Text is referenced in the inferred type of Skill (via Template.Template → Ref.Ref(Text.Text));
-// the import lets TypeScript name it in the emitted .d.ts.
-// eslint-disable-next-line unused-imports/no-unused-imports
-import { type Text } from '@dxos/schema';
+import { Text } from '@dxos/schema';
 
 import * as Operation from '../Operation.ts';
 import * as Template from './Template.ts';
-import * as Trigger from './Trigger.ts';
 
 /**
  * Skill schema defines the structure for AI assistant skills.
@@ -28,7 +24,8 @@ import * as Trigger from './Trigger.ts';
  * Follows the Agent Skills spec (https://agentskills.io/specification) as closely as it can, so a skill
  * means the same here as in any other harness. Add a field the spec lacks only with a strong reason,
  * and say what it is. Credentials and MCP servers do not belong here: a server is a connection, which
- * the space owns and each conversation can turn off.
+ * the space owns and each conversation can turn off. Nor do hooks: a plugin contributes those beside its
+ * skills (`@dxos/compute/Hook`).
  *
  * The registry `key` and `version` are stored in the object meta — access them via
  * `Obj.getMeta(skill).key` and `Obj.getMeta(skill).version`.
@@ -72,64 +69,19 @@ export class Skill extends Type.makeObject<Skill>(DXN.make('org.dxos.type.skill'
     }),
 
     /**
-     * Hooks triggered automatically at certain points in the agent's lifecycle.
+     * Documents the instructions link to by name, read on demand rather than loaded with the skill: the spec's
+     * `references/` and `assets/` files. A plugin's skill links registry objects (e.g. its `PLUGIN.mdl` spec);
+     * a skill written in a space links objects there, usually `Text`.
      */
-    hooks: Schema.optional(Schema.Array(Schema.suspend(() => Hook))),
+    resources: Schema.optional(Schema.Record(Schema.String, Ref.Ref(Obj.Unknown))).annotate({
+      description: 'Documents the instructions link to by name, read on demand.',
+    }),
   }).pipe(
     Annotation.LabelAnnotation.set(['name']),
     Annotation.IconAnnotation.set({ icon: 'ph--student--regular', hue: 'amber' }),
     Annotation.UserType.set(),
   ),
 ) {}
-
-/**
- * Controls when the hook is triggered.
- */
-export const HookSpec = Schema.Union([
-  /**
-   * Triggered when the agent is about to start a request.
-   * A request is a series of agent/tool turns that the model drives.
-   */
-  Schema.TaggedStruct('begin-request', {}),
-  /**
-   * Triggered when the agent has completed a request.
-   * A request is a series of agent/tool turns that the model drives.
-   */
-  Schema.TaggedStruct('end-request', {}),
-]);
-
-/**
- * Allows hooking into the agent's lifecycle.
- * NOTE: Intentionally similar to Trigger, perhaps we should merge them.
- */
-export const Hook = Schema.Struct({
-  /**
-   * What to do when the hook is triggered.
-   *
-   * Can be a Ref to a PersistentOperation.
-   */
-  function: Schema.optional(Ref.Ref(Obj.Unknown).annotate({ title: 'Function' })),
-
-  /**
-   * Controls when the hook is triggered.
-   */
-  spec: HookSpec,
-
-  /**
-   * Passed as the input data to the function.
-   * Must match the function's input schema.
-   */
-  input: Trigger.InputTemplate.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
-
-  /**
-   * Run in the background (end-request only): the request settles without waiting for the hook, and
-   * the agent process awaits it before it finishes. For work the user should not wait on, e.g.
-   * reviewing the turn that just ended.
-   */
-  async: Schema.optional(Schema.Boolean.annotate({ title: 'Run in background' })),
-});
-
-export type Hook = Schema.Schema.Type<typeof Hook>;
 
 /**
  * Create a new Skill.
@@ -144,9 +96,11 @@ export const make: {
       name: string;
       /** Opt into MCP projection; see {@link McpPromptAnnotation}. Stored in meta, not as a field. */
       mcpPrompt?: boolean;
-    } & Partial<Skill>,
+      /** Resources by name: markdown text becomes a `Text` object, a ref is linked as is. */
+      resources?: Readonly<Record<string, string | Ref.Ref<Obj.Unknown>>>;
+    } & Omit<Partial<Skill>, 'resources'>,
   ): Skill;
-} = ({ key, version, mcpPrompt, tools = [], instructions = Template.make(), ...props }) => {
+} = ({ key, version, mcpPrompt, tools = [], instructions = Template.make(), resources, ...props }) => {
   const annotations: Annotation.Dictionary = {};
   if (mcpPrompt !== undefined) {
     Annotation.setDictionary(annotations, McpPromptAnnotation, mcpPrompt);
@@ -155,9 +109,78 @@ export const make: {
     [Obj.Meta]: { key, version, annotations },
     tools,
     instructions,
+    ...(resources === undefined ? {} : { resources: makeResources(resources) }),
     ...props,
   });
 };
+
+/** Resource refs from markdown text (each becomes a `Text` object) or existing refs. */
+export const makeResources = (
+  resources: Readonly<Record<string, string | Ref.Ref<Obj.Unknown>>>,
+): Record<string, Ref.Ref<Obj.Unknown>> =>
+  Object.fromEntries(
+    Object.entries(resources).map(([name, resource]) => [
+      name,
+      typeof resource === 'string' ? Ref.make(Text.make({ content: resource })) : resource,
+    ]),
+  );
+
+/**
+ * What a registry holds for a skill: the skill, the `Text` its instructions are written in, and each resource object it
+ * holds inline. Registering them beside the skill lets a full-text query find a skill's documents, and a traversal
+ * (`reference('resources')`) resolve them. A resource linked by URI is registered by whoever publishes it.
+ */
+export const registryEntities = (skill: Skill): Obj.Unknown[] => [
+  skill,
+  ...[skill.instructions.source, ...Object.values(skill.resources ?? {})].flatMap((ref) => {
+    const target = ref.peek();
+    return target === undefined ? [] : [target];
+  }),
+];
+
+/** The names of a skill's resources, in the order they were declared. */
+export const getResourceNames = (skill: Skill): string[] => Object.keys(skill.resources ?? {});
+
+/**
+ * The text of one resource, as {@link resourceText} reads it; `undefined` when the skill has no resource by that name.
+ */
+export const loadResource = Effect.fnUntraced(function* (skill: Skill, name: string) {
+  const ref = skill.resources?.[name];
+  if (ref === undefined) {
+    return undefined;
+  }
+  // A resource in the registry (a plugin's spec) is linked by URI, which no database binds.
+  const registry = yield* Effect.serviceOption(Registry.Service);
+  const registered = Option.flatMapNullishOr(registry, (registry) => registry.getByURI(ref.uri));
+  const target =
+    ref.peek() ??
+    (Option.isSome(registered) && Obj.isObject(registered.value) ? registered.value : undefined) ??
+    (yield* Database.load(ref));
+  return yield* resourceText(target);
+});
+
+/** Fields a resource's readable text is held in, most specific first. */
+const TEXT_FIELDS = ['content', 'text', 'description'];
+
+/**
+ * The readable text of a resource object: its `content`, `text` or `description` string, or the `Text` such a field
+ * refers to (a spec's `content`); else its JSON.
+ */
+export const resourceText = Effect.fnUntraced(function* (target: Obj.Unknown) {
+  for (const field of TEXT_FIELDS) {
+    const value: unknown = Reflect.get(target, field);
+    if (typeof value === 'string') {
+      return value;
+    }
+    if (Ref.isRef(value)) {
+      const linked = yield* Database.load(value);
+      if (Obj.instanceOf(Text.Text, linked)) {
+        return linked.content;
+      }
+    }
+  }
+  return JSON.stringify(Obj.toJSON(target), null, 2);
+});
 
 /**
  * Annotation opting a skill into MCP projection: it becomes a prompt and is loadable by name

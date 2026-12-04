@@ -15,7 +15,7 @@ import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as Credential from '@dxos/compute/Credential';
 import type * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, EID, type Key, Obj, Ref, Type } from '@dxos/echo';
 import { EdgeHttpClient } from '@dxos/edge-client';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -26,13 +26,13 @@ import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { OAuthProvider } from '@dxos/protocols';
 
-import { meta } from '#meta';
 import { ConnectorCoordination, ConnectorSpec } from '#types';
 
 import * as Binding from '../../Binding.ts';
 import { ConnectorCommandError } from '../../commands/errors.ts';
 import { PROVIDER_FORM_DIALOG, SYNC_TARGETS_DIALOG, connectionDeckSubject } from '../../constants.ts';
 import { ConnectionNotReauthenticatableError, ConnectorNotFoundError, SpaceUnavailableError } from '../../errors.ts';
+import { ConnectorNamespace } from '../../namespace.ts';
 import * as SyncTemplate from '../../SyncTemplate.ts';
 import { autoSyncConnection } from './auto-sync.ts';
 import { createSingleCursor } from './create-single-cursor.ts';
@@ -97,7 +97,7 @@ const openConnectorFormDialog = (
 
 const runOnTokenCreated = (
   connector: ConnectorSpec.ConnectorEntry,
-  serviceResolver: ServiceResolver.ServiceResolver,
+  serviceBroker: ServiceBroker.ServiceBroker,
   db: Database.Database,
   input: {
     accessToken: AccessToken.AccessToken;
@@ -113,8 +113,8 @@ const runOnTokenCreated = (
     Effect.provide(
       Layer.provideMerge(
         FetchHttpClient.layer,
-        ServiceResolver.provide({ space: db.spaceId }, Credential.CredentialsService).pipe(
-          Layer.provide(Layer.succeed(ServiceResolver.ServiceResolver, serviceResolver)),
+        ServiceBroker.provide({ space: db.spaceId }, Credential.CredentialsService).pipe(
+          Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, serviceBroker)),
         ),
       ),
     ),
@@ -137,10 +137,10 @@ const runOnTokenCreated = (
 const reportOAuthRejected = (invoker: Operation.OperationService, descriptionKey: string): Effect.Effect<void, never> =>
   Effect.ignore(
     invoker.invoke(LayoutOperation.AddToast, {
-      id: `${meta.profile.key}.oauth-rejected`,
+      id: `${ConnectorNamespace.key}.oauth-rejected`,
       icon: 'ph--warning--regular',
-      title: ['oauth-rejected.title', { ns: meta.profile.key }],
-      description: [descriptionKey, { ns: meta.profile.key }],
+      title: ['oauth-rejected.title', { ns: ConnectorNamespace.key }],
+      description: [descriptionKey, { ns: ConnectorNamespace.key }],
     }),
   );
 
@@ -148,9 +148,9 @@ const reportOAuthRejected = (invoker: Operation.OperationService, descriptionKey
 const reportOAuthFailed = (invoker: Operation.OperationService, reason: string): Effect.Effect<void, never> =>
   Effect.ignore(
     invoker.invoke(LayoutOperation.AddToast, {
-      id: `${meta.profile.key}.oauth-failed`,
+      id: `${ConnectorNamespace.key}.oauth-failed`,
       icon: 'ph--warning--regular',
-      title: ['oauth-failed.title', { ns: meta.profile.key }],
+      title: ['oauth-failed.title', { ns: ConnectorNamespace.key }],
       description: reason,
     }),
   );
@@ -239,7 +239,7 @@ const openSyncTargetsDialogAfterConnectionCreated = (
 const finalizePendingEntry = (
   invoker: Operation.OperationService,
   capabilities: CapabilityManager.CapabilityManager,
-  serviceResolver: ServiceResolver.ServiceResolver,
+  serviceBroker: ServiceBroker.ServiceBroker,
   entry: Finalize,
 ): Effect.Effect<void, never> =>
   Effect.gen(function* () {
@@ -248,7 +248,7 @@ const finalizePendingEntry = (
     if (token) {
       const persistedToken = db.add(token);
       Obj.setParent(persistedToken, persistedConnection);
-      yield* runOnTokenCreated(connector, serviceResolver, db, {
+      yield* runOnTokenCreated(connector, serviceBroker, db, {
         accessToken: persistedToken,
         connection: persistedConnection,
         existingTarget,
@@ -299,7 +299,7 @@ export default Capability.makeModule(
     const client = yield* ClientCapabilities.Client;
     const identityService = yield* ClientCapabilities.IdentityService;
     const invoker = yield* Capabilities.OperationInvoker;
-    const serviceResolver = yield* Capabilities.ServiceResolver;
+    const serviceBroker = yield* Capabilities.ServiceBroker;
     const pluginContext = yield* Capability.Service;
 
     let cachedEdgeClient: EdgeHttpClient | undefined;
@@ -386,7 +386,7 @@ export default Capability.makeModule(
         if (entry.mode === 'reauth') {
           return;
         }
-        yield* finalizePendingEntry(invoker, pluginContext, serviceResolver, entry);
+        yield* finalizePendingEntry(invoker, pluginContext, serviceBroker, entry);
       });
 
     const handleMessage = (event: MessageEvent): void => {
@@ -580,7 +580,7 @@ export default Capability.makeModule(
           if (inMemory.mode === 'reauth') {
             return;
           }
-          yield* finalizePendingEntry(invoker, pluginContext, serviceResolver, inMemory);
+          yield* finalizePendingEntry(invoker, pluginContext, serviceBroker, inMemory);
           return;
         }
 
@@ -654,7 +654,7 @@ export default Capability.makeModule(
         }
         const existingTarget = existingTargetUri ? space.db.makeRef<Obj.Any>(existingTargetUri) : undefined;
 
-        yield* finalizePendingEntry(invoker, pluginContext, serviceResolver, {
+        yield* finalizePendingEntry(invoker, pluginContext, serviceBroker, {
           mode: 'create',
           token,
           connection,
@@ -686,7 +686,7 @@ export default Capability.makeModule(
           accessToken: Ref.make(accessToken),
         });
 
-        yield* finalizePendingEntry(invoker, pluginContext, serviceResolver, {
+        yield* finalizePendingEntry(invoker, pluginContext, serviceBroker, {
           mode: 'create',
           token: accessToken,
           connection,
@@ -715,7 +715,7 @@ export default Capability.makeModule(
         const result = yield* connector.credentialForm.onSubmit({ values, connector, db });
 
         if (result.kind === 'complete') {
-          yield* finalizePendingEntry(invoker, pluginContext, serviceResolver, {
+          yield* finalizePendingEntry(invoker, pluginContext, serviceBroker, {
             mode: 'create',
             token: result.accessToken,
             connection: result.connection,

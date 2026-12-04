@@ -103,6 +103,9 @@
       "path": "../../core/echo/echo"
     },
     {
+      "path": "../../core/echo/echo-doc"
+    },
+    {
       "path": "../../core/echo/echo-react"
     },
     {
@@ -124,6 +127,9 @@
       "path": "../../plugins/plugin-agent"
     },
     {
+      "path": "../../plugins/plugin-animator"
+    },
+    {
       "path": "../../plugins/plugin-assistant"
     },
     {
@@ -131,6 +137,9 @@
     },
     {
       "path": "../../plugins/plugin-attention"
+    },
+    {
+      "path": "../../plugins/plugin-autocue"
     },
     {
       "path": "../../plugins/plugin-blogger"
@@ -167,6 +176,9 @@
     },
     {
       "path": "../../plugins/plugin-cloudflare"
+    },
+    {
+      "path": "../../plugins/plugin-cloudflare-os"
     },
     {
       "path": "../../plugins/plugin-code"
@@ -214,6 +226,9 @@
       "path": "../../plugins/plugin-duffel"
     },
     {
+      "path": "../../plugins/plugin-edgar"
+    },
+    {
       "path": "../../plugins/plugin-excalidraw"
     },
     {
@@ -224,6 +239,9 @@
     },
     {
       "path": "../../plugins/plugin-file-system"
+    },
+    {
+      "path": "../../plugins/plugin-finance"
     },
     {
       "path": "../../plugins/plugin-freeq"
@@ -275,6 +293,9 @@
     },
     {
       "path": "../../plugins/plugin-library"
+    },
+    {
+      "path": "../../plugins/plugin-lighthouse"
     },
     {
       "path": "../../plugins/plugin-linear"
@@ -394,9 +415,6 @@
       "path": "../../plugins/plugin-space"
     },
     {
-      "path": "../../plugins/plugin-spacetime"
-    },
-    {
       "path": "../../plugins/plugin-spotlight"
     },
     {
@@ -461,6 +479,9 @@
     },
     {
       "path": "../../plugins/plugin-wnfs"
+    },
+    {
+      "path": "../../plugins/plugin-yahoo"
     },
     {
       "path": "../../plugins/plugin-zen"
@@ -530,6 +551,9 @@
     },
     {
       "path": "../../ui/ui-theme"
+    },
+    {
+      "path": "../../ui/ui-types"
     }
   ]
 }

@@ -7,6 +7,8 @@ import * as Schema from 'effect/Schema';
 import React, { useCallback, useMemo, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import * as Operation from '@dxos/compute/Operation';
 import { Database, Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { useMembers } from '@dxos/halo-react';
@@ -15,10 +17,10 @@ import type * as SpaceCapabilities from '@dxos/plugin-space/SpaceCapabilities';
 import { Form } from '@dxos/react-ui-form';
 import { SearchList, useSearchListResults } from '@dxos/react-ui-search';
 import * as Banner from '@dxos/react-ui/Banner';
+import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 
-import { meta } from '#meta';
-
+import { ConnectorNamespace } from '../../namespace.ts';
 import { Connector, type ConnectorEntry, type ConnectorKind } from '../../types/ConnectorSpec.ts';
 
 /** Picker order: connecting as Composer first, then as yourself, then your own credentials. */
@@ -50,7 +52,7 @@ export const CreateConnectionPanel = ({
   onCancel,
   connectors: connectorsProp,
 }: CreateConnectionPanelProps) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(ConnectorNamespace.key);
   const capabilityConnectors = Hooks.useCapabilities(Connector).flat();
   const connectors = connectorsProp ?? capabilityConnectors;
   const [connectorId, setConnectorId] = useState<string>();
@@ -86,6 +88,27 @@ export const CreateConnectionPanel = ({
 
   const connector = useMemo(() => connectors.find((entry) => entry.id === connectorId), [connectors, connectorId]);
   const credentialForm = connector?.credentialForm;
+  // Values the fill button produced; the form remounts on each so they replace what was typed.
+  const [filled, setFilled] = useState<{ formKey: number; values: Record<string, unknown> }>({
+    formKey: 0,
+    values: {},
+  });
+  const fill = credentialForm?.fill;
+  const fillAction = ToolkitHooks.useAction(
+    () =>
+      fill
+        ? Operation.invoke(fill.operation).pipe(
+            Effect.tap((values) => Effect.sync(() => setFilled(({ formKey }) => ({ formKey: formKey + 1, values })))),
+          )
+        : Effect.void,
+    {
+      errorToast: {
+        id: `${ConnectorNamespace.key}/credential-fill`,
+        title: ['credential-fill-failed.title', { ns: ConnectorNamespace.key }],
+      },
+    },
+  );
+  const { cancel: fillCancel } = fillAction;
 
   // Every member of a space can use its connections, so a user-kind one lends the connecting
   // person's account to all of them. Read from the highlighted row too: an OAuth connector starts
@@ -153,7 +176,11 @@ export const CreateConnectionPanel = ({
   const handleBack = useCallback(() => {
     setConnectorId(undefined);
     setError(undefined);
-  }, []);
+    // Filled values belong to the connector being left, so a fill still running for it is cancelled too and the
+    // next connector starts from its own defaults.
+    fillCancel();
+    setFilled(({ formKey }) => ({ formKey: formKey + 1, values: {} }));
+  }, [fillCancel]);
 
   if (!connector) {
     return (
@@ -201,14 +228,24 @@ export const CreateConnectionPanel = ({
       {sharedAccountNote}
       {credentialForm ? (
         <Form.Root
+          key={filled.formKey}
           autoFocus
           schema={credentialForm.schema}
-          defaultValues={credentialForm.defaultValues ?? {}}
+          defaultValues={{ ...credentialForm.defaultValues, ...filled.values }}
           onSave={(values) => submit(connector, values)}
           onCancel={handleBack}
         >
           <Form.Content>
             <Form.Fields />
+            {fill && (
+              <Button.Root
+                icon={fill.icon ?? 'ph--magic-wand--regular'}
+                label={fillAction.pending ? (fill.pendingLabel ?? fill.label) : fill.label}
+                disabled={fillAction.pending}
+                onClick={() => fillAction.run()}
+                data-testid='credential-fill-button'
+              />
+            )}
             <Form.Actions />
           </Form.Content>
         </Form.Root>

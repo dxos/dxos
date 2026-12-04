@@ -24,7 +24,11 @@ import * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 import { type Axis } from '@dxos/ui-types';
 
-import { type VirtualizerPaginationController, useVirtualizerPagination, useVisibleItems } from '../../hooks/index.ts';
+import {
+  type VirtualizerPaginationController,
+  useVirtualizerPagination,
+} from '../../hooks/useVirtualizerPagination.ts';
+import { useVisibleItems } from '../../hooks/useVisibleItems.ts';
 import { useMosaicContainerContext } from './MosaicContainerContext.ts';
 import { MosaicPlaceholder, type MosaicPlaceholderProps } from './Placeholder.tsx';
 import { styles } from './styles.ts';
@@ -77,6 +81,12 @@ type MosaicStackProps<TData = any> = Util.ThemedClassName<
     getKey?: GetId<TData>;
     items?: readonly TData[];
     scrollIntoView?: boolean;
+    /**
+     * Keeps the dragged item's tile mounted rather than removing it, for a tile that holds state a drag must not lose
+     * (a running session, a draft). The tile must take itself out of the flow with `data-[mosaic-tile-state=dragging]:*`,
+     * since the stack reserves its slot with a placeholder.
+     */
+    keepDragged?: boolean;
     Tile: MosaicStackTileComponent<TData>;
   } & Pick<MosaicTileProps<TData>, 'draggable' | 'debug'>
 >;
@@ -93,6 +103,7 @@ const MosaicStackInner = Util.composable<HTMLDivElement, MosaicStackProps>(
       getKey = getId,
       items,
       scrollIntoView = true,
+      keepDragged = false,
       Tile,
       draggable = true,
       debug,
@@ -128,6 +139,8 @@ const MosaicStackInner = Util.composable<HTMLDivElement, MosaicStackProps>(
     useLayoutEffect(() => {
       if (sourceIndex >= 0) {
         setActiveLocation(sourceIndex + 0.5);
+        // A drop on the container itself reaches no tile or placeholder, and those are what close the gap.
+        return () => setActiveLocation(undefined);
       }
     }, [sourceIndex, setActiveLocation]);
 
@@ -150,6 +163,9 @@ const MosaicStackInner = Util.composable<HTMLDivElement, MosaicStackProps>(
     }, [registerScrollTo, scrollToId]);
 
     const composedRef = useComposedRefs(rootRef, forwardedRef);
+
+    // A kept source takes no location, since drop locations count the list without it.
+    let location = 0;
     return (
       <div
         {...Util.composableProps(props, {
@@ -163,20 +179,27 @@ const MosaicStackInner = Util.composable<HTMLDivElement, MosaicStackProps>(
         ref={composedRef}
       >
         {draggable && <InternalPlaceholder orientation={orientation} location={0.5} />}
-        {visibleItems?.map((item, index) => (
-          <Fragment key={getKey(item)}>
-            <Tile
-              id={getId(item)}
-              data={item}
-              location={index + 1}
-              draggable={draggable}
-              current={getId(item) === currentId}
-              binding={itemProps?.(getId(item))}
-              debug={debug}
-            />
-            {draggable && <InternalPlaceholder orientation={orientation} location={index + 1.5} />}
-          </Fragment>
-        ))}
+        {(keepDragged ? (items ?? []) : visibleItems).map((item, index) => {
+          const kept = keepDragged && index === sourceIndex;
+          if (!kept) {
+            location++;
+          }
+
+          return (
+            <Fragment key={getKey(item)}>
+              <Tile
+                id={getId(item)}
+                data={item}
+                location={kept ? index + 1 : location}
+                draggable={draggable}
+                current={getId(item) === currentId}
+                binding={itemProps?.(getId(item))}
+                debug={debug}
+              />
+              {draggable && !kept && <InternalPlaceholder orientation={orientation} location={location + 0.5} />}
+            </Fragment>
+          );
+        })}
       </div>
     );
   },
@@ -303,16 +326,19 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
           }
 
           const virtualIndex = draggable ? itemIndex * 2 + 1 : itemIndex;
-          // Align to the item's start, but offset by the inter-item `gap` so the tile lands
-          // one gap below the viewport edge rather than flush against it (a plain
-          // `scrollToIndex({ align: 'start' })` scrolls the preceding gap out of view).
+          // Align to the item's start, but back off by the inter-item `gap` so the tile lands one gap below
+          // the viewport edge rather than flush against it (a plain `scrollToIndex({ align: 'start' })`
+          // scrolls the preceding gap out of view). When `inset` is false the viewport pads its own content:
+          // that padding lies outside the virtualizer's offsets, so it already holds the tile clear of the
+          // edge, and backing off as well would scroll the tail of the preceding row into view.
+          const leading = inset ? (gap ?? 0) : 0;
           const [offset] = virtualizer.getOffsetForIndex(virtualIndex, 'start') ?? [];
           if (offset != null) {
-            virtualizer.scrollToOffset(Math.max(0, offset - (gap ?? 0)), { behavior: 'smooth' });
+            virtualizer.scrollToOffset(Math.max(0, offset - leading), { behavior: 'smooth' });
           }
         }
       },
-      [visibleItems, getId, draggable, virtualizer, scrollIntoView, gap],
+      [visibleItems, getId, draggable, virtualizer, scrollIntoView, gap, inset],
     );
 
     useEffect(() => {

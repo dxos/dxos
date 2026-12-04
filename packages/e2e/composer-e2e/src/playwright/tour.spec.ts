@@ -5,7 +5,7 @@
 import { expect, test } from '@playwright/test';
 
 import { AppManager } from './app-manager.ts';
-import { Support } from './plugins/index.ts';
+import { Markdown, Support } from './plugins/index.ts';
 
 const GLOBAL_TOUR = ['Sharing', 'Creating content', 'Profile', 'Settings', 'Plugins', 'Companions', 'Feedback'];
 
@@ -48,12 +48,35 @@ test.describe('Tour tests', () => {
     await Support.walk(host.page, DOCUMENT_TOUR);
 
     await host.page.setViewportSize({ width: 1200, height: 800 });
-    await expect(host.page.getByTestId('editor.toolbar.viewMode')).toBeHidden();
+    await expect(host.page.getByTestId('editor.toolbar.strong')).toBeHidden();
     await Support.startFromCompanion(host.page);
     await Support.walk(host.page, DOCUMENT_TOUR);
 
     await host.page.reload();
     await Support.startGlobal(host.page);
     await Support.walk(host.page, GLOBAL_TOUR);
+  });
+
+  test('leaving a document ends its tour', { tag: ['@QA-9'] }, async () => {
+    await host.createSpace();
+    await host.createObject({ type: 'Document' });
+
+    await Support.startFromCompanion(host.page);
+    await expect(Support.title(host.page)).toHaveText(DOCUMENT_TOUR[0]);
+
+    // The tour's backdrop takes every click, so leave the way a boot onto Home does.
+    const documentUrl = host.page.url();
+    await host.page.goto(documentUrl.replace(/\/object\/.*$/, '/home'));
+    await host.waitForBoot(new RegExp(`/w/${host.workspaceId}/home`));
+    await expect(host.page.getByTestId('supportPlugin.startTour')).toBeVisible();
+
+    await host.page.goto(documentUrl);
+    await host.waitForBoot(new RegExp(new URL(documentUrl).pathname));
+    // The editor, not a toolbar button: the reopened Help companion narrows the toolbar until its buttons collapse.
+    await Markdown.waitForMarkdownTextbox(host.page);
+    await expect(Support.card(host.page)).not.toBeVisible();
+
+    await Support.startGlobal(host.page);
+    await expect(Support.title(host.page)).toHaveText(GLOBAL_TOUR[0]);
   });
 });

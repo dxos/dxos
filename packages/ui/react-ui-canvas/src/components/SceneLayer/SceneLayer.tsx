@@ -21,31 +21,22 @@ import React, {
   useState,
 } from 'react';
 
+import { type EffectStatus } from '@dxos/animation';
+import { frameTimeAttribute } from '@dxos/animation';
 import { SvgFile } from '@dxos/diagram';
 import * as Button from '@dxos/react-ui/Button';
-import { mx } from '@dxos/ui-theme';
-
-import { type GeneratorFrames, type GeneratorStatus, type Shape } from '../../generator/index.ts';
-import { type ElementHandlers, useSceneLook } from '../../hooks/index.ts';
 import {
+  type Bounds,
+  type Dash,
   type ElementId,
-  type LineStyle,
   LINK_FONT_SIZE,
+  type LinkEnds,
   type LinkId,
-  type LinkKind,
   MAJOR_GRID_RATIO,
   type Marker,
-  NO_STYLES,
   type Node,
-  type NodeDef,
   type NodeId,
-  type NodeRegistry,
-  type NodeViewProps,
-  RADIUS_PX,
   type StyleMap,
-  type View,
-  type ViewStore,
-  frameTimeAttribute,
   isDiagramNode,
   isGeneratorNode,
   isInstanceNode,
@@ -53,19 +44,46 @@ import {
   isPathNode,
   isViewNode,
   linkMarkers,
-  nodeDef,
+  nodePadding,
   showsContents,
-  styleVariant,
+  strokeDash,
+} from '@dxos/scene';
+import { mx } from '@dxos/ui-theme';
+
+import { type GeneratorFrames, type Shape } from '../../generator/index.ts';
+import { type ElementHandlers, useSceneLook } from '../../hooks/index.ts';
+import {
+  type DrawnLists,
+  type LinkKind,
+  NEU_GROOVE_LIP,
+  NEU_RELIEF,
+  NEU_VARS,
+  type NeuRelief,
+  NO_STYLES,
+  type NodeDef,
+  type NodeRegistry,
+  type NodeViewProps,
+  RADIUS_PX,
+  type RenderList2D,
+  type SceneLook,
+  nodeDef,
 } from '../../model/index.ts';
 import {
   BORDER_CLASSES,
-  CANVAS_FILLS,
   CAPTION_TEXT,
   DEFAULT_CELL,
+  GROOVE_FILLS,
+  type GrooveHeads,
   type LatticeSpec,
+  type LineClasses,
+  MANY_SPREAD,
+  type MarkerFrame,
+  NEU_CANVAS_FILL,
   type PartEditing,
   type PartKey,
   alignClasses,
+  bareNode,
+  canvasFillClass,
   classedLink,
   classedNode,
   compositeBounds,
@@ -73,24 +91,39 @@ import {
   cornerRadius,
   diagramLinkMarkup,
   diagramNodeMarkup,
+  drawnColor,
   elementLayer,
+  fitHulls,
+  fontFamily,
   frameClasses,
-  instanceTransform,
-  instanceView,
+  frameStyle,
+  grooveBounds,
+  grooveHeads,
+  grooveTrim,
+  instancePlacement,
   isMultiline,
   lineClasses,
+  lineColor,
+  markerFrame,
+  markerTrim,
   nodeBounds,
   nodeParts,
+  nodeRelief,
+  nodeVariant,
   portalFrame,
   portalScale,
   portalTransform,
   sortByZ,
+  textStyleColor,
+  trimPath,
   viewLayers,
   viewLinkGeometry,
   visibleView,
 } from '../../utils/index.ts';
 import { TextPart } from '../PartEditor/index.ts';
 import { renderMarkup } from './markup.ts';
+import { paintRuns } from './paint-order.ts';
+import { LINE_ON_GRID, PARAGRAPH_ON_GRID } from './text.ts';
 
 /** Screen px below which a portal shows only its title; above it a portal showing its contents mounts the child live. */
 export const DOT_PX = 40;
@@ -113,8 +146,9 @@ export const tierFor = (node: Node, zoom: number, depth: number, liveDepth: numb
 };
 
 export type SceneLayerProps = {
-  store: ViewStore;
-  scene: View;
+  lists: DrawnLists;
+  /** The layout to draw, as the engine's render list. */
+  scene: RenderList2D;
   registry: NodeRegistry;
   /** Effective screen zoom of this layer (camera zoom × portal scales). */
   zoom: number;
@@ -134,16 +168,23 @@ export type SceneLayerProps = {
   editing?: { id: NodeId; part: PartKey };
   /** A node in an edit mode of its own (its vertices), drawn translucent so its handles read over it. */
   dimmed?: NodeId;
+  /**
+   * The elements outside the Object being edited in place: drawn back, so the Object's own parts are what the eye
+   * and the pointer find while it is open (`utils/inside.ts`).
+   */
+  faded?: ReadonlySet<ElementId>;
   /** The node whose embedded content takes input. */
   active?: NodeId;
   /** A node drawn as a preview of what a gesture will create: translucent, dashed, and not pressable. */
   ghost?: NodeId;
-  /** Frames show their id, type and geometry. */
+  /** Frames show their id, kind and geometry. */
   debug?: boolean;
   /** Absent on nested (read-only) layers. */
   handlers?: ElementHandlers;
   /** The scene's lattice, when it has one: smart links route through its gutters. */
   lattice?: LatticeSpec;
+  /** The scene as a move in flight will land it: links route where its shapes land, stretched to where they are drawn. */
+  landed?: RenderList2D;
   /** Scene px of one nominal unit (the drawing's major grid cell); a nested layer inherits its parent's. */
   cell?: number;
   /** What the scene's generator nodes drew, and when; drawn in a generator layer per scene layer (ANIMATION.md §7.1). */
@@ -152,7 +193,7 @@ export type SceneLayerProps = {
 
 export const SceneLayer = memo(
   ({
-    store,
+    lists,
     scene: sceneProp,
     registry,
     zoom,
@@ -164,6 +205,7 @@ export const SceneLayer = memo(
     hoveredLink,
     opening,
     focus,
+    faded,
     editing,
     dimmed,
     active,
@@ -171,6 +213,7 @@ export const SceneLayer = memo(
     debug,
     handlers,
     lattice: latticeProp,
+    landed: landedProp,
     cell: cellProp,
     generated,
   }: SceneLayerProps) => {
@@ -182,48 +225,73 @@ export const SceneLayer = memo(
     const inheritedLattice = useContext(LatticeContext);
     const lattice = latticeProp ?? inheritedLattice;
     // A hidden layer's elements are not drawn (nor, for the root, hit: the view hit-tests the same visible scene).
-    const scene = useMemo(() => visibleView(sceneProp), [sceneProp]);
-    const links = useMemo(
-      () => viewLinkGeometry(scene, registry, sortByZ(Object.values(scene.links)), lattice),
-      [scene, registry, lattice],
+    // Fitted here as well as where the list is built: a shape in flight is moved in the list this layer is given, and
+    // its hull follows it.
+    const scene = useMemo(
+      () => fitHulls(visibleView(sceneProp), lattice, cell / MAJOR_GRID_RATIO),
+      [sceneProp, lattice, cell],
     );
-    // Paint order is the layers', bottom first: each layer's links, then its nodes, then its links' ends, so an upper
-    // layer covers a lower one whole. Within a layer it is z, with the selection on top: a selected node is being
-    // worked on and must not hide under a neighbour, while the model's order stays what the user arranged.
+    const landed = useMemo(
+      () => landedProp && fitHulls(visibleView(landedProp), lattice, cell / MAJOR_GRID_RATIO),
+      [landedProp, lattice, cell],
+    );
+    const links = useMemo(
+      () =>
+        landed
+          ? viewLinkGeometry(
+              landed,
+              registry,
+              sortByZ(Object.values(scene.links)),
+              lattice,
+              cell / MAJOR_GRID_RATIO,
+              scene,
+            )
+          : viewLinkGeometry(scene, registry, sortByZ(Object.values(scene.links)), lattice, cell / MAJOR_GRID_RATIO),
+      [scene, landed, registry, lattice, cell],
+    );
+    // Paint order is the layers', bottom first, so an upper layer covers a lower one whole. Within a layer it is one
+    // order over the nodes and the links together, by `z`: a shape drawn over a link covers it and a link drawn over a
+    // shape crosses it, exactly as the Views list lists them. Consecutive links share one `<svg>`, so a run of them is
+    // one element of the stack rather than one each.
     const groups = useMemo(() => {
       const layers = viewLayers(scene);
-      const nodes = sortByZ(Object.values(scene.nodes));
-      return layers.map((layer) => {
-        const onLayer = nodes.filter((node) => elementLayer(node, layers) === layer.id);
-        return {
-          layer,
-          nodes: selected?.size
-            ? [...onLayer.filter((node) => !selected.has(node.id)), ...onLayer.filter((node) => selected.has(node.id))]
-            : onLayer,
-          links: links.filter(({ link }) => elementLayer(link, layers) === layer.id),
-        };
-      });
+      return layers.map((layer) => ({
+        layer,
+        runs: paintRuns(
+          Object.values(scene.nodes).filter((node) => elementLayer(node, layers) === layer.id),
+          links.filter(({ link }) => elementLayer(link, layers) === layer.id),
+        ),
+      }));
     }, [scene, links, selected]);
-    // Each element is drawn with its class's look under its own; the handlers still get the element as stored.
-    const styles = useAtomValue(store.styles ?? NO_STYLES);
+    // Each element is drawn with its named style's look under its own; the handlers still get the element as stored.
+    const styles = useAtomValue(lists.styles ?? NO_STYLES);
     const lines = useMemo(
-      () => new Map(links.map(({ link }) => [link.id, classedLink(link, styles).style])),
+      () => new Map(links.map(({ link }) => [link.id, classedLink(link, styles).overrides])),
       [links, styles],
     );
     const unit = 1 / Math.max(zoom, 0.05);
     const look = useSceneLook();
+    const inks = useMemo(
+      () =>
+        lineInks(
+          [...lines.values()].map((line) => line?.color),
+          look,
+        ),
+      [lines, look],
+    );
+    const inkOf = (id: LinkId): LineInk => inks.get(lines.get(id)?.color) ?? defaultInk(look);
     const weight = lineWeight(depth, zoom);
     const linkWidth = look.styleSet.link.width * weight;
     // End markers keep the line's own weight whatever the set draws the link as, so an arrowhead stays crisp.
     const markerWidth = LINK_WIDTH * weight;
-    const canvasFill = CANVAS_FILLS.opaque[look.tone];
+    const canvasFill = canvasFillClass(look, 'opaque');
     // Everything but the portal being zoomed into fades with the zoom (see `layerOpacity`).
     const fadeStyle: CSSProperties | undefined = focus && focus.opacity < 1 ? { opacity: focus.opacity } : undefined;
     // One set of end markers per line colour in use, sized in scene units so they scale with the nodes they join.
     const markerId = useId();
-    const lineHues = useMemo(() => [...new Set([...lines.values()].map((line) => line?.hue))], [lines]);
-    const markerUrl = (marker: Marker | undefined, end: 'start' | 'end', hue: string | undefined) =>
-      marker ? `url(#${markerId}-${hue ?? 'default'}-${marker}-${end})` : undefined;
+    const markerInks = useMemo(() => [...new Map([...inks.values()].map((ink) => [ink.key, ink])).values()], [inks]);
+    const markerUrl = (marker: Marker | undefined, end: 'start' | 'end', ink: LineInk) =>
+      marker ? `url(#${markerId}-${ink.key}-${marker}-${end})` : undefined;
     // Diagram connectors draw the diagram renderer's own markers, defined once per layer.
     const diagramMarkers = useMemo(() => SvgFile.markerIds(`${markerId}-dx`), [markerId]);
     const hasDiagram = links.some(({ diagram }) => diagram !== undefined);
@@ -234,12 +302,12 @@ export const SceneLayer = memo(
           <LatticeContext.Provider value={lattice}>
             <svg className='absolute overflow-visible pointer-events-none' style={fadeStyle} width={1} height={1}>
               <defs>
-                {lineHues.map((hue) => (
+                {markerInks.map((ink) => (
                   <Markers
-                    key={hue ?? 'default'}
-                    id={`${markerId}-${hue ?? 'default'}`}
+                    key={ink.key}
+                    id={`${markerId}-${ink.key}`}
                     cell={cell}
-                    hue={hue}
+                    ink={ink}
                     width={markerWidth}
                     canvasFill={canvasFill}
                   />
@@ -249,119 +317,151 @@ export const SceneLayer = memo(
             </svg>
             {groups.map((group) => (
               <Fragment key={group.layer.id}>
-                <svg className='absolute overflow-visible pointer-events-none' style={fadeStyle} width={1} height={1}>
-                  {group.links.map(({ link, path, diagram }) => (
-                    <g key={link.id}>
-                      {/* A wide transparent twin makes the thin stroke easy to press. */}
-                      {handlers && (
-                        <path
-                          d={path}
-                          className='fill-none stroke-transparent pointer-events-auto cursor-pointer'
-                          style={{ pointerEvents: 'stroke' }}
-                          strokeWidth={12 * unit}
-                          onPointerDown={(event) => handlers.onLinkPointerDown?.(link, event)}
-                          onPointerEnter={() => handlers.onLinkHover?.(link.id)}
-                          onPointerLeave={() => handlers.onLinkHover?.(undefined)}
-                          onDoubleClick={(event) => handlers.onLinkDoubleClick?.(link, event)}
-                          onContextMenu={(event) => handlers.onLinkContextMenu?.(link, event)}
+                {group.runs.map((run, index) =>
+                  run.kind === 'links' ? (
+                    <svg
+                      key={index}
+                      className='absolute overflow-visible pointer-events-none'
+                      style={fadeStyle}
+                      width={1}
+                      height={1}
+                    >
+                      {run.links.map(({ link, path, diagram }) => (
+                        <g key={link.id} style={faded?.has(link.id) ? OUTSIDE : undefined}>
+                          {/* A wide transparent twin makes the thin stroke easy to press. */}
+                          {handlers && (
+                            <path
+                              d={path}
+                              className='fill-none stroke-transparent pointer-events-auto cursor-pointer'
+                              style={{ pointerEvents: 'stroke' }}
+                              strokeWidth={12 * unit}
+                              onPointerDown={(event) => handlers.onLinkPointerDown?.(link, event)}
+                              onPointerEnter={() => handlers.onLinkHover?.(link.id)}
+                              onPointerLeave={() => handlers.onLinkHover?.(undefined)}
+                              onDoubleClick={(event) => handlers.onLinkDoubleClick?.(link, event)}
+                              onContextMenu={(event) => handlers.onLinkContextMenu?.(link, event)}
+                              data-link-press={link.id}
+                            />
+                          )}
+                          {diagram && link.connector ? (
+                            <DiagramLink
+                              path={path}
+                              markup={diagramLinkMarkup(link, link.connector, diagram, diagramMarkers)}
+                              highlight={
+                                plain
+                                  ? undefined
+                                  : selected?.has(link.id)
+                                    ? 'stroke-focus'
+                                    : hoveredLink === link.id
+                                      ? 'stroke-focus/50'
+                                      : undefined
+                              }
+                              linkId={link.id}
+                            />
+                          ) : (
+                            <LinkStroke
+                              id={`${markerId}-${link.id}`}
+                              kind={look.styleSet.link.kind}
+                              path={path}
+                              stroke={
+                                plain
+                                  ? inkOf(link.id).classes.stroke
+                                  : selected?.has(link.id)
+                                    ? 'stroke-focus'
+                                    : hoveredLink === link.id
+                                      ? 'stroke-focus/50'
+                                      : inkOf(link.id).classes.stroke
+                              }
+                              // A literal colour is no class, and the focus colour wins over it.
+                              strokeColor={
+                                plain || !(selected?.has(link.id) || hoveredLink === link.id)
+                                  ? inkOf(link.id).css
+                                  : undefined
+                              }
+                              emphasis={!plain && (selected?.has(link.id) || hoveredLink === link.id)}
+                              width={linkWidth}
+                              dash={strokeDash(lines.get(link.id)?.stroke)}
+                              linkId={link.id}
+                              ends={linkMarkers(link)}
+                              endSize={END_BOX * cell}
+                              markerWidth={markerWidth}
+                            />
+                          )}
+                          {link.label && !diagram && (
+                            <LinkText
+                              path={path}
+                              text={link.label}
+                              backdrop={canvasFillClass(look, look.styleSet.link.caption)}
+                              textClass={CAPTION_TEXT[look.tone]}
+                              fontSize={lines.get(link.id)?.fontSize ?? LINK_FONT_SIZE}
+                            />
+                          )}
+                        </g>
+                      ))}
+                      {/* A run's ends paint over its own lines, so an end centred on a node's edge shows whole. */}
+                      {run.links.map(({ link, path, diagram }) =>
+                        // A groove draws its ends with its track.
+                        diagram || look.styleSet.link.kind === 'groove' ? null : (
+                          <path
+                            key={link.id}
+                            d={path}
+                            className='fill-none stroke-none'
+                            data-link-ends={link.id}
+                            markerStart={markerUrl(linkMarkers(link).tail, 'start', inkOf(link.id))}
+                            markerEnd={markerUrl(linkMarkers(link).head, 'end', inkOf(link.id))}
+                          />
+                        ),
+                      )}
+                    </svg>
+                  ) : (
+                    <Fragment key={index}>
+                      {/* Above the layer's links, below its nodes; marked with the time it drew, which export waits on. */}
+                      {generated && run.nodes.some(isGeneratorNode) && (
+                        <GeneratedShapes
+                          lists={lists}
+                          registry={registry}
+                          zoom={zoom}
+                          depth={depth}
+                          t={generated.t}
+                          shapes={run.nodes.flatMap((node) => generated.frames[node.id]?.shapes ?? [])}
+                          style={fadeStyle}
                         />
                       )}
-                      {diagram && link.connector ? (
-                        <DiagramLink
-                          path={path}
-                          markup={diagramLinkMarkup(link, link.connector, diagram, diagramMarkers)}
-                          highlight={
-                            plain
-                              ? undefined
-                              : selected?.has(link.id)
-                                ? 'stroke-focus'
-                                : hoveredLink === link.id
-                                  ? 'stroke-focus/50'
+                      {run.nodes.map((node) => (
+                        <NodeFrame
+                          key={node.id}
+                          lists={lists}
+                          scene={scene}
+                          registry={registry}
+                          node={node}
+                          styles={styles}
+                          zoom={zoom}
+                          depth={depth}
+                          liveDepth={liveDepth}
+                          selected={!plain && (selected?.has(node.id) ?? false)}
+                          hovered={hover === node.id}
+                          opening={opening === node.id}
+                          fade={
+                            focus && focus.id !== node.id
+                              ? fadeStyle
+                              : faded?.has(node.id)
+                                ? OUTSIDE
+                                : dimmed === node.id
+                                  ? DIMMED
                                   : undefined
                           }
-                          linkId={link.id}
+                          chromeFade={focus?.id === node.id ? fadeStyle : undefined}
+                          editingPart={editing?.id === node.id ? editing.part : undefined}
+                          active={active === node.id}
+                          ghost={ghost === node.id}
+                          framed={ghost === node.id || (!!plain && (selected?.has(node.id) ?? false))}
+                          debug={debug}
+                          handlers={handlers}
                         />
-                      ) : (
-                        <LinkStroke
-                          id={`${markerId}-${link.id}`}
-                          kind={look.styleSet.link.kind}
-                          path={path}
-                          stroke={
-                            plain
-                              ? lineClasses(lines.get(link.id)?.hue).stroke
-                              : selected?.has(link.id)
-                                ? 'stroke-focus'
-                                : hoveredLink === link.id
-                                  ? 'stroke-focus/50'
-                                  : lineClasses(lines.get(link.id)?.hue).stroke
-                          }
-                          width={linkWidth}
-                          lineStyle={lines.get(link.id)?.lineStyle}
-                          linkId={link.id}
-                        />
-                      )}
-                      {link.text && !diagram && (
-                        <LinkText
-                          path={path}
-                          text={link.text}
-                          backdrop={CANVAS_FILLS[look.styleSet.link.caption][look.tone]}
-                          textClass={CAPTION_TEXT[look.tone]}
-                          fontSize={lines.get(link.id)?.fontSize ?? LINK_FONT_SIZE}
-                        />
-                      )}
-                    </g>
-                  ))}
-                </svg>
-                {/* Above the layer's links, below its nodes; marked with the time it drew, which export waits on. */}
-                {generated && group.nodes.some(isGeneratorNode) && (
-                  <GeneratedShapes
-                    store={store}
-                    registry={registry}
-                    zoom={zoom}
-                    depth={depth}
-                    t={generated.t}
-                    shapes={group.nodes.flatMap((node) => generated.frames[node.id]?.shapes ?? [])}
-                    style={fadeStyle}
-                  />
+                      ))}
+                    </Fragment>
+                  ),
                 )}
-                {group.nodes.map((node) => (
-                  <NodeFrame
-                    key={node.id}
-                    store={store}
-                    scene={scene}
-                    registry={registry}
-                    node={node}
-                    styles={styles}
-                    zoom={zoom}
-                    depth={depth}
-                    liveDepth={liveDepth}
-                    selected={!plain && (selected?.has(node.id) ?? false)}
-                    hovered={hover === node.id}
-                    opening={opening === node.id}
-                    fade={focus && focus.id !== node.id ? fadeStyle : dimmed === node.id ? DIMMED : undefined}
-                    chromeFade={focus?.id === node.id ? fadeStyle : undefined}
-                    editingPart={editing?.id === node.id ? editing.part : undefined}
-                    active={active === node.id}
-                    ghost={ghost === node.id}
-                    framed={ghost === node.id || (!!plain && (selected?.has(node.id) ?? false))}
-                    debug={debug}
-                    handlers={handlers}
-                  />
-                ))}
-                {/* The ends paint over the layer's nodes, so an end centred on a node's edge shows whole. */}
-                <svg className='absolute overflow-visible pointer-events-none' style={fadeStyle} width={1} height={1}>
-                  {group.links.map(({ link, path, diagram }) =>
-                    diagram ? null : (
-                      <path
-                        key={link.id}
-                        d={path}
-                        className='fill-none stroke-none'
-                        markerStart={markerUrl(linkMarkers(link).start, 'start', lines.get(link.id)?.hue)}
-                        markerEnd={markerUrl(linkMarkers(link).end, 'end', lines.get(link.id)?.hue)}
-                      />
-                    ),
-                  )}
-                </svg>
               </Fragment>
             ))}
           </LatticeContext.Provider>
@@ -376,7 +476,7 @@ SceneLayer.displayName = 'SceneLayer';
 /** The generator frames of the root layer, for the generator nodes' own views (their status). */
 const GeneratedContext = createContext<GeneratorFrames | undefined>(undefined);
 
-type GeneratedShapesProps = Pick<SceneLayerProps, 'store' | 'registry' | 'zoom' | 'depth'> & {
+type GeneratedShapesProps = Pick<SceneLayerProps, 'lists' | 'registry' | 'zoom' | 'depth'> & {
   t: number;
   shapes: readonly Shape[];
   style?: CSSProperties;
@@ -391,60 +491,76 @@ const paint = (shape: { hue?: string; color?: string }, kind: 'fill' | 'stroke')
         [kind]: shape.hue ? undefined : 'currentColor',
       };
 
+export type ShapeLayerProps = {
+  /** The time the shapes were drawn for, which a frame renderer waits on. */
+  t: number;
+  shapes: readonly Shape[];
+  style?: CSSProperties;
+  testId?: string;
+};
+
+/**
+ * Shapes in scene coordinates, as one SVG under the camera: a generator's or an animator effect's `2d` items. Instances
+ * are left to the caller, since drawing a composite needs the scene lists.
+ */
+export const ShapeLayer = ({ t, shapes, style, testId = 'generator-layer' }: ShapeLayerProps) => (
+  <svg
+    className='absolute overflow-visible pointer-events-none'
+    style={style}
+    width={1}
+    height={1}
+    data-frame-time={frameTimeAttribute(t)}
+    data-testid={testId}
+  >
+    {shapes.map((shape, index) => {
+      switch (shape.kind) {
+        case 'circle':
+          return (
+            <circle
+              key={index}
+              cx={shape.center.x}
+              cy={shape.center.y}
+              r={shape.radius}
+              opacity={shape.opacity}
+              {...paint(shape, 'fill')}
+            />
+          );
+        case 'rect':
+          return (
+            <rect key={index} {...shape.bounds} rx={shape.radius} opacity={shape.opacity} {...paint(shape, 'fill')} />
+          );
+        case 'path':
+          return (
+            <path
+              key={index}
+              d={shape.d}
+              fill='none'
+              strokeWidth={shape.width ?? 2}
+              strokeLinecap='round'
+              strokeLinejoin='round'
+              opacity={shape.opacity}
+              {...(shape.reveal !== undefined
+                ? { pathLength: 1, strokeDasharray: `${Math.max(0, shape.reveal)} 1` }
+                : {})}
+              {...paint({ hue: shape.hue, color: shape.color ?? shape.stroke }, 'stroke')}
+            />
+          );
+        case 'instance':
+          return null;
+      }
+    })}
+  </svg>
+);
+
 /** A generator layer: the shapes the layer's generators returned, in scene coordinates. */
-const GeneratedShapes = ({ store, registry, zoom, depth, t, shapes, style }: GeneratedShapesProps) => (
+const GeneratedShapes = ({ lists, registry, zoom, depth, t, shapes, style }: GeneratedShapesProps) => (
   <>
-    <svg
-      className='absolute overflow-visible pointer-events-none'
-      style={style}
-      width={1}
-      height={1}
-      data-frame-time={frameTimeAttribute(t)}
-      data-testid='generator-layer'
-    >
-      {shapes.map((shape, index) => {
-        switch (shape.kind) {
-          case 'circle':
-            return (
-              <circle
-                key={index}
-                cx={shape.center.x}
-                cy={shape.center.y}
-                r={shape.radius}
-                opacity={shape.opacity}
-                {...paint(shape, 'fill')}
-              />
-            );
-          case 'rect':
-            return (
-              <rect key={index} {...shape.bounds} rx={shape.radius} opacity={shape.opacity} {...paint(shape, 'fill')} />
-            );
-          case 'path':
-            return (
-              <path
-                key={index}
-                d={shape.d}
-                fill='none'
-                strokeWidth={shape.width ?? 2}
-                strokeLinecap='round'
-                strokeLinejoin='round'
-                opacity={shape.opacity}
-                {...(shape.reveal !== undefined
-                  ? { pathLength: 1, strokeDasharray: `${Math.max(0, shape.reveal)} 1` }
-                  : {})}
-                {...paint({ hue: shape.hue, color: shape.color ?? shape.stroke }, 'stroke')}
-              />
-            );
-          case 'instance':
-            return null;
-        }
-      })}
-    </svg>
+    <ShapeLayer t={t} shapes={shapes} style={style} />
     {shapes.map((shape, index) =>
       shape.kind === 'instance' ? (
         <InstanceShape
           key={index}
-          store={store}
+          lists={lists}
           registry={registry}
           zoom={zoom}
           depth={depth}
@@ -458,7 +574,7 @@ const GeneratedShapes = ({ store, registry, zoom, depth, t, shapes, style }: Gen
   </>
 );
 
-type InstanceShapeProps = Pick<SceneLayerProps, 'store' | 'registry' | 'zoom' | 'depth'> & {
+type InstanceShapeProps = Pick<SceneLayerProps, 'lists' | 'registry' | 'zoom' | 'depth'> & {
   composite: string;
   center: { x: number; y: number };
   scale: number;
@@ -466,8 +582,8 @@ type InstanceShapeProps = Pick<SceneLayerProps, 'store' | 'registry' | 'zoom' | 
 };
 
 /** A composite a generator placed: drawn about `center`, scaled, read-only. */
-const InstanceShape = ({ store, registry, zoom, depth, composite, center, scale, opacity }: InstanceShapeProps) => {
-  const scene = useAtomValue(store.view(composite));
+const InstanceShape = ({ lists, registry, zoom, depth, composite, center, scale, opacity }: InstanceShapeProps) => {
+  const scene = useAtomValue(lists.view(composite));
   const content = useMemo(() => (scene ? compositeBounds(scene) : undefined), [scene]);
   if (!scene || !content) {
     return null;
@@ -479,13 +595,13 @@ const InstanceShape = ({ store, registry, zoom, depth, composite, center, scale,
       className='absolute pointer-events-none'
       style={{ transform: `translate(${x}px, ${y}px) scale(${scale})`, transformOrigin: '0 0', opacity }}
     >
-      <SceneLayer store={store} scene={scene} registry={registry} zoom={zoom * scale} depth={depth + 1} liveDepth={0} />
+      <SceneLayer lists={lists} scene={scene} registry={registry} zoom={zoom * scale} depth={depth + 1} liveDepth={0} />
     </div>
   );
 };
 
 /** A paused generator's reason, shown over its frame. */
-const GeneratorWarning = ({ status }: { status: Extract<GeneratorStatus, { state: 'paused' }> }) => (
+const GeneratorWarning = ({ status }: { status: Extract<EffectStatus, { state: 'paused' }> }) => (
   <div
     className='absolute top-1 left-1 right-1 flex items-start gap-1 p-1 rounded-sm text-xs bg-modal-surface text-error-text pointer-events-none'
     data-testid='generator-paused'
@@ -532,6 +648,14 @@ const LatticeContext = createContext<LatticeSpec | undefined>(undefined);
 const MINOR_GRID = '--dx-minor-grid';
 
 /**
+ * The space a text box leaves between the frame's edge and its text, set per node by the `padding` field of the kinds
+ * that carry it, in scene px. Unset, a text box pads itself by a minor grid cell, which is what puts its lines on
+ * the grid.
+ */
+const TEXT_PAD_X = '--dx-text-pad-x';
+const TEXT_PAD_Y = '--dx-text-pad-y';
+
+/**
  * A text part covers the frame from its outer edge, border included, so its lines start on the grid the frame's edge is
  * on rather than a border width inside it.
  */
@@ -539,23 +663,46 @@ const MINOR_GRID = '--dx-minor-grid';
 // The text's own box is flush with the frame's edge and pads its text a grid unit either side; its lines need no
 // padding above or below, being on the grid already. The child is the static text's span or the editor's root alike,
 // so the text does not move when editing starts.
-const TEXT_BOX = 'absolute inset-[calc(-1*var(--scene-frame-border,2px))] [&>*]:px-(--dx-minor-grid)';
-
-/** A line is a whole number of minor grid units tall, the text centred in it, so lines of text sit on the grid. */
-const LINE_ON_GRID = mx(
-  // Important: a size class (`text-lg`) carries its own leading, which would otherwise win.
-  '[--dx-line:round(up,1.25em,var(--dx-minor-grid))] leading-(--dx-line)!',
-);
+const TEXT_BOX =
+  'absolute inset-[calc(-1*var(--scene-frame-border,2px))] [&>*]:px-[var(--dx-text-pad-x,var(--dx-minor-grid))]';
 
 /**
- * A text node's lines are 1.5em, tighter than the grid's, and its block is padded so the text sits a minor grid unit
- * from the top and bottom, as it does from the sides; the padding gives back the line's own half-leading (0.25em).
+ * A label is one run of lines placed by its alignment; unless its node says otherwise it keeps half a minor grid cell
+ * above and below, so a label aligned to the top or the bottom (a hull's name is) stands that far in from the edge.
  */
-const TEXT_LINES = mx('leading-[1.5]!', '[&>*]:py-[max(0px,calc(var(--dx-minor-grid)-0.25em))]');
+const LABEL_LINES = '[&>*]:py-[var(--dx-text-pad-y,calc(var(--dx-minor-grid)/2))]';
+
+/**
+ * A text node's lines are a paragraph's, and its block is padded so the text sits a minor grid cell from the top and
+ * bottom, as it does from the sides; the padding gives back the line's own half-leading (0.25em).
+ */
+const TEXT_LINES = mx(PARAGRAPH_ON_GRID, '[&>*]:py-[max(0px,calc(var(--dx-text-pad-y,var(--dx-minor-grid))-0.25em))]');
 
 /** A line pattern's dashes in scene units, relative to the stroke; a dot is a zero-length dash with a round cap. */
-const dashArray = (dash: LineStyle['lineStyle'], width = LINK_WIDTH): string | undefined =>
+const dashArray = (dash: Dash | undefined, width = LINK_WIDTH): string | undefined =>
   dash === 'dashed' ? `${4 * width} ${3 * width}` : dash === 'dotted' ? `0 ${2.5 * width}` : undefined;
+
+/**
+ * What a link's line and end markers are drawn in: the classes of a theme colour, or a literal set inline (`css`).
+ * `key` names the colour in an element id, so links of one colour share one set of markers.
+ */
+type LineInk = { key: string; classes: LineClasses; css?: string };
+
+/** The line a link that states no colour draws in. */
+const defaultInk = (look: SceneLook): LineInk => ({ key: 'default', ...lineColor(undefined, look) });
+
+/** An ink per colour the links state, as `look` draws each; a literal has no name, so it is numbered. */
+const lineInks = (colors: readonly (string | undefined)[], look: SceneLook): Map<string | undefined, LineInk> => {
+  const inks = new Map<string | undefined, LineInk>();
+  let literals = 0;
+  for (const color of colors) {
+    if (!inks.has(color)) {
+      const { hue, css } = drawnColor(color, look);
+      inks.set(color, { key: css !== undefined ? `css${literals++}` : (hue ?? 'default'), ...lineColor(color, look) });
+    }
+  }
+  return inks;
+};
 
 /** Bounding box of every end, in nominal units: a quarter of a major grid cell. */
 const END_BOX = 0.25;
@@ -564,76 +711,102 @@ const END_BOX = 0.25;
 type MarkersProps = {
   id: string;
   cell: number;
-  hue: string | undefined;
+  ink: LineInk;
   width: number;
   /** The canvas colour a hollow end is filled with, so the line stops at its rim. */
   canvasFill: string;
 };
 
-const Markers = ({ id, cell, hue, width, canvasFill }: MarkersProps) => {
-  const line = lineClasses(hue);
-  // Each end fills a box of `END_BOX` nominal units, so it scales with the grid and the shapes it joins: the
-  // arrow and the triangle 10 of their 12 view units, the circle 8 of its 10.
+const Markers = ({ id, cell, ink, width, canvasFill }: MarkersProps) => {
+  const line = ink.classes;
+  // A literal colour is set inline, over the default line's classes.
+  const stroked: CSSProperties | undefined = ink.css !== undefined ? { stroke: ink.css } : undefined;
+  const solid: CSSProperties | undefined = ink.css !== undefined ? { stroke: ink.css, fill: ink.css } : undefined;
+  // Each end fills a box of `END_BOX` nominal units, so it scales with the grid and the shapes it joins.
   const box = END_BOX * cell;
-  const arrow = box;
-  const triangle = (box * 12) / 10;
-  const circle = (box * 10) / 8;
+  const arrow = markerFrame('arrow', box, width);
+  const triangle = markerFrame('triangle', box, width);
+  const circle = markerFrame('circle', box, width);
+  const diamond = markerFrame('diamond', box, width);
+  const crowsfoot = markerFrame('crowsfoot', box, width);
   // An outline matches the line's width, in its marker's view units.
-  const outline = (size: number, view: number) => (width * view) / size;
+  const outline = ({ size, view }: MarkerFrame) => (width * view) / size;
   const ends = ['start', 'end'] as const;
+  // The mitred tip, the circle's far side and a crow's foot's toes sit at the anchor, so a marker reaches past its view box.
+  const frame = ({ size, refX, refY }: MarkerFrame, end: 'start' | 'end') => ({
+    refX,
+    refY,
+    markerWidth: size,
+    markerHeight: size,
+    markerUnits: 'userSpaceOnUse',
+    overflow: 'visible',
+    orient: end === 'start' ? 'auto-start-reverse' : 'auto',
+  });
   return (
     <>
       {ends.map((end) => (
-        <marker
-          key={`arrow-${end}`}
-          id={`${id}-arrow-${end}`}
-          viewBox='-1 -1 12 12'
-          refX={10}
-          refY={5}
-          markerWidth={(arrow * 12) / 10}
-          markerHeight={(arrow * 12) / 10}
-          markerUnits='userSpaceOnUse'
-          orient={end === 'start' ? 'auto-start-reverse' : 'auto'}
-        >
-          {/* An open arrowhead: two strokes, not a filled head. */}
+        <marker key={`arrow-${end}`} id={`${id}-arrow-${end}`} viewBox='-1 -1 12 12' {...frame(arrow, end)}>
+          {/* An open arrowhead: two strokes meeting in a mitred point, not a filled head. */}
           <path
             d='M 0 0 L 10 5 L 0 10'
             className={mx('fill-none', line.stroke)}
-            strokeWidth={outline((arrow * 12) / 10, 12)}
+            style={stroked}
+            strokeWidth={outline(arrow)}
             strokeLinecap='round'
-            strokeLinejoin='round'
+            strokeLinejoin='miter'
           />
         </marker>
       ))}
       {/* Inheritance (UML generalization): a triangle filled with the canvas, so the line stops at its base. */}
       {ends.map((end) => (
-        <marker
-          key={`triangle-${end}`}
-          id={`${id}-triangle-${end}`}
-          viewBox='-1 -1 12 12'
-          refX={10}
-          refY={5}
-          markerWidth={triangle}
-          markerHeight={triangle}
-          markerUnits='userSpaceOnUse'
-          orient={end === 'start' ? 'auto-start-reverse' : 'auto'}
-        >
-          <path d='M 0 0 L 10 5 L 0 10 z' className={mx(canvasFill, line.stroke)} strokeWidth={outline(triangle, 12)} />
+        <marker key={`triangle-${end}`} id={`${id}-triangle-${end}`} viewBox='-1 -1 12 12' {...frame(triangle, end)}>
+          <path
+            d='M 0 0 L 10 5 L 0 10 z'
+            className={mx(canvasFill, line.stroke)}
+            style={stroked}
+            strokeWidth={outline(triangle)}
+            strokeLinejoin='miter'
+          />
         </marker>
       ))}
-      {/* A circle centred on the connection point, filled with the canvas so the line stops at its rim. */}
+      {/* Aggregation and composition (UML): a diamond at the owning end, hollow (filled with the canvas) or solid. */}
+      {ends.flatMap((end) =>
+        (['diamond', 'diamond-filled'] as const).map((kind) => (
+          <marker key={`${kind}-${end}`} id={`${id}-${kind}-${end}`} viewBox='-1 -1 18 18' {...frame(diamond, end)}>
+            <path
+              d='M 0 5 L 8 0 L 16 5 L 8 10 z'
+              className={mx(kind === 'diamond' ? canvasFill : line.fill, line.stroke)}
+              style={kind === 'diamond' ? stroked : solid}
+              strokeWidth={outline(diamond)}
+              strokeLinejoin='miter'
+            />
+          </marker>
+        )),
+      )}
+      {/* A circle filled with the canvas, its far side on the connection point, so the line stops under it. */}
       {ends.map((end) => (
-        <marker
-          key={`circle-${end}`}
-          id={`${id}-circle-${end}`}
-          viewBox='0 0 10 10'
-          refX={5}
-          refY={5}
-          markerWidth={circle}
-          markerHeight={circle}
-          markerUnits='userSpaceOnUse'
-        >
-          <circle cx={5} cy={5} r={4} className={mx(canvasFill, line.stroke)} strokeWidth={outline(circle, 10)} />
+        <marker key={`circle-${end}`} id={`${id}-circle-${end}`} viewBox='0 0 10 10' {...frame(circle, end)}>
+          <circle
+            cx={5}
+            cy={5}
+            r={4}
+            className={mx(canvasFill, line.stroke)}
+            style={stroked}
+            strokeWidth={outline(circle)}
+          />
+        </marker>
+      ))}
+      {/* Many (a crow's foot): two toes spread from the line onto the connection point, the line running between them. */}
+      {ends.map((end) => (
+        <marker key={`crowsfoot-${end}`} id={`${id}-crowsfoot-${end}`} viewBox='-1 -1 12 12' {...frame(crowsfoot, end)}>
+          <path
+            d={`M 10 ${5 - 10 * MANY_SPREAD} L 0 5 L 10 ${5 + 10 * MANY_SPREAD}`}
+            className={mx('fill-none', line.stroke)}
+            style={stroked}
+            strokeWidth={outline(crowsfoot)}
+            strokeLinecap='round'
+            strokeLinejoin='round'
+          />
         </marker>
       ))}
     </>
@@ -662,25 +835,86 @@ type LinkStrokeProps = {
   kind: LinkKind;
   path: string;
   stroke: string;
+  /** A literal colour the line is drawn in, over `stroke`. */
+  strokeColor?: string;
+  /** Selected or hovered: a groove, which draws no colour, then floors its channel in `stroke`. */
+  emphasis?: boolean;
   width: number;
-  lineStyle: LineStyle['lineStyle'];
+  dash: Dash | undefined;
   linkId: string;
+  /** The link's end markers: the line stops under them, and a groove draws them as more channel. */
+  ends: LinkEnds;
+  /** An end's nominal size, in scene units. */
+  endSize: number;
+  /** The width of a marker's outline, in scene units. */
+  markerWidth: number;
 };
 
 /**
- * A link's visible stroke as its style set draws it: a line; a tube, its hue lit along the middle; rails, two edges over
- * a faint strip; or glass, a translucent strip with fine edges.
+ * A link's visible stroke as its style set draws it: a line; a tube, its colour lit along the middle; rails, two edges over
+ * a faint strip; glass, a translucent strip with fine edges; or a groove, a channel pressed into the Neu ground. The
+ * line stops under each end, so it never shows past or through an end's point.
  */
-const LinkStroke = ({ id, kind, path, stroke, width, lineStyle, linkId }: LinkStrokeProps) => {
-  const dash = dashArray(lineStyle, width);
+const LinkStroke = ({
+  id,
+  kind,
+  path: route,
+  stroke,
+  strokeColor,
+  emphasis,
+  width,
+  dash: pattern,
+  linkId,
+  ends,
+  endSize,
+  markerWidth,
+}: LinkStrokeProps) => {
+  const dash = dashArray(pattern, width);
+  const groove = kind === 'groove';
+  const round = groove || (kind === 'line' && pattern === 'dotted');
+  const { tail, head } = ends;
+  const inked: CSSProperties | undefined = strokeColor !== undefined ? { stroke: strokeColor } : undefined;
+  const path = useMemo(() => {
+    const trim = (marker: Marker | undefined) =>
+      marker === undefined
+        ? 0
+        : groove
+          ? grooveTrim(marker, width, endSize)
+          : markerTrim(marker, endSize, markerWidth, { width, round });
+    return trimPath(route, trim(tail), trim(head));
+  }, [route, tail, head, groove, round, width, endSize, markerWidth]);
+  const heads = useMemo(
+    () => (groove && (tail || head) ? grooveHeads(route, { tail, head }, width, endSize) : NO_HEADS),
+    [groove, route, tail, head, width, endSize],
+  );
+  const bounds = useMemo(
+    () => (groove ? grooveBounds(route, width, endSize) : undefined),
+    [groove, route, width, endSize],
+  );
+  if (groove && bounds) {
+    return (
+      <GrooveStroke
+        id={id}
+        path={path}
+        heads={heads}
+        bounds={bounds}
+        stroke={stroke}
+        emphasis={emphasis}
+        width={width}
+        dash={dash}
+        linkId={linkId}
+      />
+    );
+  }
   if (kind === 'line') {
     return (
       <path
         d={path}
         className={mx('fill-none', stroke)}
+        style={inked}
         strokeWidth={width}
         strokeDasharray={dash}
-        strokeLinecap={lineStyle === 'dotted' ? 'round' : undefined}
+        strokeLinecap={round ? 'round' : undefined}
         data-link-id={linkId}
       />
     );
@@ -688,7 +922,7 @@ const LinkStroke = ({ id, kind, path, stroke, width, lineStyle, linkId }: LinkSt
   if (kind === 'tube') {
     return (
       <g strokeLinejoin='round' strokeDasharray={dash} data-link-id={linkId}>
-        <path d={path} className={mx('fill-none', stroke)} strokeWidth={width} />
+        <path d={path} className={mx('fill-none', stroke)} style={inked} strokeWidth={width} />
         <path d={path} className='fill-none stroke-white' strokeWidth={width * 0.45} opacity={0.4} />
       </g>
     );
@@ -702,14 +936,119 @@ const LinkStroke = ({ id, kind, path, stroke, width, lineStyle, linkId }: LinkSt
         <path d={path} fill='none' stroke='white' strokeWidth={width} />
         <path d={path} fill='none' stroke='black' strokeWidth={width - rail * 2} />
       </mask>
-      <path d={path} className={mx('fill-none', stroke)} strokeWidth={width} opacity={kind === 'rails' ? 0.12 : 0.3} />
       <path
         d={path}
         className={mx('fill-none', stroke)}
+        style={inked}
+        strokeWidth={width}
+        opacity={kind === 'rails' ? 0.12 : 0.3}
+      />
+      <path
+        d={path}
+        className={mx('fill-none', stroke)}
+        style={inked}
         strokeWidth={width}
         mask={`url(#${maskId})`}
         opacity={kind === 'rails' ? 1 : 0.7}
       />
+    </g>
+  );
+};
+
+type GrooveStrokeProps = Pick<LinkStrokeProps, 'id' | 'path' | 'stroke' | 'emphasis' | 'width' | 'linkId'> & {
+  /** The ends as more channel. */
+  heads: GrooveHeads;
+  /** The region the channel and its masks lie in. */
+  bounds: Bounds;
+  dash: string | undefined;
+};
+
+/** No groove heads: a link without ends. */
+const NO_HEADS: GrooveHeads = { outline: '', hollow: '', solid: '' };
+
+/**
+ * A channel pressed into the Neu ground, its ends heads of the same channel. The channel is one shape, the track and
+ * its heads less the inside of a hollow head, so the hollow shows the ground; its floor fills it and its walls are bands
+ * inside it, shade on the upper-left (the channel less itself nudged down-right) and light on the lower-right, so every
+ * overlap merges, every corner is cut the same way and nothing reaches past the head's point. Masks, not offset copies,
+ * as an SVG stroke cannot be inset; a filter per link would be far dearer to draw.
+ */
+const GrooveStroke = ({ id, path, heads, bounds, stroke, emphasis, width, dash, linkId }: GrooveStrokeProps) => {
+  const lip = Math.max(0.75, width * NEU_GROOVE_LIP);
+  const key = id.replace(/[^\w-]/g, '_');
+  const masks = {
+    channel: `${key}-channel`,
+    downRight: `${key}-down-right`,
+    upLeft: `${key}-up-left`,
+    shade: `${key}-shade`,
+    light: `${key}-light`,
+  };
+  const region = { maskUnits: 'userSpaceOnUse', ...bounds } as const;
+  // The channel in a mask's white, nudged by `offset` on both axes.
+  const shape = (offset = 0) => (
+    <g transform={offset ? `translate(${offset} ${offset})` : undefined}>
+      {path && (
+        <path d={path} fill='none' stroke='white' strokeWidth={width} strokeDasharray={dash} strokeLinecap='round' />
+      )}
+      {heads.hollow && <path d={heads.hollow} fill='black' />}
+      {heads.solid && <path d={heads.solid} fill='white' />}
+      {heads.outline && (
+        <path d={heads.outline} fill='none' stroke='white' strokeWidth={width} strokeLinejoin='miter' />
+      )}
+    </g>
+  );
+  // The region filled in `className`, cut by `mask` to the part drawn: one fill, so a translucent lip never doubles.
+  const fill = (className: string, mask: string) => <rect {...bounds} className={className} mask={`url(#${mask})`} />;
+  return (
+    <g strokeLinejoin='round' data-link-id={linkId}>
+      <defs>
+        <mask id={masks.channel} {...region}>
+          {shape()}
+        </mask>
+        <mask id={masks.downRight} {...region}>
+          {shape(lip)}
+        </mask>
+        <mask id={masks.upLeft} {...region}>
+          {shape(-lip)}
+        </mask>
+        <mask id={masks.shade} {...region}>
+          {shape()}
+          <rect {...bounds} fill='black' mask={`url(#${masks.downRight})`} />
+        </mask>
+        <mask id={masks.light} {...region}>
+          {shape()}
+          <rect {...bounds} fill='black' mask={`url(#${masks.upLeft})`} />
+        </mask>
+      </defs>
+      {emphasis ? (
+        // The colour is a stroke class, so the emphasised floor is the channel stroked, merged under one opacity.
+        <g mask={`url(#${masks.channel})`} opacity={0.6}>
+          {path && (
+            <path
+              d={path}
+              className={mx('fill-none', stroke)}
+              strokeWidth={width}
+              strokeDasharray={dash}
+              strokeLinecap='round'
+            />
+          )}
+          {heads.outline && (
+            <path d={heads.outline} className={mx('fill-none', stroke)} strokeWidth={width} strokeLinejoin='miter' />
+          )}
+          {/* Masked to the channel, a stroke as wide as the region fills a solid head. */}
+          {heads.solid && (
+            <path
+              d={heads.solid}
+              className={mx('fill-none', stroke)}
+              strokeWidth={Math.max(bounds.width, bounds.height)}
+            />
+          )}
+        </g>
+      ) : (
+        fill(GROOVE_FILLS.floor, masks.channel)
+      )}
+      {fill(GROOVE_FILLS.shade, masks.shade)}
+      {fill(GROOVE_FILLS.highlight, masks.light)}
     </g>
   );
 };
@@ -744,13 +1083,15 @@ const LinkText = ({ path, text, backdrop, textClass, fontSize }: LinkTextProps) 
       return;
     }
     const room = at.room === undefined ? Infinity : at.room - LINK_TEXT_PAD.x * 2 - LINK_TEXT_CLEARANCE * 2;
-    if (text.length === 0 || element.getComputedTextLength() <= room) {
+    // Text not laid out yet (as in a hidden tab) has no characters to measure, so it is shown whole.
+    const chars = element.getNumberOfChars();
+    if (chars === 0 || element.getComputedTextLength() <= room) {
       setShown(text);
       return;
     }
     // The ellipsis takes about one character's width of what it replaces.
-    const ellipsis = element.getComputedTextLength() / text.length;
-    let count = text.length - 1;
+    const ellipsis = element.getComputedTextLength() / chars;
+    let count = chars - 1;
     while (count > 0 && element.getSubStringLength(0, count) + ellipsis > room) {
       count--;
     }
@@ -844,7 +1185,7 @@ type NodeFrameProps = Omit<NodeViewProps, 'editing'> & {
   fade?: CSSProperties;
   /** The fade of this node's own frame (fill and border) while it is zoomed into; its contents stay. */
   chromeFade?: CSSProperties;
-  /** The drawing's style classes, under the node's own style. */
+  /** The drawing's named styles, under the node's own look. */
   styles?: StyleMap;
   /** Outlines the node's frame lightly, for a shape being moved or drawn, whose own outline may not be its frame. */
   framed?: boolean;
@@ -855,10 +1196,11 @@ const NodeFrame = memo(
   ({ handlers, hovered, editingPart, ghost, debug, fade, chromeFade, styles, framed, ...props }: NodeFrameProps) => {
     const { node, registry, selected } = props;
     const cell = useContext(CellContext);
-    // A type the registry does not know is drawn as the core base: a box with its label.
+    // A kind the registry does not know is drawn as the core base: a box with its label.
     const def = nodeDef(registry, node);
-    const drawn = useMemo(() => bareNode(classedNode(node, styles), def?.bare), [node, styles, def?.bare]);
+    const drawn = useMemo(() => bareNode(classedNode(node, styles), def), [node, styles, def]);
     const bounds = nodeBounds(node);
+    const padding = nodePadding(node);
     const interactive = handlers !== undefined && !ghost;
     const Component = def?.component ?? BoxNodeView;
     const Toolbar = interactive ? def?.toolbar : undefined;
@@ -884,27 +1226,55 @@ const NodeFrame = memo(
     // the class compartments and the editor alike; unset, the parts keep their own theme sizes.
     // The frame's border is 2px, thickened with the layer's lines (`lineWeight`); fading, it is padding instead.
     const look = useSceneLook();
-    const nominal = styleVariant(look.styleSet, drawn.style?.tone).borderWidth;
+    const variant = nodeVariant(drawn, look);
+    const nominal = variant.borderWidth;
     const border = nominal * lineWeight(props.depth, props.zoom);
     const thick = border !== nominal;
-    // A bare type drawing no fill or border has no frame at all: the frame clips its contents, so a transparent border
+    // A bare kind drawing no fill or border has no frame at all: the frame clips its contents, so a transparent border
     // would shave the drawing (a 4px rule drew 2px) and a rounded corner would cut a glyph's sharp corners.
     const silhouette = chromeFade ? undefined : def?.silhouette;
     const borderless =
-      (def?.bare === true && drawn.style?.border === false && drawn.style?.fill === false && !chromeFade) ||
+      (def?.bare === true && drawn.overrides?.stroke === 'none' && drawn.overrides?.fill === 'none' && !chromeFade) ||
       silhouette !== undefined;
     const circled = def?.bounds?.(drawn) === 'circle';
     // A screen pixel at any zoom.
     const hairline = 1 / Math.max(props.zoom, 0.05);
-    const frameStyle: CSSProperties & Record<`--${string}`, string> = {
+    // An outline's border is part of what the kind draws, so selecting or hovering it leaves its colour alone: the
+    // selection frame marks it, and a ring turned off stays off.
+    const marked = def?.outline !== true;
+    // A line is nothing but its stroke, so one recoloured while it is selected or its vertices are edited could not
+    // be seen in its own look as it is worked on: the selection frame and the vertex handles mark it.
+    const line = def?.editor === 'vertices';
+    const focused = !props.opening && marked && selected && !line;
+    const hinted = !props.opening && marked && hovered && !(line && selected);
+    const frameLook = props.opening
+      ? frameClasses(drawn, false, false, def?.ellipse, look).slice(1)
+      : frameClasses(drawn, focused, hinted, def?.ellipse, look);
+    // A literal colour is no class: stated inline wherever the look's classes go, less the fill a frame being entered
+    // drops and the border the focus colour takes.
+    const literal = frameStyle(drawn, look);
+    const literalLook: CSSProperties | undefined = literal && {
+      ...literal,
+      ...(props.opening ? { backgroundColor: undefined } : {}),
+      ...(focused || hinted ? { borderColor: undefined } : {}),
+    };
+    // A guide's title reads in the default text colour, whatever its own is; a fading frame's contents keep theirs.
+    const textLiteral = drawn.overrides?.guide || chromeFade ? undefined : textStyleColor(drawn.overrides, look).css;
+    const boxStyle: CSSProperties & Record<`--${string}`, string> = {
       left: bounds.x,
       top: bounds.y,
       width: bounds.width,
       height: bounds.height,
-      fontSize: drawn.style?.fontSize,
+      // Every text part inherits the size and the face.
+      fontSize: drawn.overrides?.fontSize,
+      fontFamily: fontFamily(drawn.overrides, look),
+      ...(textLiteral !== undefined ? { color: textLiteral } : {}),
+      ...(chromeFade || silhouette ? {} : literalLook),
       ...(drawn.rotation ? { transform: `rotate(${drawn.rotation}deg)` } : {}),
       [FRAME_BORDER]: chromeFade || borderless ? '0px' : `${border}px`,
       [MINOR_GRID]: `${cell / MAJOR_GRID_RATIO}px`,
+      ...(padding?.x !== undefined ? { [TEXT_PAD_X]: `${padding.x}px` } : {}),
+      ...(padding?.y !== undefined ? { [TEXT_PAD_Y]: `${padding.y}px` } : {}),
       ...(thick ? (chromeFade ? { padding: border } : { borderWidth: border }) : {}),
       ...(borderless ? { borderWidth: 0, borderRadius: 0 } : {}),
       // An outline, so the frame's layout is untouched; a screen pixel at any zoom.
@@ -912,11 +1282,29 @@ const NodeFrame = memo(
       ...fade,
       ...nodeOpacity(drawn, fade),
     };
-    const frameLook = props.opening
-      ? frameClasses(drawn, false, false, def?.ellipse, look).slice(1)
-      : frameClasses(drawn, selected, hovered, def?.ellipse, look);
+    const silhouetteFilled = def?.filled?.(drawn) ?? true;
+    const silhouetteRadius = RADIUS_PX[cornerRadius(drawn.overrides, variant)];
+    const relief = silhouette && silhouetteFilled ? nodeRelief(drawn, look) : undefined;
     return (
       <>
+        {silhouette && relief && (
+          // Beside the frame, which clips: a raised shadow falls outside the shape.
+          <SilhouetteRelief
+            outline={silhouette}
+            node={drawn}
+            border={border}
+            radius={silhouetteRadius}
+            relief={relief}
+            className={mx(ghost && 'opacity-50')}
+            style={{
+              left: bounds.x,
+              top: bounds.y,
+              ...(drawn.rotation ? { transform: `rotate(${drawn.rotation}deg)` } : {}),
+              ...fade,
+              ...nodeOpacity(drawn, fade),
+            }}
+          />
+        )}
         <div
           className={mx(
             'absolute box-border',
@@ -927,13 +1315,11 @@ const NodeFrame = memo(
               : silhouette
                 ? []
                 : [BORDER_CLASSES[nominal].border, ...frameLook]),
-            // Every text part inherits the face, as it does `fontSize`.
-            drawn.style?.fontFamily === 'monospace' && 'font-mono',
             interactive && !node.locked && 'cursor-grab',
             ghost && 'opacity-50 border-dashed pointer-events-none',
             framed && !circled && 'outline-focus/40',
           )}
-          style={frameStyle}
+          style={boxStyle}
           data-node-id={node.id}
           data-ghost={ghost || undefined}
           onPointerDown={
@@ -953,45 +1339,42 @@ const NodeFrame = memo(
             <div
               aria-hidden
               className={mx('dx-cover -z-10', BORDER_CLASSES[nominal].border, 'pointer-events-none', ...frameLook)}
-              style={thick ? { ...chromeFade, borderWidth: border } : chromeFade}
+              style={{ ...literalLook, ...chromeFade, ...(thick ? { borderWidth: border } : {}) }}
             />
           )}
           {silhouette ? (
             // The look's classes on a box-less wrapper, so the silhouette's layers inherit its colours.
-            <div className={mx('contents', ...frameLook)}>
+            <div className={mx('contents', ...frameLook)} style={literalLook}>
               <Silhouette
                 outline={silhouette}
-                filled={def?.filled?.(drawn) ?? true}
+                filled={silhouetteFilled}
+                // An inset relief draws the fill itself, under its inner shadow.
+                fill={relief !== 'inset'}
                 node={drawn}
                 border={border}
-                radius={RADIUS_PX[cornerRadius(drawn.style, styleVariant(look.styleSet, drawn.style?.tone))]}
-                // A guide is dashed whatever its line style, as a box's border is.
-                lineStyle={
-                  drawn.style?.guide
-                    ? 'dashed'
-                    : (drawn.style?.lineStyle ?? styleVariant(look.styleSet, drawn.style?.tone).borderStyle)
-                }
+                radius={silhouetteRadius}
+                // A guide is dashed whatever its stroke, as a box's border is.
+                dash={drawn.overrides?.guide ? 'dashed' : (strokeDash(drawn.overrides?.stroke) ?? variant.borderStyle)}
               />
               <Component {...props} node={drawn} editing={editing} onOpen={onOpen} />
             </div>
           ) : (
             <Component {...props} node={drawn} editing={editing} onOpen={onOpen} />
           )}
-          {(framed || selected) &&
-            circled && (
-              // Inside the frame, which clips: the circle the shape fits, as wide as the frame's shorter side.
-              <div
-                aria-hidden
-                className='absolute top-1/2 left-1/2 -translate-1/2 aspect-square rounded-full border-solid border-focus/40 pointer-events-none'
-                style={{ height: Math.min(bounds.width, bounds.height), borderWidth: hairline }}
-              />
-            )}
+          {(framed || selected) && circled && (
+            // Inside the frame, which clips: the circle the shape fits, as wide as the frame's shorter side.
+            <div
+              aria-hidden
+              className='absolute top-1/2 left-1/2 -translate-1/2 aspect-square rounded-full border-solid border-focus/40 pointer-events-none'
+              style={{ height: Math.min(bounds.width, bounds.height), borderWidth: hairline }}
+            />
+          )}
           {debug && (
             <div
               className='absolute top-0 left-0 px-1 text-[10px] leading-4 font-mono whitespace-nowrap bg-modal-surface text-fg-muted pointer-events-none'
               data-testid='node-debug'
             >
-              {node.id} · {node.type} · {bounds.x},{bounds.y} {bounds.width}×{bounds.height} · z {node.z}
+              {node.id} · {node.kind} · {bounds.x},{bounds.y} {bounds.width}×{bounds.height} · z {node.z}
             </div>
           )}
         </div>
@@ -1030,20 +1413,22 @@ type SilhouetteProps = {
   outline: NonNullable<NodeDef['silhouette']>;
   /** False for an open outline, which has no inside to fill. */
   filled: boolean;
+  /** False when another layer draws the fill. */
+  fill?: boolean;
   node: Node;
   border: number;
   radius: number;
   /** Solid, dashed or dotted, as a box's border would draw. */
-  lineStyle?: LineStyle['lineStyle'];
+  dash?: Dash;
 };
 
 /**
  * A frame's fill and border cut to an outline: a layer inheriting the fill and one the border colour, each masked by
  * the path (filled, then stroked), so the shape draws with every look a box has.
  */
-const Silhouette = ({ outline, filled, node, border, radius, lineStyle }: SilhouetteProps) => {
+const Silhouette = ({ outline, filled, fill = true, node, border, radius, dash: pattern }: SilhouetteProps) => {
   const { width, height } = node.size;
-  const dash = dashArray(lineStyle, border);
+  const dash = dashArray(pattern, border);
   const masks = useMemo(() => {
     const path = outline(node, border / 2, radius);
     const image = (body: string) =>
@@ -1060,7 +1445,7 @@ const Silhouette = ({ outline, filled, node, border, radius, lineStyle }: Silhou
   const layer: CSSProperties = { maskSize: '100% 100%', maskRepeat: 'no-repeat' };
   return (
     <>
-      {filled && (
+      {filled && fill && (
         <div
           aria-hidden
           className='dx-cover pointer-events-none'
@@ -1082,11 +1467,102 @@ const Silhouette = ({ outline, filled, node, border, radius, lineStyle }: Silhou
   );
 };
 
-/** The node's own opacity (its style's, over its class's) under any fade the layer applies; nothing when opaque. */
+type SilhouetteReliefProps = {
+  outline: NonNullable<NodeDef['silhouette']>;
+  node: Node;
+  border: number;
+  radius: number;
+  relief: NeuRelief;
+  className?: string;
+  /** Position, rotation and fade, as the frame's. */
+  style: CSSProperties;
+};
+
+const SHADE_FLOOD: CSSProperties = { floodColor: `var(${NEU_VARS.shade})` };
+const HIGHLIGHT_FLOOD: CSSProperties = { floodColor: `var(${NEU_VARS.highlight})` };
+
+/**
+ * A silhouette's Neu relief, which its masked layers cannot cast: the outline in the ground colour under one filter of
+ * two blurred, offset copies of its alpha, as the box-shadow a box draws with. Raised, the copies fall outside the shape
+ * behind the frame; inset, they fall inside it over this layer's own fill.
+ */
+const SilhouetteRelief = ({ outline, node, border, radius, relief, className, style }: SilhouetteReliefProps) => {
+  const id = useId();
+  const { width, height } = node.size;
+  const path = useMemo(() => outline(node, border / 2, radius), [outline, node, border, radius]);
+  const { offset, blur } = NEU_RELIEF[relief];
+  // Box-shadow blur is twice the Gaussian deviation.
+  const deviation = blur / 2;
+  const pad = offset + blur * 2;
+  const inset = relief === 'inset';
+  const copy = (dx: number, flood: CSSProperties, name: string) => (
+    <>
+      <feOffset in='blur' dx={dx} dy={dx} result={`${name}-at`} />
+      <feFlood style={flood} />
+      <feComposite in2={`${name}-at`} operator='in' result={inset ? `${name}-all` : name} />
+      {inset && <feComposite in={`${name}-all`} in2='SourceAlpha' operator='in' result={name} />}
+    </>
+  );
+  return (
+    <svg
+      aria-hidden
+      className={mx('absolute overflow-visible pointer-events-none', className)}
+      width={width}
+      height={height}
+      style={style}
+    >
+      <defs>
+        <filter
+          id={id}
+          filterUnits='userSpaceOnUse'
+          x={-pad}
+          y={-pad}
+          width={width + pad * 2}
+          height={height + pad * 2}
+        >
+          {inset ? (
+            <>
+              {/* The outside of the shape, so its shadow falls on the inner walls. */}
+              <feComponentTransfer in='SourceAlpha' result='outside'>
+                <feFuncA type='table' tableValues='1 0' />
+              </feComponentTransfer>
+              <feGaussianBlur in='outside' stdDeviation={deviation} result='blur' />
+            </>
+          ) : (
+            <feGaussianBlur in='SourceAlpha' stdDeviation={deviation} result='blur' />
+          )}
+          {copy(-offset, HIGHLIGHT_FLOOD, 'highlight')}
+          {copy(offset, SHADE_FLOOD, 'shade')}
+          <feMerge>
+            {inset ? (
+              <>
+                <feMergeNode in='SourceGraphic' />
+                <feMergeNode in='shade' />
+                <feMergeNode in='highlight' />
+              </>
+            ) : (
+              <>
+                <feMergeNode in='highlight' />
+                <feMergeNode in='shade' />
+                <feMergeNode in='SourceGraphic' />
+              </>
+            )}
+          </feMerge>
+        </filter>
+      </defs>
+      <path d={path} className={NEU_CANVAS_FILL} filter={`url(#${id})`} />
+    </svg>
+  );
+};
+
+/** The node's own opacity (its look's, over its named style's) under any fade the layer applies; nothing when opaque. */
 const DIMMED: CSSProperties = { opacity: 0.5 };
 
+/** How far back the drawing around an Object goes while the Object is edited in place. */
+const OUTSIDE: CSSProperties = { opacity: 0.25 };
+
 const nodeOpacity = (node: Node, fade: CSSProperties | undefined): CSSProperties | undefined => {
-  const opacity = node.style?.opacity;
+  const opacity = node.overrides?.opacity;
   if (opacity === undefined || opacity >= 1) {
     return undefined;
   }
@@ -1094,15 +1570,11 @@ const nodeOpacity = (node: Node, fade: CSSProperties | undefined): CSSProperties
   return { opacity: Math.max(0, opacity) * faded };
 };
 
-/** A node of a `bare` type: no fill or border unless its style sets them. */
-const bareNode = (node: Node, bare: boolean | undefined): Node =>
-  bare ? { ...node, style: { fill: false, border: false, ...node.style } } : node;
-
 /**
  * A part's own size class, or nothing when the node overrides `fontSize`: a Tailwind size wins over the
  * inherited value, so the override only reaches the text if the class is left off.
  */
-const sizeClass = (node: Node, className: string) => (node.style?.fontSize === undefined ? className : undefined);
+const sizeClass = (node: Node, className: string) => (node.overrides?.fontSize === undefined ? className : undefined);
 
 type LabelPartProps = Pick<NodeViewProps, 'node' | 'editing'> & { label: string };
 
@@ -1116,7 +1588,8 @@ const LabelPart = ({ node, editing, label }: LabelPartProps) => (
       TEXT_BOX,
       'whitespace-pre-wrap',
       LINE_ON_GRID,
-      alignClasses(node.style, { horizontal: 'center', vertical: 'middle' }),
+      LABEL_LINES,
+      alignClasses(node.overrides, { horizontal: 'center', vertical: 'middle' }),
       // `DEFAULT_FONT_SIZE`, as a static class so Tailwind generates it.
       sizeClass(node, 'text-[24px]'),
     )}
@@ -1125,7 +1598,7 @@ const LabelPart = ({ node, editing, label }: LabelPartProps) => (
   </TextPart>
 );
 
-/** A node's core-base `label`, read from any type: a type the registry does not know still carries it. */
+/** A node's core-base `label`, read from any kind: a kind the registry does not know still carries it. */
 const baseLabel = (node: Node): string => {
   const label: unknown = Reflect.get(node, 'label');
   return typeof label === 'string' ? label : '';
@@ -1146,23 +1619,46 @@ export const PolygonNodeView = LabelNodeView;
 
 export const PolylineNodeView = LabelNodeView;
 
-/** A node whose type the registry does not know: its frame and type name, so the scene still reads. */
+/** A hull's name, in the corner of its border rather than over the nodes inside it. */
+export const HullNodeView = ({ node, editing }: NodeViewProps) => {
+  const label = baseLabel(node);
+  return (
+    <TextPart
+      part='label'
+      text={label}
+      editing={editing}
+      classNames={mx(
+        TEXT_BOX,
+        'whitespace-pre-wrap',
+        LINE_ON_GRID,
+        LABEL_LINES,
+        alignClasses(node.overrides, { horizontal: 'left', vertical: 'top' }),
+        // `HULL_FONT_SIZE`, as a static class so Tailwind generates it.
+        sizeClass(node, 'text-sm'),
+      )}
+    >
+      {label}
+    </TextPart>
+  );
+};
+
+/** A node whose kind the registry does not know: its frame and kind name, so the scene still reads. */
 export const UnknownNodeView = ({ node }: Pick<NodeViewProps, 'node'>) => (
-  <div className='dx-cover flex items-center justify-center text-xs text-fg-muted'>{node.type}</div>
+  <div className='dx-cover flex items-center justify-center text-xs text-fg-muted'>{node.kind}</div>
 );
 
 export const NoteNodeView = ({ node, editing }: NodeViewProps) => {
-  const text = isNoteNode(node) ? node.text : '';
+  const text = isNoteNode(node) ? node.label : '';
   return (
     <TextPart
-      part='text'
+      part='label'
       text={text}
       editing={editing}
       classNames={mx(
         TEXT_BOX,
         'whitespace-pre-wrap',
         TEXT_LINES,
-        alignClasses(node.style, { horizontal: 'left', vertical: 'top' }),
+        alignClasses(node.overrides, { horizontal: 'left', vertical: 'top' }),
       )}
     >
       {text}
@@ -1175,8 +1671,8 @@ export const NoteNodeView = ({ node, editing }: NodeViewProps) => {
  * preview, then the live scene as it grows on screen), and a zoom-in control at the top-right.
  */
 export const ViewNodeView = (props: NodeViewProps) => {
-  const { node, store, registry, zoom, depth, liveDepth, opening, editing, onOpen } = props;
-  const child = useAtomValue(store.view(isViewNode(node) ? node.scene : ''));
+  const { node, lists, registry, zoom, depth, liveDepth, opening, editing, onOpen } = props;
+  const child = useAtomValue(lists.view(isViewNode(node) ? node.scene : ''));
   const contents = opening || (isViewNode(node) && showsContents(node));
   // Being entered, the portal is already the child scene on the canvas: live.
   const tier = !child ? 'dot' : opening ? 'live' : tierFor(node, zoom, depth, liveDepth);
@@ -1202,33 +1698,31 @@ export const ViewNodeView = (props: NodeViewProps) => {
           </span>
         </div>
       )}
-      {tier === 'live' &&
-        child &&
-        bounds && (
-          // The nested layer is read-only: only the root scene receives handlers.
-          // Pulled out by the frame's border, so the child's origin is the node's corner as
-          // `portalTransform` and `enterPortal` assume; inside the padding box it sat a border in and
-          // the scene jumped by that at the drill-in swap. The width is the frame's own (`FRAME_BORDER`),
-          // since a fading frame trades its border for padding.
-          <div
-            className='absolute pointer-events-none'
-            style={{
-              top: `calc(-1 * var(${FRAME_BORDER}, 2px))`,
-              left: `calc(-1 * var(${FRAME_BORDER}, 2px))`,
-              transform: portalTransform(node, bounds),
-              transformOrigin: '0 0',
-            }}
-          >
-            <SceneLayer
-              store={store}
-              scene={child}
-              registry={registry}
-              zoom={zoom * portalScale(node, bounds)}
-              depth={depth + 1}
-              liveDepth={liveDepth}
-            />
-          </div>
-        )}
+      {tier === 'live' && child && bounds && (
+        // The nested layer is read-only: only the root scene receives handlers.
+        // Pulled out by the frame's border, so the child's origin is the node's corner as
+        // `portalTransform` and `enterPortal` assume; inside the padding box it sat a border in and
+        // the scene jumped by that at the drill-in swap. The width is the frame's own (`FRAME_BORDER`),
+        // since a fading frame trades its border for padding.
+        <div
+          className='absolute pointer-events-none'
+          style={{
+            top: `calc(-1 * var(${FRAME_BORDER}, 2px))`,
+            left: `calc(-1 * var(${FRAME_BORDER}, 2px))`,
+            transform: portalTransform(node, bounds),
+            transformOrigin: '0 0',
+          }}
+        >
+          <SceneLayer
+            lists={lists}
+            scene={child}
+            registry={registry}
+            zoom={zoom * portalScale(node, bounds)}
+            depth={depth + 1}
+            liveDepth={liveDepth}
+          />
+        </div>
+      )}
       {/* The preview centres the title already; the live scene fills the frame, so it names it in the corner. */}
       {!opening && tier === 'live' && (
         <span className='absolute top-1 left-2 text-xs text-fg-subtle pointer-events-none'>{title}</span>
@@ -1239,22 +1733,23 @@ export const ViewNodeView = (props: NodeViewProps) => {
 };
 
 /**
- * A composite object's instance: the composite scene, with the instance's overrides, scaled into the frame
+ * A composite object's instance: the composite scene, with the instance's part overrides, scaled into the frame
  * (ANIMATION.md §4.1). The nested layer is read-only; the instance is selected and moved as one node.
  */
-export const InstanceNodeView = ({ node, store, registry, zoom, depth, liveDepth }: NodeViewProps) => {
-  const composite = useAtomValue(store.view(isInstanceNode(node) ? node.composite : ''));
-  const drawn = useMemo(
-    () => (composite && isInstanceNode(node) ? instanceView(node, composite) : undefined),
-    [node, composite],
-  );
+export const InstanceNodeView = ({ node, lists, registry, zoom, depth, liveDepth }: NodeViewProps) => {
+  const composite = useAtomValue(lists.view(isInstanceNode(node) ? node.composite : ''));
   const bounds = nodeBounds(node);
-  const transform = useMemo(
-    () => (drawn && isInstanceNode(node) ? instanceTransform(bounds, compositeBounds(drawn), node.fit) : undefined),
+  const placement = useMemo(
+    () =>
+      composite && isInstanceNode(node)
+        ? instancePlacement(node, composite, (part) => nodeParts(registry, part))
+        : undefined,
     // Keyed on the geometry rather than the bounds object, which is new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drawn, node, bounds.x, bounds.y, bounds.width, bounds.height],
+    [composite, node, bounds.x, bounds.y, bounds.width, bounds.height],
   );
+  const drawn = placement?.view;
+  const transform = placement?.transform;
   if (!drawn || !transform) {
     return <UnknownNodeView node={node} />;
   }
@@ -1271,7 +1766,7 @@ export const InstanceNodeView = ({ node, store, registry, zoom, depth, liveDepth
       data-instance={node.id}
     >
       <SceneLayer
-        store={store}
+        lists={lists}
         scene={drawn}
         registry={registry}
         zoom={zoom * transform.scale}
@@ -1315,8 +1810,12 @@ export const DiagramNodeView = ({ node, editing }: NodeViewProps) => {
   );
 };
 
-/** Vector art: the node's path, scaled from its `viewBox` to the frame and filled with its text colour. */
+/**
+ * Vector art: the node's path, scaled from its `viewBox` to the frame and filled with its colour: a literal as
+ * written, a theme colour as the text colour the frame gives it.
+ */
 export const PathNodeView = ({ node }: NodeViewProps) => {
+  const look = useSceneLook();
   if (!isPathNode(node)) {
     return null;
   }
@@ -1333,7 +1832,7 @@ export const PathNodeView = ({ node }: NodeViewProps) => {
       viewBox={`${x} ${y} ${width} ${height}`}
       preserveAspectRatio='none'
     >
-      <path d={node.d} fill={node.fill ?? 'currentColor'} fillRule='evenodd' />
+      <path d={node.d} fill={drawnColor(node.overrides?.color, look).css ?? 'currentColor'} fillRule='evenodd' />
     </svg>
   );
 };

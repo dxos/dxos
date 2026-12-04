@@ -5,7 +5,7 @@
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import { EID } from '@dxos/keys';
+import { DXN, EID } from '@dxos/keys';
 
 import type * as Change from './Change.ts';
 import * as Entity from './Entity.ts';
@@ -321,6 +321,19 @@ describe('Obj', () => {
       expect(person.employer?.target?.name).toBe('Updated DXOS');
     });
 
+    test('deep clone keeps a ref by URI alone, which nothing here resolves', ({ expect }) => {
+      const person = Obj.make(TestSchema.Person, {
+        name: 'Alice',
+        email: 'alice@example.com',
+        username: 'alice',
+        employer: Ref.fromURI(DXN.make('com.example.organization.dxos')),
+      });
+
+      const cloned = Obj.clone(person, { deep: 'all' });
+
+      expect(cloned.employer?.uri).toEqual(person.employer?.uri);
+    });
+
     test('deep clone recursively clones referenced objects', ({ expect }) => {
       const employer = Obj.make(TestSchema.Organization, {
         name: 'DXOS',
@@ -555,6 +568,46 @@ describe('Obj', () => {
       expect(cloned.tasks?.[0]?.target).not.toBe(child);
       expect(cloned.tasks?.[0]?.target?.previous?.target).not.toBe(grandchild);
       expect(cloned.tasks?.[0]?.target?.previous?.target?.title).toBe('Grandchild');
+    });
+  });
+
+  describe('setParent', () => {
+    test("notifies the child when set inside another object's update", ({ expect }) => {
+      const child = Obj.make(TestSchema.Task, { title: 'Child' });
+      const person = Obj.make(TestSchema.Person, {
+        name: 'Alice',
+        email: 'alice@example.com',
+        username: 'alice',
+        tasks: [Ref.make(child)],
+      });
+      let notified = 0;
+      const unsubscribe = Obj.subscribe(child, () => notified++);
+      Obj.update(person, (person) => {
+        person.name = 'Alice B';
+        Obj.setParent(child, person);
+      });
+      unsubscribe();
+      expect(Obj.getParent(child)?.id).toBe(person.id);
+      expect(notified).toBe(1);
+    });
+
+    test('notifies the child once when set inside its own update', ({ expect }) => {
+      const child = Obj.make(TestSchema.Task, { title: 'Child' });
+      const person = Obj.make(TestSchema.Person, {
+        name: 'Alice',
+        email: 'alice@example.com',
+        username: 'alice',
+        tasks: [Ref.make(child)],
+      });
+      let notified = 0;
+      const unsubscribe = Obj.subscribe(child, () => notified++);
+      Obj.update(child, (child) => {
+        child.title = 'Renamed';
+        Obj.setParent(child, person);
+      });
+      unsubscribe();
+      expect(Obj.getParent(child)?.id).toBe(person.id);
+      expect(notified).toBe(1);
     });
   });
 

@@ -16,18 +16,21 @@ import * as Scope from 'effect/Scope';
 
 import {
   AgentInput,
-  type AgentProcessDefinition,
   type McpEndpointOf,
+  type SessionProcessDefinition,
   loadMcpServers,
   makeInputMessage,
   mcpServerTypes,
+  withTurnStatus,
 } from '@dxos/agent-runtime';
-import { Alarm, HarnessControl, type PendingState, SessionStore } from '@dxos/assistant';
-import * as Chat from '@dxos/assistant/Chat';
+import { SessionControlRpcs } from '@dxos/agent-runtime';
+import { Alarm, type PendingState, SessionStore, TrajectoryStore } from '@dxos/assistant';
+import * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as ShellService from '@dxos/compute/ShellService';
+import * as SqlService from '@dxos/compute/SqlService';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trace from '@dxos/compute/Trace';
 import { Annotation, Database, Feed, Registry } from '@dxos/echo';
@@ -50,7 +53,7 @@ export type Command = Pick<ShellService.SpawnOptions, 'command' | 'args' | 'env'
 /** How the agent runs, less how it is started: the process starts it through {@link ShellService}. */
 export type Options = Omit<AcpAgent.AgentOptions, 'connect'> & {
   command?: Command;
-  /** The MCP server a connection exposes; see `AgentProcessOptions.mcpEndpoint`. */
+  /** The MCP server a connection exposes; see `SessionProcessOptions.mcpEndpoint`. */
   mcpEndpoint?: McpEndpointOf;
 };
 
@@ -62,16 +65,18 @@ export type Options = Omit<AcpAgent.AgentOptions, 'connect'> & {
  * mid-turn waits its turn and one left by a process that died is redelivered. The agent stays
  * running between turns, so a follow-up does not pay for starting it again.
  */
-export const make = (options: Options): AgentProcessDefinition =>
+export const make = (options: Options): SessionProcessDefinition =>
   Operation.makeDurable({
     key: KEY,
     input: AgentInput,
     output: Schema.Void,
     // Typed queries match nothing for an unregistered type: `SessionStore` reads the queue with them,
     // the agent's subscription token is found with one, and the chat's MCP connections with others.
-    types: [Chat.Chat, Feed.Feed, Message.Message, Alarm.Alarm, ...mcpServerTypes],
+    types: [Agent.Session, Feed.Feed, ...TrajectoryStore.types, ...mcpServerTypes],
     services: [Database.Service, Registry.Service, Credential.CredentialsService, ShellService.ShellService],
-    rpcs: HarnessControl,
+    // Where the host has one, `TrajectoryCache` keeps its checkpoints there, shared with the chat UI on this device.
+    optionalServices: [SqlService.SqlService],
+    rpcs: SessionControlRpcs,
   }).pipe(
     Operation.withDurableHandler((ctx) =>
       Effect.gen(function* () {
@@ -81,7 +86,7 @@ export const make = (options: Options): AgentProcessDefinition =>
         if (chatDxn == null) {
           return yield* Effect.die(new Error('Claude Code process requires spawn options.target set to a Chat DXN.'));
         }
-        const chat = yield* Database.resolve(chatDxn, Chat.Chat).pipe(Effect.orDie);
+        const chat = yield* Database.resolve(chatDxn, Agent.Session).pipe(Effect.orDie);
         const feed = yield* Database.load(chat.feed).pipe(Effect.orDie);
         const shell = yield* ShellService.ShellService;
         const database = yield* Database.Service;
@@ -158,10 +163,14 @@ export const make = (options: Options): AgentProcessDefinition =>
         });
 
         const mcpContext = yield* Effect.context<Database.Service | Registry.Service | Credential.CredentialsService>();
-        const runTurn = Effect.fnUntraced(function* (prompt: readonly ContentBlock.Any[]) {
+        const runTurn = Effect.fnUntraced(function* (
+          prompt: readonly ContentBlock.Any[],
+          source: TrajectoryStore.TurnSource,
+        ) {
           yield* Trace.write(Trace.AgentRequestBegin, {});
           const mcpServers = loadMcpServers({ feed, endpointOf: options.mcpEndpoint }).pipe(Effect.provide(mcpContext));
-          yield* AcpAgent.runTurn(agent, { chat, feed }, { prompt: [...prompt], mcpServers }).pipe(
+          yield* AcpAgent.runTurn(agent, { chat, feed }, { prompt: [...prompt], source, mcpServers }).pipe(
+            withTurnStatus(chat),
             Effect.onExit((exit) =>
               Trace.write(Trace.AgentRequestEnd, {
                 status: Exit.isSuccess(exit) ? 'success' : Exit.hasInterrupts(exit) ? 'interrupted' : 'error',
@@ -178,7 +187,7 @@ export const make = (options: Options): AgentProcessDefinition =>
             const { pendingMessages } = yield* store.loadPending(feed);
             yield* Effect.forEach(pendingMessages, (message) => store.ack(feed, message), { discard: true });
           }),
-          rpcHandlers: yield* HarnessControl.toHandlers({
+          rpcHandlers: yield* SessionControlRpcs.toHandlers({
             setAlarm: Effect.fn(function* ({ at, message }) {
               yield* store.setAlarm(feed, { wakeAt: DateTime.toEpochMillis(at), message: message ?? undefined });
               yield* rearm;
@@ -197,9 +206,7 @@ export const make = (options: Options): AgentProcessDefinition =>
                 if (message.sender.role === 'user') {
                   yield* SelfWakesCell.set(0);
                 }
-                // The turn appends its own user message, so the queue entry leaves the queue view now.
-                yield* store.markInFlight(feed, message);
-                yield* runTurn(message.blocks);
+                yield* runTurn(message.blocks, { message: message.id });
                 unseen.delete(message.id);
                 yield* store.ack(feed, message);
               } else if (due) {
@@ -209,7 +216,7 @@ export const make = (options: Options): AgentProcessDefinition =>
                   log.warn('claude code self-wake budget spent, dropping alarm', { wakes: selfWakes });
                 } else {
                   yield* SelfWakesCell.set(selfWakes + 1);
-                  yield* runTurn([ContentBlock.Text.make({ text: due.message ?? 'Continue.' })]);
+                  yield* runTurn([ContentBlock.Text.make({ text: due.message ?? 'Continue.' })], { alarm: due.id });
                 }
                 yield* store.ack(feed, due);
               }

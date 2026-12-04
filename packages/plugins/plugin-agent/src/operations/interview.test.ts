@@ -9,8 +9,7 @@ import * as Exit from 'effect/Exit';
 import * as Schema from 'effect/Schema';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
-import * as Agent from '@dxos/assistant/Agent';
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
@@ -34,7 +33,7 @@ const TestLayer = AssistantTestLayer({
   operationHandlers: AgentOperationHandlerSet,
   types: [
     Agent.Agent,
-    Chat.Chat,
+    Agent.Session,
     Skill.Skill,
     Feed.Feed,
     Text.Text,
@@ -149,6 +148,15 @@ describe('Interview', () => {
         const teamRecall = yield* Operation.invoke(MemoryOperation.Recall, { subject: team });
         expect(teamRecall.facts.map(({ id }) => id)).toEqual([role]);
         expect(teamRecall.goals).toHaveLength(0);
+
+        // Without a subject, everything the agent knows: what "summarize your memory" reads.
+        const everything = yield* Operation.invoke(MemoryOperation.Recall, {});
+        expect(everything.facts.map(({ id }) => id)).toEqual(
+          expect.arrayContaining(recalled.facts.map(({ id }) => id)),
+        );
+        expect(everything.goals.map(({ title }) => title)).toEqual(
+          expect.arrayContaining(recalled.goals.map(({ title }) => title)),
+        );
 
         // The profile is regenerated in place.
         const { document: firstProfile } = yield* Operation.invoke(MemoryOperation.UpdateProfile, {

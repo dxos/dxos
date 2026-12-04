@@ -50,7 +50,6 @@ import * as SettingsPlugin from '@dxos/plugin-settings/SettingsPlugin';
 import * as SheetPlugin from '@dxos/plugin-sheet/SheetPlugin';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import * as SpacePlugin from '@dxos/plugin-space/SpacePlugin';
-import * as SpacetimePlugin from '@dxos/plugin-spacetime/SpacetimePlugin';
 import * as TablePlugin from '@dxos/plugin-table/TablePlugin';
 import * as TasksPlugin from '@dxos/plugin-tasks/TasksPlugin';
 import * as ThemePlugin from '@dxos/plugin-theme/ThemePlugin';
@@ -64,7 +63,7 @@ import { isNonNullable } from '@dxos/util';
 /** Ids of the templates contributed as `AppCapabilities.SpaceTemplate` by the plugins below. */
 const TEMPLATES = {
   aiBriefing: 'org.dxos.plugin.magazine.template.ai-briefing',
-  architecture: 'org.dxos.plugin.canvas.template.architecture',
+  architecture: 'org.dxos.plugin-debug.template.architecture',
   demo: 'org.dxos.plugin-debug.template.demo',
   fieldstone: 'org.dxos.plugin-debug.template.fieldstone',
   incident: 'org.dxos.plugin-debug.template.incident',
@@ -232,7 +231,7 @@ const meta = {
         RoutinePlugin.make(),
         SettingsPlugin.make(),
         SpacePlugin.make({}),
-        ThemePlugin.make({ appName: 'Composer', platform: 'desktop' }),
+        ThemePlugin.make({ appName: 'Composer', platform: 'desktop', followDocument: true }),
 
         // Content: the plugins whose objects the templates seed, and which contribute them.
         // Required by projects and chess respectively.
@@ -255,7 +254,6 @@ const meta = {
         ReviewPlugin.make(),
         ScriptPlugin.make(),
         SheetPlugin.make(),
-        SpacetimePlugin.make(),
         TablePlugin.make(),
         TasksPlugin.make(),
         ThreadPlugin.make(),

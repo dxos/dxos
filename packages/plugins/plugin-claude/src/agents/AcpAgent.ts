@@ -5,6 +5,7 @@
 // @import-as-namespace
 
 import type * as acp from '@agentclientprotocol/sdk';
+import { createWebSocketStream } from '@agentclientprotocol/sdk/experimental/ws-client';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import type * as Exit from 'effect/Exit';
@@ -15,8 +16,11 @@ import * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 
 import { type MakeTurnProducer, type TurnRequest } from '@dxos/agent-runtime';
-import { AiAssistantError, type Chat } from '@dxos/assistant';
+import { AiAssistantError, TrajectoryStore } from '@dxos/assistant';
+import type * as Agent from '@dxos/compute/Agent';
+import * as Reducer from '@dxos/compute/Reducer';
 import * as Trace from '@dxos/compute/Trace';
+import * as Trajectory from '@dxos/compute/Trajectory';
 import { type Database, Feed, Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { type McpToolkit } from '@dxos/mcp-client';
@@ -40,7 +44,7 @@ export const IDLE_TIMEOUT = Duration.minutes(30);
 export const sessionKeySource = (agent: string): string => `${AGENT_KEY_PREFIX}.acp-session.${agent}`;
 
 /** The agent's session id recorded on the chat, to continue it after a restart. */
-export const sessionIdOf = (chat: Chat.Chat, agent: string): string | undefined =>
+export const sessionIdOf = (chat: Agent.Session, agent: string): string | undefined =>
   Obj.getKeys(chat, sessionKeySource(agent)).at(-1)?.id;
 
 /**
@@ -191,28 +195,41 @@ export type AgentOptions = {
   id: string;
   sessions: Sessions;
   /** Starts the agent process in `cwd`, with Composer's tools token in its environment, and returns its ACP stream. */
-  connect: (cwd: string, toolsToken?: string) => Effect.Effect<acp.Stream, AgentError>;
+  connect: (cwd: string, toolsToken: string | undefined, chat: Agent.Session) => Effect.Effect<acp.Stream, AgentError>;
   /** The directory the agent works in for this chat. */
-  workspace: (chat: Chat.Chat) => Effect.Effect<string, AgentError>;
+  workspace: (chat: Agent.Session) => Effect.Effect<string, AgentError>;
   /** Permission mode a chat's new session starts in. */
-  mode?: (chat: Chat.Chat) => string | undefined;
+  mode?: (chat: Agent.Session) => string | undefined;
   /** Agent-specific options every session opens with (ACP `_meta`). */
-  sessionMeta?: Record<string, unknown> | ((chat: Chat.Chat) => Record<string, unknown>);
+  sessionMeta?: Record<string, unknown> | ((chat: Agent.Session) => Record<string, unknown>);
   /** Composer's MCP tools for the chat, and the token the agent presents for them; fresh for each session. */
-  tools?: (chat: Chat.Chat) => Effect.Effect<{ servers: acp.McpServer[]; token: string } | undefined>;
+  tools?: (chat: Agent.Session) => Effect.Effect<{ servers: acp.McpServer[]; token: string } | undefined>;
   /**
    * The MCP servers of the chat's connections as the agent reaches them, a proxied one with `token`, the
    * bearer the session was started with. Called after `tools` when a session opens and again on every
    * turn, so a credential refreshed since then applies; without it the agent gets none of them.
    */
   connections?: (
-    chat: Chat.Chat,
+    chat: Agent.Session,
     servers: readonly McpConnection[],
     token: string | undefined,
   ) => Effect.Effect<acp.McpServer[]>;
   /** This device's key: a chat runs only on the device that first ran it, since the agent's state lives there. */
   device?: () => string | undefined;
 };
+
+/**
+ * Connects to an agent helper the host started itself (a demo, a test harness) rather than the one Composer launches:
+ * its `port` and `token` are known up front.
+ */
+export const connectTo =
+  ({ port, token, agent }: { port: number; token: string; agent: string }): AgentOptions['connect'] =>
+  (cwd, toolsToken) =>
+    Effect.succeed(
+      createWebSocketStream(Protocol.acpUrl({ port, agent, cwd, ...(toolsToken ? { mcpToken: toolsToken } : {}) }), {
+        protocols: [Protocol.SUBPROTOCOL, Protocol.tokenProtocol(token)],
+      }),
+    );
 
 /** An MCP server a chat's connection exposes, as the agent process resolves it each turn. */
 export type McpConnection = McpToolkit.Options;
@@ -260,7 +277,7 @@ export const makeTurnProducer =
 /** One turn of an ACP agent against a chat; what the turn producer runs. */
 export const runTurn = (
   options: AgentOptions,
-  { chat, feed }: { chat: Chat.Chat; feed: Feed.Feed },
+  { chat, feed }: { chat: Agent.Session; feed: Feed.Feed },
   request: TurnRequest,
 ): Effect.Effect<Message.Message[], AgentError, Database.Service | Trace.TraceService> =>
   Effect.gen(function* () {
@@ -281,6 +298,11 @@ export const runTurn = (
     const cwd = yield* options.workspace(chat);
     const resume = sessionIdOf(chat, options.id);
     const produced: Message.Message[] = [];
+    const resumed = yield* TrajectoryStore.resumeInterrupted(feed, request.source);
+    // The turn consumes a queued prompt rather than copying it; a direct one goes on main first, then is consumed.
+    const prompt = Message.make({ sender: 'user', blocks: promptBlocks(request.prompt) });
+    const source = yield* TrajectoryStore.postPrompt(feed, prompt, request.source, { resumed });
+    const turn = yield* TrajectoryStore.beginTurn(feed, { model: request.model, thread: request.thread });
     const append = (messages: Message.Message[]) =>
       Effect.gen(function* () {
         if (messages.length === 0) {
@@ -296,7 +318,7 @@ export const runTurn = (
           }
         }
         produced.push(...messages);
-        yield* Feed.append(feed, messages);
+        yield* TrajectoryStore.appendMessages(feed, messages, { thread: turn });
       });
 
     // Servers that could not be read leave the live session with the ones it has, rather than none.
@@ -318,7 +340,7 @@ export const runTurn = (
             const tools = options.tools ? yield* options.tools(chat) : undefined;
             const connections =
               options.connections && servers ? yield* options.connections(chat, servers, tools?.token) : [];
-            const stream = yield* options.connect(cwd, tools?.token);
+            const stream = yield* options.connect(cwd, tools?.token, chat);
             const session = yield* AcpSession.open({
               stream,
               cwd,
@@ -348,7 +370,8 @@ export const runTurn = (
         });
       }
 
-      yield* append([Message.make({ sender: 'user', blocks: promptBlocks(request.prompt) })]);
+      produced.push(prompt);
+      yield* TrajectoryStore.append(feed, TrajectoryStore.promptEvents(prompt, turn, source, { resumed }));
 
       const events = yield* Queue.unbounded<TurnEvent>();
       const projection = new Projection.TurnProjection();
@@ -419,14 +442,15 @@ export const runTurn = (
       );
       return produced;
     }).pipe(
-      // However the turn ends, its questions can no longer be answered.
+      // However the turn ends, its questions can no longer be answered, and the turn closes into the conversation.
       Effect.ensuring(Effect.suspend(() => cancelOpenRequests(feed, produced))),
+      Effect.onExit((exit) => TrajectoryStore.endTurn(feed, turn, exit, { source })),
       Effect.ensuring(options.sessions.release(chat.id)),
     );
   });
 
 export type RespondOptions = {
-  chat: Chat.Chat;
+  chat: Agent.Session;
   feed: Feed.Feed;
   /** The message holding the request block. */
   message: Message.Message;
@@ -445,36 +469,35 @@ export const respond = (
 ): Effect.Effect<boolean, never, Database.Service> =>
   Effect.gen(function* () {
     const answered = sessions.respond(chat.id, requestId, optionId);
-    Obj.update(message, (message) => {
-      for (const block of message.blocks) {
-        if (block._tag === 'request' && block.requestId === requestId && block.resolution === undefined) {
-          block.resolution = answered ? { outcome: 'selected', optionId } : { outcome: 'cancelled' };
-        }
-      }
-    });
-    yield* Feed.append(feed, [message]);
+    yield* TrajectoryStore.append(feed, [
+      resolution(message.id, requestId, answered ? { outcome: 'selected', optionId } : { outcome: 'cancelled' }),
+    ]);
     return answered;
   });
 
 /** Marks requests nobody answered as cancelled: the turn that asked them is over. */
 const cancelOpenRequests = (feed: Feed.Feed, produced: Message.Message[]) =>
   Effect.gen(function* () {
-    const open = produced.filter((message) =>
-      message.blocks.some((block) => block._tag === 'request' && block.resolution === undefined),
+    const { state } = yield* TrajectoryStore.load(feed, Reducer.thread);
+    const items = new Map(state.items.map((item) => [item.id, item]));
+    // Answered requests are settled in the thread, not in the message the agent wrote, so that is where to look.
+    const open = produced.flatMap((message) =>
+      (items.get(message.id)?.blocks ?? message.blocks).flatMap((block) =>
+        block._tag === 'request' && block.resolution === undefined ? [{ message, block }] : [],
+      ),
     );
-    for (const message of open) {
-      Obj.update(message, (message) => {
-        for (const block of message.blocks) {
-          if (block._tag === 'request' && block.resolution === undefined) {
-            block.resolution = { outcome: 'cancelled' };
-          }
-        }
-      });
-    }
-    if (open.length > 0) {
-      yield* Feed.append(feed, open);
-    }
+    yield* TrajectoryStore.append(
+      feed,
+      open.map(({ message, block }) => resolution(message.id, block.requestId, { outcome: 'cancelled' })),
+    );
   });
+
+const resolution = (
+  message: string,
+  requestId: string,
+  resolution: Trajectory.RequestResolve['resolution'],
+): Trajectory.Event =>
+  Trajectory.make({ payload: { _tag: 'requestResolve', message, requestId, resolution }, sender: { role: 'user' } });
 
 const promptBlocks = (prompt: TurnRequest['prompt']): ContentBlock.Any[] =>
   typeof prompt === 'string' ? [{ _tag: 'text', text: prompt }] : [...prompt];

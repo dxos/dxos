@@ -28,6 +28,7 @@ import {
   SelfURIId,
   assertMutable,
   assertObjectModel,
+  assertsWithDetail,
   canonicalOf,
   containsRawStringAnnotation,
   createArrayMethodError,
@@ -499,11 +500,24 @@ export class EchoReactiveHandler implements ReactiveHandler<ProxyTarget> {
       return value;
     }
 
-    const propertySchema = SchemaValidator.getPropertySchema(rootObjectSchema, path, (path) => {
-      return target[symbolInternals].getDecoded([getNamespace(target), ...path]);
-    });
+    const getProperty = (propertyPath: Doc.KeyPath) =>
+      target[symbolInternals].getDecoded([getNamespace(target), ...propertyPath]);
+    // Writing `undefined` deletes the key: allowed for an optional key even where its type rejects `undefined`
+    // (`optionalKey`), never for the tag selecting a union member, whose schema every other key follows.
+    if (value === undefined) {
+      const cleared = SchemaValidator.getClearedKey(rootObjectSchema, path, getProperty);
+      if (cleared === 'union-tag') {
+        throw new Error(
+          `Schema validation failed — ${path.map(String).join('.')}: a union member's tag cannot be cleared`,
+        );
+      }
+      if (cleared === 'optional') {
+        return value;
+      }
+    }
 
-    Schema.asserts(propertySchema, value);
+    const propertySchema = SchemaValidator.getPropertySchema(rootObjectSchema, path, getProperty);
+    assertsWithDetail(propertySchema, value, path);
     SchemaValidator.assertExactProperties(propertySchema.ast, value, (path) => getDeep(value, path));
     return value;
   }
@@ -1023,18 +1037,6 @@ const metaNotEmpty = (meta: EntityMeta) => {
     // Enumerated from the schema, so a newly added meta field cannot be silently left unpersisted.
     SCALAR_META_FIELDS.some((field) => fields[field] !== undefined)
   );
-};
-
-/**
- * @internal
- */
-// TODO(burdon): Call and remove subscriptions.
-export const destroyObject = <T extends Obj.Unknown>(proxy: T) => {
-  assertArgument(isEchoObject(proxy), 'proxy');
-  const core = (getProxyTarget(proxy) as ProxyTarget)[symbolInternals];
-  for (const unsubscribe of core.subscriptions) {
-    unsubscribe();
-  }
 };
 
 /**

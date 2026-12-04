@@ -6,12 +6,13 @@ import * as Array from 'effect/Array';
 import * as Effect from 'effect/Effect';
 import { describe, test } from 'vitest';
 
+import { TrajectoryStore } from '@dxos/assistant';
 import * as AgentOperation from '@dxos/assistant-toolkit/AgentOperation';
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
-import { Database, Feed, Filter, Ref } from '@dxos/echo';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import { Database, Feed, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EntityId } from '@dxos/keys';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
@@ -19,11 +20,10 @@ import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import { initializeIdentity } from '@dxos/plugin-client/testing';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
 import * as Harness from '@dxos/plugin-testing/Harness';
-import { Message } from '@dxos/types';
 
-import { AssistantPlugin } from '#plugin';
+import * as AssistantPlugin from '#meta';
 
-await Harness.preload({ plugins: [ClientPlugin.make({}), AssistantPlugin(), RoutinePlugin.make()] });
+await Harness.preload({ plugins: [ClientPlugin.make({}), AssistantPlugin.make(), RoutinePlugin.make()] });
 
 EntityId.dangerouslyDisableRandomness();
 
@@ -35,7 +35,7 @@ describe('Agent prompt (composer plugin harness)', () => {
     { tags: ['manual'], timeout: 60_000 },
     async ({ expect }) => {
       await using harness = await Harness.createComposerTestApp({
-        plugins: [ClientPlugin.make({}), AssistantPlugin(), RoutinePlugin.make()],
+        plugins: [ClientPlugin.make({}), AssistantPlugin.make(), RoutinePlugin.make()],
       });
 
       const { defaultSpace } = await EffectEx.runAndForwardErrors(
@@ -46,11 +46,9 @@ describe('Agent prompt (composer plugin harness)', () => {
         Effect.gen(function* () {
           const feed = yield* Database.add(Feed.make());
 
-          const messageCountBefore = yield* Feed.query(feed, Filter.type(Message.Message)).run.pipe(
-            Effect.map(Array.length),
-          );
+          const messageCountBefore = yield* TrajectoryStore.messages(feed).pipe(Effect.map(Array.length));
 
-          const chat = yield* Database.add(Chat.make({ feed: Ref.make(feed) }));
+          const chat = yield* Database.add(Agent.makeSession({ feed: Ref.make(feed) }));
           const instructions = yield* Database.add(
             Instructions.make({
               name: 'chat-mode-test',
@@ -70,13 +68,11 @@ describe('Agent prompt (composer plugin harness)', () => {
             { spaceId: defaultSpace.id },
           );
 
-          const messageCountAfter = yield* Feed.query(feed, Filter.type(Message.Message)).run.pipe(
-            Effect.map(Array.length),
-          );
+          const messageCountAfter = yield* TrajectoryStore.messages(feed).pipe(Effect.map(Array.length));
 
           expect(messageCountAfter).toBeGreaterThan(messageCountBefore);
           expect(result).toBe('ack');
-        }).pipe(Effect.provide(ServiceResolver.provide({ space: defaultSpace.id }, Database.Service))),
+        }).pipe(Effect.provide(ServiceBroker.provide({ space: defaultSpace.id }, Database.Service))),
         { timeout: 30_000 },
       );
     },

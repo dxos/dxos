@@ -15,17 +15,18 @@ import {
 
 import { Domino } from '@dxos/ui';
 
+import { tableSourceRanges } from '../language/markdown/table.ts';
 import { ChangeBarMarker, changeBars } from './change-bar.ts';
 import {
   type DiffHunk,
   type GroupPolicy,
-  type Hunk,
   computeCharHunks,
   diffHunks,
   groupHunks,
   pairMarkupHunks,
   rebaseHunksWith,
 } from './diff.ts';
+import { type Hunk } from './hunks.ts';
 
 /** One author's proposed revision of the editor's document (the base). */
 export type SuggestionSource = {
@@ -252,6 +253,8 @@ export const suggestions = ({
 
   return [
     field,
+    // A table drawn over a change would hide it.
+    tableSourceRanges.from(field, ({ hunks }) => hunks),
     selectHandler(field, onSelect),
     hoverControls ? suggestTooltip(field, onAccept, onReject) : [],
     changeBars((state) => state.field(field).changeBars),

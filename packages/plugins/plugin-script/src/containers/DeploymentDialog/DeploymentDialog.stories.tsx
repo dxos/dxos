@@ -15,6 +15,7 @@ import { withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
+import { templates } from '../../templates/index.ts';
 import { DeploymentDialog } from './DeploymentDialog.tsx';
 
 const DeploymentDialogStory = () => {
@@ -26,14 +27,7 @@ const DeploymentDialogStory = () => {
       }),
     [],
   );
-  const scriptTemplates = useMemo(
-    () => [
-      { id: 't-1', name: 'Script 1', source: 'template1' },
-      { id: 't-2', name: 'Script 2', source: 'template2' },
-      { id: 't-3', name: 'Script 3', source: 'template3' },
-    ],
-    [],
-  );
+  const scriptTemplates = useMemo(() => templates.slice(0, 3), []);
   return (
     <Dialog.Root defaultOpen={true}>
       <DeploymentDialog accessToken={accessToken} scriptTemplates={scriptTemplates} />

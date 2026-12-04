@@ -4,11 +4,12 @@
 
 import { type Alarm } from '@dxos/assistant';
 import type * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
-import type * as Chat from '@dxos/assistant/Chat';
 import { type Event } from '@dxos/async';
+import type * as Agent from '@dxos/compute/Agent';
+import type * as Reducer from '@dxos/compute/Reducer';
 import { type Database } from '@dxos/echo';
 import { createContext } from '@dxos/react-hooks';
-import { type ChatThreadController } from '@dxos/react-ui-assistant';
+import { type ChatThreadController, type ThreadLane } from '@dxos/react-ui-assistant';
 import { type MessageRange } from '@dxos/react-ui-feed';
 import { type Message } from '@dxos/types';
 
@@ -36,9 +37,10 @@ export type ChatContextValue = {
   debug?: boolean;
   event: Event<ChatEvent>;
   db?: Database.Database;
-  chat?: Chat.Chat;
+  chat?: Agent.Session;
   /** Undefined while the chat model is still opening; the chat renders from the feed meanwhile. */
   chatModel?: ChatModel;
+  readonly?: boolean;
   /** Whether the conversation has begun; a boolean, so it changes once rather than per message. */
   started: boolean;
   /** How many prompts wait behind the running turn; a count, so it changes per enqueue rather than per block. */
@@ -57,19 +59,23 @@ export type ChatThreadContextValue = {
   messages: Message.Message[];
   /** How many rows at the end of `messages` are prompts the agent has not taken up yet. */
   tail: number;
+  /** The lane of each row shown in a lane's gutter, when the chat ran several requests at once. */
+  lanes?: ReadonlyMap<string, ThreadLane>;
+  /** The chat's forks, shown as markers at the messages they fork at. */
+  forks?: readonly Reducer.Lane[];
   /** Alarms still waiting to fire, earliest first. */
   alarms: Alarm.Alarm[];
   /** Alarms that have woken the agent since the last user prompt. */
   selfWakes: number;
   requestTiming: ChatRequestTiming | null;
-  /** The thread's controller, shared between `Chat.Thread` and `Chat.Outline`. */
+  /** The thread's controller, shared between `Agent.Thread` and `Agent.Outline`. */
   controller: ChatThreadController | null;
-  /** The visible index range, published by `Chat.Thread` as the reader scrolls. */
+  /** The visible index range, published by `Agent.Thread` as the reader scrolls. */
   visibleRange?: MessageRange;
 };
 
 // Internal: not re-exported from `Chat/index.ts`. Accessed by sibling components in this
-// package (e.g. `ChatStreamStatus`) without dragging in `Chat.tsx`'s heavy transitive
+// package (e.g. `ChatStreamStatus`) without dragging in `Agent.tsx`'s heavy transitive
 // imports (transcription, etc.).
 export const [ChatContextProvider, useChatContext] = createContext<ChatContextValue>('Chat');
 

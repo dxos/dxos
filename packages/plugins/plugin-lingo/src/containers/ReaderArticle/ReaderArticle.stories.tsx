@@ -13,7 +13,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import { withPluginManager } from '@dxos/app-framework/testing';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
+import * as Service from '@dxos/compute/Service';
 import { DXN, Filter, Obj } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
@@ -24,7 +24,7 @@ import { useSpaces } from '@dxos/react-client/echo';
 import { useAttentionAttributes } from '@dxos/react-ui-attention';
 import { Loading, withTheme } from '@dxos/react-ui/testing';
 
-import { LingoPlugin } from '#plugin';
+import * as LingoPlugin from '#meta';
 import { translations } from '#translations';
 import { Language, Vocabulary, Word } from '#types';
 
@@ -66,19 +66,22 @@ const scriptedAi = ScriptedLanguageModel.scriptedAiService([
   },
 ]);
 
-// LayerSpecs are snapshotted once at boot (see AppCapability.layerSpec), so this rides Startup.
+// providers are snapshotted once at boot (see AppCapability.serviceProvider), so this rides Startup.
 const StoryAiPlugin = Plugin.define(
   Plugin.makeMeta({ key: DXN.make('org.dxos.plugin.lingoStoryAi'), name: 'Lingo Story AI' }),
 ).pipe(
   Plugin.addModule({
     id: 'ai-service',
     activatesOn: ActivationEvents.Startup,
-    provides: [Capabilities.LayerSpec],
+    provides: [Capabilities.ServiceProvider],
     activate: () =>
       Effect.succeed([
         Capability.contribute(
-          Capabilities.LayerSpec,
-          LayerSpec.make({ affinity: 'space', requires: [], provides: [AiService.AiService] }, () => scriptedAi),
+          Capabilities.ServiceProvider,
+          Service.provide(AiService.AiService, {
+            lifecycle: 'space',
+            make: () => scriptedAi,
+          }),
         ),
       ]),
   }),
@@ -135,7 +138,7 @@ const meta = {
         }),
         MarkdownPlugin.make(),
         StoryAiPlugin(),
-        LingoPlugin(),
+        LingoPlugin.make(),
       ],
     }),
   ],

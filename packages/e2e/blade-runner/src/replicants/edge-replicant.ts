@@ -8,16 +8,17 @@ import * as Schema from 'effect/Schema';
 import { Trigger, asyncTimeout, waitForCondition } from '@dxos/async';
 import { Client, Config } from '@dxos/client';
 import { DeviceType, type Identity } from '@dxos/client/halo';
-import { getInvocationUrl } from '@dxos/compute-runtime';
+import { getInvocationUrl, getUserFunctionIdInMetadata } from '@dxos/compute-runtime';
 import { type ConfigProto } from '@dxos/config';
 import { Context } from '@dxos/context';
-import { DXN, Type } from '@dxos/echo';
-import { uploadWorkerFunction } from '@dxos/edge-compute';
-import { bundleFunction } from '@dxos/edge-compute/bundler';
+import { DXN, Obj, Type } from '@dxos/echo';
+import { FunctionsServiceClient } from '@dxos/edge-compute';
+import { bundleFunction, getScriptRuntimeUrl } from '@dxos/edge-compute/bundler';
 import { invariant } from '@dxos/invariant';
 import { type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import * as Templates from '@dxos/plugin-script/Templates';
+import { FunctionRuntimeKind } from '@dxos/protocols';
 import { toPublicKey } from '@dxos/protocols/buf';
 import { type Runtime_Client_StorageSchema } from '@dxos/protocols/buf/dxos/config_pb';
 import { type IndexConfig } from '@dxos/protocols/buf/dxos/echo/indexing_pb';
@@ -126,26 +127,35 @@ export class EdgeReplicant {
 
   @trace.span()
   async deployFunction({ source }: { source?: string } = {}): Promise<{ functionId: string; version: string }> {
-    const buildResult = await bundleFunction({ source: source ?? Templates.dataGenerator });
-
-    if (buildResult.error || !buildResult.bundle) {
-      log.error('Bundle creation failed', { buildResult });
-      throw new Error('Bundle creation failed');
+    invariant(this._client, 'no client');
+    invariant(this._identity, 'no identity');
+    const edgeUrl = this._client.config.values.runtime?.services?.edge?.url;
+    invariant(edgeUrl, 'runtime.services.edge.url is missing from the replicant client config');
+    const buildResult = await bundleFunction({
+      source: source ?? Templates.dataGenerator,
+      runtimeUrl: getScriptRuntimeUrl(edgeUrl),
+    });
+    if ('error' in buildResult) {
+      log.error('Bundle creation failed', { error: buildResult.error });
+      throw buildResult.error ?? new Error('Bundle creation failed');
     }
 
-    const result = await asyncTimeout(
-      uploadWorkerFunction(Context.default(), {
-        client: this._client!,
-        ownerUri: this._identity!.did,
-        version: '0.0.1',
+    const fn = await asyncTimeout(
+      FunctionsServiceClient.fromClient(this._client).deploy(Context.default(), {
+        ownerUri: this._identity.did,
         name: 'test',
-        source: buildResult.bundle,
+        version: '0.0.1',
+        entryPoint: buildResult.entryPoint,
+        assets: buildResult.assets,
+        runtime: FunctionRuntimeKind.enums.WORKER_LOADER,
       }),
       60_000,
     );
-    invariant(result.functionId, 'Upload failed.');
-    log.info(`Uploaded function ${result.functionId}, version ${result.version}`);
-    return result;
+    const functionId = getUserFunctionIdInMetadata(Obj.getMeta(fn));
+    const version = Obj.getMeta(fn).version;
+    invariant(functionId && version, `Function upload to ${edgeUrl} returned no id or version.`);
+    log.info(`Uploaded function ${functionId}, version ${version}`);
+    return { functionId, version };
   }
 
   @trace.span()

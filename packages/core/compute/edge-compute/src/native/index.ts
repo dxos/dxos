@@ -3,3 +3,4 @@
 //
 
 export * from './bundler.ts';
+export * from '../script-runtime/build.ts';

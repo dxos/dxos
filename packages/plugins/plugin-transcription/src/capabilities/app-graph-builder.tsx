@@ -11,18 +11,19 @@ import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppNode from '@dxos/app-toolkit/AppNode';
 import * as AppNodeMatcher from '@dxos/app-toolkit/AppNodeMatcher';
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as GraphNodeMatcher from '@dxos/graph/GraphNodeMatcher';
 
 import { Mic } from '#components';
-import { meta } from '#meta';
 import { Dictatable } from '#types';
+
+import { TranscriptionNamespace } from '../namespace.ts';
 
 // A chat is dictated into through its prompt node, not its toolbar.
 const whenDictatable = GraphNodeMatcher.whenAll(
   AppNodeMatcher.whenEchoObjectMatches,
   GraphNodeMatcher.whenAny(...Dictatable.types.map((type) => AppNodeMatcher.whenEchoTypeMatches(type))),
-  GraphNodeMatcher.whenNot(AppNodeMatcher.whenEchoTypeMatches(Chat.Chat)),
+  GraphNodeMatcher.whenNot(AppNodeMatcher.whenEchoTypeMatches(Agent.Session)),
 );
 
 // The control owns recording state, mode, device selection, and entity-extraction — interactions the
@@ -34,7 +35,7 @@ const makeMicAction = (docId: string, disposition: string) =>
     id: 'transcription',
     data: () => Effect.void,
     properties: {
-      label: ['start-recording.label', { ns: meta.profile.key }],
+      label: ['start-recording.label', { ns: TranscriptionNamespace.key }],
       icon: 'ph--microphone--regular',
       disposition,
       variant: 'custom',

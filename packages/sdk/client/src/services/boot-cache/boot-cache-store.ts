@@ -2,8 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type WorkingSetRow } from '@dxos/echo-client';
 import { log } from '@dxos/log';
+import { type WorkingSetRow } from '@dxos/protocols';
 
 const DATABASE = 'dxos-boot-cache';
 
@@ -11,7 +11,7 @@ const DATABASE = 'dxos-boot-cache';
  * The cache format's version, used as the IndexedDB version: bump it whenever the shape of what is stored
  * changes, and every cache written before is discarded rather than read.
  */
-export const BOOT_CACHE_VERSION = 1;
+export const BOOT_CACHE_VERSION = 2;
 const STORE = 'entries';
 const STREAMS_KEY = 'streams';
 const SPACE_PREFIX = 'space:';

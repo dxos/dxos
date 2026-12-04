@@ -4,9 +4,8 @@
 
 import * as Effect from 'effect/Effect';
 
-import type * as Agent from '@dxos/assistant/Agent';
 import type * as AiContext from '@dxos/assistant/AiContext';
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Database, Filter, Obj, Ref } from '@dxos/echo';
@@ -19,14 +18,14 @@ const aiContextRuntime = () => import('@dxos/assistant/AiContext');
  * The agent's chats — its primary chat and the Discord thread chats bridged to it.
  * A child-of filter rather than `.children()`, which EDGE's query planner cannot run.
  */
-export const loadChats = (agent: Agent.Agent): Effect.Effect<Chat.Chat[], never, Database.Service> =>
-  Database.query(Filter.and(Filter.type(Chat.Chat), Filter.childOf(agent))).run.pipe(
-    Effect.map((chats): Chat.Chat[] => chats.filter((chat) => Obj.instanceOf(Chat.Chat, chat))),
+export const loadChats = (agent: Agent.Agent): Effect.Effect<Agent.Session[], never, Database.Service> =>
+  Database.query(Filter.and(Filter.type(Agent.Session), Filter.childOf(agent))).run.pipe(
+    Effect.map((chats): Agent.Session[] => chats.filter((chat) => Obj.instanceOf(Agent.Session, chat))),
     Effect.orDie,
   );
 
 /** Opens the context binder on a chat's feed for the enclosing scope. */
-export const openBinder = Effect.fnUntraced(function* (chat: Chat.Chat) {
+export const openBinder = Effect.fnUntraced(function* (chat: Agent.Session) {
   const feed = yield* Database.load(chat.feed).pipe(Effect.orDie);
   const runtime = yield* Effect.context<Database.Service>();
   const { Binder } = yield* Effect.promise(aiContextRuntime);
@@ -66,7 +65,8 @@ export const rebind = Effect.fnUntraced(function* (binder: AiContext.Binder, key
 
 /**
  * An editable copy of `source` owned by the agent: the instruction text is copied into a new space
- * Text so edits never touch the compiled skill; tools and hooks are kept as the original declares them.
+ * Text so edits never touch the compiled skill; tools are kept as the original declares them. The copy
+ * keeps the original's key, so the hooks scoped to it still fire.
  */
 export const fork = Effect.fnUntraced(function* (source: Skill.Skill, agent: Agent.Agent) {
   const text = yield* Database.load(source.instructions.source).pipe(Effect.orDie);
@@ -77,7 +77,6 @@ export const fork = Effect.fnUntraced(function* (source: Skill.Skill, agent: Age
     description: source.description,
     tools: [...source.tools],
     agentCanEnable: source.agentCanEnable,
-    hooks: source.hooks ? [...source.hooks] : undefined,
     instructions: Template.make({ source: text.content, inputs: [...(source.instructions.inputs ?? [])] }),
   });
 });

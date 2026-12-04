@@ -25,6 +25,12 @@
       "path": "../../echo/echo-client"
     },
     {
+      "path": "../agent-code-mode"
+    },
+    {
+      "path": "../assistant-toolkit"
+    },
+    {
       "path": "../compute"
     }
   ]

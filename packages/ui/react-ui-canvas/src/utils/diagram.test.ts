@@ -19,9 +19,7 @@ describe('diagram', () => {
     const scene = build([
       rect('scene:test/a', box(0, 0), 'A'),
       rect('scene:test/b', box(256, 0), 'B'),
-      ViewBuilder.link('line', 'scene:test/a', 'scene:test/b')
-        .id('scene:test/ab')
-        .properties({ ends: { end: 'arrow' } }),
+      ViewBuilder.link('line', 'scene:test/a', 'scene:test/b').id('scene:test/ab').properties({ head: 'arrow' }),
     ]);
     const { metrics, diagnostics } = Diagnostics.analyze(toDiagramObjects(scene, defaultNodeRegistry).objects);
     expect(metrics.nodes).toBe(2);
@@ -43,6 +41,26 @@ describe('diagram', () => {
     const [overlap] = Diagnostics.errors(Diagnostics.analyze(converted.objects));
     expect(overlap.code).toBe('node-overlap');
     expect(diagnosticElements(converted, overlap.refs).sort()).toEqual(['scene/a', 'scene_a']);
+  });
+
+  test('a diagram connector is measured along its own route, not the one its path would draw', ({ expect }) => {
+    const scene = build([
+      rect('scene:test/a', box(0, 0), 'A'),
+      rect('scene:test/b', box(256, 0), 'B'),
+      ViewBuilder.link('ortho', 'scene:test/a', 'scene:test/b').id('scene:test/ab'),
+    ]);
+    // The ports line up, so an orthogonal link runs straight; the layout's route goes over the top.
+    const route = [
+      { x: 64, y: 0 },
+      { x: 64, y: -48 },
+      { x: 320, y: -48 },
+      { x: 320, y: 0 },
+    ];
+    const link = scene.links['scene:test/ab'];
+    const routed = { ...scene, links: { ...scene.links, [link.id]: { ...link, connector: { route } } } };
+    const { objects } = toDiagramObjects(routed, defaultNodeRegistry);
+    const drawn = objects.find((object) => object.id === encodeURIComponent(link.id));
+    expect(drawn?.elements).toEqual([{ kind: 'line', id: 'path', points: route }]);
   });
 
   test('crossing links are counted', ({ expect }) => {

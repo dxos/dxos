@@ -14,9 +14,10 @@ import {
   makeDeferredClientServicesRpc,
   makeServicesFromRpc,
 } from '@dxos/client-protocol';
-import { type ExportWorkingSetOptions, type WorkingSetRow } from '@dxos/echo-client';
+import { type ExportWorkingSetOptions } from '@dxos/echo-client';
 import { BaseError } from '@dxos/errors';
 import { log } from '@dxos/log';
+import { type WorkingSetRow } from '@dxos/protocols';
 import { markMilestone } from '@dxos/util';
 
 import { BootCacheStore, type BootSnapshot, type RecordedStreams } from './boot-cache-store.ts';
@@ -140,9 +141,14 @@ export class BootCacheServices implements ClientServicesProvider {
     this.#provider.onReconnect?.(callback);
   };
 
-  /** Resolves once the wrapped services are open, which {@link open} can return ahead of. */
+  /**
+   * Resolves once the wrapped services are open, which {@link open} can return ahead of; rejects with
+   * {@link ServicesUnavailableError} when they fail to.
+   */
   whenServicesOpen(): Promise<void> {
-    return this.#providerOpened.promise;
+    return this.#providerOpened.promise.catch((cause) => {
+      throw new ServicesUnavailableError({ cause });
+    });
   }
 
   /** Whether this session opened from a snapshot rather than waiting for the services. */

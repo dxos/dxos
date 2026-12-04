@@ -18,12 +18,14 @@ import type * as Scope from 'effect/Scope';
 
 import { type MakeTurnProducer, type TurnRequest } from '@dxos/agent-runtime';
 import * as Capability from '@dxos/app-framework/Capability';
-import { AiAssistantError, AiContext, type Chat } from '@dxos/assistant';
+import { AiAssistantError, AiContext, TrajectoryStore } from '@dxos/assistant';
 import { type Client } from '@dxos/client';
 import { type RemoteProcessManager, accessTokenResolverFromEdge } from '@dxos/compute-runtime';
+import type * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
 import * as Process from '@dxos/compute/Process';
 import * as Trace from '@dxos/compute/Trace';
+import * as Trajectory from '@dxos/compute/Trajectory';
 import { Annotation, Database, Feed, Obj, Query } from '@dxos/echo';
 import { EdgeProcessControl } from '@dxos/edge-compute';
 import { invariant } from '@dxos/invariant';
@@ -58,9 +60,9 @@ export type Definition = {
   label: string;
   icon: string;
   /** Permission mode a chat's session starts in, read when its process is spawned; EDGE's default is `auto`. */
-  mode?: (chat: Chat.Chat) => string | undefined;
+  mode?: (chat: Agent.Session) => string | undefined;
   /** Agent-specific session options (ACP `_meta`) for a chat, from its choices; read when its process is spawned. */
-  sessionMeta?: (chat: Chat.Chat) => Record<string, unknown> | undefined;
+  sessionMeta?: (chat: Agent.Session) => Record<string, unknown> | undefined;
   /**
    * Whether nobody answers the agent (the default): it is told never to ask, and EDGE denies a
    * permission request on the spot rather than parking it in the chat.
@@ -167,7 +169,7 @@ const makeTurnProducer =
 /** One turn of the EDGE agent against a chat. */
 export const runTurn = (
   options: Options,
-  { chat, feed }: { chat: Chat.Chat; feed: Feed.Feed },
+  { chat, feed }: { chat: Agent.Session; feed: Feed.Feed },
   request: TurnRequest,
 ): Effect.Effect<Message.Message[], AgentError, Database.Service | Trace.TraceService> =>
   Effect.gen(function* () {
@@ -211,6 +213,8 @@ export const runTurn = (
       });
 
     const produced: Message.Message[] = [];
+    // The turn's branch: a picked-up turn's is found by its key, a new turn's comes from opening it below.
+    let thread = pending ? yield* TrajectoryStore.turnThread(feed, turnId) : undefined;
     const append = (messages: Message.Message[]) =>
       Effect.gen(function* () {
         if (messages.length === 0) {
@@ -226,7 +230,7 @@ export const runTurn = (
           }
         }
         produced.push(...messages);
-        yield* Feed.append(feed, messages);
+        yield* TrajectoryStore.appendMessages(feed, messages, { thread });
       });
 
     /** Adds what the agent produced, past what an earlier client already added for this turn. */
@@ -240,8 +244,13 @@ export const runTurn = (
         }
       });
 
-    if (!pending) {
-      yield* append([Message.make({ sender: 'user', blocks: promptBlocks(request.prompt) })]);
+    // A picked-up turn is already open in the feed, under the same key; a new one opens and takes its prompt in.
+    if (thread === undefined) {
+      const prompt = Message.make({ sender: 'user', blocks: promptBlocks(request.prompt) });
+      produced.push(prompt);
+      const source = yield* TrajectoryStore.postPrompt(feed, prompt, request.source);
+      thread = yield* TrajectoryStore.beginTurn(feed, { id: turnId, model: request.model, thread: request.thread });
+      yield* TrajectoryStore.append(feed, TrajectoryStore.promptEvents(prompt, thread, source));
     }
     // Recorded before the prompt goes, so a client that closes right after still leaves it behind; the
     // prompt is sent again on pick-up, since EDGE drops a repeat of the same key.
@@ -335,6 +344,20 @@ export const runTurn = (
     }
   }).pipe(
     Effect.scoped,
+    // However this client sees the turn end, it closes into the conversation.
+    Effect.onExit((exit) =>
+      Effect.gen(function* () {
+        const turnId = pendingTurnOf(chat, options.definition.id)?.turnId;
+        const feed = turnId !== undefined ? yield* Database.load(chat.feed).pipe(Effect.option) : Option.none();
+        const thread =
+          turnId !== undefined && Option.isSome(feed)
+            ? yield* TrajectoryStore.turnThread(feed.value, turnId)
+            : undefined;
+        if (thread !== undefined && Option.isSome(feed)) {
+          yield* TrajectoryStore.endTurn(feed.value, thread, exit);
+        }
+      }),
+    ),
     // However this client sees the turn end, nothing is left to pick up; only a client that vanished
     // mid-turn, which runs no finalizer, leaves the record behind.
     Effect.ensuring(
@@ -362,22 +385,25 @@ const respond = (
     const target = yield* ensureProcess(options, chat);
     const rpc = yield* target.control.rpc(target);
     const { answered } = yield* rpc.respondPermission({ requestId, optionId }).pipe(Effect.orDie);
-    Obj.update(message, (message) => {
-      for (const block of message.blocks) {
-        if (block._tag === 'request' && block.requestId === requestId && block.resolution === undefined) {
-          block.resolution = answered ? { outcome: 'selected', optionId } : { outcome: 'cancelled' };
-        }
-      }
-    });
     const feed = yield* Database.load(chat.feed).pipe(Effect.option);
     if (Option.isSome(feed)) {
-      yield* Feed.append(feed.value, [message]);
+      yield* TrajectoryStore.append(feed.value, [
+        Trajectory.make({
+          payload: {
+            _tag: 'requestResolve',
+            message: message.id,
+            requestId,
+            resolution: answered ? { outcome: 'selected', optionId } : { outcome: 'cancelled' },
+          },
+          sender: { role: 'user' },
+        }),
+      ]);
     }
     return answered;
   }).pipe(Effect.scoped);
 
 /** The chat's process, spawned on its first turn and recorded on the chat for every later one. */
-const ensureProcess = (options: Options, chat: Chat.Chat): Effect.Effect<Target, AgentError, Database.Service> =>
+const ensureProcess = (options: Options, chat: Agent.Session): Effect.Effect<Target, AgentError, Database.Service> =>
   Effect.gen(function* () {
     const { definition } = options;
     const control = options.control();
@@ -411,26 +437,25 @@ const ensureProcess = (options: Options, chat: Chat.Chat): Effect.Effect<Target,
     return { control, spaceId, pid: snapshot.pid };
   });
 
-const processOf = (chat: Chat.Chat, agent: string): Process.ID | undefined => {
+const processOf = (chat: Agent.Session, agent: string): Process.ID | undefined => {
   const id = Obj.getKeys(chat, processKeySource(agent)).at(-1)?.id;
   return id === undefined ? undefined : Process.ID.make(id);
 };
 
 /**
- * The repositories the chat works on, as the process checks them out: its project's `repo`, then the
- * project's `repositories`, then the repositories bound to the chat itself — the only source a chat
- * outside a project has — each once. Read when the process is spawned, so the sandbox's checkout is
+ * The repositories the chat works on, as the process checks them out: its project's repositories in
+ * their order, then the repositories bound to the chat itself — the only source a chat outside a
+ * project has — each once. Read when the process is spawned, so the sandbox's checkout is
  * the chat's at its start.
  */
 export const checkoutsOf = (
-  chat: Chat.Chat,
+  chat: Agent.Session,
 ): Effect.Effect<EdgeProtocol.RepositoryCheckout[], never, Database.Service> =>
   Effect.gen(function* () {
     const project = Workspace.projectOf(chat);
     const feed = yield* Database.load(chat.feed).pipe(Effect.option);
     const refs = [
-      ...(project?.repo ? [project.repo] : []),
-      ...(project?.repositories ?? []),
+      ...(project ? Repo.getRepositories(project) : []),
       ...(Option.isSome(feed) ? yield* AiContext.boundObjects(feed.value) : []),
     ];
     const objects = yield* Effect.forEach(refs, (ref) => Database.load(ref).pipe(Effect.option));
@@ -579,7 +604,7 @@ type PendingTurn = { turnId: string; cursor: number; folded: number };
 const encodePendingTurn = ({ turnId, cursor, folded }: PendingTurn): string => `${turnId}:${cursor}:${folded}`;
 
 /** The turn the chat recorded as still running on EDGE, if a client closed before it ended. */
-const pendingTurnOf = (chat: Chat.Chat, agent: string): PendingTurn | undefined => {
+const pendingTurnOf = (chat: Agent.Session, agent: string): PendingTurn | undefined => {
   const id = Obj.getKeys(chat, turnKeySource(agent)).at(-1)?.id;
   const [turnId, cursor, folded] = id?.split(':') ?? [];
   return turnId && cursor !== undefined && folded !== undefined

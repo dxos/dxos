@@ -9,9 +9,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, test } from 'vitest';
 
-import { Chat } from '@dxos/assistant';
+import { TrajectoryStore } from '@dxos/assistant';
+import * as Agent from '@dxos/compute/Agent';
 import * as Trace from '@dxos/compute/Trace';
-import { Database, Feed, Filter, Ref } from '@dxos/echo';
+import { Database, Feed, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as AcpAgent from '@dxos/plugin-claude/AcpAgent';
@@ -27,7 +28,7 @@ import { type AgentHost, startAgentHost } from './testing.ts';
 const FAKE_AGENT = new URL('../testing/fake-acp-agent.mjs', import.meta.url);
 
 const TestLayer = Layer.mergeAll(
-  TestDatabaseLayer({ types: [Feed.Feed, Message.Message, Chat.Chat] }),
+  TestDatabaseLayer({ types: [Feed.Feed, Agent.Session, ...TrajectoryStore.types] }),
   Layer.succeed(Trace.TraceService, { write: () => {} }),
 );
 
@@ -68,7 +69,9 @@ describe('dev shell agent host', () => {
     const transcript = await EffectEx.runPromise(
       Effect.gen(function* () {
         const feed = yield* Database.add(Feed.make());
-        const chat = yield* Database.add(Chat.make({ feed: Ref.make(feed), session: { harness: 'claude-code' } }));
+        const chat = yield* Database.add(
+          Agent.makeSession({ feed: Ref.make(feed), session: { harness: 'claude-code' } }),
+        );
         const sessions = yield* AcpAgent.Sessions.make();
         // Wired as `CodeAgent` wires Claude Code: the session's stream comes from the helper, and the chat works in
         // the folder the dev server reports when its project names none.
@@ -79,7 +82,7 @@ describe('dev shell agent host', () => {
           workspace: () => client.helper.defaultFolder.pipe(Effect.map((folder) => folder ?? path.join(root, 'work'))),
         };
         yield* AcpAgent.runTurn(options, { chat, feed }, { prompt: 'hello from the page' });
-        const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
+        const messages = yield* TrajectoryStore.messages(feed);
         return {
           messages: messages.map((message) => [message.sender.role, Message.extractText(message)]),
           session: AcpAgent.sessionIdOf(chat, 'claude-code'),

@@ -54,7 +54,7 @@ export const buildExtractActions = (
     return invoker
       .invokePromise(InboxOperation.ExtractMessage, { source: message, extractorId }, { spaceId: db.spaceId })
       .catch((err) => {
-        // Distinguish the startup race where the assistant plugin's `AiService` LayerSpec is not
+        // Distinguish the startup race where the assistant plugin's `AiService` provider is not
         // yet in the process-manager runtime: surface an actionable message instead of an opaque
         // failure. Retrying once the assistant has loaded resolves it.
         if (isAiServiceUnavailable(err)) {

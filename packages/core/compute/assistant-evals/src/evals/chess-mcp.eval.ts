@@ -11,8 +11,8 @@ import { Model } from '@dxos/ai';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
-import * as Chat from '@dxos/assistant/Chat';
 import { Config } from '@dxos/client';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as Project from '@dxos/compute/Project';
 import { EDGE_URLS } from '@dxos/config';
@@ -230,13 +230,14 @@ const checklist = Scorer.shared(
     const delegated = DELEGATED_STAGES.map((title) => tasks.find((candidate) => candidate?.title === title));
     return {
       delegated,
-      readerSteps: tasks.filter((candidate) => candidate?.assignee?.role === 'user'),
+      readerSteps: tasks.filter((candidate) => candidate && Task.worker(candidate)?.role === 'user'),
       later: tasks.filter((candidate) => {
         const parentTask = candidate ? Task.getParentTask(candidate) : undefined;
+        const worker = candidate && Task.worker(candidate);
         return (
           parentTask !== undefined &&
-          candidate?.assignee?.role !== 'assistant' &&
-          candidate?.assignee?.role !== 'user' &&
+          worker?.role !== 'assistant' &&
+          worker?.role !== 'user' &&
           !DELEGATED_STAGES.includes(candidate?.title ?? '') &&
           !delegated.some((stage) => stage && parentTask.id === stage.id)
         );
@@ -323,7 +324,6 @@ const SCORERS = [
   Scorer.make({
     name: 'delegated-stages-in-review',
     description: 'Every stage the session was given is in review (or done) when it finishes.',
-    // `done` past a named reviewer lands as `review`; either means the session finished the stage.
     // The denominator is the stages it was given, so renaming one away cannot raise the score.
     score: checklist.pipe(
       Effect.map(
@@ -429,16 +429,16 @@ const task = createEvalRunner({
 
       // What delegation does to the chat and the tasks, minus opening the deck.
       const feed = yield* Database.add(Feed.make());
-      const chat = yield* Database.add(Chat.make({ name: PROJECT_NAME, feed: Ref.make(feed) }));
+      const chat = yield* Database.add(Agent.makeSession({ name: PROJECT_NAME, feed: Ref.make(feed) }));
       Obj.update(chat, (chat) => {
         chat.tasks.push(...stages.map((stage) => Ref.make(stage)));
       });
-      Chat.linkCompanion({ chat, subject: project });
+      Agent.linkCompanion({ session: chat, subject: project });
       for (const stage of stages) {
         Task.setStatus(stage, 'started', { actor: REVIEWER });
         Obj.update(stage, (stage) => {
-          stage.assignee = { role: 'assistant' };
-          stage.reviewers = [REVIEWER];
+          stage.assignee = { ...REVIEWER };
+          stage.delegate = { role: 'assistant' };
         });
       }
       yield* Database.flush();

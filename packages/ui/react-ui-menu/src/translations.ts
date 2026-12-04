@@ -11,6 +11,9 @@ export const translations = [
     'en-US': {
       [translationKey]: {
         'toolbar-overflow.menu': 'More',
+        'radial-menu.label': 'Menu',
+        'radial-menu.back': 'Back',
+        'radial-menu.close': 'Close',
       },
     },
   },

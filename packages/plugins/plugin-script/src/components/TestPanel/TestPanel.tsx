@@ -18,7 +18,7 @@ import * as Toolbar from '@dxos/react-ui/Toolbar';
 import * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 
-import { meta } from '#meta';
+import { ScriptNamespace } from '../../namespace.ts';
 
 type State = 'pending';
 
@@ -39,7 +39,7 @@ export type TestPanelProps = Util.ThemedClassName<{
 // TODO(burdon): Need persistent history (currently lost when switching tabs).
 export const TestPanel = Util.composable<HTMLDivElement, TestPanelProps>(
   ({ classNames, onInvoke, ...props }, forwardedRef) => {
-    const { t } = Hooks.useTranslation(meta.profile.key);
+    const { t } = Hooks.useTranslation(ScriptNamespace.key);
 
     const inputRef = useRef<HTMLInputElement>(null);
     const [input, setInput] = useState('');
@@ -189,7 +189,10 @@ const MessageItem = ({ classNames, message }: Util.ThemedClassName<{ message: Me
         <div className={mx(wrapper, type === 'request' && 'bg-primary-bg')}>{text || '\u00D8'}</div>
       )}
 
-      {data && <JsonHighlighter data={data} classNames={mx(wrapper, 'text-xs')} />}
+      {/* A scroll area takes its width from its parent, so in this content-sized bubble it would collapse to nothing. */}
+      {data && (
+        <JsonHighlighter data={data} scroll={false} classNames={mx(wrapper, 'text-xs')} testId='test-panel.response' />
+      )}
     </Layout.Flex>
   );
 };

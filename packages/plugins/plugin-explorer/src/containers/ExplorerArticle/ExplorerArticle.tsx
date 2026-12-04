@@ -5,46 +5,68 @@
 import React, { useCallback, useEffect, useState } from 'react';
 
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { type Filter, Obj, type View } from '@dxos/echo';
+import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { type TreeNode } from '@dxos/react-ui-graph';
-import { QueryEditor, type QueryEditorProps } from '@dxos/react-ui-query';
+import { useQueryBuilder } from '@dxos/react-ui-query';
+import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { DxAnchorActivate } from '@dxos/ui-types';
 import '@dxos/react-ui-graph/styles/graph.css';
 
-import { type ExplorerArticleVariant, VARIANTS, Visualization, isVariant } from '#components';
+import {
+  type ExplorerArticleVariant,
+  GraphQuery,
+  HypercubeView,
+  VARIANTS,
+  Visualization,
+  isVariant,
+} from '#components';
 import { useGraphModel } from '#hooks';
+import { type Graph } from '#types';
 
-export type { ExplorerArticleVariant } from '#components';
+import { ExplorerNamespace } from '../../namespace.ts';
 
-export type ExplorerArticleProps = AppSurface.ObjectArticleProps<View.View>;
+/** The article's views: the SVG layouts plus the hypercube, which renders cards rather than a projector. */
+export type ExplorerArticleView = ExplorerArticleVariant | 'hypercube';
+
+const HYPERCUBE_VIEW = { value: 'hypercube', icon: 'ph--cube--regular', label: 'Hypercube' } as const;
+
+const VIEWS = [...VARIANTS, HYPERCUBE_VIEW];
+
+const isView = (value: unknown): value is ExplorerArticleView => value === HYPERCUBE_VIEW.value || isVariant(value);
+
+export type ExplorerArticleProps = AppSurface.ObjectArticleProps<Graph.Graph>;
 
 export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps) => {
-  const [view] = useObject(subject);
-  const [filter, setFilter] = useState<Filter.Any>();
+  const { t } = Hooks.useTranslation(ExplorerNamespace.key);
+  const [graph] = useObject(subject);
+  // The saved query decides which objects are in the graph; a typed query only greys out the rest.
+  const saved = useQueryBuilder(graph?.query.raw);
+  const db = graph && Obj.getDatabase(graph);
+  const model = useGraphModel(db, saved);
+  const [matches, setMatches] = useState<ReadonlySet<string>>();
 
-  const db = view && Obj.getDatabase(view);
-  const model = useGraphModel(db, filter);
-
-  const handleFilterChange = useCallback<NonNullable<QueryEditorProps['onFilterChange']>>(
-    ({ filter }) => setFilter(filter),
-    [],
-  );
-
-  const [selected, setSelected] = useState<ExplorerArticleVariant>(isVariant(variant) ? variant : 'force');
+  const [selected, setSelected] = useState<ExplorerArticleView>(isView(variant) ? variant : 'force');
   useEffect(() => {
-    if (isVariant(variant)) {
+    if (isView(variant)) {
       setSelected(variant);
     }
   }, [variant]);
 
   const handleVariantChange = useCallback((value: string) => {
-    if (isVariant(value)) {
+    if (isView(value)) {
       setSelected(value);
     }
+  }, []);
+
+  // A searched object opens in the hypercube, the one view that centers on a single object.
+  const [focus, setFocus] = useState<string>();
+  const handleSearchSelect = useCallback((id: string) => {
+    setFocus(id);
+    setSelected('hypercube');
   }, []);
 
   // Dismiss the preview popover. The eid/label/trigger fields are placeholders ignored on
@@ -92,26 +114,51 @@ export const ExplorerArticle = ({ role, subject, variant }: ExplorerArticleProps
       {showToolbar && (
         <Panel.Header>
           <Toolbar.Root>
-            <QueryEditor db={db} onFilterChange={handleFilterChange} />
+            <GraphQuery
+              db={db}
+              model={model}
+              value={graph?.query.raw}
+              onMatchesChange={setMatches}
+              onSelect={handleSearchSelect}
+            />
             <Toolbar.ToggleGroup type='single' value={selected} onValueChange={handleVariantChange}>
-              {VARIANTS.map(({ value, icon, label }) => (
-                <ToggleGroup.Item key={value} value={value} icon={icon} iconOnly label={label} />
+              {VIEWS.map(({ value, icon, label }) => (
+                <ToggleGroup.Item
+                  key={value}
+                  value={value}
+                  icon={icon}
+                  iconOnly
+                  label={t(`view.${value}.label`, { defaultValue: label })}
+                />
               ))}
             </Toolbar.ToggleGroup>
           </Toolbar.Root>
         </Panel.Header>
       )}
-      <Panel.Body asChild>
-        <Visualization.Root
-          classNames='dx-base-surface'
-          variant={selected}
-          model={model}
-          onSurfaceClick={handleDismiss}
-        >
-          <Visualization.Graph onNodeHover={handleHover} />
-          <Visualization.TypeFilter />
-        </Visualization.Root>
-      </Panel.Body>
+      {selected === 'hypercube' ? (
+        <Panel.Body>
+          <HypercubeView
+            classNames='dx-base-surface h-full'
+            model={model}
+            focus={focus}
+            highlight={matches}
+            onFocusChange={setFocus}
+          />
+        </Panel.Body>
+      ) : (
+        <Panel.Body asChild>
+          <Visualization.Root
+            classNames='dx-base-surface'
+            variant={selected}
+            model={model}
+            highlight={matches}
+            onSurfaceClick={handleDismiss}
+          >
+            <Visualization.Graph onNodeHover={handleHover} />
+            <Visualization.TypeFilter />
+          </Visualization.Root>
+        </Panel.Body>
+      )}
     </Panel.Root>
   );
 };

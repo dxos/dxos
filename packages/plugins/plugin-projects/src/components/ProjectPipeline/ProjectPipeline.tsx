@@ -4,7 +4,7 @@
 
 import React, { useCallback } from 'react';
 
-import type * as Chat from '@dxos/assistant/Chat';
+import type * as Agent from '@dxos/compute/Agent';
 import type * as Project from '@dxos/compute/Project';
 import * as AssistantHooks from '@dxos/plugin-assistant/Hooks';
 import { type Space } from '@dxos/react-client/echo';
@@ -19,8 +19,7 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Status from '@dxos/react-ui/Status';
 import { type Task } from '@dxos/types';
 
-import { meta } from '#meta';
-
+import { ProjectsNamespace } from '../../namespace.ts';
 import { useProjectChats } from './useProjectChats.ts';
 
 export type ProjectPipelineProps = {
@@ -39,7 +38,7 @@ export type ProjectPipelineProps = {
   /** Called with the task behind a task lane the reader picks. */
   onSelectTask?: (taskId: string) => void;
   /** Called with the chat behind a session lane the reader picks, and a task lane's with no `onSelectTask`. */
-  onSelectChat?: (chat: Chat.Chat) => void;
+  onSelectChat?: (chat: Agent.Session) => void;
 };
 
 /**
@@ -58,7 +57,7 @@ export const ProjectPipeline = ({
   onSelectTask,
   onSelectChat,
 }: ProjectPipelineProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(ProjectsNamespace.key);
   const chats = useProjectChats(space, project);
   const timeline = AssistantHooks.useSessionTimeline(space, { chats, tasks });
 

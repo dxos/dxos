@@ -66,12 +66,21 @@ const PartEditor = ({ classNames, part, text, editing }: PartEditorProps) => {
         createBasicExtensions({ lineWrapping: true, history: false, search: false }),
         createThemeExtensions({
           themeMode,
-          // Content height, not full height, so the part's own layout places the editor where it puts the
-          // static text (a label centred in its cell).
-          slots: { editor: { className: 'w-full max-h-full [&>.cm-scroller]:scrollbar-none' } },
+          // Content height, neither full height nor capped at the part's, so the part's own layout places the
+          // editor where it puts the static text (a line taller than its part overflows both ways about the middle).
+          slots: { editor: { className: 'w-full [&>.cm-scroller]:scrollbar-none' } },
         }),
-        // The part's own leading, not the editor theme's, so the lines do not shift when editing starts.
-        Prec.highest(EditorView.theme({ '.cm-scroller, .cm-content, .cm-line': { lineHeight: 'inherit' } })),
+        // The part's own font and leading, not the editor theme's, so the text does not change when editing starts.
+        Prec.highest(
+          EditorView.theme({
+            '.cm-scroller, .cm-content, .cm-line': {
+              fontFamily: 'inherit',
+              fontSize: 'inherit',
+              fontWeight: 'inherit',
+              lineHeight: 'inherit',
+            },
+          }),
+        ),
         EditorView.focusChangeEffect.of((state, focusing) => {
           if (!focusing) {
             finish(() => editing.commit(state.doc.toString()));

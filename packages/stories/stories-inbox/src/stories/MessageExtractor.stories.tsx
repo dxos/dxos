@@ -16,9 +16,9 @@ import * as Role from '@dxos/app-framework/Role';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as Hooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Service from '@dxos/compute/Service';
 import { Feed, Filter, Obj, Tag, Type } from '@dxos/echo';
 import { type ObjectExtractor } from '@dxos/extractor';
 import { mockAiService } from '@dxos/extractor/testing';
@@ -40,8 +40,9 @@ import * as Trip from '@dxos/plugin-trip/Trip';
 import { type Space, useQuery, useSpaces } from '@dxos/react-client/echo';
 import { Loading } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
-import { ModuleContainer, createStoryDecorators } from '@dxos/storybook-testing';
-import { ModuleRole, moduleSurfaces } from '@dxos/storybook-testing/modules';
+import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
+import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
+import * as StoryModules from '@dxos/storybook-testing/StoryModules';
 import { Message as MessageType, Person } from '@dxos/types';
 import { trim } from '@dxos/util';
 
@@ -154,19 +155,21 @@ const MockAiServicePlugin = Plugin.define(
 ).pipe(
   Plugin.addModule({
     id: 'ai-service',
-    // Restart-scoped: the process manager snapshots LayerSpecs once at boot (see AppCapability.layerSpec).
+    // Restart-scoped: the process manager snapshots providers once at boot (see AppCapability.serviceProvider).
     activatesOn: ActivationEvents.Startup,
-    provides: [Capabilities.LayerSpec],
+    provides: [Capabilities.ServiceProvider],
     activate: () =>
       Effect.succeed([
         Capability.contribute(
-          Capabilities.LayerSpec,
-          LayerSpec.make({ affinity: 'application', requires: [], provides: [AiService.AiService] }, () =>
-            // Mock model: `generateText` returns a static summary (for SummarizeMessageExtractor),
-            // and `generateObject` returns a canned flight payload (for the template-driven
-            // TripMessageExtractor), so both extractors run end-to-end without a real provider.
-            mockAiService({ text: MOCK_SUMMARY, object: MOCK_FLIGHT_PAYLOAD }),
-          ),
+          Capabilities.ServiceProvider,
+          Service.provide(AiService.AiService, {
+            lifecycle: 'application',
+            make: () =>
+              // Mock model: `generateText` returns a static summary (for SummarizeMessageExtractor),
+              // and `generateObject` returns a canned flight payload (for the template-driven
+              // TripMessageExtractor), so both extractors run end-to-end without a real provider.
+              mockAiService({ text: MOCK_SUMMARY, object: MOCK_FLIGHT_PAYLOAD }),
+          }),
         ),
       ]),
   }),
@@ -180,7 +183,7 @@ const MockAiServicePlugin = Plugin.define(
  *    creates Trip + Booking + Segment AND tags the message `travel`.
  *  - `SummarizeMessageExtractor` (plugin-inbox) — body exceeds the 200-char threshold so
  *    summarize matches. `MockAiServicePlugin` (defined above) contributes a fake
- *    `AiService` LayerSpec so the operation can run end-to-end and persist a
+ *    `AiService` provider so the operation can run end-to-end and persist a
  *    `Markdown.Document` with the mock summary content.
  *  - `ImportantMessageExtractor` (story-local, defined above) — always matches; tags
  *    the message `important` and produces no objects.
@@ -204,7 +207,7 @@ const seedMessage = (space: Space) => {
   return message;
 };
 
-/** Role token for the story-local module, referenced by the `ModuleContainer` layout. */
+/** Role token for the story-local module, referenced by the `ModuleContainer.Root` layout. */
 const ExtractMessageRole = Role.make<Record<string, unknown>>('org.dxos.storybook.inbox.extractMessage');
 
 const ExtractMessageModule = () => {
@@ -227,7 +230,7 @@ const ExtractMessageModule = () => {
   );
 };
 
-/** Registers the story-local module surface for the `ModuleContainer` layout. */
+/** Registers the story-local module surface for the `ModuleContainer.Root` layout. */
 const StoryExtractMessagePlugin = Plugin.define(
   Plugin.makeMeta({ key: DXN.make('story.inbox.extractMessageModule'), name: 'Extract Message Story Module' }),
 ).pipe(
@@ -242,7 +245,7 @@ const StoryExtractMessagePlugin = Plugin.define(
             filter: Surface.makeFilter(ExtractMessageRole),
             component: ExtractMessageModule,
           }),
-          ...moduleSurfaces,
+          ...StoryModules.surfaces,
         ]),
       ]),
   }),
@@ -254,13 +257,17 @@ const DefaultStory = () => {
   // bind it into the layout via the surface cell's `data`.
   const [space] = useSpaces();
   const [message] = useQuery(space?.db, Filter.type(MessageType.Message));
-  return <ModuleContainer layout={[[ExtractMessageRole], [{ type: ModuleRole.Json, data: { subject: message } }]]} />;
+  return (
+    <ModuleContainer.Root
+      layout={[[ExtractMessageRole], [{ type: StoryModules.Role.Json, data: { subject: message } }]]}
+    />
+  );
 };
 
 const meta = {
   title: 'stories/stories-inbox/MessageExtractor',
   render: DefaultStory,
-  decorators: createStoryDecorators({
+  decorators: StoryHarness.decorators({
     setupEvents: [
       // TripPlugin contributes TripMessageExtractor on Startup; fire it explicitly so the
       // capability is contributed before MessageArticle's toolbar reads the extractor list.
@@ -290,9 +297,9 @@ const meta = {
       await space.db.flush({ indexes: true });
     },
     plugins: [
-      InboxPlugin(),
+      InboxPlugin.make(),
       MarkdownPlugin.make(),
-      TripPlugin(),
+      TripPlugin.make(),
       PreviewPlugin.make(),
       MockDeckOperationsPlugin(),
       ImportantExtractorPlugin(),
@@ -327,7 +334,7 @@ export const Default: Story = {};
  * show up in the MessageHeader. The summary path proves the full
  * `ExtractMessage` → `Operation.invoke(ExtractSummaryFromMessage)` → mock AiService →
  * `Markdown.make(...)` → `db.add` → `ExtractedFrom` chain works in a non-AssistantPlugin
- * runtime when an `AiService` LayerSpec is contributed by another plugin.
+ * runtime when an `AiService` provider is contributed by another plugin.
  */
 export const Test: Story = {
   play: async ({ canvasElement }) => {
@@ -380,7 +387,7 @@ export const Test: Story = {
     await userEvent.click(runAllItem as HTMLElement);
     // Each extractor's `tags` lands in `mailbox.tags`; the trip extractor persists
     // Trip + Booking + Segment + ExtractedFrom; summarize persists a Markdown.Document +
-    // ExtractedFrom courtesy of the mock AiService LayerSpec contributed above.
+    // ExtractedFrom courtesy of the mock AiService provider contributed above.
 
     // Scope all chip assertions to the MessageHeader so we don't accidentally match strings
     // from the seeded message body (e.g. `From: SFO`). The header contains both the per-object

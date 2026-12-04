@@ -9,8 +9,9 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as UndoMapping from '@dxos/app-framework/UndoMapping';
 import { Entity } from '@dxos/echo';
 
-import { meta } from '#meta';
 import { SpaceOperation } from '#types';
+
+import { SpaceNamespace } from '../namespace.ts';
 
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -25,7 +26,7 @@ export default Capability.makeModule(
             props: output.props,
             index: output.index,
           }),
-          message: ['field-deleted.label', { ns: meta.profile.key }],
+          message: ['field-deleted.label', { ns: SpaceNamespace.key }],
         }),
         UndoMapping.make({
           operation: SpaceOperation.RemoveObjects,
@@ -34,6 +35,7 @@ export default Capability.makeModule(
             objects: output.objects,
             parentCollection: output.parentCollection,
             indices: output.indices,
+            containerSlots: output.containerSlots,
             wasActive: output.wasActive,
           }),
           // Read off the output: the input names the entities either directly or by reference, and
@@ -42,8 +44,8 @@ export default Capability.makeModule(
             const removed = output.objects[0];
             const ns = removed && Entity.getTypename(removed);
             return ns && output.objects.length === 1
-              ? ['object-deleted.label', { ns: [ns, meta.profile.key] }]
-              : ['objects-deleted.label', { ns: meta.profile.key }];
+              ? ['object-deleted.label', { ns: [ns, SpaceNamespace.key] }]
+              : ['objects-deleted.label', { ns: SpaceNamespace.key }];
           },
         }),
         UndoMapping.make({
@@ -52,7 +54,7 @@ export default Capability.makeModule(
           deriveContext: (input, output) => ({ objects: output.objects, archived: !input.archived }),
           message: (input) => [
             input.archived ? 'objects-archived.label' : 'objects-unarchived.label',
-            { ns: meta.profile.key },
+            { ns: SpaceNamespace.key },
           ],
         }),
       ]),

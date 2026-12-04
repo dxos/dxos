@@ -7,7 +7,7 @@ import { useCallback } from 'react';
 
 import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Filter, Obj } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { EID } from '@dxos/keys';
@@ -15,9 +15,9 @@ import { log } from '@dxos/log';
 import { type Message } from '@dxos/types';
 
 import { type EditMessageProps } from '#components';
-import { meta } from '#meta';
 import { type InboxCapabilities, Mailbox } from '#types';
 
+import { InboxNamespace } from '../namespace.ts';
 import { markSent, resolveMailRoute } from '../util/index.ts';
 
 /**
@@ -71,8 +71,8 @@ export const useSendEmail = (
           const invokeOptions = {
             spaceId,
             notify: {
-              success: ['send-email-success.title', { ns: meta.profile.key }],
-              error: ['send-email-error.title', { ns: meta.profile.key }],
+              success: ['send-email-success.title', { ns: InboxNamespace.key }],
+              error: ['send-email-error.title', { ns: InboxNamespace.key }],
             },
           } satisfies Operation.InvokeOptions;
           const result = yield* Operation.invoke(
@@ -86,7 +86,7 @@ export const useSendEmail = (
             Effect.catchCause((cause) => Effect.sync(() => log.catch(cause))),
           );
           return result;
-        }).pipe(Effect.provide(ServiceResolver.provide({ space: spaceId }, Database.Service))),
+        }).pipe(Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service))),
       );
       if (!sent) {
         throw new TypeError('Mailbox is not connected to an email account.');

@@ -4,13 +4,24 @@ name: IbkrPlugin
 version: 0.1.0
 ---
 
-An Interactive Brokers plugin for `DXOS` Composer: a once-a-day background sync
-captures a Flex Web Service report into a per-space feed (or the user imports a
-Flex XML file manually from the toolbar), the assistant
-answers portfolio, cash, and trade questions from the latest stored snapshot,
-and `Instrument` objects provide navigable, deduplicated references to
-tradable securities with static identity metadata plus research surfaces
-(TradingView chart embed, SEC EDGAR fundamentals fetched at view time via operations).
+An Interactive Brokers connector for `DXOS` Composer. An Interactive Brokers portfolio is a
+plugin-finance `Portfolio` whose `connector` is `ibkr`. A once-a-day background sync (or a Flex
+XML file the user imports from the portfolio toolbar) stores a Flex Web Service report in the
+portfolio's own feed, then materializes it into the finance model: an `Account` per IBKR account,
+an `Instrument` per security, `Lot`s, `Transaction`s and daily `Valuation`s. The assistant answers
+portfolio, cash, and trade questions from the latest stored report. plugin-finance renders the
+portfolio and researches instruments; this plugin adds the connection, the sync, the import, and a
+companion listing the stored reports.
+
+## Dependencies
+
+```mdl
+uses org.dxos.spec.changelog: The dialect of this spec's `## Changelog` and its attribution rules.
+```
+
+```mdl
+uses org.dxos.plugin.finance: The `Portfolio`, `Account`, `Instrument`, `Lot`, `Transaction` and `Valuation` types, `MaterializeInstrument`, and the ledger helpers reports materialize through.
+```
 
 ## Extensions
 
@@ -26,6 +37,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `op`        | `org.dxos.mdl.op@1.1`         |
 | `service`   | `org.dxos.mdl.service@1.0`    |
 | `test`      | `org.dxos.mdl.test@1.0`       |
+| `decision`  | `org.dxos.mdl.decision@1.0`   |
 
 ## Architecture
 
@@ -34,25 +46,17 @@ feat A-1: External access via operations
 
   req A-1.1:
     desc: |
-      Components and surfaces never call external services (IBKR Flex, SEC
-      EDGAR, or any other HTTP/API client) directly. All network I/O and
-      service access flows through operations; operation handlers call
-      `service:*` implementations.
+      Components and surfaces never call external services (IBKR Flex or any
+      other HTTP/API client) directly. All network I/O flows through
+      operations; operation handlers call `service:*` implementations.
 
   req A-1.2:
-    when: a surface needs dynamic data from an external provider
+    when: a surface or graph action needs data from IBKR
     then: |
-      it invokes the appropriate op via `OperationInvoker` (e.g.
+      it invokes the appropriate op (`Operation.invoke` in a graph action,
       `useOperationInvoker` in React) and renders the operation output
 
   req A-1.3:
-    desc: |
-      Components may read static fields from their ECHO subject (`useObject`)
-      and render presentation-only third-party embeds (TradingView chart
-      widgets) that fetch their own market data client-side. The plugin does
-      not implement parallel fetch paths in UI code.
-
-  req A-1.4:
     desc: |
       `service:*` blocks are implementation details consumed only by operation
       handlers — never imported or invoked from `src/containers/` or
@@ -61,40 +65,57 @@ feat A-1: External access via operations
 
 ## Types
 
-The two persistent types are ECHO objects, identified by their DXN typename.
-`Portfolio` is the navigable owner that appears in the navtree; `PortfolioReport`
-is an append-only snapshot of the raw Flex XML. The `Position`, `Cash`, and
-`Trade` structs are not stored — they are parsed from `PortfolioReport.xml` on
-read and form the shape of the operation outputs.
-
-```mdl
-type Portfolio
-  desc: |
-    DXN typename: org.dxos.type.ibkr.Portfolio@0.1.0.
-    Navigable owner of the Interactive Brokers reports feed. Appears in the
-    navtree and opens the reports Article; its feed is hidden and carries the
-    daily PortfolioReport snapshots. The feed is parented to the Portfolio so it
-    cascade-deletes with it.
-  fields:
-    name?: string
-    feed: Ref<Feed>             # hidden per-space feed of PortfolioReport snapshots
-```
+The plugin stores one type of its own, `PortfolioReport`, in the owning portfolio's feed. The
+portfolio and everything materialized from a report are plugin-finance types. The row types are
+not stored: they are parsed from `PortfolioReport.xml` on read and shape the operation outputs.
 
 ```mdl
 type PortfolioReport
   desc: |
     DXN typename: org.dxos.type.ibkr.PortfolioReport@0.1.0.
-    A persisted Flex report captured by the daily sync. Stores the raw Flex Web
-    Service XML verbatim; read operations parse it so the rate-limited API is
-    touched only by the once-a-day sync, never by chat.
+    A Flex report captured by sync or import, appended to the owning
+    Finance.Portfolio's own feed (never a feed shared by the space). Stores the
+    raw Flex Web Service XML verbatim; read operations parse it, so the
+    rate-limited API is touched only by sync, never by chat.
   fields:
     xml: string                 # raw <FlexQueryResponse> document
-    fetchedAt: string           # ISO timestamp the report was fetched from IBKR
+    fetchedAt: string           # ISO timestamp the report was fetched or imported
+```
+
+```mdl
+type IbkrPortfolio
+  desc: |
+    Not a type of its own: a Finance.Portfolio (org.dxos.type.finance.portfolio)
+    with `connector: ibkr`. Its owned `feed` holds the PortfolioReports and the
+    Transactions and Valuations materialized from them; Accounts and Lots are
+    its children. The create-object entry "Interactive Brokers" creates one.
+  fields:
+    connector: "ibkr"
+    baseCurrency?: string       # set from the first report when absent
+```
+
+```mdl
+type Row
+  desc: |
+    Attributes every parsed Flex row may carry. IBKR emits a column only when
+    the Flex query selects it, so all are optional; a row without `accountId`
+    takes its enclosing <FlexStatement>'s.
+  fields:
+    accountId?: string
+    conid?: string              # IBKR contract id
+    isin?: string
+    listingExchange?: string    # e.g. NASDAQ, NYSE
+    assetCategory?: string      # STK, OPT, FUT, BOND, FUND, CASH, …
+    subCategory?: string        # ETF, ADR, REIT, COMMON, …
+    description?: string
+    currency?: string
+    fxRateToBase?: number
 ```
 
 ```mdl
 type Position
-  desc: An open position parsed from a report's OpenPosition rows.
+  extends: [Row]
+  desc: An open position: the aggregate OpenPosition row per instrument.
   fields:
     symbol: string
     quantity: number
@@ -102,12 +123,12 @@ type Position
     costBasis?: number          # costBasisPrice, falling back to costBasisMoney
     positionValue?: number
     unrealizedPnl?: number      # fifoPnlUnrealized, falling back to unrealizedPnl
-    currency?: string           # the instrument's own currency
 ```
 
 ```mdl
 type Cash
-  desc: An ending cash balance for a single currency (the BASE_SUMMARY rollup row is dropped).
+  extends: [Row]
+  desc: An ending cash balance for one currency (the BASE_SUMMARY rollup is read as the statement's base cash).
   fields:
     currency: string
     endingCash: number
@@ -115,154 +136,102 @@ type Cash
 
 ```mdl
 type Trade
+  extends: [Row]
   desc: A single executed trade parsed from a report's Trade rows.
   fields:
     date: string                # tradeDate (YYYYMMDD), falling back to dateTime
-    side: string                # BUY | SELL (buySell)
+    side: buy | sell            # buySell, falling back to the quantity's sign
     quantity: number            # signed; negative for sells
     symbol: string
     price?: number              # tradePrice
-    commission?: number         # ibCommission
-    currency?: string
+    commission?: number         # ibCommission; negative when charged
+    transactionId?: string      # transactionID
+    tradeId?: string            # tradeID
 ```
 
 ```mdl
-type Lot
+type LotSnapshot
+  extends: [Row]
   desc: |
-    A single tax lot (one acquisition). An OPEN lot — still held, parsed from a per-lot Open Positions
-    row (identified by its openDateTime; levelOfDetail="LOT" when the query emits that column) — has no
-    sold date and carries the current markPrice/value and unrealizedPnl.
-    A CLOSED lot — a realized disposal, parsed from a <Lot> row in the Trades section — has a sold
-    date plus proceeds and realizedPnl (the capital-gains data for tax reporting; long-vs-short term
-    is derived from the holding period, indicative — IBKR is authoritative). Presence of sold
-    discriminates the two.
+    A tax lot before it is materialized as a Finance.Lot. An OPEN lot comes from
+    a per-lot Open Positions row (identified by its openDateTime;
+    levelOfDetail="LOT" when the query emits that column) and carries the
+    current markPrice/value and unrealizedPnl. A CLOSED lot — a realized
+    disposal — comes from a <Lot> row in the Trades section and has a sold date
+    plus proceeds and realizedPnl.
   fields:
     symbol: string
     quantity: number
-    acquired?: string           # openDateTime (acquisition)
-    sold?: string               # tradeDate / dateTime (disposal); absent while open
+    acquired?: string           # openDateTime
+    sold?: string               # tradeDate / dateTime; absent while open
     costBasis?: number          # costBasisMoney (open) / cost (closed)
-    markPrice?: number          # open lots only
-    value?: number              # positionValue; open lots only
-    proceeds?: number           # closed lots only
-    unrealizedPnl?: number      # fifoPnlUnrealized; open lots only
-    realizedPnl?: number        # fifoPnlRealized; closed lots only
-    currency?: string
+    markPrice?: number
+    value?: number              # positionValue
+    proceeds?: number
+    unrealizedPnl?: number
+    realizedPnl?: number
+    originatingTransactionId?: string   # the transaction that opened the lot
+    transactionId?: string      # the closing transaction; closed lots only
 ```
 
 ```mdl
-type AssetClass
-  desc: Kind of tradable security represented by an Instrument.
-  literals: stock | etf | mutual_fund | adr | reit | warrant | other
-```
-
-```mdl
-type Instrument
+type CashTransactionRow
+  extends: [Row]
   desc: |
-    DXN typename: org.dxos.type.ibkr.Instrument@0.1.0.
-    A first-class reference to a tradable security (stock, ETF, ADR, …).
-    Holds static identity and descriptive metadata only — no prices,
-    financial statements, insider rows, or other large or frequently-changing
-    data. Dynamic market data (TradingView embed) and fundamentals (SEC EDGAR
-    company facts) are fetched at view time and never persisted on the object.
-
-    Deduplication uses `Obj.Meta.keys` (foreign keys). Each key is
-    `{ source, id }`; an Instrument may carry several keys for the same
-    security under different identifiers:
-
-      - `isin` — ISIN (e.g. `US0378331005`)
-      - `cusip` — CUSIP (e.g. `037833100`)
-      - `ibkr.com` — IBKR contract id (`conid`) when known from Flex rows
-      - `tradingview.com` — TradingView symbol (e.g. `NASDAQ:AAPL`)
-      - `ticker/{exchange}` — exchange-qualified ticker (e.g. `ticker/NASDAQ`
-        → `AAPL`; primary `symbol` + `exchange` fields remain the display
-        default)
-
-    Portfolio `Position.symbol` strings are not Instruments; materialization
-    ops may create or resolve an Instrument from a position symbol.
+    A Cash Transactions row. `type` maps to a Finance.TransactionKind:
+    Dividends and Payment In Lieu → dividend; Broker (or Bond) Interest
+    Received/Paid → interest; Withholding Tax → tax; Other Fees and Commission
+    Adjustments → fee; Deposits/Withdrawals → deposit or withdrawal by the
+    amount's sign; anything else → other.
   fields:
-    name: string                 # display name, e.g. "Apple Inc."
-    symbol: string               # primary ticker, e.g. "AAPL"
-    exchange?: string             # listing exchange, e.g. "NASDAQ"
-    assetClass?: AssetClass
-    currency?: string             # trading currency, ISO 4217
-    sector?: string
-    industry?: string
-    country?: string              # country of listing or domicile
-    description?: string          # short business blurb; not filing bodies
+    kind: TransactionKind
+    type: string
+    date: string                # dateTime, else reportDate, else settleDate
+    amount: number              # signed cash effect, as IBKR reports it
+    currency: string
+    symbol?: string
+    transactionId?: string
+```
+
+```mdl
+type EquitySummaryRow
+  desc: An <EquitySummaryByReportDateInBase> row — an account's net asset value on one day, in base currency.
+  fields:
+    accountId?: string
+    currency?: string           # base currency (row, else AccountInformation)
+    reportDate: string
+    total: number
+    cash?: number
+    stock?: number
 ```
 
 ## Components
 
 ```mdl
-component PortfolioArticle
+component PortfolioToolbarActions
   desc: |
-    Article view for a Portfolio: lists the stored daily PortfolioReport
-    snapshots (newest first) from the Portfolio's backing feed. The toolbar
-    carries the connect/sync action and a manual "import report XML" action
-    (uploads a Flex XML file, appended via op:ImportPortfolioReport); clicking a
-    report opens it in the complementary plank.
+    Not a React component: graph actions contributed to IBKR portfolio nodes
+    with the `toolbar` disposition, which plugin-finance's portfolio Article
+    merges into its toolbar. "Import report XML" opens a file picker and
+    invokes op:ImportPortfolioReport; "Sync" (shown once an IBKR Connection
+    exists in the space) invokes op:SyncPortfolioReport. A failure shows a toast.
   props:
-    subject: Portfolio
-  state:
-    reports: PortfolioReport[]   # snapshots from the Portfolio's feed, newest first
-    selected?: PortfolioReport
-  slots:
-    toolbar?: ReactNode          # hosts PortfolioSyncAction and PortfolioImportAction
+    subject: IbkrPortfolio
   actions:
-    selectReport(report: PortfolioReport)
-  emits:
-    onOpenReport(report: PortfolioReport)   # opens report in the companion plank
-  layout: |
-    ┌─────────────────────────┐
-    │ [Connect / Sync]        │
-    ├─────────────────────────┤
-    │ Report list             │
-    │  ┌───────────────────┐  │
-    │  │ 2026-06-25  · N/M  │  │  # date · positions/trades
-    │  └───────────────────┘  │
-    │  ┌───────────────────┐  │
-    │  │ 2026-06-24  · N/M  │  │
-    │  └───────────────────┘  │
-    └─────────────────────────┘
-```
-
-```mdl
-component PortfolioSyncAction
-  desc: |
-    Toolbar action mirroring the Gmail mailbox connect/sync switch. The IBKR
-    connection is detected space-wide by connectorId: when none exists it renders
-    the connector's auth Surface (a "Connect Interactive Brokers" button); once
-    connected it renders a Sync button that invokes SyncPortfolioReport for the
-    Portfolio's space.
-  props:
-    subject: Portfolio
-  state:
-    connected: boolean           # a Connection with connectorId === ibkr exists in the space
-    syncing: boolean
-  actions:
-    connect()                    # delegated to the connector's auth Surface
-    sync()                       # invokes op:SyncPortfolioReport for subject's space
-  layout: |
-    ┌─────────────────────────┐
-    │ not connected:          │
-    │   [Connect Interactive  │
-    │    Brokers]             │
-    │ connected:              │
-    │   [⟳ Sync]              │
-    └─────────────────────────┘
+    importReport()               # file picker → op:ImportPortfolioReport
+    sync()                       # op:SyncPortfolioReport for subject
 ```
 
 ```mdl
 component PortfolioProperties
   desc: |
-    Companion properties panel for a Portfolio: a single toggle that creates the
-    daily sync trigger on first enable and enables/disables it thereafter. The
-    user keeps a single trigger per space.
+    Properties panel for an IBKR portfolio (not for other portfolios): a single
+    toggle that creates the portfolio's daily sync trigger on first enable and
+    enables/disables it thereafter. Each portfolio has its own trigger.
   props:
-    subject: Portfolio
+    subject: IbkrPortfolio
   state:
-    syncEnabled: boolean         # reflects the daily-sync timer trigger's enabled flag
+    syncEnabled: boolean         # reflects the portfolio's daily-sync timer trigger's enabled flag
     pending: boolean
   actions:
     toggleDailySync()            # first enable creates the trigger; later toggles flip it
@@ -273,92 +242,26 @@ component PortfolioProperties
 ```
 
 ```mdl
-component PortfolioReportDetail
+component PortfolioReports
   desc: |
-    Companion plank showing one PortfolioReport parsed into sections: aggregated
-    open positions, trades, and cash balances, plus the per-lot breakdown (open
-    tax lots) and realized closed lots when the query emits them. Parses the
-    report's XML on render; purely a read view with no actions.
+    The "Reports" companion of an IBKR portfolio: picks one of the reports in
+    the portfolio's feed (newest first by default) and parses it into sections
+    (ReportSections): aggregated open positions, trades, cash balances, and the
+    per-lot breakdown and realized closed lots when the query emits them. The
+    toolbar copies the raw XML. A read view; no IBKR call.
   props:
-    subject: PortfolioReport
+    portfolio: IbkrPortfolio
   state:
-    positions: Position[]
-    trades: Trade[]
-    cash: Cash[]
-    openLots: Lot[]             # per-lot breakdown; section shown only when non-empty
-    closedLots: Lot[]           # realized disposals; section shown only when non-empty
+    reports: PortfolioReport[]   # from the portfolio's feed, newest first
+    selected?: PortfolioReport
   layout: |
     ┌─────────────────────────────────────┐
-    │ Open Positions (N)                  │
+    │ [2026-06-13T06:00 ▾]   [Copy XML]   │
+    ├─────────────────────────────────────┤
+    │ [Open positions (N) ▾]              │
     │ Symbol  Qty  Mark  Cost  Value  P&L │
-    │ ─────────────────────────────────── │
     │ ACME     15  ...   ...   ...    +.. │
-    ├─────────────────────────────────────┤
-    │ Open Lots (L)        # when present │
-    │ Symbol Acquired   Qty Cost Value P&L│
-    │ ─────────────────────────────────── │
-    │ ACME   2024-01-15  10 ...  ...   +..│
-    ├─────────────────────────────────────┤
-    │ Trades (M)                          │
-    │ Date  Symbol  Side  Qty  Price      │
-    │ ─────────────────────────────────── │
-    │ 06-25 ACME   [SELL]  4   200        │
-    ├─────────────────────────────────────┤
-    │ Realized Gains (K)   # when present │
-    ├─────────────────────────────────────┤
-    │ Cash                                │
-    │ Currency   Ending Cash              │
-    │ USD        1,000                    │
     └─────────────────────────────────────┘
-```
-
-```mdl
-component InstrumentArticle
-  desc: |
-    Article surface for an Instrument: static header (name, symbol, sector)
-    from the ECHO object, a TradingView Advanced Chart embed (presentation
-    widget only — no plugin HTTP from this component), and a fundamentals panel
-    fed exclusively by op:GetInstrumentFundamentals (SEC EDGAR) via OperationInvoker.
-    No fetched data is written back to the Instrument object.
-  props:
-    subject: Instrument
-  state:
-    tradingViewSymbol: string    # derived locally from Instrument fields/keys
-    fundamentals?: FundamentalsSnapshot   # from op:GetInstrumentFundamentals only
-    loading: boolean
-  slots:
-    toolbar?: ReactNode
-  actions:
-    refreshFundamentals()        # re-invokes op:GetInstrumentFundamentals
-  layout: |
-    ┌──────────────────────────────────────────────────┐
-    │ AAPL · Apple Inc.     NASDAQ · Technology       │
-    ├────────────────────────────┬─────────────────────┤
-    │                            │  SEC EDGAR facts    │
-    │  TradingView chart         │  (revenue, EPS, …)  │
-    │  (embed, client-side)      │                     │
-    └────────────────────────────┴─────────────────────┘
-```
-
-```mdl
-component InstrumentCard
-  desc: |
-    Card surface (`AppSurface.CardContent`) for an Instrument: compact identity
-    (symbol, name, exchange, assetClass) suitable for masonry, search results,
-    and popovers. Optionally embeds the TradingView Mini Chart widget using
-    `tradingViewSymbol` derived locally from the Instrument — no operations and
-    no external service calls (fundamentals omitted to keep the card lightweight).
-  props:
-    subject: Instrument
-  state:
-    tradingViewSymbol: string    # derived locally from Instrument fields/keys
-  layout: |
-    ┌─────────────────────────┐
-    │ AAPL                    │
-    │ Apple Inc.              │
-    │ NASDAQ · stock          │
-    │ [mini chart embed]      │
-    └─────────────────────────┘
 ```
 
 ## Services
@@ -369,7 +272,7 @@ service FlexWebService
     Client for the Interactive Brokers Flex Web Service. A two-step flow:
     SendRequest yields a reference code, then GetStatement is polled until the
     report is generated. Calls route through the EDGE CORS proxy because Flex
-    sends no CORS headers. Only the daily sync touches this service.
+    sends no CORS headers. Only sync touches this service.
   loading: lazy
   ops:
     fetchReportXml(token: string, queryId: string) → string   # raw <FlexQueryResponse>
@@ -391,217 +294,134 @@ service FlexWebService
     (1018/1025) stop the flow; anything else fails fast.
 ```
 
-```mdl
-service SecEdgar
-  desc: |
-    Client for the SEC EDGAR public data API (`data.sec.gov`, `www.sec.gov`).
-    No API key required; requests identify the app via a fair-access User-Agent.
-    Invoked only from operation handlers (never from UI). Results are never stored
-    on Instrument objects. Calls route through the EDGE CORS proxy.
-  loading: lazy
-  ops:
-    resolveCik(ticker: string) → string
-    fetchCompanyFacts(cik: string) → FundamentalsSnapshot
-  errors:
-    TickerNotFound: unknown or non-US ticker
-    FetchFailed: SEC request failed
-  effects: [http]
-  note: |
-    Resolves tickers via `company_tickers.json`, then reads XBRL company facts.
-    Parses headline filing metrics (revenue, net income, EPS, ROE, debt/equity).
-    Respects SEC fair-access pacing (~10 requests/sec).
-```
-
 ## Operations
 
-Portfolio read operations parse stored XML and never call IBKR. Network I/O
-reaches external services only through operation handlers (`SyncPortfolioReport`
-→ `FlexWebService`; instrument research → `SecEdgar`). Components invoke
-ops via `OperationInvoker`; they never import `service:*` clients.
+Read operations parse stored XML and never call IBKR. Only `SyncPortfolioReport` reaches
+`FlexWebService`. Sync and import share one chain: store the report in the portfolio's feed, then
+materialize it (op:MaterializeReport's work) in the same handler.
 
 ```mdl
 op SyncPortfolioReport
   key: org.dxos.operation.ibkr.syncPortfolioReport
   desc: |
-    Fetches a fresh Flex report from IBKR and appends it to the Portfolio feed as
-    a PortfolioReport. Driven by the daily timer trigger, and also invokable
-    on-demand from the toolbar or the assistant.
-  input: {}
+    Fetches a fresh Flex report from IBKR, appends it to the portfolio's feed as
+    a PortfolioReport and materializes it. Driven by the portfolio's daily timer
+    trigger, and invokable from the toolbar or the assistant.
+  input:
+    portfolio: Ref<IbkrPortfolio>
   output:
     fetchedAt: string
-    positions: number           # count in the fetched report
+    positions: number           # counts in the fetched report
     trades: number
     cash: number
+    materialized: MaterializeSummary
   errors:
     MissingCredentials: connection is missing the Flex token or query id
     RateLimited: Flex rate-limit / lockout code returned (1018/1025)
     FetchFailed: SendRequest/GetStatement failed or timed out
   effects: [http, echo:read, echo:write]
-  requires: [FlexWebService, CredentialsService, Database]
+  requires: [FlexWebService, CredentialsService, Database, Operation]
   note: |
     Resolves the credential (token from AccessToken.token, query id from
-    AccessToken.account), fetches the raw XML, then finds-or-creates the
-    per-space feed (keyed by IBKR_FEED_KIND) and appends one PortfolioReport.
+    AccessToken.account), fetches the raw XML, then stores and materializes it.
 ```
 
 ```mdl
 op ImportPortfolioReport
   key: org.dxos.operation.ibkr.importPortfolioReport
   desc: |
-    Appends a manually supplied raw Flex report XML to the Portfolio feed as a
-    PortfolioReport. Invoked from the toolbar's import action (file upload).
-    Never calls IBKR, so it works without a connection — useful for backfilling
-    reports downloaded from the Flex web UI.
+    Stores a manually supplied raw Flex report XML in the portfolio's feed and
+    materializes it. Never calls IBKR, so it works without a connection —
+    useful for backfilling reports downloaded from the Flex web UI.
   input:
+    portfolio: Ref<IbkrPortfolio>
     xml: string                 # raw <FlexQueryResponse> document
   output:
     fetchedAt: string
-    positions: number           # count in the imported report
+    positions: number
     trades: number
     cash: number
+    materialized: MaterializeSummary
   errors:
-    InvalidReport: the uploaded file is not a recognizable <FlexQueryResponse> document
+    InvalidReport: the file is not a recognizable <FlexQueryResponse> document
   effects: [echo:read, echo:write]
-  requires: [Database]
+  requires: [Database, Operation]
+```
+
+```mdl
+op MaterializeReport
+  key: org.dxos.operation.ibkr.materializeReport
+  desc: |
+    Materializes a stored report (by default the portfolio's latest) into the
+    finance model; idempotent. For each Flex account it finds or creates a
+    Finance.Account (institution "Interactive Brokers", key
+    interactivebrokers.com/<accountId>, child of the portfolio). Instruments
+    resolve through org.dxos.plugin.finance's MaterializeInstrument, keyed by
+    ibkr.com/<conid> when the row has a conid, else ticker/<listingExchange>,
+    else the bare ticker, with the ISIN and ticker/<listingExchange> as extra
+    keys; the exchange is the row's listing exchange and is omitted when
+    unknown; the asset class maps from assetCategory/subCategory. Lots are
+    upserted as children of the portfolio, Transactions and Valuations
+    appended to its feed.
+  input:
+    portfolio: Ref<IbkrPortfolio>
+    report?: Ref<PortfolioReport>
+  output: MaterializeSummary     # accounts, lots, removedLots, transactions, valuations
+  effects: [echo:read, echo:write]
+  requires: [Database, Operation]
   note: |
-    Validates the payload contains a <FlexQueryResponse> root before persisting,
-    then finds-or-creates the per-space feed (keyed by IBKR_FEED_KIND) and
-    appends one PortfolioReport stamped with the import time.
+    Lot keys (source interactivebrokers.com) are account-scoped and leave the
+    quantity out, so a partial sale updates the open lot in place:
+    open/<accountId>/<conid|symbol>/<originatingTransactionId ?? openDateTime>,
+    closed/<accountId>/<conid|symbol>/<transactionId ?? openDateTime+tradeDate>.
+    A lot still carrying a pre-account key is adopted under the new key. Open
+    lots the report no longer lists are removed; closed lots are kept.
+    Transactions are keyed by transactionId ?? tradeId, else by the finance
+    ledger's content identity, so overlapping reports add each row once. A
+    trade's amount is -(quantity × price) + commission: IBKR signs sells'
+    quantity negative and commission negative, so buys are negative and sales
+    positive, net of commission. Valuations come from EquitySummary rows, one
+    per account per reportDate (key nav/<accountId>/<date>); an account without
+    any is valued at the statement's toDate from its positions (× fxRateToBase)
+    and base cash. The portfolio's baseCurrency is set from the report when absent.
 ```
 
 ```mdl
 op GetPortfolio
   key: org.dxos.operation.ibkr.getPortfolio
   desc: |
-    Reads the open positions and cash balances from the most recent stored
-    report. Touches no network — parses the latest PortfolioReport.xml.
-  input: {}
+    Reads the open positions and cash balances from the portfolio's most recent
+    stored report. Touches no network.
+  input:
+    portfolio?: Ref<IbkrPortfolio>   # omitted: the space's first IBKR portfolio
   output:
-    fetchedAt?: string          # absent if no sync has run yet
+    fetchedAt?: string          # absent if no report is stored yet
     positions: Position[]
     cash: Cash[]
   effects: [echo:read]
   requires: [Database]
-  note: |
-    Finds the per-space feed, takes the report with the greatest fetchedAt
-    (ISO timestamps sort lexicographically), and parses it. Returns empty
-    positions/cash when no report exists.
 ```
 
 ```mdl
 op GetTrades
   key: org.dxos.operation.ibkr.getTrades
   desc: |
-    Reads the trade history from the most recent stored report, limited to the
-    last 7 days. Touches no network — parses the latest PortfolioReport.xml.
-  input: {}
+    Reads the trades of the last 7 days from the portfolio's most recent stored
+    report. Touches no network.
+  input:
+    portfolio?: Ref<IbkrPortfolio>   # omitted: the space's first IBKR portfolio
   output:
-    fetchedAt?: string          # absent if no sync has run yet
-    trades: Trade[]             # trades with date within the last 7 days
+    fetchedAt?: string
+    trades: Trade[]             # trades dated on or after now − 7 days
   effects: [echo:read]
   requires: [Database]
-  note: |
-    Same latest-report selection as GetPortfolio, then filters parsed trades to
-    those on or after the cutoff (now − 7 days, as YYYYMMDD; IBKR trade dates
-    sort lexicographically).
-```
-
-```mdl
-type FundamentalsValuation
-  desc: Valuation metrics (market data, price multiples).
-  fields:
-    marketCap?: number
-    pe?: number            # price-to-earnings
-    pb?: number            # price-to-book
-```
-
-```mdl
-type FundamentalsPerformance
-  desc: Income-statement metrics from SEC EDGAR XBRL.
-  fields:
-    revenue?: number
-    netIncome?: number
-    eps?: number           # basic EPS
-```
-
-```mdl
-type FundamentalsRatios
-  desc: Balance-sheet and profitability ratios.
-  fields:
-    roe?: number           # return on equity (decimal)
-    debtToEquity?: number  # plain ratio, not a percent
-```
-
-```mdl
-type FundamentalsAdditional
-  desc: Remaining us-gaap concepts from SEC EDGAR, keyed by XBRL concept name.
-  fields:
-    additionalFacts?: Record<string, number>
-```
-
-```mdl
-type FundamentalsSnapshot
-  desc: |
-    Transient output of op:GetInstrumentFundamentals. Parsed from SEC EDGAR
-    XBRL company facts; not an ECHO type.
-  fields:
-    asOf?: string                  # SEC filing date
-    valuation?: FundamentalsValuation
-    performance?: FundamentalsPerformance
-    ratios?: FundamentalsRatios
-    additional?: FundamentalsAdditional
-```
-
-```mdl
-op MaterializeInstrument
-  key: org.dxos.operation.ibkr.materializeInstrument
-  desc: |
-    Find-or-create an Instrument in the space, keyed by foreign id. Idempotent:
-    returns the existing Instrument when `Obj.Meta.keys` already contains the
-    given `{ source, id }`. On create, stamps the foreign key and seeds static
-    fields from the input descriptor (name, symbol, exchange, assetClass).
-    Does not fetch SEC EDGAR or IBKR — callers enrich via separate ops.
-  input:
-    key: ForeignKey              # e.g. { source: "ticker/NASDAQ", id: "AAPL" }
-    name?: string
-    symbol: string
-    exchange?: string
-    assetClass?: AssetClass
-    extraKeys?: ForeignKey[]     # additional ids (isin, cusip, …) merged on create
-  output:
-    instrument: Ref<Instrument>
-    created: boolean
-  effects: [echo:read, echo:write]
-  requires: [Database]
-  note: |
-    Primary entry for resolving portfolio position symbols into Instruments and
-    for assistant-driven "open AAPL" flows. When `name` is omitted on create,
-    a later op or manual edit may fill it in.
-```
-
-```mdl
-op GetInstrumentFundamentals
-  key: org.dxos.operation.ibkr.getInstrumentFundamentals
-  desc: |
-    Fetches a compact fundamentals snapshot for an Instrument's primary
-    `symbol` via service:SecEdgar. The sole entry point for SEC EDGAR data in
-    the plugin — surfaces call this op; they never call the service directly.
-    Returns transient filing-based data; never writes to the Instrument.
-  input:
-    instrument: Ref<Instrument>
-  output: FundamentalsSnapshot
-  errors:
-    MissingSymbol: Instrument has no symbol
-    TickerNotFound: ticker not found in SEC directory
-    FetchFailed: SEC EDGAR request failed
-  effects: [echo:read, http]
-  requires: [SecEdgar, Database]
 ```
 
 ## Features
 
 ```mdl
 feat F-1: Connection
+  uses: [PortfolioToolbarActions]
 
   req F-1.1:
     desc: |
@@ -615,22 +435,30 @@ feat F-1: Connection
   req F-1.3:
     desc: The connection is read-only — the plugin never places orders or mutates the IBKR account.
   req F-1.4:
-    when: a connection already exists in the space
-    then: component:PortfolioSyncAction shows the Sync button instead of Connect
+    when: a connection exists in the space
+    then: the IBKR portfolio's toolbar offers Sync next to Import
 ```
 
 ```mdl
 feat F-2: Daily Sync
+  uses:
+    - ImportPortfolioReport
+    - IbkrPortfolio
+    - PortfolioProperties
+    - PortfolioReport
+    - PortfolioToolbarActions
+    - SyncPortfolioReport
 
   req F-2.1:
-    when: the daily timer trigger fires (cron 0 6 * * *, 06:00 UTC)
-    then: op:SyncPortfolioReport runs for the space
+    when: a portfolio's daily timer trigger fires (cron 0 6 * * *, 06:00 UTC)
+    then: op:SyncPortfolioReport runs with that portfolio as input
 
   req F-2.2:
-    when: op:SyncPortfolioReport completes successfully
+    when: op:SyncPortfolioReport or op:ImportPortfolioReport stores a report
     then: |
-      a PortfolioReport holding the raw Flex XML is appended to the per-space
-      hidden feed; the report list in component:PortfolioArticle updates
+      the PortfolioReport is appended to the portfolio's own feed, so two
+      portfolios never see each other's reports, and the report is materialized
+      (feat:F-7)
 
   req F-2.3:
     desc: |
@@ -640,31 +468,35 @@ feat F-2: Daily Sync
 
   req F-2.4:
     when: the user toggles "Daily sync" on in component:PortfolioProperties for the first time
-    then: the daily timer trigger is created (enabled); subsequent toggles enable/disable it
+    then: the portfolio's daily timer trigger is created (enabled); subsequent toggles enable/disable it
 
   req F-2.5:
     desc: |
       The local timer fires only while the app is open; gaps are covered by the
-      manual Sync action and by the assistant invoking SyncPortfolioReport.
+      manual Sync action, by import, and by the assistant invoking SyncPortfolioReport.
     tags: [limitation]
 
   req F-2.6:
     when: the daily timer trigger is created on first enable
     then: |
       the trigger and its serialized SyncPortfolioReport operation are parented
-      to the owning Portfolio (Obj.setParent), so they cascade-delete with it
-      and stay grouped under the visible object rather than at space root
+      to the portfolio, so they cascade-delete with it, and the trigger's input
+      names the portfolio
 
   req F-2.7:
-    when: the user uploads a Flex XML file via the toolbar's import action
+    when: the user chooses "Import report XML" in the portfolio toolbar
     then: |
-      op:ImportPortfolioReport validates and appends it to the per-space feed as
-      a PortfolioReport without calling IBKR; the report list updates. Gaps in
-      the daily timer (feat:F-2.5) can also be backfilled this way.
+      a file picker opens; op:ImportPortfolioReport validates the file and
+      stores it without calling IBKR. An invalid file shows a toast.
+
+  req F-2.8:
+    when: the user creates an object of kind "Interactive Brokers"
+    then: a Finance.Portfolio with connector ibkr is created
 ```
 
 ```mdl
 feat F-3: Rate Limiting
+  uses: [FlexWebService, SyncPortfolioReport]
 
   req F-3.1:
     desc: |
@@ -688,19 +520,21 @@ feat F-3: Rate Limiting
 
 ```mdl
 feat F-4: Assistant Skill
+  uses: [GetPortfolio, GetTrades, MaterializeReport, SyncPortfolioReport]
 
   req F-4.1:
     desc: |
-      The IBKR skill exposes op:GetPortfolio, op:GetTrades, and
-      op:SyncPortfolioReport as tools the assistant binds to a conversation.
+      The IBKR skill exposes op:GetPortfolio, op:GetTrades,
+      op:SyncPortfolioReport and op:MaterializeReport. Instrument research is
+      the finance skill's.
 
   req F-4.2:
     when: the user asks about positions or cash
-    then: the assistant calls op:GetPortfolio and answers from the stored snapshot
+    then: the assistant calls op:GetPortfolio and answers from the stored report
 
   req F-4.3:
     when: the user asks about recent trades
-    then: the assistant calls op:GetTrades and answers from the stored snapshot
+    then: the assistant calls op:GetTrades and answers from the stored report
 
   req F-4.4:
     when: the latest read result is empty (no sync yet) or the user asks to refresh
@@ -709,71 +543,60 @@ feat F-4: Assistant Skill
   req F-4.5:
     desc: |
       Each result includes fetchedAt; the assistant relays it so the user knows the
-      data is an end-of-day snapshot, not a live quote stream. Amounts are reported
-      in each instrument's own currency.
+      data is an end-of-day snapshot. Amounts are in each row's own currency;
+      fxRateToBase converts to the account's base currency.
 ```
 
 ```mdl
 feat F-5: Report Browsing
+  uses: [PortfolioReport, PortfolioReports]
 
   req F-5.1:
-    when: component:PortfolioArticle is shown
-    then: stored reports are listed newest first, each with its date and position/trade counts
+    when: the "Reports" companion of an IBKR portfolio is open
+    then: component:PortfolioReports lists the portfolio's stored reports newest first and shows the selected one parsed into sections
 
   req F-5.2:
-    when: the user selects a report
-    then: |
-      component:PortfolioReportDetail opens in the companion plank, parsing the
-      report into open positions, trades, and cash sections
-
-  req F-5.3:
-    desc: Report rows and the detail view parse PortfolioReport.xml on read; no IBKR call is made.
+    desc: The companion parses PortfolioReport.xml on read; no IBKR call is made.
 ```
 
 ```mdl
-feat F-6: Instrument Research
+feat F-6: Migration
+  uses: [IbkrPortfolio, PortfolioReport]
 
   req F-6.1:
-    desc: |
-      `Instrument` is the canonical ECHO type for tradable securities. Static
-      fields only; foreign keys in `Obj.Meta.keys` register ticker, ISIN,
-      CUSIP, IBKR conid, and TradingView symbol for deduplication.
+    when: a space holding objects of the plugin's former types opens
+    then: |
+      org.dxos.type.ibkr.Portfolio, .Instrument and .Lot (0.1.0) migrate to
+      Finance.Portfolio (connector ibkr), Finance.Instrument and Finance.Lot,
+      keeping their object ids, so refs, the portfolio's feed of reports, its
+      lots and its sync trigger stay attached
 
   req F-6.2:
-    when: component:InstrumentArticle is shown for an Instrument
-    then: |
-      the TradingView Advanced Chart embed loads client-side using the
-      resolved TradingView symbol; a fundamentals panel loads via
-      op:GetInstrumentFundamentals (SEC EDGAR)
+    when: a legacy portfolio migrates
+    then: its daily-sync trigger gains the portfolio as input
+```
 
-  req F-6.3:
-    when: an Instrument appears in a card context (masonry, search, popover)
-    then: component:InstrumentCard renders static identity and may show the
-    TradingView Mini Chart embed
+```mdl
+feat F-7: Materialization
+  uses: [MaterializeReport]
 
-  req F-6.4:
-    when: op:MaterializeInstrument is invoked with a foreign key that already
-    exists in the space
-    then: the existing Instrument is returned and no duplicate is created
-
-  req F-6.5:
+  req F-7.1:
+    desc: Each Flex account becomes one Finance.Account, a child of the portfolio, found again by its account id.
+  req F-7.2:
     desc: |
-      SEC EDGAR data stays ephemeral — op:GetInstrumentFundamentals fetches
-      at view time; Instrument objects are not updated with filing payloads.
-      TradingView embeds are presentation-only.
-
-  req F-6.6:
-    desc: |
-      feat:A-1 applies to instrument research: component:InstrumentArticle
-      invokes op:GetInstrumentFundamentals via OperationInvoker; no container
-      imports service:SecEdgar or performs HTTP directly.
-
-  req F-6.7:
-    when: the user selects a position symbol in component:PortfolioReportDetail
-    then: |
-      the app may invoke op:MaterializeInstrument and open the resulting
-      Instrument in an Article surface (future; not required for initial ship)
-    tags: [future]
+      Instruments are keyed by IBKR conid, ISIN and ticker/<listingExchange>; a
+      listing on NYSE is keyed ticker/NYSE. No exchange is assumed.
+  req F-7.3:
+    when: a lot is partially sold between two reports
+    then: the same Lot object is updated with the remaining quantity
+  req F-7.4:
+    when: a report no longer lists an open lot
+    then: the Lot is removed
+  req F-7.5:
+    when: two overlapping reports are materialized
+    then: each trade and cash transaction is recorded once in the portfolio's feed
+  req F-7.6:
+    desc: One Valuation per account per day is recorded in the portfolio's feed.
 ```
 
 ## Acceptance
@@ -790,24 +613,22 @@ scenario T-1: Connect stores token and query id
 ```
 
 ```mdl
-scenario T-2: Daily sync appends a report
-  given: a connected Portfolio and a stubbed Flex response
-  when: op:SyncPortfolioReport runs
+scenario T-2: Sync stores the report in the portfolio's feed
+  given: two IBKR portfolios and a stubbed Flex response
+  when: op:SyncPortfolioReport (or op:ImportPortfolioReport) runs for the first
   then:
-    - a PortfolioReport is appended to the per-space feed
-    - PortfolioReport.xml === the fetched <FlexQueryResponse>
+    - a PortfolioReport holding the fetched <FlexQueryResponse> is in the first portfolio's feed
+    - the second portfolio's feed holds no report
     - the output counts match the parsed positions, trades, and cash
-    - component:PortfolioArticle lists the new report at the top
 ```
 
 ```mdl
-scenario T-3: Reads come from the latest snapshot only
-  given: two stored reports with different fetchedAt timestamps
+scenario T-3: Reads come from the latest report only
+  given: stored reports with different fetchedAt timestamps
   when: op:GetPortfolio is invoked
   then:
     - positions and cash are parsed from the report with the greatest fetchedAt
-    - no IBKR / FlexWebService call is made
-    - fetchedAt in the result equals the latest report's fetchedAt
+    - no FlexWebService call is made
 ```
 
 ```mdl
@@ -816,27 +637,23 @@ scenario T-4: GetTrades is limited to the last 7 days
   when: op:GetTrades is invoked
   then:
     - only trades on or after (now − 7 days) are returned
-    - older trades are excluded
 ```
 
 ```mdl
 scenario T-5: Reads return empty before any sync
-  given: a Portfolio whose feed has no reports
+  given: an IBKR portfolio whose feed has no reports
   when: op:GetPortfolio is invoked
   then:
-    - positions === []
-    - cash === []
+    - positions === [] and cash === []
     - fetchedAt is absent
 ```
 
 ```mdl
 scenario T-6: Rate-limit code stops the flow
-  given: Flex SendRequest returns error code 1018
+  given: Flex SendRequest returns error code 1025
   when: service:FlexWebService.fetchReportXml runs
   then:
-    - a RateLimited error is raised
-    - no GetStatement poll is attempted
-    - the error message advises waiting before retrying
+    - a RateLimited error is raised and no GetStatement poll is attempted
 ```
 
 ```mdl
@@ -844,9 +661,7 @@ scenario T-7: Retryable code is polled then resolved
   given: the first GetStatement returns code 1019, the second returns the report
   when: service:FlexWebService.fetchReport runs
   then:
-    - the client polls GetStatement twice
-    - the parsed report is returned (positions, trades, cash)
-    - no RateLimited error is raised
+    - the client polls GetStatement twice and returns the parsed report
 ```
 
 ```mdl
@@ -855,70 +670,47 @@ scenario T-8: Sync without a connection fails clearly
   when: op:SyncPortfolioReport runs
   then:
     - a MissingCredentials error is raised
-    - the message tells the user to reconnect under Settings → Connections
     - no PortfolioReport is appended
 ```
 
 ```mdl
-scenario T-9: First daily-sync toggle creates the trigger
-  given: component:PortfolioProperties for a Portfolio with no sync trigger
+scenario T-9: First daily-sync toggle creates the portfolio's trigger
+  given: component:PortfolioProperties for an IBKR portfolio with no sync trigger
   when: the user toggles "Daily sync" on
   then:
-    - a timer trigger on cron 0 6 * * * bound to SyncPortfolioReport is created, enabled
-    - toggling off disables the same trigger without deleting it
-    - exactly one sync trigger exists per space
+    - a timer trigger on cron 0 6 * * *, parented to the portfolio, runs SyncPortfolioReport with the portfolio as input
+    - another portfolio has no trigger until its own toggle is turned on
 ```
 
 ```mdl
-scenario T-10: Assistant answers from the snapshot
-  given: a stored report and the IBKR skill bound to the conversation
-  when: the user asks "what's my portfolio?"
+scenario T-10: A report materializes into the finance model
+  given: a report with two Flex accounts, a NYSE listing, cash transactions and an equity summary
+  when: op:ImportPortfolioReport runs
   then:
-    - the assistant calls op:GetPortfolio (not the network)
-    - positions and cash are reported in each instrument's own currency
-    - the answer relays fetchedAt as the as-of time
+    - two Accounts exist, children of the portfolio, each with its own lots
+    - the NYSE instrument carries ibkr.com/<conid>, isin/<ISIN> and ticker/NYSE keys
+    - trades and cash transactions are Transactions in the portfolio feed, a buy's amount negative incl. commission
+    - one Valuation exists per account per report date
 ```
 
 ```mdl
-scenario T-11: MaterializeInstrument is idempotent
-  given: an Instrument with Meta.keys containing { source: "ticker/NASDAQ", id: "AAPL" }
-  when: op:MaterializeInstrument runs with the same key and symbol AAPL
+scenario T-11: Re-syncs are idempotent and partial sales update in place
+  given: a portfolio materialized from one report
+  when: an overlapping report with one new dividend, a partial sale and a closed position is materialized
   then:
-    - the existing Instrument is returned
-    - created === false
-    - no second Instrument exists in the space
-    - a later materialization via a different alias folds the new key onto the same Instrument
-  covered_by: operations.test.ts (idempotency + newly-learned-key fold)
+    - exactly one new Transaction and no new Valuation are recorded
+    - the partially sold lot keeps its object id with the new quantity
+    - the closed position's open lot is removed
 ```
 
 ```mdl
-scenario T-12: InstrumentArticle loads chart and fundamentals
-  given: an Instrument for AAPL with a tradingview.com foreign key NASDAQ:AAPL
-  when: component:InstrumentArticle is rendered with a stubbed op:GetInstrumentFundamentals
+scenario T-12: Legacy objects migrate
+  given: a legacy ibkr Portfolio, Instrument and Lot, and the portfolio's input-less sync trigger
+  when: the migrations run
   then:
-    - the TradingView embed receives symbol NASDAQ:AAPL (derived locally)
-    - op:GetInstrumentFundamentals is invoked via OperationInvoker, not service:SecEdgar from UI
-    - the Instrument object is unchanged after render
-  covered_by: |
-    instrument.test.ts pins the local symbol derivation (resolveTradingViewSymbol); the
-    InstrumentArticle story renders the surface. The "via OperationInvoker, not service" and
-    "object unchanged" invariants are structural — the container imports no service:SecEdgar and
-    only calls invokePromise (no writes). Asserted at render + logic level; no RTL harness exists
-    for plugin components (behavior is covered by stories + test-storybook).
-```
-
-```mdl
-scenario T-13: InstrumentCard shows static identity only
-  given: an Instrument with symbol, name, exchange, and assetClass
-  when: component:InstrumentCard is rendered
-  then:
-    - symbol, name, exchange, and assetClass are visible
-    - no SEC EDGAR call is made
-    - no fields are written to the Instrument
-  covered_by: |
-    InstrumentCard story renders the surface. "No SEC call / no writes" is structural — the card
-    imports no service and invokes no operation (chart only, from static fields). Render-level
-    coverage via test-storybook.
+    - each is a finance object with the same id and fields; the portfolio has connector ibkr
+    - the Lot's portfolio and instrument refs resolve to the migrated objects
+    - the trigger's input names the portfolio
 ```
 
 ---
@@ -930,7 +722,7 @@ invocable operation, an agent binding (`invoke`). Report failures by test and st
 
 ```mdl
 test QA-1: Connect, sync, and read the portfolio
-  desc: The core round-trip — connect a Flex credential, pull a report from IBKR, read positions and trades back from the stored snapshot.
+  desc: The core round-trip — connect a Flex credential, pull a report from IBKR into an IBKR portfolio, read positions and trades back from the stored report.
   actors: both
   covers: [F-1.1, F-1.2, F-2.1, F-2.2, T-1, T-2, T-3]
   status: unverified
@@ -939,8 +731,6 @@ test QA-1: Connect, sync, and read the portfolio
     - space: a space is open
     - a valid IBKR Flex Web Service token and query id, with at least one open position and one trade in the last 7 days
     - no Connection exists yet for source "interactivebrokers.com" in this space — ABORT rather than reusing one this test did not create
-    - no Portfolio exists in this space — ABORT rather than syncing into one this test did not
-      create, since the sync writes into whichever Portfolio it finds
   steps:
     - name: Connect IBKR
       do: Open the IBKR connector's credential form and enter the Flex token and query id.
@@ -948,71 +738,151 @@ test QA-1: Connect, sync, and read the portfolio
       note: |
         NO `invoke` — credential submission goes through the Connector's `onSubmit` UI callback,
         not an operation with a runtime key.
+    - name: Create the portfolio
+      do: Create a new object of kind "Interactive Brokers".
+      expect: a portfolio opens, with Import report XML and Sync in its toolbar
+      note: |
+        NO `invoke` — the portfolio is created from the create-object dialog; an agent run
+        captures it from the dialog's result.
+      capture: portfolio
     - name: Sync the portfolio
-      do: Click the Sync button on the Portfolio (shown in place of Connect once a Connection exists).
-      invoke: [op:SyncPortfolioReport] {}
+      do: Click Sync in the portfolio toolbar.
+      invoke: [op:SyncPortfolioReport] { portfolio: $portfolio }
       capture: synced
-      expect: a PortfolioReport holding the raw Flex XML is appended to the hidden per-space feed, and the report list in the article updates
+      expect: a PortfolioReport is appended to the portfolio's feed; its accounts, lots and transactions appear in the portfolio
       assert: return $synced.positions > 0 && $synced.trades > 0
     - name: Read the portfolio
-      do: Open the Portfolio article.
-      invoke: [op:GetPortfolio] {}
+      do: Open the portfolio's Reports companion.
+      invoke: [op:GetPortfolio] { portfolio: $portfolio }
       expect: open positions and cash balances shown match the just-synced report, with no additional IBKR call
       assert: return $result.fetchedAt === $synced.fetchedAt && $result.positions.length > 0
     - name: Read recent trades
-      do: Switch to the Trades view.
-      invoke: [op:GetTrades] {}
+      do: Choose the Trades section in the Reports companion.
+      invoke: [op:GetTrades] { portfolio: $portfolio }
       expect: only trades from the last 7 days appear
       assert: return $result.fetchedAt === $synced.fetchedAt && $result.trades.length > 0
   after:
-    - name: Remove the report feed
-      do: Right-click the Portfolio and choose "Clear synced data", or delete the Portfolio object entirely.
-      note: |
-        NO `invoke` — no operation returns the Portfolio, so an agent run cannot identify the one
-        this test produced. Resolving it by type would delete whichever Portfolio the space
-        happens to hold first, which may be the user's own; teardown is human-only until an
-        operation yields the Portfolio to capture.
-      expect: the PortfolioReport feed and its reports no longer exist; the IBKR account itself is untouched (read-only connection, F-1.3)
+    - name: Remove the portfolio
+      do: Right-click the portfolio and choose Delete.
+      invoke: org.dxos.operation.space.removeObjects { objects: [$portfolio] }
+      expect: the portfolio, its feed of reports, its accounts and lots no longer exist; the IBKR account itself is untouched (read-only connection, F-1.3)
     - name: Disconnect IBKR
       do: In Settings -> Connectors -> Interactive Brokers, remove the connection.
       expect: the Connection and its AccessToken are removed
 ```
 
+## Changelog
+
+Every change to this spec adds a decision, newest last. See `org.dxos.spec.changelog` for the attribution rules.
+
 ```mdl
-test QA-2: Materialize an instrument and fetch fundamentals
-  desc: The research path — resolve a ticker to an Instrument, then fetch SEC EDGAR fundamentals for it, idempotently.
-  actors: agent
-  covers: [F-6.1, T-11, T-12]
-  status: unverified
-  given:
-    - an identity exists
-    - space: a space is open
-    - no Instrument with key { source: "ticker/NASDAQ", id: "AAPL" } exists — ABORT rather than reusing one this test did not create
-  steps:
-    - name: Materialize AAPL
-      do: (agent-only step — ask the assistant to "open AAPL", or invoke directly)
-      invoke: [op:MaterializeInstrument] { key: { source: "ticker/NASDAQ", id: "AAPL" }, symbol: "AAPL", name: "Apple Inc.", exchange: "NASDAQ" }
-      capture: instrument
-      expect: an Instrument now exists, stamped with the foreign key { source: "ticker/NASDAQ", id: "AAPL" }
-      assert: return $instrument.created === true && !!$instrument.instrument
-    - name: Re-materialize the same key
-      do: (agent-only step)
-      invoke: [op:MaterializeInstrument] { key: { source: "ticker/NASDAQ", id: "AAPL" }, symbol: "AAPL" }
-      expect: the existing Instrument is returned, not a duplicate
-      assert: return $result.created === false && $result.instrument.target?.id === $instrument.instrument.target?.id
-    - name: Fetch fundamentals
-      do: Open the Instrument article.
-      invoke: [op:GetInstrumentFundamentals] { instrument: $instrument.instrument }
-      expect: a fundamentals snapshot renders (valuation/performance/ratios from SEC EDGAR XBRL) and the Instrument's own fields are unmodified
-      assert: return !!$result.asOf
-  after:
-    - name: Delete the Instrument
-      do: Right-click the Instrument in the navtree and choose Delete.
-      invoke: org.dxos.operation.space.removeObjects { objects: [$instrument.instrument] }
-      expect: the row leaves the navtree
+decision D-1: The plugin becomes an Interactive Brokers connector into plugin-finance's model; an IBKR portfolio is a `Finance.Portfolio` with connector `ibkr`, and the Instrument, Lot, fundamentals types and instrument research move to plugin-finance.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [IbkrPortfolio, F-2.8, F-4.1]
+  why: One finance model across connectors lets plugin-finance render every portfolio and research every instrument once.
 ```
 
----
+```mdl
+decision D-2: Reports are stored in the owning portfolio's own feed, and every operation takes the portfolio; a feed found space-wide by kind is no longer used.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [PortfolioReport, SyncPortfolioReport, ImportPortfolioReport, GetPortfolio, GetTrades, F-2.2, T-2]
+  why: Two portfolios in one space shared the one feed found by kind and saw each other's reports.
+```
+
+```mdl
+decision D-3: Sync and import run one chain — store, then materialize accounts, instruments, lots, transactions and valuations — and `SyncLots` is replaced by `MaterializeReport`, which runs the same materialization from a stored report.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [MaterializeReport, F-7.1, F-7.5, F-7.6]
+  why: A report is only useful to plugin-finance once materialized; running it in the storing handler means a stored report is never left unmaterialized.
+  rejected: Keeping `SyncLots` as a separate step the toolbar runs after sync, which a scheduled sync skipped.
+```
+
+```mdl
+decision D-4: Lots are keyed per account by the transaction that opened them (open) or closed them (closed), without the quantity; a lot with the former key is adopted, and only open lots the report no longer lists are removed. Fills in [D-3].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [MaterializeReport, F-7.3, F-7.4, T-11]
+  why: A quantity in the key turned every partial sale into a delete and a create; closed lots are history spanning many reports.
+```
+
+```mdl
+decision D-5: Instruments are keyed by IBKR conid, else by the listing exchange's ticker, with ISIN and `ticker/<exchange>` as extra keys; the exchange is the row's listing exchange and is omitted when unknown, instead of assuming NASDAQ. Fills in [D-3].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [MaterializeReport, F-7.2]
+  why: A NYSE listing keyed ticker/NASDAQ was a different instrument from the one research found.
+```
+
+```mdl
+decision D-6: A trade's amount is `-(quantity × price) + commission`, and transactions are keyed by IBKR transaction id, else trade id, else the ledger's content identity. Fills in [D-3].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [MaterializeReport, Trade, T-10]
+  why: IBKR signs a sale's quantity and a charged commission negative, so the formula gives the cash effect for both sides; two same-day fills with distinct ids are two transactions.
+```
+
+```mdl
+decision D-7: Valuations come from the NAV-in-base equity summary, one per account per report date; without it, each account is valued at the statement's end date from positions and base cash. Fills in [D-3].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [MaterializeReport, EquitySummaryRow, F-7.6]
+  why: Queries without the NAV section are common, and the dashboard needs a value per account to chart.
+```
+
+```mdl
+decision D-8: Parsed rows carry account id, conid, ISIN, listing exchange, asset category, description and FX rate, trades and cash rows their transaction ids, and lots their originating transaction id; Cash Transactions and the NAV-in-base summary are parsed; a trade's side is `buy` or `sell`.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Row, Trade, LotSnapshot, CashTransactionRow, EquitySummaryRow]
+  why: Materialization needs the account and the instrument's identity on every row.
+```
+
+```mdl
+decision D-9: The portfolio Article is plugin-finance's; Import and Sync become toolbar-disposition graph actions on IBKR portfolios, the report list and detail become a "Reports" companion, and the daily-sync properties apply only to IBKR portfolios.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [PortfolioToolbarActions, PortfolioReports, PortfolioProperties, F-2.7, F-5.1]
+  why: One Article renders every portfolio; a connector contributes only what is its own.
+```
+
+```mdl
+decision D-10: Each portfolio has its own daily-sync trigger, parented to it and passing it as input. Fills in [D-2].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [PortfolioProperties, F-2.1, F-2.6, T-9]
+  why: The sync operation now writes into one portfolio's feed, so it must be told which.
+```
+
+```mdl
+decision D-11: The former ibkr Portfolio, Instrument and Lot types migrate to the finance types with their ids kept, and a migrated portfolio's sync trigger gains the portfolio as input.
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.1, F-6.2, T-12]
+  why: Existing spaces keep their portfolios, reports, lots and daily sync.
+```
+
+```mdl
+decision D-12: "Interactive Brokers" in the create dialog is its own entry, not the Portfolio typename's, and creates a portfolio with connector ibkr. Fills in [D-1].
+  date: 2026-12-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.8]
+  why: plugin-finance owns the plain Portfolio entry; one typename can carry only one entry.
+```
 
 ## Appendix: Extension Definitions
 

@@ -19,6 +19,7 @@ the partial with the `sample-space-content` skill (`.agents/skills/sample-space-
 | Alien Labs projects | `plugin-debug/src/samples/fieldstone/projects/CONTENT.md`  | `partial.ts` |
 | Alien Labs docs     | `plugin-debug/src/samples/fieldstone/docs/CONTENT.md`      | `partial.ts` |
 | Alien Labs metrics  | `plugin-debug/src/samples/fieldstone/metrics/CONTENT.md`   | `partial.ts` |
+| Finance             | `plugin-finance/src/samples/finance/CONTENT.md`            | `partial.ts` |
 | Reading Room        | `plugin-magazine/src/samples/reading-room/CONTENT.md`      | `partial.ts` |
 
 ## Templates
@@ -26,9 +27,10 @@ the partial with the `sample-space-content` skill (`.agents/skills/sample-space-
 | Template          | Code                                                          | Partials                                      |
 | ----------------- | ------------------------------------------------------------- | --------------------------------------------- |
 | AI Briefing       | `plugin-magazine/src/samples/ai-briefing/AiBriefingSpace.ts`  | AI Briefing                                   |
-| DXOS Architecture | `plugin-canvas/src/samples/architecture/ArchitectureSpace.ts` | Architecture                                  |
+| DXOS Architecture | `plugin-debug/src/samples/architecture/ArchitectureSpace.ts`  | Architecture, DXOS Deck                       |
 | Bramble           | `plugin-onboarding/src/samples/bramble/BrambleSpace.ts`       | Bramble                                       |
 | Alien Labs   | `plugin-debug/src/samples/fieldstone/FieldstoneSpace.ts`      | team, inbox-crm, projects, docs, metrics, Architecture |
+| Finance           | `plugin-finance/src/samples/finance/FinanceSpace.ts`          | Finance                                       |
 | Reading Room      | `plugin-magazine/src/samples/reading-room/ReadingRoomSpace.ts` | Reading Room                                  |
 
 ## Changing a sample space

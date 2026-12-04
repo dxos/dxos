@@ -2,46 +2,30 @@
 // Copyright 2026 DXOS.org
 //
 
-import { RegistryContext } from '@effect/atom-react/RegistryContext';
-import * as Atom from 'effect/reactivity/Atom';
 import * as Schema from 'effect/Schema';
-import React, {
-  type PropsWithChildren,
-  type ReactNode,
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-} from 'react';
+import React, { type PropsWithChildren, type ReactNode, createContext, useContext, useMemo } from 'react';
 
 import {
   type Arrangement,
-  Canvas,
   type CreateProps,
-  DYNAMIC_VIEW_ID,
-  type FreehandProjectionOptions,
+  type GraphLayoutOptions,
   type GraphModel,
   type LatticeSpec,
-  type Node,
   type NodeViewProps,
-  type Overlay,
   SCENE_OVERLAY_ATTRIBUTE,
-  createCanvasAtoms,
-  createDynamicProjection,
-  createMemoryStore,
   createNodeRegistry,
   defaultNodePrototypes,
   defaultNodeTypes,
-  nodeBase,
-} from '@dxos/react-ui-canvas/scene';
+} from '@dxos/react-ui-canvas';
+import { Graph2DView } from '@dxos/react-ui-canvas-editor';
 import * as Layout from '@dxos/react-ui/Layout';
+import { type Node, nodeBase } from '@dxos/scene';
 
-const LATTICE_NODE_TYPE = 'lattice-node';
+const LATTICE_NODE_KIND = 'lattice-node';
 
-const LatticeNode = Schema.Struct({ type: Schema.Literal(LATTICE_NODE_TYPE), ...nodeBase });
+const LatticeNode = Schema.Struct({ kind: Schema.Literal(LATTICE_NODE_KIND), ...nodeBase });
 
-const createLatticeNode = (props: CreateProps): Node => ({ type: LATTICE_NODE_TYPE, ...props });
+const createLatticeNode = (props: CreateProps): Node => ({ kind: LATTICE_NODE_KIND, ...props });
 
 /** Node views get no host props, so the host's renderer reaches them through context. */
 const RenderNodeContext = createContext<(id: string) => ReactNode>(() => null);
@@ -62,7 +46,7 @@ const LatticeNodeView = ({ node }: NodeViewProps) => {
 const nodes = createNodeRegistry(
   {
     ...defaultNodeTypes,
-    [LATTICE_NODE_TYPE]: {
+    [LATTICE_NODE_KIND]: {
       name: 'Node',
       icon: 'ph--square--regular',
       schema: LatticeNode,
@@ -91,71 +75,19 @@ export type LatticeGraphProps = PropsWithChildren<{
 }>;
 
 /**
- * A read-only graph on a lattice, as `FeatureCanvas` lays out features: ranked along its edges, one card per
- * cell, with each arrow routed through the gutters so none crosses a card. Boxes can be dragged; children
- * float over the canvas (e.g. a legend).
+ * A read-only graph on a lattice: ranked along its edges, one card per cell, with each arrow routed through the gutters
+ * so none crosses a card. Boxes can be dragged; children float over the canvas (e.g. a legend).
  */
-export const LatticeGraph = ({
-  graph: graphModel,
-  renderNode,
-  lattice,
-  arrange = 'crossings',
-  children,
-}: LatticeGraphProps) => {
-  const atomRegistry = useContext(RegistryContext);
-
-  // Owned by this component: the projection's scene atom reads both, so they live while the canvas is mounted.
-  const graph = useMemo(() => Atom.make<GraphModel>(graphModel), []);
-  const overlay = useMemo(() => Atom.make<Overlay>({ positions: {} }), []);
-  const store = useMemo(() => createMemoryStore([]), []);
-  const atoms = useMemo(() => createCanvasAtoms(DYNAMIC_VIEW_ID), []);
-
-  useEffect(() => {
-    // The atoms start with the first model, so setting it again on mount would only lay out and route twice.
-    if (atomRegistry.get(graph) === graphModel) {
-      return;
-    }
-    atomRegistry.set(graph, graphModel);
-    atomRegistry.set(overlay, { positions: {} });
-  }, [atomRegistry, graph, overlay, graphModel]);
-
-  const createProjection = useCallback(
-    ({ registry, constrained }: FreehandProjectionOptions) =>
-      createDynamicProjection({
-        registry,
-        constrained,
-        graph,
-        overlay,
-        options: {
-          nodes,
-          lattice,
-          arrange,
-          createNode: (_node, props) => createLatticeNode(props),
-          link: { type: 'smart', ends: { end: 'arrow' } },
-        },
-        capabilities: { move: true },
-      }),
-    [graph, overlay, lattice, arrange],
+export const LatticeGraph = ({ graph, renderNode, lattice, arrange = 'crossings', children }: LatticeGraphProps) => {
+  const layout = useMemo<GraphLayoutOptions>(
+    () => ({ lattice, arrange, shape: () => ({ kind: LATTICE_NODE_KIND }), link: { ends: { head: 'arrow' } } }),
+    [lattice, arrange],
   );
-
   return (
     <RenderNodeContext.Provider value={renderNode}>
-      {/* The positioning context overlays float in over the canvas. */}
-      <div className='dx-fill relative'>
+      <Graph2DView graph={graph} layout={layout} nodes={nodes}>
         {children}
-        <Canvas.Root
-          store={store}
-          root={DYNAMIC_VIEW_ID}
-          atoms={atoms}
-          nodes={nodes}
-          createProjection={createProjection}
-          // The lattice guides are the board's structure; dots between them would only add noise.
-          backgroundGrid='none'
-        >
-          <Canvas.Viewport />
-          <Canvas.Navigation />
-        </Canvas.Root>
-      </div>
+      </Graph2DView>
     </RenderNodeContext.Provider>
   );
 };

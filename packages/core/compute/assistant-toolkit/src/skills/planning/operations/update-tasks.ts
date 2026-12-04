@@ -4,9 +4,7 @@
 
 import * as Effect from 'effect/Effect';
 
-import { Harness } from '@dxos/assistant';
-import * as Agent from '@dxos/assistant/Agent';
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Obj, Ref } from '@dxos/echo';
@@ -22,8 +20,8 @@ import { type TaskChange, UpdateTasks } from './definitions.ts';
  * `subject` ref is what tells a self-assignment apart from a delegation (`{ role: 'assistant' }`
  * with no subject), which the supervisor would otherwise treat as a sub-agent task.
  */
-export const selfActor = (chat: Chat.Chat): Effect.Effect<Actor.Actor> =>
-  Effect.map(Agent.loadForChat(chat), (agent) => ({ role: 'assistant', subject: Ref.make(agent ?? chat) }));
+export const selfActor = (chat: Agent.Session): Effect.Effect<Actor.Actor> =>
+  Effect.map(Agent.loadForSession(chat), (agent) => ({ role: 'assistant', subject: Ref.make(agent ?? chat) }));
 
 /** Why a change cannot be applied as written, or undefined when its fields combine. */
 const shapeError = ({ task, create, assign, unassign, title, status }: TaskChange): string | undefined => {
@@ -40,24 +38,43 @@ const shapeError = ({ task, create, assign, unassign, title, status }: TaskChang
     return '`assign` and `unassign` contradict each other';
   }
   if (unassign && (create || status === 'started')) {
-    return 'a task you create or start is assigned to you, so it cannot also be unassigned';
+    return 'a task you create or start is yours to work, so it cannot also be unassigned';
   }
   return undefined;
 };
 
 type Resolved = { change: TaskChange; task?: Task.Task };
 
+const claim = (
+  task: Task.Task,
+  self: Actor.Actor,
+  { assigning, unassign }: { assigning: boolean; unassign?: boolean },
+): Pick<Task.Edit, 'assignee' | 'delegate'> => {
+  if (assigning) {
+    const answering =
+      Task.owner(task) || Task.sameActor(task.assignee, self) ? undefined : Task.owner(Task.getParentTask(task));
+    return { delegate: self, ...(answering ? { assignee: { ...answering } } : {}) };
+  }
+  if (unassign) {
+    return {
+      ...(Task.sameActor(task.delegate, self) || Task.isSubAgentRequest(task.delegate) ? { delegate: null } : {}),
+      ...(Task.sameActor(task.assignee, self) ? { assignee: null } : {}),
+    };
+  }
+  return {};
+};
+
 /**
  * Creates, edits, assigns and unassigns the conversation's tasks. Every change is checked before any
  * is applied, so a malformed batch writes nothing and the model can resend it whole.
  *
- * Assignment always moves both halves together — the chat's checklist and the task's assignee — so
+ * Assignment always moves both halves together — the chat's checklist and the task's worker — so
  * the checklist a conversation shows is the work its agent holds. Starting a task assigns it.
  */
 export default UpdateTasks.pipe(
   Operation.withHandler(
     Effect.fnUntraced(function* ({ changes }) {
-      const chat = yield* Harness.getChat;
+      const chat = yield* Agent.currentSession;
       const { db } = yield* Database.Service;
       const self = yield* selfActor(chat);
 
@@ -90,7 +107,7 @@ export default UpdateTasks.pipe(
             ${errors.join('\n')}
 
             <checklist>
-            ${yield* Chat.formatChecklist(chat)}
+            ${yield* Agent.formatChecklist(chat)}
             </checklist>
           `),
         );
@@ -100,7 +117,7 @@ export default UpdateTasks.pipe(
         const { title, status, assign, unassign } = change;
         if (!task) {
           // A task the conversation creates is its own work, so it starts out assigned.
-          const created = Chat.addTask(db, chat, title ?? '', { status: status ?? 'todo', assignee: self });
+          const created = yield* Agent.addTask(chat, title ?? '', { status: status ?? 'todo', assignee: self });
           yield* Trace.write(Trace.TaskStatusChanged, {
             taskId: created.id,
             title: created.title,
@@ -111,20 +128,13 @@ export default UpdateTasks.pipe(
 
         const assigning = assign || status === 'started';
         const previousStatus = task.status;
-        // Through `Task.update`, so the edit and its history entry land together, and a task someone
-        // was named to review lands in `review` rather than closing on the model's `done`.
-        Task.update(task, {
-          title: title?.trim(),
-          status,
-          ...(assigning ? { assignee: self } : unassign ? { assignee: null } : {}),
-        });
+        Task.update(task, { title: title?.trim(), status, ...claim(task, self, { assigning, unassign }) });
         if (assigning) {
-          Chat.assignTasks(chat, [Ref.make(task)]);
+          Agent.assignTasks(chat, [Ref.make(task)]);
         } else if (unassign) {
-          Chat.unassignTasks(chat, [Ref.make(task)]);
+          Agent.unassignTasks(chat, [Ref.make(task)]);
         }
 
-        // The resolved status, not the requested one: a reviewed task lands in `review`.
         if (task.status !== undefined && task.status !== previousStatus) {
           yield* Trace.write(Trace.TaskStatusChanged, {
             taskId: task.id,
@@ -140,7 +150,7 @@ export default UpdateTasks.pipe(
         You must update a task to 'done' when complete, and keep exactly one task in progress.
 
         <checklist>
-        ${yield* Chat.formatChecklist(chat)}
+        ${yield* Agent.formatChecklist(chat)}
         </checklist>
       `;
     }),

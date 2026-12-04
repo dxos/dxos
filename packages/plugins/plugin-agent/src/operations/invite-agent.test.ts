@@ -8,17 +8,17 @@ import * as Layer from 'effect/Layer';
 import { afterEach, beforeEach, test } from 'vitest';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
-import * as Agent from '@dxos/assistant/Agent';
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Filter, Hypergraph, Obj, Ref } from '@dxos/echo';
 import { EchoTestBuilder, type EchoTestPeer } from '@dxos/echo-client/testing';
+import { Fact } from '@dxos/echo-memory';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { TestHelpers } from '@dxos/effect/testing';
 import { EID, EntityId, IdentityDid, PublicKey, SpaceId } from '@dxos/keys';
-import { type RDF, normalizeEntityId } from '@dxos/pipeline-rdf';
+import { normalizeEntityId } from '@dxos/pipeline-rdf';
 import { Text } from '@dxos/schema';
 import { HasSubject, Message, Organization, Person } from '@dxos/types';
 
@@ -44,7 +44,7 @@ import { inviteAgent, inviteeOf } from './invite-agent.ts';
 
 const TYPES = [
   Agent.Agent,
-  Chat.Chat,
+  Agent.Session,
   Skill.Skill,
   Feed.Feed,
   Text.Text,
@@ -60,20 +60,21 @@ const TYPES = [
 const SAID_AT = '2026-10-09T10:00:00.000Z';
 
 /** A fact as the end-of-turn read records it from a conversation. */
-const fact = (subject: string, predicate: string, object: string, quote: string): RDF.Fact => ({
-  id: `fact-${normalizeEntityId(subject)}-${predicate}`,
-  assertion: {
-    subject: { kind: 'entity', entity: normalizeEntityId(subject), label: subject },
-    predicate,
-    object: { kind: 'literal', literal: object },
-    quote,
-  },
-  factuality: { value: 'CT+', polarity: '+' },
-  attribution: { agent: 'did:halo:mykola', agentLabel: 'Mykola', source: 'dxn:chat', generatedAtTime: SAID_AT },
-  recordedAt: SAID_AT,
-  extractor: { id: 'test', model: 'test', version: '1' },
-  sourceHash: 'hash',
-});
+const fact = (subject: string, predicate: string, object: string, quote: string): Fact.Fact =>
+  Fact.make({
+    id: `fact-${normalizeEntityId(subject)}-${predicate}`,
+    assertion: {
+      subject: { kind: 'entity', entity: normalizeEntityId(subject), label: subject },
+      predicate,
+      object: { kind: 'literal', literal: object },
+      quote,
+    },
+    factuality: { value: 'CT+', polarity: '+' },
+    attribution: { agent: 'did:halo:mykola', agentLabel: 'Mykola', source: 'dxn:chat', generatedAtTime: SAID_AT },
+    recordedAt: SAID_AT,
+    extractor: { id: 'test', model: 'test', version: '1' },
+    sourceHash: 'hash',
+  });
 
 const OFFSITE = fact('team offsite', 'is held in', 'Lisbon', 'The team offsite is in Lisbon on November 14.');
 const BUDGET = fact('team offsite', 'has budget', '8,000 euros', 'The budget is 8,000 euros.');
@@ -128,7 +129,7 @@ describe('Inviting an agent into another space', () => {
     // The invitation starts no conversation: the presence's chat is empty.
     const messages = await inSpace(other)(
       Effect.gen(function* () {
-        const chat = yield* Agent.loadChat(presence);
+        const chat = yield* Agent.loadSession(presence);
         return chat ? yield* Feed.query(yield* Database.load(chat.feed), Filter.type(Message.Message)).run : [];
       }),
     );
@@ -225,6 +226,9 @@ describe('Inviting an agent into another space', () => {
 
 const brain = makeTestBrain();
 
+// One memory stands in for each test's space, so every test starts with an empty one.
+afterEach(() => brain.reset());
+
 const TestLayer = Layer.merge(brain.layer, testSpaceLayer).pipe(
   Layer.provideMerge(
     AssistantTestLayer({
@@ -257,7 +261,6 @@ describe('An invited agent', () => {
         yield* pushFacts(presence, [BUDGET]);
         const facts = yield* BrainService.BrainService.use((service) => service.query(homeId, {}));
         expect(facts.map(({ id }) => id).sort()).toEqual([BUDGET.id, OFFSITE.id].sort());
-        expect(yield* BrainService.BrainService.use((service) => service.query(presence.id, {}))).toEqual([]);
         const snapshot = yield* Operation.invoke(TriggerOperation.InspectBrain, { agent: Ref.make(presence) });
         expect(snapshot.facts).toHaveLength(2);
       },

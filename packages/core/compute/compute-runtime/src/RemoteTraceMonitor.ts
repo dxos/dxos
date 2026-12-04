@@ -7,6 +7,7 @@
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Result from 'effect/Result';
 import * as Schedule from 'effect/Schedule';
 import * as Stream from 'effect/Stream';
 
@@ -75,8 +76,9 @@ const RESUBSCRIBE_BACKOFF = Schedule.min([Schedule.exponential('1 second'), Sche
 /**
  * Build a swarm-backed {@link Monitor} (DX-1125). Derives the coarse subscription tag from the filter,
  * subscribes over the injected transport, decodes each broadcast (restoring ref meta from the envelope
- * tags), and re-applies the exact filter. A failed subscription is retried with backoff for as long as
- * the consumer listens: remote progress has no other path to the client.
+ * tags), and re-applies the exact filter. A payload that does not decode is dropped, not raised. A failed
+ * subscription is retried with backoff for as long as the consumer listens: remote progress has no other path
+ * to the client.
  */
 export const createSwarmRemoteTraceMonitor = ({ subscribe }: SwarmRemoteTraceMonitorOptions): Monitor => ({
   subscribeToTraceMessages: (filter) => {
@@ -84,12 +86,20 @@ export const createSwarmRemoteTraceMonitor = ({ subscribe }: SwarmRemoteTraceMon
     // Suspended so each retry opens a new subscription rather than replaying the failed one.
     return Stream.suspend(() => subscribe(tag ? [tag] : [])).pipe(
       Stream.tapError((error) =>
-        Effect.sync(() => log.info('remote trace subscription failed; resubscribing', { error })),
+        Effect.sync(() => log.warn('remote trace subscription failed; resubscribing', { error })),
       ),
       Stream.retry(RESUBSCRIBE_BACKOFF),
       // The backoff never ends, so a failure cannot reach here.
       Stream.orDie,
-      Stream.map((message) => Trace.decodeTraceMessage(message.payload, message.tags)),
+      // A throw here would end the subscription, and with it every remote progress meter, for the session.
+      Stream.filterMap((message) => {
+        try {
+          return Result.succeed(Trace.decodeTraceMessage(message.payload, message.tags));
+        } catch (error) {
+          log.warn('dropped a remote trace broadcast that does not decode', { error });
+          return Result.failVoid;
+        }
+      }),
       Stream.filter((message) => Trace.matchesFilter(message, filter)),
     );
   },

@@ -7,14 +7,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { Model, Provider } from '@dxos/ai';
 import * as Hooks from '@dxos/app-framework/Hooks';
-import type * as Chat from '@dxos/assistant/Chat';
+import type * as Agent from '@dxos/compute/Agent';
 import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 
-import { meta } from '#meta';
 import { Assistant, AssistantCapabilities, AssistantPreset, Ollama } from '#types';
 
 import {
@@ -25,6 +24,7 @@ import {
   providerForModel,
   resolveProvider,
 } from '../chat-model/index.ts';
+import { AssistantNamespace } from '../namespace.ts';
 import { modelIcon } from '../util/model-icon.ts';
 
 export type UsePresets = {
@@ -35,11 +35,11 @@ export type UsePresets = {
  * Resolves the chat model presets: every EDGE model, then the models this device serves (the bundled
  * sidecar's installed models, a reachable LM Studio, or the external server settings name). Each preset
  * carries its own provider, so the model picked decides where inference runs. The selection is the chat's
- * own (`Chat.session.model`), written back to it when the user picks; a chat that has not selected one
+ * own (`Agent.session.model`), written back to it when the user picks; a chat that has not selected one
  * shows the configured default.
  */
-export const usePresets = (settings: Assistant.Settings, chat?: Chat.Chat): UsePresets => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+export const usePresets = (settings: Assistant.Settings, chat?: Agent.Session): UsePresets => {
+  const { t } = UiHooks.useTranslation(AssistantNamespace.key);
   // Subscribed rather than read: the picker has to follow a selection made on another mount of the
   // same chat, and the stamp the chat model writes before the first request.
   const [session] = useObject(chat, 'session');
@@ -65,8 +65,18 @@ export const usePresets = (settings: Assistant.Settings, chat?: Chat.Chat): UseP
     provider === Provider.lmStudio.id && ollamaManager ? `${Provider.lmStudio.endpoint}/v1/models` : undefined;
   const lmStudioReachable = useEndpointReachable(lmStudioProbeUrl);
 
+  // Models other plugins serve; offered whatever provider is active, since their own resolver serves them.
+  const contributed = Hooks.useCapabilities(AssistantCapabilities.ModelPreset);
+
   const { presets, fallbackPresets } = useMemo(() => {
-    const edge = presetsForProvider(Provider.edge.id);
+    const extra = contributed.map(({ model, provider, label }): AiServicePreset => ({
+      id: model,
+      provider,
+      model,
+      backend: '',
+      label,
+    }));
+    const edge = [...presetsForProvider(Provider.edge.id), ...extra];
     if (provider === Provider.edge.id) {
       return { presets: edge, fallbackPresets: edge };
     }
@@ -79,7 +89,7 @@ export const usePresets = (settings: Assistant.Settings, chat?: Chat.Chat): UseP
     }
     const runtime = local.map((preset) => ({ ...preset, local: true }));
     return { presets: [...edge, ...runtime], fallbackPresets: runtime };
-  }, [provider, ollamaManager, lmStudioReachable, localModels]);
+  }, [provider, ollamaManager, lmStudioReachable, localModels, contributed]);
 
   // The chat's selection when the active provider serves it, else the provider's configured model.
   // A selection the provider does not serve (the chat picked Claude, then the user went offline) is

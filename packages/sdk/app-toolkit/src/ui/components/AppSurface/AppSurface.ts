@@ -5,16 +5,16 @@
 // @import-as-namespace
 
 import type * as Schema from 'effect/Schema';
-import { type ComponentType, type ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
 import * as Role from '@dxos/app-framework/Role';
-import * as Surface from '@dxos/app-framework/Surface';
+import type * as Surface from '@dxos/app-framework/Surface';
 import { Entity, Obj, type Ref, Type } from '@dxos/echo';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 import { log } from '@dxos/log';
-import { type Space, type SpaceMember_Role } from '@dxos/react-client/echo';
+import type { Space, SpaceMember_Role } from '@dxos/react-client/echo';
 import type { MenuActions } from '@dxos/react-ui-menu';
-import { type ProjectionModel } from '@dxos/schema';
+import type { ProjectionModel } from '@dxos/schema';
 import { type Actor, SpaceInvitationMessage } from '@dxos/types';
 
 import { AppCapabilities } from '../../../app-framework/index.ts';
@@ -86,6 +86,18 @@ export const allOf = <TFilters extends ReadonlyArray<Surface.Filter<any>>>(
 // Generic filter builders (role-agnostic — take a role token as first argument)
 //
 
+/** Wraps a contributed predicate so that one which throws excludes its candidate instead of breaking matching for the role. */
+const catching =
+  (guard: (data: unknown) => boolean) =>
+  (data: unknown): boolean => {
+    try {
+      return guard(data);
+    } catch (err) {
+      log.catch(err);
+      return false;
+    }
+  };
+
 /**
  * Filter: matches an ECHO object at the given role token's subject position.
  *
@@ -128,7 +140,7 @@ export const object: {
     }
     return predicate ? predicate(data) : true;
   };
-  return Surface.makeFilter(token, guard);
+  return { bindings: [{ role: token.role, guard: catching(guard) }] };
 };
 
 /**
@@ -489,6 +501,11 @@ export type CardData<Subject = unknown, Props extends {} = {}> = {
   ignorePaths?: ReadonlyArray<string>;
   /** When true, card surfaces should render an editable variant of the subject (full-bleed editor) rather than a read-only preview. Hosts opt in per-cell — e.g. plugin-board passes editable for in-place editing in grid cells. */
   editable?: boolean;
+  /**
+   * Set when the card is sized by its container (e.g. a frame on a canvas) rather than its intrinsic content, so the
+   * surface can fit its content to the box instead of sizing to it.
+   */
+  extrinsic?: boolean;
 } & Props;
 
 /** Component props for card role. */
@@ -658,17 +675,17 @@ export type FormInputData = {
 /** Role token for the `formInput` role (was `form-input`). */
 export const FormInput: Role.Role<FormInputData> = Role.make('org.dxos.role.formInput');
 
-/** Filter FormInput surfaces by a typed data predicate. */
-export const formInput = (predicate: (data: FormInputData) => boolean): Surface.Filter<FormInputData> =>
-  Surface.makeFilter(FormInput, predicate);
+const isFormInputData = (data: unknown): data is FormInputData =>
+  typeof data === 'object' && data !== null && 'prop' in data && typeof data.prop === 'string' && 'schema' in data;
 
-/** Filter FormInput surfaces by a predicate on the field's AST (`fieldPropertyAst`). */
-export const formInputByField = (predicate: (ast: SchemaAST.AST) => boolean): Surface.Filter<FormInputData> =>
-  Surface.makeFilter(FormInput, (data) => data.fieldPropertyAst != null && predicate(data.fieldPropertyAst));
+/** Filter FormInput surfaces by a typed data predicate. */
+export const formInput = (predicate: (data: FormInputData) => boolean): Surface.Filter<FormInputData> => ({
+  bindings: [{ role: FormInput.role, guard: catching((data) => isFormInputData(data) && predicate(data)) }],
+});
 
 /** Filter FormInput surfaces by a predicate on the schema's root AST. */
 export const formInputBySchema = (predicate: (ast: SchemaAST.AST) => boolean): Surface.Filter<FormInputData> =>
-  Surface.makeFilter(FormInput, (data) => predicate(data.schema.ast));
+  formInput((data) => predicate(data.schema.ast));
 
 /** Surface data for navtree-item-end role. */
 export type NavtreeItemEndData<Subject = unknown> = {
@@ -759,19 +776,3 @@ export type DocumentTitleData<Subject = unknown, Props extends {} = {}> = {
 export type DocumentTitleProps<Subject = unknown, Props extends {} = {}> = DocumentTitleData<Subject, Props> & {
   role?: string;
 };
-
-/**
- * Spy filter: logs the filter's bindings and data to the console.
- */
-export const spyFilter = <TData>(label: string, filter: Surface.Filter<TData>): Surface.Filter<TData> => ({
-  bindings: filter.bindings.map((binding) => ({
-    role: binding.role,
-    guard: (data: unknown) => {
-      const result = binding.guard(data);
-      // Debug-gated and payload-free: this runs on every guard evaluation (hot path) and `data` may
-      // carry sensitive entity content.
-      log.debug(label, { role: binding.role, result, dataType: data == null ? String(data) : typeof data });
-      return result;
-    },
-  })),
-});

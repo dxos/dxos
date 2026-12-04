@@ -24,7 +24,9 @@
  * `--mode manual` is for a session a person records themselves: a headed window, no recorder, the
  * cursor without the action pills or caption banners (`--pills on` / `--captions on` bring them back),
  * and `stop` leaves the browser open. The driver exits when that window is closed. The browser runs on
- * a persistent profile (`--profile`, default `~/.local/state/dxos/autocue/profile`).
+ * a persistent profile (`--profile`, default `~/.local/state/dxos/autocue/profile`). `--persist on` records from that
+ * profile too, so a take starts signed in to whatever a manual session signed in to (Discord, a Composer identity), and
+ * `--headed on` shows a recording's window.
  *
  * `--target tauri` drives the native desktop app instead of Chromium: `--app` names its binary (the release
  * build under `packages/apps/composer-app/src-tauri/target/release/app` by default). On Linux it runs under
@@ -39,7 +41,8 @@
  * `--theme` sets the emulated color scheme (`dark` by default, `light`). `--action-timeout` (5000 ms)
  * bounds how long a gesture, or a flow script's raw locator, waits for its target. `--cadence` (600 ms)
  * is the least time between two on-camera gestures. The app's `@dxos/log` output streams to `<out>/app.log`
- * (`--log <file>`, or `off`) in the NDJSON shape `scripts/query-logs.mjs` reads.
+ * (`--log <file>`, or `off`) in the NDJSON shape `scripts/query-logs.mjs` reads. After `--idle-timeout` (300000 ms)
+ * with no op in flight the recorder holds its last frame, so a driver left open between takes stops filling the disk.
  */
 
 import { chromium } from '@playwright/test';
@@ -55,6 +58,7 @@ import { FRAME_MODULE, injectModule } from './inject.mjs';
 import { startLogTap, startPolledLogTap } from './logs.mjs';
 import { createOverlay } from './overlay.mjs';
 import { hasFullFfmpeg, startRecorder } from './recorder.mjs';
+import { recordingInfo } from './recording.mjs';
 import { launchTauri } from './tauri/launch.mjs';
 
 const parseArgs = () => {
@@ -86,13 +90,18 @@ const parseArgs = () => {
     // `white-on-black` or `black-on-white` for the title and captions; unset, floating panels invert the page's theme.
     'caption-colors': undefined,
     'mode': 'record',
-    // Manual mode only: the app's identity, spaces and dismissed first-run UI survive between sessions,
-    // so the user's recording starts in a prepared app instead of onboarding.
+    // Record mode: `on` records from `--profile` instead of a fresh context.
+    'persist': 'off',
+    // Manual mode, and record mode with `--persist on`: the app's identity, spaces and dismissed first-run UI survive
+    // between sessions, so a recording starts in a prepared app instead of onboarding.
     'profile': path.join(homedir(), '.local/state/dxos/autocue/profile'),
     // Emulated `prefers-color-scheme`; `--theme light` for a light recording.
     'theme': 'dark',
     // Per-gesture wait for its target: a wrong selector should fail in seconds, not stall the demo.
     'action-timeout': 5_000,
+    // With no op in flight this long the recorder holds its last frame; longer than an agent's think time between
+    // ops, so only a driver left open between takes is held. `0` never holds.
+    'idle-timeout': 300_000,
     // Minimum gap between consecutive gestures, the pause a person takes to find the next control.
     'cadence': 600,
     // NDJSON of the app's `@dxos/log` output, `app.log`-shaped; `<out>/app.log` when unset, `off` to skip.
@@ -105,6 +114,7 @@ const parseArgs = () => {
       new URL('../../../../packages/apps/composer-app/src-tauri/target/release/app', import.meta.url),
     ),
     'driver-port': 4444,
+    // `on`: Tauri on Linux uses your `$DISPLAY`; a Chromium recording shows its window.
     'headed': 'off',
     // `on` launches full Chromium's headless mode, which has the GPU, instead of the software-rendered headless shell.
     'gpu': 'off',
@@ -183,7 +193,7 @@ if (!manual && !hires) {
 const scale = hires ? options.scale : 1;
 
 const launchOptions = {
-  headless: !manual,
+  headless: !manual && options.headed !== 'on',
   // The default headless shell renders WebGL in software (SwiftShader), so a 3D plugin records at a few frames a
   // second and starves the page; full Chromium's headless mode (`--gpu on`) uses the GPU.
   ...(options.gpu === 'on' && !sandbox ? { channel: 'chromium' } : {}),
@@ -191,7 +201,7 @@ const launchOptions = {
   args: [
     // The page follows the window, so a person can resize it for their capture without a fixed viewport
     // leaving dead space or scrollbars.
-    ...(manual ? [`--window-size=${options.width},${options.height}`] : []),
+    ...(manual || options.headed === 'on' ? [`--window-size=${options.width},${options.height}`] : []),
     ...(sandbox
       ? [
           '--no-sandbox',
@@ -240,12 +250,27 @@ if (native) {
 }
 
 // A persistent context has no separate `Browser`: the context is the browser, and closing it quits.
-const browser = manual || tauri ? undefined : await chromium.launch(launchOptions);
+const persist = !manual && options.persist === 'on';
+const browser = manual || persist || tauri ? undefined : await chromium.launch(launchOptions);
+// A recording's context, fresh or from `--profile`.
+const recordOptions = {
+  viewport,
+  deviceScaleFactor: scale,
+  colorScheme: options.theme,
+  recordVideo: hires ? undefined : { dir: options.out, size: viewport },
+  // The sandbox's egress proxy re-signs some hosts (github.com) with its own CA, which Chromium does not
+  // trust; the proxy itself verifies the upstream certificate.
+  ignoreHTTPSErrors: Boolean(sandbox),
+};
 const context = tauri
   ? undefined
-  : manual
+  : manual || persist
     ? await chromium
-        .launchPersistentContext(options.profile, { ...launchOptions, viewport: null, colorScheme: options.theme })
+        .launchPersistentContext(options.profile, {
+          ...launchOptions,
+          // A manual window's page follows the window.
+          ...(manual ? { viewport: null, colorScheme: options.theme } : recordOptions),
+        })
         .catch((error) => {
           // Chromium locks a profile to one process; the usual cause is the previous session's window.
           if (/already in use/.test(error.message)) {
@@ -254,15 +279,7 @@ const context = tauri
           }
           throw error;
         })
-    : await browser.newContext({
-        viewport,
-        deviceScaleFactor: scale,
-        colorScheme: options.theme,
-        recordVideo: hires ? undefined : { dir: options.out, size: viewport },
-        // The sandbox's egress proxy re-signs some hosts (github.com) with its own CA, which Chromium does not
-        // trust; the proxy itself verifies the upstream certificate.
-        ignoreHTTPSErrors: Boolean(sandbox),
-      });
+    : await browser.newContext(recordOptions);
 // A persistent profile opens with a tab already; driving it avoids leaving a stray blank one beside it.
 const page = native ? native.page : (context.pages()[0] ?? (await context.newPage()));
 page.setDefaultTimeout(options['action-timeout']);
@@ -294,6 +311,14 @@ if (manual && !native) {
   context.on('close', () => process.exit(0));
 }
 
+/**
+ * Idle is no op in flight for `--idle-timeout` (a backgrounded `run` is in flight until its take ends); the recorder
+ * holds one frame while idle, since a driver left open between takes would otherwise record an animated page for hours.
+ */
+let opsInFlight = 0;
+let lastOpAt = Date.now();
+const idle = () => options['idle-timeout'] > 0 && opsInFlight === 0 && Date.now() - lastOpAt > options['idle-timeout'];
+
 const recorder = !hires
   ? undefined
   : native
@@ -311,6 +336,7 @@ const recorder = !hires
         fps: options.fps,
         crf: options.crf,
         quality: options.quality,
+        idle,
       });
 
 /**
@@ -1051,16 +1077,18 @@ const handlers = {
       return { browser: 'left open; closing the window ends the driver' };
     }
     const timelineFile = path.join(options.out, 'timeline.json');
-    // The flow file names the package it exercises, which the trimmer uses to name and place the upload.
-    writeFileSync(
-      timelineFile,
-      JSON.stringify({ started, flow: flow.file, steps: timeline, speed: speedChanges }, null, 2),
-    );
+    // Read while the page is still open: the app's own config is the only record of the EDGE it talked to.
+    const recording = await recordingInfo({ page, flowFile: flow.file, appUrl: options.url, target: options.target });
     let recorded;
     try {
+      // The flow file names the package it exercises, which the trimmer uses to name and place the upload.
+      writeFileSync(
+        timelineFile,
+        JSON.stringify({ started, flow: flow.file, recording, steps: timeline, speed: speedChanges }, null, 2),
+      );
       recorded = await recorder?.stop();
     } finally {
-      // Also when the encode fails: the app, browser and log tap must not outlive the session.
+      // Also when the timeline write or the encode fails (a full disk): the app, browser and log tap must not outlive the session.
       // Before the session closes: the polled tap drains once more and stops its timer.
       await logTap?.close();
       await context?.close();
@@ -1075,7 +1103,7 @@ const handlers = {
       size: `${viewport.width * scale}x${viewport.height * scale}`,
       timeline: timelineFile,
       steps: timeline.length,
-      // The recorder kept writing, but what it wrote after this point is not the app.
+      // The video ends on a stale frame: its frames stopped coming (Tauri) or could not be written (a full disk).
       ...(recorded?.lost ? { lost: recorded.lost } : {}),
     };
   },
@@ -1123,6 +1151,7 @@ const server = createServer((request, response) => {
       );
     }
 
+    opsInFlight++;
     try {
       const result = await handler(command);
       // Serialized before the header goes out, so a result that cannot be stringified reaches the catch below.
@@ -1144,6 +1173,9 @@ const server = createServer((request, response) => {
       // the driver would lose the recording of the failure.
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ ok: false, error: error.message?.split('\n').slice(0, 6).join('\n') }));
+    } finally {
+      opsInFlight--;
+      lastOpAt = Date.now();
     }
   });
 });

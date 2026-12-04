@@ -13,69 +13,112 @@ import {
 } from 'react';
 
 import {
+  type ElementId,
+  type Endpoint,
+  type Link,
+  type Node,
+  type NodeId,
+  type NodeKind,
+  type Point,
+  type Port,
+  type Size,
+  endpointNode,
+  isInstanceNode,
+  isPointEndpoint,
+  isPolylineNode,
+  isShapeNode,
+  isViewNode,
+  linkPath,
+  portSide,
+} from '@dxos/scene';
+
+import {
+  type BendHandle,
   type CanvasAtoms,
   type ControlPointRef,
-  type DocumentIntentCommands,
+  type DocumentEditCommands,
   type Drag,
+  type DrawScene,
+  type DrawState,
   type Handle,
   type LinkEnd,
-  type Projection,
+  type MenuLinkEnd,
   type ToolsCommands,
 } from '../../engine/index.ts';
 import {
   type Camera,
   type Capabilities,
   type CreateProps,
-  type ElementId,
-  type Endpoint,
-  type Link,
-  type Node,
-  type NodeId,
   type NodeRegistry,
-  type NodeType,
-  type Point,
-  type Port,
-  type SplineLink,
-  type View,
-  type ViewStore,
-  endpointNode,
-  isPointEndpoint,
-  isPolylineNode,
-  isViewNode,
+  type RenderList2D,
+  type Tool,
+  isHandDrag,
   nodeDef,
 } from '../../model/index.ts';
 import {
   DEFAULT_LAYER,
+  FREEHAND_STEP_PX,
+  FREEHAND_TOLERANCE_PX,
   NOMINAL_SIZES,
+  type RecognizedPath,
+  type RecognizedShape,
+  type SceneEdit,
   VERTEX_SNAP_PX,
   activeLayer,
+  bendsAfterDelete,
+  bendsAfterInsert,
+  bendsWithVertex,
+  between,
   boundsCenter,
   boundsFromPoints,
+  chainEdits,
   cloneShape,
   createId,
   createLink,
   createNode,
+  dragShapeNodeParam,
+  drawnLinkEnds,
+  favorMajor,
   handlePoint,
   hasVertices,
   hitTest,
+  hullAt,
   insertIndex,
+  insertLink,
+  insertNode,
+  joinHull,
+  linkEndAt,
   linkGeometry,
+  marqueeMode,
+  marqueeSelection,
   minPolylineVertices,
+  moveIntoHull,
+  moveNodes,
+  nearestSize,
   nodeBounds,
   nodePorts,
   nodesIntersecting,
   nominalSize,
   panBy,
+  polylineBends,
   polylineFrame,
   polylineVertices,
   portAccepts,
   portPoint,
+  pressSelects,
+  readStroke,
   refitPolyline,
   resizeBounds,
+  resizeTo,
   screenToScene,
   sideToward,
-  topZ,
+  simplifyPath,
+  smoothBends,
+  strokeCloses,
+  topOfView,
+  updateElement,
 } from '../../utils/index.ts';
+import { templateComposite } from '../../viewport2d/index.ts';
 import { type useRegistry } from '../useRegistry.ts';
 import { SCENE_OVERLAY_ATTRIBUTE } from '../useWheel.ts';
 import { type EditMode } from './useEditMode.ts';
@@ -85,17 +128,52 @@ import { type SceneSnap } from './useSceneSnap.ts';
 /** How near a port the pointer must be, in screen px, for the port rather than the body to take a link. */
 const PORT_SNAP_PX = 16;
 
+/** How far along a link from its end, in screen px, a press on the link is on that end: about a marker's length. */
+const END_PRESS_PX = 20;
+
+/** How near a link's end, in screen px, a press off the link is on that end: about its handle. */
+const END_HANDLE_PX = 8;
+
 /** The node drawn as a preview during a create drag; it never reaches the model. */
 export const PREVIEW_NODE_ID = 'preview-node';
 
 const distance = (left: Point, right: Point): [number, number] => [left.x - right.x, left.y - right.y];
 
 /**
- * Whether a link gesture has gone far enough to be a link: at least one grid cell (`minimum`, scene
- * units) from where it started. Short of that it is a click, so it neither previews nor lands.
+ * Whether a link gesture has gone far enough to be a link: the pointer at least one grid cell (`minimum`,
+ * scene units) from where it started. Short of that it is a click, so it neither previews nor lands. It is
+ * the pointer that is measured, not the link's ends: a free end snaps to the grid, so a pointer that moved a
+ * pixel across a grid line would otherwise have drawn a link a whole cell long.
  */
-export const isLinkDrawn = ({ from, to }: { from: Point; to: Point }, minimum: number): boolean =>
-  Math.hypot(to.x - from.x, to.y - from.y) >= minimum;
+export const isLinkDrawn = ({ press, pointer }: { press: Point; pointer: Point }, minimum: number): boolean =>
+  Math.hypot(pointer.x - press.x, pointer.y - press.y) >= minimum;
+
+/**
+ * Where a dragged link end lands: on what the pointer was over, else as a free end at the point it was dropped. Nothing
+ * for a press released where it began, so pressing an end does not detach it from its port.
+ */
+export const endDrop = ({
+  to,
+  target,
+  moved,
+}: {
+  to: Point;
+  target?: Endpoint;
+  moved?: boolean;
+}): Endpoint | undefined => (moved ? (target ?? { point: to }) : undefined);
+
+/**
+ * The parameters a released adjust handle writes: the handle's own, over those the shape has now, so a change made to
+ * another while the handle was held (by a peer, or an undo) stays. Nothing for a press released where it began, or
+ * for a drag that left the parameter as it is.
+ */
+export const paramDrop = (
+  { param, params, moved }: { param: string; params: Readonly<Record<string, number>>; moved?: boolean },
+  stored: Readonly<Record<string, number>> | undefined,
+): Record<string, number> | undefined => {
+  const value = params[param];
+  return moved && value !== undefined && value !== stored?.[param] ? { ...stored, [param]: value } : undefined;
+};
 
 /**
  * Whether the pointer is over the canvas itself: not over a panel the view hosts, nor over a popup portalled from one,
@@ -110,17 +188,23 @@ const overCanvas = (target: EventTarget | null, root: HTMLElement | null): boole
 };
 
 /** Whether a link between two endpoints has a direction: either pinned port declares `in` or `out`. */
-const isDirected = (scene: View, registry: NodeRegistry, source: Endpoint, target: Endpoint): boolean =>
+const isDirected = (
+  scene: RenderList2D,
+  registry: NodeRegistry,
+  source: Endpoint,
+  target: Endpoint,
+  grid: number,
+): boolean =>
   [source, target].some((end) => {
     if (isPointEndpoint(end)) {
       return false;
     }
     const node = scene.nodes[end.node];
-    const port = node && nodePorts(registry, node).find((candidate) => candidate.id === end.port);
+    const port = node && nodePorts(registry, node, grid).find((candidate) => candidate.id === end.port);
     return port !== undefined && port.accepts !== undefined && port.accepts !== 'any';
   });
 
-export type ContextMenu = { at: Point; scene: Point; kind: 'point' | 'element' | 'canvas' };
+export type ContextMenu = { at: Point; scene: Point; kind: 'point' | 'element' | 'canvas'; end?: MenuLinkEnd };
 
 export type UsePointerMachineOptions = {
   registry: ReturnType<typeof useRegistry>;
@@ -128,11 +212,11 @@ export type UsePointerMachineOptions = {
   /** Returns to Select once a creation gesture lands. */
   setTool: ToolsCommands['setTool'];
   /** Drops a copy of the dragged nodes where the drag ends (⌘-drag). */
-  duplicate: DocumentIntentCommands['duplicate'];
-  store: ViewStore;
-  scene: View;
+  duplicate: DocumentEditCommands['duplicate'];
+  store: DrawState;
+  scene: RenderList2D;
   nodeRegistry: NodeRegistry;
-  projection: Projection;
+  draw: DrawScene;
   capabilities: Capabilities;
   camera: Camera;
   rootRef: RefObject<HTMLDivElement | null>;
@@ -141,8 +225,10 @@ export type UsePointerMachineOptions = {
   select: (ids: Iterable<ElementId>) => void;
   /** Scene px of one nominal unit (the model's major grid cell), which a new node's default size is counted in. */
   cell: number;
+  /** The drawing's own minor grid in scene px, whatever level is drawn: what a node's ports and a link's elbows are placed by. */
+  grid: number;
 } & Pick<SceneCamera, 'setCamera' | 'cancelAnimation' | 'isNavigating'> &
-  Pick<SceneSnap, 'minor' | 'major' | 'snap' | 'snapMinor' | 'isClick' | 'moveDelta'> &
+  Pick<SceneSnap, 'minor' | 'major' | 'snap' | 'isClick' | 'moveDelta'> &
   Pick<EditMode, 'exitEdit'>;
 
 export type PointerMachine = {
@@ -164,13 +250,18 @@ export type PointerMachine = {
   onHandlePointerDown: (node: Node, handle: Handle, event: PointerEvent) => void;
   onPortPointerDown: (node: Node, port: Port, event: PointerEvent) => void;
   onEndPointerDown: (link: Link, end: LinkEnd, event: PointerEvent) => void;
-  onPointPointerDown: (link: SplineLink, index: number, event: PointerEvent) => void;
-  onMidpointPointerDown: (link: SplineLink, index: number, point: Point, event: PointerEvent) => void;
-  onPointContextMenu: (link: SplineLink, index: number, event: MouseEvent) => void;
+  onPointPointerDown: (link: Link, index: number, event: PointerEvent) => void;
+  onMidpointPointerDown: (link: Link, index: number, point: Point, event: PointerEvent) => void;
+  onPointContextMenu: (link: Link, index: number, event: MouseEvent) => void;
+  /** The menu of a link pressed on one of its ends, which would else be the menu of the node the end is on. */
+  onEndContextMenu: (link: Link, end: LinkEnd, event: MouseEvent) => void;
   /** A vertex of the node in vertex edit mode: press marks it, drag moves it, alt-click removes it. */
   onVertexPointerDown: (node: Node, index: number, event: PointerEvent) => void;
+  onParamPointerDown: (node: Node, param: string, event: PointerEvent) => void;
   /** A segment's midpoint in vertex edit mode: pressing it adds a vertex there, `index`, and moves it. */
   onVertexMidpointPointerDown: (node: Node, index: number, point: Point, event: PointerEvent) => void;
+  /** The control of a bent segment in vertex edit mode: dragging it changes how the segment bows. */
+  onBendPointerDown: (node: Node, segment: number, handle: BendHandle, event: PointerEvent) => void;
   /** Removes a vertex of the node in vertex edit mode, unless the node would be left with too few to draw. */
   deleteVertex: (id: NodeId, index: number) => void;
 
@@ -207,7 +298,7 @@ export const usePointerMachine = ({
   store,
   scene,
   nodeRegistry,
-  projection,
+  draw,
   capabilities,
   camera,
   rootRef,
@@ -217,10 +308,10 @@ export const usePointerMachine = ({
   cancelAnimation,
   isNavigating,
   cell,
+  grid,
   minor,
   major,
   snap,
-  snapMinor,
   isClick,
   moveDelta,
   exitEdit,
@@ -252,31 +343,158 @@ export const usePointerMachine = ({
     [cancelAnimation, setDrag, interactedRef, rootRef, registry, atoms.hover, exitEdit],
   );
 
-  /** Lands a vertex-by-vertex drawing as a node, framed by its vertices; fewer than two make nothing. */
-  const landVertices = useCallback(
-    (drawing: Extract<Drag, { kind: 'vertices' }>, closed: boolean) => {
-      const def = nodeRegistry[drawing.type];
+  /** The edit that inserts a new node; one made inside a hull's border is one of its shapes, as one moved there is. */
+  const insertMade = useCallback(
+    (node: Node): SceneEdit => {
+      const insert = insertNode(node);
+      const hull = hullAt(scene, node.center, [node.id]);
+      return hull === undefined ? insert : (current) => joinHull(insert(current), [node.id], hull, draw.lattice);
+    },
+    [scene, draw.lattice],
+  );
+
+  /**
+   * Lands a line drawn through `points` as a node of the tool's `kind`, framed by them; fewer than two make nothing.
+   * A line placed vertex by vertex is selected and the tool put down. A `stroke` drawn freehand is one of several, so
+   * the tool stays in hand and nothing is selected, whose handles would sit over the next stroke.
+   */
+  const landPoints = useCallback(
+    (kind: NodeKind, points: readonly Point[], closed: boolean, stroke = false) => {
+      const def = nodeRegistry[kind];
       // The frame needs some extent on each axis to scale the line by, so a straight run gets a minor cell.
-      const frame = drawing.points.length >= 2 ? polylineFrame(drawing.points, minor) : undefined;
+      const shut = closed && points.length >= 3;
+      // A tool that draws a curve bends every segment, so the line runs through its points as one.
+      const frame =
+        points.length >= 2 ? polylineFrame(points, minor, def?.curved ? smoothBends(points, shut) : []) : undefined;
       if (!def?.createFromPoints || !frame) {
         return;
       }
       const { bounds } = frame;
       const node = def.createFromPoints(
         {
-          id: createId(drawing.type),
-          z: topZ(Object.values(scene.nodes)),
+          id: createId(kind),
+          z: topOfView(scene),
           center: boundsCenter(bounds),
           size: { width: bounds.width, height: bounds.height },
         },
         frame.points,
-        closed && drawing.points.length >= 3,
+        shut,
       );
-      projection.apply({ kind: 'create', node: { ...node, layer: activeLayer(scene, registry.get(atoms.layer)) } });
-      select([node.id]);
-      setTool({ kind: 'select' });
+      draw.apply(
+        insertMade({
+          ...node,
+          ...(frame.bends.length > 0 ? { bends: frame.bends } : {}),
+          layer: activeLayer(scene, registry.get(atoms.layer)),
+        }),
+      );
+      if (!stroke) {
+        select([node.id]);
+        setTool({ kind: 'select' });
+      }
     },
-    [nodeRegistry, minor, scene, projection, registry, atoms.layer, select, setTool],
+    [nodeRegistry, minor, scene, draw, registry, atoms.layer, insertMade, select, setTool],
+  );
+
+  /** The size of the last shape of each kind a gesture made, which a shape drawn nearly that size takes. */
+  const lastSizeRef = useRef<Readonly<Record<NodeKind, Size>>>({});
+
+  /**
+   * Lands a shape read from a stroke as the node that draws it, on the grid whatever the snap setting: a shape drawn
+   * by hand is rough, and squaring it up is the point of reading it. Its sides and its edges take a major line of the
+   * grid where one is near, and a minor one otherwise. False where the registry has no such kind.
+   */
+  const landShape = useCallback(
+    ({ shape, bounds, rotation }: RecognizedShape): boolean => {
+      const kind = shape === 'rect' || shape === 'ellipse' ? shape : 'polygon';
+      const def = nodeRegistry[kind];
+      if (!def) {
+        return false;
+      }
+      const onGrid = (value: number) => favorMajor(value, minor, major);
+      const turned = ({ width, height }: Size): Size => ({ width: height, height: width });
+      // A triangle on its side is the upright one turned, so its frame is the box turned back.
+      const sideways = rotation === 90 || rotation === 270;
+      const drawn = {
+        width: Math.max(minor, onGrid(bounds.width)),
+        height: Math.max(minor, onGrid(bounds.height)),
+      };
+      // Nearly the size of the last such shape, or of the tool's own, it was meant to match, and takes that size.
+      const size = nearestSize(sideways ? turned(drawn) : drawn, [
+        lastSizeRef.current[kind],
+        nominalSize(def.defaultSize, cell),
+      ]);
+      // The box the frame covers, about the middle of the stroke, with its edges on the grid.
+      const box = sideways ? turned(size) : size;
+      const middle = boundsCenter(bounds);
+      const [left, top] = [onGrid(middle.x - box.width / 2), onGrid(middle.y - box.height / 2)];
+      const node = def.create({
+        id: createId(kind),
+        z: topOfView(scene),
+        center: { x: left + box.width / 2, y: top + box.height / 2 },
+        size,
+      });
+      lastSizeRef.current = { ...lastSizeRef.current, [kind]: size };
+      draw.apply(
+        insertMade({
+          ...node,
+          ...(kind === 'polygon' ? { params: { sides: shape === 'triangle' ? 3 : 4 } } : {}),
+          ...(rotation !== undefined ? { rotation } : {}),
+          layer: activeLayer(scene, registry.get(atoms.layer)),
+        }),
+      );
+      return true;
+    },
+    [nodeRegistry, minor, major, cell, scene, draw, registry, atoms.layer, insertMade],
+  );
+
+  /**
+   * Lands a stroke read as segments as a polyline through their ends, which are on the grid already; a segment that
+   * bows is one of its bends. False where the registry has no polyline to draw it.
+   */
+  const landPath = useCallback(
+    ({ points, bends, closed }: RecognizedPath): boolean => {
+      const def = nodeRegistry.polyline;
+      const frame = polylineFrame(points, minor, bends);
+      if (!def?.createFromPoints || !frame) {
+        return false;
+      }
+      const { bounds } = frame;
+      const node = def.createFromPoints(
+        {
+          id: createId('polyline'),
+          z: topOfView(scene),
+          center: boundsCenter(bounds),
+          size: { width: bounds.width, height: bounds.height },
+        },
+        frame.points,
+        closed,
+      );
+      draw.apply(
+        insertMade({
+          ...node,
+          ...(frame.bends.length > 0 ? { bends: frame.bends } : {}),
+          layer: activeLayer(scene, registry.get(atoms.layer)),
+        }),
+      );
+      return true;
+    },
+    [nodeRegistry, minor, scene, draw, registry, atoms.layer, insertMade],
+  );
+
+  /** The kind the tool in hand draws in one stroke (`NodeDef.freehand`), where it is such a tool and may draw. */
+  const strokeKind = useCallback(
+    (tool: Tool): NodeKind | undefined =>
+      tool.kind === 'node' && capabilities.create && nodeRegistry[tool.node]?.freehand ? tool.node : undefined,
+    [capabilities.create, nodeRegistry],
+  );
+
+  /** A stroke starts where the pointer is, not on the grid: a line drawn freehand follows the hand. */
+  const startStroke = useCallback(
+    (kind: NodeKind, event: PointerEvent) => {
+      select([]);
+      startDrag({ kind: 'freehand', node: kind, points: [toScene(event)], times: [event.timeStamp] }, event);
+    },
+    [select, startDrag, toScene],
   );
 
   const finishVertices = useCallback(
@@ -286,9 +504,9 @@ export const usePointerMachine = ({
         return;
       }
       setDrag(undefined);
-      landVertices(drawing, closed);
+      landPoints(drawing.node, drawing.points, closed);
     },
-    [registry, atoms.drag, setDrag, landVertices],
+    [registry, atoms.drag, setDrag, landPoints],
   );
 
   const removeVertex = useCallback(() => {
@@ -310,7 +528,7 @@ export const usePointerMachine = ({
         return;
       }
       const reach = VERTEX_SNAP_PX / registry.get(atoms.camera).zoom;
-      const vertex = { x: snapMinor(point.x), y: snapMinor(point.y) };
+      const vertex = { x: snap(point.x), y: snap(point.y) };
       // Where the press would place a vertex counts too: with snap on, that is where the user sees it land.
       const near = (placed: Point) =>
         Math.hypot(...distance(placed, point)) <= reach || Math.hypot(...distance(placed, vertex)) <= reach;
@@ -321,7 +539,7 @@ export const usePointerMachine = ({
         startDrag({ ...drawing, points: [...points, vertex], to: vertex }, event);
       }
     },
-    [registry, atoms.camera, finishVertices, snapMinor, startDrag],
+    [registry, atoms.camera, finishVertices, snap, startDrag],
   );
 
   const onBackgroundPointerDown = useCallback(
@@ -331,7 +549,7 @@ export const usePointerMachine = ({
       const drawing = registry.get(atoms.drag);
       if (drawing?.kind === 'vertices') {
         // A drawing in progress takes every press, over a shape as on the canvas, until it ends or its tool is put down.
-        if (currentTool.kind === 'node' && currentTool.type === drawing.type) {
+        if (currentTool.kind === 'node' && currentTool.node === drawing.node) {
           onDrawingPointerDown(drawing, point, event);
           return;
         }
@@ -340,33 +558,44 @@ export const usePointerMachine = ({
       if (event.target !== event.currentTarget) {
         return;
       }
-      if (event.button === 1 || currentTool.kind === 'hand') {
+      const stroke = strokeKind(currentTool);
+      if (event.button === 1 || currentTool.kind === 'hand' || isHandDrag(event)) {
         startDrag({ kind: 'pan', last: { x: event.clientX, y: event.clientY } }, event);
       } else if (event.button !== 0) {
         return;
+      } else if (stroke !== undefined) {
+        startStroke(stroke, event);
       } else if (currentTool.kind === 'node') {
-        if (capabilities.create && nodeRegistry[currentTool.type]?.createFromPoints) {
+        if (capabilities.create && nodeRegistry[currentTool.node]?.createFromPoints) {
           select([]);
-          const vertex = { x: snapMinor(point.x), y: snapMinor(point.y) };
-          startDrag({ kind: 'vertices', type: currentTool.type, points: [vertex], to: vertex }, event);
+          const vertex = { x: snap(point.x), y: snap(point.y) };
+          startDrag({ kind: 'vertices', node: currentTool.node, points: [vertex], to: vertex }, event);
         } else if (capabilities.create) {
           const from = { x: snap(point.x), y: snap(point.y) };
-          startDrag({ kind: 'create', type: currentTool.type, from, to: from }, event);
+          startDrag({ kind: 'create', node: currentTool.node, from, to: from }, event);
         }
       } else if (currentTool.kind === 'link') {
         // A link tool on empty canvas draws a free-ended link (decision 3); dropping on a node attaches that end.
+        // The free end starts on the grid, as it lands on it, so the line is drawn from where it will be.
         if (capabilities.link) {
+          const from = { x: snap(point.x), y: snap(point.y) };
           startDrag(
-            { kind: 'link', type: currentTool.type, source: { point }, from: point, fromSide: 'e', to: point },
+            {
+              kind: 'link',
+              path: currentTool.path,
+              source: { point: from },
+              from,
+              fromSide: 'right',
+              to: from,
+              press: point,
+              pointer: point,
+            },
             event,
           );
         }
       } else {
-        const mode = event.altKey ? 'subtract' : event.shiftKey ? 'add' : 'replace';
-        if (mode === 'replace') {
-          select([]);
-        }
-        startDrag({ kind: 'marquee', from: point, to: point, mode }, event);
+        // The selection holds until the release, as in 3D, so Escape part way through leaves it as it was.
+        startDrag({ kind: 'marquee', from: point, to: point, mode: marqueeMode(event) }, event);
       }
     },
     [
@@ -379,10 +608,12 @@ export const usePointerMachine = ({
       capabilities.create,
       capabilities.link,
       snap,
-      snapMinor,
+      snap,
       nodeRegistry,
       onDrawingPointerDown,
       setDrag,
+      strokeKind,
+      startStroke,
     ],
   );
 
@@ -416,10 +647,21 @@ export const usePointerMachine = ({
   const onNodePointerDown = useCallback(
     (node: Node, event: PointerEvent) => {
       const currentTool = registry.get(atoms.tool);
-      if ((currentTool.kind !== 'select' && currentTool.kind !== 'link') || event.button !== 0) {
+      // A drawing in progress (a polyline's vertices) takes the press where the canvas does.
+      if (
+        (!pressSelects(currentTool) && currentTool.kind !== 'link') ||
+        event.button !== 0 ||
+        registry.get(atoms.drag)?.kind === 'vertices'
+      ) {
         return;
       }
       event.stopPropagation();
+      // A stroke is drawn over whatever is there, as on paper: the shape under the press is not picked up.
+      const stroke = strokeKind(currentTool);
+      if (stroke !== undefined) {
+        startStroke(stroke, event);
+        return;
+      }
       exitEdit(node.id);
       // A node in vertex edit mode holds still under a press: its vertices are what move.
       const editing = registry.get(atoms.editing);
@@ -432,7 +674,19 @@ export const usePointerMachine = ({
         const from = toScene(event);
         // The band leaves the side of the node the press is nearest; routing picks the real side on drop.
         const fromSide = sideToward(boundsCenter(nodeBounds(node)), from);
-        startDrag({ kind: 'link', type: currentTool.type, source: { node: node.id }, from, fromSide, to: from }, event);
+        startDrag(
+          {
+            kind: 'link',
+            path: currentTool.path,
+            source: { node: node.id },
+            from,
+            fromSide,
+            to: from,
+            press: from,
+            pointer: from,
+          },
+          event,
+        );
         return;
       }
       const next = clickSelect(node.id, event);
@@ -467,6 +721,8 @@ export const usePointerMachine = ({
       scene.nodes,
       toScene,
       startDrag,
+      strokeKind,
+      startStroke,
     ],
   );
 
@@ -504,29 +760,39 @@ export const usePointerMachine = ({
       event.stopPropagation();
       const from = portPoint(nodeBounds(node), port);
       const currentTool = registry.get(atoms.tool);
-      const type = currentTool.kind === 'link' ? currentTool.type : registry.get(atoms.linkType);
+      const path = currentTool.kind === 'link' ? currentTool.path : registry.get(atoms.linkPath);
       startDrag(
-        { kind: 'link', type, source: { node: node.id, port: port.id }, from, fromSide: port.side, to: from },
+        {
+          kind: 'link',
+          path,
+          source: { node: node.id, port: port.id },
+          from,
+          fromSide: portSide(port),
+          to: from,
+          // Measured from the port, as the band is drawn from it.
+          press: from,
+          pointer: from,
+        },
         event,
       );
     },
-    [capabilities.link, registry, atoms.tool, atoms.linkType, startDrag],
+    [capabilities.link, registry, atoms.tool, atoms.linkPath, startDrag],
   );
 
   const removePoint = useCallback(
     ({ link: id, index }: ControlPointRef) => {
       const link = scene.links[id];
-      if (link?.type === 'spline' && capabilities.update) {
-        projection.apply({ kind: 'update', id, values: { points: link.points.filter((_, i) => i !== index) } });
+      if (link && linkPath(link) === 'spline' && capabilities.update) {
+        draw.apply(updateElement(id, { points: (link.points ?? []).filter((_, i) => i !== index) }));
       }
       registry.set(atoms.point, undefined);
     },
-    [scene.links, capabilities.update, projection, registry, atoms.point],
+    [scene.links, capabilities.update, draw, registry, atoms.point],
   );
 
   /** A spline's control point: press selects it, drag moves it, alt-click removes it. */
   const onPointPointerDown = useCallback(
-    (link: SplineLink, index: number, event: PointerEvent) => {
+    (link: Link, index: number, event: PointerEvent) => {
       if (event.button !== 0 || !capabilities.update) {
         return;
       }
@@ -536,20 +802,21 @@ export const usePointerMachine = ({
         return;
       }
       registry.set(atoms.point, { link: link.id, index });
-      startDrag({ kind: 'point', id: link.id, index, points: [...link.points] }, event);
+      startDrag({ kind: 'point', id: link.id, index, points: [...(link.points ?? [])] }, event);
     },
     [capabilities.update, removePoint, registry, atoms.point, startDrag],
   );
 
   /** The midpoint of a span: pressing it adds a control point there and moves it in the same gesture. */
   const onMidpointPointerDown = useCallback(
-    (link: SplineLink, index: number, point: Point, event: PointerEvent) => {
+    (link: Link, index: number, point: Point, event: PointerEvent) => {
       if (event.button !== 0 || !capabilities.update) {
         return;
       }
       event.stopPropagation();
       registry.set(atoms.point, { link: link.id, index });
-      const points = [...link.points.slice(0, index), point, ...link.points.slice(index)];
+      const own = link.points ?? [];
+      const points = [...own.slice(0, index), point, ...own.slice(index)];
       startDrag({ kind: 'point', id: link.id, index, points }, event);
     },
     [capabilities.update, registry, atoms.point, startDrag],
@@ -571,12 +838,13 @@ export const usePointerMachine = ({
         node,
         vertices.filter((_, i) => i !== index),
         minor,
+        bendsAfterDelete(polylineBends(node), index, vertices),
       );
       if (values) {
-        projection.apply({ kind: 'update', id, values });
+        draw.apply(updateElement(id, values));
       }
     },
-    [scene.nodes, capabilities.update, registry, atoms.editing, minor, projection],
+    [scene.nodes, capabilities.update, registry, atoms.editing, minor, draw],
   );
 
   const onVertexPointerDown = useCallback(
@@ -590,9 +858,24 @@ export const usePointerMachine = ({
         return;
       }
       registry.set(atoms.editing, { id: node.id, kind: 'vertices', vertex: index });
-      startDrag({ kind: 'vertex', id: node.id, index, points: polylineVertices(node) }, event);
+      startDrag(
+        { kind: 'vertex', id: node.id, index, points: polylineVertices(node), bends: polylineBends(node) },
+        event,
+      );
     },
     [capabilities.update, deleteVertex, registry, atoms.editing, startDrag],
+  );
+
+  /** Dragging an adjust handle of a parametric shape sets the parameter the handle stands for. */
+  const onParamPointerDown = useCallback(
+    (node: Node, param: string, event: PointerEvent) => {
+      if (event.button !== 0 || !capabilities.update || node.locked || !isShapeNode(node)) {
+        return;
+      }
+      event.stopPropagation();
+      startDrag({ kind: 'param', id: node.id, param, params: node.params ?? {} }, event);
+    },
+    [capabilities.update, startDrag],
   );
 
   const onVertexMidpointPointerDown = useCallback(
@@ -604,7 +887,37 @@ export const usePointerMachine = ({
       const vertices = polylineVertices(node);
       registry.set(atoms.editing, { id: node.id, kind: 'vertices', vertex: index });
       startDrag(
-        { kind: 'vertex', id: node.id, index, points: [...vertices.slice(0, index), point, ...vertices.slice(index)] },
+        {
+          kind: 'vertex',
+          id: node.id,
+          index,
+          points: [...vertices.slice(0, index), point, ...vertices.slice(index)],
+          bends: bendsAfterInsert(polylineBends(node), index, vertices),
+        },
+        event,
+      );
+    },
+    [capabilities.update, registry, atoms.editing, startDrag],
+  );
+
+  const onBendPointerDown = useCallback(
+    (node: Node, segment: number, handle: BendHandle, event: PointerEvent) => {
+      if (event.button !== 0 || !capabilities.update || !hasVertices(node)) {
+        return;
+      }
+      event.stopPropagation();
+      // No vertex is marked: Delete then takes the node, not a vertex beside the control.
+      registry.set(atoms.editing, { id: node.id, kind: 'vertices' });
+      startDrag(
+        {
+          kind: 'vertex',
+          id: node.id,
+          index: segment,
+          bend: segment,
+          handle,
+          points: polylineVertices(node),
+          bends: polylineBends(node),
+        },
         event,
       );
     },
@@ -617,21 +930,27 @@ export const usePointerMachine = ({
   const [menu, setMenu] = useState<ContextMenu | undefined>(undefined);
   const closeMenu = useCallback(() => setMenu(undefined), []);
   const openMenu = useCallback(
-    (event: MouseEvent, kind: ContextMenu['kind']) => {
+    (event: MouseEvent, kind: ContextMenu['kind'], end?: MenuLinkEnd) => {
       event.preventDefault();
       event.stopPropagation();
+      // A press that opens the menu is no gesture: a control-click is the primary button, and has begun one.
+      if (registry.get(atoms.drag)?.kind !== 'vertices') {
+        pendingRef.current = undefined;
+        setDrag(undefined);
+      }
       const rect = rootRef.current?.getBoundingClientRect();
       setMenu({
         at: { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) },
         scene: toScene(event),
         kind,
+        ...(end ? { end } : {}),
       });
     },
-    [toScene, rootRef],
+    [toScene, rootRef, registry, atoms.drag, setDrag],
   );
 
   const onPointContextMenu = useCallback(
-    (link: SplineLink, index: number, event: MouseEvent) => {
+    (link: Link, index: number, event: MouseEvent) => {
       registry.set(atoms.point, { link: link.id, index });
       openMenu(event, 'point');
     },
@@ -649,13 +968,58 @@ export const usePointerMachine = ({
     [registry, atoms.selection, select, openMenu],
   );
 
+  const onEndContextMenu = useCallback(
+    (link: Link, end: LinkEnd, event: MouseEvent) => {
+      if (!registry.get(atoms.selection).has(link.id)) {
+        select([link.id]);
+      }
+      openMenu(event, 'element', { link: link.id, end });
+    },
+    [registry, atoms.selection, select, openMenu],
+  );
+
+  /** The end of one of `links` the press is on, within `reach` screen px of where that end is anchored. */
+  const pressedEnd = useCallback(
+    (links: readonly Link[], event: MouseEvent, reach: number) => {
+      // An end that cannot be changed has no handle, and so no menu of its own.
+      const anchors = links.flatMap((link) => {
+        const geometry =
+          capabilities.update && !link.locked ? linkGeometry(scene, nodeRegistry, link, undefined, grid) : undefined;
+        return geometry ? [{ link: link.id, source: geometry.source.point, target: geometry.target.point }] : [];
+      });
+      return linkEndAt(anchors, toScene(event), reach / registry.get(atoms.camera).zoom);
+    },
+    [capabilities.update, scene, nodeRegistry, grid, toScene, registry, atoms.camera],
+  );
+
+  /** A press on a link beside one of its ends is on that end, so its marker is as good a target as its handle. */
   const onLinkContextMenu = useCallback(
-    (link: Link, event: MouseEvent) => onElementContextMenu(link.id, event),
-    [onElementContextMenu],
+    (link: Link, event: MouseEvent) => {
+      const pressed = pressedEnd([link], event, END_PRESS_PX);
+      if (pressed) {
+        onEndContextMenu(link, pressed.end, event);
+      } else {
+        onElementContextMenu(link.id, event);
+      }
+    },
+    [pressedEnd, onEndContextMenu, onElementContextMenu],
   );
 
   const onContextMenu = useCallback(
     (event: MouseEvent) => {
+      // A link that is not selected shows no end handle where it meets a shape: the shape's port is there instead.
+      const selection = registry.get(atoms.selection);
+      const links = Object.values(scene.links);
+      const pressed = pressedEnd(
+        [...links.filter(({ id }) => selection.has(id)), ...links.filter(({ id }) => !selection.has(id))],
+        event,
+        END_HANDLE_PX,
+      );
+      const link = pressed && scene.links[pressed.link];
+      if (pressed && link) {
+        onEndContextMenu(link, pressed.end, event);
+        return;
+      }
       const node = hitTest(scene, toScene(event));
       if (node) {
         onElementContextMenu(node.id, event);
@@ -663,7 +1027,7 @@ export const usePointerMachine = ({
         openMenu(event, 'canvas');
       }
     },
-    [scene, toScene, onElementContextMenu, openMenu],
+    [scene, toScene, registry, atoms.selection, pressedEnd, onEndContextMenu, onElementContextMenu, openMenu],
   );
 
   /** Dragging a link's end re-attaches it; the other end stays put and anchors the rubber band. */
@@ -673,7 +1037,7 @@ export const usePointerMachine = ({
         return;
       }
       event.stopPropagation();
-      const geometry = linkGeometry(scene, nodeRegistry, link);
+      const geometry = linkGeometry(scene, nodeRegistry, link, undefined, grid);
       if (!geometry) {
         return;
       }
@@ -681,31 +1045,28 @@ export const usePointerMachine = ({
       const to = end === 'source' ? geometry.source.point : geometry.target.point;
       startDrag({ kind: 'end', id: link.id, end, fixed: other.point, fixedSide: other.side, to }, event);
     },
-    [capabilities.update, scene, nodeRegistry, startDrag],
+    [capabilities.update, scene, nodeRegistry, grid, startDrag],
   );
 
-  /** Double-click on a spline adds a control point there; other link types have no points to edit. */
+  /** Double-click on a spline adds a control point there; a link on any other path has no points to edit. */
   const onLinkDoubleClick = useCallback(
     (link: Link, event: MouseEvent) => {
-      if (link.type !== 'spline' || !capabilities.update) {
+      if (linkPath(link) !== 'spline' || !capabilities.update) {
         return;
       }
       event.stopPropagation();
-      const geometry = linkGeometry(scene, nodeRegistry, link);
+      const geometry = linkGeometry(scene, nodeRegistry, link, undefined, grid);
       if (!geometry) {
         return;
       }
       const point = toScene(event);
-      const index = insertIndex(geometry.source.point, link.points, geometry.target.point, point);
-      const points = [
-        ...link.points.slice(0, index),
-        { x: snap(point.x), y: snap(point.y) },
-        ...link.points.slice(index),
-      ];
-      projection.apply({ kind: 'update', id: link.id, values: { points } });
+      const own = link.points ?? [];
+      const index = insertIndex(geometry.source.point, own, geometry.target.point, point);
+      const points = [...own.slice(0, index), { x: snap(point.x), y: snap(point.y) }, ...own.slice(index)];
+      draw.apply(updateElement(link.id, { points }));
       select([link.id]);
     },
-    [capabilities.update, scene, nodeRegistry, toScene, snap, projection, select],
+    [capabilities.update, scene, nodeRegistry, grid, toScene, snap, draw, select],
   );
 
   /**
@@ -722,7 +1083,7 @@ export const usePointerMachine = ({
       const boundsOf = nodeBounds(node);
       let nearest: Port | undefined;
       let best = Infinity;
-      for (const candidate of nodePorts(nodeRegistry, node).filter((port) => portAccepts(port, direction))) {
+      for (const candidate of nodePorts(nodeRegistry, node, grid).filter((port) => portAccepts(port, direction))) {
         const value = Math.hypot(...distance(portPoint(boundsOf, candidate), point));
         if (value < best) {
           best = value;
@@ -733,7 +1094,7 @@ export const usePointerMachine = ({
       // the link binds to the body, which is also what a node with no port accepting this end takes.
       return nearest && best <= reach ? { node: node.id, port: nearest.id } : { node: node.id };
     },
-    [scene, registry, atoms.camera, nodeRegistry],
+    [scene, registry, atoms.camera, nodeRegistry, grid],
   );
 
   // Hover comes from the model with a margin, not from the node element, so it survives the pointer
@@ -774,7 +1135,7 @@ export const usePointerMachine = ({
           break;
         }
         case 'move': {
-          // Snap the pressed node's top-left to the major grid; the selection moves by the same offset.
+          // Snap the pressed node's top-left to the grid; the selection moves by the same offset.
           const point = toScene(event);
           const raw = { x: point.x - current.origin.x, y: point.y - current.origin.y };
           setDrag({
@@ -783,6 +1144,8 @@ export const usePointerMachine = ({
             delta: moveDelta(current.anchor, raw),
             // Read on every move, so pressing or releasing ⌘ mid-drag switches between moving and copying.
             copy: event.metaKey && capabilities.create === true,
+            // The hull the pointer is over takes the nodes on release; ⌥ moves them without changing hull.
+            into: event.altKey || event.metaKey ? undefined : { hull: hullAt(scene, point, current.ids) },
           });
           break;
         }
@@ -798,33 +1161,72 @@ export const usePointerMachine = ({
                 minSize: def?.minSize ?? { width: major, height: major },
                 maxSize: def?.maxSize,
                 symmetric: event.shiftKey,
-                // The moving edge lands on the major grid, as a move does, so a node's edges stay on major lines.
+                // The moving edge lands on the grid, as a move does, so a node's edges stay on its lines.
                 snap,
               });
           setDrag({ ...current, bounds });
           break;
         }
         case 'link': {
-          // The band follows the pointer exactly; it snaps as it lands (`settle`). A free source keeps
-          // facing the far end.
+          // Everything the drop makes is one undo step, so the node it creates and the link to it go together.
+          // The far end is drawn where it will land: on the port or node under the pointer, else on the grid, so the
+          // pointer pulls it from one to the next rather than carrying it between them. A free source keeps facing it.
           const point = toScene(event);
           const target = linkTarget(point, endpointNode(current.source), 'in');
-          const fromSide = isPointEndpoint(current.source) ? sideToward(current.from, point) : current.fromSide;
-          setDrag({ ...current, to: point, fromSide, target });
+          const to = target ? point : { x: snap(point.x), y: snap(point.y) };
+          const fromSide = isPointEndpoint(current.source) ? sideToward(current.from, to) : current.fromSide;
+          setDrag({ ...current, to, pointer: point, fromSide, target });
           break;
         }
         case 'vertices': {
           // The next segment follows the pointer to where a press would place its vertex.
           const point = toScene(event);
-          setDrag({ ...current, to: { x: snapMinor(point.x), y: snapMinor(point.y) } });
+          setDrag({ ...current, to: { x: snap(point.x), y: snap(point.y) } });
+          break;
+        }
+        case 'freehand': {
+          // A sample every few px of travel on screen: enough to follow the hand, without one per pointer event.
+          const point = toScene(event);
+          const last = current.points[current.points.length - 1];
+          const step = FREEHAND_STEP_PX / registry.get(atoms.camera).zoom;
+          if (Math.hypot(point.x - last.x, point.y - last.y) >= step) {
+            setDrag({ ...current, points: [...current.points, point], times: [...current.times, event.timeStamp] });
+          }
+          break;
+        }
+        case 'param': {
+          // The handle lands on the minor grid, as a vertex does, and the parameter is read from where it lands.
+          const node = scene.nodes[current.id];
+          if (node && isShapeNode(node)) {
+            const point = toScene(event);
+            setDrag({
+              ...current,
+              params: dragShapeNodeParam(node, current.param, { x: snap(point.x), y: snap(point.y) }),
+              moved: true,
+            });
+          }
           break;
         }
         case 'vertex': {
-          // A vertex lands on the minor grid, as the polyline tool places one.
+          // A vertex lands on the minor grid, as the polyline tool places one; a bend's control too.
           const point = toScene(event);
+          const landed = { x: snap(point.x), y: snap(point.y) };
+          if (current.bend !== undefined) {
+            const bends = current.bends.map((bend) =>
+              bend.segment === current.bend ? { ...bend, [current.handle ?? 'control']: landed } : bend,
+            );
+            setDrag({ ...current, bends });
+            break;
+          }
           const points = [...current.points];
-          points[current.index] = { x: snapMinor(point.x), y: snapMinor(point.y) };
-          setDrag({ ...current, points });
+          const from = points[current.index];
+          points[current.index] = landed;
+          // The vertex's own controls go with it, so the curve keeps its shape there.
+          const bends = bendsWithVertex(current.bends, current.index, points.length, {
+            x: landed.x - from.x,
+            y: landed.y - from.y,
+          });
+          setDrag({ ...current, points, bends });
           break;
         }
         case 'point': {
@@ -832,7 +1234,7 @@ export const usePointerMachine = ({
           // creation and stays on the major grid.
           const point = toScene(event);
           const points = [...current.points];
-          points[current.index] = { x: snapMinor(point.x), y: snapMinor(point.y) };
+          points[current.index] = { x: snap(point.x), y: snap(point.y) };
           setDrag({ ...current, points });
           break;
         }
@@ -841,7 +1243,8 @@ export const usePointerMachine = ({
           const link = scene.links[current.id];
           const other = link ? endpointNode(current.end === 'source' ? link.target : link.source) : undefined;
           const target = linkTarget(point, other, current.end === 'source' ? 'out' : 'in');
-          setDrag({ ...current, to: point, target });
+          // As a new link's far end: where it will land, on what is under the pointer or else on the grid.
+          setDrag({ ...current, to: target ? point : { x: snap(point.x), y: snap(point.y) }, target, moved: true });
           break;
         }
       }
@@ -854,7 +1257,7 @@ export const usePointerMachine = ({
       setDrag,
       toScene,
       snap,
-      snapMinor,
+      snap,
       isClick,
       moveDelta,
       scene.nodes,
@@ -898,34 +1301,34 @@ export const usePointerMachine = ({
 
   // The node the current create gesture made, re-framed by every ghost frame and by the drop, so a
   // definition whose `create` has effects (a trigger mints an object) runs it once, for the node that lands.
-  const pendingRef = useRef<{ type: NodeType; node: Node } | undefined>(undefined);
+  const pendingRef = useRef<{ kind: NodeKind; node: Node } | undefined>(undefined);
 
   /**
-   * The node a create drag would make: what was drawn, or the type's default size at the press when the
+   * The node a create drag would make: what was drawn, or the kind's default size at the press when the
    * drag was a click. Shared by the ghost preview and the drop, so the preview is what lands.
    */
   const createdNode = useCallback(
     (drag: Extract<Drag, { kind: 'create' }>, id: NodeId): Node | undefined => {
-      const def = nodeRegistry[drag.type];
+      const def = nodeRegistry[drag.node];
       if (!def) {
         return undefined;
       }
       const drawn = boundsFromPoints(drag.from, drag.to);
-      // Dropped from the palette there is no drawn box, so the type's default size stands in, in scene
+      // Dropped from the palette there is no drawn box, so the kind's default size stands in, in scene
       // units whatever the zoom. A box drawn on the canvas is exactly what the pointer swept:
       // it follows the cursor as the frame shows it, and a gesture that snapped to nothing creates nothing
       // rather than planting a default-sized node under the click.
       if (!drag.dropped && (drawn.width === 0 || drawn.height === 0)) {
         return undefined;
       }
-      const size = drag.dropped ? nominalSize(def.defaultSize, cell) : { ...drawn };
+      const size = drag.dropped ? nominalSize(def.defaultSize, cell) : { width: drawn.width, height: drawn.height };
       const center = drag.dropped
         ? { x: drag.from.x + size.width / 2, y: drag.from.y + size.height / 2 }
         : { x: drawn.x + drawn.width / 2, y: drawn.y + drawn.height / 2 };
-      const props: CreateProps = { id, z: topZ(Object.values(scene.nodes)), center, size };
+      const props: CreateProps = { id, z: topOfView(scene), center, size };
       const pending = pendingRef.current;
       // No `fontSize`: a new node inherits the view's default, as one created by dropping a link does.
-      const reused = pending?.type === drag.type ? { ...pending.node, ...props } : undefined;
+      const reused = pending?.kind === drag.node ? { ...pending.node, ...props } : undefined;
       // A frame's scene is minted from its id, so it follows the id the node lands with; kept from the ghost, every frame
       // drawn would open onto the ghost's one scene.
       const node: Node = !reused
@@ -933,15 +1336,27 @@ export const usePointerMachine = ({
         : isViewNode(reused) && pending && isViewNode(pending.node) && pending.node.scene === pending.node.id
           ? { ...reused, scene: id }
           : reused;
-      pendingRef.current = { type: drag.type, node };
+      pendingRef.current = { kind: drag.node, node };
       return node;
     },
-    [nodeRegistry, scene.nodes, cell],
+    // `topOfView` reads the links too, so a link added since would otherwise leave a stale key behind.
+    [nodeRegistry, scene.nodes, scene.links, cell],
   );
 
-  /** Adds a new node; a new portal opens onto a fresh scene of its own, whichever path created it. */
-  const addNode = useCallback(
-    (node: Node) => {
+  /**
+   * The edit that adds a new node, with the scene a new portal opens onto registered as a side effect; a gesture that
+   * makes more than one element chains the edits so they land, and undo, as one.
+   */
+  const nodeEdit = useCallback(
+    (node: Node): SceneEdit => {
+      // A tool's first shape brings its template into the drawing; every later one is another instance of that same
+      // composite, which is what makes a style edit on one reach them all.
+      if (isInstanceNode(node) && !registry.get(store.views)[node.composite]) {
+        const definition = templateComposite(nodeRegistry, node.composite);
+        if (definition) {
+          registry.set(store.views, { ...registry.get(store.views), [definition.id]: definition });
+        }
+      }
       if (isViewNode(node)) {
         registry.set(store.views, {
           ...registry.get(store.views),
@@ -953,15 +1368,19 @@ export const usePointerMachine = ({
           },
         });
       }
-      projection.apply({ kind: 'create', node: { ...node, layer: activeLayer(scene, registry.get(atoms.layer)) } });
+      return insertMade({ ...node, layer: activeLayer(scene, registry.get(atoms.layer)) });
     },
-    [projection, registry, store, scene, atoms.layer],
+    [registry, store, scene, atoms.layer, insertMade],
   );
+
+  /** Adds a new node; a new portal opens onto a fresh scene of its own, whichever path created it. */
+  const addNode = useCallback((node: Node) => draw.apply(nodeEdit(node)), [draw, nodeEdit]);
 
   /** The node the gesture made, committed: the next gesture starts from a fresh `create`. */
   const commitCreated = useCallback(
     (node: Node) => {
       pendingRef.current = undefined;
+      lastSizeRef.current = { ...lastSizeRef.current, [node.kind]: node.size };
       addNode(node);
       select([node.id]);
     },
@@ -990,14 +1409,7 @@ export const usePointerMachine = ({
       switch (current.kind) {
         case 'marquee': {
           const hits = nodesIntersecting(scene, boundsFromPoints(current.from, current.to)).map(({ id }) => id);
-          const previous = registry.get(atoms.selection);
-          select(
-            current.mode === 'add'
-              ? [...previous, ...hits]
-              : current.mode === 'subtract'
-                ? [...previous].filter((id) => !hits.includes(id))
-                : hits,
-          );
+          select(marqueeSelection(registry.get(atoms.selection), hits, current.mode));
           break;
         }
         case 'move': {
@@ -1010,12 +1422,16 @@ export const usePointerMachine = ({
           }
           // ⌘-drag leaves the selection where it was and drops a copy, which becomes the selection.
           if (!current.copy || !duplicate(current.ids, current.delta)) {
-            projection.apply({ kind: 'move', ids: current.ids, delta: current.delta });
+            draw.apply(
+              current.into
+                ? moveIntoHull(current.ids, current.delta, current.into.hull, draw.lattice)
+                : moveNodes(current.ids, current.delta),
+            );
           }
           break;
         }
         case 'resize': {
-          projection.apply({ kind: 'resize', id: current.id, bounds: current.bounds });
+          draw.apply(resizeTo(current.id, current.bounds));
           break;
         }
         case 'link': {
@@ -1031,58 +1447,67 @@ export const usePointerMachine = ({
           }
           let target = current.target;
           let created: Node | undefined;
-          if (!target && isPointEndpoint(current.source)) {
-            // A free-ended link that never reached a node ends free too.
-            target = { point: current.to };
-          } else if (!target && capabilities.create) {
-            // Dropping a link drag on empty canvas creates a node there and links to it (canvas-editor
-            // behaviour): a copy of the shape it left, without its text, else a rectangle. It is centred on
-            // the release point (not the settled end, already snapped to the coarse grid) with its top-left
-            // on the minor grid, as a palette drop lands.
-            const drop = raw.kind === 'link' ? raw.to : current.to;
-            const source = scene.nodes[endpointNode(current.source) ?? ''];
-            const def = source ? nodeRegistry[source.type] : undefined;
-            const size = source?.size ?? nominalSize(NOMINAL_SIZES.rect, cell);
-            const props = {
-              id: createId(source?.type ?? 'rect'),
-              z: topZ(Object.values(scene.nodes)),
-              center: {
-                x: snapMinor(drop.x - size.width / 2) + size.width / 2,
-                y: snapMinor(drop.y - size.height / 2) + size.height / 2,
-              },
-              size,
-            };
-            const node =
-              source && def
-                ? cloneShape(source, def.create(props), nodeDef(nodeRegistry, source)?.parts)
-                : createNode({ type: 'rect', ...props });
-            addNode(node);
-            created = node;
-            target = { node: node.id };
-          }
-          if (target) {
-            const link = createLink({
-              type: current.type,
-              id: createId(current.type),
-              z: topZ(Object.values(scene.links)),
-              source: current.source,
-              target,
-              midpoint: { x: snap((current.from.x + current.to.x) / 2), y: snap((current.from.y + current.to.y) / 2) },
-              // A link between ports that declare a direction is drawn with one.
-              ends: isDirected(scene, nodeRegistry, current.source, target) ? { end: 'arrow' } : undefined,
-            });
-            projection.apply({
-              kind: 'link',
-              link: { ...link, layer: activeLayer(scene, registry.get(atoms.layer)) },
-            });
-            // What the user just made is what they act on next (style, delete): the link, and the node
-            // the drop created with it.
-            select(created ? [link.id, created.id] : [link.id]);
+          // Everything the drop makes lands as one edit, so the node and the link to it undo together.
+          const edits: SceneEdit[] = [];
+          {
+            // One cursor over the whole view, so the node a drop makes and the link to it land above it and
+            // above each other rather than sharing a key.
+            let z = topOfView(scene);
+            const nextZ = () => (z = between(z, undefined));
+            if (!target && isPointEndpoint(current.source)) {
+              // A free-ended link that never reached a node ends free too.
+              target = { point: current.to };
+            } else if (!target && capabilities.create) {
+              // Dropping a link drag on empty canvas creates a node there and links to it (canvas-editor
+              // behaviour): a copy of the shape it left, without its text, else a rectangle. It is centred on
+              // the release point (not the settled end, already snapped to the coarse grid) with its top-left
+              // on the minor grid, as a palette drop lands.
+              const drop = raw.kind === 'link' ? raw.to : current.to;
+              const source = scene.nodes[endpointNode(current.source) ?? ''];
+              const def = source ? nodeRegistry[source.kind] : undefined;
+              const size = source?.size ?? nominalSize(NOMINAL_SIZES.rect, cell);
+              const props = {
+                id: createId(source?.kind ?? 'rect'),
+                z,
+                center: {
+                  x: snap(drop.x - size.width / 2) + size.width / 2,
+                  y: snap(drop.y - size.height / 2) + size.height / 2,
+                },
+                size,
+              };
+              const node =
+                source && def
+                  ? cloneShape(source, def.create(props), nodeDef(nodeRegistry, source)?.parts)
+                  : createNode({ kind: 'rect', ...props });
+              edits.push(nodeEdit(node));
+              created = node;
+              target = { node: node.id };
+            }
+            if (target) {
+              const link = createLink({
+                path: current.path,
+                id: createId(current.path),
+                z: created ? nextZ() : z,
+                source: current.source,
+                target,
+                // The markers last set on a link; before any were, a link between ports that declare a direction
+                // is drawn with one.
+                ends: drawnLinkEnds(
+                  registry.get(atoms.linkEnds),
+                  isDirected(scene, nodeRegistry, current.source, target, grid),
+                ),
+              });
+              edits.push(insertLink({ ...link, layer: activeLayer(scene, registry.get(atoms.layer)) }));
+              draw.apply(edits.length === 1 ? edits[0] : chainEdits(edits));
+              // What the user just made is what they act on next (style, delete): the link, and the node
+              // the drop created with it.
+              select(created ? [link.id, created.id] : [link.id]);
+            }
           }
           break;
         }
         case 'create': {
-          const node = createdNode(current, createId(current.type));
+          const node = createdNode(current, createId(current.node));
           if (!node) {
             break;
           }
@@ -1090,8 +1515,36 @@ export const usePointerMachine = ({
           setTool({ kind: 'select' });
           break;
         }
+        case 'freehand': {
+          // Thinned to the points the line needs, so it has few enough vertices to edit; a press with no travel
+          // leaves one point, which makes nothing.
+          const tolerance = FREEHAND_TOLERANCE_PX / registry.get(atoms.camera).zoom;
+          // Read from every sample, not the thinned ones: how near the stroke runs to a shape is in the samples, and
+          // where the hand paused is in their times.
+          const read =
+            nodeRegistry[current.node]?.freehand === 'shape'
+              ? readStroke(current.points, current.times, { minimum: 2 * minor, minor, major })
+              : undefined;
+          const landed = read?.kind === 'shape' ? landShape(read.shape) : read?.kind === 'path' && landPath(read.path);
+          if (!landed) {
+            landPoints(current.node, simplifyPath(current.points, tolerance), strokeCloses(current.points), true);
+          }
+          break;
+        }
         case 'point': {
-          projection.apply({ kind: 'update', id: current.id, values: { points: current.points } });
+          draw.apply(updateElement(current.id, { points: current.points }));
+          break;
+        }
+        case 'param': {
+          const node = scene.nodes[current.id];
+          // A node locked while its handle was dragged keeps the shape it had.
+          if (!node || node.locked || !isShapeNode(node)) {
+            break;
+          }
+          const params = paramDrop(current, node.params);
+          if (params) {
+            draw.apply(updateElement(current.id, { params }));
+          }
           break;
         }
         case 'vertex': {
@@ -1103,18 +1556,21 @@ export const usePointerMachine = ({
           }
           const before = polylineVertices(node);
           const moved =
+            current.bend !== undefined ||
             before.length !== current.points.length ||
             current.points.some((point, index) => point.x !== before[index].x || point.y !== before[index].y);
-          const values = moved ? refitPolyline(node, current.points, minor) : undefined;
+          const values = moved ? refitPolyline(node, current.points, minor, current.bends) : undefined;
           if (values) {
-            projection.apply({ kind: 'update', id: current.id, values });
+            draw.apply(updateElement(current.id, values));
           }
           break;
         }
         case 'end': {
           // Dropped on a node it attaches there; dropped on empty canvas it becomes a free end at that point.
-          const end: Endpoint = current.target ?? { point: current.to };
-          projection.apply({ kind: 'update', id: current.id, values: { [current.end]: end } });
+          const end = endDrop(current);
+          if (end) {
+            draw.apply(updateElement(current.id, { [current.end]: end }));
+          }
           break;
         }
         case 'pan':
@@ -1130,7 +1586,7 @@ export const usePointerMachine = ({
       setDrag,
       scene,
       select,
-      projection,
+      draw,
       capabilities.create,
       snap,
       settle,
@@ -1140,11 +1596,17 @@ export const usePointerMachine = ({
       createdNode,
       commitCreated,
       addNode,
+      nodeEdit,
       minor,
       cell,
-      snapMinor,
+      grid,
+      snap,
       activate,
       rootRef,
+      landPoints,
+      landShape,
+      landPath,
+      atoms.camera,
     ],
   );
 
@@ -1166,8 +1628,11 @@ export const usePointerMachine = ({
     onPointPointerDown,
     onMidpointPointerDown,
     onPointContextMenu,
+    onEndContextMenu,
     onVertexPointerDown,
+    onParamPointerDown,
     onVertexMidpointPointerDown,
+    onBendPointerDown,
     deleteVertex,
 
     setDrag,

@@ -7,11 +7,11 @@ that embeds three ECHO diagrams and a benchmarks sheet.
 - Code: `partial.ts`, exported as `Architecture.Partial` from `@dxos/plugin-canvas/Architecture`. Diagram sources are `plugin-canvas/docs/diagrams/*.dx`,
   precompiled to `compiled.json`.
 - Requires: nothing
-- Provides: `drawings.<id>` for each diagram below, `docs.composer`, `docs.dxos`, `docs.edge`, `echo`, `metrics`,
-  `design`, `benchmarks`
+- Provides: `drawings.<id>` for each diagram below, `docs.composer`, `docs.dxos`, `docs.edge`, `metrics`, `design`,
+  `benchmarks`
 - Clock: unused
-- Used by: `ArchitectureSpace.makeTemplate` (`org.dxos.plugin.canvas.template.architecture`) and
-  `FieldstoneSpace.makeTemplate` (plugin-debug)
+- Used by: `ArchitectureSpace.makeTemplate` (`org.dxos.plugin-debug.template.architecture`) and
+  `FieldstoneSpace.makeTemplate`, both in plugin-debug
 
 ## Contents
 
@@ -40,8 +40,9 @@ that embeds three ECHO diagrams and a benchmarks sheet.
   `composer-compute`, Edge → `edge`.
 - `edge` has three groups: Clients, Gateway, Services. Its drill-downs: Router → `edge-router`, Db →
   `edge-db`, Compute → `edge-compute`, Hub → `edge-hub`.
-- A drill-down box is a frame whose `link.object` is a Ref to the child drawing. The deepest path is
-  `composer` → `edge` → `edge-db` → `edge-subduction`.
+- A drill-down box is a frame onto a nested scene of its own canvas, named after the child diagram and holding a
+  copy of it (its nested ids prefixed with the scene's id), so zooming into the box drills in place and zooming out
+  comes back. The deepest path is `composer` → `edge` → `edge-db` → `edge-subduction`.
 - Boxes may carry a `ref` to a repository path, for example `packages/sdk/app-framework`.
 - 3 `Markdown.Document`:
   - **Composer**: embeds the `composer` drawing; links DXOS and EDGE; sections The app, The
@@ -50,11 +51,6 @@ that embeds three ECHO diagrams and a benchmarks sheet.
     end to end".
   - **EDGE**: embeds the `edge` drawing; a mermaid sequence diagram "A device connecting".
   - Each has a `## Reading the code` section. Links use space-relative `echo:///<id>` URIs.
-- 1 `Markdown.Document` **ECHO** (`echo.md`, built by `echo-deck.ts`): a 29-slide presenter deck explaining ECHO from
-  the foundations: types and JSON Schema, Automerge and DXOS's extensions to it, spaces and credentials, queries,
-  feeds, P2P (MESH), EDGE on Cloudflare, schema migration and agents. Slides use `<v-clicks>` reveal steps and
-  highlighted code excerpts from the repository, and embed the `composer-echo`, `edge`, `edge-subduction` and
-  `composer-data` drawings, whose `{{id}}` placeholders become space-relative URIs.
 - 1 `Sheet.Sheet` **Plugin metrics** (`metrics.ts`): columns Plugin, PRs, Tests, Closed issues, Open issues; 20 rows, one per real
   `packages/plugins` package, with made-up figures. Two charts on the sheet, both in its Charts companion: `bar` over
   `A1:E21`, `header`, `horizontal` and `stacked`, so plugins run down the y axis and the four measures stack into one bar
@@ -66,16 +62,16 @@ that embeds three ECHO diagrams and a benchmarks sheet.
   document up from its outline (`.agents/projects/multi-actor/ECHO-SCENE.md`).
 - 1 `Sheet.Sheet` **ECHO benchmarks**: columns Operation, p50 (ms), p95 (ms), Target (ms); 10 rows of illustrative
   timings; one horizontal `bar` chart over `A1:D11`.
-- 1 `Collection` "Architecture" on the space root, in order: Composer, DXOS, EDGE, ECHO design (docs), ECHO (deck),
-  Overview, CF Workers (drawings), Plugin metrics (sheet).
+- 1 `Collection` "Architecture" on the space root, in order: Composer, DXOS, EDGE, ECHO design (docs), Overview,
+  CF Workers (drawings), Plugin metrics (sheet).
 
 ## Checks
 
 - 15 drawings, every canvas `readonly`.
-- The Architecture collection's labels are `Composer, DXOS, EDGE, ECHO design, ECHO, Overview, CF Workers, Plugin metrics`.
+- The Architecture collection's labels are `Composer, DXOS, EDGE, ECHO design, Overview, CF Workers, Plugin metrics`.
 - ECHO design has eight `## N.` chapters and embeds ECHO data model, ECHO replication, ECHO queries and ECHO benchmarks, in that order.
 - The metrics sheet is 21 rows by 5 columns with a horizontal bar chart over `A1:E21` and a pie chart over `A1:B9`.
-- Every drill-down box in `composer` and `edge` is a frame linked to the right child drawing.
+- Every drill-down box in `composer` and `edge` is a frame onto a nested scene holding the right child diagram, at every level.
 - Boxes sit on the lattice.
 - `compiled.json` matches the `.dx` sources (`DX_UPDATE_DIAGRAMS=1` regenerates it).
 - Composer links DXOS and EDGE and embeds its drawing. DXOS and EDGE each contain

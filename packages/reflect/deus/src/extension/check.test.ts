@@ -19,6 +19,40 @@ describe('mdl lint', () => {
     ]);
   });
 
+  test('a block type the Extensions table lists or an ext block declares is known', ({ expect }) => {
+    const table = ['## Extensions', '', '| Term | URI |', '| --- | --- |', '| `widget` | `x.widget@1` |', ''].join(
+      '\n',
+    );
+    expect(messages(`${table}\n## Widgets\n\n${block('widget W-1')}`)).toEqual([]);
+    expect(messages(block('ext gadget\n  uri: x.gadget@1\n  desc: A gadget.') + block('gadget G-1'))).toEqual([]);
+  });
+
+  test("a block type the spec's dialects declare is known", ({ expect }) => {
+    const errors = lintMdl(block('scene SC-1: Opening'), { types: ['scene'] }).filter(
+      ({ source }) => source === 'mdl/block-type',
+    );
+    expect(errors).toEqual([]);
+  });
+
+  test('the worker dialect blocks are known', ({ expect }) => {
+    expect(
+      messages(
+        [
+          block('binding DATA_SERVICE: Reads and writes space data.\n  type: Service<DataService.Service>'),
+          block(
+            "actor Scheduler: One space's trigger dispatcher.\n  binding: TRIGGERS_DISPATCHER\n  key: the space id",
+          ),
+          block(
+            "route listProcesses: Lists a space's processes.\n  method: GET\n  path: /processes/:spaceId\n  auth: none",
+          ),
+          block(
+            "keyspace schedulerState: A space's trigger state.\n  store: Scheduler storage\n  keys:\n    spaceId: string",
+          ),
+        ].join('\n'),
+      ),
+    ).toEqual([]);
+  });
+
   describe('one block per fence', () => {
     const lint = (text: string) =>
       lintMdl(text)
@@ -108,12 +142,38 @@ describe('mdl lint', () => {
     });
   });
 
+  describe('question', () => {
+    test('agent question with principal', ({ expect }) => {
+      expect(messages(block('question Q-1: X or Y?\n  by: agent:claude-code\n  for: user:bob'))).toEqual([]);
+    });
+
+    test('agent question without principal', ({ expect }) => {
+      expect(messages(block('question Q-1: X or Y?\n  by: agent:claude-code'))).toEqual([
+        'Agent question is missing `for:` — name the user: the agent acted for.',
+      ]);
+    });
+
+    test('missing asker', ({ expect }) => {
+      expect(messages(block('question Q-1: X or Y?'))).toEqual([
+        'Question is missing `by:` — name the user: or agent: that made it.',
+      ]);
+    });
+  });
+
   describe('changelog change', () => {
     const decision = (id: string, prose: string, extra = '') =>
       block(`decision ${id}: ${prose}\n  date: 2026-10-20\n  by: user:bob${extra}`);
     const spec = (body: string, ...entries: string[]) => `# Spec\n\n${body}\n\n## Changelog\n\n${entries.join('\n')}`;
     const d1 = decision('D-1', 'Use X.');
     const d2 = decision('D-2', 'Use Y.');
+
+    test('a fence holding several decisions is read as one entry each', ({ expect }) => {
+      const both = block(
+        'decision D-1: Use X.\n  date: 2026-10-20\n  by: user:bob\n\ndecision D-2: Use Y.\n  date: 2026-10-20\n  by: user:bob',
+      );
+      expect(parseChangelog(spec('X', both)).entries.map(({ id }) => id)).toEqual(['D-1', 'D-2']);
+      expect(checkChangelogChange(spec('X', both), spec('X and Y', both, decision('D-3', 'Use Z.')))).toEqual([]);
+    });
 
     test('body change with a new decision', ({ expect }) => {
       expect(checkChangelogChange(spec('X', d1), spec('X and Y', d1, d2))).toEqual([]);
@@ -174,6 +234,123 @@ describe('mdl lint', () => {
       expect(
         checkChangelogChange(spec('X', d1), spec('Y', d1, decision('D-2', 'Use Z.', '\n  supersedes: D-9'))),
       ).toEqual(['Decision D-2 supersedes D-9, which is not in the changelog.']);
+    });
+
+    describe('a duplicated id at the base', () => {
+      // The base as a bad merge leaves it: two branches each appended their own D-2.
+      const base = spec('X [D-2]', d1, decision('D-2', 'Use Y.'), decision('D-2', 'Use W.'), decision('D-3', 'Use V.'));
+
+      test('is repaired by moving a copy, unchanged, to the next free id', ({ expect }) => {
+        expect(
+          checkChangelogChange(
+            base,
+            spec('X [D-2]', d1, decision('D-2', 'Use W.'), decision('D-3', 'Use V.'), decision('D-4', 'Use Y.')),
+          ),
+        ).toEqual([]);
+      });
+
+      // Pointing a reference at a moved copy changes the body, which still needs a decision or a waiver.
+      test('a moved copy is not a new decision', ({ expect }) => {
+        expect(
+          checkChangelogChange(
+            base,
+            spec('X [D-4]', d1, decision('D-2', 'Use W.'), decision('D-3', 'Use V.'), decision('D-4', 'Use Y.')),
+          ),
+        ).toEqual([MISSING_DECISION]);
+        expect(
+          checkChangelogChange(
+            base,
+            spec(
+              'X [D-4]',
+              d1,
+              decision('D-2', 'Use W.'),
+              decision('D-3', 'Use V.'),
+              decision('D-4', 'Use Y.'),
+              decision('D-5', 'Use U.'),
+            ),
+          ),
+        ).toEqual([]);
+      });
+
+      test('a moved copy must keep its text', ({ expect }) => {
+        expect(
+          checkChangelogChange(
+            base,
+            spec('X [D-2]', d1, decision('D-2', 'Use W.'), decision('D-3', 'Use V.'), decision('D-4', 'Use Y and Z.')),
+          ),
+        ).toEqual([
+          'Decision D-2 was edited — the changelog is append-only; supersede it instead.',
+          'Decisions must stay in order, with new ones appended last.',
+        ]);
+      });
+
+      test('a moved copy must take the next free id', ({ expect }) => {
+        expect(
+          checkChangelogChange(
+            base,
+            spec('X [D-2]', d1, decision('D-2', 'Use W.'), decision('D-3', 'Use V.'), decision('D-5', 'Use Y.')),
+          ),
+        ).toEqual(['Decision D-5 is out of sequence — the next id is D-4.']);
+      });
+
+      test('an id held once cannot be moved', ({ expect }) => {
+        expect(checkChangelogChange(spec('X', d1, d2), spec('X', d2, decision('D-3', 'Use X.')))).toEqual([
+          'Decision D-1 was removed — the changelog is append-only; supersede it instead.',
+        ]);
+      });
+    });
+
+    describe('questions', () => {
+      const question = (id: string, prose: string) =>
+        block(`question ${id}: ${prose}\n  date: 2026-10-20\n  by: agent:claude-code\n  for: user:bob`);
+      const q1 = question('Q-1', 'X or Y?');
+
+      test('asking a question needs no decision', ({ expect }) => {
+        expect(checkChangelogChange(spec('X', d1), spec('X', d1, q1))).toEqual([]);
+      });
+
+      test('answering a question', ({ expect }) => {
+        expect(
+          checkChangelogChange(spec('X', d1, q1), spec('X', d1, q1, decision('D-2', 'Y.', '\n  answers: Q-1'))),
+        ).toEqual([]);
+      });
+
+      test('edited question', ({ expect }) => {
+        expect(checkChangelogChange(spec('X', d1, q1), spec('X', d1, question('Q-1', 'X or Z?')))).toEqual([
+          'Question Q-1 was edited — the changelog is append-only; ask a new question instead.',
+        ]);
+      });
+
+      test('removed question', ({ expect }) => {
+        expect(checkChangelogChange(spec('X', d1, q1), spec('X', d1, d2))).toEqual([
+          'Question Q-1 was removed — the changelog is append-only; answer it with a decision instead.',
+        ]);
+      });
+
+      test('out of sequence id', ({ expect }) => {
+        expect(checkChangelogChange(spec('X', d1, q1), spec('X', d1, q1, question('Q-3', 'Z?')))).toEqual([
+          'Question Q-3 is out of sequence — the next id is Q-2.',
+        ]);
+      });
+
+      test('answers an unknown question', ({ expect }) => {
+        expect(checkChangelogChange(spec('X', d1), spec('X', d1, decision('D-2', 'Y.', '\n  answers: Q-9')))).toEqual([
+          'Decision D-2 answers Q-9, which is not in the changelog.',
+        ]);
+      });
+
+      test('a second answer must supersede the first', ({ expect }) => {
+        const a1 = decision('D-2', 'Y.', '\n  answers: Q-1');
+        expect(
+          checkChangelogChange(spec('X', d1, q1, a1), spec('X', d1, q1, a1, decision('D-3', 'Z.', '\n  answers: Q-1'))),
+        ).toEqual(['Decision D-3 answers Q-1, which D-2 already answered — supersede D-2 instead.']);
+        expect(
+          checkChangelogChange(
+            spec('X', d1, q1, a1),
+            spec('X', d1, q1, a1, decision('D-3', 'Z.', '\n  answers: Q-1\n  supersedes: D-2')),
+          ),
+        ).toEqual([]);
+      });
     });
 
     test('decisions outside the changelog are examples', ({ expect }) => {
@@ -276,6 +453,42 @@ describe('mdl lint', () => {
         rejected: ['Fixed padding: clips large nodes.', 'Minor grid: re-lays on every drag.'],
       });
     });
+  });
+});
+
+describe('parse changelog questions', () => {
+  test('reads the fields of each question and the answer of a decision', ({ expect }) => {
+    const text = [
+      '## Changelog',
+      '',
+      block(
+        [
+          'question Q-1: Does the canvas shrink?',
+          '  date: 2026-10-06',
+          '  by: agent:claude-code',
+          '  for: user:alice',
+          '  affects: [Scene]',
+          '  context: Nothing says whether bounds shrink.',
+          '  options:',
+          '    - Never: the view never jumps.',
+          '    - On drop',
+        ].join('\n'),
+      ),
+      block('decision D-1: Never.\n  date: 2026-10-07\n  by: user:alice\n  answers: Q-1'),
+    ].join('\n');
+    const { entries, questions } = parseChangelog(text);
+    expect(questions).toEqual([
+      expect.objectContaining({
+        id: 'Q-1',
+        title: 'Does the canvas shrink?',
+        by: 'agent:claude-code',
+        for: 'user:alice',
+        affects: ['Scene'],
+        context: 'Nothing says whether bounds shrink.',
+        options: [{ title: 'Never', description: 'the view never jumps.' }, { title: 'On drop' }],
+      }),
+    ]);
+    expect(entries[0]).toMatchObject({ id: 'D-1', answers: 'Q-1' });
   });
 });
 

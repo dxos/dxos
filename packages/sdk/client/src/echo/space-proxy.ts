@@ -42,7 +42,6 @@ import {
   type EchoDatabase,
   type ExportWorkingSetOptions,
   type SpaceSyncState,
-  type WorkingSetRow,
 } from '@dxos/echo-client';
 import { isEdgePeerId } from '@dxos/echo-protocol';
 import { invariant } from '@dxos/invariant';
@@ -51,6 +50,7 @@ import { log } from '@dxos/log';
 import {
   type ListenHandle,
   RpcClosedError,
+  type WorkingSetRow,
   decodeError,
   runServiceCall,
   runServiceEffect,
@@ -209,6 +209,8 @@ export class SpaceProxy implements Space, CustomInspectable {
       spaceKey: this.key,
       owningObject: this,
       branchStore: createDeviceLocalBranchStore(this.id),
+      createEpoch: (automergeRootUrl) =>
+        this._createEpoch({ migration: SpacesService.Migration.enums.REPLACE_AUTOMERGE_ROOT, automergeRootUrl }),
     });
 
     const self = this;

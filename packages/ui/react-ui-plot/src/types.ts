@@ -4,9 +4,10 @@
 
 import * as Schema from 'effect/Schema';
 
-export const PlotType = Schema.Literals(['bar', 'pie', 'xy', 'scatter', 'heatmap', 'radar', 'map']);
+export const PlotType = Schema.Literals(['bar', 'pie', 'xy', 'line', 'scatter', 'heatmap', 'radar', 'map']);
 export type PlotType = Schema.Schema.Type<typeof PlotType>;
 
+/** Every chart type, in the order a picker lists them. */
 export const PLOT_TYPES: readonly PlotType[] = PlotType.literals;
 
 /** Presentation options; persisted alongside the data source by the host. */
@@ -22,6 +23,10 @@ export const PlotOptions = Schema.Struct({
   stacked: Schema.optional(Schema.Boolean.annotate({ title: 'Stacked bars' })),
   /** A least-squares line per series, plus one across all series when there are several (scatter). */
   regression: Schema.optional(Schema.Boolean.annotate({ title: 'Regression lines' })),
+  /** Series drawn as dashed lines (line). */
+  dashed: Schema.optional(Schema.Array(Schema.String)),
+  /** Hide values: value-axis ticks and tooltips show a mask instead of numbers (bar, line). */
+  masked: Schema.optional(Schema.Boolean.annotate({ title: 'Mask values' })),
 });
 
 export type PlotOptions = Schema.Schema.Type<typeof PlotOptions>;
@@ -29,7 +34,8 @@ export type PlotOptions = Schema.Schema.Type<typeof PlotOptions>;
 export type PlotValue = string | number | boolean | null;
 
 /**
- * Column-oriented table: the first column is the category (bar, pie), the x axis (xy, scatter),
+ * Column-oriented table: the first column is the category (bar, pie), the x axis (xy, scatter; a date or a number for
+ * line),
  * the row (heatmap), the spoke (radar) or the country name (map); each remaining column is a series.
  * A heatmap's series are its columns; a map uses the first series only.
  */
@@ -49,12 +55,11 @@ export type PlotDatum = {
 export const TimelineVariant = Schema.Literals(['spine']);
 export type TimelineVariant = Schema.Schema.Type<typeof TimelineVariant>;
 
-export const TIMELINE_VARIANTS: readonly TimelineVariant[] = TimelineVariant.literals;
-
 /** Where the spine runs: on the left with events to its right, centered with columns alternating sides, or on the right. */
 export const TimelineSpine = Schema.Literals(['left', 'center', 'right']);
 export type TimelineSpine = Schema.Schema.Type<typeof TimelineSpine>;
 
+/** Every spine position, in the order a control lists them. */
 export const TIMELINE_SPINES: readonly TimelineSpine[] = TimelineSpine.literals;
 
 /** A log scale gives recent events more room than distant ones; a compact scale spaces events equally, whatever their dates. */
@@ -66,8 +71,6 @@ export const TIMELINE_SCALES: readonly TimelineScale[] = TimelineScale.literals;
 /** Text size, or `auto` to follow the timeline's width; spacing scales with it. */
 export const TimelineFontSize = Schema.Literals(['auto', 'xs', 'sm', 'md', 'lg', 'xl']);
 export type TimelineFontSize = Schema.Schema.Type<typeof TimelineFontSize>;
-
-export const TIMELINE_FONT_SIZES: readonly TimelineFontSize[] = TimelineFontSize.literals;
 
 /** Presentation options for a timeline; persisted alongside the data source by the host. */
 export const TimelineOptions = Schema.Struct({

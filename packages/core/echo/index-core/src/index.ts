@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-export { type DataSourceCursor, type IndexDataSource } from './data-source.ts';
+export { type DataSourceCursor, type FeedPositionUpdate, type IndexDataSource } from './data-source.ts';
 export {
   IndexEngine,
   type IndexEngineOptions,
@@ -26,6 +26,7 @@ export {
   buildQueueWindow,
   buildSourceCondition,
   buildTypeDxnCondition,
+  queueBranchesOf,
 } from './indexes/entity-meta-index.ts';
 export { localEntityId } from './entity-ids.ts';
 export { type Referrer, type ReverseRef, ReverseRefIndex, type ReverseRefQuery } from './indexes/reverse-ref-index.ts';

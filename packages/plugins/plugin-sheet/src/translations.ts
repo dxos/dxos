@@ -5,8 +5,9 @@
 import { Type } from '@dxos/echo';
 import type * as Theme from '@dxos/react-ui/Theme';
 
-import { meta } from '#meta';
 import { Sheet } from '#types';
+
+import { SheetNamespace } from './namespace.ts';
 
 export const translations = [
   {
@@ -22,7 +23,7 @@ export const translations = [
         'delete-object.label': 'Delete sheet',
         'object-deleted.label': 'Sheet deleted',
       },
-      [meta.profile.key]: {
+      [SheetNamespace.key]: {
         'plugin.name': 'Sheets',
         'cell.placeholder': 'Cell value...',
 
@@ -68,12 +69,14 @@ export const translations = [
         'chart-type.bar.label': 'Bar',
         'chart-type.pie.label': 'Pie',
         'chart-type.xy.label': 'XY',
+        'chart-type.line.label': 'Time series',
         'chart-type.scatter.label': 'Scatter',
         'chart-type.heatmap.label': 'Heatmap',
         'chart-type.radar.label': 'Radar',
         'chart-type.map.label': 'Map',
         'chart-type.timeline.label': 'Timeline',
         'invalid-range.message': 'Invalid range',
+        'unknown-chart-type.message': 'No plugin draws "{{type}}" charts',
 
         'timeline-actions.label': 'Timeline actions',
         'timeline-spine.label': 'Spine',

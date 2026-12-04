@@ -4,7 +4,7 @@
 
 import React, { useCallback, useMemo } from 'react';
 
-import { type GraphEdge, type GraphModel, type LatticeSpec } from '@dxos/react-ui-canvas/scene';
+import { type GraphEdge, type GraphModel, type LatticeSpec } from '@dxos/react-ui-canvas';
 import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -13,8 +13,7 @@ import * as Status from '@dxos/react-ui/Status';
 import * as Tag from '@dxos/react-ui/Tag';
 import { mx } from '@dxos/ui-theme';
 
-import { meta } from '#meta';
-
+import { CodeNamespace } from '../../namespace.ts';
 import { LatticeGraph } from '../LatticeGraph/index.ts';
 import { type DataModelEdgeKind, type DataTypeModel, buildDataModel } from '../SpecModel/index.ts';
 
@@ -22,18 +21,18 @@ import { type DataModelEdgeKind, type DataTypeModel, buildDataModel } from '../S
 const LATTICE: LatticeSpec = { width: 256, height: 256, gutterX: 64, gutterY: 64 };
 
 /** Line and marker per relation, UML-style: inheritance is a hollow triangle, a reference a dashed arrow. */
-const EDGE_STYLE: Record<DataModelEdgeKind, Pick<GraphEdge, 'ends' | 'style'>> = {
-  embeds: { ends: { start: 'circle', end: 'arrow' } },
-  references: { ends: { end: 'arrow' }, style: { hue: 'sky', lineStyle: 'dashed' } },
-  variant: { ends: { end: 'arrow' }, style: { hue: 'violet', lineStyle: 'dotted' } },
-  extends: { ends: { end: 'triangle' }, style: { hue: 'neutral' } },
+const EDGE_STYLE: Record<DataModelEdgeKind, Pick<GraphEdge, 'ends' | 'overrides'>> = {
+  embeds: { ends: { tail: 'circle', head: 'arrow' } },
+  references: { ends: { head: 'arrow' }, overrides: { color: 'sky', stroke: 'dashed' } },
+  variant: { ends: { head: 'arrow' }, overrides: { color: 'violet', stroke: 'dotted' } },
+  extends: { ends: { head: 'triangle' }, overrides: { color: 'neutral' } },
 };
 
 /** Field names size to the longest; types take the rest and truncate. */
 const FIELD_COLUMNS = ['auto', 'fill'] as const;
 
 const TypeCard = ({ type, types }: { type: DataTypeModel; types: ReadonlySet<string> }) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(CodeNamespace.key);
   return (
     <Card.Root
       classNames={type.stored ? 'border-2 border-blue-border' : 'border border-dashed border-separator'}
@@ -113,7 +112,7 @@ const TypeCard = ({ type, types }: { type: DataTypeModel; types: ReadonlySet<str
 };
 
 const Legend = () => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(CodeNamespace.key);
   return (
     <Layout.Flex
       wrap
@@ -148,7 +147,7 @@ export type DataModelGraphProps = {
  * spec type, per union variant and per base type.
  */
 export const DataModelGraph = ({ content }: DataModelGraphProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(CodeNamespace.key);
   const model = useMemo(() => buildDataModel(content), [content]);
   const byId = useMemo(() => new Map(model.types.map((type) => [type.id, type])), [model]);
   const ids = useMemo(() => new Set(byId.keys()), [byId]);
@@ -160,7 +159,7 @@ export const DataModelGraph = ({ content }: DataModelGraphProps) => {
         from,
         to,
         ...EDGE_STYLE[kind],
-        ...(field && { text: field }),
+        ...(field && { label: field }),
       })),
     }),
     [model],

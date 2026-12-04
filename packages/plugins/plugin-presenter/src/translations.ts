@@ -3,10 +3,14 @@
 //
 
 import { Type } from '@dxos/echo';
+import { translations as gridLayoutTranslations } from '@dxos/react-ui-grid-layout/translations';
+import { translations as slidesTranslations } from '@dxos/react-ui-slides/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
+import { Text } from '@dxos/schema';
 
-import { meta } from '#meta';
 import { Presentation } from '#types';
+
+import { PresenterNamespace } from './namespace.ts';
 
 export const translations = [
   {
@@ -22,16 +26,48 @@ export const translations = [
         'delete-object.label': 'Delete presentation',
         'object-deleted.label': 'Presentation deleted',
       },
-      [meta.profile.key]: {
+      // `Text` is an SDK type with no plugin of its own, so nothing names it and the UI falls back to its typename.
+      // Named here because a slide's own content is one; move it if a plugin ever takes ownership of the type.
+      [Type.getTypename(Text.Text)]: {
+        'typename.label': 'Text',
+        'typename.label_zero': 'Text',
+        'typename.label_one': 'Text',
+        'typename.label_other': 'Text',
+      },
+      [Type.getTypename(Presentation.Slide)]: {
+        'typename.label': 'Slide',
+        'typename.label_zero': 'Slides',
+        'typename.label_one': 'Slide',
+        'typename.label_other': 'Slides',
+        'object-name.placeholder': 'New slide',
+        'rename-object.label': 'Rename slide',
+        'delete-object.label': 'Delete slide',
+        'object-deleted.label': 'Slide deleted',
+      },
+      [Type.getTypename(Presentation.Template)]: {
+        'typename.label': 'Slide template',
+        'typename.label_zero': 'Slide templates',
+        'typename.label_one': 'Slide template',
+        'typename.label_other': 'Slide templates',
+        'object-name.placeholder': 'New slide template',
+        'rename-object.label': 'Rename slide template',
+        'delete-object.label': 'Delete slide template',
+        'object-deleted.label': 'Slide template deleted',
+      },
+      [PresenterNamespace.key]: {
         'plugin.name': 'Presenter',
+        'templates.label': 'Templates',
+        'add-template.label': 'New template',
+        'template-copy.name': '{{name}} copy',
         'toggle-presentation.label': 'Present',
         'slide-pending.label': 'Loading…',
         'theme-group.label': 'Theme',
+        'footer-group.label': 'Footer',
         'theme-color.placeholder': 'From theme',
         'default-font.placeholder': '{{font}} (default)',
         'add-slide.label': 'Add slide',
         'add-slide-layout.label': 'Layout of new slides',
-        'slide-grid.label': 'Slides',
+        'slide-gallery.label': 'Slides',
         'grid-size-small.label': 'Small thumbnails',
         'grid-size-large.label': 'Large thumbnails',
         'add-section.label': 'Add to presentation',
@@ -70,9 +106,8 @@ export const translations = [
         'background-image.label': 'Image URL',
         'background-video.label': 'Video URL',
         'slide-notes.label': 'Speaker notes',
-        'preview-mode.label': 'Preview',
-        'preview-split.label': 'Preview below the editor',
-        'preview-companion.label': 'Preview in the companion',
+        'preview-split.label': 'Show the preview',
+        'close-preview.label': 'Close the preview',
         'previous-slide.label': 'Previous slide',
         'next-slide.label': 'Next slide',
         'present-from-here.label': 'Present from this slide',
@@ -85,4 +120,8 @@ export const translations = [
       },
     },
   },
+  // The region and page editors are drawn by the slides package and the grid editor under them by the grid layout
+  // package; each names its own controls.
+  ...slidesTranslations,
+  ...gridLayoutTranslations,
 ] as const satisfies Theme.Resource[];

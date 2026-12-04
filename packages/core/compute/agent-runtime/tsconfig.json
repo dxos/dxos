@@ -22,7 +22,13 @@
       "path": "../../../common/log"
     },
     {
+      "path": "../../../common/permission"
+    },
+    {
       "path": "../../../common/util"
+    },
+    {
+      "path": "../../../sdk/client-protocol"
     },
     {
       "path": "../../../sdk/schema"

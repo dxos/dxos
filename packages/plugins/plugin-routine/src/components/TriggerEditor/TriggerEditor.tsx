@@ -18,8 +18,7 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as Typography from '@dxos/react-ui/Typography';
 import { ParentLabelAnnotation } from '@dxos/schema';
 
-import { meta } from '#meta';
-
+import { RoutineNamespace } from '../../namespace.ts';
 import { wireTriggers } from '../../util/index.ts';
 import {
   FrequencyDefaults,
@@ -261,12 +260,15 @@ const CronField = (props: FormFieldRendererProps) => {
     [props.type, props.onValueChange],
   );
 
-  // TODO(wittjosiah): Add read-only support.
   return (
     <Schedule.Root kinds={RECURRING_KINDS} defaultValue={initial} onValueChange={handleChange}>
       <Schedule.Header />
-      <Schedule.Kind />
-      <Schedule.Body />
+      {!props.readonly && (
+        <>
+          <Schedule.Kind />
+          <Schedule.Body />
+        </>
+      )}
     </Schedule.Root>
   );
 };
@@ -312,7 +314,7 @@ export type TriggerSectionProps = {
  * includes {@link triggerFieldMap}.
  */
 export const TriggerSection = ({ readonly, onClear }: TriggerSectionProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(RoutineNamespace.key);
   const values = useFormValues<TriggerFormInput>('TriggerEditor.TriggerSection', TRIGGER_PATH);
   const kind = values?.kind;
 

@@ -11,8 +11,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import { type Obj } from '@dxos/echo';
 import { type Channel, type Message, type Person } from '@dxos/types';
 
-import { meta } from '#meta';
-
+import { ThreadNamespace } from '../namespace.ts';
 import type * as ThreadOperation from './ThreadOperation.ts';
 
 /** What a backend reports about a post; `void` when it has nothing to report. */
@@ -68,15 +67,10 @@ export interface ChannelBackendProvider {
   /** Whether the channel is read-only. Defaults to "channel has foreign-key Obj.Meta". */
   readOnly?: (channel: Channel.Channel) => boolean;
   /**
-   * Whether a host (EDGE's Discord bot) posts what an agent writes into its chat for a conversation;
-   * an agent then appends there instead of sending, since only the host holds the account's credentials.
-   */
-  mirrored?: boolean;
-  /**
    * Opens a direct conversation with a person through the channel's account (a Discord DM),
    * returning its thread id; `undefined` when the person has no handle this backend knows.
-   * The person's handle is the backend's business, read from `Person.identities`. A mirrored
-   * backend may return a thread its host opens on the first post.
+   * The person's handle is the backend's business, read from `Person.identities`. A backend may
+   * return a pending thread that its first post opens; the receipt then names the opened thread.
    */
   openDirect?: (
     channel: Channel.Channel,
@@ -90,5 +84,5 @@ export interface ChannelBackendProvider {
 
 /** Registry of channel-message backends. Collect with `Capability.getAll`. */
 export const ChannelBackend = Capability.make<ChannelBackendProvider>()(
-  `${meta.profile.key}.capability.channelBackend`,
+  `${ThreadNamespace.key}.capability.channelBackend`,
 );

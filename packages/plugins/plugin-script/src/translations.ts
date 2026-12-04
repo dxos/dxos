@@ -7,8 +7,9 @@ import { Type } from '@dxos/echo';
 import { translations as queryTranslations } from '@dxos/react-ui-query/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 
-import { meta } from '#meta';
 import { Notebook } from '#types';
+
+import { ScriptNamespace } from './namespace.ts';
 
 export const translations = [
   ...queryTranslations,
@@ -36,13 +37,18 @@ export const translations = [
         'delete-object.label': 'Delete notebook',
         'object-deleted.label': 'Notebook deleted',
       },
-      [meta.profile.key]: {
+      [ScriptNamespace.key]: {
         'plugin.name': 'Scripts',
         'description.label': 'Description',
         'description.placeholder': 'Enter description',
         'binding.placeholder': 'Function name',
         'function-request.placeholder': 'Function request',
         'deploy.label': 'Deploy',
+        'run-once.label': 'Run once',
+        'run-output.label': 'Output',
+        'run-failed.label': 'Failed',
+        'run-no-output.label': 'The script printed and returned nothing.',
+        'run-clear.label': 'Clear output',
         'deployed.label': 'Current version of the script is deployed',
         'upload-failed.label': 'Upload failed',
         'copy-link.label': 'Copy function link',

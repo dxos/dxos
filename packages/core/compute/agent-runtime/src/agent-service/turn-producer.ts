@@ -6,7 +6,8 @@ import type * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
 
-import { type AiRequest, AiSession, type Chat } from '@dxos/assistant';
+import { type AiRequest, AiSession } from '@dxos/assistant';
+import type * as Agent from '@dxos/compute/Agent';
 import type * as Instructions from '@dxos/compute/Instructions';
 import type * as Skill from '@dxos/compute/Skill';
 import type { Database, Feed } from '@dxos/echo';
@@ -43,11 +44,19 @@ export type TurnRequest = {
   sender?: Parameters<AiSession.Session['createRequest']>[0]['sender'];
   system?: string;
   mcpServers?: Parameters<AiSession.Session['createRequest']>[0]['mcpServers'];
+  /** The queued message or alarm the turn answers, which it consumes rather than copies. */
+  source?: AiSession.TurnSource;
+  /** Model the turn runs on. */
+  model?: Parameters<AiSession.Session['createRequest']>[0]['model'];
+  /** The light thread the turn runs in; absent for main. A producer that ignores it runs the turn on main. */
+  thread?: Parameters<AiSession.Session['createRequest']>[0]['thread'];
+  /** Whether the turn may delegate to subagents in background threads. A producer that ignores it cannot. */
+  delegation?: boolean;
 };
 
 export type MakeTurnProducerOptions = {
   /** The conversation the process serves; its session config says which engine runs it and how. */
-  chat: Chat.Chat;
+  chat: Agent.Session;
   feed: Feed.Feed;
   runtime: Context.Context<Database.Service>;
   instructions: Instructions.Instructions[];

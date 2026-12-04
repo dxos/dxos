@@ -15,18 +15,20 @@ import { createMenuAction, useMenuContribution } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import { PullRequest } from '@dxos/types';
 
-import { meta } from '#meta';
 import { GitHubOperation, Walkthrough } from '#types';
 
 import { useOpenObject } from '../../hooks/index.ts';
+import { GitHubNamespace } from '../../namespace.ts';
 import { newestWalkthrough } from '../../walkthrough/index.ts';
 
 const WALKTHROUGH_ICON = 'ph--path--regular';
+const OPEN_ICON = 'ph--arrow-square-out--regular';
 
 export type PullRequestCardMenuProps = AppSurface.CardMenuData<PullRequest.PullRequest>;
 
 /**
- * Adds "Open walkthrough" or "Generate walkthrough" to a pull request card's menu, whichever applies.
+ * Adds "Open in Composer" and "Open walkthrough" or "Generate walkthrough" to a pull request card's menu, whichever
+ * applies.
  *
  * Either way what opens is the pull request: the walkthrough is what its article renders, so a
  * generation that is still running does not leave the reader with nothing to open. A preview card
@@ -35,7 +37,7 @@ export type PullRequestCardMenuProps = AppSurface.CardMenuData<PullRequest.PullR
  * otherwise the space the user is working in.
  */
 export const PullRequestCardMenu = ({ subject, menu }: PullRequestCardMenuProps) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(GitHubNamespace.key);
   const { invokePromise } = Hooks.useOperationInvoker();
   const openObject = useOpenObject();
   const activeSpace = ToolkitHooks.useActiveSpace();
@@ -49,13 +51,25 @@ export const PullRequestCardMenu = ({ subject, menu }: PullRequestCardMenuProps)
   );
   const walkthrough = useMemo(() => newestWalkthrough(walkthroughs), [walkthroughs]);
 
-  const generateWalkthrough = useCallback(async () => {
+  // The stored copy, read from the database rather than the subscription, which is still empty for a moment after
+  // mount; it is added only when none exists, so a quick click cannot store the pull request twice.
+  const resolveStored = useCallback(async () => {
     if (!db) {
+      return undefined;
+    }
+    const [existing] = stored
+      ? [stored]
+      : await db.query(Filter.type(PullRequest.PullRequest, { owner, repo, number })).run();
+    return existing ?? db.add(PullRequest.make(toStoredFields(subject)));
+  }, [db, stored, owner, repo, number, subject]);
+
+  const generateWalkthrough = useCallback(async () => {
+    const pullRequest = await resolveStored();
+    if (!db || !pullRequest) {
       return;
     }
-    const pullRequest = stored ?? db.add(PullRequest.make(toStoredFields(subject)));
     const reference = PullRequest.reference(pullRequest);
-    const toastId = `${meta.profile.key}.walkthrough.${pullRequest.id}`;
+    const toastId = `${GitHubNamespace.key}.walkthrough.${pullRequest.id}`;
     const { data, error } = await invokePromise(
       GitHubOperation.GenerateWalkthrough,
       { pullRequest: Ref.make(pullRequest) },
@@ -66,7 +80,7 @@ export const PullRequestCardMenu = ({ subject, menu }: PullRequestCardMenuProps)
       await invokePromise(LayoutOperation.AddToast, {
         id: toastId,
         icon: 'ph--warning--regular',
-        title: ['walkthrough-failed.title', { ns: meta.profile.key }],
+        title: ['walkthrough-failed.title', { ns: GitHubNamespace.key }],
         description: reference,
       });
       return;
@@ -74,19 +88,31 @@ export const PullRequestCardMenu = ({ subject, menu }: PullRequestCardMenuProps)
     await invokePromise(LayoutOperation.AddToast, {
       id: toastId,
       icon: WALKTHROUGH_ICON,
-      title: ['walkthrough-ready.title', { ns: meta.profile.key }],
+      title: ['walkthrough-ready.title', { ns: GitHubNamespace.key }],
       description: reference,
-      actionLabel: ['open-walkthrough.label', { ns: meta.profile.key }],
-      actionAlt: ['open-walkthrough.label', { ns: meta.profile.key }],
+      actionLabel: ['open-walkthrough.label', { ns: GitHubNamespace.key }],
+      actionAlt: ['open-walkthrough.label', { ns: GitHubNamespace.key }],
       onAction: () => void openObject(pullRequest),
     });
-  }, [db, stored, subject, invokePromise, openObject]);
+  }, [db, resolveStored, invokePromise, openObject]);
+
+  // A card minted in memory from a URL has no stored pull request to open, so opening it stores one first.
+  const openInComposer = useCallback(async () => {
+    const pullRequest = await resolveStored();
+    if (pullRequest) {
+      await openObject(pullRequest);
+    }
+  }, [resolveStored, openObject]);
 
   const items = useMemo(() => {
     if (!db) {
       return [];
     }
     return [
+      createMenuAction('open-in-composer', () => void openInComposer(), {
+        label: t('open-in-composer.label'),
+        icon: OPEN_ICON,
+      }),
       walkthrough && stored
         ? createMenuAction('open-walkthrough', () => void openObject(stored), {
             label: t('open-walkthrough.label'),
@@ -97,9 +123,9 @@ export const PullRequestCardMenu = ({ subject, menu }: PullRequestCardMenuProps)
             icon: WALKTHROUGH_ICON,
           }),
     ];
-  }, [db, stored, walkthrough, openObject, generateWalkthrough, t]);
+  }, [db, stored, walkthrough, openObject, openInComposer, generateWalkthrough, t]);
 
-  useMenuContribution(menu, { id: `${meta.profile.key}.walkthrough`, mode: 'additive', items });
+  useMenuContribution(menu, { id: `${GitHubNamespace.key}.walkthrough`, mode: 'additive', items });
 
   return null;
 };

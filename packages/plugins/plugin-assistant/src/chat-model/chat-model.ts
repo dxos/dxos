@@ -18,22 +18,22 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import {
   AiContext,
   AiSession,
-  Harness,
   ToolExecutionServices,
+  TrajectoryStore,
   createSystemPrompt,
   formatSystemPrompt,
 } from '@dxos/assistant';
-import * as Agent from '@dxos/assistant/Agent';
-import type * as Chat from '@dxos/assistant/Chat';
-import * as AgentService from '@dxos/compute/AgentService';
+import * as Agent from '@dxos/compute/Agent';
 import type * as Credential from '@dxos/compute/Credential';
 import type * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import type * as Process from '@dxos/compute/Process';
-import type * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import type * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
+import type * as SqlService from '@dxos/compute/SqlService';
 import * as Trace from '@dxos/compute/Trace';
-import { Database, Feed, Filter, Obj, Query, Ref, type Registry } from '@dxos/echo';
+import type * as Trajectory from '@dxos/compute/Trajectory';
+import { Database, Feed, Filter, Obj, Order, Query, Ref, type Registry, Scope } from '@dxos/echo';
 import { UsageQuotaExceededError } from '@dxos/edge-client';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
@@ -44,23 +44,30 @@ import { markWork } from '@dxos/util';
 import { TurnReviewSkill } from '#skills';
 import { AssistantOperation } from '#types';
 
-import { consentGuard } from '../util/consent-guard.ts';
 import { findInCause } from '../util/error-cause.ts';
+import { arrangeLanes, makeLaneRowCache } from './lanes.ts';
 import { Outbox, type OutboxEntry, PromptCancelledError } from './outbox.ts';
 import { providerForModel } from './presets.ts';
 import { type ChatRequestContext, createPromptContent } from './prompt.ts';
 import { EMPTY_THREAD, type ThreadProjection, projectThread } from './thread.ts';
+import {
+  EMPTY_VIEW,
+  type TrajectoryView,
+  loadViewBase,
+  makeCachedTrajectoryView,
+  selectThread,
+} from './trajectory-view.ts';
 
 /**
  * Space-scoped services materialised by the layer passed into
  * {@link ChatModel}. Mirrors the tag list that
- * {@link useChatModel} passes to {@link ServiceResolver.provide}.
+ * {@link useChatModel} passes to {@link ServiceBroker.provide}.
  */
 export type SpaceServices =
   | Database.Service
   | Credential.CredentialsService
   | AiService.AiService
-  | AgentService.AgentService
+  | Agent.Service
   | Registry.Service
   | OpaqueToolkit.OpaqueToolkitProvider;
 
@@ -80,12 +87,19 @@ export type ChatModelOptions = {
   /**
    * For tracing.
    */
-  chat?: Ref.Ref<Chat.Chat>;
+  chat?: Ref.Ref<Agent.Session>;
   system?: string;
   /** Who this chat model's prompts come from, when the chat is one of several people's with one agent. */
-  sender?: AgentService.PromptSender;
+  sender?: Agent.PromptSender;
   /** Binds {@link TurnReviewSkill} so each turn is reviewed for struggles (opt-in setting). */
   reportStruggles?: boolean;
+  /**
+   * Where the chat's trajectory checkpoints are kept: the device's SQLite, which a local agent process folds into too.
+   * Without it, or when it does not resolve, the chat keeps checkpoints only for this process.
+   */
+  sqlLayer?: Layer.Layer<SqlService.SqlService, ServiceBroker.ServiceNotAvailableError>;
+  /** The fork this model shows and sends into: main up to the fork point, then the fork. Main when absent. */
+  thread?: Trajectory.ThreadId;
 };
 
 const defaultOptions: Partial<ChatModelOptions> = {
@@ -115,6 +129,12 @@ export type ChatSendOptions = {
 export type PromptSubmission = { resolve: () => void; reject: (error: unknown) => void };
 
 type OutboxPayload = { request: ChatRequest; prepare?: () => Promise<void> | void };
+
+/** What the chat view reads off its feed: trajectory events and the legacy records an older feed holds. */
+const trajectoryItems = Filter.or(...TrajectoryStore.types.map((type) => Filter.type(type)));
+
+/** Wakes the agent to answer a turn that failed after its prompt was already delivered. */
+const RETRY_PROMPT = 'The previous request failed before you finished answering. Continue from where you left off.';
 
 /** User-facing message shown when an AI request is rejected for exceeding the account usage quota (HTTP 429). */
 const QUOTA_EXCEEDED_MESSAGE = 'You have reached your AI usage limit for this period.';
@@ -247,10 +267,52 @@ export const parseError = (err: unknown): Error => {
 };
 
 /**
+ * What the chat UI reads and acts through: the live model over an agent ({@link LiveChatModel}), or a fixed run
+ * replayed with no agent behind it (`ReplayChatModel`).
+ */
+export interface ChatModel {
+  /** Whether a reply is streaming. */
+  readonly streaming: Atom.Atom<boolean>;
+  /** Whether a request is in flight. */
+  readonly active: Atom.Atom<boolean>;
+  /** Messages of the current turn not yet in the feed. */
+  readonly messages: Atom.Atom<Message.Message[]>;
+  readonly error: Atom.Atom<Option.Option<Error>>;
+  /** Whether the last request failed in a way {@link retry} can recover from. */
+  readonly retryable: Atom.Atom<boolean>;
+  /** Prompts sent from this chat that the agent has not taken up yet, in submit order. */
+  readonly outbox: Atom.Atom<readonly OutboxEntry[]>;
+  /** The feed folded into what the chat renders. */
+  readonly trajectory: Atom.Atom<TrajectoryView>;
+  /** The rows the thread renders. */
+  readonly thread: Atom.Atom<ThreadProjection>;
+  readonly mcpErrors: Atom.Atom<readonly Trace.PayloadType<typeof Trace.McpServerError>[]>;
+  /** What the running request is doing, for the activity line. */
+  readonly activity: Atom.Atom<Trace.PayloadType<typeof Trace.RequestPhase> | undefined>;
+  /** The skills and objects bound to the conversation; none for a model with no conversation behind it. */
+  readonly context: AiContext.Binder | undefined;
+  readonly registry: Registry.Registry | undefined;
+  getTools(): Promise<Record<string, any>>;
+  getSystemPrompt(): Promise<string>;
+  /** Shows a prompt at once and dispatches it; returns the outbox id, its thread row. */
+  send(request: ChatRequest, options?: ChatSendOptions): string;
+  removePrompt(id: string): void;
+  request(request: ChatRequest, submission?: PromptSubmission): Promise<void>;
+  enqueue(request: ChatRequest): Promise<void>;
+  /** Follows the agent's work while mounted; returns the unsubscribe. */
+  adopt(): () => void;
+  cancel(): Promise<void>;
+  /** Runs the failed request again; one the agent already holds is resumed rather than sent twice. */
+  retry(): Promise<void>;
+  dismissMcpErrors(): void;
+  updateName(session: Agent.Session): Promise<void>;
+}
+
+/**
  * Handles interactions with the AI service.
  * Uses AgentService to spawn a process-backed agent and subscribes to ephemeral trace events for streaming.
  */
-export class ChatModel {
+export class LiveChatModel implements ChatModel {
   readonly #registry: AtomRegistry.AtomRegistry;
 
   /** Pending messages (finalized, non-streaming). */
@@ -261,6 +323,9 @@ export class ChatModel {
 
   /** Set of message IDs that have been finalized (non-pending delivered via ephemeral). */
   readonly #finalizedIds = new Set<string>();
+
+  /** Lane rows kept between arrangements, so a lane's card keeps its identity while the chat is open. */
+  readonly #laneRows = makeLaneRowCache();
 
   /** Timestamp of the newest trace event applied this turn, overall and per streamed message. */
   #appliedAt = 0;
@@ -274,6 +339,9 @@ export class ChatModel {
 
   /** Last request (for retries). */
   #lastRequest: ChatRequest | undefined;
+
+  /** Whether {@link #lastRequest} reached the agent, which then already holds it in its trajectory. */
+  #lastRequestSubmitted = false;
 
   /** Set once a rename is scheduled, so a prompt sent before the name lands does not schedule another. */
   #nameScheduled = false;
@@ -290,6 +358,8 @@ export class ChatModel {
   /** Last error. */
   public readonly error = Atom.make<Option.Option<Error>>(Option.none());
 
+  public readonly retryable = Atom.make<boolean>(false);
+
   readonly #outbox: Outbox<OutboxPayload>;
 
   /** Prompts sent from this chat, from submit onwards, in submit order (see {@link send}). */
@@ -297,6 +367,11 @@ export class ChatModel {
 
   /** The feed's messages, live: what the outbox and the streamed turn are reconciled against. */
   readonly #feedMessages: Atom.Atom<readonly Message.Message[]>;
+  /** The trajectory as this model shows it: main, or one fork. */
+  readonly #selected: Atom.Atom<TrajectoryView>;
+
+  /** The feed folded into what the chat renders besides the thread: pending alarms and self-wakes. */
+  public readonly trajectory: Atom.Atom<TrajectoryView>;
 
   /**
    * What the chat renders: the feed's turns, the turn streaming now, and the prompts on their way to
@@ -326,32 +401,78 @@ export class ChatModel {
     private readonly _feed: Feed.Feed,
     /**
      * Pre-built layer that materialises {@link SpaceServices}. Built via
-     * {@link ServiceResolver.provide} with the {@link ServiceResolver} already
+     * {@link ServiceBroker.provide} with the {@link ServiceBroker} already
      * supplied (hence `RIn = never`); the {@link ServiceNotAvailableError}
      * error channel surfaces when a tag is not available for the space.
      * Provided to every effect run by the chat model so the underlying
      * {@link ProcessManagerRuntime} has access to space-affinity services.
      */
-    private readonly _spaceLayer: Layer.Layer<SpaceServices, ServiceResolver.ServiceNotAvailableError, never>,
+    private readonly _spaceLayer: Layer.Layer<SpaceServices, ServiceBroker.ServiceNotAvailableError, never>,
     private readonly _options: ChatModelOptions = defaultOptions,
   ) {
     this.#registry = this._options.observableRegistry ?? AtomRegistry.make();
     this.#outbox = new Outbox(this.#registry, (payload) => this.#dispatch(payload));
     this.outbox = this.#outbox.entries;
-    // Held for the chat model's life: a query's atom is memoized per result, so the query must be too.
     const db = Obj.getDatabase(this._feed);
-    this.#feedMessages = db
-      ? db.query(Query.select(Filter.type(Message.Message)).from(this._feed)).atom
-      : Atom.make<readonly Message.Message[]>([]);
-    this.thread = Atom.make((get) =>
-      projectThread({
+    const feedUri = Feed.getFeedUri(this._feed);
+    this.trajectory =
+      db && feedUri
+        ? makeCachedTrajectoryView({
+            load: () => {
+              const load = loadViewBase(this._feed).pipe(Effect.provide(Database.layer(db)));
+              const sqlLayer = this._options.sqlLayer;
+              return EffectEx.runPromise(
+                sqlLayer
+                  ? load.pipe(
+                      Effect.provide(sqlLayer),
+                      Effect.catch(() => load),
+                    )
+                  : load,
+              );
+            },
+            // Held until the view loads its checkpoints again: a query's atom is memoized per result, so the query
+            // must be too.
+            follow: (cursor) =>
+              db.query(
+                Query.select(
+                  cursor === undefined
+                    ? trajectoryItems
+                    : Filter.and(trajectoryItems, Filter.feedCursor({ begin: cursor })),
+                )
+                  .from(Scope.feed(feedUri.toString(), { walk: { branch: 'all' } }))
+                  .orderBy(Order.natural('asc')),
+              ).atom,
+          })
+        : Atom.make(EMPTY_VIEW);
+    this.#selected = Atom.make((get) => selectThread(get(this.trajectory), this._options.thread));
+    this.#feedMessages = Atom.make((get) => get(this.#selected).messages);
+    this.thread = Atom.make((get) => {
+      const view = get(this.#selected);
+      const thread = this._options.thread;
+      const pending = get(this.messages);
+      // A subagent's model adopts the whole process's stream, which carries main and every other lane as well.
+      const subagent = thread !== undefined && view.lanes.some((lane) => lane.id === thread && lane.kind === 'fresh');
+      const projection = projectThread({
         feedMessages: get(this.#feedMessages),
-        pendingMessages: get(this.messages),
+        pendingMessages: subagent
+          ? pending.filter((message) => get(this.trajectory).laneOf.get(message.id) === thread)
+          : pending,
+        discarded: view.discarded,
         rewindFrom: get(Obj.atom(this._feed)).rewindFrom,
         outbox: get(this.outbox),
         sender: this._options.sender,
-      }),
-    );
+        laneOf: view.laneOf,
+      });
+      const arranged = arrangeLanes({
+        messages: projection.messages,
+        tail: projection.tail,
+        lanes: view.lanes,
+        laneOf: view.laneOf,
+        delivery: projection.delivery,
+        cache: this.#laneRows,
+      });
+      return { ...projection, ...arranged };
+    });
     if (this._options.model && !this._options.system) {
       const capabilities = this._options.modelRegistry?.getCapabilities(this._options.model) ?? {};
       this._options.system = createSystemPrompt(capabilities);
@@ -376,7 +497,7 @@ export class ChatModel {
 
   async getTools(): Promise<Record<string, any>> {
     return this._runtime.runPromise(
-      Effect.provide(this._conversation.getTools(), ToolExecutionServices).pipe(Effect.provide(this._spaceLayer)),
+      Effect.provide(this._conversation.getTools(), ToolExecutionServices.pipe(Layer.provideMerge(this._spaceLayer))),
     );
   }
 
@@ -386,15 +507,7 @@ export class ChatModel {
         const skills = this.context.getSkills();
         const objects = this.context.getObjects();
         const instructions = yield* this.#getInstructions();
-        // Tier A only: system-prompt formatting runs operations that read the conversation context;
-        // the live-host Tier B control surface is not reachable from this fiber.
-        const runtime = yield* Effect.context<Database.Service>();
-        return yield* formatSystemPrompt({ system: this._options.system, skills, objects, instructions }).pipe(
-          Effect.provideService(
-            Harness.HarnessService,
-            Harness.fromBinder({ feed: this._feed, runtime, binder: this.context }),
-          ),
-        );
+        return yield* formatSystemPrompt({ system: this._options.system, skills, objects, instructions });
       }).pipe(Effect.provide(this._spaceLayer), Effect.orDie),
     );
   }
@@ -470,7 +583,9 @@ export class ChatModel {
 
     try {
       this.#lastRequest = requestProp;
+      this.#lastRequestSubmitted = false;
       this.#registry.set(this.error, Option.none());
+      this.#registry.set(this.retryable, false);
       this.#registry.set(this.mcpErrors, []);
       // Set locally: spawning or attaching the agent process happens before it can emit anything, and
       // that resolve is itself part of the wait the reader is watching.
@@ -492,15 +607,16 @@ export class ChatModel {
         yield* this.#forkEphemeralCollector(session, { replay: false });
 
         log('chat model submitting prompt', { length: requestProp.message.length });
-        yield* session.submitPrompt(createPromptContent(requestProp), { sender: this._options.sender });
+        yield* Agent.submitPrompt(session, createPromptContent(requestProp), this.#submitOptions);
         markWork('chat.prompt-submitted');
+        this.#lastRequestSubmitted = true;
         submission?.resolve();
         log('chat model submitPrompt returned, waiting for agent', {});
 
         // Scheduled now rather than after the turn, so the name lands while the agent works.
         yield* this.#nameAfter(requestProp);
 
-        yield* session.waitForCompletion();
+        yield* Agent.waitForCompletion(session);
         log.info('session complete');
 
         this.#flushStreaming();
@@ -531,7 +647,10 @@ export class ChatModel {
       log.error('request failed', { error: err });
       // A no-op once submitted: a turn that fails after its prompt reached the agent did deliver it.
       submission?.reject(err);
-      this.#registry.set(this.error, Option.some(parseError(err)));
+      const error = parseError(err);
+      this.#registry.set(this.error, Option.some(error));
+      // Running an over-quota request again only meets the same limit.
+      this.#registry.set(this.retryable, this.#lastRequest !== undefined && !(error instanceof AiUsageQuotaError));
     } finally {
       log.info('setting active to false');
       this.#registry.set(this.active, false);
@@ -562,7 +681,7 @@ export class ChatModel {
     await this._runtime.runPromise(
       Effect.gen({ self: this }, function* () {
         const session = yield* this.#getSession();
-        yield* session.submitPrompt(createPromptContent(requestProp), { sender: this._options.sender });
+        yield* Agent.submitPrompt(session, createPromptContent(requestProp), this.#submitOptions);
         markWork('chat.prompt-submitted');
         // A chat whose first turn started elsewhere (a delegated agent) is first typed into here.
         yield* this.#nameAfter(requestProp);
@@ -581,14 +700,19 @@ export class ChatModel {
     let disposed = false;
     let unsubscribe: (() => void) | undefined;
     void this._runtime
-      .runPromise(this.#getSession().pipe(Effect.provide(this._spaceLayer)))
-      .then((session) => {
+      .runPromise(
+        this.#getSession().pipe(
+          Effect.flatMap((session) => Effect.map(Agent.running(session), (running) => ({ session, running }))),
+          Effect.provide(this._spaceLayer),
+        ),
+      )
+      .then(({ session, running }) => {
         if (disposed) {
           return;
         }
 
         unsubscribe = this.#registry.subscribe(
-          session.running,
+          running,
           (running) => {
             if (running) {
               void this.#observe(session);
@@ -608,7 +732,10 @@ export class ChatModel {
       const fiber = this.#observeFiber;
       if (fiber) {
         this.#observeFiber = undefined;
-        void this._runtime.runPromise(Fiber.interrupt(fiber));
+        // A runtime disposed first (the story or app tearing down) has already interrupted the fiber, and rejects.
+        this._runtime
+          .runPromise(Fiber.interrupt(fiber))
+          .catch((err) => log.verbose('observer already stopped with its runtime', { error: err }));
       }
     };
   }
@@ -617,7 +744,7 @@ export class ChatModel {
    * Follows a turn started elsewhere to completion, surfacing its streamed blocks here.
    * A turn this chat model issued is owned by {@link request}, which reports its own errors.
    */
-  async #observe(session: AgentService.Session): Promise<void> {
+  async #observe(session: Agent.Session): Promise<void> {
     if (this.#requestFiber || this.#observeFiber || this.#registry.get(this.active)) {
       return;
     }
@@ -630,7 +757,7 @@ export class ChatModel {
       const effect = Effect.gen({ self: this }, function* () {
         // Replayed: the turn being adopted is already under way.
         yield* this.#forkEphemeralCollector(session, { replay: true });
-        yield* session.waitForCompletion();
+        yield* Agent.waitForCompletion(session);
         this.#flushStreaming();
       });
 
@@ -655,7 +782,15 @@ export class ChatModel {
    * Resolves the agent session for this chat, reusing the process a previous mount left running and
    * spawning one only when there is none.
    */
-  #getSession(): Effect.Effect<AgentService.Session, never, AgentService.AgentService | Database.Service> {
+  /** Who a prompt is from, and the fork it goes into when this model shows one. */
+  get #submitOptions(): Agent.SubmitPromptOptions {
+    return {
+      ...(this._options.sender ? { sender: this._options.sender } : {}),
+      ...(this._options.thread ? { thread: this._options.thread } : {}),
+    };
+  }
+
+  #getSession(): Effect.Effect<Agent.Session, never, Agent.Service | Database.Service> {
     return Effect.gen({ self: this }, function* () {
       const chat = this._options.chat?.target;
       if (!chat) {
@@ -672,13 +807,12 @@ export class ChatModel {
       // The model is the chat's, so the provider has to be the one that serves THAT model: the
       // configured provider can have moved on since the chat made its selection.
       const model = chat.session?.model ?? selected;
-      const location = Agent.chatLocation(chat);
-      return yield* AgentService.getSession(chat, {
+      const location = Agent.sessionLocation(chat);
+      yield* Agent.open(chat, {
         provider: model ? providerForModel(model, this._options.provider) : this._options.provider,
         location,
-        // A guard is a closure, so only a local agent can ask the person for consent.
-        ...(location === 'local' ? { guard: yield* consentGuard(chat) } : {}),
       });
+      return chat;
     });
   }
 
@@ -687,10 +821,10 @@ export class ChatModel {
    * failures) as a child of the calling fiber.
    */
   #forkEphemeralCollector(
-    session: AgentService.Session,
+    session: Agent.Session,
     options: Process.SubscribeEphemeralOptions,
-  ): Effect.Effect<void> {
-    return session.subscribeEphemeral(options).pipe(
+  ): Effect.Effect<void, never, Agent.Service | Database.Service> {
+    return Agent.subscribeEphemeral(session, options).pipe(
       Stream.runForEach((message) =>
         Effect.sync(() => {
           for (const event of message.events) {
@@ -734,7 +868,7 @@ export class ChatModel {
         // a reconfiguration, which tears down the running process and spawns a replacement purely to
         // terminate it again.
         const session = yield* this.#getSession();
-        yield* session.terminate();
+        yield* Agent.terminate(session);
       }).pipe(Effect.provide(this._spaceLayer)),
     );
 
@@ -747,8 +881,22 @@ export class ChatModel {
    * Retry last failed request.
    */
   async retry(): Promise<void> {
-    if (this.#lastRequest) {
-      return this.request(this.#lastRequest);
+    const request = this.#lastRequest;
+    if (!request) {
+      return;
+    }
+
+    // A prompt the agent already took up is in its trajectory, so sending it again would show it twice;
+    // a hidden prompt wakes the agent to answer it instead.
+    if (this.#lastRequestSubmitted) {
+      return this.request({ message: RETRY_PROMPT, disposition: 'synthetic' });
+    }
+
+    // One sent from the prompt box failed in its outbox row, which is dispatched again in place.
+    this.#registry.set(this.error, Option.none());
+    this.#registry.set(this.retryable, false);
+    if (!this.#outbox.resend((payload) => payload.request === request)) {
+      return this.request(request);
     }
   }
 
@@ -762,7 +910,7 @@ export class ChatModel {
   /**
    * Update the current chat's name.
    */
-  async updateName(chat: Chat.Chat): Promise<void> {
+  async updateName(chat: Agent.Session): Promise<void> {
     const spaceId = Obj.getDatabase(chat)?.spaceId;
     if (!spaceId) {
       return;
@@ -919,13 +1067,18 @@ export class ChatModel {
   }
 }
 
-export type ChatModelState = Pick<ChatModel, 'streaming' | 'active' | 'thread' | 'error' | 'mcpErrors' | 'activity'>;
+export type ChatModelState = Pick<
+  ChatModel,
+  'streaming' | 'active' | 'thread' | 'trajectory' | 'error' | 'retryable' | 'mcpErrors' | 'activity'
+>;
 
 const idleChatModelState: ChatModelState = {
   streaming: Atom.make(false),
   active: Atom.make(false),
   thread: Atom.make<ThreadProjection>(EMPTY_THREAD),
+  trajectory: Atom.make<TrajectoryView>(EMPTY_VIEW),
   error: Atom.make<Option.Option<Error>>(Option.none()),
+  retryable: Atom.make(false),
   mcpErrors: Atom.make<readonly Trace.PayloadType<typeof Trace.McpServerError>[]>([]),
   activity: Atom.make<Trace.PayloadType<typeof Trace.RequestPhase> | undefined>(undefined),
 };

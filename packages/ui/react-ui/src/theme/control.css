@@ -156,6 +156,18 @@
   .dx-input[data-variant='subdued'] {
     background: transparent;
   }
+  /* Text edited in place on a page: no well and no inset, so it lines up with the page's headings. */
+  .dx-input:is([data-variant='title'], [data-variant='plain']) {
+    background: transparent;
+    padding-inline: 0;
+  }
+  /* A page's title edited in place, at the title's size rather than the control's. */
+  .dx-input[data-variant='title'] {
+    height: auto;
+    font-size: var(--text-xl);
+    line-height: var(--text-xl--line-height);
+    font-weight: 500;
+  }
   /* Keys, ids and code; an adorned row's input inherits the font. */
   .dx-input[data-variant='mono'] {
     font-family: var(--font-mono, ui-monospace, monospace);
@@ -212,6 +224,16 @@
     color: inherit;
   }
   /* A trailing icon-only Button ends flush with the row, its inset cell standing in for the row's padding. */
+  /* A short label inside the row's start (a vector axis's letter), centred in its own cell; muted with the adornment. */
+  .dx-input-prefix {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    /* A narrow fixed cell, so every axis's letter sits on one column, centred whatever its width. */
+    width: 8px;
+    font-size: var(--dx-label-font-size);
+    user-select: none;
+  }
   .dx-input-adornment {
     display: flex;
     align-items: center;
@@ -409,6 +431,22 @@
     flex-direction: column;
     min-width: 0;
   }
+  .dx-field[data-tone='muted'] {
+    color: var(--color-fg-muted);
+  }
+  /* An inline field is one line: its label in the shared label column, its control taking the rest. */
+  .dx-field[data-layout='inline'] {
+    flex-direction: row;
+    align-items: baseline;
+    column-gap: var(--dx-gap-size);
+  }
+  .dx-field[data-layout='inline'] > .dx-field-header {
+    flex: none;
+    width: var(--dx-label-width);
+  }
+  .dx-field[data-layout='inline'] > :not(.dx-field-header) {
+    flex: 1 1 0;
+  }
   /* A control's own `center` would centre it across a stacked field; it starts under its label instead. */
   .dx-field > .dx-control {
     align-self: start;
@@ -534,9 +572,10 @@
   /*
    * A field's label reads a step below its value, in ui-theme's subdued text; a Checkbox or Switch's own label is the
    * control's text, not a field label, so it keeps the base colour. A Select's root takes no box, so its label counts as
-   * the field's.
+   * the field's. Text directly in the field, outside its header, is a read-only value (a static form row), not a label.
    */
-  :is(.dx-field, .dx-field-header) > :is(.dx-label, .dx-typography),
+  .dx-field-header > :is(.dx-label, .dx-typography),
+  .dx-field > .dx-label,
   .dx-field > .dx-select > .dx-label {
     color: var(--color-fg-subtle);
   }
@@ -596,6 +635,8 @@
   }
 
   .dx-checkbox {
+    /* Holds the visually hidden input, which is positioned; see `.dx-switch`. */
+    position: relative;
     display: inline-flex;
     align-items: center;
     /* Start, not centre: in a column (Field) the cross axis is horizontal, so centre would float it mid-track. */
@@ -872,6 +913,10 @@
   .dx-popup > .dx-scroll-viewport:focus {
     outline: none;
   }
+  /* The panel rounds and clips itself because clipping on the popup would cut off its arrow. */
+  .dx-popup > .dx-panel {
+    border-radius: inherit;
+  }
   .dx-popup:has(> [data-placement^='bottom']) > .dx-arrow {
     clip-path: inset(0 0 calc(50% - var(--dx-focus-ring-width)) 0);
   }
@@ -996,6 +1041,7 @@
     container-type: normal;
   }
   .dx-toolbar > .dx-control:not([data-square]),
+  .dx-toolbar > .dx-combobox > .dx-control:not([data-square]),
   .dx-toolbar > .dx-select > .dx-control,
   .dx-toolbar > .dx-tabs-list {
     margin-inline: var(--dx-control-inset);

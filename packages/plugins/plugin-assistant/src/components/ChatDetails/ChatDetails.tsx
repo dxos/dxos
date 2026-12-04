@@ -6,7 +6,7 @@ import React, { type PropsWithChildren, useMemo } from 'react';
 
 import * as ObjectCombobox from '@dxos/app-toolkit/ObjectCombobox';
 import { type AiContext } from '@dxos/assistant';
-import type * as Chat from '@dxos/assistant/Chat';
+import type * as Agent from '@dxos/compute/Agent';
 import type * as Skill from '@dxos/compute/Skill';
 import { type Database, Obj } from '@dxos/echo';
 import { Listbox } from '@dxos/react-ui-list';
@@ -17,7 +17,8 @@ import * as Theme from '@dxos/react-ui/Theme';
 import type * as Util from '@dxos/react-ui/Util';
 
 import { getSkillId, useActiveSkills, useContextObjects, useSkillHandlers } from '#hooks';
-import { meta } from '#meta';
+
+import { AssistantNamespace } from '../../namespace.ts';
 
 const DEFAULT_OBJECT_ICON = 'ph--cube--regular';
 
@@ -59,7 +60,7 @@ export type ChatContextSectionProps = {
 };
 
 export const ChatContextSection = ({ db, context }: ChatContextSectionProps) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(AssistantNamespace.key);
   const { objects, onUpdateObject } = useContextObjects({ db, context });
   const activeSkills = useActiveSkills({ context });
   const { onUpdateSkill } = useSkillHandlers({ context });
@@ -128,7 +129,7 @@ export const ChatContextSection = ({ db, context }: ChatContextSectionProps) => 
 };
 
 export type ChatContextPanelProps = {
-  chat: Chat.Chat;
+  chat: Agent.Session;
   db?: Database.Database;
   context?: AiContext.Binder;
 };
@@ -143,7 +144,7 @@ type ContextRowProps = {
 };
 
 const ContextRow = ({ id, removeLabel, onRemove }: ContextRowProps) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(AssistantNamespace.key);
   return (
     <Listbox.Item id={id} data-testid='assistant.details.context.item'>
       <Listbox.ItemIcon />

@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 import { describe, test } from 'vitest';
 
 import { TriggerDispatcher } from '@dxos/compute-runtime';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Feed, Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import type { SpaceId } from '@dxos/keys';
@@ -15,9 +15,9 @@ import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as Harness from '@dxos/plugin-testing/Harness';
 
-import { RoutinePlugin } from '#plugin';
+import * as RoutinePlugin from '#meta';
 
-await Harness.preload({ plugins: [ClientPlugin.make({ types: [Feed.Feed] }), RoutinePlugin()] });
+await Harness.preload({ plugins: [ClientPlugin.make({ types: [Feed.Feed] }), RoutinePlugin.make()] });
 
 /**
  * Resolve the per-space {@link TriggerDispatcher} from the harness'
@@ -28,14 +28,14 @@ await Harness.preload({ plugins: [ClientPlugin.make({ types: [Feed.Feed] }), Rou
 const getDispatcher = (harness: Awaited<ReturnType<typeof Harness.createComposerTestApp>>, spaceId: SpaceId) =>
   harness.runPromise(
     Effect.flatMap(TriggerDispatcher, Effect.succeed).pipe(
-      Effect.provide(ServiceResolver.provide({ space: spaceId }, TriggerDispatcher)),
+      Effect.provide(ServiceBroker.provide({ space: spaceId }, TriggerDispatcher)),
     ),
   );
 
 describe('TriggerRuntimeController', () => {
   test('toggles the per-space TriggerDispatcher as triggersDisabled changes', async ({ expect }) => {
     await using harness = await Harness.createComposerTestApp({
-      plugins: [ClientPlugin.make({ types: [Feed.Feed] }), RoutinePlugin()],
+      plugins: [ClientPlugin.make({ types: [Feed.Feed] }), RoutinePlugin.make()],
     });
 
     // Creating identity also creates the default space and emits SpacesAvailable,
@@ -79,7 +79,7 @@ describe('TriggerRuntimeController', () => {
 
   test('does not re-issue start when triggersDisabled is reasserted to the same value', async ({ expect }) => {
     await using harness = await Harness.createComposerTestApp({
-      plugins: [ClientPlugin.make({ types: [Feed.Feed] }), RoutinePlugin()],
+      plugins: [ClientPlugin.make({ types: [Feed.Feed] }), RoutinePlugin.make()],
     });
 
     const { defaultSpace } = await EffectEx.runAndForwardErrors(

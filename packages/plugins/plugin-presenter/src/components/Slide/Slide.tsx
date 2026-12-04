@@ -9,26 +9,33 @@ import React, { type PropsWithChildren, useMemo } from 'react';
 import { type Database, Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { createContext } from '@dxos/react-hooks';
+import {
+  MarkdownSlide,
+  type MarkdownSlideProps,
+  SlideFooterLayer,
+  SlideFooterProvider,
+  SlideFrame,
+  type SlideFrameProps,
+  type SlidePosition,
+  SlidePositionProvider,
+  SlideThemeScope,
+} from '@dxos/react-ui-slides';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
-import * as Util from '@dxos/react-ui/Util';
 import { type Text } from '@dxos/schema';
 
 import { type SlideSource } from '#deck';
-import { useSlideImage } from '#hooks';
-import { meta } from '#meta';
+import { useSlideImage, useSlideTemplate } from '#hooks';
 import { type Presentation } from '#types';
 
-import { MarkdownSlide, type MarkdownSlideProps } from '../MarkdownSlide/index.ts';
-import { SlideThemeScope } from '../SlideTheme/index.ts';
-import { SlideCanvas } from './canvas.tsx';
+import { PresenterNamespace } from '../../namespace.ts';
 import { EmbedAncestor, EmbeddedSurface } from './EmbeddedSurface.tsx';
 import { ObjectSurface } from './ObjectSurface.tsx';
 
 // TODO(burdon): Factor the Deck and Slide families out to a react-ui-presenter package.
 
-/** Options for markdown slides: click step (default: all revealed), the outlined slot, and source clicks. */
-type MarkdownOptions = Pick<MarkdownSlideProps, 'step' | 'activeSlot' | 'onSourceClick'>;
+/** Options for markdown slides: click step (default: all revealed), the outlined slot, source clicks, and a region left undrawn. */
+type MarkdownOptions = Pick<MarkdownSlideProps, 'step' | 'activeSlot' | 'onSourceClick' | 'hiddenRegion'>;
 
 //
 // Root
@@ -43,42 +50,24 @@ const SLIDE_NAME = 'Slide';
 
 const [SlideProvider, useSlideContext] = createContext<SlideContextValue>(SLIDE_NAME);
 
-type SlideRootProps = PropsWithChildren<SlideContextValue>;
+type SlideRootProps = PropsWithChildren<
+  SlideContextValue & {
+    /** The slide's place in the deck that draws it, for the slide's counters; a slide outside a deck has none. */
+    position?: SlidePosition;
+  }
+>;
 
 /**
  * One slide, whatever its source: owned markdown, a markdown string, a linked object, or one still loading. Headless:
  * it renders only its parts, typically `Slide.Frame` around `Slide.Content`.
  */
-const SlideRoot = ({ children, ...context }: SlideRootProps) => <SlideProvider {...context}>{children}</SlideProvider>;
+const SlideRoot = ({ children, position, ...context }: SlideRootProps) => (
+  <SlideProvider {...context}>
+    <SlidePositionProvider {...position}>{children}</SlidePositionProvider>
+  </SlideProvider>
+);
 
 SlideRoot.displayName = 'Slide.Root';
-
-//
-// Frame
-//
-
-type SlideFrameProps = Util.ThemedClassName<
-  PropsWithChildren<{
-    /** Inset the slide in a solid void with rounded corners, so its own background reads as distinct. */
-    inset?: boolean;
-    /** Scale the canvas to fit (default); print lays it out at its nominal size instead. */
-    scaled?: boolean;
-  }>
->;
-
-/**
- * The 16:9 slide canvas, scaled to fit its container.
- */
-const SlideFrame = ({ children, classNames, inset, scaled = true }: SlideFrameProps) =>
-  scaled ? (
-    <SlideCanvas inset={inset} classNames={classNames}>
-      {children}
-    </SlideCanvas>
-  ) : (
-    <div className='flex relative size-full'>{children}</div>
-  );
-
-SlideFrame.displayName = 'Slide.Frame';
 
 //
 // Content
@@ -98,12 +87,16 @@ const SlideContent = () => {
         </EmbedAncestor>
       );
     case 'markdown':
-      return <MarkdownContent content={source.content} db={source.db} {...options} />;
+      return <MarkdownContent content={source.content} db={source.db} template={source.template} {...options} />;
     case 'object':
       return (
         <EmbedAncestor id={source.object.id}>
-          <SlideThemeScope>
-            <ObjectSurface object={source.object} role='slide' attendableId={attendableId} />
+          <SlideThemeScope classNames='relative'>
+            {/* The footer is this slide's: a slide the object embeds is part of its content, and draws none. */}
+            <SlideFooterProvider>
+              <ObjectSurface object={source.object} role='slide' attendableId={attendableId} />
+            </SlideFooterProvider>
+            <SlideFooterLayer />
           </SlideThemeScope>
         </EmbedAncestor>
       );
@@ -121,22 +114,39 @@ const TextContent = ({
 }: { text: Text.Text; slide?: Presentation.Slide } & MarkdownOptions) => {
   const [content] = useObject(text, 'content');
   const image = useSlideImage(slide);
+  const template = useSlideTemplate(slide);
   // Refs resolve against the owner's database so space-relative `echo:///<id>` refs find their target.
-  return <MarkdownContent content={content} db={Obj.getDatabase(text)} image={image} {...options} />;
+  return (
+    <MarkdownContent content={content} db={Obj.getDatabase(text)} image={image} template={template} {...options} />
+  );
 };
 
 const MarkdownContent = ({
   content,
   db,
   image,
+  template,
   ...options
-}: { content: string | undefined; db?: Database.Database; image?: string } & MarkdownOptions) => {
+}: {
+  content: string | undefined;
+  db?: Database.Database;
+  image?: string;
+  template?: MarkdownSlideProps['template'];
+} & MarkdownOptions) => {
   const renderSurface = useSurfaceRenderer(db);
-  return <MarkdownSlide content={content ?? ''} renderSurface={renderSurface} image={image} {...options} />;
+  return (
+    <MarkdownSlide
+      content={content ?? ''}
+      renderSurface={renderSurface}
+      image={image}
+      template={template}
+      {...options}
+    />
+  );
 };
 
 const PendingContent = () => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(PresenterNamespace.key);
   return (
     <SlideThemeScope classNames='items-center justify-center gap-6 text-6xl'>
       <Icon.Icon icon='ph--circle-notch--regular' spin classNames='size-16' />

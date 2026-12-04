@@ -13,7 +13,7 @@ import * as Surface from '@dxos/app-framework/Surface';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { capabilities } from '@dxos/assistant-toolkit/testing';
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import { Feed, Filter, Obj } from '@dxos/echo';
 import { useQuery, useResolveRef } from '@dxos/echo-react';
@@ -39,7 +39,7 @@ import { Text } from '@dxos/schema';
 import { File } from '@dxos/types';
 
 import { useSlideImage } from '#hooks';
-import { PresenterPlugin } from '#plugin';
+import * as PresenterPlugin from '#meta';
 import { translations } from '#translations';
 import { Presentation, PresenterOperation } from '#types';
 
@@ -85,7 +85,7 @@ const SlideAssistantStory = () => {
   const variant = useResolveRef(artifact?.variants?.[0]);
   const file = variant?.content;
   const { invokePromise } = Hooks.useOperationInvoker();
-  const [chat, setChat] = useState<Chat.Chat>();
+  const [chat, setChat] = useState<Agent.Session>();
   useEffect(() => {
     if (slide) {
       // As the companion does on opening: find or create the slide's chat, bound to the slide (and its skills).
@@ -136,7 +136,7 @@ const meta = {
             Presentation.Slide,
             Text.Text,
             Markdown.Document,
-            Chat.Chat,
+            Agent.Session,
             Feed.Feed,
             MediaArtifact.MediaArtifact,
             Variant.Variant,
@@ -160,11 +160,11 @@ const meta = {
               yield* Effect.promise(() => space.db.flush({ indexes: true }));
             }),
         }),
-        RoutinePlugin(),
-        AssistantPlugin({ aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(script) }),
+        RoutinePlugin.make(),
+        AssistantPlugin.make({ aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(script) }),
         PreviewPlugin.make(),
         // The assistant advertises the space tools; without their operations the first tool turn fails.
-        SpacePlugin({}),
+        SpacePlugin.make({}),
         // Studio depends on projects, which depends on tasks.
         TasksPlugin.make(),
         ProjectsPlugin.make(),
@@ -172,7 +172,7 @@ const meta = {
         // The tool stores the generated image as a file through plugin-file (inline storage in the story).
         FilePlugin.make(),
         FakeImageProviderPlugin(),
-        PresenterPlugin(),
+        PresenterPlugin.make(),
         StorybookPlugin.make({}),
       ],
       capabilities,

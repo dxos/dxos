@@ -16,7 +16,9 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
 import { Annotation, type Database } from '@dxos/echo';
+import { BaseError } from '@dxos/errors';
 import { type SpaceId, URI } from '@dxos/keys';
+import { Grant, Principal } from '@dxos/permission';
 import type { SerializedError } from '@dxos/protocols';
 
 import * as Operation from './Operation.ts';
@@ -92,10 +94,37 @@ export const NotifyAnnotation = Annotation.make({
 
 /**
  * Marks a process as the harness host for its conversation (discovery substrate).
+ *
+ * @deprecated Find a session's process by {@link SessionAnnotation} instead.
  */
 export const HarnessHostAnnotation = Annotation.make({
   id: 'org.dxos.process.harnessHost',
   schema: Schema.Boolean,
+});
+
+/**
+ * The `Session` object (formerly `Chat`) the process works for, or the feed it runs on. A spawned child inherits it.
+ */
+export const SessionAnnotation = Annotation.make({
+  id: 'org.dxos.process.session',
+  schema: URI.Schema,
+});
+
+/**
+ * The `Agent` object the process works for; absent for a standalone session. A spawned child inherits it.
+ */
+export const AgentAnnotation = Annotation.make({
+  id: 'org.dxos.process.agent',
+  schema: URI.Schema,
+});
+
+/**
+ * The thread of its session the process works for (a tool call or code execution made from that thread); absent
+ * for work on the session's main thread. A spawned child inherits it.
+ */
+export const ThreadAnnotation = Annotation.make({
+  id: 'org.dxos.process.thread',
+  schema: Schema.String,
 });
 
 /** Whether `info` is a conversation's agent process (stamped {@link HarnessHostAnnotation} at spawn). */
@@ -246,6 +275,14 @@ export interface Data {
    */
   readonly completedAt: Option.Option<number>;
 
+  /**
+   * Every authority the process is held to, those it inherited first and its own last; each must admit a call that
+   * declares requirements. Absent when it holds none.
+   *
+   * @experimental
+   */
+  readonly authorities?: readonly Authority[];
+
   readonly metrics: {
     /**
      * Total wall time of all handler invocations of the process in milliseconds.
@@ -352,20 +389,18 @@ export interface Process<_Input = any, _Output = any, _Rpcs extends Rpc.Any = an
 export type Any = Process<any, any, any>;
 
 /**
- * Admits or refuses an operation a process invokes, for operations that declare requirements
- * (`Operation.RequiresAnnotation`). Refuses by dying with `Operation.OperationDeniedError`.
+ * Who a process acts as and the grants it holds. Data: it is persisted with the process, so a rehydrated process keeps
+ * its limits, and it can be sent with a remote spawn.
+ *
+ * @experimental
  */
-export interface Guard {
-  readonly check: (op: Operation.Definition.Any, input: unknown) => Effect.Effect<void>;
-}
-
-/** The guard of the running process; absent when it was spawned without one. */
-export class GuardService extends Context.Service<GuardService, Guard>()('@dxos/compute/Process.GuardService') {}
-
-/** A guard that admits only what both admit, so a child spawned with its own guard never widens its parent's. */
-export const bothGuards = (first: Guard, second: Guard): Guard => ({
-  check: (op, input) => first.check(op, input).pipe(Effect.andThen(second.check(op, input))),
-});
+export const Authority = Schema.Struct({
+  /** The principal the process acts as: the audience its grants name. */
+  principal: Principal.Principal,
+  /** The grants the process holds for that principal. */
+  grants: Schema.Array(Grant.Grant),
+}).pipe(Schema.annotate({ title: 'Authority' }));
+export type Authority = Schema.Schema.Type<typeof Authority>;
 
 /**
  * Options for spawning a process.
@@ -398,11 +433,14 @@ export interface SpawnOptions {
   readonly environment?: Environment;
 
   /**
-   * Admits the operations this process invokes that declare requirements. Inherited by children;
-   * a child's own guard is combined with its parent's, never replaces it. Not persisted, so a
-   * rehydrated process holds none and refuses operations that declare requirements.
+   * Who the process acts as and the grants it holds. Every call the process makes that declares requirements must be
+   * admitted by this authority and by each ancestor's (and, for a detached spawn, the spawner's), so a child never
+   * widens what it inherits. A process that holds none is refused every such call. Persisted with the process; grants
+   * are added later through the host manager's `grant`, or by consent.
+   *
+   * @experimental
    */
-  readonly guard?: Guard;
+  readonly authority?: Authority;
 
   /**
    * Who the process's database writes are attributed to (see `Database.Origin`); also the origin of every process it
@@ -466,6 +504,11 @@ export interface LocationOptions {
  * but no longer has to hold both managers to do so.
  */
 export interface Manager {
+  /**
+   * The process the caller runs in, read from {@link CurrentProcess}. Fails outside a process.
+   */
+  readonly current: Effect.Effect<Process, NoCurrentProcessError>;
+
   /** Current state of the process tree. */
   readonly processTree: Effect.Effect<readonly Process[]>;
 
@@ -488,10 +531,13 @@ export interface Manager {
    * Spawn a process at `options.location`. A remote host is sent only the definition's key; the
    * definition stays local, supplying the codecs and RPC group the handle is typed by.
    *
+   * A script operation spawns like a durable one: the runtime runs its code itself, so the run is a
+   * process like any other — a pid, a parent, its authority, children of its own.
+   *
    * Dies when the location is a remote runtime that offers no process control.
    */
   spawn<I, O, Rpcs extends Rpc.Any = never>(
-    definition: Operation.Durable<I, O, any, Rpcs>,
+    definition: Operation.Durable<I, O, any, Rpcs> | Operation.ScriptDefinition<I, O>,
     options?: SpawnOptions & LocationOptions,
   ): Effect.Effect<Process<I, O, Rpcs>>;
 
@@ -511,6 +557,22 @@ export interface Manager {
    * process control.
    */
   attach<I, O, Rpcs extends Rpc.Any = never>(pid: ID, options?: LocationOptions): Effect.Effect<Process<I, O, Rpcs>>;
+
+  /**
+   * Adds grants to a process's own authority (see {@link SpawnOptions.authority}), persisted with it. Its ancestors'
+   * authorities still apply, so a grant never lets a child exceed its parent. Dies when the process is not live, was
+   * spawned without an authority of its own, or runs on a remote runtime.
+   *
+   * The manager a process sees grants only to processes held to that process's authorities, never to itself or an
+   * ancestor, so no process can widen past what it holds.
+   *
+   * TODO(dmaretskyi): Not yet secure as a grant path: the host's manager adds any grant to any process, and the issuer of
+   *  a grant is not checked to hold what it grants. Limit it later, e.g. by verifying the issuer, or by moving grants
+   *  into a store keyed by principal.
+   *
+   * @experimental
+   */
+  grant(pid: ID, grants: readonly Grant.Grant[]): Effect.Effect<void>;
 }
 
 /**
@@ -550,19 +612,42 @@ export class ManagerService extends Context.Service<ManagerService, Manager>()(
   '@dxos/compute/Process.ManagerService',
 ) {}
 
+/** Raised by {@link current} outside a process. */
+export class NoCurrentProcessError extends BaseError.extend('NoCurrentProcessError', 'Not running inside a process') {}
+
 /**
- * Spawns `durable` through the ambient {@link ManagerService} and submits `input`; read its result with
- * {@link awaitOutput}.
+ * The process the calling fiber runs in; none outside a process. Each process handle sets it on the context its
+ * handlers run with, so code finds its process without asking its caller for a process-scoped service.
+ */
+export const CurrentProcess: Context.Reference<Option.Option<Process>> = Context.Reference<Option.Option<Process>>(
+  '@dxos/compute/Process/CurrentProcess',
+  { defaultValue: () => Option.none() },
+);
+
+/**
+ * The process the calling code runs in, read from {@link CurrentProcess}.
+ */
+export const current: Effect.Effect<Process, NoCurrentProcessError> = Effect.flatMap(CurrentProcess, (process) =>
+  Option.match(process, {
+    onNone: () => Effect.fail(new NoCurrentProcessError()),
+    onSome: Effect.succeed,
+  }),
+);
+
+/**
+ * Spawns `definition` — a durable operation or a script operation — through the ambient
+ * {@link ManagerService} and submits `input`; read its result with {@link awaitOutput}.
  */
 export const spawn = <I, O, Rpcs extends Rpc.Any = never>(
-  durable: Operation.Durable<I, O, any, Rpcs>,
+  definition: Operation.Durable<I, O, any, Rpcs> | Operation.ScriptDefinition<I, O>,
   input: I,
   options?: SpawnOptions & LocationOptions,
 ): Effect.Effect<Process<I, O, Rpcs>, never, ManagerService> =>
   Effect.gen(function* () {
     const manager = yield* ManagerService;
-    const handle = yield* manager.spawn(durable, {
-      ...(durable.name !== undefined ? { name: durable.name } : {}),
+    const name = Operation.isScript(definition) ? definition.meta.name : definition.name;
+    const handle = yield* manager.spawn(definition, {
+      ...(name !== undefined ? { name } : {}),
       ...options,
     });
     yield* handle.submitInput(input);

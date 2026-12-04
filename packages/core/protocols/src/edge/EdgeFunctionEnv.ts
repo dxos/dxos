@@ -105,10 +105,11 @@ export interface QueueService {
     ctx: TraceContext,
     request: FeedProtocol.QueryFeedRequest,
   ) => Promise<RpcResult<FeedProtocol.QueryResult>>;
+  /** Resolves to the written blocks and their predecessors, or to nothing from a service that reports neither. */
   insertIntoQueue: (
     ctx: TraceContext,
     request: FeedProtocol.InsertIntoFeedRequest,
-  ) => Promise<RpcResult<RpcDisposable>>;
+  ) => Promise<RpcResult<FeedProtocol.InsertIntoFeedResponse | RpcDisposable>>;
   deleteFromQueue: (
     ctx: TraceContext,
     request: FeedProtocol.DeleteFromFeedRequest,
@@ -128,6 +129,8 @@ export interface AccessTokenService {
 export type GetAccessTokenRequest = {
   /** Id of the `AccessToken` object the grant was registered against. */
   accessTokenId: string;
+  /** Exchange the grant now even if the stored token looks fresh, since the provider just refused it. */
+  refresh?: boolean;
 };
 
 export type GetAccessTokenResult =

@@ -1,0 +1,248 @@
+{
+  "layout": {
+    "id": "root",
+    "dim": "2d",
+    "layers": {
+      "frames": {
+        "id": "frames",
+        "name": "Frames",
+        "z": "G"
+      },
+      "layer": {
+        "id": "layer",
+        "name": "Layer 1",
+        "z": "V"
+      }
+    },
+    "elements": {
+      "frame": {
+        "kind": "rect",
+        "id": "frame",
+        "z": "V",
+        "center": {
+          "x": 300,
+          "y": 250
+        },
+        "size": {
+          "width": 400,
+          "height": 300
+        },
+        "label": "Stage",
+        "overrides": {
+          "color": "default/0",
+          "align": "left",
+          "valign": "top"
+        },
+        "layer": "frames"
+      },
+      "inner-a": {
+        "id": "inner-a",
+        "z": "l",
+        "center": {
+          "x": 170,
+          "y": 170
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "label": "A",
+        "kind": "rect",
+        "layer": "layer"
+      },
+      "inner-b": {
+        "id": "inner-b",
+        "z": "t",
+        "center": {
+          "x": 400,
+          "y": 300
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "label": "B",
+        "kind": "rect",
+        "layer": "layer"
+      },
+      "outside": {
+        "id": "outside",
+        "z": "z",
+        "center": {
+          "x": 750,
+          "y": 150
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "label": "Out",
+        "kind": "rect",
+        "layer": "layer"
+      },
+      "inner-arrow": {
+        "kind": "link",
+        "path": "line",
+        "id": "inner-arrow",
+        "z": "x",
+        "head": "arrow",
+        "layer": "layer",
+        "source": {
+          "node": "inner-a"
+        },
+        "target": {
+          "node": "inner-b"
+        }
+      },
+      "cross": {
+        "kind": "link",
+        "path": "line",
+        "id": "cross",
+        "z": "zV",
+        "head": "arrow",
+        "layer": "layer",
+        "source": {
+          "node": "outside"
+        },
+        "target": {
+          "node": "inner-a"
+        }
+      }
+    }
+  },
+  "parts": [],
+  "objects": [],
+  "intents": [
+    {
+      "kind": "create",
+      "element": {
+        "kind": "rect",
+        "id": "frame",
+        "z": "V",
+        "center": {
+          "x": 300,
+          "y": 250
+        },
+        "size": {
+          "width": 400,
+          "height": 300
+        },
+        "label": "Stage",
+        "overrides": {
+          "color": "default/0",
+          "align": "left",
+          "valign": "top"
+        },
+        "layer": "frames"
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "id": "inner-a",
+        "z": "l",
+        "center": {
+          "x": 170,
+          "y": 170
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "label": "A",
+        "kind": "rect",
+        "layer": "layer"
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "id": "inner-b",
+        "z": "t",
+        "center": {
+          "x": 400,
+          "y": 300
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "label": "B",
+        "kind": "rect",
+        "layer": "layer"
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "id": "outside",
+        "z": "z",
+        "center": {
+          "x": 750,
+          "y": 150
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "label": "Out",
+        "kind": "rect",
+        "layer": "layer"
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "kind": "link",
+        "path": "line",
+        "id": "inner-arrow",
+        "z": "x",
+        "head": "arrow",
+        "layer": "layer",
+        "source": {
+          "node": "inner-a"
+        },
+        "target": {
+          "node": "inner-b"
+        }
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "kind": "link",
+        "path": "line",
+        "id": "cross",
+        "z": "zV",
+        "head": "arrow",
+        "layer": "layer",
+        "source": {
+          "node": "outside"
+        },
+        "target": {
+          "node": "inner-a"
+        }
+      }
+    }
+  ],
+  "skipped": {},
+  "approximated": {}
+}

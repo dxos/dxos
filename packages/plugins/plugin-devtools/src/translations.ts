@@ -7,7 +7,7 @@ import { translations as queryTranslations } from '@dxos/react-ui-query/translat
 import { translations as tableTranslations } from '@dxos/react-ui-table/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 
-import { meta } from '#meta';
+import { DevtoolsNamespace } from './namespace.ts';
 
 export const translations = [
   ...introspectTranslations,
@@ -17,11 +17,23 @@ export const translations = [
   ...queryTranslations,
   {
     'en-US': {
-      [meta.profile.key]: {
+      [DevtoolsNamespace.key]: {
         'plugin.name': 'Devtools',
         'open-devtools.label': 'Open DevTools',
         'devtools.label': 'DevTools',
         'devtools-overview.label': 'Stats',
+        'devtools-services.label': 'Services',
+        'services-count.label': '{{local}} local · {{remote}} remote',
+        'services-view.label': 'View',
+        'services-view-list.label': 'List',
+        'services-view-graph.label': 'Dependency graph',
+        'services-open-article.label': 'Open as article',
+        'services-arrangement.label': 'Layout',
+        'services-arrangement-semantic.label': 'Semantic',
+        'services-arrangement-depth.label': 'Depth',
+        'services-arrangement-crossings.label': 'Layered',
+        'services-arrangement-rank.label': 'Ranked',
+        'services-arrangement-force.label': 'Force',
         'debug-app-graph.label': 'App Graph',
         'debug-tools-explorer.label': 'SDK Explorer',
         'cli.label': 'CLI',

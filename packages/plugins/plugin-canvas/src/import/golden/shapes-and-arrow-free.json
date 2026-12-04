@@ -1,0 +1,129 @@
+{
+  "layout": {
+    "id": "root",
+    "dim": "2d",
+    "elements": {
+      "box": {
+        "id": "box",
+        "z": "V",
+        "center": {
+          "x": 100,
+          "y": 50
+        },
+        "size": {
+          "width": 200,
+          "height": 100
+        },
+        "overrides": {
+          "color": "blue/1",
+          "stroke": "dashed"
+        },
+        "label": "Box",
+        "kind": "rect"
+      },
+      "oval": {
+        "id": "oval",
+        "z": "l",
+        "center": {
+          "x": 460,
+          "y": 40
+        },
+        "size": {
+          "width": 120,
+          "height": 80
+        },
+        "overrides": {
+          "color": "red/3",
+          "fontSize": 26
+        },
+        "label": "Oval",
+        "kind": "ellipse"
+      },
+      "arrow": {
+        "kind": "link",
+        "path": "line",
+        "id": "arrow",
+        "z": "t",
+        "head": "arrow",
+        "label": "calls",
+        "overrides": {
+          "color": "teal"
+        },
+        "source": {
+          "node": "box"
+        },
+        "target": {
+          "node": "oval"
+        }
+      }
+    }
+  },
+  "parts": [],
+  "objects": [],
+  "intents": [
+    {
+      "kind": "create",
+      "element": {
+        "id": "box",
+        "z": "V",
+        "center": {
+          "x": 100,
+          "y": 50
+        },
+        "size": {
+          "width": 200,
+          "height": 100
+        },
+        "overrides": {
+          "color": "blue/1",
+          "stroke": "dashed"
+        },
+        "label": "Box",
+        "kind": "rect"
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "id": "oval",
+        "z": "l",
+        "center": {
+          "x": 460,
+          "y": 40
+        },
+        "size": {
+          "width": 120,
+          "height": 80
+        },
+        "overrides": {
+          "color": "red/3",
+          "fontSize": 26
+        },
+        "label": "Oval",
+        "kind": "ellipse"
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "kind": "link",
+        "path": "line",
+        "id": "arrow",
+        "z": "t",
+        "head": "arrow",
+        "label": "calls",
+        "overrides": {
+          "color": "teal"
+        },
+        "source": {
+          "node": "box"
+        },
+        "target": {
+          "node": "oval"
+        }
+      }
+    }
+  ],
+  "skipped": {},
+  "approximated": {}
+}

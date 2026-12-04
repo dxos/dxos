@@ -5,28 +5,25 @@
 import { type ComponentType } from 'react';
 import { lazy } from 'react';
 
-import { type FeatureArticleProps } from './FeatureArticle/index.ts';
-import { type FeatureCardContentProps } from './FeatureCardContent/index.ts';
-import { type FeatureCompanionProps } from './FeatureCompanion/index.ts';
 import { type MoveTaskDialogProps } from './MoveTaskDialog/index.ts';
 import { type ProjectBranchArticleProps } from './ProjectBranchArticle/index.ts';
-import { type SpecArticleProps } from './SpecFeatures/index.ts';
+import { type SpecCompanionPanelProps, type SpecCompanionProps, type SpecViewProps } from './SpecCompanion/index.ts';
+import { type SpecDocumentArticleProps } from './SpecDocumentArticle/index.ts';
 
-export const FeatureArticle: ComponentType<FeatureArticleProps> = lazy(() =>
-  import('./FeatureArticle/index.ts').then((module) => ({ default: module.FeatureArticle })),
+// Lazy: the editor engine is large, and only an opened spec document needs it.
+export const SpecDocumentArticle: ComponentType<SpecDocumentArticleProps> = lazy(() =>
+  import('./SpecDocumentArticle/index.ts').then((module) => ({ default: module.SpecDocumentArticle })),
 );
 
-export const FeatureCardContent: ComponentType<FeatureCardContentProps> = lazy(() =>
-  import('./FeatureCardContent/index.ts').then((module) => ({ default: module.FeatureCardContent })),
+export const SpecCompanion: ComponentType<SpecCompanionProps> = lazy(() =>
+  import('./SpecCompanion/index.ts').then((module) => ({ default: module.SpecCompanion })),
+);
+export const SpecCompanionPanel: ComponentType<SpecCompanionPanelProps> = lazy(() =>
+  import('./SpecCompanion/index.ts').then((module) => ({ default: module.SpecCompanionPanel })),
 );
 
-export const FeatureCompanion: ComponentType<FeatureCompanionProps> = lazy(() =>
-  import('./FeatureCompanion/index.ts').then((module) => ({ default: module.FeatureCompanion })),
-);
-
-// Lazy: the canvas engine is large, and only a spec's map needs it.
-export const SpecArticle: ComponentType<SpecArticleProps> = lazy(() =>
-  import('./SpecFeatures/index.ts').then((module) => ({ default: module.SpecArticle })),
+export const SpecView: ComponentType<SpecViewProps> = lazy(() =>
+  import('./SpecCompanion/index.ts').then((module) => ({ default: module.SpecView })),
 );
 
 export const ProjectArticle: ComponentType<any> = lazy(() =>

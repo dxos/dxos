@@ -13,18 +13,27 @@ import * as AppGraphBuilder from '@dxos/app-graph/AppGraphBuilder';
 import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as AppNode from '@dxos/app-toolkit/AppNode';
 import * as ContainerModel from '@dxos/app-toolkit/ContainerModel';
+import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import * as Operation from '@dxos/compute/Operation';
 import { Obj } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import { makeTemplate } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 import { isNonNullable } from '@dxos/util';
 
 import { slideSourcesAtom } from '#deck';
-import { meta } from '#meta';
-import { Presentation } from '#types';
+import { DefaultTemplate, Presentation } from '#types';
 
-import { createSectionsExtension, createSlideActionsExtension } from './app-graph-builder.ts';
+import { PresenterNamespace } from '../namespace.ts';
+import {
+  TEMPLATES_SEGMENT,
+  createSectionsExtension,
+  createSlideActionsExtension,
+  createTemplateActionsExtension,
+  createTemplatesExtension,
+} from './app-graph-builder.ts';
 
 const ROOT_ID = 'root';
 
@@ -41,7 +50,7 @@ describe('presentation sections', () => {
 
   const setup = async () => {
     const { db } = await builder.createDatabase({
-      types: [Presentation.Presentation, Presentation.Slide, Text.Text, Markdown.Document],
+      types: [Presentation.Presentation, Presentation.Slide, Presentation.Template, Text.Text, Markdown.Document],
     });
     const presentation = db.add(Presentation.make({ name: 'Deck', slides: ['# One\n\nBody', 'No heading'] }));
     const notes = db.add(Markdown.make({ name: 'Notes', content: '# Notes' }));
@@ -49,6 +58,7 @@ describe('presentation sections', () => {
     await db.flush({ indexes: true });
 
     const registry = AtomRegistry.make();
+    const readOnly = Atom.make(false);
     const graphBuilder = AppGraphBuilder.make({ registry });
     AppGraphBuilder.addExtension(
       graphBuilder,
@@ -63,7 +73,9 @@ describe('presentation sections', () => {
       }),
     );
     AppGraphBuilder.addExtension(graphBuilder, Effect.runSync(createSectionsExtension()));
-    AppGraphBuilder.addExtension(graphBuilder, Effect.runSync(createSlideActionsExtension()));
+    AppGraphBuilder.addExtension(graphBuilder, Effect.runSync(createTemplatesExtension()));
+    AppGraphBuilder.addExtension(graphBuilder, Effect.runSync(createSlideActionsExtension(Atom.make(false))));
+    AppGraphBuilder.addExtension(graphBuilder, Effect.runSync(createTemplateActionsExtension(readOnly)));
 
     const graph = graphBuilder.graph;
     const presentationId = `${ROOT_ID}/${presentation.id}`;
@@ -72,9 +84,27 @@ describe('presentation sections', () => {
     AppGraph.expandSync(graph, presentationId, 'child');
     await AppGraphBuilder.flush(graphBuilder);
 
-    const children = () => registry.get(graph.connections(presentationId, 'child'));
+    const nodes = () => registry.get(graph.connections(presentationId, 'child'));
+    // The slides; the folder of pages stands after them.
+    const children = () => nodes().filter((node) => node.data !== TEMPLATES_SEGMENT);
     const parent = () => Option.getOrUndefined(AppGraph.getNode(graph, presentationId));
-    return { db, registry, graph, graphBuilder, presentation, notes, children, parent };
+    /** The folder of pages, opened, with what it lists and the actions it offers. */
+    const templates = async () => {
+      const folder = nodes().find((node) => node.data === TEMPLATES_SEGMENT);
+      if (!folder) {
+        throw new Error('The presentation has no folder of pages.');
+      }
+      AppGraph.expandSync(graph, folder.id, 'child');
+      AppGraph.expandSync(graph, folder.id, 'action');
+      await AppGraphBuilder.flush(graphBuilder);
+      return {
+        folder,
+        pages: () => registry.get(graph.connections(folder.id, 'child')),
+        actions: () => registry.get(graph.actions(folder.id)).filter(AppGraphNode.isAction),
+      };
+    };
+
+    return { db, registry, readOnly, graph, graphBuilder, presentation, notes, nodes, children, parent, templates };
   };
 
   test('a slide toggles hidden from its node, linked objects included', async ({ expect }) => {
@@ -88,18 +118,18 @@ describe('presentation sections', () => {
         registry
           .get(graph.actions(node.id))
           .filter(AppGraphNode.isAction)
-          .find(({ id }) => id.endsWith(`/${meta.profile.key}.toggle-hidden`));
+          .find(({ id }) => id.endsWith(`/${PresenterNamespace.key}.toggle-hidden`));
       AppGraph.expandSync(graph, node.id, 'action');
       await AppGraphBuilder.flush(graphBuilder);
       const hide = toggle();
       if (!hide) {
         throw new Error('The slide has no toggle-hidden action.');
       }
-      expect(hide.properties.label).toEqual(['hide-slide.label', { ns: meta.profile.key }]);
+      expect(hide.properties.label).toEqual(['hide-slide.label', { ns: PresenterNamespace.key }]);
       await EffectEx.runPromise(hide.data());
       expect(slide.hidden).toBe(true);
       await AppGraphBuilder.flush(graphBuilder);
-      expect(toggle()?.properties.label).toEqual(['show-slide.label', { ns: meta.profile.key }]);
+      expect(toggle()?.properties.label).toEqual(['show-slide.label', { ns: PresenterNamespace.key }]);
     }
   });
 
@@ -111,7 +141,7 @@ describe('presentation sections', () => {
     expect(nodes.map((node) => node.data.id)).toEqual(slideIds(presentation));
     expect(nodes.map((node) => node.properties.label)).toEqual([
       'One',
-      ['slide-fallback.label', { ns: meta.profile.key, count: 2 }],
+      ['slide-fallback.label', { ns: PresenterNamespace.key, count: 2 }],
       'Notes',
     ]);
     expect(Obj.instanceOf(Presentation.Slide, nodes[2].data) && nodes[2].data.content.target?.id).toBe(notes.id);
@@ -134,7 +164,7 @@ describe('presentation sections', () => {
   test('slides are owned, so they are deleted rather than unlinked', async ({ expect }) => {
     const { presentation, parent } = await setup();
     const container = AppNode.getListOf(parent());
-    expect(container?.removeLabel).toEqual(['remove-section.label', { ns: meta.profile.key }]);
+    expect(container?.removeLabel).toEqual(['remove-section.label', { ns: PresenterNamespace.key }]);
     for (const ref of presentation.slides) {
       const slide = ref.target;
       expect(slide && container && ContainerModel.isRemovable(container, slide)).toBe(false);
@@ -150,5 +180,85 @@ describe('presentation sections', () => {
     await expect.poll(() => deck().map((source) => source.kind)).toEqual(['text', 'text']);
     await AppGraphBuilder.flush(graphBuilder);
     expect(children().map((child) => child.data.id)).toEqual(deck().map((source) => source.id));
+  });
+
+  const stored = (nodes: readonly AppGraphNode.Node[]) =>
+    nodes.filter((node) => Obj.instanceOf(Presentation.Template, node.data)).map((node) => node.data.id);
+
+  test('its pages stand in a folder under it, which rearranging its slides leaves out', async ({ expect }) => {
+    const { db, graphBuilder, presentation, nodes, children, parent, templates } = await setup();
+    expect(children().map((node) => node.data.id)).toEqual(slideIds(presentation));
+
+    const template = Presentation.addTemplate(presentation, makeTemplate({ name: 'Cover' }));
+    await db.flush();
+    await AppGraphBuilder.flush(graphBuilder);
+
+    const { folder, pages } = await templates();
+    expect(folder.properties.label).toEqual(['templates.label', { ns: PresenterNamespace.key }]);
+    expect(stored(pages())).toEqual([template.id]);
+
+    const order = slideIds(presentation);
+    parent()?.properties.onRearrange(
+      nodes()
+        .map((child) => child.data)
+        .reverse(),
+    );
+    expect(slideIds(presentation)).toEqual([...order].reverse());
+  });
+
+  test('the folder lists every layout that is a page, after the pages the presentation keeps', async ({ expect }) => {
+    const { db, graphBuilder, presentation, templates } = await setup();
+    const { pages } = await templates();
+    // A presentation with no page of its own still has the folder, which is where one is added.
+    expect(stored(pages())).toEqual([]);
+    const defaults = () => pages().filter((node) => DefaultTemplate.isData(node.data));
+    expect(defaults().map((node) => node.data.layout)).toEqual(DefaultTemplate.LAYOUT_NAMES);
+    expect(DefaultTemplate.LAYOUT_NAMES).not.toContain('none');
+    expect(defaults()[0].properties.label).toEqual(['layout.default.label', { ns: PresenterNamespace.key }]);
+    expect(defaults().every((node) => node.data.presentation === presentation)).toBe(true);
+
+    const template = Presentation.addTemplate(presentation, makeTemplate({ name: 'Cover' }));
+    await db.flush();
+    await AppGraphBuilder.flush(graphBuilder);
+    expect(pages().map((node) => node.data.id ?? node.data.layout)).toEqual([
+      template.id,
+      ...DefaultTemplate.LAYOUT_NAMES,
+    ]);
+  });
+
+  test('a page is added from the folder and opened; a read-only host offers no such action', async ({ expect }) => {
+    const { db, registry, readOnly, graphBuilder, presentation, templates } = await setup();
+    const { folder, pages, actions } = await templates();
+    const add = actions().find(({ id }) => id.endsWith(`/${PresenterNamespace.key}.add-template`));
+    if (!add) {
+      throw new Error('The folder has no action that adds a page.');
+    }
+    expect(add.properties.label).toEqual(['add-template.label', { ns: PresenterNamespace.key }]);
+
+    // No handler stands behind the service here: the action is run for what it writes and what it asks to open.
+    const opened: unknown[] = [];
+    const service: Operation.OperationService = {
+      invoke: (operation, ...[input]) => {
+        opened.push({ key: operation.meta.key, input });
+        return Effect.fail(new Operation.NoHandlerError(operation.meta.key));
+      },
+      schedule: () => Effect.void,
+      invokePromise: async () => ({}),
+    };
+    await EffectEx.runPromise(add.data().pipe(Effect.provideService(Operation.Service, service), Effect.ignore));
+    await db.flush();
+    await AppGraphBuilder.flush(graphBuilder);
+
+    const [added] = presentation.templates ?? [];
+    expect(presentation.templates).toHaveLength(1);
+    expect(stored(pages())).toEqual([added.target?.id]);
+    expect(Presentation.getPage(await added.load())).toEqual(makeTemplate());
+    expect(opened).toEqual([
+      { key: LayoutOperation.Open.meta.key, input: { subject: [`${folder.id}/${added.target?.id}`] } },
+    ]);
+
+    registry.set(readOnly, true);
+    await AppGraphBuilder.flush(graphBuilder);
+    expect(actions()).toEqual([]);
   });
 });

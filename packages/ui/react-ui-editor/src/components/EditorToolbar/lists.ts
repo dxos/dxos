@@ -9,6 +9,7 @@ import { List, toggleList } from '@dxos/ui-editor';
 
 import { translationKey } from '#translations';
 
+import { isReadonly } from './readonly.ts';
 import { type EditorToolbarState } from './types.ts';
 
 const listStyles = {
@@ -17,27 +18,35 @@ const listStyles = {
   task: 'ph--list-checks--regular',
 };
 
+export type ListsOptions = {
+  /** Offer the task list. */
+  task?: boolean;
+};
+
 /** Add list actions to the builder. */
 export const addLists =
-  (state: EditorToolbarState, getView: () => EditorView): ActionGroupBuilderFn =>
+  (state: EditorToolbarState, getView: () => EditorView, { task = true }: ListsOptions = {}): ActionGroupBuilderFn =>
   (builder) => {
     const value = state.listStyle ?? '';
     builder.group(
       'list',
       {
         label: ['list.label', { ns: translationKey }],
-        placement: { collapse: 1 },
         iconOnly: true,
         variant: 'toggleGroup',
         selectCardinality: 'single',
         value,
+        disabled: isReadonly(state),
       } as ToolbarMenuActionGroupProperties,
       (group) => {
         for (const [listStyle, icon] of Object.entries(listStyles)) {
+          if (listStyle === 'task' && !task) {
+            continue;
+          }
           const checked = value === listStyle;
           group.action(
             `list-${listStyle}`,
-            { label: [`list.${listStyle}.label`, { ns: translationKey }], checked, icon },
+            { label: [`list.${listStyle}.label`, { ns: translationKey }], checked, icon, disabled: isReadonly(state) },
             () => {
               const view = getView();
               if (!view) {

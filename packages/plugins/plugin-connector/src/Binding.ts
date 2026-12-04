@@ -19,7 +19,7 @@ import * as Progress from '@dxos/app-toolkit/Progress';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Routine from '@dxos/compute/Routine';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trigger from '@dxos/compute/Trigger';
 import type * as TriggerEvent from '@dxos/compute/TriggerEvent';
 import { Database, type Error as EchoError, EID, Filter, Key, Obj, Query, Ref, Type } from '@dxos/echo';
@@ -30,10 +30,9 @@ import * as RoutinePath from '@dxos/plugin-routine/RoutinePath';
 import * as Wire from '@dxos/plugin-routine/Wire';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 
-import { meta } from '#meta';
 import { ConnectorSpec } from '#types';
 
-import { connectionDeckSubject } from './constants.ts';
+import { SYNC_TEMPLATE_ID, connectionDeckSubject } from './constants.ts';
 import {
   ConnectionAuthExpiredError,
   ConnectionSyncError,
@@ -41,7 +40,7 @@ import {
   TargetAccountMismatchError,
   isUnauthorizedError,
 } from './errors.ts';
-import * as SyncTemplate from './SyncTemplate.ts';
+import { ConnectorNamespace } from './namespace.ts';
 
 /**
  * The binding between a local object (a Mailbox, a Calendar) and the remote feed a `Connection` syncs
@@ -277,7 +276,7 @@ export const triggerOfRoutine = (routine: Routine.Routine): Trigger.Trigger | un
 
 /**
  * The space's {@link Trigger.ManagerService}. The monitor has space affinity, so it is
- * resolved through the app's {@link Capabilities.ServiceResolver} rather than taken from the ambient
+ * resolved through the app's {@link Capabilities.ServiceBroker} rather than taken from the ambient
  * runtime; resolution fails where no such capability exists (CLI, workerd), which is why this layer
  * carries an error channel.
  */
@@ -285,14 +284,14 @@ export const triggerMonitorLayer = (
   spaceId: Key.SpaceId,
 ): Layer.Layer<
   Trigger.ManagerService,
-  Capability.NotFoundError | ServiceResolver.ServiceNotAvailableError,
+  Capability.NotFoundError | ServiceBroker.ServiceNotAvailableError,
   Capability.Service
 > =>
   Layer.unwrap(
-    Capability.get(Capabilities.ServiceResolver).pipe(
+    Capability.get(Capabilities.ServiceBroker).pipe(
       Effect.map((resolver) =>
-        ServiceResolver.provide({ space: spaceId }, Trigger.ManagerService).pipe(
-          Layer.provide(Layer.succeed(ServiceResolver.ServiceResolver, resolver)),
+        ServiceBroker.provide({ space: spaceId }, Trigger.ManagerService).pipe(
+          Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, resolver)),
         ),
       ),
     ),
@@ -762,7 +761,7 @@ export const syncOrOfferRoutine = ({
         const result = yield* invoker.invoke(SpaceOperation.OpenObjectForm, {
           target: db,
           typename: Type.getTypename(Routine.Routine),
-          defaults: { templateId: SyncTemplate.ID, subject: subject ?? connection },
+          defaults: { templateId: SYNC_TEMPLATE_ID, subject: subject ?? connection },
           navigable: false,
         });
         const created = result?.target;
@@ -797,12 +796,12 @@ const reportSyncRoutineDisabled = (spaceId: Key.SpaceId): Effect.Effect<void, ne
   Effect.gen(function* () {
     const invoker = yield* Operation.Service;
     yield* Operation.invoke(LayoutOperation.AddToast, {
-      id: `${meta.profile.key}.sync-routine-disabled`,
+      id: `${ConnectorNamespace.key}.sync-routine-disabled`,
       icon: 'ph--warning--regular',
-      title: ['sync-routine-disabled.title', { ns: meta.profile.key }],
-      description: ['sync-routine-disabled.description', { ns: meta.profile.key }],
-      actionLabel: ['open-routines.label', { ns: meta.profile.key }],
-      actionAlt: ['open-routines.label', { ns: meta.profile.key }],
+      title: ['sync-routine-disabled.title', { ns: ConnectorNamespace.key }],
+      description: ['sync-routine-disabled.description', { ns: ConnectorNamespace.key }],
+      actionLabel: ['open-routines.label', { ns: ConnectorNamespace.key }],
+      actionAlt: ['open-routines.label', { ns: ConnectorNamespace.key }],
       onAction: () =>
         void invoker.invokePromise(LayoutOperation.Open, {
           subject: [RoutinePath.getRoutinesSettingsPath(spaceId)],
@@ -986,10 +985,10 @@ export const prepare = ({
  */
 export const reportAccountMismatch: Effect.Effect<void, never, Operation.Service> = Effect.ignore(
   Operation.invoke(LayoutOperation.AddToast, {
-    id: `${meta.profile.key}.account-mismatch`,
+    id: `${ConnectorNamespace.key}.account-mismatch`,
     icon: 'ph--warning--regular',
-    title: ['account-mismatch.title', { ns: meta.profile.key }],
-    description: ['account-mismatch.description', { ns: meta.profile.key }],
+    title: ['account-mismatch.title', { ns: ConnectorNamespace.key }],
+    description: ['account-mismatch.description', { ns: ConnectorNamespace.key }],
   }),
 );
 

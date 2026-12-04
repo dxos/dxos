@@ -13,17 +13,37 @@ import {
   AddMcpConnection,
   EnableSkills,
   QueryMcpConnections,
+  QueryOperations,
   QuerySkills,
+  QueryTypes,
+  ReadSkill,
+  Search,
   SetMcpConnection,
 } from './operations/definitions.ts';
 
 export const key = 'org.dxos.skill.skillManager';
 
+const name = 'Skill Manager';
+
+const description = 'Query and enable skills, their operations, types and MCP servers in the current conversation.';
+
+const tools = Skill.toolDefinitions({
+  operations: [
+    QuerySkills,
+    EnableSkills,
+    QueryOperations,
+    QueryTypes,
+    AddMcpConnection,
+    QueryMcpConnections,
+    SetMcpConnection,
+  ],
+});
+
 export const make = () =>
   Skill.make({
     key,
-    name: 'Skill Manager',
-    description: 'Query and enable skills and MCP servers in the current conversation.',
+    name,
+    description,
     instructions: Template.make({
       source: trim`
         The list below is the current set of available skills — it is rendered fresh into this prompt,
@@ -33,7 +53,7 @@ export const make = () =>
 
         <available_skills>
         {{#each skills}}
-        - {{key}} "{{name}}"{{#if description}} -- {{description}}{{/if}}{{#if agentCanEnable}} [agent-can-enable]{{/if}}
+        - {{key}} "{{name}}"{{#if description}} -- {{description}}{{/if}}{{#if enabled}} [enabled]{{/if}}{{#if agentCanEnable}} [agent-can-enable]{{/if}}
         {{/each}}
         </available_skills>
 
@@ -42,8 +62,9 @@ export const make = () =>
         can already see.
 
         When the task needs a tool you do not have, do not work around it with other tools: call
-        [query-skills] with a \`query\` describing the tool (e.g. "link task to feature"). Each skill it
-        returns lists the tools it provides; enable the one that has the tool you need.
+        [query-operations] with a \`query\` describing what it does (e.g. "link task to feature"). Each
+        operation it returns names the skill that provides it; enable that skill. [query-types] lists
+        the registered types, and with \`typenames\` their fields.
 
         Connections to services can also give you their MCP servers' tools. A space's connections are
         on unless this conversation turned them off; the built-in servers Composer ships are off until
@@ -60,10 +81,65 @@ export const make = () =>
         },
       ],
     }),
+    tools,
+  });
+
+/**
+ * The skill as code mode states it: the lookups and `enableSkills`, called from code, and instructions that list
+ * nothing. Code mode states the conversation's enabled skills beside it; these are how the model finds every other
+ * skill, operation and type. Its MCP connection operations are left out: they are an enabled skill's to give, as under
+ * tool calling, so a conversation that does not bind the Skill Manager cannot add or turn on an MCP server.
+ */
+export const makeForCodeMode = ({
+  sameProgram = false,
+  search = false,
+}: {
+  /** Whether the dialect resolves an enabled skill's operations in the program that enabled it. */
+  sameProgram?: boolean;
+  /** Whether the dialect binds `search` and `read`, which then are how skills, operations and types are found. */
+  search?: boolean;
+} = {}) => {
+  const enabling = trim`
+    - An operation whose skill is not enabled cannot be called yet. Enable the skill with Enable skills (only one
+      you may enable); ${
+        sameProgram
+          ? 'its operations resolve right after that, in the same program, and its instructions are stated from your next eval call.'
+          : 'its instructions and operations are stated from your next eval call.'
+      }
+  `;
+  return Skill.make({
+    key,
+    name,
+    description,
+    instructions: Template.make({
+      source: search
+        ? trim`
+            The skills enabled in this conversation are named in this prompt. \`yield* search(words)\` finds the rest:
+            skills, the passages of their instructions and resources, operations with their input, and types with their
+            fields; \`yield* read(key, resource?)\` reads a skill or one of its resources whole.
+
+            ${enabling}
+            - Query skills, Query operations and Query types list everything \`search\` ranks, when you need the whole list.
+          `
+        : trim`
+            The skills enabled in this conversation are stated in this prompt, with their operations. Every other skill,
+            its operations and the workspace's types are found with the Skill Manager's operations, which the Operations
+            section lists with the code that calls each.
+
+            - Query skills lists the skills, each saying whether it is enabled here and whether you may enable it;
+              passing keys in \`keys\` gives a skill's instructions and operations.
+            - Query operations searches the operations of the skills you can use by what they do (\`query\`), or lists
+              one skill's (\`skill\`). Look an operation up by passing its key in \`keys\` before calling it: that gives
+              its input. Call it the way the Operations section calls the stated ones, by its \`key\` or its \`tool\` name.
+            ${enabling}
+            - Query types searches the registered types (\`query\`); pass \`typenames\` to get their fields.
+          `,
+    }),
     tools: Skill.toolDefinitions({
-      operations: [QuerySkills, EnableSkills, AddMcpConnection, QueryMcpConnections, SetMcpConnection],
+      operations: [Search, ReadSkill, QuerySkills, EnableSkills, QueryOperations, QueryTypes],
     }),
   });
+};
 
 export { SkillManagerHandlers as Handlers } from './operations/index.ts';
 export * as Operations from './operations/definitions.ts';

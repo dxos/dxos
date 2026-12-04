@@ -7,28 +7,6 @@ import { invariant } from '@dxos/invariant';
 import { TimeoutError } from './errors.ts';
 import { asyncTimeout } from './timeout.ts';
 
-/**
- * Returns a tuple containing a Promise that will be resolved when the resolver function is called.
- * @deprecated Use `Trigger` instead.
- */
-export const trigger = <T = void>(timeout?: number): [() => Promise<T>, (arg: T) => void] => {
-  // eslint-disable-line prefer-arrow-functions/prefer-arrow-functions
-  let callback: (arg: T) => void;
-
-  const promise = new Promise<T>((resolve, reject) => {
-    if (timeout) {
-      setTimeout(() => reject(new Error(`Timed out after ${timeout.toLocaleString()}ms`)), timeout);
-    }
-
-    callback = resolve;
-  });
-
-  const provider = () => promise;
-  const resolver = (value: T) => callback(value);
-
-  return [provider, resolver];
-};
-
 export type TriggerOptions = {
   autoReset: boolean;
 };

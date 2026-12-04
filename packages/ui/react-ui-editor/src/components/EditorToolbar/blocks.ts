@@ -9,6 +9,7 @@ import { addBlockquote, addCodeblock, insertTable, removeBlockquote, removeCodeb
 
 import { translationKey } from '#translations';
 
+import { isReadonly } from './readonly.ts';
 import { type EditorToolbarState } from './types.ts';
 
 const blockTypes = {
@@ -17,23 +18,31 @@ const blockTypes = {
   table: 'ph--table--regular',
 };
 
+export type BlocksOptions = {
+  /** Offer the table. */
+  table?: boolean;
+};
+
 /** Add block actions to the builder. */
 export const addBlocks =
-  (state: EditorToolbarState, getView: () => EditorView): ActionGroupBuilderFn =>
+  (state: EditorToolbarState, getView: () => EditorView, { table = true }: BlocksOptions = {}): ActionGroupBuilderFn =>
   (builder) => {
     const value = state?.blockQuote ? 'blockquote' : (state.blockType ?? '');
     builder.group(
       'block',
       {
         label: ['block.label', { ns: translationKey }],
-        placement: { collapse: 2 },
         iconOnly: true,
         variant: 'toggleGroup',
         selectCardinality: 'single',
         value,
+        disabled: isReadonly(state),
       } as ToolbarMenuActionGroupProperties,
       (group) => {
         for (const [type, icon] of Object.entries(blockTypes)) {
+          if (type === 'table' && !table) {
+            continue;
+          }
           const checked = type === value;
           group.action(
             type,
@@ -42,7 +51,7 @@ export const addBlocks =
               checked,
               // A table replaces the line it lands on, so it is offered on a blank one and withheld
               // where it would clobber content — the condition was inverted.
-              ...(type === 'table' && { disabled: !state.blankLine }),
+              disabled: isReadonly(state) || (type === 'table' && !state.blankLine),
               icon,
             },
             () => {

@@ -28,12 +28,14 @@ import {
   serveClientServicesOverIFrame,
 } from '@dxos/client-protocol';
 import { Config, SaveConfig, resolveTelemetryTag } from '@dxos/config';
-import { Context } from '@dxos/context';
+import { Context, ContextDisposedError } from '@dxos/context';
 import { Blob, type Hypergraph, Type } from '@dxos/echo';
 import { EchoClient } from '@dxos/echo-client';
+import type * as MemoryService from '@dxos/echo-memory/MemoryService';
+import type * as RdfStore from '@dxos/echo-memory/RdfStore';
 import { type EdgeHttpClient } from '@dxos/edge-client/http';
 import { invariant } from '@dxos/invariant';
-import { PublicKey } from '@dxos/keys';
+import { PublicKey, type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import {
   ApiError,
@@ -57,6 +59,8 @@ import type { IFrameManager, Shell, ShellManager } from '../services/index.ts';
 import { DXOS_VERSION } from '../version.ts';
 import { ClientRuntime } from './client-runtime.ts';
 import { createRpcBlobStore } from './rpc-blob-store.ts';
+import { createRpcMemory } from './rpc-memory.ts';
+import { createRpcRdfStore } from './rpc-rdf.ts';
 
 /** Longest a destroy waits for a database's pending writes to reach the host. */
 const DESTROY_FLUSH_TIMEOUT = 5_000;
@@ -118,6 +122,7 @@ export class Client {
   private readonly _fatalError = MulticastObservable.from(this._fatalErrorUpdate, null);
 
   private readonly _echoClient = new EchoClient();
+  readonly #memories = new Map<SpaceId, MemoryService.Service>();
 
   private readonly _options: ClientOptions;
 
@@ -141,6 +146,11 @@ export class Client {
 
   /** Resolves when `initialize()` completes, so consumers can suspend on a forked init. */
   private readonly _initializedTrigger = new Trigger();
+
+  private _servicesReady = false;
+
+  /** Resolves when the services answer, which a boot-cached client reaches after `initialize()` completes. */
+  private readonly _servicesReadyTrigger = new Trigger();
 
   private _resetting = false;
 
@@ -228,16 +238,29 @@ export class Client {
   }
 
   /**
-   * Returns true if the client has been initialized. Initialize by calling `.initialize()`.
+   * Whether the client is ready: `initialize()` has completed and the client can be used.
+   * With {@link ClientOptions.bootCache} that can be from the cache, before the services answer;
+   * see {@link servicesReady}.
    */
   get initialized() {
     return this._initialized;
   }
 
   /**
-   * Resolves once `initialize()` has completed. Waits indefinitely unless `timeout` is given, in
-   * which case it rejects with `TimeoutError` — opt-in because most consumers only want the
-   * completion signal, and bounding the session is the caller's job (see the app entry point).
+   * Whether the client services are open and answering. Implies {@link initialized}.
+   */
+  get servicesReady() {
+    return this._servicesReady;
+  }
+
+  /**
+   * Resolves once the client is ready (milestone `client.ready`): `initialize()` has completed, and
+   * identity, spaces and queries can be used. With {@link ClientOptions.bootCache} that can be from
+   * the cache, before the services answer. An app waits on this to render.
+   *
+   * Waits indefinitely unless `timeout` is given, in which case it rejects with `TimeoutError` —
+   * opt-in because most consumers only want the completion signal, and bounding the session is the
+   * caller's job (see the app entry point).
    *
    * This is the completion signal, not the error channel: a failing `initialize()` rejects at its
    * own call site, and this promise stays pending.
@@ -247,12 +270,18 @@ export class Client {
   }
 
   /**
-   * Resolves once the services are open. Without {@link ClientOptions.bootCache} that is when
-   * `initialize()` completes; with it, `initialize()` can complete from the cache well before.
+   * Resolves once the client services are open and answering (milestone `client.services-ready`),
+   * never before {@link waitUntilInitialized}. Without {@link ClientOptions.bootCache} both resolve
+   * together; with it, this can come well after. Wait on this only for what the cache cannot stand in
+   * for: observability, releasing a resource the services take over, or acting on a result only the
+   * services can report.
+   *
+   * Rejects when services the client opened from the cache fail to open, since `initialize()` has
+   * already returned and cannot report it, and with `ContextDisposedError` when the client is destroyed
+   * first; `timeout` behaves as in {@link waitUntilInitialized}.
    */
-  async waitUntilServicesOpen(): Promise<void> {
-    await this.waitUntilInitialized();
-    await this._bootCache?.whenServicesOpen();
+  waitUntilServicesReady({ timeout }: { timeout?: number } = {}): Promise<void> {
+    return this._servicesReadyTrigger.wait({ timeout });
   }
 
   /**
@@ -324,6 +353,28 @@ export class Client {
   get edge(): ClientEdgeAPI {
     invariant(this._edgeApi, 'Client not initialized or Edge not available.');
     return this._edgeApi;
+  }
+
+  /**
+   * The space's memory (`@dxos/echo-memory`), run by the client services host beside the space's store, so every
+   * page and operation shares one rule evaluator, one outbox per subscription and one clock.
+   */
+  memory(spaceId: SpaceId): MemoryService.Service {
+    // One instance per space, so a caller can key per-space state (a query log) by the memory it was handed.
+    let memory = this.#memories.get(spaceId);
+    if (!memory) {
+      memory = createRpcMemory(() => this.services.rpc, spaceId);
+      this.#memories.set(spaceId, memory);
+    }
+    return memory;
+  }
+
+  /**
+   * The space's RDF store (`@dxos/echo-memory`'s `RdfStore` port), kept by the client services host in its own
+   * database and replicated through the space's fact feed: raw SPARQL, batches, and bulk export and import.
+   */
+  rdf(spaceId: SpaceId): RdfStore.Service {
+    return createRpcRdfStore(() => this.services.rpc, spaceId);
   }
 
   /**
@@ -529,7 +580,31 @@ export class Client {
     markMilestone('client.ready');
     performance.measure('client.initialize', 'client.initialize:called', 'client.initialize:completed');
     log('initialized client');
+    this._signalServicesReady(this._ctx, this._bootCache);
     return this;
+  }
+
+  /** Wakes {@link waitUntilServicesReady} once the services answer, unless the client was destroyed first. */
+  private _signalServicesReady(ctx: Context, bootCache: BootCacheServices | undefined): void {
+    const ready = () => {
+      if (ctx.disposed) {
+        return;
+      }
+      this._servicesReady = true;
+      this._servicesReadyTrigger.wake();
+      markMilestone('client.services-ready');
+    };
+    if (!bootCache) {
+      ready();
+      return;
+    }
+    bootCache.whenServicesOpen().then(ready, (error) => {
+      if (!ctx.disposed) {
+        this._servicesReadyTrigger.throw(
+          error instanceof Error ? error : new Error('client services failed to open', { cause: error }),
+        );
+      }
+    });
   }
 
   /** Writes the boot cache once the app has settled, then periodically and whenever the page is hidden. */
@@ -786,6 +861,10 @@ export class Client {
     // `waitUntilInitialized()` resolve for a client that is not initialized, which spins
     // `useClient` — it throws an already-settled promise, React retries, and it suspends again.
     this._initializedTrigger.reset();
+    this._servicesReady = false;
+    // A waiter on services that never opened would otherwise hang on a promise nothing settles.
+    this._servicesReadyTrigger.throw(new ContextDisposedError());
+    this._servicesReadyTrigger.reset();
   }
 
   async [Symbol.asyncDispose]() {

@@ -15,14 +15,14 @@ import { RemoteProcessManager } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { DXN } from '@dxos/keys';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import * as Harness from '@dxos/plugin-testing/Harness';
 
-import { RoutinePlugin } from '#plugin';
+import * as RoutinePlugin from '#meta';
 
-await Harness.preload({ plugins: [ClientPlugin.make({}), RoutinePlugin()] });
+await Harness.preload({ plugins: [ClientPlugin.make({}), RoutinePlugin.make()] });
 
 /** A port fetch refuses outright, so the client's own EDGE probes fail locally and the tests need no network. */
 const EDGE_URL = 'http://127.0.0.1:1';
@@ -50,14 +50,14 @@ const EchoPlugin = Plugin.define({ profile: { key: 'com.example.plugin.echo', na
 
 const createApp = (config?: Config) =>
   Harness.createComposerTestApp({
-    plugins: [ClientPlugin.make(config ? { config } : {}), RoutinePlugin(), EchoPlugin()],
+    plugins: [ClientPlugin.make(config ? { config } : {}), RoutinePlugin.make(), EchoPlugin()],
   });
 
 type App = Awaited<ReturnType<typeof createApp>>;
 
 /** Resolves a service from the stack in the application context, as an application-affinity consumer does. */
 const resolve = <Tag extends Context.Key<any, any>>(harness: App, tag: Tag) =>
-  harness.runPromise(Effect.scoped(ServiceResolver.resolve(tag, {})));
+  harness.runPromise(Effect.scoped(ServiceBroker.resolve(tag, {})));
 
 /** Pids of the process tree, in order. */
 const pids = (tree: readonly Process.Process[]) => tree.map(({ pid }) => pid);

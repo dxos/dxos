@@ -4,20 +4,22 @@
 
 import { describe, test } from 'vitest';
 
-import { type BuiltinNode, type View } from '../model/index.ts';
+import { type BuiltinNode, MAJOR_GRID } from '@dxos/scene';
+
+import { type RenderList2D } from '../model/index.ts';
 import { boundsFromPoints, contentBounds, hitTest, nodesIntersecting } from './hit.ts';
 
 const nodes: Record<string, BuiltinNode> = {
-  a: { type: 'rect', id: 'a', z: 'M', center: { x: 100, y: 100 }, size: { width: 100, height: 100 } },
-  b: { type: 'ellipse', id: 'b', z: 'V', center: { x: 150, y: 100 }, size: { width: 100, height: 100 } },
-  t: { type: 'note', id: 't', z: 'F', center: { x: 500, y: 500 }, size: { width: 50, height: 20 }, text: 'x' },
+  a: { kind: 'rect', id: 'a', z: 'M', center: { x: 100, y: 100 }, size: { width: 100, height: 100 } },
+  b: { kind: 'ellipse', id: 'b', z: 'V', center: { x: 150, y: 100 }, size: { width: 100, height: 100 } },
+  t: { kind: 'note', id: 't', z: 'F', center: { x: 500, y: 500 }, size: { width: 50, height: 20 }, label: 'x' },
 };
 
-const scene: View = {
+const scene: RenderList2D = {
   id: 's',
   nodes,
   links: {
-    l: { type: 'line', id: 'l', z: 'A', source: { node: 'a' }, target: { node: 'b' } },
+    l: { kind: 'link', path: 'line', id: 'l', z: 'A', source: { node: 'a' }, target: { node: 'b' } },
   },
 };
 
@@ -37,14 +39,14 @@ describe('hit', () => {
   test('hitTest reads a rotated node in its own axes', ({ expect }) => {
     // A 200 × 20 bar about (0, 0): flat it spans x, turned 90° it spans y.
     const bar: BuiltinNode = {
-      type: 'rect',
+      kind: 'rect',
       id: 'bar',
       z: 'A',
       center: { x: 0, y: 0 },
       size: { width: 200, height: 20 },
     };
-    const flat: View = { id: 'flat', nodes: { bar }, links: {} };
-    const turned: View = { id: 'turned', nodes: { bar: { ...bar, rotation: 90 } }, links: {} };
+    const flat: RenderList2D = { id: 'flat', nodes: { bar }, links: {} };
+    const turned: RenderList2D = { id: 'turned', nodes: { bar: { ...bar, rotation: 90 } }, links: {} };
     expect(hitTest(flat, { x: 90, y: 0 })?.id).toBe('bar');
     expect(hitTest(flat, { x: 0, y: 90 })).toBeUndefined();
     expect(hitTest(turned, { x: 90, y: 0 })).toBeUndefined();
@@ -58,9 +60,11 @@ describe('hit', () => {
   });
 
   test('contentBounds frames the content alone, and nothing for an empty scene', ({ expect }) => {
-    const near: View = { id: 'near', nodes: { a: nodes.a }, links: {} };
+    const near: RenderList2D = { id: 'near', nodes: { a: nodes.a }, links: {} };
     // The node's 50..150 box, padded by a major cell and grown to the grid.
-    expect(contentBounds(near)).toEqual({ x: -64, y: -64, width: 320, height: 320 });
+    const low = Math.floor((50 - MAJOR_GRID) / MAJOR_GRID) * MAJOR_GRID;
+    const high = Math.ceil((150 + MAJOR_GRID) / MAJOR_GRID) * MAJOR_GRID;
+    expect(contentBounds(near)).toEqual({ x: low, y: low, width: high - low, height: high - low });
     expect(contentBounds({ id: 'empty', nodes: {}, links: {} })).toBeUndefined();
   });
 });
