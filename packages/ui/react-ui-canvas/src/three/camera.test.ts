@@ -15,6 +15,7 @@ import {
   planePoint,
   project,
   toOrbit,
+  zoomAt,
   zoomBy,
   zoomPercent,
 } from './camera.ts';
@@ -86,6 +87,25 @@ describe('camera', () => {
     test('zooming scales the distance and keeps it positive', () => {
       expect(zoomBy(camera({ distance: 10 }), 0.5).distance).toBeCloseTo(5);
       expect(zoomBy(camera({ distance: 10 }), 0).distance).toBeGreaterThan(0);
+    });
+
+    test('zooming about the pointer keeps what is under it there, in and out', () => {
+      const at = { x: 600, y: 200 };
+      for (const projection of ['perspective', 'orthographic'] as const) {
+        const before = camera({ yaw: 30, pitch: 25, projection });
+        // What the view shows under the pointer at the target's depth: the target of the view panned to bring it to
+        // the middle.
+        const under = panBy(before, { x: 400 - at.x, y: 300 - at.y }, viewport).target;
+        expect(project(before, viewport, under)?.x).toBeCloseTo(at.x);
+        for (const factor of [0.5, 1.6]) {
+          const after = zoomAt(before, factor, at, viewport);
+          expect(after.distance).toBeCloseTo(before.distance * factor);
+          expect(project(after, viewport, under)?.x).toBeCloseTo(at.x);
+          expect(project(after, viewport, under)?.y).toBeCloseTo(at.y);
+        }
+        // At the middle of the view it is the plain zoom.
+        expect(zoomAt(before, 0.5, { x: 400, y: 300 }, viewport)).toEqual(zoomBy(before, 0.5));
+      }
     });
   });
 

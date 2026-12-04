@@ -44,26 +44,41 @@ export const EMPTY_VIEW: TrajectoryView = {
 
 /**
  * The view of one thread of the chat. Main (no `thread`) leaves out every fork, which never joins main on its own; a
- * fork shows main up to the message it forks at, then its own messages. Lanes are those of the selection.
+ * fork shows main up to the message it forks at, then its own messages; a subagent's thread shows only its own. Lanes
+ * are those of the selection.
  */
 export const selectThread = (view: TrajectoryView, thread?: Trajectory.ThreadId): TrajectoryView => {
   // A fork merged whole is part of main now; any other fork stays out of it.
   const forks = new Set(
     view.lanes.filter((lane) => lane.kind === 'fork' && lane.merged !== 'raw').map((lane) => lane.id),
   );
-  if (forks.size === 0 && thread === undefined) {
-    return view;
-  }
+  const subagents = new Set<string>(view.lanes.filter((lane) => lane.kind === 'fresh').map((lane) => lane.id));
+  // A subagent's task waits in its own lane until the subagent takes it up: it is the subagent's input, not a prompt
+  // the reader sent, so main never shows it as one.
+  const isSubagentTask = (message: Message.Message) =>
+    Legacy.isQueued(message) && subagents.has(view.laneOf.get(message.id) ?? '');
   const onMain = (message: Message.Message) => {
     const lane = view.laneOf.get(message.id);
-    return lane === undefined || !forks.has(Trajectory.ThreadId.make(lane));
+    return (lane === undefined || !forks.has(Trajectory.ThreadId.make(lane))) && !isSubagentTask(message);
   };
   const fork = thread === undefined ? undefined : view.lanes.find((lane) => lane.id === thread);
   if (fork === undefined) {
+    if (forks.size === 0 && !view.messages.some(isSubagentTask)) {
+      return view;
+    }
     return {
       ...view,
       messages: view.messages.filter(onMain),
       lanes: view.lanes.filter((lane) => !forks.has(lane.id)),
+    };
+  }
+  // A subagent's thread starts with nothing but its task, so none of main comes with it.
+  if (fork.kind === 'fresh') {
+    return {
+      ...view,
+      messages: view.messages.filter((message) => view.laneOf.get(message.id) === fork.id),
+      // Shown alone, the lane is the foreground rather than a card in the background.
+      lanes: [{ ...fork, overlapped: false, backgrounded: false }],
     };
   }
   const forkPoint = view.messages.findIndex((message) => message.id === fork.from);

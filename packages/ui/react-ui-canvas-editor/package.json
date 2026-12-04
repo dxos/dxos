@@ -1,6 +1,6 @@
 {
   "name": "@dxos/react-ui-canvas-editor",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "The scene editor over react-ui-canvas: SceneEditor, its panels and inspectors, history, commands, timeline, and the 2D and 3D configs.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -34,14 +34,17 @@
     "@dxos/animation": "workspace:*",
     "@dxos/diagram": "workspace:*",
     "@dxos/echo": "workspace:*",
+    "@dxos/effect": "workspace:*",
     "@dxos/react-hooks": "workspace:*",
     "@dxos/react-ui-animation": "workspace:*",
     "@dxos/react-ui-canvas": "workspace:*",
     "@dxos/react-ui-form": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
+    "@dxos/react-ui-menu": "workspace:*",
     "@dxos/scene": "workspace:*",
     "@dxos/ui-types": "workspace:*",
-    "@effect/atom-react": "catalog:"
+    "@effect/atom-react": "catalog:",
+    "react-resize-detector": "catalog:"
   },
   "devDependencies": {
     "@babylonjs/core": "catalog:",

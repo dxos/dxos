@@ -222,7 +222,7 @@ describe('Feed V2', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
-  it.effect('assigning a position announces a block change, not only a sync state change', () =>
+  it.effect('assigning a position announces a block change of its feed, not only a sync state change', () =>
     Effect.gen(function* () {
       const spaceId = SpaceId.random();
       const feedId = EntityId.random();
@@ -231,8 +231,8 @@ describe('Feed V2', () => {
       const [block] = yield* feed.appendLocal([
         { spaceId, feedId, feedNamespace: WellKnownNamespaces.data, data: new Uint8Array([1]) },
       ]);
-      const notified: string[] = [];
-      feed.onNewBlocks.on((event) => void notified.push(event.spaceId));
+      const notified: unknown[] = [];
+      feed.onNewBlocks.on((event) => void notified.push([event.spaceId, event.feedIds]));
 
       yield* feed.setPosition({
         spaceId,
@@ -248,7 +248,46 @@ describe('Feed V2', () => {
       });
 
       // A feed subscription serves the position, so a push that assigns one has to wake it.
-      expect(notified).toEqual([spaceId]);
+      expect(notified).toEqual([[spaceId, [feedId]]]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('a position taken from another feed announces a change of every feed', () =>
+    Effect.gen(function* () {
+      const spaceId = SpaceId.random();
+      const [first, second] = [EntityId.random(), EntityId.random()];
+      const feed = new FeedStore({ localActorId: ALICE, assignPositions: false });
+      yield* feed.migrate();
+      const blocks = yield* feed.appendLocal(
+        [first, second].map((feedId) => ({
+          spaceId,
+          feedId,
+          feedNamespace: WellKnownNamespaces.data,
+          data: new Uint8Array([1]),
+        })),
+      );
+      const assign = (index: number) =>
+        feed.setPosition({
+          spaceId,
+          blocks: [
+            {
+              feedId: [first, second][index],
+              actorId: blocks[index].actorId,
+              sequence: blocks[index].sequence,
+              position: 0,
+              feedNamespace: WellKnownNamespaces.data,
+            },
+          ],
+        });
+      yield* assign(0);
+      const notified: unknown[] = [];
+      feed.onNewBlocks.on((event) => void notified.push(event.feedIds));
+
+      const { displaced } = yield* assign(1);
+
+      // The first feed lost its position, so a walk of it has to wake as well.
+      expect(displaced).toBe(1);
+      expect(notified).toEqual([undefined]);
     }).pipe(Effect.provide(TestLayer)),
   );
 
@@ -576,6 +615,39 @@ describe('Feed V2', () => {
       });
       log.info('query 3', { blocks: query3.blocks.length, cursor: query3.nextCursor });
       expect(query3.blocks.length).toBe(1);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('appendReplacing appends a block and deletes the earlier blocks of its feed only, logging them', () =>
+    Effect.gen(function* () {
+      const feed = new FeedStore({ localActorId: ALICE, assignPositions: true });
+      yield* feed.migrate();
+      const spaceId = SpaceId.random();
+      const feedNamespace = WellKnownNamespaces.data;
+      const message = (feedId: string, byte: number) => ({
+        spaceId,
+        feedId,
+        feedNamespace,
+        data: new Uint8Array([byte]),
+      });
+
+      yield* feed.appendLocal([message('target', 1), message('target', 2), message('other', 3)]);
+      const { block, deleted } = yield* feed.appendReplacing(message('target', 4));
+      expect(deleted).toBe(2);
+      expect(block.data[0]).toBe(4);
+
+      const read = (feedId: string) =>
+        feed.query({ spaceId, feedNamespace, query: { feedIds: [feedId] }, position: -1 });
+      expect((yield* read('target')).blocks.map(({ data }) => data[0])).toEqual([4]);
+      expect((yield* read('other')).blocks.map(({ data }) => data[0])).toEqual([3]);
+
+      // Logged for the index, as retention's deletions are.
+      const { blocks } = yield* feed.takeTrimmed();
+      expect(blocks.map(({ feedId }) => feedId)).toEqual(['target', 'target']);
+
+      // A later local block continues the feed.
+      const [next] = yield* feed.appendLocal([message('target', 5)]);
+      expect(next.sequence).toBeGreaterThan(block.sequence);
     }).pipe(Effect.provide(TestLayer)),
   );
 
@@ -1297,6 +1369,51 @@ describe('FeedStore retention', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect(
+    'pages of one walk judge retention at the time they pass, so an expiring block does not move a cursor',
+    () =>
+      Effect.gen(function* () {
+        const store = new FeedStore({ localActorId: ALICE, assignPositions: true });
+        yield* store.migrate();
+        const spaceId = SpaceId.random();
+        const feedId = EntityId.random();
+        yield* TestClock.setTime(NOW - 3 * HOUR);
+        yield* store.setFeedOptions({ spaceId, feedId, feedNamespace: data, options: { retention: { maxAge: HOUR } } });
+        // Item a, then b, then a again; the first block of a expires an hour before now.
+        const written: [string, number][] = [
+          ['a', NOW - 2 * HOUR],
+          ['b', NOW - 10 * MINUTE],
+          ['a', NOW - 5 * MINUTE],
+        ];
+        yield* store.append({
+          requestId: 'append',
+          spaceId,
+          feedNamespace: data,
+          blocks: written.map(([id, timestamp], sequence) => ({
+            feedId,
+            actorId: ALICE,
+            sequence,
+            prevActorId: null,
+            prevSequence: null,
+            position: null,
+            timestamp,
+            data: new TextEncoder().encode(JSON.stringify({ id })),
+          })),
+        });
+        yield* TestClock.setTime(NOW);
+        const after = FeedProtocol.formatBlockId(ALICE, 2);
+        const walk = (now?: number) =>
+          store
+            .walk({ spaceId, feedNamespace: data, feedId, direction: 'asc', after, limit: 1, now })
+            .pipe(Effect.map((blocks) => blocks.map((block) => block.sequence)));
+
+        // Judged when a's first block was live, a sits before b, so b follows the cursor.
+        expect(yield* walk(NOW - 90 * MINUTE)).toEqual([1]);
+        // Judged now, a starts at its last block, after b.
+        expect(yield* walk()).toEqual([]);
+      }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('setFeedOptions creates the row of a feed with no blocks, and getFeedOptions returns them', () =>
     Effect.gen(function* () {
       const store = new FeedStore({ localActorId: ALICE, assignPositions: true });
@@ -1536,9 +1653,9 @@ describe('FeedStore branches', () => {
     const feedId = EntityId.random();
     const store = new FeedStore({ localActorId: 'alice', assignPositions: true });
     yield* store.migrate();
-    const append = (options: { forkAt: string } | { branch?: string | null } = {}) =>
+    const append = (options: { forkAt: string } | { branch?: string | null } = {}, data = new Uint8Array([1])) =>
       store
-        .appendLocal([{ spaceId, feedId, feedNamespace: namespace, data: new Uint8Array([1]), ...options }])
+        .appendLocal([{ spaceId, feedId, feedNamespace: namespace, data, ...options }])
         .pipe(Effect.map(([block]) => block));
     const read = store
       .query({ requestId: 'read', spaceId, feedNamespace: namespace, query: { feedIds: [feedId] }, position: -1 })
@@ -1775,6 +1892,97 @@ describe('FeedStore branches', () => {
         const { walk, branchB, b2 } = yield* tree;
         expect(yield* walk({ direction: 'desc', after: b2 })).toEqual(['b1', 'a1']);
         expect(yield* walk({ direction: 'desc', branch: branchB })).toEqual(['b3', 'b2', 'b1', 'a1']);
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    // x1 y1 w1(fork at y1) x2 y2(on w) z1 v1(on w), where a block's letter is the id of the item it writes.
+    const items = Effect.gen(function* () {
+      const context = yield* setup;
+      const item = (id: string, options: { forkAt: string } | { branch?: string } = {}) =>
+        context.append(options, new TextEncoder().encode(JSON.stringify({ id })));
+      const x1 = yield* item('x');
+      const y1 = yield* item('y');
+      const w1 = yield* item('w', { forkAt: blockId(y1) });
+      const x2 = yield* item('x');
+      const y2 = yield* item('y', { branch: blockId(w1) });
+      const z1 = yield* item('z');
+      const v1 = yield* item('v', { branch: blockId(w1) });
+      const blocks = { x1, y1, w1, x2, y2, z1, v1 };
+      const names = new Map(Object.entries(blocks).map(([name, block]) => [blockId(block), name]));
+      const walk = (request: Omit<WalkRequest, 'spaceId' | 'feedNamespace' | 'feedId'>) =>
+        context.store
+          .walk({ spaceId: context.spaceId, feedNamespace: namespace, feedId: context.feedId, ...request })
+          .pipe(Effect.map((walked) => walked.map((block) => names.get(blockId(block)) ?? '?')));
+      return { walk, branchW: blockId(w1), ids: Object.fromEntries(names.entries().map(([id, name]) => [name, id])) };
+    });
+
+    it.effect('a limited walk gives whole items, each placed at its first block on the path', () =>
+      Effect.gen(function* () {
+        const { walk, branchW, ids } = yield* items;
+        expect(yield* walk({ direction: 'desc', limit: 0 })).toEqual([]);
+        expect(Exit.isFailure(yield* Effect.exit(walk({ direction: 'desc', limit: 1.5 })))).toBe(true);
+        expect(yield* walk({ direction: 'desc', limit: 1 })).toEqual(['z1']);
+        // x2 is newer than y1, but x is placed at x1.
+        expect(yield* walk({ direction: 'desc', limit: 2 })).toEqual(['z1', 'y1']);
+        expect(yield* walk({ direction: 'desc', limit: 3 })).toEqual(['z1', 'x2', 'y1', 'x1']);
+        expect(yield* walk({ direction: 'desc', branch: branchW, limit: 3 })).toEqual(['v1', 'y2', 'w1', 'y1']);
+        expect(yield* walk({ direction: 'desc', forks: true, limit: 2 })).toEqual(['z1', 'w1']);
+        // A cursor resumes after the item of its block, wherever that block is.
+        expect(yield* walk({ direction: 'desc', after: ids.z1, limit: 2 })).toEqual(['x2', 'y1', 'x1']);
+        expect(yield* walk({ direction: 'desc', after: ids.x2, limit: 2 })).toEqual([]);
+        expect(yield* walk({ direction: 'asc', branch: branchW, after: ids.y2, limit: 1 })).toEqual(['w1']);
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect('a limited walk skips a block whose id is not a string', () =>
+      Effect.gen(function* () {
+        const context = yield* setup;
+        const encode = (data: unknown) => new TextEncoder().encode(JSON.stringify(data));
+        const names = new Map<string, string>();
+        for (const [name, data] of [
+          ['array', { id: [] }],
+          ['object', { id: { x: 1 } }],
+          ['x1', { id: 'x' }],
+        ] as const) {
+          names.set(blockId(yield* context.append({}, encode(data))), name);
+        }
+        const walk = (request: Omit<WalkRequest, 'spaceId' | 'feedNamespace' | 'feedId'>) =>
+          context.store
+            .walk({ spaceId: context.spaceId, feedNamespace: namespace, feedId: context.feedId, ...request })
+            .pipe(Effect.map((walked) => walked.map((block) => names.get(blockId(block)))));
+        expect(yield* walk({ direction: 'asc', limit: 1 })).toEqual(['x1']);
+      }).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.effect('a limited walk gives the items the whole walk gives, in every direction, path and cursor', () =>
+      Effect.gen(function* () {
+        const { walk, branchW, ids } = yield* items;
+        for (const branch of [null, branchW]) {
+          for (const forks of [false, true]) {
+            const path = yield* walk({ direction: 'asc', branch, forks });
+            const first = new Map<string, number>();
+            path.forEach((name, index) => first.set(name[0], first.get(name[0]) ?? index));
+            for (const direction of ['asc', 'desc'] as const) {
+              const sign = direction === 'desc' ? -1 : 1;
+              for (const after of [undefined, ...Object.keys(ids)]) {
+                const cursor = after === undefined ? undefined : first.get(after[0]);
+                for (const limit of [1, 2, 3, 10]) {
+                  const kept = [...first.entries()]
+                    .filter(([, index]) => cursor === undefined || sign * (index - cursor) > 0)
+                    .sort(([, left], [, right]) => sign * (left - right))
+                    .slice(0, limit)
+                    .map(([item]) => item);
+                  const expected =
+                    after !== undefined && !path.includes(after)
+                      ? []
+                      : (direction === 'desc' ? [...path].reverse() : path).filter((name) => kept.includes(name[0]));
+                  const request = { direction, branch, forks, limit, ...(after ? { after: ids[after] } : {}) };
+                  expect({ request, blocks: yield* walk(request) }).toEqual({ request, blocks: expected });
+                }
+              }
+            }
+          }
+        }
       }).pipe(Effect.provide(TestLayer)),
     );
   });

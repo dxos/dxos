@@ -80,17 +80,3 @@ export const createFileProcessor = ({
     }
   };
 };
-
-let logFilePath: string | undefined;
-const getLogFilePath = () => {
-  logFilePath ??=
-    process.env.LOG_FILE ??
-    (process.env.HOME ? `${process.env.HOME}/.dxlog/${new Date().toISOString()}.log` : undefined);
-
-  return logFilePath!;
-};
-
-export const FILE_PROCESSOR: LogProcessor = createFileProcessor({
-  pathOrFd: getLogFilePath(),
-  levels: [LogLevel.ERROR, LogLevel.WARN, LogLevel.INFO, LogLevel.TRACE],
-});

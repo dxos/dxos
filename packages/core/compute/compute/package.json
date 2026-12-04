@@ -1,6 +1,6 @@
 {
   "name": "@dxos/compute",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Umbrella package for AI-aware DXOS compute primitives.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -18,15 +18,20 @@
       "types": "./dist/types/src/index.d.ts",
       "import": "./dist/lib/index.mjs"
     },
+    "./AiMetering": {
+      "source": "./src/AiMetering.ts",
+      "types": "./dist/types/src/AiMetering.d.ts",
+      "import": "./dist/lib/AiMetering.mjs"
+    },
     "./AgentIdentity": {
       "source": "./src/AgentIdentity.ts",
       "types": "./dist/types/src/AgentIdentity.d.ts",
       "import": "./dist/lib/AgentIdentity.mjs"
     },
-    "./AgentService": {
-      "source": "./src/AgentService.ts",
-      "types": "./dist/types/src/AgentService.d.ts",
-      "import": "./dist/lib/AgentService.mjs"
+    "./Agent": {
+      "source": "./src/Agent.ts",
+      "types": "./dist/types/src/Agent.d.ts",
+      "import": "./dist/lib/Agent.mjs"
     },
     "./Cancellation": {
       "source": "./src/Cancellation.ts",
@@ -57,11 +62,6 @@
       "source": "./src/types/Instructions.ts",
       "types": "./dist/types/src/types/Instructions.d.ts",
       "import": "./dist/lib/types/Instructions.mjs"
-    },
-    "./LayerSpec": {
-      "source": "./src/LayerSpec.ts",
-      "types": "./dist/types/src/LayerSpec.d.ts",
-      "import": "./dist/lib/LayerSpec.mjs"
     },
     "./Operation": {
       "source": "./src/Operation.ts",
@@ -109,20 +109,20 @@
       "types": "./dist/types/src/types/SpecReview.d.ts",
       "import": "./dist/lib/types/SpecReview.mjs"
     },
-    "./Runnable": {
-      "source": "./src/Runnable.ts",
-      "types": "./dist/types/src/Runnable.d.ts",
-      "import": "./dist/lib/Runnable.mjs"
-    },
     "./Script": {
       "source": "./src/types/Script.ts",
       "types": "./dist/types/src/types/Script.d.ts",
       "import": "./dist/lib/types/Script.mjs"
     },
-    "./ServiceResolver": {
-      "source": "./src/ServiceResolver.ts",
-      "types": "./dist/types/src/ServiceResolver.d.ts",
-      "import": "./dist/lib/ServiceResolver.mjs"
+    "./Service": {
+      "source": "./src/Service.ts",
+      "types": "./dist/types/src/Service.d.ts",
+      "import": "./dist/lib/Service.mjs"
+    },
+    "./ServiceBroker": {
+      "source": "./src/ServiceBroker.ts",
+      "types": "./dist/types/src/ServiceBroker.d.ts",
+      "import": "./dist/lib/ServiceBroker.mjs"
     },
     "./ShellService": {
       "source": "./src/ShellService.ts",
@@ -196,6 +196,7 @@
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
     "@dxos/log": "workspace:*",
+    "@dxos/permission": "workspace:*",
     "@dxos/protocols": "workspace:*",
     "@dxos/schema": "workspace:*",
     "@dxos/types": "workspace:*",

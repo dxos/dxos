@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-duffel",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "description": "Duffel flight-booking provider for Composer.",
   "homepage": "https://dxos.org",
@@ -98,6 +98,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/atom-react": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "react": "catalog:",

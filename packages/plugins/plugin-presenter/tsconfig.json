@@ -103,10 +103,16 @@
       "path": "../../ui/react-ui-form"
     },
     {
+      "path": "../../ui/react-ui-grid-layout"
+    },
+    {
       "path": "../../ui/react-ui-list"
     },
     {
       "path": "../../ui/react-ui-menu"
+    },
+    {
+      "path": "../../ui/react-ui-slides"
     },
     {
       "path": "../../ui/react-ui-syntax-highlighter"

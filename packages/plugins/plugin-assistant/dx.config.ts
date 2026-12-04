@@ -104,9 +104,11 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
         roles: [
           AssistantSurface.ChatDetails,
           AssistantSurface.ChatSurface,
+          AssistantSurface.ThreadCard,
           SpaceSurface.SpaceHomeContent,
           SpaceSurface.SpaceHomePinBottom,
           AppSurface.Article,
+          AppSurface.CardContent,
           AppSurface.deckCompanion('trace'),
           AppSurface.Dialog,
           AppSurface.ObjectProperties,
@@ -157,21 +159,19 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
         { provides: [AppCapabilities.AiModelResolver], activatesOn: ActivationEvents.Startup },
         () => import('./src/capabilities/local-model-resolver.ts', { with: { type: 'module-url' } }),
       ),
-      AppCapability.layerSpec(() => import('./src/capabilities/ai-service.ts', { with: { type: 'module-url' } }), {
-        name: 'AiService',
-        requires: [AppCapabilities.AiModelResolver],
-      }),
-      // Process-affinity `Harness.HarnessService` LayerSpec — needed so operations
-      // dispatched as their own processes (e.g. via `Operation.invoke` from
-      // `AiSession.createRequest` or `TriggerDispatcher`) can resolve
-      // conversation-scoped services without an inline `Effect.provideService`
-      // upstream. See `capabilities/ai-context.ts` for the rationale.
-      AppCapability.layerSpec(() => import('./src/capabilities/ai-context.ts', { with: { type: 'module-url' } }), {
-        name: 'AiContext',
-      }),
-      AppCapability.layerSpec(() => import('./src/capabilities/agent-service.ts', { with: { type: 'module-url' } }), {
-        name: 'AgentRuntime',
-      }),
+      AppCapability.serviceProvider(
+        () => import('./src/capabilities/ai-service.ts', { with: { type: 'module-url' } }),
+        {
+          name: 'AiService',
+          requires: [AppCapabilities.AiModelResolver],
+        },
+      ),
+      AppCapability.serviceProvider(
+        () => import('./src/capabilities/agent-service.ts', { with: { type: 'module-url' } }),
+        {
+          name: 'AgentRuntime',
+        },
+      ),
       // Present from startup so a comment posted before the assistant UI opens can still be answered. Headless hosts
       // (EDGE) provide no operation invoker and host no comment UI.
       Capability.lazyModule(

@@ -35,6 +35,9 @@
       "path": "../../common/log"
     },
     {
+      "path": "../../common/permission"
+    },
+    {
       "path": "../../common/sql-sqlite"
     },
     {
@@ -74,6 +77,9 @@
       "path": "../../core/echo/echo-query"
     },
     {
+      "path": "../../core/protocols"
+    },
+    {
       "path": "../../plugins/plugin-agent"
     },
     {
@@ -81,6 +87,9 @@
     },
     {
       "path": "../../plugins/plugin-board"
+    },
+    {
+      "path": "../../plugins/plugin-brain"
     },
     {
       "path": "../../plugins/plugin-chess"
@@ -99,6 +108,9 @@
     },
     {
       "path": "../../plugins/plugin-debug"
+    },
+    {
+      "path": "../../plugins/plugin-dev-shell"
     },
     {
       "path": "../../plugins/plugin-explorer"
@@ -125,6 +137,9 @@
       "path": "../../plugins/plugin-pipeline"
     },
     {
+      "path": "../../plugins/plugin-presenter"
+    },
+    {
       "path": "../../plugins/plugin-preview"
     },
     {
@@ -141,6 +156,9 @@
     },
     {
       "path": "../../plugins/plugin-script"
+    },
+    {
+      "path": "../../plugins/plugin-sheet"
     },
     {
       "path": "../../plugins/plugin-space"
@@ -200,6 +218,9 @@
       "path": "../../ui/react-ui-debug"
     },
     {
+      "path": "../../ui/react-ui-dnd"
+    },
+    {
       "path": "../../ui/react-ui-editor"
     },
     {
@@ -228,6 +249,9 @@
     },
     {
       "path": "../../ui/ui-theme"
+    },
+    {
+      "path": "../stories-support"
     },
     {
       "path": "../storybook-testing"

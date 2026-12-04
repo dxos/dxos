@@ -12,13 +12,31 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
-import { Obj } from '@dxos/echo';
+import { Obj, Type } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
-import { useObject } from '@dxos/echo-react';
+import { useObject, useObjectValue } from '@dxos/echo-react';
 import { EID } from '@dxos/keys';
 import { Button } from '@dxos/react-ui';
 import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { Editor, type EditorToolbarState, useEditorContext } from '@dxos/react-ui-editor';
+import {
+  type LayoutName,
+  LAYOUTS,
+  type SlideEdit,
+  SNIPPETS,
+  columnSnippet,
+  hasSlots,
+  insertSnippet,
+  nextSlot,
+  notesEdit,
+  parseSlide,
+  setFrontmatter,
+  slotBefore,
+  surfaceSnippet,
+  takesFrontmatter,
+} from '@dxos/react-ui-slides';
+import { slideCompletion } from '@dxos/react-ui-slides/editor';
+import { slideHighlight } from '@dxos/react-ui-slides/editor';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Splitter from '@dxos/react-ui/Splitter';
@@ -35,35 +53,25 @@ import {
   scrollbarAutohide,
 } from '@dxos/ui-editor';
 
-import { type BackgroundSettings, type SlideInsert, SlideToolbar, useSlideInsertActions } from '#components';
-import { type SlideSource, slideSourcesAtom } from '#deck';
-import { slideEditorSyncAtom, useObjectOptions } from '#hooks';
 import {
-  LAYOUTS,
-  type SlideEdit,
-  SNIPPETS,
-  columnSnippet,
-  hasSlots,
-  insertSnippet,
-  nextSlot,
-  notesEdit,
-  parseSlide,
-  setFrontmatter,
-  slotBefore,
-  surfaceSnippet,
-} from '#markdown';
+  type BackgroundSettings,
+  type SlideInsert,
+  SlideToolbar,
+  newSlideContent,
+  useSlideInsertActions,
+} from '#components';
+import { type SlideSource, type StoredPage, slideSourcesAtom, templatesAtom } from '#deck';
+import { slideEditorSyncAtom, useObjectOptions } from '#hooks';
 import { Presentation, PresenterOperation, SlideEditorViewState, SlideViewState } from '#types';
 
 import { PresenterNamespace } from '../../namespace.ts';
-import { SlidePreview } from '../SlidePreviewArticle/SlidePreview.tsx';
-import { slideCompletion } from './slide-completion.ts';
-import { slideHighlight } from './slide-highlight.ts';
+import { SlideRegions } from '../SlidePreviewArticle/SlidePreview.tsx';
 
 export type SlideEditorArticleProps = AppSurface.ObjectArticleProps<Text.Text>;
 
 /**
  * Edits one owned slide: formatting and slide tools above the markdown, and the rendered slide below it (or in
- * the plank's companion), kept in step with the cursor.
+ * the plank's companion), kept in step with the cursor, where the slide's regions are edited in place.
  */
 export const SlideEditorArticle = ({ role, subject, attendableId }: SlideEditorArticleProps) => {
   const { t } = UiHooks.useTranslation(PresenterNamespace.key);
@@ -93,7 +101,7 @@ export const SlideEditorArticle = ({ role, subject, attendableId }: SlideEditorA
               </Splitter.Panel>
               <Splitter.ResizeTrigger />
               <Splitter.Panel position='end' classNames='relative'>
-                <SlidePreview subject={subject} />
+                <SlideEditorRegions subject={subject} />
                 <Button.Root
                   classNames='absolute top-1 end-1 z-[1]'
                   label={t('close-preview.label')}
@@ -172,12 +180,45 @@ const SlideEditorContent = ({ subject }: SlideEditorContentProps) => {
   return <Editor.View classNames={editorClassNames()} extensions={extensions} />;
 };
 
-type SlideEditorToolbarsProps = Pick<SlideEditorArticleProps, 'subject' | 'attendableId'> & {
+/**
+ * The slide's regions under its markdown. An edit to a region is a change made through the markdown editor, so the
+ * editor's own undo takes it back and its caret keeps its place.
+ */
+const SlideEditorRegions = ({ subject }: SlideEditorContentProps) => {
+  const { controller } = useEditorContext('SlideEditorRegions');
+  const handleChange = useCallback(
+    (next: string) => {
+      const view = controller?.view;
+      if (!view) {
+        return;
+      }
+      const current = view.state.doc.toString();
+      const limit = Math.min(current.length, next.length);
+      let from = 0;
+      while (from < limit && current[from] === next[from]) {
+        from++;
+      }
+      let kept = 0;
+      while (kept < limit - from && current[current.length - 1 - kept] === next[next.length - 1 - kept]) {
+        kept++;
+      }
+      if (from < current.length - kept || from < next.length - kept) {
+        // Only what differs is replaced, so the caret and other people's carets stay where the text they are in stays.
+        view.dispatch({ changes: { from, to: current.length - kept, insert: next.slice(from, next.length - kept) } });
+      }
+    },
+    [controller],
+  );
+
+  return <SlideRegions subject={subject} onChange={handleChange} />;
+};
+
+export type SlideEditorToolbarsProps = Pick<SlideEditorArticleProps, 'subject' | 'attendableId'> & {
   previewMode: SlideEditorViewState.PreviewMode;
 };
 
 /** The slide toolbar above the markdown formatting toolbar, whose insert group takes the slide's editing actions. */
-const SlideEditorToolbars = ({ subject, attendableId, previewMode }: SlideEditorToolbarsProps) => {
+export const SlideEditorToolbars = ({ subject, attendableId, previewMode }: SlideEditorToolbarsProps) => {
   const { controller } = useEditorContext('SlideEditorToolbars');
   const view = controller?.view ?? undefined;
   const [content] = useObject(subject, 'content');
@@ -217,11 +258,27 @@ const SlideEditorToolbars = ({ subject, attendableId, previewMode }: SlideEditor
 /** Stands in for the slides of a slide with no presentation. */
 const NO_SLIDES = Atom.make<SlideSource[]>([]);
 
+/** Stands in for the pages of a slide with no presentation. */
+const NO_TEMPLATES = Atom.make<StoredPage[]>([]);
+
 /** Toolbar callbacks: each edit is one change to the editor (one undo step), the rest are navigation. */
 const useSlideActions = (subject: Text.Text, attendableId: string | undefined, view: EditorView | undefined) => {
   const { invokePromise } = Hooks.useOperationInvoker();
   const { update } = useViewStateActions(SlideEditorViewState.aspect, SlideEditorViewState.CONTEXT);
+  const { t } = UiHooks.useTranslation(PresenterNamespace.key);
   const presentation = Presentation.getPresentation(subject);
+  const slide = Presentation.getSlide(subject);
+  // The pages the presentation keeps, for the layout picker, and the one this slide is laid out on.
+  const stored = useAtomValue(
+    useMemo(() => (presentation ? templatesAtom(presentation) : NO_TEMPLATES), [presentation]),
+  );
+  const unnamed = t('object-name.placeholder', { ns: Type.getTypename(Presentation.Template) });
+  const templates = useMemo(
+    () => stored.map(({ id, name, page }) => ({ id, label: name || unnamed, page })),
+    [stored, unnamed],
+  );
+  const [templateRef] = useObject(slide, 'template');
+  const template = useObjectValue(templateRef)?.id;
   // The deck's slides: a slide whose content was deleted is no slide to move to.
   const slides = useAtomValue(
     useMemo(() => (presentation ? slideSourcesAtom(presentation) : NO_SLIDES), [presentation]),
@@ -233,6 +290,7 @@ const useSlideActions = (subject: Text.Text, attendableId: string | undefined, v
   );
 
   const [objectsOpen, setObjectsOpen] = useState(false);
+  const [newSlideLayout, setNewSlideLayout] = useState<LayoutName>();
   const include = useCallback((object: Obj.Unknown) => object.id !== subject.id, [subject]);
   const objects = useObjectOptions(objectsOpen ? Obj.getDatabase(subject) : undefined, include);
 
@@ -254,24 +312,78 @@ const useSlideActions = (subject: Text.Text, attendableId: string | undefined, v
     [view],
   );
 
-  const open = useCallback(
-    (index: number) => {
-      const id = slides[index]?.id;
+  /** Opens a path in this slide's space; the deck's own article, or one of its slides. */
+  const openPath = useCallback(
+    (path: string | undefined) => {
       const db = Obj.getDatabase(subject);
-      if (!presentation || !db || !id) {
+      if (!db || !path) {
         return;
       }
       void invokePromise(LayoutOperation.Open, {
-        subject: [GraphPath.getCollectionObjectPath(GraphPath.getObjectPathFromObject(presentation), id)],
+        subject: [path],
         workspace: GraphPath.getSpacePath(db.spaceId),
       });
     },
-    [invokePromise, presentation, slides, subject],
+    [invokePromise, subject],
   );
 
+  const openSlide = useCallback(
+    (id: string | undefined) =>
+      openPath(
+        presentation && id
+          ? GraphPath.getCollectionObjectPath(GraphPath.getObjectPathFromObject(presentation), id)
+          : undefined,
+      ),
+    [openPath, presentation],
+  );
+
+  const open = useCallback((index: number) => openSlide(slides[index]?.id), [openSlide, slides]);
+
   return {
-    onLayoutChange: (layout: (typeof LAYOUTS)[number]) =>
-      apply((content) => setFrontmatter(content, { layout: layout === 'default' ? undefined : layout }), false),
+    newSlideLayout,
+    onNewSlideLayoutChange: setNewSlideLayout,
+    // Added after the slide being edited rather than last, which is where the gallery's own button puts one: here
+    // the deck has a current slide, and the new one belongs next to it. The index is read from `slides` on the
+    // presentation, not from the deck's sources: those drop an entry whose slide no longer resolves, so a dangling
+    // one before this slide would shift the insert in front of it. A slide not in the array at all appends.
+    onAddSlide: presentation
+      ? () => {
+          // By the ref's own entity id, which is there whether or not the slide has loaded.
+          const slideId = Presentation.getSlide(subject)?.id;
+          const index = slideId
+            ? presentation.slides.findIndex((ref) => {
+                const uri = EID.tryParse(ref.uri);
+                return uri !== undefined && EID.getEntityId(uri) === slideId;
+              })
+            : -1;
+          return openSlide(
+            Presentation.addSlide(presentation, newSlideContent(newSlideLayout), index >= 0 ? index + 1 : undefined).id,
+          );
+        }
+      : undefined,
+    onOpenGallery: presentation ? () => openPath(GraphPath.getObjectPathFromObject(presentation)) : undefined,
+    templates,
+    template,
+    onTemplateChange: slide
+      ? (id: string) => {
+          const page = presentation?.templates?.map((ref) => ref.target).find((page) => page?.id === id);
+          if (page) {
+            Presentation.setSlideTemplate(slide, page);
+          }
+        }
+      : undefined,
+    onLayoutChange: (layout: (typeof LAYOUTS)[number]) => {
+      // Where no layout can be written the slide keeps the page it is laid out on: before the editor mounts, and
+      // on frontmatter that takes no key.
+      if (!view || !takesFrontmatter(view.state.doc.toString())) {
+        return;
+      }
+      // A layout takes the place of the page the slide was laid out on.
+      if (slide?.template) {
+        Presentation.setSlideTemplate(slide, undefined);
+      }
+      apply((content) => setFrontmatter(content, { layout: layout === 'default' ? undefined : layout }), false);
+    },
     onInsert: (insert: SlideInsert) =>
       apply((content, cursor) => {
         switch (insert) {

@@ -35,6 +35,8 @@ import * as Position from '@dxos/util/Position';
 // eslint-disable-next-line @dxos/rules/import-as-namespace
 import type * as AppUpdate$ from '../app/AppUpdate.ts';
 // eslint-disable-next-line @dxos/rules/import-as-namespace
+import type * as LinkAction$ from '../app/LinkAction.ts';
+// eslint-disable-next-line @dxos/rules/import-as-namespace
 import type * as Translations$ from '../app/Translations.ts';
 import type * as AppSettings from '../types/AppSettings.ts';
 // eslint-disable-next-line @dxos/rules/import-as-namespace
@@ -42,14 +44,6 @@ import type * as ObservabilityMapping$ from './ObservabilityMapping.ts';
 import type * as TourModule from './Tour.ts';
 
 export const LAYOUT_CAPABILITY_ID = 'org.dxos.app-framework.capability.layout';
-
-// TODO(burdon): See Accept attribute (uses MIME types).
-// E.g., 'image/*': ['.jpg', '.jpeg', '.png', '.gif'],
-export const defaultFileTypes = {
-  images: ['png', 'jpg', 'jpeg', 'gif'],
-  media: ['mp3', 'mp4', 'mov', 'avi'],
-  text: ['pdf', 'txt', 'md'],
-};
 
 export const FileInfoSchema = Schema$.Struct({
   name: Schema$.String,
@@ -183,6 +177,14 @@ export type StatsPanelStore = Readonly<{
  * @category Capability
  */
 export const StatsPanel = Capability$.makeSingleton<StatsPanelStore>()('org.dxos.app-toolkit.capability.statsPanel');
+
+/**
+ * Present when the whole app is read-only, as in the published-space viewer: plugins show content
+ * and drop every control that writes. The host contributes it at startup, so read it when rendering
+ * or expanding the graph, never while a module activates.
+ * @category Capability
+ */
+export const ReadOnly = Capability$.makeSingleton<true>()('org.dxos.app-toolkit.capability.readOnly');
 
 /**
  * The graph builder instance. Its `graph` is the reactive node tree; the builder also carries the
@@ -503,7 +505,8 @@ export type CommentScope = Readonly<{
 export const CommentScope = Capability$.make<CommentScope>()('org.dxos.app-framework.capability.commentScope');
 
 /**
- * Runs one agent turn on a comment thread, after the triggering `message` is already in the thread's feed.
+ * Runs one agent turn on a comment thread, after the triggering `message` is already in the thread's feed, and returns
+ * the text of the turn's final reply (absent when the turn produced none), which the review plugin posts to the thread.
  * Contributed by the assistant, so the review plugin owns threads without depending on any AI stack.
  */
 export type CommentAgentRunner = Readonly<{
@@ -511,7 +514,7 @@ export type CommentAgentRunner = Readonly<{
     thread: Thread.Thread;
     subject: Obj.Unknown;
     message: Message.Message;
-  }) => Effect$.Effect<void, Error, Capability$.Service>;
+  }) => Effect$.Effect<string | undefined, Error, Capability$.Service>;
 }>;
 
 /**
@@ -565,6 +568,8 @@ export type NavigationTarget = {
    * position rather than path sniffing by the caller.
    */
   position?: Position.Position;
+  /** View state to set before `path` opens, so it opens on the part the target is about (a project on one of its specs). */
+  viewState?: readonly ViewState.Patch[];
 };
 
 export type NavigationQuery = {
@@ -644,6 +649,12 @@ export type NavigationHandler = (url: URL) => Effect$.Effect<void>;
 export const NavigationHandler = Capability$.make<NavigationHandler>()(
   'org.dxos.app-toolkit.capability.navigationHandler',
 );
+
+/**
+ * An action a link can run on the object it opens (see {@link LinkAction$}).
+ * @category Capability
+ */
+export const LinkAction = Capability$.make<LinkAction$.LinkAction>()('org.dxos.app-toolkit.capability.linkAction');
 
 /** A transient progress monitor handle — the update side of one registry entry. */
 export type ProgressMonitor = Progress.TaskHandle;

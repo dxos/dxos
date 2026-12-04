@@ -16,25 +16,36 @@ import {
   type HullNode,
   type HullShape,
   type Node,
-  type NodeStyle,
   type Point,
+  type Style2D,
   isHullNode,
 } from '@dxos/scene';
 
 import { type RenderList2D } from '../model/index.ts';
-import { type LatticeSpec, onLattice, toCell } from './lattice.ts';
+import {
+  type LatticeCell,
+  type LatticeSpec,
+  type Occupancy,
+  cellBounds,
+  collides,
+  coveredCells,
+  nearestFree,
+  occupancy,
+  onLattice,
+  toCell,
+} from './lattice.ts';
 import { initialKeys, keyBetween, sortByZ, topZ } from './order.ts';
-import { createNode, nodeBounds } from './shapes.ts';
+import { createNode, nodeBounds, resizeNode } from './shapes.ts';
 import { restackZ } from './view-tree.ts';
 
 /**
- * The look a hull is made with: an outline, dashed. An ordinary style rather than a guide's, which is dashed and
- * unfilled whatever it is set to, so a hull's border, fill and line are the ones its style asks for.
+ * The look a hull is made with: an outline, dashed. An ordinary look rather than a guide's, which is dashed and
+ * unfilled whatever it is set to, so a hull's border, fill and line are the ones its look asks for.
  */
-export const HULL_STYLE: NodeStyle = { tone: 0, lineStyle: 'dashed' };
+export const HULL_STYLE: Style2D = { color: 'default/0', stroke: 'dashed' };
 
 /**
- * A hull's name in scene px when its style sets no size: small, as a caption in the corner of its border, where a
+ * A hull's name in scene px when its look sets no size: small, as a caption in the corner of its border, where a
  * shape's label fills the shape. The view draws it with the class of the same size (`text-sm`).
  */
 export const HULL_FONT_SIZE = 14;
@@ -329,7 +340,7 @@ export const tilesOutline = (tiles: ReadonlySet<string>, spec: LatticeSpec): Poi
 };
 
 /** The convex hull of `points`, clockwise on screen (Andrew's monotone chain). */
-const convexHull = (points: readonly Point[]): Point[] => {
+export const convexHull = (points: readonly Point[]): Point[] => {
   const sorted = [...points].sort((left, right) => left.x - right.x || left.y - right.y);
   const cross = (origin: Point, a: Point, b: Point) =>
     (a.x - origin.x) * (b.y - origin.y) - (a.y - origin.y) * (b.x - origin.x);
@@ -630,14 +641,14 @@ export const enclose = (
   const bounds = boundsOf(members.flatMap((member) => boundsCorners(nodeBounds(member))));
   const hull: HullNode = {
     ...createNode({
-      type: 'hull',
+      kind: 'hull',
       id,
       z: topZ(Object.values(scene.nodes)),
       center: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 },
       size: { width: bounds.width, height: bounds.height },
     }),
-    type: 'hull',
-    style: HULL_STYLE,
+    kind: 'hull',
+    overrides: HULL_STYLE,
     ...(shape ? { shape } : {}),
   };
   const held = encloseIn(scene, hull, ids);
@@ -677,4 +688,147 @@ export const moveToHull = (
   const { parent: _parent, ...rest } = node;
   const moved: Node = { ...rest, z, ...(hull !== undefined ? { parent: hull } : {}) };
   return { ...scene, nodes: { ...scene.nodes, [id]: moved } };
+};
+
+/**
+ * The free cell of `cell`'s span whose centre is nearest `point`. A lattice's columns and rows are not the same pitch,
+ * so the ring a cell is in is not how far away it is: rings are searched outward until none left can hold a nearer
+ * cell.
+ */
+export const freeCellNear = (
+  cell: LatticeCell,
+  point: Point,
+  occupied: Occupancy,
+  spec: LatticeSpec,
+): LatticeCell | undefined => {
+  const first = nearestFree(cell, occupied);
+  if (!first) {
+    return undefined;
+  }
+  const centre = (candidate: LatticeCell): Point => {
+    const { x, y, width, height } = cellBounds(candidate, spec);
+    return { x: x + width / 2, y: y + height / 2 };
+  };
+  const distance = (candidate: LatticeCell) => {
+    const { x, y } = centre(candidate);
+    return Math.hypot(x - point.x, y - point.y);
+  };
+  const origin = centre(cell);
+  const pitch = Math.min(
+    Math.abs(centre({ ...cell, col: cell.col + 1 }).x - origin.x),
+    Math.abs(centre({ ...cell, row: cell.row + 1 }).y - origin.y),
+  );
+  const offset = Math.hypot(origin.x - point.x, origin.y - point.y);
+  let best = first;
+  let bestDistance = distance(first);
+  // Every cell of ring `ring` is at least `ring * pitch` from the origin cell's centre.
+  for (let ring = 0; pitch > 0 && ring * pitch - offset < bestDistance; ring++) {
+    for (let dy = -ring; dy <= ring; dy++) {
+      for (let dx = -ring; dx <= ring; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) {
+          continue;
+        }
+        const candidate = { ...cell, col: cell.col + dx, row: cell.row + dy };
+        const candidateDistance = distance(candidate);
+        if (candidateDistance < bestDistance && !collides(candidate, occupied)) {
+          best = candidate;
+          bestDistance = candidateDistance;
+        }
+      }
+    }
+  }
+  return best;
+};
+
+/** The border a hull is drawn with, in scene px: its fitted outline, else its frame. Undefined for any other node. */
+export const hullRing = (node: Node | undefined): Point[] | undefined => {
+  if (!node || !isHullNode(node)) {
+    return undefined;
+  }
+  const bounds = nodeBounds(node);
+  const outline = node.points ?? [];
+  return outline.length >= 3
+    ? outline.map(({ x, y }) => ({ x: bounds.x + x * bounds.width, y: bounds.y + y * bounds.height }))
+    : boundsCorners(bounds);
+};
+
+/** Whether `point` is inside the border `hull` is drawn with. */
+const withinHull = (hull: HullNode, point: Point): boolean => {
+  const ring = hullRing(hull) ?? [];
+  // Even-odd: a ray to the right of the point crosses the border an odd number of times only from inside it.
+  let inside = false;
+  ring.forEach((from, index) => {
+    const to = ring[(index + 1) % ring.length];
+    if (
+      from.y > point.y !== to.y > point.y &&
+      point.x < ((to.x - from.x) * (point.y - from.y)) / (to.y - from.y) + from.x
+    ) {
+      inside = !inside;
+    }
+  });
+  return inside;
+};
+
+/**
+ * The innermost hull whose border holds `point` that the nodes `ids` could go into: not one of them, and not one
+ * inside them. Borders are read off `scene` as it stands, so while a move is in flight a hull's border stays where it
+ * was when the move began, and a member dragged out past it leaves rather than stretching it.
+ */
+export const hullAt = (scene: RenderList2D, point: Point, ids: readonly string[]): string | undefined => {
+  const all = Object.values(scene.nodes);
+  const moving = new Set(ids.flatMap((id) => [id, ...hullDescendants(all, id).map((node) => node.id)]));
+  const area = (node: Node) => node.size.width * node.size.height;
+  const [innermost] = all
+    .filter((node): node is HullNode => isHullNode(node) && !moving.has(node.id) && withinHull(node, point))
+    .sort((left, right) => hullDepth(scene.nodes, right) - hullDepth(scene.nodes, left) || area(left) - area(right));
+  return innermost?.id;
+};
+
+/**
+ * The scene with the nodes of `ids` inside the hull `hull`, or inside none, each one carried by another of them left
+ * where that one takes it. Joining a hull needs no room inside it, since its border is fitted round whatever it holds:
+ * on a lattice a node that goes in onto cells another shape covers takes the free cell nearest where it was put
+ * instead, and the border grows round it there. The scene itself when no node changes hull.
+ */
+export const joinHull = (
+  scene: RenderList2D,
+  ids: readonly string[],
+  hull: string | undefined,
+  lattice?: LatticeSpec,
+): RenderList2D => {
+  // A node held by something other than a hull (a part of an Object) is that Object's to place.
+  const heldElsewhere = (node: Node) => {
+    const holder = node.parent === undefined ? undefined : scene.nodes[node.parent];
+    return holder !== undefined && !isHullNode(holder);
+  };
+  const going = encloseUnits(scene, ids).filter((node) => !node.locked && node.parent !== hull && !heldElsewhere(node));
+  let next = scene;
+  const joined: string[] = [];
+  for (const node of going) {
+    const moved = moveToHull(next, node.id, hull);
+    if (moved) {
+      next = moved;
+      joined.push(node.id);
+    }
+  }
+  if (!lattice || hull === undefined || joined.length === 0) {
+    return next;
+  }
+  const nodes = { ...next.nodes };
+  const occupied = new Map(occupancy(Object.values(nodes), lattice, new Set(joined)));
+  for (const id of joined) {
+    const node = nodes[id];
+    if (!node || !onLattice(node)) {
+      continue;
+    }
+    const cell = toCell(nodeBounds(node), lattice);
+    const free = freeCellNear(cell, node.center, occupied, lattice) ?? cell;
+    if (free.col !== cell.col || free.row !== cell.row) {
+      nodes[id] = resizeNode(node, cellBounds(free, lattice));
+    }
+    for (const key of coveredCells(free)) {
+      occupied.set(key, id);
+    }
+  }
+  return { ...next, nodes };
 };

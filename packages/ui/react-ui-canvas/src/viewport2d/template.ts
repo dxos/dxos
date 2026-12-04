@@ -8,10 +8,10 @@
 // contributes a shape by describing it, and the same text is what the editor would print back from the Object.
 //
 
-import { Dsl } from '@dxos/diagram';
-import { type NodeType, type Scene, type ViewId } from '@dxos/scene';
+import { DSL } from '@dxos/diagram';
+import { type NodeKind, type Scene, type ViewId } from '@dxos/scene';
 
-import { type NodeRegistry, type RenderList2D, nodeDef, templateCompositeId, templateType } from '../model/index.ts';
+import { type NodeRegistry, type RenderList2D, templateType } from '../model/index.ts';
 import { toRenderLists2D } from './render-list.ts';
 
 /** What a template compiled to, or why it did not. */
@@ -24,7 +24,7 @@ export const isCompiled = (result: CompiledTemplate): result is { composite: Ren
  * (`composite card { … }`); the id it is stored under is the tool's, so every instance of that tool finds it.
  */
 export const compileTemplate = (source: string, id: ViewId): CompiledTemplate => {
-  const { document, problems } = Dsl.readScenes(source);
+  const { document, problems } = DSL.readScenes(source);
   if (problems.length > 0) {
     return { problems: problems.map((problem) => problem.message) };
   }
@@ -45,12 +45,12 @@ export const compileTemplate = (source: string, id: ViewId): CompiledTemplate =>
 };
 
 /**
- * The composite a tool's instances draw, compiled from the type's template; none when the type has no template or its
+ * The composite a tool's instances draw, compiled from the kind's template; none when the kind has no template or its
  * source does not compile. The caller stores it under `composite`, so the next instance of the tool reuses it.
  */
 export const templateComposite = (registry: NodeRegistry, composite: ViewId): RenderList2D | undefined => {
-  const type = templateType(composite);
-  const source = type === undefined ? undefined : templateSource(registry, type);
+  const kind = templateType(composite);
+  const source = kind === undefined ? undefined : templateSource(registry, kind);
   if (source === undefined) {
     return undefined;
   }
@@ -58,10 +58,5 @@ export const templateComposite = (registry: NodeRegistry, composite: ViewId): Re
   return isCompiled(result) ? result.composite : undefined;
 };
 
-/** A type's template source, when it has one. */
-export const templateSource = (registry: NodeRegistry, type: NodeType): string | undefined =>
-  nodeDef(registry, { type } as never)?.template;
-
-/** The composite a node of `type` would be an instance of, when the type is a template tool. */
-export const templateIdOf = (registry: NodeRegistry, type: NodeType): ViewId | undefined =>
-  templateSource(registry, type) === undefined ? undefined : templateCompositeId(type);
+/** A kind's template source, when it has one. */
+export const templateSource = (registry: NodeRegistry, kind: NodeKind): string | undefined => registry[kind]?.template;

@@ -3,7 +3,7 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
@@ -25,14 +25,12 @@ import { useCanvasProperties } from './use-canvas-properties.ts';
 import { createGeneratorWorker, useCanvasGenerators, useCanvasKinds, useCanvasNodes } from './use-canvas-scene.ts';
 import { canvasViewAspect } from './view-state.ts';
 
-const sameCamera = (left: Camera, right: Camera) =>
-  left.x === right.x && left.y === right.y && left.zoom === right.zoom;
-
 /** The camera a 2D viewer's camera bar resets to: the scene's origin at 1:1. */
-const AUTHORED_CAMERA: Camera = { x: 0, y: 0, zoom: 1 };
+export const AUTHORED_CAMERA: Camera = { x: 0, y: 0, zoom: 1 };
 
 /** The theme a canvas draws when neither it nor the app names one: Glass in dark mode, else Flat. */
-const fallbackTheme = (mode: ThemeContextValue['themeMode']): string => (mode === 'dark' ? 'glass-night' : 'flat');
+export const fallbackTheme = (mode: ThemeContextValue['themeMode']): string =>
+  mode === 'dark' ? 'glass-night' : 'flat';
 
 /** The grid a drawing shows when the panel turns one on without naming a kind. */
 const DEFAULT_GRID_KIND = 'lines';
@@ -40,12 +38,11 @@ const DEFAULT_GRID_KIND = 'lines';
 /**
  * A 2D canvas's dimension: react-ui-canvas's engine as the viewport, each layout in the mode its own fields name
  * (`constrain2D`), with the canvas's node types and generators; the look and grid are the drawing's, snapping, guides, axes and the camera this
- * viewer's own.
+ * viewer's own. With `cursors`, the display carries whether collaborators' pointers are drawn, also this viewer's own.
  */
 export const useDimension2D = (
   canvas: CanvasFormat.Canvas,
-  hostCamera?: Camera,
-  onHostCameraChange?: (camera: Camera) => void,
+  { cursors: offersCursors = false }: { cursors?: boolean } = {},
 ): SceneDimension<Camera> => {
   const [snapshot] = useObject(canvas);
   const settings = snapshot.settings;
@@ -104,21 +101,12 @@ export const useDimension2D = (
   );
 
   const contextId = Entity.getURI(canvas);
-  const { camera, grid: snap, guides, axes } = useViewState(canvasViewAspect, contextId);
+  const { camera, grid: snap, guides, axes, cursors } = useViewState(canvasViewAspect, contextId);
   const { update: updateViewState } = useViewStateActions(canvasViewAspect, contextId);
   const onCameraChange = useCallback(
-    (next: Camera) => {
-      updateViewState((state) => ({ ...state, camera: next }));
-      onHostCameraChange?.(next);
-    },
-    [updateViewState, onHostCameraChange],
+    (next: Camera) => updateViewState((state) => ({ ...state, camera: next })),
+    [updateViewState],
   );
-  // The drawing's camera (a followed session's) moves this viewer's; the engine applies it as it changes.
-  useEffect(() => {
-    if (hostCamera && !(camera && sameCamera(camera, hostCamera))) {
-      updateViewState((state) => ({ ...state, camera: hostCamera }));
-    }
-  }, [hostCamera]);
   // A drawing may name a theme by an id since renamed; the picker marks it by its current one.
   const theme = currentLookId('themes', settings?.theme);
   const backgroundGrid = settings?.backgroundGrid ?? 'none';
@@ -132,8 +120,20 @@ export const useDimension2D = (
       snap: snap ?? true,
       guides: guides ?? true,
       axes: axes ?? false,
+      ...(offersCursors ? { cursors: cursors ?? appSettings.showCursors ?? true } : {}),
     }),
-    [theme, backgroundGrid, appSettings.theme, themeMode, snap, guides, axes],
+    [
+      theme,
+      backgroundGrid,
+      appSettings.theme,
+      appSettings.showCursors,
+      themeMode,
+      snap,
+      guides,
+      axes,
+      offersCursors,
+      cursors,
+    ],
   );
   const onDisplayChange = useCallback(
     (next: Partial<EditorDisplay>) => {
@@ -143,12 +143,13 @@ export const useDimension2D = (
         handleSettingsChange({
           backgroundGrid: next.grid === false ? 'none' : (next.gridKind ?? DEFAULT_GRID_KIND),
         });
-      (next.snap !== undefined || next.guides !== undefined || next.axes !== undefined) &&
+      (next.snap !== undefined || next.guides !== undefined || next.axes !== undefined || next.cursors !== undefined) &&
         updateViewState((state) => ({
           ...state,
           ...(next.snap !== undefined ? { grid: next.snap } : {}),
           ...(next.guides !== undefined ? { guides: next.guides } : {}),
           ...(next.axes !== undefined ? { axes: next.axes } : {}),
+          ...(next.cursors !== undefined ? { cursors: next.cursors } : {}),
         }));
     },
     [handleSettingsChange, updateViewState],

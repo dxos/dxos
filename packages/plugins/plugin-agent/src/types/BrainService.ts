@@ -8,11 +8,10 @@ import * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
-import type * as Chat from '@dxos/assistant/Chat';
-import type * as AgentService from '@dxos/compute/AgentService';
+import type * as Agent from '@dxos/compute/Agent';
 import type { Database } from '@dxos/echo';
+import { Fact } from '@dxos/echo-memory';
 import { BaseError } from '@dxos/errors';
-import { RDF } from '@dxos/pipeline-rdf';
 import { ContentBlock } from '@dxos/types';
 
 import * as Trigger from './Trigger.ts';
@@ -35,9 +34,9 @@ export interface FactQuery extends Schema.Schema.Type<typeof FactQuery> {}
 
 /** A request to start a turn in a chat: the prompt lands as a synthetic note ({@link wakeBlocks}), so the agent replies there. */
 export type WakeRequest = {
-  readonly chat: Chat.Chat;
+  readonly chat: Agent.Session;
   readonly prompt: string;
-  readonly sender?: AgentService.PromptSender;
+  readonly sender?: Agent.PromptSender;
 };
 
 /** The brain refused or could not be reached; the message says which. */
@@ -55,7 +54,7 @@ export const Event = Schema.Struct({
   /** The rules' wake label (`match` for a translated pattern), `achieved`, or a sub-goal id. */
   label: Schema.String,
   /** The facts behind the wake; empty for a wake the clock caused. */
-  facts: Schema.Array(RDF.Fact),
+  facts: Schema.Array(Fact.Fact),
   /** When it woke (ISO). */
   at: Schema.String,
 });
@@ -102,7 +101,7 @@ export interface Service {
    */
   readonly push: (
     agent: string,
-    facts: readonly RDF.Fact[],
+    facts: readonly Fact.Fact[],
     options?: PushOptions,
   ) => Effect.Effect<number, BrainError>;
 
@@ -116,7 +115,7 @@ export interface Service {
   readonly nextDueAt: (agent: string) => Effect.Effect<string | undefined, BrainError>;
 
   /** The agent's facts matching the query. */
-  readonly query: (agent: string, query: FactQuery) => Effect.Effect<RDF.Fact[], BrainError>;
+  readonly query: (agent: string, query: FactQuery) => Effect.Effect<Fact.Fact[], BrainError>;
 
   /**
    * Forgets everything the agent's brain holds — facts, read cursors and queued events — so sources are read
@@ -155,6 +154,7 @@ export interface Service {
   readonly wake: (request: WakeRequest) => Effect.Effect<void, BrainError, Database.Service>;
 }
 
+/** @deprecated Use `MemoryService` from `@dxos/echo-memory`, scoped to the agent's space; `wake` stays with the agent runtime. */
 export class BrainService extends Context.Service<BrainService, Service>()('@dxos/plugin-agent/BrainService') {}
 
 /** Re-exported so callers importing this module as a namespace avoid `BrainService.BrainService.key`. */
@@ -187,42 +187,27 @@ export const toSubscription = (trigger: Trigger.Trigger): { id: string; rules: s
   createdAt: trigger.createdAt,
 });
 
-/** An evaluator event as a queued {@link Event}. */
-export const fromEvaluator = (event: {
-  readonly id: string;
-  readonly subscription: string;
-  readonly label: string;
-  readonly facts: ReadonlyArray<RDF.Fact>;
-  readonly at: number;
-}): Event => ({
-  id: event.id,
-  subscription: event.subscription,
-  label: event.label,
-  facts: [...event.facts],
-  at: new Date(event.at).toISOString(),
-});
-
 /** The text of a fact's subject or object. */
-export const termText = (term: RDF.Term): string =>
+export const termText = (term: Fact.Term): string =>
   term.kind === 'entity' ? (term.label ?? term.entity) : term.literal;
 
 /**
  * A fact as one line: subject, predicate, object; a negated fact is marked "not:", or a denial reads back as the
  * assertion it denies.
  */
-export const factText = (fact: RDF.Fact): string =>
+export const factText = (fact: Fact.Fact): string =>
   `${fact.factuality.polarity === '-' ? 'not: ' : ''}${termText(fact.assertion.subject)} ${fact.assertion.predicate} ${termText(fact.assertion.object)}`;
 
 /**
  * The facts that still hold at `now` (ISO): none another graph superseded or retracted, and none past its `validTo`.
  * A graph with a `kind` records a free-text memory rather than a fact, so it is left out.
  */
-export const currentFacts = (facts: readonly RDF.Fact[], now: string): RDF.Fact[] => {
-  const statuses = RDF.Graph.status(facts);
+export const currentFacts = (facts: readonly Fact.Fact[], now: string): Fact.Fact[] => {
+  const statuses = Fact.graphStatus(facts);
   return facts.filter(
     (fact) =>
       fact.kind === undefined &&
-      statuses.get(RDF.Mapping.graphOf(fact)) === 'active' &&
+      statuses.get(Fact.graphOf(fact)) === 'active' &&
       holdsAt(fact.assertion.validTo, Date.parse(now)),
   );
 };

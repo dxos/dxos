@@ -31,10 +31,15 @@ import { McpToolkit } from '@dxos/mcp-client';
 import { type ContentBlock, Message } from '@dxos/types';
 import { markWork } from '@dxos/util';
 
-import { AiRequest, type GenerationObserver, formatSystemPrompt } from '../request/index.ts';
+import {
+  AiRequest,
+  type GenerationObserver,
+  type TurnBindings,
+  formatBindingChanges,
+  formatSystemPrompt,
+} from '../request/index.ts';
 import { ToolExecutionServices } from '../tool-runtime/index.ts';
 import * as AiContext from './AiContext.ts';
-import * as Harness from './Harness.ts';
 import * as Legacy from './Legacy.ts';
 import * as ThreadToolkit from './thread-toolkit.ts';
 import { createToolkit } from './toolkit.ts';
@@ -351,7 +356,12 @@ export class Session extends Resource {
 
       markWork('session.request-begun');
 
-      // Turn loop: recompute toolkit and system prompt between turns to pick up dynamically enabled skills.
+      // The system prompt the turn started with, kept for every model call of the turn: a skill or object bound mid-turn
+      // is announced in the conversation instead, since a changed system prompt discards the whole prompt cache (on
+      // EDGE one such call rewrote a 43.6k-token cache and took 13 s). The next turn's system prompt includes it.
+      let turnSystem: (TurnBindings & { text: string }) | undefined;
+
+      // Turn loop: recompute toolkit between iterations to pick up dynamically enabled skills.
       // Each iteration is scoped so the MCP connections it opens are closed before the next opens its own.
       const runIteration = Effect.gen({ self: this }, function* () {
         markWork('session.iteration');
@@ -368,7 +378,24 @@ export class Session extends Resource {
 
         markWork('session.toolkit-built');
         log('toolkit', { tools: Record.keys(toolkit.toolkit.tools) });
-        const system = yield* formatSystem(currentSkills, this.context.getObjects());
+        const currentObjects = this.context.getObjects();
+        if (turnSystem === undefined) {
+          turnSystem = {
+            skills: currentSkills,
+            objects: currentObjects,
+            text: yield* formatSystem(currentSkills, currentObjects),
+          };
+        } else if (currentSkills !== turnSystem.skills || currentObjects !== turnSystem.objects) {
+          const changes = yield* formatBindingChanges(turnSystem, {
+            skills: currentSkills,
+            objects: currentObjects,
+          }).pipe(Effect.orDie);
+          if (changes.length > 0) {
+            yield* request.submitNotice(changes.join('\n\n'));
+          }
+          turnSystem = { skills: currentSkills, objects: currentObjects, text: turnSystem.text };
+        }
+        const system = turnSystem.text;
         markWork('session.system-prompt-built');
 
         const { done, finishReason } = yield* request.runAgentTurn({ system, toolkit });
@@ -413,18 +440,7 @@ export class Session extends Resource {
         return turn !== undefined ? TrajectoryStore.endTurn(this._feed, turn, exit, { source }) : Effect.void;
       }),
       Effect.provideService(Database.Service, Context.get(this._runtime, Database.Service)),
-      Effect.provide(
-        Layer.mergeAll(
-          // Tier A only: the agent's own turn fiber has no `ProcessManager.Service` in scope, so
-          // Tier B (setAlarm/enqueueMessage) is reachable only by child operations through the
-          // process-affinity HarnessService LayerSpec — not from here.
-          Layer.succeed(
-            Harness.HarnessService,
-            Harness.fromBinder({ feed: this._feed, runtime: this._runtime, binder: this.context }),
-          ),
-          Operation.withInvocationOptions({ conversation: Obj.getURI(this._feed) }),
-        ),
-      ),
+      Effect.provide(Operation.withInvocationOptions({ conversation: Obj.getURI(this._feed) })),
       Effect.withSpan('AiSession.createRequest'),
       Effect.annotateSpans(sessionAnnotations(this._feed)),
     );

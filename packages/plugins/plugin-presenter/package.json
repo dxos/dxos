@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-presenter",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Braneframe presenter plugin",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -34,11 +34,6 @@
       "source": "./src/hooks/index.ts",
       "types": "./dist/types/src/hooks/index.d.ts",
       "default": "./dist/lib/hooks.mjs"
-    },
-    "#markdown": {
-      "source": "./src/markdown/index.ts",
-      "types": "./dist/types/src/markdown/index.d.ts",
-      "default": "./dist/lib/markdown.mjs"
     },
     "#meta": {
       "source": "./dx.config.ts",
@@ -86,6 +81,11 @@
       "types": "./dist/types/src/translations.d.ts",
       "import": "./dist/lib/translations.mjs"
     },
+    "./DefaultTemplate": {
+      "source": "./src/types/DefaultTemplate.ts",
+      "types": "./dist/types/src/types/DefaultTemplate.d.ts",
+      "import": "./dist/lib/DefaultTemplate.mjs"
+    },
     "./Presentation": {
       "source": "./src/types/Presentation.ts",
       "types": "./dist/types/src/types/Presentation.d.ts",
@@ -128,20 +128,23 @@
       "types": "./dist/types/src/types/SlideEditorViewState.d.ts",
       "import": "./dist/lib/SlideEditorViewState.mjs"
     },
-    "./SlideTheme": {
-      "source": "./src/types/SlideTheme.ts",
-      "types": "./dist/types/src/types/SlideTheme.d.ts",
-      "import": "./dist/lib/SlideTheme.mjs"
-    },
     "./SlideViewState": {
       "source": "./src/types/SlideViewState.ts",
       "types": "./dist/types/src/types/SlideViewState.d.ts",
       "import": "./dist/lib/SlideViewState.mjs"
+    },
+    "./testing": {
+      "source": "./src/testing/index.ts",
+      "types": "./dist/types/src/testing/index.d.ts",
+      "import": "./dist/lib/testing.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",
   "typesVersions": {
     "*": {
+      "DefaultTemplate": [
+        "dist/types/src/types/DefaultTemplate.d.ts"
+      ],
       "Presentation": [
         "dist/types/src/types/Presentation.d.ts"
       ],
@@ -197,8 +200,10 @@
     "@dxos/react-ui-attention": "workspace:*",
     "@dxos/react-ui-editor": "workspace:*",
     "@dxos/react-ui-form": "workspace:*",
+    "@dxos/react-ui-grid-layout": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
+    "@dxos/react-ui-slides": "workspace:*",
     "@dxos/react-ui-syntax-highlighter": "workspace:*",
     "@dxos/schema": "workspace:*",
     "@dxos/ui-editor": "workspace:*",

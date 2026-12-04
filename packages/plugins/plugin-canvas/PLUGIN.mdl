@@ -18,13 +18,12 @@ plugin CanvasPlugin: An infinite, zoomable canvas of typed nodes and links at mu
     - LegacyMigration: moves a space's legacy scene drawings onto `Canvas`es when the space loads
     - Library: the library objects the editor's library tool offers
     - MarkdownExtension: a `diagram` fence in a markdown document, drawn as the canvas would draw it
-    - Migrations: the Scene type migrations
+    - Migrations: a legacy drawing's content migrations, and the scene model's migrations of its stored types
     - OperationHandler: the canvas operations
     - PluginAsset: this document, served as the plugin's own spec
     - ReactSurface: the canvas properties panel of a drawing
     - Schema: the canvas generator types
     - SkillDefinition: the canvas generators skill
-    - SpaceTemplates: the architecture space template
     - TldrawConverter: the illustrator converter from a tldraw drawing to a canvas
     - Translations: the plugin's strings
     - UndoMappings: undo for canvas edits
@@ -35,7 +34,8 @@ plugin as two drawing variants, Canvas and 3D Canvas (`dxos.org/scene/2`). A dra
 model's ECHO objects (a model, layouts and scenes); its article and card render the shared scene editor with the
 dimension config its scene asks for, as one set of surfaces (`CanvasArticle`, `CanvasCard`, `CanvasStage`). A drawing
 saved before `Canvas` is moved onto one when its space loads; no surface or operation reads the legacy format, and only
-the migration does.
+the migration does. A layout, model or style catalog stored before the scene model's normalized vocabulary is rewritten
+in that vocabulary when its space loads, by the scene model's own migrations.
 
 This plugin is the ECHO host between the illustrator plugin, a runtime dependency that provides the
 `Drawing` type, the variant contract and the converters this plugin registers with, and the scene editor
@@ -67,6 +67,32 @@ uses org.dxos.scene: The data a drawing stores — models, layouts and scenes as
 | `uses`     | `dxos.spec.core/uses`       |
 | `test`     | `org.dxos.mdl.test@1.0`     |
 | `decision` | `org.dxos.mdl.decision@1.0` |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+
+## Features
+
+```mdl
+feat F-1: Collaborator cursors
+
+  req F-1.1: A 2D Canvas drawing's article and section show the other members' pointers on the drawing, each tagged with the member's name in their hue, on the illustrator's shared pointer channel. Pointers are shared in scene coordinates, so each sits over the same place for every peer whatever their pan and zoom.
+  req F-1.2: A pointer shows only to peers in the same drilled-in view, and leaves when its member's pointer leaves the canvas. A slide, a card and a 3D Canvas show none.
+  req F-1.3: The display toolbar's Cursors toggle hides or shows the other members' pointers for this viewer, per drawing and per device. Hidden, the viewer's own pointer is still shared. The `showCursors` setting picks the default, which is on.
+```
+
+```mdl
+feat F-2: Frame
+
+  req F-2.1: The plugin exports `CanvasFrame`: the 2D article as a new drawing opens, over an empty scene, with the toolbars and panels the article draws, for an app to show before its plugins start. It needs no plugin context, so it offers the plugin's own node kinds, and its controls change nothing.
+```
+
+```mdl
+feat F-3: DSL companion
+
+  req F-3.1: A Canvas drawing has a `DSL` companion beside its article that shows the drawing's open scene as text. It shows the grid diagram the drawing says (`diagram kind=grid`) where there is one, and the drawing's boxes where there is not, with the reason in its footer. A drawing with both can switch between them.
+  req F-3.2: The text is printed again whenever the scene changes. An edit holds while the drawing is still the one it was typed over.
+  req F-3.3: The text can be edited. `Rebuild` makes the drawing what the text says: it clears the elements the DSL manages and draws the text, as one edit. It is offered whether or not the text has been edited. Text that does not parse changes nothing and its errors show in the footer. `Discard edits` shows the drawing's text again.
+  req F-3.4: When the host contributes `ReadOnly`, the text can be read and switched between its two readings, and cannot be edited: `Rebuild` and `Discard edits` are withheld.
+```
 
 ## QA
 
@@ -162,6 +188,7 @@ test QA-4: Showcase clip
     - an identity exists
     - space: a space is open
     - plugin-canvas enabled
+    - plugin-debug enabled (it contributes the DXOS Architecture template)
   steps:
     - name: Create the space from its template
       do: Open the app menu, choose Create space, pick DXOS Architecture, and open the Composer drawing.
@@ -206,7 +233,7 @@ test QA-3: DXOS Architecture tour
   status: passing           # 2026-10-16, recorded by autocue/architecture-tour.mjs
   given:
     - an identity exists, on a fresh profile
-    - plugin: Canvas is enabled in the plugin registry (the template is contributed only while it is)
+    - plugin: Canvas and Debug are enabled in the plugin registry (Debug contributes the template)
     - space: a space created from the "DXOS Architecture" template, open, with its Architecture collection expanded
   steps:
     - name: Read the Composer guide
@@ -450,4 +477,249 @@ decision D-26: The 2D article takes the drawing's camera: one that changes while
   by: user:wittjosiah
   affects: [CanvasArticle]
   why: A follower's canvas has to move with the leader's.
+```
+
+```mdl
+decision D-27: The 2D `CanvasArticle` renders `CanvasCursors`: react-ui-attention's `RemoteCursorLayer` as the first viewport child, fed by `usePointerCursors` on the drawing's canvas object, with a projection that maps the layer's pixels to scene coordinates through the canvas camera atom (`sceneToScreen`, `screenToScene`). A pointer carries the drilled-in view path, and peers filter by it. Extends [org.dxos.plugin.illustrator#D-5] to the Canvas variant.
+  date: 2026-11-14
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-1.1, F-1.2, CanvasPlugin]
+  why: The user asked for collaborator cursors on canvas diagrams. The layer covers the canvas root, the same box the camera transform is drawn in, so the camera atom alone places a pointer, and a pan or zoom re-places every pointer through a new projection.
+  rejected:
+    - Reading the transform from the DOM, as the SVG article does: the camera is already an atom in the canvas services, and the DOM element carries no stable hook.
+```
+
+```mdl
+decision D-28: A drawing's presence location and `Locator` anchor are the 2D view's centre in scene coordinates and its zoom. The article reports it through the attention view state and shows a revealed one through `ScrollToAnchor`, which the article applies at its own size.
+  date: 2026-11-15
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-1.3, F-1.4]
+  why: The diagram app's user asked for follow from the presence list, here and across Composer; the space plugin's follow core reveals a leader's anchor through the attended type's `Locator`, and a centre and zoom mean the same in views of any size.
+  rejected:
+    - The camera's own offset: it places the scene against the view's top left, so views of different sizes would show different parts.
+```
+
+```mdl
+decision D-29: `CanvasFrame` renders the article's editor parts (`SceneEditorParts`, shared with `CanvasArticle`) over an empty in-memory scene, with the node registry built from the plugin's own `NodeType` contributions and no-op handlers wherever a handler decides whether a control shows. Fills in [F-2.1].
+  date: 2026-11-15
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.1, CanvasPlugin]
+  why: The diagram app's user asked for its boot shell to draw the editor's real toolbars rather than a copy of the last frame. Shared parts and node kinds keep the frame from drifting from the article, and the handlers make the lock, the dock header, the camera bar and the display toggles show as they do in the article.
+  rejected:
+    - A frame in the app over the editor's built-in config: it lacked the image and space-graph tools and the handler-gated controls.
+```
+
+```mdl
+decision D-30: A drawing reports no presence location and contributes no `Locator`; `ScrollToAnchor` is removed. A follower takes the leader's camera from the drawing's view state, which the 2D article already reads and writes ([D-26]).
+  date: 2026-11-16
+  by: agent:claude-code
+  for: user:wittjosiah
+  supersedes: D-28
+  affects: [F-1, CanvasPlugin]
+  why: The space plugin's follow now carries each followed view-state aspect, the drawing's camera among them. With the `Locator` as well, two paths set the follower's camera from different values each time the leader moved, and the view did not settle.
+  rejected:
+    - Keeping the `Locator` for Jump alone: Jump then places the camera by the centre while follow places it by the offset, so the two disagree on a view of another size.
+```
+
+```mdl
+decision D-31: A follower's camera matches the leader's from the moment the follow starts, through every zoom and pan, including when the leader has not moved the view since the drawing opened.
+  date: 2026-11-16
+  by: user:wittjosiah
+  affects: [CanvasArticle]
+```
+
+```mdl
+decision D-32: The camera the 2D article writes to the drawing's view state is whatever this viewer shows: the view the drawing opened with, a fitted one included, and every pan and zoom as it moves, at most every 100 ms. The camera saved for the next visit stays this viewer's own and is written only when the viewer moves the view. Fills in [D-31]; supersedes the settled-camera report of [D-26].
+  date: 2026-11-16
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [CanvasArticle]
+  why: A leader whose view was fitted on open reported nothing, so a follower started from its own view; and a camera reported only once it settled reached the follower after the zoom had ended.
+  rejected:
+    - Sharing the saved camera: a fitted view would then be saved and reopen at a stale size.
+```
+
+```mdl
+decision D-33: The view-state camera is the scene point at the view's centre and the zoom, so it shows the same part of the drawing in views of any size. The follower glides to it over 120 ms and does not report the camera it was moved to. Fills in [D-31].
+  date: 2026-11-16
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [CanvasArticle]
+  why: The engine's camera places the scene against the view's top left, so a follower with a smaller window lined up the leader's corner and showed another part; a follower that echoed its glide overwrote the leader's newer camera.
+  rejected:
+    - Compensating for the size difference in the follower: the leader's view would still be missing whenever it opened fitted.
+```
+
+```mdl
+decision D-34: Approve [D-32] and [D-33].
+  date: 2026-11-16
+  by: user:wittjosiah
+```
+
+```mdl
+decision D-35: Read-only handling is per plugin, through each plugin's options.
+  date: 2026-11-16
+  by: user:wittjosiah
+  affects: [CanvasArticle]
+```
+
+```mdl
+decision D-36: A `readOnly` option locks every canvas and withholds the unlock action. Fills in [D-35].
+  date: 2026-11-16
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [CanvasPlugin, CanvasArticle]
+  why: The canvas already has a locked mode, so the option only has to pin it.
+```
+
+```mdl
+decision D-37: Read-only is an app-wide singleton capability the host contributes, which any plugin reads.
+  date: 2026-11-17
+  by: user:wittjosiah
+  affects: [CanvasPlugin, CanvasArticle]
+  supersedes: D-35
+```
+
+```mdl
+decision D-38: When the host contributes `ReadOnly`, every canvas is locked and the unlock action is withheld. The article reads it with `useReadOnly`, and the graph builder checks it when it builds a drawing's actions. Fills in [D-37].
+  date: 2026-11-17
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [CanvasPlugin, CanvasArticle]
+  supersedes: D-36
+  why: The capability lands at startup with no order against module activation, so it is read when the article renders and when the graph expands, never while a module activates.
+```
+
+```mdl
+decision D-39: The DSL companion ([F-3]) reads the drawing's text from its records each time and stores none. After a Rebuild the author's text stays in the editor until the drawing next changes.
+  date: 2026-11-18
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3]
+  why: A stored copy of the text would disagree with the records as soon as someone moved a box; keeping the typed text after a Rebuild keeps comments and spacing, which the records do not hold.
+  rejected:
+    - Rebuilding on every keystroke: half-typed text parses to part of a drawing, and a rebuild is a full sync, so it would delete what the broken parse dropped.
+```
+
+```mdl
+decision D-40: The DSL companion follows [D-38]: under the host's `ReadOnly` its text is read-only and it offers no Rebuild.
+  date: 2026-11-18
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3]
+  why: Rebuild rewrites the drawing's records, so a companion that kept it would be a way round the lock on the article beside it.
+```
+
+```mdl
+decision D-41: The space graph's element kind is named `graph`; it was `space-graph`. A node stored under the old name reads as `graph` ([D-105] of `@dxos/scene`).
+  date: 2026-11-18
+  by: user:richburdon
+  affects: [CanvasPlugin]
+  why: It is the one graph a canvas draws, and a drawing's text names it on every node (`node s0 kind=graph`).
+```
+
+```mdl
+decision D-42: The studio deck's diagrams, stories and element kinds leave this plugin; the Grids story moves from `experimental` to `src/dsl`. The deck is a presentation, and is added back as a sample of its own in a separate change.
+  date: 2026-11-18
+  by: user:richburdon
+  affects: [CanvasPlugin]
+  why: The deck was here only while the diagram language was built against it; the canvas keeps the language's own stories and its one contributed kind.
+```
+
+```mdl
+decision D-43: The DXOS Architecture space template leaves this plugin for plugin-debug, where the DXOS Deck is merged into it and replaces the ECHO presentation it had. This plugin keeps the architecture partial that the template applies.
+  date: 2026-11-20
+  by: user:richburdon
+  affects: [CanvasPlugin]
+```
+
+```mdl
+decision D-44: The architecture partial seeds no presentation, and its Architecture collection lists Composer, DXOS, EDGE, ECHO design, Overview, CF Workers and Plugin metrics. The plugin contributes no space template. Fills in [D-43].
+  date: 2026-11-20
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [CanvasPlugin]
+  why: The deck that replaces the ECHO presentation is drawn with plugin-debug's element kinds, so only that plugin can seed it.
+```
+
+```mdl
+decision D-45: The Canvas editor's display toolbar has a toggle near the grid toggles that shows or hides collaborators' cursors. Cursors are on by default. The choice is view state, stored where the other toolbar toggles store theirs, and is per device. A Canvas plugin setting changes the default to off.
+  date: 2026-11-24
+  by: user:wittjosiah
+  affects: [F-1, CanvasArticle]
+```
+
+```mdl
+decision D-46: The Cursors toggle sits near the grid group, not inside it.
+  date: 2026-11-24
+  by: user:wittjosiah
+  affects: [F-1.3, CanvasArticle]
+```
+
+```mdl
+decision D-47: The Cursors toggle is a group of its own, directly after the grid controls and before the Timeline toggle. Fills in [D-46].
+  date: 2026-11-24
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-1.3, CanvasArticle]
+  why: Guides, axes and the grid kinds draw the drawing's own geometry; cursors show other people, so they share neither that group nor the Timeline's, which stages shots.
+  rejected:
+    - Beside the axes in the grid group, which [D-46] rules out.
+    - In the Timeline group, which is about playing shots.
+```
+
+```mdl
+decision D-48: The toggle is stored in the canvas view state beside snap, guides and axes, so it is per drawing as well as per device. Unset, the `showCursors` setting decides, and it defaults to on. Fills in [D-45].
+  date: 2026-11-24
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-1.3, CanvasArticle]
+  why: The other toolbar toggles are keyed by the drawing in that view state, and a setting read only when the drawing stores no choice lets a viewer change the default without overriding drawings they already set.
+```
+
+```mdl
+decision D-49: Hiding cursors only stops drawing the other members' pointers; this viewer's own pointer is still shared. Fills in [D-45].
+  date: 2026-11-24
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-1.3, CanvasArticle]
+  why: The toggle is this viewer's view of the drawing, so it should not change what collaborators see.
+  rejected:
+    - Unpublishing this viewer's pointer too, which would hide them from others as a side effect of a view choice.
+```
+
+```mdl
+decision D-50: The stored format takes one revision for the scene model's normalized vocabulary, with a migration from the one before.
+  date: 2026-11-24
+  by: user:richburdon
+  affects: [CanvasPlugin]
+```
+
+```mdl
+decision D-51: The `Migrations` module contributes the scene model's migrations after a legacy drawing's content steps: one each for `Layout2D`, `Layout3D`, `Model2D`, `Model3D` and `StyleCatalog`, from version 0.1.0 to 0.2.0. A layout, model or style catalog stored in the earlier words is rewritten in the current ones when its space loads. Fills in [D-50] and [org.dxos.scene#D-120].
+  date: 2026-11-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [CanvasPlugin]
+  why: The plugin registers the scene model's types and already contributes its own migrations to the client, which runs them when a space loads.
+```
+
+```mdl
+decision D-52: A contributed kind's element schema names its kind in `kind` (`Schema.Struct({ ...Scene.Element2D.fields, kind, data: Schema.Struct({ … }) })`), where [D-25] wrote `type`; its own fields stay under `data`, as [D-25] says. The `NodeType` capability and a contribution's `type` keep their names: they are the registry's key, not a field of a stored element. Follows [org.dxos.scene#D-112].
+  date: 2026-11-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [CanvasPlugin]
+  why: A stored element is told apart by `kind` in the scene model, and a kind's schema is the schema of its stored element.
+```
+
+```mdl
+decision D-53: The DSL companion's `Rebuild` is enabled whether or not the text has been edited; `Discard edits` still waits for an edit. Amends [F-3.3].
+  date: 2026-12-02
+  by: user:richburdon
+  affects: [F-3.3]
+  why: The toolbar read as greyed out before any edit, and rebuilding the printed text is useful on its own: it brings the shapes drawn by hand under the DSL.
 ```

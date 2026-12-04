@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as EffectArray from 'effect/Array';
 import * as Clock from 'effect/Clock';
 import * as EffectContext from 'effect/Context';
 import * as Effect from 'effect/Effect';
@@ -169,7 +170,12 @@ export class FeedStore {
    * Emits after successful block append operations, with the space the blocks were written to and,
    * when the change was confined to one namespace, that namespace.
    */
-  readonly onNewBlocks = new Event<{ spaceId: string; feedNamespace?: string }>();
+  readonly onNewBlocks = new Event<{
+    spaceId: string;
+    feedNamespace?: string;
+    /** The feeds whose blocks changed, on any branch; absent when any feed of the space may have. */
+    feedIds?: readonly string[];
+  }>();
 
   /**
    * Emits when a space's sync backlog may have changed: blocks appended, positions assigned or
@@ -248,6 +254,8 @@ export class FeedStore {
     this.#feedOptions.clear();
     this.#cursorTokens.clear();
     this.#heads.clear();
+    this.#positionWrites++;
+    this.#positionHeads.clear();
   }
 
   #ensureCursorToken = Effect.fn('Feed.ensureCursorToken')(
@@ -278,6 +286,20 @@ export class FeedStore {
    */
   getServerToken = (spaceId: string): Effect.Effect<string, SqlError.SqlError, SqlClient.SqlClient> =>
     this.#ensureCursorToken(spaceId);
+
+  /**
+   * Token of the store that assigned the positions this store holds for a space/namespace: its own
+   * token on a position authority, otherwise the token of the server it last pulled from, or the
+   * empty string before it has pulled. A reader that remembers a position keeps this beside it,
+   * since a position names a slot in that store's numbering only.
+   */
+  getPositionToken = (
+    spaceId: SpaceId,
+    feedNamespace: string,
+  ): Effect.Effect<string, SqlError.SqlError, SqlClient.SqlClient> =>
+    this.#options.assignPositions
+      ? this.#ensureCursorToken(spaceId)
+      : Effect.map(this.getSyncState({ spaceId, feedNamespace }), ({ serverToken }) => serverToken ?? '');
 
   /**
    * Whether this store issued `cursor` for the space. {@link query} rejects any other cursor, since its
@@ -322,6 +344,71 @@ export class FeedStore {
       this.#noteHead(spaceId, feedNamespace, rows[0]?.head ?? -1);
       return this.#heads.get(`${spaceId}|${feedNamespace}`) ?? -1;
     });
+
+  /**
+   * Highest position per `spaceId|feedNamespace`, read on demand and dropped once a write may have
+   * raised it, so a caught-up reader asks again without touching the database.
+   */
+  readonly #positionHeads = new Map<string, number>();
+
+  /** Counts position writes, so a read that a write overtook does not cache what it read. */
+  #positionWrites = 0;
+
+  #forgetPositionHead(spaceId: string, feedNamespace: string): void {
+    this.#positionWrites++;
+    this.#positionHeads.delete(`${spaceId}|${feedNamespace}`);
+  }
+
+  /**
+   * Highest position held in a space/namespace, or -1 when none of its blocks is positioned.
+   */
+  positionHead = (
+    spaceId: string,
+    feedNamespace: string,
+  ): Effect.Effect<number, SqlError.SqlError, SqlClient.SqlClient> =>
+    Effect.gen({ self: this }, function* () {
+      const key = `${spaceId}|${feedNamespace}`;
+      const cached = this.#positionHeads.get(key);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const writes = this.#positionWrites;
+      const head = yield* this.#maxPosition(spaceId, feedNamespace);
+      if (writes === this.#positionWrites) {
+        this.#positionHeads.set(key, head);
+      }
+      return head;
+    });
+
+  /**
+   * Blocks positioned after `after` among those inserted up to `through`, in position order: how a
+   * reader that has read the namespace up to `through` finds the positions assigned since it read them.
+   */
+  queryPositioned = (request: {
+    spaceId: string;
+    feedNamespace: string;
+    after: number;
+    through: number;
+    limit: number;
+  }): Effect.Effect<
+    readonly { feedId: string; insertionId: number; position: number }[],
+    SqlError.SqlError,
+    SqlClient.SqlClient
+  > =>
+    Effect.gen({ self: this }, function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace);
+      return yield* sql<{ feedId: string; insertionId: number; position: number }>`
+        SELECT feeds.feedId, blocks.insertionId, blocks.position
+        FROM blocks
+        JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
+        WHERE feeds.spaceId = ${request.spaceId} AND feeds.feedNamespace = ${request.feedNamespace}
+          AND blocks.position > ${request.after} AND blocks.insertionId <= ${request.through}
+          ${notExpired}
+        ORDER BY blocks.position ASC
+        LIMIT ${request.limit}
+      `;
+    }).pipe(Effect.withSpan('FeedStore.queryPositioned'));
 
   /**
    * Highest position held in a space/namespace, or -1 when none of its blocks is positioned.
@@ -826,6 +913,7 @@ export class FeedStore {
           `;
         }),
       );
+      this.#forgetPositionHead(opts.spaceId, opts.feedNamespace);
       this.#emitBlocksChanged(opts.spaceId, opts.feedNamespace);
     }).pipe(Effect.withSpan('FeedStore.resetSyncState'), SpanAttributes.annotateSpace(opts.spaceId));
 
@@ -842,7 +930,7 @@ export class FeedStore {
     feedNamespace: string;
     position: number;
   }): Effect.Effect<number, SqlError.SqlError, SqlClient.SqlClient> =>
-    Effect.gen(function* () {
+    Effect.gen({ self: this }, function* () {
       const sql = yield* SqlClient.SqlClient;
       const rows = yield* sql<{ insertionId: number }>`
         UPDATE blocks SET position = NULL
@@ -852,6 +940,9 @@ export class FeedStore {
           AND position > ${opts.position}
         RETURNING insertionId
       `;
+      if (rows.length > 0) {
+        this.#forgetPositionHead(opts.spaceId, opts.feedNamespace);
+      }
       return rows.length;
     }).pipe(Effect.withSpan('FeedStore.clearPositionsAbove'), SpanAttributes.annotateSpace(opts.spaceId));
 
@@ -1004,8 +1095,13 @@ export class FeedStore {
           return { ...inserted, trim };
         }),
       );
-      // Notify on the committed blocks, before the cursor token, which is a separate write.
-      this.#emitBlocksChanged(request.spaceId!, request.feedNamespace);
+      // Notify on the committed blocks, before the cursor token, which is a separate write. A displaced position
+      // belongs to another feed, so then every feed of the namespace is told.
+      this.#emitBlocksChanged(
+        request.spaceId!,
+        request.feedNamespace,
+        displaced > 0 ? undefined : request.blocks.map((block) => block.feedId),
+      );
 
       const serverToken = this.#options.assignPositions ? yield* this.#ensureCursorToken(request.spaceId!) : undefined;
       return { requestId: request.requestId, positions, serverToken, displaced, moved, trim };
@@ -1061,15 +1157,10 @@ export class FeedStore {
         }
       }
 
-      const feedPrivateIds = new Map<string, number>();
-      yield* Effect.forEach(
-        [...feedKeys.entries()],
-        ([key, { feedId }]) =>
-          Effect.gen({ self: this }, function* () {
-            const id = yield* this.#ensureFeed(request.spaceId!, feedId, request.feedNamespace);
-            feedPrivateIds.set(key, id);
-          }),
-        { concurrency: 'unbounded' },
+      const { feedPrivateIds, created } = yield* this.#ensureFeeds(
+        request.spaceId!,
+        [...feedKeys.keys()],
+        request.feedNamespace,
       );
 
       // 2. Get max position per namespace ONCE (not per block).
@@ -1097,6 +1188,20 @@ export class FeedStore {
         : sql`ON CONFLICT(feedPrivateId, sequence, actorId) DO UPDATE SET position = excluded.position
               WHERE excluded.position IS NOT NULL AND blocks.position IS NOT excluded.position`;
 
+      // A pulled batch normally lands on free slots and new rows, so one check replaces the per-block
+      // eviction; any collision takes the per-block path, which handles it exactly.
+      const evict =
+        !this.#options.assignPositions &&
+        (yield* this.#positionsCollide(
+          request.spaceId,
+          request.feedNamespace,
+          request.blocks,
+          feedPrivateIds,
+          created,
+        ));
+      // Feeds holding a branch row that still waits for its fork point, which a block of this batch may be.
+      const pendingForks = yield* this.#feedsWithPendingForks([...feedPrivateIds.values()]);
+
       const positions: number[] = [];
       let displaced = 0;
       let moved = 0;
@@ -1110,12 +1215,14 @@ export class FeedStore {
           positionToInsert = maxPositions.get(request.feedNamespace)! + 1;
         } else if (block.position != null) {
           positionToInsert = block.position;
-          const evicted = yield* this.#evictSlot(request.spaceId, request.feedNamespace, positionToInsert, {
-            ...block,
-            feedPrivateId,
-          });
-          displaced += evicted.displaced;
-          moved += evicted.moved;
+          if (evict) {
+            const evicted = yield* this.#evictSlot(request.spaceId, request.feedNamespace, positionToInsert, {
+              ...block,
+              feedPrivateId,
+            });
+            displaced += evicted.displaced;
+            moved += evicted.moved;
+          }
         }
 
         const predecessor = yield* this.#findPredecessor(feedPrivateId, block);
@@ -1138,6 +1245,11 @@ export class FeedStore {
         }
         if (inserted.length > 0) {
           yield* this.#noteBranchHead(feedPrivateId, block, branch, inserted[0].insertionId, predecessor);
+          if (branch !== null && !(block.fork === true && predecessor !== undefined)) {
+            pendingForks.add(feedPrivateId);
+          }
+        }
+        if (inserted.length > 0 && pendingForks.has(feedPrivateId)) {
           // A synced fork can arrive before its fork point; once the fork point lands, give its branch row the base.
           yield* sql`
             UPDATE branches
@@ -1188,7 +1300,126 @@ export class FeedStore {
         maxPositions.set(request.feedNamespace, positionToInsert!);
       }
 
+      this.#forgetPositionHead(request.spaceId!, request.feedNamespace);
       return { positions, displaced, moved, feedPrivateIds: [...feedPrivateIds.values()] };
+    });
+
+  /**
+   * {@link #ensureFeed} for many feeds of one namespace in a few statements: one read per chunk of ids,
+   * then one insert per chunk of the missing ones.
+   *
+   * @returns Each feed's row id, and the ids of the feeds this call created.
+   */
+  #ensureFeeds = (
+    spaceId: string,
+    feedIds: readonly string[],
+    namespace: string,
+  ): Effect.Effect<
+    { feedPrivateIds: Map<string, number>; created: Set<string> },
+    SqlError.SqlError,
+    SqlClient.SqlClient
+  > =>
+    Effect.gen({ self: this }, function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const feedPrivateIds = new Map<string, number>();
+      for (const chunk of chunked(feedIds, IN_CHUNK)) {
+        const rows = yield* sql<{
+          feedId: string;
+          feedPrivateId: number;
+          feedNamespace: string | null;
+          options: string | null;
+        }>`SELECT feedId, feedPrivateId, feedNamespace, options FROM feeds WHERE spaceId = ${spaceId} AND ${sql.in('feedId', chunk)}`;
+        for (const row of rows) {
+          this.#feedNamespaces.set(row.feedPrivateId, row.feedNamespace);
+          this.#feedOptions.set(row.feedPrivateId, decodeFeedOptions(row.options));
+          feedPrivateIds.set(row.feedId, row.feedPrivateId);
+        }
+      }
+      const missing = feedIds.filter((feedId) => !feedPrivateIds.has(feedId));
+      for (const chunk of chunked(missing, FEED_INSERT_CHUNK)) {
+        const rows = yield* sql<{ feedId: string; feedPrivateId: number }>`
+          INSERT INTO feeds ${sql.insert(EffectArray.map(chunk, (feedId) => ({ spaceId, feedId, feedNamespace: namespace })))}
+          RETURNING feedId, feedPrivateId
+        `;
+        for (const row of rows) {
+          this.#feedNamespaces.set(row.feedPrivateId, namespace);
+          this.#feedOptions.set(row.feedPrivateId, undefined);
+          feedPrivateIds.set(row.feedId, row.feedPrivateId);
+        }
+      }
+      return { feedPrivateIds, created: new Set(missing) };
+    });
+
+  /**
+   * Whether any block of a pulled batch would make {@link #evictSlot} change a row: a slot of the
+   * namespace it names is taken, or a block of an existing feed already holds a position.
+   */
+  #positionsCollide = (
+    spaceId: string,
+    feedNamespace: string,
+    blocks: readonly Block[],
+    feedPrivateIds: ReadonlyMap<string, number>,
+    created: ReadonlySet<string>,
+  ): Effect.Effect<boolean, SqlError.SqlError, SqlClient.SqlClient> =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const positioned = blocks.filter((block) => block.position != null);
+      for (const chunk of chunked(
+        positioned.map((block) => block.position),
+        IN_CHUNK,
+      )) {
+        const taken = yield* sql<{ one: number }>`
+          SELECT 1 AS one FROM blocks
+          WHERE feedPrivateId IN (
+              SELECT feedPrivateId FROM feeds WHERE spaceId = ${spaceId} AND feedNamespace = ${feedNamespace}
+            )
+            AND ${sql.in('position', chunk)}
+          LIMIT 1
+        `;
+        if (taken.length > 0) {
+          return true;
+        }
+      }
+      // A feed this append created holds no blocks yet, so only blocks of existing feeds can be stored already.
+      const existing = positioned.flatMap((block) => {
+        const feedPrivateId =
+          block.feedId === undefined || created.has(block.feedId) ? undefined : feedPrivateIds.get(block.feedId);
+        return feedPrivateId === undefined ? [] : [{ block, feedPrivateId }];
+      });
+      for (const chunk of chunked(existing, BLOCK_KEY_CHUNK)) {
+        const stored = yield* sql<{ one: number }>`
+          SELECT 1 AS one FROM blocks
+          WHERE position IS NOT NULL AND (${sql.or(
+            chunk.map(
+              ({ block, feedPrivateId }) =>
+                sql`(feedPrivateId = ${feedPrivateId} AND actorId = ${block.actorId} AND sequence = ${block.sequence})`,
+            ),
+          )})
+          LIMIT 1
+        `;
+        if (stored.length > 0) {
+          return true;
+        }
+      }
+      return false;
+    });
+
+  /** Of `feedPrivateIds`, the feeds with a branch row whose fork point has not arrived yet. */
+  #feedsWithPendingForks = (
+    feedPrivateIds: readonly number[],
+  ): Effect.Effect<Set<number>, SqlError.SqlError, SqlClient.SqlClient> =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const pending = new Set<number>();
+      for (const chunk of chunked(feedPrivateIds, IN_CHUNK)) {
+        const rows = yield* sql<{ feedPrivateId: number }>`
+          SELECT DISTINCT feedPrivateId FROM branches
+          WHERE ${sql.in('feedPrivateId', chunk)}
+            AND baseBranchId IS NULL AND forkInsertionId IS NULL AND branchId != ${ROOT_BRANCH_ROW}
+        `;
+        rows.forEach((row) => pending.add(row.feedPrivateId));
+      }
+      return pending;
     });
 
   /**
@@ -1198,9 +1429,15 @@ export class FeedStore {
    * block. Returns the opened blocks after `after`, or none when `after` is not on the walk.
    *
    * @performance One recursive query for the path, one read for each branch on it, and one for the
-   * fork bases; it reads the whole path, so a page costs the path rather than the page.
+   * fork bases; it reads the whole path, so a page costs the path rather than the page. A walk with a
+   * `limit` reads only the blocks it passes before its last item, and looks each item up by its id.
    */
   walk = Effect.fn('FeedStore.walk')({ self: this }, function* (this: FeedStore, request: WalkRequest) {
+    assertArgument(
+      request.limit === undefined || (Number.isSafeInteger(request.limit) && request.limit >= 0),
+      'request.limit',
+      'a walk counts whole items, so its limit is a non-negative integer',
+    );
     const sql = yield* SqlClient.SqlClient;
     const [feed] = yield* sql<{ feedPrivateId: number }>`
         SELECT feedPrivateId FROM feeds WHERE spaceId = ${request.spaceId} AND feedId = ${request.feedId}
@@ -1227,7 +1464,7 @@ export class FeedStore {
     }
 
     // Blocks past the feed's maxAge are hidden from every read until the next trim deletes them.
-    const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace);
+    const notExpired = yield* this.#notExpired(request.spaceId, request.feedNamespace, request.now);
     if (request.branch === 'all') {
       // Every branch at once is the store's own local order, so no path is needed and the fork points are already in
       // it; a cursor bounds the read, so a page costs the blocks after it rather than the feed.
@@ -1259,7 +1496,7 @@ export class FeedStore {
 
     const target =
       request.branch !== undefined ? request.branch : request.direction === 'desc' ? (after?.branch ?? null) : null;
-    const path = yield* sql<BranchRow>`
+    const readPath = sql<BranchRow>`
         WITH RECURSIVE path(branchId, baseBranchId, baseInsertionId, forkInsertionId, depth) AS (
           SELECT branchId, baseBranchId, baseInsertionId, forkInsertionId, 0
             FROM branches WHERE feedPrivateId = ${feedPrivateId} AND branchId = ${target ?? ROOT_BRANCH_ROW}
@@ -1271,6 +1508,35 @@ export class FeedStore {
         SELECT branchId, baseBranchId, baseInsertionId, forkInsertionId FROM path ORDER BY depth DESC
       `;
 
+    if (request.limit !== undefined) {
+      assertArgument(
+        !this.#options.cypher?.shouldEncrypt({
+          spaceId: request.spaceId,
+          feedId: request.feedId,
+          feedNamespace: request.feedNamespace,
+        }),
+        'request.limit',
+        'a limited walk of a path finds items by the id in their blocks, which a sealed block hides',
+      );
+      // One snapshot from the path to the blocks, so an append or trim between the reads cannot drop an item.
+      const limit = request.limit;
+      const rows = yield* inTransaction(
+        Effect.flatMap(readPath, (path) =>
+          walkItems({
+            feedPrivateId,
+            path,
+            forks: request.forks === true,
+            after,
+            direction: request.direction,
+            limit,
+            notExpired,
+          }),
+        ),
+      );
+      return yield* this.#openRows(rows, request.spaceId, request.feedNamespace);
+    }
+
+    const path = yield* readPath;
     const sequence: Block[] = [];
     const onPath = new Set(path.map((row) => row.branchId));
     const forksAt = new Map<number, Block[]>();
@@ -1396,8 +1662,9 @@ export class FeedStore {
    * Announces a change to a space's block rows. Positions are part of what `subscribeFeed` serves,
    * so assigning or clearing them is a block change, not only a sync-state change.
    */
-  #emitBlocksChanged(spaceId: string, feedNamespace?: string): void {
-    this.onNewBlocks.emit({ spaceId, feedNamespace });
+  #emitBlocksChanged(spaceId: string, feedNamespace?: string, feedIds?: readonly (string | undefined)[]): void {
+    const named = feedIds?.every((feedId) => feedId !== undefined) ? [...new Set(feedIds)] : undefined;
+    this.onNewBlocks.emit({ spaceId, feedNamespace, ...(named ? { feedIds: named } : {}) });
     this.onSyncStateChanged.emit({ spaceId });
   }
 
@@ -1549,8 +1816,55 @@ export class FeedStore {
           ...block,
           position: positionByBlock.get(block) ?? block.position,
         }));
-      }).pipe(Effect.withSpan('FeedStore.appendLocal')),
+      }).pipe(
+        // Read and written in one transaction, so two connections to the file never take the same sequence.
+        inTransaction,
+        Effect.withSpan('FeedStore.appendLocal'),
+      ),
   );
+
+  /**
+   * Appends one local block and deletes every earlier block of the same feed, in one transaction: a
+   * writer that folded a feed's history into one block (a compacted document) replaces the blocks it
+   * folded, and a reader never sees both or neither. The deleted blocks are logged as retention's are,
+   * so an index purges their rows ({@link takeTrimmed}).
+   *
+   * @returns The appended block and the number of blocks deleted.
+   */
+  appendReplacing = (
+    message: LocalAppendMessage,
+  ): Effect.Effect<{ block: Block; deleted: number }, SqlError.SqlError | CypherError, SqlClient.SqlClient> =>
+    Effect.gen({ self: this }, function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const result = yield* sql.withTransaction(
+        Effect.gen({ self: this }, function* () {
+          const [block] = yield* this.appendLocal([message]);
+          invariant(block, 'one block appended');
+          const feed = sql`(
+            SELECT feedPrivateId FROM feeds
+            WHERE spaceId = ${message.spaceId} AND feedId = ${message.feedId} AND feedNamespace = ${message.feedNamespace}
+          )`;
+          // The appended block's row, by its feed-local identity; the returned block carries no insertion id.
+          const scope = sql`
+            blocks.feedPrivateId = ${feed}
+            AND blocks.insertionId < (
+              SELECT insertionId FROM blocks
+              WHERE feedPrivateId = ${feed} AND actorId = ${block.actorId} AND sequence = ${block.sequence}
+            )
+          `;
+          yield* sql`
+            INSERT INTO trimmed_blocks (feedPrivateId, insertionId, position)
+            SELECT feedPrivateId, insertionId, position FROM blocks WHERE ${scope}
+          `;
+          const deleted = yield* sql<{ insertionId: number }>`DELETE FROM blocks WHERE ${scope} RETURNING insertionId`;
+          return { block, deleted: deleted.length };
+        }),
+      );
+      if (result.deleted > 0) {
+        this.#emitBlocksChanged(message.spaceId, message.feedNamespace, [message.feedId]);
+      }
+      return result;
+    }).pipe(Effect.withSpan('FeedStore.appendReplacing'), SpanAttributes.annotateSpace(message.spaceId));
 
   /**
    * Adopts the positions a position authority reported for blocks this store already holds.
@@ -1599,7 +1913,12 @@ export class FeedStore {
 
       if (request.blocks.length > 0) {
         const namespaces = new Set(request.blocks.map((block) => block.feedNamespace));
-        this.#emitBlocksChanged(request.spaceId, namespaces.size === 1 ? request.blocks[0].feedNamespace : undefined);
+        namespaces.forEach((feedNamespace) => this.#forgetPositionHead(request.spaceId, feedNamespace));
+        this.#emitBlocksChanged(
+          request.spaceId,
+          namespaces.size === 1 ? request.blocks[0].feedNamespace : undefined,
+          result.displaced > 0 ? undefined : request.blocks.map((block) => block.feedId),
+        );
       }
       return result;
     }).pipe(Effect.withSpan('FeedStore.setPosition'));
@@ -1641,7 +1960,7 @@ export class FeedStore {
         }),
       );
       if (result.trim.deleted > 0) {
-        this.#emitBlocksChanged(request.spaceId, request.feedNamespace);
+        this.#emitBlocksChanged(request.spaceId, request.feedNamespace, [request.feedId]);
       }
       return result;
     }).pipe(Effect.withSpan('FeedStore.setFeedOptions'), SpanAttributes.annotateSpace(request.spaceId));
@@ -1726,7 +2045,7 @@ export class FeedStore {
         }),
       );
       if (result.deleted > 0) {
-        this.#emitBlocksChanged(feed.spaceId, feed.feedNamespace);
+        this.#emitBlocksChanged(feed.spaceId, feed.feedNamespace, [feed.feedId]);
       }
       return result;
     }).pipe(Effect.withSpan('FeedStore.trim'), SpanAttributes.annotateSpace(feed.spaceId));
@@ -1740,8 +2059,11 @@ export class FeedStore {
       const sql = yield* SqlClient.SqlClient;
       const result = yield* sql.withTransaction(
         Effect.gen({ self: this }, function* () {
+          // Without a host cap only a feed's own options can limit it, so feeds without any are skipped in SQL:
+          // a space with a feed per document would otherwise decode every one of them on each pass.
           const rows = yield* sql<FeedRowColumns>`
             SELECT spaceId, feedPrivateId, feedNamespace, options FROM feeds WHERE spaceId = ${spaceId}
+            ${this.#options.maxLengthCap === undefined ? sql`AND options IS NOT NULL` : sql``}
             ORDER BY feedPrivateId ASC
           `;
           return yield* this.#trimRows(rows.map(toFeedRow), now);
@@ -1818,6 +2140,7 @@ export class FeedStore {
   #notExpired = (
     spaceId: string,
     feedNamespace: string,
+    at?: number,
   ): Effect.Effect<Statement.Fragment, SqlError.SqlError, SqlClient.SqlClient> =>
     Effect.gen({ self: this }, function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -1825,7 +2148,7 @@ export class FeedStore {
         SELECT feedPrivateId, options FROM feeds
         WHERE spaceId = ${spaceId} AND feedNamespace = ${feedNamespace} AND options IS NOT NULL
       `;
-      const now = yield* Clock.currentTimeMillis;
+      const now = at ?? (yield* Clock.currentTimeMillis);
       const expired = rows.flatMap(({ feedPrivateId, options }) => {
         const maxAge = decodeFeedOptions(options)?.retention?.maxAge;
         return maxAge === undefined
@@ -1987,6 +2310,15 @@ const toFeedRow = (row: FeedRowColumns): FeedRow => ({
 const blockNaturalKey = (feedId: string, actorId: string, sequence: number) => `${feedId}:${actorId}:${sequence}`;
 
 /** One item for {@link FeedStore.appendLocal}. */
+/** Runs `effect` in one transaction of the SQL client it uses (a savepoint inside another). */
+const inTransaction = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | SqlError.SqlError, R | SqlClient.SqlClient> =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql.withTransaction(effect);
+  });
+
 export type LocalAppendMessage = {
   spaceId: string;
   feedId: string;
@@ -2020,9 +2352,255 @@ export type WalkRequest = {
   direction: 'asc' | 'desc';
   /** Also gives the base block of each branch that forks at a walked block, right after that block. */
   forks?: boolean;
-  /** The most blocks to read; only a walk of every branch (`'all'`) takes it. */
+  /**
+   * On a walk of every branch (`'all'`), the most blocks to read. On a walk of one path, the most items to
+   * give: an item is the blocks sharing the `id` of their JSON payload, placed at its first block on the
+   * path, and comes with every block it has there, so its first and latest are both among them. `after`
+   * then resumes after the item of that block. Blocks with no `id` are no item and are left out.
+   */
   limit?: number;
+  /**
+   * The time, in ms, a block's retention age is judged at; absent is the current time. Pages of one walk pass the
+   * same, so a block that expires between them cannot move the place of an item the walk resumes after.
+   */
+  now?: number;
 };
+
+/**
+ * The `id` of a block's JSON payload, as migration 0007 indexes it; SQLite uses the index only for this exact
+ * expression. A payload that is not JSON (a sealed one) has none.
+ */
+const ITEM_KEY =
+  "CASE WHEN json_valid(CAST(blocks.data AS TEXT)) THEN json_extract(CAST(blocks.data AS TEXT), '$.id') END";
+
+/** True when a block's `id` is a JSON string; `json_extract` returns an array or object id as JSON text too. */
+const ITEM_KEY_IS_TEXT = "json_type(CAST(blocks.data AS TEXT), '$.id') = 'text'";
+
+/** The item id a block carries, or NULL when it has none that is a string. */
+const ITEM_STRING_KEY = `CASE WHEN json_valid(CAST(blocks.data AS TEXT)) AND ${ITEM_KEY_IS_TEXT} THEN json_extract(CAST(blocks.data AS TEXT), '$.id') END`;
+
+/** Where a block is on a walk: its branch on the path, its local order, and its rank among the fork bases there. */
+type WalkPosition = readonly [segment: number, insertionId: number, rank: number];
+
+const comparePositions = (left: WalkPosition, right: WalkPosition): number =>
+  left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
+
+/** What a limited walk reads of a block it passes. */
+type ItemRow = { insertionId: number; branch: string | null; itemKey: unknown };
+
+/**
+ * The rows of the first `limit` items of a path walk after the item of `after`, each with all its blocks on the
+ * path, in the walk's direction. The scan passes blocks in walk order and keeps an item where the scan meets its
+ * first block; the blocks of each item come from the index of item ids, so the scan stops at the last item kept
+ * rather than at the end of the path.
+ */
+const walkItems = (args: {
+  feedPrivateId: number;
+  path: readonly BranchRow[];
+  forks: boolean;
+  after: StoredPredecessor | undefined;
+  direction: 'asc' | 'desc';
+  limit: number;
+  notExpired: Statement.Fragment;
+}): Effect.Effect<Block[], SqlError.SqlError, SqlClient.SqlClient> =>
+  Effect.gen(function* () {
+    if (args.limit <= 0) {
+      return [];
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const { feedPrivateId, path, notExpired } = args;
+    const itemKey = sql.literal(ITEM_KEY);
+    const stringKey = sql.literal(ITEM_STRING_KEY);
+    const desc = args.direction === 'desc';
+    const sign = desc ? -1 : 1;
+
+    // An ancestor is cut at the fork point of the next branch on the path, by local order.
+    const segments = path.map((row, index) => {
+      const next = path[index + 1];
+      return {
+        branch: row.branchId === ROOT_BRANCH_ROW ? null : row.branchId,
+        cutoff: next === undefined ? Number.MAX_SAFE_INTEGER : (next.forkInsertionId ?? next.baseInsertionId - 1),
+      };
+    });
+    const segmentOf = new Map(path.map((row, index) => [row.branchId, index]));
+    const onPath = (row: StoredPredecessor): WalkPosition | undefined => {
+      const segment = segmentOf.get(row.branch ?? ROOT_BRANCH_ROW);
+      return segment !== undefined && row.insertionId <= segments[segment].cutoff
+        ? [segment, row.insertionId, 0]
+        : undefined;
+    };
+
+    // The base of a branch off the path follows the walked block it forks at, in local order among the bases there.
+    const basePositions = new Map<number, WalkPosition>();
+    const basesAt = new Map<number, ItemRow[]>();
+    if (args.forks) {
+      const branches = yield* sql<BranchRow>`
+          SELECT branchId, baseBranchId, baseInsertionId, forkInsertionId FROM branches
+          WHERE feedPrivateId = ${feedPrivateId} AND forkInsertionId IS NOT NULL
+        `;
+      const off = branches.filter((row) => !segmentOf.has(row.branchId));
+      const forkOf = new Map(off.map((row) => [row.baseInsertionId, row.forkInsertionId]));
+      const bases =
+        off.length === 0
+          ? []
+          : yield* sql<ItemRow>`
+              SELECT insertionId, branch, ${stringKey} AS itemKey FROM blocks
+              WHERE blocks.insertionId IN ${sql.in(off.map((row) => row.baseInsertionId))}
+              ${notExpired}
+              ORDER BY blocks.insertionId ASC
+            `;
+      const forkIds = [...new Set(bases.flatMap((row) => forkOf.get(row.insertionId) ?? []))];
+      const forkRows =
+        forkIds.length === 0
+          ? []
+          : yield* sql<StoredPredecessor>`
+              SELECT insertionId, branch FROM blocks
+              WHERE blocks.insertionId IN ${sql.in(forkIds)}
+              ${notExpired}
+            `;
+      const walked = new Map(
+        forkRows.flatMap((row) => {
+          const position = onPath(row);
+          return position === undefined ? [] : [[row.insertionId, position] as const];
+        }),
+      );
+      for (const base of bases) {
+        const fork = forkOf.get(base.insertionId);
+        const at = fork == null ? undefined : walked.get(fork);
+        if (fork == null || at === undefined) {
+          continue;
+        }
+        const list = basesAt.get(fork) ?? [];
+        list.push(base);
+        basesAt.set(fork, list);
+        basePositions.set(base.insertionId, [at[0], at[1], list.length]);
+      }
+    }
+    const positionOf = (row: StoredPredecessor): WalkPosition | undefined =>
+      onPath(row) ?? basePositions.get(row.insertionId);
+
+    // Each item met, with its blocks on the walk and the first of them.
+    const items = new Map<
+      string,
+      { first: WalkPosition | undefined; blocks: { insertionId: number; position: WalkPosition }[] }
+    >();
+    const lookup = (key: string) =>
+      Effect.gen(function* () {
+        const known = items.get(key);
+        if (known !== undefined) {
+          return known;
+        }
+        const rows = yield* sql<StoredPredecessor>`
+            SELECT insertionId, branch FROM blocks
+            WHERE blocks.feedPrivateId = ${feedPrivateId} AND ${itemKey} = ${key} AND ${sql.literal(ITEM_KEY_IS_TEXT)}
+            ${notExpired}
+          `;
+        const blocks = rows.flatMap((row) => {
+          const position = positionOf(row);
+          return position === undefined ? [] : [{ insertionId: row.insertionId, position }];
+        });
+        // Empty only when a trim deleted the block the scan met before this read.
+        const first = blocks.reduce<WalkPosition | undefined>(
+          (min, block) => (min === undefined || comparePositions(block.position, min) < 0 ? block.position : min),
+          undefined,
+        );
+        const item = { first, blocks };
+        items.set(key, item);
+        return item;
+      });
+
+    // A cursor names a block of an item, so the walk resumes after the place of that item.
+    let bound: WalkPosition | undefined;
+    if (args.after !== undefined) {
+      const [row] = yield* sql<ItemRow>`
+          SELECT insertionId, branch, ${stringKey} AS itemKey FROM blocks
+          WHERE blocks.insertionId = ${args.after.insertionId}
+          ${notExpired}
+        `;
+      if (row === undefined || positionOf(row) === undefined || typeof row.itemKey !== 'string') {
+        return [];
+      }
+      bound = (yield* lookup(row.itemKey)).first;
+      if (bound === undefined) {
+        return [];
+      }
+    }
+
+    const kept: string[] = [];
+    const order = sql.literal(desc ? 'DESC' : 'ASC');
+    const segmentOrder = desc ? [...segments.keys()].reverse() : [...segments.keys()];
+    scan: for (const segment of segmentOrder) {
+      if (bound !== undefined && sign * (segment - bound[0]) < 0) {
+        continue;
+      }
+      const { branch, cutoff } = segments[segment];
+      // The first page of the cursor's branch starts at the cursor's block, since a fork base after it may follow.
+      let from = bound !== undefined && segment === bound[0] ? bound[1] : undefined;
+      let inclusive = true;
+      for (let page = Math.max(args.limit * 2, 16); ; page *= 2) {
+        const range =
+          from === undefined
+            ? sql``
+            : desc
+              ? inclusive
+                ? sql`AND blocks.insertionId <= ${from}`
+                : sql`AND blocks.insertionId < ${from}`
+              : inclusive
+                ? sql`AND blocks.insertionId >= ${from}`
+                : sql`AND blocks.insertionId > ${from}`;
+        const rows = yield* sql<ItemRow>`
+            SELECT insertionId, branch, ${stringKey} AS itemKey FROM blocks
+            WHERE blocks.feedPrivateId = ${feedPrivateId} AND blocks.branch IS ${branch}
+              AND blocks.insertionId <= ${cutoff} ${range}
+            ${notExpired}
+            ORDER BY blocks.insertionId ${order} LIMIT ${page}
+          `;
+        for (const row of rows) {
+          const bases = basesAt.get(row.insertionId) ?? [];
+          for (const entry of desc ? [...bases].reverse().concat(row) : [row, ...bases]) {
+            const position = positionOf(entry);
+            if (
+              position === undefined ||
+              typeof entry.itemKey !== 'string' ||
+              (bound !== undefined && sign * comparePositions(position, bound) <= 0)
+            ) {
+              continue;
+            }
+            const { first } = yield* lookup(entry.itemKey);
+            if (first !== undefined && comparePositions(first, position) === 0) {
+              kept.push(entry.itemKey);
+              if (kept.length === args.limit) {
+                break scan;
+              }
+            }
+          }
+        }
+        if (rows.length < page) {
+          break;
+        }
+        from = rows[rows.length - 1].insertionId;
+        inclusive = false;
+      }
+    }
+
+    const wanted = kept
+      .flatMap((key) => items.get(key)?.blocks ?? [])
+      .sort((left, right) => sign * comparePositions(left.position, right.position));
+    const rows = new Map<number, Block>();
+    for (const chunk of chunked(wanted, IN_CHUNK)) {
+      const blocks = yield* sql<Block>`
+          SELECT blocks.*, feeds.feedId, feeds.feedNamespace
+          FROM blocks JOIN feeds ON blocks.feedPrivateId = feeds.feedPrivateId
+          WHERE blocks.insertionId IN ${sql.in(chunk.map((block) => block.insertionId))}
+        `;
+      for (const block of blocks) {
+        if (block.insertionId !== undefined) {
+          rows.set(block.insertionId, block);
+        }
+      }
+    }
+    return wanted.flatMap((block) => rows.get(block.insertionId) ?? []);
+  });
 
 /** What a walk reads of a row of `branches`. */
 type BranchRow = {
@@ -2034,6 +2612,27 @@ type BranchRow = {
 
 /** The key `branches.branchId` uses for the root branch, which blocks and scopes name `null`. */
 const ROOT_BRANCH_ROW = '';
+
+/** Ids per `IN (...)` list: Durable Object SQLite binds at most 100 variables per statement. */
+const IN_CHUNK = 90;
+
+/** Feed rows per multi-row insert, at three variables each. */
+const FEED_INSERT_CHUNK = 30;
+
+/** Block keys per lookup, at three variables each. */
+const BLOCK_KEY_CHUNK = 30;
+
+// Sliced batch by batch: `Array.chunksOf` copies the remaining suffix per chunk, which is quadratic.
+const chunked = <T>(items: readonly T[], size: number): EffectArray.NonEmptyArray<T>[] => {
+  const chunks: EffectArray.NonEmptyArray<T>[] = [];
+  for (let start = 0; start < items.length; start += size) {
+    const chunk = items.slice(start, start + size);
+    if (EffectArray.isArrayNonEmpty(chunk)) {
+      chunks.push(chunk);
+    }
+  }
+  return chunks;
+};
 
 /** What the insert of a block reads of its predecessor. */
 type StoredPredecessor = { insertionId: number; branch: string | null };

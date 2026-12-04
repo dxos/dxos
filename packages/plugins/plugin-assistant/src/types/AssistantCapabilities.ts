@@ -9,13 +9,15 @@ import type * as Atom from 'effect/reactivity/Atom';
 import * as Schema from 'effect/Schema';
 import * as Struct from 'effect/Struct';
 
-import type { AgentProcessDefinition, MakeTurnProducer } from '@dxos/agent-runtime';
+import type { MakeTurnProducer, SessionProcessDefinition } from '@dxos/agent-runtime';
 import * as Capability from '@dxos/app-framework/Capability';
 import type { AiContext } from '@dxos/assistant';
 import type * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
-import type * as Chat from '@dxos/assistant/Chat';
+import type * as ComputeAgent from '@dxos/compute/Agent';
 import type * as Instructions from '@dxos/compute/Instructions';
+import type * as Process from '@dxos/compute/Process';
 import { type Database, type Obj, type Ref, type Registry } from '@dxos/echo';
+import type { DXN } from '@dxos/keys';
 import { type Message } from '@dxos/types';
 
 import { AssistantNamespace } from '../namespace.ts';
@@ -25,6 +27,14 @@ import * as Ollama from './Ollama.ts';
 export const Settings = Capability.makeSingleton<Atom.Writable<Assistant.Settings>>()(
   `${AssistantNamespace.key}.capability.settings`,
 );
+
+/**
+ * A model a plugin serves beyond the built-in catalog (a scripted model, say), offered in the chat's model picker. The
+ * plugin also contributes the `AiModelResolver` that serves it.
+ */
+export type ModelPreset = { readonly model: DXN.DXN; readonly provider: DXN.DXN; readonly label: string };
+
+export const ModelPreset = Capability.make<ModelPreset>()(`${AssistantNamespace.key}.capability.modelPreset`);
 
 export const OllamaManager = Capability.makeSingleton<Ollama.Manager>()(
   `${AssistantNamespace.key}.capability.ollamaManager`,
@@ -82,7 +92,7 @@ export const AgentTurnProducer = Capability.make<MakeTurnProducer>()(
 
 /**
  * Present when the host supplied `codeModeTurnProducer`, since without it code mode never runs whatever
- * `Settings.disableCodeMode` says.
+ * `Settings.codeMode` says.
  */
 export const CodeModeAvailable = Capability.make<true>()(`${AssistantNamespace.key}.capability.codeModeAvailable`);
 
@@ -97,7 +107,7 @@ export type AgentLocation = 'local' | 'edge';
 
 /** A person's answer to a request block an agent added to a chat. */
 export type AgentResponse = {
-  chat: Chat.Chat;
+  chat: ComputeAgent.Session;
   /** The message holding the request block. */
   message: Message.Message;
   requestId: string;
@@ -148,9 +158,27 @@ export const Agent = Capability.make<Agent>()(`${AssistantNamespace.key}.capabil
  * key in `chat.session.process`. The agent service spawns it for such a chat; a chat that names
  * none runs on the assistant's.
  */
-export const AgentProcess = Capability.make<AgentProcessDefinition>()(
+export const SessionProcess = Capability.make<SessionProcessDefinition>()(
   `${AssistantNamespace.key}.capability.agentProcess`,
 );
+
+/**
+ * The authority a local chat's agent process acts with: its principal and the grants it holds. The first contribution
+ * that returns one for the session applies; a session none covers acts as itself with no grants. A call its grants do
+ * not cover is put to the person in the chat when the requirement is consentable, and refused otherwise.
+ */
+export type SessionAuthority = (session: ComputeAgent.Session) => Process.Authority | undefined;
+
+export const SessionAuthority = Capability.make<SessionAuthority>()(
+  `${AssistantNamespace.key}.capability.sessionAuthority`,
+);
+
+/** The authority the contributed {@link SessionAuthority}s give the session, if any. */
+export const findSessionAuthority = (
+  authorities: readonly SessionAuthority[],
+  session: ComputeAgent.Session,
+): Process.Authority | undefined =>
+  authorities.reduce<Process.Authority | undefined>((found, authority) => found ?? authority(session), undefined);
 
 /**
  * Slash commands the chat prompt completes and runs without the model. Each plugin contributes the
@@ -180,7 +208,7 @@ export type SubjectContext = {
   appliesTo?: (subject: Obj.Unknown) => boolean;
   getBindings: (params: {
     subject: Obj.Unknown;
-    chat: Chat.Chat;
+    chat: ComputeAgent.Session;
   }) => Effect.Effect<SubjectBindings, Error, Database.Service | Registry.Service>;
 };
 

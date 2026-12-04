@@ -91,10 +91,10 @@ When creating a brand-new plugin, do NOT start with `PLUGIN.mdl`. Instead:
 
 1. Run the `superpowers:brainstorming` flow and write the approved design to
    `packages/plugins/plugin-<name>/docs/DESIGN.md`, then add a short stub at
-   `agents/superpowers/specs/YYYY-MM-DD-<name>-design.md` that links to it. The
+   `.agents/superpowers/specs/YYYY-MM-DD-<name>-design.md` that links to it. The
    doc ships with the package it describes and the specs index still finds it;
    the stub carries a link and nothing else, so there is one source of truth.
-   (`agents/superpowers/specs/` is the DXOS override of the superpowers default
+   (`.agents/superpowers/specs/` is the DXOS override of the superpowers default
    `docs/superpowers/…` path; a design doc that belongs to no package is written
    there directly.)
 2. The user approves that design doc before any code is written.
@@ -118,7 +118,7 @@ The authoritative references live under [`packages/reflect/deus/`](../../../pack
 Use the template as the starting structure and `packages/plugins/plugin-chess/PLUGIN.mdl`
 as a reference. `PLUGIN.mdl` is a **record of what has been built — not a
 working document**. Design exploration for new features (in any session) happens
-in a design doc under the plugin's `docs/` (indexed from `agents/superpowers/specs/`);
+in a design doc under the plugin's `docs/` (indexed from `.agents/superpowers/specs/`);
 `PLUGIN.mdl` is updated only after the design AND implementation have settled. It must be:
 
 - **Present before a new plugin's first PR merges** — created at the close of
@@ -457,7 +457,7 @@ See the `process slice initialises even when an unrelated process-affinity spec 
 
 #### Inline `Effect.provideService` is not enough
 
-Providing a service inline (`Effect.provideService(AiContext.Service, …)` or `Layer.succeed(AiContext.Service, …)` via `Effect.provide(...)`) only applies to the calling fiber. The moment `Operation.invoke(child)` crosses a process boundary, the child spawn uses its own `ServiceResolver`/`LayerStack` and the inline provider is invisible. If any code path can `Operation.invoke` (or `schedule`) an op that requires the service, register a production `LayerSpec` for it — don't rely on inline providers alone.
+Providing a service inline (`Effect.provideService(AiContext.Service, …)` or `Layer.succeed(AiContext.Service, …)` via `Effect.provide(...)`) only applies to the calling fiber. The moment `Operation.invoke(child)` crosses a process boundary, the child spawn uses its own `ServiceBroker`/`LayerStack` and the inline provider is invisible. If any code path can `Operation.invoke` (or `schedule`) an op that requires the service, register a production `LayerSpec` for it — don't rely on inline providers alone.
 
 ### Schema (`src/types/`)
 

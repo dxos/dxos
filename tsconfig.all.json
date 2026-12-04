@@ -163,9 +163,6 @@
       "path": "packages/apps/drawing-app/tsconfig.json"
     },
     {
-      "path": "packages/devtools/drawing/site/tsconfig.json"
-    },
-    {
       "path": "tools/dx-tools/tsconfig.json"
     },
     {
@@ -190,6 +187,15 @@
       "path": "packages/core/echo/echo-host/tsconfig.json"
     },
     {
+      "path": "packages/core/echo/echo-memory/tsconfig.json"
+    },
+    {
+      "path": "packages/core/echo/echo-memory-sqlite/tsconfig.json"
+    },
+    {
+      "path": "packages/core/echo/echo-native/tsconfig.json"
+    },
+    {
       "path": "packages/core/echo/echo-panproto/tsconfig.json"
     },
     {
@@ -209,9 +215,6 @@
     },
     {
       "path": "packages/apps/echo-sqlite-demo/tsconfig.json"
-    },
-    {
-      "path": "packages/core/echo/echo-sqlite-sync/tsconfig.json"
     },
     {
       "path": "packages/core/echo/echo-sync-worker/tsconfig.json"
@@ -412,6 +415,9 @@
       "path": "packages/plugins/plugin-attention/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-autocue/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-blogger/tsconfig.json"
     },
     {
@@ -499,6 +505,9 @@
       "path": "packages/plugins/plugin-duffel/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-edgar/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-excalidraw/tsconfig.json"
     },
     {
@@ -509,6 +518,9 @@
     },
     {
       "path": "packages/plugins/plugin-file-system/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-finance/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-freeq/tsconfig.json"
@@ -766,6 +778,9 @@
       "path": "packages/plugins/plugin-wnfs/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-yahoo/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-zen/tsconfig.json"
     },
     {
@@ -865,6 +880,9 @@
       "path": "packages/ui/react-ui-experimental/tsconfig.json"
     },
     {
+      "path": "packages/ui/react-ui-explorer/tsconfig.json"
+    },
+    {
       "path": "packages/ui/react-ui-feed/tsconfig.json"
     },
     {
@@ -881,6 +899,9 @@
     },
     {
       "path": "packages/ui/react-ui-grid/tsconfig.json"
+    },
+    {
+      "path": "packages/ui/react-ui-grid-layout/tsconfig.json"
     },
     {
       "path": "packages/ui/react-ui-html/tsconfig.json"
@@ -922,6 +943,9 @@
       "path": "packages/ui/react-ui-search/tsconfig.json"
     },
     {
+      "path": "packages/ui/react-ui-slides/tsconfig.json"
+    },
+    {
       "path": "packages/ui/react-ui-syntax-highlighter/tsconfig.json"
     },
     {
@@ -961,6 +985,9 @@
       "path": "packages/sdk/schema/tsconfig.json"
     },
     {
+      "path": "tools/session-board/tsconfig.json"
+    },
+    {
       "path": "packages/sdk/shell/tsconfig.json"
     },
     {
@@ -991,6 +1018,9 @@
       "path": "packages/stories/stories-echo/tsconfig.json"
     },
     {
+      "path": "packages/stories/stories-finance/tsconfig.json"
+    },
+    {
       "path": "packages/stories/stories-inbox/tsconfig.json"
     },
     {
@@ -998,6 +1028,12 @@
     },
     {
       "path": "packages/stories/stories-projects/tsconfig.json"
+    },
+    {
+      "path": "packages/stories/stories-services/tsconfig.json"
+    },
+    {
+      "path": "packages/stories/stories-support/tsconfig.json"
     },
     {
       "path": "packages/common/storybook-addon-logger/tsconfig.json"

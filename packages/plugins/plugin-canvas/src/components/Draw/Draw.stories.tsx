@@ -20,7 +20,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
-import { type RenderList2D, fromRenderLists2D } from '@dxos/react-ui-canvas';
+import { DRAW_FOLD, type RenderList2D, fromRenderLists2D } from '@dxos/react-ui-canvas';
 import { FullEditor, SceneEditorStory } from '@dxos/react-ui-canvas-editor/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
@@ -49,7 +49,7 @@ const line = (
   points: Point[],
   params: PolylineNode['params'],
 ): PolylineNode => ({
-  type: 'polyline',
+  kind: 'polyline',
   id,
   z: `a-${id}`,
   center: { x, y },
@@ -74,25 +74,26 @@ const BOARD: RenderList2D = {
 
 /** An empty board for Draw shape, with what to try written on it. */
 const HINT: NoteNode = {
-  type: 'note',
+  kind: 'note',
   id: 'hint',
   z: 'a-hint',
   center: { x: 0, y: -264 },
   size: { width: 480, height: 180 },
-  text: 'Press W, then draw a box, a ring, a triangle or a diamond in one stroke.\n\nPause at each corner of anything else: it lands as straight sides and even curves.',
+  label:
+    'Press W, then draw a box, a ring, a triangle or a diamond in one stroke.\n\nPause at each corner of anything else: it lands as straight sides and even curves.',
 };
 
 const SHAPES: RenderList2D = { id: 'board', name: 'Board', links: {}, nodes: { [HINT.id]: HINT } };
 
 const shape = (
   id: string,
-  type: 'rect' | 'ellipse',
+  kind: 'rect' | 'ellipse',
   z: string,
   [x, y]: [number, number],
   [width, height]: [number, number],
   label?: string,
 ): Node & { label?: string } => ({
-  type,
+  kind,
   id,
   z,
   center: { x, y },
@@ -267,8 +268,8 @@ export const Test: Story = {
   play: async ({ canvasElement }) => {
     const { view, stroke } = await pointer(canvasElement);
 
-    // Draw and Draw shape share one button in the tools panel, which stands straight after Polyline's and Spline's.
-    const fold = await within(canvasElement).findByTestId('palette-group-Draw');
+    // Freehand and Sketch share one button in the tools panel, which stands straight after Polyline's and Smooth line's.
+    const fold = await within(canvasElement).findByTestId(`palette-group-${DRAW_FOLD}`);
     const polyline = canvasElement.querySelector('[data-testid="canvas.tool.node:polyline"]');
     await expect(
       (polyline?.compareDocumentPosition(fold) ?? 0) & globalThis.Node.DOCUMENT_POSITION_FOLLOWING,
@@ -314,7 +315,7 @@ export const Test: Story = {
 };
 
 /**
- * 1. Press W: the Draw button in the tools panel shows Sketch.
+ * 1. Press W: the freehand button in the tools panel shows Sketch.
  * 2. Draw a rough box in one stroke: a rectangle lands, its frame on the grid.
  * 3. Draw a rough ring: an ellipse lands.
  * 4. Draw a rough triangle: a polygon lands, with three sides.
@@ -336,8 +337,8 @@ export const ShapesTest: Story = {
 
     view.focus();
     await userEvent.keyboard('w');
-    // The one Draw button in the tools panel now shows the tool in hand.
-    const fold = await within(canvasElement).findByTestId('palette-group-Draw');
+    // The one freehand button in the tools panel now shows the tool in hand.
+    const fold = await within(canvasElement).findByTestId(`palette-group-${DRAW_FOLD}`);
     await waitFor(() => expect(within(fold).getByTestId('canvas.tool.node:freehandShape')).toBeInTheDocument());
     await stroke(box(-300, -60));
     await waitFor(() => expect(drawn(canvasElement, 'rect')).toHaveLength(1));
@@ -478,6 +479,19 @@ export const SplineTest: Story = {
   },
 };
 
+/** An enabled command of the bottom bar, from its ⋮ menu where the frame is too narrow to show it in the row. */
+const sceneAction = async (root: HTMLElement, id: string) => {
+  const testId = `scene-action-${id}`;
+  const bar = await within(root).findByTestId('scene-bar');
+  if (!within(bar).queryByTestId(testId)) {
+    await userEvent.click(within(bar).getByTestId('toolbar.overflow'));
+  }
+  const command = await within(root.ownerDocument.body).findByTestId(testId);
+  await waitFor(() => expect(command).toBeEnabled());
+  await waitFor(() => expect(command).not.toHaveAttribute('data-disabled'));
+  return command;
+};
+
 /** A node of the canvas by its id, as drawn. */
 const nodeOf = (root: HTMLElement, id: string) =>
   root.querySelector<HTMLElement>(`[data-testid="scene-view"] [data-node-id="${id}"]`);
@@ -512,9 +526,7 @@ export const SolidsTest: Story = {
 
     await pick(canvasElement, 'box');
     await pick(canvasElement, 'disc', true);
-    const join = await canvas.findByTestId('scene-action-join');
-    await waitFor(() => expect(join).toBeEnabled());
-    await userEvent.click(join);
+    await userEvent.click(await sceneAction(canvasElement, 'join'));
     await waitFor(() => expect(drawn(canvasElement, 'union')).toHaveLength(1));
     await expect(nodeOf(canvasElement, 'box')).toBeNull();
     await expect(nodeOf(canvasElement, 'disc')).toBeNull();
@@ -526,9 +538,7 @@ export const SolidsTest: Story = {
     await pick(canvasElement, 'plate');
     await pick(canvasElement, 'hole', true);
     await pick(canvasElement, 'notch', true);
-    const subtract = await canvas.findByTestId('scene-action-subtract');
-    await waitFor(() => expect(subtract).toBeEnabled());
-    await userEvent.click(subtract);
+    await userEvent.click(await sceneAction(canvasElement, 'subtract'));
     await waitFor(() => expect(drawn(canvasElement, 'difference')).toHaveLength(1));
     // Two outlines: the hole's, and the plate's edge, which the notch bites eight corners into where it had four.
     await expect(pathOf(drawn(canvasElement, 'difference')[0]).match(/M /g)).toHaveLength(2);
@@ -537,7 +547,7 @@ export const SolidsTest: Story = {
     await expect(nodeOf(canvasElement, 'hole')).toBeNull();
     await expect(nodeOf(canvasElement, 'notch')).toBeNull();
 
-    await userEvent.click(await canvas.findByTestId('scene-action-delete'));
+    await userEvent.click(await sceneAction(canvasElement, 'delete'));
     await waitFor(() => expect(drawn(canvasElement, 'difference')).toHaveLength(0));
     await expect(nodeOf(canvasElement, 'plate')).not.toBeNull();
     await expect(nodeOf(canvasElement, 'hole')).not.toBeNull();

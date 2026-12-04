@@ -12,6 +12,7 @@ import { Doc } from '@dxos/echo-doc';
 import { type Identity } from '@dxos/halo';
 import { getSpace } from '@dxos/react-client/echo';
 import { Selection, ViewLocation, ViewState } from '@dxos/react-ui-attention/types';
+import { tableEditor } from '@dxos/react-ui-editor';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import { Text } from '@dxos/schema';
 import { Domino } from '@dxos/ui';
@@ -212,6 +213,7 @@ const createBaseExtensions = ({
         }),
         widgetHost({ setWidgets }),
         objectEmbeds({ db: space?.db, attendableId }),
+        tableEditor(),
         substitutions(),
       ],
     );

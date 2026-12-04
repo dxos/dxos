@@ -22,7 +22,7 @@ import {
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import { type Actor, type Message } from '@dxos/types';
-import { type ObjectLinkProps, type WidgetDef, type XmlWidgetRegistry } from '@dxos/ui-editor';
+import { type Extension, type ObjectLinkProps, type WidgetDef, type XmlWidgetRegistry } from '@dxos/ui-editor';
 
 import { assistantRegistry } from '../../registry.tsx';
 import { type CreateRendererOptions, createRenderer, estimateRow } from '../../renderer.ts';
@@ -68,6 +68,8 @@ type ChatThreadRootProps = PropsWithChildren<
     registry?: XmlWidgetRegistry;
     /** The block widget for an object embedded as a card (`![label](echo://…)`); the host's, since only it can render one. */
     objectImage?: WidgetDef<ObjectLinkProps>;
+    /** Extensions every text block mounts with, e.g. link decorations a plugin contributes; keep the identity stable. */
+    extensions?: Extension;
     /** The reader's identity hue, published to the DOM for the prompt frame's tokens. */
     userHue?: string;
     /** The reader's DID; prompts from anyone else turn on author avatars for the whole thread. */
@@ -109,6 +111,7 @@ const ChatThreadRoot = ({
   viewType,
   registry,
   objectImage,
+  extensions,
   getObjectLabel,
   userHue,
   userDid,
@@ -174,6 +177,7 @@ const ChatThreadRoot = ({
           renderer={renderer}
           registry={merged}
           objectImage={objectImage}
+          extensions={extensions}
           Chrome={MessageChrome}
           estimateSize={estimateRow}
           debug={debug}

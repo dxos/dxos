@@ -9,6 +9,7 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 
+import { PlainDialect } from './dialect-plain.ts';
 import { type BindingsContext } from './Dialect.ts';
 import * as Sandbox from './Sandbox.ts';
 import MAIN from './workerd/main.mjs?raw';
@@ -68,6 +69,8 @@ export type WorkerdSandboxOptions = {
  * is forced by the boundary rather than chosen — a live object cannot be structured-cloned.
  */
 export const make = (options: WorkerdSandboxOptions): Sandbox.Sandbox => ({
+  // The isolate holds no database, so its bindings must be plain data and RPC stubs.
+  defaultDialect: PlainDialect,
   evaluate: ({ code, dialect, context, timeout }) =>
     Effect.gen(function* () {
       const bindings = dialect.bindings(context);
@@ -163,6 +166,7 @@ const COMPATIBILITY_FLAGS = ['no_handle_cross_request_promise_resolution'];
 /** The names `prelude.mjs` exports for the model's code. */
 const FACADE = [
   'print',
+  'console',
   'describe',
   'relations',
   'children',
@@ -230,7 +234,8 @@ const dispatch = async (state: HostState, binding: string, args: readonly unknow
       context.print(...args.map(revive));
       return null;
     case 'describe':
-      return await call<Promise<string>>('describe', target(args[0]));
+      // Revived rather than resolved: `describe` also takes an operation's output, which wraps the object it names.
+      return await call<Promise<string>>('describe', revive(args[0]));
     case 'relations':
       return (
         await call<Promise<HostObject[]>>('relations', target(args[0]), args[1] ?? undefined, args[2] ?? undefined)

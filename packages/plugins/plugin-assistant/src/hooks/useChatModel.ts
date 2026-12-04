@@ -11,10 +11,9 @@ import { AiService, OpaqueToolkit } from '@dxos/ai';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { AiSession } from '@dxos/assistant';
-import type * as Chat from '@dxos/assistant/Chat';
-import * as AgentService from '@dxos/compute/AgentService';
+import * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as SqlService from '@dxos/compute/SqlService';
 import type * as Trajectory from '@dxos/compute/Trajectory';
 import { Database, Obj, Ref, Registry } from '@dxos/echo';
@@ -25,23 +24,24 @@ import * as UiHooks from '@dxos/react-ui/Hooks';
 
 import { Assistant } from '#types';
 
-import { type AiServicePreset, ChatModel } from '../chat-model/index.ts';
+import { type AiServicePreset, LiveChatModel } from '../chat-model/index.ts';
 
 export type UseChatModelProps = {
   db?: Database.Database;
-  chat?: Chat.Chat;
+  chat?: Agent.Session;
   preset?: AiServicePreset;
   runtime?: Capabilities.ProcessManagerRuntime;
   registry?: Registry.Registry;
   settings?: Assistant.Settings;
   /** Attributes the prompts submitted through this chat model to a person (see `ChatModelOptions.sender`). */
-  sender?: AgentService.PromptSender;
+  sender?: Agent.PromptSender;
   /** The fork the chat model shows and sends into; main when absent. */
   thread?: Trajectory.ThreadId;
+  readonly?: boolean;
 };
 
 /**
- * Configure and create ChatModel.
+ * Configure and create a {@link LiveChatModel}.
  */
 export const useChatModel = ({
   db,
@@ -52,7 +52,8 @@ export const useChatModel = ({
   settings,
   sender,
   thread,
-}: UseChatModelProps): ChatModel | undefined => {
+  readonly = false,
+}: UseChatModelProps): LiveChatModel | undefined => {
   const observableRegistry = useContext(RegistryContext);
 
   // Reactive subscription — re-renders when the feed ref resolves. Direct `.target` reads are not reactive.
@@ -83,7 +84,7 @@ export const useChatModel = ({
     };
   }, [db, chat, feed]);
 
-  const serviceResolver = Hooks.useCapability(Capabilities.ServiceResolver);
+  const serviceBroker = Hooks.useCapability(Capabilities.ServiceBroker);
   // Primitives rather than the object, so an inline `sender` literal does not rebuild the chat model each render.
   const senderName = sender?.name;
   const senderDid = sender?.identityDid;
@@ -94,21 +95,21 @@ export const useChatModel = ({
       return undefined;
     }
 
-    const spaceLayer = ServiceResolver.provide(
+    const spaceLayer = ServiceBroker.provide(
       { space: db.spaceId },
       Database.Service,
       Credential.CredentialsService,
       AiService.AiService,
-      AgentService.AgentService,
+      Agent.Service,
       Registry.Service,
       OpaqueToolkit.OpaqueToolkitProvider,
-    ).pipe(Layer.provide(Layer.succeed(ServiceResolver.ServiceResolver, serviceResolver)));
-    const sqlLayer = ServiceResolver.provide({ space: db.spaceId }, SqlService.SqlService).pipe(
-      Layer.provide(Layer.succeed(ServiceResolver.ServiceResolver, serviceResolver)),
+    ).pipe(Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, serviceBroker)));
+    const sqlLayer = ServiceBroker.provide({ space: db.spaceId }, SqlService.SqlService).pipe(
+      Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, serviceBroker)),
     );
 
     log('creating chat model', { preset, model: preset?.model, settings });
-    return new ChatModel(session, runtime, feed, spaceLayer, {
+    return new LiveChatModel(session, runtime, feed, spaceLayer, {
       chat: chat ? Ref.make(chat) : undefined,
       observableRegistry,
       registry,
@@ -128,7 +129,7 @@ export const useChatModel = ({
   // A remount (e.g. the user navigated to another page mid-turn) gets a fresh chat model whose
   // active/streaming state starts empty, while the agent process for the feed keeps running;
   // adopting it restores the running indicator and the streamed blocks.
-  useEffect(() => chatModel?.adopt(), [chatModel]);
+  useEffect(() => (readonly ? undefined : chatModel?.adopt()), [chatModel, readonly]);
 
   return chatModel;
 };

@@ -11,7 +11,7 @@ import { SceneManager } from './SceneManager.ts';
 
 const PORT = 9006;
 // The Readonly story's fixture with editing on: Storybook's `args` URL override, so the suite needs no story of its own.
-const FREEHAND_URL = `${storybookUrl('ui-react-ui-canvas-editor-components-canvaseditor--readonly', PORT)}&args=readonly:!false`;
+const FREEHAND_URL = `${storybookUrl('ui-react-ui-canvas-editor-components-2d-editor2d--readonly', PORT)}&args=readonly:!false`;
 
 // The fixture (`createViewTree(1)`): rectangle A, ellipse B, text T, rectangle C; links A→B (curve), A→C
 // (line, directed) and B→C (spline). Every edge sits on the major grid.
@@ -176,7 +176,7 @@ test.describe('Canvas', () => {
     expect(symmetric.x + symmetric.width / 2).toBeCloseTo(plain.x + plain.width / 2, 0);
   });
 
-  test('a marquee replaces the selection, shift adds and alt subtracts', async () => {
+  test('a marquee replaces the selection, shift toggles and alt subtracts', async () => {
     // Fit frames the shapes tightly, so step out to leave empty canvas around A for the marquee to start on.
     await scene.zoomOut();
     const a = await scene.box(scene.node('scene:root/a'));
@@ -373,7 +373,7 @@ test.describe('Canvas', () => {
   test('a read-only view selects nothing, draws no handles and applies no edit', async ({ browser }) => {
     await close?.();
     ({ page, close } = await setupPage(browser, {
-      url: storybookUrl('ui-react-ui-canvas-editor-components-canvaseditor--readonly', PORT),
+      url: storybookUrl('ui-react-ui-canvas-editor-components-2d-editor2d--readonly', PORT),
       viewportSize: { width: 1400, height: 800 },
     }));
     page.on('pageerror', (error) => errors.push(error.message));
@@ -391,7 +391,7 @@ test.describe('Canvas', () => {
     // Only the select and pan tools remain, beside the story's lock toggle, and the actions bar, which only edits, is gone.
     await expect(page.locator('[data-testid="palette"] button')).toHaveCount(3);
     await expect(page.getByTestId('palette-readonly')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('scene-actions')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="scene-action-"]')).toHaveCount(0);
     // No panel floats over a read-only canvas.
     await expect(page.locator('[data-testid="properties"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="layers"]')).toHaveCount(0);

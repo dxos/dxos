@@ -8,7 +8,7 @@ import * as Schema from 'effect/Schema';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
+import * as Service from '@dxos/compute/Service';
 import { Context } from '@dxos/context';
 import { type EdgeHttpClient, EdgeHttpClientService } from '@dxos/edge-client';
 
@@ -48,15 +48,13 @@ export const makeEdgeAgentMailbox = (edge: EdgeHttpClient): AgentMailbox.Service
   };
 };
 
-const AgentMailboxLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [EdgeHttpClientService],
-    provides: [AgentMailbox.AgentMailboxService],
-  },
-  () => Layer.effect(AgentMailbox.AgentMailboxService, EdgeHttpClientService.pipe(Effect.map(makeEdgeAgentMailbox))),
-);
+const AgentMailboxLayerSpec = Service.provide(AgentMailbox.AgentMailboxService, {
+  lifecycle: 'application',
+  requires: [EdgeHttpClientService],
+  make: () =>
+    Layer.effect(AgentMailbox.AgentMailboxService, EdgeHttpClientService.pipe(Effect.map(makeEdgeAgentMailbox))),
+});
 
 export default Capability.makeModule(() =>
-  Effect.succeed(Capability.contribute(Capabilities.LayerSpec, AgentMailboxLayerSpec)),
+  Effect.succeed(Capability.contribute(Capabilities.ServiceProvider, AgentMailboxLayerSpec)),
 );

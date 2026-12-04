@@ -20,7 +20,7 @@ import { Trigger as AsyncTrigger } from '@dxos/async';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Routine from '@dxos/compute/Routine';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { operationServiceLayerNoop } from '@dxos/compute/testing';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, DXN, EID, Filter, Key, Obj, Ref, URI } from '@dxos/echo';
@@ -344,8 +344,8 @@ describe('Binding.sync', () => {
     manager.contribute({ module: 'test', interface: ConnectorSpec.Connector, implementation: [connector] });
     manager.contribute({
       module: 'test',
-      interface: Capabilities.ServiceResolver,
-      implementation: ServiceResolver.fromContext(Context.make(Trigger.ManagerService, recordingMonitor)),
+      interface: Capabilities.ServiceBroker,
+      implementation: ServiceBroker.fromContext(Context.make(Trigger.ManagerService, recordingMonitor)),
     });
     return manager;
   };
@@ -1061,7 +1061,7 @@ describe('Binding.syncAll', () => {
   });
 
   /**
-   * Capabilities `Binding.runSync` reads: the connector registry, plus a `ServiceResolver` that
+   * Capabilities `Binding.runSync` reads: the connector registry, plus a `ServiceBroker` that
    * resolves the space's trigger monitor.
    */
   const makeCapabilities = ({ scheduled }: { scheduled: boolean }) => {
@@ -1073,8 +1073,8 @@ describe('Binding.syncAll', () => {
     });
     manager.contribute({
       module: 'test',
-      interface: Capabilities.ServiceResolver,
-      implementation: ServiceResolver.fromContext(Context.make(Trigger.ManagerService, recordingMonitor)),
+      interface: Capabilities.ServiceBroker,
+      implementation: ServiceBroker.fromContext(Context.make(Trigger.ManagerService, recordingMonitor)),
     });
     return manager;
   };

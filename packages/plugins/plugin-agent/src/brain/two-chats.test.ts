@@ -6,12 +6,11 @@ import { afterEach, describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
+import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import { TrajectoryStore } from '@dxos/assistant';
-import * as Agent from '@dxos/assistant/Agent';
-import * as Chat from '@dxos/assistant/Chat';
-import * as AgentService from '@dxos/compute/AgentService';
+import * as Agent from '@dxos/compute/Agent';
 import * as Hook from '@dxos/compute/Hook';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
@@ -28,7 +27,14 @@ import { AgentOperation, BrainService, Goal, Mode, Relay, Trigger, TriggerOperat
 
 import { AgentNamespace } from '../namespace.ts';
 import { COMPOSE_PROMPT } from '../operations/compose-update.ts';
-import { TEST_MEMBERS, createLocalAgent, makeTestBrain, noChannelBackends, testSpaceLayer } from './testing.ts';
+import {
+  TEST_MEMBERS,
+  createLocalAgent,
+  inlineBrainHooks,
+  makeTestBrain,
+  noChannelBackends,
+  testSpaceLayer,
+} from './testing.ts';
 
 EntityId.dangerouslyDisableRandomness();
 
@@ -163,7 +169,7 @@ const makeScript =
   (request) => {
     if (request.text.startsWith(COMPOSE_PROMPT)) {
       if (cancelWhileComposing) {
-        brain.triggers.snapshot.forEach(({ id }) => brain.triggers.remove(id));
+        brain.clearTriggersSync();
       }
       // Only the facts being passed on: the transcript and the draft also quote lines.
       const facts = request.text.split('What changed:')[1]?.split('A draft')[0] ?? '';
@@ -180,7 +186,7 @@ const makeScript =
         ],
       };
     }
-    if (request.text.includes(EXTRACTION_PROMPT)) {
+    if (request.system.includes(EXTRACTION_PROMPT)) {
       const facts = Object.entries(FACTS)
         .filter(([quote]) => request.text.includes(quote))
         .map(([quote, fact]) => ({ ...fact, quote, factuality: 'CT+', polarity: '+' }));
@@ -222,6 +228,9 @@ const refs: Refs = {};
 let offset = 0;
 const brain = makeTestBrain({ now: () => Date.now() + offset });
 
+// One memory stands in for each test's space, so every test starts with an empty one.
+afterEach(() => brain.reset());
+
 const TestLayer = Layer.merge(brain.layer, testSpaceLayer).pipe(
   Layer.provideMerge(
     AssistantTestLayer({
@@ -229,7 +238,7 @@ const TestLayer = Layer.merge(brain.layer, testSpaceLayer).pipe(
       extraServices: Layer.mergeAll(brain.layer, testSpaceLayer, noChannelBackends),
       types: [
         Agent.Agent,
-        Chat.Chat,
+        Agent.Session,
         Skill.Skill,
         Feed.Feed,
         Text.Text,
@@ -243,7 +252,7 @@ const TestLayer = Layer.merge(brain.layer, testSpaceLayer).pipe(
         Message.Message,
       ],
       skills: [ConversationSkill.make(), RelaySkill.make(), ModesSkill.make(), GoalsSkill.make(), BrainSkill.make()],
-      agent: { hooks: () => Hook.forPlugin(AgentNamespace.key, BrainSkill.hooks) },
+      agent: { hooks: () => Hook.forPlugin(AgentNamespace.key, inlineBrainHooks) },
       aiService: ScriptedLanguageModel.scriptedAiService(makeScript(refs)),
     }),
   ),
@@ -265,20 +274,20 @@ const setup = Effect.fnUntraced(function* () {
 });
 
 /** Submits a prompt the way Composer does (no sender name: the private chat says who), then waits for its hooks. */
-const say = Effect.fnUntraced(function* (chat: Chat.Chat, prompt: string) {
-  const session = yield* AgentService.getSession(chat);
+const say = Effect.fnUntraced(function* (chat: Agent.Session, prompt: string) {
+  const session = yield* AgentService.bindSession(chat);
   yield* session.submitPrompt(prompt);
   yield* session.waitForCompletion();
 });
 
 /** Waits for the chat's current turn, e.g. one the brain woke. */
-const settle = Effect.fnUntraced(function* (chat: Chat.Chat) {
-  const session = yield* AgentService.getSession(chat);
+const settle = Effect.fnUntraced(function* (chat: Agent.Session) {
+  const session = yield* AgentService.bindSession(chat);
   yield* session.waitForCompletion();
 });
 
 /** The updates the agent wrote in the chat. */
-const updates = (chat: Chat.Chat) =>
+const updates = (chat: Agent.Session) =>
   Database.load(chat.feed).pipe(
     Effect.flatMap((feed) => TrajectoryStore.messages(feed)),
     Effect.map((messages) =>
@@ -297,8 +306,8 @@ const pending = Effect.fnUntraced(function* (agent: Agent.Agent) {
 });
 
 describe('local brain: two private chats', () => {
-  afterEach(() => {
-    brain.triggers.snapshot.forEach(({ id }) => brain.triggers.remove(id));
+  afterEach(async () => {
+    await brain.clearTriggers();
     offset = 0;
     compiler = 'off';
     cancelWhileComposing = false;
@@ -544,10 +553,6 @@ describe('local brain: two private chats', () => {
           ongoing: true,
           rules: `${watch.rules}\nwake(followup) :- elapsed(goal, 2d), not achieved(goal).`,
         });
-        const [clocked] = yield* service.subscriptions(agent.id);
-        const due = yield* service.nextDueAt(agent.id);
-        expect(Date.parse(due ?? '') - Date.parse(clocked.createdAt)).toBe(2 * 24 * 60 * 60_000);
-
         const run = Operation.invoke(TriggerOperation.RunDue, { agent: Ref.make(agent) });
         expect((yield* run).fired).toEqual([]);
         offset = 2 * 24 * 60 * 60_000 + 60_000;
@@ -556,7 +561,6 @@ describe('local brain: two private chats', () => {
         expect(yield* updates(alice)).toHaveLength(1);
         // It fired once; the clock has nothing more for it.
         expect((yield* run).fired).toEqual([]);
-        expect(yield* service.nextDueAt(agent.id)).toBeUndefined();
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,

@@ -139,6 +139,9 @@
       "path": "../../plugins/plugin-attention"
     },
     {
+      "path": "../../plugins/plugin-autocue"
+    },
+    {
       "path": "../../plugins/plugin-blogger"
     },
     {
@@ -223,6 +226,9 @@
       "path": "../../plugins/plugin-duffel"
     },
     {
+      "path": "../../plugins/plugin-edgar"
+    },
+    {
       "path": "../../plugins/plugin-excalidraw"
     },
     {
@@ -233,6 +239,9 @@
     },
     {
       "path": "../../plugins/plugin-file-system"
+    },
+    {
+      "path": "../../plugins/plugin-finance"
     },
     {
       "path": "../../plugins/plugin-freeq"
@@ -472,6 +481,9 @@
       "path": "../../plugins/plugin-wnfs"
     },
     {
+      "path": "../../plugins/plugin-yahoo"
+    },
+    {
       "path": "../../plugins/plugin-zen"
     },
     {
@@ -539,6 +551,9 @@
     },
     {
       "path": "../../ui/ui-theme"
+    },
+    {
+      "path": "../../ui/ui-types"
     }
   ]
 }

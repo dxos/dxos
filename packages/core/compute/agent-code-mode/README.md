@@ -6,8 +6,8 @@ comes back to it, or the value it returns when it prints nothing.
 
 ## Where it runs
 
-- **Composer**: the default turn engine for chats and agents; `Settings.disableCodeMode` turns it
-  off (plugin-assistant `F-5.4`, `F-5.5`, decision `D-18`). The app supplies the engine: the Effect
+- **Composer**: an opt-in turn engine for chats and agents; `Settings.codeMode` turns it on
+  (plugin-assistant `F-5.4`, `F-5.5`, decision `D-32`). The app supplies the engine: the Effect
   dialect, with the code in a Web Worker on its own ECHO client (`composer-app/src/plugin-defs.tsx`).
   Without the chunk or a client it falls back to tool calling, never to running code in the page.
 - **`dx eval`**: runs one program in either dialect. `dx eval --instructions` prints the API
@@ -26,16 +26,22 @@ process; the process's queue, alarms and hydration are unchanged. Before every m
    description and input schema, the `Operation` definition behind it (none for an MCP tool), and a
    function that runs it through the same handlers as a tool call. The Skill Manager's lookups
    join them.
-3. Builds the system prompt: the dialect's API, the Skill Manager's lookups and the enabled skills
-   with their operations, the conversation's MCP tools, and its objects and instructions. No other
-   skill, operation or type is listed.
+3. Builds the system prompt: the dialect's API, the Skill Manager's lookups, the enabled skills, the
+   conversation's MCP tools, and its objects and instructions. The plain dialect states each enabled
+   skill with its instructions and operations; the Effect dialect states its own Code mode skill, names
+   each enabled skill, and has the code read their instructions with `read` and find operations with
+   `search`. No other skill, operation or type is listed.
 4. Calls the model. A text answer ends the request; an `eval` call runs in the sandbox and the loop
    repeats, up to `maxTurns`.
 
 ## The `eval` tool
 
 - **Input** is `code`; the **result** is what the code printed, or the value it returned when it
-  printed nothing, cut at 8,000 characters (`maxOutput`).
+  printed nothing, cut at 8,000 characters (`maxOutput`). `console.log`, `info`, `warn`, `error`,
+  `debug` and `dir` print their values into the same output, in every sandbox. In the Effect dialect
+  they print a value as it is: only `yield* print` adds an object's relation hints. A program that
+  printed and returned nothing is told it ran, so the model does not run it again to see what
+  happened.
 - **A throw** fails the call with what was printed before it and a short error (long serialized
   values cut, a hint for common mistakes), so the model reads it and writes different code.
 - **`print(obj)`** shows an object as a card: type, id, label and fields, references as
@@ -47,10 +53,15 @@ process; the process's queue, alarms and hydration are unchanged. Before every m
 
 ## Dialects
 
+A producer writes the Effect dialect unless it is given one, or its sandbox names another in
+`Sandbox.defaultDialect`: `WorkerdSandbox` does, with plain, since its isolate holds no database.
+
 ### Plain ([`dialect-plain.ts`](./src/dialect-plain.ts))
 
 The body of an async function, over a small facade: `query`, `make`, `add`, `update`, `remove`,
-`ref`, `flush`, `relations`, `children`, `referrers`, `describe`, `print`. Every operation and MCP
+`ref`, `flush`, `relations`, `children`, `referrers`, `describe`, `print`. `describe` also takes
+an object's id or an operation's output — an object's JSON, or a record wrapping one such as
+`{ object }` — and describes the stored object with that id. Every operation and MCP
 tool is a function on `ops`: `await ops['name'](input)`, by the `tool` name `queryOperations`
 gives. Every binding takes and returns plain data, which is what lets a sandbox with no database run
 it.
@@ -67,9 +78,13 @@ const score = yield* Operation.invoke(Score, { title: 'Write the docs' });
 ```
 
 MCP tools are `yield* Tools['name'](input)`. Inputs are given in TypeScript-like form, such as
-`{ task: Ref<com.example.type.task> }`. The longer reference is a `DOCS` object the code reads on
-demand ([`src/docs`](./src/docs)), including the generated `catalog/types.md` and
-`catalog/operations.md`. Composer and `dx eval` use this dialect.
+`{ task: Ref<com.example.type.task> }`. The API reference is the Code mode skill
+([`src/skill`](./src/skill), key `org.dxos.skill.codeMode`), stated in every turn; its longer reference
+is the skill's resources, which the code reads on demand with `yield* read(skill, resource)`.
+`yield* search(words)` finds the passage it needs: the Skill Manager's `search` operation, run on the
+host as one ECHO full-text query per word over the space and the registry, which follows each skill's
+`resources` to name the skill and resource a passage came from, and adds operations with their input and
+types. Composer and `dx eval` use this dialect.
 
 ## Sandboxes
 
@@ -81,14 +96,15 @@ demand ([`src/docs`](./src/docs)), including the generated `catalog/types.md` an
 
 ## What the model is told: the enabled skills and the Skill Manager
 
-Code mode states the skills enabled in the conversation, each with its instructions and its
-operations' inputs, and the Skill Manager's lookups (`@dxos/assistant-toolkit`'s
-`SkillManagerSkill.makeForCodeMode()`). Nothing else that is available is stated: no other skill,
-no other operation, no types. An enabled skill's rules apply to every request it touches, so they
-are in the prompt rather than looked up; a channel agent that had to look up how to reply did not.
+Code mode states the skills enabled in the conversation and the Skill Manager's lookups
+(`@dxos/assistant-toolkit`'s `SkillManagerSkill.makeForCodeMode()`). The plain dialect states each
+enabled skill with its instructions and its operations' inputs. The Effect dialect names each one
+and gives the code that reads its instructions (`yield* read('<key>')`), which the model runs on
+demand, so its prompt does not carry them. Nothing else that is available is stated: no other skill, no other
+operation, no types.
 Listing every skill, operation and type, each operation as a tool, is what tool calling does, which
-runs when code mode is off (`Settings.disableCodeMode`); there the Skill Manager lists every skill in
-its instructions.
+runs when code mode is off (the default; `Settings.codeMode` turns it on); there the Skill
+Manager lists every skill in its instructions.
 
 The lookups are `querySkills`, `queryOperations`, `queryTypes` and `enableSkills`. The Skill
 Manager's MCP connection operations are not among them: a conversation gets those only by binding
@@ -103,7 +119,7 @@ The model looks the rest up from code, a level of detail at a time:
 | `querySkills`     | Every skill, saying whether it is enabled here and whether an agent may enable it; `query` narrows.  | `keys`: the skill's instructions and its operations.                           |
 | `queryOperations` | `query` searches the operations of the skills it can use by what they do; `skill` lists one skill's. | `keys`: each operation's full description and input, refs as `Ref<typename>`.  |
 | `queryTypes`      | Every type's typename, DXN and kind; `query` searches type and field names.                          | `typenames`: their fields, every variant of a union spelled out.               |
-| `enableSkills`    |                                                                                                      | Enables skills an agent may enable; their operations from the next model call. |
+| `enableSkills`    |                                                                                                      | Enables skills an agent may enable; see below for when their operations resolve. |
 
 A typical request uses the enabled skills directly. One that needs more: `queryOperations({ query })`
 to find an operation, `queryOperations({ keys })` for its input, `enableSkills` if its skill is not
@@ -113,6 +129,12 @@ enabled, then the call.
   conversation's MCP tools, and no other operation: `ops` and `Database.resolve` resolve no other.
   That limits which operations code can run, not what it can reach: it reads and writes the
   workspace's database directly.
+- In the Effect dialect, an operation of a skill the program has just enabled resolves in that same
+  program: `Database.resolve` misses it (or finds only its stored record), re-reads the
+  conversation's skills and finds it there. A worker sandbox asks the host over
+  `Sandbox.lookupOperation`. The plain dialect's `ops` is fixed when the call begins, so its
+  operations arrive with the next call. Either way the skill's instructions are stated from the next
+  model call.
 - The conversation's MCP tools are stated in the prompt, since no skill names them.
 - These are ordinary operations answered by the host's handlers, the same ones tool calling uses,
   so every host that runs code mode must register the Skill Manager's handlers.
@@ -122,8 +144,7 @@ enabled, then the call.
   `print` shows at most 10 items of an array and 200 characters of a string inside an object, and
   the call's output stops at `maxOutput`.
 - The type and input labels come from `@dxos/assistant/Describe`, which code mode and the Skill
-  Manager share. A list of every type (`dx eval --instructions`, the Effect dialect's
-  `catalog/types.md`) names a union of more than four tagged variants by its tags.
+  Manager share. A list of every type (`dx eval --instructions`) names a union of more than four tagged variants by its tags.
 
 Limits: a lookup has no `limit` and returns every match; skill descriptions are not shortened; and
 a type whose fields hold schemas (such as `org.dxos.type.function`) describes them at tens of
@@ -138,7 +159,7 @@ thousands of characters.
 | `Dialect.ts`, `dialect-plain.ts`, `dialect-effect.ts`  | Each dialect's bindings and prompt.                                                               |
 | `describe.ts`, `format.ts`                             | Object cards and printing.                                                                        |
 | `Sandbox.ts`, `WorkerSandbox*.ts`, `WorkerdSandbox.ts` | Where code runs.                                                                                  |
-| `docs/`                                                | The Effect dialect's `DOCS`.                                                                      |
+| `skill/`                                               | The Code mode skill: the Effect dialect's API reference and its resources.                        |
 | `@dxos/assistant-toolkit` `skill-manager/`             | The Skill Manager: its lookups (`operations/catalog.ts`, `query-*.ts`) and both instruction sets. |
 | `@dxos/assistant` `describe/Describe.ts`               | Type and input labels.                                                                            |
 

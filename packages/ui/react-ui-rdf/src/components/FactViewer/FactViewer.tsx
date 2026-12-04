@@ -4,7 +4,8 @@
 
 import React, { type ReactNode, createContext, forwardRef, useContext, useMemo, useState } from 'react';
 
-import { type RDF, buildFactGraph, factSourceFromFacts } from '@dxos/pipeline-rdf';
+import { type Fact } from '@dxos/echo-memory';
+import { buildFactGraph, factSourceFromFacts } from '@dxos/pipeline-rdf';
 import { Tree } from '@dxos/react-ui-graph';
 import { Listbox } from '@dxos/react-ui-list';
 import * as Button from '@dxos/react-ui/Button';
@@ -30,6 +31,7 @@ import {
   termKey,
 } from '../../types.ts';
 import { TurtleSnippet } from '../TurtleSnippet/index.ts';
+import { VirtualList } from '../VirtualList/index.ts';
 import { factViewerTheme } from './FactViewer.theme.ts';
 
 const styles = factViewerTheme.styles();
@@ -41,7 +43,7 @@ type View = 'list' | 'graph';
 //
 
 type FactViewerContextValue = {
-  facts: RDF.Fact[];
+  facts: Fact.Fact[];
   context?: string;
   predicate?: string;
   groups: Group[];
@@ -70,7 +72,7 @@ const useFactViewerContext = (consumer: string): FactViewerContextValue => {
 //
 
 type FactViewerRootProps = Util.ThemedClassName<{
-  facts: RDF.Fact[];
+  facts: Fact.Fact[];
   /** Context entity id; scopes the list and roots the graph. */
   context?: string;
   /** Predicate filter; when set, only facts with this predicate are shown. */
@@ -189,16 +191,33 @@ FactViewerToolbar.displayName = 'FactViewer.Toolbar';
 
 type FactViewerListProps = Util.ThemedClassName<{}>;
 
+/** A subject group's height before it is measured: its header and a few fact rows. */
+const ESTIMATED_GROUP_HEIGHT = 200;
+
+/** Space between groups, and above the first and below the last, in px. */
+const GROUP_GAP = 8;
+
 const FactViewerList = ({ classNames }: FactViewerListProps) => {
   const { groups } = useFactViewerContext('List');
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   return (
     <Panel.Body asChild>
       <ScrollArea.Root classNames={classNames}>
-        <ScrollArea.Viewport classNames={styles.listViewport()}>
-          {groups.length === 0 && <Status.Empty>No facts.</Status.Empty>}
-          {groups.map((group) => (
-            <FactViewerGroup key={group.subject} group={group} />
-          ))}
+        <ScrollArea.Viewport classNames={styles.listViewport()} ref={setViewport}>
+          {groups.length === 0 ? (
+            <Status.Empty>No facts.</Status.Empty>
+          ) : (
+            // Groups have no fixed height (a quote, a TriG snippet), so each is measured as it scrolls into view.
+            <VirtualList
+              count={groups.length}
+              getKey={(index) => groups[index].subject}
+              renderItem={(index) => <FactViewerGroup group={groups[index]} />}
+              scrollElement={viewport}
+              estimateSize={ESTIMATED_GROUP_HEIGHT}
+              gap={GROUP_GAP}
+              padding={GROUP_GAP / 2}
+            />
+          )}
         </ScrollArea.Viewport>
       </ScrollArea.Root>
     </Panel.Body>
@@ -264,7 +283,7 @@ FactViewerGroup.displayName = 'FactViewer.Group';
 // Row
 //
 
-type FactViewerRowProps = Util.ThemedClassName<{ fact: RDF.Fact; conflicting?: boolean }>;
+type FactViewerRowProps = Util.ThemedClassName<{ fact: Fact.Fact; conflicting?: boolean }>;
 
 const FactViewerRow = forwardRef<HTMLDivElement, FactViewerRowProps>(
   ({ classNames, fact, conflicting }, forwardedRef) => {

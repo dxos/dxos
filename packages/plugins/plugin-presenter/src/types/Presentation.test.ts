@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, test } from 'vitest';
 import { Annotation, Collection, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import { gridTemplate, normalizeTemplate } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
 import * as Presentation from './Presentation.ts';
@@ -25,7 +26,14 @@ describe('Presentation', () => {
 
   const setup = async () => {
     const { db } = await builder.createDatabase({
-      types: [Presentation.Presentation, Presentation.Slide, Text.Text, Markdown.Document, Collection.Collection],
+      types: [
+        Presentation.Presentation,
+        Presentation.Slide,
+        Presentation.Template,
+        Text.Text,
+        Markdown.Document,
+        Collection.Collection,
+      ],
     });
     return { db };
   };
@@ -51,6 +59,169 @@ describe('Presentation', () => {
       expect(Presentation.isOwnedContent(slide, await slide.content.load())).toBe(true);
     }
     expect(await contents(presentation)).toEqual(['a', 'b']);
+  });
+
+  test('make gives the presentation each page its slides are laid out on, once', async ({ expect }) => {
+    const { db } = await setup();
+    const template = Presentation.makeTemplate(gridTemplate({ name: 'cards', cols: [1, 1], rows: [1], title: 8 }));
+    const presentation = db.add(
+      Presentation.make({ slides: ['a', { content: 'b', template }, { content: 'c', template }] }),
+    );
+    await db.flush({ indexes: true });
+    expect(presentation.templates?.map((ref) => ref.target?.id)).toEqual([template.id]);
+    expect(Obj.getParent(template)?.id).toBe(presentation.id);
+    const slides = await slidesOf(presentation);
+    expect(slides.map((slide) => slide.template?.target?.id)).toEqual([undefined, template.id, template.id]);
+    // The stored page reads back as the page that was made.
+    const { name, width, height, cols, rows, cells } = await Ref.make(template).load();
+    expect(normalizeTemplate({ name, width, height, cols, rows, cells })).toEqual(
+      gridTemplate({ name: 'cards', cols: [1, 1], rows: [1], title: 8 }),
+    );
+    expect(await contents(presentation)).toEqual(['a', 'b', 'c']);
+  });
+
+  test('addTemplate gives a presentation a page of its own, after those it has', async ({ expect }) => {
+    const { db } = await setup();
+    const presentation = db.add(Presentation.make({ slides: ['a'] }));
+    await db.flush({ indexes: true });
+    expect(presentation.templates).toBeUndefined();
+
+    const page = gridTemplate({ name: 'cards', cols: [1, 1], rows: [1], title: 8 });
+    const first = Presentation.addTemplate(presentation, page);
+    const second = Presentation.addTemplate(presentation, { ...page, name: 'more' });
+    await db.flush({ indexes: true });
+    expect(presentation.templates?.map((ref) => ref.target?.id)).toEqual([first.id, second.id]);
+    expect(Obj.getDatabase(first)).toBe(db);
+    expect(Obj.getParent(second)?.id).toBe(presentation.id);
+    expect(Presentation.getPage(first)).toEqual(page);
+
+    // The presentation owns its pages, so they go when it does.
+    db.remove(presentation);
+    await db.flush({ indexes: true });
+    expect(Obj.isDeleted(first)).toBe(true);
+    expect(Obj.isDeleted(second)).toBe(true);
+  });
+
+  test('setSlideTemplate lays a slide out on a page, and given none on its layout again', async ({ expect }) => {
+    const { db } = await setup();
+    const presentation = db.add(Presentation.make({ slides: ['a', 'b'] }));
+    await db.flush({ indexes: true });
+    const page = Presentation.addTemplate(
+      presentation,
+      gridTemplate({ name: 'cards', cols: [1, 1], rows: [1], title: 8 }),
+    );
+    const [first, second] = await slidesOf(presentation);
+
+    Presentation.setSlideTemplate(first, page);
+    await db.flush({ indexes: true });
+    expect(first.template?.target?.id).toBe(page.id);
+    expect(second.template).toBeUndefined();
+    expect(await contents(presentation)).toEqual(['a', 'b']);
+
+    Presentation.setSlideTemplate(first, undefined);
+    await db.flush({ indexes: true });
+    expect(first.template).toBeUndefined();
+    expect(presentation.templates?.map((ref) => ref.target?.id)).toEqual([page.id]);
+  });
+
+  test('a stored page keeps a grid in a cell, and the unit its guides are put on', async ({ expect }) => {
+    const { db } = await setup();
+    const flat = gridTemplate({ name: 'cards', cols: [1], rows: [1], title: 8 });
+    const page = {
+      ...flat,
+      unit: 0.5,
+      cells: flat.cells.map((cell) =>
+        cell.id === 'a1'
+          ? {
+              ...cell,
+              id: 'cards',
+              grid: {
+                cols: [
+                  { unit: 'fr' as const, value: 1 },
+                  { unit: 'rem' as const, value: 2, role: 'gutter' },
+                  { unit: 'fr' as const, value: 1 },
+                ],
+                rows: [{ unit: 'fr' as const, value: 1 }],
+                cells: [
+                  { id: 'a1', col: 0, row: 0, colSpan: 1, rowSpan: 1 },
+                  {
+                    id: 'b1',
+                    col: 2,
+                    row: 0,
+                    colSpan: 1,
+                    rowSpan: 1,
+                    // A grid two deep.
+                    grid: {
+                      cols: [{ unit: 'fr' as const, value: 1 }],
+                      rows: [
+                        { unit: 'fr' as const, value: 1 },
+                        { unit: 'fr' as const, value: 1 },
+                      ],
+                      cells: [{ id: 'b1-top', col: 0, row: 0, colSpan: 1, rowSpan: 1 }],
+                    },
+                  },
+                ],
+              },
+            }
+          : cell,
+      ),
+    };
+    expect(normalizeTemplate(page)).toEqual(page);
+    const template = Presentation.makeTemplate(page);
+    db.add(Presentation.make({ slides: [{ content: 'a', template }] }));
+    await db.flush({ indexes: true });
+    const { name, width, height, unit, cols, rows, cells } = await Ref.make(template).load();
+    expect(normalizeTemplate({ name, width, height, unit, cols, rows, cells })).toEqual(page);
+    // An edit inside the nested grid is an edit of the stored object.
+    Obj.update(template, (template) => {
+      const holder = template.cells.find((cell) => cell.id === 'cards');
+      if (holder?.grid) {
+        holder.grid.cols[1].value = 4;
+      }
+    });
+    expect(template.cells.find((cell) => cell.id === 'cards')?.grid?.cols[1]).toEqual({
+      unit: 'rem',
+      value: 4,
+      role: 'gutter',
+    });
+
+    // The page editor reads the stored page and writes back what it made of it, the grid in the cell included.
+    const read = Presentation.getPage(template);
+    expect(read?.unit).toBe(0.5);
+    expect(read?.cells.find((cell) => cell.id === 'cards')?.grid?.cols[1].value).toBe(4);
+    if (!read) {
+      throw new Error('The stored page is not one that can be drawn.');
+    }
+    const { unit: _, ...edited } = {
+      ...read,
+      width: 1920,
+      cells: read.cells.map((cell) =>
+        cell.grid ? { ...cell, grid: { ...cell.grid, cells: cell.grid.cells.filter(({ id }) => id !== 'b1') } } : cell,
+      ),
+    };
+    Presentation.setPage(template, edited);
+    expect(Presentation.getPage(template)).toEqual(edited);
+    expect(template.unit).toBeUndefined();
+    expect(template.cells.find((cell) => cell.id === 'cards')?.grid?.cells.map(({ id }) => id)).toEqual(['a1']);
+  });
+
+  test('make takes the deck\u2019s footer, and a presentation made without one has none', async ({ expect }) => {
+    const { db } = await setup();
+    const footer = { left: 'DXOS', right: '<SlideCurrentNo /> / <SlidesTotal />' };
+    const presentation = db.add(Presentation.make({ slides: ['a'], footer }));
+    const plain = db.add(Presentation.make({ slides: ['a'] }));
+    await db.flush({ indexes: true });
+    expect(presentation.footer).toEqual(footer);
+    expect(plain.footer).toBeUndefined();
+    // A part can be dropped again, and the whole footer with it.
+    Obj.update(presentation, (presentation) => {
+      presentation.footer = { left: 'DXOS' };
+    });
+    expect(presentation.footer).toEqual({ left: 'DXOS' });
+    Obj.update(presentation, (presentation) => {
+      presentation.footer = undefined;
+    });
+    expect(presentation.footer).toBeUndefined();
   });
 
   test('link adds a slide showing the object without owning it, once', async ({ expect }) => {

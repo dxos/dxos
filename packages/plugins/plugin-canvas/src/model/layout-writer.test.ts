@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { Dsl } from '@dxos/diagram';
+import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
 import { Obj } from '@dxos/echo';
 import { type RenderList2D, type RenderLists2D, createNode, toRenderList2D } from '@dxos/react-ui-canvas/headless';
@@ -17,7 +17,7 @@ import { makeLayoutWriter } from './layout-writer.ts';
 
 /** A 2D exemplar in ECHO form, its root narrowed to the Scene2D it is. */
 const stored = (name: keyof typeof EXEMPLARS) => {
-  const document = toEcho(Dsl.readScenes(EXEMPLARS[name]).document);
+  const document = toEcho(DSL.readScenes(EXEMPLARS[name]).document);
   const root = document.root;
   if (!Obj.instanceOf(Scene.Scene2D, root)) {
     throw new Error(`${name} is not a 2D exemplar.`);
@@ -59,11 +59,11 @@ describe('makeLayoutWriter', () => {
     expect(Obj.instanceOf(Scene.Layout2D, layout) && layout.elements.b).toMatchObject({
       object: 'box',
       center: { x: 320, y: 64 },
-      overrides: { hue: 'green' },
+      overrides: { color: 'green' },
     });
     // The size and the rest of the style are still the object's.
     expect(Obj.instanceOf(Scene.Layout2D, layout) && layout.elements.b.size).toBeUndefined();
-    expect(Obj.instanceOf(Scene.Layout2D, layout) && layout.elements.b.overrides).toEqual({ hue: 'green' });
+    expect(Obj.instanceOf(Scene.Layout2D, layout) && layout.elements.b.overrides).toEqual({ color: 'green' });
   });
 
   test('a portal and its View a write makes are listed on the canvas, and removed with the portal', () => {
@@ -85,20 +85,20 @@ describe('makeLayoutWriter', () => {
     const size = { width: 128, height: 128 };
     const inner: RenderList2D = {
       id: 'g',
-      nodes: { x: createNode({ type: 'rect', id: 'x', z: 'a0', center: { x: 0, y: 0 }, size }) },
+      nodes: { x: createNode({ kind: 'rect', id: 'x', z: 'a0', center: { x: 0, y: 0 }, size }) },
       links: {},
     };
-    const portal = createNode({ type: 'view', id: 'p', z: 'a5', center: { x: 0, y: 0 }, size, scene: 'g' });
+    const portal = createNode({ kind: 'view', id: 'p', z: 'a5', center: { x: 0, y: 0 }, size, scene: 'g' });
     const rootView = views[root];
     const withPortal = { ...views, g: inner, [root]: { ...rootView, nodes: { ...rootView.nodes, p: portal } } };
     writer.write(withPortal, views);
     expect(layoutKeys(canvas)).toContain('g');
     const model = canvas.model?.target;
-    expect(Obj.instanceOf(Scene.Model2D, model) && model.objects['view:g']).toBeTruthy();
+    expect(Obj.instanceOf(Scene.Model2D, model) && model.objects.g).toBeTruthy();
     expect(layout.model?.target).toBe(model);
 
     writer.write({ [root]: rootView }, withPortal);
     expect(layoutKeys(canvas)).not.toContain('g');
-    expect(Obj.instanceOf(Scene.Model2D, model) && model.objects['view:g']).toBeUndefined();
+    expect(Obj.instanceOf(Scene.Model2D, model) && model.objects.g).toBeUndefined();
   });
 });

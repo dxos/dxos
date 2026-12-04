@@ -14,14 +14,15 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import { TrajectoryStore } from '@dxos/assistant';
 import * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
-import * as AssistantChat from '@dxos/assistant/Chat';
 import { Event } from '@dxos/async';
+import * as Agent from '@dxos/compute/Agent';
 import { Database, Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { useIdentity, useMembers } from '@dxos/halo-react';
 import { PublicKey, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
+import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
 import {
   type ChatThreadController,
   type ChatThreadEvent,
@@ -85,7 +86,7 @@ import { SurfaceWidget } from './SurfaceWidget.tsx';
 //
 
 type ChatRootProps = PropsWithChildren<
-  Pick<ChatContextValue, 'chat' | 'chatModel' | 'debug'> & {
+  Pick<ChatContextValue, 'chat' | 'chatModel' | 'debug' | 'readonly'> & {
     /** Fallback database when the chat is transient (not yet persisted). */
     db?: Database.Database;
     onEvent?: (event: ChatEvent) => void;
@@ -111,6 +112,7 @@ const ChatRoot = ({
   onSubmit,
   getContext,
   defaultDrawer,
+  readonly = false,
   ...props
 }: ChatRootProps) => {
   const [debug, setDebug] = useState(debugProp ?? false);
@@ -177,6 +179,10 @@ const ChatRoot = ({
         }
 
         case 'rewind': {
+          if (readonly) {
+            break;
+          }
+
           // Edit-and-resend: discard the prompt and everything after it, and put its text back in the
           // composer so it can be revised. Recorded on the feed, where the agent's next turn reads it. A stale
           // click (message already gone) resolves to nothing and is a no-op. A prompt sent from here keeps its
@@ -194,7 +200,7 @@ const ChatRoot = ({
 
         case 'fork': {
           // A fork opens at once, so the reader goes straight to the thread they asked for.
-          if (feed && db) {
+          if (feed && db && !readonly) {
             void EffectEx.runPromise(
               TrajectoryStore.forkThread(feed, { from: ev.id }).pipe(Effect.provide(Database.layer(db))),
             )
@@ -208,7 +214,7 @@ const ChatRoot = ({
           // Withdrawing a prompt the agent has not taken up: a `promptCancel` takes it out of the agent's queue,
           // and the outbox forgets this client's copy.
           const row = delivery.get(ev.id);
-          if (row?.status === 'failed' || row?.status === 'delivered') {
+          if (!readonly && (row?.status === 'failed' || row?.status === 'delivered')) {
             if (row.entryId && db && feed) {
               void EffectEx.runPromise(
                 TrajectoryStore.cancelPrompt(feed, row.entryId).pipe(Effect.provide(Database.layer(db))),
@@ -226,11 +232,11 @@ const ChatRoot = ({
     });
     // `feed`, `messages` and `delivery` are dependencies because the rewind and prompt branches read
     // them: without them the handler would keep resolving against whatever was mounted first.
-  }, [event, dump, onEvent, db, feed, messages, delivery, chatModel]);
+  }, [event, dump, onEvent, db, feed, messages, delivery, chatModel, readonly]);
 
   useEffect(() => {
     return event.on((ev) => {
-      if (ev.type !== 'respond' || !chat) {
+      if (ev.type !== 'respond' || !chat || readonly) {
         return;
       }
       const { messageId, requestId, optionId } = ev;
@@ -252,10 +258,10 @@ const ChatRoot = ({
         }
       });
     });
-  }, [event, chat, invokePromise]);
+  }, [event, chat, invokePromise, readonly]);
 
   useEffect(() => {
-    if (!chatModel) {
+    if (!chatModel || readonly) {
       return;
     }
 
@@ -271,7 +277,8 @@ const ChatRoot = ({
           prepare: async () => {
             await onSubmit?.(text);
             const currentDb = (chat && Obj.getDatabase(chat)) || db;
-            if (currentDb) {
+            // A model with no conversation behind it (a replay) has nothing to bind mentions to.
+            if (currentDb && chatModel.context) {
               await bindMentions(chatModel.context, currentDb, text);
             }
           },
@@ -384,7 +391,7 @@ const ChatRoot = ({
         }
       }
     });
-  }, [event, chatModel, streaming, active, queued, onSubmit, getContext, invokePromise, chat, db, feed]);
+  }, [event, chatModel, streaming, active, queued, onSubmit, getContext, invokePromise, chat, db, feed, readonly]);
 
   // An inline surface (connector prompt, plugin prompt) reports its completed flow as a synthetic
   // turn, so the agent resumes without the report reading as something the user typed.
@@ -397,6 +404,7 @@ const ChatRoot = ({
       db={db}
       chat={chat}
       chatModel={chatModel}
+      readonly={readonly}
       queueSize={queued}
       started={messages.length > 0 || queued > 0}
       setController={setController}
@@ -619,7 +627,8 @@ const ChatThread = ({
   onViewUsage,
 }: ChatThreadProps) => {
   const { t } = UiHooks.useTranslation(AssistantNamespace.key);
-  const { chat, db, debug, event, chatModel, setController, setVisibleRange } = useChatContext(CHAT_THREAD_NAME);
+  const { chat, db, debug, event, chatModel, readonly, setController, setVisibleRange } =
+    useChatContext(CHAT_THREAD_NAME);
   const { messages, tail, lanes, forks } = useChatThreadContext(CHAT_THREAD_NAME);
   const getLane = useCallback((message: Message.Message) => lanes?.get(message.id), [lanes]);
   const forkMarkers = useMemo(() => {
@@ -636,6 +645,9 @@ const ChatThread = ({
   }, [forks, t]);
   const getForks = useCallback((message: Message.Message) => forkMarkers.get(message.id), [forkMarkers]);
   const identity = useIdentity();
+  // Read-only decorations plugins contribute for rendered markdown, such as pills for their links.
+  const renderExtensions = Hooks.useCapabilities(MarkdownCapabilities.RenderExtension);
+  const extensions = useMemo(() => renderExtensions.flat(), [renderExtensions]);
   // Embedded objects resolve against the chat's database (the fallback one while it is transient).
   const objectImage = useMemo(() => objectCardWidget(db), [db]);
   // A block reference's chip reads the object's name once it is loaded — resolved through the
@@ -663,6 +675,11 @@ const ChatThread = ({
   const model = useFeedModel(messages, { stops: 'prompt' });
   useInPlaceUpdates(model, messages);
   const streaming = useAtomValue(getChatModelState(chatModel).streaming);
+  const retryable = useAtomValue(getChatModelState(chatModel).retryable);
+  const modelError = useAtomValue(getChatModelState(chatModel).error);
+  // Try again reruns the model's last request, so it is offered only while that request's own error is showing.
+  const canRetry =
+    retryable && !readonly && toastError !== undefined && Option.getOrUndefined(modelError) === toastError;
   useEffect(() => {
     // The answer streams above any prompts still waiting for the agent, which end the thread.
     const last = messages[messages.length - 1 - tail];
@@ -743,6 +760,7 @@ const ChatThread = ({
         viewType={viewType}
         registry={chatRegistry}
         objectImage={objectImage}
+        extensions={extensions}
         getObjectLabel={getObjectLabel}
         userHue={userHue}
         userDid={identity.did}
@@ -751,9 +769,9 @@ const ChatThread = ({
         tailLines={tailLines}
         debug={debug}
         // An external agent keeps its own context, which a rewind of the transcript cannot reach.
-        rewind={SessionConfig.harnessOf(chat?.session) === SessionConfig.COMPOSER_HARNESS}
+        rewind={!readonly && SessionConfig.harnessOf(chat?.session) === SessionConfig.COMPOSER_HARNESS}
         // Forking needs the trajectory the Composer harness writes; an external agent keeps its own.
-        fork={SessionConfig.harnessOf(chat?.session) === SessionConfig.COMPOSER_HARNESS}
+        fork={!readonly && SessionConfig.harnessOf(chat?.session) === SessionConfig.COMPOSER_HARNESS}
         getForks={getForks}
         showTokens={showTokens}
         onEvent={handleEvent}
@@ -772,16 +790,29 @@ const ChatThread = ({
       >
         <Toast.Header icon='ph--warning--regular'>{t('ai-service-error.label')}</Toast.Header>
         <Toast.Description>{toastError?.message}</Toast.Description>
-        {toastAction && onViewUsage && (
+        {((toastAction && onViewUsage) || canRetry) && (
           <Toast.Footer>
-            <Toast.ActionTrigger
-              onClick={() => {
-                setToastError(undefined);
-                onViewUsage();
-              }}
-            >
-              {t(toastAction.labelKey)}
-            </Toast.ActionTrigger>
+            {canRetry && (
+              <Toast.ActionTrigger
+                data-testid='assistant.error.retry'
+                onClick={() => {
+                  setToastError(undefined);
+                  event.emit({ type: 'retry' });
+                }}
+              >
+                {t('retry-request.label')}
+              </Toast.ActionTrigger>
+            )}
+            {toastAction && onViewUsage && (
+              <Toast.ActionTrigger
+                onClick={() => {
+                  setToastError(undefined);
+                  onViewUsage();
+                }}
+              >
+                {t(toastAction.labelKey)}
+              </Toast.ActionTrigger>
+            )}
           </Toast.Footer>
         )}
       </Toast.Root>
@@ -977,7 +1008,9 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
     ({ title, ...props }: Task.Draft) => {
       const db = chat && Obj.getDatabase(chat);
       if (chat && db) {
-        AssistantChat.addTask(db, chat, title, props);
+        Effect.runSync(
+          Agent.addTask(chat, title, props).pipe(Effect.provideService(Database.Service, Database.makeService(db))),
+        );
       }
     },
     [chat],
@@ -989,7 +1022,9 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
     (task: Task.Task) => {
       const db = chat && Obj.getDatabase(chat);
       if (chat && db) {
-        AssistantChat.deleteTask(db, chat, tasks, task);
+        Effect.runSync(
+          Agent.deleteTask(chat, tasks, task).pipe(Effect.provideService(Database.Service, Database.makeService(db))),
+        );
       }
     },
     [chat, tasks],
@@ -1172,14 +1207,18 @@ const ChatSuggestions = ({ classNames, suggestions, onSelect }: ChatSuggestionsP
           key={text}
           classNames='max-w-full'
           icon='ph--lightning--regular'
-          label={text}
           size='sm'
           data-testid='chat.suggestion'
           onClick={() => {
             event.emit({ type: 'submit', text });
             onSelect?.(text);
           }}
-        />
+        >
+          {/* A prompt longer than the composer would otherwise spill out of both sides of its chip. */}
+          <span className='min-w-0 truncate' title={text}>
+            {text}
+          </span>
+        </Button.Root>
       ))}
     </div>
   );

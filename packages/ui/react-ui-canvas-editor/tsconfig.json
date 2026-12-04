@@ -18,6 +18,9 @@
       "path": "../../common/diagram"
     },
     {
+      "path": "../../common/effect"
+    },
+    {
       "path": "../../common/log"
     },
     {
@@ -46,6 +49,9 @@
     },
     {
       "path": "../react-ui-list"
+    },
+    {
+      "path": "../react-ui-menu"
     },
     {
       "path": "../react-ui-syntax-highlighter"

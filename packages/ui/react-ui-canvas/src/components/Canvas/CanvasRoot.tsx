@@ -28,6 +28,7 @@ import {
   useDocumentCommands,
   useDocumentStore,
   useDrawScene,
+  useEdgePan,
   useEditMode,
   useElementHandlers,
   useGeneratorFrames,
@@ -267,7 +268,12 @@ const CanvasEngine = ({
 
   // Set once the user takes the camera over; a restored camera counts as taken over, so the fit leaves it where it was.
   const interactedRef = useRef(initialCamera !== undefined);
-  const { minor, major, detent, snap, isClick, moveDelta } = useSceneSnap(grid, camera.zoom, snapEnabled);
+  // On the lattice a move lands on a cell, which the preview holds it to, so it follows the pointer rather than the grid;
+  // with no mode to place it, it keeps to the grid.
+  const latticeSnap = useAtomValue(atoms.guides) && draw.lattice !== undefined && preview !== undefined;
+  const { minor, major, detent, snap, isClick, moveDelta } = useSceneSnap(grid, camera.zoom, snapEnabled, {
+    freeMove: latticeSnap,
+  });
   const fitTarget = useMemo(() => frame ?? fitFrame(scene), [frame, scene]);
   const { fitting, enterFit, exitFit } = useSceneView({
     registry,
@@ -420,6 +426,7 @@ const CanvasEngine = ({
     cancelAnimation,
     isNavigating,
     cell,
+    grid,
     minor,
     major,
     snap,
@@ -521,7 +528,7 @@ const CanvasEngine = ({
     }
   }, [menu, onHostContextMenu, closeMenu]);
 
-  const { displayScene, blocked, landing, createFrame } = useGesturePreview({
+  const { displayScene, blocked, landing, dropHull, landedScene, createFrame } = useGesturePreview({
     scene,
     drag,
     draw,
@@ -568,7 +575,30 @@ const CanvasEngine = ({
     [registry, atoms.drag, atoms.inside, store, scene, toScene, navigation, finishVertices, onElementDoubleClick],
   );
 
-  useNodeDrop({ rootRef, capabilities, nodeRegistry, cell, toScene, snap, setDrag, cancelDrag, onPointerUp });
+  // A drag held near the canvas's edge pans it, so a shape can be carried past what is in view.
+  const { track: trackEdge } = useEdgePan({ rootRef, registry, atoms, interactedRef, exitFit, setCamera });
+  const onScenePointerMove = useCallback(
+    (event: Parameters<typeof onPointerMove>[0]) => {
+      onPointerMove(event);
+      if (registry.get(atoms.drag)) {
+        trackEdge(event, () => onPointerMove(event));
+      }
+    },
+    [onPointerMove, registry, atoms.drag, trackEdge],
+  );
+
+  useNodeDrop({
+    rootRef,
+    capabilities,
+    nodeRegistry,
+    cell,
+    toScene,
+    snap,
+    setDrag,
+    cancelDrag,
+    onPointerUp,
+    track: trackEdge,
+  });
 
   // Once per atoms, so the providers' values hold still while the root re-renders.
   const timeAtoms = useMemo(() => ({ time: atoms.clock.time, playing: atoms.clock.playing }), [atoms]);
@@ -612,6 +642,8 @@ const CanvasEngine = ({
               blocked={blocked}
               createFrame={createFrame}
               landing={landing}
+              dropHull={dropHull}
+              landedScene={landedScene}
               handlers={handlers}
               bounds={bounds}
               viewport={viewport}
@@ -656,7 +688,7 @@ const CanvasEngine = ({
                     data-testid='scene-view'
                     data-mode={look.tone === 'theme' ? undefined : look.tone}
                     onPointerDown={onBackgroundPointerDown}
-                    onPointerMove={onPointerMove}
+                    onPointerMove={onScenePointerMove}
                     onPointerUp={onPointerUp}
                     // A cancelled pointer (a touch the browser took over) abandons the gesture rather than landing it.
                     onPointerCancel={cancelDrag}

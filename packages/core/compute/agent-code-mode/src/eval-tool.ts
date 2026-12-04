@@ -18,9 +18,19 @@ import { log } from '@dxos/log';
 import type { ContentBlock } from '@dxos/types';
 
 import { camelCase } from './dialect-plain.ts';
-import type { Dialect, SandboxOperation } from './Dialect.ts';
+import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
 import { formatPrinted } from './format.ts';
 import * as Sandbox from './Sandbox.ts';
+
+/**
+ * Said after every result the model reads: a model that reads a program's output as a live session writes its next
+ * program against variables the last one defined, and that program fails (`doc is not defined`).
+ */
+export const STATE_TRAILER =
+  '[The program has ended and its state is gone: nothing it defined exists in your next `eval` call. ' +
+  'Load again what you need.]';
+
+const withStateTrailer = (output: string): string => `${output}\n\n${STATE_TRAILER}`;
 
 /** The single tool a code-mode agent carries. */
 export const EVAL_TOOL_NAME = 'eval';
@@ -62,6 +72,8 @@ export type EvalToolkitOptions = {
   /** Services the sandbox's code runs against — the database, and `Operation.invoke`'s handler. */
   readonly runtime: Context.Context<Database.Service | Operation.Service>;
   readonly operations: readonly SandboxOperation[];
+  /** See `BindingsContext.lookupOperation`. */
+  readonly lookupOperation?: LookupOperation;
   /** Keys of the skills the conversation has bound; see `BindingsContext.skills`. */
   readonly skills?: readonly string[];
   readonly maxOutput?: number;
@@ -103,6 +115,7 @@ export const evaluate = Effect.fnUntraced(function* ({
   sandbox,
   runtime,
   operations,
+  lookupOperation,
   skills,
   maxOutput = DEFAULT_MAX_OUTPUT,
   timeout,
@@ -126,6 +139,7 @@ export const evaluate = Effect.fnUntraced(function* ({
           recordingService(Context.get(runtime, Operation.Service), recorder),
         ),
         operations: recordInvocations(operations, recorder),
+        ...(lookupOperation !== undefined ? { lookupOperation } : {}),
         skills,
         print: printer.print,
       },
@@ -137,7 +151,9 @@ export const evaluate = Effect.fnUntraced(function* ({
     // A tool failure reaches the model as a failed result, not a failed turn, so it can still
     // read the message and write different code.
     log.info('code-mode evaluation failed', { dialect: dialect.name, message: result.failure.message });
-    printer.fail(`Error: ${conciseError(result.failure.message)}${hintFor(result.failure.message)}`);
+    printer.fail(
+      `Error: ${conciseError(result.failure.message)}${hintFor(result.failure.message)}${keptHint(invocations)}`,
+    );
     return yield* Effect.fail(printer.output());
   }
 
@@ -146,9 +162,13 @@ export const evaluate = Effect.fnUntraced(function* ({
     printer.print(result.success);
   }
 
-  const hint = dialect.name === 'effect' && printer.isEmpty() ? emptyOutputHint(code) : undefined;
-  if (hint) {
-    printer.print(hint);
+  if (printer.isEmpty()) {
+    const ran = ranOperations(invocations);
+    printer.print(
+      ran.length === 0
+        ? NO_OUTPUT
+        : `${NO_OUTPUT} It ran ${ran.join(', ')}; what they did is done, so do not run them again.`,
+    );
   }
 
   return printer.output();
@@ -157,12 +177,28 @@ export const evaluate = Effect.fnUntraced(function* ({
 /**
  * The toolkit a code-mode turn hands the model: one `eval` tool over the turn's dialect and
  * sandbox. Rebuilt per turn, since a skill enabled mid-request changes what the operations are.
+ *
+ * `runner` is how the turn reaches another runtime: given one, every call becomes a
+ * `Operation.ScriptRequest` — the model's code as an inline script in the turn's dialect — and the
+ * runner decides where it runs. Without one the code is evaluated here, against `sandbox`.
  */
-export const makeEvalToolkit = (options: EvalToolkitOptions): OpaqueToolkit.OpaqueToolkit =>
+export const makeEvalToolkit = (
+  options: EvalToolkitOptions & {
+    /**
+     * The runner for one `eval` call. Per call rather than per turn, so the evaluation it runs still
+     * reports which call it answered (`Evaluation.toolCallId`) — what the turn files its operations under.
+     */
+    readonly runner?: (call: { readonly toolCallId?: string }) => Operation.ScriptRunner;
+  },
+): OpaqueToolkit.OpaqueToolkit =>
   OpaqueToolkit.make(
     EvalToolkitDefinition,
     EvalToolkitDefinition.toLayer({
-      [EVAL_TOOL_NAME]: ({ code }: { code: string }, { toolCallId }) => evaluate({ ...options, code, toolCallId }),
+      [EVAL_TOOL_NAME]: ({ code }: { code: string }, { toolCallId }) =>
+        (options.runner !== undefined
+          ? runThroughRunner(options.runner({ toolCallId }), options, code)
+          : evaluate({ ...options, code, toolCallId })
+        ).pipe(Effect.map(withStateTrailer), Effect.mapError(withStateTrailer)),
     }),
   );
 
@@ -215,6 +251,37 @@ const recordingService = (service: Operation.OperationService, recorder: Recorde
       return outcome;
     }),
 });
+
+/**
+ * One call answered by a {@link Operation.ScriptRunner}, in the `eval` tool's own terms: the text the
+ * model sees, failed when the code failed.
+ *
+ * A runner failure (no backend for the dialect, a runtime that refused) is reported the same way
+ * rather than failing the turn: the model can read it and the conversation survives a misconfigured
+ * deployment.
+ */
+const runThroughRunner = (
+  runner: Operation.ScriptRunner,
+  options: EvalToolkitOptions,
+  code: string,
+): Effect.Effect<string, string> =>
+  Effect.suspend(() => {
+    const dialect = options.dialect.name;
+    if (!Operation.isScriptDialect(dialect)) {
+      return Effect.fail(`Error: dialect "${dialect}" cannot be run by a script runner.`);
+    }
+    return runner
+      .run({
+        source: Operation.inlineScript(code, { dialect }),
+        ...(options.maxOutput !== undefined ? { maxOutput: options.maxOutput } : {}),
+      })
+      .pipe(
+        Effect.flatMap((result) =>
+          result.error === undefined ? Effect.succeed(result.output) : Effect.fail(result.output),
+        ),
+        Effect.catchTag('ScriptError', (error) => Effect.fail(`Error: ${error.message}`)),
+      );
+  });
 
 /** How a tool call is shown, where its tool name alone says nothing about what it does. */
 export type CallLabel = Pick<ContentBlock.ToolCall, 'displayName' | 'displayIcon'>;
@@ -328,17 +395,58 @@ const hintFor = (message: string): string => {
   if (undefinedName) {
     return `\nHint: each eval call is a fresh program, so \`${undefinedName}\` from an earlier call does not exist here. Resolve or load it again in this call.`;
   }
+  if (/Not a valid effect/.test(message)) {
+    return '\nHint: a function passed to an Effect combinator (`Effect.catch`, `Effect.flatMap`) must return an Effect: `Effect.succeed(value)`, not the value.';
+  }
+  const refField = /(\w+): Expected Ref<dxn:([\w.]+)/.exec(message);
+  if (refField && /Invalid draft/.test(message)) {
+    return `\nHint: \`${refField[1]}\` holds a reference: make or load the ${refField[2]} object first and pass \`Ref.make(object)\`.`;
+  }
+  if (/reserved word/.test(message)) {
+    return '\nHint: `yield*` works only directly in your code, not inside a callback such as `.map((x) => …)`: loop with `for … of` instead. `await` does not work at all: `yield*` an Effect.';
+  }
+  const effect3Name = /Effect\.(catchAll|catchAllCause|either) is not a function/.exec(message)?.[1];
+  if (effect3Name) {
+    return `\nHint: this is Effect 4, where \`Effect.${EFFECT_4_NAMES[effect3Name]}\` replaces \`Effect.${effect3Name}\`.`;
+  }
+  const guessed = /\b((?:Obj|Filter|Query|Database|Ref|Relation|Type|Order)\.\w+) is not a function/.exec(message)?.[1];
+  if (guessed) {
+    const identity = /^Obj\.get(?:DXN|Dxn|Id|Uri)$/.test(guessed)
+      ? " An object's id is `obj.id` and its URI `Obj.getURI(obj)`."
+      : '';
+    return `\nHint: \`${guessed}\` does not exist.${identity} Look a helper up with \`search\` before you use it.`;
+  }
+  const missing = /Entity not found: \{"uri":"(dxn:[^"]+)"\}/.exec(message)?.[1];
+  if (missing) {
+    return "\nHint: resolve a DXN exactly as `search` lists it, a type's with its version (`dxn:org.dxos.type.document:0.1.0`).";
+  }
   return '';
 };
 
+/** The Effect 3 names a model reaches for, and what Effect 4 calls them. */
+const EFFECT_4_NAMES: Record<string, string> = { catchAll: 'catch', catchAllCause: 'catchCause', either: 'result' };
+
 /**
- * A pointer for an Effect-dialect program that printed nothing because it called `print` without
- * `yield*`, which builds the effect and drops it.
+ * What already ran when a program failed. An operation's effects stay, so a model that runs the whole program again
+ * repeats them: a second document of the same name.
  */
-const emptyOutputHint = (code: string): string | undefined =>
-  /(?<!yield\*\s*)\bprint\(|console\.log\(/.test(code)
-    ? 'Nothing was printed. `print` is an effect: write `yield* print(...)`; `console.log` does not reach you.'
-    : undefined;
+const keptHint = (invocations: readonly ContentBlock.Invocation[]): string => {
+  const ran = ranOperations(invocations);
+  return ran.length === 0
+    ? ''
+    : `\nHint: these operations ran before the failure, and what they did was kept: ${ran.join(', ')}. Check for it before you run them again.`;
+};
+
+/** The operations a program ran to completion, each once. */
+const ranOperations = (invocations: readonly ContentBlock.Invocation[]): string[] => [
+  ...new Set(invocations.flatMap(({ operationKey, error }) => (error === undefined ? [operationKey] : []))),
+];
+
+/**
+ * What a program that printed nothing and returned nothing is told: an empty result reads as a call that did not run,
+ * and a model that runs it again repeats whatever it wrote.
+ */
+const NO_OUTPUT = 'No output: the code ran without error but printed nothing. Print the values you need to see.';
 
 /**
  * A failure's message cut to what the model can act on.

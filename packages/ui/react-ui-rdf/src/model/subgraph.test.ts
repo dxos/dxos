@@ -4,28 +4,29 @@
 
 import { describe, test } from 'vitest';
 
-import { type RDF } from '@dxos/pipeline-rdf';
+import { Fact } from '@dxos/echo-memory';
 
-import { propertyKey, related, statements, toEntityCards } from './subgraph.ts';
+import { entityTypeCounts, propertyKey, related, statements, toEntityCards } from './subgraph.ts';
 
-const fact = (id: string, subject: RDF.Term, predicate: string, object: RDF.Term): RDF.Fact => ({
-  id,
-  assertion: { subject, predicate, object },
-  factuality: { value: 'CT+', polarity: '+' },
-  attribution: { source: 'https://example.com/alice', generatedAtTime: '2026-10-13T07:30:00Z' },
-  recordedAt: '2026-10-13T07:30:05Z',
-  extractor: { id: 'default', model: 'model', version: '1' },
-  sourceHash: 'abc',
-});
+const fact = (id: string, subject: Fact.Term, predicate: string, object: Fact.Term): Fact.Fact =>
+  Fact.make({
+    id,
+    assertion: { subject, predicate, object },
+    factuality: { value: 'CT+', polarity: '+' },
+    attribution: { source: 'https://example.com/alice', generatedAtTime: '2026-10-13T07:30:00Z' },
+    recordedAt: '2026-10-13T07:30:05Z',
+    extractor: { id: 'default', model: 'model', version: '1' },
+    sourceHash: 'abc',
+  });
 
-const alice: RDF.Term = { kind: 'entity', entity: 'alice', label: 'Alice Chen' };
-const bob: RDF.Term = { kind: 'entity', entity: 'bob', label: 'Bob' };
-const acme: RDF.Term = { kind: 'entity', entity: 'acme', label: 'Acme' };
+const alice: Fact.Term = { kind: 'entity', entity: Fact.EntityKey.make('alice'), label: 'Alice Chen' };
+const bob: Fact.Term = { kind: 'entity', entity: Fact.EntityKey.make('bob'), label: 'Bob' };
+const acme: Fact.Term = { kind: 'entity', entity: Fact.EntityKey.make('acme'), label: 'Acme' };
 
 const FACTS = [
   fact('1', alice, 'works at', acme),
   fact('2', alice, 'knows', bob),
-  fact('3', alice, 'knows', { kind: 'entity', entity: 'carol', label: 'Carol' }),
+  fact('3', alice, 'knows', { kind: 'entity', entity: Fact.EntityKey.make('carol'), label: 'Carol' }),
   fact('4', bob, 'knows', alice),
   fact('5', alice, 'knows', bob),
 ];
@@ -92,5 +93,17 @@ describe('statements', () => {
     ]);
     expect(statements(card, { cardId: 'alice', property: propertyKey('out', 'know') })).toEqual([]);
     expect(statements(card, { cardId: 'alice', property: claim, entity: 'bob' })).toEqual([]);
+  });
+});
+
+describe('entityTypeCounts', () => {
+  test('counts the classes the cards state, most common first, ignoring untyped cards', ({ expect }) => {
+    const card = (id: string, type?: string) => ({ id, label: id, type, properties: [], inverse: [] });
+    const cards = [card('a', 'Topic'), card('b', 'Person'), card('c', 'Person'), card('d'), card('e', 'Question')];
+    expect(entityTypeCounts(cards)).toEqual([
+      { type: 'Person', count: 2 },
+      { type: 'Question', count: 1 },
+      { type: 'Topic', count: 1 },
+    ]);
   });
 });

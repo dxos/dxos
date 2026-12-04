@@ -2,24 +2,28 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { useState } from 'react';
 
+import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Obj } from '@dxos/echo';
-import { useObject } from '@dxos/echo-react';
 import type * as IllustratorCapabilities from '@dxos/plugin-illustrator/IllustratorCapabilities';
 import { useAttention } from '@dxos/react-ui-attention';
-import { SceneEditor } from '@dxos/react-ui-canvas-editor';
+import { Canvas2DHost, SceneEditor } from '@dxos/react-ui-canvas-editor';
 import * as Panel from '@dxos/react-ui/Panel';
 import { Scene } from '@dxos/scene';
 
-import { canvasDimension, sceneClipboardCodec } from '#model';
-import { Canvas } from '#types';
+import { sceneClipboardCodec } from '#model';
+import { Canvas, CanvasCapabilities } from '#types';
 
-import { useCanvasLoaded } from '../CanvasStage/index.ts';
+import { useCanvasDimension } from '../CanvasStage/index.ts';
+import { CanvasCursors } from './CanvasCursors.tsx';
 import { CanvasEditCommands } from './CanvasEditCommands.tsx';
 import { CanvasDatabaseContext } from './CanvasViewNodeView.tsx';
 import { type SceneDimension } from './dimension.ts';
+import { SceneEditorParts } from './SceneEditorParts.tsx';
 import { type CanvasEditorHost, useCanvasEditor } from './use-canvas-editor.ts';
 import { useDimension2D } from './use-dimension2d.ts';
 import { useDimension3D } from './use-dimension3d.ts';
@@ -45,16 +49,24 @@ type DimensionArticleProps = Pick<
 };
 
 const DimensionArticle = (props: DimensionArticleProps) => {
-  useObject(props.canvas);
-  useCanvasLoaded(props.canvas);
-  return canvasDimension(props.canvas) === '3d' ? <CanvasArticle3D {...props} /> : <CanvasArticle2D {...props} />;
+  const dimension = useCanvasDimension(props.canvas);
+  return dimension === '3d' ? <CanvasArticle3D {...props} /> : <CanvasArticle2D {...props} />;
 };
 
 const CanvasArticle2D = (props: DimensionArticleProps) => {
   const host = useCanvasEditor(props.canvas, '2d');
-  // The 3D camera is an orbit, which the drawing's camera does not carry.
-  const dimension = useDimension2D(props.canvas, props.camera, props.onCameraChange);
-  return <SceneEditorArticle {...props} host={host} dimension={dimension} />;
+  // A slide is a picture placed on another drawing, where collaborators point at the drawing itself.
+  const dimension = useDimension2D(props.canvas, { cursors: props.role !== AppSurface.Slide.role });
+  // The drawing's camera is the view a follower shares; the 3D camera is an orbit, which it does not carry.
+  return (
+    <SceneEditorArticle
+      {...props}
+      host={host}
+      dimension={dimension}
+      sharedCamera={props.camera}
+      onSharedCameraChange={props.onCameraChange}
+    />
+  );
 };
 
 const CanvasArticle3D = (props: DimensionArticleProps) => {
@@ -64,7 +76,13 @@ const CanvasArticle3D = (props: DimensionArticleProps) => {
   return <SceneEditorArticle {...props} host={host} dimension={dimension} />;
 };
 
-type SceneEditorArticleProps<C> = DimensionArticleProps & { host: CanvasEditorHost; dimension: SceneDimension<C> };
+type SceneEditorArticleProps<C> = Omit<DimensionArticleProps, 'camera' | 'onCameraChange'> & {
+  host: CanvasEditorHost;
+  dimension: SceneDimension<C>;
+  /** The view a peer follows, in the dimension's terms. */
+  sharedCamera?: C;
+  onSharedCameraChange?: (camera: C) => void;
+};
 
 /** The shared editor over the host's scene, in the dimension's config. */
 const SceneEditorArticle = <C,>({
@@ -74,15 +92,20 @@ const SceneEditorArticle = <C,>({
   extrinsic,
   host,
   dimension,
+  sharedCamera,
+  onSharedCameraChange,
 }: SceneEditorArticleProps<C>) => {
   const [element, setElement] = useState<HTMLElement | null>(null);
   const { hasAttention } = useAttention(attendableId);
+  const readOnly = ToolkitHooks.useReadOnly();
+  const { contextMenu } = useAtomValue(Hooks.useCapability(CanvasCapabilities.Settings));
   const { stored, document } = host;
   if (!stored || !document) {
     return null;
   }
 
   const section = role === AppSurface.Section.role;
+  const fit = { frame: host.frame, fitZoom: host.fitZoom };
   return (
     <Panel.Root
       role={role}
@@ -94,47 +117,48 @@ const SceneEditorArticle = <C,>({
       ref={setElement}
     >
       <Panel.Body>
-        <CanvasDatabaseContext.Provider value={Obj.getDatabase(canvas)}>
-          <SceneEditor.Root
-            config={dimension.config}
-            document={document}
-            scene={stored.key}
-            role={role}
-            navigable={section && hasAttention}
-            readonly={host.readonly}
-            onReadonlyChange={host.onReadonlyChange}
-            onIntent={host.onIntent}
-            history={host.history}
-            onModelIntent={host.onModelIntent}
-            readDocument={host.readDocument}
-            onLayersChange={host.onLayersChange}
-            codec={sceneClipboardCodec}
-            display={dimension.display}
-            onDisplayChange={dimension.onDisplayChange}
-            camera={dimension.camera}
-            authoredCamera={dimension.authoredCamera}
-            onCameraChange={dimension.onCameraChange}
-            refitKey={host.refitKey}
-            docked={host.docked}
-            onDockedChange={host.onDockedChange}
-            sceneChoice={host.sceneChoice}
-            shots={host.shots}
-            onShotChange={host.onShotChange}
-          >
-            <CanvasEditCommands element={element} />
-            <SceneEditor.Viewport>
-              <SceneEditor.Navigation />
-              <SceneEditor.Tools />
-              <SceneEditor.Actions />
-              <SceneEditor.Camera />
-              <SceneEditor.Display />
-              <SceneEditor.ContextMenu />
-              <SceneEditor.Notice />
-              <SceneEditor.Timeline />
-            </SceneEditor.Viewport>
-            <SceneEditor.Inspector catalogs={dimension.catalogs} />
-          </SceneEditor.Root>
-        </CanvasDatabaseContext.Provider>
+        {/* What Fit frames and how far it may magnify, where the drawing says so: the 2D root reads them from here. */}
+        <Canvas2DHost value={fit}>
+          <CanvasDatabaseContext.Provider value={Obj.getDatabase(canvas)}>
+            <SceneEditor.Root
+              config={dimension.config}
+              document={document}
+              scene={stored.key}
+              role={role}
+              navigable={section && hasAttention}
+              readonly={readOnly || host.readonly}
+              onReadonlyChange={readOnly ? undefined : host.onReadonlyChange}
+              onIntent={host.onIntent}
+              history={host.history}
+              onModelIntent={host.onModelIntent}
+              readDocument={host.readDocument}
+              onLayersChange={host.onLayersChange}
+              codec={sceneClipboardCodec}
+              display={dimension.display}
+              onDisplayChange={dimension.onDisplayChange}
+              camera={dimension.camera}
+              authoredCamera={dimension.authoredCamera}
+              onCameraChange={dimension.onCameraChange}
+              sharedCamera={sharedCamera}
+              onSharedCameraChange={onSharedCameraChange}
+              refitKey={host.refitKey}
+              docked={host.docked}
+              onDockedChange={host.onDockedChange}
+              sceneChoice={host.sceneChoice}
+              shots={host.shots}
+              onShotChange={host.onShotChange}
+              // Only the 2D dimension draws cursors, since they read the 2D camera.
+              overlay={
+                dimension.display.cursors !== undefined && (
+                  <CanvasCursors object={canvas} visible={dimension.display.cursors} />
+                )
+              }
+            >
+              <CanvasEditCommands element={element} />
+              <SceneEditorParts catalogs={dimension.catalogs} contextMenu={contextMenu} />
+            </SceneEditor.Root>
+          </CanvasDatabaseContext.Provider>
+        </Canvas2DHost>
       </Panel.Body>
     </Panel.Root>
   );

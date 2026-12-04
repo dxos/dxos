@@ -8,14 +8,15 @@ import { describe, expect, test } from 'vitest';
 
 import { describeFields, describeInput } from '@dxos/assistant/Describe';
 import * as Operation from '@dxos/compute/Operation';
-import { Ref, Type } from '@dxos/echo';
+import * as Skill from '@dxos/compute/Skill';
+import { Database, Obj, Ref, Type } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
 
 import { EffectDialect } from './dialect-effect.ts';
 import { renderTypes } from './Dialect.ts';
-import { STATIC_DOCS, loadDocs } from './docs/index.ts';
 import { conciseError } from './eval-tool.ts';
+import * as CodeModeSkill from './skill/CodeModeSkill.ts';
 
 class Person extends Type.makeObject<Person>(DXN.make('com.example.type.person', '0.1.0'))(
   Schema.Struct({ name: Schema.String }),
@@ -72,6 +73,13 @@ describe('prompt', () => {
     expect(describeInput(Schema.suspend(() => Schema.Struct({ id: Schema.String })))).toEqual('{ id: string }');
   });
 
+  test('an object of a registered type is named by its type, not spelled out as a record', ({ expect }) => {
+    // As a create operation's output holds the object it made: code uses it, rather than looking inside it.
+    expect(describeInput(Schema.Struct({ object: Type.getSchema(Task), any: Obj.Unknown }))).toEqual(
+      '{ object: com.example.type.task, any: object }',
+    );
+  });
+
   test("a type's union of more than four tagged variants is named by its tags", ({ expect }) => {
     const variant = (tag: string) => Schema.TaggedStruct(tag, { text: Schema.String });
     const many = Schema.Union(['a', 'b', 'c', 'd', 'e'].map(variant));
@@ -107,40 +115,39 @@ describe('prompt', () => {
       input: Schema.Struct({ task: Ref.Ref(Task) }),
       output: Schema.Void,
     });
-    const instructions = EffectDialect.instructions({
-      types: [],
-      operations: [
-        {
-          name: 'close',
-          description: 'Closes a task.',
-          // What the tool projection states: a URI string, which `Operation.invoke` would reject.
-          parameters: { type: 'object', properties: { task: { type: 'string' } } },
-          definition: Close,
-          invoke: () => Effect.void,
-        },
-      ],
-    });
-    expect(instructions).toContain('input: { task: Ref<com.example.type.task> }');
+    const close = {
+      name: 'close',
+      description: 'Closes a task.',
+      // What the tool projection states: a URI string, which `Operation.invoke` would reject.
+      parameters: { type: 'object', properties: { task: { type: 'string' } } },
+      definition: Close,
+      invoke: () => Effect.void,
+    };
+    const instructions = EffectDialect.instructions({ types: [], operations: [close] });
+    // The prompt has the model discover operations with `search`, which gives each one's input.
+    expect(instructions).not.toContain('Closes a task.');
+    expect(instructions).toContain('yield* search(words)');
     expect(instructions).not.toContain('"type":"string"');
-    expect(instructions).toContain("yield* Database.resolve('dxn:com.example.operation.close')");
-    expect(instructions).toContain('`catalog/operations.md`');
   });
 
-  test('the prompt and the README list every doc', async ({ expect }) => {
-    const DOCS = await EffectEx.runPromise(loadDocs);
-    const instructions = EffectDialect.instructions({ types: [], operations: [] });
-    expect(Object.keys(DOCS)).toEqual(STATIC_DOCS.map(({ name }) => name));
-    for (const name of [...Object.keys(DOCS), 'catalog/types.md', 'catalog/operations.md']) {
-      expect(DOCS['README.md']).toContain(`\`${name}\``);
-      expect(instructions).toContain(`- \`${name}\` — `);
+  test('the code mode skill links every reference doc, and its instructions name each', async ({ expect }) => {
+    const skill = CodeModeSkill.make();
+    expect(Skill.getResourceNames(skill)).toEqual(CodeModeSkill.RESOURCES.map(({ name }) => name));
+    for (const { name } of CodeModeSkill.RESOURCES) {
+      expect(CodeModeSkill.API).toContain(`yield* read('${CodeModeSkill.key}', '${name}')`);
     }
-    expect(DOCS['queries.md']).toContain('Filter.id(id)');
+    const queries = await EffectEx.runPromise(
+      Skill.loadResource(skill, 'queries.md').pipe(Effect.provide(Database.notAvailable)),
+    );
+    expect(queries).toContain('Filter.id(id)');
     // A formatter reading a snippet as top-level code turns `yield*` into multiplication.
-    for (const [name, text] of Object.entries(DOCS)) {
+    for (const { name, text } of CodeModeSkill.RESOURCES) {
       expect(text.includes('yield * '), name).toBe(false);
     }
     // Models guessed `result.value`; the field is `success`.
-    expect(DOCS['errors.md']).toContain("{ _tag: 'Success', success }");
+    expect(CodeModeSkill.RESOURCES.find(({ name }) => name === 'errors.md')?.text).toContain(
+      "{ _tag: 'Success', success }",
+    );
   });
 
   test('a failure keeps its head and drops serialized values', () => {

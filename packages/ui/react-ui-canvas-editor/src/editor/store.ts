@@ -5,8 +5,8 @@
 import * as Atom from 'effect/reactivity/Atom';
 import type * as Registry from 'effect/reactivity/AtomRegistry';
 
-import { type ActiveTool, type FaceSelection } from '@dxos/react-ui-canvas';
-import { type LayoutIntent } from '@dxos/scene';
+import { type ActiveTool, type PartSelection } from '@dxos/react-ui-canvas';
+import { type LayoutIntent, type Scene } from '@dxos/scene';
 
 /** An in-flight gesture's edit, drawn but not yet written (decision 8). */
 export type EditorPreview = { layout: string; intent: LayoutIntent };
@@ -20,16 +20,18 @@ export type MenuAnchor = {
 };
 
 /**
- * A dimension's own view state, for one that keeps it outside an engine (3D, a test viewport): what is selected, the
- * tool in hand and the drill path. 2D's are the engine's own atoms.
+ * A dimension's view state: what is selected, the tool in hand, the drill path and the opened parts, as atoms the editor's
+ * aspects read, and the writes. Every dimension fills it: `createViewState` holds the atoms itself (3D, a test viewport),
+ * and 2D bridges its engine's own (`CanvasAtoms`), so no state is held twice. The atoms are read-only here, since a
+ * bridged one may be derived (2D's drill path); every write goes through the commands.
  */
 export type ViewAtoms = {
-  selection: Atom.Writable<readonly string[]>;
-  tool: Atom.Writable<ActiveTool>;
+  selection: Atom.Atom<readonly string[]>;
+  tool: Atom.Atom<ActiveTool>;
   /** The drill path into the scene's layouts: the root layout first; empty when the scene's own layout is open. */
-  editing: Atom.Writable<readonly string[]>;
-  /** Dimension-specific: only 3D selects a face. */
-  face: Atom.Writable<FaceSelection | undefined>;
+  editing: Atom.Atom<readonly string[]>;
+  /** Dimension-specific: only 3D opens an element to its faces, edges and points. */
+  parts: Atom.Atom<PartSelection | undefined>;
 };
 
 export type ViewState = {
@@ -41,21 +43,21 @@ export type ViewState = {
    * longer drawn.
    */
   open: (path: readonly string[]) => void;
-  setFace: (face: FaceSelection | undefined) => void;
+  setParts: (parts: PartSelection | undefined) => void;
 };
 
-/** Fresh view state, kept alive for the editor's lifetime (strict-mode remounts reuse it). */
+/** Fresh view state that holds its own atoms, kept alive for the editor's lifetime (strict-mode remounts reuse it). */
 export const createViewState = (registry: Registry.AtomRegistry): ViewState => {
-  const atoms: ViewAtoms = {
+  const atoms = {
     selection: Atom.keepAlive(Atom.make<readonly string[]>([])),
     tool: Atom.keepAlive(Atom.make<ActiveTool>({ id: 'select' })),
     editing: Atom.keepAlive(Atom.make<readonly string[]>([])),
-    face: Atom.keepAlive(Atom.make<FaceSelection | undefined>(undefined)),
+    parts: Atom.keepAlive(Atom.make<PartSelection | undefined>(undefined)),
   };
   const select = (ids: readonly string[]) => {
     registry.set(atoms.selection, ids);
-    const face = registry.get(atoms.face);
-    face && !ids.includes(face.element) && registry.set(atoms.face, undefined);
+    const parts = registry.get(atoms.parts);
+    parts && !ids.includes(parts.element) && registry.set(atoms.parts, undefined);
   };
   return {
     atoms,
@@ -66,8 +68,23 @@ export const createViewState = (registry: Registry.AtomRegistry): ViewState => {
       registry.set(atoms.editing, path.length > 1 ? path : []);
       select([]);
     },
-    setFace: (face) => registry.set(atoms.face, face),
+    setParts: (parts) => registry.set(atoms.parts, parts),
   };
+};
+
+/**
+ * `selection` without the elements some layout held `before` and no layout holds `after`; an id no layout held `before`
+ * stays, since a gesture selects what it made before the host's document holds it. A shape that went into a hull is
+ * stored in the hull's group and still drawn in the open layout, so it stays selected, and leaves once deleted there.
+ */
+export const withoutRemoved = (
+  selection: readonly string[],
+  before: readonly Scene.LayoutRecord[],
+  after: readonly Scene.LayoutRecord[],
+): readonly string[] => {
+  const held = (layouts: readonly Scene.LayoutRecord[], id: string) =>
+    layouts.some((layout) => layout.elements[id] !== undefined);
+  return selection.filter((id) => !held(before, id) || held(after, id));
 };
 
 /** The editor's own state beside the dimension's: gesture previews, the context menu, notices and the playhead. */

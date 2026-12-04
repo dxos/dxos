@@ -143,6 +143,22 @@ describe('buildCommands', () => {
     expect(table.commands.filter((command) => command.enabled).map((command) => command.id)).toEqual(['copy']);
   });
 
+  test('locked keeps an extra that changes nothing, as it keeps Copy', ({ expect }) => {
+    const copyImage: ExtraCommand = {
+      id: 'copy-image',
+      label: 'Copy as image',
+      icon: 'ph--image--regular',
+      enabled: () => true,
+      locked: true,
+      run: () => {},
+    };
+    const table = buildCommands({ state: { ...STATE, readonly: true }, run: RUN, extras: [copyImage] });
+    expect(table.commands.filter((command) => command.enabled).map((command) => command.id)).toEqual([
+      'copy',
+      'copy-image',
+    ]);
+  });
+
   test('the keymap is derived from the table', ({ expect }) => {
     const ran: string[] = [];
     const run = handlers((id) => ran.push(id));

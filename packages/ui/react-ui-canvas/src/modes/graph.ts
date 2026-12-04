@@ -9,16 +9,17 @@
 
 import { Layout } from '@dxos/diagram';
 import {
-  type BuiltinNodeType,
+  type BuiltinNodeKind,
   type Layer,
   type LayerId,
   type LineStyle,
   type Link,
   type LinkEnds,
-  type LinkType,
+  type LinkPath,
   type Node,
   type Point,
   type Size,
+  linkMarkers,
 } from '@dxos/scene';
 
 import { type CreateProps, type NodeRegistry, type RenderList2D } from '../model/index.ts';
@@ -42,7 +43,7 @@ import {
 export type GraphNode = {
   id: string;
   label?: string;
-  type?: BuiltinNodeType;
+  kind?: BuiltinNodeKind;
   /** The row the node takes, in place of its rank along the edges (a host's own bands, say). */
   rank?: number;
 };
@@ -51,10 +52,10 @@ export type GraphEdge = {
   from: string;
   to: string;
   /** A caption at the middle of the link. */
-  text?: string;
+  label?: string;
   /** Overrides `DynamicOptions.link.ends` for this edge, so a graph can draw several kinds of edge. */
   ends?: LinkEnds;
-  style?: LineStyle;
+  overrides?: LineStyle;
 };
 
 export type GraphModel = {
@@ -88,9 +89,9 @@ export type DynamicOptions = {
    * object) where the default is a titled `rect`.
    */
   createNode?: (node: GraphNode, props: CreateProps) => Node;
-  /** How edges draw; by default a `curve` with no markers. Not `spline`, whose control points the layout does not make. */
+  /** How edges draw; by default a `smart` path with no markers. Not `spline`, whose control points the layout does not make. */
   link?: {
-    type?: Exclude<LinkType, 'spline'>;
+    path?: Exclude<LinkPath, 'spline'>;
     ends?: LinkEnds;
     /** The layer the links go on; the bottom one when unset. */
     layer?: LayerId;
@@ -136,15 +137,26 @@ export const graphCenters = (
   };
   const origin =
     options.origin ?? (options.lattice ? latticeOrigin(extent, pitch) : centeredOrigin(extent, pitch, size));
-  return new Map(
-    graph.nodes.map(({ id }) => [
-      id,
-      overlay.positions[id] ?? {
-        x: origin.x + (slots.get(id)?.column ?? 0) * pitch.width,
-        y: origin.y + (slots.get(id)?.row ?? 0) * pitch.height,
-      },
-    ]),
+  const cellOf = ({ x, y }: Point) =>
+    `${Math.round((x - origin.x) / pitch.width)},${Math.round((y - origin.y) / pitch.height)}`;
+  // A node arranged into a cell a placed node holds moves along its row to the next free cell, so the two never stack.
+  const taken = new Set(
+    graph.nodes.flatMap(({ id }) => (overlay.positions[id] ? [cellOf(overlay.positions[id])] : [])),
   );
+  const arranged = graph.nodes
+    .filter(({ id }) => !overlay.positions[id])
+    .map(({ id }) => ({ id, column: slots.get(id)?.column ?? 0, row: slots.get(id)?.row ?? 0 }))
+    .sort((a, b) => a.row - b.row || a.column - b.column);
+  const centers = new Map<string, Point>();
+  for (const { id, column, row } of arranged) {
+    let center = { x: origin.x + column * pitch.width, y: origin.y + row * pitch.height };
+    while (taken.has(cellOf(center))) {
+      center = { x: center.x + pitch.width, y: center.y };
+    }
+    taken.add(cellOf(center));
+    centers.set(id, center);
+  }
+  return new Map(graph.nodes.map(({ id }) => [id, overlay.positions[id] ?? centers.get(id) ?? origin]));
 };
 
 /** Rank rows top-down along the edges; columns are the order within a row. Overrides win. */
@@ -166,20 +178,21 @@ export const layoutGraph = (
     const props = { id: node.id, z: keys[graph.edges.length + index], center, size };
     nodes[node.id] = options.createNode
       ? options.createNode(node, props)
-      : withTitle(options.nodes, createNode({ type: node.type ?? 'rect', ...props }), node.label ?? node.id);
+      : withTitle(options.nodes, createNode({ kind: node.kind ?? 'rect', ...props }), node.label ?? node.id);
   });
   const links: Record<string, Link> = {};
   graph.edges.forEach((edge, index) => {
     if (known.has(edge.from) && known.has(edge.to)) {
       links[edge.id] = {
-        type: options.link?.type ?? 'smart',
+        kind: 'link',
+        path: options.link?.path ?? 'smart',
         id: edge.id,
         z: keys[index],
         source: { node: edge.from },
         target: { node: edge.to },
-        ...((edge.ends ?? options.link?.ends) && { ends: edge.ends ?? options.link?.ends }),
-        ...(edge.text !== undefined && { text: edge.text }),
-        ...(edge.style && { style: edge.style }),
+        ...linkMarkers(edge.ends ?? options.link?.ends ?? {}),
+        ...(edge.label !== undefined && { label: edge.label }),
+        ...(edge.overrides && { overrides: edge.overrides }),
         ...(options.link?.layer && { layer: options.link.layer }),
       };
     }
@@ -253,7 +266,8 @@ const routedSlots = (
   }
   const { pitch, size } = latticeSlots(lattice);
   const links: Link[] = edges.map(({ id, from, to }) => ({
-    type: 'smart',
+    kind: 'link',
+    path: 'smart',
     id,
     z: 'a0',
     source: { node: from },
@@ -271,7 +285,7 @@ const routedSlots = (
       };
       nodes[node.id] = options.createNode
         ? options.createNode(node, props)
-        : createNode({ type: node.type ?? 'rect', ...props });
+        : createNode({ kind: node.kind ?? 'rect', ...props });
     }
     const view: RenderList2D = { id: DYNAMIC_VIEW_ID, name: 'Dynamic', nodes, links: {} };
     const route = { spec: lattice, nodes: Object.values(nodes) };

@@ -22,8 +22,8 @@ import { DXN, EntityId } from '@dxos/keys';
 import { Message } from '@dxos/types';
 
 import { AssistantTestLayer } from '../testing/index.ts';
-import { AGENT_PROCESS_KEY } from './agent-process.ts';
 import * as AgentService from './AgentService.ts';
+import { SESSION_PROCESS_KEY } from './session-process.ts';
 
 EntityId.dangerouslyDisableRandomness();
 
@@ -146,7 +146,7 @@ const TestLayer = AssistantTestLayer({
 /** The agent process serving the session's chat. */
 const agentProcess = Effect.fnUntraced(function* (session: { chat: Obj.Unknown }) {
   const processManager = yield* ProcessManager.ProcessManagerService;
-  const [handle] = yield* processManager.list({ target: Obj.getURI(session.chat), key: AGENT_PROCESS_KEY });
+  const [handle] = yield* processManager.list({ target: Obj.getURI(session.chat), key: SESSION_PROCESS_KEY });
   return handle;
 });
 
@@ -184,6 +184,40 @@ describe('end-request hooks', () => {
           await expect.poll(() => handle.status.state, { timeout: 5_000 }).toBe(Process.State.SUCCEEDED);
         });
         expect(hookLog.events).toEqual(['inline', 'background:start', 'background:end']);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'a background hook still running when the next request ends runs once more after it, never twice at once',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession({ skills: [HookSkill] });
+        yield* session.submitPrompt('Hello.');
+        yield* session.waitForCompletion();
+        expect(hookLog.events).toEqual(['inline', 'background:start']);
+
+        // The next prompt's turn runs while the first request's background hook is still blocked.
+        yield* session.submitPrompt('Again.');
+        yield* session.waitForCompletion();
+        expect(hookLog.events).toEqual(['inline', 'background:start', 'inline']);
+
+        // Released, the running copy ends and the run the second request is owed starts after it.
+        hookLog.release();
+        const handle = yield* agentProcess(session);
+        yield* Effect.promise(async () => {
+          await expect.poll(() => handle.status.state, { timeout: 5_000 }).toBe(Process.State.SUCCEEDED);
+        });
+        expect(hookLog.events).toEqual([
+          'inline',
+          'background:start',
+          'inline',
+          'background:end',
+          'background:start',
+          'background:end',
+        ]);
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
