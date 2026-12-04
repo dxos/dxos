@@ -12266,9 +12266,6 @@ importers:
       '@dxos/plugin-tldraw':
         specifier: workspace:*
         version: link:../plugin-tldraw
-      '@dxos/plugin-viewport':
-        specifier: workspace:*
-        version: link:../plugin-viewport
       '@dxos/plugin-voxel':
         specifier: workspace:*
         version: link:../plugin-voxel

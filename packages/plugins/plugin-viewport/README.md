@@ -19,7 +19,7 @@ else (EDGE, a sandbox, a node CLI) the operations fail with `ServiceNotAvailable
 ## Shared introspection
 
 `@dxos/plugin-viewport/introspect` holds the pure helpers (label translation, subject and action
-summaries, graph walk, surface listing) and the DOM readers. plugin-debug's `snapshot` operation uses
-the same helpers.
+summaries, graph walk, surface listing) and the DOM readers. plugin-debug's `snapshot` keeps its own
+copy while this package is private, since a published package cannot depend on it.
 
 See [PLUGIN.mdl](./PLUGIN.mdl) for the spec.

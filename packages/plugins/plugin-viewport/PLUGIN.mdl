@@ -106,6 +106,7 @@ test QA-1: The assistant sees the open document
 decision D-1: The viewport tools are backed by a browser-only `ViewportService` provider rather than by `Capability.Service`, so that the operations' declared services alone keep them in the user's window.
   date: 2026-12-04
   by: agent:claude
+  for: user:dmaretskyi
   affects: [ViewportPlugin, ViewportService]
   why: `Capability.Service` is ambient in every app host, including node and workerd; an operation that only declared it would run headless and report an empty screen.
   rejected:
