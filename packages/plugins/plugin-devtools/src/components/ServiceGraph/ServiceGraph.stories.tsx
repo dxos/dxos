@@ -6,9 +6,10 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
 import { expect, within } from 'storybook/test';
 
-import { translations as explorerTranslations } from '@dxos/react-ui-explorer';
 import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
+
+import { translations } from '#translations';
 
 import { COMPOSER_SERVICES } from './composer-services.ts';
 import { SERVICE_ARRANGEMENTS, ServiceGraph } from './ServiceGraph.tsx';
@@ -20,7 +21,7 @@ const meta = {
   title: 'plugins/plugin-devtools/components/ServiceGraph',
   component: ServiceGraphView,
   decorators: [withRegistry, withTheme()],
-  parameters: { layout: 'fullscreen', translations: explorerTranslations },
+  parameters: { layout: 'fullscreen', translations },
   args: { hostId: 'local', services: SERVICES },
 } satisfies Meta<typeof ServiceGraphView>;
 

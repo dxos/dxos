@@ -11,11 +11,13 @@ import {
   type HypercubeSource,
   type HypercubeViewMode,
 } from '@dxos/react-ui-explorer';
+import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Select from '@dxos/react-ui/Select';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
+import { DevtoolsNamespace } from '../../namespace.ts';
 import { serviceIds } from './layout.ts';
 import { createServiceSource } from './service-source.ts';
 
@@ -62,6 +64,7 @@ export const ServiceHypercube = ({
   cardMode = 'full',
   expanded: initialExpanded = false,
 }: ServiceHypercubeProps) => {
+  const { t } = Hooks.useTranslation(DevtoolsNamespace.key);
   const [expanded, setExpanded] = useState(initialExpanded);
   const source = useMemo(() => createServiceSource(hostId, services), [hostId, services]);
   const ids = useMemo(() => [...serviceIds(services)], [services]);
@@ -79,8 +82,10 @@ export const ServiceHypercube = ({
       return matched;
     }
     const all = ids.map(([id]) => id);
-    if (expanded) {
-      return roots(source, all);
+    // A graph with every service in a cycle has no roots, so it opens on the hub like the single-service view.
+    const top = expanded ? roots(source, all) : [];
+    if (top.length > 0) {
+      return top;
     }
     const hub = mostLinked(source, all);
     return hub ? [hub] : [];
@@ -90,6 +95,8 @@ export const ServiceHypercube = ({
 
   return (
     <Hypercube.Root
+      // A new layout remounts on its own default focus, so the graph and the menu cannot disagree about what is focused.
+      key={expanded ? 'expanded' : 'focused'}
       source={source}
       defaultFocus={effectiveFocus}
       focus={effectiveFocus}
@@ -112,7 +119,7 @@ export const ServiceHypercube = ({
               onValueChange={({ value: [value] }) => value && (setPicked([value]), setCurrent(value))}
               items={items}
             >
-              <Select.Trigger placeholder='Service' classNames='min-w-64' />
+              <Select.Trigger placeholder={t('services-explore-service.placeholder')} classNames='min-w-64' />
               <Select.Content>
                 {items.map((item) => (
                   <Select.Item key={item.value} item={item} />
@@ -123,13 +130,18 @@ export const ServiceHypercube = ({
               type='single'
               value={mode}
               onValueChange={(value) => value && setMode(value === 'expand' ? 'expand' : 'center')}
-              aria-label='Navigation'
+              aria-label={t('services-explore-navigation.label')}
             >
-              <ToggleGroup.Item value='center' icon='ph--crosshair--regular' label='Re-center on click' iconOnly />
+              <ToggleGroup.Item
+                value='center'
+                icon='ph--crosshair--regular'
+                label={t('services-explore-center.label')}
+                iconOnly
+              />
               <ToggleGroup.Item
                 value='expand'
                 icon='ph--arrows-out-line-horizontal--regular'
-                label='Expand on click'
+                label={t('services-explore-expand.label')}
                 iconOnly
               />
             </Toolbar.ToggleGroup>
@@ -139,11 +151,17 @@ export const ServiceHypercube = ({
               onValueChange={(value) => {
                 // A pick made in one layout means little in the other, so each opens on its own default.
                 setPicked([]);
+                setCurrent(undefined);
                 setExpanded(value === 'all');
               }}
-              aria-label='Layout'
+              aria-label={t('services-explore-layout.label')}
             >
-              <ToggleGroup.Item value='all' icon='ph--tree-structure--regular' label='Show whole graph' iconOnly />
+              <ToggleGroup.Item
+                value='all'
+                icon='ph--tree-structure--regular'
+                label={t('services-explore-all.label')}
+                iconOnly
+              />
             </Toolbar.ToggleGroup>
           </Toolbar.Root>
         </Panel.Header>

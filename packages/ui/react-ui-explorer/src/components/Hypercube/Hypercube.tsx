@@ -132,8 +132,10 @@ const HypercubeRoot = ({
   const handleSelect = useCallback(
     (event: HypercubeSelectEvent) => {
       const selected = selectNode(source, columns, mode, event);
-      // A click that re-centers lays the new focus out the same way, so an expanded view stays expanded.
-      const focusColumn = mode === 'center' ? selected.find((column) => column.role === 'focus') : undefined;
+      // A click that re-centers (any click in center mode, a focus card in either) keeps an expanded view expanded.
+      const recentered =
+        mode === 'center' || columns.find((column) => column.key === event.columnKey)?.role === 'focus';
+      const focusColumn = recentered ? selected.find((column) => column.role === 'focus') : undefined;
       const next = expanded && focusColumn ? expandedColumns(source, focusColumn.selected) : selected;
       const chosen =
         mode === 'center'
