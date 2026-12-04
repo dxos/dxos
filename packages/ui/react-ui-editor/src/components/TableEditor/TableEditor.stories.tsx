@@ -59,6 +59,13 @@ const DefaultStory = ({ text, readOnly }: StoryProps) => {
     [themeMode, readOnly],
   );
   const { parentRef, view } = useTextEditor({ initialValue: text, extensions }, [extensions]);
+  /** Puts `insert` in right before `find`, as a peer's own typing reaches the document. */
+  const peerInsert = (find: string, insert: string) => {
+    const from = view?.state.doc.toString().indexOf(find) ?? -1;
+    if (from >= 0) {
+      view?.dispatch({ changes: { from, insert } });
+    }
+  };
 
   return (
     <div className='flex flex-col size-full'>
@@ -72,6 +79,32 @@ const DefaultStory = ({ text, readOnly }: StoryProps) => {
         >
           Caret to the start
         </Button.Root>
+        {/* A peer's change arrives while a cell is being typed in, so a press here leaves the focus where it is. */}
+        <Button.Root
+          data-testid='table-editor.story.peer-row'
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => peerInsert('| Fig', `${PEER_ROW}\n`)}
+        >
+          Peer adds a row
+        </Button.Root>
+        <Button.Root
+          data-testid='table-editor.story.peer-table'
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => peerInsert('A table of fruit.', `${PEER_TABLE}\n\n`)}
+        >
+          Peer adds a table
+        </Button.Root>
+        <Button.Root
+          data-testid='table-editor.story.peer-table-over'
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => peerInsert('| Name', `${PEER_TABLE}\n\n`)}
+        >
+          Peer adds a table right over the first
+        </Button.Root>
+        {/* A menu that is no part of any table. */}
+        <div role='menu' tabIndex={-1} data-testid='table-editor.story.menu' className='px-2 text-description'>
+          Another menu
+        </div>
       </Toolbar.Root>
       <div className='grid grid-cols-2 dx-grow'>
         <div className='relative'>
@@ -91,6 +124,11 @@ const DefaultStory = ({ text, readOnly }: StoryProps) => {
 const FRUIT = ['| Name | Qty | Note |', '| :--- | --: | --- |', '| Apple | 3 | ripe |', '| Fig | 12 | |'].join('\n');
 
 const KEYS = ['| Key | Value |', '| --- | --- |', '| a | 1 |'].join('\n');
+
+/** The row a peer puts over the row of figs, and the table a peer puts over the table of fruit. */
+const PEER_ROW = '| Date | 7 | soft |';
+
+const PEER_TABLE = ['| Peer | Table |', '| --- | --- |', '| Fig | 12 |'].join('\n');
 
 const TEXT = ['# Tables', 'A table of fruit.', FRUIT, 'Text between the tables.', KEYS, 'The end.', ''].join('\n\n');
 
@@ -125,9 +163,8 @@ type Story = StoryObj<typeof meta>;
  *    block, copy takes it as text, and the toolbar acts on every row and column of it.
  * 4. With a cell selected, the toolbar over the table adds, moves and removes a column or a row, and its three
  *    alignment buttons show how the column is aligned; pressing the one that is on clears it. The toolbar is shown
- *    only while the table has the pointer or the focus, over what is around the table: the table alone takes
- *    space in the document. Come to by the pointer with no cell selected, it selects the cell the pointer last
- *    stayed in, and acts on that.
+ *    only while the table has the focus or a menu of the toolbar is open, over what is around the table: the table
+ *    alone takes space in the document. With the caret in the text, the pointer over the table shows no toolbar.
  * 5. The pointer over a cell draws one handle over its column and one at the right of its row, and no other: the
  *    same round button for both. A press on a handle selects the column or the row and opens a menu that adds,
  *    moves or removes it, each item with an icon. A menu lists only what it will do: the first column has no "Move
@@ -138,6 +175,18 @@ type Story = StoryObj<typeof meta>;
  * 7. Only the table being edited changes on the right, and its columns are written at equal width.
  * 8. Cmd-Z in the text takes back one edit at a time.
  * 9. "Edit as markdown" shows the table's source in the document; moving the caret out of it draws the table again.
+ * 10. Type in the last cell of the row of figs and, before leaving the cell, press "Peer adds a row": a row is put
+ *     over the row of figs. Leave the cell: what was typed is written in the row of figs, and the peer's row is as
+ *     the peer wrote it.
+ * 11. Type in a cell of the table of fruit and press "Peer adds a table": a table is put over it, and the focus
+ *     stays in the cell. Leave the cell: what was typed is written in the table of fruit. "Peer adds a table right
+ *     over the first" puts one where the table starts: the table is drawn again, so the cell loses the focus, and
+ *     what was typed is written in the table of fruit all the same.
+ * 12. Alt+F10 in a cell puts the focus in the table's toolbar with the cell still selected; the arrow keys move
+ *     along the toolbar, Enter presses a button, and Escape puts the focus back in the cell.
+ * 13. With an input method composing text in a cell, Enter takes the candidate and the cell keeps the focus.
+ * 14. Backspace with the caret at the start of the line under a table deletes nothing and puts the focus in the
+ *     table's last cell; Delete at the end of the line over it, in its first cell.
  */
 export const Default: Story = {
   args: { text: TEXT },
@@ -432,6 +481,36 @@ export const CrossTest: Story = {
   },
 };
 
+export const DeleteTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const { source, cell, ready } = harness(canvasElement);
+    await ready();
+    const active = () => canvasElement.ownerDocument.activeElement;
+    const inText = () => active()?.classList.contains('cm-content') === true;
+    // 1. The caret is put at the start of the line under the first table, where Backspace would take the line
+    //    break that keeps that line out of the table.
+    await user.click(cell(0, 'r2c0'));
+    await user.keyboard('{ArrowDown}');
+    await waitFor(() => expect(inText()).toBe(true));
+    await user.keyboard('{Backspace}');
+    await waitFor(() => expect(active()).toBe(cell(0, 'r2c2')));
+    await expect(source()).toBe(TEXT);
+    // 2. Delete at the end of the line over the table, which is two lines under the start of the document.
+    await user.click(canvas.getByTestId('table-editor.story.home'));
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+    await waitFor(() => expect(inText()).toBe(true));
+    await user.keyboard('{Delete}');
+    await waitFor(() => expect(active()).toBe(cell(0, 'r0c0')));
+    await expect(source()).toBe(TEXT);
+    // 3. Neither key took any of the cell it arrived in.
+    await expect(cell(0, 'r0c0').value).toBe('Name');
+    await expect(cell(0, 'r2c2').value).toBe('');
+  },
+};
+
 export const OverlayTest: Story = {
   args: Default.args,
   play: async ({ canvasElement }) => {
@@ -529,40 +608,40 @@ export const OverlayTest: Story = {
         cell.getAttribute('data-cell'),
       );
     await waitFor(() => expect(selected()).toEqual([]));
-    // 8. A pointer that comes to the toolbar with no cell selected selects the cell it last stayed in, and not one
-    //    it only crossed on its way, so the toolbar has a cell to act on; the cell goes with the pointer.
-    /** Moves the pointer from one element to another as a browser tells it, each event naming the other element. */
-    const move = async (from: Element, to: Element) => {
-      await fireEvent.pointerOut(from, { relatedTarget: to });
-      await fireEvent.pointerOver(to, { relatedTarget: from });
-    };
-    await expect(within(frame).getByTestId('table-editor.row')).toBeDisabled();
-    await move(text, cell(0, 'r1c1'));
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    await move(cell(0, 'r1c1'), cell(0, 'r0c1'));
-    await move(cell(0, 'r0c1'), part('table-editor.bar'));
-    await waitFor(() => expect(selected()).toEqual(['r1c1']));
-    await waitFor(() => expect(within(frame).getByTestId('table-editor.row')).toBeEnabled());
-    await move(part('table-editor.bar'), text);
-    await waitFor(() => expect(selected()).toEqual([]));
-    // 9. Having stayed in none, it selects the last it crossed.
-    await move(text, cell(0, 'r2c0'));
-    await move(cell(0, 'r2c0'), part('table-editor.bar'));
-    await waitFor(() => expect(selected()).toEqual(['r2c0']));
-    // 10. The toolbar acts on that cell. With no hover to show it here its button cannot take the focus, as it does
-    //     in a browser, so the cell still goes with the pointer.
+    // 8. The pointer alone shows no toolbar: with the caret in the text, the pointer over the table, and over
+    //    where the toolbar is drawn, leaves it hidden, and no cell is selected for it.
+    await user.click(canvasElement.querySelector<HTMLElement>('[data-testid="table-editor.story.home"]') ?? text);
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement?.classList.contains('cm-content')).toBe(true));
+    await point(user, cell(0, 'r1c1'));
+    await handles([1], [1]);
+    await bar('hidden');
+    await point(user, part('table-editor.bar'));
+    await bar('hidden');
+    await expect(selected()).toEqual([]);
+    await expect(canvasElement.ownerDocument.activeElement?.classList.contains('cm-content')).toBe(true);
+    // 9. A press on a cell shows it, and it stays while the pointer goes to it and presses one of its buttons,
+    //    which acts on that cell.
+    await user.click(cell(0, 'r2c0'));
+    await bar('visible');
+    await point(user, part('table-editor.bar'));
+    await bar('visible');
     await user.click(within(frame).getByTestId('table-editor.align.center'));
     await waitFor(() => expect(cell(0, 'r2c0').dataset.align).toBe('center'));
+    await bar('visible');
     await expect(selected()).toEqual(['r2c0']);
-    await move(part('table-editor.bar'), text);
+    // 10. It stays while a menu of it is open, where the focus is in the menu and not in the table.
+    await user.click(within(frame).getByTestId('table-editor.row'));
+    await within(canvasElement.ownerDocument.body).findByTestId('table-editor.row.insert-after');
+    await bar('visible');
+    await expect(selected()).toEqual(['r2c0']);
+    await user.keyboard('{Escape}');
+    await bar('visible');
+    // 11. It goes when the focus goes back to the text, though the pointer is still over the table.
+    await point(user, cell(0, 'r1c1'));
+    await user.click(canvasElement.querySelector<HTMLElement>('[data-testid="table-editor.story.home"]') ?? text);
+    await bar('hidden');
     await waitFor(() => expect(selected()).toEqual([]));
     await expect(cell(0, 'r2c0').dataset.align).toBe('center');
-    // 11. With the focus in the table the cell is kept when the pointer leaves the toolbar.
-    await user.click(cell(0, 'r1c0'));
-    await waitFor(() => expect(selected()).toEqual(['r1c0']));
-    await move(cell(0, 'r1c0'), part('table-editor.bar'));
-    await move(part('table-editor.bar'), text);
-    await expect(selected()).toEqual(['r1c0']);
   },
 };
 
@@ -816,6 +895,168 @@ export const StructureTest: Story = {
     // 10. The other table and the text around both are byte for byte what they were.
     await expect(source()).toContain(`\n\nText between the tables.\n\n${KEYS}\n\nThe end.\n`);
     await expect(source().startsWith('# Tables\n\nA table of fruit.\n\n| ')).toBe(true);
+  },
+};
+
+export const PeerTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const { editors, cell, tables, ready } = harness(canvasElement);
+    await ready();
+    const active = () => canvasElement.ownerDocument.activeElement;
+    // 1. A peer puts a row over the row being typed in: what was typed is written to the row it was typed in.
+    await user.click(cell(0, 'r2c2'));
+    await user.type(cell(0, 'r2c2'), 'late');
+    await user.click(canvas.getByTestId('table-editor.story.peer-row'));
+    await waitFor(() => expect(cell(0, 'r3c0').value).toBe('Fig'));
+    await expect(tables()[0].rows[2]).toEqual(['Fig', '12', '']);
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(tables()[0].rows).toEqual([
+        ['Apple', '3', 'ripe'],
+        ['Date', '7', 'soft'],
+        ['Fig', '12', 'late'],
+      ]),
+    );
+    // 2. A peer puts a table over the table being typed in: the focus and what was typed stay with their table,
+    //    which is now the second, and the peer's table is as the peer wrote it.
+    const peer = { header: ['Peer', 'Table'], align: [undefined, undefined], rows: [['Fig', '12']] };
+    await user.click(cell(0, 'r1c2'));
+    await user.clear(cell(0, 'r1c2'));
+    await user.type(cell(0, 'r1c2'), 'sweet');
+    const typed = active();
+    await user.click(canvas.getByTestId('table-editor.story.peer-table'));
+    await waitFor(() => expect(editors()).toHaveLength(3));
+    await expect(active()).toBe(typed);
+    await expect(active()).toBe(cell(1, 'r1c2'));
+    await expect(cell(1, 'r1c2').value).toBe('sweet');
+    await expect(cell(0, 'r1c0').value).toBe('Fig');
+    await user.keyboard('{Tab}');
+    await waitFor(() => expect(tables()[1].rows[0]).toEqual(['Apple', '3', 'sweet']));
+    await expect(tables()[0]).toEqual(peer);
+    await expect(tables()[2].rows).toEqual([['a', '1']]);
+    // 3. A table put right where the table starts has the document draw the table again, which takes the focus
+    //    from the cell: what was typed is written all the same, to its own table and not to the one over it.
+    await user.click(cell(1, 'r3c1'));
+    await user.type(cell(1, 'r3c1'), '0');
+    await user.click(canvas.getByTestId('table-editor.story.peer-table-over'));
+    await waitFor(() => expect(editors()).toHaveLength(4));
+    await waitFor(() => expect(tables()[2].rows[2]).toEqual(['Fig', '120', 'late']));
+    await expect(tables().slice(0, 2)).toEqual([peer, peer]);
+    await expect(cell(2, 'r3c1').value).toBe('120');
+  },
+};
+
+export const KeyboardTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const { source, editors, cell, tables, align, ready } = harness(canvasElement);
+    await ready();
+    const active = () => canvasElement.ownerDocument.activeElement;
+    const selected = () =>
+      [...editors()[0].querySelectorAll('[data-testid="grid-editor.cell"][aria-selected="true"]')].map((frame) =>
+        frame.getAttribute('data-cell'),
+      );
+    const toolbar = () => required(editors()[0].querySelector<HTMLElement>('[data-testid="grid-editor.toolbar"]'));
+    // 1. While an input method composes text, Enter is its key: nothing is written and the cell keeps the focus,
+    //    whichever way the browser says the text is being composed.
+    await user.click(cell(0, 'r1c2'));
+    await user.type(cell(0, 'r1c2'), 'x');
+    await fireEvent.keyDown(cell(0, 'r1c2'), { key: 'Enter', isComposing: true });
+    await fireEvent.keyDown(cell(0, 'r1c2'), { key: 'Enter', keyCode: 229 });
+    await fireEvent.keyDown(cell(0, 'r1c2'), { key: 'Tab', isComposing: true });
+    await expect(active()).toBe(cell(0, 'r1c2'));
+    await expect(cell(0, 'r1c2').value).toBe('ripex');
+    await expect(source()).toBe(TEXT);
+    //    With the text composed, Enter writes it and goes down.
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(tables()[0].rows[0]).toEqual(['Apple', '3', 'ripex']));
+    await expect(active()).toBe(cell(0, 'r2c2'));
+    // 2. Alt+F10 puts the focus in the toolbar, and the cell is still what the toolbar acts on.
+    await user.click(cell(0, 'r1c1'));
+    await user.keyboard('{Alt>}{F10}{/Alt}');
+    await waitFor(() => expect(toolbar().contains(active())).toBe(true));
+    await expect(selected()).toEqual(['r1c1']);
+    // 3. The toolbar's own keys work it: the arrows move along it and Enter presses the button with the focus.
+    align(0, 'center').focus();
+    await user.keyboard('{ArrowLeft}');
+    await expect(active()).toBe(align(0, 'left'));
+    await user.keyboard('{ArrowRight}{Enter}');
+    await waitFor(() => expect(tables()[0].align).toEqual(['left', 'center', undefined]));
+    await expect(toolbar().contains(active())).toBe(true);
+    await expect(selected()).toEqual(['r1c1']);
+    // 4. Escape in the toolbar puts the focus back in the cell, which is still the one selected.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(active()).toBe(cell(0, 'r1c1')));
+    await expect(selected()).toEqual(['r1c1']);
+    // 5. Tab is still the cells': it goes to the next cell.
+    await user.keyboard('{Tab}');
+    await expect(active()).toBe(cell(0, 'r1c2'));
+  },
+};
+
+export const ReleaseTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const { editors, cell, ready } = harness(canvasElement);
+    await ready();
+    const { body } = canvasElement.ownerDocument;
+    const from = cell(0, 'r1c0');
+    /** A press carried from the cell with the focus into another cell, as the browser tells it. */
+    const carry = (id: string, pointerId: number) =>
+      fireEvent.pointerOut(from, { relatedTarget: required(cell(0, id).parentElement), buttons: 1, pointerId });
+    const selection = () => [from.selectionStart, from.selectionEnd];
+    // 1. A press the browser calls off is no release: the release that comes next, of whatever press, leaves the
+    //    text selected in the cell the block grew from as it is.
+    await user.click(from);
+    await carry('r1c1', 7);
+    await carry('r2c1', 7);
+    await fireEvent.pointerCancel(body, { pointerId: 7 });
+    from.setSelectionRange(0, 2);
+    await fireEvent.pointerUp(body, { pointerId: 7 });
+    await expect(selection()).toEqual([0, 2]);
+    // 2. The release of another pointer does not end a press; its own does, once, and takes the text selection.
+    await carry('r1c1', 8);
+    from.setSelectionRange(0, 2);
+    await fireEvent.pointerUp(body, { pointerId: 9 });
+    await expect(selection()).toEqual([0, 2]);
+    await fireEvent.pointerUp(body, { pointerId: 8 });
+    await expect(selection()).toEqual([5, 5]);
+    from.setSelectionRange(0, 2);
+    await fireEvent.pointerUp(body, { pointerId: 8 });
+    await expect(selection()).toEqual([0, 2]);
+    await expect(editors()).toHaveLength(2);
+  },
+};
+
+export const MenuTest: Story = {
+  args: Default.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const { body, editors, cell, tables, pick, ready } = harness(canvasElement);
+    await ready();
+    const selected = () =>
+      [...editors()[0].querySelectorAll('[data-testid="grid-editor.cell"][aria-selected="true"]')].map((frame) =>
+        frame.getAttribute('data-cell'),
+      );
+    // 1. The focus in a menu of the table has not left the table: the cell stays selected, and the menu acts on it.
+    await user.click(cell(0, 'r1c1'));
+    await user.click(within(editors()[0]).getByTestId('table-editor.row'));
+    await body.findByTestId('table-editor.row.insert-after');
+    await expect(selected()).toEqual(['r1c1']);
+    await user.keyboard('{Escape}');
+    await pick(user, 0, 'row', 'insert-after');
+    await waitFor(() => expect(tables()[0].rows[1]).toEqual(['', '', '']));
+    // 2. The focus in a menu that is not the table's has left it, and no cell is left selected.
+    await user.click(cell(0, 'r1c1'));
+    await waitFor(() => expect(selected()).toEqual(['r1c1']));
+    canvas.getByTestId('table-editor.story.menu').focus();
+    await waitFor(() => expect(selected()).toEqual([]));
   },
 };
 

@@ -4,6 +4,7 @@
 
 import React, {
   type ClipboardEvent,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -11,7 +12,6 @@ import React, {
   type RefObject,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -30,7 +30,10 @@ import {
   type TableAlign,
   type TableCrossing,
   type TableEdge,
+  type TableEdit,
+  findTableRow,
   getTableCell,
+  getTableRow,
   insertTableColumn,
   insertTableRow,
   moveTableColumn,
@@ -66,25 +69,23 @@ import {
  */
 type TableEditorLeave = (crossing?: TableCrossing) => boolean;
 
-/** Makes the table an edit leaves from the table as it stands. */
-type TableEdit = (table: MarkdownTable) => MarkdownTable;
-
-/**
- * Where the pointer has been in the table: the cell it last stayed in, the one it last came into, and when it
- * came into that one.
- */
-type PointerTrail = { rested?: TablePosition; crossed?: TablePosition; entered: number };
-
-/** How long the pointer stays in a cell it means, in ms: one it only crosses on its way elsewhere it leaves sooner. */
-const REST = 120;
+/** What is typed in a cell and not yet written, and what the cell's row read when the typing began. */
+type Draft = { text: string; cells: readonly string[] };
 
 type TableEditorContextValue = {
   table: MarkdownTable;
-  /** Kept as a ref: the pointer moves far more often than anything is drawn from where it was. */
-  pointer: RefObject<PointerTrail>;
   /** A cell that is not drawn yet and takes the focus once it is: the first of a row a key has just added. */
   awaited: RefObject<TablePosition | undefined>;
-  /** Writes back what `edit` makes of the table; nothing where it leaves the table as it is. */
+  /** Ends the wait for the release of the press that is growing a block; none while no press is. */
+  release: RefObject<AbortController | undefined>;
+  /** Where the toolbar is drawn, which a key in a cell takes the focus to. */
+  toolbar: RefObject<HTMLElement | null>;
+  /** The cell that last had the focus, which the toolbar gives the focus back to. */
+  focused: RefObject<HTMLInputElement | null>;
+  /**
+   * Makes `edit` of the table as its holder has it at that moment, which may be later than the table drawn here;
+   * nothing is written where it leaves the table as it is.
+   */
   onEdit: (edit: TableEdit) => void;
   /** Leaves the table for whatever is around it; false where nothing is there to leave for. */
   onLeave?: TableEditorLeave;
@@ -159,7 +160,11 @@ const rangeText = (table: MarkdownTable, { top, bottom, left, right }: TableRang
 
 type TableEditorRootProps = PropsWithChildren<{
   value: MarkdownTable;
-  onChange: (table: MarkdownTable) => void;
+  /**
+   * Called with each edit, to be made of the table as its holder has it then: `value` is what was last drawn, and a
+   * peer may have changed the table since, so an edit is never a table made from `value`.
+   */
+  onEdit: (edit: TableEdit) => void;
   /** Called when Escape is pressed in a cell, or an arrow key at the table's edge. */
   onLeave?: TableEditorLeave;
 }>;
@@ -169,31 +174,28 @@ type TableEditorRootProps = PropsWithChildren<{
  * by the grid editor over a grid made from the table, with every part of that editor a table cannot hold left out,
  * so each edit is an edit of the table and the grid is only how it is shown.
  */
-const TableEditorRoot = ({ children, value, onChange, onLeave }: TableEditorRootProps) => {
+const TableEditorRoot = ({ children, value, onEdit, onLeave }: TableEditorRootProps) => {
   const shape = tableShape(value);
   // The grid says nothing of the text, so it is the same grid while only text changes.
   const grid = useMemo(() => tableToGrid(value), [shape]);
 
-  // Edits read through a ref so two in one tick, a cell's text and then a new row, build on each other.
-  const latest = useRef(value);
-  useLayoutEffect(() => {
-    latest.current = value;
-  });
-  const pointer = useRef<PointerTrail>({ entered: 0 });
   const awaited = useRef<TablePosition | undefined>(undefined);
-  const handleEdit = useCallback(
-    (edit: TableEdit) => {
-      const next = edit(latest.current);
-      if (next !== latest.current) {
-        latest.current = next;
-        onChange(next);
-      }
-    },
-    [onChange],
-  );
+  const release = useRef<AbortController | undefined>(undefined);
+  const toolbar = useRef<HTMLElement | null>(null);
+  const focused = useRef<HTMLInputElement | null>(null);
+  // A press still held when the table goes is never let go here.
+  useEffect(() => () => release.current?.abort(), []);
 
   return (
-    <TableEditorProvider table={value} pointer={pointer} awaited={awaited} onEdit={handleEdit} onLeave={onLeave}>
+    <TableEditorProvider
+      table={value}
+      awaited={awaited}
+      release={release}
+      toolbar={toolbar}
+      focused={focused}
+      onEdit={onEdit}
+      onLeave={onLeave}
+    >
       <GridEditor.Root value={grid} omit={OMITTED} fitted rulers='hover'>
         {children}
       </GridEditor.Root>
@@ -406,28 +408,38 @@ const useTableActions = () => {
   }, [onEdit, onSelect, rowCount, colCount]);
 };
 
+/** What takes the focus first in a toolbar: the one of its buttons the Tab key stops at, or else its first. */
+const toolbarStop = (toolbar: HTMLElement): HTMLElement | undefined => {
+  const buttons = [...toolbar.querySelectorAll<HTMLElement>('button:not(:disabled)')];
+  return buttons.find((button) => button.tabIndex === 0) ?? buttons.at(0);
+};
+
 /**
- * For a toolbar the pointer comes to while no cell is selected. `select` selects the cell the pointer last stayed
- * in, or else the last it came into, so that the toolbar has a cell to act on and the cell is seen; `forget` is for
- * when the pointer leaves the table.
+ * For the element a host draws the toolbar in, which is where Alt+F10 in a cell puts the focus: the props that
+ * name the element as that place, and that have Escape in it put the focus back in the cell it came from.
  */
-const usePointedCell = () => {
-  const { table, pointer } = useTableEditorContext('TableEditor.usePointedCell');
-  const { onSelect } = GridEditor.useGridEditor('TableEditor.usePointedCell');
-  const [rows, cols] = [tableRowCount(table), table.header.length];
-  const select = useCallback(() => {
-    const cell = pointer.current.rested ?? pointer.current.crossed;
-    // An edit since may have taken the row or the column away.
-    if (cell && cell.row < rows && cell.col < cols) {
-      onSelect((selection) =>
-        selection.cells.length + selection.cols.length + selection.rows.length > 0 ? selection : selectRange(cell),
-      );
-    }
-  }, [pointer, onSelect, rows, cols]);
-  const forget = useCallback(() => {
-    pointer.current = { entered: 0 };
-  }, [pointer]);
-  return { select, forget };
+const useToolbarKeys = () => {
+  const { toolbar, focused } = useTableEditorContext('TableEditor.useToolbarKeys');
+  const ref = useCallback(
+    (element: HTMLElement | null) => {
+      toolbar.current = element;
+    },
+    [toolbar],
+  );
+  const onKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLElement>) => {
+      const cell = focused.current;
+      // A menu the toolbar opened is drawn elsewhere, and Escape in it closes the menu.
+      const inside = event.target instanceof Node && event.currentTarget.contains(event.target);
+      if (event.key === 'Escape' && inside && cell?.isConnected) {
+        event.preventDefault();
+        event.stopPropagation();
+        arrive(cell);
+      }
+    },
+    [focused],
+  );
+  return { ref, onKeyDown };
 };
 
 type TableEditorToolbarProps = Util.ThemedClassName<{
@@ -528,6 +540,9 @@ const TEXT_ALIGN: Record<TableAlign, string> = { left: 'text-start', center: 'te
 const CONTENT_ATTRIBUTE = 'data-table-editor';
 
 const CELL_ATTRIBUTE = 'data-table-cell';
+
+/** The key code a browser gives every key pressed while an input method composes text, whatever the key is. */
+const COMPOSING = 229;
 
 /** Puts the caret after a cell's text with none of it selected. */
 const collapse = (cell: HTMLInputElement) => cell.setSelectionRange(cell.value.length, cell.value.length);
@@ -651,7 +666,7 @@ const focusEdge = (root: Element, { edge, x }: TableCrossing): boolean => {
  */
 const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { table, pointer, awaited, onEdit, onLeave } = useTableEditorContext('TableEditor.Cell');
+  const { table, awaited, release, toolbar, focused, onEdit, onLeave } = useTableEditorContext('TableEditor.Cell');
   const { selection, onSelect } = GridEditor.useGridEditor('TableEditor.Cell');
   const { row, col } = cell;
   const value = getTableCell(table, row, col) ?? '';
@@ -664,12 +679,14 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   const [draft, setDraft] = useState<string>();
   const text = draft ?? value;
   // Read through a ref: Escape drops the text and moves the focus in one tick, and the blur must not write it.
-  const pending = useRef<string | undefined>(undefined);
+  const pending = useRef<Draft | undefined>(undefined);
   // Whether the arrows are the table's and not the text's: so once a key has grown a block from this cell, and
   // still where the block is back to this one cell, until the cell is typed in, pressed or left.
   const blocking = useRef(false);
   const type = (text: string | undefined) => {
-    pending.current = text;
+    // The row is kept as it read when the typing began: a peer may put another row in this place before it ends.
+    const cells = pending.current?.cells ?? getTableRow(table, row);
+    pending.current = text === undefined || !cells ? undefined : { text, cells };
     setDraft(text);
   };
 
@@ -682,11 +699,24 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
     }
   }, [awaited, row, col]);
 
-  const commit = () => {
+  /** Takes what is typed out of the cell, as the edit that writes it; none where nothing is typed. */
+  const take = (): TableEdit | undefined => {
     const typed = pending.current;
-    if (typed !== undefined) {
-      type(undefined);
-      onEdit((table) => setTableCell(table, row, col, typed));
+    if (typed === undefined) {
+      return undefined;
+    }
+    type(undefined);
+    // Written to the row it was typed in, wherever that row now stands; dropped where the row is no longer found.
+    return (table) => {
+      const at = findTableRow(table, typed.cells, row);
+      return at === undefined ? table : setTableCell(table, at, col, typed.text);
+    };
+  };
+
+  const commit = () => {
+    const edit = take();
+    if (edit) {
+      onEdit(edit);
     }
   };
 
@@ -697,7 +727,8 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
     );
   };
 
-  const handleFocus = () => {
+  const handleFocus = (event: FocusEvent<HTMLInputElement>) => {
+    focused.current = event.currentTarget;
     // A block that grew from this cell stays as the focus comes back to it.
     onSelect((selection) => (selection.cells[0] === cell.id ? selection : selectRange({ row, col })));
   };
@@ -719,32 +750,34 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   };
 
   const handlePointerEnter = (event: PointerEvent<HTMLDivElement>) => {
-    pointer.current = { ...pointer.current, crossed: { row, col }, entered: event.timeStamp };
     // A press carried here from the cell with the focus grows a block from that cell.
     const anchor = event.buttons === 1 ? focusedCell(event.currentTarget) : undefined;
     if (!anchor) {
       return;
     }
     onSelect(selectRange(anchor, { row, col }));
-    const { activeElement } = event.currentTarget.ownerDocument;
-    if ((anchor.row !== row || anchor.col !== col) && activeElement instanceof HTMLInputElement) {
-      // The press also selected part of that cell's text on its way out; released elsewhere, the block is what is
-      // held, and no text of the cell it grew from.
-      activeElement.ownerDocument.addEventListener(
-        'pointerup',
-        (release) => {
-          if (release.target !== activeElement) {
-            collapse(activeElement);
-          }
-        },
-        { once: true },
-      );
-    }
-  };
-
-  const handlePointerLeave = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.timeStamp - pointer.current.entered >= REST) {
-      pointer.current = { ...pointer.current, rested: { row, col } };
+    const { ownerDocument } = event.currentTarget;
+    const { activeElement } = ownerDocument;
+    const { pointerId } = event;
+    // One wait for each press, however many cells it crosses.
+    if ((anchor.row !== row || anchor.col !== col) && activeElement instanceof HTMLInputElement && !release.current) {
+      const waiting = new AbortController();
+      release.current = waiting;
+      const handleEnd = (end: globalThis.PointerEvent) => {
+        // Another pointer's release is not the end of this press.
+        if (end.pointerId !== pointerId) {
+          return;
+        }
+        waiting.abort();
+        release.current = undefined;
+        // The press also selected part of that cell's text on its way out; released elsewhere, the block is what
+        // is held, and no text of the cell it grew from. A press the browser calls off is no release.
+        if (end.type === 'pointerup' && end.target !== activeElement) {
+          collapse(activeElement);
+        }
+      };
+      ownerDocument.addEventListener('pointerup', handleEnd, { signal: waiting.signal });
+      ownerDocument.addEventListener('pointercancel', handleEnd, { signal: waiting.signal });
     }
   };
 
@@ -756,7 +789,12 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
 
   const handleBlur = () => {
     blocking.current = false;
-    commit();
+    const edit = take();
+    if (edit) {
+      // The focus also goes when a change of the document draws the table again, and a document takes no edit in
+      // the middle of a change: the edit is made once whatever took the focus is done.
+      queueMicrotask(() => onEdit(edit));
+    }
   };
 
   const handleCopy = (event: ClipboardEvent<HTMLInputElement>) => {
@@ -769,6 +807,19 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     // A key typed in a cell is for its text: not for the grid, and not for the document the table is in.
     event.stopPropagation();
+    // While text is being composed every key is the input method's: Enter there takes a candidate, and ends no edit.
+    if (event.nativeEvent.isComposing || event.keyCode === COMPOSING) {
+      return;
+    }
+    // Tab stays among the cells, so the toolbar has a key of its own; the selection is what it will act on.
+    if (event.key === 'F10' && event.altKey) {
+      const stop = toolbar.current && toolbarStop(toolbar.current);
+      if (stop) {
+        event.preventDefault();
+        stop.focus();
+      }
+      return;
+    }
     const index = row * cols + col;
     switch (event.key) {
       case 'Tab': {
@@ -861,7 +912,6 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
     <div
       className={mx('relative w-full', cell.role === TABLE_HEADER_ROLE && 'bg-group-alt-surface')}
       onPointerEnter={handlePointerEnter}
-      onPointerLeave={handlePointerLeave}
     >
       <span aria-hidden className='invisible block min-w-12 px-3 py-1 whitespace-pre'>
         {text || ' '}
@@ -929,7 +979,7 @@ export {
   TableEditorRoot as Root,
   TableEditorToolbar as Toolbar,
   focusEdge,
-  usePointedCell,
+  useToolbarKeys,
 };
 
 export type {

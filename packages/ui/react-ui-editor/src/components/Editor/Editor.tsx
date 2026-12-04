@@ -3,11 +3,12 @@
 //
 
 import { type EditorState, type Extension } from '@codemirror/state';
-import { type EditorView as CodeMirrorView } from '@codemirror/view';
+import { type EditorView as CodeMirrorView, ViewPlugin } from '@codemirror/view';
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
 import * as Atom from 'effect/reactivity/Atom';
 import React, {
   type ComponentPropsWithoutRef,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PropsWithChildren,
@@ -26,7 +27,13 @@ import { createPortal } from 'react-dom';
 
 import { invariant } from '@dxos/invariant';
 import type * as Util from '@dxos/react-ui/Util';
-import { focusBlockField, formattingListener, handleBlockWidgetKey } from '@dxos/ui-editor';
+import {
+  type Formatting,
+  focusBlockField,
+  formattingListener,
+  getFormatting,
+  handleBlockWidgetKey,
+} from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 import { isNonNullable } from '@dxos/util';
 
@@ -143,10 +150,17 @@ const EditorView = ({ extensions: providedExtensions, ...props }: EditorViewProp
   const { extensions: additionalExtensions = [], state, setController } = useEditorContext(EDITOR_VIEW_NAME);
   const registry = useContext(RegistryContext);
   // The toolbars of this editor show the formatting at the selection.
-  const formatting = useMemo(
-    () => formattingListener((formatting) => registry.set(state, { ...registry.get(state), ...formatting })),
-    [registry, state],
-  );
+  const formatting = useMemo(() => {
+    const publish = (formatting: Formatting) => registry.set(state, { ...registry.get(state), ...formatting });
+    return [
+      // The listener reports a change only, so the formatting the document opens with is published here.
+      ViewPlugin.define((view) => {
+        publish(getFormatting(view.state));
+        return {};
+      }),
+      formattingListener(publish),
+    ];
+  }, [registry, state]);
   const extensions = useMemo(
     () => [additionalExtensions, formatting, providedExtensions].filter(isNonNullable).flat(),
     [providedExtensions, additionalExtensions, formatting],
@@ -287,7 +301,10 @@ const EditorFloatingToolbar = ({ classNames, side = 'top', boundary, ...props }:
           ? above >= Math.max(FLOATING_GUTTER, bounds?.top ?? 0)
           : below <= Math.min(floor, bounds ? bounds.bottom - height : floor);
       const top = Math.max(FLOATING_GUTTER, Math.min((side === 'top') === fits ? above : below, floor));
-      const left = Math.max(FLOATING_GUTTER, Math.min(anchor.left, window.innerWidth - width - FLOATING_GUTTER));
+      // Within the boundary and the window both, from the start of that room where the toolbar is wider than it.
+      const start = Math.max(FLOATING_GUTTER, bounds?.left ?? 0);
+      const end = Math.min(window.innerWidth - FLOATING_GUTTER, bounds?.right ?? window.innerWidth);
+      const left = Math.max(start, Math.min(anchor.left, end - width));
       setPosition((position) => (position?.left === left && position.top === top ? position : { left, top }));
       frame = window.requestAnimationFrame(place);
     };
@@ -299,6 +316,23 @@ const EditorFloatingToolbar = ({ classNames, side = 'top', boundary, ...props }:
     return null;
   }
 
+  // The focus the keyboard brings from the editor or moves along the toolbar stays; what a closing menu hands back
+  // to its trigger is the editor's. A menu's content is a popup of its own whose events reach here all the same.
+  const handleFocus = ({ currentTarget, target, relatedTarget }: FocusEvent<HTMLDivElement>) => {
+    const from = relatedTarget instanceof Node ? relatedTarget : null;
+    const kept = !!from && (currentTarget.contains(from) || view.dom.contains(from));
+    if (currentTarget.contains(target) && !kept) {
+      view.focus();
+    }
+  };
+
+  // An action is done to the text, which is typed in next; a button that opens a menu has done nothing yet.
+  const handleClick = ({ currentTarget, target }: MouseEvent<HTMLDivElement>) => {
+    if (target instanceof Element && currentTarget.contains(target) && !target.closest('[aria-haspopup]')) {
+      view.focus();
+    }
+  };
+
   return createPortal(
     <div
       data-surface='popup'
@@ -307,8 +341,8 @@ const EditorFloatingToolbar = ({ classNames, side = 'top', boundary, ...props }:
       className={mx('dx-popup fixed p-0 max-w-[calc(100vw-0.5rem)]', !position && 'invisible')}
       style={position}
       onMouseDown={(event) => event.preventDefault()}
-      // A menu hands focus back to its trigger as it closes; a menu's own content is a popup of its own, not in here.
-      onFocus={(event) => event.currentTarget.contains(event.target) && view.focus()}
+      onFocus={handleFocus}
+      onClick={handleClick}
       ref={setElement}
     >
       <NaturalEditorToolbar {...props} alwaysActive classNames={classNames} getView={getView} state={state} />

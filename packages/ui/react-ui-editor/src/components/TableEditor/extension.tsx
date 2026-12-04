@@ -3,18 +3,19 @@
 //
 
 import { type Extension } from '@codemirror/state';
-import React, { type FocusEvent, type PointerEvent, useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 
 import { GridEditor } from '@dxos/react-ui-grid-layout';
 import type * as Theme from '@dxos/react-ui/Theme';
 import {
-  type MarkdownTable,
   type TableCrossing,
+  type TableEdit,
   type TableEditorWidgetProps,
+  editTable,
+  isTableCreated,
   leaveTable,
   showTableSource,
   tableEditorWidgets,
-  writeTable,
 } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 
@@ -24,71 +25,96 @@ import * as TableEditor from './TableEditor.tsx';
 
 const label = (key: string): Theme.Label => [key, { ns: translationKey }];
 
-/** A menu a toolbar opens is drawn outside the table, and the focus in it has not left the table. */
-const inMenu = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.closest('[role="menu"]') !== null;
+/**
+ * Whether `target` is in a menu opened from inside `owner`. A menu is drawn outside what opened it and names it, so
+ * the focus in a menu of the table has not left the table; a menu of anything else is no part of the table.
+ */
+const inMenuOf = (owner: Element, target: EventTarget | null): boolean => {
+  const menu = target instanceof Element ? target.closest('[role="menu"]') : null;
+  const opener = menu && owner.ownerDocument.getElementById(menu.getAttribute('aria-labelledby') ?? '');
+  // A menu opened from an item of a menu is the table's where that menu is.
+  return !!opener && (owner.contains(opener) || inMenuOf(owner, opener));
+};
 
 type TableEditorFrameProps = {
   /** Whether the table starts the document, where nothing can be drawn above it. */
   first: boolean;
   /** The host's own toolbar actions. */
   actions: GridEditor.MenuExtension;
+  /** Whether the table takes the focus as it is first drawn, in its first cell: one the user has just made. */
+  enter: boolean;
+};
+
+/**
+ * Whether the table drawn in `frame` is in use: the focus is in it, or in a menu opened from it. The pointer over it
+ * is no use of it. A selection is what the toolbar acts on, so it goes when the use ends.
+ */
+const useTableInUse = (frame: HTMLElement | null): boolean => {
+  const { onSelect } = GridEditor.useGridEditor('TableEditorFrame');
+  const [used, setUsed] = useState(false);
+  useEffect(() => {
+    if (!frame) {
+      return;
+    }
+    const { ownerDocument } = frame;
+    const window = ownerDocument.defaultView;
+    const update = () => {
+      const active = ownerDocument.activeElement;
+      // A menu on its way open has taken the focus from its button and not yet given it to itself.
+      const opening = active === ownerDocument.body && !!frame.querySelector('[aria-expanded="true"]');
+      const next = frame.contains(active) || inMenuOf(frame, active) || opening;
+      setUsed(next);
+      if (!next) {
+        onSelect(GridEditor.NO_SELECTION);
+      }
+    };
+    let pending = 0;
+    const handleFocus = (event: FocusEvent) => {
+      window?.cancelAnimationFrame(pending);
+      if (event.type === 'focusin') {
+        update();
+      } else {
+        // A frame later: a closing menu gives the focus back by way of the body, and its button must still be there.
+        pending = window?.requestAnimationFrame(update) ?? 0;
+      }
+    };
+    ownerDocument.addEventListener('focusin', handleFocus);
+    ownerDocument.addEventListener('focusout', handleFocus);
+    return () => {
+      window?.cancelAnimationFrame(pending);
+      ownerDocument.removeEventListener('focusin', handleFocus);
+      ownerDocument.removeEventListener('focusout', handleFocus);
+    };
+  }, [frame, onSelect]);
+  return used;
 };
 
 /** The table, which is all that takes space in the document: its toolbar and its handles lie over what is around it. */
-const TableEditorFrame = ({ first, actions }: TableEditorFrameProps) => {
-  const { onSelect } = GridEditor.useGridEditor('TableEditorFrame');
-  const { select, forget } = TableEditor.usePointedCell();
-  const frame = useRef<HTMLDivElement>(null);
-  /** Whether the table is in use though the pointer is off its toolbar: it has the focus, or a menu of it is open. */
-  const held = (target: EventTarget | null): boolean => {
-    const element = frame.current;
-    if (!element) {
-      return false;
+const TableEditorFrame = ({ first, actions, enter }: TableEditorFrameProps) => {
+  const toolbarKeys = TableEditor.useToolbarKeys();
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  const used = useTableInUse(frame);
+  useEffect(() => {
+    if (frame && enter) {
+      TableEditor.focusEdge(frame, { edge: 'start', x: 0 });
     }
-    const { activeElement } = element.ownerDocument;
-    return (
-      element.contains(activeElement) ||
-      inMenu(activeElement) ||
-      inMenu(target) ||
-      element.querySelector('[aria-expanded="true"]') !== null
-    );
-  };
-  // A selection is what the toolbar acts on, so it goes when the focus leaves the table for the text around it.
-  const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
-    const { currentTarget, relatedTarget } = event;
-    if (!currentTarget.contains(relatedTarget) && !inMenu(relatedTarget)) {
-      onSelect(GridEditor.NO_SELECTION);
-    }
-  };
-  // The cell selected for a pointer that came to the toolbar goes with the pointer, unless the table is in use.
-  const handleBarLeave = (event: PointerEvent<HTMLDivElement>) => {
-    if (!held(event.relatedTarget)) {
-      onSelect(GridEditor.NO_SELECTION);
-    }
-  };
+  }, [frame, enter]);
   return (
-    <div
-      ref={frame}
-      className='group relative w-fit max-w-full'
-      data-testid='table-editor'
-      onBlur={handleBlur}
-      onPointerLeave={forget}
-    >
+    <div ref={setFrame} className='relative w-fit max-w-full' data-testid='table-editor'>
       {/* Over the toolbar, whose padding lies under the columns' handles: a press there is the handle's. */}
       <TableEditor.Content classNames='relative z-20' />
       <div
         data-testid='table-editor.bar'
         className={mx(
-          // Shown while the pointer or the focus is in the table. Its padding reaches the table under the columns'
-          // handles, so the pointer on its way to the toolbar never leaves the table.
-          'absolute start-0 z-10 w-max invisible',
-          'group-hover:visible group-focus-within:visible has-[[aria-expanded=true]]:visible',
-          // Nothing can be drawn above the start of the document, where it would be cut off.
+          // Shown only while the table is in use, and never for the pointer alone: it lies over the text around the
+          // table, which may be what is being typed in.
+          'absolute start-0 z-10 w-max',
+          used ? 'visible' : 'invisible',
+          // Nothing can be drawn above the start of the document, where it would be cut off. Its padding is the
+          // room between it and the table that the columns' handles are drawn in.
           first ? 'top-full pt-1' : 'bottom-full pb-6',
         )}
-        onPointerEnter={select}
-        onPointerLeave={handleBarLeave}
+        {...toolbarKeys}
       >
         <TableEditor.Toolbar classNames='border border-separator rounded-md bg-base-surface' actions={actions} />
       </div>
@@ -96,19 +122,22 @@ const TableEditorFrame = ({ first, actions }: TableEditorFrameProps) => {
   );
 };
 
-/** A table of the document as its editor, which writes each edit back over the table's own markdown. */
-const TableEditorWidget = ({ view, index, table, range }: TableEditorWidgetProps) => {
-  const handleChange = useCallback(
-    (next: MarkdownTable) => {
+/**
+ * A table of the document as its editor. Each edit is made of the table as the document holds it when the edit is
+ * written, and of this table by its name: never of the table drawn here, which a peer may have changed since.
+ */
+const TableEditorWidget = ({ view, tableId, table, range }: TableEditorWidgetProps) => {
+  const handleEdit = useCallback(
+    (edit: TableEdit) => {
       if (view) {
-        writeTable(view, index, next);
+        editTable(view, tableId, edit);
       }
     },
-    [view, index],
+    [view, tableId],
   );
   const handleLeave = useCallback<TableEditor.Leave>(
-    (crossing?: TableCrossing) => (view ? leaveTable(view, index, crossing) : false),
-    [view, index],
+    (crossing?: TableCrossing) => (view ? leaveTable(view, tableId, crossing) : false),
+    [view, tableId],
   );
   const sourceAction = useCallback<GridEditor.MenuExtension>(
     (menu) =>
@@ -121,16 +150,19 @@ const TableEditorWidget = ({ view, index, table, range }: TableEditorWidgetProps
         },
         () => {
           if (view) {
-            showTableSource(view, index);
+            showTableSource(view, tableId);
           }
         },
       ),
-    [view, index],
+    [view, tableId],
   );
 
+  // Read as the editor is first drawn: the caret that made the table is in markdown this editor hides.
+  const [created] = useState(() => !!view && isTableCreated(view.state, tableId));
+
   return (
-    <TableEditor.Root value={table} onChange={handleChange} onLeave={handleLeave}>
-      <TableEditorFrame first={range.from === 0} actions={sourceAction} />
+    <TableEditor.Root value={table} onEdit={handleEdit} onLeave={handleLeave}>
+      <TableEditorFrame first={range.from === 0} actions={sourceAction} enter={created} />
     </TableEditor.Root>
   );
 };
