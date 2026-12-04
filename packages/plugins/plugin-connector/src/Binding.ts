@@ -4,10 +4,10 @@
 
 // @import-as-namespace
 
+import * as Cause from 'effect/Cause';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import * as Option from 'effect/Option';
 import * as Schedule from 'effect/Schedule';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
@@ -662,7 +662,8 @@ const fireSyncTrigger = ({
 }): Effect.Effect<void, ConnectionSyncError | Trigger.TriggerDisabledError, Capability.Service> =>
   Effect.gen(function* () {
     const [registry] = yield* Capability.getAll(AppCapabilities.ProgressRegistry);
-    const targets = registry ? yield* syncTargets(trigger) : [];
+    // A trigger switched off here fails before it fires, so it gets no meter.
+    const targets = registry && trigger.enabled ? syncTargets(trigger) : [];
     yield* withPendingSyncMonitors(
       registry,
       targets,
@@ -679,36 +680,37 @@ const fireSyncTrigger = ({
   });
 
 /**
- * The live targets of the connection the trigger's input names: every binding the run will sync. Best effort:
- * with no resolvable connection nothing shows early, and the run's own reports still do.
+ * The live targets of the connection the trigger's input names: every binding the run will sync. Read from what is
+ * already loaded, with no I/O, so drawing the meters never holds up or drops the sync it precedes: a load or query
+ * could wait on replication or a search of every feed in the space, and fail. A target not loaded yet shows when
+ * its run reports.
  */
-const syncTargets = (trigger: Trigger.Trigger): Effect.Effect<Obj.Unknown[]> =>
-  Effect.gen(function* () {
-    const db = Obj.getDatabase(trigger);
-    const connectionRef = trigger.input?.connection;
-    if (!db || !Ref.isRef(connectionRef)) {
+const syncTargets = (trigger: Trigger.Trigger): Obj.Unknown[] => {
+  const db = Obj.getDatabase(trigger);
+  const connection = trigger.input?.connection;
+  if (!db || !Ref.isRef(connection)) {
+    return [];
+  }
+
+  try {
+    const loaded = connection.peek();
+    if (!Obj.instanceOf(Connection.Connection, loaded)) {
       return [];
     }
-
-    return yield* Effect.gen(function* () {
-      const connection = yield* Database.load(connectionRef);
-      if (!Obj.instanceOf(Connection.Connection, connection)) {
-        return [];
-      }
-      const cursors = yield* Database.query(Filter.type(Cursor.Cursor)).run;
-      const bound = cursors.filter((cursor): cursor is Cursor.ExternalCursor => isForConnection(cursor, connection));
-      const loaded = yield* Effect.forEach(bound, (cursor) => Database.load(cursor.spec.target).pipe(Effect.option));
-      return loaded.flatMap((target) => (Option.isSome(target) ? [target.value] : []));
-    }).pipe(
-      Effect.provide(Database.layer(db)),
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          log.info('sync targets not resolved; no early progress', { error });
-          return [];
-        }),
-      ),
-    );
-  });
+    // The cursor query stays live while the graph shows a bound target; a target is read through its ref, since an
+    // unsubscribed query keeps its first answer.
+    return db
+      .query(Filter.type(Cursor.Cursor))
+      .runSync()
+      .flatMap((cursor) => {
+        const target = isForConnection(cursor, loaded) ? cursor.spec.target.peek() : undefined;
+        return target && !Obj.isDeleted(target) ? [target] : [];
+      });
+  } catch (error) {
+    log.info('sync targets not resolved; no early progress', { error });
+    return [];
+  }
+};
 
 /**
  * How long a pending sync meter waits after the request ends for the run's first progress update: just past
@@ -730,9 +732,9 @@ export const PENDING_SYNC_TIMEOUT_ERROR = 'Timed out: sync reported no progress'
  * reaches this client, which for a run on EDGE is a round trip later. That registration replaces the pending
  * entry under the same key, and a replaced handle's `fail`/`remove` change nothing the registry shows, so the two
  * never fight. A target whose meter is already running is left alone: re-registering would reset the count of the
- * run reporting into it. A failed request fails the meters with its error. A meter no run takes over fails
- * {@link PENDING_SYNC_TIMEOUT_MS} after the request ends and stays until dismissed, so a sync that never started
- * reads as an error rather than vanishing.
+ * run reporting into it. A failed request fails the meters with its error; a switched-off trigger clears them. A
+ * meter no run takes over fails {@link PENDING_SYNC_TIMEOUT_MS} after the request ends and stays until dismissed,
+ * so a sync that never started reads as an error rather than vanishing.
  */
 export const withPendingSyncMonitors = <A, E, R>(
   registry: AppCapabilities.ProgressRegistry | undefined,
@@ -759,15 +761,20 @@ export const withPendingSyncMonitors = <A, E, R>(
       return yield* request;
     }
 
+    // A failure or defect shows on the meters (EDGE refusals arrive as defects). An abandoned request, or a
+    // switched-off trigger that ran nothing and that the caller reports itself, clears them.
     const result = yield* request.pipe(
-      Effect.tapError((error) =>
+      Effect.onError((cause) =>
         Effect.sync(() => {
+          const error = Cause.squash(cause);
+          if (Cause.hasInterruptsOnly(cause) || error instanceof Trigger.TriggerDisabledError) {
+            monitors.forEach((monitor) => monitor.remove());
+            return;
+          }
           const message = error instanceof Error ? error.message : String(error);
           monitors.forEach((monitor) => monitor.fail(message));
         }),
       ),
-      // An abandoned request reaches neither branch, and its meters would otherwise spin forever.
-      Effect.onInterrupt(() => Effect.sync(() => monitors.forEach((monitor) => monitor.remove()))),
     );
 
     // Timed from the end of the request, not the press: a request still in flight (a routine form left open) is

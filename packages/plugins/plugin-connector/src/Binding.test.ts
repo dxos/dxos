@@ -15,7 +15,7 @@ import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
 import * as TestClock from 'effect/testing/TestClock';
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
@@ -30,7 +30,7 @@ import * as Routine from '@dxos/compute/Routine';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { operationServiceLayerNoop } from '@dxos/compute/testing';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Database, DXN, EID, Filter, Key, Obj, Ref, URI } from '@dxos/echo';
+import { Database, DXN, EID, Feed, Filter, Key, Obj, Ref, URI } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
@@ -323,12 +323,73 @@ describe('Binding.sync', () => {
     expect(during).toBe('running');
   });
 
+  // A target missing from the database (gone, or not replicated yet) is skipped, not searched for in the space's feeds.
+  test('does not search the space’s feeds for a binding’s missing target', async ({ expect }) => {
+    const { db, target, token } = await setup();
+    const feed = db.add(Feed.make({ name: 'mail' }));
+    const item = Obj.make(Expando.Expando, { name: 'feed item' });
+    await db.appendToFeed(feed, [item]);
+    db.add(Cursor.makeExternal({ source: Ref.make(token), target: db.makeRef(EID.make({ entityId: item.id })) }));
+    await db.flush({ indexes: true });
+    let during: string[] = [];
+    duringRun = () => {
+      during = progress.snapshot().tasks.map((task) => task.name);
+    };
+
+    await run(target);
+
+    expect(during).toEqual([Progress.createSyncKey(target)]);
+  });
+
+  // The meters are drawn from what is already loaded; a lookup that cannot answer must not hold up or drop the sync.
+  test('fires the sync when its targets cannot be looked up', async ({ expect }) => {
+    const { db, trigger } = await setup();
+    const created = Routine.make({ name: 'Sync', triggers: [Ref.make(trigger)] });
+    vi.spyOn(db, 'query').mockImplementationOnce(() => {
+      throw new Error('query failed');
+    });
+
+    await Binding.syncCreatedRoutine({ created, connector, spaceId: db.spaceId }).pipe(
+      Effect.provideService(Capability.Service, capabilities()),
+      EffectEx.runPromise,
+    );
+
+    expect(fired).toEqual([trigger.id]);
+  });
+
+  // Each fire reads the targets as they are now, not as an earlier fire found them.
+  test('does not show a target deleted since the last sync', async ({ expect }) => {
+    const { db, target, token, trigger } = await setup();
+    const deleted = db.add(Obj.make(Expando.Expando, { name: 'Archive' }));
+    db.add(Cursor.makeExternal({ source: Ref.make(token), target: Ref.make(deleted) }));
+    await db.flush({ indexes: true });
+    const created = Routine.make({ name: 'Sync', triggers: [Ref.make(trigger)] });
+    const fire = () =>
+      Binding.syncCreatedRoutine({ created, connector, spaceId: db.spaceId }).pipe(
+        Effect.provideService(Capability.Service, capabilities()),
+        EffectEx.runPromise,
+      );
+    await fire();
+
+    db.remove(deleted);
+    await db.flush({ indexes: true });
+    progress = Progress.makeRegistry(Registry.make());
+    let during: string[] = [];
+    duringRun = () => {
+      during = progress.snapshot().tasks.map((task) => task.name);
+    };
+    await fire();
+
+    expect(during).toEqual([Progress.createSyncKey(target)]);
+  });
+
   test('says the routine is switched off instead of running a disabled trigger', async ({ expect }) => {
     const { db, target, trigger } = await setup();
     Obj.update(trigger, (trigger) => {
       trigger.enabled = false;
     });
     await db.flush({ indexes: true });
+    const register = vi.spyOn(progress, 'register');
 
     await using runtime = ManagedRuntime.make(Layer.succeed(Capability.Service, capabilities()));
     await Binding.sync(target).pipe(
@@ -342,6 +403,8 @@ describe('Binding.sync', () => {
 
     expect(fired).toEqual([]);
     expect(toasts).toEqual([`${ConnectorNamespace.key}.sync-routine-disabled`]);
+    // No meter flashes up for a run that cannot start.
+    expect(register).not.toHaveBeenCalled();
   });
 
   test('a routine saved switched off fails as disabled instead of running', async ({ expect }) => {
@@ -393,6 +456,7 @@ describe('Binding.sync', () => {
       AccessToken.AccessToken,
       Trigger.Trigger,
       Expando.Expando,
+      Feed.Feed,
     ]);
     const token = db.add(Obj.make(AccessToken.AccessToken, { source: 'example.com', token: 'tok' }));
     const connection = db.add(
@@ -410,7 +474,7 @@ describe('Binding.sync', () => {
       }),
     );
     await db.flush({ indexes: true });
-    return { db, target, trigger };
+    return { db, target, token, trigger };
   };
 
   const run = (target: Obj.Unknown) =>
@@ -531,6 +595,29 @@ describe('Binding.withPendingSyncMonitors', () => {
 
       yield* TestClock.adjust(Binding.PENDING_SYNC_TIMEOUT_MS);
       expect(task()?.status).toBe('error');
+    }),
+  );
+
+  it.effect(
+    'shows a request that dies as an error',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      // EDGE's force-run refusals other than "disabled" arrive as defects.
+      const exit = yield* Effect.exit(Binding.withPendingSyncMonitors(progress, [inbox], Effect.die('unreachable')));
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(task()?.status).toBe('error');
+    }),
+  );
+
+  it.effect(
+    'clears the meters when the trigger is switched off',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      // Nothing ran; the caller reports the switched-off routine itself (a toast, or a quiet skip on auto-sync).
+      yield* Effect.exit(
+        Binding.withPendingSyncMonitors(progress, [inbox], Effect.fail(new Trigger.TriggerDisabledError('trigger'))),
+      );
+      expect(task()).toBeUndefined();
     }),
   );
 
