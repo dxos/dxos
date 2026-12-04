@@ -183,7 +183,7 @@ export const googleMailSyncProvider = (options: {
                 // filtered forward window scan for additions (the delta still drives reconcile).
                 const forwardIds = filter ? undefined : createdIds;
                 if (forwardIds) {
-                  onEnumerated(forwardIds.length);
+                  onEnumerated(forwardIds.length, 'forward');
                 }
                 const fetchItems = (fetchWindows: Cursor.Windows, ids: readonly string[] | undefined) =>
                   fetchMessages({

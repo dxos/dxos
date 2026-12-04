@@ -224,7 +224,7 @@ export const jmapMailSyncProvider = (): Layer.Layer<MailSync.MailSyncProvider, n
                 // filtered forward window scan for additions (the delta still drives reconcile).
                 const forwardIds = filter ? undefined : createdIds;
                 if (forwardIds) {
-                  onEnumerated(forwardIds.length);
+                  onEnumerated(forwardIds.length, 'forward');
                 }
                 const fetchItems = (fetchWindows: Cursor.Windows, ids: readonly string[] | undefined) =>
                   jmapEmails(target, folders, {
@@ -495,7 +495,7 @@ const jmapEmails = (
     windows: Cursor.Windows;
     filter?: string;
     now: Date;
-    onEnumerated?: (count: number) => void;
+    onEnumerated?: (count: number, direction: Cursor.Direction) => void;
     onEstimate?: (count: number, direction: Cursor.Direction) => void;
     /** The backward window's size is already known, so it reports neither page counts nor a size. */
     backwardSized?: boolean;
@@ -509,11 +509,11 @@ const jmapEmails = (
       return Stream.empty;
     }
     const sized = window.direction === 'backward' && config.backwardSized === true;
-    const onEstimate = config.onEstimate;
+    const { onEnumerated, onEstimate } = config;
     return jmapIds(target, folders, window, {
       filter: config.filter,
       now: config.now,
-      onEnumerated: sized ? undefined : config.onEnumerated,
+      onEnumerated: sized || !onEnumerated ? undefined : (count) => onEnumerated(count, window.direction),
       onEstimate: sized || !onEstimate ? undefined : (count) => onEstimate(count, window.direction),
     });
   };

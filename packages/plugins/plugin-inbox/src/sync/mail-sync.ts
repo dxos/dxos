@@ -60,8 +60,8 @@ export type MailSyncSourceOptions = {
   readonly filter?: string;
   /** The mailbox's tag index — a provider's reconcile branch reads it to diff remote vs local tags. */
   readonly tagIndex: TagIndex.TagIndex;
-  /** Called with each enumeration page/chunk's id count, to accumulate the retrieval total. */
-  readonly onEnumerated: (count: number) => void;
+  /** Called with each enumeration page/chunk's id count, and the window it came from, to accumulate the retrieval total. */
+  readonly onEnumerated: (count: number, direction: Cursor.Direction) => void;
   /**
    * Called with the number of messages a window holds; a provider that sizes a window reports this in place
    * of that window's `onEnumerated` counts. The backward window is the rest of the backfill, not just this
@@ -564,17 +564,28 @@ export const runMailSync = (
     let estimated = 0;
     let backlog: number | undefined;
     let backwardTaken = 0;
+    // Set while the backward window is still being sized: a total of the forward ids alone would read as nearly
+    // done, so no total is reported until the backward size arrives and the meter keeps the one it has.
+    let backwardSizePending = false;
     let retrieved = 0;
-    const reportTotal = () => reportStatus({ total: Math.max(progressCurrent, enumerated + estimated) });
-    const addToTotal = (count: number) => {
+    const reportTotal = () => {
+      if (!backwardSizePending) {
+        reportStatus({ total: Math.max(progressCurrent, enumerated + estimated) });
+      }
+    };
+    const addToTotal = (count: number, direction: Cursor.Direction) => {
       enumerated += count;
+      if (direction === 'backward') {
+        backwardSizePending = false;
+      }
       reportTotal();
-      log('mail sync enumerated page', { provider: provider.name, page: count, enumerated });
+      log('mail sync enumerated page', { provider: provider.name, direction, page: count, enumerated });
     };
     const addEstimate = (count: number, direction: Cursor.Direction) => {
       estimated += count;
       if (direction === 'backward') {
         backlog = count;
+        backwardSizePending = false;
       }
       reportTotal();
       log('mail sync sized window', { provider: provider.name, direction, window: count, estimated });
@@ -713,6 +724,8 @@ export const runMailSync = (
       backlog = storedBacklog;
       estimated += storedBacklog;
       reportTotal();
+    } else if (windows.backward && !backfillHeld) {
+      backwardSizePending = true;
     }
     // Keys below the forward window's start belong to the backward window; with no forward window, all do.
     const forwardStart = windows.forward?.start.getTime() ?? Number.POSITIVE_INFINITY;

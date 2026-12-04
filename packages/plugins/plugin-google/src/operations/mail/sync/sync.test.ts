@@ -17,6 +17,7 @@ import * as Trace from '@dxos/compute/Trace';
 import { Blob, Database, Feed, Filter, Obj, Order, Query, Ref, Scope, Tag } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { invariant } from '@dxos/invariant';
 import { Cursor } from '@dxos/link';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as MailSync from '@dxos/plugin-inbox/MailSync';
@@ -438,6 +439,52 @@ describe('runGoogleSync against a mock Gmail API', () => {
     expect(runs).toHaveLength(3);
     expect(runs.map((run) => run.current)).toEqual([10, 10, 5]);
     expect(runs.map((run) => run.total)).toEqual([25, 15, 5]);
+  });
+
+  // A run that has to count the backfill (no count kept from the last run) lists the forward window first. The new
+  // mail there is a small total that would read as nearly done, so no total goes out until the backfill is counted.
+  test('a run counting the backfill reports no total until it is counted', async ({ expect }) => {
+    const now = new Date();
+    const backfill = generateGmailDataset({ count: 25, seed: 31, start: subDays(now, 8), end: subDays(now, 3) });
+    const { db, binding } = await seedGmailBinding(builder);
+    invariant(Cursor.isExternal(binding));
+    await EffectEx.runPromise(
+      Effect.exit(runGoogleSync({ binding: Ref.make(binding), maxMessages: 10, now })).pipe(
+        Effect.provide(googleSyncTestServices(db, backfill)),
+      ),
+    );
+    Cursor.writeBacklog(binding, undefined);
+    const arrivals = generateGmailDataset({ count: 3, seed: 32, start: subDays(now, 1), end: now, idPrefix: 'new' });
+
+    const totals: number[] = [];
+    const traceLayer = Trace.testTraceService().pipe(
+      Layer.provide(
+        Layer.succeed(Trace.TraceSink, {
+          write: (message) => {
+            for (const event of Trace.flatten(message)) {
+              if (Trace.isOfType(Trace.StatusUpdate, event) && event.data.progress?.total !== undefined) {
+                totals.push(event.data.progress.total);
+              }
+            }
+          },
+        }),
+      ),
+    );
+    await EffectEx.runPromise(
+      Effect.exit(runGoogleSync({ binding: Ref.make(binding), maxMessages: 10, now })).pipe(
+        Effect.provide(
+          googleSyncTestServices(
+            db,
+            { labels: backfill.labels, messages: [...backfill.messages, ...arrivals.messages] },
+            { traceLayer },
+          ),
+        ),
+      ),
+    );
+
+    // The 3 arrivals plus the 15 the backfill has left.
+    expect(totals.length).toBeGreaterThan(0);
+    expect(Math.min(...totals)).toBeGreaterThanOrEqual(18);
   });
 
   test('initial backward, incremental forward, and widening syncBackDays reopens backfill', async ({ expect }) => {

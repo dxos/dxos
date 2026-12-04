@@ -49,8 +49,8 @@ export type FetchMessagesProps = {
    */
   readonly windows: Cursor.Windows;
   readonly searchFilter?: string;
-  /** Called with each date chunk's enumerated id count, to accumulate the retrieval total. */
-  readonly onEnumerated?: (count: number) => void;
+  /** Called with each enumerated id count and the window it came from, to accumulate the retrieval total. */
+  readonly onEnumerated?: (count: number, direction: Cursor.Direction) => void;
   /**
    * Called once with the backward window's exact size, which then reports no page counts: the size covers
    * the whole remaining backfill, where pages stop at the run's cap.
@@ -88,7 +88,10 @@ export const fetchMessages = (
           end: window.end,
           searchFilter: config.searchFilter,
           // Forward ids are counted below, once the committed ones drop out.
-          onEnumerated: window.direction === 'backward' && !config.backwardSized ? config.onEnumerated : undefined,
+          onEnumerated:
+            window.direction === 'backward' && !config.backwardSized && config.onEnumerated
+              ? (count: number) => config.onEnumerated?.(count, 'backward')
+              : undefined,
           onEstimate: window.direction === 'backward' && !config.backwardSized ? config.onEstimate : undefined,
         })
       : Stream.empty;
@@ -106,7 +109,7 @@ export const fetchMessages = (
     Cursor.skipCommitted('skip-committed', ({ messageId }) => messageId),
     // The forward window re-lists `max`'s day, which an earlier run committed; counting those ids would hold
     // the total above what is left. The delta's ids (no floor) are counted by the provider.
-    Stream.tap(({ floor }) => Effect.sync(() => (floor > 0 ? config.onEnumerated?.(1) : undefined))),
+    Stream.tap(({ floor }) => Effect.sync(() => (floor > 0 ? config.onEnumerated?.(1, 'forward') : undefined))),
     Stream.mapEffect(
       ({ messageId, floor }) =>
         Effect.gen(function* () {

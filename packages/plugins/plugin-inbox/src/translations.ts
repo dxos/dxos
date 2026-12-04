@@ -65,6 +65,7 @@ export const translations = [
 
         'sync-mailbox.label': 'Sync',
         'empty-mailbox.message': 'No messages',
+        'syncing-mailbox.message': 'Syncing messages…',
 
         'analyze-mailbox.label': 'Analyze',
         'stop-analyze-mailbox.label': 'Stop',
