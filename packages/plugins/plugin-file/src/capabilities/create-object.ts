@@ -17,18 +17,24 @@ export default Capability.makeModule(
   Effect.fnUntraced(function* () {
     return Capability.contribute(SpaceCapabilities.CreateObjectEntry, {
       id: Type.getTypename(File.File),
-      inputSchema: FileCapabilities.FileAction.CreateFileSchema,
-      createObject: (props, options) =>
+      inputSchema: FileCapabilities.FileAction.UploadFilesSchema,
+      createObject: ({ files }: FileCapabilities.FileAction.UploadFilesForm, options) =>
         Effect.gen(function* () {
-          const { object } = yield* Operation.invoke(FileOperation.Create, { ...props, db: options.db });
-          return yield* Operation.invoke(
-            SpaceOperation.AddObject,
-            {
-              object,
-              target: options.target,
-            },
-            { spaceId: options.db.spaceId },
-          );
+          const add = (file: globalThis.File) =>
+            Effect.gen(function* () {
+              const { object } = yield* Operation.invoke(FileOperation.Create, { file, db: options.db });
+              return yield* Operation.invoke(
+                SpaceOperation.AddObject,
+                { object, target: options.target },
+                { spaceId: options.db.spaceId },
+              );
+            });
+
+          // In drop order, so the files land in the target as the user picked them; the dialog opens the first.
+          const [head, ...tail] = files;
+          const first = yield* add(head);
+          yield* Effect.forEach(tail, add, { discard: true });
+          return first;
         }),
     });
   }),
