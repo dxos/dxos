@@ -163,6 +163,9 @@ const SCRIPT_FORMAT = [
   - An operation stored in the space imports the same way, as its \`Operation.Definition\` (its \`meta\`, \`input\` and
     \`output\` schemas): \`import AddNumbers from 'dxn:<operation key>' with { type: 'dx-operation' };\`.
     The \`with { type: ... }\` attribute is required on every \`dxn:\` import; the run fails if the space holds no match.
+  - Create an object of a built-in type by resolving the type by DXN, then adding it:
+    \`const Task = yield* Database.resolve('dxn:<typename>');\`
+    \`const task = yield* Database.add(Obj.make(Task, { title: 'Call back' }));\`
   - Follow a reference with \`const target = yield* Database.load(ref)\`.
   - Change an object only inside \`Obj.update(object, (object) => { object.field = value; })\`.
   - Run any of the app's operations by the key its skill names (e.g. a sheet's \`org.dxos.operation.sheet.setRange\`),
@@ -186,12 +189,13 @@ export const WriteScript = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.script.write'),
     name: 'Write script',
-    description: `Replaces the whole source of a Script object (and optionally its name). ${SCRIPT_FORMAT}`,
+    description: `Replaces the whole source of a Script object (and optionally its name), or creates a new Script in the space when no script is given. ${SCRIPT_FORMAT}`,
     icon: 'ph--pencil--regular',
   },
   input: Schema.Struct({
-    script: Ref.Ref(Script.Script).annotate({
-      description: 'The Script object to write into (the one open beside the chat, or one found by query).',
+    script: Schema.optional(Ref.Ref(Script.Script)).annotate({
+      description:
+        'The Script object to write into (the one open beside the chat, or one found by query). Omit it to create a new Script.',
     }),
     source: Schema.String.annotate({ description: 'The complete TypeScript module.' }),
     name: Schema.optional(Schema.String).annotate({ description: 'New name for the script.' }),

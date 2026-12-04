@@ -26,7 +26,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { Database, DXN, Feed, Obj, Ref, Type } from '@dxos/echo';
+import { Database, DXN, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { Message, Task, TaskSet } from '@dxos/types';
 
 import { COUNT_EMAILS, COUNT_EMAILS_SHEET, FILE_FOLLOW_UPS, FILE_FOLLOW_UPS_LIST } from '../skills/examples/index.ts';
@@ -324,6 +324,40 @@ describe('ModuleRunner', () => {
         expect(JSON.parse(result.output)).toEqual({ counts: [3], operation: 'Add numbers' });
       },
       Effect.provide(testLayer([Operation.PersistentOperation])),
+    ),
+  );
+
+  it.effect(
+    'creates an object of a built-in type it resolves by DXN',
+    Effect.fnUntraced(
+      function* () {
+        const result = yield* run(`
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN, Obj } from '@dxos/echo';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.addContact') },
+  input: Schema.Struct({}),
+  output: Schema.String,
+  services: [Database.Service],
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      const Contact = yield* Database.resolve('dxn:com.example.type.contact');
+      const contact = yield* Database.add(Obj.make(Contact, { email: 'ada@example.com', count: 0 }));
+      return contact.email;
+    }),
+  ),
+);
+`);
+        expect(result.error).toBeUndefined();
+        expect(result.output).toContain('ada@example.com');
+        const contacts = yield* Database.query(Filter.type(Contact)).run;
+        expect(contacts.map((contact) => contact.email)).toEqual(['ada@example.com']);
+      },
+      Effect.provide(testLayer([Contact])),
     ),
   );
 
