@@ -93,7 +93,7 @@ export type SlideRegionsProps = SlidePreviewProps & {
  */
 export const SlideRegions = ({ subject, onChange }: SlideRegionsProps) => {
   const { content, slide, source, themeSettings, step, activeSlot, onSourceClick } = useSlidePreview(subject);
-  const template = useSlideTemplate(slide);
+  const template = useSlideTemplate(Presentation.getPresentation(subject), content);
   const handleChange = useCallback(
     (next: string) => (onChange ? onChange(next) : void Doc.updateText(subject, 'content', next)),
     [subject, onChange],

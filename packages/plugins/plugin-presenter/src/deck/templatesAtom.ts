@@ -28,3 +28,15 @@ export const templatesAtom = Atom.family((presentation: Presentation.Presentatio
       .filter(isNonNullable),
   ),
 );
+
+/** How a slide's `layout:` names a kept page: by its name, else (for a page with none) by its id. */
+export const layoutName = (page: Pick<StoredPage, 'id' | 'name'>): string => page.name?.trim() || page.id;
+
+/**
+ * The kept page a slide's `layout:` names, matched without regard to case, so a page named after a built-in layout
+ * (as an edited copy of one is) takes that layout's place.
+ */
+export const findTemplate = (pages: readonly StoredPage[], layout: string | undefined): StoredPage | undefined => {
+  const wanted = layout?.trim().toLowerCase();
+  return wanted ? pages.find((page) => layoutName(page).toLowerCase() === wanted) : undefined;
+};

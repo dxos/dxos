@@ -2,19 +2,29 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
+import * as Atom from 'effect/reactivity/Atom';
 import { useMemo } from 'react';
 
-import { useObject, useObjectValue } from '@dxos/echo-react';
-import { type Template } from '@dxos/react-ui-slides/dialect';
+import { type Template, frontmatterLayout } from '@dxos/react-ui-slides/dialect';
 
-import { Presentation } from '#types';
+import { type StoredPage, findTemplate, templatesAtom } from '#deck';
+import { type Presentation } from '#types';
+
+/** Stands in for the pages of a slide with no presentation. */
+const NO_TEMPLATES = Atom.make<StoredPage[]>([]);
 
 /**
- * The page a slide is laid out on, as the renderer takes it: undefined where the slide names none (its frontmatter's
- * layout then lays it out), while the page is loading, or where what is stored is not a page that can be drawn.
+ * The page a slide is laid out on, as the renderer takes it: the one its presentation keeps under the name its
+ * frontmatter's `layout:` gives; undefined where that names none (the built-in layout then lays it out).
  */
-export const useSlideTemplate = (slide: Presentation.Slide | undefined): Template | undefined => {
-  const [template] = useObject(slide, 'template');
-  const page = useObjectValue(template);
-  return useMemo(() => (page ? Presentation.getPage(page) : undefined), [page]);
+export const useSlideTemplate = (
+  presentation: Presentation.Presentation | undefined,
+  content: string | undefined,
+): Template | undefined => {
+  const pages = useAtomValue(
+    useMemo(() => (presentation ? templatesAtom(presentation) : NO_TEMPLATES), [presentation]),
+  );
+  const layout = useMemo(() => (content ? frontmatterLayout(content) : undefined), [content]);
+  return findTemplate(pages, layout)?.page;
 };

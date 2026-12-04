@@ -452,6 +452,38 @@ export const removeGridTrack = <T extends Grid>(grid: T, axis: GridAxis, index: 
 };
 
 /**
+ * The grid with the track at `from` of an axis moved to `to`, the tracks between moving along by one. A cell goes with
+ * the tracks it covers, and covers whatever then lies between them; unchanged where a cell would then lie over another.
+ */
+export const moveGridTrack = <T extends Grid>(grid: T, axis: GridAxis, from: number, to: number): Grid & T => {
+  const tracks = grid[axis];
+  if (from === to || from < 0 || to < 0 || from >= tracks.length || to >= tracks.length) {
+    return grid;
+  }
+  // Where the track at `index` ends up.
+  const place = (index: number): number =>
+    index === from
+      ? to
+      : from < to
+        ? index > from && index <= to
+          ? index - 1
+          : index
+        : index >= to && index < from
+          ? index + 1
+          : index;
+  const moved = tracks.filter((_, index) => index !== from);
+  moved.splice(to, 0, tracks[from]);
+  const cells = grid.cells.map((cell) => {
+    const first = start(cell, axis);
+    const placed = Array.from({ length: span(cell, axis) }, (_, offset) => place(first + offset));
+    const [nextFrom, nextTo] = [Math.min(...placed), Math.max(...placed) + 1];
+    return nextFrom === first && nextTo === first + span(cell, axis) ? cell : along(cell, axis, nextFrom, nextTo);
+  });
+  const next = { ...grid, [axis]: moved, cells };
+  return standingCells(next).length === cells.length ? next : grid;
+};
+
+/**
  * A grid read from data that may not be one: `undefined` where it does not decode or has no tracks; a cell that
  * leaves the tracks, lies over an earlier cell or repeats an id of the tree is dropped, so what is drawn never
  * overlaps, and a name another cell of the tree goes by is taken off, so content keyed by a name has one cell to go to.

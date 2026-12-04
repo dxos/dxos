@@ -41,8 +41,8 @@ export type SlideToolbarProps = ThemedClassName<{
   onInsert: (insert: SlideInsert) => void;
   background: BackgroundSettings;
   onBackgroundChange: (background: BackgroundSettings) => void;
-  previewMode: SlideEditorViewState.PreviewMode;
-  onPreviewModeChange: (mode: SlideEditorViewState.PreviewMode) => void;
+  mode: SlideEditorViewState.EditorMode;
+  onModeChange: (mode: SlideEditorViewState.EditorMode) => void;
   onPrevious?: () => void;
   onNext?: () => void;
   onPresent?: () => void;
@@ -69,8 +69,8 @@ export const SlideToolbar = ({
   onInsert,
   background,
   onBackgroundChange,
-  previewMode,
-  onPreviewModeChange,
+  mode,
+  onModeChange,
   onPrevious,
   onNext,
   onPresent,
@@ -130,16 +130,16 @@ export const SlideToolbar = ({
             ),
         )
         .action(
-          'preview',
+          'mode',
           {
-            label: label('preview-split.label'),
-            icon: 'ph--square-split-vertical--regular',
+            label: label('edit-on-slide.label'),
+            icon: 'ph--layout--regular',
             type: 'toggle',
-            checked: previewMode === 'split',
-            testId: 'presenter.slide-toolbar.split',
+            checked: mode === 'slide',
+            testId: 'presenter.slide-toolbar.mode',
             placement: { zone: 'end', collapse: 2 },
           },
-          () => onPreviewModeChange(previewMode === 'split' ? 'off' : 'split'),
+          () => onModeChange(mode === 'slide' ? 'markdown' : 'slide'),
         )
         .group(
           'navigate',
@@ -201,8 +201,8 @@ export const SlideToolbar = ({
       onInsert,
       background,
       onBackgroundChange,
-      previewMode,
-      onPreviewModeChange,
+      mode,
+      onModeChange,
       onPrevious,
       onNext,
       onPresent,

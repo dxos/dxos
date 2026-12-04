@@ -9,7 +9,7 @@ import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import * as ProcessManagerPlugin from '@dxos/app-framework/ProcessManagerPlugin';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import { Filter, Obj } from '@dxos/echo';
-import { useObject, useObjectValue, useResolveRef } from '@dxos/echo-react';
+import { useObject, useResolveRef } from '@dxos/echo-react';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
@@ -18,7 +18,7 @@ import { withAttention } from '@dxos/react-ui-attention/testing';
 import { Editor } from '@dxos/react-ui-editor';
 import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
-import { gridTemplate } from '@dxos/react-ui-slides/dialect';
+import { frontmatterLayout, gridTemplate } from '@dxos/react-ui-slides/dialect';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { translations as reactUiTranslations } from '@dxos/react-ui/translations';
 import { Text } from '@dxos/schema';
@@ -88,8 +88,6 @@ const ToolbarsStory = ({ slide: index = 0 }: { slide?: number }) => {
   const slideObject = useResolveRef(presentation?.slides[index]);
   const content = useResolveRef(slideObject?.content);
   const slide = content && Obj.instanceOf(Text.Text, content) ? content : undefined;
-  const [templateRef] = useObject(slideObject, 'template');
-  const template = useObjectValue(templateRef);
   const [markdown] = useObject(slide, 'content');
   if (!slide) {
     return <Loading />;
@@ -97,10 +95,10 @@ const ToolbarsStory = ({ slide: index = 0 }: { slide?: number }) => {
 
   return (
     <Editor.Root>
-      <SlideEditorToolbars subject={slide} attendableId={ATTENDED_ID} previewMode='off' />
+      <SlideEditorToolbars subject={slide} attendableId={ATTENDED_ID} mode='markdown' />
       <p
         data-testid='presenter.slide-editor.stored'
-        data-template={template?.name ?? ''}
+        data-template={frontmatterLayout(markdown ?? '') ?? ''}
         className='p-1 text-xs text-description'
       >
         {markdown}
@@ -167,7 +165,21 @@ const editorLine = (text: string) => (_content: string, element: Element | null)
 const preview = (canvasElement: HTMLElement) =>
   within(within(canvasElement).getByTestId('presenter.slide-editor.preview'));
 
-/** A two-column slide; typing at its end adds to the right column of the slide shown below. */
+/**
+ * Shows the slide as markdown or on the slide; the mode is kept per user, so a story starts in whichever the last
+ * one left, and is read from whether the slide is shown.
+ */
+const showMode = async (canvasElement: HTMLElement, mode: 'markdown' | 'slide') => {
+  const canvas = within(canvasElement);
+  const shown = () => canvas.queryByTestId('presenter.slide-editor.preview') !== null;
+  const toggle = await canvas.findByTestId('presenter.slide-toolbar.mode', undefined, LOAD_TIMEOUT);
+  if (shown() !== (mode === 'slide')) {
+    await userEvent.click(toggle);
+  }
+  await waitFor(() => expect(shown()).toBe(mode === 'slide'), LOAD_TIMEOUT);
+  return mode === 'markdown' ? canvas.findByRole('textbox', undefined, LOAD_TIMEOUT) : undefined;
+};
+
 /** A section whose slide was deleted is no slide to go back to, so on what is now the first slide, Previous is off. */
 export const DeletedSection: Story = {
   render: DeletedFirstStory,
@@ -190,14 +202,18 @@ export const CodeBlock: Story = {
   },
 };
 
+/** Typing at the end of a two-column slide's markdown adds to its right column, which the slide then shows. */
 export const Default: Story = {
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const editor = await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
-    await expect(await preview(canvasElement).findByRole('heading', { name: 'Collaboration' })).toBeVisible();
+    const editor = await showMode(canvasElement, 'markdown');
+    if (!editor) {
+      throw new Error('No markdown editor');
+    }
     await userEvent.click(editor);
     // Enter at the end of a list item starts the next item, so only its text is typed.
     await userEvent.keyboard('{ArrowDown>20/}{End}{Enter}Comments');
+    await waitFor(() => expect(editor.textContent).toContain('Comments'));
+    await showMode(canvasElement, 'slide');
     const right = await waitFor(() => {
       const slot = canvasElement.querySelector('[data-testid="presenter.slide-editor.preview"] [data-slot="right"]');
       if (!slot) {
@@ -206,42 +222,42 @@ export const Default: Story = {
       return slot;
     });
     await waitFor(() => expect(right.querySelector('li:last-child')?.textContent).toBe('Comments'));
-    const previewBox = canvas.getByTestId('presenter.slide-editor.preview').getBoundingClientRect();
-    await expect(previewBox.top).toBeGreaterThan(editor.getBoundingClientRect().top);
+    await expect(within(canvasElement).queryByRole('textbox')).toBeNull();
   },
 };
 
-/** Picking `two-cols` writes `layout:` into the slide, and the preview shows both columns' content. */
+/** Picking `two-cols` writes `layout:` into the slide, and the slide shows both columns' content. */
 export const Layout: Story = {
   args: { slide: 4 },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
+    await showMode(canvasElement, 'markdown');
     await userEvent.click(await canvas.findByTestId('presenter.slide-toolbar.layout'));
     await userEvent.click(await within(document.body).findByTestId('presenter.slide-toolbar.layout.two-cols'));
+    await waitFor(() => expect(canvas.getByRole('textbox').textContent).toContain('layout: two-cols'));
+    await showMode(canvasElement, 'slide');
     await waitFor(() =>
       expect(
         canvasElement.querySelector('[data-testid="presenter.slide-editor.preview"] [data-layout="two-cols"]'),
       ).not.toBeNull(),
     );
-    await expect(canvas.getByRole('textbox').textContent).toContain('layout: two-cols');
     const right = canvasElement.querySelector('[data-testid="presenter.slide-editor.preview"] [data-slot="right"]');
     await expect(right?.textContent).toContain('Ship');
   },
 };
 
 /**
- * The layout picker lists the pages the presentation keeps before the layouts. Picking one lays the slide out on it
- * and writes nothing to the slide's markdown; picking a layout afterwards takes the slide off the page.
+ * The layout picker lists the pages the presentation keeps before the layouts. Picking one lays the slide out on it,
+ * and picking a layout afterwards takes the slide off it; the markdown names whichever was picked in `layout:`.
  */
 export const TemplatePick: Story = {
   args: { slide: 1 },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(document.body);
-    await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
     const region = (name: string) =>
       canvasElement.querySelector(`[data-testid="presenter.slide-editor.preview"] [data-region="${name}"]`);
+    await showMode(canvasElement, 'slide');
     await expect(region('c1')).toBeNull();
 
     // 1. The page is listed, with a thumbnail that names its regions.
@@ -250,10 +266,11 @@ export const TemplatePick: Story = {
     await expect(page).toHaveTextContent('Cards');
     await waitFor(() => expect(page.querySelector('[data-region="c1"]')).not.toBeNull());
 
-    // 2. Picking it draws the slide on the page; the markdown is as it was.
+    // 2. Picking it lays the slide out on the page, which the markdown names.
     await userEvent.click(page);
     await waitFor(() => expect(region('c1')).not.toBeNull(), LOAD_TIMEOUT);
-    await expect(canvas.getByRole('textbox').textContent).not.toContain('layout:');
+    await expect((await showMode(canvasElement, 'markdown'))?.textContent).toContain('layout: Cards');
+    await showMode(canvasElement, 'slide');
 
     // 3. The page is then what the picker shows as chosen.
     await userEvent.click(await canvas.findByTestId('presenter.slide-toolbar.layout'));
@@ -264,13 +281,16 @@ export const TemplatePick: Story = {
     // 4. A layout takes the page's place.
     await userEvent.click(await body.findByTestId('presenter.slide-toolbar.layout.two-cols'));
     await waitFor(() => expect(region('c1')).toBeNull(), LOAD_TIMEOUT);
-    await expect(canvas.getByRole('textbox').textContent).toContain('layout: two-cols');
+
+    // 5. The markdown names the layout, as it named the page.
+    const editor = await showMode(canvasElement, 'markdown');
+    await expect(editor?.textContent).toContain('layout: two-cols');
   },
 };
 
 /**
- * Until the editor mounts there is nothing to write a layout to, so a layout picked then changes nothing: the slide
- * keeps the page it is laid out on, and its markdown.
+ * Until the editor mounts there is nothing to write a layout to, so a page or a layout picked then changes nothing:
+ * the slide's markdown stays as it was.
  */
 export const LayoutBeforeEditor: Story = {
   render: ToolbarsStory,
@@ -279,24 +299,20 @@ export const LayoutBeforeEditor: Story = {
     const canvas = within(canvasElement);
     const body = within(document.body);
     const stored = await canvas.findByTestId('presenter.slide-editor.stored', undefined, LOAD_TIMEOUT);
+    await waitFor(() => expect(stored).toHaveTextContent('# Two'), LOAD_TIMEOUT);
 
-    // 1. The slide is laid out on a page, which needs no editor.
+    // 1. A page is picked, and the picker closes.
     await userEvent.click(await canvas.findByTestId('presenter.slide-toolbar.layout'));
     await userEvent.click(await body.findByTestId('presenter.slide-toolbar.template'));
-    await waitFor(() => expect(stored).toHaveAttribute('data-template', 'Cards'), LOAD_TIMEOUT);
+    await waitFor(() => expect(body.queryByTestId('presenter.slide-toolbar.template')).toBeNull());
 
     // 2. A layout is picked, and the picker closes.
     await userEvent.click(await canvas.findByTestId('presenter.slide-toolbar.layout'));
     await userEvent.click(await body.findByTestId('presenter.slide-toolbar.layout.two-cols'));
     await waitFor(() => expect(body.queryByTestId('presenter.slide-toolbar.layout.two-cols')).toBeNull());
 
-    // 3. The page is still the picker's choice and the slide's, and no layout was written.
-    await userEvent.click(await canvas.findByTestId('presenter.slide-toolbar.layout'));
-    await waitFor(async () =>
-      expect(await body.findByTestId('presenter.slide-toolbar.template')).toHaveAttribute('aria-selected', 'true'),
-    );
-    await expect(stored).toHaveAttribute('data-template', 'Cards');
-    await expect(stored).toHaveTextContent('# Two');
+    // 3. Neither was written.
+    await expect(stored).toHaveAttribute('data-template', '');
     await expect(stored).not.toHaveTextContent('layout:');
   },
 };
@@ -306,7 +322,10 @@ export const InsertClick: Story = {
   args: { slide: 3 },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const editor = await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
+    const editor = await showMode(canvasElement, 'markdown');
+    if (!editor) {
+      throw new Error('No markdown editor');
+    }
     await userEvent.click(editor);
     await userEvent.click(await canvas.findByTestId('presenter.slide-toolbar.click'));
     // Chosen by keyboard: zag's menu does not take testing-library's synthetic pointer sequence as a selection.
@@ -317,25 +336,6 @@ export const InsertClick: Story = {
     await waitFor(() => expect(editor).toHaveFocus());
     await userEvent.keyboard('Later');
     await waitFor(() => expect(editor.textContent).toContain('<v-click>Later</v-click>'));
-    await expect(await preview(canvasElement).findByText('Later')).toBeInTheDocument();
-  },
-};
-
-/** With the cursor on a `<v-clicks>` item, the preview reveals the list up to that item. */
-export const CursorStep: Story = {
-  args: { slide: 2 },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
-    const hidden = () =>
-      canvasElement.querySelectorAll('[data-testid="presenter.slide-editor.preview"] li.invisible').length;
-    await waitFor(() => expect(hidden()).toBe(0));
-    // A synthetic click has no coordinates for CodeMirror to place the cursor, so it is moved by key instead.
-    await userEvent.click(await canvas.findByText(editorLine('- one')));
-    await userEvent.keyboard('{ArrowUp>8/}{ArrowDown>4/}');
-    await waitFor(() => expect(hidden()).toBe(2));
-    await userEvent.keyboard('{ArrowDown}');
-    await waitFor(() => expect(hidden()).toBe(1));
   },
 };
 
@@ -344,7 +344,10 @@ export const AtomicMarker: Story = {
   args: { slide: 0 },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const editor = await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
+    const editor = await showMode(canvasElement, 'markdown');
+    if (!editor) {
+      throw new Error('No markdown editor');
+    }
     // A synthetic click has no coordinates for CodeMirror to place the cursor, so it is moved by key instead.
     await userEvent.click(await canvas.findByText(editorLine('- Sync is peer to peer')));
     // To the blank line above the marker, onto the marker's start, then one step past the whole marker.
@@ -363,7 +366,7 @@ export const AtomicMarker: Story = {
 export const DeckActions: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
+    await showMode(canvasElement, 'markdown');
     const plus = canvas.getByTestId('presenter.add-slide');
     const caret = canvas.getByTestId('presenter.add-slide.layout');
     await expect(canvas.getByTestId('presenter.slide-toolbar.gallery')).toBeVisible();
@@ -373,13 +376,13 @@ export const DeckActions: Story = {
 };
 
 /**
- * The preview panel is part of Composer, so its scrim is the app's own rather than the black a projected slide is
+ * The slide is part of Composer, so its scrim is the app's own rather than the black a projected slide is
  * letterboxed in; the slide keeps its deck's background within it.
  */
 export const PreviewScrim: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
+    await showMode(canvasElement, 'slide');
     const panel = canvas.getByTestId('presenter.slide-editor.preview');
     const surround = await waitFor(() => {
       const element = panel.querySelector('[data-scrim-surface]');
@@ -402,7 +405,10 @@ export const EditableTag: Story = {
   args: { slide: 2 },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const editor = await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
+    const editor = await showMode(canvasElement, 'markdown');
+    if (!editor) {
+      throw new Error('No markdown editor');
+    }
     // A synthetic click has no coordinates for CodeMirror to place the cursor, so it is moved by key instead.
     await userEvent.click(await canvas.findByText(editorLine('- one')));
     // To the opening tag's line, then one step in from its end: the position its attributes are typed at.
@@ -417,7 +423,7 @@ export const LayoutCompletion: Story = {
   args: { slide: 0 },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const editor = await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
+    const editor = await showMode(canvasElement, 'markdown');
     // A synthetic click has no coordinates for CodeMirror to place the cursor, so it is moved by key instead.
     await userEvent.click(await canvas.findByText(editorLine('- Sync is peer to peer')));
     // To the end of `layout: two-cols`, then replace the value.
@@ -425,7 +431,8 @@ export const LayoutCompletion: Story = {
     const option = await within(document.body).findByRole('option', { name: /quote/ });
     await expect(option).toHaveTextContent('Quote');
     await userEvent.click(option);
-    await waitFor(() => expect(editor.textContent).toContain('layout: quote'));
+    await waitFor(() => expect(editor?.textContent).toContain('layout: quote'));
+    await showMode(canvasElement, 'slide');
     await waitFor(() =>
       expect(
         canvasElement.querySelector('[data-testid="presenter.slide-editor.preview"] [data-layout="quote"]'),
@@ -433,21 +440,6 @@ export const LayoutCompletion: Story = {
     );
     // The layout has no cell for the right column, which the slide still says, after what its first cell holds.
     await expect(preview(canvasElement).getByText('Collaboration')).toBeVisible();
-  },
-};
-
-/** Clicking an element in the preview puts the caret at the start of its source. */
-export const SourceClick: Story = {
-  args: { slide: 1 },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const editor = await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
-    await userEvent.click(await preview(canvasElement).findByRole('heading', { name: 'Two' }));
-    // The caret lands at the start of the heading's source, so typing inserts before it.
-    await userEvent.keyboard('# One{Enter}');
-    await waitFor(() => expect(editor.textContent).toBe('# One# Two'));
-    await expect(await preview(canvasElement).findByRole('heading', { name: 'One' })).toBeVisible();
-    await expect(preview(canvasElement).getByRole('heading', { name: 'Two' })).toBeVisible();
   },
 };
 
@@ -461,13 +453,13 @@ const regionFrame = (canvasElement: HTMLElement, key: string) =>
   }, LOAD_TIMEOUT);
 
 /**
- * The slide under the markdown is edited by region: what is typed in a region, and regions joined, are written to
- * the markdown, and the markdown editor's own undo takes a region's edit back.
+ * On the slide, the slide is edited by region: what is typed in a region, and regions joined, are written to the
+ * markdown, and the markdown editor's own undo takes a region's edit back.
  */
 export const RegionEdit: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const editor = await canvas.findByRole('textbox', undefined, LOAD_TIMEOUT);
+    await showMode(canvasElement, 'slide');
     await expect(await preview(canvasElement).findByRole('heading', { name: 'Collaboration' })).toBeVisible();
 
     // 1. A region opened on the slide takes what is typed, which the markdown then says.
@@ -481,23 +473,30 @@ export const RegionEdit: Story = {
     });
     open.focus();
     canvasElement.ownerDocument.execCommand('insertText', false, 'Seen. ');
-    await waitFor(() => expect(editor.textContent).toContain('Seen. # Collaboration'));
     await fireEvent.keyDown(open, { key: 'Escape' });
     await waitFor(() => expect(canvasElement.querySelector('[data-editing]')).toBeNull());
 
-    // 2. Two regions joined are one in the markdown, and one box on the slide.
+    // 2. Two regions joined are one box on the slide.
     await fireEvent.click(await regionFrame(canvasElement, 'default'));
     await fireEvent.click(await regionFrame(canvasElement, 'right'), { shiftKey: true });
     await userEvent.click(await canvas.findByTestId('slide-editor.join'));
-    await waitFor(() => expect(editor.textContent).toContain('::default+right::'));
     await waitFor(() => expect(canvasElement.querySelectorAll('[data-testid="slide-editor.region"]')).toHaveLength(1));
 
-    // 3. The join was made through the markdown editor, so its undo takes the join back.
+    // 3. The markdown says both edits, and its undo takes the join back.
+    const editor = await showMode(canvasElement, 'markdown');
+    if (!editor) {
+      throw new Error('No markdown editor');
+    }
+    await expect(editor.textContent).toContain('Seen. # Collaboration');
+    await expect(editor.textContent).toContain('::default+right::');
     await userEvent.click(editor);
     const modifier = /mac/i.test(navigator.platform) ? 'Meta' : 'Control';
     await userEvent.keyboard(`{${modifier}>}z{/${modifier}}`);
     await waitFor(() => expect(editor.textContent).not.toContain('::default+right::'));
     await expect(editor.textContent).toContain('Seen. # Collaboration');
+
+    // 4. Back on the slide, the two regions are boxes of their own again.
+    await showMode(canvasElement, 'slide');
     await waitFor(() => expect(canvasElement.querySelectorAll('[data-testid="slide-editor.region"]')).toHaveLength(2));
   },
 };

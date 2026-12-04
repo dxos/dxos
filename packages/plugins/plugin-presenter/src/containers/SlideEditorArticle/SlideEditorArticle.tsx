@@ -14,9 +14,8 @@ import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { Obj, Type } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
-import { useObject, useObjectValue } from '@dxos/echo-react';
+import { useObject } from '@dxos/echo-react';
 import { EID } from '@dxos/keys';
-import { Button } from '@dxos/react-ui';
 import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { Editor, type EditorToolbarState, useEditorContext } from '@dxos/react-ui-editor';
 import {
@@ -25,6 +24,7 @@ import {
   type SlideEdit,
   SNIPPETS,
   columnSnippet,
+  frontmatterLayout,
   hasSlots,
   insertSnippet,
   nextSlot,
@@ -39,7 +39,6 @@ import { slideCompletion } from '@dxos/react-ui-slides/editor';
 import { slideHighlight } from '@dxos/react-ui-slides/editor';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
-import * as Splitter from '@dxos/react-ui/Splitter';
 import { type Text } from '@dxos/schema';
 import {
   automerge,
@@ -52,6 +51,7 @@ import {
   formattingListener,
   scrollbarAutohide,
 } from '@dxos/ui-editor';
+import { mx } from '@dxos/ui-theme';
 
 import {
   type BackgroundSettings,
@@ -60,7 +60,7 @@ import {
   newSlideContent,
   useSlideInsertActions,
 } from '#components';
-import { type SlideSource, type StoredPage, slideSourcesAtom, templatesAtom } from '#deck';
+import { type SlideSource, type StoredPage, findTemplate, layoutName, slideSourcesAtom, templatesAtom } from '#deck';
 import { slideEditorSyncAtom, useObjectOptions } from '#hooks';
 import { Presentation, PresenterOperation, SlideEditorViewState, SlideViewState } from '#types';
 
@@ -70,51 +70,22 @@ import { SlideRegions } from '../SlidePreviewArticle/SlidePreview.tsx';
 export type SlideEditorArticleProps = AppSurface.ObjectArticleProps<Text.Text>;
 
 /**
- * Edits one owned slide: formatting and slide tools above the markdown, and the rendered slide below it (or in
- * the plank's companion), kept in step with the cursor, where the slide's regions are edited in place.
+ * Edits one owned slide, as markdown or on the slide itself (a box per region of its page), with the slide tools and
+ * the markdown formatting toolbar above. The markdown editor stays mounted on the slide too, hidden, so an edit made
+ * in a box goes through it: one undo history whichever way the slide is edited.
  */
 export const SlideEditorArticle = ({ role, subject, attendableId }: SlideEditorArticleProps) => {
-  const { t } = UiHooks.useTranslation(PresenterNamespace.key);
-  const { previewMode, splitSize } = useViewState(SlideEditorViewState.aspect, SlideEditorViewState.CONTEXT);
-  const { update } = useViewStateActions(SlideEditorViewState.aspect, SlideEditorViewState.CONTEXT);
-  const handleSizeChange = useCallback((size: number) => update((state) => ({ ...state, splitSize: size })), [update]);
+  const { mode } = useViewState(SlideEditorViewState.aspect, SlideEditorViewState.CONTEXT);
 
   return (
     <Editor.Root>
       <Panel.Root role={role}>
         <Panel.Header>
-          <SlideEditorToolbars subject={subject} attendableId={attendableId} previewMode={previewMode} />
+          <SlideEditorToolbars subject={subject} attendableId={attendableId} mode={mode} />
         </Panel.Header>
         <Panel.Body classNames='flex flex-col'>
-          {previewMode === 'split' ? (
-            <Splitter.Root
-              orientation='vertical'
-              anchor='start'
-              mode='split'
-              resizable
-              minSize={6}
-              size={splitSize}
-              onSizeChange={handleSizeChange}
-            >
-              <Splitter.Panel position='start'>
-                <SlideEditorContent subject={subject} />
-              </Splitter.Panel>
-              <Splitter.ResizeTrigger />
-              <Splitter.Panel position='end' classNames='relative'>
-                <SlideEditorRegions subject={subject} />
-                <Button.Root
-                  classNames='absolute top-1 end-1 z-[1]'
-                  label={t('close-preview.label')}
-                  icon='ph--x--regular'
-                  iconOnly
-                  variant='ghost'
-                  onClick={() => update((state) => ({ ...state, previewMode: 'off' }))}
-                />
-              </Splitter.Panel>
-            </Splitter.Root>
-          ) : (
-            <SlideEditorContent subject={subject} />
-          )}
+          <SlideEditorContent subject={subject} hidden={mode === 'slide'} />
+          {mode === 'slide' && <SlideEditorRegions subject={subject} />}
         </Panel.Body>
       </Panel.Root>
     </Editor.Root>
@@ -125,8 +96,10 @@ SlideEditorArticle.displayName = 'SlideEditorArticle';
 
 type SlideEditorContentProps = Pick<SlideEditorArticleProps, 'subject'>;
 
+type SlideEditorMarkdownProps = SlideEditorContentProps & { hidden?: boolean };
+
 /** The markdown editor; publishes its cursor and applies the preview's selection requests. */
-const SlideEditorContent = ({ subject }: SlideEditorContentProps) => {
+const SlideEditorContent = ({ subject, hidden }: SlideEditorMarkdownProps) => {
   const { t } = UiHooks.useTranslation(PresenterNamespace.key);
   const themeMode = UiHooks.useThemeMode();
   const registry = useContext(RegistryContext);
@@ -177,7 +150,7 @@ const SlideEditorContent = ({ subject }: SlideEditorContentProps) => {
     view.focus();
   }, [controller, select]);
 
-  return <Editor.View classNames={editorClassNames()} extensions={extensions} />;
+  return <Editor.View classNames={mx(editorClassNames(), hidden && 'hidden')} extensions={extensions} />;
 };
 
 /**
@@ -214,11 +187,11 @@ const SlideEditorRegions = ({ subject }: SlideEditorContentProps) => {
 };
 
 export type SlideEditorToolbarsProps = Pick<SlideEditorArticleProps, 'subject' | 'attendableId'> & {
-  previewMode: SlideEditorViewState.PreviewMode;
+  mode: SlideEditorViewState.EditorMode;
 };
 
 /** The slide toolbar above the markdown formatting toolbar, whose insert group takes the slide's editing actions. */
-export const SlideEditorToolbars = ({ subject, attendableId, previewMode }: SlideEditorToolbarsProps) => {
+export const SlideEditorToolbars = ({ subject, attendableId, mode }: SlideEditorToolbarsProps) => {
   const { controller } = useEditorContext('SlideEditorToolbars');
   const view = controller?.view ?? undefined;
   const [content] = useObject(subject, 'content');
@@ -239,11 +212,12 @@ export const SlideEditorToolbars = ({ subject, attendableId, previewMode }: Slid
         layout={parsed.layout}
         background={{ image: parsed.frontmatter.image, backgroundVideo: parsed.frontmatter.backgroundVideo }}
         classNames='dx-document'
-        previewMode={previewMode}
+        mode={mode}
         {...actions}
       />
-      {/* The formatting toolbar reads the editor view, which exists only after the editor mounts. */}
-      {view && (
+      {/* The formatting toolbar reads the editor view, which exists only after the editor mounts, and formats text
+          the hidden editor would take on the slide. */}
+      {view && mode === 'markdown' && (
         <Editor.Toolbar
           classNames='dx-document'
           attendableId={attendableId}
@@ -277,8 +251,9 @@ const useSlideActions = (subject: Text.Text, attendableId: string | undefined, v
     () => stored.map(({ id, name, page }) => ({ id, label: name || unnamed, page })),
     [stored, unnamed],
   );
-  const [templateRef] = useObject(slide, 'template');
-  const template = useObjectValue(templateRef)?.id;
+  const [content] = useObject(subject, 'content');
+  // The kept page the slide's `layout:` names, which the picker shows as chosen.
+  const template = useMemo(() => findTemplate(stored, frontmatterLayout(content ?? ''))?.id, [stored, content]);
   // The deck's slides: a slide whose content was deleted is no slide to move to.
   const slides = useAtomValue(
     useMemo(() => (presentation ? slideSourcesAtom(presentation) : NO_SLIDES), [presentation]),
@@ -364,23 +339,18 @@ const useSlideActions = (subject: Text.Text, attendableId: string | undefined, v
     onOpenGallery: presentation ? () => openPath(GraphPath.getObjectPathFromObject(presentation)) : undefined,
     templates,
     template,
-    onTemplateChange: slide
-      ? (id: string) => {
-          const page = presentation?.templates?.map((ref) => ref.target).find((page) => page?.id === id);
-          if (page) {
-            Presentation.setSlideTemplate(slide, page);
-          }
-        }
-      : undefined,
+    // A kept page is named by `layout:` as a built-in layout is, so either pick is one frontmatter edit.
+    onTemplateChange: (id: string) => {
+      const page = stored.find((page) => page.id === id);
+      if (page && view && takesFrontmatter(view.state.doc.toString())) {
+        apply((content) => setFrontmatter(content, { layout: layoutName(page) }), false);
+      }
+    },
     onLayoutChange: (layout: (typeof LAYOUTS)[number]) => {
-      // Where no layout can be written the slide keeps the page it is laid out on: before the editor mounts, and
-      // on frontmatter that takes no key.
+      // Where no layout can be written the slide keeps the one it has: before the editor mounts, and on frontmatter
+      // that takes no key.
       if (!view || !takesFrontmatter(view.state.doc.toString())) {
         return;
-      }
-      // A layout takes the place of the page the slide was laid out on.
-      if (slide?.template) {
-        Presentation.setSlideTemplate(slide, undefined);
       }
       apply((content) => setFrontmatter(content, { layout: layout === 'default' ? undefined : layout }), false);
     },
@@ -407,10 +377,7 @@ const useSlideActions = (subject: Text.Text, attendableId: string | undefined, v
     onObjectsOpenChange: setObjectsOpen,
     onInsertObject: (id: string) =>
       apply((content, cursor) => insertSnippet(content, cursor, surfaceSnippet(EID.make({ entityId: id })))),
-    // The preview is the editor's own pane, so showing or hiding it says nothing about the plank's
-    // companion — which another tool may have opened, and which closing here would take with it.
-    onPreviewModeChange: (previewMode: SlideEditorViewState.PreviewMode) =>
-      update((state) => ({ ...state, previewMode })),
+    onModeChange: (mode: SlideEditorViewState.EditorMode) => update((state) => ({ ...state, mode })),
     onPrevious: position > 0 ? () => open(position - 1) : undefined,
     onNext: position >= 0 && position < slides.length - 1 ? () => open(position + 1) : undefined,
     onPresent:

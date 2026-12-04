@@ -9,7 +9,14 @@ import * as Skill from '@dxos/compute/Skill';
 import { Annotation, Collection, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 import * as MediaArtifact from '@dxos/plugin-studio/MediaArtifact';
 import * as Variant from '@dxos/plugin-studio/Variant';
-import { Template as PageTemplate, SlideFooter, SlideTheme, normalizeTemplate } from '@dxos/react-ui-slides/dialect';
+import {
+  Template as PageTemplate,
+  SlideFooter,
+  SlideTheme,
+  applyEdit,
+  normalizeTemplate,
+  setFrontmatter,
+} from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
 import { PresenterNamespace } from '../namespace.ts';
@@ -67,8 +74,6 @@ export class Slide extends Type.makeObject<Slide>(DXN.make('org.dxos.type.slide'
     notes: Schema.optional(Ref.Ref(Text.Text)).pipe(Annotation.FormInputAnnotation.set(false)),
     /** The image a layout places (cover and image layouts): a generated media artifact. */
     image: Schema.optional(Ref.Ref(MediaArtifact.MediaArtifact)).pipe(Annotation.FormInputAnnotation.set(false)),
-    /** The page the slide's markdown is laid out on, in place of the layout its frontmatter names. */
-    template: Schema.optional(Ref.Ref(Template)).pipe(Annotation.FormInputAnnotation.set(false)),
   }).pipe(
     Annotation.LabelAnnotation.set(['title']),
     Annotation.IconAnnotation.set({ icon: 'ph--rectangle--regular', hue: 'indigo' }),
@@ -85,7 +90,7 @@ export class Presentation extends Type.makeObject<Presentation>(DXN.make('org.dx
     description: Schema.optional(Schema.String.pipe(Format.FormatAnnotation.set(Format.TypeFormat.Text))),
     /** Slides in order, each parented to the presentation. */
     slides: Schema.Array(Ref.Ref(Slide)).pipe(Annotation.FormInputAnnotation.set(false)),
-    /** The pages its slides are laid out on, owned by it; a slide names one by its `template`. */
+    /** The pages its slides are laid out on, owned by it; a slide names one by name in its frontmatter's `layout:`. */
     templates: Schema.Array(Ref.Ref(Template)).pipe(
       Annotation.SetParent.set(),
       Annotation.FormInputAnnotation.set(false),
@@ -200,7 +205,7 @@ type MakeProps = {
   footer?: SlideFooter.Settings;
 };
 
-/** A slide to make: its markdown, and the page it is laid out on where that is not its frontmatter's layout. */
+/** A slide to make: its markdown, and a page to lay it out on, which its frontmatter's `layout:` is set to name. */
 export type SlideProps = string | { content: string; template?: Template };
 
 /**
@@ -216,7 +221,13 @@ export const make = ({
   const entries = slides.map((slide) => (typeof slide === 'string' ? { content: slide } : slide));
   const templates = [...new Set(entries.flatMap(({ template }) => (template ? [template] : [])))];
   const owned = entries.map(({ content, template }) =>
-    makeSlide(Text.make({ content }), template ? { template: Ref.make(template) } : {}),
+    makeSlide(
+      Text.make({
+        content: template
+          ? applyEdit(content, setFrontmatter(content, { layout: template.name?.trim() || template.id }))
+          : content,
+      }),
+    ),
   );
   const presentation = Obj.make(Presentation, {
     name,
@@ -238,13 +249,6 @@ export const make = ({
  */
 export const isOwnedContent = (slide: Slide, content: Obj.Unknown): content is Text.Text =>
   Obj.instanceOf(Text.Text, content) && Obj.getParent(content)?.id === slide.id;
-
-/** Lays a slide out on a page its presentation keeps or, given none, on the layout its frontmatter names again. */
-export const setSlideTemplate = (slide: Slide, template: Template | undefined): void => {
-  Obj.update(slide, (slide) => {
-    slide.template = template ? Ref.make(template) : undefined;
-  });
-};
 
 /**
  * The slide an object belongs to: the slide itself, or the slide owning a markdown `Text`.

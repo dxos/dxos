@@ -22,7 +22,14 @@ import React, {
 } from 'react';
 
 import { createContext, useComposedRefs, useControllableState } from '@dxos/react-hooks';
-import { ActionMenu, ActionToolbar, type MenuAction, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
+import {
+  ActionMenu,
+  ActionToolbar,
+  type MenuAction,
+  MenuBuilder,
+  createMenuAction,
+  useMenuBuilder,
+} from '@dxos/react-ui-menu';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Input from '@dxos/react-ui/Input';
@@ -38,6 +45,7 @@ import {
   type GridCell,
   type GridCellAlign,
   type GridPath,
+  type GridTrack,
   type Placement,
   REM_SIZE,
   type SizedGrid,
@@ -49,7 +57,9 @@ import {
   gridCellFits,
   gridCellKey,
   gridKeysOutside,
+  insertGridTrack,
   moveGridGuide,
+  moveGridTrack,
   nearestLineIndex,
   nestGridCell,
   normalizeGrid,
@@ -58,6 +68,7 @@ import {
   placementBetween,
   placementRect,
   removeGridCells,
+  removeGridTrack,
   renameGridCell,
   sameGrid,
   setGridAt,
@@ -800,6 +811,92 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
 GridEditorToolbar.displayName = 'GridEditor.Toolbar';
 
 //
+// Track actions
+//
+
+/** An edit of whole tracks: a new one before or after them, a move a place either way, or their removal. */
+type GridTrackActionKind = 'insert-before' | 'insert-after' | 'move-before' | 'move-after' | 'remove';
+
+const TRACK_ACTION_ICONS: Record<GridAxis, Record<GridTrackActionKind, string>> = {
+  cols: {
+    'insert-before': 'ph--columns-plus-left--regular',
+    'insert-after': 'ph--columns-plus-right--regular',
+    'move-before': 'ph--arrow-left--regular',
+    'move-after': 'ph--arrow-right--regular',
+    'remove': 'ph--trash--regular',
+  },
+  rows: {
+    'insert-before': 'ph--rows-plus-top--regular',
+    'insert-after': 'ph--rows-plus-bottom--regular',
+    'move-before': 'ph--arrow-up--regular',
+    'move-after': 'ph--arrow-down--regular',
+    'remove': 'ph--trash--regular',
+  },
+};
+
+/**
+ * The label and the icon of an edit of `count` tracks of an axis, so that every menu of tracks, the editor's own and
+ * a host's, reads the same.
+ */
+const trackActionProperties = (
+  axis: GridAxis,
+  kind: GridTrackActionKind,
+  count = 1,
+): { label: Theme.Label; icon: string } => ({
+  label: label(
+    `grid.${axis === 'cols' ? 'column' : 'row'}.${kind}.label`,
+    kind.startsWith('insert') ? undefined : count,
+  ),
+  icon: TRACK_ACTION_ICONS[axis][kind],
+});
+
+/**
+ * The editor's own menu for a track: a new track before or after it, a move a place either way, and its removal,
+ * each one edit of the grid being edited. A move that is not possible, at an end or where a cell would lie over
+ * another, and the removal of the last track are offered disabled.
+ */
+const useTrackActions = (): GridTrackActions => {
+  const { grid, fitted, onEdit } = useGridEditorContext('GridEditor.TrackActions');
+  return useCallback<GridTrackActions>(
+    (axis, index) => {
+      // A fitted grid's tracks are as large as what they hold, and so is a new one.
+      const track: GridTrack = { unit: fitted ? 'auto' : 'fr', value: 1 };
+      const select = (at: number): GridSelection => ({ ...NO_SELECTION, [axis]: [at] });
+      const action = (kind: GridTrackActionKind, disabled: boolean, edit: GridEdit) =>
+        createMenuAction(kind, () => onEdit(edit), {
+          ...trackActionProperties(axis, kind),
+          disabled,
+          testId: `grid-editor.track.${kind}`,
+        });
+      const movable = (to: number) => moveGridTrack(grid, axis, index, to) !== grid;
+      return [
+        action('insert-before', false, (grid) => ({
+          grid: insertGridTrack(grid, axis, index, track),
+          selection: select(index),
+        })),
+        action('insert-after', false, (grid) => ({
+          grid: insertGridTrack(grid, axis, index + 1, track),
+          selection: select(index + 1),
+        })),
+        action('move-before', !movable(index - 1), (grid) => ({
+          grid: moveGridTrack(grid, axis, index, index - 1),
+          selection: select(index - 1),
+        })),
+        action('move-after', !movable(index + 1), (grid) => ({
+          grid: moveGridTrack(grid, axis, index, index + 1),
+          selection: select(index + 1),
+        })),
+        action('remove', grid[axis].length < 2, (grid) => ({
+          grid: removeGridTrack(grid, axis, index),
+          selection: NO_SELECTION,
+        })),
+      ];
+    },
+    [grid, fitted, onEdit],
+  );
+};
+
+//
 // Content
 //
 
@@ -1257,7 +1354,9 @@ type TrackSizing = { index: number; text: string; invalid?: boolean };
 
 /**
  * The tracks of an axis along the page's edge: a press selects one, and with Shift, Cmd or Ctrl held adds another.
- * Where the host has `actions` for a track, the press also opens them as a menu. Under `hover` only the handle of
+ * Where the host has `actions` for a track, the press also opens them as a menu. A right-click, the context-menu key
+ * or Shift+F10 opens the track's menu in place of the app's: the host's, else the editor's own where it edits tracks
+ * (see {@link useTrackActions}). Under `hover` only the handle of
  * the track under the pointer is drawn, with those of the selected tracks and of an open menu; while the keyboard
  * has the focus in the page every handle is drawn, so that Tab reaches each. A ruler that states its tracks' sizes
  * takes a new one for a track: a double click, or Enter, opens it to be typed.
@@ -1279,6 +1378,33 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
   const [sizing, setSizing] = useState<TrackSizing>();
   // Giving the keyboard back to the track takes it from the input, which must not then enter what a key dismissed.
   const settled = useRef(false);
+  // A host's menu for a track is also its context menu; without one, the editor's own where it edits tracks.
+  const ownActions = useTrackActions();
+  const contextActions = actions ?? (offers('tracks') ? ownActions : undefined);
+  // The track whose context menu is open, and the button it is anchored at.
+  const [context, setContext] = useState<number>();
+  const anchor = useRef<HTMLElement | null>(null);
+
+  const openContext = (index: number, button: HTMLElement) => {
+    anchor.current = button;
+    onSelect((selection) =>
+      selection[axis].includes(index) && selection.cells.length === 0
+        ? selection
+        : { ...NO_SELECTION, [axis]: [index] },
+    );
+    setContext(index);
+  };
+
+  const closeContext = () => {
+    setContext(undefined);
+    // A menu opened at no trigger gives the focus back to none, so the track it was opened from takes it, unless
+    // what closed the menu put the focus somewhere else.
+    const button = anchor.current;
+    const active = button?.ownerDocument.activeElement;
+    if (button?.isConnected && (!active || active === button.ownerDocument.body || active.closest('[role="menu"]'))) {
+      button.focus();
+    }
+  };
 
   const openSize = (index: number) => {
     settled.current = false;
@@ -1380,7 +1506,10 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
                     // a pointer that leaves the grid for the button is then never off the grid on its way.
                     'group/handle pointer-events-auto',
                     // The keyboard reaches only a handle that is drawn, so while it has the focus they all are.
-                    index !== hovered && !keyed && 'invisible aria-pressed:visible aria-expanded:visible',
+                    index !== hovered &&
+                      index !== context &&
+                      !keyed &&
+                      'invisible aria-pressed:visible aria-expanded:visible',
                   ]
                 : [
                     'overflow-hidden border border-separator text-xs text-fg-subtle',
@@ -1398,17 +1527,24 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
               )
             }
             onDoubleClick={sizable ? () => openSize(index) : undefined}
-            onKeyDown={
-              sizable
-                ? (event) => {
-                    if (event.key === 'Enter') {
-                      // Enter would otherwise press the button, which selects the track and no more.
-                      event.preventDefault();
-                      openSize(index);
-                    }
-                  }
-                : undefined
-            }
+            onContextMenu={(event) => {
+              // The app's own menu is for what a page holds, and has nothing to do with a track.
+              event.preventDefault();
+              if (contextActions) {
+                openContext(index, event.currentTarget);
+              }
+            }}
+            onKeyDown={(event) => {
+              // Not every platform turns these keys into a right-click, so they open the menu themselves.
+              if (contextActions && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
+                event.preventDefault();
+                openContext(index, event.currentTarget);
+              } else if (sizable && event.key === 'Enter') {
+                // Enter would otherwise press the button, which selects the track and no more.
+                event.preventDefault();
+                openSize(index);
+              }
+            }}
           >
             {single ? (
               <span
@@ -1439,6 +1575,14 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
           <Fragment key={index}>{button}</Fragment>
         );
       })}
+      {contextActions && context !== undefined && context < grid[axis].length && (
+        <ActionMenu
+          open
+          onOpenChange={(open) => !open && closeContext()}
+          virtualRef={anchor}
+          actions={() => contextActions(axis, context)}
+        />
+      )}
       {sizing && sizing.index < grid[axis].length && (
         <Input.Root
           autoFocus
@@ -1945,6 +2089,7 @@ export {
   NO_SELECTION,
   GridEditorRoot as Root,
   GridEditorToolbar as Toolbar,
+  trackActionProperties,
   useGridEditorContext as useGridEditor,
 };
 
@@ -1962,5 +2107,6 @@ export type {
   GridSelection as Selection,
   GridSize as Size,
   GridEditorToolbarProps as ToolbarProps,
+  GridTrackActionKind as TrackActionKind,
   GridTrackActions as TrackActions,
 };

@@ -251,8 +251,7 @@ const useTableActions = () => {
         {
           id: 'column-insert-before',
           properties: {
-            label: label('table.column.insert-before.label'),
-            icon: 'ph--columns-plus-left--regular',
+            ...GridEditor.trackActionProperties('cols', 'insert-before'),
             testId: 'table-editor.column.insert-before',
           },
           invoke: () =>
@@ -265,8 +264,7 @@ const useTableActions = () => {
         {
           id: 'column-insert-after',
           properties: {
-            label: label('table.column.insert-after.label'),
-            icon: 'ph--columns-plus-right--regular',
+            ...GridEditor.trackActionProperties('cols', 'insert-after'),
             testId: 'table-editor.column.insert-after',
           },
           invoke: () =>
@@ -279,8 +277,7 @@ const useTableActions = () => {
         first > 0 && {
           id: 'column-move-before',
           properties: {
-            label: label('table.column.move-before.label', cols.length),
-            icon: 'ph--arrow-left--regular',
+            ...GridEditor.trackActionProperties('cols', 'move-before', cols.length),
             testId: 'table-editor.column.move-before',
           },
           invoke: () =>
@@ -293,8 +290,7 @@ const useTableActions = () => {
         last < colCount - 1 && {
           id: 'column-move-after',
           properties: {
-            label: label('table.column.move-after.label', cols.length),
-            icon: 'ph--arrow-right--regular',
+            ...GridEditor.trackActionProperties('cols', 'move-after', cols.length),
             testId: 'table-editor.column.move-after',
           },
           invoke: () =>
@@ -307,8 +303,7 @@ const useTableActions = () => {
         cols.length < colCount && {
           id: 'column-remove',
           properties: {
-            label: label('table.column.remove.label', cols.length),
-            icon: 'ph--trash--regular',
+            ...GridEditor.trackActionProperties('cols', 'remove', cols.length),
             testId: 'table-editor.column.remove',
           },
           invoke: () =>
@@ -332,8 +327,7 @@ const useTableActions = () => {
         !header && {
           id: 'row-insert-before',
           properties: {
-            label: label('table.row.insert-before.label'),
-            icon: 'ph--rows-plus-top--regular',
+            ...GridEditor.trackActionProperties('rows', 'insert-before'),
             testId: 'table-editor.row.insert-before',
           },
           invoke: () =>
@@ -346,8 +340,7 @@ const useTableActions = () => {
         {
           id: 'row-insert-after',
           properties: {
-            label: label('table.row.insert-after.label'),
-            icon: 'ph--rows-plus-bottom--regular',
+            ...GridEditor.trackActionProperties('rows', 'insert-after'),
             testId: 'table-editor.row.insert-after',
           },
           invoke: () =>
@@ -360,8 +353,7 @@ const useTableActions = () => {
         first > 1 && {
           id: 'row-move-before',
           properties: {
-            label: label('table.row.move-before.label', rows.length),
-            icon: 'ph--arrow-up--regular',
+            ...GridEditor.trackActionProperties('rows', 'move-before', rows.length),
             testId: 'table-editor.row.move-before',
           },
           invoke: () =>
@@ -375,8 +367,7 @@ const useTableActions = () => {
           last < rowCount - 1 && {
             id: 'row-move-after',
             properties: {
-              label: label('table.row.move-after.label', rows.length),
-              icon: 'ph--arrow-down--regular',
+              ...GridEditor.trackActionProperties('rows', 'move-after', rows.length),
               testId: 'table-editor.row.move-after',
             },
             invoke: () =>
@@ -389,8 +380,7 @@ const useTableActions = () => {
         !header && {
           id: 'row-remove',
           properties: {
-            label: label('table.row.remove.label', rows.length),
-            icon: 'ph--trash--regular',
+            ...GridEditor.trackActionProperties('rows', 'remove', rows.length),
             testId: 'table-editor.row.remove',
           },
           invoke: () =>
