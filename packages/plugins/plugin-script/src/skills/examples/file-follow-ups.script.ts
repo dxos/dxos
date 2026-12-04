@@ -3,12 +3,13 @@
 //
 /* eslint-disable @dxos/rules/operation-key-shape -- a script's operation belongs to the user, not to a package. */
 
+import Mailbox from 'dxn:org.dxos.type.mailbox' with { type: 'dx-type' };
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN, Feed, Filter, Ref } from '@dxos/echo';
+import { Database, DXN, Feed, Filter } from '@dxos/echo';
 import { Pipeline, Stage } from '@dxos/pipeline';
 import { Message, TaskSet } from '@dxos/types';
 
@@ -19,17 +20,14 @@ const FileFollowUps = Operation.make({
   services: [Database.Service],
 });
 
-// The mailbox field this script reads, since the mailbox type lives in its plugin.
-const Mailbox = Schema.Struct({ feed: Ref.Ref(Feed.Feed) });
-
 export default FileFollowUps.pipe(
   Operation.withHandler(() =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service;
-      const [mailbox]: unknown[] = yield* Database.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run;
+      const [mailbox] = yield* Database.query(Filter.type(Mailbox)).run;
       const taskSets = yield* Database.query(Filter.type(TaskSet.TaskSet)).run;
       const followUps = taskSets.find((taskSet) => taskSet.name === 'Follow-ups');
-      if (!Schema.is(Mailbox)(mailbox) || followUps === undefined) {
+      if (mailbox === undefined || followUps === undefined) {
         return yield* Effect.die(new Error('This space needs a mailbox and a "Follow-ups" task list.'));
       }
       const feed = yield* Database.load(mailbox.feed);

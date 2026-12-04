@@ -155,29 +155,24 @@ const SCRIPT_FORMAT = [
   - The key is a DXN whose last segment is camelCase (\`com.example.operation.countTasks\`, never hyphens).
   - Declare \`services: [Database.Service]\` to read or write the space; the handler returns an \`Effect\`.
   - Input defaults to \`{}\` when the user runs the script with no input, so give every input field a default or make it optional.
-  - Read objects of a built-in type with \`yield* Database.query(Filter.type(DXN.make('<typename>'))).run\`.
-  - A type stored in the space (e.g. one a table made) is not found by \`Filter.type(DXN.make(...))\`: import its type
-    entity by DXN with an import attribute, then filter by it:
-    \`import Contact from 'dxn:<typename>' with { type: 'dx-type' };\`
-    \`const contacts = yield* Database.query(Filter.type(Contact)).run;\`
-  - An operation stored in the space imports the same way, as its \`Operation.Definition\` (its \`meta\`, \`input\` and
-    \`output\` schemas): \`import AddNumbers from 'dxn:<operation key>' with { type: 'dx-operation' };\`.
-    The \`with { type: ... }\` attribute is required on every \`dxn:\` import; the run fails if the space holds no match.
-  - Create an object of a built-in type by resolving the type by DXN, then adding it:
-    \`const Task = yield* Database.resolve('dxn:<typename>');\`
+  - Import every type and operation the script uses by DXN, with an import attribute: the app's built-in ones and the
+    ones stored in the space alike. Never look them up at run time with \`Database.resolve\` or \`DXN.make\`.
+    \`import Task from 'dxn:org.dxos.type.task' with { type: 'dx-type' };\`
+    \`import SetRange from 'dxn:org.dxos.operation.sheet.setRange' with { type: 'dx-operation' };\`
+    The \`with { type: 'dx-type' | 'dx-operation' }\` attribute is required on every \`dxn:\` import; the run fails if
+    no type or operation has that DXN. A type is the value to query, create and check with:
+    \`const tasks = yield* Database.query(Filter.type(Task)).run;\`
     \`const task = yield* Database.add(Obj.make(Task, { title: 'Call back' }));\`
   - Follow a reference with \`const target = yield* Database.load(ref)\`.
   - Change an object only inside \`Obj.update(object, (object) => { object.field = value; })\`.
-  - Run any of the app's operations by the key its skill names (e.g. a sheet's \`org.dxos.operation.sheet.setRange\`),
-    without importing it: resolve it, then invoke it in the script's space:
-    \`const SetRange = yield* Database.resolve('dxn:org.dxos.operation.sheet.setRange');\`
+  - Invoke an imported operation in the script's space, passing an object as \`Ref.make(object)\` where it takes a
+    reference:
     \`yield* Operation.invoke(SetRange, { sheet: Ref.make(sheet), cells: { A1: 'Email', B1: 'Count' } }, { spaceId: yield* Database.spaceId });\`
-    Pass an object as \`Ref.make(object)\` where the operation takes a reference.
   - \`console.log\` output is shown to the user under the editor, followed by the operation's return value.
   - Only these modules can be imported: effect (and effect/Effect, effect/Schema, effect/Array, effect/Option,
     effect/Record, effect/Stream, effect/String, effect/Function, effect/Match, effect/Duration, effect/Data,
     effect/Console), @dxos/compute/Operation, @dxos/echo, @dxos/keys, @dxos/pipeline, @dxos/pipeline-email,
-    @dxos/types, and \`dxn:\` imports of the space's types and operations. No network access is implied; no other
+    @dxos/types, and \`dxn:\` imports of types and operations. No network access is implied; no other
     packages.
   - A pipeline is built from \`@dxos/pipeline\`'s stages:
     \`yield* Stream.fromIterable(items).pipe(Stage.map('name', fn), Stage.filter('name', pred), Pipeline.run({ sink }))\`

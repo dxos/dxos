@@ -44,7 +44,7 @@ const sheetOperations = (cells: Record<string, string | number>) =>
   OperationHandlerSet.make(
     Operation.make({
       // eslint-disable-next-line @dxos/rules/operation-key-shape -- the sheet's own key, which the example calls.
-      meta: { key: DXN.make('org.dxos.operation.sheet.getRange') },
+      meta: { key: DXN.make('org.dxos.operation.sheet.getRange'), name: 'Get range' },
       input: Schema.Any,
       output: Schema.Any,
     }).pipe(
@@ -57,7 +57,7 @@ const sheetOperations = (cells: Record<string, string | number>) =>
     ),
     Operation.make({
       // eslint-disable-next-line @dxos/rules/operation-key-shape -- the sheet's own key, which the example calls.
-      meta: { key: DXN.make('org.dxos.operation.sheet.setRange') },
+      meta: { key: DXN.make('org.dxos.operation.sheet.setRange'), name: 'Set range' },
       input: Schema.Any,
       output: Schema.Void,
     }).pipe(Operation.withHandler((input) => Effect.sync(() => void Object.assign(cells, input.cells)))),
@@ -598,6 +598,13 @@ console.log('unreachable');`),
         const feed = yield* Database.add(Feed.make());
         yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
         yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        // The app keeps its operations' records in the registry, where the example's `dxn:` import finds setRange.
+        const { db } = yield* Database.Service;
+        db.registry.add(
+          sheetOperations(cells)
+            .definitions()
+            .map((definition) => Operation.serialize(definition)),
+        );
         yield* Feed.append(feed, [message('ada@example.com'), message('ben@example.com'), message('ada@example.com')]);
         yield* Database.flush({ indexes: true });
 
@@ -654,6 +661,42 @@ console.log('unreachable');`),
       expect(calls).toEqual([{ value: 21 }]);
       expect(result.output).toBe('42');
     }).pipe(Effect.provide(testLayer([], OperationHandlerSet.make(makeDouble(calls)))));
+  });
+
+  it.effect("imports the app's built-in type and operation by DXN, and creates and invokes with them", () => {
+    const calls: unknown[] = [];
+    return Effect.gen(function* () {
+      const { db } = yield* Database.Service;
+      db.registry.add([Operation.serialize(makeDouble(calls))]);
+      const result = yield* run(`
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import { Database, DXN, Filter, Obj } from '@dxos/echo';
+import Contact from 'dxn:com.example.type.contact' with { type: 'dx-type' };
+import Double from 'dxn:com.example.operation.double' with { type: 'dx-operation' };
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.imports') },
+  input: Schema.Struct({}),
+  output: Schema.Struct({ contacts: Schema.Number, doubled: Schema.Number }),
+  services: [Database.Service],
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      yield* Database.add(Obj.make(Contact, { email: 'ada@example.com', count: 0 }));
+      const contacts = yield* Database.query(Filter.type(Contact)).run;
+      const { value } = yield* Operation.invoke(Double, { value: 21 }, { spaceId: yield* Database.spaceId });
+      return { contacts: contacts.length, doubled: value };
+    }),
+  ),
+);
+`);
+      expect(result.error).toBeUndefined();
+      expect(calls).toEqual([{ value: 21 }]);
+      expect(result.output).toContain('"doubled": 42');
+      expect(yield* Database.query(Filter.type(Contact)).run).toHaveLength(1);
+    }).pipe(Effect.provide(testLayer([Contact], OperationHandlerSet.make(makeDouble(calls)))));
   });
 
   it.effect(

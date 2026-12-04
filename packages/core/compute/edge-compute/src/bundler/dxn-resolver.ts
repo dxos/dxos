@@ -5,7 +5,7 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Filter, Obj, Query, Type } from '@dxos/echo';
+import { Database, Filter, Obj, Query, Scope, Type } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
 
@@ -19,7 +19,7 @@ export type DxnImportEntity =
   | { kind: 'operation'; entity: Operation.PersistentOperation };
 
 /**
- * Finds the entity a `dxn:` import names in the current database, as `Database.resolve` would.
+ * Finds the entity a `dxn:` import names in the current database, or among the app's built-ins in its registry.
  */
 export const findDxnImport = ({
   dxn,
@@ -30,11 +30,12 @@ export const findDxnImport = ({
     switch (kind) {
       case 'type': {
         const version = DXN.getVersion(dxn);
-        const types = yield* Database.query(Filter.type(Type.Type)).run;
-        const entity = types.find(
-          (type) =>
-            Type.getTypename(type) === name && (version === undefined || Type.getMeta(type).version === version),
-        );
+        const matches = (type: Type.AnyEntity) =>
+          Type.getTypename(type) === name && (version === undefined || Type.getMeta(type).version === version);
+        // A type the space stores wins over the app's built-in of the same name, as `Database.resolve` prefers it.
+        const entity =
+          (yield* Database.query(Filter.type(Type.Type)).run).find(matches) ??
+          (yield* Database.query(Query.select(Filter.type(Type.Type)).from(Scope.registry())).run).find(matches);
         return entity ? { kind, entity } : undefined;
       }
 
@@ -42,10 +43,12 @@ export const findDxnImport = ({
         // Operation records keep the full DXN (`dxn:<nsid>`) as their meta key.
         const key = DXN.make(name);
         const version = DXN.getVersion(dxn);
-        const records = yield* Database.query(
-          Query.select(Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(key, { version }))),
-        ).run;
-        const entity = records[0];
+        const query = Query.select(
+          Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(key, { version })),
+        );
+        // The space's own operations first, then the app's built-in ones from the registry.
+        const entity =
+          (yield* Database.query(query).run)[0] ?? (yield* Database.query(query.from(Scope.registry())).run)[0];
         return entity ? { kind, entity } : undefined;
       }
     }
