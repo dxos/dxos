@@ -9,8 +9,9 @@ export const TableAlign = Schema.Literals(['left', 'center', 'right']);
 export type TableAlign = Schema.Schema.Type<typeof TableAlign>;
 
 /**
- * A GFM table: everything its markdown can hold. Every row has as many cells as the header, and `align` has one
- * entry for each column, `undefined` where the delimiter row states no alignment.
+ * A GFM table: everything its markdown can hold. The header states the columns, `align` has one entry for each,
+ * `undefined` where the delimiter row states no alignment, and every row has a cell for each. A row whose markdown
+ * has more cells keeps them after those: GFM ignores them, so they are no column, and they are written back as read.
  * https://github.github.com/gfm/#tables-extension
  */
 export const MarkdownTable = Schema.Struct({
@@ -25,13 +26,36 @@ const MIN_COLUMN_WIDTH = 3;
 
 const DELIMITER = /^:?-+:?$/;
 
-/** A row's cells: the text between unescaped pipes, without the optional leading and trailing pipe. */
+/** Any backslashes and the pipe they stand before, which is how a pipe is written inside a cell. */
+const PIPE = /(\\*)\|/g;
+
+/**
+ * Cell text as it is read from a row. A backslash escapes the character after it, so of the backslashes before a
+ * pipe the last escapes the pipe and each two before it are one backslash.
+ */
+const unescapeCell = (text: string): string =>
+  text.replace(PIPE, (_, slashes: string) => `${'\\'.repeat((slashes.length - 1) / 2)}|`);
+
+/**
+ * A row's cells: the text between the pipes no backslash escapes, without the optional leading and trailing pipe.
+ * A backslash escapes the one character after it, another backslash too, which is how the GFM parser reads a row.
+ */
 const splitRow = (text: string): string[] => {
-  const trimmed = text
-    .trim()
-    .replace(/^\|/, '')
-    .replace(/(?<!\\)\|$/, '');
-  return trimmed.split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|'));
+  const line = text.trim();
+  const cells: string[] = [];
+  let [start, escaped] = [0, false];
+  for (let index = 0; index < line.length; index++) {
+    const char = line[index];
+    if (char === '|' && !escaped) {
+      cells.push(line.slice(start, index));
+      start = index + 1;
+    }
+    escaped = !escaped && char === '\\';
+  }
+  const opened = line.startsWith('|') ? 1 : 0;
+  // A pipe that ends the line closes the row, unless it is the one that opens it.
+  const closed = start === line.length && cells.length > opened;
+  return [...cells, ...(closed ? [] : [line.slice(start)])].slice(opened).map((cell) => unescapeCell(cell.trim()));
 };
 
 const alignOf = (delimiter: string): TableAlign | undefined => {
@@ -39,14 +63,15 @@ const alignOf = (delimiter: string): TableAlign | undefined => {
   return left && right ? 'center' : right ? 'right' : left ? 'left' : undefined;
 };
 
+/** The items filled out to `count` of them; more than that are kept. */
 const pad = <T>(items: readonly T[], count: number, fill: T): T[] => [
-  ...items.slice(0, count),
+  ...items,
   ...Array<T>(Math.max(0, count - items.length)).fill(fill),
 ];
 
 /**
- * The table `text` is, or `undefined` where its second line is no delimiter row. A row shorter than the widest is
- * filled out with empty cells, so every column lines up.
+ * The table `text` is, or `undefined` where its second line is no delimiter row. The header states the columns: a
+ * row with fewer cells is filled out with empty ones, and a row with more keeps them, as text that is no column.
  */
 export const parseTable = (text: string): MarkdownTable | undefined => {
   const lines = text.split('\n').filter((line) => line.trim().length > 0);
@@ -57,20 +82,23 @@ export const parseTable = (text: string): MarkdownTable | undefined => {
   if (!delimiters.every((cell) => DELIMITER.test(cell))) {
     return undefined;
   }
-  const columns = Math.max(header.length, ...rows.map((row) => row.length));
+  const columns = header.length;
   return {
-    header: pad(header, columns, ''),
-    align: pad(delimiters.map(alignOf), columns, undefined),
+    header,
+    align: pad(delimiters.map(alignOf), columns, undefined).slice(0, columns),
     rows: rows.map((row) => pad(row, columns, '')),
   };
 };
 
-/** Cell text as a row can hold it: on one line, with each pipe escaped. */
+/**
+ * Cell text as a row can hold it: on one line, with each pipe escaped. The backslashes before a pipe are each
+ * written twice, since one alone would escape the pipe's own backslash and leave the pipe to end the cell.
+ */
 const escapeCell = (text: string): string =>
   text
     .replace(/\s*\n\s*/g, ' ')
     .trim()
-    .replace(/\|/g, '\\|');
+    .replace(PIPE, (_, slashes: string) => `${slashes}${slashes}\\|`);
 
 const delimiterOf = (align: TableAlign | undefined, width: number): string => {
   switch (align) {
@@ -101,14 +129,15 @@ const padCell = (text: string, width: number, align: TableAlign | undefined): st
 
 /**
  * The table as markdown, with every column as wide as its widest cell so the pipes line up, and the delimiter row
- * carrying each column's alignment. `parseTable` reads back the same table.
+ * carrying each column's alignment. The cells a row has past the columns follow them as they are, so they stay text
+ * GFM ignores and are never a column. `parseTable` reads back the same table.
  */
 export const serializeTable = ({ header, align, rows }: MarkdownTable): string => {
   const lines = [header, ...rows].map((row) => row.map(escapeCell));
   const widths = header.map((_, col) => Math.max(MIN_COLUMN_WIDTH, ...lines.map((row) => (row[col] ?? '').length)));
   const write = (cells: readonly string[]) => `| ${cells.join(' | ')} |`;
   const [first, ...rest] = lines.map((row) =>
-    write(widths.map((width, col) => padCell(row[col] ?? '', width, align[col]))),
+    write([...widths.map((width, col) => padCell(row[col] ?? '', width, align[col])), ...row.slice(widths.length)]),
   );
   return [first, write(widths.map((width, col) => delimiterOf(align[col], width))), ...rest].join('\n');
 };
@@ -120,15 +149,19 @@ export const makeTable = (columns: number, rows: number): MarkdownTable => ({
   rows: Array.from({ length: Math.max(0, rows) }, () => Array<string>(Math.max(1, columns)).fill('')),
 });
 
+/** What an edit makes of the table as it stands when the edit is made. */
+export type TableEdit = (table: MarkdownTable) => MarkdownTable;
+
 /** How many rows the table has, the header being the first. */
 export const tableRowCount = (table: MarkdownTable): number => table.rows.length + 1;
 
 /** Every row from the top, the header being the first: the numbering each row edit goes by. */
 const allRows = ({ header, rows }: MarkdownTable): (readonly string[])[] => [header, ...rows];
 
+/** The row that ends first is the header, which has a cell for each column and no more: more would be columns. */
 const withRows = (table: MarkdownTable, [header, ...rows]: (readonly string[])[]): MarkdownTable => ({
   ...table,
-  header,
+  header: header.slice(0, table.header.length),
   rows,
 });
 
@@ -139,9 +172,24 @@ const moved = <T>(items: readonly T[], from: number, to: number): T[] => {
   return [...rest.slice(0, to), items[from], ...rest.slice(to)];
 };
 
-/** The text of the cell at `row`, the header being row 0; none outside the table. */
+/** The text of the cell at `row`, the header being row 0; none outside the table's rows and columns. */
 export const getTableCell = (table: MarkdownTable, row: number, col: number): string | undefined =>
-  allRows(table)[row]?.[col];
+  inRange(col, table.header.length) ? allRows(table)[row]?.[col] : undefined;
+
+/** The cells of the row at `row`, the header being row 0; none outside the table. */
+export const getTableRow = (table: MarkdownTable, row: number): readonly string[] | undefined => allRows(table)[row];
+
+/**
+ * Where the row that reads `cells` stands, the header being row 0: the nearest to `near` of the rows that read so,
+ * and none where no row does. It is how an edit begun on one row finds that row again once other edits have moved it.
+ */
+export const findTableRow = (table: MarkdownTable, cells: readonly string[], near: number): number | undefined =>
+  allRows(table)
+    .flatMap((row, index) =>
+      row.length === cells.length && row.every((cell, col) => cell === cells[col]) ? [index] : [],
+    )
+    .toSorted((first, second) => Math.abs(first - near) - Math.abs(second - near))
+    .at(0);
 
 /** The table with `text` in the cell at `row`, the header being row 0; unchanged outside the table. */
 export const setTableCell = (table: MarkdownTable, row: number, col: number, text: string): MarkdownTable => {

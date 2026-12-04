@@ -35,6 +35,17 @@ export const tableEditing = Facet.define<boolean, boolean>({
   combine: (values) => values.some(Boolean),
 });
 
+/**
+ * Ranges whose markdown stays in view. A table over one is shown as its markdown, since a drawn table hides what is
+ * drawn in its text, such as a change someone suggests.
+ */
+export const tableSourceRanges = Facet.define<readonly TableRange[], readonly TableRange[]>({
+  combine: (values) => values.flat(),
+  compare: (first, second) =>
+    first.length === second.length &&
+    first.every((range, index) => range.from === second[index].from && range.to === second[index].to),
+});
+
 const mapRange = ({ from, to }: TableRange, tr: Pick<Transaction, 'changes'>): TableRange => ({
   from: tr.changes.mapPos(from, -1),
   to: tr.changes.mapPos(to, 1),
@@ -54,7 +65,7 @@ const tableSourceField = StateField.define<TableRange | undefined>({
 });
 
 /** The table whose markdown is shown in place of the editor's widget, if any. */
-export const getTableSource = (state: EditorState): TableRange | undefined => state.field(tableSourceField, false);
+const getTableSource = (state: EditorState): TableRange | undefined => state.field(tableSourceField, false);
 
 /** Draws the table again once the caret leaves its markdown, as leaving a table always has. */
 const leaveTableSource = EditorState.transactionExtender.of((tr) => {
@@ -81,6 +92,9 @@ export const table = (options: TableOptions = {}): Extension => [
   leaveTableSource,
 ];
 
+/** The nodes of a `Table` node that are its lines; a quote's mark on each line is its child too. */
+const TABLE_LINES = ['TableHeader', 'TableDelimiter', 'TableRow'];
+
 /**
  * The table a `Table` node holds, read row by row so a quote's or a list's prefix on each line is left out. The
  * rows are split from their text, since the GFM parser gives an empty cell no node.
@@ -88,26 +102,32 @@ export const table = (options: TableOptions = {}): Extension => [
 const readTable = (state: EditorState, table: SyntaxNodeRef): MarkdownTable | undefined => {
   const lines: string[] = [];
   for (let child = table.node.firstChild; child; child = child.nextSibling) {
-    lines.push(state.sliceDoc(child.from, child.to));
+    if (TABLE_LINES.includes(child.name)) {
+      lines.push(state.sliceDoc(child.from, child.to));
+    }
   }
   return parseTable(lines.join('\n'));
 };
 
 /**
- * The table of a `Table` node an editor's widget can write back whole: one that starts its line, so the node's text
- * is the table's markdown and nothing else.
+ * The table over a range that an editor's widget can write back whole: one that starts its line, so the text of
+ * the range is the table's markdown and nothing else.
  */
-export const editableTable = (state: EditorState, node: SyntaxNodeRef): MarkdownTable | undefined =>
-  state.doc.lineAt(node.from).from === node.from ? parseTable(state.sliceDoc(node.from, node.to)) : undefined;
+export const editableTable = (state: EditorState, { from, to }: TableRange): MarkdownTable | undefined =>
+  state.doc.lineAt(from).from === from ? parseTable(state.sliceDoc(from, to)) : undefined;
 
 const overlaps = (range: TableRange | undefined, from: number, to: number): boolean =>
   range !== undefined && range.from <= to && range.to >= from;
+
+/** Whether the markdown of the table over a range is shown in place of what draws the table. */
+export const isTableSourceShown = (state: EditorState, { from, to }: TableRange): boolean =>
+  overlaps(getTableSource(state), from, to) ||
+  state.facet(tableSourceRanges).some((range) => overlaps(range, from, to));
 
 const update = (state: EditorState, _options: TableOptions) => {
   const builder = new RangeSetBuilder<Decoration>();
   const cursor = state.selection.main.head;
   const editing = state.facet(tableEditing) && !state.readOnly;
-  const source = getTableSource(state);
 
   syntaxTree(state).iterate({
     enter: (node) => {
@@ -118,7 +138,8 @@ const update = (state: EditorState, _options: TableOptions) => {
       const table = readTable(state, node);
       if (table) {
         const claimed = editing && editableTable(state, node) !== undefined;
-        const asSource = claimed ? overlaps(source, from, to) : !state.readOnly && cursor >= from && cursor <= to;
+        const asSource =
+          isTableSourceShown(state, node) || (!claimed && !state.readOnly && cursor >= from && cursor <= to);
         if (asSource) {
           builder.add(from, to, Decoration.mark({ class: 'cm-table-editor' }));
         } else if (!claimed) {
@@ -190,7 +211,8 @@ class TableWidget extends WidgetType {
     const body = table.appendChild(document.createElement('tbody'));
     this._table.rows.forEach((row) => {
       const tr = body.appendChild(document.createElement('tr'));
-      row.forEach((text, col) => cell(tr, 'td', 'cm-table-cell', text, col));
+      // The header states the columns; what a row has past them is not drawn.
+      this._table.header.forEach((_, col) => cell(tr, 'td', 'cm-table-cell', row[col] ?? '', col));
     });
 
     return div;

@@ -2,11 +2,14 @@
 // Copyright 2026 DXOS.org
 //
 
+import { markdownLanguage } from '@codemirror/lang-markdown';
 import { describe, test } from 'vitest';
 
 import {
   type MarkdownTable,
+  findTableRow,
   getTableCell,
+  getTableRow,
   insertTableColumn,
   insertTableRow,
   makeTable,
@@ -30,6 +33,23 @@ const TABLE: MarkdownTable = {
     ['Apple', '3', 'a | b'],
     ['Fig', '12', ''],
   ],
+};
+
+/** How many cells the editor's own markdown parser reads in each line of `source`; none where it reads no table. */
+const parsedCells = (source: string): number[] | undefined => {
+  const counts: number[] = [];
+  let tables = 0;
+  markdownLanguage.parser.parse(source).iterate({
+    enter: (node) => {
+      if (node.name === 'Table') {
+        tables++;
+      } else if (node.name === 'TableHeader' || node.name === 'TableRow') {
+        counts.push(node.node.getChildren('TableCell').length);
+        return false;
+      }
+    },
+  });
+  return tables === 1 ? counts : undefined;
 };
 
 describe('markdown table model', () => {
@@ -69,6 +89,63 @@ describe('markdown table model', () => {
     };
     expect(parseTable(serializeTable(table))).toEqual(table);
     expect(serializeTable(parseTable(serializeTable(table)) ?? table)).toBe(serializeTable(table));
+  });
+
+  test('the header states the columns: a longer row is no new column, and its cells are written back', ({ expect }) => {
+    const source = ['| A | B |', '| --- | --- |', '| 1 | 2 | extra |', '| 3 |'].join('\n');
+    const table = parseTable(source);
+    expect(table).toEqual({
+      header: ['A', 'B'],
+      align: [undefined, undefined],
+      rows: [
+        ['1', '2', 'extra'],
+        ['3', ''],
+      ],
+    });
+    const edited = setTableCell(table ?? makeTable(1, 0), 2, 1, 'four');
+    expect(getTableCell(edited, 1, 2)).toBeUndefined();
+    expect(serializeTable(edited)).toBe(
+      ['| A   | B    |', '| --- | ---- |', '| 1   | 2    | extra |', '| 3   | four |'].join('\n'),
+    );
+    // A column put last stands before what the row has past the columns, which stays no column.
+    expect(serializeTable(insertTableColumn(edited, 2)).split('\n')[2]).toBe('| 1   | 2    |     | extra |');
+    // The row that takes a removed header's place states the columns, so it keeps one cell for each and no more.
+    expect(removeTableRow(edited, 0).header).toEqual(['1', '2']);
+  });
+
+  test('writes a pipe after backslashes as the markdown parser reads one cell', ({ expect }) => {
+    const texts = ['a|b', '|', '||', '\\|', 'a\\|b', '\\\\|', 'a\\\\\\|b|c', 'ends \\', '\\\\', '\\|\\'];
+    for (const text of texts) {
+      const table: MarkdownTable = { header: [text], align: [undefined], rows: [[text]] };
+      const source = serializeTable(table);
+      expect(parsedCells(source), source).toEqual([1, 1]);
+      expect(parseTable(source), source).toEqual(table);
+    }
+    // One backslash before a pipe escapes the pipe; two are a backslash, and the pipe after them ends the cell.
+    expect(serializeTable({ header: ['\\|'], align: [undefined], rows: [] }).split('\n')[0]).toBe('| \\\\\\| |');
+    expect(parseTable('| a \\\\| b |\n| --- | --- |')?.header).toEqual(['a \\\\', 'b']);
+    expect(parsedCells('| a \\\\| b |\n| --- | --- |')).toEqual([2]);
+  });
+
+  test('finds a row again by what it reads, the nearest of those that read the same', ({ expect }) => {
+    const table: MarkdownTable = {
+      header: ['A', 'B'],
+      align: [undefined, undefined],
+      rows: [
+        ['x', ''],
+        ['', ''],
+        ['y', ''],
+        ['', ''],
+      ],
+    };
+    expect(getTableRow(table, 3)).toEqual(['y', '']);
+    expect(getTableRow(table, 9)).toBeUndefined();
+    expect(findTableRow(table, ['y', ''], 1)).toBe(3);
+    expect(findTableRow(table, ['A', 'B'], 2)).toBe(0);
+    expect(findTableRow(table, ['', ''], 1)).toBe(2);
+    expect(findTableRow(table, ['', ''], 4)).toBe(4);
+    expect(findTableRow(table, ['z', ''], 1)).toBeUndefined();
+    expect(findTableRow(table, ['y'], 3)).toBeUndefined();
   });
 
   test('keeps a cell on one line', ({ expect }) => {

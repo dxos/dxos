@@ -3,8 +3,8 @@
 //
 
 import { syntaxTree } from '@codemirror/language';
-import { type EditorState, type Extension, Prec } from '@codemirror/state';
-import { type Command, Decoration, type EditorView, keymap } from '@codemirror/view';
+import { EditorState, type Extension, Prec, StateField, Transaction } from '@codemirror/state';
+import { type Command, Decoration, EditorView, keymap } from '@codemirror/view';
 import { type Tree } from '@lezer/common';
 import { type FunctionComponent } from 'react';
 
@@ -18,13 +18,13 @@ import {
   widgetRebuildEffect,
   widgetsCore,
 } from '../../widgets/index.ts';
-import { type MarkdownTable, serializeTable } from './table-model.ts';
-import { type TableRange, editableTable, getTableSource, tableEditing, tableSourceEffect } from './table.ts';
+import { type MarkdownTable, type TableEdit, serializeTable } from './table-model.ts';
+import { type TableRange, editableTable, isTableSourceShown, tableEditing, tableSourceEffect } from './table.ts';
 
-/** What a table's editor is given: the table as its markdown reads, and which table of the document it is. */
+/** What a table's editor is given: the table as its markdown reads, and the name each edit finds it again by. */
 export type TableEditorWidgetProps = WidgetProps<{
-  /** The table's place among the document's tables, which is how each edit finds it again. */
-  index: number;
+  /** Names this table for as long as it stands in the document, wherever edits around it move it. */
+  tableId: number;
   table: MarkdownTable;
 }>;
 
@@ -37,17 +37,18 @@ export type TableCrossing = { edge: TableEdge; x: number };
 /** Puts the focus in the table drawn in `root` at the cell a crossing arrives at; false where it holds no cell. */
 export type TableEnter = (root: HTMLElement, crossing: TableCrossing) => boolean;
 
-const tableWidgetId = (index: number): string => `table-${index}`;
+const tableWidgetId = (tableId: number): string => `table-${tableId}`;
 
-/** Where each table of a parse starts; kept by tree, since every table of a build asks. */
-const tableStarts = new WeakMap<Tree, readonly TableRange[]>();
+/** A table of the document: its place, and the name it keeps while edits move that place. */
+type TrackedTable = TableRange & { id: number };
 
-const tablesOf = (state: EditorState): readonly TableRange[] => {
-  const tree = syntaxTree(state);
-  const known = tableStarts.get(tree);
-  if (known) {
-    return known;
-  }
+/**
+ * The tables of one parse of the document, in order, and the name the next new table is given. `made` names the
+ * table the user's own change has just made around the caret, until the caret or the document moves on.
+ */
+type TableTracking = { tree: Tree; next: number; tables: readonly TrackedTable[]; made?: number };
+
+const tableRanges = (tree: Tree): TableRange[] => {
   const ranges: TableRange[] = [];
   tree.iterate({
     enter: (node) => {
@@ -57,12 +58,119 @@ const tablesOf = (state: EditorState): readonly TableRange[] => {
       }
     },
   });
-  tableStarts.set(tree, ranges);
   return ranges;
 };
 
-/** The place of the document's table at `index`, as the document stands. */
-export const getTableRange = (state: EditorState, index: number): TableRange | undefined => tablesOf(state)[index];
+/**
+ * Names the tables of a parse. A table that holds text of a table `known` before keeps that table's name, each name
+ * going to one table; any other is a new table and gets a name no table has had.
+ */
+const trackTables = (tree: Tree, known: readonly TrackedTable[], first: number): TableTracking => {
+  const left = [...known];
+  const tables: TrackedTable[] = [];
+  let next = first;
+  for (const range of tableRanges(tree)) {
+    while (left.length > 0 && left[0].to <= range.from) {
+      left.shift();
+    }
+    const same = left.length > 0 && left[0].from < range.to ? left.shift() : undefined;
+    tables.push({ ...range, id: same?.id ?? next++ });
+  }
+  return { tree, next, tables };
+};
+
+/** Where a table's text is after a change; none where the change took all of it away. */
+const mapTable = ({ id, from, to }: TrackedTable, { changes }: Transaction): TrackedTable[] => {
+  // Text put at either end of a table is not the table's, so that a table put right over this one is another.
+  const range = { from: changes.mapPos(from, 1), to: changes.mapPos(to, -1) };
+  return range.from < range.to ? [{ id, ...range }] : [];
+};
+
+/**
+ * The tables of the document, each under a name it keeps through every change of the document. A table's place among
+ * the tables is no name for it: a table a peer puts over it takes that place.
+ */
+const tableTracking = StateField.define<TableTracking>({
+  create: (state) => trackTables(syntaxTree(state), [], 0),
+  update: (value, tr) => {
+    const tree = syntaxTree(tr.state);
+    const parsed = tr.docChanged || tree !== value.tree;
+    if (!parsed && !tr.selection) {
+      return value;
+    }
+    const tables = value.tables.flatMap((table) => mapTable(table, tr));
+    const next = parsed ? trackTables(tree, tables, value.next) : value;
+    const { main } = tr.state.selection;
+    const around = ({ from, to }: TableRange) => main.empty && from < main.head && main.head < to;
+    const made = (id: number | undefined) => next.tables.find((table) => table.id === id && around(table))?.id;
+    if (!tr.docChanged) {
+      // A caret put anywhere but in that table has left it, as the caret that opens the table's markdown has.
+      return { ...next, made: tr.selection ? made(value.made) : value.made };
+    }
+    // A table a peer puts around the caret is not the user's to type in.
+    const own = !tr.annotation(Transaction.remote);
+    return {
+      ...next,
+      made: own ? next.tables.find((table) => table.id >= value.next && around(table))?.id : undefined,
+    };
+  },
+});
+
+const tablesOf = (state: EditorState): readonly TrackedTable[] => state.field(tableTracking, false)?.tables ?? [];
+
+/** The place of the table named `tableId`, as the document stands; none once the table is gone from it. */
+export const getTableRange = (state: EditorState, tableId: number): TableRange | undefined =>
+  tablesOf(state).find(({ id }) => id === tableId);
+
+/**
+ * Whether the table named `tableId` is one the user's own change has just made around the caret, as inserting a
+ * table does. The caret is then in markdown the table's editor hides, so the editor takes it as it is drawn.
+ */
+export const isTableCreated = (state: EditorState, tableId: number): boolean =>
+  state.field(tableTracking, false)?.made === tableId;
+
+/** The table over a range as its editor is given it; none where the document draws no editor for it. */
+const drawnTable = (state: EditorState, range: TableRange): MarkdownTable | undefined =>
+  state.readOnly || isTableSourceShown(state, range) ? undefined : editableTable(state, range);
+
+/** The tables shown as markdown, by name. */
+const shownTables = (state: EditorState): string =>
+  tablesOf(state)
+    .filter((table) => isTableSourceShown(state, table))
+    .map(({ id }) => id)
+    .join();
+
+/** Draws the tables again when which of them are shown as markdown changes, as a change of the text alone does. */
+const redrawShownTables = EditorView.updateListener.of((update) => {
+  if (shownTables(update.startState) !== shownTables(update.state)) {
+    queueMicrotask(() => update.view.dispatch({ effects: widgetRebuildEffect.of(null) }));
+  }
+});
+
+/**
+ * The table drawn as an editor right at the caret, on the side a key deletes towards: the one that ends at the
+ * caret or at the end of the line before it, or the one that starts at the caret or at the start of the next line.
+ */
+const tableBeside = (state: EditorState, head: number, forward: boolean): TrackedTable | undefined =>
+  tablesOf(state).find(
+    (table) =>
+      (forward ? table.from === head || table.from === head + 1 : table.to === head || table.to === head - 1) &&
+      drawnTable(state, table) !== undefined,
+  );
+
+/**
+ * A key that deletes from a caret beside a table deletes none of the table, nor the line break that keeps the text
+ * out of it: the table is drawn as one block, of which the key would take a part that cannot be seen, or all of it.
+ * A selection that covers the table is deleted with it, and the table's own editor removes what it is told to.
+ */
+const keepTables = EditorState.transactionFilter.of((tr) => {
+  const forward = tr.isUserEvent('delete.forward');
+  const { main } = tr.startState.selection;
+  if (!tr.docChanged || !main.empty || !(forward || tr.isUserEvent('delete.backward'))) {
+    return tr;
+  }
+  return tableBeside(tr.startState, main.head, forward) ? [] : tr;
+});
 
 const sharedPrefix = (a: string, b: string): number => {
   const limit = Math.min(a.length, b.length);
@@ -82,15 +190,23 @@ const sharedSuffix = (a: string, b: string, limit: number): number => {
 };
 
 /**
- * Writes `table` over the document's table at `index` as one change, which one undo takes back. Only the text that
- * differs is replaced, so nothing outside the table is touched and a peer's edit elsewhere in it survives.
+ * Makes `edit` of the table named `tableId` as the document holds it now, and writes what it makes as one change,
+ * which one undo takes back. The edit is given the table read from the document at this moment and never one read
+ * earlier, so what a peer changed in the table since it was drawn is kept; only the text that differs is replaced,
+ * so nothing outside the table is touched. False, with nothing written, where the table is gone or no longer a
+ * table an editor writes, and where the edit leaves it as it is.
  */
-export const writeTable = (view: EditorView, index: number, table: MarkdownTable): boolean => {
-  const range = getTableRange(view.state, index);
-  if (!range) {
+export const editTable = (view: EditorView, tableId: number, edit: TableEdit): boolean => {
+  const range = getTableRange(view.state, tableId);
+  const table = range && editableTable(view.state, range);
+  if (!range || !table) {
     return false;
   }
-  const [current, next] = [view.state.sliceDoc(range.from, range.to), serializeTable(table)];
+  const edited = edit(table);
+  if (edited === table) {
+    return false;
+  }
+  const [current, next] = [view.state.sliceDoc(range.from, range.to), serializeTable(edited)];
   if (current === next) {
     return false;
   }
@@ -107,9 +223,9 @@ export const writeTable = (view: EditorView, index: number, table: MarkdownTable
   return true;
 };
 
-/** Shows the markdown of the document's table at `index` with the caret in it; moving the caret out draws it again. */
-export const showTableSource = (view: EditorView, index: number): boolean => {
-  const range = getTableRange(view.state, index);
+/** Shows the markdown of the table named `tableId` with the caret in it; moving the caret out draws it again. */
+export const showTableSource = (view: EditorView, tableId: number): boolean => {
+  const range = getTableRange(view.state, tableId);
   if (!range) {
     return false;
   }
@@ -132,12 +248,12 @@ const placeInLine = (view: EditorView, pos: number, x: number, above: boolean): 
 };
 
 /**
- * Puts the focus back in the text, with the caret after the document's table at `index`. With a `crossing` the
+ * Puts the focus back in the text, with the caret after the table named `tableId`. With a `crossing` the
  * caret goes on from the table as it would from a line of text: to the line over it or under it, as far across as
  * it was, or to the end of the line before it or the start of the line after. False where there is no such line.
  */
-export const leaveTable = (view: EditorView, index: number, crossing?: TableCrossing): boolean => {
-  const range = getTableRange(view.state, index);
+export const leaveTable = (view: EditorView, tableId: number, crossing?: TableCrossing): boolean => {
+  const range = getTableRange(view.state, tableId);
   if (!range) {
     return false;
   }
@@ -169,20 +285,35 @@ const enterTable =
       return false;
     }
     const tables = tablesOf(view.state);
-    const index = forward
-      ? tables.findIndex(({ from }) => from > main.head)
-      : tables.findLastIndex(({ to }) => to < main.head);
-    const range = tables[index];
+    const range = forward ? tables.find(({ from }) => from > main.head) : tables.findLast(({ to }) => to < main.head);
     if (!range) {
       return false;
     }
     const { head } = vertical ? view.moveVertically(main, forward) : view.moveByChar(main, forward);
-    const root = view.contentDOM.querySelector<HTMLElement>(`[${WIDGET_ROOT_ATTRIBUTE}="${tableWidgetId(index)}"]`);
+    const root = view.contentDOM.querySelector<HTMLElement>(`[${WIDGET_ROOT_ATTRIBUTE}="${tableWidgetId(range.id)}"]`);
     if (!root || (forward ? head < range.from : head > range.to)) {
       return false;
     }
     const edge: TableEdge = vertical ? (forward ? 'top' : 'bottom') : forward ? 'start' : 'end';
     return onEnter(root, { edge, x: view.coordsAtPos(main.head)?.left ?? 0 });
+  };
+
+/**
+ * A key that deletes towards a table right at the caret goes into the table instead, as the caret would: Backspace
+ * to its last cell and Delete to its first, where the key then deletes what the user can see.
+ */
+const deleteIntoTable =
+  (onEnter: TableEnter, forward: boolean): Command =>
+  (view) => {
+    const { main } = view.state.selection;
+    const table = main.empty ? tableBeside(view.state, main.head, forward) : undefined;
+    const root =
+      table && view.contentDOM.querySelector<HTMLElement>(`[${WIDGET_ROOT_ATTRIBUTE}="${tableWidgetId(table.id)}"]`);
+    if (!root) {
+      return false;
+    }
+    onEnter(root, { edge: forward ? 'start' : 'end', x: view.coordsAtPos(main.head)?.left ?? 0 });
+    return true;
   };
 
 const tableKeymap = (onEnter: TableEnter): Extension =>
@@ -193,24 +324,29 @@ const tableKeymap = (onEnter: TableEnter): Extension =>
       { key: 'ArrowUp', run: enterTable(onEnter, false, true) },
       { key: 'ArrowRight', run: enterTable(onEnter, true, false) },
       { key: 'ArrowLeft', run: enterTable(onEnter, false, false) },
+      { key: 'Backspace', run: deleteIntoTable(onEnter, false), shift: deleteIntoTable(onEnter, false) },
+      { key: 'Delete', run: deleteIntoTable(onEnter, true), shift: deleteIntoTable(onEnter, true) },
     ]),
   );
 
 const createTableMatcher = (def: WidgetDef<TableEditorWidgetProps>): WidgetMatcher => ({
   nodes: ['Table'],
   match: (node, { state, notifier }) => {
-    const table = state.readOnly ? undefined : editableTable(state, node);
-    const source = getTableSource(state);
-    if (!table || (source && source.from <= node.to && source.to >= node.from)) {
+    const table = drawnTable(state, node);
+    if (!table) {
       return undefined;
     }
     const { from, to } = node;
-    // The place among the tables is the id, so the widget, and the focus in it, outlive each edit of its own text.
-    const index = tablesOf(state).findIndex((range) => range.from === from);
+    // The table's name is the id, so the widget, and the focus in it, outlive each edit of its own text and stay
+    // with the table when another is put over it. None yet for a table read ahead of the parse the names are from.
+    const tableId = tablesOf(state).find((range) => range.from === from)?.id;
+    if (tableId === undefined) {
+      return undefined;
+    }
     const widget = createWidget({
       def,
-      id: tableWidgetId(index),
-      props: { _tag: 'table', range: { from, to }, index, table },
+      id: tableWidgetId(tableId),
+      props: { _tag: 'table', range: { from, to }, tableId, table },
       notifier,
       signature: state.sliceDoc(from, to),
     });
@@ -233,6 +369,9 @@ export const tableEditorWidgets = (
   { onEnter }: TableEditorWidgetsOptions = {},
 ): Extension => [
   widgetsCore,
+  tableTracking,
+  keepTables,
+  redrawShownTables,
   widgetMatchersFacet.of(createTableMatcher({ block: true, keepAlive: true, Component })),
   tableEditing.of(true),
   onEnter ? tableKeymap(onEnter) : [],
