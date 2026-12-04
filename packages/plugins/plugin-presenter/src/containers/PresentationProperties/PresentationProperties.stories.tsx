@@ -61,15 +61,15 @@ const DefaultStory = () => {
   }
 
   return (
-    <div className='grid grid-cols-[1fr_2fr] dx-fill overflow-hidden'>
+    <div className='grid grid-cols-3 dx-fill overflow-hidden'>
+      <div className='relative col-span-2 flex min-w-0 p-4' data-testid='example-slide'>
+        <ExampleSlide presentation={presentation} />
+      </div>
       <ScrollArea.Root>
         <ScrollArea.Viewport>
           <PresentationProperties presentation={presentation} />
         </ScrollArea.Viewport>
       </ScrollArea.Root>
-      <div className='relative flex min-w-0 p-4' data-testid='example-slide'>
-        <ExampleSlide presentation={presentation} />
-      </div>
     </div>
   );
 };
