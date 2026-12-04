@@ -487,6 +487,44 @@ describe('runGoogleSync against a mock Gmail API', () => {
     expect(Math.min(...totals)).toBeGreaterThanOrEqual(18);
   });
 
+  test('a forward window scan reports its total before it fetches', async ({ expect }) => {
+    const now = new Date();
+    const backfill = generateGmailDataset({ count: 5, seed: 41, start: subDays(now, 8), end: subDays(now, 3) });
+    const { db, binding } = await seedGmailBinding(builder);
+    await EffectEx.runPromise(
+      runGoogleSync({ binding: Ref.make(binding), now }).pipe(Effect.provide(googleSyncTestServices(db, backfill))),
+    );
+    const arrivals = generateGmailDataset({ count: 20, seed: 42, start: subDays(now, 1), end: now, idPrefix: 'new' });
+
+    const progress: { current?: number; total?: number }[] = [];
+    const traceLayer = Trace.testTraceService().pipe(
+      Layer.provide(
+        Layer.succeed(Trace.TraceSink, {
+          write: (message) => {
+            for (const event of Trace.flatten(message)) {
+              if (Trace.isOfType(Trace.StatusUpdate, event) && event.data.progress) {
+                progress.push(event.data.progress);
+              }
+            }
+          },
+        }),
+      ),
+    );
+    await EffectEx.runPromise(
+      runGoogleSync({ binding: Ref.make(binding), now }).pipe(
+        Effect.provide(
+          googleSyncTestServices(
+            db,
+            { labels: backfill.labels, messages: [...backfill.messages, ...arrivals.messages] },
+            { traceLayer },
+          ),
+        ),
+      ),
+    );
+
+    expect(progress.find((update) => (update.current ?? 0) > 0)?.total).toBe(20);
+  });
+
   test('initial backward, incremental forward, and widening syncBackDays reopens backfill', async ({ expect }) => {
     const now = new Date();
     // Three disjoint date bands (distinct ids via idPrefix), oldest → newest: older, mid, recent.
