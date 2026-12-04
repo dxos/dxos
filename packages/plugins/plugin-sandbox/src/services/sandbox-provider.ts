@@ -157,6 +157,8 @@ const fromJob = Effect.fn('fromJob')(function* (job: SandboxBackend.Job, from?: 
   const stdout = pushable();
   const stderr = pushable();
   const exited = yield* Deferred.make<number | null>();
+  // Only the job's own exit event proves it ended; a lost output stream completes `exited` but must not stop a kill.
+  let confirmedExit = false;
   const encoder = new TextEncoder();
 
   yield* job.output(from).pipe(
@@ -170,6 +172,7 @@ const fromJob = Effect.fn('fromJob')(function* (job: SandboxBackend.Job, from?: 
             stderr.push(encoder.encode(event.data));
             break;
           case 'exit':
+            confirmedExit = true;
             Deferred.doneUnsafe(exited, Effect.succeed(event.exitCode));
             break;
           case 'error':
@@ -202,7 +205,7 @@ const fromJob = Effect.fn('fromJob')(function* (job: SandboxBackend.Job, from?: 
     stderr: stderr.readable,
     exited: Deferred.await(exited),
     kill: (signal?: MachineService.Signal) =>
-      Effect.suspend(() => (Deferred.isDoneUnsafe(exited) ? Effect.void : job.terminate(signal).pipe(Effect.ignore))),
+      Effect.suspend(() => (confirmedExit ? Effect.void : job.terminate(signal).pipe(Effect.ignore))),
   } satisfies MachineService.Process;
 });
 

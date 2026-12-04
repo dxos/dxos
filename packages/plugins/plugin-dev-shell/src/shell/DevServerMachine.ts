@@ -10,12 +10,15 @@ import * as MachineService from '@dxos/compute/MachineService';
 
 import * as Shell from './Shell.ts';
 
-export const INFO: MachineService.MachineInfo = {
-  provider: MachineService.HOST_PROVIDER,
-  id: MachineService.HOST_PROVIDER,
+/** The provider the dev shell's own operations address, whatever the platform's host is. */
+export const PROVIDER = 'dev-server';
+
+const info = (provider: string): MachineService.MachineInfo => ({
+  provider,
+  id: provider,
   location: 'local',
   isolated: false,
-};
+});
 
 /** The route clamps a requested timeout to its maximum; `exec` waits for the command, as on any other host. */
 const NO_TIMEOUT = Number.MAX_SAFE_INTEGER;
@@ -23,13 +26,15 @@ const NO_TIMEOUT = Number.MAX_SAFE_INTEGER;
 export type Options = {
   /** Origin the dev server answers on; the page's own when unset. */
   readonly origin?: string;
+  /** The provider id the machine is served under: {@link PROVIDER}, or `host` where the platform has none. */
+  readonly provider?: string;
 };
 
 /**
  * The developer's machine, reached through the dev server serving this page (the dev shell's vite routes): one runs a
  * script to completion, so this machine cannot stream a process, and one reads, writes and lists files under the root.
  */
-export const make = ({ origin = '' }: Options = {}): MachineService.Machine => {
+export const make = ({ origin = '', provider = PROVIDER }: Options = {}): MachineService.Machine => {
   const routes = { exec: `${origin}${Shell.PATH}`, files: `${origin}${Shell.FILES_PATH}` };
   const call = <A>(run: (signal: AbortSignal) => Promise<A>) =>
     Effect.tryPromise({
@@ -39,7 +44,7 @@ export const make = ({ origin = '' }: Options = {}): MachineService.Machine => {
     });
 
   return {
-    info: INFO,
+    info: info(provider),
     exec: ({ command, cwd, env, timeout, stdin }) =>
       call((signal) =>
         // With no limit asked for, the route's own ceiling applies rather than its short default.
@@ -76,18 +81,21 @@ export const make = ({ origin = '' }: Options = {}): MachineService.Machine => {
   };
 };
 
-/** The `host` provider: the developer's machine through the dev server. */
-export const provider = (options?: Options): MachineService.Provider => {
+/** A provider of the developer's machine through the dev server, under `options.provider`. */
+export const provider = (options: Options = {}): MachineService.Provider => {
   const machine = make(options);
   return {
-    id: MachineService.HOST_PROVIDER,
-    list: () => Effect.succeed([INFO]),
+    id: machine.info.provider,
+    list: () => Effect.succeed([machine.info]),
     get: (ref) =>
-      ref.id === INFO.id
+      ref.id === machine.info.id
         ? Effect.succeed(machine)
-        : Effect.fail(new MachineService.MachineError({ message: `No host machine '${ref.id}'.` })),
+        : Effect.fail(new MachineService.MachineError({ message: `No ${machine.info.provider} machine '${ref.id}'.` })),
   };
 };
+
+/** The dev server's machine, as the dev shell's operations reach it. */
+export const get = MachineService.get({ provider: PROVIDER, id: PROVIDER });
 
 /** The route takes no environment, so variables are exported ahead of the script. */
 const withEnv = (command: string, env: Readonly<Record<string, string>> = {}): string => {

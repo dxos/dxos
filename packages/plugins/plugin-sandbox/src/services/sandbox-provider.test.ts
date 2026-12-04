@@ -14,7 +14,7 @@ import type * as SandboxBackend from '../types/SandboxBackend.ts';
 import { makeSandboxProvider } from './sandbox-provider.ts';
 
 /** An EDGE backend whose jobs print a fixed output and exit 0. */
-const fakeEdge = () => {
+const fakeEdge = ({ failOutput = false }: { failOutput?: boolean } = {}) => {
   const calls: { started: SandboxBackend.JobRequest[]; terminated: string[]; from: unknown[] } = {
     started: [],
     terminated: [],
@@ -24,6 +24,9 @@ const fakeEdge = () => {
     id,
     output: (from) => {
       calls.from.push(from);
+      if (failOutput) {
+        return Stream.fail(new MachineService.MachineError({ message: 'output connection lost' }));
+      }
       return Stream.make<SandboxBackend.JobEvent[]>(
         { type: 'stdout', data: 'hello ' },
         { type: 'stderr', data: 'warn' },
@@ -85,6 +88,20 @@ describe('sandbox provider processes', () => {
       expect(calls.started).toEqual([{ command: `echo 'it'\\''s' fine`, cwd: undefined, env: undefined }]);
       // Exited before the scope closed, so nothing was left to terminate.
       expect(calls.terminated).toEqual([]);
+    }),
+  );
+
+  it.effect('still terminates a job whose output stream failed', () =>
+    Effect.gen(function* () {
+      const { provider, calls } = fakeEdge({ failOutput: true });
+      const machine = yield* provider.get({ provider: 'sandbox', spaceId: 'space', id: 'sandbox' });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const process = yield* machine.spawn({ command: 'server' });
+          expect(yield* process.exited).toBeNull();
+        }),
+      );
+      expect(calls.terminated).toEqual(['job-1']);
     }),
   );
 

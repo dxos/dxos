@@ -61,10 +61,12 @@ export const SandboxVitePlugin = ({ path = DEV_HOST_PATH }: SandboxVitePluginOpt
         return;
       }
       child = helper;
-      const timer = setTimeout(
-        () => reject(new Error('the sandbox helper did not report a port in time')),
-        START_TIMEOUT_MS,
-      );
+      // A helper that never became usable is stopped, or each retry would leave another one running.
+      const abandon = (reason: string) => {
+        helper.kill();
+        reject(new Error(reason));
+      };
+      const timer = setTimeout(() => abandon('the sandbox helper did not report a port in time'), START_TIMEOUT_MS);
       createInterface({ input: helper.stdout }).once('line', (line) => {
         clearTimeout(timer);
         try {
@@ -72,7 +74,7 @@ export const SandboxVitePlugin = ({ path = DEV_HOST_PATH }: SandboxVitePluginOpt
           log.info('sandbox host running', { pid: helper.pid, port });
           resolve({ port, token });
         } catch (error) {
-          reject(new Error(`unexpected first line from the sandbox helper: ${line} (${String(error)})`));
+          abandon(`unexpected first line from the sandbox helper: ${line} (${String(error)})`);
         }
       });
       helper.stderr.on('data', (chunk) => log.info('sandbox host', { output: String(chunk).trim() }));

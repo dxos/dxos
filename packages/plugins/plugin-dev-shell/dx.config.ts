@@ -48,12 +48,12 @@ const config: Plugin.PluginConfig = Plugin.config({
       { provides: [ClaudeCapabilities.AgentHelper], activatesOn: ActivationEvents.Startup, environments: ['browser'] },
       () => import('./src/capabilities/agent-host.ts', { with: { type: 'module-url' } }),
     ),
-    /** The host machine through the dev server; the desktop app and Node runtimes contribute their own host. */
+    /** The developer's machine through the dev server, which the dev shell's operations run on. */
     AppCapability.machineProvider(
       () => import('./src/capabilities/host-machine.ts', { with: { type: 'module-url' } }),
       {
         name: 'HostMachine',
-        environments: ['browser'],
+        environments: ['browser', 'tauri'],
       },
     ),
     AppCapability.pluginAsset({

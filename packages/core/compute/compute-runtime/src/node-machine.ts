@@ -53,7 +53,8 @@ export const make: Effect.Effect<MachineService.Machine, never, Scope.Scope> = E
       Effect.gen(function* () {
         const started = Date.now();
         const child = yield* spawn({ ...options, command: 'bash', args: ['-c', command] });
-        yield* Effect.promise(async () => {
+        // Fed alongside the output, inside the timeout: a command that never reads a large stdin would block the write.
+        const feed = Effect.promise(async () => {
           const writer = child.stdin.getWriter();
           if (stdin !== undefined) {
             // A command that exits without reading its input rejects the write; its result still stands.
@@ -63,9 +64,9 @@ export const make: Effect.Effect<MachineService.Machine, never, Scope.Scope> = E
           }
           await writer.close().catch((error) => log('command stdin already closed', { error: String(error) }));
         });
-        const collect = Effect.all([text(child.stdout), text(child.stderr), child.exited], {
+        const collect = Effect.all([text(child.stdout), text(child.stderr), child.exited, feed], {
           concurrency: 'unbounded',
-        });
+        }).pipe(Effect.map(([stdout, stderr, exitCode]) => [stdout, stderr, exitCode] as const));
         // A timed-out command is killed by the scope closing, and reported as not exiting on its own.
         const [stdout, stderr, exitCode] = yield* timeout === undefined
           ? collect

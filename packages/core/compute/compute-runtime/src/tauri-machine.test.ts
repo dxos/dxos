@@ -4,6 +4,7 @@
 
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import * as fsp from 'node:fs/promises';
@@ -67,6 +68,14 @@ describe('TauriMachine', () => {
       expect(withInput).toMatchObject({ stdout: 'hi:piped', exitCode: 0, success: true });
       const withoutInput = yield* MachineService.exec({ command: 'cat; echo done' });
       expect(withoutInput.stdout).toBe('done\n');
+    }, Effect.provide(layer)),
+  );
+
+  it.live(
+    'refuses a stdin too large for the command line',
+    Effect.fn(function* ({ expect }) {
+      const exit = yield* MachineService.exec({ command: 'cat', stdin: 'x'.repeat(200 * 1024) }).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
     }, Effect.provide(layer)),
   );
 

@@ -69,6 +69,34 @@ describe('DevServerMachine', () => {
     await expect(EffectEx.runPromise(machine().readFile('ghost.txt'))).rejects.toThrow(/no such file/);
   });
 
+  test('refuses writes that a symlink would carry out of the root', async ({ expect }) => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'dx-dev-server-outside-'));
+    fs.writeFileSync(path.join(outside, 'kept.txt'), 'kept');
+    fs.symlinkSync(path.join(outside, 'kept.txt'), path.join(root, 'link-file'));
+    fs.symlinkSync(path.join(outside, 'created.txt'), path.join(root, 'link-dangling'));
+    fs.symlinkSync(outside, path.join(root, 'link-dir'));
+    const write = (file: string) => EffectEx.runPromise(machine().writeFile(file, new Uint8Array([1])));
+
+    await expect(write('link-file')).rejects.toThrow();
+    await expect(write('link-dangling')).rejects.toThrow();
+    await expect(write('link-dir/new/file.txt')).rejects.toThrow();
+    expect(fs.readFileSync(path.join(outside, 'kept.txt'), 'utf8')).toBe('kept');
+    expect(fs.existsSync(path.join(outside, 'created.txt'))).toBe(false);
+    expect(fs.existsSync(path.join(outside, 'new'))).toBe(false);
+    fs.rmSync(outside, { recursive: true, force: true });
+  });
+
+  test('lists a directory holding a dangling symlink', async ({ expect }) => {
+    fs.mkdirSync(path.join(root, 'with-link'));
+    fs.writeFileSync(path.join(root, 'with-link', 'real.txt'), 'abc');
+    fs.symlinkSync(path.join(root, 'nowhere'), path.join(root, 'with-link', 'broken'));
+    const entries = await EffectEx.runPromise(machine().listFiles('with-link'));
+    expect([...entries].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: 'broken', type: 'file' },
+      { name: 'real.txt', type: 'file', size: 3 },
+    ]);
+  });
+
   test('cannot stream a process', async ({ expect }) => {
     const exit = await EffectEx.runPromise(Effect.exit(Effect.scoped(machine().spawn({ command: 'cat' }))));
     expect(Exit.isFailure(exit)).toBe(true);

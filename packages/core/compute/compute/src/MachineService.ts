@@ -178,7 +178,8 @@ export interface Machine {
   exec(request: ExecRequest): Effect.Effect<ExecResult, MachineError>;
   /**
    * Starts `options.command` as a process with streaming stdio. It is killed when the scope closes, unless
-   * `detached`, and in any case when the compute process that resolved the service ends.
+   * `detached`. A host machine also kills a detached process when the compute process that resolved the service
+   * ends; a sandbox's detached process runs until it exits or is killed, and is re-attached by id.
    */
   spawn(options: SpawnOptions): Effect.Effect<Process, MachineError, Scope.Scope>;
   /** Re-attaches to a detached process by id, its output resuming after `from`; it does not check the process still runs. */

@@ -4,18 +4,21 @@
 
 import * as Effect from 'effect/Effect';
 
-import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 
+import { DevServerMachine } from '#shell';
 import { DevShellOperation } from '#types';
+
+/** The limit the tool documents when the model sets none. */
+const DEFAULT_TIMEOUT = 60_000;
 
 const handler: Operation.WithHandler<typeof DevShellOperation.Bash> = DevShellOperation.Bash.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ script, cwd, timeout }) {
-      // A missing host means no machine runs commands here, which no retry can fix; the failure has to
+      // A missing dev server means no machine runs the script, which no retry can fix; the failure has to
       // reach the developer rather than read as an empty command output.
-      const host = yield* MachineService.host;
-      const result = yield* host.exec({ command: script, cwd, timeout });
+      const host = yield* DevServerMachine.get;
+      const result = yield* host.exec({ command: script, cwd, timeout: timeout ?? DEFAULT_TIMEOUT });
       return {
         stdout: result.stdout,
         stderr: result.stderr,

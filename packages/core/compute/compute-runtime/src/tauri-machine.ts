@@ -17,6 +17,9 @@ import { log } from '@dxos/log';
  */
 export const BASH_COMMAND = 'bash';
 
+/** Stdin travels base64-encoded in the `bash -c` argument, which Linux caps at 128 KiB (`MAX_ARG_STRLEN`). */
+const MAX_STDIN_ENCODED = 96 * 1024;
+
 export const HOST_INFO: MachineService.MachineInfo = {
   provider: MachineService.HOST_PROVIDER,
   id: MachineService.HOST_PROVIDER,
@@ -119,10 +122,19 @@ export const make = ({
         Effect.gen(function* () {
           const begun = Date.now();
           // The shell plugin cannot close stdin, so input comes from the script itself and never from the pipe.
+          const encoded = stdin === undefined ? undefined : Base64.encode(stdin);
+          if (encoded !== undefined && encoded.length > MAX_STDIN_ENCODED) {
+            return yield* Effect.fail(
+              new MachineService.MachineError({
+                message: `The desktop host takes at most ${(MAX_STDIN_ENCODED / 4) * 3} bytes of stdin; write larger input to a file.`,
+                context: { size: encoded.length },
+              }),
+            );
+          }
           const script =
-            stdin === undefined
+            encoded === undefined
               ? `{\n${command}\n} < /dev/null`
-              : `printf '%s' '${Base64.encode(stdin)}' | base64 -d | bash -c ${MachineService.quote(command)}`;
+              : `printf '%s' '${encoded}' | base64 -d | bash -c ${MachineService.quote(command)}`;
           const child = yield* Effect.acquireRelease(startScript(script, { cwd, env }), (child) => child.kill());
           const collect = Effect.all([text(child.stdout), text(child.stderr), child.exited], {
             concurrency: 'unbounded',

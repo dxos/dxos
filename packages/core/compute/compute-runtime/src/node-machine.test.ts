@@ -110,6 +110,19 @@ describe('NodeMachine', () => {
   );
 
   it.live(
+    'times out a command that never reads a large stdin',
+    Effect.fn(function* ({ expect }) {
+      const result = yield* MachineService.exec({
+        command: 'sleep 30',
+        stdin: 'x'.repeat(4 * 1024 * 1024),
+        timeout: 300,
+      });
+      expect(result).toMatchObject({ exitCode: -1, timedOut: true });
+      expect(result.durationMs).toBeLessThan(5_000);
+    }, Effect.provide(NodeMachine.layer)),
+  );
+
+  it.live(
     'reports a command that runs past its timeout as not exiting on its own',
     Effect.fn(function* ({ expect }) {
       const result = yield* MachineService.exec({ command: 'sleep 60', timeout: 200 });

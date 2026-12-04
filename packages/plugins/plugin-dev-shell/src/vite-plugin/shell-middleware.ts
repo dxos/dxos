@@ -185,9 +185,21 @@ const serveFiles = async (root: string, req: IncomingMessage, res: ServerRespons
         if (offset.startsWith('..') || path.isAbsolute(offset)) {
           return fail(res, 403, 'path is outside the configured root');
         }
+        // A symlinked ancestor would redirect `mkdir` outside the root, so the deepest existing one is resolved first.
+        let existing = path.dirname(target);
+        while (!existsSync(existing)) {
+          existing = path.dirname(existing);
+        }
+        resolveWithin(root, existing);
         await fs.mkdir(path.dirname(target), { recursive: true });
         const directory = resolveWithin(root, path.dirname(target));
-        await fs.writeFile(path.join(directory, path.basename(target)), Buffer.from(request.content, 'base64'));
+        const file = path.join(directory, path.basename(target));
+        // The file may itself be a symlink, dangling or not, which `writeFile` would follow out of the root.
+        const link = await fs.lstat(file).catch(() => undefined);
+        if (link?.isSymbolicLink()) {
+          resolveWithin(root, file);
+        }
+        await fs.writeFile(file, Buffer.from(request.content, 'base64'));
         return answer({});
       }
       case 'list': {
@@ -198,8 +210,12 @@ const serveFiles = async (root: string, req: IncomingMessage, res: ServerRespons
             if (entry.isDirectory()) {
               return { name: entry.name, type: 'directory' };
             }
-            const { size } = await fs.stat(path.join(directory, entry.name));
-            return { name: entry.name, type: 'file', size };
+            // A dangling symlink has no size to report; it is listed rather than failing the whole listing.
+            const size = await fs.stat(path.join(directory, entry.name)).then(
+              (stats) => stats.size,
+              () => undefined,
+            );
+            return { name: entry.name, type: 'file', ...(size !== undefined && { size }) };
           }),
         );
         return answer({ entries });
