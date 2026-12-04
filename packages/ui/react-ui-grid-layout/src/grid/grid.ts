@@ -303,6 +303,50 @@ export const addGridCell = (grid: SizedGrid, placement: Placement, name?: string
   return { grid: { ...grid, cells: [...grid.cells, cell] }, id };
 };
 
+/**
+ * The grid with a cell over each stretch of the track at `index` of an axis that no cell covers, between the first and
+ * last tracks of the main grid across it; a gutter at either end of a stretch is left out. A gutter track gets none.
+ */
+export const fillGridTrack = (grid: SizedGrid, axis: GridAxis, index: number): SizedGrid => {
+  const track = grid[axis][index];
+  if (!track || !isMain(track)) {
+    return grid;
+  }
+  const across: GridAxis = axis === 'cols' ? 'rows' : 'cols';
+  const tracks = grid[across];
+  const run = gridMainRun(grid, across);
+  const end = run.from + run.count;
+  const inside = (cell: Placement, at: number, on: GridAxis) =>
+    start(cell, on) <= at && at < start(cell, on) + span(cell, on);
+  const free = (at: number) => !grid.cells.some((cell) => inside(cell, index, axis) && inside(cell, at, across));
+  let next = grid;
+  let from: number | undefined;
+  for (let at = run.from; at <= end; at++) {
+    if (at < end && free(at)) {
+      from ??= at;
+      continue;
+    }
+    if (from !== undefined) {
+      let [first, last] = [from, at];
+      while (first < last && !isMain(tracks[first])) {
+        first++;
+      }
+      while (last > first && !isMain(tracks[last - 1])) {
+        last--;
+      }
+      if (last > first) {
+        const placement =
+          axis === 'rows'
+            ? { row: index, rowSpan: 1, col: first, colSpan: last - first }
+            : { col: index, colSpan: 1, row: first, rowSpan: last - first };
+        next = addGridCell(next, placement).grid;
+      }
+      from = undefined;
+    }
+  }
+  return next;
+};
+
 /** The cell `id` moved or resized to `placement`; unchanged where it may not stand. */
 export const placeGridCell = (grid: SizedGrid, id: string, placement: Placement): SizedGrid => {
   const cell = grid.cells.find((cell) => cell.id === id);

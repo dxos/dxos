@@ -620,6 +620,28 @@ export const TemplateCopyTest: Story = {
   },
 };
 
+/** A row added to the page comes with a cell across it, so the slide shows an empty box there at once. */
+export const TemplateRowTest: Story = {
+  args: { slide: 0, mode: 'template' },
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    await showMode(canvasElement, 'template');
+    await waitFor(() => expect(canvas.getAllByTestId('grid-editor.cell')).toHaveLength(2), LOAD_TIMEOUT);
+
+    // 1. A row inserted after the last gets one cell, across the columns.
+    const rows = canvas.getAllByTestId('grid-editor.track.rows').filter((track) => track.dataset.role === 'main');
+    await userEvent.pointer({ keys: '[MouseRight]', target: rows[rows.length - 1] });
+    await userEvent.click(await body.findByTestId('grid-editor.track.insert-after'));
+    await waitFor(() => expect(canvas.getAllByTestId('grid-editor.cell')).toHaveLength(3), LOAD_TIMEOUT);
+
+    // 2. On the slide, the new cell is a box of its own.
+    await showMode(canvasElement, 'slide');
+    await waitFor(() => expect(canvas.getAllByTestId('slide-editor.region')).toHaveLength(3), LOAD_TIMEOUT);
+  },
+};
+
 /** A page the presentation keeps is edited in place: no copy is added, and the slide still names the page. */
 export const TemplateKeptTest: Story = {
   args: { slide: 6, mode: 'template' },

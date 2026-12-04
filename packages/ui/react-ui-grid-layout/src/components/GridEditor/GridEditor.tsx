@@ -52,6 +52,7 @@ import {
   SNAP_DISTANCE,
   addGridCell,
   distributeGridTracks,
+  fillGridTrack,
   formatGridTracks,
   gridAt,
   gridCellFits,
@@ -167,6 +168,8 @@ type GridEditorContextValue = {
   offers: (part: GridEditorPart) => boolean;
   /** Whether the grid takes the size of what its cells hold. */
   fitted: boolean;
+  /** Whether a track the editor adds comes with a cell across it. */
+  fillTracks: boolean;
   /** When the rulers are shown. */
   rulers: GridEditorRulers;
   /** The lines of a fitted grid as they were drawn; none until then. */
@@ -270,6 +273,11 @@ type GridEditorRootProps = PropsWithChildren<{
   fitted?: boolean;
   /** When the rulers are shown, which is always where not said. */
   rulers?: GridEditorRulers;
+  /**
+   * A track the editor adds (from the count menus or a ruler) comes with a cell across what of it no cell covers, so
+   * a grid whose cells are its sections gains a section with each track.
+   */
+  fillTracks?: boolean;
 }>;
 
 /** The deepest grid `path` leads to that is still there, and the path to it. */
@@ -294,6 +302,7 @@ const GridEditorRoot = ({
   omit = NO_PARTS,
   fitted = false,
   rulers = 'always',
+  fillTracks = false,
 }: GridEditorRootProps) => {
   // A value that is no grid, or whose cells overlap, is never drawn as given.
   const valid = useMemo(() => (value === undefined ? undefined : (normalizeGrid(value) ?? DEFAULT_GRID)), [value]);
@@ -524,6 +533,7 @@ const GridEditorRoot = ({
       onMeasure={handleMeasure}
       offers={offers}
       fitted={fitted}
+      fillTracks={fillTracks}
       rulers={rulers}
       lines={lines}
       onLines={handleLines}
@@ -565,7 +575,7 @@ type GridEditorToolbarProps = Util.ThemedClassName<{
 
 /** The edits that act on the grid being edited, on its selected tracks and on its selected cells. */
 const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorToolbarProps) => {
-  const { grid, step, selection, onEdit, canUndo, canRedo, onUndo, onRedo, path, onEnter, offers } =
+  const { grid, step, selection, onEdit, canUndo, canRedo, onUndo, onRedo, path, onEnter, offers, fillTracks } =
     useGridEditorContext('GridEditor.Toolbar');
   const canDistribute = selection.cols.length > 1 || selection.rows.length > 1;
   const cells = grid.cells.filter((cell) => selection.cells.includes(cell.id));
@@ -579,7 +589,18 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
 
   const menu = useMenuBuilder(() => {
     const resize = (axis: GridAxis, count: number) =>
-      onEdit((grid) => ({ grid: setGridMainCount(grid, axis, count), selection: NO_SELECTION }));
+      onEdit((grid) => {
+        const next = setGridMainCount(grid, axis, count);
+        const before = grid[axis].filter((track) => track.role === undefined).length;
+        // The tracks the count added are the main tracks after those there were.
+        const added = fillTracks
+          ? next[axis].flatMap((track, index) => (track.role === undefined ? [index] : [])).slice(before)
+          : [];
+        return {
+          grid: added.reduce((filled, index) => fillGridTrack(filled, axis, index), next),
+          selection: NO_SELECTION,
+        };
+      });
     const setCells = (properties: Parameters<typeof setGridCellProperties>[2]) =>
       onEdit((grid, { cells }) => ({ grid: setGridCellProperties(grid, cells, properties) }));
     const history = (menu: GridEditorMenu) =>
@@ -803,6 +824,7 @@ const GridEditorToolbar = ({ classNames, gridActions, cellActions }: GridEditorT
     onRedo,
     onEnter,
     offers,
+    fillTracks,
   ]);
 
   return <ActionToolbar {...menu} alwaysActive data-testid='grid-editor.toolbar' classNames={classNames} />;
@@ -856,7 +878,7 @@ const trackActionProperties = (
  * another, and the removal of the last track are offered disabled.
  */
 const useTrackActions = (): GridTrackActions => {
-  const { grid, fitted, onEdit } = useGridEditorContext('GridEditor.TrackActions');
+  const { grid, fitted, fillTracks, onEdit } = useGridEditorContext('GridEditor.TrackActions');
   return useCallback<GridTrackActions>(
     (axis, index) => {
       // A fitted grid's tracks are as large as what they hold, and so is a new one.
@@ -869,13 +891,17 @@ const useTrackActions = (): GridTrackActions => {
           testId: `grid-editor.track.${kind}`,
         });
       const movable = (to: number) => moveGridTrack(grid, axis, index, to) !== grid;
+      const insert = (grid: SizedGrid, at: number) => {
+        const next = insertGridTrack(grid, axis, at, track);
+        return fillTracks ? fillGridTrack(next, axis, at) : next;
+      };
       return [
         action('insert-before', false, (grid) => ({
-          grid: insertGridTrack(grid, axis, index, track),
+          grid: insert(grid, index),
           selection: select(index),
         })),
         action('insert-after', false, (grid) => ({
-          grid: insertGridTrack(grid, axis, index + 1, track),
+          grid: insert(grid, index + 1),
           selection: select(index + 1),
         })),
         action('move-before', !movable(index - 1), (grid) => ({
@@ -892,7 +918,7 @@ const useTrackActions = (): GridTrackActions => {
         })),
       ];
     },
-    [grid, fitted, onEdit],
+    [grid, fitted, fillTracks, onEdit],
   );
 };
 

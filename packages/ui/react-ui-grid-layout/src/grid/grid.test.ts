@@ -7,6 +7,7 @@ import { describe, test } from 'vitest';
 import {
   type GridTrack,
   type SizedGrid,
+  fillGridTrack,
   formatGridTracks,
   gridMainRun,
   moveGridTrack,
@@ -133,6 +134,29 @@ describe('main grid count', () => {
     };
     expect(cols(setGridMainCount(uneven, 'cols', 3))).toBe('4rem 1fr 3rem 1fr 3rem 1fr 4rem');
     expect(setGridMainCount(uneven, 'cols', 2)).toBe(uneven);
+  });
+});
+
+describe('fill track', () => {
+  test('a column added to the page gets a cell where the title does not reach', ({ expect }) => {
+    const wider = setGridMainCount(twoColumns(), 'cols', 3);
+    const filled = fillGridTrack(wider, 'cols', 5);
+    // The title already spans the new column, so only the row below it is filled.
+    expect(filled.cells.slice(3)).toEqual([{ id: 'cell-1', col: 5, row: 1, colSpan: 1, rowSpan: 1 }]);
+    // A column every row of which is covered gains nothing.
+    expect(fillGridTrack(filled, 'cols', 5)).toBe(filled);
+  });
+
+  test('a row added to the page gets one cell across the columns, not the margins', ({ expect }) => {
+    const taller = setGridMainCount(twoColumns(), 'rows', 3);
+    const filled = fillGridTrack(taller, 'rows', 2);
+    expect(filled.cells.slice(3)).toEqual([{ id: 'cell-1', col: 1, row: 2, colSpan: 3, rowSpan: 1 }]);
+  });
+
+  test('a gutter is not filled', ({ expect }) => {
+    const page = twoColumns();
+    expect(fillGridTrack(page, 'cols', 2)).toBe(page);
+    expect(fillGridTrack(page, 'cols', 0)).toBe(page);
   });
 });
 

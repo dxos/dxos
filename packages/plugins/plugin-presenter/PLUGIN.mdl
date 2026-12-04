@@ -2358,6 +2358,17 @@ decision D-162: The slide editor's third mode edits the slide's page in place. A
     - Copying a layout without repointing the slide, which leaves the edit invisible on the slide being edited.
 ```
 
+```mdl
+decision D-163: A row or column added in the page editor comes with a cell over what of it no cell covers, between the first and last main tracks across; gutters stay empty. A cell that spans the whole grid grows with a track added by the count menus, as before.
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [TemplateArticle, SlideEditorArticle]
+  why: The user added a row and saw nothing new on the slide, since a slide's boxes are its page's cells and the row held none.
+  rejected:
+    - Drawing an empty track as a box on the slide, which would leave a box that no `::name::` can address.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using
