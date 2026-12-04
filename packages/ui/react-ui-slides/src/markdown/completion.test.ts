@@ -89,6 +89,12 @@ describe('regionCompletion', () => {
     expect(complete('::left+|')?.options).toEqual(['right', 'footer']);
   });
 
+  test('a name before others in the marker leaves them as written, and is not one of them', ({ expect }) => {
+    expect(complete('::|+right::')?.options).toEqual(['left', 'footer']);
+    expect(complete('::l|+right::')?.close).toBe(false);
+    expect(complete('::l|+right')?.close).toBe(false);
+  });
+
   test('offers nothing mid-line, in the frontmatter or in the notes', () => {
     expect(complete('Text ::|')).toBeNull();
     expect(complete('---\n::|\n---\n')).toBeNull();

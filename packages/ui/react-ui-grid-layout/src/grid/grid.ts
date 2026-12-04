@@ -282,7 +282,8 @@ export const gridCellFits = (grid: Grid, placement: Placement, except?: string):
   grid.cells.every((cell) => cell.id === except || !placementsOverlap(cell, placement));
 
 const nextCellId = (grid: SizedGrid): string => {
-  const taken = new Set(grid.cells.map((cell) => cell.id));
+  // A cell goes by its name where it has one, so a name is as taken as an id.
+  const taken = new Set(grid.cells.flatMap((cell) => [cell.id, ...(cell.name === undefined ? [] : [cell.name])]));
   for (let index = 1; ; index++) {
     const id = `cell-${index}`;
     if (!taken.has(id)) {

@@ -8,8 +8,8 @@ import { useMemo } from 'react';
 
 import { type Template, frontmatterLayout } from '@dxos/react-ui-slides/dialect';
 
-import { type StoredPage, findTemplate, templatesAtom } from '#deck';
-import { type Presentation } from '#types';
+import { type StoredPage, templatesAtom } from '#deck';
+import { Presentation } from '#types';
 
 /** Stands in for the pages of a slide with no presentation. */
 const NO_TEMPLATES = Atom.make<StoredPage[]>([]);
@@ -26,5 +26,5 @@ export const useSlideTemplate = (
     useMemo(() => (presentation ? templatesAtom(presentation) : NO_TEMPLATES), [presentation]),
   );
   const layout = useMemo(() => (content ? frontmatterLayout(content) : undefined), [content]);
-  return findTemplate(pages, layout)?.page;
+  return Presentation.findTemplate(pages, layout)?.page;
 };

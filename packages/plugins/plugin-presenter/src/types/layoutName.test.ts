@@ -4,16 +4,9 @@
 
 import { describe, test } from 'vitest';
 
-import { gridTemplate } from '@dxos/react-ui-slides/dialect';
+import { findTemplate, layoutName } from './Presentation.ts';
 
-import { type StoredPage, findTemplate, layoutName } from './templatesAtom.ts';
-
-const page = gridTemplate({ name: 'page', cols: [1, 1], rows: [1] });
-const PAGES: StoredPage[] = [
-  { id: '01CARDS', name: 'Cards', page },
-  { id: '01COVER', name: 'cover', page },
-  { id: '01UNNAMED', page },
-];
+const PAGES = [{ id: '01CARDS', name: 'Cards' }, { id: '01COVER', name: 'cover' }, { id: '01UNNAMED' }];
 
 describe('findTemplate', () => {
   test('a layout names a kept page by its name, whatever its case, and an unnamed one by its id', ({ expect }) => {
@@ -24,7 +17,7 @@ describe('findTemplate', () => {
   });
 
   test('a layout names a kept page by its name as a slug, and the name as written still finds it', ({ expect }) => {
-    const pages: StoredPage[] = [{ id: '01COPY', name: 'Two columns copy', page }];
+    const pages = [{ id: '01COPY', name: 'Two columns copy' }];
     expect(layoutName(pages[0])).toBe('two-columns-copy');
     expect(findTemplate(pages, 'two-columns-copy')?.id).toBe('01COPY');
     expect(findTemplate(pages, 'Two columns copy')?.id).toBe('01COPY');
@@ -34,5 +27,17 @@ describe('findTemplate', () => {
     expect(findTemplate(PAGES, 'cover')?.id).toBe('01COVER');
     expect(findTemplate(PAGES, 'two-cols')).toBeUndefined();
     expect(findTemplate(PAGES, undefined)).toBeUndefined();
+  });
+
+  test('a page whose name an earlier page already goes by, or that makes no slug, is named by its id', ({ expect }) => {
+    const pages = [
+      { id: '01FIRST', name: 'Cards' },
+      { id: '01SECOND', name: 'cards!' },
+      { id: '01KANJI', name: '日本語' },
+    ];
+    expect(pages.map((page) => layoutName(page, pages))).toEqual(['cards', '01second', '01kanji']);
+    expect(pages.map((page) => findTemplate(pages, layoutName(page, pages))?.id)).toEqual(pages.map((page) => page.id));
+    // A page not yet among them counts as after them.
+    expect(layoutName({ id: '01NEW', name: 'Cards' }, pages)).toBe('01new');
   });
 });

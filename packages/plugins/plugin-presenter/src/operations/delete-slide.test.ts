@@ -13,7 +13,7 @@ import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { frontmatterLayout, gridTemplate } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
-import { findTemplate, templatesAtom } from '#deck';
+import { templatesAtom } from '#deck';
 import { Presentation } from '#types';
 
 import { OperationTestLayer } from './operation-test-layer.ts';
@@ -68,7 +68,8 @@ describe('deleting a page', () => {
         const registry = AtomRegistry.make();
         const page = () =>
           Obj.instanceOf(Text.Text, text)
-            ? findTemplate(registry.get(templatesAtom(presentation)), frontmatterLayout(text.content))?.page.name
+            ? Presentation.findTemplate(registry.get(templatesAtom(presentation)), frontmatterLayout(text.content))
+                ?.page.name
             : undefined;
         expect(page()).toBe('cards');
 

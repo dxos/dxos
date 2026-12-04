@@ -153,6 +153,15 @@ describe('fill track', () => {
     expect(filled.cells.slice(3)).toEqual([{ id: 'cell-1', col: 1, row: 2, colSpan: 3, rowSpan: 1 }]);
   });
 
+  test('a new cell takes no id another cell goes by as its name', ({ expect }) => {
+    const page = { ...twoColumns(), rows: [share, share, share] };
+    const named = {
+      ...page,
+      cells: [...page.cells, { id: 'other', name: 'cell-1', col: 1, row: 2, colSpan: 1, rowSpan: 1 }],
+    };
+    expect(fillGridTrack(named, 'rows', 2).cells.at(-1)?.id).toBe('cell-2');
+  });
+
   test('a gutter is not filled', ({ expect }) => {
     const page = twoColumns();
     expect(fillGridTrack(page, 'cols', 2)).toBe(page);

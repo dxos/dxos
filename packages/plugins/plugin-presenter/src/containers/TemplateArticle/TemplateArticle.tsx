@@ -50,34 +50,46 @@ export const TemplateArticle = ({ role, subject, onCopy }: TemplateArticleProps)
 
 TemplateArticle.displayName = 'TemplateArticle';
 
-export type TemplatePageProps = PropsWithChildren<Pick<TemplateArticleProps, 'subject' | 'onCopy'>>;
+export type TemplatePageProps = PropsWithChildren<
+  Pick<TemplateArticleProps, 'subject' | 'onCopy'> & {
+    /** Shown without the edits, as a read-only host shows it. */
+    readOnly?: boolean;
+  }
+>;
 
 /**
  * The page editor's root for a page or a layout, which writes each edit where it belongs; its children are the
  * editor's toolbar and content, laid out by the host. Read-only, it takes no edits.
  */
-export const TemplatePage = ({ subject, onCopy, children }: TemplatePageProps) =>
+export const TemplatePage = ({ subject, onCopy, readOnly, children }: TemplatePageProps) =>
   DefaultTemplate.isData(subject) ? (
     // Keyed by the pair, since a surface that stays mounted would write the next pair's edits to this pair's copy.
     <LayoutEditor
       key={`${subject.presentation.id}:${subject.layout}`}
       presentation={subject.presentation}
       layout={subject.layout}
+      readOnly={readOnly}
       onCopy={onCopy}
     >
       {children}
     </LayoutEditor>
   ) : (
-    <StoredEditor template={subject}>{children}</StoredEditor>
+    <StoredEditor template={subject} readOnly={readOnly}>
+      {children}
+    </StoredEditor>
   );
 
 /** A page the presentation keeps, edited in place. */
-const StoredEditor = ({ template, children }: PropsWithChildren<{ template: Presentation.Template }>) => {
+const StoredEditor = ({
+  template,
+  readOnly,
+  children,
+}: PropsWithChildren<{ template: Presentation.Template; readOnly?: boolean }>) => {
   const [stored] = useObject(template);
   const page = useMemo(() => (stored ? Presentation.getPage(stored) : undefined), [stored]);
   const handleChange = useCallback((next: Template) => Presentation.setPage(template, next), [template]);
   return (
-    <PageRoot page={page} onChange={handleChange}>
+    <PageRoot page={page} readOnly={readOnly} onChange={handleChange}>
       {children}
     </PageRoot>
   );
@@ -87,11 +99,13 @@ const StoredEditor = ({ template, children }: PropsWithChildren<{ template: Pres
 const LayoutEditor = ({
   presentation,
   layout,
+  readOnly,
   onCopy,
   children,
 }: PropsWithChildren<{
   presentation: Presentation.Presentation;
   layout: LayoutName;
+  readOnly?: boolean;
   onCopy?: (template: Presentation.Template) => void;
 }>) => {
   const { t } = Hooks.useTranslation(PresenterNamespace.key);
@@ -104,7 +118,8 @@ const LayoutEditor = ({
   const handleChange = useCallback(
     (next: Template) => {
       if (made.current) {
-        Presentation.setPage(made.current, next);
+        // The copy keeps its own name: until it is drawn, an edit still carries the layout's.
+        Presentation.setPage(made.current, { ...next, name: made.current.name });
         return;
       }
       // Numbered past the presentation's other pages, since a slide's `layout:` names a page by its name as a slug.
@@ -122,7 +137,7 @@ const LayoutEditor = ({
   );
 
   return (
-    <PageRoot page={page} onChange={handleChange}>
+    <PageRoot page={page} readOnly={readOnly} onChange={handleChange}>
       {children}
     </PageRoot>
   );
@@ -130,12 +145,13 @@ const LayoutEditor = ({
 
 const PageRoot = ({
   page,
+  readOnly,
   onChange,
   children,
-}: PropsWithChildren<{ page: Template | undefined; onChange: (next: Template) => void }>) => {
-  const readOnly = ToolkitHooks.useReadOnly();
+}: PropsWithChildren<{ page: Template | undefined; readOnly?: boolean; onChange: (next: Template) => void }>) => {
+  const hostReadOnly = ToolkitHooks.useReadOnly();
   return page ? (
-    <TemplateEditor.Root value={page} onChange={readOnly ? undefined : onChange}>
+    <TemplateEditor.Root value={page} onChange={readOnly || hostReadOnly ? undefined : onChange}>
       {children}
     </TemplateEditor.Root>
   ) : null;

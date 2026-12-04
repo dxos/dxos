@@ -50,15 +50,7 @@ import {
   newSlideContent,
   useSlideInsertActions,
 } from '#components';
-import {
-  type SlideSource,
-  type StoredPage,
-  findTemplate,
-  keptTemplate,
-  layoutName,
-  slideSourcesAtom,
-  templatesAtom,
-} from '#deck';
+import { type SlideSource, type StoredPage, keptTemplate, slideSourcesAtom, templatesAtom } from '#deck';
 import { slideEditorSyncAtom, useObjectOptions } from '#hooks';
 import { DefaultTemplate, Presentation, PresenterOperation, SlideEditorViewState, SlideViewState } from '#types';
 
@@ -199,10 +191,21 @@ const SlideEditorTemplate = ({ subject, presentation }: SlideEditorTemplateProps
   const { controller } = useEditorContext('SlideEditorTemplate');
   const [content] = useObject(subject, 'content');
   const stored = useAtomValue(templatesAtom(presentation));
-  const kept = findTemplate(stored, frontmatterLayout(content ?? ''))?.id;
+  const kept = Presentation.findTemplate(stored, frontmatterLayout(content ?? ''))?.id;
   const layout = useMemo(() => parseSlide(content ?? '').layout, [content]);
   // The copy made here, and the layout it was made from: its editor stays mounted, since a swap mid-drag drops the drag.
   const copied = useRef<{ id: string; layout: LayoutName }>(undefined);
+  // Remounts the layout's editor once the slide stops naming its copy (the `layout:` edit undone), so the next edit
+  // makes a copy the slide names rather than writing to one it no longer shows.
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (copied.current && kept !== copied.current.id) {
+      copied.current = undefined;
+      setRound((round) => round + 1);
+    }
+  }, [kept]);
+  // A layout's edit is written to a copy the slide's `layout:` then names, which frontmatter that takes no key cannot.
+  const readOnly = kept === undefined && !takesFrontmatter(content ?? '');
 
   const page = useMemo(() => {
     if (kept && copied.current?.id === kept) {
@@ -218,7 +221,7 @@ const SlideEditorTemplate = ({ subject, presentation }: SlideEditorTemplateProps
       const view = controller?.view;
       if (view && takesFrontmatter(view.state.doc.toString())) {
         // Through the markdown editor, so its undo takes the slide back to the layout.
-        const edit = setFrontmatter(view.state.doc.toString(), { layout: layoutName(template) });
+        const edit = setFrontmatter(view.state.doc.toString(), { layout: Presentation.layoutName(template, stored) });
         view.dispatch({ changes: { from: edit.from, to: edit.to, insert: edit.insert } });
       }
     },
@@ -226,7 +229,7 @@ const SlideEditorTemplate = ({ subject, presentation }: SlideEditorTemplateProps
   );
 
   return (
-    <TemplatePage subject={page} onCopy={handleCopy}>
+    <TemplatePage key={round} subject={page} readOnly={readOnly} onCopy={handleCopy}>
       {/* Laid out as the slide's own editor is, toolbar over content, so the page stands where the slide does. */}
       <div className='relative flex flex-col size-full' data-testid='presenter.slide-editor.template'>
         <TemplateEditor.Toolbar />
@@ -303,7 +306,10 @@ const useSlideActions = (subject: Text.Text, attendableId: string | undefined, v
   );
   const [content] = useObject(subject, 'content');
   // The kept page the slide's `layout:` names, which the picker shows as chosen.
-  const template = useMemo(() => findTemplate(stored, frontmatterLayout(content ?? ''))?.id, [stored, content]);
+  const template = useMemo(
+    () => Presentation.findTemplate(stored, frontmatterLayout(content ?? ''))?.id,
+    [stored, content],
+  );
   // The deck's slides: a slide whose content was deleted is no slide to move to.
   const slides = useAtomValue(
     useMemo(() => (presentation ? slideSourcesAtom(presentation) : NO_SLIDES), [presentation]),
@@ -393,7 +399,7 @@ const useSlideActions = (subject: Text.Text, attendableId: string | undefined, v
     onTemplateChange: (id: string) => {
       const page = stored.find((page) => page.id === id);
       if (page && view && takesFrontmatter(view.state.doc.toString())) {
-        apply((content) => setFrontmatter(content, { layout: layoutName(page) }), false);
+        apply((content) => setFrontmatter(content, { layout: Presentation.layoutName(page, stored) }), false);
       }
     },
     onLayoutChange: (layout: (typeof LAYOUTS)[number]) => {

@@ -157,13 +157,18 @@ export const regionCompletion = (content: string, pos: number, names: readonly s
     return null;
   }
   const [, joined, prefix] = marker;
-  const used = joined.split('+').filter((name) => name.length > 0);
   const to = wordEnd(content, pos);
+  // What the marker joins after the name being typed, and whether it is closed after them.
+  const lineEnd = content.indexOf('\n', to);
+  const [, following = '', closer] =
+    /^((?:\+[a-z0-9-]*)*)(::)?/.exec(content.slice(to, lineEnd < 0 ? undefined : lineEnd)) ?? [];
+  const used = [...joined.split('+'), ...following.split('+')].filter((name) => name.length > 0);
   return {
     from: pos - prefix.length,
     to,
     prefix,
     options: names.filter((name) => name.startsWith(prefix) && !used.includes(name)),
-    close: !content.startsWith('::', to),
+    // Only a name that ends the marker closes it; one followed by `+name` leaves the rest as written.
+    close: following.length === 0 && closer === undefined,
   };
 };

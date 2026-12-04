@@ -9,6 +9,7 @@ import * as Skill from '@dxos/compute/Skill';
 import { Annotation, Collection, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 import * as MediaArtifact from '@dxos/plugin-studio/MediaArtifact';
 import * as Variant from '@dxos/plugin-studio/Variant';
+import { toSlug } from '@dxos/react-ui-grid-layout/model';
 import {
   Template as PageTemplate,
   SlideFooter,
@@ -205,6 +206,32 @@ type MakeProps = {
   footer?: SlideFooter.Settings;
 };
 
+/** A page as a slide's `layout:` names it: by its name, else by its id. */
+type Named = { id: string; name?: string };
+
+const nameKey = (template: Named): string => toSlug(template.name ?? '');
+
+/**
+ * How a slide's `layout:` names `template` among the pages `templates` its presentation keeps: its name as a slug
+ * (`Two columns copy` is `two-columns-copy`), else its id as one, where the name makes none or an earlier page
+ * already goes by it. A page not among `templates` counts as after them.
+ */
+export const layoutName = (template: Named, templates: readonly Named[] = []): string => {
+  const key = nameKey(template);
+  const index = templates.findIndex((other) => other.id === template.id);
+  const before = index < 0 ? templates : templates.slice(0, index);
+  return key.length > 0 && !before.some((other) => nameKey(other) === key) ? key : toSlug(template.id);
+};
+
+/**
+ * The page of `templates` that a slide's `layout:` names, as `layoutName` names it; the layout is read as a slug, so
+ * one written as the page's name still finds it, and a page named after a built-in layout takes that layout's place.
+ */
+export const findTemplate = <T extends Named>(templates: readonly T[], layout: string | undefined): T | undefined => {
+  const wanted = toSlug(layout ?? '');
+  return wanted.length > 0 ? templates.find((template) => layoutName(template, templates) === wanted) : undefined;
+};
+
 /** A slide to make: its markdown, and a page to lay it out on, which its frontmatter's `layout:` is set to name. */
 export type SlideProps = string | { content: string; template?: Template };
 
@@ -224,7 +251,7 @@ export const make = ({
     makeSlide(
       Text.make({
         content: template
-          ? applyEdit(content, setFrontmatter(content, { layout: template.name?.trim() || template.id }))
+          ? applyEdit(content, setFrontmatter(content, { layout: layoutName(template, templates) }))
           : content,
       }),
     ),
