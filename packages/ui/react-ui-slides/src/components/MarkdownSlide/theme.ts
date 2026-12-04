@@ -120,7 +120,14 @@ export const CANVAS = { width: 2560, height: 1440 } as const;
 
 /** Classes for the 2560×1440 slide canvas (`SlideFrame` scales it to fit); colors and fonts come from `--slide-*` variables. */
 export const theme = {
-  root: 'leading-relaxed',
+  // The scale is the slide's own, so a slide embedded in one that shrinks its body keeps its size.
+  root: 'leading-relaxed [--slide-autosize:1]',
+
+  /**
+   * A slide that fits its body to its cells (`autosize: true`) draws what each region holds, but its headings, at the
+   * scale the fit arrives at. `zoom` sets the text again at the smaller size, where a transform would only shrink it.
+   */
+  autosize: '[&_[data-region]>:not(h1,h2,h3)]:[zoom:var(--slide-autosize)]',
 
   padding: 'px-40 py-16',
 

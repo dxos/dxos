@@ -266,7 +266,7 @@ component MarkdownSlide
   desc: |
     Renders one slide of the Slidev markdown subset on the 2560x1440 canvas: per-slide frontmatter
     (`layout`, `image`, `background`, `class`, `backgroundVideo`, `backgroundOpacity`, `backgroundPosition`,
-    `bleed`, and `theme` on the first slide; `title` is parsed and reserved, not rendered),
+    `bleed`, `autosize`, and `theme` on the first slide; `title` is parsed and reserved, not rendered),
     `::default::` / `::left::` / `::middle::` / `::right::` / `::bottom-left::` / `::bottom-right::` slots,
     `<v-click>`, `<v-clicks>` (`depth`, `every`) and `<v-after>` click steps, highlighted code blocks with
     static line ranges, and notes. All other raw HTML is escaped, never rendered. Elements with a later click
@@ -518,7 +518,7 @@ feat F-4: Presentation Deck
 feat F-6: Markdown Slides
   uses: [Presentation]
 
-  req F-6.1: A slide is written in a strict Slidev subset: per-slide frontmatter `layout`, `image`, `background`, `class`, `title` (and the DXOS keys of F-8.1, F-8.5 and F-14.5 and the `theme` headmatter of F-6.8); slots `::left::`, `::right::`, `::default::`, and for the DXOS layouts `three-cols` and `two-by-two` also `::middle::`, `::bottom-left::` and `::bottom-right::`; notes as the slide's last HTML comment.
+  req F-6.1: A slide is written in a strict Slidev subset: per-slide frontmatter `layout`, `image`, `background`, `class`, `title` (and the DXOS keys of F-8.1, F-8.5, F-14.5 and F-15.21 and the `theme` headmatter of F-6.8); slots `::left::`, `::right::`, `::default::`, and for the DXOS layouts `three-cols` and `two-by-two` also `::middle::`, `::bottom-left::` and `::bottom-right::`; notes as the slide's last HTML comment.
   req F-6.2: The layouts are default, cover, center, section, intro, end, fact, statement, quote, two-cols, two-cols-header, three-cols, two-by-two, image, image-left, image-right, full and none.
   req F-6.3:
     when: a slide names an unknown layout
@@ -679,6 +679,7 @@ feat F-15: Slide Templates
   req F-15.18: The page editor is worked from the keyboard as well as the pointer: Tab reaches each cell and, while the keyboard has the focus in the page, each track's handle; Space selects the cell with the focus; the arrow keys and Delete act on a cell with the focus only where it is selected. A cell with the keyboard's focus shows the focus ring whether or not it is selected.
   req F-15.19: The count of columns or of rows the page editor's toolbar sets counts the main grid's own tracks; a gutter between two of them is not counted and is kept. A track added takes a gutter before it like the last the main grid has, and a track taken away goes with the gutter before it.
   req F-15.20: A guide's drag is written to the grid it started on. Where that grid is replaced under the drag (another edit, an undo, a change from outside), the drag ends and release writes nothing.
+  req F-15.21: Frontmatter `autosize: true` shrinks the slide's body until each region fits its cell: one scale for the whole slide, the largest at which no cell overflows, never above the size the theme sets and never under half of it. A region's headings keep their size, and a slide whose body fits is not changed.
 ```
 
 ## Acceptance
@@ -2294,6 +2295,18 @@ decision D-156: The page editor is keyboard-reachable ([F-15.18]), its count con
   for: user:richburdon
   affects: [F-15.18, F-15.19, F-15.20]
   why: Review of the pull request found that a hover ruler's handles and an unselected cell could not be reached by key, that the count control took a gutter for a column and so dropped cells, and that a drag wrote its stale preview over a grid replaced under it.
+```
+
+```mdl
+decision D-157: A slide fits its body to its cells by a per-slide frontmatter key, `autosize: true` ([F-15.21]). The slide measures its regions and draws what they hold, but their headings, at one scale.
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.21, F-6.1]
+  why: A template gives a cell a fixed size ([F-15.4]), so a slide of ten points had its type size picked by hand, and picked again whenever a point or a row changed.
+  rejected: A size per cell, which sets the points of one slide at different sizes.
+  rejected: Growing the body to fill its cells, which makes a slide of few words louder than the slides around it.
+  rejected: Fitting every slide, which would change slides already written.
 ```
 
 ## Appendix: Extension Definitions

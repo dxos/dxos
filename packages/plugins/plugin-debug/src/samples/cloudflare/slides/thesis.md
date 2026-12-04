@@ -2,6 +2,7 @@
 title: 'The shift'
 layout: 'default'
 class: 'studio-lines-tight studio-bullets-medium'
+autosize: true
 ---
 
 # The agentic future needs a new kind of cloud

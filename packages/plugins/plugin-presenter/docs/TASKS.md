@@ -210,6 +210,8 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 - [x] **The DXOS deck** in plugin-debug (`samples/cloudflare`) on templates: its four grids of cards are pages from
   `gridTemplate`, owned by the presentation, and no slide writes `<Grid>`. `cards-3` is nested: one cell under
   the title holds the row of three cards as a grid of its own.
+- [x] **`autosize: true`** — a slide's body shrinks until each region fits its cell (F-15.21, D-157); the deck's
+  `thesis` slide uses it (`MarkdownSlide/autosize.ts`, stories `Autosize` and `AutosizeFits`).
 
 ## Phase 11: Later
 

@@ -476,8 +476,14 @@ picks a variant with no gutter on that side.
 - The DXOS deck (`plugin-debug/src/samples/cloudflare`): `templates.ts` holds four pages (`cards-4x2`, `cards-3`,
   `rows-4`, `points-2x5`), `deck.ts` names one per slide, and `makeStudioDeck` makes each an object the
   presentation owns. `stack` joins `a1+b1` for the card that leads. No slide of the deck writes `<Grid>` or `<Cell>`.
-- `thesis` sets its ten points at 48px (`studio-bullets-medium`): at the deck's 64px they do not fit a slide,
-  which the `<Grid>` version hid by overlapping them.
+- `thesis` sets its ten points at 60px (`studio-bullets-medium`) with solid lines (`studio-lines-tight`), and fits
+  them to its cells with `autosize: true`: at the deck's 64px they do not fit a slide, which the `<Grid>` version hid
+  by overlapping them.
+- **`autosize: true`** in a slide's frontmatter shrinks its body to fit (`MarkdownSlide/autosize.ts`). The slide
+  measures each region against its cell and searches for the largest scale, from 1 down to 0.5, at which none
+  overflows; it writes the scale as `--slide-autosize`, which what each region holds, but its headings, reads as
+  `zoom`. The fit runs again when the slide's content changes, when a hidden slide gets its size, and when a font or
+  a picture arrives. A theme needs no rule of its own for it, since `zoom` scales whatever size the theme set.
 
 **In the app** _(user, 2026-12-03)_
 

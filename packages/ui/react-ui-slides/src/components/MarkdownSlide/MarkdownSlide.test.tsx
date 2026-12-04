@@ -77,6 +77,15 @@ describe('MarkdownSlide', () => {
     expect(markup).toContain('--slide-accent:#ff0000');
   });
 
+  test('a slide that fits its body says so, and scales what its regions hold but their headings', ({ expect }) => {
+    const markup = renderToStaticMarkup(<MarkdownSlide content={'---\nautosize: true\n---\n\n# Title\n\n- One'} />);
+    expect(markup).toMatch(/data-slide="true"[^>]*data-autosize="true"/);
+    expect(markup).toContain('[zoom:var(--slide-autosize)]');
+    const plain = renderToStaticMarkup(<MarkdownSlide content={'# Title\n\n- One'} />);
+    expect(plain).not.toContain('data-autosize');
+    expect(plain).not.toContain('[zoom:var(--slide-autosize)]');
+  });
+
   test('step 0 hides every click item', ({ expect }) => {
     const markup = render(clicks, 0);
     expect(markup.match(/<li[^>]*class="[^"]*invisible/g)).toHaveLength(3);

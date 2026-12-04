@@ -53,6 +53,7 @@ import {
   useSlideColorScheme,
   useSlideThemeStyle,
 } from '../SlideTheme/index.ts';
+import { useAutosize } from './autosize.ts';
 import { SlideBackground, imageStyle } from './SlideBackground.tsx';
 import { fitImage, theme } from './theme.ts';
 
@@ -192,6 +193,9 @@ export const MarkdownSlide = ({
     [onSourceClick],
   );
 
+  const autosize = parsed.frontmatter.autosize === true;
+  const slideRef = useAutosize(autosize, boxes);
+
   // The scrim is painted by the canvas around this slide, which the slide's own variables never reach.
   useSlideScrim(parsed.frontmatter.scrim);
 
@@ -253,11 +257,14 @@ export const MarkdownSlide = ({
 
   return (
     <div
+      ref={slideRef}
       data-slide
+      data-autosize={autosize || undefined}
       className={mx(
         'relative size-full overflow-hidden',
         slideThemeClasses,
         theme.root,
+        autosize && theme.autosize,
         parsed.frontmatter.class,
         onSourceClick && 'cursor-text',
         classNames,
