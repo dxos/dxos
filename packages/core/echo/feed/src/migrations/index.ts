@@ -10,6 +10,7 @@ import syncStateServerToken from './0003_sync_state_server_token.sql?raw';
 import syncStateBlocksToPull from './0004_sync_state_blocks_to_pull.sql?raw';
 import feedOptions from './0005_feed_options.sql?raw';
 import feedBranches from './0006_feed_branches.sql?raw';
+import blockItemKeys from './0007_block_item_keys.sql?raw';
 
 /**
  * Feed store migrations, keyed `<id>_<name>` as `@effect/sql`'s `Migrator.fromRecord` expects.
@@ -29,6 +30,7 @@ export const MIGRATIONS = {
   '0004_sync_state_blocks_to_pull': SqlMigrations.apply(syncStateBlocksToPull),
   '0005_feed_options': SqlMigrations.apply(feedOptions),
   '0006_feed_branches': SqlMigrations.apply(feedBranches),
+  '0007_block_item_keys': SqlMigrations.apply(blockItemKeys),
 };
 
 /**
