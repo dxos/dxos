@@ -10,7 +10,32 @@ import { Database } from '@dxos/echo';
 import { Finance, FinanceOperation } from '#types';
 
 import * as Analytics from '../analytics/Analytics.ts';
+import { type TransactionInfo, lotsFromTransactions, navFromTransactions } from '../dashboard/model.ts';
 import * as Ledger from '../ledger/Ledger.ts';
+
+const transactionInfo = (transaction: Finance.Transaction): TransactionInfo => ({
+  id: transaction.id,
+  date: transaction.date,
+  kind: transaction.kind,
+  amount: transaction.amount,
+  currency: transaction.currency,
+  fxRate: transaction.fxRate,
+  account: transaction.account ? Ledger.targetId(transaction.account) : undefined,
+  instrument: transaction.instrument ? Ledger.targetId(transaction.instrument) : undefined,
+  symbol: transaction.symbol,
+  quantity: transaction.quantity,
+  price: transaction.price,
+});
+
+/** What the summary reads of a holding, whether from lots or derived from trades. */
+type HoldingSummary = Pick<
+  Ledger.Holding,
+  'symbol' | 'quantity' | 'value' | 'costBasis' | 'unrealizedPnl' | 'currency' | 'baseValue'
+>;
+
+/** Rate to base: one for the base currency, else the row's own rate. */
+const toBase = (baseCurrency: string) => (amount: number, currency: string | undefined, fxRate?: number) =>
+  currency === undefined || currency === baseCurrency ? amount : amount * (fxRate ?? 1);
 
 const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary> =
   FinanceOperation.GetPortfolioSummary.pipe(
@@ -19,14 +44,30 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
         const portfolio = yield* Database.load(portfolioRef);
         const feed = yield* Database.load(portfolio.feed);
         const baseCurrency = portfolio.baseCurrency ?? 'USD';
-        const positions = Ledger.holdings(yield* Ledger.lotsOf(portfolio), baseCurrency);
         const transactions = yield* Ledger.items(feed, Finance.Transaction);
+        const lots = yield* Ledger.lotsOf(portfolio);
+        // A portfolio recorded from documents has no lots: its positions are what its trades imply, as the dashboard shows.
+        const positions: readonly HoldingSummary[] =
+          lots.length > 0
+            ? Ledger.holdings(lots, baseCurrency)
+            : lotsFromTransactions(transactions.map(transactionInfo)).map((lot) => ({
+                symbol: lot.symbol,
+                quantity: lot.quantity,
+                value: lot.value ?? 0,
+                costBasis: lot.costBasis,
+                unrealizedPnl: lot.unrealizedPnl,
+                currency: lot.currency ?? baseCurrency,
+                baseValue: toBase(baseCurrency)(lot.value ?? 0, lot.currency, lot.fxRate),
+              }));
+        const valuations = yield* Ledger.items(feed, Finance.Valuation);
         const nav = Analytics.navWalk(
-          (yield* Ledger.items(feed, Finance.Valuation)).map((valuation) => ({
-            date: valuation.date,
-            account: valuation.account ? Ledger.targetId(valuation.account) : '',
-            total: valuation.total,
-          })),
+          valuations.length > 0
+            ? valuations.map((valuation) => ({
+                date: valuation.date,
+                account: valuation.account ? Ledger.targetId(valuation.account) : '',
+                total: valuation.total,
+              }))
+            : navFromTransactions(transactions.map(transactionInfo), toBase(baseCurrency)),
         );
         const latest = nav.at(-1);
         const invested = positions.reduce((total, holding) => total + holding.baseValue, 0);
@@ -47,7 +88,7 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
             (holding) => holding.baseValue,
           ),
           transactions: transactions.length,
-          ...(latest ? { valuedAt: latest.date } : {}),
+          ...(latest && valuations.length > 0 ? { valuedAt: latest.date } : {}),
         };
       }),
     ),

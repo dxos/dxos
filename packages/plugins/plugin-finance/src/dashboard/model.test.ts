@@ -141,4 +141,51 @@ describe('buildDashboard', () => {
     expect(model.hero.value).toBeCloseTo(10_297);
     expect(model.hero.pnl).toBeCloseTo(297);
   });
+
+  test('a portfolio with only transactions charts the value its ledger implies over time', ({ expect }) => {
+    const transactions: TransactionInfo[] = [
+      { id: '1', date: '2026-03-02', kind: 'deposit', amount: 1_000, currency: 'USD', account: 'a' },
+      {
+        id: '2',
+        date: '2026-03-03',
+        kind: 'buy',
+        amount: -500,
+        currency: 'USD',
+        account: 'a',
+        symbol: 'AMZN',
+        quantity: 1,
+        price: 500,
+      },
+      // A 20-for-1 split: 19 shares arrive and no cash moves.
+      {
+        id: '3',
+        date: '2026-06-06',
+        kind: 'other',
+        amount: 0,
+        currency: 'USD',
+        account: 'a',
+        symbol: 'AMZN',
+        quantity: 19,
+      },
+      { id: '4', date: '2026-09-01', kind: 'deposit', amount: 200, currency: 'USD', account: 'a' },
+    ];
+    const model = buildDashboard(
+      {
+        baseCurrency: 'USD',
+        accounts: [{ id: 'a', name: 'Brokerage', institution: 'Example Securities', kind: 'brokerage' }],
+        lots: [],
+        transactions,
+        valuations: [],
+        today: '2026-11-30',
+      },
+      { ...DEFAULT_VIEW, range: 'all' },
+    );
+
+    const [amzn] = model.holdings;
+    expect(amzn).toMatchObject({ symbol: 'AMZN', quantity: 20, value: 500 });
+    expect(model.hero.value).toBeCloseTo(1_200);
+    // One row per day from the first deposit to today, not a single point.
+    expect(model.chart.start).toBe('2026-03-02');
+    expect(model.chart.rows.length).toBeGreaterThan(200);
+  });
 });

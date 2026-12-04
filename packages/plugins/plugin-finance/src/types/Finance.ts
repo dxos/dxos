@@ -228,6 +228,7 @@ export const TransactionKind = Schema.Literals([
   'payment',
   /** Money returned by a merchant or payee. */
   'refund',
+  /** Anything else; with no cash and a signed `quantity`, a corporate action that adds or removes shares. */
   'other',
 ]);
 export type TransactionKind = Schema.Schema.Type<typeof TransactionKind>;
@@ -248,6 +249,7 @@ export class Transaction extends Type.makeObject<Transaction>(DXN.make('org.dxos
     account: Schema.optional(Ref.Ref(Account)),
     instrument: Schema.optional(Ref.Ref(Instrument)),
     symbol: Schema.optional(Schema.String.pipe(Schema.annotate({ title: 'Symbol' }))),
+    /** Shares traded (positive) on a buy or sell; on a zero-cash `other` row (a split), the shares added or removed. */
     quantity: Schema.optional(Schema.Number.pipe(Schema.annotate({ title: 'Quantity' }))),
     price: Schema.optional(Schema.Number.pipe(Schema.annotate({ title: 'Price' }))),
     commission: Schema.optional(Schema.Number.pipe(Schema.annotate({ title: 'Commission' }))),

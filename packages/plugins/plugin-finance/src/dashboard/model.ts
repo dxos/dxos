@@ -163,56 +163,141 @@ export type DashboardModel = {
 
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 
+/** A position as a walk over the ledger leaves it: net shares at average cost, marked at the last trade price. */
+type Position = {
+  quantity: number;
+  cost: number;
+  markPrice: number;
+  last: TransactionInfo;
+};
+
+/**
+ * Whether a transaction changes a position's share count: a trade, or a zero-cash `other` row (a split, a merger's
+ * share leg) whose signed quantity is the shares it adds or removes.
+ */
+const movesShares = (transaction: TransactionInfo): boolean =>
+  Boolean(transaction.symbol) &&
+  Boolean(transaction.quantity) &&
+  (transaction.kind === 'buy' ||
+    transaction.kind === 'sell' ||
+    (transaction.kind === 'other' && transaction.amount === 0));
+
+const positionKey = (transaction: TransactionInfo) =>
+  `${transaction.account ?? ''}|${transaction.instrument ?? transaction.symbol}`;
+
+/** Applies one share-moving transaction to its position. */
+const applyToPosition = (position: Position | undefined, transaction: TransactionInfo): Position => {
+  const state = position ?? { quantity: 0, cost: 0, markPrice: 0, last: transaction };
+  const signed = transaction.quantity ?? 0;
+  const shares = Math.abs(signed);
+  if (transaction.kind === 'other') {
+    // A split keeps the position's value and cost, so the mark price scales with the share count.
+    const quantity = Math.max(0, state.quantity + signed);
+    return {
+      quantity,
+      cost: quantity <= 1e-9 ? 0 : state.cost,
+      markPrice: quantity > 0 && state.quantity > 0 ? (state.markPrice * state.quantity) / quantity : state.markPrice,
+      last: transaction,
+    };
+  }
+  const price = transaction.price ?? Math.abs(transaction.amount) / shares;
+  if (transaction.kind === 'buy') {
+    return {
+      quantity: state.quantity + shares,
+      cost: state.cost + shares * price,
+      markPrice: price,
+      last: transaction,
+    };
+  }
+  if (state.quantity <= 0) {
+    return { ...state, markPrice: price, last: transaction };
+  }
+  // Average cost: a sale removes its share of the cost basis.
+  const sold = Math.min(shares, state.quantity);
+  return {
+    quantity: Math.max(0, state.quantity - shares),
+    cost: state.cost - (state.cost / state.quantity) * sold,
+    markPrice: price,
+    last: transaction,
+  };
+};
+
+const byDate = (transactions: readonly TransactionInfo[]) =>
+  [...transactions].sort((left, right) => left.date.localeCompare(right.date));
+
+const toLot = (position: Position): LotInfo[] => {
+  if (position.quantity <= 1e-9) {
+    return [];
+  }
+  const { last, quantity, markPrice, cost } = position;
+  const value = quantity * markPrice;
+  return [
+    {
+      instrument: last.instrument ?? last.symbol ?? '',
+      symbol: last.symbol ?? '',
+      account: last.account,
+      quantity,
+      markPrice,
+      value,
+      costBasis: cost,
+      unrealizedPnl: value - cost,
+      currency: last.currency,
+      fxRate: last.fxRate,
+    },
+  ];
+};
+
 /**
  * Open positions implied by the trades, for a portfolio filled from documents that has no lots: per account and
  * instrument, the net quantity at average cost, marked at the last trade price.
  */
 export const lotsFromTransactions = (transactions: readonly TransactionInfo[]): LotInfo[] => {
-  const positions = new Map<string, { trades: TransactionInfo[] }>();
-  for (const transaction of transactions) {
-    if ((transaction.kind !== 'buy' && transaction.kind !== 'sell') || !transaction.symbol || !transaction.quantity) {
-      continue;
+  const positions = new Map<string, Position>();
+  for (const transaction of byDate(transactions)) {
+    if (movesShares(transaction)) {
+      positions.set(positionKey(transaction), applyToPosition(positions.get(positionKey(transaction)), transaction));
     }
-    const id = `${transaction.account ?? ''}|${transaction.instrument ?? transaction.symbol}`;
-    positions.set(id, { trades: [...(positions.get(id)?.trades ?? []), transaction] });
   }
-  return [...positions.values()].flatMap(({ trades }) => {
-    const sorted = [...trades].sort((left, right) => left.date.localeCompare(right.date));
-    let quantity = 0;
-    let cost = 0;
-    for (const trade of sorted) {
-      const shares = Math.abs(trade.quantity ?? 0);
-      const price = trade.price ?? Math.abs(trade.amount) / shares;
-      if (trade.kind === 'buy') {
-        quantity += shares;
-        cost += shares * price;
-      } else if (quantity > 0) {
-        // Average cost: a sale removes its share of the cost basis.
-        cost -= (cost / quantity) * Math.min(shares, quantity);
-        quantity = Math.max(0, quantity - shares);
-      }
+  return [...positions.values()].flatMap(toLot);
+};
+
+/**
+ * Each account's value at the end of every day it has a transaction: the cash its ledger leaves plus its positions
+ * marked at their last trade price. It stands in for valuations, which a portfolio filled from documents lacks.
+ */
+export const navFromTransactions = (
+  transactions: readonly TransactionInfo[],
+  toBase: (amount: number, currency: string | undefined, fxRate?: number) => number,
+): Analytics.NavPoint[] => {
+  const cash = new Map<string, number>();
+  const positions = new Map<string, Position>();
+  const points: Analytics.NavPoint[] = [];
+  const sorted = byDate(transactions);
+  sorted.forEach((transaction, index) => {
+    const account = transaction.account ?? '';
+    cash.set(account, (cash.get(account) ?? 0) + toBase(transaction.amount, transaction.currency, transaction.fxRate));
+    if (movesShares(transaction)) {
+      positions.set(positionKey(transaction), applyToPosition(positions.get(positionKey(transaction)), transaction));
     }
-    const last = sorted[sorted.length - 1];
-    const markPrice = last.price ?? Math.abs(last.amount) / Math.abs(last.quantity ?? 1);
-    if (quantity <= 1e-9) {
-      return [];
+    const date = Analytics.day(transaction.date);
+    if (index < sorted.length - 1 && Analytics.day(sorted[index + 1].date) === date) {
+      return;
     }
-    const value = quantity * markPrice;
-    return [
-      {
-        instrument: last.instrument ?? last.symbol ?? '',
-        symbol: last.symbol ?? '',
-        account: last.account,
-        quantity,
-        markPrice,
-        value,
-        costBasis: cost,
-        unrealizedPnl: value - cost,
-        currency: last.currency,
-        fxRate: last.fxRate,
-      },
-    ];
+    const holdings = new Map<string, number>();
+    for (const position of positions.values()) {
+      const { last } = position;
+      const id = last.account ?? '';
+      holdings.set(
+        id,
+        (holdings.get(id) ?? 0) + toBase(position.quantity * position.markPrice, last.currency, last.fxRate),
+      );
+    }
+    for (const id of new Set([...cash.keys(), ...holdings.keys()])) {
+      const balance = cash.get(id) ?? 0;
+      points.push({ date, account: id, total: balance + (holdings.get(id) ?? 0), cash: balance });
+    }
   });
+  return points;
 };
 
 /** Computes every panel of the dashboard from its input and the viewer's choices. */
@@ -295,7 +380,8 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
     });
   };
 
-  // NAV: valuations where there are any; otherwise today's holdings, so a portfolio without statements still has a value.
+  // NAV: valuations where there are any; otherwise the history the ledger implies, ending with today's holdings, so a
+  // portfolio without statements still has a value and a chart.
   const navPoints: Analytics.NavPoint[] =
     input.valuations.length > 0
       ? input.valuations.map((valuation) => ({
@@ -304,7 +390,13 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
           total: toBase(valuation.total, valuation.currency),
           cash: valuation.cash === undefined ? undefined : toBase(valuation.cash, valuation.currency),
         }))
-      : valueFromLedger();
+      : [
+          ...navFromTransactions(
+            entries.map(({ transaction }) => transaction),
+            toBase,
+          ),
+          ...valueFromLedger(),
+        ];
   const nav = Analytics.navWalk(navPoints, { accounts: selectedAccounts, until: input.today });
   const navSeries = nav.map((entry) => ({ date: entry.date, value: entry.total, observed: entry.observed }));
   const last = nav.at(-1);
