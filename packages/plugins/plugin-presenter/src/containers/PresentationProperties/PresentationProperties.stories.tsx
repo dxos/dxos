@@ -30,7 +30,10 @@ const greeting = 'Hello';
 \`\`\`
 `;
 
-/** A slide painted with the deck's theme and footer, as the third of twelve, so each change in the form shows at once. */
+/**
+ * A slide painted with the deck's theme and footer, as the third of twelve, beside the form so each change in it
+ * shows at once.
+ */
 const ExampleSlide = ({ presentation }: { presentation: Presentation.Presentation }) => {
   const [theme] = useObject(presentation, 'theme');
   const [footer] = useObject(presentation, 'footer');
@@ -57,12 +60,12 @@ const DefaultStory = () => {
   }
 
   return (
-    <div className='flex flex-col dx-fill overflow-hidden'>
+    <div className='grid grid-cols-2 dx-fill overflow-hidden'>
       {/* The form's root lays its rows out as the parent's children, so it gets its own box. */}
-      <div className='shrink-0'>
+      <div className='overflow-y-auto'>
         <PresentationProperties presentation={presentation} />
       </div>
-      <div className='relative flex dx-grow p-4' data-testid='example-slide'>
+      <div className='relative flex min-w-0 p-4' data-testid='example-slide'>
         <ExampleSlide presentation={presentation} />
       </div>
     </div>
