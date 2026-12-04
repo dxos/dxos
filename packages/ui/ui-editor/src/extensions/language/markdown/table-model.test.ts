@@ -154,6 +154,10 @@ describe('markdown table model', () => {
     // Moved, it is found by what it reads, and so is the column it is in.
     expect(followTableCell(table, moveTableRow(table, 2, 3), 2, 1)).toEqual({ row: 3, col: 1 });
     expect(followTableCell(table, moveTableColumn(table, 1, 0), 2, 1)).toEqual({ row: 2, col: 0 });
+    // Moved and changed at once, it is the one column that reads as none did, and no column that kept its text.
+    const turned = setTableCell(moveTableColumn(table, 1, 0), 1, 0, 'one');
+    expect(followTableCell(table, turned, 3, 1)).toEqual({ row: 3, col: 0 });
+    expect(followTableCell(table, turned, 3, 0)).toEqual({ row: 3, col: 1 });
     // Its row or its column taken out leaves it nowhere, as does a place outside the table it began on.
     expect(followTableCell(table, removeTableRow(table, 2), 2, 1)).toBeUndefined();
     expect(followTableCell(table, removeTableColumn(table, 1), 2, 1)).toBeUndefined();
@@ -162,6 +166,8 @@ describe('markdown table model', () => {
     // A row put in beside one that reads the same cannot be told from it, and either of the two takes the edit.
     const twin = setTableCell(setTableCell(insertTableRow(table, 2), 2, 0, 'y'), 2, 1, '2');
     expect(followTableCell(table, twin, 2, 1)).toEqual({ row: 2, col: 1 });
+    // A changed row among rows that came or went cannot be told from them.
+    expect(followTableCell(table, setTableCell(insertTableRow(table, 1), 3, 0, 'why'), 2, 0)).toBeUndefined();
   });
 
   test('keeps a cell on one line', ({ expect }) => {

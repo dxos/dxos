@@ -546,8 +546,9 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
 - **Editing**: click a cell and type; the text is written when the cell is left, to the cell it was typed in:
   the cell is followed from the table as it read when the typing began to the table as the document holds it
   (`followTableCell`), by the rows and the columns the two start and end alike with. A row or a column a peer puts
-  over it moves it, a cell a peer changes beside it leaves it where it is, a row a peer moved is found by what it
-  reads, and the text is dropped only when the cell's row or column is gone. A key of a text being composed
+  over it moves it, a cell a peer changes beside it leaves it where it is, and a row or a column a peer moved is
+  found by what it reads; one moved and changed at once is the one left when the rest are found. The text is
+  dropped when the cell's row or column is gone, or is a changed one among rows or columns that came or went. A key of a text being composed
   (an input method's Enter or Tab) is the composition's and moves nothing. Tab and Shift-Tab move between
   cells, Enter moves down, Escape drops what was typed and returns to the text. Tab in the last cell adds a row and goes to its first cell _(user, 2026-12-03)_; the text and the row are each one step to take back. The arrow keys move between cells
   _(user, 2026-12-03)_: up and down always, left and right once the caret has no text left to cross. A cell a key

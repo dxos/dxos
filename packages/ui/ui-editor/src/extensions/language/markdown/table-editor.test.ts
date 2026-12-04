@@ -221,6 +221,17 @@ describe('table editor', () => {
     expect(text()).toBe(TEXT.replace(FRUIT.join('\n'), [...wider, '| 2   | Fig   | 12  | late |'].join('\n')));
   });
 
+  test('what is typed in a cell is written to it when a peer moves its column and changes a cell of it', ({
+    expect,
+  }) => {
+    const { view, drawn, text, peer } = createEditor(TEXT);
+    const [fruit] = drawn();
+    const turned = ['| Note  | Name  | Qty |', '| ----- | ----- | --- |', '| fresh | Apple | 3   |'];
+    peer(FRUIT.join('\n'), [...turned, '|       | Fig   | 12  |'].join('\n'));
+    expect(editTable(view, fruit.tableId, draft(fruit, 2, 2, 'late'))).toBe(true);
+    expect(text()).toBe(TEXT.replace(FRUIT.join('\n'), [...turned, '| late  | Fig   | 12  |'].join('\n')));
+  });
+
   test('what is typed in a row is dropped when the row is not there to write it to', ({ expect }) => {
     const { view, drawn, text, peer } = createEditor(TEXT);
     const [fruit] = drawn();

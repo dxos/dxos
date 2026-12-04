@@ -188,9 +188,10 @@ const countWhile = (limit: number, holds: (index: number) => boolean): number =>
 /**
  * Where the line at `index` of `before` stands in `after`, each a list of the cells of a table's rows or of its
  * columns. The lines the two start alike with and end alike with are the same lines, so one among them moves by the
- * lines that came or went ahead of it. Between those, the line is the one that still reads as it did, wherever it was
- * moved to; where none or more than one does, lines changed where they stand keep their places (there are as many
- * after as before), and a line among lines that came or went cannot be told.
+ * lines that came or went ahead of it. Between those, a line that still reads as it did is the same line wherever it
+ * was moved to, the first of several alike being the first; the lines left over were changed, and are each other's
+ * in the order they stood in when there are as many after as before. A changed line among lines that came or went
+ * cannot be told.
  */
 const followLine = (
   before: readonly (readonly string[])[],
@@ -211,13 +212,22 @@ const followLine = (
   if (index >= before.length - tail) {
     return index + after.length - before.length;
   }
-  const read = after.flatMap((line, at) =>
-    at >= head && at < after.length - tail && sameCells(line, before[index]) ? [at] : [],
-  );
-  if (read.length === 1) {
-    return read[0];
+  const from = Array.from({ length: before.length - tail - head }, (_, at) => head + at);
+  const to = Array.from({ length: after.length - tail - head }, (_, at) => head + at);
+  const read = from.reduce<ReadonlyMap<number, number>>((pairs, line) => {
+    const taken = new Set(pairs.values());
+    const found = to.find((at) => !taken.has(at) && sameCells(before[line], after[at]));
+    return found === undefined ? pairs : new Map([...pairs, [line, found]]);
+  }, new Map());
+  const found = read.get(index);
+  if (found !== undefined) {
+    return found;
   }
-  return before.length === after.length ? index : undefined;
+  // A line a peer both moved and changed is not at its old index, which a line that still reads the same may hold.
+  const taken = new Set(read.values());
+  const changed = from.filter((line) => !read.has(line));
+  const rest = to.filter((at) => !taken.has(at));
+  return changed.length === rest.length ? rest[changed.indexOf(index)] : undefined;
 };
 
 /** A table's columns, each the cells it has in every row; a row short of a column has an empty cell in it. */
