@@ -3,9 +3,11 @@
 //
 
 import * as Atom from 'effect/reactivity/Atom';
+import type * as Registry from 'effect/reactivity/AtomRegistry';
 
 import { Obj } from '@dxos/echo';
-import { type Template } from '@dxos/react-ui-slides/dialect';
+import { toSlug } from '@dxos/react-ui-grid-layout/model';
+import { type Template, frontmatterLayout } from '@dxos/react-ui-slides/dialect';
 import { isNonNullable } from '@dxos/util';
 
 import { Presentation } from '#types';
@@ -29,14 +31,28 @@ export const templatesAtom = Atom.family((presentation: Presentation.Presentatio
   ),
 );
 
-/** How a slide's `layout:` names a kept page: by its name, else (for a page with none) by its id. */
-export const layoutName = (page: Pick<StoredPage, 'id' | 'name'>): string => page.name?.trim() || page.id;
+/**
+ * How a slide's `layout:` names a kept page: its name as a slug (`Two columns copy` is `two-columns-copy`), else, for
+ * a page with none, its id as one.
+ */
+export const layoutName = (page: Pick<StoredPage, 'id' | 'name'>): string => toSlug(page.name ?? '') || toSlug(page.id);
 
 /**
- * The kept page a slide's `layout:` names, matched without regard to case, so a page named after a built-in layout
- * (as an edited copy of one is) takes that layout's place.
+ * The kept page a slide's `layout:` names, matched as a slug, so `layout:` written as the page's name still finds it,
+ * and a page named after a built-in layout (as an edited copy of one is) takes that layout's place.
  */
 export const findTemplate = (pages: readonly StoredPage[], layout: string | undefined): StoredPage | undefined => {
-  const wanted = layout?.trim().toLowerCase();
-  return wanted ? pages.find((page) => layoutName(page).toLowerCase() === wanted) : undefined;
+  const wanted = toSlug(layout ?? '');
+  return wanted ? pages.find((page) => layoutName(page) === wanted) : undefined;
 };
+
+/**
+ * The page a slide's markdown is laid out on among those `presentation` keeps, read from `registry` when it is asked
+ * for, so an editor that holds the reader is not rebuilt as pages are edited; undefined for a built-in layout.
+ */
+export const keptTemplate =
+  (registry: Registry.AtomRegistry, presentation: Presentation.Presentation | undefined) =>
+  (content: string): Template | undefined =>
+    presentation
+      ? findTemplate(registry.get(templatesAtom(presentation)), frontmatterLayout(content))?.page
+      : undefined;

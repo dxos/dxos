@@ -2,36 +2,40 @@
 // Copyright 2026 DXOS.org
 //
 
-import { EditorView } from '@codemirror/view';
-import React, { type PropsWithChildren, useMemo } from 'react';
+import { RegistryContext } from '@effect/atom-react/RegistryContext';
+import React, { type PropsWithChildren, useContext, useMemo } from 'react';
 import { waitFor } from 'storybook/test';
 
 import { Doc } from '@dxos/echo-doc';
 import { Editor } from '@dxos/react-ui-editor';
+import { slideMarkdown } from '@dxos/react-ui-slides/editor';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import { type Text } from '@dxos/schema';
-import {
-  automerge,
-  createBasicExtensions,
-  createMarkdownExtensions,
-  createThemeExtensions,
-  editorClassNames,
-  scrollbarAutohide,
-} from '@dxos/ui-editor';
+import { automerge, editorClassNames } from '@dxos/ui-editor';
 
-/** The markdown of a slide, edited in place, so a story shows what an edit changes on the slide beside it. */
+import { keptTemplate } from '#deck';
+import { Presentation } from '#types';
+
+import { PresenterNamespace } from '../namespace.ts';
+
+/**
+ * The markdown of a slide in the editor the slide editor edits it with, edited in place, so a story shows what an
+ * edit changes on the slide beside it.
+ */
 export const SourceEditor = ({ text }: { text: Text.Text }) => {
+  const { t } = UiHooks.useTranslation(PresenterNamespace.key);
   const themeMode = UiHooks.useThemeMode();
+  const registry = useContext(RegistryContext);
   const extensions = useMemo(
     () => [
-      createBasicExtensions({ lineWrapping: true }),
-      createThemeExtensions({ themeMode }),
-      createMarkdownExtensions(),
-      EditorView.theme({ '.cm-content': { padding: '0.5rem 0.75rem' } }),
-      scrollbarAutohide(),
+      slideMarkdown({
+        themeMode,
+        describeLayout: (layout) => t(`layout.${layout}.label`),
+        template: keptTemplate(registry, Presentation.getPresentation(text)),
+      }),
       automerge(Doc.createAccessor(text, ['content'])),
     ],
-    [text, themeMode],
+    [text, themeMode, registry, t],
   );
 
   return (

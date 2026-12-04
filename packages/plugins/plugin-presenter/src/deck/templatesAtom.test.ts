@@ -20,7 +20,14 @@ describe('findTemplate', () => {
     expect(findTemplate(PAGES, 'Cards')?.id).toBe('01CARDS');
     expect(findTemplate(PAGES, ' cards ')?.id).toBe('01CARDS');
     expect(findTemplate(PAGES, '01UNNAMED')?.id).toBe('01UNNAMED');
-    expect(layoutName(PAGES[2])).toBe('01UNNAMED');
+    expect(layoutName(PAGES[2])).toBe('01unnamed');
+  });
+
+  test('a layout names a kept page by its name as a slug, and the name as written still finds it', ({ expect }) => {
+    const pages: StoredPage[] = [{ id: '01COPY', name: 'Two columns copy', page }];
+    expect(layoutName(pages[0])).toBe('two-columns-copy');
+    expect(findTemplate(pages, 'two-columns-copy')?.id).toBe('01COPY');
+    expect(findTemplate(pages, 'Two columns copy')?.id).toBe('01COPY');
   });
 
   test('a kept page named after a built-in layout takes its place; other names find none', ({ expect }) => {

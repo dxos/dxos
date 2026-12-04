@@ -220,6 +220,10 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 - [x] **One article for every page** (user, 2026-12-04): `TemplateArticle` edits a kept page or a layout, which
   it copies on the first edit; `DefaultTemplateArticle` is gone (D-161). Story tests `StoredTest`,
   `LayoutCopyTest`, `LayoutSwitchTest`.
+- [x] **Slug layout names, region completion, real markdown editor in stories** (user, 2026-12-04): `layout:`
+  names a kept page by `toSlug(name)` (`layoutName`, `findTemplate`); `::` completes to the slide page's regions
+  (`regionCompletion`, `regionNames`, `slideCompletion` `template`); `slideMarkdown` is the one editor setup the slide
+  editor, `SlideSourceEditor` and the presenter stories' `SourceEditor` share (D-164). Story `RegionCompletion`.
 - [x] **A new row or column comes with a cell** (user, 2026-12-04): `GridEditor.Root` `fillTracks` (set by
   `TemplateEditor.Root`) runs `fillGridTrack` on each track the count menus or a ruler add, so the slide editor shows
   an empty box for it at once (D-163). Story `TemplateRowTest`.

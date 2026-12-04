@@ -17,7 +17,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { translations } from '#translations';
 
 import { type Template, makeTemplate } from '../../template/index.ts';
-import { useSplit } from '../../testing/TestContainer.tsx';
+import { SlideSourceEditor, useSplit } from '../../testing/TestContainer.tsx';
 import { SlideFrame } from '../canvas.tsx';
 import { MarkdownSlide } from '../MarkdownSlide/index.ts';
 import { CANVAS } from '../MarkdownSlide/theme.ts';
@@ -61,12 +61,14 @@ const DefaultStory = ({ content, template }: StoryProps) => {
               <MarkdownSlide content={value} template={template} />
             </SlideFrame>
           </div>
-          <pre
+          {/* The value as written, for a test to read whole: the editor draws only the lines in view. */}
+          <div
             data-testid='slide-editor.story.markdown'
-            className='dx-grow overflow-auto p-2 text-sm font-mono whitespace-pre-wrap border-t border-separator'
+            data-value={value}
+            className='flex flex-col dx-grow border-t border-separator'
           >
-            {value}
-          </pre>
+            <SlideSourceEditor value={value} template={template} onChange={setValue} />
+          </div>
         </div>
       </Splitter.Panel>
     </Splitter.Root>
@@ -271,7 +273,7 @@ const frame = (canvasElement: HTMLElement, key: string) => {
 };
 
 const markdown = (canvasElement: HTMLElement) =>
-  canvasElement.querySelector('[data-testid="slide-editor.story.markdown"]')?.textContent ?? '';
+  canvasElement.querySelector<HTMLElement>('[data-testid="slide-editor.story.markdown"]')?.dataset.value ?? '';
 
 const slideOf = (root: Element | null) => {
   const slide = root?.querySelector<HTMLElement>('[data-slide]');

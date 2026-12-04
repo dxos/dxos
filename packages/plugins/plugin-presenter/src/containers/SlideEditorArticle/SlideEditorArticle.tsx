@@ -36,22 +36,11 @@ import {
   surfaceSnippet,
   takesFrontmatter,
 } from '@dxos/react-ui-slides';
-import { slideCompletion } from '@dxos/react-ui-slides/editor';
-import { slideHighlight } from '@dxos/react-ui-slides/editor';
+import { slideMarkdown } from '@dxos/react-ui-slides/editor';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import { type Text } from '@dxos/schema';
-import {
-  automerge,
-  createBasicExtensions,
-  createMarkdownExtensions,
-  createThemeExtensions,
-  decorateMarkdown,
-  documentSlots,
-  editorClassNames,
-  formattingListener,
-  scrollbarAutohide,
-} from '@dxos/ui-editor';
+import { automerge, editorClassNames, formattingListener } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 
 import {
@@ -61,7 +50,15 @@ import {
   newSlideContent,
   useSlideInsertActions,
 } from '#components';
-import { type SlideSource, type StoredPage, findTemplate, layoutName, slideSourcesAtom, templatesAtom } from '#deck';
+import {
+  type SlideSource,
+  type StoredPage,
+  findTemplate,
+  keptTemplate,
+  layoutName,
+  slideSourcesAtom,
+  templatesAtom,
+} from '#deck';
 import { slideEditorSyncAtom, useObjectOptions } from '#hooks';
 import { DefaultTemplate, Presentation, PresenterOperation, SlideEditorViewState, SlideViewState } from '#types';
 
@@ -119,18 +116,11 @@ const SlideEditorContent = ({ subject, hidden }: SlideEditorMarkdownProps) => {
 
   const extensions = useMemo(
     () => [
-      createBasicExtensions({ lineWrapping: true }),
-      // The markdown editor's document slots, so the slide reads at the same measure and margins.
-      createThemeExtensions({ themeMode, slots: documentSlots }),
-      createMarkdownExtensions(),
-      // Fenced code reads as the markdown editor shows it (a shaded block, its fences hidden until the caret enters);
-      // the rest stays source, since `decorateMarkdown` would draw a slide's `---` frontmatter fences as rules.
-      decorateMarkdown({ nodes: ['FencedCode'] }),
-      slideHighlight(),
-      slideCompletion({ describeLayout: (layout) => t(`layout.${layout}.label`) }),
-      // A slide is too short to fold; the inset the markdown editor's fold gutter gives its text is kept.
-      NaturalEditorView.theme({ '.cm-content': { paddingInlineStart: '32px' } }),
-      scrollbarAutohide(),
+      slideMarkdown({
+        themeMode,
+        describeLayout: (layout) => t(`layout.${layout}.label`),
+        template: keptTemplate(registry, Presentation.getPresentation(subject)),
+      }),
       automerge(Doc.createAccessor(subject, ['content'])),
       formattingListener((formatting: EditorToolbarState) =>
         registry.set(toolbarState, { ...registry.get(toolbarState), ...formatting }),

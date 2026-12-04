@@ -7,6 +7,7 @@ import React, { type PropsWithChildren, useCallback, useMemo, useRef, useState }
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { useObject } from '@dxos/echo-react';
+import { toSlug } from '@dxos/react-ui-grid-layout/model';
 import { TemplateEditor } from '@dxos/react-ui-slides';
 import { type LayoutName, type Template, layoutTemplate } from '@dxos/react-ui-slides/dialect';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -106,11 +107,11 @@ const LayoutEditor = ({
         Presentation.setPage(made.current, next);
         return;
       }
-      // Numbered past the presentation's other pages, since a slide's `layout:` names a page by its name.
+      // Numbered past the presentation's other pages, since a slide's `layout:` names a page by its name as a slug.
       const base = t('template-copy.name', { name: t(`layout.${layout}.label`) });
-      const taken = new Set(presentation.templates?.map((ref) => ref.target?.name?.trim().toLowerCase()));
+      const taken = new Set(presentation.templates?.map((ref) => toSlug(ref.target?.name ?? '')));
       let name = base;
-      for (let count = 2; taken.has(name.toLowerCase()); count++) {
+      for (let count = 2; taken.has(toSlug(name)); count++) {
         name = `${base} ${count}`;
       }
       made.current = Presentation.addTemplate(presentation, { ...next, name });

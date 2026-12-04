@@ -298,7 +298,7 @@ export const addGridCell = (grid: SizedGrid, placement: Placement, name?: string
   }
   const id = nextCellId(grid);
   const { col, row, colSpan, rowSpan } = placement;
-  const named = name === undefined ? '' : toCellName(name);
+  const named = name === undefined ? '' : toSlug(name);
   const cell: GridCell = { id, ...(named.length > 0 && { name: named }), col, row, colSpan, rowSpan };
   return { grid: { ...grid, cells: [...grid.cells, cell] }, id };
 };
@@ -374,8 +374,8 @@ export const removeGridCells = (grid: SizedGrid, ids: readonly string[]): SizedG
 /** What a cell is filled by: its name where it has one, else its id. */
 export const gridCellKey = (cell: Pick<GridCell, 'id' | 'name'>): string => cell.name ?? cell.id;
 
-/** Text as a cell may be named: lower case, words joined by hyphens, nothing a marker could not carry. */
-export const toCellName = (text: string): string =>
+/** Text as an id a marker can carry, such as a cell's or a page's name: lower case, words joined by hyphens. */
+export const toSlug = (text: string): string =>
   text
     .trim()
     .toLowerCase()
@@ -387,7 +387,7 @@ export const toCellName = (text: string): string =>
  * another cell's name or id, which that cell goes by once it has no name.
  */
 export const renameGridCell = (grid: SizedGrid, id: string, text: string): SizedGrid => {
-  const name = toCellName(text);
+  const name = toSlug(text);
   const taken = grid.cells.some((cell) => cell.id !== id && (cell.id === name || cell.name === name));
   return taken ? grid : setGridCellProperties(grid, [id], { name: name.length > 0 ? name : undefined });
 };

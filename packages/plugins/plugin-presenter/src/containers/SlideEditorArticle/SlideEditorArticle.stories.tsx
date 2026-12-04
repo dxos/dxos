@@ -345,7 +345,7 @@ export const TemplatePick: Story = {
     // 2. Picking it lays the slide out on the page, which the markdown names.
     await userEvent.click(page);
     await waitFor(() => expect(region('c1')).not.toBeNull(), LOAD_TIMEOUT);
-    await expect((await showMode(canvasElement, 'markdown'))?.textContent).toContain('layout: Cards');
+    await expect((await showMode(canvasElement, 'markdown'))?.textContent).toContain('layout: cards');
     await showMode(canvasElement, 'slide');
 
     // 3. The page is then what the picker shows as chosen.
@@ -525,6 +525,27 @@ export const LayoutCompletion: Story = {
   },
 };
 
+/** A region marker completes to the cells of the page the presentation keeps, which the slide's `layout:` names. */
+export const RegionCompletion: Story = {
+  args: { slide: 6 },
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
+    const canvas = within(canvasElement);
+    const editor = await showMode(canvasElement, 'markdown');
+    // A synthetic click leaves the cursor at the start, so it is moved to the end of the slide by key.
+    await userEvent.click(await canvas.findByText(editorLine('- Peers sync directly')));
+    // The second Enter ends the list the first continued, so the marker starts the line after the last item.
+    await userEvent.keyboard('{ArrowDown>40/}{End}{Enter}{Enter}::');
+    const options = await within(document.body).findAllByRole('option');
+    const names = options.map((option) => option.textContent);
+    await expect(names).toEqual(expect.arrayContaining(['a1', 'b1', 'c1']));
+    await expect(names).not.toContain('right');
+    // The slide is left as it was.
+    await userEvent.keyboard('{Escape}{Backspace>3/}');
+    await waitFor(() => expect(editor?.textContent?.endsWith('- Peers sync directly')).toBe(true));
+  },
+};
+
 const regionFrame = (canvasElement: HTMLElement, key: string) =>
   waitFor(() => {
     const frame = canvasElement.querySelector<HTMLElement>(`[data-testid="slide-editor.region"][data-box="${key}"]`);
@@ -606,7 +627,7 @@ export const TemplateCopyTest: Story = {
     await userEvent.click(await canvas.findByTestId('template-editor.unit'));
     await userEvent.click(await body.findByTestId('template-editor.unit.0.5'));
     await waitFor(() => expect(article).toHaveAttribute('data-templates', '2'), LOAD_TIMEOUT);
-    await waitFor(() => expect(source.textContent).toContain('layout: Two columns copy'), LOAD_TIMEOUT);
+    await waitFor(() => expect(source.textContent).toContain('layout: two-columns-copy'), LOAD_TIMEOUT);
 
     // 3. A later edit is written to that copy, and adds no other.
     await userEvent.click(await canvas.findByTestId('template-editor.size'));
