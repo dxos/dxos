@@ -93,3 +93,28 @@ export const ComposerHypercube: Story = {
   args: { services: COMPOSER_SERVICES },
   render: ({ hostId, services }) => <ServiceHypercube hostId={hostId} services={services} />,
 };
+
+/** Every Composer service in the middle column: what each depends on to the right, what depends on it to the left. */
+export const ComposerHypercubeAll: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: COMPOSER_SERVICES },
+  render: ({ hostId, services }) => (
+    <ServiceHypercube
+      hostId={hostId}
+      services={services}
+      defaultFocus={services.map((service) => service.id)}
+      cardMode='compact'
+    />
+  ),
+};
+
+/** The Composer services nothing else requires, the top of the stack, with what they need beside them. */
+export const ComposerHypercubeRoots: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: COMPOSER_SERVICES },
+  render: ({ hostId, services }) => {
+    const required = new Set(services.flatMap((service) => service.requires.map((requirement) => requirement.key)));
+    const roots = services.filter((service) => !required.has(service.key)).map((service) => service.id);
+    return <ServiceHypercube hostId={hostId} services={services} defaultFocus={roots} cardMode='compact' />;
+  },
+};

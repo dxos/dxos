@@ -9,6 +9,7 @@ import * as Card from '@dxos/react-ui/Card';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Tag from '@dxos/react-ui/Tag';
+import type * as Util from '@dxos/react-ui/Util';
 
 const BINDING_HUE = {
   local: 'emerald',
@@ -31,19 +32,19 @@ export const serviceName = (key: string): string => {
   return last?.split('.').at(-1) ?? key;
 };
 
-export type ServiceCardProps = {
+export type ServiceCardProps = Util.ThemedClassName<{
   service: ServiceBroker.ServiceInfo;
   /** Which side of the mesh the service runs on, as seen by the viewer's host; shown as a tag when given. */
   location?: 'local' | 'remote';
   /** Whether each requirement gets a row; off where the requirements are drawn some other way, e.g. as graph edges. */
   requirements?: boolean;
-};
+}>;
 
 /** One provider of a host: its contract's methods, and where each of its requirements is bound. */
-export const ServiceCard = ({ service, location, requirements = true }: ServiceCardProps) => {
+export const ServiceCard = ({ classNames, service, location, requirements = true }: ServiceCardProps) => {
   const name = serviceName(service.key);
   return (
-    <Card.Root grid data-testid='service-card' data-service={name} data-built={service.built}>
+    <Card.Root grid classNames={classNames} data-testid='service-card' data-service={name} data-built={service.built}>
       <Card.Header>
         <Layout.Block rail='start'>
           <Icon.Icon icon={service.kind === 'contract' ? 'ph--plugs-connected--regular' : 'ph--link--regular'} />
