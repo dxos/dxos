@@ -523,7 +523,9 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
 - **Model** (`@dxos/ui-editor`, React-free): `MarkdownTable` is `{ header, align, rows }` as an Effect Schema.
   `parseTable` reads it, `serializeTable` writes columns of equal width with the alignment in the delimiter row, and
   the edits set a cell, and insert, remove and move a row or a column, and align a column. The drawn table of a
-  read-only document reads the same model, so it now applies alignment.
+  read-only document reads the same model, so it now applies alignment. The header states the columns, as GFM
+  has it: a row's cells past the header are kept and written back, and are no column and are not drawn. A pipe in
+  a cell is escaped by the rule the markdown parser reads, whatever backslashes come before it.
 - **Grid** (`tableToGrid`): one `auto` track for each column and each row, one cell on every crossing, the column's
   alignment as the cell's `justify`. The grid holds the table's shape and never its text.
 - **What GFM cannot store is switched off**, by two generic options of `GridEditor`: `omit` leaves out parts of the
@@ -532,7 +534,10 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   all five, so no edit of the grid comes back: every edit is made on the table and the grid is drawn from it again.
   _Changed from the plan_, which had grid edits turned back into table edits; with nothing left to edit on the grid
   there is nothing to turn back.
-- **Editing**: click a cell and type; the text is written when the cell is left. Tab and Shift-Tab move between
+- **Editing**: click a cell and type; the text is written when the cell is left, to the row it was typed in:
+  the row is found again by what it read when the typing began, so a row a peer puts over it does not take the
+  text, and the text is dropped when that row is gone or a peer has changed it. A key of a text being composed
+  (an input method's Enter or Tab) is the composition's and moves nothing. Tab and Shift-Tab move between
   cells, Enter moves down, Escape drops what was typed and returns to the text. Tab in the last cell adds a row and goes to its first cell _(user, 2026-12-03)_; the text and the row are each one step to take back. The arrow keys move between cells
   _(user, 2026-12-03)_: up and down always, left and right once the caret has no text left to cross. A cell a key
   arrives at has the caret at the end of its text, with nothing selected _(user, 2026-12-03, changed from the
@@ -571,16 +576,13 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   crossing. _Found on the way:_ those block keys had been putting the focus in the table's toolbar, which is not
   shown, so the caret stopped over a table; each cell is now a stated focus stop.
 - **Nothing but the table takes space** _(user, 2026-12-03: "hover should be over the content, don't reserve
-  space")_. The toolbar is shown while the table has the pointer or the focus _(user, 2026-12-03: "Show on hover
-  too")_, and a handle only at the column and the row the pointer is over; both lie over what is around the
-  table: a column's handle on its top edge, a row's on its right, the toolbar over them. The table's lines are
-  fainter than a laid-out grid's _(user, 2026-12-03)_: `border-separator-subtle` on a fitted grid. A pointer that
-  comes to the toolbar with nothing selected selects a cell for it to act on _(user: "hover toolbar above doesn't
-  show hover highlights", its buttons then being switched off)_. _Agent calls:_ the cell is the last the pointer
-  stayed in (120ms, by the events' own times), and else the last it crossed, since the pointer crosses the rows
-  above on its way up; it is selected, so that what the toolbar will change is seen; it goes when the pointer
-  leaves the toolbar, unless the table has the focus (as after a press on the toolbar) or a menu of it is open.
-  The toolbar's padding reaches down to the table, so the pointer on its way up never leaves the table.
+  space")_. The toolbar is shown only while the table is in use: the focus is in it, or in a menu it opened _(user,
+  2026-12-03: "table hover toolbar should not be visible if the cursor is not inside", changed from shown under
+  the pointer too)_. The pointer alone shows a handle only, at the column and the row it is over; both lie over
+  what is around the table: a column's handle on its top edge, a row's on its right, the toolbar over them. The
+  selection is given up when the use ends. Alt+F10 in a cell goes to the toolbar with the cell still selected, and
+  Escape there goes back to the cell. The table's lines are fainter than a laid-out grid's _(user, 2026-12-03)_:
+  `border-separator-subtle` on a fitted grid.
   The rulers are a third generic option of `GridEditor`,
   `rulers='hover'`, under which a fitted grid keeps no space for them; a ruler that states no size is 16px
   deep, and the rows' ruler of a fitted grid is after the grid, since before it a document may have no room. The
@@ -590,8 +592,20 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   cut off. _Cost:_ while a table is in use its toolbar covers the line above it.
 - **In the document** (`tableEditor()`, `@dxos/react-ui-editor`): a block widget through the editor's widget host.
   Each edit is one transaction over the table's own range (only the text that differs), so the editor's undo takes
-  it back in one step and another table is byte for byte what it was. "Edit as markdown" shows the table's source
+  it back in one step and another table is byte for byte what it was. An edit is a function of the table, made
+  of the table as the document holds it when it is written and never of the copy the editor drew, so what a peer
+  changed meanwhile is kept; each table has a name it keeps through every change, by which an edit finds it, and
+  an edit of a table that is gone writes nothing. "Edit as markdown" shows the table's source
   until the caret leaves it. A read-only document, and a table inside a quote or a list, keep the drawn table.
+  A table that holds a change someone suggests is shown as its markdown, where the change is drawn
+  (`tableSourceRanges`, which the suggestions fill): a drawn table would hide it.
+- **A new table** _(user, 2026-12-03)_ is three columns by three rows of empty cells, with the caret in its
+  first cell: the table the user's own change makes around the caret is the one whose editor takes the focus as
+  it is drawn.
+- **A key cannot delete a table it cannot be seen to reach** _(user, 2026-12-03: "prevent table from being deleted
+  via pressing delete after the table")_: Backspace right after a drawn table, and Delete right before one, go
+  into the table (its last cell, its first) and delete nothing. A selection that covers the table still deletes
+  it. _Cost:_ an empty line right after a table is not removed by Backspace from its start.
 - **Undo** is the document's: the grid editor's own history is omitted.
 - **Open**: `@dxos/react-ui-editor` is published and `@dxos/react-ui-grid-layout` is still private.
 

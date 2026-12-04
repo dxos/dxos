@@ -128,7 +128,7 @@ _Removed 2026-12-03 (user): `GridEditor`, its cell editors and `grid-edit.ts` ar
 
 Next phase (user TODO, 2026-12-02):
 
-- [x] **Editor toolbar above the cell** — while the caret is in a cell's editor the editor's toolbar (headings, formatting, lists, blocks) stands in a popup above the cell, or under it when that would cover the grid's own toolbar. It is `Editor.FloatingToolbar` in `react-ui-editor`, for any editor with no room for a toolbar of its own: shown while focus is in the editor, the toolbar or a menu it opened; a press on it leaves the caret in the editor; no dismissable layer, so Escape still returns to the cell. `Editor.View` now feeds the toolbar's formatting state itself. Stories `react-ui-editor/EditorToolbar` `Floating`, `GridEditor` `FloatingToolbarTest`.
+- [x] **Editor toolbar above the cell** — while the caret is in a cell's editor the editor's toolbar (headings, formatting, lists, blocks) stands in a popup above the cell, or under it when that would cover the grid's own toolbar. It is `Editor.FloatingToolbar` in `react-ui-editor`, for any editor with no room for a toolbar of its own: shown while focus is in the editor, the toolbar or a menu it opened; a press on it leaves the caret in the editor, and the keyboard's focus stays in it until an action or a closing menu hands it back; no dismissable layer, so Escape still returns to the cell. `Editor.View` now feeds the toolbar's formatting state itself. Stories `react-ui-editor/EditorToolbar` `Floating`, `GridEditor` `FloatingToolbarTest`.
 - [x] **Multi-select** — a click with Shift, Cmd or Ctrl held adds a cell to the selection or takes it out, and focus goes to the cell rather than into its text; in the cell being typed in the same click still extends the text selection. With focus on a cell, Cmd/Ctrl-A selects every cell and Escape leaves that one. Role, alignment, "Make even", "Size to fit", "Image" and "Remove cell" act on every selected cell as one step to undo, which also restores the selection; the toolbar shows a role or alignment only where the cells share it; a split stays one cell at a time. `removeCells` in `grid-edit.ts` follows a cell through the folding of a nested grid. Story `GridEditor` `MultiSelectTest`.
 - [x] **Cell toolbar owns alignment** — the toolbar over a cell being edited offers no task list and no table (`showTaskList`, `showTable` on the editor toolbar in `react-ui-editor`) and ends with align left, center and right, which write the cell's `align`. The grid's own toolbar no longer has alignment or the role selector, so a cell's `role` is set in the markup, and alignment is one cell at a time.
 - [x] **Bento grid** — cells stand edge to edge with no gap and no rounded corners, and no border of their own: the lines are a layer of frames over the cells (`grid-editor.frame`), placed on the same tracks but out of the grid's flow, so the cells are laid out the same with the lines as without. A frame starts a line's width before its tracks so two cells share one line; a selected cell's frame stands over its neighbours', which shows its orange line whole. With no gap, tracks divide a grid's whole size, so two thirds across `cols="2fr 1fr"` is where the last column of `cols="3"` starts (they were a third of the gap apart). A boundary's handle is centred on the shared line. The space outside the page is the darker `deck-surface`. Story `GridEditor` `TrackAlignTest`.
@@ -222,8 +222,8 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   - [ ] `@dxos/react-ui-editor` is published and now depends on `@dxos/react-ui-grid-layout`, which is private: the
     grid layout package needs a trusted publisher and its `private` flag removed before the next release.
   - [ ] Not tried in Composer itself: a table in a real document (story and story tests only).
-  - [x] The rulers and the toolbar show only while the table has the pointer or the focus, over what is around
-    the table, with no space kept for either (user, 2026-12-03): `GridEditor.Root` `rulers='hover'`, and the
+  - [x] The rulers show only while the table has the pointer or the focus (the toolbar: the focus only, below),
+    over what is around the table, with no space kept for either (user, 2026-12-03): `GridEditor.Root` `rulers='hover'`, and the
     toolbar floats in the widget's frame.
   - [x] The arrow keys carry the caret from the text into a table and out again (user, 2026-12-03):
     `tableEditorWidgets` `onEnter`, `leaveTable` with a crossing. Story tests `CrossTest`, `OverlayTest`.
@@ -239,9 +239,17 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
     tests `OverlayTest`, `SelectionTest`, `StructureTest`, `HoverRulersTest`.
   - [x] The handles are one round icon button, the same over a column and beside a row (user, 2026-12-03). The
     toolbar is shown only with the focus (agent call: under the pointer alone its buttons were switched off).
-  - [x] The toolbar is shown with the pointer too (user, 2026-12-03), and acts on the cell the pointer last stayed
-    in (`usePointedCell`); a bug: a handle went before the pointer reached it, and now takes the pointer over the
-    whole of its track. Story test `OverlayTest` steps 7 to 11.
+  - [x] The toolbar is shown with the pointer too (user, 2026-12-03); a bug: a handle went before the pointer
+    reached it, and now takes the pointer over the whole of its track.
+  - [x] The toolbar is shown only with the focus in the table or in a menu of it (user, 2026-12-03, taking back
+    the line above; `usePointedCell` is gone). Story test `OverlayTest` steps 8 to 11.
+  - [x] A new table is three by three and empty, with the caret in its first cell (user, 2026-12-03). Story test
+    `Editor` `TableTest`.
+  - [x] Backspace after a table and Delete before it go into the table and delete nothing (user, 2026-12-03).
+    Story test `DeleteTest`.
+  - [x] Review of the pull request: an edit is made of the table as the document holds it, found by a name the
+    table keeps; typed text goes to the row it was typed in; the header states the columns; a table that holds a
+    suggested change is shown as its markdown. Tests `table-editor.test.ts`, story test `PeerTest`.
   - [x] The row under the header has no "Move row up" (user, 2026-12-03). The other row and column edits were
     checked (user): one that cannot be made is left out of the menu, a column's say left and right, and several
     rows or columns are named as several. Story test `StructureTest` steps 7 to 9.
