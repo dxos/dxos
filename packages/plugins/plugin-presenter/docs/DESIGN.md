@@ -510,7 +510,7 @@ picks a variant with no gutter on that side.
   objects, so nothing renames or deletes them). The folder's `New template` action
   (`createTemplateActionsExtension`) adds the default page with `Presentation.addTemplate` and opens it. A page the
   presentation keeps is deleted by the space's own Delete (`SpaceOperation.RemoveObjects`), and undo gives it back.
-  A layout opens in `DefaultTemplateArticle`: the first edit adds a copy of the page, named `<layout> copy`, and
+  A layout opens in `TemplateArticle`, the article of a kept page too: the first edit adds a copy of the page, named `<layout> copy`, and
   the plank writes to that copy from then on. _Agent calls:_ the slides that name a deleted page keep naming it, so
   undo restores them, and meanwhile they are drawn on their layout (a deleted object reads as none). The plank that
   made a copy stays where it is rather than opening the copy's own plank, because a drag reports many edits and a

@@ -214,24 +214,15 @@ component SlideEditorArticle
 ```mdl
 component TemplateArticle
   desc: |
-    Article for a `SlideTemplate`, opened from the `Templates` folder under its Presentation. It is the page editor
-    (`TemplateEditor` of `@dxos/react-ui-slides`): the page's guides, cells, grids in cells, size, unit and what
-    each cell is for. Every edit is written to the stored template. A read-only host shows the page without the
-    tools that change it.
+    Article for a page of a Presentation, opened from the `Templates` folder under it: a `SlideTemplate` the
+    Presentation keeps, or a built-in template (F-15.2). It is the page editor (`TemplateEditor` of
+    `@dxos/react-ui-slides`): the page's guides, cells, grids in cells, size, unit and what each cell is for. Every
+    edit to a kept template is written to it. A built-in template is not changed: the first edit adds a copy of the
+    page to the Presentation, and that edit and every later one made in the plank are written to the copy. A
+    read-only host shows the page without the tools that change it, and adds nothing. A built-in template is given
+    as its layout's name and the Presentation it belongs to, in place of a stored template.
   props:
     subject: SlideTemplate
-```
-
-```mdl
-component DefaultTemplateArticle
-  desc: |
-    Article for a built-in template (F-15.2), opened from the `Templates` folder under a Presentation. It is the
-    same page editor as `TemplateArticle`. The built-in template is not changed: the first edit adds a copy of the
-    page to the Presentation, and that edit and every later one made in the plank are written to the copy. A
-    read-only host shows the page without the tools that change it, and adds nothing.
-  props:
-    presentation: Presentation
-    layout: string
 ```
 
 ```mdl
@@ -656,7 +647,7 @@ feat F-14: Deck Footer and Slide Number
 
 ```mdl
 feat F-15: Slide Templates
-  uses: [Presentation, Slide, SlideTemplate, MarkdownSlide, SlideEditorArticle, TemplateArticle, DefaultTemplateArticle]
+  uses: [Presentation, Slide, SlideTemplate, MarkdownSlide, SlideEditorArticle, TemplateArticle]
 
   req F-15.1: Every markdown slide is drawn on the template its frontmatter's `layout` names: a `SlideTemplate` the Presentation keeps, by its name (its id where it has none) without regard to case, else the built-in template of that layout. The `none` layout has no template and lays nothing out.
   req F-15.2: Each layout of F-6.2 but `none` is a built-in template whose cells are the layout's slots; the page's margins and the gaps between cells are tracks. `bleed:` moves a column's tracks to the page's edge.
@@ -671,7 +662,7 @@ feat F-15: Slide Templates
   req F-15.11: A `SlideTemplate` opens in its own plank as the page editor (`TemplateArticle`), and its edits are written to the template. Every Presentation has a `Templates` folder under its node, which lists the templates it keeps and then the built-in templates of F-15.2; the folder is not a slide and takes no part in reordering the slides. Each template in the folder, kept or built-in, has a URL of its own, which opens it.
   req F-15.12: A guide dragged in the page editor sizes the track before it and writes no other track anew. That track is written in `rem`, a whole number of the template's `unit`, whatever it was: a column in `fr` that is dragged becomes one in `rem`. Near a line where a main track would be a multiple of half a share of the others (`0.5fr`, `1fr`, `1.5fr`) the guide takes that line and the track is written in `fr`. The other tracks in `fr` give way together, so two columns a gutter divides keep their ratio when the gutter is sized. Where no track in `fr` follows the guide, the track after it is the one that changes.
   req F-15.13: Where the host is not read-only, the `Templates` folder adds a template to its Presentation, which opens in the page editor. A template a Presentation keeps is renamed and deleted as any object is, and undo gives a deleted one back; a slide whose `layout` names a deleted template is drawn as F-15.1 says without it. A built-in template is neither renamed nor deleted.
-  req F-15.14: A built-in template opens in the page editor (`DefaultTemplateArticle`) and is not changed by it. The first edit adds a copy of the page to the Presentation, named after the layout, and that edit and every later one made in the plank are written to the copy.
+  req F-15.14: A built-in template opens in the page editor (`TemplateArticle`) and is not changed by it. The first edit adds a copy of the page to the Presentation, named after the layout, and that edit and every later one made in the plank are written to the copy.
   req F-15.15: The layout picker of the slide editor's toolbar (F-10.1) lists the templates the Presentation keeps ahead of the layouts, each drawn with its regions. Picking a template writes its name (its id where it has none) as the slide's `layout`, as picking a layout writes the layout's (F-10.2).
   req F-15.16: The ruler of the page editor states each track's size, and takes a new one typed for a track (`2fr`, `20rem`, `320px`; a number alone keeps the track's unit). The tracks that share the space take what is left; where none is left, the next main track becomes one share, so the tracks still fill the page. What is no size, and a size that would leave a share narrower than a track may be, is not entered.
   req F-15.17: A cell named `image` is painted with the slide's `image`, on a built-in template and on a template a Presentation keeps; on the latter the slide may also write in that cell, over the picture.
@@ -2140,7 +2131,7 @@ decision D-137: The grid layer moves to `@dxos/react-ui-grid-layout` now, ahead 
 decision D-138: A template is added to and removed from a Presentation in the app. A built-in template cannot be removed, and an edit of one makes a new template, since the built-in ones cannot be edited.
   date: 2026-12-03
   by: user:richburdon
-  affects: [TemplateArticle, DefaultTemplateArticle, F-15.11, F-15.13, F-15.14]
+  affects: [TemplateArticle, F-15.11, F-15.13, F-15.14]
 ```
 
 ```mdl
@@ -2148,7 +2139,7 @@ decision D-139: The `Templates` folder is under every Presentation and lists the
   date: 2026-12-03
   by: agent:claude-code
   for: user:richburdon
-  affects: [TemplateArticle, DefaultTemplateArticle, F-15.11, F-15.13, F-15.14]
+  affects: [TemplateArticle, F-15.11, F-15.13, F-15.14]
   why: The folder is where a template is added, so it cannot wait for the first template. A slide that keeps naming a deleted template gets its page back when the delete is undone. A drag reports many edits, so the plank that made the copy keeps writing to it; opening the copy's own plank in the middle of a drag would end the drag.
   rejected: Clearing the `template` of every slide that names a deleted template, which undo could not put back. A read-only built-in template with a separate action that copies it.
 ```
@@ -2174,7 +2165,7 @@ decision D-141: The columns of a layout start at the top of their cells. `two-co
 decision D-142: A track's size is typed on the ruler of the page editor, since no guide lies between two columns that a gutter divides and so no drag changes their ratio.
   date: 2026-12-03
   by: user:richburdon
-  affects: [TemplateArticle, DefaultTemplateArticle, F-15.16]
+  affects: [TemplateArticle, F-15.16]
 ```
 
 ```mdl
@@ -2191,7 +2182,7 @@ decision D-143: The size is opened by a double click on it, or Enter on the trac
 decision D-144: A dragged guide always sizes the track before it, and every track written in `fr` stays in `fr`.
   date: 2026-12-03
   by: user:richburdon
-  affects: [TemplateArticle, DefaultTemplateArticle, F-15.12]
+  affects: [TemplateArticle, F-15.12]
 ```
 
 ```mdl
@@ -2340,6 +2331,17 @@ decision D-160: A slide names its template in its frontmatter's `layout` ([F-15.
   rejected:
     - A new frontmatter key for templates, which would leave `layout` and the key free to disagree.
     - A data migration for `Slide.template`, which no release has shipped.
+```
+
+```mdl
+decision D-161: One article edits every page of a Presentation: `TemplateArticle` takes a template the Presentation keeps or a built-in one, and copies a built-in one on its first edit ([F-15.14]). `DefaultTemplateArticle` is removed.
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [TemplateArticle, F-15.14]
+  why: The two articles drew the same editor and differed only in where an edit was written, so a reader met two names for one thing.
+  rejected:
+    - Two articles over one shared view, which keeps both names.
 ```
 
 ## Appendix: Extension Definitions

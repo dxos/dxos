@@ -217,6 +217,9 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 ## Phase 11: Later
 
 - [ ] **Presenter view** — notes, next slide, timer.
+- [x] **One article for every page** (user, 2026-12-04): `TemplateArticle` edits a kept page or a layout, which
+  it copies on the first edit; `DefaultTemplateArticle` is gone (D-161). Story tests `StoredTest`,
+  `LayoutCopyTest`, `LayoutSwitchTest`.
 - [ ] **Auto size font** — user todo, 2026-12-04: "Auto size font". A region's heading runs past its cell (a
   three-column slide titled `Collaboration`). `autosize: true` (F-15.21) fits a slide only when its frontmatter
   asks; decide whether fitting becomes the default, whether it fits each region on its own, and that the region
@@ -270,8 +273,8 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 - [x] **Templates are added and removed in the app** (user, 2026-12-03): every presentation has the `Templates`
   folder, which lists its pages and then the layouts; `New template` adds a page and opens it; a page is deleted by
   the space's Delete, which undo takes back; the first edit of a layout adds a copy the plank then writes to
-  (`DefaultTemplateArticle`). Tests: `app-graph-builder.test.ts`, `Presentation.test.ts` (`addTemplate`),
-  `delete-slide.test.ts` (`deleting a page`), story test `CopyTest`. Not tried in Composer itself.
+  (`TemplateArticle`). Tests: `app-graph-builder.test.ts`, `Presentation.test.ts` (`addTemplate`),
+  `delete-slide.test.ts` (`deleting a page`), story test `LayoutCopyTest`. Not tried in Composer itself.
 - [x] **Give a slide a page the presentation keeps** (agent, for the user's "add and remove", 2026-12-03; key
   decided by the user, 2026-12-04): the layout picker of the slide toolbar lists the presentation's pages ahead of
   the layouts, each drawn with its own regions. Picking a page writes its name as the slide's `layout:`, one step
@@ -288,7 +291,7 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   the tracks after it move along, and the other shares give way together; a gutter's right edge sizes the gutter and the columns
   keep their ratio. Tests: `layout.test.ts`, `template.test.ts`, story tests `GuideTest`
   (`ui-react-ui-grid-layout-grideditor--gapped`) and `GuideTest`, `SnapTest`, `DistributeTest`, `UnitTest` of the
-  template editor. Tried by hand in `DefaultTemplateArticle`'s story; not tried in Composer itself.
+  template editor. Tried by hand in `TemplateArticle`'s `Layout` story; not tried in Composer itself.
 - [x] **A template clicked in the navtree opens** (user, 2026-12-04): each template has a URL of its own that
   resolves back to it (`represents` on app-graph's `UrlBinding`). Tests: `path-resolution.test.ts`,
   `app-graph-builder.test.ts`.
