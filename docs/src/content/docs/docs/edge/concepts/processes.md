@@ -40,18 +40,45 @@ A process is in one of these states:
 
 These pages say a process **hibernates** when it waits on a child or an alarm, and is idle when it waits for input.
 
-### Layer stack
+### Services
 
-A **layer** is a recipe that builds one or more services, and the **layer stack** is the set of layers a process gets
-its services from. Each layer has an **affinity**, which says how widely one instance is shared: across the whole
-application, per space, or per process. The services include:
+A process gets the [services](/docs/edge/concepts/services/) its operation requires from its host. A provider builds
+each one, and its lifecycle says how widely one instance is shared: across the whole application, per space, per
+process, or per call. The services include:
 
 - The space's ECHO database. The process reads and writes objects through it like a device.
 - Storage of its own. This is a key-value store scoped to the process, and it survives hibernation.
 - The space's **secrets**, which are API keys and tokens for outside services.
 - The trace, and `AiService` for operations that call a model.
 
-A service the runtime cannot provide is left out, and a layer that needs a missing service is not built.
+A service the host cannot bind is left out, and a provider that requires a missing service is not built.
+
+### Authority
+
+An operation can declare the **permissions** it requires: what the process that invokes it must be allowed to do,
+such as send email from a mailbox. Each one names a command and, optionally, the subject it acts on. The subject can
+come from the operation's input, such as its `mailbox` argument.
+
+A process's **authority** is who the process acts as and the grants it holds, and a grant gives permissions. The
+process manager checks each call before the handler runs:
+
+- If the operation requires no permissions, the call is never checked. Permissions are opt-in.
+- If it requires permissions, the call runs only when the invoking process's authority admits it. Otherwise it fails
+  with `OperationDeniedError`.
+- If no process invokes the operation, or the process holds no authority, a call that requires permissions is
+  refused.
+
+A child process is held to its own authority and to every ancestor's. A detached child is still held to the process
+that spawned it. So a child can narrow what it inherits, and it can never widen it.
+
+**Consent.** A required permission can be consentable. When an authority refuses a consentable call, the host can ask a person
+to approve it. In a chat, it asks the person in the conversation.
+
+The person can let this one call through, grant the
+permission for this call and later ones, or decline. An operation can name an input field for the prompt to show, such
+as the body of an email it would send.
+
+An authority is data, persisted with its process. A process that resumes after a restart keeps its limits.
 
 ### Local and remote
 
@@ -80,9 +107,6 @@ where it left off. It runs inside one process and is not a separate kind of comp
 - A process that hibernates can be written to storage and dropped from memory. When its alarm fires or its child
   exits, the runtime loads it again and it continues. On EDGE, this lets a
   [Durable Object](/docs/edge/concepts/architecture/) stop running between an agent's turns.
-- An operation can declare requirements, such as permission to write to a space. A process runs such an operation only
-  if its **guard** admits it. A guard is a check the process is spawned with, and a child process inherits its
-  parent's.
 - A finished process clears its storage.
 
 ## Limits
@@ -90,3 +114,4 @@ where it left off. It runs inside one process and is not a separate kind of comp
 - An operation's input reaches a remote process as serialized data, so it must not hold live objects or functions.
 - Use process storage for a process's own state, such as a cursor. Put data that people or other processes need in
   ECHO objects.
+- Permissions are experimental. A grant cannot yet be added to a process on a remote runtime.

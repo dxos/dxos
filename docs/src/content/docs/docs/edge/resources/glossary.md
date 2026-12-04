@@ -16,6 +16,17 @@ if it grants EDGE that access. It signs credentials when another EDGE service as
 An always-online peer is a server that devices sync a space with, as they sync with each other. EDGE is the
 always-online peer for every space that replicates through it.
 
+### Authority
+
+An authority is who a [process](#process) acts as and the grants it holds. It admits or refuses each call to an
+operation that requires permissions. A child process is held to its own authority and to every ancestor's. See
+[Processes](/docs/edge/concepts/processes/#authority).
+
+### Contract
+
+A contract names a [service](#service): a key, a version, and methods, properties and events, each with a schema. See
+[Services](/docs/edge/concepts/services/).
+
 ### [Durable Object](/docs/edge/concepts/architecture/)
 
 A Durable Object is a small Cloudflare server with its own storage, named by a key and created on first use. EDGE
@@ -25,20 +36,24 @@ keeps one or more per space, per identity and per agent.
 
 An environment is one deployment of EDGE: production, preview or dev, each at its own URL.
 
-### Guard
+### Function
 
-A guard is a check a [process](#process) is spawned with. It admits or refuses the operations the process invokes
-that declare requirements. A child process inherits its parent's guard.
+A function is the most common kind of [handler](#handler): an Effect, from code in a plugin.
 
 ### [Handler](/docs/edge/concepts/operations/)
 
-A handler is the code that does an operation's work. It takes the input and returns an Effect that produces the
-output. A handler set groups the handlers a runtime loads together.
+A handler does an operation's work. It is a function, a script or an agent that follows instructions. A service
+method is planned as a fourth kind. A handler set groups the handlers a runtime loads together.
 
 ### Hibernation
 
 Hibernation is the state of a [process](#process) that waits on a child process or an alarm. A hibernating process
 can be written to storage and dropped from memory. A process that waits for input is idle instead.
+
+### Host
+
+A host is a runtime that runs processes and builds the services they require: the app, a browser worker or EDGE. See
+[Compute](/docs/edge/concepts/compute/).
 
 ### Hub
 
@@ -53,11 +68,10 @@ it can read, and queries read it beside the device's own.
 
 The invoker finds an operation's handler by key, checks the input and output against the schemas, and runs it.
 
-### Layer stack
+### Lifecycle
 
-A layer stack is the set of layers that give a process its services. A layer builds one or more services, and its
-affinity says whether one instance serves the application, a space or one process. See
-[Processes](/docs/edge/concepts/processes/).
+A lifecycle says when a host builds a [provider](#provider) and when it disposes of it: once for the application, per
+space, per process or per call.
 
 ### [Operation](/docs/edge/concepts/operations/)
 
@@ -84,6 +98,11 @@ The plugin registry is the EDGE service that indexes published plugins and hosts
 A process is one run of an operation, with its own services, state and trace, in the app or on EDGE. See
 [Processes](/docs/edge/concepts/processes/).
 
+### Provider
+
+A provider builds one [service](#service) for a [lifecycle](#lifecycle), from the services it requires. A plugin
+contributes providers.
+
 ### [Replicator](/docs/edge/concepts/replication/)
 
 A replicator is a Durable Object that keeps EDGE's copy of one space's data in sync with devices. A space has one for
@@ -95,14 +114,28 @@ The Router is the EDGE service where each device's WebSocket ends. It keeps a Du
 holds the identity's WebSockets and delivers messages between its devices. See
 [Connecting](/docs/edge/concepts/connecting/).
 
+### Script
+
+A script is a kind of [handler](#handler): a `Script` object in the space. A trigger can start one directly.
+
 ### Secret
 
 A secret is an API key or a token for an outside service, kept for a space. A process gets the space's secrets as a
 service, and EDGE can hold one so that it is not replicated to every device.
 
+### [Service](/docs/edge/concepts/services/)
+
+A service is a dependency that code holds, named by a [contract](#contract) and built by a [provider](#provider). An
+operation's handler requires services, and an operation is not a service.
+
 ### Service access
 
 Service access is a credential that lets an identity use an EDGE or Hub service, written with `Identity.grantServiceAccess`.
+
+### Service broker
+
+A service broker binds what a [provider](#provider) requires: to a provider in the same [host](#host), to the host
+itself, or to a contract another host serves.
 
 ### [Trace](/docs/edge/concepts/traces/)
 
