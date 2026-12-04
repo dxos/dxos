@@ -26,6 +26,7 @@ import { Text } from '@dxos/schema';
 import { translations } from '#translations';
 import { Presentation } from '#types';
 
+import { WithSource, storySubject } from '../../testing/SourceEditor.tsx';
 import { SlideEditorArticle, SlideEditorToolbars } from './SlideEditorArticle.tsx';
 
 const TWO_COLS = [
@@ -98,10 +99,12 @@ const DefaultStory = ({ slide: index = 0 }: { slide?: number }) => {
   }
 
   return (
-    // The article's attention region, as a plank provides it: the formatting toolbar is enabled only while attended.
-    <div className='contents' {...attentionAttributes}>
-      <SlideEditorArticle role='article' attendableId={ATTENDED_ID} subject={slide} />
-    </div>
+    <WithSource text={slide}>
+      {/* The article's attention region, as a plank provides it: the formatting toolbar is enabled only while attended. */}
+      <div className='contents' {...attentionAttributes}>
+        <SlideEditorArticle role='article' attendableId={ATTENDED_ID} subject={slide} />
+      </div>
+    </WithSource>
   );
 };
 
@@ -207,6 +210,8 @@ const showMode = async (canvasElement: HTMLElement, mode: 'markdown' | 'slide') 
   return mode === 'markdown' ? canvas.findByRole('textbox', undefined, LOAD_TIMEOUT) : undefined;
 };
 
+export const Default: Story = {};
+
 /** A section whose slide was deleted is no slide to go back to, so on what is now the first slide, Previous is off. */
 export const DeletedSection: Story = {
   render: DeletedFirstStory,
@@ -221,7 +226,8 @@ export const DeletedSection: Story = {
 /** Fenced code is decorated as in the markdown editor: its lines are a shaded block. */
 export const CodeBlock: Story = {
   args: { slide: 5 },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
     await waitFor(
       () => expect(canvasElement.querySelectorAll('.cm-codeblock-line').length).toBeGreaterThan(0),
       LOAD_TIMEOUT,
@@ -230,8 +236,9 @@ export const CodeBlock: Story = {
 };
 
 /** Typing at the end of a two-column slide's markdown adds to its right column, which the slide then shows. */
-export const Default: Story = {
-  play: async ({ canvasElement }) => {
+export const TypeTest: Story = {
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
     const editor = await showMode(canvasElement, 'markdown');
     if (!editor) {
       throw new Error('No markdown editor');
@@ -256,7 +263,8 @@ export const Default: Story = {
 /** A slide whose `layout:` names a page the presentation keeps is edited on that page, a box per region. */
 export const CustomTemplate: Story = {
   args: { slide: 6 },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
     await showMode(canvasElement, 'slide');
     await waitFor(
       () => expect(canvasElement.querySelectorAll('[data-testid="slide-editor.region"]')).toHaveLength(4),
@@ -269,7 +277,8 @@ export const CustomTemplate: Story = {
 /** Picking `two-cols` writes `layout:` into the slide, and the slide shows both columns' content. */
 export const Layout: Story = {
   args: { slide: 4 },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
     const canvas = within(canvasElement);
     await showMode(canvasElement, 'markdown');
     await userEvent.click(await canvas.findByTestId('presenter.slide-toolbar.layout'));
@@ -292,7 +301,8 @@ export const Layout: Story = {
  */
 export const TemplatePick: Story = {
   args: { slide: 1 },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
     const canvas = within(canvasElement);
     const body = within(document.body);
     const region = (name: string) =>
@@ -360,7 +370,8 @@ export const LayoutBeforeEditor: Story = {
 /** "Reveal on click" inserts a click group and leaves the cursor inside it. */
 export const InsertClick: Story = {
   args: { slide: 3 },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
     const canvas = within(canvasElement);
     const editor = await showMode(canvasElement, 'markdown');
     if (!editor) {
@@ -382,7 +393,8 @@ export const InsertClick: Story = {
 /** A slot marker is one unit: the caret steps over `::right::` in one move, and Backspace deletes it whole. */
 export const AtomicMarker: Story = {
   args: { slide: 0 },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
     const canvas = within(canvasElement);
     const editor = await showMode(canvasElement, 'markdown');
     if (!editor) {
@@ -404,7 +416,8 @@ export const AtomicMarker: Story = {
  * to it with no gap, so the two read as one control.
  */
 export const DeckActions: Story = {
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
     const canvas = within(canvasElement);
     await showMode(canvasElement, 'markdown');
     const plus = canvas.getByTestId('presenter.add-slide');
@@ -420,7 +433,8 @@ export const DeckActions: Story = {
  * letterboxed in; the slide keeps its deck's background within it.
  */
 export const PreviewScrim: Story = {
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
     const canvas = within(canvasElement);
     await showMode(canvasElement, 'slide');
     const panel = canvas.getByTestId('presenter.slide-editor.preview');
@@ -443,7 +457,8 @@ export const PreviewScrim: Story = {
  */
 export const EditableTag: Story = {
   args: { slide: 2 },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
     const canvas = within(canvasElement);
     const editor = await showMode(canvasElement, 'markdown');
     if (!editor) {
@@ -461,7 +476,8 @@ export const EditableTag: Story = {
 /** Typing a `layout:` value offers the matching layouts with their names; picking one changes the slide. */
 export const LayoutCompletion: Story = {
   args: { slide: 0 },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
     const canvas = within(canvasElement);
     const editor = await showMode(canvasElement, 'markdown');
     // A synthetic click has no coordinates for CodeMirror to place the cursor, so it is moved by key instead.
@@ -497,7 +513,8 @@ const regionFrame = (canvasElement: HTMLElement, key: string) =>
  * markdown, and the markdown editor's own undo takes a region's edit back.
  */
 export const RegionEdit: Story = {
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
     const canvas = within(canvasElement);
     await showMode(canvasElement, 'slide');
     await expect(await preview(canvasElement).findByRole('heading', { name: 'Collaboration' })).toBeVisible();

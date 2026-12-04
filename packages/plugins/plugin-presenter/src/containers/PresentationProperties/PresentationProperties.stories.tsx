@@ -108,8 +108,10 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+export const Default: Story = {};
+
 /** The deck's theme, colors and fonts are top-level fields; unset, the fonts name the theme's defaults. */
-export const Default: Story = {
+export const FieldsTest: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     for (const label of [
