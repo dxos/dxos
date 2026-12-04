@@ -2133,7 +2133,7 @@ decision D-137: The grid layer moves to `@dxos/react-ui-grid-layout` now, ahead 
 decision D-138: A template is added to and removed from a Presentation in the app. A built-in template cannot be removed, and an edit of one makes a new template, since the built-in ones cannot be edited.
   date: 2026-12-03
   by: user:richburdon
-  affects: [TemplateArticle, F-15.11, F-15.13, F-15.14]
+  affects: [TemplateArticle, DefaultTemplateArticle, F-15.11, F-15.13, F-15.14]
 ```
 
 ```mdl
@@ -2141,7 +2141,7 @@ decision D-139: The `Templates` folder is under every Presentation and lists the
   date: 2026-12-03
   by: agent:claude-code
   for: user:richburdon
-  affects: [TemplateArticle, F-15.11, F-15.13, F-15.14]
+  affects: [TemplateArticle, DefaultTemplateArticle, F-15.11, F-15.13, F-15.14]
   why: The folder is where a template is added, so it cannot wait for the first template. A slide that keeps naming a deleted template gets its page back when the delete is undone. A drag reports many edits, so the plank that made the copy keeps writing to it; opening the copy's own plank in the middle of a drag would end the drag.
   rejected: Clearing the `template` of every slide that names a deleted template, which undo could not put back. A read-only built-in template with a separate action that copies it.
 ```
@@ -2167,7 +2167,7 @@ decision D-141: The columns of a layout start at the top of their cells. `two-co
 decision D-142: A track's size is typed on the ruler of the page editor, since no guide lies between two columns that a gutter divides and so no drag changes their ratio.
   date: 2026-12-03
   by: user:richburdon
-  affects: [TemplateArticle, F-15.16]
+  affects: [TemplateArticle, DefaultTemplateArticle, F-15.16]
 ```
 
 ```mdl
@@ -2184,7 +2184,7 @@ decision D-143: The size is opened by a double click on it, or Enter on the trac
 decision D-144: A dragged guide always sizes the track before it, and every track written in `fr` stays in `fr`.
   date: 2026-12-03
   by: user:richburdon
-  affects: [TemplateArticle, F-15.12]
+  affects: [TemplateArticle, DefaultTemplateArticle, F-15.12]
 ```
 
 ```mdl

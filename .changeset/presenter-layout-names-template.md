@@ -1,5 +1,6 @@
 ---
-'@dxos/plugin-presenter': patch
+'@dxos/app-graph': minor
+'@dxos/plugin-presenter': minor
 ---
 
-A slide names the template it is drawn on in its frontmatter's `layout:`, so picking a template in the slide editor writes it there; a template a presentation keeps wins over a built-in layout of the same name. The slide editor edits either the markdown or the slide itself, switched from its toolbar, and a template opened from the navtree now opens.
+A slide names its template in its frontmatter's `layout:`, by the template's name as a slug, and the slide editor edits the slide as markdown, on the slide itself, or by its template in the page editor. A slide's `::name::` markers complete from its template, a row or column added in the page editor comes with its own cell, and a grid editor's track opens an insert, move and remove menu on right-click. A `UrlBinding` takes `represents`, a test of the node path that lets a binding claim nodes ahead of a broader binding on the same path.
