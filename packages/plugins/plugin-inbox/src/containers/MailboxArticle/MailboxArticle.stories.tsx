@@ -294,6 +294,28 @@ export const Syncing: Story = {
   },
 };
 
+// A search with no hits in a mailbox that has mail settles to "No messages" while a sync runs; only an empty
+// mailbox waits on the sync.
+export const SyncingSearchNoHits: Story = {
+  args: {
+    count: 10,
+    bound: true,
+    syncing: true,
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('[data-object-id]').length).toBeGreaterThan(0), {
+      timeout: 12_000,
+    });
+    const editor = canvasElement.querySelector('.cm-editor')?.querySelector<HTMLElement>('.cm-content');
+    if (!editor) {
+      throw new Error('Mailbox search editor not found.');
+    }
+    await userEvent.click(editor);
+    await userEvent.type(editor, 'zqxjnomatch');
+    await waitFor(() => expect(canvasElement).toHaveTextContent('No messages'), { timeout: 8_000 });
+  },
+};
+
 // Integration test only: proves the search box is wired to the message query so that typing narrows
 // the list. The query behaviors themselves are covered headlessly — the whole-thread semi-join and
 // thread-of-one retention in `mailbox-search.test.ts`, and the HTML-only exclusion (bugs 2 & 3) by the

@@ -247,9 +247,18 @@ export const MailboxArticle = ({
   // just trades a flash of the empty panel for a flash of the spinner. The `Deferred` below holds
   // the panel back instead, which costs no visible state at all.
   // A sync that has not delivered a message yet holds the spinner on: each synced page re-runs the query, and
-  // following `isLoading` alone would swap the spinner for the empty panel and back on every page.
+  // following `isLoading` alone would swap the spinner for the empty panel and back on every page. Read from the
+  // whole feed, not this view, so a search or tag view with no hits still settles to its empty state.
+  const [anyMessage] = useQuery(
+    db,
+    feedUri
+      ? Query.select(Filter.type(Message.Message))
+          .from([Scope.feed(feedUri)])
+          .limit(1)
+      : Query.select(Filter.nothing()),
+  );
   const syncing = syncProgress?.status === 'running';
-  const loading = !source || pagination.isLoading || (syncing && messages.length === 0);
+  const loading = !source || pagination.isLoading || (syncing && !anyMessage);
   // Show the empty-mailbox panel only once the query has settled with nothing, never mid-load.
   const showEmptyState = !loading && messages.length === 0;
 

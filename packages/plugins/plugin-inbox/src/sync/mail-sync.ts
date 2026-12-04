@@ -42,7 +42,7 @@ import { type TagPushOp, createRemoteObserver, remoteFromBase, resolvePushOps, t
  */
 export const createSyncProgressKey = (mailbox: Mailbox.Mailbox) => Progress.createSyncKey(mailbox);
 
-/** Sync meter label, shared by the run and the pending meter it replaces so the handover keeps the text. */
+/** Label of a mailbox run's sync meter. */
 export const createSyncLabel = (mailbox: Mailbox.Mailbox) => `Syncing ${mailbox.name ?? 'mailbox'}`;
 
 /**
@@ -956,9 +956,7 @@ export const runMailSync = (
       // A run that reached the horizon leaves no backlog; a capped one leaves what it did not take.
       const written = Cursor.writeBacklog(
         binding,
-        !capped && !backfillHeld
-          ? undefined
-          : { count: backlog - backwardTaken, syncBackDays: targetOptions.syncBackDays },
+        capped ? { count: backlog - backwardTaken, syncBackDays: targetOptions.syncBackDays } : undefined,
       );
       if (!written) {
         log.warn('mail sync: cursor type cannot hold the backlog; the next run counts again', {
