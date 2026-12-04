@@ -17,6 +17,7 @@ import type {
   ProcessManager as ProcessManager$,
   RemoteTraceMonitor as RemoteTraceMonitor$,
 } from '@dxos/compute-runtime';
+import type * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
@@ -127,6 +128,16 @@ export const Layer = Capability$.make<Layer$.Layer<any, any, never>>()('org.dxos
  */
 export const ServiceProvider = Capability$.make<Service.AnyProvider>()(
   'org.dxos.app-framework.capability.serviceProvider',
+);
+
+/**
+ * A source of machines (the host, sandboxes). The process manager merges every contribution into the one
+ * `MachineService` each compute process resolves, building each per process so what it spawns ends with it.
+ *
+ * @category Capability
+ */
+export const MachineProvider = Capability$.make<MachineService.ProviderFactory>()(
+  'org.dxos.app-framework.capability.machineProvider',
 );
 
 /**
