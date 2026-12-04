@@ -252,7 +252,8 @@ export interface Service {
 /**
  * The machines a compute process can run commands on: the host, where it can start processes (the
  * desktop app, the vite dev server, a CLI), and sandboxes on this machine or on EDGE. Each compute
- * process gets its own instance (process affinity), so nothing it spawned outlives it.
+ * process gets its own instance (process affinity), so nothing it spawned on a host outlives it; a sandbox's detached
+ * job runs until it exits or is killed.
  */
 export class MachineService extends Context.Service<MachineService, Service>()('@dxos/compute/MachineService') {}
 
