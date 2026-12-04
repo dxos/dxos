@@ -188,6 +188,7 @@ type SlideEditorTemplateProps = Pick<SlideEditorArticleProps, 'subject'> & {
  * so this slide shows the edit and the deck's other slides keep the layout.
  */
 const SlideEditorTemplate = ({ subject, presentation }: SlideEditorTemplateProps) => {
+  const { t } = UiHooks.useTranslation(PresenterNamespace.key);
   const { controller } = useEditorContext('SlideEditorTemplate');
   const [content] = useObject(subject, 'content');
   const stored = useAtomValue(templatesAtom(presentation));
@@ -233,6 +234,11 @@ const SlideEditorTemplate = ({ subject, presentation }: SlideEditorTemplateProps
       {/* Laid out as the slide's own editor is, toolbar over content, so the page stands where the slide does. */}
       <div className='relative flex flex-col size-full' data-testid='presenter.slide-editor.template'>
         <TemplateEditor.Toolbar />
+        {readOnly && (
+          <p className='px-2 py-1 text-sm text-description' data-testid='presenter.slide-editor.template-read-only'>
+            {t('template-read-only.message')}
+          </p>
+        )}
         <TemplateEditor.Content />
       </div>
     </TemplatePage>

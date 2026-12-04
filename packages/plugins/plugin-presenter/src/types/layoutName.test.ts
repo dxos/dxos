@@ -51,4 +51,13 @@ describe('findTemplate', () => {
     expect(findTemplate(pages.slice(1), written)?.id).toBe('01SECOND');
     expect(findTemplate([{ ...pages[0], name: 'Other' }, pages[1]], written)?.id).toBe('01SECOND');
   });
+
+  test('a page named after another page id is named by its own id, so each key names one page', ({ expect }) => {
+    const pages = [
+      { id: '01FIRST', name: '01SECOND' },
+      { id: '01SECOND', name: '01SECOND!' },
+    ];
+    expect(pages.map((page) => layoutName(page, pages))).toEqual(['01first', '01second']);
+    expect(pages.map((page) => findTemplate(pages, layoutName(page, pages))?.id)).toEqual(['01FIRST', '01SECOND']);
+  });
 });

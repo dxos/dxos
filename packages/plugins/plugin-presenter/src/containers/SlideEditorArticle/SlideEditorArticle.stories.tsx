@@ -57,6 +57,9 @@ const CODE = ['# Code', '', '```ts', 'const answer = 42;', '```'].join('\n');
 const CLICKS = ['# Clicks', '', '<v-clicks>', '', '- one', '- two', '- three', '', '</v-clicks>'].join('\n');
 
 /** A slide on the page the presentation keeps as `Cards`: a title over three cells. */
+/** Frontmatter that is a list, not keys and values, so it cannot take a `layout:` key. */
+const LISTED = ['---', '- draft', '---', '# Listed'].join('\n');
+
 const CARDS = [
   '---',
   'layout: Cards',
@@ -181,7 +184,7 @@ const meta = {
       createSpace: true,
       onCreateSpace: async ({ space }) => {
         const presentation = space.db.add(
-          Presentation.make({ name: 'Demo', slides: [TWO_COLS, '# Two', CLICKS, '', COLUMNS, CODE, CARDS] }),
+          Presentation.make({ name: 'Demo', slides: [TWO_COLS, '# Two', CLICKS, '', COLUMNS, CODE, CARDS, LISTED] }),
         );
         Presentation.link(presentation, space.db.add(Markdown.make({ name: 'Notes', content: '# Notes' })));
         // A page the presentation keeps, which the layout picker lists before the layouts.
@@ -621,6 +624,7 @@ export const TemplateCopyTest: Story = {
 
     // 1. Opening the layout's page adds nothing, and the slide stays on the layout.
     await expect(article).toHaveAttribute('data-templates', '1');
+    await expect(canvas.queryByTestId('presenter.slide-editor.template-read-only')).toBeNull();
     await expect(source.textContent).toContain('layout: two-cols');
 
     // 2. The first edit adds a copy, which the slide's markdown then names.
@@ -685,5 +689,21 @@ export const TemplateKeptTest: Story = {
     await userEvent.keyboard('{Escape}');
     await expect(article).toHaveAttribute('data-templates', '1');
     await expect(source.textContent).toContain('layout: Cards');
+  },
+};
+
+/** A slide whose frontmatter cannot name a copy shows its layout read-only, and says what to fix. */
+export const TemplateReadOnlyTest: Story = {
+  args: { slide: 7, mode: 'template' },
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
+    const canvas = within(canvasElement);
+    const article = await canvas.findByTestId('presenter.story.article', undefined, LOAD_TIMEOUT);
+    await showMode(canvasElement, 'template');
+
+    await expect(
+      await canvas.findByTestId('presenter.slide-editor.template-read-only', undefined, LOAD_TIMEOUT),
+    ).toHaveTextContent('frontmatter');
+    await expect(article).toHaveAttribute('data-templates', '1');
   },
 };

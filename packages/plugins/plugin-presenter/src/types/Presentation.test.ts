@@ -83,6 +83,13 @@ describe('Presentation', () => {
     );
   });
 
+  test('make refuses a page for a slide whose frontmatter cannot name it', ({ expect }) => {
+    const template = Presentation.makeTemplate(gridTemplate({ name: 'cards', cols: [1], rows: [1] }));
+    expect(() => Presentation.make({ slides: [{ content: '---\n- a list\n---\n# Title', template }] })).toThrow(
+      /frontmatter/,
+    );
+  });
+
   test('addTemplate gives a presentation a page of its own, after those it has', async ({ expect }) => {
     const { db } = await setup();
     const presentation = db.add(Presentation.make({ slides: ['a'] }));

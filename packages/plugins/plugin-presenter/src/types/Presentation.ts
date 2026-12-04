@@ -17,6 +17,7 @@ import {
   applyEdit,
   normalizeTemplate,
   setFrontmatter,
+  takesFrontmatter,
 } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
@@ -220,7 +221,11 @@ export const layoutName = (template: Named, templates: readonly Named[] = []): s
   const key = nameKey(template);
   const index = templates.findIndex((other) => other.id === template.id);
   const before = index < 0 ? templates : templates.slice(0, index);
-  return key.length > 0 && !before.some((other) => nameKey(other) === key) ? key : toSlug(template.id);
+  // Another page's id is its key once its name is taken, so a name matching that id would name two pages.
+  const otherId = (other: Named) => other.id !== template.id && toSlug(other.id) === key;
+  return key.length > 0 && !before.some((other) => nameKey(other) === key) && !templates.some(otherId)
+    ? key
+    : toSlug(template.id);
 };
 
 /**
@@ -254,15 +259,18 @@ export const make = ({
 }: MakeProps & { slides?: readonly SlideProps[] } = {}): Presentation => {
   const entries = slides.map((slide) => (typeof slide === 'string' ? { content: slide } : slide));
   const templates = [...new Set(entries.flatMap(({ template }) => (template ? [template] : [])))];
-  const owned = entries.map(({ content, template }) =>
-    makeSlide(
+  const owned = entries.map(({ content, template }) => {
+    if (template && !takesFrontmatter(content)) {
+      throw new Error('A slide laid out on a page needs frontmatter that can take its `layout:` key.');
+    }
+    return makeSlide(
       Text.make({
         content: template
           ? applyEdit(content, setFrontmatter(content, { layout: layoutName(template, templates) }))
           : content,
       }),
-    ),
-  );
+    );
+  });
   const presentation = Obj.make(Presentation, {
     name,
     description,

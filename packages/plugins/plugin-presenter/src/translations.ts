@@ -59,6 +59,8 @@ export const translations = [
         'templates.label': 'Templates',
         'add-template.label': 'New template',
         'template-copy.name': '{{name}} copy',
+        'template-read-only.message':
+          'Fix the slide’s frontmatter to edit its layout: it must hold `key: value` lines.',
         'toggle-presentation.label': 'Present',
         'slide-pending.label': 'Loading…',
         'theme-group.label': 'Theme',
