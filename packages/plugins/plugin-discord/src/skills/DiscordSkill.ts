@@ -7,6 +7,7 @@
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
+import { DXN } from '@dxos/echo';
 import { trim } from '@dxos/util';
 
 import { DiscordAgentOperation, DiscordChannel } from '#types';
@@ -28,8 +29,9 @@ export const make = (): Skill.Skill =>
     // Code mode puts only the description in the prompt, so it carries the one rule every Discord turn needs.
     description:
       'Acts in Discord: replies in a channel or thread, sends direct messages, reacts to messages. ' +
-      'Text you only write is never posted: answer a Discord message with `org.dxos.operation.discord.sendMessage`, ' +
-      "passing the header's `thread` (or its `channel` when it names no thread) and your `text`.",
+      'Text you only write is never posted: answer a Discord message with ' +
+      `\`${DXN.getName(DiscordAgentOperation.Reply.meta.key)}\`, setting its \`channel\` to the header's \`thread\` ` +
+      "(or to the header's `channel` when it names no thread) and its `text` to your reply.",
     tools: Skill.toolDefinitions({ operations }),
     instructions: Template.make({
       source: trim`
