@@ -116,7 +116,7 @@ const scriptHandler = <I, O>(
     output: op.output,
     // The backend, plus what it runs the script against: a script's calls and children are its own
     // process's, which is what `Operation.ScriptRequirements` names.
-    services: [ScriptRunner.Service, Operation.Service, Process.ManagerService],
+    services: [ScriptRunner.Service, Operation.Service, Process.ManagerService, ServiceBroker.ServiceBroker],
     // A script interrupted mid-run cannot be resumed: its evaluation state belonged to the runtime
     // that was running it, which a restart has already lost.
     resumable: false,
@@ -610,6 +610,20 @@ export class Impl implements Manager {
   }
 
   /**
+   * The broker, bound to this process's resolution context, for a definition that declares it: code a
+   * process runs (a script, a code-mode `eval`) resolves services it cannot name up front. Only when
+   * declared, so an ordinary handler still states every service it uses.
+   */
+  #brokerService(
+    definition: { readonly services: readonly Context.Key<any, any>[] },
+    context: ServiceBroker.ResolutionContext,
+  ): Context.Context<never> {
+    return definition.services.some((tag) => tag.key === ServiceBroker.ServiceBroker.key)
+      ? Context.make(ServiceBroker.ServiceBroker, ServiceBroker.bind(this.#serviceBroker, context))
+      : Context.empty();
+  }
+
+  /**
    * The admission check of a process: every authority it is held to must admit a call that declares requirements. A
    * refusal of a consentable requirement is put to the process's {@link Consent.Service}, when one resolves; granted
    * permissions are added to the refusing authority's owner, so they hold for later calls too.
@@ -829,6 +843,7 @@ export class Impl implements Manager {
       );
 
       builtinCtx = builtinCtx.pipe(Context.add(Verifier.Admission, this.#admission(id, scope, resolutionContext)));
+      builtinCtx = Context.merge(builtinCtx, this.#brokerService(definition, resolutionContext));
       builtinCtx = Context.merge(builtinCtx, this.#childServices(id, origin, tracer));
 
       const builtinTagKeys = new Set([
@@ -841,6 +856,7 @@ export class Impl implements Manager {
         Process.ManagerService.key,
         OperationHandlerSet.OperationHandlerProvider.key,
         Cancellation.Service.key,
+        ServiceBroker.ServiceBroker.key,
       ]);
       const externalServices = definition.services.filter((tag: Context.Key<any, any>) => !builtinTagKeys.has(tag.key));
 
@@ -1070,6 +1086,7 @@ export class Impl implements Manager {
         });
       }
       builtinCtx = builtinCtx.pipe(Context.add(Verifier.Admission, this.#admission(id, scope, resolutionContext)));
+      builtinCtx = Context.merge(builtinCtx, this.#brokerService(definition, resolutionContext));
       builtinCtx = Context.merge(builtinCtx, this.#childServices(id, origin, tracer));
 
       const builtinTagKeys = new Set([
@@ -1082,6 +1099,7 @@ export class Impl implements Manager {
         Process.ManagerService.key,
         OperationHandlerSet.OperationHandlerProvider.key,
         Cancellation.Service.key,
+        ServiceBroker.ServiceBroker.key,
       ]);
       const externalServices = definition.services.filter((tag: Context.Key<any, any>) => !builtinTagKeys.has(tag.key));
 

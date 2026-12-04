@@ -3,11 +3,13 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
 import { expect } from 'vitest';
 
 import * as Operation from '@dxos/compute/Operation';
@@ -102,7 +104,11 @@ const failingRunner: Operation.ScriptRunner = {
 };
 
 /** The runtime under test, parameterized by the backend each test runs scripts with. */
-const testLayer = (runner: Operation.ScriptRunner, traceSink: Layer.Layer<Trace.TraceSink> = Trace.layerNoop) =>
+const testLayer = (
+  runner: Operation.ScriptRunner,
+  traceSink: Layer.Layer<Trace.TraceSink> = Trace.layerNoop,
+  services: ServiceBroker.ServiceBroker = ServiceBroker.empty,
+) =>
   ProcessOperationInvoker.layer.pipe(
     Layer.provideMerge(UnifiedProcessManager.layer),
     Layer.provideMerge(
@@ -110,7 +116,14 @@ const testLayer = (runner: Operation.ScriptRunner, traceSink: Layer.Layer<Trace.
     ),
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service)),
+    Layer.provide(
+      Layer.effect(
+        ServiceBroker.ServiceBroker,
+        Effect.map(ServiceBroker.fromRequirements(ScriptRunner.Service), (broker) =>
+          ServiceBroker.compose(broker, services),
+        ),
+      ),
+    ),
     // The backend is a layer the runtime depends on; no caller names it.
     Layer.provide(ScriptRunner.layer(runner)),
     Layer.provide(KeyValueStore.layerMemory),
@@ -280,5 +293,59 @@ describe('script output in the trace', () => {
       yield* Operation.invoke(Greet, undefined, { on: 'local' });
       expect(trace.events.some((event) => Trace.isOfType(Trace.ScriptOutput, event))).toBe(false);
     }).pipe(Effect.provide(testLayer(answeringRunner({ output: '' }), trace.layer)));
+  });
+});
+
+/** A service no operation wraps, which a script reaches only through its process's broker. */
+const Greeter = Context.Service<{ readonly greet: (name: string) => string }>('com.example/Greeter');
+
+/** Serves {@link Greeter}, recording the resolution context each request was answered under. */
+const makeGreeterBroker = () => {
+  const contexts: ServiceBroker.ResolutionContext[] = [];
+  const broker = ServiceBroker.succeed(Greeter, (context) =>
+    Effect.sync(() => {
+      contexts.push(context);
+      return { greet: (name: string) => `hello ${name}` };
+    }),
+  );
+  return { broker, contexts };
+};
+
+/** A backend whose script resolves {@link Greeter} through the broker its process hands it. */
+const brokerRunner = (
+  resolve: Effect.Effect<Context.Service.Shape<typeof Greeter>, unknown, ServiceBroker.ServiceBroker | Scope.Scope>,
+): Operation.ScriptRunner => ({
+  run: (_request, runtime) =>
+    runtime === undefined
+      ? Effect.die('a script runtime was not handed over')
+      : resolve.pipe(
+          Effect.map((greeter) => ({ output: greeter.greet('script') })),
+          Effect.scoped,
+          Effect.provide(runtime.context),
+          Effect.orDie,
+        ),
+});
+
+describe('service broker in a script', () => {
+  it.effect('a script resolves a service no operation exposes, by its tag', () => {
+    const greeter = makeGreeterBroker();
+    return Effect.gen(function* () {
+      const result = yield* Operation.invoke(Greet, undefined, { on: 'local' });
+      expect(result.output).toBe('hello script');
+      expect(greeter.contexts).toHaveLength(1);
+      expect(greeter.contexts[0]?.process).toBeDefined();
+    }).pipe(Effect.provide(testLayer(brokerRunner(ServiceBroker.get(Greeter)), Trace.layerNoop, greeter.broker)));
+  });
+
+  it.effect("the broker answers under the script's own process, whatever context the script names", () => {
+    const greeter = makeGreeterBroker();
+    const forged = { process: Process.ID.make('forged') };
+    return Effect.gen(function* () {
+      yield* Operation.invoke(Greet, undefined, { on: 'local' });
+      expect(greeter.contexts[0]?.process).toBeDefined();
+      expect(greeter.contexts[0]?.process).not.toBe(forged.process);
+    }).pipe(
+      Effect.provide(testLayer(brokerRunner(ServiceBroker.resolve(Greeter, forged)), Trace.layerNoop, greeter.broker)),
+    );
   });
 });

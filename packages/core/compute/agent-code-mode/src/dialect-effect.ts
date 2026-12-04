@@ -2,11 +2,13 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Feed, Filter, Obj, Order, Query, Ref, Relation, Type, URI } from '@dxos/echo';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { DXN } from '@dxos/keys';
@@ -94,6 +96,9 @@ export const EffectDialect: Dialect = {
       Type,
       DXN,
       Operation,
+      // A service no operation exposes, named by its tag: `yield* ServiceBroker.get(Context.Service('<key>'))`.
+      Context,
+      ServiceBroker,
       // A tool with no operation behind it, such as an MCP server's, is called by its name instead.
       Tools: Object.fromEntries(
         operations.flatMap((operation) =>

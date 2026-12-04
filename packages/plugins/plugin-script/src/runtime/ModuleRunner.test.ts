@@ -3,6 +3,7 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
@@ -69,6 +70,9 @@ const Contact = Type.makeObject(DXN.make('com.example.type.contact', '0.1.0'))(
   Schema.Struct({ email: Schema.String, count: Schema.Number }),
 );
 
+/** A service no operation wraps: a script reaches it only through its process's broker. */
+const Greeter = Context.Service<{ readonly greet: (name: string) => string }>('com.example/Greeter');
+
 const transpile = ModuleRunner.makeTranspile(build);
 
 /** The runner over the test database and handler set, as the app's per-space service provider builds it. */
@@ -90,8 +94,9 @@ const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.
     ),
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service)),
+    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service, Greeter)),
     Layer.provide(runnerLayer),
+    Layer.provide(Layer.succeed(Greeter, { greet: (name: string) => `hello ${name}` })),
     Layer.provide(KeyValueStore.layerMemory),
     Layer.provideMerge(OperationHandlerSet.provide(handlers)),
     Layer.provideMerge(Registry.layer),
@@ -384,6 +389,58 @@ export default Operation.make({
 `);
       expect(result.error).toBeUndefined();
       expect(result.output).toBe('from effect');
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'resolves a service no operation exposes through the service broker',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import { DXN } from '@dxos/keys';
+
+const Greeter = Context.Service('com.example/Greeter');
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.greet') },
+  input: Schema.Struct({}),
+  output: Schema.String,
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+      const greeter = yield* ServiceBroker.get(Greeter);
+      return greeter.greet('module');
+    }),
+  ),
+);
+`);
+      expect(result.error).toBeUndefined();
+      expect(result.output).toBe('hello module');
+    }, Effect.provide(testLayer())),
+  );
+
+  it.effect(
+    'fails the script, naming the service, when the broker serves no such service',
+    Effect.fnUntraced(function* () {
+      const result = yield* run(`
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Operation from '@dxos/compute/Operation';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import { DXN } from '@dxos/keys';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.missingService') },
+  input: Schema.Struct({}),
+  output: Schema.Void,
+}).pipe(Operation.withHandler(() => Effect.asVoid(ServiceBroker.get(Context.Service('com.example/Missing')))));
+`);
+      expect(result.error).toMatch(/com\.example\/Missing/);
     }, Effect.provide(testLayer())),
   );
 
