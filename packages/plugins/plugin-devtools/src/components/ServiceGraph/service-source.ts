@@ -31,8 +31,7 @@ const toCard = (id: string, node: ServiceNode, hostId: string): HypercubeNode =>
   return {
     id,
     label: serviceName(service.key),
-    typename: service.kind,
-    icon: service.kind === 'contract' ? 'ph--handshake--regular' : 'ph--plugs-connected--regular',
+    icon: 'ph--plugs-connected--regular',
     hue: local ? 'emerald' : 'sky',
     description: service.key,
     properties: [
@@ -51,7 +50,7 @@ const toCard = (id: string, node: ServiceNode, hostId: string): HypercubeNode =>
 
 /**
  * The service graph as a Hypercube source: a provider's descendants are what it requires (one field per requirement),
- * its ancestors are the providers that require it, grouped by how they bind.
+ * its ancestors are the providers that require it, one card each.
  */
 export const createServiceSource = (
   hostId: string,
@@ -85,28 +84,25 @@ export const createServiceSource = (
         });
     }
 
-    const groups = new Map<string, HypercubeEdgeGroup & { nodes: string[] }>();
-    for (const { from, to } of edges) {
-      if (to !== id) {
-        continue;
-      }
-      const requirement = requirementOf(from, to);
-      if (!requirement) {
-        continue;
-      }
-      const key = `in:${requirement.binding}`;
-      const group = groups.get(key) ?? {
-        key,
-        label: `${requirement.binding} dependents`,
-        kind: 'reference' as const,
-        port: requirementPort(requirement.key),
-        many: false,
-        nodes: [],
-      };
-      group.nodes.push(from);
-      groups.set(key, group);
-    }
-    return [...groups.values()].map((group) => ({ ...group, many: group.nodes.length > 1 }));
+    // One card per dependent, so each is a service in its own right that can be clicked through to.
+    return edges
+      .filter(({ to }) => to === id)
+      .flatMap(({ from, to }) => {
+        const requirement = requirementOf(from, to);
+        if (!requirement) {
+          return [];
+        }
+        return [
+          {
+            key: `in:${from}`,
+            label: requirement.binding,
+            kind: 'reference',
+            port: requirementPort(requirement.key),
+            many: false,
+            nodes: [from],
+          },
+        ];
+      });
   };
 
   return { getNode: (id) => cards.get(id), getEdges };
