@@ -12,6 +12,7 @@ import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { SlideFooterProvider, SlidePositionProvider } from '@dxos/react-ui-slides';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
 
@@ -60,11 +61,12 @@ const DefaultStory = () => {
   }
 
   return (
-    <div className='grid grid-cols-2 dx-fill overflow-hidden'>
-      {/* The form's root lays its rows out as the parent's children, so it gets its own box. */}
-      <div className='overflow-y-auto'>
-        <PresentationProperties presentation={presentation} />
-      </div>
+    <div className='grid grid-cols-[1fr_2fr] dx-fill overflow-hidden'>
+      <ScrollArea.Root>
+        <ScrollArea.Viewport>
+          <PresentationProperties presentation={presentation} />
+        </ScrollArea.Viewport>
+      </ScrollArea.Root>
       <div className='relative flex min-w-0 p-4' data-testid='example-slide'>
         <ExampleSlide presentation={presentation} />
       </div>
