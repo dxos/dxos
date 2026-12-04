@@ -9,7 +9,7 @@ import * as Skill from '@dxos/compute/Skill';
 import { Annotation, Collection, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 import * as MediaArtifact from '@dxos/plugin-studio/MediaArtifact';
 import * as Variant from '@dxos/plugin-studio/Variant';
-import { SlideFooter, SlideTheme, splitSlides } from '@dxos/react-ui-slides/dialect';
+import { Template as PageTemplate, SlideFooter, SlideTheme, normalizeTemplate } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
 import { PresenterNamespace } from '../namespace.ts';
@@ -18,6 +18,23 @@ export { contentTitle } from '../deck/heading.ts';
 
 /** Key of the presenter skill, attached to the Presentation type. */
 export const SKILL_KEY = 'org.dxos.skill.presenter';
+
+/**
+ * A page a slide is laid out on, kept by the presentation so its slides share it: the page's size, its tracks and the
+ * named cells a slide fills. A slide fills cells and may join adjacent ones; it never moves a line of the page.
+ */
+export class Template extends Type.makeObject<Template>(DXN.make('org.dxos.type.slideTemplate', '0.1.0'))(
+  Schema.Struct({
+    ...PageTemplate.fields,
+    name: Schema.optional(Schema.String),
+    cols: PageTemplate.fields.cols.pipe(Annotation.FormInputAnnotation.set(false)),
+    rows: PageTemplate.fields.rows.pipe(Annotation.FormInputAnnotation.set(false)),
+    cells: PageTemplate.fields.cells.pipe(Annotation.FormInputAnnotation.set(false)),
+  }).pipe(
+    Annotation.LabelAnnotation.set(['name']),
+    Annotation.IconAnnotation.set({ icon: 'ph--layout--regular', hue: 'indigo' }),
+  ),
+) {}
 
 /**
  * One slide of a presentation, owned by it: its content (an owned markdown `Text`, parented to the slide, or a link to
@@ -50,6 +67,8 @@ export class Slide extends Type.makeObject<Slide>(DXN.make('org.dxos.type.slide'
     notes: Schema.optional(Ref.Ref(Text.Text)).pipe(Annotation.FormInputAnnotation.set(false)),
     /** The image a layout places (cover and image layouts): a generated media artifact. */
     image: Schema.optional(Ref.Ref(MediaArtifact.MediaArtifact)).pipe(Annotation.FormInputAnnotation.set(false)),
+    /** The page the slide's markdown is laid out on, in place of the layout its frontmatter names. */
+    template: Schema.optional(Ref.Ref(Template)).pipe(Annotation.FormInputAnnotation.set(false)),
   }).pipe(
     Annotation.LabelAnnotation.set(['title']),
     Annotation.IconAnnotation.set({ icon: 'ph--rectangle--regular', hue: 'indigo' }),
@@ -66,6 +85,12 @@ export class Presentation extends Type.makeObject<Presentation>(DXN.make('org.dx
     description: Schema.optional(Schema.String.pipe(Format.FormatAnnotation.set(Format.TypeFormat.Text))),
     /** Slides in order, each parented to the presentation. */
     slides: Schema.Array(Ref.Ref(Slide)).pipe(Annotation.FormInputAnnotation.set(false)),
+    /** The pages its slides are laid out on, owned by it; a slide names one by its `template`. */
+    templates: Schema.Array(Ref.Ref(Template)).pipe(
+      Annotation.SetParent.set(),
+      Annotation.FormInputAnnotation.set(false),
+      Schema.optional,
+    ),
     /** Overrides the first slide's `theme:` headmatter for every slide, linked objects included; edited by `PresentationProperties`. */
     theme: Schema.optional(SlideTheme.Settings).pipe(Annotation.FormInputAnnotation.set(false)),
     /** Drawn on every slide, linked objects included, unless the slide's frontmatter says otherwise; edited by `PresentationProperties`. */
@@ -98,9 +123,76 @@ export const makeSlide = (content: Obj.Unknown, props: Omit<Partial<Slide>, 'con
   return slide;
 };
 
+/** A page as an object a presentation can keep and its slides can name. */
+export const makeTemplate = (template: PageTemplate): Template => Obj.make(Template, template);
+
+/** Adds a page to a presentation, which owns it from then on; returns the stored template. */
+export const addTemplate = (presentation: Presentation, page: PageTemplate): Template => {
+  const template = makeTemplate(page);
+  Obj.update(presentation, (presentation) => {
+    presentation.templates = [...(presentation.templates ?? []), Ref.make(template)];
+    Obj.setParent(template, presentation);
+  });
+  return template;
+};
+
 /**
- * Creates a presentation with one owned markdown slide per string.
+ * The page a stored template states, as the renderer and the page editor take it; none where what is stored is not a
+ * page that can be drawn.
  */
+export const getPage = (template: Obj.Snapshot<Template> | Template): PageTemplate | undefined => {
+  const { name, width, height, unit, cols, rows, cells } = template;
+  return normalizeTemplate({
+    ...(name !== undefined && { name }),
+    ...(unit !== undefined && { unit }),
+    width,
+    height,
+    cols,
+    rows,
+    cells,
+  });
+};
+
+type MutableCell = Obj.Mutable<Template>['cells'][number];
+type MutableGrid = NonNullable<MutableCell['grid']>;
+
+/** A grid as plain data of its own, since what the page editor hands on is frozen and shared with its history. */
+const mutableGrid = (grid: Pick<PageTemplate, 'cols' | 'rows' | 'cells'>): MutableGrid => ({
+  cols: grid.cols.map((track) => ({ ...track })),
+  rows: grid.rows.map((track) => ({ ...track })),
+  cells: grid.cells.map(({ grid: inner, ...cell }) => ({ ...cell, ...(inner && { grid: mutableGrid(inner) }) })),
+});
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Writes an edited page to its stored template; only what differs is written, so a dragged guide rewrites no cell. */
+export const setPage = (template: Template, page: PageTemplate): void => {
+  const { cols, rows, cells } = mutableGrid(page);
+  Obj.update(template, (template) => {
+    if (template.name !== page.name) {
+      template.name = page.name;
+    }
+    if (template.width !== page.width) {
+      template.width = page.width;
+    }
+    if (template.height !== page.height) {
+      template.height = page.height;
+    }
+    if (template.unit !== page.unit) {
+      template.unit = page.unit;
+    }
+    if (!same(template.cols, cols)) {
+      template.cols = cols;
+    }
+    if (!same(template.rows, rows)) {
+      template.rows = rows;
+    }
+    if (!same(template.cells, cells)) {
+      template.cells = cells;
+    }
+  });
+};
+
 type MakeProps = {
   name?: string;
   description?: string;
@@ -108,39 +200,51 @@ type MakeProps = {
   footer?: SlideFooter.Settings;
 };
 
+/** A slide to make: its markdown, and the page it is laid out on where that is not its frontmatter's layout. */
+export type SlideProps = string | { content: string; template?: Template };
+
+/**
+ * Creates a presentation with one owned markdown slide per entry; it owns each page a slide is laid out on.
+ */
 export const make = ({
   name,
   description,
   theme,
   footer,
   slides = [],
-}: MakeProps & { slides?: string[] } = {}): Presentation => {
-  const owned = slides.map((content) => makeSlide(Text.make({ content })));
+}: MakeProps & { slides?: readonly SlideProps[] } = {}): Presentation => {
+  const entries = slides.map((slide) => (typeof slide === 'string' ? { content: slide } : slide));
+  const templates = [...new Set(entries.flatMap(({ template }) => (template ? [template] : [])))];
+  const owned = entries.map(({ content, template }) =>
+    makeSlide(Text.make({ content }), template ? { template: Ref.make(template) } : {}),
+  );
   const presentation = Obj.make(Presentation, {
     name,
     description,
     theme,
     footer,
     slides: owned.map((slide) => Ref.make(slide)),
+    ...(templates.length > 0 && { templates: templates.map((template) => Ref.make(template)) }),
   });
   // Parent is set after the refs exist because setParent warns when the parent holds no ref.
-  for (const slide of owned) {
-    Obj.setParent(slide, presentation);
+  for (const owner of [...owned, ...templates]) {
+    Obj.setParent(owner, presentation);
   }
   return presentation;
 };
-
-/**
- * A presentation from one Slidev markdown document: a slide per `---`, each keeping its own frontmatter.
- */
-export const makeFromMarkdown = ({ markdown, ...props }: MakeProps & { markdown: string }): Presentation =>
-  make({ ...props, slides: splitSlides(markdown) });
 
 /**
  * Whether a slide's content is its own markdown `Text`, rather than a linked object.
  */
 export const isOwnedContent = (slide: Slide, content: Obj.Unknown): content is Text.Text =>
   Obj.instanceOf(Text.Text, content) && Obj.getParent(content)?.id === slide.id;
+
+/** Lays a slide out on a page its presentation keeps or, given none, on the layout its frontmatter names again. */
+export const setSlideTemplate = (slide: Slide, template: Template | undefined): void => {
+  Obj.update(slide, (slide) => {
+    slide.template = template ? Ref.make(template) : undefined;
+  });
+};
 
 /**
  * The slide an object belongs to: the slide itself, or the slide owning a markdown `Text`.

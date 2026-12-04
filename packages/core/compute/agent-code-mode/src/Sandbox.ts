@@ -7,7 +7,6 @@
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 
 import type { BindingsContext, Dialect } from './Dialect.ts';
@@ -146,6 +145,3 @@ const rejectAfter = (timeout: Duration.Input): { promise: Promise<never>; cancel
   });
   return { promise, cancel: () => clearTimeout(handle) };
 };
-
-/** Installs {@link inProcess} as the ambient sandbox. */
-export const layerInProcess: Layer.Layer<Service> = Layer.succeed(Service, inProcess);

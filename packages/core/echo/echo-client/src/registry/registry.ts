@@ -7,12 +7,13 @@ import * as Layer from 'effect/Layer';
 import * as Atom from 'effect/reactivity/Atom';
 
 import { Event, type ReadOnlyEvent, asyncTimeout } from '@dxos/async';
-import { type Database, Entity, type Filter, Query, type QueryResult, Registry, Type } from '@dxos/echo';
+import { type Database, Entity, type Filter, Query, type QueryResult, Ref, Registry, Type } from '@dxos/echo';
 import { filterMatchEntity } from '@dxos/echo-host/filter';
-import { type QueryAST } from '@dxos/echo-protocol';
+import { EscapedPropPath, type QueryAST } from '@dxos/echo-protocol';
 import { invariant } from '@dxos/invariant';
 import { DXN, EID, EntityId, PublicKey, URI } from '@dxos/keys';
 import { log } from '@dxos/log';
+import { getDeep } from '@dxos/util';
 
 import { QueryResultCache } from '../query/index.ts';
 
@@ -538,7 +539,8 @@ const normalizeURI = (uri: string): URI.URI => DXN.tryMake(uri) ?? EID.tryParse(
  *   targets the registry's own entities).
  *
  * Full-text filters evaluate in memory as case-insensitive all-terms containment, not ranked FTS.
- * Vector search, traversal, ordering, and timestamp filters are not supported.
+ * Outgoing reference traversal (`reference`) follows refs to targets they hold or the registry resolves.
+ * Vector search, other traversals, ordering, and timestamp filters are not supported.
  */
 class RegistryQueryResult<T> implements QueryResult.QueryResult<T> {
   readonly #registry: RegistryImpl;
@@ -655,9 +657,38 @@ const executeQuery = (registry: Registry.Registry, ast: QueryAST.Query): Entity.
       return executeQuery(registry, ast.query);
     case 'options':
       return executeQuery(registry, ast.query);
+    case 'reference-traversal': {
+      const anchors = executeQuery(registry, ast.anchor);
+      const path = EscapedPropPath.unescape(ast.property);
+      const seen = new Set<string>();
+      return anchors.flatMap((anchor) =>
+        propertyRefs(getDeep(anchor, path)).flatMap((ref) => {
+          const target = ref.peek() ?? registry.getByURI(ref.uri);
+          if (target === undefined || seen.has(getEntityId(target))) {
+            return [];
+          }
+          seen.add(getEntityId(target));
+          return [target];
+        }),
+      );
+    }
     default:
       throw new Error(`Query clause not supported by registry: ${(ast as { type: string }).type}`);
   }
+};
+
+/** A property's refs as an outgoing traversal follows them: the ref, an array's, or a map's (`Record<string, Ref>`). */
+const propertyRefs = (value: unknown): Ref.Unknown[] => {
+  if (Ref.isRef(value)) {
+    return [value];
+  }
+  if (Array.isArray(value)) {
+    return value.filter(Ref.isRef);
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.values(value).filter(Ref.isRef);
+  }
+  return [];
 };
 
 const matchFilter = (filter: QueryAST.Filter, entity: Entity.Unknown): boolean => filterMatchEntity(filter, entity);

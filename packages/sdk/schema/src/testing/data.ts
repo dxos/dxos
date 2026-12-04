@@ -4,9 +4,7 @@
 
 import * as Schema from 'effect/Schema';
 
-import { Annotation, DXN, Filter, Format, JsonSchema, Query, Type, type View } from '@dxos/echo';
-
-import { ViewModel } from '../types/index.ts';
+import { Annotation, DXN, Format, Type } from '@dxos/echo';
 
 /**
  * @deprecated Use (@dxos/echo/testing)
@@ -40,15 +38,3 @@ export class Example extends Type.makeObject<Example>(DXN.make('com.example.type
     rating: Schema.optional(Schema.Number),
   }).pipe(Annotation.UserType.set()),
 ) {}
-
-export const testSchema = Type.makeObjectFromJsonSchema({
-  typename: 'com.example.type.test',
-  version: '0.1.0',
-  jsonSchema: JsonSchema.toJsonSchema(Type.getSchema(Example)),
-});
-
-export const testView: View.View = ViewModel.make({
-  name: 'Test',
-  query: Query.select(Filter.type(Example)),
-  jsonSchema: JsonSchema.toJsonSchema(Example),
-});

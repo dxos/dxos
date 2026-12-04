@@ -14,6 +14,7 @@ import {
   notesEdit,
   setFrontmatter,
   surfaceSnippet,
+  takesFrontmatter,
 } from './edit.ts';
 import { parseSlide } from './parse.ts';
 
@@ -37,7 +38,12 @@ describe('setFrontmatter', () => {
 
   test('malformed or non-mapping frontmatter is left as written', () => {
     for (const before of ['---\nlayout: [cover\n---\n# Title', '---\n- a\n- b\n---\n# Title']) {
+      expect(takesFrontmatter(before)).toBe(false);
       expect(applyEdit(before, setFrontmatter(before, { layout: 'center' }))).toBe(before);
+    }
+    // A slide with no block, an empty one or a mapping takes a key, whether or not the edit changes it.
+    for (const content of ['# Title', '---\n---\n# Title', '---\nlayout: cover\n---\n# Title']) {
+      expect(takesFrontmatter(content)).toBe(true);
     }
   });
 

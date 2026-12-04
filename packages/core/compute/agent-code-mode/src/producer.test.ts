@@ -223,9 +223,13 @@ describe("code mode states the enabled skills and the Skill Manager's lookups", 
           expect(new Set(systems).size).toBe(1);
           const [system] = systems;
           expect(system).toContain('Today is Thursday, 2026-11-19 (UTC).');
-          expect(system).toContain('The skills enabled in this conversation are stated in this prompt');
-          // The plain dialect lists its operations; the Effect dialect has the model discover them in its catalog.
+          // The plain dialect lists its operations; the Effect dialect has the model discover them with `search`.
           const lists = dialect !== EffectDialect;
+          expect(system).toContain(
+            lists
+              ? 'The skills enabled in this conversation are stated in this prompt'
+              : '`yield* search(words)` finds the rest',
+          );
           expect(system.includes(querySkillsCall)).toBe(lists);
           expect(system.includes('yield* search(words)')).toBe(!lists);
           // Only a dialect that looks operations up mid-program can call an enabled skill's at once.
@@ -234,12 +238,15 @@ describe("code mode states the enabled skills and the Skill Manager's lookups", 
               ? 'its instructions and operations are stated from your next eval call'
               : 'its operations resolve right after that, in the same program',
           );
-          // Named by the tool name the Operations section lists, not a bare `queryTypes` another skill also offers.
-          expect(system).toContain("find them, and their fields, with the Skill Manager's ");
-          // The Effect dialect names the lookup by the DXN its code resolves, which a model otherwise guesses.
-          expect(system).toContain(lists ? '`assistant-toolkit-query-types`' : 'assistantToolkit.queryTypes');
+          // The plain dialect names the lookup by the tool name the Operations section lists; the Effect dialect
+          // finds types with `search`, whose type hits carry their fields.
+          expect(system).toContain(
+            lists
+              ? "find them, and their fields, with the Skill Manager's `assistant-toolkit-query-types`"
+              : 'find them, and their fields, with `yield* search(words)`',
+          );
           // The enabled Scoring skill's rules and operation are stated; the Notes skill is not enabled yet.
-          // The plain dialect states an enabled skill's instructions; the Effect dialect names the skill and serves them in DOCS.
+          // The plain dialect states an enabled skill's instructions; the Effect dialect names the skill, and `read` reads them.
           expect(system.includes('Score titles before ranking them')).toBe(lists);
           expect(system.includes('## Enabled skills')).toBe(!lists);
           expect(system.includes('Scores a title for urgency')).toBe(lists);

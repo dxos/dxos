@@ -5,6 +5,7 @@
 // @import-as-namespace
 
 import React, {
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   type PropsWithChildren,
@@ -43,9 +44,7 @@ import {
   pointAt,
   ringAngles,
   ringRadius,
-  slotSpan,
   stepSlot,
-  wedgePath,
 } from './geometry.ts';
 
 //
@@ -77,13 +76,10 @@ type RadialMenuItemData = {
 type RadialMenuSubmenuLayout = 'replace' | 'arc';
 
 /** Each size's item, icon, label and centre text classes. */
-const SIZE_STYLES: Record<
-  RadialMenuSize,
-  { item: string; icon: 'md' | 'lg' | 'xl'; label: string; centre: string; dot: number }
-> = {
-  sm: { item: 'size-8', icon: 'md', label: 'h-6 px-2 text-xs', centre: 'text-xs', dot: 18 },
-  md: { item: 'size-10', icon: 'lg', label: 'h-8 px-3 text-sm', centre: 'text-sm', dot: 24 },
-  lg: { item: 'size-12', icon: 'xl', label: 'h-10 px-4 text-base', centre: 'text-base', dot: 28 },
+const SIZE_STYLES: Record<RadialMenuSize, { item: string; icon: 'md' | 'lg' | 'xl'; label: string; centre: string }> = {
+  sm: { item: 'size-8', icon: 'md', label: 'h-6 px-2 text-xs', centre: 'text-xs' },
+  md: { item: 'size-10', icon: 'lg', label: 'h-8 px-3 text-sm', centre: 'text-sm' },
+  lg: { item: 'size-12', icon: 'xl', label: 'h-10 px-4 text-base', centre: 'text-base' },
 };
 
 /** How the rings' backdrop is drawn: `solid` (the default) is opaque and outlined; `translucent` shows the surface through. */
@@ -181,6 +177,13 @@ const expansionFor = (rings: readonly RadialRing[], expansion: readonly number[]
   return isOpenable(itemAt(rings, target)) ? [...kept, target.index] : kept;
 };
 
+/** Whether `next` keeps every arc `expansion` has open (it may open more). */
+const keepsArcs = (expansion: readonly number[], next: readonly number[]): boolean =>
+  expansion.length <= next.length && expansion.every((index, ring) => next[ring] === index);
+
+/** How long (ms) an open arc survives the pointer crossing a sibling slot on its way out to the arc. */
+const DEFAULT_TRANSIT_DELAY = 300;
+
 /** Where the gesture is: which slot is pointed at, and whether a held button is drawing a stroke. */
 type Gesture = {
   hovered: RadialTarget;
@@ -216,6 +219,7 @@ type RadialMenuContextValue = {
   expansion: readonly number[];
   geometry: RadialMenuGeometry;
   submenuLayout: RadialMenuSubmenuLayout;
+  transitDelay: number;
   size: RadialMenuSize;
   surface: RadialMenuSurface;
   menuId: string;
@@ -248,6 +252,11 @@ type RadialMenuRootProps = PropsWithChildren<{
   geometry?: Partial<RadialMenuGeometry>;
   /** How submenus open; `replace` by default. */
   submenuLayout?: RadialMenuSubmenuLayout;
+  /**
+   * How long (ms) an open arc stays while the pointer crosses a sibling slot, so a diagonal path out to the arc's far
+   * end does not close it; resting on the sibling that long opens the sibling's arc instead. 0 closes at once.
+   */
+  transitDelay?: number;
   /** The size it is drawn at, `sm` by default; `geometry` overrides the size's distances. */
   size?: RadialMenuSize;
   /** How the rings' backdrop is drawn; `solid` by default, so the menu reads against any canvas. */
@@ -269,6 +278,7 @@ const RadialMenuRoot = ({
   onSelect,
   geometry: geometryProp,
   submenuLayout = 'replace',
+  transitDelay = DEFAULT_TRANSIT_DELAY,
   size = 'sm',
   surface = 'solid',
 }: RadialMenuRootProps) => {
@@ -405,6 +415,7 @@ const RadialMenuRoot = ({
       expansion={gesture.expansion}
       geometry={geometry}
       submenuLayout={submenuLayout}
+      transitDelay={transitDelay}
       size={size}
       surface={surface}
       menuId={menuId}
@@ -487,6 +498,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
     hovered,
     geometry,
     submenuLayout,
+    transitDelay,
     surface,
     menuId,
     setGesture,
@@ -498,6 +510,13 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
     push,
   } = useRadialMenuContext('RadialMenu.Content');
   const menuRef = useRef<HTMLDivElement>(null);
+  // A pending close of the open arcs while the pointer crosses a sibling, keyed by that sibling's slot; a ref, so the
+  // keyboard can cancel what the pointer started.
+  const transitRef = useRef<{ ring: number; index: number; timer: ReturnType<typeof setTimeout> }>(undefined);
+  const cancelTransit = useCallback(() => {
+    clearTimeout(transitRef.current?.timer);
+    transitRef.current = undefined;
+  }, []);
 
   // Focus moves into the ring while it is open and back to where it was once it closes; the capture is a layout effect
   // declared first, so it reads the host's focus before the ring takes it.
@@ -541,7 +560,30 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
         settled < geometry.dragThreshold
           ? { kind: 'centre' }
           : hitTest(current.centre, point, ringsNow, geometry, drawing ? undefined : geometry.band);
-      const expansion = submenuLayout === 'arc' ? expansionFor(ringsNow, gestureRef.current.expansion, target) : [];
+      const arcs = gestureRef.current.expansion;
+      const next = submenuLayout === 'arc' ? expansionFor(ringsNow, arcs, target) : [];
+      // Crossing a sibling holds the arcs open for the transit delay; one that is still pointed at then takes over.
+      const crossing = transitDelay > 0 && target.kind === 'slot' && !keepsArcs(arcs, next);
+      if (!crossing || target.kind !== 'slot') {
+        cancelTransit();
+      } else if (transitRef.current?.ring !== target.ring || transitRef.current.index !== target.index) {
+        // Each sibling gets the whole delay: moving on to another restarts it.
+        cancelTransit();
+        const { ring, index } = target;
+        transitRef.current = {
+          ring,
+          index,
+          timer: setTimeout(() => {
+            transitRef.current = undefined;
+            setGesture((gesture) =>
+              gesture.hovered.kind === 'slot' && gesture.hovered.ring === ring && gesture.hovered.index === index
+                ? { ...gesture, expansion: expansionFor(currentRings(), gesture.expansion, gesture.hovered) }
+                : gesture,
+            );
+          }, transitDelay),
+        };
+      }
+      const expansion = crossing ? arcs : next;
       setGesture((gesture) => ({
         ...gesture,
         hovered: target,
@@ -587,6 +629,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       if (!current || pressOrigin === undefined || (openingPress && !marking) || resting) {
         return;
       }
+      cancelTransit();
       // A click past the rings cancels the menu.
       activate(marking ? target : hitTest(current.centre, point, currentRings(), geometry, geometry.band));
     };
@@ -594,11 +637,24 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
     window.addEventListener('pointerdown', handleDown, true);
     window.addEventListener('pointerup', handleUp, true);
     return () => {
+      cancelTransit();
       window.removeEventListener('pointermove', handleMove, true);
       window.removeEventListener('pointerdown', handleDown, true);
       window.removeEventListener('pointerup', handleUp, true);
     };
-  }, [open, geometry, submenuLayout, gestureRef, levelsRef, currentRings, setGesture, activate, push]);
+  }, [
+    open,
+    geometry,
+    submenuLayout,
+    transitDelay,
+    gestureRef,
+    levelsRef,
+    currentRings,
+    setGesture,
+    activate,
+    push,
+    cancelTransit,
+  ]);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
@@ -608,12 +664,15 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       const ring = hovered.kind === 'slot' ? hovered.ring : 0;
       const step = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : STEP_KEYS[event.key];
       const item = itemAt(rings, hovered);
+      // A key that changes the menu takes over from the pointer, so a sibling the pointer was crossing no longer opens
+      // its arc; a key that changes nothing leaves the pending transit alone.
       if (step !== undefined) {
         // The full ring wraps round; an arc stops at its ends.
         const items = rings[ring]?.items ?? [];
         const current = hovered.kind === 'slot' ? hovered.index : -1;
         const index = stepSlot(current, items.length, step, (slot) => !items[slot]?.disabled, ring === 0);
         if (index !== undefined) {
+          cancelTransit();
           const target: RadialTarget = { kind: 'slot', ring, index, distance: 0 };
           setGesture((gesture) => ({
             ...gesture,
@@ -627,6 +686,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
           const children = item.items;
           const first = stepSlot(-1, children.length, 1, (slot) => !children[slot]?.disabled, false);
           if (first !== undefined) {
+            cancelTransit();
             setGesture((gesture) => ({
               ...gesture,
               expansion: [...gesture.expansion.slice(0, hovered.ring), hovered.index],
@@ -634,9 +694,17 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
             }));
           }
         } else {
+          const acts =
+            hovered.kind === 'centre' ||
+            hovered.kind === 'outside' ||
+            (hovered.kind === 'slot' && item !== undefined && !item.disabled);
+          if (acts) {
+            cancelTransit();
+          }
           activate(hovered);
         }
       } else if (event.key === 'Escape' || event.key === 'Backspace') {
+        cancelTransit();
         if (hovered.kind === 'slot' && hovered.ring > 0) {
           // Steps back from an arc to the submenu item that opened it, which keeps the arc open.
           const parentRing = hovered.ring - 1;
@@ -659,7 +727,7 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
       event.preventDefault();
       event.stopPropagation();
     },
-    [level, rings, hovered, submenuLayout, setGesture, activate, back],
+    [level, rings, hovered, submenuLayout, setGesture, activate, back, cancelTransit],
   );
 
   if (!open || !level || typeof document === 'undefined') {
@@ -693,7 +761,13 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
         style={{ left: level.centre.x, top: level.centre.y }}
         onKeyDown={handleKeyDown}
       >
-        <RadialMenuWedges rings={rings} hovered={hoveredSlot} geometry={geometry} surface={surface} />
+        <RadialMenuWedges
+          rings={rings}
+          hovered={hoveredSlot}
+          geometry={geometry}
+          surface={surface}
+          submenuLayout={submenuLayout}
+        />
         {children(slots)}
       </div>
     </div>,
@@ -703,38 +777,89 @@ const RadialMenuContent = ({ children = defaultRing, classNames, container }: Ra
 
 RadialMenuContent.displayName = 'RadialMenu.Content';
 
+/** The hue (oklch degrees) each arc level's outline takes beyond the inner ring, in turn: blue, teal, violet, amber. */
+const RING_HUES = [250, 180, 300, 70];
+
+const ringHue = (ring: number): number => RING_HUES[(ring - 1) % RING_HUES.length];
+
+/**
+ * The outline colour of a ring level: the separator for the inner ring, a hue per arc level beyond it, at a mid
+ * lightness that reads on either theme.
+ */
+const ringOutline = (ring: number): string =>
+  ring === 0 ? 'oklch(from var(--color-focus) 0.65 0.12 h)' : `oklch(0.65 0.12 ${ringHue(ring)})`;
+
+/** The highlight of a ring level's pointed-at item: the focus orange on the inner ring, a deeper tone of the arc's hue. */
+const ringHighlight = (ring: number): string =>
+  ring === 0 ? 'var(--color-focus)' : `oklch(0.55 0.16 ${ringHue(ring)})`;
+
 /** The width (px) of a solid backdrop's outline. */
 const OUTLINE = 2;
 
+/** The radius (px) of a submenu item's port on its ring's outline. */
+const PORT = 3;
+
 /**
- * The rings' backdrops, with the pointed-at slot's wedge lit, so the whole wedge reads as the target. Every outline is
- * drawn before every fill, so the ring and its arcs read as one shape with one outline round it.
+ * The rings' backdrops, with the pointed-at arc slot's disc lit; on the inner ring only the item lights. Every outline
+ * is drawn before every fill, so the ring and its arcs read as one shape with one outline round it.
  */
 const RadialMenuWedges = ({
   rings,
   hovered,
   geometry,
   surface,
+  submenuLayout,
 }: {
   rings: RadialRing[];
   hovered?: RadialSlot;
   geometry: RadialMenuGeometry;
   surface: RadialMenuSurface;
+  submenuLayout: RadialMenuSubmenuLayout;
 }) => {
   const solid = surface === 'solid';
   const band = geometry.band;
   const outer = geometry.radius + band;
-  const inner = geometry.deadZone;
-  const hoveredRing = hovered ? rings[hovered.ring] : undefined;
   const arcs = rings.slice(1).map((ring, index) => ({
     key: index,
+    outline: ringOutline(index + 1),
     d: arcPath(ring.angles[0] ?? 0, ring.angles[ring.angles.length - 1] ?? 0, ring.radius),
   }));
+  const origin = { x: 0, y: 0 };
+  // A submenu item's port sits on the middle of its ring's outline, in the colour of the ring its submenu opens as.
+  const outlineAt = (ring: RadialRing) => ring.radius + band + OUTLINE / 2;
+  const ports = rings.flatMap((ring, ringIndex) =>
+    ring.items.flatMap((item, index) => {
+      const angle = ring.angles[index];
+      return item.items && angle !== undefined
+        ? [
+            {
+              key: `${ringIndex}-${index}`,
+              ...pointAt(origin, angle, outlineAt(ring)),
+              fill: ringOutline(submenuLayout === 'arc' ? ringIndex + 1 : 0),
+            },
+          ]
+        : [];
+    }),
+  );
+  // An open arc is joined to its parent's port by a line across the gap that ends on the arc's inner outline.
+  const links = rings.slice(1).flatMap((ring, index) => {
+    const parent = rings[index];
+    if (!parent || ring.angle === undefined) {
+      return [];
+    }
+    return [
+      {
+        key: index,
+        from: pointAt(origin, ring.angle, outlineAt(parent)),
+        to: pointAt(origin, ring.angle, ring.radius - band - OUTLINE / 2),
+        stroke: ringOutline(index + 1),
+      },
+    ];
+  });
   // On an arc the lit slot is a disc the band's depth across, matching the arc's rounded ends.
-  const litAt = hovered && hovered.ring > 0 ? pointAt({ x: 0, y: 0 }, hovered.angle, hovered.radius) : undefined;
-  const litWedge =
-    hovered && hoveredRing && hovered.ring === 0
-      ? wedgePath(...slotSpan(hoveredRing.angles, hovered.index), inner, outer)
+  const litAt =
+    hovered && hovered.ring > 0
+      ? { ...pointAt({ x: 0, y: 0 }, hovered.angle, hovered.radius), fill: ringHighlight(hovered.ring) }
       : undefined;
   return (
     <svg
@@ -743,10 +868,17 @@ const RadialMenuWedges = ({
       style={{ left: 0, top: 0, width: 1, height: 1 }}
     >
       {solid && (
-        <g className='fill-[var(--color-separator)] stroke-[var(--color-separator)]' data-part='outline'>
-          <circle r={outer + OUTLINE} stroke='none' />
-          {arcs.map(({ key, d }) => (
-            <path key={key} d={d} fill='none' strokeWidth={(band + OUTLINE) * 2} strokeLinecap='round' />
+        <g data-part='outline'>
+          <circle r={outer + OUTLINE} stroke='none' style={{ fill: ringOutline(0) }} />
+          {arcs.map(({ key, d, outline }) => (
+            <path
+              key={key}
+              d={d}
+              fill='none'
+              strokeWidth={(band + OUTLINE) * 2}
+              strokeLinecap='round'
+              style={{ stroke: outline }}
+            />
           ))}
         </g>
       )}
@@ -764,16 +896,31 @@ const RadialMenuWedges = ({
           <path key={key} d={d} fill='none' strokeWidth={band * 2} strokeLinecap='round' data-part='arc' />
         ))}
       </g>
-      {litWedge && <path d={litWedge} className='fill-[var(--color-accent-bg)] opacity-25' data-part='wedge' />}
       {litAt && (
         <circle
           cx={litAt.x}
           cy={litAt.y}
           r={band}
-          className='fill-[var(--color-accent-bg)] opacity-25'
+          className='opacity-25'
+          style={{ fill: litAt.fill }}
           data-part='wedge'
         />
       )}
+      {links.map(({ key, from, to, stroke }) => (
+        <line
+          key={key}
+          x1={from.x}
+          y1={from.y}
+          x2={to.x}
+          y2={to.y}
+          strokeWidth={OUTLINE}
+          style={{ stroke }}
+          data-part='link'
+        />
+      ))}
+      {ports.map(({ key, x, y, fill }) => (
+        <circle key={key} cx={x} cy={y} r={PORT} style={{ fill }} data-part='port' />
+      ))}
     </svg>
   );
 };
@@ -837,9 +984,16 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
   const styles = SIZE_STYLES[size];
   const at = pointAt({ x: 0, y: 0 }, slot.angle, slot.radius);
   // A submenu's marker sits on the item's outer edge, the way the stroke continues.
-  const dot = pointAt({ x: 0, y: 0 }, slot.angle, styles.dot);
   const highlighted = hovered.kind === 'slot' && hovered.ring === slot.ring && hovered.index === slot.index;
   const expanded = expansion[slot.ring] === slot.index && rings.length > slot.ring + 1;
+  // The disc lights in its ring's colour: the focus orange on the inner ring, the arc's hue beyond it.
+  const style: CSSProperties & { '--radial-highlight': string } = {
+    'left': at.x,
+    'top': at.y,
+    'transform': 'translate(-50%, -50%)',
+    'minWidth': 0,
+    '--radial-highlight': ringHighlight(slot.ring),
+  };
   const label = slot.item?.label ?? '';
   const icon = slot.item?.icon;
   return (
@@ -861,22 +1015,17 @@ const RadialMenuItem = ({ slot, classNames }: RadialMenuItemProps) => {
       data-testid={slot.item?.testId}
       className={mx(
         'absolute grid place-items-center rounded-full dx-popup bg-popover-surface',
-        'data-[expanded]:ring-1 data-[expanded]:ring-[var(--color-accent-bg)]',
+        'data-[expanded]:ring-1 data-[expanded]:ring-[var(--radial-highlight)]',
         'data-[checked]:ring-2 data-[checked]:ring-[var(--color-accent-bg)]',
-        'data-[highlighted]:bg-[var(--color-accent-bg)] data-[highlighted]:text-[var(--color-accent-fg)] data-[disabled]:opacity-50',
+        // A lit disc drops the popup's separator ring, so only its colour shows.
+        'data-[highlighted]:bg-[var(--radial-highlight)] data-[highlighted]:text-white data-[highlighted]:shadow-none',
+        'data-[disabled]:opacity-50',
         icon ? styles.item : [styles.label, 'whitespace-nowrap'],
         classNames,
       )}
-      style={{ left: at.x, top: at.y, transform: 'translate(-50%, -50%)', minWidth: 0 }}
+      style={style}
     >
       {icon ? <Icon.Icon icon={icon} size={styles.icon} /> : label}
-      {slot.item?.items && (
-        <span
-          aria-hidden
-          className='absolute size-1.5 rounded-full bg-[var(--color-separator)]'
-          style={{ left: `calc(50% + ${dot.x}px)`, top: `calc(50% + ${dot.y}px)`, transform: 'translate(-50%, -50%)' }}
-        />
-      )}
     </div>
   );
 };

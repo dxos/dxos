@@ -25,6 +25,7 @@ import {
   PROPERTY_ID,
   QueryAST,
   backingJson,
+  getPropertyReferences,
   isEncodedReference,
 } from '@dxos/echo-protocol';
 import {
@@ -2275,11 +2276,10 @@ export class QueryExecutor extends Resource {
             const property = EscapedPropPath.unescape(escapedProperty);
 
             const refs = workingSet.flatMap((item) => {
-              const ref = QueryItem.getProperty(item, property);
-              const refs = Array.isArray(ref) ? ref : [ref];
+              const refs = getPropertyReferences(QueryItem.getProperty(item, property));
               return refs.flatMap((ref) => {
                 try {
-                  return isEncodedReference(ref) ? [{ ref: EncodedReference.toURI(ref), from: item }] : [];
+                  return [{ ref: EncodedReference.toURI(ref), from: item }];
                 } catch {
                   log.warn('invalid reference', { ref: ref['/'] });
                   return [];

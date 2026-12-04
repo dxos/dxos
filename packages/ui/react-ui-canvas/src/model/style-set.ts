@@ -381,7 +381,6 @@ export const DEFAULT_THEMES: Readonly<Record<string, Theme>> = {
 /** The ids of the built-ins, for pickers. */
 export const THEME_IDS = ['glass-night', 'night', 'paper', 'flat', 'outline', 'film', 'neu-light', 'neu-dark'] as const;
 export const STYLE_SET_IDS = ['flat', 'outline', 'glass', 'neu'] as const;
-export const BACKGROUND_IDS = ['plain', 'dots', 'lines', 'glow', 'paper', 'film', 'neu'] as const;
 
 //
 // Registry.

@@ -7,6 +7,7 @@ import React, { type PropsWithChildren, type RefObject, useLayoutEffect, useRef,
 import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 
+import { CANVAS } from './MarkdownSlide/theme.ts';
 import { ScrimContext } from './scrim.ts';
 import {
   slideThemeClasses,
@@ -158,9 +159,7 @@ const useContainerSize = (ref: RefObject<HTMLDivElement | null>): Size | undefin
  */
 const createLayoutProps = ({ width, height }: Size) => {
   // Config.
-  const aspectRatio = 16 / 9;
-  const nominalWidth = 2560;
-  const nominalHeight = nominalWidth / aspectRatio;
+  const { width: nominalWidth, height: nominalHeight } = CANVAS;
 
   // NOTE: Hack to detect full height on Macbook Pro due to notch.
   // const macIntelNotch = 1117 - 1080;

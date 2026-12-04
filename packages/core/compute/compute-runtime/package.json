@@ -74,6 +74,7 @@
     "@dxos/operation": "workspace:*",
     "@dxos/permission": "workspace:*",
     "@dxos/protocols": "workspace:*",
+    "@dxos/rpc": "workspace:*",
     "@dxos/util": "workspace:*",
     "@effect/ai-anthropic": "catalog:",
     "effect": "catalog:",

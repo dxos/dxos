@@ -372,6 +372,12 @@ export class EchoTestPeer extends Resource {
     });
   }
 
+  /** Runs an effect against the host's storage, as the host's own services do. */
+  async runInHost<A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> {
+    invariant(this._managedRuntime);
+    return await this._managedRuntime.runPromise(effect);
+  }
+
   async exportSqliteDatabase(): Promise<Uint8Array> {
     invariant(this._managedRuntime);
     return await this._managedRuntime.runPromise(

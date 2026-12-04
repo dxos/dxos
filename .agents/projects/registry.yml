@@ -6,6 +6,16 @@
 # status: active | paused | blocked | ended
 
 projects:
+  - name: finance
+    status: active
+    user: dmaretskyi
+    host: cloud
+    created: 2026-12-02
+    summary: 'One finance model in plugin-finance (instruments, accounts, portfolios, lots, transactions, valuations) that plugin-ibkr, PDF statements via the assistant and bank emails feed; a portfolio dashboard built from the Kura dashboard brief; stories-finance.'
+    tasks: .agents/projects/finance/TASKS.md
+    design: .agents/projects/finance/DESIGN.md
+    prs: [14740]
+    resume: 'Draft PR #14740 open on dm/eloquent-darwin-n9x3ud. Next: Phase 6 (F-7). See TASKS.md.'
   - name: diagram-dsl
     status: active
     user: burdon

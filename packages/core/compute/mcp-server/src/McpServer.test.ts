@@ -710,7 +710,20 @@ describe('McpServer', () => {
       expect(invocations).to.have.length(0);
     });
 
-    // As `DOCS['errors.md']` tells the model: a failed operation is a defect, which `Effect.exit` contains.
+    test('search and read reach the code mode skill and its resources, with no skill token', async ({ expect }) => {
+      const { output, error, invocations } = await run(
+        trim`
+          yield* print(yield* search('relation sourceOf'));
+          yield* print((yield* read('org.dxos.skill.codeMode', 'queries.md')).split('\\n')[0]);
+        `,
+      );
+      expect(error).to.be.undefined;
+      expect(output).to.include("yield* read('org.dxos.skill.codeMode', ");
+      expect(output.split('\n').at(-1)).to.equal('# Queries');
+      expect(invocations).to.have.length(0);
+    });
+
+    // As `errors.md` tells the model: a failed operation is a defect, which `Effect.exit` contains.
     test('a script contains a failed call with Effect.exit and carries on', async ({ expect }) => {
       const { output, error } = await run(
         trim`

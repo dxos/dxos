@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { afterAll, describe, test } from 'vitest';
 
 import * as Operation from '@dxos/compute/Operation';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, Filter, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
@@ -58,7 +58,7 @@ describe.skipIf(unavailable)('SandboxPlugin (composer harness, local backend)', 
         );
         expect(result).toMatchObject({ exitCode: 0, success: true });
         expect(result.stdout).toBe(`hello from ${join(root, sandbox.id, 'workspace')}\n`);
-      }).pipe(Effect.provide(ServiceResolver.provide({ space: defaultSpace.id }, Database.Service))),
+      }).pipe(Effect.provide(ServiceBroker.provide({ space: defaultSpace.id }, Database.Service))),
       { timeout: 30_000 },
     );
   });

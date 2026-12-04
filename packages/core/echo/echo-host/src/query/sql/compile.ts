@@ -856,9 +856,12 @@ export class SqlPlanCompiler {
           }
           const path = EscapedPropPath.unescape(step.traversal.property);
           const at = jsonPathLiteral(sql, path);
-          // The property holds one reference or an array of them; either way each is `{"/": uri}`.
-          const refs = sql`json_each(CASE json_type(d.snapshot, ${at}) WHEN 'array' THEN json_extract(d.snapshot, ${at}) ELSE json_array(json_extract(d.snapshot, ${at})) END)`;
-          const uri = sql`json_extract(ref.value, '$."/"')`;
+          const refAt = jsonPathLiteral(sql, [...path, '/']);
+          // The property holds one reference, an array of them, or a map of them (`Record<string, Ref>`); each is
+          // `{"/": uri}`, so an object without a `/` member is a map, whose values `json_each` walks.
+          const refs = sql`json_each(CASE WHEN json_type(d.snapshot, ${at}) = 'array' OR (json_type(d.snapshot, ${at}) = 'object' AND json_type(d.snapshot, ${refAt}) IS NULL) THEN json_extract(d.snapshot, ${at}) ELSE json_array(json_extract(d.snapshot, ${at})) END)`;
+          // A map's other values (strings, numbers) are not JSON documents `json_extract` can read.
+          const uri = sql`CASE WHEN ref.type = 'object' THEN json_extract(ref.value, '$."/"') END`;
           // A target in a feed is reachable only when the plan scopes the space with its feeds.
           const target = this.#includeAllFeeds
             ? sql`objectMeta t INDEXED BY ${sql.literal(INDEX_SPACE_OBJECT)}`

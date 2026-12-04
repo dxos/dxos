@@ -3,7 +3,6 @@
 //
 
 export * from './crawler-stores.ts';
-export * from './discord-fixture.ts';
 export * from './semantic-facts.ts';
 
 // NOTE: `./modules` (the ModuleContainer surface registration) is intentionally NOT re-exported here:

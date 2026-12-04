@@ -10,6 +10,7 @@ import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabilities';
 import * as ConnectorEvents from '@dxos/plugin-connector/ConnectorEvents';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
+import * as ConnectorSurface from '@dxos/plugin-connector/ConnectorSurface';
 import * as ProjectCapabilities from '@dxos/plugin-projects/ProjectCapabilities';
 import * as ProjectsEvents from '@dxos/plugin-projects/ProjectsEvents';
 import { trim } from '@dxos/util';
@@ -110,6 +111,9 @@ const config: Plugin.PluginConfig = Plugin.config({
       { provides: [ClaudeCapabilities.State], activatesOn: ActivationEvents.Startup },
       () => import('./src/capabilities/state.ts', { with: { type: 'module-url' } }),
     ),
+    AppCapability.surface(() => import('./src/capabilities/react-surface.tsx', { with: { type: 'module-url' } }), {
+      roles: [ConnectorSurface.ConnectionSection],
+    }),
     AppCapability.translations(() => import('./src/translations.ts', { with: { type: 'module-url' } })),
   ],
 });

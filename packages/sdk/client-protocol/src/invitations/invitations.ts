@@ -3,9 +3,8 @@
 //
 
 import { MulticastObservable, type Observable, type Subscriber } from '@dxos/async';
-import { invariant } from '@dxos/invariant';
 import { bufWkt } from '@dxos/protocols/buf';
-import { type Invitation, Invitation_State } from '@dxos/protocols/buf/dxos/client/invitation_pb';
+import { type Invitation } from '@dxos/protocols/buf/dxos/client/invitation_pb';
 
 export const AUTHENTICATION_CODE_LENGTH = 6;
 
@@ -76,29 +75,6 @@ export class AuthenticatingInvitation extends CancellableInvitation {
     return this._onAuthenticate(authCode);
   }
 }
-
-/**
- * Testing util to wrap non-authenticating observable with promise.
- * Don't use this in production code.
- * @deprecated
- */
-// TODO(wittjosiah): Move to testing.
-export const wrapObservable = async (observable: CancellableInvitation): Promise<Invitation> => {
-  return new Promise((resolve, reject) => {
-    const subscription = observable.subscribe(
-      (invitation: Invitation | undefined) => {
-        // TODO(burdon): Throw error if auth requested.
-        invariant(invitation?.state === Invitation_State.SUCCESS);
-        subscription.unsubscribe();
-        resolve(invitation);
-      },
-      (err: Error) => {
-        subscription.unsubscribe();
-        reject(err);
-      },
-    );
-  });
-};
 
 export const getExpirationTime = (invitation: Partial<Invitation>): Date | undefined => {
   if (!(invitation.created && invitation.lifetime)) {

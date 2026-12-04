@@ -581,6 +581,10 @@ const resolveEnds = (
  * then nudged apart (`@dxos/diagram`'s `Nudge`, one minor grid unit between lanes) so links sharing a
  * gutter run side by side in their own lanes, ordered so their turn-offs do not cross (DESIGN §8b).
  * Other links, and any scene without a lattice, route one by one as `linkGeometry` does.
+ *
+ * With `drawn` (the shapes of a move in flight, between cells), each lane is routed where the shapes land (`scene`)
+ * and stretched to where they are drawn, so a link keeps the gutters for the whole drag; other links are drawn as
+ * `drawn` places their ends.
  */
 export const viewLinkGeometry = (
   scene: RenderList2D,
@@ -588,14 +592,15 @@ export const viewLinkGeometry = (
   links: readonly Link[],
   lattice?: LatticeSpec,
   grid = DEFAULT_GRID,
+  drawn?: RenderList2D,
 ): LinkGeometry[] => {
   if (!lattice) {
-    return links.flatMap((link) => linkGeometry(scene, registry, link, undefined, grid) ?? []);
+    return links.flatMap((link) => linkGeometry(drawn ?? scene, registry, link, undefined, grid) ?? []);
   }
   // A diagram connector keeps its own route, so it neither takes the gutters nor is nudged into a lane.
   const diagrams = new Map(
     links.flatMap((link) => {
-      const geometry = diagramGeometry(scene, link);
+      const geometry = diagramGeometry(drawn ?? scene, link);
       return geometry ? [[link.id, geometry] as const] : [];
     }),
   );
@@ -651,23 +656,89 @@ export const viewLinkGeometry = (
   );
   const lanes = new Map(smart.map((entry, index) => [entry.link.id, nudged[index]]));
   const geometries = new Map(
-    routed.map(({ link, from, to }) => {
-      const points = lanes.get(link.id);
-      if (!points || points.length < 2) {
-        return [
-          link.id,
-          { link, path: linkRoutePath(link, from, to, undefined, grid), source: from, target: to },
-        ] as const;
+    routed.flatMap(({ link, from, to }) => {
+      const lane = lanes.get(link.id);
+      if (!lane || lane.length < 2) {
+        const geometry = drawn
+          ? linkGeometry(drawn, registry, link, undefined, grid)
+          : { link, path: linkRoutePath(link, from, to, undefined, grid), source: from, target: to };
+        return geometry ? [[link.id, geometry] as const] : [];
       }
+      const points = drawn
+        ? stretchLane(lane, endShift(scene, drawn, link.source), endShift(scene, drawn, link.target))
+        : lane;
       // A nudged port may slide along its side, so the ends are read back from the lane.
       const source = { point: points[0], side: from.side };
       const target = { point: points[points.length - 1], side: to.side };
-      return [link.id, { link, path: splinePath(points, grid), source, target }] as const;
+      return [[link.id, { link, path: splinePath(points, grid), source, target }] as const];
     }),
   );
   // In the order given, which is the paint order.
   return links.flatMap((link) => diagrams.get(link.id) ?? geometries.get(link.id) ?? []);
 };
+
+/** How far a link end's node is drawn from where it lands; none for a free end. */
+const endShift = (landed: RenderList2D, drawn: RenderList2D, end: Endpoint): Point => {
+  const [from, to] = isPointEndpoint(end) ? [] : [landed.nodes[end.node], drawn.nodes[end.node]];
+  return from && to ? { x: to.center.x - from.center.x, y: to.center.y - from.center.y } : { x: 0, y: 0 };
+};
+
+const isZero = ({ x, y }: Point): boolean => x === 0 && y === 0;
+
+/**
+ * The orthogonal lane `points` with its first end moved by `start` and its last by `end`: a lane whose ends move
+ * together moves whole, and an end that moves alone drags the bend next to it along the end's segment, so every
+ * segment stays straight. A lane of one segment gets a dogleg at its middle to take the offset.
+ */
+export const stretchLane = (points: readonly Point[], start: Point, end: Point): Point[] => {
+  if (isZero(start) && isZero(end)) {
+    return [...points];
+  }
+  if (start.x === end.x && start.y === end.y) {
+    return points.map(({ x, y }) => ({ x: x + end.x, y: y + end.y }));
+  }
+  // A repeated point or one inside a straight run is not a bend: moved with an end it would tilt the run. Each point
+  // is tested against the bends kept so far, so a repeated corner is kept once rather than taken for a run.
+  const bends = (input: readonly Point[]): Point[] => {
+    const kept: Point[] = [];
+    for (const point of input) {
+      const last = kept.at(-1);
+      if (last && Math.abs(last.x - point.x) < ORTHO_EPSILON && Math.abs(last.y - point.y) < ORTHO_EPSILON) {
+        continue;
+      }
+      if (kept.length >= 2 && collinear(kept[kept.length - 2], kept[kept.length - 1], point)) {
+        kept.pop();
+      }
+      kept.push(point);
+    }
+    return kept;
+  };
+  const stretchEnd = (lane: Point[], delta: Point): Point[] => {
+    if (isZero(delta) || lane.length < 2) {
+      return lane;
+    }
+    const last = lane.length - 1;
+    const [before, tip] = [lane[last - 1], lane[last]];
+    const level = Math.abs(before.y - tip.y) < ORTHO_EPSILON;
+    const moved = { x: tip.x + delta.x, y: tip.y + delta.y };
+    if (lane.length === 2) {
+      // One segment: a dogleg at its middle takes the offset across it.
+      const middle = level ? (before.x + moved.x) / 2 : (before.y + moved.y) / 2;
+      return level
+        ? [before, { x: middle, y: before.y }, { x: middle, y: moved.y }, moved]
+        : [before, { x: before.x, y: middle }, { x: moved.x, y: middle }, moved];
+    }
+    const bend = level ? { x: before.x, y: before.y + delta.y } : { x: before.x + delta.x, y: before.y };
+    return [...lane.slice(0, last - 1), bend, moved];
+  };
+  // Again between the ends: the first may collapse a run, whose zero length the second would read as the wrong axis.
+  const forward = bends(stretchEnd(bends(points), end));
+  return stretchEnd(forward.reverse(), start).reverse();
+};
+
+const collinear = (a: Point, b: Point, c: Point): boolean =>
+  (Math.abs(a.x - b.x) < ORTHO_EPSILON && Math.abs(b.x - c.x) < ORTHO_EPSILON) ||
+  (Math.abs(a.y - b.y) < ORTHO_EPSILON && Math.abs(b.y - c.y) < ORTHO_EPSILON);
 
 /** Index at which a new control point at `point` keeps the polyline `ends`+`points` in order. */
 export const insertIndex = (from: Point, points: readonly Point[], to: Point, point: Point): number => {

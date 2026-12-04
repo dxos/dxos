@@ -59,10 +59,13 @@
       "path": "../../core/compute/edge-compute"
     },
     {
-      "path": "../../core/compute/functions-simulator-cloudflare"
+      "path": "../../core/compute/link"
     },
     {
-      "path": "../../core/compute/link"
+      "path": "../../core/compute/pipeline"
+    },
+    {
+      "path": "../../core/compute/pipeline-email"
     },
     {
       "path": "../../core/echo/echo"

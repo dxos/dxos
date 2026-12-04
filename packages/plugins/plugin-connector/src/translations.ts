@@ -88,6 +88,7 @@ export const translations = [
           'Everyone in this space can use it, and their agents can act as you on {{service}}, such as posting comments or creating issues.',
         'connect-service.label': 'Connect {{service}}',
         'continue.label': 'Continue',
+        'credential-fill-failed.title': 'Could not fill in the credential',
         'custom-token-dialog.title': 'Add custom token',
         'custom-token-dialog.description': 'Enter a static access token. No OAuth or sync runs for custom tokens.',
         'provider-form-dialog.title': 'Connect {{label}}',

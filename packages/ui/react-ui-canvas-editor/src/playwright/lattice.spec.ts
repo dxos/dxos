@@ -4,12 +4,13 @@
 
 import { type Page, expect, test } from '@playwright/test';
 
+import { EDGE_PAN_ZONE } from '@dxos/react-ui-canvas/headless';
 import { setupPage, storybookUrl } from '@dxos/test-utils/playwright';
 
 import { SceneManager } from './SceneManager.ts';
 
 const PORT = 9006;
-const LATTICE_URL = storybookUrl('ui-react-ui-canvas-editor-components-canvaseditor--lattice', PORT);
+const LATTICE_URL = storybookUrl('ui-react-ui-canvas-editor-components-2d-editor2d--lattice', PORT);
 
 // The fixture, on the default 256x128 lattice with 128x128 gutters, columns and rows -1..1: A, B, C down
 // column -1; a free cell above D and E in column 0; F spanning all three rows of column 1.
@@ -88,8 +89,9 @@ test.describe('Canvas lattice', () => {
     expect(moved.x - a.x).toBeLessThan(column * 0.8);
   });
   test('dragging a face steps it one cell and leaves the opposite face where it was', async () => {
-    // Fit frames the shapes tightly, so step out to leave room below E for the drag.
-    await scene.zoomOut();
+    // Fit frames the shapes tightly, so step out far enough that the drag below E ends clear of the edge, where
+    // the canvas would pan under a slow release.
+    await scene.zoomOut(2);
     await scene.clickNode('e');
     const before = await scene.box(scene.node('e'));
     // E's east neighbour is F, so grow downwards: the south face most of a row down.
@@ -97,7 +99,10 @@ test.describe('Canvas lattice', () => {
     const from = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
     // A row is a cell and a gutter: 256 scene units.
     const row = (256 * (await scene.zoom())) / 100;
-    await scene.drag(from, { x: from.x, y: from.y + row * 0.8 });
+    const to = { x: from.x, y: from.y + row * 0.8 };
+    const view = await scene.box(scene.root);
+    expect(to.y).toBeLessThan(view.y + view.height - EDGE_PAN_ZONE);
+    await scene.drag(from, to);
     const after = await scene.box(scene.node('e'));
     expect(Math.abs(after.y - before.y)).toBeLessThan(2);
     expect(Math.abs(after.y + after.height - (before.y + before.height + row))).toBeLessThan(2);
