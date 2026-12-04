@@ -10,14 +10,11 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import { RemoteTraceMonitor } from '@dxos/compute-runtime';
 import * as Trace from '@dxos/compute/Trace';
-import { BaseError } from '@dxos/errors';
 import { createBuf, toPublicKey } from '@dxos/protocols/buf';
 import { PeerSchema } from '@dxos/protocols/buf/dxos/edge/messenger_pb';
 import { type NetworkService } from '@dxos/protocols/rpc';
 
 import { ClientCapabilities } from '#types';
-
-class ClientNotReadyError extends BaseError.extend('ClientNotReadyError', 'Client is not available yet.') {}
 
 /**
  * Builds the swarm broadcast subscription request. The peer must be a buf message: the RPC encoder
@@ -34,9 +31,9 @@ const createSubscribeRequest = (peerKey: string, tags: string[]): NetworkService
  * this monitor subscribes via the client's network service and decodes them so the aggregate
  * {@link Process.Manager.subscribeToTraceMessages} surfaces remote progress.
  *
- * The client is resolved lazily inside the subscribe closure, so this module can be collected at
- * `SetupProcessManager` before the client capability exists. Both a missing client and a network
- * error fail the subscription, which the monitor retries with backoff.
+ * The subscription waits for the client capability, so this module can be collected at
+ * `SetupProcessManager` before the client exists. A network error fails the subscription, which the
+ * monitor retries with backoff.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -48,11 +45,7 @@ export default Capability.makeModule(
         tags.length === 0
           ? Stream.empty
           : Stream.unwrap(
-              Effect.sync((): Stream.Stream<RemoteTraceMonitor.SwarmTraceBroadcast, unknown> => {
-                const client = capabilityManager.getAll(ClientCapabilities.Client)[0];
-                if (!client) {
-                  return Stream.fail(new ClientNotReadyError());
-                }
+              Effect.map(capabilityManager.waitFor(ClientCapabilities.Client), (client) => {
                 // The subscribing peer is nominal for broadcasts: the edge keys the subscription off
                 // the WebSocket connection, not this object; it only affects point-to-point filtering.
                 const peerKey =
