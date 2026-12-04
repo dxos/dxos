@@ -38,6 +38,10 @@ export default SandboxOperation.Exec.pipe(
             ? // A server that outlives the request: a detached process, whose id the caller can later attach to.
               machine.spawn({ command: 'bash', args: ['-c', command], cwd, env: mergedEnv, detached: true }).pipe(
                 Effect.scoped,
+                // Nothing reads this handle's output, so it is released rather than buffered for the job's lifetime.
+                Effect.tap((process) =>
+                  Effect.promise(() => Promise.all([process.stdout.cancel(), process.stderr.cancel()])),
+                ),
                 Effect.map(({ id }) => ({ stdout: '', stderr: '', exitCode: 0, success: true, processId: id })),
               )
             : machine.exec({ command, cwd, env: mergedEnv, timeout }),
