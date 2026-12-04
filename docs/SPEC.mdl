@@ -11,7 +11,7 @@ triggers over ECHO; SAGE, the AI layer of models, skills and agents; PLEX, which
 chain; and TILE, the design system. ECHO comes first. `/docs/` is a home page with one card per section, each showing
 the section's hero art and name [F-16]. Every section has the same shape: Start here, a learning path
 that builds one thing step by step, core concepts, an API group with one page per core namespace, guides, and
-resources [F-17], [F-18]. MESH, EDGE and SAGE keep only Start here, core concepts and resources.
+resources [F-17], [F-18]. MESH and SAGE keep only Start here, core concepts and resources, and EDGE adds guides.
 
 This document is the source of truth for what the docs cover and how. Each `page` block gives the page's section,
 place in the sidebar, template and status, a one-line summary, and under `covers:` the points the page must cover.
@@ -58,6 +58,10 @@ uses org.dxos.app.composer: The app that the PLEX section uses as its host, and 
 
 ```mdl
 uses org.dxos.ui.react-ui-canvas.2d: The standalone 2D editor whose parts the canvas editor's API page documents.
+```
+
+```mdl
+uses org.dxos.services: The services model, contracts and providers, that EDGE's Services page explains.
 ```
 
 ## Extensions
@@ -1316,8 +1320,8 @@ page mesh-llms-txt: llms.txt
 ## EDGE
 
 EDGE is the set of services DXOS runs on Cloudflare Workers: an always-online peer for every space and identity. The
-section explains EDGE's architecture and how ECHO, HALO, MESH and PLEX use it; it has only Start here, Core concepts and
-Resources [D-232]. EDGE can read a space only when the space gives it more than `pull` access; HALO's Spaces and
+section explains EDGE's architecture and how ECHO, HALO, MESH and PLEX use it; it has Start here, Core concepts, Guides and
+Resources [D-232] [D-387]. EDGE can read a space only when the space gives it more than `pull` access; HALO's Spaces and
 membership says so, and EDGE has no page of its own on it [D-245]. DXOS operates EDGE; the pages cover no self-hosting and never link its source [D-237].
 Swarms, signaling and ICE/TURN are MESH's; Connecting covers only the link between a device and EDGE [D-234].
 
@@ -3947,8 +3951,8 @@ feat F-17: Same shape in both sections
   req F-17.1:
     when: a section is built
     then: its sidebar groups are Start here, Learning path, Core concepts, API, Guides, any groups of its own and
-          Resources, in that order; MESH, EDGE and SAGE have only Start here, Core concepts and Resources
-          [D-271]
+          Resources, in that order; MESH and SAGE have only Start here, Core concepts and Resources, and EDGE has
+          those and Guides [D-271] [D-387]
 
   req F-17.2:
     when: a page is written
@@ -7406,7 +7410,7 @@ decision D-386: An operation's definition has an error schema beside its input a
 decision D-387: EDGE has a Guides group, and its first page, `edge-guide-effect`, compares compute with Effect in five pairs: operation and Effect, process and fiber, contract and context tag, provider and layer, host and platform runtime. A part with no close counterpart in Effect stays out. Amends [D-232].
   date: 2026-12-04
   by: user:wittjosiah
-  affects: [D-232, edge-guide-effect]
+  affects: [D-232, F-17.1, edge-guide-effect]
   why: A reader who knows Effect learns compute fastest from what each part shares with Effect and what it adds. The comparison is across pages, so no concept page can hold it.
   rejected:
     - A PLEX guide beside its Effect page: that page teaches Effect in a plugin, and this one explains compute.
