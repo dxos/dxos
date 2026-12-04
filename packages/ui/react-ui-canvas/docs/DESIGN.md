@@ -480,7 +480,8 @@ packages/ui/react-ui-canvas/src/          the SURFACE (2D engine, 3D renderer, r
   kinds/                   ElementKindSpec, kindRegistry, kindNodeDef
   viewport2d/              render lists ↔ Layout2D (toRenderLists2D) and the writes a gesture leaves (layoutWrites)
   lift/                    a 2D layout lifted into 3D (liftScene, camera2DTo3D), type-only on the renderer
-  three/                   `./3d`: the Babylon renderer, manifold solids, Scene3DView; `three/io` is `./io`
+  three/                   `./3d`: the Babylon renderer, manifold solids, Scene3DView, and Interaction3D (3D's
+                           interaction layer, which Scene3DView hosts); `three/io` is `./io`
   components/              Canvas (Root + Viewport, with a `shell` slot), SceneLayer, ControlFrame, Grid, LatticeGrid,
                            PartEditor, Background, FrameHeader, SceneContextMenu, Scene2DView
   hooks/, builder/, generator/ (`./motion`, `./generator-worker`), testing/ (`./testing`)
@@ -488,11 +489,13 @@ packages/ui/react-ui-canvas/src/          the SURFACE (2D engine, 3D renderer, r
 
 packages/ui/react-ui-canvas-editor/src/   the APPLICATION (depends on react-ui-canvas; never the reverse)
   editor/                  SceneEditor, the config contract, store, commands, history, clipboard, timeline, sections
-  dimensions/              config2d / config3d, tools2d / tools3d, Viewport2D / Viewport3D, the canvas bridge, element forms
-  components/              panels, inspectors, Toolbar, Breadcrumbs, StyleGrid, Scene3DEditor, CanvasEditor (the
-                           engine's own chrome over Canvas.Root, for stories and the e2e suites)
+  dimensions/              config2d / config3d, tools2d / tools3d, Viewport2D / Viewport3D, the canvas bridge, element
+                           forms, and Editor2D / Editor3D (SceneEditor.Root over each config, for hosts with no
+                           history or codec: stories, the e2e suites, samples)
+  components/              panels, inspectors, Toolbar, Breadcrumbs, StyleGrid, and the Editor2D, Editor3D and
+                           Interaction3D stories
   views/                   Graph2DView
-  testing/, playwright/    fixtures; e2e over the CanvasEditor stories
+  testing/, playwright/    fixtures; e2e over the Editor2D stories
 ```
 
 `.oxlintrc.json` forbids react-ui-canvas from importing the editor package, and `src/entries.test.ts` checks the same

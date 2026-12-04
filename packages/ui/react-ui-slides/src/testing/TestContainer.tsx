@@ -96,13 +96,13 @@ export const TestContainer = ({
   );
 };
 
-type SlideSourceEditorProps = {
+export type SlideSourceEditorProps = {
   value: string;
   onChange: (value: string) => void;
 };
 
 /** The slide's markdown in the same editor the plugin uses, minus the parts that need an ECHO document. */
-const SlideSourceEditor = ({ value, onChange }: SlideSourceEditorProps) => {
+export const SlideSourceEditor = ({ value, onChange }: SlideSourceEditorProps) => {
   const themeMode = Hooks.useThemeMode();
   const extensions = useMemo(
     () => [
@@ -135,7 +135,7 @@ const SLIDE_SHARE = 0.7;
  * has to be measured; a container that is not laid out yet measures zero, so the observer waits for the first real
  * width. After that the size is the user's, and the observer stops.
  */
-const useSplit = () => {
+export const useSplit = () => {
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [size, setSize] = useState<number>();
   useLayoutEffect(() => {

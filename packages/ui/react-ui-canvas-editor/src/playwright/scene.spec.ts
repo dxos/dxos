@@ -11,7 +11,7 @@ import { SceneManager } from './SceneManager.ts';
 
 const PORT = 9006;
 // The Readonly story's fixture with editing on: Storybook's `args` URL override, so the suite needs no story of its own.
-const FREEHAND_URL = `${storybookUrl('ui-react-ui-canvas-editor-components-canvaseditor--readonly', PORT)}&args=readonly:!false`;
+const FREEHAND_URL = `${storybookUrl('ui-react-ui-canvas-editor-components-2d-editor2d--readonly', PORT)}&args=readonly:!false`;
 
 // The fixture (`createViewTree(1)`): rectangle A, ellipse B, text T, rectangle C; links A→B (curve), A→C
 // (line, directed) and B→C (spline). Every edge sits on the major grid.
@@ -373,7 +373,7 @@ test.describe('Canvas', () => {
   test('a read-only view selects nothing, draws no handles and applies no edit', async ({ browser }) => {
     await close?.();
     ({ page, close } = await setupPage(browser, {
-      url: storybookUrl('ui-react-ui-canvas-editor-components-canvaseditor--readonly', PORT),
+      url: storybookUrl('ui-react-ui-canvas-editor-components-2d-editor2d--readonly', PORT),
       viewportSize: { width: 1400, height: 800 },
     }));
     page.on('pageerror', (error) => errors.push(error.message));

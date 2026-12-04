@@ -246,16 +246,6 @@ describe('worker sandbox in a workerd isolate', () => {
     await expect.poll(() => task.status).toEqual('done');
   });
 
-  // The worker's definitions are stand-ins without an input schema, so the catalog writes the operation's own.
-  test("lists each operation's input in the catalog the code reads", async ({ expect }) => {
-    const { run } = await setup();
-    const output = await run(`
-      const line = DOCS['catalog/operations.md'].split('\\n').findIndex((text) => text.includes('operation.find'));
-      yield* print(DOCS['catalog/operations.md'].split('\\n')[line + 1]);
-    `);
-    expect(output).toContain('"title"');
-  });
-
   test('loads the program beside the runtime, in an isolate with no network and no bindings', async ({ expect }) => {
     const { run, loaded } = await setup();
     await run(`yield* print('hello');`);

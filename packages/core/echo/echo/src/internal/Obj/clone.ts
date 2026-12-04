@@ -49,7 +49,8 @@ const cloneInner = <T extends Obj.Any>(
 
   const mapRef = (value: unknown, recurse: (value: unknown) => unknown): unknown => {
     if (Ref.isRef(value)) {
-      const target = value.target;
+      // A ref by URI alone (a registry entity's DXN) has nothing to resolve it here, so it is kept as it is.
+      const target = value.isAvailable ? value.target : undefined;
       // A ref back to an in-progress object means a cycle — keep the original ref to break it.
       if (
         target != null &&

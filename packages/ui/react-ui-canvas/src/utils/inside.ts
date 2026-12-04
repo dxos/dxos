@@ -5,7 +5,7 @@
 //
 // Editing an Object in place. A double-click on an Instance used to open its definition on its own, which moved the
 // camera and took the drawing away; here the editor stays where it is and the Instance's parts become the things it
-// acts on, with the rest of the scene faded behind them (what `Scene3DEditor` has always done in 3D).
+// acts on, with the rest of the scene faded behind them (what `Interaction3D` has always done in 3D).
 //
 // The parts are shown where the Instance draws them, so an edit lands in the scene's own coordinates and has to be
 // written back into the definition's. Which of the two it is written to is the rule the user set: a part's text

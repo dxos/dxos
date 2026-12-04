@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import { type Extension } from '@codemirror/state';
 import React, {
   type ComponentProps,
   type ComponentType,
@@ -82,6 +83,8 @@ type MessageListContextValue = {
   registry?: XmlWidgetRegistry;
   /** The block widget for an object embedded as a card (`![label](echo://…)`); the host supplies one that can render a card. */
   objectImage?: WidgetDef<ObjectLinkProps>;
+  /** Host extensions every text block mounts with, e.g. link decorations a plugin contributes. */
+  extensions?: Extension;
   Chrome: ComponentType<MessageChromeProps>;
   Custom?: ComponentType<{ content: ItemContent & { kind: 'custom' }; message: Message.Message }>;
   debug?: boolean;
@@ -136,7 +139,7 @@ const [MessageListProvider, useMessageListContext] = Hooks.createContext<Message
  */
 type MessageListItemContextValue = Pick<
   MessageListContextValue,
-  'model' | 'renderer' | 'registry' | 'objectImage' | 'Custom' | 'debug' | 'reportWidgets'
+  'model' | 'renderer' | 'registry' | 'objectImage' | 'extensions' | 'Custom' | 'debug' | 'reportWidgets'
 >;
 
 const [MessageListItemProvider, useMessageListItemContext] =
@@ -201,6 +204,8 @@ export type MessageListRootProps = PropsWithChildren<{
   registry?: XmlWidgetRegistry;
   /** The block widget for an object embedded as a card (`![label](echo://…)`). */
   objectImage?: WidgetDef<ObjectLinkProps>;
+  /** Host extensions every text block mounts with; keep the identity stable, a new one remounts every block. */
+  extensions?: Extension;
   /**
    * Chrome wrapper; receives the item as `children`. Defaults to a bare frame.
    * Chrome must be layout-stable: a control that changes a row's height on hover or focus
@@ -257,6 +262,7 @@ const MessageListRoot = ({
   renderer = defaultRenderer,
   registry,
   objectImage,
+  extensions,
   Chrome = DefaultChrome,
   Custom,
   debug,
@@ -554,6 +560,7 @@ const MessageListRoot = ({
           renderer={renderer}
           registry={registry}
           objectImage={objectImage}
+          extensions={extensions}
           Chrome={Chrome}
           Custom={Custom}
           debug={debug}
@@ -584,6 +591,7 @@ const MessageListRoot = ({
             renderer={renderer}
             registry={registry}
             objectImage={objectImage}
+            extensions={extensions}
             Custom={Custom}
             debug={debug}
             reportWidgets={reportWidgets}
@@ -777,7 +785,7 @@ const MessageListItem = Util.composable<HTMLDivElement, MessageListItemExtra>(({
   // Opted out of the React Compiler: it would cache `renderer(message)` on the message's identity,
   // which an in-place change (a streamed chunk, an answered request) keeps.
   'use no memo';
-  const { model, renderer, registry, objectImage, Custom, debug, reportWidgets } =
+  const { model, renderer, registry, objectImage, extensions, Custom, debug, reportWidgets } =
     useMessageListItemContext(MESSAGE_LIST_ITEM_NAME);
   const content = renderer(message);
   // The item asks for its own cross-cutting data by id (SPEC §Aspects); the list never routed it.
@@ -814,6 +822,7 @@ const MessageListItem = Util.composable<HTMLDivElement, MessageListItemExtra>(({
             stream={model.streamingId === message.id}
             registry={registry}
             objectImage={objectImage}
+            extensions={extensions}
             hits={hits}
             onWidgetsChange={handleWidgetsChange}
           />

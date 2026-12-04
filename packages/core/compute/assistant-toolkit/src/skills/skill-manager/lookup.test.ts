@@ -13,13 +13,15 @@ import { AiContext } from '@dxos/assistant';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';
+import * as Spec from '@dxos/compute/Spec';
 import * as Template from '@dxos/compute/Template';
-import { Database, Feed, Obj, Ref, Type } from '@dxos/echo';
+import { Database, Feed, Obj, Ref, Registry, Type } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN, EntityId, type URI } from '@dxos/keys';
+import { Text } from '@dxos/schema';
 
-import { EnableSkills, QueryOperations, QuerySkills, QueryTypes } from './operations/definitions.ts';
+import { EnableSkills, QueryOperations, QuerySkills, QueryTypes, ReadSkill, Search } from './operations/definitions.ts';
 import { SkillManagerHandlers } from './operations/index.ts';
 import * as SkillManagerSkill from './SkillManagerSkill.ts';
 
@@ -84,6 +86,10 @@ const NotesSkill = Skill.make({
   description: 'Keeps a notebook.',
   instructions: Template.make({ source: 'Write notes in lower case.' }),
   tools: Skill.toolDefinitions({ operations: [AddNote] }),
+  resources: {
+    'style.md':
+      '# Style\n\nKeep notes short.\n\n## Margins\n\nWrite marginalia in italics, beside the line they gloss.',
+  },
   agentCanEnable: true,
 });
 
@@ -261,7 +267,9 @@ describe('Skill Manager lookups', () => {
         expect(codeMode).not.toContain('com.example.skill');
         // The lookups only: an MCP connection is a bound Skill Manager's to give, not every conversation's.
         expect(SkillManagerSkill.makeForCodeMode().tools).toEqual(
-          Skill.toolDefinitions({ operations: [QuerySkills, EnableSkills, QueryOperations, QueryTypes] }),
+          Skill.toolDefinitions({
+            operations: [Search, ReadSkill, QuerySkills, EnableSkills, QueryOperations, QueryTypes],
+          }),
         );
       },
       provideTestLayers,
@@ -297,6 +305,103 @@ describe('Skill Manager lookups', () => {
         const [note] = yield* Operation.invoke(QueryTypes, { typenames: ['com.example.type.note'] }, { conversation });
         expect(note.fields).toContain('{ _tag: "e", text: string }');
         expect(note.fields).not.toContain('…');
+      },
+      provideTestLayers,
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    "search finds a skill resource's passage through the full-text index, and an operation by its description",
+    Effect.fnUntraced(
+      function* (_) {
+        const { conversation } = yield* TestConversation;
+        const [style] = yield* Operation.invoke(Search, { query: 'marginalia' }, { conversation });
+        expect(style).toEqual(
+          expect.objectContaining({
+            kind: 'resource',
+            key: 'com.example.skill.notes',
+            resource: 'style.md',
+            enabled: false,
+          }),
+        );
+        expect(style.passage).toEqual('## Margins\n\nWrite marginalia in italics, beside the line they gloss.');
+
+        const hits = yield* Operation.invoke(Search, { query: 'urgency' }, { conversation });
+        expect(hits.map(({ kind, key }) => ({ kind, key: bare(key) }))).toContainEqual({
+          kind: 'operation',
+          key: 'com.example.operation.score',
+        });
+        // An operation the query names comes before documents that merely use the same words.
+        const [named] = yield* Operation.invoke(Search, { query: 'add note' }, { conversation });
+        expect({ kind: named.kind, key: bare(named.key) }).toEqual({
+          kind: 'operation',
+          key: 'com.example.operation.addNote',
+        });
+        // A hidden skill's operations are not offered, so search does not show them.
+        const archive = yield* Operation.invoke(Search, { query: 'archives everything' }, { conversation });
+        expect(archive.filter(({ kind }) => kind === 'operation')).toEqual([]);
+      },
+      provideTestLayers,
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    "read-skill gives a skill's instructions with its resources' names, or one resource whole",
+    Effect.fnUntraced(
+      function* (_) {
+        const { conversation } = yield* TestConversation;
+        expect(yield* Operation.invoke(ReadSkill, { key: 'com.example.skill.notes' }, { conversation })).toEqual(
+          'Write notes in lower case.\n\nResources (read one with its name): `style.md`',
+        );
+        expect(
+          yield* Operation.invoke(
+            ReadSkill,
+            { key: 'com.example.skill.notes', resource: 'style.md' },
+            { conversation },
+          ),
+        ).toContain('Write marginalia in italics');
+        const missing = yield* Effect.exit(
+          Operation.invoke(ReadSkill, { key: 'com.example.skill.notes', resource: 'other.md' }, { conversation }),
+        );
+        expect(String(missing)).toContain('style.md');
+      },
+      provideTestLayers,
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    "search finds a passage of a plugin's spec, which a skill links by URI and which keeps its text apart",
+    Effect.fnUntraced(
+      function* (_) {
+        const { conversation } = yield* TestConversation;
+        const text = Text.make({
+          content: '# Ledger\n\n## Reconciliation\n\nEvery entry balances against its counterpart.',
+        });
+        const spec = Obj.make(Spec.Spec, {
+          [Obj.Meta]: { key: 'com.example.plugin.ledger.spec' },
+          name: 'Ledger',
+          dialects: [],
+          content: Ref.make(text),
+        });
+        const skill = Skill.make({
+          key: 'com.example.skill.ledger',
+          name: 'Ledger',
+          agentCanEnable: true,
+          resources: { spec: Ref.fromURI(Skill.registryURI('com.example.plugin.ledger.spec')) },
+        });
+        (yield* Registry.Service).add([...Skill.registryEntities(skill), spec, text]);
+
+        const [hit] = yield* Operation.invoke(Search, { query: 'counterpart' }, { conversation });
+        expect(hit).toEqual(
+          expect.objectContaining({ kind: 'resource', key: 'com.example.skill.ledger', resource: 'spec' }),
+        );
+        expect(hit.passage).toEqual('## Reconciliation\n\nEvery entry balances against its counterpart.');
+        expect(
+          yield* Operation.invoke(ReadSkill, { key: 'com.example.skill.ledger', resource: 'spec' }, { conversation }),
+        ).toContain('# Ledger');
       },
       provideTestLayers,
       TestHelpers.provideTestContext,

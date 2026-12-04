@@ -102,9 +102,12 @@ export const SHARED_COMMANDS: readonly SceneMenuCommand[] = [
  */
 export const ACTION_GROUPS: readonly (readonly string[])[] = [
   ['cut', 'copy', 'copy-image', 'paste', 'duplicate', 'delete'],
-  ['group', 'ungroup', 'hull', 'make-object'],
+  ['group', 'ungroup', 'hull', 'hull-add', 'hull-remove', 'make-object'],
   ['join', 'subtract'],
 ];
+
+/** The shared commands a locked scene still runs, as they change nothing. */
+export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<SceneMenuCommand>(['copy']);
 
 /** The shared commands the right-click menu offers and the actions bar leaves out, as the inspector restacks too. */
 export const MENU_ONLY_COMMANDS: ReadonlySet<string> = new Set<SceneMenuCommand>(['bring-to-front', 'send-to-back']);

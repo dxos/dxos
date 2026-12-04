@@ -195,7 +195,7 @@ export type AgentOptions = {
   id: string;
   sessions: Sessions;
   /** Starts the agent process in `cwd`, with Composer's tools token in its environment, and returns its ACP stream. */
-  connect: (cwd: string, toolsToken?: string) => Effect.Effect<acp.Stream, AgentError>;
+  connect: (cwd: string, toolsToken: string | undefined, chat: Agent.Session) => Effect.Effect<acp.Stream, AgentError>;
   /** The directory the agent works in for this chat. */
   workspace: (chat: Agent.Session) => Effect.Effect<string, AgentError>;
   /** Permission mode a chat's new session starts in. */
@@ -340,7 +340,7 @@ export const runTurn = (
             const tools = options.tools ? yield* options.tools(chat) : undefined;
             const connections =
               options.connections && servers ? yield* options.connections(chat, servers, tools?.token) : [];
-            const stream = yield* options.connect(cwd, tools?.token);
+            const stream = yield* options.connect(cwd, tools?.token, chat);
             const session = yield* AcpSession.open({
               stream,
               cwd,

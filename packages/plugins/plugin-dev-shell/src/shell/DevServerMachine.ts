@@ -17,6 +17,9 @@ export const INFO: MachineService.MachineInfo = {
   isolated: false,
 };
 
+/** The route clamps a requested timeout to its maximum; `exec` waits for the command, as on any other host. */
+const NO_TIMEOUT = Number.MAX_SAFE_INTEGER;
+
 export type Options = {
   /** Origin the dev server answers on; the page's own when unset. */
   readonly origin?: string;
@@ -39,7 +42,11 @@ export const make = ({ origin = '' }: Options = {}): MachineService.Machine => {
     info: INFO,
     exec: ({ command, cwd, env, timeout, stdin }) =>
       call((signal) =>
-        Shell.exec({ script: withEnv(command, env), cwd, timeout, stdin }, { signal, path: routes.exec }),
+        // With no limit asked for, the route's own ceiling applies rather than its short default.
+        Shell.exec(
+          { script: withEnv(command, env), cwd, timeout: timeout ?? NO_TIMEOUT, stdin },
+          { signal, path: routes.exec },
+        ),
       ).pipe(
         Effect.map((result): MachineService.ExecResult => ({
           stdout: result.stdout,

@@ -1,62 +1,48 @@
 ---
 title: 'The shift'
 layout: 'default'
-class: 'studio-lines-tight'
+class: 'studio-lines-tight studio-bullets-medium'
+autosize: true
 ---
 
 # The agentic future needs a new kind of cloud
 
-<Grid cols="2">
-
-<Cell>
+::a1::
 
 - **Data:** trapped in silos, with no shared truth and no common access control
 
-</Cell>
-<Cell>
+::b1::
 
 - Cloudflare OS: "Agents need to understand the context of the company."
 
-</Cell>
-<Cell>
+::a2::
 
 - **The cost of free software:** generated apps still have to be secured, operated and maintained
 
-</Cell>
-<Cell>
+::b2::
 
 - Benioff: "Here, the UI is the AI — allowing you to build custom apps dynamically and answer any enterprise question."
 
-</Cell>
-<Cell>
+::a3::
 
 - **Teams:** agents as trusted collaborators, not one user's assistant
 
-</Cell>
-<Cell>
+::b3::
 
 - Block's Buzz, Multica, and YC's call for "multiplayer AI".
 
-</Cell>
-<Cell>
+::a4::
 
 - **Control:** direct, review and undo, on any device or by voice
 
-</Cell>
-<Cell>
+::b4::
 
 - DeepSeek's super agent: always on, delegating; people can follow only 3 to 5 sessions.
 
-</Cell>
-<Cell>
+::a5::
 
 - **Closed systems:** whoever owns the interface controls the data
 
-</Cell>
-<Cell>
+::b5::
 
 - Salesforce put its entire CRM inside Claude.
-
-</Cell>
-
-</Grid>

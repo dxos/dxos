@@ -3,6 +3,7 @@
 //
 
 import { useAtomSet, useAtomValue } from '@effect/atom-react/Hooks';
+import * as Atom from 'effect/reactivity/Atom';
 import React, { useState } from 'react';
 
 import type * as AppUpdate from '@dxos/app-toolkit/AppUpdate';
@@ -111,3 +112,14 @@ export const UpdateMenuItem = ({ manager }: UpdateMenuItemProps) => {
 };
 
 UpdateMenuItem.displayName = 'UpdateMenuItem';
+
+// Every state with an update to act on; the web skips `available` and goes straight to `ready`.
+const PENDING_UPDATE: ReadonlySet<AppUpdate.Status['kind']> = new Set(['available', 'downloading', 'ready']);
+
+const NO_UPDATES = Atom.make<AppUpdate.Status>({ kind: 'unsupported' });
+
+/**
+ * True while the platform has an update waiting to be downloaded or applied.
+ */
+export const useUpdatePending = (manager?: AppUpdate.Manager): boolean =>
+  PENDING_UPDATE.has(useAtomValue(manager?.status ?? NO_UPDATES).kind);
