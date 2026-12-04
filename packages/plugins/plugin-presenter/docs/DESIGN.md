@@ -607,7 +607,7 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   into the table (its last cell, its first) and delete nothing. A selection that covers the table still deletes
   it. _Cost:_ an empty line right after a table is not removed by Backspace from its start.
 - **Undo** is the document's: the grid editor's own history is omitted.
-- **Open**: `@dxos/react-ui-editor` is published and `@dxos/react-ui-grid-layout` is still private.
+- **Published** _(user, 2026-12-03)_: `@dxos/react-ui-grid-layout` is public, since the published `@dxos/react-ui-editor` and `@dxos/react-ui-slides` depend on it.
 
 **Decisions closed** _(user, 2026-12-03)_
 

@@ -1,5 +1,6 @@
 ---
 '@dxos/react-ui-editor': minor
+'@dxos/react-ui-grid-layout': minor
 '@dxos/plugin-presenter': minor
 '@dxos/react-ui-canvas-editor': patch
 ---

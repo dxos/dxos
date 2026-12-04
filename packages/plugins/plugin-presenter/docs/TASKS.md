@@ -219,8 +219,8 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   `@dxos/react-ui-editor`, over a table model in `@dxos/ui-editor` and two generic options of `GridEditor`
   (`omit`, `fitted`); wired into plugin-markdown. As built, and the default taken while the user was away (in
   place, limited to what GFM can store): DESIGN.md §10, "The markdown table editor".
-  - [ ] `@dxos/react-ui-editor` is published and now depends on `@dxos/react-ui-grid-layout`, which is private: the
-    grid layout package needs a trusted publisher and its `private` flag removed before the next release.
+  - [x] `@dxos/react-ui-editor` is published and depends on `@dxos/react-ui-grid-layout`, so the grid layout package
+    is public (user, 2026-12-03): `0.0.0` holds its place on npm, with `publish-all.yml` as its trusted publisher.
   - [ ] Not tried in Composer itself: a table in a real document (story and story tests only).
   - [x] The rulers show only while the table has the pointer or the focus (the toolbar: the focus only, below),
     over what is around the table, with no space kept for either (user, 2026-12-03): `GridEditor.Root` `rulers='hover'`, and the

@@ -1,7 +1,6 @@
 {
   "name": "@dxos/react-ui-grid-layout",
   "version": "0.17.0",
-  "private": true,
   "description": "A nested CSS grid layout: its model, its view and its editor.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -63,5 +62,8 @@
     "effect": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
