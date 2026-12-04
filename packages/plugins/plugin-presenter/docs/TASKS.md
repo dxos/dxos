@@ -217,6 +217,10 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 ## Phase 11: Later
 
 - [ ] **Presenter view** — notes, next slide, timer.
+- [ ] **Auto size font** — user todo, 2026-12-04: "Auto size font". A region's heading runs past its cell (a
+  three-column slide titled `Collaboration`). `autosize: true` (F-15.21) fits a slide only when its frontmatter
+  asks; decide whether fitting becomes the default, whether it fits each region on its own, and that the region
+  editor shows the fitted size while typing.
 - [x] **Markdown table editor on the grid editor** — user todo, 2026-12-03: "use the grid editor to create a
   react-ui-editor markdown table editor". Built 2026-12-03 as `TableEditor` and the `tableEditor()` extension in
   `@dxos/react-ui-editor`, over a table model in `@dxos/ui-editor` and two generic options of `GridEditor`

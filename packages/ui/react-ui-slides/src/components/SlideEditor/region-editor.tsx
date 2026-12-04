@@ -29,11 +29,11 @@ const headingSize = (level: number): string => `${theme.headingText[level - 1] /
 
 const HEADING_LEADING = '1.25';
 
-/** Where a list item's text starts on the slide: its list's `ml-16` and the item's `pl-6`, in canvas pixels. */
-const LIST_INDENT = 64 + 24;
+/** A list's inset on the slide (`ml-16`), in canvas pixels. */
+const LIST_MARGIN = 64;
 
-/** Where a list's bullet ends on the slide: the item's own `pl-6` before its text. */
-const BULLET_GAP = 24;
+/** A list item's own inset on the slide (`pl-6`), between its bullet and its text. */
+const ITEM_PADDING = 24;
 
 /** The space the slide leaves between two blocks: its region's `gap-8` and a list's `my-[16px]`, in canvas pixels. */
 const BLOCK_GAP = 32 + 16;
@@ -56,6 +56,8 @@ const slideType = EditorView.theme({
     '--text-3xl--line-height': HEADING_LEADING,
     '--text-4xl--line-height': HEADING_LEADING,
     '--color-cm-heading': 'var(--slide-heading, var(--slide-accent))',
+    // An item's text starts where the slide's does, at each level of a nested list.
+    '--cm-bullet-list-indent': `${LIST_MARGIN + ITEM_PADDING}px`,
     'color': 'var(--slide-fg)',
     'fontSize': `${theme.cellText.body}px`,
   },
@@ -79,12 +81,20 @@ const slideType = EditorView.theme({
   '& .cm-line:has(> br:only-child)': {
     lineHeight: `${BLOCK_GAP}px`,
   },
-  // A bullet stands where the slide's own does, so an item's text starts where it will on the slide.
+  // The bullet is the browser's own list marker, placed as the slide's is (outside an item that starts `ml-16` in),
+  // since a glyph of the editor's lands elsewhere by a width that depends on the font.
   '& .cm-list-mark-bullet': {
-    display: 'inline-block',
-    width: `${LIST_INDENT}px`,
-    paddingInline: `0 ${BULLET_GAP}px`,
-    textAlign: 'end',
+    position: 'relative',
+    color: 'transparent',
+  },
+  '& .cm-list-mark-bullet::before': {
+    content: '"\\200b"',
+    position: 'absolute',
+    insetBlockStart: '0',
+    insetInlineStart: `${LIST_MARGIN}px`,
+    display: 'list-item',
+    listStyle: 'disc outside',
+    color: 'var(--slide-fg)',
   },
 });
 
