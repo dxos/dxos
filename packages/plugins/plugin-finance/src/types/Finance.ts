@@ -122,6 +122,7 @@ export const Portfolio = Schema.Struct({
 }).pipe(
   Annotation.LabelAnnotation.set(['name']),
   Annotation.IconAnnotation.set({ icon: 'ph--briefcase--regular', hue: 'green' }),
+  Annotation.UserType.set(),
   ConnectorAnnotations.ConnectorAuthAnnotation.set({
     // Read off the object rather than through `isPortfolio`, which would make the schema refer to itself.
     connectorIds: (object): readonly string[] => {
