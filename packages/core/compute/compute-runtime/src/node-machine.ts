@@ -57,9 +57,11 @@ export const make: Effect.Effect<MachineService.Machine, never, Scope.Scope> = E
           const writer = child.stdin.getWriter();
           if (stdin !== undefined) {
             // A command that exits without reading its input rejects the write; its result still stands.
-            await writer.write(new TextEncoder().encode(stdin)).catch(() => {});
+            await writer
+              .write(new TextEncoder().encode(stdin))
+              .catch((error) => log('command did not read its stdin', { error: String(error) }));
           }
-          await writer.close().catch(() => {});
+          await writer.close().catch((error) => log('command stdin already closed', { error: String(error) }));
         });
         const collect = Effect.all([text(child.stdout), text(child.stderr), child.exited], {
           concurrency: 'unbounded',

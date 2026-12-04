@@ -153,59 +153,58 @@ const toJobRequest = ({
 });
 
 /** A job as a process: its output, from `from`, and its stdin as byte streams. */
-const fromJob = (job: SandboxBackend.Job, from?: MachineService.OutputOffsets): Effect.Effect<MachineService.Process> =>
-  Effect.gen(function* () {
-    const stdout = pushable();
-    const stderr = pushable();
-    const exited = yield* Deferred.make<number | null>();
-    const encoder = new TextEncoder();
+const fromJob = Effect.fn('fromJob')(function* (job: SandboxBackend.Job, from?: MachineService.OutputOffsets) {
+  const stdout = pushable();
+  const stderr = pushable();
+  const exited = yield* Deferred.make<number | null>();
+  const encoder = new TextEncoder();
 
-    yield* job.output(from).pipe(
-      Stream.runForEach((event) =>
-        Effect.sync(() => {
-          switch (event.type) {
-            case 'stdout':
-              stdout.push(encoder.encode(event.data));
-              break;
-            case 'stderr':
-              stderr.push(encoder.encode(event.data));
-              break;
-            case 'exit':
-              Deferred.doneUnsafe(exited, Effect.succeed(event.exitCode));
-              break;
-            case 'error':
-              stderr.push(encoder.encode(event.message));
-              break;
-          }
-        }),
-      ),
-      Effect.catch((error) => Effect.sync(() => stderr.push(encoder.encode(error.message)))),
-      Effect.ensuring(
-        Effect.sync(() => {
-          stdout.close();
-          stderr.close();
-        }).pipe(Effect.andThen(Deferred.succeed(exited, null))),
-      ),
-      Effect.forkDetach,
-    );
-
-    const decoder = new TextDecoder();
-    const send = (data: string) =>
-      data.length > 0 ? EffectEx.runPromise(job.stdin(Stream.make(data))) : Promise.resolve();
-
-    return {
-      id: job.id,
-      stdin: new WritableStream<Uint8Array>({
-        write: (chunk) => send(decoder.decode(chunk, { stream: true })),
-        close: () => send(decoder.decode()),
+  yield* job.output(from).pipe(
+    Stream.runForEach((event) =>
+      Effect.sync(() => {
+        switch (event.type) {
+          case 'stdout':
+            stdout.push(encoder.encode(event.data));
+            break;
+          case 'stderr':
+            stderr.push(encoder.encode(event.data));
+            break;
+          case 'exit':
+            Deferred.doneUnsafe(exited, Effect.succeed(event.exitCode));
+            break;
+          case 'error':
+            stderr.push(encoder.encode(event.message));
+            break;
+        }
       }),
-      stdout: stdout.readable,
-      stderr: stderr.readable,
-      exited: Deferred.await(exited),
-      kill: (signal) =>
-        Effect.suspend(() => (Deferred.isDoneUnsafe(exited) ? Effect.void : job.terminate(signal).pipe(Effect.ignore))),
-    } satisfies MachineService.Process;
-  });
+    ),
+    Effect.catch((error) => Effect.sync(() => stderr.push(encoder.encode(error.message)))),
+    Effect.ensuring(
+      Effect.sync(() => {
+        stdout.close();
+        stderr.close();
+      }).pipe(Effect.andThen(Deferred.succeed(exited, null))),
+    ),
+    Effect.forkDetach,
+  );
+
+  const decoder = new TextDecoder();
+  const send = (data: string) =>
+    data.length > 0 ? EffectEx.runPromise(job.stdin(Stream.make(data))) : Promise.resolve();
+
+  return {
+    id: job.id,
+    stdin: new WritableStream<Uint8Array>({
+      write: (chunk) => send(decoder.decode(chunk, { stream: true })),
+      close: () => send(decoder.decode()),
+    }),
+    stdout: stdout.readable,
+    stderr: stderr.readable,
+    exited: Deferred.await(exited),
+    kill: (signal?: MachineService.Signal) =>
+      Effect.suspend(() => (Deferred.isDoneUnsafe(exited) ? Effect.void : job.terminate(signal).pipe(Effect.ignore))),
+  } satisfies MachineService.Process;
+});
 
 /** A byte stream written from outside; a reader that cancelled stops further writes. */
 const pushable = () => {

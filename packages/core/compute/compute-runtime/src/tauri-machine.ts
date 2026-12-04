@@ -189,50 +189,53 @@ export const provider = (options?: Options): MachineService.ProviderFactory =>
 export const layer = (options?: Options): Layer.Layer<MachineService.MachineService> =>
   MachineService.layer([provider(options)]);
 
-const start = (
+const start = Effect.fn('TauriMachine.start')(function* (
   create: CreateCommand,
   script: string,
   { cwd, env }: Pick<MachineService.SpawnOptions, 'cwd' | 'env'>,
-): Effect.Effect<MachineService.Process, MachineService.MachineError> =>
-  Effect.gen(function* () {
-    const stdout = pushable();
-    const stderr = pushable();
-    const exited = yield* Deferred.make<number | null>();
-    const child = yield* Effect.tryPromise({
-      try: async () => {
-        const command = await create(script, { cwd, env: env && { ...env } });
-        command.stdout.on('data', (chunk) => stdout.push(chunk));
-        command.stderr.on('data', (chunk) => stderr.push(chunk));
-        command.on('close', ({ code, signal }) => {
-          stdout.close();
-          stderr.close();
-          Deferred.doneUnsafe(exited, Effect.succeed(signal !== null && code === null ? null : code));
-        });
-        command.on('error', (error) => log('desktop host process error', { error }));
-        return command.spawn();
-      },
-      catch: (cause) =>
-        new MachineService.MachineError({
-          message: `The desktop host could not start bash: ${cause instanceof Error ? cause.message : String(cause)}`,
-          cause,
-        }),
-    });
-
-    return {
-      id: String(child.pid),
-      stdin: new WritableStream<Uint8Array>({
-        write: (chunk) => child.write(chunk),
+) {
+  const stdout = pushable();
+  const stderr = pushable();
+  const exited = yield* Deferred.make<number | null>();
+  const child = yield* Effect.tryPromise({
+    try: async () => {
+      const command = await create(script, { cwd, env: env && { ...env } });
+      command.stdout.on('data', (chunk) => stdout.push(chunk));
+      command.stderr.on('data', (chunk) => stderr.push(chunk));
+      command.on('close', ({ code, signal }) => {
+        stdout.close();
+        stderr.close();
+        Deferred.doneUnsafe(exited, Effect.succeed(signal !== null && code === null ? null : code));
+      });
+      command.on('error', (error) => log('desktop host process error', { error }));
+      return command.spawn();
+    },
+    catch: (cause) =>
+      new MachineService.MachineError({
+        message: `The desktop host could not start bash: ${cause instanceof Error ? cause.message : String(cause)}`,
+        cause,
       }),
-      stdout: stdout.readable,
-      stderr: stderr.readable,
-      exited: Deferred.await(exited),
-      // SIGKILL is final, so the kill does not wait for the close event, which a grandchild holding the pipes delays.
-      kill: () =>
-        Effect.suspend(() =>
-          Deferred.isDoneUnsafe(exited) ? Effect.void : Effect.promise(() => child.kill().catch(() => {})),
-        ),
-    } satisfies MachineService.Process;
   });
+
+  return {
+    id: String(child.pid),
+    stdin: new WritableStream<Uint8Array>({
+      write: (chunk) => child.write(chunk),
+    }),
+    stdout: stdout.readable,
+    stderr: stderr.readable,
+    exited: Deferred.await(exited),
+    // SIGKILL is final, so the kill does not wait for the close event, which a grandchild holding the pipes delays.
+    kill: () =>
+      Effect.suspend(() =>
+        Deferred.isDoneUnsafe(exited)
+          ? Effect.void
+          : Effect.promise(() =>
+              child.kill().catch((error) => log('desktop host process already gone', { pid: child.pid, error })),
+            ),
+      ),
+  } satisfies MachineService.Process;
+});
 
 /** A byte stream written from outside; a reader that cancelled stops further writes. */
 const pushable = () => {
