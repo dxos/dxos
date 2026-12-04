@@ -176,20 +176,72 @@ const moved = <T>(items: readonly T[], from: number, to: number): T[] => {
 export const getTableCell = (table: MarkdownTable, row: number, col: number): string | undefined =>
   inRange(col, table.header.length) ? allRows(table)[row]?.[col] : undefined;
 
-/** The cells of the row at `row`, the header being row 0; none outside the table. */
-export const getTableRow = (table: MarkdownTable, row: number): readonly string[] | undefined => allRows(table)[row];
+const sameCells = (first: readonly string[], second: readonly string[]): boolean =>
+  first.length === second.length && first.every((cell, index) => cell === second[index]);
+
+/** How many of the first `limit` indices `holds` is true of, counted from 0 up to the first it is not. */
+const countWhile = (limit: number, holds: (index: number) => boolean): number => {
+  const stop = Array.from({ length: limit }, (_, index) => index).find((index) => !holds(index));
+  return stop ?? limit;
+};
 
 /**
- * Where the row that reads `cells` stands, the header being row 0: the nearest to `near` of the rows that read so,
- * and none where no row does. It is how an edit begun on one row finds that row again once other edits have moved it.
+ * Where the line at `index` of `before` stands in `after`, each a list of the cells of a table's rows or of its
+ * columns. The lines the two start alike with and end alike with are the same lines, so one among them moves by the
+ * lines that came or went ahead of it. Between those, the line is the one that still reads as it did, wherever it was
+ * moved to; where none or more than one does, lines changed where they stand keep their places (there are as many
+ * after as before), and a line among lines that came or went cannot be told.
  */
-export const findTableRow = (table: MarkdownTable, cells: readonly string[], near: number): number | undefined =>
-  allRows(table)
-    .flatMap((row, index) =>
-      row.length === cells.length && row.every((cell, col) => cell === cells[col]) ? [index] : [],
-    )
-    .toSorted((first, second) => Math.abs(first - near) - Math.abs(second - near))
-    .at(0);
+const followLine = (
+  before: readonly (readonly string[])[],
+  after: readonly (readonly string[])[],
+  index: number,
+): number | undefined => {
+  if (!inRange(index, before.length)) {
+    return undefined;
+  }
+  const shared = Math.min(before.length, after.length);
+  const head = countWhile(shared, (at) => sameCells(before[at], after[at]));
+  const tail = countWhile(shared - head, (at) =>
+    sameCells(before[before.length - 1 - at], after[after.length - 1 - at]),
+  );
+  if (index < head) {
+    return index;
+  }
+  if (index >= before.length - tail) {
+    return index + after.length - before.length;
+  }
+  const read = after.flatMap((line, at) =>
+    at >= head && at < after.length - tail && sameCells(line, before[index]) ? [at] : [],
+  );
+  if (read.length === 1) {
+    return read[0];
+  }
+  return before.length === after.length ? index : undefined;
+};
+
+/** A table's columns, each the cells it has in every row; a row short of a column has an empty cell in it. */
+const allColumns = (table: MarkdownTable): (readonly string[])[] =>
+  table.header.map((_, col) => allRows(table).map((row) => row[col] ?? ''));
+
+/**
+ * Where the cell at `row` and `col` of `before` stands in `after`, the header being row 0: `before` is the table as
+ * it read when an edit of the cell began, and `after` the table the edit is written to, which other edits may have
+ * changed since. A row or a column put in or taken out ahead of the cell moves it, and a cell changed beside it
+ * leaves it where it is. There is none where the cell's row or column is gone, or cannot be told from another.
+ */
+export const followTableCell = (
+  before: MarkdownTable,
+  after: MarkdownTable,
+  row: number,
+  col: number,
+): { row: number; col: number } | undefined => {
+  const [nextRow, nextCol] = [
+    followLine(allRows(before), allRows(after), row),
+    followLine(allColumns(before), allColumns(after), col),
+  ];
+  return nextRow === undefined || nextCol === undefined ? undefined : { row: nextRow, col: nextCol };
+};
 
 /** The table with `text` in the cell at `row`, the header being row 0; unchanged outside the table. */
 export const setTableCell = (table: MarkdownTable, row: number, col: number, text: string): MarkdownTable => {

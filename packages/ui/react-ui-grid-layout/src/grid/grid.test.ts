@@ -86,6 +86,22 @@ describe('main grid count', () => {
     ]);
   });
 
+  test('a cell that starts in a column that goes keeps the margin it reaches into', ({ expect }) => {
+    const page = threeColumns();
+    const reaching: SizedGrid = {
+      ...page,
+      cells: page.cells.map((cell) => (cell.id === 'right' ? { ...cell, colSpan: 2 } : cell)).slice(0, 4),
+    };
+    expect(placed(reaching).at(-1)).toEqual(['right', 5, 2]);
+    // The third column goes, and the cell is left with the margin after the columns.
+    expect(placed(setGridMainCount(reaching, 'cols', 2))).toEqual([
+      ['title', 1, 3],
+      ['left', 1, 1],
+      ['middle', 3, 1],
+      ['right', 4, 1],
+    ]);
+  });
+
   test('down to one column no gutter is left, so none is put back', ({ expect }) => {
     const one = setGridMainCount(twoColumns(), 'cols', 1);
     expect(cols(one)).toBe('4rem 1fr 4rem');

@@ -88,6 +88,13 @@ const DefaultStory = ({ text, readOnly }: StoryProps) => {
           Peer adds a row
         </Button.Root>
         <Button.Root
+          data-testid='table-editor.story.peer-cell'
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => peerInsert('7 | soft', '1')}
+        >
+          Peer types in the row it added
+        </Button.Root>
+        <Button.Root
           data-testid='table-editor.story.peer-table'
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => peerInsert('A table of fruit.', `${PEER_TABLE}\n\n`)}
@@ -906,7 +913,7 @@ export const PeerTest: Story = {
     const { editors, cell, tables, ready } = harness(canvasElement);
     await ready();
     const active = () => canvasElement.ownerDocument.activeElement;
-    // 1. A peer puts a row over the row being typed in: what was typed is written to the row it was typed in.
+    // 1. A peer puts a row over the row being typed in: what was typed is written to the cell it was typed in.
     await user.click(cell(0, 'r2c2'));
     await user.type(cell(0, 'r2c2'), 'late');
     await user.click(canvas.getByTestId('table-editor.story.peer-row'));
@@ -920,6 +927,13 @@ export const PeerTest: Story = {
         ['Fig', '12', 'late'],
       ]),
     );
+    //    A peer types in another cell of the row being typed in: both are kept.
+    await user.click(cell(0, 'r2c2'));
+    await user.type(cell(0, 'r2c2'), 'er');
+    await user.click(canvas.getByTestId('table-editor.story.peer-cell'));
+    await waitFor(() => expect(cell(0, 'r2c1').value).toBe('17'));
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(tables()[0].rows[1]).toEqual(['Date', '17', 'softer']));
     // 2. A peer puts a table over the table being typed in: the focus and what was typed stay with their table,
     //    which is now the second, and the peer's table is as the peer wrote it.
     const peer = { header: ['Peer', 'Table'], align: [undefined, undefined], rows: [['Fig', '12']] };

@@ -124,10 +124,11 @@ export const theme = {
   root: 'leading-relaxed [--slide-autosize:1]',
 
   /**
-   * A slide that fits its body to its cells (`autosize: true`) draws what each region holds, but its headings, at the
-   * scale the fit arrives at. `zoom` sets the text again at the smaller size, where a transform would only shrink it.
+   * A slide that fits its body to its cells (`autosize: true`) draws what each region holds, but its headings and
+   * what it embeds, at the scale the fit arrives at. `zoom` sets the text again at the smaller size, where a
+   * transform would only shrink it; it also multiplies down the tree, so an embed is left out, not set back.
    */
-  autosize: '[&_[data-region]>:not(h1,h2,h3)]:[zoom:var(--slide-autosize)]',
+  autosize: '[&_[data-region]>:not(h1,h2,h3,[data-embed])]:[zoom:var(--slide-autosize)]',
 
   padding: 'px-40 py-16',
 

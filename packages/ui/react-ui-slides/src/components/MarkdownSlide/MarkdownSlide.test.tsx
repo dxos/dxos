@@ -81,6 +81,8 @@ describe('MarkdownSlide', () => {
     const markup = renderToStaticMarkup(<MarkdownSlide content={'---\nautosize: true\n---\n\n# Title\n\n- One'} />);
     expect(markup).toMatch(/data-slide="true"[^>]*data-autosize="true"/);
     expect(markup).toContain('[zoom:var(--slide-autosize)]');
+    // The scale is given to what a region holds directly, and an embed is one of the things left out of it.
+    expect(markup).toContain(':not(h1,h2,h3,[data-embed])]:[zoom:var(--slide-autosize)]');
     const plain = renderToStaticMarkup(<MarkdownSlide content={'# Title\n\n- One'} />);
     expect(plain).not.toContain('data-autosize');
     expect(plain).not.toContain('[zoom:var(--slide-autosize)]');

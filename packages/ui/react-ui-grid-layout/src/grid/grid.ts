@@ -182,7 +182,8 @@ export const setGridMainCount = (grid: SizedGrid, axis: GridAxis, count: number)
   const cells = grid.cells.flatMap((cell) => {
     const from = start(cell, axis);
     const to = from + span(cell, axis);
-    const nextFrom = from >= end ? from + nextEnd - end : from;
+    // A cell that starts in a track that goes starts where the main grid now ends, so it keeps what it covers after.
+    const nextFrom = from >= end ? from + nextEnd - end : Math.min(from, nextEnd);
     const follows = to > end || (to === end && from <= run.from);
     const nextTo = follows ? to + nextEnd - end : Math.min(to, nextEnd);
     return nextTo > nextFrom ? [along(cell, axis, nextFrom, nextTo)] : [];

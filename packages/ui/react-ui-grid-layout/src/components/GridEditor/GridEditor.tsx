@@ -1331,13 +1331,17 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
         setKeyed(false);
       }
     };
+    // A press on what already has the focus moves no focus, so it is the press that ends the keyboard's turn.
+    const press = () => setKeyed(false);
     page.addEventListener('pointermove', move);
     page.addEventListener('pointerleave', leave);
+    page.addEventListener('pointerdown', press);
     page.addEventListener('focusin', focus);
     page.addEventListener('focusout', blur);
     return () => {
       page.removeEventListener('pointermove', move);
       page.removeEventListener('pointerleave', leave);
+      page.removeEventListener('pointerdown', press);
       page.removeEventListener('focusin', focus);
       page.removeEventListener('focusout', blur);
     };

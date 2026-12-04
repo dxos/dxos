@@ -31,9 +31,8 @@ import {
   type TableCrossing,
   type TableEdge,
   type TableEdit,
-  findTableRow,
+  followTableCell,
   getTableCell,
-  getTableRow,
   insertTableColumn,
   insertTableRow,
   moveTableColumn,
@@ -69,8 +68,8 @@ import {
  */
 type TableEditorLeave = (crossing?: TableCrossing) => boolean;
 
-/** What is typed in a cell and not yet written, and what the cell's row read when the typing began. */
-type Draft = { text: string; cells: readonly string[] };
+/** What is typed in a cell and not yet written, and the table as it read when the typing began. */
+type Draft = { text: string; table: MarkdownTable };
 
 type TableEditorContextValue = {
   table: MarkdownTable;
@@ -684,9 +683,8 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   // still where the block is back to this one cell, until the cell is typed in, pressed or left.
   const blocking = useRef(false);
   const type = (text: string | undefined) => {
-    // The row is kept as it read when the typing began: a peer may put another row in this place before it ends.
-    const cells = pending.current?.cells ?? getTableRow(table, row);
-    pending.current = text === undefined || !cells ? undefined : { text, cells };
+    // The table is kept as it read when the typing began: a peer may move or change the cell's row before it ends.
+    pending.current = text === undefined ? undefined : { text, table: pending.current?.table ?? table };
     setDraft(text);
   };
 
@@ -706,10 +704,10 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
       return undefined;
     }
     type(undefined);
-    // Written to the row it was typed in, wherever that row now stands; dropped where the row is no longer found.
+    // Written to the cell it was typed in, wherever that now stands; dropped where its row or column is gone.
     return (table) => {
-      const at = findTableRow(table, typed.cells, row);
-      return at === undefined ? table : setTableCell(table, at, col, typed.text);
+      const at = followTableCell(typed.table, table, row, col);
+      return at === undefined ? table : setTableCell(table, at.row, at.col, typed.text);
     };
   };
 

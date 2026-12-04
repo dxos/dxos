@@ -51,10 +51,10 @@ export const fitSlide = (slide: HTMLElement): number => {
 };
 
 /**
- * Keeps a slide's body fitted to its cells while `enabled`: when what it draws changes, when the slide gets its
- * size, and when a font or a picture it was measured without arrives.
+ * Keeps a slide's body fitted to its cells while `enabled`: when what it draws (`drawn`) or the theme it is drawn in
+ * (`style`) changes, when the slide gets its size, and when a font or a picture it was measured without arrives.
  */
-export const useAutosize = (enabled: boolean, drawn: unknown): RefObject<HTMLDivElement | null> => {
+export const useAutosize = (enabled: boolean, drawn: unknown, style: unknown): RefObject<HTMLDivElement | null> => {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const slide = ref.current;
@@ -72,15 +72,18 @@ export const useAutosize = (enabled: boolean, drawn: unknown): RefObject<HTMLDiv
     // The observer reports once on observing, and again when a slide drawn hidden is given its size.
     const observer = new ResizeObserver(fit);
     observer.observe(slide);
-    void slide.ownerDocument.fonts.ready.then(fit);
+    // A font a theme names after the page's first fonts are in is reported here, and by no promise already kept.
+    const { fonts } = slide.ownerDocument;
+    fonts.addEventListener('loadingdone', fit);
     slide.addEventListener('load', fit, true);
     return () => {
       disposed = true;
       observer.disconnect();
+      fonts.removeEventListener('loadingdone', fit);
       slide.removeEventListener('load', fit, true);
       slide.style.removeProperty(AUTOSIZE_VARIABLE);
     };
-  }, [enabled, drawn]);
+  }, [enabled, drawn, style]);
 
   return ref;
 };

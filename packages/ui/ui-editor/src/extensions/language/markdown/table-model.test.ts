@@ -7,9 +7,8 @@ import { describe, test } from 'vitest';
 
 import {
   type MarkdownTable,
-  findTableRow,
+  followTableCell,
   getTableCell,
-  getTableRow,
   insertTableColumn,
   insertTableRow,
   makeTable,
@@ -127,25 +126,42 @@ describe('markdown table model', () => {
     expect(parsedCells('| a \\\\| b |\n| --- | --- |')).toEqual([2]);
   });
 
-  test('finds a row again by what it reads, the nearest of those that read the same', ({ expect }) => {
+  test('a cell is followed from the table an edit began on to the table it is written to', ({ expect }) => {
     const table: MarkdownTable = {
       header: ['A', 'B'],
       align: [undefined, undefined],
       rows: [
-        ['x', ''],
-        ['', ''],
-        ['y', ''],
-        ['', ''],
+        ['x', '1'],
+        ['y', '2'],
+        ['z', '3'],
       ],
     };
-    expect(getTableRow(table, 3)).toEqual(['y', '']);
-    expect(getTableRow(table, 9)).toBeUndefined();
-    expect(findTableRow(table, ['y', ''], 1)).toBe(3);
-    expect(findTableRow(table, ['A', 'B'], 2)).toBe(0);
-    expect(findTableRow(table, ['', ''], 1)).toBe(2);
-    expect(findTableRow(table, ['', ''], 4)).toBe(4);
-    expect(findTableRow(table, ['z', ''], 1)).toBeUndefined();
-    expect(findTableRow(table, ['y'], 3)).toBeUndefined();
+    // Unchanged, and changed beside the cell: in its own row, in its own column, and in both at once.
+    expect(followTableCell(table, table, 2, 1)).toEqual({ row: 2, col: 1 });
+    expect(followTableCell(table, setTableCell(table, 2, 0, 'why'), 2, 1)).toEqual({ row: 2, col: 1 });
+    expect(followTableCell(table, setTableCell(table, 1, 1, 'one'), 2, 1)).toEqual({ row: 2, col: 1 });
+    expect(followTableCell(table, setTableCell(table, 2, 1, 'two'), 2, 1)).toEqual({ row: 2, col: 1 });
+    expect(followTableCell(table, setTableCell(setTableCell(table, 2, 0, 'why'), 1, 0, 'ex'), 2, 1)).toEqual({
+      row: 2,
+      col: 1,
+    });
+    // A row or a column put in ahead of it moves it, and one put in after it does not.
+    expect(followTableCell(table, insertTableRow(table, 1), 2, 1)).toEqual({ row: 3, col: 1 });
+    expect(followTableCell(table, insertTableRow(table, 3), 2, 1)).toEqual({ row: 2, col: 1 });
+    expect(followTableCell(table, insertTableColumn(table, 0), 2, 1)).toEqual({ row: 2, col: 2 });
+    expect(followTableCell(table, insertTableColumn(table, 2), 2, 1)).toEqual({ row: 2, col: 1 });
+    expect(followTableCell(table, removeTableRow(table, 1), 2, 1)).toEqual({ row: 1, col: 1 });
+    // Moved, it is found by what it reads, and so is the column it is in.
+    expect(followTableCell(table, moveTableRow(table, 2, 3), 2, 1)).toEqual({ row: 3, col: 1 });
+    expect(followTableCell(table, moveTableColumn(table, 1, 0), 2, 1)).toEqual({ row: 2, col: 0 });
+    // Its row or its column taken out leaves it nowhere, as does a place outside the table it began on.
+    expect(followTableCell(table, removeTableRow(table, 2), 2, 1)).toBeUndefined();
+    expect(followTableCell(table, removeTableColumn(table, 1), 2, 1)).toBeUndefined();
+    expect(followTableCell(table, table, 9, 1)).toBeUndefined();
+    expect(followTableCell(table, table, 2, 9)).toBeUndefined();
+    // A row put in beside one that reads the same cannot be told from it, and either of the two takes the edit.
+    const twin = setTableCell(setTableCell(insertTableRow(table, 2), 2, 0, 'y'), 2, 1, '2');
+    expect(followTableCell(table, twin, 2, 1)).toEqual({ row: 2, col: 1 });
   });
 
   test('keeps a cell on one line', ({ expect }) => {

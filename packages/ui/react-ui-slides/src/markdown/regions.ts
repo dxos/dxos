@@ -38,8 +38,9 @@ export const trimBlankLines = (text: string): string => text.replace(/^(?:[ \t]*
 
 /**
  * Splits a slide's markdown at its region markers. The text before the first marker is the region with no keys, which
- * is always first; regions that name the same cells are read as one, in the order written. A marker is one the slide
- * is drawn apart at: in fenced code, or inside a block such as a written `<Grid>`, it is that block's text.
+ * is always first; each marker after it starts a region of its own, so two that name the same cells stay in the order
+ * written among the rest. A marker is one the slide is drawn apart at: in fenced code, or inside a block such as a
+ * written `<Grid>`, it is that block's text.
  */
 export const splitRegions = (content: string): SlideRegions => {
   const tokens = slideTokens(content);
@@ -63,16 +64,7 @@ export const splitRegions = (content: string): SlideRegions => {
     }
   });
 
-  const regions = written.reduce<SlideRegion[]>((regions, { keys, lines }) => {
-    const text = trimBlankLines(lines.join('\n'));
-    const index = regions.findIndex((region) => sameKeys(region.keys, keys));
-    if (index < 0) {
-      return [...regions, { keys, content: text }];
-    }
-    return regions.map((region, at) =>
-      at === index ? { keys: region.keys, content: joinContent([region.content, text]) } : region,
-    );
-  }, []);
+  const regions = written.map(({ keys, lines }) => ({ keys, content: trimBlankLines(lines.join('\n')) }));
 
   return { frontmatter: content.slice(0, bodyFrom), regions, notes: content.slice(bodyTo).trim() };
 };

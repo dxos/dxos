@@ -12,6 +12,7 @@ import {
   type PlacedRegion,
   joinPlacedRegions,
   joinRegions,
+  layRegions,
   mergedPlacement,
   placeRegions,
   setRegionContent,
@@ -62,11 +63,26 @@ describe('regions', () => {
     const parts = splitRegions(slide);
     expect(parts.frontmatter).toBe('---\ntemplate: three\n---\n');
     expect(parts.notes).toBe('<!-- Say hello. -->');
+    // A marker written twice starts two regions, each where it was written.
     expect(parts.regions).toEqual([
       { keys: [], content: '# Title' },
-      { keys: ['left'], content: 'One\n\nTwo' },
+      { keys: ['left'], content: 'One' },
       { keys: ['right'], content: 'Three' },
+      { keys: ['left'], content: 'Two' },
     ]);
+    expect(boxes(placeRegions(page(), parts.regions).placed).find(([key]) => key === 'left')?.[2]).toBe('One\n\nTwo');
+  });
+
+  test('what is written for one box is placed in the order written, as the slide is drawn', ({ expect }) => {
+    const slide = ['::left::', 'One', '', '::left+middle::', 'Both', '', '::left::', 'Also'].join('\n');
+    const { placed } = placeRegions(page(), splitRegions(slide).regions);
+    expect(boxes(placed).find(([key]) => key === 'left+middle')?.[2]).toBe('One\n\nBoth\n\nAlso');
+    // The renderer lays the same fragments in the same order.
+    const drawn = layRegions(
+      page(),
+      parseSlide(slide).regions.map(({ keys }, index) => ({ keys, content: index })),
+    );
+    expect(drawn.boxes.find(({ keys }) => keys.length === 2)?.parts).toEqual([1, 2, 3]);
   });
 
   test('a marker inside fenced code is code, and a name a marker cannot carry is text', ({ expect }) => {

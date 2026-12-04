@@ -194,7 +194,7 @@ export const MarkdownSlide = ({
   );
 
   const autosize = parsed.frontmatter.autosize === true;
-  const slideRef = useAutosize(autosize, boxes);
+  const slideRef = useAutosize(autosize, boxes, themeStyle);
 
   // The scrim is painted by the canvas around this slide, which the slide's own variables never reach.
   useSlideScrim(parsed.frontmatter.scrim);

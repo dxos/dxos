@@ -481,9 +481,12 @@ picks a variant with no gutter on that side.
   by overlapping them.
 - **`autosize: true`** in a slide's frontmatter shrinks its body to fit (`MarkdownSlide/autosize.ts`). The slide
   measures each region against its cell and searches for the largest scale, from 1 down to 0.5, at which none
-  overflows; it writes the scale as `--slide-autosize`, which what each region holds, but its headings, reads as
-  `zoom`. The fit runs again when the slide's content changes, when a hidden slide gets its size, and when a font or
-  a picture arrives. A theme needs no rule of its own for it, since `zoom` scales whatever size the theme set.
+  overflows; it writes the scale as `--slide-autosize`, which what each region holds, but its headings and its
+  embeds, reads as `zoom`. An embed is left out because `zoom` multiplies down the tree, so a slide embedded in one
+  that shrinks could not set its own size back. The fit runs again when the slide's content or theme changes, when a
+  hidden slide gets its size, and when a font (the document's `loadingdone`) or a picture arrives. A body that fits
+  at no scale down to 0.5 stays at 0.5 and over its cell. A theme needs no rule of its own for it, since `zoom`
+  scales whatever size the theme set.
 
 **In the app** _(user, 2026-12-03)_
 
@@ -540,9 +543,11 @@ The second user of the generic grid. A GFM table is drawn in a writable markdown
   all five, so no edit of the grid comes back: every edit is made on the table and the grid is drawn from it again.
   _Changed from the plan_, which had grid edits turned back into table edits; with nothing left to edit on the grid
   there is nothing to turn back.
-- **Editing**: click a cell and type; the text is written when the cell is left, to the row it was typed in:
-  the row is found again by what it read when the typing began, so a row a peer puts over it does not take the
-  text, and the text is dropped when that row is gone or a peer has changed it. A key of a text being composed
+- **Editing**: click a cell and type; the text is written when the cell is left, to the cell it was typed in:
+  the cell is followed from the table as it read when the typing began to the table as the document holds it
+  (`followTableCell`), by the rows and the columns the two start and end alike with. A row or a column a peer puts
+  over it moves it, a cell a peer changes beside it leaves it where it is, a row a peer moved is found by what it
+  reads, and the text is dropped only when the cell's row or column is gone. A key of a text being composed
   (an input method's Enter or Tab) is the composition's and moves nothing. Tab and Shift-Tab move between
   cells, Enter moves down, Escape drops what was typed and returns to the text. Tab in the last cell adds a row and goes to its first cell _(user, 2026-12-03)_; the text and the row are each one step to take back. The arrow keys move between cells
   _(user, 2026-12-03)_: up and down always, left and right once the caret has no text left to cross. A cell a key

@@ -33,6 +33,7 @@ import {
   setFrontmatter,
   slotBefore,
   surfaceSnippet,
+  takesFrontmatter,
 } from '@dxos/react-ui-slides';
 import { slideCompletion } from '@dxos/react-ui-slides/editor';
 import { slideHighlight } from '@dxos/react-ui-slides/editor';
@@ -372,8 +373,9 @@ const useSlideActions = (subject: Text.Text, attendableId: string | undefined, v
         }
       : undefined,
     onLayoutChange: (layout: (typeof LAYOUTS)[number]) => {
-      // Before the editor mounts no layout can be written, so the slide keeps the page it is laid out on.
-      if (!view) {
+      // Where no layout can be written the slide keeps the page it is laid out on: before the editor mounts, and
+      // on frontmatter that takes no key.
+      if (!view || !takesFrontmatter(view.state.doc.toString())) {
         return;
       }
       // A layout takes the place of the page the slide was laid out on.

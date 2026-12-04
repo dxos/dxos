@@ -134,6 +134,27 @@ export const Autosize: Story = {
   },
 };
 
+/** What a region embeds keeps its size while the points beside it shrink. */
+export const AutosizeEmbed: Story = {
+  args: {
+    content: slide({ autosize: true }, ['# Autosize', '', ...POINTS, '', '<Surface ref="echo:///A" />'].join('\n')),
+  },
+  play: async ({ canvasElement }) => {
+    const element = await query(canvasElement, '[data-slide][data-autosize]');
+    /** The scale an element is drawn at inside the slide: `zoom` multiplies down the tree. */
+    const zoom = (selector: string) => {
+      let scale = 1;
+      for (let node = element.querySelector(selector); node && node !== element; node = node.parentElement) {
+        scale *= Number(getComputedStyle(node).zoom);
+      }
+      return scale;
+    };
+    await waitFor(() => expect(zoom('li')).toBeLessThan(1));
+    await expect(zoom('[data-embed]')).toBe(1);
+    await expect(zoom('h1')).toBe(1);
+  },
+};
+
 /** A body that fits is left at its own size. */
 export const AutosizeFits: Story = {
   args: {

@@ -56,6 +56,7 @@ import {
   EditorView as NaturalEditorContent,
   type EditorViewProps as NaturalEditorContentProps,
 } from './EditorView.tsx';
+import { FLOATING_GUTTER, type FloatingSide, floatingTop } from './floating.ts';
 
 //
 // Root
@@ -228,12 +229,9 @@ const EDITOR_FLOATING_TOOLBAR_NAME = 'Editor.FloatingToolbar';
 /** Popups: focus in one keeps an open toolbar open, since the toolbar and its menus are popups. */
 const POPUP_SELECTOR = '[data-surface="popup"]';
 
-/** The gap between the editor and the toolbar, and the least between the toolbar and the window's edge, in px. */
-const FLOATING_GUTTER = 4;
-
 type EditorFloatingToolbarProps = Omit<EditorToolbarProps, 'attendableId' | 'alwaysActive'> & {
   /** The side of the editor the toolbar stands at; it takes the other side when this one has no room. */
-  side?: 'top' | 'bottom';
+  side?: FloatingSide;
   /** The box the toolbar has room in, where that is less than the window: one whose surroundings it must not cover. */
   boundary?: Element | null;
 };
@@ -293,14 +291,7 @@ const EditorFloatingToolbar = ({ classNames, side = 'top', boundary, ...props }:
       const anchor = view.dom.getBoundingClientRect();
       const { width, height } = element.getBoundingClientRect();
       const bounds = boundary?.getBoundingClientRect();
-      const floor = window.innerHeight - height - FLOATING_GUTTER;
-      const above = anchor.top - height - FLOATING_GUTTER;
-      const below = anchor.bottom + FLOATING_GUTTER;
-      const fits =
-        side === 'top'
-          ? above >= Math.max(FLOATING_GUTTER, bounds?.top ?? 0)
-          : below <= Math.min(floor, bounds ? bounds.bottom - height : floor);
-      const top = Math.max(FLOATING_GUTTER, Math.min((side === 'top') === fits ? above : below, floor));
+      const top = floatingTop({ side, anchor, height, viewport: window.innerHeight, bounds });
       // Within the boundary and the window both, from the start of that room where the toolbar is wider than it.
       const start = Math.max(FLOATING_GUTTER, bounds?.left ?? 0);
       const end = Math.min(window.innerWidth - FLOATING_GUTTER, bounds?.right ?? window.innerWidth);

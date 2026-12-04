@@ -679,7 +679,7 @@ feat F-15: Slide Templates
   req F-15.18: The page editor is worked from the keyboard as well as the pointer: Tab reaches each cell and, while the keyboard has the focus in the page, each track's handle; Space selects the cell with the focus; the arrow keys and Delete act on a cell with the focus only where it is selected. A cell with the keyboard's focus shows the focus ring whether or not it is selected.
   req F-15.19: The count of columns or of rows the page editor's toolbar sets counts the main grid's own tracks; a gutter between two of them is not counted and is kept. A track added takes a gutter before it like the last the main grid has, and a track taken away goes with the gutter before it.
   req F-15.20: A guide's drag is written to the grid it started on. Where that grid is replaced under the drag (another edit, an undo, a change from outside), the drag ends and release writes nothing.
-  req F-15.21: Frontmatter `autosize: true` shrinks the slide's body until each region fits its cell: one scale for the whole slide, the largest at which no cell overflows, never above the size the theme sets and never under half of it. A region's headings keep their size, and a slide whose body fits is not changed.
+  req F-15.21: Frontmatter `autosize: true` shrinks the slide's body until each region fits its cell: one scale for the whole slide, the largest at which no cell overflows, never above the size the theme sets and never under half of it. A region's headings and what it embeds (`<Surface>`) keep their size, and a slide whose body fits is not changed. A body that fits at no scale down to half is drawn at half and still overflows its cell, as does a heading taller than its cell. The fit is made again when the slide's text, its theme or its size changes, and when a font or a picture arrives.
 ```
 
 ## Acceptance
@@ -2304,9 +2304,30 @@ decision D-157: A slide fits its body to its cells by a per-slide frontmatter ke
   for: user:richburdon
   affects: [F-15.21, F-6.1]
   why: A template gives a cell a fixed size ([F-15.4]), so a slide of ten points had its type size picked by hand, and picked again whenever a point or a row changed.
-  rejected: A size per cell, which sets the points of one slide at different sizes.
-  rejected: Growing the body to fill its cells, which makes a slide of few words louder than the slides around it.
-  rejected: Fitting every slide, which would change slides already written.
+  rejected:
+    - A size per cell, which sets the points of one slide at different sizes.
+    - Growing the body to fill its cells, which makes a slide of few words louder than the slides around it.
+    - Fitting every slide, which would change slides already written.
+```
+
+```mdl
+decision D-158: Fills in [D-154], [D-155] and [D-156]: a marker written twice starts two regions, placed with the rest in the order written; a layout picked on frontmatter that takes no key changes nothing, the slide's template included; a press on a cell ends the keyboard's showing of every ruler handle ([F-15.18]); and a cell that starts in a main track that goes keeps the margin it reaches into ([F-15.19]).
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.3, F-15.15, F-15.18, F-15.19]
+  why: Review of the pull request found that the slide editor wrote `::left::` fragments around a joined region back in another order than the slide draws them, that a layout pick on malformed frontmatter cleared the template and wrote no layout, that handles shown for the keyboard stayed after a press on the focused cell, and that taking a column dropped a cell reaching from it into the margin.
+```
+
+```mdl
+decision D-159: Fills in [D-157]: what a region embeds keeps its size in a slide that fits its body; the fit is made again when the slide's theme changes and when a font loads after the first; and [F-15.21] states that a body which fits at no scale down to half stays over its cell.
+  date: 2026-12-03
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-15.21]
+  why: Review of the pull request found that the scale reached an embedded slide, whose own scale cannot undo it, that a change of the theme's font left the body at the scale found for the old one, and that the requirement promised a fit the half-size floor does not always give.
+  rejected:
+    - Setting an embed back by the inverse of the scale, which holds only while nothing between the two is scaled as well.
 ```
 
 ## Appendix: Extension Definitions

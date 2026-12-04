@@ -771,6 +771,15 @@ export const HoverRulersTest: Story = {
     await real.keyboard('{Tab}');
     await waitFor(() => expect(focused()).toBe(button('cell-5')));
     await handles([0, 1, 2], [0, 1]);
+    //    A press on the cell that has the focus moves no focus, and ends the keyboard's turn all the same.
+    await real.click(button('cell-5'));
+    await handles([2], [1]);
+    //    The keys take their turn back: a handle that is not drawn is not in the order Tab goes by.
+    await real.keyboard('{Shift>}{Tab}{/Shift}');
+    await waitFor(() => expect(focused()).toBe(button('cell-4')));
+    await real.keyboard('{Tab}');
+    await waitFor(() => expect(focused()).toBe(button('cell-5')));
+    await handles([0, 1, 2], [0, 1]);
     // 7. Tab goes on to each handle, the columns' and then the rows', and they stay drawn while it is on one.
     await real.keyboard('{Tab}');
     await waitFor(() => expect(focused()).toBe(query(canvasElement, 'grid-editor.track.cols')[0]));

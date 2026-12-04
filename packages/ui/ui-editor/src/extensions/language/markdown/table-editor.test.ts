@@ -15,8 +15,7 @@ import { type TableCrossing, editTable, getTableRange, isTableCreated, tableEdit
 import {
   MarkdownTable,
   type TableEdit,
-  findTableRow,
-  getTableRow,
+  followTableCell,
   insertTableRow,
   parseTable,
   setTableCell,
@@ -75,12 +74,12 @@ const createEditor = (doc: string, onEnter?: (crossing: TableCrossing) => void) 
   return { view, drawn, text, peer, peerInsert, caret, press };
 };
 
-/** The edit a cell makes of what was typed in it: into the row it was typed in, found by what that row then read. */
+/** The edit a cell makes of what was typed in it: into the cell it was typed in, followed from the table then drawn. */
 const draft =
   ({ table }: Drawn, row: number, col: number, typed: string): TableEdit =>
   (current) => {
-    const at = findTableRow(current, getTableRow(table, row) ?? [], row);
-    return at === undefined ? current : setTableCell(current, at, col, typed);
+    const at = followTableCell(table, current, row, col);
+    return at === undefined ? current : setTableCell(current, at.row, at.col, typed);
   };
 
 describe('table editor', () => {
@@ -205,18 +204,31 @@ describe('table editor', () => {
     expect(text()).toBe(TEXT.replace(FRUIT[3], ['| Date  | 7   | soft |', '| Fig   | 12  | late |'].join('\n')));
   });
 
+  test('what is typed in a cell is kept when a peer changes another cell of its row', ({ expect }) => {
+    const { view, drawn, text, peer } = createEditor(TEXT);
+    const [fruit] = drawn();
+    peer('| Apple | 3   |', '| Apple | 4   |');
+    expect(editTable(view, fruit.tableId, draft(fruit, 1, 2, 'late'))).toBe(true);
+    expect(text()).toBe(TEXT.replace(FRUIT[2], '| Apple | 4   | late |'));
+  });
+
+  test('what is typed in a cell is written to it when a peer puts a column over its column', ({ expect }) => {
+    const { view, drawn, text, peer } = createEditor(TEXT);
+    const [fruit] = drawn();
+    const wider = ['| Id  | Name  | Qty | Note |', '| --- | ----- | --- | ---- |', '| 1   | Apple | 3   | ripe |'];
+    peer(FRUIT.join('\n'), [...wider, '| 2   | Fig   | 12  |      |'].join('\n'));
+    expect(editTable(view, fruit.tableId, draft(fruit, 2, 2, 'late'))).toBe(true);
+    expect(text()).toBe(TEXT.replace(FRUIT.join('\n'), [...wider, '| 2   | Fig   | 12  | late |'].join('\n')));
+  });
+
   test('what is typed in a row is dropped when the row is not there to write it to', ({ expect }) => {
     const { view, drawn, text, peer } = createEditor(TEXT);
     const [fruit] = drawn();
-    // The row typed in is gone, and another row is where it was.
-    peer(FRUIT[3], '| Date  | 7   | soft |');
+    // The row typed in is gone, and the table ends a row sooner.
+    peer(`\n${FRUIT[3]}`, '');
     const changed = text();
     expect(editTable(view, fruit.tableId, draft(fruit, 2, 2, 'late'))).toBe(false);
     expect(text()).toBe(changed);
-    // A row a peer has changed since is not the row that was typed in either.
-    peer('| Apple | 3   |', '| Apple | 4   |');
-    expect(editTable(view, fruit.tableId, draft(fruit, 1, 2, 'late'))).toBe(false);
-    expect(text()).toBe(changed.replace('| Apple | 3   |', '| Apple | 4   |'));
   });
 
   test('an edit keeps the cells a row has past the header, which are no column', ({ expect }) => {

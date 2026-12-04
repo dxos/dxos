@@ -211,7 +211,8 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   `gridTemplate`, owned by the presentation, and no slide writes `<Grid>`. `cards-3` is nested: one cell under
   the title holds the row of three cards as a grid of its own.
 - [x] **`autosize: true`** — a slide's body shrinks until each region fits its cell (F-15.21, D-157); the deck's
-  `thesis` slide uses it (`MarkdownSlide/autosize.ts`, stories `Autosize` and `AutosizeFits`).
+  `thesis` slide uses it (`MarkdownSlide/autosize.ts`, stories `Autosize` and `AutosizeFits`). After review an
+  embed keeps its size and the fit follows the theme and late fonts (D-159, story `AutosizeEmbed`).
 
 ## Phase 11: Later
 
@@ -250,7 +251,8 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
   - [x] Backspace after a table and Delete before it go into the table and delete nothing (user, 2026-12-03).
     Story test `DeleteTest`.
   - [x] Review of the pull request: an edit is made of the table as the document holds it, found by a name the
-    table keeps; typed text goes to the row it was typed in; the header states the columns; a table that holds a
+    table keeps; typed text goes to the cell it was typed in, followed through a peer's rows, columns and edits
+    of the same row; the header states the columns; a table that holds a
     suggested change is shown as its markdown. Tests `table-editor.test.ts`, story test `PeerTest`.
   - [x] The row under the header has no "Move row up" (user, 2026-12-03). The other row and column edits were
     checked (user): one that cannot be made is left out of the menu, a column's say left and right, and several
