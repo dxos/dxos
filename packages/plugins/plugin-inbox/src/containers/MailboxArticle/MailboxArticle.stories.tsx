@@ -34,6 +34,7 @@ import { Loading, withLayout } from '@dxos/react-ui/testing';
 import { Message, Person } from '@dxos/types';
 
 import * as InboxPlugin from '#meta';
+import { createSyncProgressKey } from '#sync';
 import { initializeMailbox, seedSummaries } from '#testing';
 import { InboxCapabilities, Mailbox } from '#types';
 
@@ -88,6 +89,8 @@ type StoryArgs = {
   bound?: boolean;
   /** Registers a running `#analyze` monitor so the statusbar progress meter renders (see `ProgressProbe`). */
   progress?: boolean;
+  /** Registers a running `#sync` monitor, as a mail sync in flight does. */
+  syncing?: boolean;
 };
 
 /**
@@ -96,17 +99,19 @@ type StoryArgs = {
  * scheduled process. The producer/consumer key derivation is the thing under test: both sides call
  * `createAnalyzeProgressKey` on their own copy of the mailbox.
  */
-const ProgressProbe = ({ mailbox }: { mailbox: Mailbox.Mailbox }) => {
+const ProgressProbe = ({ mailbox, sync }: { mailbox: Mailbox.Mailbox; sync?: boolean }) => {
   const registry = Hooks.useOptionalCapability(AppCapabilities.ProgressRegistry);
   useEffect(() => {
     if (!registry) {
       return;
     }
-    const handle = registry.register(InboxOperation.createAnalyzeProgressKey(mailbox), { label: 'Analyzing' });
+    const handle = sync
+      ? registry.register(createSyncProgressKey(mailbox), { label: 'Syncing' })
+      : registry.register(InboxOperation.createAnalyzeProgressKey(mailbox), { label: 'Analyzing' });
     handle.total(10);
     handle.set(3);
     return () => handle.remove();
-  }, [registry, mailbox]);
+  }, [registry, mailbox, sync]);
   return null;
 };
 
@@ -114,7 +119,7 @@ const ProgressProbe = ({ mailbox }: { mailbox: Mailbox.Mailbox }) => {
  * The mailbox article alone; the multi-panel views (selected-message JSON, the message and attachment
  * planks) live in `@dxos/stories-inbox`'s `MailboxArticle` stories.
  */
-const DefaultStory = ({ conversations, progress }: StoryArgs) => {
+const DefaultStory = ({ conversations, progress, syncing }: StoryArgs) => {
   const [space] = useSpaces();
   const [mailbox] = useQuery(space?.db, Filter.type(Mailbox.Mailbox));
 
@@ -135,6 +140,7 @@ const DefaultStory = ({ conversations, progress }: StoryArgs) => {
   return (
     <AttendableContainer id={ATTENDABLE_ID} classNames='dx-expand overflow-hidden'>
       {progress && <ProgressProbe mailbox={mailbox} />}
+      {syncing && <ProgressProbe mailbox={mailbox} sync />}
       <MailboxArticle role='article' subject={mailbox} attendableId={ATTENDABLE_ID} />
     </AttendableContainer>
   );
@@ -270,6 +276,21 @@ export const Empty: Story = {
   args: {
     count: 0,
     bound: true,
+  },
+};
+
+// A first sync leaves the mailbox empty until its first page lands: the list shows its spinner, not "No messages".
+export const Syncing: Story = {
+  args: {
+    count: 0,
+    bound: true,
+    syncing: true,
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('[role="status"]')).toBeInTheDocument(), {
+      timeout: 12_000,
+    });
+    await expect(canvasElement).not.toHaveTextContent('No messages');
   },
 };
 
