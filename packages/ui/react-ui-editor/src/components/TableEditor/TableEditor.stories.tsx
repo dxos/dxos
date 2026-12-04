@@ -961,13 +961,14 @@ export const KeyboardTest: Story = {
         frame.getAttribute('data-cell'),
       );
     const toolbar = () => required(editors()[0].querySelector<HTMLElement>('[data-testid="grid-editor.toolbar"]'));
-    // 1. While an input method composes text, Enter is its key: nothing is written and the cell keeps the focus,
-    //    whichever way the browser says the text is being composed.
+    // 1. While an input method composes text, Enter and Tab are its keys: nothing is written and the cell keeps the
+    //    focus, whichever way the browser says the text is being composed.
     await user.click(cell(0, 'r1c2'));
     await user.type(cell(0, 'r1c2'), 'x');
     await fireEvent.keyDown(cell(0, 'r1c2'), { key: 'Enter', isComposing: true });
     await fireEvent.keyDown(cell(0, 'r1c2'), { key: 'Enter', keyCode: 229 });
     await fireEvent.keyDown(cell(0, 'r1c2'), { key: 'Tab', isComposing: true });
+    await fireEvent.keyDown(cell(0, 'r1c2'), { key: 'Tab', keyCode: 229 });
     await expect(active()).toBe(cell(0, 'r1c2'));
     await expect(cell(0, 'r1c2').value).toBe('ripex');
     await expect(source()).toBe(TEXT);
@@ -995,6 +996,25 @@ export const KeyboardTest: Story = {
     // 5. Tab is still the cells': it goes to the next cell.
     await user.keyboard('{Tab}');
     await expect(active()).toBe(cell(0, 'r1c2'));
+    // 6. What a row's or a column's handle does, the toolbar's menus do, so the keys alone make those edits: Alt+F10,
+    //    the arrows to the rows' menu, Enter to open it, the arrows to the edit and Enter to make it.
+    await user.keyboard('{Alt>}{F10}{/Alt}');
+    await waitFor(() => expect(toolbar().contains(active())).toBe(true));
+    const rows = within(toolbar()).getByTestId('table-editor.row');
+    for (let press = 0; press < 8 && active() !== rows; press++) {
+      await user.keyboard('{ArrowRight}');
+    }
+    await expect(active()).toBe(rows);
+    await user.keyboard('{Enter}');
+    const insert = await within(canvasElement.ownerDocument.body).findByTestId('table-editor.row.insert-after');
+    const chosen = () => insert === active() || insert.hasAttribute('data-highlighted');
+    for (let press = 0; press < 8 && !chosen(); press++) {
+      await user.keyboard('{ArrowDown}');
+    }
+    await expect(chosen()).toBe(true);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(tables()[0].rows).toHaveLength(3));
+    await expect(tables()[0].rows[1]).toEqual(['', '', '']);
   },
 };
 
