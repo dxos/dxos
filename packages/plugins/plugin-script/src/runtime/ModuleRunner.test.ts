@@ -387,6 +387,118 @@ export default Operation.make({
     }, Effect.provide(testLayer())),
   );
 
+  describe('logging', () => {
+    /** A module whose handler body is `body`, run as an `Effect.gen` with every module a logging script reaches. */
+    const handlerScript = (body: string) => `
+import * as Console from 'effect/Console';
+import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
+import * as Stream from 'effect/Stream';
+import * as Operation from '@dxos/compute/Operation';
+import { DXN } from '@dxos/keys';
+
+export default Operation.make({
+  meta: { key: DXN.make('com.example.operation.script.logging') },
+  input: Schema.Struct({}),
+  output: Schema.Any,
+}).pipe(
+  Operation.withHandler(() =>
+    Effect.gen(function* () {
+${body}
+    }),
+  ),
+);
+`;
+
+    it.effect(
+      'answers a ScriptResult even when the handler returns nothing',
+      Effect.fnUntraced(function* () {
+        const result = yield* run(handlerScript(`console.log('ran');`));
+        expect(result).toEqual({ output: 'ran' });
+      }, Effect.provide(testLayer())),
+    );
+
+    it.effect(
+      'prints console.log, info, warn, error and debug, in order',
+      Effect.fnUntraced(function* () {
+        const result = yield* run(
+          handlerScript(`
+console.log('log');
+console.info('info');
+console.warn('warn');
+console.error('error');
+console.debug('debug');`),
+        );
+        expect(result.error).toBeUndefined();
+        expect(result.output.split('\n')).toEqual(['log', 'info', 'warn', 'error', 'debug']);
+      }, Effect.provide(testLayer())),
+    );
+
+    it.effect(
+      "prints what the handler logs through Effect's logger",
+      Effect.fnUntraced(function* () {
+        const result = yield* run(
+          handlerScript(`
+yield* Effect.log('logged');
+yield* Effect.logWarning('warned');`),
+        );
+        expect(result.error).toBeUndefined();
+        expect(result.output).toContain('logged');
+        expect(result.output).toContain('warned');
+      }, Effect.provide(testLayer())),
+    );
+
+    it.effect(
+      'keeps what was printed before the handler failed, and reports the failure',
+      Effect.fnUntraced(function* () {
+        const result = yield* run(
+          handlerScript(`
+console.log('step 1');
+yield* Console.log('step 2');
+return yield* Effect.fail(new Error('parse failed'));`),
+        );
+        expect(result.error).toBe('parse failed');
+        expect(result.output.split('\n')).toEqual(['step 1', 'step 2', 'Error: parse failed']);
+      }, Effect.provide(testLayer())),
+    );
+
+    it.effect(
+      'reports a TypeError the handler throws, with what it printed first',
+      Effect.fnUntraced(function* () {
+        const result = yield* run(
+          handlerScript(`
+console.log('entered');
+const input = undefined;
+return input.sender;`),
+        );
+        expect(result.error).toBe("Cannot read properties of undefined (reading 'sender')");
+        expect(result.output.startsWith('entered\n')).toBe(true);
+      }, Effect.provide(testLayer())),
+    );
+
+    it.effect(
+      'reports a throw inside a stream stage, with what earlier elements printed',
+      Effect.fnUntraced(function* () {
+        const result = yield* run(
+          handlerScript(`
+yield* Stream.fromIterable([1, 2, 3]).pipe(
+  Stream.map((value) => {
+    if (value === 3) {
+      throw new Error('bad element ' + value);
+    }
+    console.log('element', value);
+    return value;
+  }),
+  Stream.runDrain,
+);
+console.log('unreachable');`),
+        );
+        expect(result.error).toBe('bad element 3');
+        expect(result.output.split('\n')).toEqual(['element 1', 'element 2', 'Error: bad element 3']);
+      }, Effect.provide(testLayer())),
+    );
+  });
+
   const cells: Record<string, string | number> = {};
   it.effect(
     "counts each sender with the email pipeline's stats stage, and the next run recounts the mailbox",

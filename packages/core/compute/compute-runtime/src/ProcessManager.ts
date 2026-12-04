@@ -149,6 +149,14 @@ const scriptHandler = <I, O>(
               );
               ctx.submitOutput(output);
               ctx.succeed();
+              if (result.output.length > 0) {
+                const truncated = Math.max(0, result.output.length - Trace.SCRIPT_OUTPUT_MAX);
+                yield* Trace.write(Trace.ScriptOutput, {
+                  key: String(op.meta.key),
+                  output: result.output.slice(truncated),
+                  ...(truncated > 0 ? { truncated } : {}),
+                });
+              }
               yield* Trace.write(Trace.OperationEnd, {
                 key: String(op.meta.key),
                 name: op.meta.name,

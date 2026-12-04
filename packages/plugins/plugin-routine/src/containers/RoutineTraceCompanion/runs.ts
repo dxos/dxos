@@ -29,6 +29,8 @@ export type RoutineRun = {
   events: RunEvent[];
   /** Ref to the conversation (chat feed) created for this run, if any. */
   conversation?: Ref.Ref<Obj.Unknown>;
+  /** What the run's scripts printed, in order; absent when none printed anything. */
+  output?: string;
 };
 
 /**
@@ -154,7 +156,10 @@ export const groupIntoRuns = (
       ...(evt.meta.processName && { processName: evt.meta.processName }),
     }));
 
-    runs.push({ pid, startedAt, duration, status, events, conversation });
+    const printed = allEvents.flatMap((evt) => (Trace.isOfType(Trace.ScriptOutput, evt) ? [evt.data.output] : []));
+    const output = printed.length > 0 ? printed.join('\n') : undefined;
+
+    runs.push({ pid, startedAt, duration, status, events, conversation, ...(output !== undefined && { output }) });
   }
 
   // Newest first.

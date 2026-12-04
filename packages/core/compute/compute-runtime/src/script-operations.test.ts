@@ -102,7 +102,7 @@ const failingRunner: Operation.ScriptRunner = {
 };
 
 /** The runtime under test, parameterized by the backend each test runs scripts with. */
-const testLayer = (runner: Operation.ScriptRunner) =>
+const testLayer = (runner: Operation.ScriptRunner, traceSink: Layer.Layer<Trace.TraceSink> = Trace.layerNoop) =>
   ProcessOperationInvoker.layer.pipe(
     Layer.provideMerge(UnifiedProcessManager.layer),
     Layer.provideMerge(
@@ -123,8 +123,20 @@ const testLayer = (runner: Operation.ScriptRunner) =>
       ),
     ),
     Layer.provideMerge(Registry.layer),
-    Layer.provide(Trace.layerNoop),
+    Layer.provide(traceSink),
   );
+
+/** A trace sink that keeps every message it is handed, flattened to its events. */
+const makeCapturingSink = () => {
+  const events: Trace.Event[] = [];
+  const layer = Layer.succeed(Trace.TraceSink, { write: (message) => events.push(...message.events) });
+  return { layer, events };
+};
+
+/** A backend that answers with the given result whatever it is asked to run. */
+const answeringRunner = (result: Operation.ScriptResult): Operation.ScriptRunner => ({
+  run: () => Effect.succeed(result),
+});
 
 describe('operation input', () => {
   it.effect('an operation whose fields are all optional is handed the empty object when invoked with none', () =>
@@ -222,5 +234,51 @@ describe('script operations', () => {
       );
       expect(exit._tag).toBe('Failure');
     }).pipe(Effect.provide(testLayer(echo.runner)));
+  });
+});
+
+describe('script output in the trace', () => {
+  it.effect('a run writes what the script printed, just before it ends', () => {
+    const trace = makeCapturingSink();
+    return Effect.gen(function* () {
+      yield* Operation.invoke(Greet, undefined, { on: 'local' });
+      const types = trace.events.map((event) => event.type);
+      expect(types).toEqual([Trace.OperationStart.key, Trace.ScriptOutput.key, Trace.OperationEnd.key]);
+      const output = trace.events.find((event) => Trace.isOfType(Trace.ScriptOutput, event));
+      expect(output?.data).toEqual({ key: String(KEY), output: 'step 1\nstep 2' });
+    }).pipe(Effect.provide(testLayer(answeringRunner({ output: 'step 1\nstep 2' }), trace.layer)));
+  });
+
+  it.effect("a script's own failure keeps both its output and its error in the trace", () => {
+    const trace = makeCapturingSink();
+    const result = { output: "entered\nError: Cannot read properties of undefined (reading 'sender')", error: 'boom' };
+    return Effect.gen(function* () {
+      yield* Operation.invoke(Greet, undefined, { on: 'local' });
+      const output = trace.events.find((event) => Trace.isOfType(Trace.ScriptOutput, event));
+      const end = trace.events.find((event) => Trace.isOfType(Trace.OperationEnd, event));
+      expect(output?.data).toMatchObject({ output: result.output });
+      expect(end?.data).toMatchObject({ outcome: 'failure', error: 'boom' });
+    }).pipe(Effect.provide(testLayer(answeringRunner(result), trace.layer)));
+  });
+
+  it.effect('long output keeps its end, where a run fails, and says how much was dropped', () => {
+    const trace = makeCapturingSink();
+    const output = `${'x'.repeat(Trace.SCRIPT_OUTPUT_MAX)}\nError: last words`;
+    return Effect.gen(function* () {
+      yield* Operation.invoke(Greet, undefined, { on: 'local' });
+      const event = trace.events.find((event) => Trace.isOfType(Trace.ScriptOutput, event));
+      const data = event && Trace.isOfType(Trace.ScriptOutput, event) ? event.data : undefined;
+      expect(data?.output).toHaveLength(Trace.SCRIPT_OUTPUT_MAX);
+      expect(data?.output.endsWith('Error: last words')).toBe(true);
+      expect(data?.truncated).toBe(output.length - Trace.SCRIPT_OUTPUT_MAX);
+    }).pipe(Effect.provide(testLayer(answeringRunner({ output }), trace.layer)));
+  });
+
+  it.effect('a run that printed nothing writes no output event', () => {
+    const trace = makeCapturingSink();
+    return Effect.gen(function* () {
+      yield* Operation.invoke(Greet, undefined, { on: 'local' });
+      expect(trace.events.some((event) => Trace.isOfType(Trace.ScriptOutput, event))).toBe(false);
+    }).pipe(Effect.provide(testLayer(answeringRunner({ output: '' }), trace.layer)));
   });
 });

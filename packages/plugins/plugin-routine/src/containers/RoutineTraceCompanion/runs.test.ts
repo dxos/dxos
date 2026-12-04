@@ -15,6 +15,27 @@ const TRIGGER_ID = 'aaaaaaaa-0000-0000-0000-000000000001' as EntityId;
 const OTHER_TRIGGER_ID = 'bbbbbbbb-0000-0000-0000-000000000002' as EntityId;
 
 describe('groupIntoRuns', () => {
+  test("collects what a run's scripts printed, in order, and leaves it absent when they printed nothing", ({
+    expect,
+  }) => {
+    const printed = (pid: string, output: string, timestamp: number) =>
+      makeMessage({
+        pid,
+        triggerEntityId: TRIGGER_ID,
+        eventType: Trace.ScriptOutput.key,
+        eventData: { key: 'test', output },
+        timestamp,
+      });
+    const start = (pid: string, timestamp: number) =>
+      makeMessage({ pid, triggerEntityId: TRIGGER_ID, eventType: Trace.OperationStart.key, timestamp });
+    const runs = groupIntoRuns(
+      [start('p1', 1000), printed('p1', 'second', 1200), printed('p1', 'first', 1100), start('p2', 2000)],
+      new Set([TRIGGER_ID]),
+    );
+    expect(runs.find((run) => run.pid === 'p1')?.output).toBe('first\nsecond');
+    expect(runs.find((run) => run.pid === 'p2')?.output).toBeUndefined();
+  });
+
   test('returns empty for no messages', ({ expect }) => {
     const runs = groupIntoRuns([], new Set([TRIGGER_ID]));
     expect(runs).toHaveLength(0);
@@ -234,19 +255,23 @@ function makeMessage(opts: {
   eventOutcome?: string;
   eventErrorCode?: string;
   eventError?: string;
+  /** Payload to use as is, for events other than an operation's start and end. */
+  eventData?: unknown;
   timestamp?: number;
 }): Trace.Message {
   const event = {
     type: opts.eventType ?? Trace.OperationStart.key,
     timestamp: opts.timestamp ?? Date.now(),
-    data: opts.eventOutcome
-      ? {
-          key: 'test',
-          outcome: opts.eventOutcome,
-          ...(opts.eventErrorCode && { errorCode: opts.eventErrorCode }),
-          ...(opts.eventError && { error: opts.eventError }),
-        }
-      : { key: 'test' },
+    data: opts.eventData
+      ? opts.eventData
+      : opts.eventOutcome
+        ? {
+            key: 'test',
+            outcome: opts.eventOutcome,
+            ...(opts.eventErrorCode && { errorCode: opts.eventErrorCode }),
+            ...(opts.eventError && { error: opts.eventError }),
+          }
+        : { key: 'test' },
   } as Trace.Event;
   return Obj.make(Trace.Message, {
     meta: {
