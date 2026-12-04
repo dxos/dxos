@@ -183,7 +183,7 @@ const SlideEditorRegions = ({ subject }: SlideEditorContentProps) => {
     [controller],
   );
 
-  return <SlideRegions subject={subject} onChange={handleChange} />;
+  return <SlideRegions subject={subject} onChange={handleChange} followCursor={false} />;
 };
 
 export type SlideEditorToolbarsProps = Pick<SlideEditorArticleProps, 'subject' | 'attendableId'> & {

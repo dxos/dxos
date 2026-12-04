@@ -84,15 +84,23 @@ export const SlidePreview = ({ subject }: SlidePreviewProps) => {
 export type SlideRegionsProps = SlidePreviewProps & {
   /** Writes the slide's markdown; where not given it is written to the slide's text. */
   onChange?: (content: string) => void;
+  /**
+   * Whether the slide follows the markdown editor's cursor (its click step and slot); off where that editor is
+   * hidden, since a cursor no one sees would hide steps and outline a slot for no reason (default true).
+   */
+  followCursor?: boolean;
 };
 
 /**
  * The rendered slide with a frame over each box of its page, so that what a box says is typed, joined and given a
- * picture on the slide itself; every edit is written to the slide's markdown, which the slide editor shows. It
- * follows the editor's cursor as the preview does.
+ * picture on the slide itself; every edit is written to the slide's markdown, which the slide editor shows. Unless
+ * told otherwise it follows the editor's cursor as the preview does.
  */
-export const SlideRegions = ({ subject, onChange }: SlideRegionsProps) => {
-  const { content, slide, source, themeSettings, step, activeSlot, onSourceClick } = useSlidePreview(subject);
+export const SlideRegions = ({ subject, onChange, followCursor = true }: SlideRegionsProps) => {
+  const preview = useSlidePreview(subject);
+  const { content, slide, source, themeSettings, onSourceClick } = preview;
+  const step = followCursor ? preview.step : undefined;
+  const activeSlot = followCursor ? preview.activeSlot : undefined;
   const template = useSlideTemplate(Presentation.getPresentation(subject), content);
   const handleChange = useCallback(
     (next: string) => (onChange ? onChange(next) : void Doc.updateText(subject, 'content', next)),

@@ -29,6 +29,15 @@ const headingSize = (level: number): string => `${theme.headingText[level - 1] /
 
 const HEADING_LEADING = '1.25';
 
+/** Where a list item's text starts on the slide: its list's `ml-16` and the item's `pl-6`, in canvas pixels. */
+const LIST_INDENT = 64 + 24;
+
+/** Where a list's bullet ends on the slide: the item's own `pl-6` before its text. */
+const BULLET_GAP = 24;
+
+/** The space the slide leaves between two blocks: its region's `gap-8` and a list's `my-[16px]`, in canvas pixels. */
+const BLOCK_GAP = 32 + 16;
+
 /**
  * The slide's type in the editor, in the canvas's own pixels since the editor stands on the canvas: the theme's fonts
  * and colors, and its heading sizes in em, where the document editor's are in rem, which the canvas cannot scale.
@@ -65,6 +74,17 @@ const slideType = EditorView.theme({
   },
   '& .cm-line:has(.cm-slide-heading)': {
     lineHeight: HEADING_LEADING,
+  },
+  // The slide draws the blank line between two blocks as the gap between them, not as a line of text.
+  '& .cm-line:has(> br:only-child)': {
+    lineHeight: `${BLOCK_GAP}px`,
+  },
+  // A bullet stands where the slide's own does, so an item's text starts where it will on the slide.
+  '& .cm-list-mark-bullet': {
+    display: 'inline-block',
+    width: `${LIST_INDENT}px`,
+    paddingInline: `0 ${BULLET_GAP}px`,
+    textAlign: 'end',
   },
 });
 

@@ -53,7 +53,8 @@ import {
 } from '../../markdown/index.ts';
 import { type Template, templateRegions } from '../../template/index.ts';
 import { SlideFrame, type SlideFrameProps } from '../canvas.tsx';
-import { MarkdownSlide } from '../MarkdownSlide/index.ts';
+import { MarkdownSlide, slideStyle } from '../MarkdownSlide/index.ts';
+import { useSlideThemeStyle } from '../SlideTheme/index.ts';
 import { RegionEditor } from './region-editor.tsx';
 
 /** A box of the page is known by the first cell it covers, which stays the same when cells are joined to it. */
@@ -473,6 +474,10 @@ const SlideEditorContent = Util.composable<HTMLDivElement, SlideEditorContentPro
   ({ renderSlide, onSourceClick, inset, scrim, ...props }, forwardedRef) => {
     const { value, template, page, placed, selection, editing, onSelect, onEditing, onClear, onUndo, onRedo } =
       useSlideEditorContext('SlideEditor.Content');
+    const deckStyle = useSlideThemeStyle();
+    // The frames stand beside the slide, not in it, so the slide's variables are set on them too: a region is typed in
+    // the slide's own fonts and colors.
+    const frameStyle = useMemo(() => slideStyle(deckStyle, parseSlide(value).frontmatter), [deckStyle, value]);
     // A layout's picture is the slide's `image:`, so its cell is not one a slide can type in.
     const frames = template ? placed : placed.filter((region) => boxKey(region) !== IMAGE_REGION);
     const contentRef = useRef<HTMLDivElement>(null);
@@ -556,7 +561,12 @@ const SlideEditorContent = Util.composable<HTMLDivElement, SlideEditorContentPro
             <MarkdownSlide content={value} template={template} hiddenRegion={editing} onSourceClick={onSourceClick} />
           )}
           {page && (
-            <GridView.Root grid={page} classNames='absolute top-0 left-0 size-full' data-testid='slide-editor.frames'>
+            <GridView.Root
+              grid={page}
+              classNames='absolute top-0 left-0 size-full'
+              style={frameStyle}
+              data-testid='slide-editor.frames'
+            >
               {frames.map((region) => (
                 <RegionFrame key={boxKey(region)} region={region} page={page} onSourceClick={onSourceClick} />
               ))}
