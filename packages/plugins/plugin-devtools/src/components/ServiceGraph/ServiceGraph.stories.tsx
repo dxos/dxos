@@ -82,10 +82,10 @@ export const HypercubeLarge: Story = {
   ),
 };
 
-/** What a local Composer dev build reaches: the whole graph, as the article draws it. */
+/** What a local Composer dev build reaches: the whole graph, layered, since the semantic grid takes seconds at this size. */
 export const ComposerGraph: Story = {
   decorators: [withLayout({ layout: 'fullscreen' })],
-  args: { services: COMPOSER_SERVICES, orientation: 'horizontal' },
+  args: { services: COMPOSER_SERVICES, orientation: 'horizontal', arrangement: 'crossings' },
 };
 
 /** The same services in the Hypercube, opened on the most linked provider. */
