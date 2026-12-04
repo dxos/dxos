@@ -647,11 +647,7 @@ export const runSync = ({
 /**
  * {@link fireTrigger} through the space's monitor. A monitor that cannot be resolved means the sync never started
  * ({@link ConnectionSyncError}); a switched-off trigger fails as itself so UI callers can point at its routine.
- *
- * Every target the run will sync shows as syncing from the moment it is fired: the run reports its own progress
- * under the same key, but only once it is executing, which on EDGE is a network round trip away. The run's first
- * report replaces the optimistic monitor; one still in place when the force-run settles means the run reported
- * nothing (it failed, or found no binding to sync), so it is removed.
+ * Every target the run will sync shows as syncing from the moment it is fired; see {@link withPendingSyncMonitors}.
  */
 const fireSyncTrigger = ({
   trigger,
@@ -665,37 +661,36 @@ const fireSyncTrigger = ({
   priority?: string;
 }): Effect.Effect<void, ConnectionSyncError | Trigger.TriggerDisabledError, Capability.Service> =>
   Effect.gen(function* () {
-    const monitors = yield* registerSyncMonitors(trigger);
-    yield* fireTrigger(trigger, priority ? { priority } : undefined).pipe(
-      Effect.provide(
-        triggerMonitorLayer(spaceId).pipe(
-          Layer.catch((cause) =>
-            Layer.effect(Trigger.ManagerService, Effect.fail(new ConnectionSyncError({ connectorId, cause }))),
+    const [registry] = yield* Capability.getAll(AppCapabilities.ProgressRegistry);
+    const targets = registry ? yield* syncTargets(trigger) : [];
+    yield* withPendingSyncMonitors(
+      registry,
+      targets,
+      fireTrigger(trigger, priority ? { priority } : undefined).pipe(
+        Effect.provide(
+          triggerMonitorLayer(spaceId).pipe(
+            Layer.catch((cause) =>
+              Layer.effect(Trigger.ManagerService, Effect.fail(new ConnectionSyncError({ connectorId, cause }))),
+            ),
           ),
         ),
       ),
-      // `remove` is a no-op on a handle the run's own report has already replaced.
-      Effect.ensuring(Effect.sync(() => monitors.forEach((monitor) => monitor.remove()))),
     );
   });
 
 /**
- * Registers a running sync monitor for each live target of the connection the trigger's input names. Best
- * effort: with no progress registry (headless) or no resolvable connection, nothing shows early and the run's
- * own reports still do.
+ * The live targets of the connection the trigger's input names: every binding the run will sync. Best effort:
+ * with no resolvable connection nothing shows early, and the run's own reports still do.
  */
-const registerSyncMonitors = (
-  trigger: Trigger.Trigger,
-): Effect.Effect<AppCapabilities.ProgressMonitor[], never, Capability.Service> =>
+const syncTargets = (trigger: Trigger.Trigger): Effect.Effect<Obj.Unknown[]> =>
   Effect.gen(function* () {
-    const [registry] = yield* Capability.getAll(AppCapabilities.ProgressRegistry);
     const db = Obj.getDatabase(trigger);
     const connectionRef = trigger.input?.connection;
-    if (!registry || !db || !Ref.isRef(connectionRef)) {
+    if (!db || !Ref.isRef(connectionRef)) {
       return [];
     }
 
-    const targets = yield* Effect.gen(function* () {
+    return yield* Effect.gen(function* () {
       const connection = yield* Database.load(connectionRef);
       if (!Obj.instanceOf(Connection.Connection, connection)) {
         return [];
@@ -713,23 +708,76 @@ const registerSyncMonitors = (
         }),
       ),
     );
+  });
 
-    // A target already syncing keeps its monitor: the run reporting into it holds that handle, and
-    // re-registering would leave it writing to one the registry no longer shows.
+/**
+ * How long a pending sync meter waits after the request ends for the run's first progress update: just past
+ * EDGE's 60 s invocation deadline, by which time a live run has reported or been killed.
+ */
+export const PENDING_SYNC_TIMEOUT_MS = 70_000;
+
+/**
+ * Error a pending sync meter shows when no run took it over in time.
+ * TODO(mykola): A successful sync can end here too, since EDGE progress is best effort; see the TODO in
+ *  plugin-client's `trace-progress.ts`.
+ */
+export const PENDING_SYNC_TIMEOUT_ERROR = 'Timed out: sync reported no progress';
+
+/**
+ * Runs `request` (the sync request) with each target's sync meter showing from the moment it is made.
+ *
+ * A run registers its meter itself under {@link Progress.createSyncKey}, but only when its first progress update
+ * reaches this client, which for a run on EDGE is a round trip later. That registration replaces the pending
+ * entry under the same key, and a replaced handle's `fail`/`remove` change nothing the registry shows, so the two
+ * never fight. A target whose meter is already running is left alone: re-registering would reset the count of the
+ * run reporting into it. A failed request fails the meters with its error. A meter no run takes over fails
+ * {@link PENDING_SYNC_TIMEOUT_MS} after the request ends and stays until dismissed, so a sync that never started
+ * reads as an error rather than vanishing.
+ */
+export const withPendingSyncMonitors = <A, E, R>(
+  registry: AppCapabilities.ProgressRegistry | undefined,
+  targets: readonly Obj.Unknown[],
+  request: Effect.Effect<A, E, R>,
+  { timeoutMs = PENDING_SYNC_TIMEOUT_MS }: { timeoutMs?: number } = {},
+): Effect.Effect<A, E, R> =>
+  Effect.gen(function* () {
     const running = new Set(
       registry
-        .snapshot()
+        ?.snapshot()
         .tasks.filter((task) => task.status === 'running')
         .map((task) => task.name),
     );
-    return targets.flatMap((target) => {
+    const monitors = targets.flatMap((target) => {
       const key = Progress.createSyncKey(target);
-      if (running.has(key)) {
+      if (!registry || running.has(key)) {
         return [];
       }
       const label = Obj.getLabel(target);
       return [registry.register(key, { label: label ? `Syncing ${label}` : 'Syncing' })];
     });
+    if (monitors.length === 0) {
+      return yield* request;
+    }
+
+    const result = yield* request.pipe(
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          const message = error instanceof Error ? error.message : String(error);
+          monitors.forEach((monitor) => monitor.fail(message));
+        }),
+      ),
+      // An abandoned request reaches neither branch, and its meters would otherwise spin forever.
+      Effect.onInterrupt(() => Effect.sync(() => monitors.forEach((monitor) => monitor.remove()))),
+    );
+
+    // Timed from the end of the request, not the press: a request still in flight (a routine form left open) is
+    // not a run that failed to report, and failing it would re-enable Sync mid-request.
+    yield* Effect.sleep(timeoutMs).pipe(
+      Effect.andThen(Effect.sync(() => monitors.forEach((monitor) => monitor.fail(PENDING_SYNC_TIMEOUT_ERROR)))),
+      Effect.forkDetach,
+    );
+
+    return result;
   });
 
 /**

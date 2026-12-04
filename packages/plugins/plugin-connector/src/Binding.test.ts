@@ -2,14 +2,19 @@
 // Copyright 2026 DXOS.org
 //
 
+import { it } from '@effect/vitest';
 import * as Context from 'effect/Context';
+import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
+import * as TestClock from 'effect/testing/TestClock';
 import { afterEach, beforeEach, describe, test } from 'vitest';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
@@ -303,8 +308,8 @@ describe('Binding.sync', () => {
     expect(fired).toEqual([trigger.id]);
   });
 
-  // The run reports progress only once it executes — on EDGE, a round trip after the press — so the
-  // target shows as syncing from the fire, until the run's own monitor takes over.
+  // The run reports progress only once it executes — on EDGE, a round trip after the press — so every
+  // target the run will sync shows as syncing from the fire.
   test('shows each bound target syncing while the force-run is in flight', async ({ expect }) => {
     const { target } = await setup();
     const key = Progress.createSyncKey(target);
@@ -316,31 +321,6 @@ describe('Binding.sync', () => {
     await run(target);
 
     expect(during).toBe('running');
-    // The run reported nothing, so nothing should claim a sync is still going.
-    expect(progress.snapshot().tasks).toEqual([]);
-  });
-
-  test('leaves the run’s own monitor in place when the force-run settles', async ({ expect }) => {
-    const { target } = await setup();
-    const key = Progress.createSyncKey(target);
-    duringRun = () => void progress.register(key, { label: 'Syncing Inbox' });
-
-    await run(target);
-
-    expect(progress.snapshot().tasks.map((task) => task.name)).toEqual([key]);
-  });
-
-  test('does not take over a monitor a run is already reporting into', async ({ expect }) => {
-    const { target } = await setup();
-    const key = Progress.createSyncKey(target);
-    const live = progress.register(key, { label: 'Syncing Inbox' });
-
-    await run(target);
-    live.set(5);
-
-    expect(progress.snapshot().tasks.map(({ name, current }) => ({ name, current }))).toEqual([
-      { name: key, current: 5 },
-    ]);
   });
 
   test('says the routine is switched off instead of running a disabled trigger', async ({ expect }) => {
@@ -440,6 +420,131 @@ describe('Binding.sync', () => {
       Effect.provide(operationServiceLayerNoop),
       EffectEx.runPromise,
     );
+});
+
+describe('Binding.withPendingSyncMonitors', () => {
+  class RequestRefusedError extends Data.TaggedError('RequestRefusedError')<{ message: string }> {}
+
+  const setup = () => {
+    const progress = Progress.makeRegistry(Registry.make());
+    const inbox = Obj.make(Expando.Expando, { name: 'Inbox' });
+    const calendar = Obj.make(Expando.Expando, { name: 'Calendar' });
+    const task = (target: Obj.Unknown = inbox) =>
+      progress.snapshot().tasks.find((entry) => entry.name === Progress.createSyncKey(target));
+    return { progress, inbox, calendar, task };
+  };
+
+  it.effect(
+    'shows every target syncing while the request is in flight',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, calendar, task } = setup();
+      let seen: ReturnType<typeof task>[] = [];
+      yield* Binding.withPendingSyncMonitors(
+        progress,
+        [inbox, calendar],
+        Effect.sync(() => {
+          seen = [task(inbox), task(calendar)];
+        }),
+      );
+      expect(seen).toMatchObject([
+        { status: 'running', label: 'Syncing Inbox' },
+        { status: 'running', label: 'Syncing Calendar' },
+      ]);
+    }),
+  );
+
+  it.effect(
+    'fails a meter no run takes over with a timeout error that can be dismissed',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      yield* Binding.withPendingSyncMonitors(progress, [inbox], Effect.void);
+      expect(task()?.status).toBe('running');
+
+      yield* TestClock.adjust(Binding.PENDING_SYNC_TIMEOUT_MS);
+      expect(task()).toMatchObject({ status: 'error', error: Binding.PENDING_SYNC_TIMEOUT_ERROR });
+
+      // The meter's dismiss control routes through `cancel`.
+      progress.cancel(Progress.createSyncKey(inbox));
+      expect(task()).toBeUndefined();
+    }),
+  );
+
+  it.effect(
+    'starts the timeout when the request ends',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      const fiber = yield* Effect.forkChild(
+        Binding.withPendingSyncMonitors(progress, [inbox], Effect.sleep(2 * Binding.PENDING_SYNC_TIMEOUT_MS)),
+      );
+
+      yield* TestClock.adjust(2 * Binding.PENDING_SYNC_TIMEOUT_MS);
+      yield* Fiber.join(fiber);
+      expect(task()?.status).toBe('running');
+
+      yield* TestClock.adjust(Binding.PENDING_SYNC_TIMEOUT_MS);
+      expect(task()?.status).toBe('error');
+    }),
+  );
+
+  it.effect(
+    'clears the meters when the request is interrupted',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      const fiber = yield* Effect.forkChild(Binding.withPendingSyncMonitors(progress, [inbox], Effect.never));
+      yield* Effect.yieldNow;
+      expect(task()?.status).toBe('running');
+
+      yield* Fiber.interrupt(fiber);
+      expect(task()).toBeUndefined();
+    }),
+  );
+
+  it.effect(
+    'hands over to the run’s own meter, which the timeout leaves alone',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      // The trace sink registers the run's meter under the same key when the first update arrives.
+      yield* Binding.withPendingSyncMonitors(
+        progress,
+        [inbox],
+        Effect.sync(() => progress.register(Progress.createSyncKey(inbox), { label: 'Syncing Inbox' }).set(5)),
+      );
+
+      yield* TestClock.adjust(Binding.PENDING_SYNC_TIMEOUT_MS);
+      expect(task()).toMatchObject({ status: 'running', current: 5 });
+    }),
+  );
+
+  it.effect(
+    'shows a failed request as an error that the timeout keeps',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      const exit = yield* Effect.exit(
+        Binding.withPendingSyncMonitors(
+          progress,
+          [inbox],
+          Effect.fail(new RequestRefusedError({ message: 'refused' })),
+        ),
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(task()).toMatchObject({ status: 'error', error: 'refused' });
+
+      yield* TestClock.adjust(Binding.PENDING_SYNC_TIMEOUT_MS);
+      expect(task()?.status).toBe('error');
+    }),
+  );
+
+  it.effect(
+    'does not reset a run that is already reporting',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      progress.register(Progress.createSyncKey(inbox), { label: 'Syncing Inbox' }).set(3);
+
+      yield* Binding.withPendingSyncMonitors(progress, [inbox], Effect.void);
+      yield* TestClock.adjust(Binding.PENDING_SYNC_TIMEOUT_MS);
+      expect(task()).toMatchObject({ status: 'running', current: 3 });
+    }),
+  );
 });
 
 describe('Binding.scaffoldRoutine', () => {
