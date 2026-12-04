@@ -29,8 +29,7 @@ describe('DevServerMachine', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  const machine = () =>
-    DevServerMachine.make((request, options) => Shell.exec(request, { ...options, path: host.path }));
+  const machine = () => DevServerMachine.make({ origin: host.path.slice(0, -Shell.PATH.length) });
 
   test('runs a command with its environment and stdin', async ({ expect }) => {
     const result = await EffectEx.runPromise(
@@ -60,6 +59,14 @@ describe('DevServerMachine', () => {
       { name: 'data.bin', type: 'file', size: 4 },
       { name: 'note.txt', type: 'file', size: 5 },
     ]);
+  });
+
+  test('refuses a file outside the root, and reports a missing one', async ({ expect }) => {
+    await expect(EffectEx.runPromise(machine().writeFile('../escape.txt', new Uint8Array([1])))).rejects.toThrow(
+      /outside the configured root/,
+    );
+    expect(fs.existsSync(path.join(root, '..', 'escape.txt'))).toBe(false);
+    await expect(EffectEx.runPromise(machine().readFile('ghost.txt'))).rejects.toThrow(/no such file/);
   });
 
   test('cannot stream a process', async ({ expect }) => {

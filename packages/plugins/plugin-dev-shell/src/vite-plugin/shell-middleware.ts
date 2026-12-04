@@ -2,11 +2,14 @@
 // Copyright 2026 DXOS.org
 //
 
+import { existsSync } from 'node:fs';
+import * as fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import * as path from 'node:path';
 
 import { log } from '@dxos/log';
 
-import { Shell } from '#shell';
+import { DevShellError, Shell } from '#shell';
 
 import { materializeScripts } from './apply-edits-program.ts';
 import * as ExecRunner from './exec-runner.ts';
@@ -33,6 +36,8 @@ export type MakeOptions = {
   maxOutputChars?: number;
   /** Route to answer on; defaults to {@link Shell.PATH}. */
   path?: string;
+  /** Route that serves files under the root; defaults to {@link Shell.FILES_PATH}. */
+  filesPath?: string;
   /** Shell binary; defaults to `bash`. */
   shell?: string;
   /** Process that runs the scripts; a vite host prepares one early, other hosts get one started on first request. */
@@ -61,6 +66,7 @@ export const make = ({
   maxTimeout = MAX_TIMEOUT,
   maxOutputChars = MAX_OUTPUT_CHARS,
   path = Shell.PATH,
+  filesPath = Shell.FILES_PATH,
   shell = 'bash',
   runner = ExecRunner.make(),
 }: MakeOptions): Middleware => {
@@ -74,7 +80,8 @@ export const make = ({
   log.debug('dev shell mounted', { path, root: realRoot, scriptsDir });
 
   const middleware = async (req: IncomingMessage, res: ServerResponse, next: () => void): Promise<void> => {
-    if (req.method !== 'POST' || !req.url?.startsWith(path)) {
+    const isFiles = req.url?.startsWith(filesPath) ?? false;
+    if (req.method !== 'POST' || !(isFiles || req.url?.startsWith(path))) {
       return next();
     }
 
@@ -95,6 +102,10 @@ export const make = ({
     const origin = req.headers.origin;
     if (origin && hostOf(origin) !== req.headers.host) {
       return fail(res, 403, 'cross-origin request');
+    }
+
+    if (isFiles) {
+      return serveFiles(realRoot, req, res);
     }
 
     let request: Shell.Request;
@@ -140,6 +151,76 @@ export const make = ({
 
   return Object.assign(middleware, { close: runner.close });
 };
+
+/**
+ * One file call under the root. A path that resolves outside it, through `..` or a symlink, is refused, as a `cwd`
+ * is; a file being written may not exist yet, so its parent directory is what is checked.
+ */
+const serveFiles = async (root: string, req: IncomingMessage, res: ServerResponse): Promise<void> => {
+  let request: Shell.FilesRequest;
+  try {
+    request = JSON.parse(await readBody(req));
+  } catch (error) {
+    return fail(res, 400, `unparseable request: ${String(error)}`);
+  }
+  if (typeof request.path !== 'string' || request.path.length === 0) {
+    return fail(res, 400, 'path must be a non-empty string');
+  }
+  log.info('files', { op: request.op, path: request.path });
+
+  const answer = (body: unknown) => {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' });
+    res.end(JSON.stringify(body));
+  };
+  try {
+    switch (request.op) {
+      case 'read': {
+        const file = resolveWithin(root, request.path);
+        return answer({ content: (await fs.readFile(file)).toString('base64') });
+      }
+      case 'write': {
+        const target = path.resolve(root, request.path);
+        // Checked before anything is created: `mkdir` on a path that climbs out would make directories outside the root.
+        const offset = path.relative(root, target);
+        if (offset.startsWith('..') || path.isAbsolute(offset)) {
+          return fail(res, 403, 'path is outside the configured root');
+        }
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        const directory = resolveWithin(root, path.dirname(target));
+        await fs.writeFile(path.join(directory, path.basename(target)), Buffer.from(request.content, 'base64'));
+        return answer({});
+      }
+      case 'list': {
+        const directory = resolveWithin(root, request.path);
+        const dirents = await fs.readdir(directory, { withFileTypes: true });
+        const entries = await Promise.all(
+          dirents.map(async (entry): Promise<Shell.FileEntry> => {
+            if (entry.isDirectory()) {
+              return { name: entry.name, type: 'directory' };
+            }
+            const { size } = await fs.stat(path.join(directory, entry.name));
+            return { name: entry.name, type: 'file', size };
+          }),
+        );
+        return answer({ entries });
+      }
+      default:
+        return fail(res, 400, 'op must be read, write or list');
+    }
+  } catch (error) {
+    const missing = error instanceof DevShellError ? !existsSync(path.resolve(root, request.path)) : isNotFound(error);
+    return fail(
+      res,
+      missing ? 404 : error instanceof DevShellError ? 403 : 400,
+      missing ? `no such file: ${request.path}` : messageOf(error),
+    );
+  }
+};
+
+const isNotFound = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** Whether a peer address is this machine, including the IPv4-mapped IPv6 form. */
 export const isLoopback = (address: string | undefined): boolean =>

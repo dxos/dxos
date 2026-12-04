@@ -6,7 +6,7 @@ import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { rm } from 'node:fs/promises';
+import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -40,7 +40,20 @@ const createCommand: TauriMachine.CreateCommand = async (script, { cwd, env }) =
   };
 };
 
-const layer = TauriMachine.layer(createCommand);
+/** The fs plugin, over this machine's own filesystem. */
+const filesystem = async (): Promise<TauriMachine.Filesystem> => ({
+  readFile: async (path) => new Uint8Array(await fsp.readFile(path)),
+  writeFile: (path, data) => fsp.writeFile(path, data),
+  mkdir: async (path, options) => void (await fsp.mkdir(path, options)),
+  readDir: async (path) =>
+    (await fsp.readdir(path, { withFileTypes: true })).map((entry) => ({
+      name: entry.name,
+      isDirectory: entry.isDirectory(),
+    })),
+  stat: (path) => fsp.stat(path),
+});
+
+const layer = TauriMachine.layer({ createCommand, filesystem });
 
 describe('TauriMachine', () => {
   it.live(
@@ -79,7 +92,7 @@ describe('TauriMachine', () => {
   );
 
   it.live(
-    'reads, writes and lists files through scripts',
+    'reads, writes and lists files through the fs plugin',
     Effect.fn(function* ({ expect }) {
       const machine = yield* MachineService.host;
       const dir = join(tmpdir(), `dx-tauri-machine-${crypto.randomUUID()}`);
@@ -88,7 +101,7 @@ describe('TauriMachine', () => {
       const read = yield* machine.readFile(join(dir, 'data.bin'));
       expect([...read.bytes]).toEqual([...bytes]);
       expect(yield* machine.listFiles(dir)).toEqual([{ name: 'data.bin', type: 'file', size: 4 }]);
-      yield* Effect.promise(() => rm(dir, { recursive: true, force: true }));
+      yield* Effect.promise(() => fsp.rm(dir, { recursive: true, force: true }));
     }, Effect.provide(layer)),
   );
 });

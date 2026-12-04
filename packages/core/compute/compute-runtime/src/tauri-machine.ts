@@ -45,6 +45,23 @@ export type CreateCommand = (
   options: { cwd?: string; env?: Record<string, string> },
 ) => Promise<ShellCommand>;
 
+/** The part of the fs plugin this machine uses; the desktop capability scopes it to the whole disk. */
+export interface Filesystem {
+  readFile(path: string): Promise<Uint8Array>;
+  writeFile(path: string, data: Uint8Array): Promise<void>;
+  mkdir(path: string, options: { recursive: boolean }): Promise<void>;
+  readDir(path: string): Promise<readonly { name: string; isDirectory: boolean }[]>;
+  stat(path: string): Promise<{ size: number }>;
+}
+
+/** What the machine runs on; the Tauri plugins unless a test supplies its own. */
+export type Options = {
+  readonly createCommand?: CreateCommand;
+  readonly filesystem?: () => Promise<Filesystem>;
+};
+
+const filesystem = (): Promise<Filesystem> => import('@tauri-apps/plugin-fs');
+
 const createCommand: CreateCommand = async (script, options) => {
   const { Command } = await import('@tauri-apps/plugin-shell');
   return Command.create(BASH_COMMAND, ['-c', script], { ...options, encoding: 'raw' });
@@ -58,9 +75,10 @@ const createCommand: CreateCommand = async (script, options) => {
  * process never sees end of input. It kills with SIGKILL whatever signal is asked for, and only the process itself:
  * a grandchild it started runs on until it exits.
  */
-export const make = (
-  create: CreateCommand = createCommand,
-): Effect.Effect<MachineService.Machine, never, Scope.Scope> =>
+export const make = ({
+  createCommand: create = createCommand,
+  filesystem: loadFilesystem = filesystem,
+}: Options = {}): Effect.Effect<MachineService.Machine, never, Scope.Scope> =>
   Effect.gen(function* () {
     const running = new Set<MachineService.Process>();
     yield* Effect.addFinalizer(() =>
@@ -74,6 +92,17 @@ export const make = (
         Effect.tap(track),
         Effect.tap((child) => Effect.forkDetach(child.exited.pipe(Effect.ensuring(untrack(child))))),
       );
+
+    const files = <A>(path: string, run: (fs: Filesystem) => Promise<A>) =>
+      Effect.tryPromise({
+        try: async () => run(await loadFilesystem()),
+        catch: (cause) =>
+          new MachineService.MachineError({
+            message: `${path}: ${cause instanceof Error ? cause.message : String(cause)}`,
+            cause,
+            context: { path },
+          }),
+      });
 
     const spawn = ({ command, args = [], detached, cwd, env }: MachineService.SpawnOptions) => {
       // `exec` so the process is bash's own pid, and a kill reaches it rather than the shell around it.
@@ -122,13 +151,32 @@ export const make = (
       info: HOST_INFO,
       exec,
       spawn,
-      ...MachineService.scriptFiles(exec),
+      readFile: (path) =>
+        files(path, (fs) => fs.readFile(path)).pipe(
+          Effect.map((bytes) => ({ bytes, type: isText(bytes) ? 'text/plain' : 'application/octet-stream' })),
+        ),
+      writeFile: (path, content) =>
+        files(path, async (fs) => {
+          await fs.mkdir(dirname(path), { recursive: true });
+          await fs.writeFile(path, content);
+        }),
+      listFiles: (path) =>
+        files(path, async (fs) => {
+          const entries = await fs.readDir(path);
+          return Promise.all(
+            entries.map(async ({ name, isDirectory }): Promise<MachineService.FileEntry> =>
+              isDirectory
+                ? { name, type: 'directory' }
+                : { name, type: 'file', size: (await fs.stat(joinPath(path, name))).size },
+            ),
+          );
+        }),
     } satisfies MachineService.Machine;
   });
 
 /** The `host` provider: one machine, the desktop the app runs on. */
-export const provider = (create?: CreateCommand): MachineService.ProviderFactory =>
-  Effect.map(make(create), (machine): MachineService.Provider => ({
+export const provider = (options?: Options): MachineService.ProviderFactory =>
+  Effect.map(make(options), (machine): MachineService.Provider => ({
     id: MachineService.HOST_PROVIDER,
     list: () => Effect.succeed([machine.info]),
     get: (ref) =>
@@ -138,8 +186,8 @@ export const provider = (create?: CreateCommand): MachineService.ProviderFactory
   }));
 
 /** {@link MachineService.MachineService} with the desktop host alone. */
-export const layer = (create?: CreateCommand): Layer.Layer<MachineService.MachineService> =>
-  MachineService.layer([provider(create)]);
+export const layer = (options?: Options): Layer.Layer<MachineService.MachineService> =>
+  MachineService.layer([provider(options)]);
 
 const start = (
   create: CreateCommand,
@@ -205,6 +253,23 @@ const pushable = () => {
       controller = undefined;
     },
   };
+};
+
+/** The webview has no `node:path`; the host is POSIX (the desktop capability covers macOS and Linux). */
+const dirname = (path: string): string => {
+  const index = path.replace(/\/+$/, '').lastIndexOf('/');
+  return index <= 0 ? '/' : path.slice(0, index);
+};
+
+const joinPath = (directory: string, name: string): string => `${directory.replace(/\/+$/, '')}/${name}`;
+
+const isText = (bytes: Uint8Array): boolean => {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return !bytes.includes(0);
+  } catch {
+    return false;
+  }
 };
 
 const text = (stream: ReadableStream<Uint8Array>): Effect.Effect<string> =>

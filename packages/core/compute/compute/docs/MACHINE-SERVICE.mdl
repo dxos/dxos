@@ -472,3 +472,20 @@ decision D-19: The desktop host runs commands as `/bin/bash -c <script>` (`exec 
   rejected:
     - A host route on the `dx-sandbox` helper: the same reach behind a token, plus a second protocol to keep.
 ```
+
+```mdl
+decision D-20: Each host implements file access itself rather than through a shared helper that runs scripts.
+  date: 2026-12-04
+  by: user:dmaretskyi
+  affects: [Machine, F-1.3]
+```
+
+```mdl
+decision D-21: The dev server's host cannot spawn or run in the background, since its exec route runs each script to completion and kills what it leaves running; it reads, writes and lists files through a files route the dev shell's vite plugin serves under the same root, behind the same loopback, content-type and same-origin checks, refusing a path outside the root before it creates anything. The desktop host uses the Tauri fs plugin, which the desktop capability already scopes to the whole disk. Fills in [D-20].
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-12
+  affects: [F-5.1, F-5.2, F-1.2, F-1.3]
+  why: A route and the fs plugin read and write bytes directly, where a script carried base64 through stdout and stdin.
+```

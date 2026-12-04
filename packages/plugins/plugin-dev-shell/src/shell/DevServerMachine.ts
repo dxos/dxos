@@ -17,35 +17,42 @@ export const INFO: MachineService.MachineInfo = {
   isolated: false,
 };
 
+export type Options = {
+  /** Origin the dev server answers on; the page's own when unset. */
+  readonly origin?: string;
+};
+
 /**
- * The developer's machine, reached through the dev server serving this page (the dev shell's vite route).
- * The route runs a script to completion, so this machine cannot stream a process; files travel through
- * scripts too, under the route's root.
+ * The developer's machine, reached through the dev server serving this page (the dev shell's vite routes): one runs a
+ * script to completion, so this machine cannot stream a process, and one reads, writes and lists files under the root.
  */
-export const make = (send: typeof Shell.exec = Shell.exec): MachineService.Machine => {
-  const exec: MachineService.Machine['exec'] = ({ command, cwd, env, timeout, stdin }) =>
+export const make = ({ origin = '' }: Options = {}): MachineService.Machine => {
+  const routes = { exec: `${origin}${Shell.PATH}`, files: `${origin}${Shell.FILES_PATH}` };
+  const call = <A>(run: (signal: AbortSignal) => Promise<A>) =>
     Effect.tryPromise({
-      try: (signal) => send({ script: withEnv(command, env), cwd, timeout, stdin }, { signal }),
+      try: run,
       catch: (cause) =>
         new MachineService.MachineError({ message: cause instanceof Error ? cause.message : String(cause), cause }),
-    }).pipe(
-      Effect.map((result): MachineService.ExecResult => ({
-        stdout: result.stdout,
-        stderr: result.stderr,
-        exitCode: result.exitCode ?? -1,
-        success: result.exitCode === 0,
-        signal: result.signal,
-        timedOut: result.timedOut,
-        truncated: result.truncated,
-        cwd: result.cwd,
-        durationMs: result.durationMs,
-      })),
-    );
+    });
 
   return {
     info: INFO,
-    exec,
-    ...MachineService.scriptFiles(exec),
+    exec: ({ command, cwd, env, timeout, stdin }) =>
+      call((signal) =>
+        Shell.exec({ script: withEnv(command, env), cwd, timeout, stdin }, { signal, path: routes.exec }),
+      ).pipe(
+        Effect.map((result): MachineService.ExecResult => ({
+          stdout: result.stdout,
+          stderr: result.stderr,
+          exitCode: result.exitCode ?? -1,
+          success: result.exitCode === 0,
+          signal: result.signal,
+          timedOut: result.timedOut,
+          truncated: result.truncated,
+          cwd: result.cwd,
+          durationMs: result.durationMs,
+        })),
+      ),
     // The route kills the whole process group when a script ends, so nothing it starts can stream or outlive it.
     spawn: () =>
       Effect.fail(
@@ -53,12 +60,18 @@ export const make = (send: typeof Shell.exec = Shell.exec): MachineService.Machi
           message: "The dev server's host runs commands to completion; it cannot stream a process.",
         }),
       ),
+    readFile: (path) =>
+      call((signal) => Shell.readFile(path, { signal, path: routes.files })).pipe(
+        Effect.map((bytes) => ({ bytes, type: isText(bytes) ? 'text/plain' : 'application/octet-stream' })),
+      ),
+    writeFile: (path, content) => call((signal) => Shell.writeFile(path, content, { signal, path: routes.files })),
+    listFiles: (path) => call((signal) => Shell.listFiles(path, { signal, path: routes.files })),
   };
 };
 
 /** The `host` provider: the developer's machine through the dev server. */
-export const provider = (send?: typeof Shell.exec): MachineService.Provider => {
-  const machine = make(send);
+export const provider = (options?: Options): MachineService.Provider => {
+  const machine = make(options);
   return {
     id: MachineService.HOST_PROVIDER,
     list: () => Effect.succeed([INFO]),
@@ -73,4 +86,13 @@ export const provider = (send?: typeof Shell.exec): MachineService.Provider => {
 const withEnv = (command: string, env: Readonly<Record<string, string>> = {}): string => {
   const exports = Object.entries(env).map(([name, value]) => `export ${name}=${MachineService.quote(value)}`);
   return exports.length > 0 ? `${exports.join('\n')}\n${command}` : command;
+};
+
+const isText = (bytes: Uint8Array): boolean => {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return !bytes.includes(0);
+  } catch {
+    return false;
+  }
 };
