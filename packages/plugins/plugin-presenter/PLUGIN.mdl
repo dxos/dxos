@@ -204,9 +204,11 @@ component PresentationArticle
 component SlideEditorArticle
   desc: |
     Article for an owned slide, opened by clicking the slide's child node in the navtree. A toolbar (formatting,
-    slide tools, view controls) sits above the slide, which is edited either as markdown or on the slide itself, a
-    box per region of its page (F-15.10); the toolbar switches between the two. The rendered slide also shows in the
-    plank's companion, which stays in sync with the markdown editor's cursor both ways.
+    slide tools, view controls) sits above the slide, which is edited as markdown, on the slide itself, a box per
+    region of its page (F-15.10), or by its page in the page editor; a toggle group switches between the three
+    (D-162). On the slide, an open box's formatting tools join the slide's own row. The slide and its page are drawn
+    in the same place, so switching between them moves nothing. The rendered slide also shows in the plank's
+    companion, which stays in sync with the markdown editor's cursor both ways.
   props:
     subject: Text
 ```
@@ -2342,6 +2344,18 @@ decision D-161: One article edits every page of a Presentation: `TemplateArticle
   why: The two articles drew the same editor and differed only in where an edit was written, so a reader met two names for one thing.
   rejected:
     - Two articles over one shared view, which keeps both names.
+```
+
+```mdl
+decision D-162: The slide editor's third mode edits the slide's page in place. A kept page is edited in place; a built-in layout's first edit adds a copy (named past the other pages' names) and writes it to the slide's `layout:`, so the slide shows the edit and the deck's other slides keep the layout.
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SlideEditorArticle, TemplateArticle, F-15.14]
+  why: The user asked for a toggle to edit the slide's template from the slide editor, as a third mode.
+  rejected:
+    - A separate toggle beside the markdown/slide one, which would leave two controls for one choice of view.
+    - Copying a layout without repointing the slide, which leaves the edit invisible on the slide being edited.
 ```
 
 ## Appendix: Extension Definitions

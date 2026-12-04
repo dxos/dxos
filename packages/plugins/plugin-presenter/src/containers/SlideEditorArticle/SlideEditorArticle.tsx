@@ -23,6 +23,7 @@ import {
   LAYOUTS,
   type SlideEdit,
   SNIPPETS,
+  TemplateEditor,
   columnSnippet,
   frontmatterLayout,
   hasSlots,
@@ -62,10 +63,11 @@ import {
 } from '#components';
 import { type SlideSource, type StoredPage, findTemplate, layoutName, slideSourcesAtom, templatesAtom } from '#deck';
 import { slideEditorSyncAtom, useObjectOptions } from '#hooks';
-import { Presentation, PresenterOperation, SlideEditorViewState, SlideViewState } from '#types';
+import { DefaultTemplate, Presentation, PresenterOperation, SlideEditorViewState, SlideViewState } from '#types';
 
 import { PresenterNamespace } from '../../namespace.ts';
 import { SlideRegions } from '../SlidePreviewArticle/SlidePreview.tsx';
+import { TemplatePage } from '../TemplateArticle/TemplateArticle.tsx';
 
 export type SlideEditorArticleProps = AppSurface.ObjectArticleProps<Text.Text>;
 
@@ -75,7 +77,10 @@ export type SlideEditorArticleProps = AppSurface.ObjectArticleProps<Text.Text>;
  * in a box goes through it: one undo history whichever way the slide is edited.
  */
 export const SlideEditorArticle = ({ role, subject, attendableId }: SlideEditorArticleProps) => {
-  const { mode } = useViewState(SlideEditorViewState.aspect, SlideEditorViewState.CONTEXT);
+  const { mode: chosen } = useViewState(SlideEditorViewState.aspect, SlideEditorViewState.CONTEXT);
+  const presentation = Presentation.getPresentation(subject);
+  // The mode is shared by every slide, and a slide with no presentation has no page to edit.
+  const mode = chosen === 'template' && !presentation ? 'markdown' : chosen;
 
   return (
     <Editor.Root>
@@ -84,8 +89,12 @@ export const SlideEditorArticle = ({ role, subject, attendableId }: SlideEditorA
           <SlideEditorToolbars subject={subject} attendableId={attendableId} mode={mode} />
         </Panel.Header>
         <Panel.Body classNames='flex flex-col'>
-          <SlideEditorContent subject={subject} hidden={mode === 'slide'} />
+          <SlideEditorContent subject={subject} hidden={mode !== 'markdown'} />
           {mode === 'slide' && <SlideEditorRegions subject={subject} />}
+          {mode === 'template' && presentation && (
+            // Keyed by the slide, since the layout a copy was made from belongs to the slide that made it.
+            <SlideEditorTemplate key={subject.id} subject={subject} presentation={presentation} />
+          )}
         </Panel.Body>
       </Panel.Root>
     </Editor.Root>
@@ -183,7 +192,58 @@ const SlideEditorRegions = ({ subject }: SlideEditorContentProps) => {
     [controller],
   );
 
-  return <SlideRegions subject={subject} onChange={handleChange} followCursor={false} />;
+  // With the rulers' room, so the slide stays where its page is drawn in template mode.
+  return <SlideRegions subject={subject} onChange={handleChange} followCursor={false} rulers />;
+};
+
+type SlideEditorTemplateProps = Pick<SlideEditorArticleProps, 'subject'> & {
+  presentation: Presentation.Presentation;
+};
+
+/**
+ * The page the slide is laid out on, in the page editor. A page the presentation keeps is edited in place, so every
+ * slide on it follows; a layout's first edit adds a copy to the presentation and names it in the slide's `layout:`,
+ * so this slide shows the edit and the deck's other slides keep the layout.
+ */
+const SlideEditorTemplate = ({ subject, presentation }: SlideEditorTemplateProps) => {
+  const { controller } = useEditorContext('SlideEditorTemplate');
+  const [content] = useObject(subject, 'content');
+  const stored = useAtomValue(templatesAtom(presentation));
+  const kept = findTemplate(stored, frontmatterLayout(content ?? ''))?.id;
+  const layout = useMemo(() => parseSlide(content ?? '').layout, [content]);
+  // The copy made here, and the layout it was made from: its editor stays mounted, since a swap mid-drag drops the drag.
+  const copied = useRef<{ id: string; layout: LayoutName }>(undefined);
+
+  const page = useMemo(() => {
+    if (kept && copied.current?.id === kept) {
+      return DefaultTemplate.make(presentation, copied.current.layout);
+    }
+    const template = kept ? presentation.templates?.find((ref) => ref.target?.id === kept)?.target : undefined;
+    return template ?? DefaultTemplate.make(presentation, layout);
+  }, [presentation, kept, layout]);
+
+  const handleCopy = useCallback(
+    (template: Presentation.Template) => {
+      copied.current = { id: template.id, layout };
+      const view = controller?.view;
+      if (view && takesFrontmatter(view.state.doc.toString())) {
+        // Through the markdown editor, so its undo takes the slide back to the layout.
+        const edit = setFrontmatter(view.state.doc.toString(), { layout: layoutName(template) });
+        view.dispatch({ changes: { from: edit.from, to: edit.to, insert: edit.insert } });
+      }
+    },
+    [controller, layout],
+  );
+
+  return (
+    <TemplatePage subject={page} onCopy={handleCopy}>
+      {/* Laid out as the slide's own editor is, toolbar over content, so the page stands where the slide does. */}
+      <div className='relative flex flex-col size-full' data-testid='presenter.slide-editor.template'>
+        <TemplateEditor.Toolbar />
+        <TemplateEditor.Content />
+      </div>
+    </TemplatePage>
+  );
 };
 
 export type SlideEditorToolbarsProps = Pick<SlideEditorArticleProps, 'subject' | 'attendableId'> & {
@@ -378,6 +438,7 @@ const useSlideActions = (subject: Text.Text, attendableId: string | undefined, v
     onInsertObject: (id: string) =>
       apply((content, cursor) => insertSnippet(content, cursor, surfaceSnippet(EID.make({ entityId: id })))),
     onModeChange: (mode: SlideEditorViewState.EditorMode) => update((state) => ({ ...state, mode })),
+    canEditTemplate: presentation !== undefined,
     onPrevious: position > 0 ? () => open(position - 1) : undefined,
     onNext: position >= 0 && position < slides.length - 1 ? () => open(position + 1) : undefined,
     onPresent:

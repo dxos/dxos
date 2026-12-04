@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { type PropsWithChildren, useCallback, useMemo, useRef, useState } from 'react';
 
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
@@ -19,6 +19,8 @@ import { PresenterNamespace } from '../../namespace.ts';
 export type TemplateArticleProps = Omit<AppSurface.ObjectArticleProps<Presentation.Template>, 'subject'> & {
   /** A page the presentation keeps, or one of the layouts every presentation has. */
   subject: Presentation.Template | DefaultTemplate.Data;
+  /** Called once with the copy a layout's first edit adds, so a caller can lay its slide out on the copy. */
+  onCopy?: (template: Presentation.Template) => void;
 };
 
 /**
@@ -27,39 +29,70 @@ export type TemplateArticleProps = Omit<AppSurface.ObjectArticleProps<Presentati
  * changed: its first edit adds a copy of the page to the presentation, and that edit and every later one is written
  * to the copy. A read-only host shows the page without the tools that change it.
  */
-export const TemplateArticle = ({ role, subject }: TemplateArticleProps) =>
+export const TemplateArticle = ({ role, subject, onCopy }: TemplateArticleProps) => {
+  const readOnly = ToolkitHooks.useReadOnly();
+  return (
+    <TemplatePage subject={subject} onCopy={onCopy}>
+      <Panel.Root role={role}>
+        {!readOnly && (
+          <Panel.Header>
+            <TemplateEditor.Toolbar />
+          </Panel.Header>
+        )}
+        <Panel.Body>
+          <TemplateEditor.Content />
+        </Panel.Body>
+      </Panel.Root>
+    </TemplatePage>
+  );
+};
+
+TemplateArticle.displayName = 'TemplateArticle';
+
+export type TemplatePageProps = PropsWithChildren<Pick<TemplateArticleProps, 'subject' | 'onCopy'>>;
+
+/**
+ * The page editor's root for a page or a layout, which writes each edit where it belongs; its children are the
+ * editor's toolbar and content, laid out by the host. Read-only, it takes no edits.
+ */
+export const TemplatePage = ({ subject, onCopy, children }: TemplatePageProps) =>
   DefaultTemplate.isData(subject) ? (
     // Keyed by the pair, since a surface that stays mounted would write the next pair's edits to this pair's copy.
     <LayoutEditor
       key={`${subject.presentation.id}:${subject.layout}`}
-      role={role}
       presentation={subject.presentation}
       layout={subject.layout}
-    />
+      onCopy={onCopy}
+    >
+      {children}
+    </LayoutEditor>
   ) : (
-    <StoredEditor role={role} template={subject} />
+    <StoredEditor template={subject}>{children}</StoredEditor>
   );
 
-TemplateArticle.displayName = 'TemplateArticle';
-
 /** A page the presentation keeps, edited in place. */
-const StoredEditor = ({ role, template }: { role?: string; template: Presentation.Template }) => {
+const StoredEditor = ({ template, children }: PropsWithChildren<{ template: Presentation.Template }>) => {
   const [stored] = useObject(template);
   const page = useMemo(() => (stored ? Presentation.getPage(stored) : undefined), [stored]);
   const handleChange = useCallback((next: Template) => Presentation.setPage(template, next), [template]);
-  return <TemplatePanel role={role} page={page} onChange={handleChange} />;
+  return (
+    <PageRoot page={page} onChange={handleChange}>
+      {children}
+    </PageRoot>
+  );
 };
 
 /** One presentation's layout, and the copy its first edit adds. */
 const LayoutEditor = ({
-  role,
   presentation,
   layout,
-}: {
-  role?: string;
+  onCopy,
+  children,
+}: PropsWithChildren<{
   presentation: Presentation.Presentation;
   layout: LayoutName;
-}) => {
+  onCopy?: (template: Presentation.Template) => void;
+}>) => {
   const { t } = Hooks.useTranslation(PresenterNamespace.key);
   // A ref as well as state: a drag reports many edits before the state it set is drawn, and each would add a copy.
   const made = useRef<Presentation.Template | undefined>(undefined);
@@ -73,44 +106,36 @@ const LayoutEditor = ({
         Presentation.setPage(made.current, next);
         return;
       }
-      made.current = Presentation.addTemplate(presentation, {
-        ...next,
-        name: t('template-copy.name', { name: t(`layout.${layout}.label`) }),
-      });
+      // Numbered past the presentation's other pages, since a slide's `layout:` names a page by its name.
+      const base = t('template-copy.name', { name: t(`layout.${layout}.label`) });
+      const taken = new Set(presentation.templates?.map((ref) => ref.target?.name?.trim().toLowerCase()));
+      let name = base;
+      for (let count = 2; taken.has(name.toLowerCase()); count++) {
+        name = `${base} ${count}`;
+      }
+      made.current = Presentation.addTemplate(presentation, { ...next, name });
       setCopy(made.current);
+      onCopy?.(made.current);
     },
-    [presentation, layout, t],
+    [presentation, layout, t, onCopy],
   );
-
-  return <TemplatePanel role={role} page={page} onChange={handleChange} />;
-};
-
-const TemplatePanel = ({
-  role,
-  page,
-  onChange,
-}: {
-  role?: string;
-  page: Template | undefined;
-  onChange: (next: Template) => void;
-}) => {
-  const readOnly = ToolkitHooks.useReadOnly();
-  if (!page) {
-    return null;
-  }
 
   return (
-    <TemplateEditor.Root value={page} onChange={readOnly ? undefined : onChange}>
-      <Panel.Root role={role}>
-        {!readOnly && (
-          <Panel.Header>
-            <TemplateEditor.Toolbar />
-          </Panel.Header>
-        )}
-        <Panel.Body>
-          <TemplateEditor.Content />
-        </Panel.Body>
-      </Panel.Root>
-    </TemplateEditor.Root>
+    <PageRoot page={page} onChange={handleChange}>
+      {children}
+    </PageRoot>
   );
+};
+
+const PageRoot = ({
+  page,
+  onChange,
+  children,
+}: PropsWithChildren<{ page: Template | undefined; onChange: (next: Template) => void }>) => {
+  const readOnly = ToolkitHooks.useReadOnly();
+  return page ? (
+    <TemplateEditor.Root value={page} onChange={readOnly ? undefined : onChange}>
+      {children}
+    </TemplateEditor.Root>
+  ) : null;
 };

@@ -43,6 +43,8 @@ export type SlideToolbarProps = ThemedClassName<{
   onBackgroundChange: (background: BackgroundSettings) => void;
   mode: SlideEditorViewState.EditorMode;
   onModeChange: (mode: SlideEditorViewState.EditorMode) => void;
+  /** Whether the slide's page can be edited; a slide with no presentation has none to keep an edited copy in. */
+  canEditTemplate?: boolean;
   onPrevious?: () => void;
   onNext?: () => void;
   onPresent?: () => void;
@@ -71,6 +73,7 @@ export const SlideToolbar = ({
   onBackgroundChange,
   mode,
   onModeChange,
+  canEditTemplate = false,
   onPrevious,
   onNext,
   onPresent,
@@ -95,7 +98,8 @@ export const SlideToolbar = ({
           },
           () => {},
         )
-        .group('slide', { label: label('slide-layout.label') }, (group) =>
+        // Not `slide`, which is the id of the mode the toggle group below names by its action ids.
+        .group('slide-settings', { label: label('slide-layout.label') }, (group) =>
           group
             .action(
               'layout',
@@ -129,17 +133,46 @@ export const SlideToolbar = ({
               () => onInsert('notes'),
             ),
         )
-        .action(
+        .group(
           'mode',
           {
-            label: label('edit-on-slide.label'),
-            icon: 'ph--layout--regular',
-            type: 'toggle',
-            checked: mode === 'slide',
+            label: label('editor-mode.label'),
+            variant: 'toggleGroup',
+            selectCardinality: 'single',
+            value: mode,
             testId: 'presenter.slide-toolbar.mode',
             placement: { zone: 'end', collapse: 2 },
           },
-          () => onModeChange(mode === 'slide' ? 'markdown' : 'slide'),
+          (group) =>
+            group
+              .action(
+                'markdown',
+                {
+                  label: label('edit-markdown.label'),
+                  icon: 'ph--markdown-logo--regular',
+                  testId: 'presenter.slide-toolbar.mode.markdown',
+                },
+                () => onModeChange('markdown'),
+              )
+              .action(
+                'slide',
+                {
+                  label: label('edit-on-slide.label'),
+                  icon: 'ph--layout--regular',
+                  testId: 'presenter.slide-toolbar.mode.slide',
+                },
+                () => onModeChange('slide'),
+              )
+              .action(
+                'template',
+                {
+                  label: label('edit-template.label'),
+                  icon: 'ph--grid-nine--regular',
+                  disabled: !canEditTemplate,
+                  testId: 'presenter.slide-toolbar.mode.template',
+                },
+                () => onModeChange('template'),
+              ),
         )
         .group(
           'navigate',
@@ -203,6 +236,7 @@ export const SlideToolbar = ({
       onBackgroundChange,
       mode,
       onModeChange,
+      canEditTemplate,
       onPrevious,
       onNext,
       onPresent,

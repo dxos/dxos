@@ -13,7 +13,7 @@ import { useObject, useResolveRef } from '@dxos/echo-react';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
-import { useAttentionAttributes } from '@dxos/react-ui-attention';
+import { useAttentionAttributes, useViewStateActions } from '@dxos/react-ui-attention';
 import { withAttention } from '@dxos/react-ui-attention/testing';
 import { Editor } from '@dxos/react-ui-editor';
 import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
@@ -24,7 +24,7 @@ import { translations as reactUiTranslations } from '@dxos/react-ui/translations
 import { Text } from '@dxos/schema';
 
 import { translations } from '#translations';
-import { Presentation } from '#types';
+import { Presentation, SlideEditorViewState } from '#types';
 
 import { WithSource, storySubject } from '../../testing/SourceEditor.tsx';
 import { SlideEditorArticle, SlideEditorToolbars } from './SlideEditorArticle.tsx';
@@ -83,17 +83,30 @@ const CARDS = [
   '- Peers sync directly',
 ].join('\n');
 
-/** Edits the presentation's slide at `slide` (default: the first, a two-column slide). */
 /** Attended from the start, as a plank the user just opened. */
 const ATTENDED_ID = 'story';
 
-const DefaultStory = ({ slide: index = 0 }: { slide?: number }) => {
+type DefaultStoryProps = {
+  /** The index of the slide to edit; the first, a two-column slide, if absent. */
+  slide?: number;
+  /** The mode to open in; the mode the last story left if absent, since it is kept per user. */
+  mode?: SlideEditorViewState.EditorMode;
+};
+
+const DefaultStory = ({ slide: index = 0, mode }: DefaultStoryProps) => {
   const attentionAttributes = useAttentionAttributes(ATTENDED_ID);
   const { space } = useClientStory();
   const [presentation] = useQuery(space?.db, Filter.type(Presentation.Presentation));
+  const [templates] = useObject(presentation, 'templates');
   const slideObject = useResolveRef(presentation?.slides[index]);
   const content = useResolveRef(slideObject?.content);
   const slide = content && Obj.instanceOf(Text.Text, content) ? content : undefined;
+  const { update } = useViewStateActions(SlideEditorViewState.aspect, SlideEditorViewState.CONTEXT);
+  useEffect(() => {
+    if (mode) {
+      update((state) => ({ ...state, mode }));
+    }
+  }, [mode, update]);
   if (!slide) {
     return <Loading />;
   }
@@ -101,7 +114,12 @@ const DefaultStory = ({ slide: index = 0 }: { slide?: number }) => {
   return (
     <WithSource text={slide}>
       {/* The article's attention region, as a plank provides it: the formatting toolbar is enabled only while attended. */}
-      <div className='contents' {...attentionAttributes}>
+      <div
+        className='contents'
+        {...attentionAttributes}
+        data-testid='presenter.story.article'
+        data-templates={templates?.length ?? 0}
+      >
         <SlideEditorArticle role='article' attendableId={ATTENDED_ID} subject={slide} />
       </div>
     </WithSource>
@@ -195,22 +213,30 @@ const editorLine = (text: string) => (_content: string, element: Element | null)
 const preview = (canvasElement: HTMLElement) =>
   within(within(canvasElement).getByTestId('presenter.slide-editor.preview'));
 
-/**
- * Shows the slide as markdown or on the slide; the mode is kept per user, so a story starts in whichever the last
- * one left, and is read from whether the slide is shown.
- */
-const showMode = async (canvasElement: HTMLElement, mode: 'markdown' | 'slide') => {
+/** What shows each mode has been drawn. */
+const MODE_SHOWN: Record<SlideEditorViewState.EditorMode, string> = {
+  markdown: '.cm-editor:not(.hidden)',
+  slide: '[data-testid="presenter.slide-editor.preview"]',
+  template: '[data-testid="grid-editor.content"]',
+};
+
+/** Picks a mode; the mode is kept per user, so a story starts in whichever the last one left. */
+const showMode = async (canvasElement: HTMLElement, mode: SlideEditorViewState.EditorMode) => {
   const canvas = within(canvasElement);
-  const shown = () => canvas.queryByTestId('presenter.slide-editor.preview') !== null;
-  const toggle = await canvas.findByTestId('presenter.slide-toolbar.mode', undefined, LOAD_TIMEOUT);
-  if (shown() !== (mode === 'slide')) {
-    await userEvent.click(toggle);
+  const button = await canvas.findByTestId(`presenter.slide-toolbar.mode.${mode}`, undefined, LOAD_TIMEOUT);
+  if (button.getAttribute('data-state') !== 'on') {
+    await userEvent.click(button);
   }
-  await waitFor(() => expect(shown()).toBe(mode === 'slide'), LOAD_TIMEOUT);
+  await waitFor(() => expect(canvasElement.querySelector(MODE_SHOWN[mode])).not.toBeNull(), LOAD_TIMEOUT);
   return mode === 'markdown' ? canvas.findByRole('textbox', undefined, LOAD_TIMEOUT) : undefined;
 };
 
 export const Default: Story = {};
+
+/** The page the slide is laid out on, in the page editor, under the slide's tools. */
+export const Template: Story = {
+  args: { slide: 6, mode: 'template' },
+};
 
 /** A section whose slide was deleted is no slide to go back to, so on what is now the first slide, Previous is off. */
 export const DeletedSection: Story = {
@@ -555,5 +581,66 @@ export const RegionEdit: Story = {
     // 4. Back on the slide, the two regions are boxes of their own again.
     await showMode(canvasElement, 'slide');
     await waitFor(() => expect(canvasElement.querySelectorAll('[data-testid="slide-editor.region"]')).toHaveLength(2));
+  },
+};
+
+/**
+ * A layout is not changed: the first edit to a slide's layout adds a copy of its page to the presentation and names
+ * the copy in the slide's `layout:`, so the slide is laid out on the edited page.
+ */
+export const TemplateCopyTest: Story = {
+  args: { slide: 0, mode: 'template' },
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    const article = await canvas.findByTestId('presenter.story.article', undefined, LOAD_TIMEOUT);
+    const source = await within(root).findByTestId('presenter.story.source', undefined, LOAD_TIMEOUT);
+    await showMode(canvasElement, 'template');
+
+    // 1. Opening the layout's page adds nothing, and the slide stays on the layout.
+    await expect(article).toHaveAttribute('data-templates', '1');
+    await expect(source.textContent).toContain('layout: two-cols');
+
+    // 2. The first edit adds a copy, which the slide's markdown then names.
+    await userEvent.click(await canvas.findByTestId('template-editor.unit'));
+    await userEvent.click(await body.findByTestId('template-editor.unit.0.5'));
+    await waitFor(() => expect(article).toHaveAttribute('data-templates', '2'), LOAD_TIMEOUT);
+    await waitFor(() => expect(source.textContent).toContain('layout: Two columns copy'), LOAD_TIMEOUT);
+
+    // 3. A later edit is written to that copy, and adds no other.
+    await userEvent.click(await canvas.findByTestId('template-editor.size'));
+    await userEvent.click(await body.findByTestId('template-editor.size.4-3'));
+    await expect(canvas.getByTestId('grid-editor.content')).toBeVisible();
+    await expect(article).toHaveAttribute('data-templates', '2');
+
+    // 4. On the slide, its content is in the copy's regions.
+    await showMode(canvasElement, 'slide');
+    await expect(await preview(canvasElement).findByRole('heading', { name: 'Collaboration' })).toBeVisible();
+  },
+};
+
+/** A page the presentation keeps is edited in place: no copy is added, and the slide still names the page. */
+export const TemplateKeptTest: Story = {
+  args: { slide: 6, mode: 'template' },
+  play: async ({ canvasElement: root }) => {
+    const canvasElement = await storySubject(root);
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    const article = await canvas.findByTestId('presenter.story.article', undefined, LOAD_TIMEOUT);
+    const source = await within(root).findByTestId('presenter.story.source', undefined, LOAD_TIMEOUT);
+    await showMode(canvasElement, 'template');
+
+    await userEvent.click(await canvas.findByTestId('template-editor.unit'));
+    await userEvent.click(await body.findByTestId('template-editor.unit.0.5'));
+    // The edit is written to the page: reopened, the unit menu shows it chosen.
+    await userEvent.click(await canvas.findByTestId('template-editor.unit'));
+    await waitFor(
+      async () => expect(await body.findByTestId('template-editor.unit.0.5')).toHaveAttribute('aria-checked', 'true'),
+      LOAD_TIMEOUT,
+    );
+    await userEvent.keyboard('{Escape}');
+    await expect(article).toHaveAttribute('data-templates', '1');
+    await expect(source.textContent).toContain('layout: Cards');
   },
 };

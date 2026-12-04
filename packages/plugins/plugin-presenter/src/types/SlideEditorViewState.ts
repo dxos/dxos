@@ -9,12 +9,12 @@ import * as Struct from 'effect/Struct';
 
 import { ViewState } from '@dxos/react-ui-attention/types';
 
-export const EDITOR_MODES = ['markdown', 'slide'] as const;
+export const EDITOR_MODES = ['markdown', 'slide', 'template'] as const;
 
 export type EditorMode = (typeof EDITOR_MODES)[number];
 
 export const State = Schema.Struct({
-  /** Whether the slide is edited as markdown, or on the slide itself, a box per region of its page. */
+  /** Whether the slide is edited as markdown, on the slide itself (a box per region of its page), or its page is. */
   mode: Schema.Literals(EDITOR_MODES),
 }).mapFields(Struct.map(Schema.mutableKey));
 

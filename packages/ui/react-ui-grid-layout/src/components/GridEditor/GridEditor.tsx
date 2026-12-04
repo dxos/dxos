@@ -917,6 +917,12 @@ type GridEditorContentProps = {
 /** The space the rulers take beside the page and the line under it that says which grid is edited, in pixels. */
 const RULER_SIZE = 24;
 
+/**
+ * Where a page with a size of its own sits in the editor's content, as padding: the content's `p-2` with the page's
+ * `ms-6 my-6`. A view that shows the same page in turn with the editor pads by it, so the page does not move.
+ */
+const PAGE_INSET = 'ps-8 pe-2 py-8';
+
 const ARROWS: Record<string, { col: number; row: number }> = {
   ArrowLeft: { col: -1, row: 0 },
   ArrowRight: { col: 1, row: 0 },
@@ -1034,7 +1040,8 @@ const GridEditorContent = Util.composable<HTMLDivElement, GridEditorContentProps
           // A size container, so the page can be fitted to the space at its own ratio; a fitted grid sets the size.
           classNames: fitted
             ? 'relative w-fit max-w-full'
-            : 'grid place-items-center size-full min-w-0 min-h-0 p-2 bg-deck-surface [container-type:size]',
+            : // With the page's margins, kept in step with `PAGE_INSET`.
+              'grid place-items-center size-full min-w-0 min-h-0 p-2 bg-deck-surface [container-type:size]',
         })}
         data-testid='grid-editor.content'
         onKeyDown={handleKeyDown}
@@ -2087,6 +2094,7 @@ const CellHandles = ({ cell }: { cell: GridCell }) => {
 export {
   GridEditorContent as Content,
   NO_SELECTION,
+  PAGE_INSET,
   GridEditorRoot as Root,
   GridEditorToolbar as Toolbar,
   trackActionProperties,

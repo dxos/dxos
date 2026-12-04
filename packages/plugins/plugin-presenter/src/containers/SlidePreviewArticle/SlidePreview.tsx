@@ -89,6 +89,8 @@ export type SlideRegionsProps = SlidePreviewProps & {
    * hidden, since a cursor no one sees would hide steps and outline a slot for no reason (default true).
    */
   followCursor?: boolean;
+  /** Leaves the room the page editor's rulers take, where the slide is shown in turn with its page. */
+  rulers?: boolean;
 };
 
 /**
@@ -96,7 +98,7 @@ export type SlideRegionsProps = SlidePreviewProps & {
  * picture on the slide itself; every edit is written to the slide's markdown, which the slide editor shows. Unless
  * told otherwise it follows the editor's cursor as the preview does.
  */
-export const SlideRegions = ({ subject, onChange, followCursor = true }: SlideRegionsProps) => {
+export const SlideRegions = ({ subject, onChange, followCursor = true, rulers }: SlideRegionsProps) => {
   const preview = useSlidePreview(subject);
   const { content, slide, source, themeSettings, onSourceClick } = preview;
   const step = followCursor ? preview.step : undefined;
@@ -131,6 +133,7 @@ export const SlideRegions = ({ subject, onChange, followCursor = true }: SlideRe
           {/* The panel is part of Composer, not a projection, so its scrim is the app's rather than the deck's. */}
           <SlideEditor.Content
             inset
+            rulers={rulers}
             scrim='var(--color-scrim-surface)'
             renderSlide={renderSlide}
             onSourceClick={onSourceClick}

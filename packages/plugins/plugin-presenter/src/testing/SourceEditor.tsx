@@ -37,7 +37,7 @@ export const SourceEditor = ({ text }: { text: Text.Text }) => {
   return (
     // The editor scrolls itself, as the slide editor's own markdown does.
     <Editor.Root>
-      <Editor.View classNames={editorClassNames()} extensions={extensions} data-testid='presenter.story.source' />
+      <Editor.View classNames={editorClassNames()} extensions={extensions} />
     </Editor.Root>
   );
 };
@@ -63,7 +63,10 @@ export const WithSource = ({ text, children }: PropsWithChildren<{ text: Text.Te
     <div className='relative flex overflow-hidden' data-testid={SUBJECT_TESTID}>
       {children}
     </div>
-    <div className='flex min-h-0 min-w-0 flex-col border-l border-separator bg-base-surface'>
+    <div
+      className='flex min-h-0 min-w-0 flex-col border-l border-separator bg-base-surface'
+      data-testid='presenter.story.source'
+    >
       {text && <SourceEditor text={text} />}
     </div>
   </div>

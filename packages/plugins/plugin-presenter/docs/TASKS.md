@@ -220,6 +220,14 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 - [x] **One article for every page** (user, 2026-12-04): `TemplateArticle` edits a kept page or a layout, which
   it copies on the first edit; `DefaultTemplateArticle` is gone (D-161). Story tests `StoredTest`,
   `LayoutCopyTest`, `LayoutSwitchTest`.
+- [x] **Edit the slide's template from the slide editor** (user, 2026-12-04): a third mode (markdown / slide /
+  template) shows the slide's page in the page editor; a layout's first edit adds a copy and names it in the slide's
+  `layout:` (D-162). The slide and the page stand in the same place (`GridEditor.PAGE_INSET`, `SlideEditor.Content`
+  `rulers`), and an open box's formatting tools join the slide editor's toolbar row. Stories `Template`,
+  `TemplateCopyTest`, `TemplateKeptTest`; react-ui-slides `FormatTest`.
+- [ ] **Content of a deleted cell** — `::c1::` text whose cell was removed from the page is appended to the leading
+  cell (`layRegions`), where it overflows a short title cell onto the cells below. Decide whether the editor should
+  offer to move it into a cell.
 - [ ] **Auto size font** — user todo, 2026-12-04: "Auto size font". A region's heading runs past its cell (a
   three-column slide titled `Collaboration`). `autosize: true` (F-15.21) fits a slide only when its frontmatter
   asks; decide whether fitting becomes the default, whether it fits each region on its own, and that the region

@@ -140,17 +140,16 @@ export const RegionEditor = ({ content, onChange }: RegionEditorProps) => {
     [themeMode, placeholder],
   );
 
+  // In the slide editor's own editor context, so its toolbar formats this box.
   return (
-    <Editor.Root>
-      <Editor.View
-        classNames={editorClassNames()}
-        extensions={extensions}
-        autoFocus
-        // The region around it is the stop Escape returns to; a second one here would draw a second ring.
-        focusable={false}
-        value={initial}
-        onChange={onChange}
-      />
-    </Editor.Root>
+    <Editor.View
+      classNames={editorClassNames()}
+      extensions={extensions}
+      autoFocus
+      // The region around it is the stop Escape returns to; a second one here would draw a second ring.
+      focusable={false}
+      value={initial}
+      onChange={onChange}
+    />
   );
 };

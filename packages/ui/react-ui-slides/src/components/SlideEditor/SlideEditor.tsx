@@ -4,6 +4,7 @@
 
 // @import-as-namespace
 
+import * as Atom from 'effect/reactivity/Atom';
 import React, {
   type KeyboardEvent,
   type MouseEvent,
@@ -17,8 +18,16 @@ import React, {
 } from 'react';
 
 import { createContext, useControllableState } from '@dxos/react-hooks';
-import { GridView, type HistoryStep, gridCellKey, gridPlacementRect, useHistory } from '@dxos/react-ui-grid-layout';
-import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
+import { Editor } from '@dxos/react-ui-editor';
+import {
+  GridEditor,
+  GridView,
+  type HistoryStep,
+  gridCellKey,
+  gridPlacementRect,
+  useHistory,
+} from '@dxos/react-ui-grid-layout';
+import { ActionToolbar, MenuBuilder, useMenuActions } from '@dxos/react-ui-menu';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Input from '@dxos/react-ui/Input';
@@ -302,7 +311,8 @@ const SlideEditorRoot = ({ children, value: valueProp, defaultValue, template, o
       onUndo={handleUndo}
       onRedo={handleRedo}
     >
-      {children}
+      {/* One editor context for the box being typed in and the toolbar, so the toolbar formats that box. */}
+      <Editor.Root>{children}</Editor.Root>
     </SlideEditorProvider>
   );
 };
@@ -317,71 +327,79 @@ type SlideEditorToolbarProps = Util.ThemedClassName<{}>;
 
 /** The edits a slide takes on its template: its regions joined and taken apart. The template has an editor of its own. */
 const SlideEditorToolbar = ({ classNames }: SlideEditorToolbarProps) => {
-  const { canJoin, canSplit, canPicture, canUndo, canRedo, onJoin, onSplit, onPicture, onUndo, onRedo } =
+  const { editing, canJoin, canSplit, canPicture, canUndo, canRedo, onJoin, onSplit, onPicture, onUndo, onRedo } =
     useSlideEditorContext('SlideEditor.Toolbar');
 
-  const menu = useMenuBuilder(
+  const actions = useMemo(
     () =>
-      MenuBuilder.make()
-        .action(
-          'undo',
-          {
-            label: label('slide.undo.label'),
-            icon: 'ph--arrow-counter-clockwise--regular',
-            keyBinding: { macos: 'meta+z', windows: 'ctrl+z', linux: 'ctrl+z' },
-            disabled: !canUndo,
-            testId: 'slide-editor.undo',
-          },
-          onUndo,
-        )
-        .action(
-          'redo',
-          {
-            label: label('slide.redo.label'),
-            icon: 'ph--arrow-clockwise--regular',
-            keyBinding: { macos: 'shift+meta+z', windows: 'shift+ctrl+z', linux: 'shift+ctrl+z' },
-            disabled: !canRedo,
-            testId: 'slide-editor.redo',
-          },
-          onRedo,
-        )
-        .separator('line')
-        .action(
-          'join',
-          {
-            label: label('slide.join.label'),
-            icon: 'ph--arrows-in-line-horizontal--regular',
-            disabled: !canJoin,
-            testId: 'slide-editor.join',
-          },
-          onJoin,
-        )
-        .action(
-          'split',
-          {
-            label: label('slide.split.label'),
-            icon: 'ph--arrows-out-line-horizontal--regular',
-            disabled: !canSplit,
-            testId: 'slide-editor.split',
-          },
-          onSplit,
-        )
-        .separator('line')
-        .action(
-          'picture',
-          {
-            label: label('slide.image.label'),
-            icon: 'ph--image--regular',
-            disabled: !canPicture,
-            testId: 'slide-editor.picture',
-          },
-          onPicture,
-        )
-        .build(),
+      Atom.make(() =>
+        MenuBuilder.make()
+          .action(
+            'undo',
+            {
+              label: label('slide.undo.label'),
+              icon: 'ph--arrow-counter-clockwise--regular',
+              keyBinding: { macos: 'meta+z', windows: 'ctrl+z', linux: 'ctrl+z' },
+              disabled: !canUndo,
+              testId: 'slide-editor.undo',
+            },
+            onUndo,
+          )
+          .action(
+            'redo',
+            {
+              label: label('slide.redo.label'),
+              icon: 'ph--arrow-clockwise--regular',
+              keyBinding: { macos: 'shift+meta+z', windows: 'shift+ctrl+z', linux: 'shift+ctrl+z' },
+              disabled: !canRedo,
+              testId: 'slide-editor.redo',
+            },
+            onRedo,
+          )
+          .separator('line')
+          .action(
+            'join',
+            {
+              label: label('slide.join.label'),
+              icon: 'ph--arrows-in-line-horizontal--regular',
+              disabled: !canJoin,
+              testId: 'slide-editor.join',
+            },
+            onJoin,
+          )
+          .action(
+            'split',
+            {
+              label: label('slide.split.label'),
+              icon: 'ph--arrows-out-line-horizontal--regular',
+              disabled: !canSplit,
+              testId: 'slide-editor.split',
+            },
+            onSplit,
+          )
+          .separator('line')
+          .action(
+            'picture',
+            {
+              label: label('slide.image.label'),
+              icon: 'ph--image--regular',
+              disabled: !canPicture,
+              testId: 'slide-editor.picture',
+            },
+            onPicture,
+          )
+          .build(),
+      ),
     [canJoin, canSplit, canPicture, canUndo, canRedo, onJoin, onSplit, onPicture, onUndo, onRedo],
   );
+  const menu = useMenuActions(actions);
 
-  return <ActionToolbar {...menu} alwaysActive data-testid='slide-editor.toolbar' classNames={classNames} />;
+  // While a box is typed in, its formatting leads the row and the slide's tools follow, so the row keeps its height.
+  return editing !== undefined ? (
+    <Editor.Toolbar customActions={actions} alwaysActive showSearch={false} classNames={classNames} />
+  ) : (
+    <ActionToolbar {...menu} alwaysActive data-testid='slide-editor.toolbar' classNames={classNames} />
+  );
 };
 
 SlideEditorToolbar.displayName = 'SlideEditor.Toolbar';
@@ -459,6 +477,8 @@ const REGION_SELECTOR = '[data-testid="slide-editor.region"]';
 type SlideEditorSlide = { content: string; template?: Template; hiddenRegion?: string };
 
 type SlideEditorContentProps = Pick<SlideFrameProps, 'inset' | 'scrim'> & {
+  /** Leaves the room the page editor's rulers take, so the slide does not move when shown in turn with its page. */
+  rulers?: boolean;
   /** Draws the slide the host's own way (its theme, its pictures, what it embeds); the plain slide where not given. */
   renderSlide?: (slide: SlideEditorSlide) => ReactNode;
   /** Called with the source of what was clicked, since a frame takes the click the slide under it would have had. */
@@ -471,7 +491,7 @@ type SlideEditorContentProps = Pick<SlideFrameProps, 'inset' | 'scrim'> & {
  * to select it and Shift-click to select more; Enter or a double click opens it for typing, and Escape closes it.
  */
 const SlideEditorContent = Util.composable<HTMLDivElement, SlideEditorContentProps>(
-  ({ renderSlide, onSourceClick, inset, scrim, ...props }, forwardedRef) => {
+  ({ renderSlide, onSourceClick, inset, scrim, rulers, ...props }, forwardedRef) => {
     const { value, template, page, placed, selection, editing, onSelect, onEditing, onClear, onUndo, onRedo } =
       useSlideEditorContext('SlideEditor.Content');
     const deckStyle = useSlideThemeStyle();
@@ -554,7 +574,7 @@ const SlideEditorContent = Util.composable<HTMLDivElement, SlideEditorContentPro
         onKeyDown={handleKeyDown}
         ref={setRef}
       >
-        <SlideFrame inset={inset} scrim={scrim}>
+        <SlideFrame inset={inset} insetClassNames={rulers ? GridEditor.PAGE_INSET : undefined} scrim={scrim}>
           {renderSlide ? (
             renderSlide({ content: value, template, hiddenRegion: editing })
           ) : (
