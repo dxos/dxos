@@ -32,13 +32,22 @@ const mostLinked = (source: HypercubeSource, ids: readonly string[]): string | u
   );
 };
 
+/** Providers nothing else requires: the top of the stack, from which every other service is reachable. */
+const roots = (source: HypercubeSource, ids: readonly string[]): string[] =>
+  ids.filter((id) => source.getEdges(id, 'incoming').length === 0);
+
 export type ServiceHypercubeProps = {
   hostId: string;
   services: readonly ServiceBroker.ServiceInfo[];
-  /** Service ids (`ServiceInfo.id`) focused until something else is picked; the most linked provider when unset. */
+  /**
+   * Service ids (`ServiceInfo.id`) focused until something else is picked; when unset, the most linked provider, or the
+   * roots of the stack when the whole graph is open.
+   */
   defaultFocus?: readonly string[];
   mode?: HypercubeViewMode;
   cardMode?: HypercubeCardMode;
+  /** Opens every column of requirements and dependents at once, so the whole graph shows on one page. */
+  expanded?: boolean;
 };
 
 /**
@@ -51,7 +60,9 @@ export const ServiceHypercube = ({
   defaultFocus,
   mode: initialMode = 'center',
   cardMode = 'full',
+  expanded: initialExpanded = false,
 }: ServiceHypercubeProps) => {
+  const [expanded, setExpanded] = useState(initialExpanded);
   const source = useMemo(() => createServiceSource(hostId, services), [hostId, services]);
   const ids = useMemo(() => [...serviceIds(services)], [services]);
   // Only a pick from the menu re-centers; what clicks choose just updates the menu, so expand mode keeps its columns.
@@ -64,12 +75,16 @@ export const ServiceHypercube = ({
       return present;
     }
     const matched = ids.filter(([, service]) => defaultFocus?.includes(service.id)).map(([id]) => id);
-    const hub = mostLinked(
-      source,
-      ids.map(([id]) => id),
-    );
-    return matched.length > 0 ? matched : hub ? [hub] : [];
-  }, [present.join(), ids, source]);
+    if (matched.length > 0) {
+      return matched;
+    }
+    const all = ids.map(([id]) => id);
+    if (expanded) {
+      return roots(source, all);
+    }
+    const hub = mostLinked(source, all);
+    return hub ? [hub] : [];
+  }, [present.join(), ids, source, expanded]);
   const [mode, setMode] = useState<HypercubeViewMode>(initialMode);
   const items = useMemo(() => ids.map(([id, service]) => ({ value: id, label: service.id })), [ids]);
 
@@ -79,7 +94,8 @@ export const ServiceHypercube = ({
       defaultFocus={effectiveFocus}
       focus={effectiveFocus}
       mode={mode}
-      cardMode={cardMode}
+      expanded={expanded}
+      cardMode={expanded ? 'compact' : cardMode}
       onFocusChange={(ids) => {
         setCurrent(ids[0]);
         // In center mode a click already re-centers, so the pick follows it and picking the old one again still moves.
@@ -116,6 +132,18 @@ export const ServiceHypercube = ({
                 label='Expand on click'
                 iconOnly
               />
+            </Toolbar.ToggleGroup>
+            <Toolbar.ToggleGroup
+              type='single'
+              value={expanded ? 'all' : ''}
+              onValueChange={(value) => {
+                // A pick made in one layout means little in the other, so each opens on its own default.
+                setPicked([]);
+                setExpanded(value === 'all');
+              }}
+              aria-label='Layout'
+            >
+              <ToggleGroup.Item value='all' icon='ph--tree-structure--regular' label='Show whole graph' iconOnly />
             </Toolbar.ToggleGroup>
           </Toolbar.Root>
         </Panel.Header>

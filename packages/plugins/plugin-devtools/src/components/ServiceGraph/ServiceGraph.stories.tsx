@@ -118,3 +118,10 @@ export const ComposerHypercubeRoots: Story = {
     return <ServiceHypercube hostId={hostId} services={services} defaultFocus={roots} cardMode='compact' />;
   },
 };
+
+/** The whole Composer graph on one page: the roots of the stack, then every column of what they require. */
+export const ComposerHypercubeExpanded: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: COMPOSER_SERVICES },
+  render: ({ hostId, services }) => <ServiceHypercube hostId={hostId} services={services} expanded />,
+};
