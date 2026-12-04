@@ -527,13 +527,7 @@ export default Capability.makeModule(
             return [
               {
                 id: 'sync',
-                // Shows from the press, through a create-routine form, until the run takes the meter over.
-                data: () =>
-                  Binding.withPendingSyncMonitors(
-                    Option.getOrUndefined(progressRegistry),
-                    [mailbox],
-                    Binding.sync(mailbox),
-                  ),
+                data: () => Binding.sync(mailbox),
                 properties: {
                   label: ['sync-mailbox.label', { ns: InboxNamespace.key }],
                   icon: isSyncing ? 'ph--spinner-gap--regular' : 'ph--arrows-clockwise--regular',
