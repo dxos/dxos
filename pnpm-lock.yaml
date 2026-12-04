@@ -12708,6 +12708,9 @@ importers:
       '@dxos/react-ui-canvas-editor':
         specifier: workspace:*
         version: link:../../ui/react-ui-canvas-editor
+      '@dxos/react-ui-explorer':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-explorer
       '@dxos/react-ui-introspect':
         specifier: workspace:*
         version: link:../../ui/react-ui-introspect

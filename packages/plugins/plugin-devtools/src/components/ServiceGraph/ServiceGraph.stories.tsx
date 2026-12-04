@@ -6,18 +6,20 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
 import { expect, within } from 'storybook/test';
 
+import { translations as explorerTranslations } from '@dxos/react-ui-explorer';
 import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 
 import { SERVICE_ARRANGEMENTS, ServiceGraph } from './ServiceGraph.tsx';
 import { ServiceGraphView } from './ServiceGraphView.tsx';
+import { ServiceHypercube } from './ServiceHypercube.tsx';
 import { LARGE_SERVICES, SERVICES } from './testing.ts';
 
 const meta = {
   title: 'plugins/plugin-devtools/components/ServiceGraph',
   component: ServiceGraphView,
   decorators: [withRegistry, withTheme()],
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', translations: explorerTranslations },
   args: { hostId: 'local', services: SERVICES },
 } satisfies Meta<typeof ServiceGraphView>;
 
@@ -58,5 +60,22 @@ export const Arrangements: Story = {
         </div>
       ))}
     </Layout.Grid>
+  ),
+};
+
+/** One provider at a time: its dependents to the left, its requirements to the right; click a card to re-center. */
+export const Hypercube: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  render: ({ hostId, services }) => (
+    <ServiceHypercube hostId={hostId} services={services} defaultFocus={['system/process-manager']} />
+  ),
+};
+
+/** The larger stack, focused on a provider in the middle of it, so both dependents and requirements fan out. */
+export const HypercubeLarge: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: LARGE_SERVICES },
+  render: ({ hostId, services }) => (
+    <ServiceHypercube hostId={hostId} services={services} defaultFocus={['system/ProcessManager']} />
   ),
 };
