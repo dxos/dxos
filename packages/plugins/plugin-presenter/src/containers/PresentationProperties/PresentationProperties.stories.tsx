@@ -12,6 +12,8 @@ import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { SlideFooterProvider, SlidePositionProvider } from '@dxos/react-ui-slides';
+import * as Layout from '@dxos/react-ui/Layout';
+import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
@@ -65,11 +67,18 @@ const DefaultStory = () => {
       <div className='relative col-span-2 flex min-w-0 p-4' data-testid='example-slide'>
         <ExampleSlide presentation={presentation} />
       </div>
-      <ScrollArea.Root>
-        <ScrollArea.Viewport>
-          <PresentationProperties presentation={presentation} />
-        </ScrollArea.Viewport>
-      </ScrollArea.Root>
+      {/* The standard scrolling pane: the Body's first Container takes the panel's gutter on either side. */}
+      <Panel.Root>
+        <Panel.Body asChild>
+          <ScrollArea.Root>
+            <ScrollArea.Viewport asChild>
+              <Layout.Container padBlock>
+                <PresentationProperties presentation={presentation} />
+              </Layout.Container>
+            </ScrollArea.Viewport>
+          </ScrollArea.Root>
+        </Panel.Body>
+      </Panel.Root>
     </div>
   );
 };
