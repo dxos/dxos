@@ -941,12 +941,18 @@ export const runMailSync = (
     }
     if (backlog !== undefined) {
       // A run that reached the horizon leaves no backlog; a capped one leaves what it did not take.
-      Cursor.writeBacklog(
+      const written = Cursor.writeBacklog(
         binding,
         !capped && !backfillHeld
           ? undefined
           : { count: backlog - backwardTaken, syncBackDays: targetOptions.syncBackDays },
       );
+      if (!written) {
+        log.warn('mail sync: cursor type cannot hold the backlog; the next run counts again', {
+          provider: provider.name,
+          mailbox: Obj.getURI(mailbox),
+        });
+      }
     }
     if (capped || hasMoreDelta || tagPush.pending.length > 0) {
       // More to sync — either additions capped, or the delta had more chunks. A durable re-run (rather

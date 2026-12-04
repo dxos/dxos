@@ -599,6 +599,30 @@ describe('token accessors', () => {
     expect(Cursor.readBacklog(cursor, undefined)).toBeUndefined();
   });
 
+  // On EDGE the cursor's type comes from whichever plugin bundle published it, which can predate `backlog`.
+  test('the backlog write reports a cursor type without the field instead of throwing', async ({ expect }) => {
+    class CursorWithoutBacklog extends Type.makeObject<CursorWithoutBacklog>(DXN.make('org.dxos.type.cursor', '0.2.0'))(
+      Schema.Struct({
+        spec: Schema.Struct({
+          kind: Schema.Literal('external'),
+          source: Ref.Ref(AccessToken.AccessToken),
+          target: Ref.Ref(Obj.Unknown),
+        }),
+      }),
+    ) {}
+    const { db } = await builder.createDatabase({ types: [AccessToken.AccessToken, Expando.Expando] });
+    const StoredCursor = await db.addType(CursorWithoutBacklog);
+    const token = db.add(AccessToken.make({ source: 'gmail.com', token: 'secret' }));
+    const target = db.add(Expando.make({ name: 'mailbox' }));
+    const cursor = db.add(
+      Obj.make(StoredCursor, { spec: { kind: 'external', source: Ref.make(token), target: Ref.make(target) } }),
+    );
+    assert(Cursor.isExternal(cursor));
+
+    expect(Cursor.writeBacklog(cursor, { count: 5, syncBackDays: undefined })).toBe(false);
+    expect(Cursor.readBacklog(cursor, undefined)).toBeUndefined();
+  });
+
   test('snapshot writes cost O(changed entry): unchanged rewrites write nothing', async ({ expect }) => {
     const cursor = await makeExternalCursor();
     const description = 'x'.repeat(200);

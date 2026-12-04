@@ -289,22 +289,34 @@ export const readBacklog = (cursor: ExternalCursor, syncBackDays: number | undef
   return backlog && backlog.syncBackDays === syncBackDays ? backlog.count : undefined;
 };
 
-/** Records the backward window's remaining size, or clears it (`undefined`) once backfill completes. */
+/**
+ * Records the backward window's remaining size, or clears it (`undefined`) once backfill completes. Returns false
+ * when the cursor's stored type predates the field (on EDGE, a plugin bundle published before it), which rejects
+ * the write: the count is only progress bookkeeping, so the caller carries on and the next run counts again.
+ */
 export const writeBacklog = (
   cursor: ExternalCursor,
   backlog: { count: number; syncBackDays: number | undefined } | undefined,
-): void => {
-  Obj.update(cursor, (cursor) => {
-    if (cursor.spec.kind !== 'external') {
-      return;
+): boolean => {
+  try {
+    Obj.update(cursor, (cursor) => {
+      if (cursor.spec.kind !== 'external') {
+        return;
+      }
+      cursor.spec.backlog = backlog
+        ? {
+            count: Math.max(0, backlog.count),
+            ...(backlog.syncBackDays !== undefined ? { syncBackDays: backlog.syncBackDays } : {}),
+          }
+        : undefined;
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof TypeError) {
+      return false;
     }
-    cursor.spec.backlog = backlog
-      ? {
-          count: Math.max(0, backlog.count),
-          ...(backlog.syncBackDays !== undefined ? { syncBackDays: backlog.syncBackDays } : {}),
-        }
-      : undefined;
-  });
+    throw error;
+  }
 };
 
 /**
