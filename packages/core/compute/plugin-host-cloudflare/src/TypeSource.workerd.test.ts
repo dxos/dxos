@@ -12,10 +12,20 @@ import * as TypeSource from './TypeSource.ts';
 
 const PERSON = Type.getTypename(TestSchema.Person);
 
-/** A registry that holds one type, counts what it is asked, fails while `failing` is set, and answers a record that does not decode while `malformed` is set. */
+const personSchema = (extended: boolean) => {
+  const jsonSchema = JsonSchema.toJsonSchema(TestSchema.Person);
+  return extended
+    ? { ...jsonSchema, properties: { ...jsonSchema.properties, nickname: { type: 'string' } } }
+    : jsonSchema;
+};
+
+/**
+ * A registry that holds one type, counts what it is asked, fails while `failing` is set, answers a record that does not
+ * decode while `malformed` is set, and adds a `nickname` field under the same version while `extended` is set.
+ */
 const makeRegistry = () => {
   const requests: string[] = [];
-  const state = { failing: false, malformed: false };
+  const state = { failing: false, malformed: false, extended: false };
   const registry: PluginProtocol.TypeRegistry = {
     resolveType: async (typename) => {
       requests.push(typename);
@@ -26,7 +36,7 @@ const makeRegistry = () => {
         ? {
             typename,
             version: '0.1.0',
-            jsonSchema: state.malformed ? { type: 42 } : JsonSchema.toJsonSchema(TestSchema.Person),
+            jsonSchema: state.malformed ? { type: 42 } : personSchema(state.extended),
           }
         : undefined;
     },
@@ -65,6 +75,34 @@ describe('TypeSource', () => {
     state.malformed = true;
     await expect(source(DXN.make(PERSON))).rejects.toThrow();
     state.malformed = false;
+    expect(await source(DXN.make(PERSON))).toBeDefined();
+    expect(requests).toEqual([PERSON, PERSON]);
+  });
+
+  test('a stale record is asked for again, so a field published under the same version arrives', async ({ expect }) => {
+    const { registry, requests, state } = makeRegistry();
+    const clock = { now: 0 };
+    const source = TypeSource.fromRegistry(registry, TypeSource.makeCache({ ttl: 1_000, now: () => clock.now }));
+    const properties = async () => {
+      const type = await source(DXN.make(PERSON));
+      return Type.isType(type) ? Object.keys(JsonSchema.toJsonSchema(type).properties ?? {}) : [];
+    };
+    expect(await properties()).not.toContain('nickname');
+    state.extended = true;
+    clock.now = 999;
+    expect(await properties()).not.toContain('nickname');
+    clock.now = 1_000;
+    expect(await properties()).toContain('nickname');
+    expect(requests).toEqual([PERSON, PERSON]);
+  });
+
+  test('a registry failure answers the stale record', async ({ expect }) => {
+    const { registry, requests, state } = makeRegistry();
+    const clock = { now: 0 };
+    const source = TypeSource.fromRegistry(registry, TypeSource.makeCache({ ttl: 1_000, now: () => clock.now }));
+    expect(await source(DXN.make(PERSON))).toBeDefined();
+    state.failing = true;
+    clock.now = 1_000;
     expect(await source(DXN.make(PERSON))).toBeDefined();
     expect(requests).toEqual([PERSON, PERSON]);
   });
