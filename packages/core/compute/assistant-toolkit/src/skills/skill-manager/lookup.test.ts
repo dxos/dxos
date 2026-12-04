@@ -373,6 +373,36 @@ describe('Skill Manager lookups', () => {
   );
 
   it.effect(
+    "read-skill reads a resource from the registry copy when the space's fork of the skill predates it",
+    Effect.fnUntraced(
+      function* (_) {
+        const { conversation } = yield* TestConversation;
+        yield* Database.add(
+          Skill.make({
+            key: 'com.example.skill.notes',
+            name: 'Notes',
+            instructions: Template.make({ source: 'Write notes in UPPER case.' }),
+          }),
+        );
+        yield* Database.flush();
+
+        expect(yield* Operation.invoke(ReadSkill, { key: 'com.example.skill.notes' }, { conversation })).toEqual(
+          'Write notes in UPPER case.\n\nResources (read one with its name): `style.md`',
+        );
+        expect(
+          yield* Operation.invoke(
+            ReadSkill,
+            { key: 'com.example.skill.notes', resource: 'style.md' },
+            { conversation },
+          ),
+        ).toContain('Write marginalia in italics');
+      },
+      provideTestLayers,
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
     "search finds a passage of a plugin's spec, which a skill links by URI and which keeps its text apart",
     Effect.fnUntraced(
       function* (_) {
