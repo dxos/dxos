@@ -292,12 +292,10 @@ describe('runJmapSync against a mock JMAP API', () => {
       runs.push(await runOnce());
     }
     expect(runs).toHaveLength(3);
-    // The first run sizes the whole backfill; the later ones size what is left, plus the boundary
-    // message the backward window re-includes.
+    // The first run sizes the whole backfill; the later ones size what is left, without the committed boundary
+    // message the backward window lists again.
     expect(runs.map((run) => run.current)).toEqual([10, 10, 5]);
-    expect(runs[0].total).toBe(25);
-    expect(runs[1].total).toBeGreaterThanOrEqual(15);
-    expect(runs[2].total).toBeGreaterThanOrEqual(5);
+    expect(runs.map((run) => run.total)).toEqual([25, 15, 5]);
   });
 
   test('initial backward, incremental forward, and widening syncBackDays reopens backfill', async ({ expect }) => {

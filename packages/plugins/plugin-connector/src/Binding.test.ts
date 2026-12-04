@@ -2,20 +2,27 @@
 // Copyright 2026 DXOS.org
 //
 
+import { it } from '@effect/vitest';
 import * as Context from 'effect/Context';
+import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schedule from 'effect/Schedule';
 import * as Schema from 'effect/Schema';
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import * as TestClock from 'effect/testing/TestClock';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import * as Progress from '@dxos/app-toolkit/Progress';
 import { Trigger as AsyncTrigger } from '@dxos/async';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
@@ -23,7 +30,7 @@ import * as Routine from '@dxos/compute/Routine';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { operationServiceLayerNoop } from '@dxos/compute/testing';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Database, DXN, EID, Filter, Key, Obj, Ref, URI } from '@dxos/echo';
+import { Database, DXN, EID, Feed, Filter, Key, Obj, Ref, URI } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
@@ -270,16 +277,24 @@ describe('Binding.sync', () => {
   /** Ids of the toasts the sync raised. */
   const toasts: string[] = [];
 
+  /** What the force-run does while it is in flight — stands in for the run reporting its own progress. */
+  let duringRun = () => {};
+
   const recordingMonitor: Trigger.Manager = {
     triggers: Atom.make<readonly Trigger.State[]>([]),
     localDispatcherEnabled: false,
     // Refuses a switched-off trigger the way the real monitor does.
     invokeTrigger: ({ trigger }) =>
       trigger.enabled
-        ? Effect.sync(() => void fired.push(trigger.id))
+        ? Effect.sync(() => {
+            fired.push(trigger.id);
+            duringRun();
+          })
         : Effect.fail(new Trigger.TriggerDisabledError(trigger.id)),
     resetTrigger: () => Effect.void,
   };
+
+  let progress: AppCapabilities.ProgressRegistry;
 
   const toastHandler = LayoutOperation.AddToast.pipe(
     Operation.withHandler((toast) => Effect.sync(() => void toasts.push(toast.id))),
@@ -293,12 +308,88 @@ describe('Binding.sync', () => {
     expect(fired).toEqual([trigger.id]);
   });
 
+  // The run reports progress only once it executes — on EDGE, a round trip after the press — so every
+  // target the run will sync shows as syncing from the fire.
+  test('shows each bound target syncing while the force-run is in flight', async ({ expect }) => {
+    const { target } = await setup();
+    const key = Progress.createSyncKey(target);
+    let during: string | undefined;
+    duringRun = () => {
+      during = progress.snapshot().tasks.find((task) => task.name === key)?.status;
+    };
+
+    await run(target);
+
+    expect(during).toBe('running');
+  });
+
+  // A target missing from the database (gone, or not replicated yet) is skipped, not searched for in the space's feeds.
+  test('does not search the space’s feeds for a binding’s missing target', async ({ expect }) => {
+    const { db, target, token } = await setup();
+    const feed = db.add(Feed.make({ name: 'mail' }));
+    const item = Obj.make(Expando.Expando, { name: 'feed item' });
+    await db.appendToFeed(feed, [item]);
+    db.add(Cursor.makeExternal({ source: Ref.make(token), target: db.makeRef(EID.make({ entityId: item.id })) }));
+    await db.flush({ indexes: true });
+    let during: string[] = [];
+    duringRun = () => {
+      during = progress.snapshot().tasks.map((task) => task.name);
+    };
+
+    await run(target);
+
+    expect(during).toEqual([Progress.createSyncKey(target)]);
+  });
+
+  // The meters are drawn from what is already loaded; a lookup that cannot answer must not hold up or drop the sync.
+  test('fires the sync when its targets cannot be looked up', async ({ expect }) => {
+    const { db, trigger } = await setup();
+    const created = Routine.make({ name: 'Sync', triggers: [Ref.make(trigger)] });
+    vi.spyOn(db, 'query').mockImplementationOnce(() => {
+      throw new Error('query failed');
+    });
+
+    await Binding.syncCreatedRoutine({ created, connector, spaceId: db.spaceId }).pipe(
+      Effect.provideService(Capability.Service, capabilities()),
+      EffectEx.runPromise,
+    );
+
+    expect(fired).toEqual([trigger.id]);
+  });
+
+  // Each fire reads the targets as they are now, not as an earlier fire found them.
+  test('does not show a target deleted since the last sync', async ({ expect }) => {
+    const { db, target, token, trigger } = await setup();
+    const deleted = db.add(Obj.make(Expando.Expando, { name: 'Archive' }));
+    db.add(Cursor.makeExternal({ source: Ref.make(token), target: Ref.make(deleted) }));
+    await db.flush({ indexes: true });
+    const created = Routine.make({ name: 'Sync', triggers: [Ref.make(trigger)] });
+    const fire = () =>
+      Binding.syncCreatedRoutine({ created, connector, spaceId: db.spaceId }).pipe(
+        Effect.provideService(Capability.Service, capabilities()),
+        EffectEx.runPromise,
+      );
+    await fire();
+
+    db.remove(deleted);
+    await db.flush({ indexes: true });
+    progress = Progress.makeRegistry(Registry.make());
+    let during: string[] = [];
+    duringRun = () => {
+      during = progress.snapshot().tasks.map((task) => task.name);
+    };
+    await fire();
+
+    expect(during).toEqual([Progress.createSyncKey(target)]);
+  });
+
   test('says the routine is switched off instead of running a disabled trigger', async ({ expect }) => {
     const { db, target, trigger } = await setup();
     Obj.update(trigger, (trigger) => {
       trigger.enabled = false;
     });
     await db.flush({ indexes: true });
+    const register = vi.spyOn(progress, 'register');
 
     await using runtime = ManagedRuntime.make(Layer.succeed(Capability.Service, capabilities()));
     await Binding.sync(target).pipe(
@@ -312,6 +403,8 @@ describe('Binding.sync', () => {
 
     expect(fired).toEqual([]);
     expect(toasts).toEqual([`${ConnectorNamespace.key}.sync-routine-disabled`]);
+    // No meter flashes up for a run that cannot start.
+    expect(register).not.toHaveBeenCalled();
   });
 
   test('a routine saved switched off fails as disabled instead of running', async ({ expect }) => {
@@ -347,12 +440,15 @@ describe('Binding.sync', () => {
       interface: Capabilities.ServiceBroker,
       implementation: ServiceBroker.fromContext(Context.make(Trigger.ManagerService, recordingMonitor)),
     });
+    manager.contribute({ module: 'test', interface: AppCapabilities.ProgressRegistry, implementation: progress });
     return manager;
   };
 
   const setup = async () => {
     fired.length = 0;
     toasts.length = 0;
+    duringRun = () => {};
+    progress = Progress.makeRegistry(Registry.make());
     const { db, graph } = await builder.createDatabase();
     graph.registry.add([
       Connection.Connection,
@@ -360,6 +456,7 @@ describe('Binding.sync', () => {
       AccessToken.AccessToken,
       Trigger.Trigger,
       Expando.Expando,
+      Feed.Feed,
     ]);
     const token = db.add(Obj.make(AccessToken.AccessToken, { source: 'example.com', token: 'tok' }));
     const connection = db.add(
@@ -377,7 +474,7 @@ describe('Binding.sync', () => {
       }),
     );
     await db.flush({ indexes: true });
-    return { db, target, trigger };
+    return { db, target, token, trigger };
   };
 
   const run = (target: Obj.Unknown) =>
@@ -387,6 +484,154 @@ describe('Binding.sync', () => {
       Effect.provide(operationServiceLayerNoop),
       EffectEx.runPromise,
     );
+});
+
+describe('Binding.withPendingSyncMonitors', () => {
+  class RequestRefusedError extends Data.TaggedError('RequestRefusedError')<{ message: string }> {}
+
+  const setup = () => {
+    const progress = Progress.makeRegistry(Registry.make());
+    const inbox = Obj.make(Expando.Expando, { name: 'Inbox' });
+    const calendar = Obj.make(Expando.Expando, { name: 'Calendar' });
+    const task = (target: Obj.Unknown = inbox) =>
+      progress.snapshot().tasks.find((entry) => entry.name === Progress.createSyncKey(target));
+    return { progress, inbox, calendar, task };
+  };
+
+  it.effect(
+    'shows every target syncing while the request is in flight',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, calendar, task } = setup();
+      let seen: ReturnType<typeof task>[] = [];
+      yield* Binding.withPendingSyncMonitors(
+        progress,
+        [inbox, calendar],
+        Effect.sync(() => {
+          seen = [task(inbox), task(calendar)];
+        }),
+      );
+      expect(seen).toMatchObject([
+        { status: 'running', label: 'Syncing Inbox' },
+        { status: 'running', label: 'Syncing Calendar' },
+      ]);
+    }),
+  );
+
+  it.effect(
+    'fails a meter no run takes over with a timeout error that can be dismissed',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      yield* Binding.withPendingSyncMonitors(progress, [inbox], Effect.void);
+      expect(task()?.status).toBe('running');
+
+      yield* TestClock.adjust(Binding.PENDING_SYNC_TIMEOUT_MS);
+      expect(task()).toMatchObject({ status: 'error', error: Binding.PENDING_SYNC_TIMEOUT_ERROR });
+
+      // The meter's dismiss control routes through `cancel`.
+      progress.cancel(Progress.createSyncKey(inbox));
+      expect(task()).toBeUndefined();
+    }),
+  );
+
+  it.effect(
+    'starts the timeout when the request ends',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      const fiber = yield* Effect.forkChild(
+        Binding.withPendingSyncMonitors(progress, [inbox], Effect.sleep(2 * Binding.PENDING_SYNC_TIMEOUT_MS)),
+      );
+
+      yield* TestClock.adjust(2 * Binding.PENDING_SYNC_TIMEOUT_MS);
+      yield* Fiber.join(fiber);
+      expect(task()?.status).toBe('running');
+
+      yield* TestClock.adjust(Binding.PENDING_SYNC_TIMEOUT_MS);
+      expect(task()?.status).toBe('error');
+    }),
+  );
+
+  it.effect(
+    'clears the meters when the request is interrupted',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      const fiber = yield* Effect.forkChild(Binding.withPendingSyncMonitors(progress, [inbox], Effect.never));
+      yield* Effect.yieldNow;
+      expect(task()?.status).toBe('running');
+
+      yield* Fiber.interrupt(fiber);
+      expect(task()).toBeUndefined();
+    }),
+  );
+
+  it.effect(
+    'hands over to the run’s own meter, which the timeout leaves alone',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      // The trace sink registers the run's meter under the same key when the first update arrives.
+      yield* Binding.withPendingSyncMonitors(
+        progress,
+        [inbox],
+        Effect.sync(() => progress.register(Progress.createSyncKey(inbox), { label: 'Syncing Inbox' }).set(5)),
+      );
+
+      yield* TestClock.adjust(Binding.PENDING_SYNC_TIMEOUT_MS);
+      expect(task()).toMatchObject({ status: 'running', current: 5 });
+    }),
+  );
+
+  it.effect(
+    'shows a failed request as an error that the timeout keeps',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      const exit = yield* Effect.exit(
+        Binding.withPendingSyncMonitors(
+          progress,
+          [inbox],
+          Effect.fail(new RequestRefusedError({ message: 'refused' })),
+        ),
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(task()).toMatchObject({ status: 'error', error: 'refused' });
+
+      yield* TestClock.adjust(Binding.PENDING_SYNC_TIMEOUT_MS);
+      expect(task()?.status).toBe('error');
+    }),
+  );
+
+  it.effect(
+    'shows a request that dies as an error',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      // EDGE's force-run refusals other than "disabled" arrive as defects.
+      const exit = yield* Effect.exit(Binding.withPendingSyncMonitors(progress, [inbox], Effect.die('unreachable')));
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(task()?.status).toBe('error');
+    }),
+  );
+
+  it.effect(
+    'clears the meters when the trigger is switched off',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      // Nothing ran; the caller reports the switched-off routine itself (a toast, or a quiet skip on auto-sync).
+      yield* Effect.exit(
+        Binding.withPendingSyncMonitors(progress, [inbox], Effect.fail(new Trigger.TriggerDisabledError('trigger'))),
+      );
+      expect(task()).toBeUndefined();
+    }),
+  );
+
+  it.effect(
+    'does not reset a run that is already reporting',
+    Effect.fnUntraced(function* ({ expect }) {
+      const { progress, inbox, task } = setup();
+      progress.register(Progress.createSyncKey(inbox), { label: 'Syncing Inbox' }).set(3);
+
+      yield* Binding.withPendingSyncMonitors(progress, [inbox], Effect.void);
+      yield* TestClock.adjust(Binding.PENDING_SYNC_TIMEOUT_MS);
+      expect(task()).toMatchObject({ status: 'running', current: 3 });
+    }),
+  );
 });
 
 describe('Binding.scaffoldRoutine', () => {
