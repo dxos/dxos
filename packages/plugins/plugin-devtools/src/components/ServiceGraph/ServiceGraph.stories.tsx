@@ -10,6 +10,7 @@ import { translations as explorerTranslations } from '@dxos/react-ui-explorer';
 import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 
+import { COMPOSER_SERVICES } from './composer-services.ts';
 import { SERVICE_ARRANGEMENTS, ServiceGraph } from './ServiceGraph.tsx';
 import { ServiceGraphView } from './ServiceGraphView.tsx';
 import { ServiceHypercube } from './ServiceHypercube.tsx';
@@ -78,4 +79,17 @@ export const HypercubeLarge: Story = {
   render: ({ hostId, services }) => (
     <ServiceHypercube hostId={hostId} services={services} defaultFocus={['system/ProcessManager']} />
   ),
+};
+
+/** What a local Composer dev build reaches: the whole graph, as the article draws it. */
+export const ComposerGraph: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: COMPOSER_SERVICES, orientation: 'horizontal' },
+};
+
+/** The same services in the Hypercube, opened on the most linked provider. */
+export const ComposerHypercube: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: COMPOSER_SERVICES },
+  render: ({ hostId, services }) => <ServiceHypercube hostId={hostId} services={services} />,
 };
