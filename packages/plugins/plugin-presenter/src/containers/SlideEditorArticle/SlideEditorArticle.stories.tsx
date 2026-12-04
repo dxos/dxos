@@ -55,6 +55,33 @@ const CODE = ['# Code', '', '```ts', 'const answer = 42;', '```'].join('\n');
 
 const CLICKS = ['# Clicks', '', '<v-clicks>', '', '- one', '- two', '- three', '', '</v-clicks>'].join('\n');
 
+/** A slide on the page the presentation keeps as `Cards`: a title over three cells. */
+const CARDS = [
+  '---',
+  'layout: Cards',
+  '---',
+  '',
+  '# Why local-first',
+  '',
+  '::a1::',
+  '',
+  '## Fast',
+  '',
+  '- No round trips',
+  '',
+  '::b1::',
+  '',
+  '## Private',
+  '',
+  '- Data stays on the device',
+  '',
+  '::c1::',
+  '',
+  '## Shared',
+  '',
+  '- Peers sync directly',
+].join('\n');
+
 /** Edits the presentation's slide at `slide` (default: the first, a two-column slide). */
 /** Attended from the start, as a plank the user just opened. */
 const ATTENDED_ID = 'story';
@@ -133,7 +160,7 @@ const meta = {
       createSpace: true,
       onCreateSpace: async ({ space }) => {
         const presentation = space.db.add(
-          Presentation.make({ name: 'Demo', slides: [TWO_COLS, '# Two', CLICKS, '', COLUMNS, CODE] }),
+          Presentation.make({ name: 'Demo', slides: [TWO_COLS, '# Two', CLICKS, '', COLUMNS, CODE, CARDS] }),
         );
         Presentation.link(presentation, space.db.add(Markdown.make({ name: 'Notes', content: '# Notes' })));
         // A page the presentation keeps, which the layout picker lists before the layouts.
@@ -223,6 +250,19 @@ export const Default: Story = {
     });
     await waitFor(() => expect(right.querySelector('li:last-child')?.textContent).toBe('Comments'));
     await expect(within(canvasElement).queryByRole('textbox')).toBeNull();
+  },
+};
+
+/** A slide whose `layout:` names a page the presentation keeps is edited on that page, a box per region. */
+export const CustomTemplate: Story = {
+  args: { slide: 6 },
+  play: async ({ canvasElement }) => {
+    await showMode(canvasElement, 'slide');
+    await waitFor(
+      () => expect(canvasElement.querySelectorAll('[data-testid="slide-editor.region"]')).toHaveLength(4),
+      LOAD_TIMEOUT,
+    );
+    await expect(await preview(canvasElement).findByRole('heading', { name: 'Private' })).toBeVisible();
   },
 };
 
