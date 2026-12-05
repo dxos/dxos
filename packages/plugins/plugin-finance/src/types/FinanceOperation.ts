@@ -189,6 +189,11 @@ export const GetPortfolioSummary = Operation.make({
         costBasis: Schema.optional(Schema.Number),
         unrealizedPnl: Schema.optional(Schema.Number),
         currency: Schema.String,
+        unpriced: Schema.optional(
+          Schema.Boolean.pipe(
+            Schema.annotate({ description: 'No price is known, so value 0 means not valued, not worthless.' }),
+          ),
+        ),
       }),
     ),
     allocation: Schema.Array(Schema.Struct({ group: Schema.String, value: Schema.Number, weight: Schema.Number })),

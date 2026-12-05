@@ -10,7 +10,7 @@ import * as CompanyOperation from '@dxos/plugin-finance/CompanyOperation';
 import * as Finance from '@dxos/plugin-finance/Finance';
 
 import { InstrumentMissingSymbolError, YahooFetchError } from '../errors.ts';
-import { fetchPriceHistory } from '../services/index.ts';
+import { fetchPriceHistory, yahooTicker } from '../services/index.ts';
 
 const handler: Operation.WithHandler<typeof CompanyOperation.GetPriceHistory> = CompanyOperation.GetPriceHistory.pipe(
   Operation.withHandler(
@@ -21,10 +21,15 @@ const handler: Operation.WithHandler<typeof CompanyOperation.GetPriceHistory> = 
         return yield* Effect.fail(new InstrumentMissingSymbolError());
       }
 
+      const ticker = yahooTicker({
+        symbol,
+        ...(instrument?.exchange ? { exchange: instrument.exchange } : {}),
+        ...(instrument?.assetClass ? { assetClass: instrument.assetClass } : {}),
+      });
       return yield* Effect.tryPromise({
         try: () =>
           fetchPriceHistory({
-            ticker: symbol,
+            ticker,
             ...(range !== undefined ? { range } : {}),
             ...(since !== undefined ? { since } : {}),
           }),

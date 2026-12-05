@@ -131,6 +131,9 @@ const BANK_KINDS: ReadonlySet<string> = new Set(['checking', 'savings', 'credit-
 /** Unknown asset classes and uninvested money group under these. */
 const UNCLASSIFIED = 'other';
 
+/** A lot holds shares but nothing values them: no reported value and no price to mark them at. */
+export const isUnpriced = (lot: LotInfo): boolean => lot.quantity > 0 && !lot.value && !lot.markPrice;
+
 export type HoldingRow = {
   readonly id: string;
   readonly instrument: string;
@@ -139,6 +142,7 @@ export type HoldingRow = {
   readonly assetClass: string;
   readonly accounts: string;
   readonly quantity: number;
+  /** Undefined when the holding is unpriced. */
   readonly lastPrice?: number;
   readonly currency: string;
   readonly value: number;
@@ -146,6 +150,8 @@ export type HoldingRow = {
   readonly unrealizedPnl?: number;
   readonly weight: number;
   readonly lots: number;
+  /** No price is known: its value of 0 means "not valued", not "worth nothing". */
+  readonly unpriced: boolean;
 };
 
 export type LedgerRow = {
@@ -179,6 +185,8 @@ export type DashboardModel = {
     readonly pnlPercent?: number;
     readonly twrAnnualized?: number;
     readonly mwr?: number;
+    /** Holdings with no price, left out of the value. */
+    readonly unpriced: number;
   };
   readonly chart: { readonly rows: readonly Analytics.ChartRow[]; readonly start?: string; readonly end?: string };
   readonly composition: readonly Analytics.Slice[];
@@ -610,6 +618,7 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
   const holdings = [...byInstrument.entries()]
     .map(([instrument, lots]): HoldingRow => {
       const [lead] = lots;
+      const unpriced = lots.every(isUnpriced);
       const baseValue = sum(lots.map(lotValue));
       const cost = lots.every((lot) => lot.costBasis === undefined)
         ? undefined
@@ -625,13 +634,14 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
         assetClass: classOf(lead),
         accounts: [...new Set(lots.map((lot) => accountName(lot.account)))].join(', '),
         quantity: Math.round(sum(lots.map((lot) => lot.quantity)) * 1000) / 1000,
-        lastPrice: lead.markPrice,
+        lastPrice: unpriced ? undefined : lead.markPrice,
         currency: lead.currency ?? base,
         value: baseValue,
         cost,
         unrealizedPnl: unrealized,
         weight: holdingsValue === 0 ? 0 : baseValue / holdingsValue,
         lots: lots.length,
+        unpriced,
       };
     })
     .sort((left, right) => right.value - left.value);
@@ -725,6 +735,7 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
       pnlPercent: simple,
       twrAnnualized,
       mwr: view.accounts === undefined && view.classes === undefined ? mwr : undefined,
+      unpriced: holdings.filter((row) => row.unpriced).length,
     },
     chart: { rows: chartRows, start, end },
     composition,

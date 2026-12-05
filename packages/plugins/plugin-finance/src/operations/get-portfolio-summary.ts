@@ -107,6 +107,7 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
             quantity,
             value,
             currency,
+            ...(quantity > 0 && value === 0 ? { unpriced: true } : {}),
             ...(costBasis !== undefined ? { costBasis } : {}),
             ...(unrealizedPnl !== undefined ? { unrealizedPnl } : {}),
           })),

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, test } from 'vitest';
 
-import { fetchPriceHistory, parsePriceHistory } from './yahoo-chart.ts';
+import { fetchPriceHistory, parsePriceHistory, yahooTicker } from './yahoo-chart.ts';
 
 // A real 5y weekly AAPL response, trimmed to six bars, with the second bar's close removed to stand for a halt.
 const chartFixture = readFileSync(
@@ -52,11 +52,33 @@ describe('parsePriceHistory', () => {
   });
 });
 
+describe('yahooTicker', () => {
+  test('quotes a crypto asset against the dollar', ({ expect }) => {
+    expect(yahooTicker({ symbol: 'wld', assetClass: 'crypto' })).toBe('WLD-USD');
+    expect(yahooTicker({ symbol: 'BTC', exchange: 'CRYPTO' })).toBe('BTC-USD');
+    expect(yahooTicker({ symbol: 'ETH-EUR', assetClass: 'crypto' })).toBe('ETH-EUR');
+  });
+
+  test("adds a listing's exchange suffix outside the US", ({ expect }) => {
+    expect(yahooTicker({ symbol: 'ACWD', exchange: 'LSE' })).toBe('ACWD.L');
+    expect(yahooTicker({ symbol: 'ASWC', exchange: 'XETRA' })).toBe('ASWC.DE');
+    expect(yahooTicker({ symbol: 'CDR', exchange: 'WSE' })).toBe('CDR.WA');
+    expect(yahooTicker({ symbol: 'CDR.WA', exchange: 'WSE' })).toBe('CDR.WA');
+  });
+
+  test('writes a US share class with a dash and keeps other symbols', ({ expect }) => {
+    expect(yahooTicker({ symbol: 'BRK.B', exchange: 'NYSE' })).toBe('BRK-B');
+    expect(yahooTicker({ symbol: 'AAPL', exchange: 'NASDAQ' })).toBe('AAPL');
+    expect(yahooTicker({ symbol: 'CDR.WA' })).toBe('CDR.WA');
+    expect(yahooTicker({ symbol: 'PLNUSD=X' })).toBe('PLNUSD=X');
+  });
+});
+
 describe('fetchPriceHistory', () => {
   test('asks for the interval of the range with a browser user agent', async ({ expect }) => {
     const requests: { url: string; userAgent: string | null }[] = [];
     const history = await fetchPriceHistory({
-      ticker: 'BRK.B',
+      ticker: yahooTicker({ symbol: 'BRK.B' }),
       range: '5y',
       fetchImpl: async (url, init) => {
         requests.push({ url: url.toString(), userAgent: new Headers(init.headers).get('user-agent') });

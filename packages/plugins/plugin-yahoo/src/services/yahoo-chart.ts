@@ -36,13 +36,56 @@ export const Chart = Schema.Struct({
 });
 export type Chart = Schema.Schema.Type<typeof Chart>;
 
-/** The chart endpoint for a ticker; Yahoo writes a share-class suffix with a dash (`BRK-B`). */
-export const chartUrl = (ticker: string, range: string, interval: string): string =>
-  `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker.replace('.', '-'))}?range=${range}&interval=${interval}`;
+/** Yahoo's suffix for a listing on each exchange it quotes outside the US. */
+const EXCHANGE_SUFFIXES: Readonly<Record<string, string>> = {
+  LSE: '.L',
+  XETRA: '.DE',
+  IBIS: '.DE',
+  FWB: '.F',
+  AEB: '.AS',
+  EBS: '.SW',
+  SBF: '.PA',
+  BVME: '.MI',
+  BM: '.MC',
+  WSE: '.WA',
+  GPW: '.WA',
+  TSE: '.TO',
+  ASX: '.AX',
+  SEHK: '.HK',
+};
 
-/** The chart endpoint for a ticker's daily bars from an ISO day to `now` (epoch ms). */
+/**
+ * Yahoo's ticker for an instrument: a crypto asset is quoted against the dollar (`WLD-USD`), and a listing outside
+ * the US carries its exchange's suffix (`ACWD.L`). A symbol that already names its market is kept.
+ */
+export const yahooTicker = ({
+  symbol,
+  exchange,
+  assetClass,
+}: {
+  readonly symbol: string;
+  readonly exchange?: string;
+  readonly assetClass?: string;
+}): string => {
+  const upper = symbol.trim().toUpperCase();
+  if (assetClass === 'crypto' || exchange?.toUpperCase() === 'CRYPTO') {
+    return upper.includes('-') ? upper : `${upper}-USD`;
+  }
+  const suffix = exchange ? EXCHANGE_SUFFIXES[exchange.toUpperCase()] : undefined;
+  if (suffix) {
+    return upper.includes('.') ? upper : `${upper}${suffix}`;
+  }
+  // A US share class is written with a dash (`BRK.B` → `BRK-B`); a symbol with a market suffix (`CDR.WA`) is kept.
+  return /^[A-Z0-9]+\.[A-Z]$/.test(upper) ? upper.replace('.', '-') : upper;
+};
+
+/** The chart endpoint for a Yahoo ticker ({@link yahooTicker}). */
+export const chartUrl = (ticker: string, range: string, interval: string): string =>
+  `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${range}&interval=${interval}`;
+
+/** The chart endpoint for a Yahoo ticker's daily bars from an ISO day to `now` (epoch ms). */
 export const dailyChartUrl = (ticker: string, since: string, now: number): string =>
-  `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker.replace('.', '-'))}?period1=${Math.floor(Date.parse(`${since}T00:00:00Z`) / 1000)}&period2=${Math.floor(now / 1000)}&interval=1d`;
+  `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?period1=${Math.floor(Date.parse(`${since}T00:00:00Z`) / 1000)}&period2=${Math.floor(now / 1000)}&interval=1d`;
 
 /** Bars per range: daily for a year, weekly to ten years, monthly beyond, so every range stays a few hundred points. */
 export const RANGE_INTERVALS: Record<CompanyOperation.PriceRange, { range: string; interval: string }> = {

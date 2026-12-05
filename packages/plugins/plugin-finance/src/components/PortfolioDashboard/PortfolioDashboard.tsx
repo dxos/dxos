@@ -160,6 +160,7 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
                 <span className='truncate text-sm text-description'>
                   {t('kpi.equity.label')} {amount(model.hero.equity, { compact: true })} · {t('kpi.cash.label')}{' '}
                   {amount(model.hero.cash, { compact: true })}
+                  {model.hero.unpriced > 0 && <> · {t('kpi.unpriced.label', { count: model.hero.unpriced })}</>}
                 </span>
               </Kpi>
               <Kpi label={t('kpi.pnl.label')} testId='finance.dashboard.kpi.pnl'>
@@ -285,7 +286,10 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
         ),
       },
       'holdings': {
-        title: t('holdings.title', { count: model.holdings.length }),
+        title:
+          model.hero.unpriced > 0
+            ? t('holdings.unpriced.title', { count: model.holdings.length, unpriced: model.hero.unpriced })
+            : t('holdings.title', { count: model.holdings.length }),
         body: (
           <TileBody testId='finance.dashboard.holdings'>
             <DynamicTable
@@ -296,8 +300,9 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
                 symbol: row.symbol,
                 name: row.name,
                 assetClass: t(`asset-class.${row.assetClass}.label`, { defaultValue: row.assetClass }),
-                weight: Math.round(row.weight * 10_000) / 10_000,
-                value: privacy ? MASK : cents(money.convert(row.value)),
+                // An unpriced holding shows blanks, so its 0 is not read as worthless.
+                weight: row.unpriced ? undefined : Math.round(row.weight * 10_000) / 10_000,
+                value: privacy ? MASK : row.unpriced ? undefined : cents(money.convert(row.value)),
                 unrealizedPnl:
                   privacy || row.unrealizedPnl === undefined ? MASK : cents(money.convert(row.unrealizedPnl)),
                 cost: privacy || row.cost === undefined ? MASK : cents(money.convert(row.cost)),

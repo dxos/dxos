@@ -40,15 +40,17 @@ Each extension is defined in the Appendix or resolved via its URI.
 ```mdl
 feat F-1: Price history from Yahoo Finance
 
-  req F-1.1: The plugin handles org.dxos.plugin.finance#GetPriceHistory for the instrument's symbol, written with a
-    dash for a share class (`BRK.B` as `BRK-B`); an instrument without a symbol fails with
-    `InstrumentMissingSymbolError` and any request failure with `YahooFetchError`.
+  req F-1.1: The plugin handles org.dxos.plugin.finance#GetPriceHistory for the given symbol, else the instrument's,
+    as Yahoo's ticker: a crypto instrument (asset class `crypto` or exchange `CRYPTO`) against the dollar (`WLD-USD`),
+    a listing on a mapped exchange outside the US with its suffix (`ACWD` on LSE as `ACWD.L`), and a US share class
+    with a dash (`BRK.B` as `BRK-B`); a symbol that already names its market is kept. A request without a symbol fails
+    with `InstrumentMissingSymbolError` and any request failure with `YahooFetchError`.
 
   req F-1.2: A range picks Yahoo's range and bar interval: `1y` daily, `5y` and `10y` weekly, `max` monthly; the
-    default is `1y`.
+    default is `1y`. A `since` day asks for daily bars from that day to now instead.
 
-  req F-1.3: The result is the closes by day (UTC), oldest first, rounded to cents, in the listing's currency from the
-    response, with source `Yahoo Finance`; a bar with no close (a halt) is left out.
+  req F-1.3: The result is the closes by day (UTC), oldest first, to eight significant digits, in the listing's
+    currency from the response, with source `Yahoo Finance`; a bar with no close (a halt) is left out.
 ```
 
 ```mdl
@@ -100,4 +102,12 @@ decision D-3: The research source is a `ResearchSource` this plugin hands plugin
   affects: [F-2.1]
   why: This plugin depends on plugin-finance, so plugin-finance's ingest cannot import Yahoo; the shared feed is what extraction reads.
   rejected: An Effect service plugin-finance's runner resolves, which still needs a runner that depends on this plugin.
+
+decision D-4: GetPriceHistory takes a symbol or an instrument and a `since` day for daily bars, keeps eight significant digits so FX pairs stay exact, and derives Yahoo's ticker from the instrument's asset class and exchange so crypto and non-US listings resolve.
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.1, F-1.2, F-1.3]
+  why: plugin-finance's price cache fetches FX pairs with no instrument and only the days it lacks, a rate such as PLNUSD needs more than cents, and WLD or ACWD as bare symbols resolve to nothing or the wrong listing on Yahoo.
+  rejected: Storing Yahoo tickers on instruments, which ties user data to one provider.
 ```

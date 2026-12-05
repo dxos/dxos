@@ -196,6 +196,44 @@ describe('buildDashboard', () => {
     expect(model.chart.start).toBe('2026-03-02');
     expect(model.chart.rows.length).toBeGreaterThan(200);
   });
+
+  test('a holding with no price is unpriced rather than worth nothing', ({ expect }) => {
+    const transactions: TransactionInfo[] = [
+      { id: '1', date: '2026-03-02', kind: 'deposit', amount: 1_000, currency: 'USD', account: 'a' },
+      // Tokens received with no cash and no price, as an airdrop is recorded.
+      {
+        id: '2',
+        date: '2026-03-03',
+        kind: 'other',
+        amount: 0,
+        currency: 'USD',
+        account: 'a',
+        symbol: 'WLD',
+        quantity: 40,
+      },
+    ];
+    const input: DashboardInput = {
+      baseCurrency: 'USD',
+      accounts: [{ id: 'a', name: 'Wallet', institution: 'Example Exchange', kind: 'brokerage' }],
+      lots: [],
+      transactions,
+      valuations: [],
+      today: '2026-03-10',
+    };
+    const unpriced = buildDashboard(input, DEFAULT_VIEW);
+    expect(unpriced.holdings).toMatchObject([{ symbol: 'WLD', quantity: 40, unpriced: true, value: 0 }]);
+    expect(unpriced.holdings[0].lastPrice).toBeUndefined();
+    expect(unpriced.hero.unpriced).toBe(1);
+
+    const prices: PriceInput = {
+      closes: new Map([['WLD', [{ date: '2026-03-09', close: 2 }]]]),
+      currencies: new Map([['WLD', 'USD']]),
+      symbols: new Map(),
+    };
+    const priced = buildDashboard({ ...input, prices }, DEFAULT_VIEW);
+    expect(priced.holdings).toMatchObject([{ symbol: 'WLD', unpriced: false, value: 80, lastPrice: 2 }]);
+    expect(priced.hero.unpriced).toBe(0);
+  });
 });
 
 describe('valuing from cached prices', () => {
