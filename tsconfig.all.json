@@ -418,6 +418,9 @@
       "path": "packages/plugins/plugin-autocue/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-bitcoin/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-blogger/tsconfig.json"
     },
     {

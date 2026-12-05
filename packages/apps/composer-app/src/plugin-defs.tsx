@@ -14,6 +14,7 @@ import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as AnimatorPlugin from '@dxos/plugin-animator/AnimatorPlugin';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as AutocuePlugin from '@dxos/plugin-autocue/AutocuePlugin';
+import * as BitcoinPlugin from '@dxos/plugin-bitcoin/BitcoinPlugin';
 import * as BloggerPlugin from '@dxos/plugin-blogger/BloggerPlugin';
 import * as BlueskyPlugin from '@dxos/plugin-bluesky/BlueskyPlugin';
 import * as BoardPlugin from '@dxos/plugin-board/BoardPlugin';
@@ -355,6 +356,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
 // TODO(wittjosiah): Consider factoring these out as standalone plugins published through the registry.
 const experimental: Plugin.Plugin[] = [
   AnimatorPlugin.make(),
+  BitcoinPlugin.make(),
   BloggerPlugin.make(),
   BlueskyPlugin.make(),
   BrainPlugin.make(),

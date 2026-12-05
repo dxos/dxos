@@ -271,6 +271,7 @@
       "@dxos/plugin-atproto",
       "@dxos/plugin-attention",
       "@dxos/plugin-autocue",
+      "@dxos/plugin-bitcoin",
       "@dxos/plugin-blogger",
       "@dxos/plugin-bluesky",
       "@dxos/plugin-board",

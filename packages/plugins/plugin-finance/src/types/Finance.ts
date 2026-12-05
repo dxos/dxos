@@ -146,12 +146,13 @@ export const makePortfolio = (props: Omit<Obj.MakeProps<typeof Portfolio>, 'feed
   return Obj.make(Portfolio, { feed: Ref.make(feed), ...props });
 };
 
-export const AccountKind = Schema.Literals(['brokerage', 'checking', 'savings', 'credit-card', 'other']);
+export const AccountKind = Schema.Literals(['brokerage', 'checking', 'savings', 'credit-card', 'crypto', 'other']);
 export type AccountKind = Schema.Schema.Type<typeof AccountKind>;
 
 /**
- * An account at a financial institution: a brokerage account, a bank account or a card. Keyed on
- * `Obj.Meta.keys` by its institution's account id; a child of the {@link Portfolio} it belongs to, if any.
+ * An account at a financial institution: a brokerage account, a bank account or a card; or a `crypto` account watching
+ * public addresses on one `chain`, which the plugin for that chain syncs. Keyed on `Obj.Meta.keys` by its institution's
+ * account id; a child of the {@link Portfolio} it belongs to, if any.
  */
 export class Account extends Type.makeObject<Account>(DXN.make('org.dxos.type.finance.account', '0.1.0'))(
   Schema.Struct({
@@ -162,6 +163,10 @@ export class Account extends Type.makeObject<Account>(DXN.make('org.dxos.type.fi
     number: Schema.String.pipe(Schema.annotate({ title: 'Number' }), Schema.optional),
     /** The account's own currency (ISO 4217). */
     currency: Schema.String.pipe(Schema.annotate({ title: 'Currency' }), Schema.optional),
+    /** The chain a `crypto` account's addresses are on (`bitcoin`, `ethereum`): the plugin for that chain syncs it. */
+    chain: Schema.String.pipe(Schema.annotate({ title: 'Chain' }), Schema.optional),
+    /** Public addresses a `crypto` account watches; never keys, since nothing signs for the account. */
+    addresses: Schema.Array(Schema.String).pipe(Schema.annotate({ title: 'Addresses' }), Schema.optional),
   }).pipe(
     Annotation.LabelAnnotation.set(['name']),
     Annotation.IconAnnotation.set({ icon: 'ph--bank--regular', hue: 'green' }),

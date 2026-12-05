@@ -70,6 +70,7 @@
     "@dxos/plugin-atproto": "workspace:*",
     "@dxos/plugin-attention": "workspace:*",
     "@dxos/plugin-autocue": "workspace:*",
+    "@dxos/plugin-bitcoin": "workspace:*",
     "@dxos/plugin-blogger": "workspace:*",
     "@dxos/plugin-bluesky": "workspace:*",
     "@dxos/plugin-board": "workspace:*",

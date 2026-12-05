@@ -130,13 +130,16 @@ type Account
   desc: |
     DXN typename: org.dxos.type.finance.account@0.1.0.
     An account at an institution — brokerage, checking, savings or card — keyed by the institution's account id; a
-    child of its portfolio when it has one.
+    child of its portfolio when it has one. A `crypto` account watches public addresses on one `chain` and is synced by
+    the plugin for that chain (plugin-bitcoin, plugin-ethereum); it holds no keys.
   fields:
     name: string
     institution: string
-    kind?: AccountKind            # brokerage, checking, savings, credit-card, other
+    kind?: AccountKind            # brokerage, checking, savings, credit-card, crypto, other
     number?: string               # as printed; may be masked
     currency?: string
+    chain?: string                # crypto only: bitcoin, ethereum
+    addresses?: string[]          # crypto only: watched public addresses
 ```
 
 ```mdl
@@ -1053,4 +1056,21 @@ decision D-43: Crypto and non-US listings are priced through the provider's own 
   affects: [F-9.6, F-9.7, GetPortfolioSummary]
   why: Yahoo already quotes crypto pairs and exchange-suffixed listings, so mapping the ticker is cheaper than a second provider; an instrument with no asset class or exchange can still miss, and a blank value with a count keeps it from reading as worthless.
   rejected: A dedicated crypto price provider, which adds a service for a few holdings; leaving unpriced holdings at 0, which understates the portfolio silently.
+```
+
+```mdl
+decision D-44: A portfolio can hold a crypto account, created from public addresses, whose balances and transactions plugin-bitcoin or plugin-ethereum sync from the chain.
+  date: 2026-12-05
+  by: user:dmaretskyi
+  affects: [Account]
+```
+
+```mdl
+decision D-45: `AccountKind` gains `crypto`, and `Account` gains optional `chain` and `addresses`; the chain plugins create, find and sync crypto accounts by those fields, and plugin-finance adds no chain-specific code. Fills in [D-44].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Account]
+  why: One account type keeps a crypto account in the dashboard's account filter, allocation and ledger like any other; the two fields are all a chain plugin needs to find the accounts it syncs, and watch-only addresses need no credential.
+  rejected: A separate `CryptoWallet` type, which every dashboard tile would have to learn; storing addresses in `number`, which holds one value and is shown masked.
 ```
