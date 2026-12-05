@@ -56,6 +56,9 @@ export const make = () =>
 
         # Portfolios
         Use GetPortfolioSummary for a portfolio's value, holdings and allocation; amounts are in its base currency.
+        A portfolio's transactions are items of its feed (\`portfolio.feed\`), which a query over the space does not search:
+        a space-wide query of transactions misses them. In code, count or read them from the feed:
+        \`Feed.query(yield* Database.load(portfolio.feed), Filter.type('org.dxos.type.finance.transaction')).run\`.
 
         # Instruments
         Use MaterializeInstrument to find or create an Instrument: key { source: "ticker/{EXCHANGE}", id: "{SYMBOL}" } when the exchange is known.

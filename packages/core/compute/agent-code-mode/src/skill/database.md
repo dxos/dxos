@@ -50,6 +50,8 @@ Obj.update(task, (task) => {
 yield* Database.remove(task);
 ```
 
+`Database.remove` leaves a collection that lists the object holding a ref to nothing; see Collections.
+
 ## Flush
 
 Call `yield* Database.flush()` after writing and before printing a final confirmation, so what you
@@ -66,7 +68,9 @@ const owner = yield* Database.add(Obj.make(Person, { name: 'Ada' }));
 yield* Database.add(Obj.make(Task, { title: 'Review', status: 'open', owner: Ref.make(owner) }));
 ```
 
-Read one back with `yield* Database.load(task.owner)`. A ref array can point at objects that were
+Read one back with `yield* Database.load(task.owner)`. A field that prints as `{ …, source: → … }`
+is a struct holding a ref, not a ref: load the ref inside it, as a skill's text is
+`yield* Database.load(skill.instructions.source)`. A ref array can point at objects that were
 deleted, and one failed load fails the whole program, so load such arrays one ref at a time
 through `Effect.result` (see `errors.md`):
 
@@ -105,3 +109,20 @@ yield* print(Obj.getParent(task)?.name);
 ```
 
 Finding the children of an object is a query — see `queries.md`.
+
+## Collections
+
+In Composer a collection lists its members in its `objects` ref array, and the sidebar shows that
+array, not the collection's children: `Obj.setParent(obj, collection)` makes an object a child that
+queries find but that the sidebar does not show. File an object into a collection, and delete one
+from it, with the Database skill's operations, which keep `objects` in step:
+
+```js
+const AddObject = yield* Database.resolve('dxn:org.dxos.operation.space.addObject');
+yield* Operation.invoke(AddObject, { object: portfolio, target: collection });
+const RemoveObjects = yield* Database.resolve('dxn:org.dxos.operation.space.removeObjects');
+yield* Operation.invoke(RemoveObjects, { objects: [file], target: collection });
+```
+
+`removeObjects` unlinks from `target`, or from the space's root collection when it is omitted, so
+name the collection that lists the object.
