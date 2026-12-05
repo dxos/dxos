@@ -142,8 +142,8 @@ export const translations = [
         'topic-board-new-column.description': 'Drop a conversation here to start a topic.',
         'topic-board-delete-column.label': 'Remove topic',
         'topic-board-column-menu.label': 'Topic actions',
-        'topic-board-load-more.label': 'Load older messages',
-        'topic-board-jump-to-head.label': 'Show newest messages',
+        'topic-board-load-more.label': 'Load more messages',
+        'topic-board-jump-to-head.label': 'Back to the first page',
 
         'query-filter-save-button.label': 'Save',
         'query-filter-clear-button.label': 'Clear',

@@ -62,10 +62,10 @@ export type TopicBoardProps = Util.ThemedClassName<
     columns: TopicColumn[];
     /** Resolves each sender's contact for every card from one query (see `InboxStackProps.db`). */
     db?: Database.Database;
-    /** Whether older messages remain beyond those loaded; shows a load button under the unsorted column. */
+    /** Whether more messages remain beyond those loaded; shows a load button under the unsorted column. */
     hasMore?: boolean;
     onLoadMore?: () => void;
-    /** False once loading older messages has slid the newest out of the window; shows a button to bring them back. */
+    /** False once loading more has slid the first page out of the window; shows a button to bring it back. */
     atHead?: boolean;
     onJumpToHead?: () => void;
     /** A card was dropped on another column: on a topic, on unsorted (no topic), or on the new column (a new topic). */

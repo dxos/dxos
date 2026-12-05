@@ -109,7 +109,8 @@ export const assign = Effect.fn('Topics.assign')(function* (
     }
   }
 
-  if (topicUri) {
+  // A topic removed while the move was pending must not regain its messages; they stay unsorted, as `remove` leaves them.
+  if (topicUri && target && topicIds.has(target)) {
     accessor.setBatch(messageIds.map((objectId) => ({ tagId: topicUri, objectId })));
   }
 });
@@ -157,18 +158,24 @@ export const remove = Effect.fn('Topics.remove')(function* (mailbox: Mailbox.Mai
   });
 });
 
-/** Moves a topic column to `index` among the topics. */
+/**
+ * Moves a topic column to `index` among the columns the board shows, which are the topics whose tags
+ * have loaded: it lands right after the shown topic before it, wherever unloaded refs sit between them.
+ */
 export const move = (mailbox: Mailbox.Mailbox, topicUri: string, index: number): void => {
   const id = tagEntityId(topicUri);
   Obj.update(mailbox, (mailbox) => {
     const topics = mailbox.topics;
     const from = topics?.findIndex((ref) => tagEntityId(ref.uri) === id) ?? -1;
-    if (!topics || from === -1) {
+    const tag = from === -1 ? undefined : topics?.[from]?.target;
+    if (!topics || !tag) {
       return;
     }
-    const to = Math.min(Math.max(index, 0), topics.length - 1);
-    const tag = topics[from]?.target;
-    if (tag && from !== to) {
+    // Raw positions of the shown topics once the moved one is out of the list.
+    const shown = topics.flatMap((ref, raw) => (raw !== from && ref.target ? [raw < from ? raw : raw - 1] : []));
+    const at = Math.min(Math.max(index, 0), shown.length);
+    const to = at === 0 ? (shown[0] ?? 0) : shown[at - 1] + 1;
+    if (to !== from) {
       // A fresh ref: a ref spliced out of an ECHO array is a stored value, which the schema rejects on reinsert.
       topics.splice(from, 1);
       topics.splice(to, 0, Ref.make(tag));
