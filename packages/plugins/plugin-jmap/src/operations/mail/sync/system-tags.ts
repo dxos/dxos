@@ -15,10 +15,18 @@ export const JMAP_ROLE_TAGS: Partial<Record<string, SystemTags.SystemTagId>> = {
 };
 
 /**
- * JMAP keyword → canonical system tag ({@link SystemTags.SystemTag}). Only `$flagged` (starred) is
- * projected; read-state (`$seen`) and the rest (`$answered`, `$draft`, `$forwarded`, …) are intentionally
- * dropped as high-churn and noisier than useful.
+ * JMAP keyword → canonical system tag ({@link SystemTags.SystemTag}) the email carries while the keyword
+ * is SET. Only `$flagged` (starred) is projected; read state is {@link JMAP_ABSENT_KEYWORD_TAGS}, and the
+ * rest (`$answered`, `$draft`, `$forwarded`, …) are intentionally dropped as noisier than useful.
  */
 export const JMAP_KEYWORD_TAGS: Partial<Record<string, SystemTags.SystemTagId>> = {
   $flagged: 'starred',
+};
+
+/**
+ * JMAP keyword → canonical system tag the email carries while the keyword is ABSENT: `$seen` marks an
+ * email read, so its absence is `unread`. These are also pushed back (opening a message sets `$seen`).
+ */
+export const JMAP_ABSENT_KEYWORD_TAGS: Partial<Record<string, SystemTags.SystemTagId>> = {
+  $seen: 'unread',
 };

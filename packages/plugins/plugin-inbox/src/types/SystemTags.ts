@@ -7,7 +7,7 @@
 import * as Effect from 'effect/Effect';
 import * as Atom from 'effect/reactivity/Atom';
 
-import { Database, Obj, Ref, Tag } from '@dxos/echo';
+import { Database, Filter, Obj, Ref, Tag } from '@dxos/echo';
 import { type EntityId } from '@dxos/keys';
 import { Tagging, TagIndex } from '@dxos/schema';
 
@@ -40,6 +40,12 @@ export const SystemTag = {
     id: 'inbox',
     label: 'Inbox',
     hue: 'blue',
+  },
+  // Mapped from Gmail's `UNREAD` both ways, and removed locally when a message is opened.
+  unread: {
+    id: 'unread',
+    label: 'Unread',
+    hue: 'sky',
   },
   important: {
     id: 'important',
@@ -161,6 +167,23 @@ export const tagAtom = (tagIndex: TagIndex.TagIndex | undefined, tagUri: string 
 };
 
 /**
+ * The container's tag index, provisioned on first use: containers created before the `tags` field
+ * existed have none, and no tagging path should be the one that fails on it. An index that exists but
+ * is not loaded yet is loaded, never replaced, since a fresh one would orphan every membership it holds.
+ */
+export const ensureTagIndex = Effect.fn('SystemTags.ensureTagIndex')(function* (container: Obj.Any & TagContainer) {
+  if (container.tags) {
+    return yield* Database.load(container.tags);
+  }
+  const { db } = yield* Database.Service;
+  const index = db.add(Obj.make(TagIndex.TagIndex, { index: {}, [Obj.Parent]: container }));
+  Obj.update(container, (container) => {
+    container.tags = Ref.make(index);
+  });
+  return index;
+});
+
+/**
  * Toggles a canonical system tag on a member object, provisioning the container's tag index on first
  * use. Depends on `Database.Service` for `db` — run within a layer that provides it, or
  * `.pipe(Effect.provide(Database.layer(db)))` from a plain `Database.Database`.
@@ -172,16 +195,7 @@ export const toggleTag = Effect.fn('SystemTags.toggleTag')(function* (
   tagId: SystemTagId,
 ) {
   const { db } = yield* Database.Service;
-
-  // Lazily provision the tag index for containers created before the `tags` field existed.
-  let index = container.tags?.target;
-  if (!index) {
-    index = db.add(Obj.make(TagIndex.TagIndex, { index: {}, [Obj.Parent]: container }));
-    Obj.update(container, (container) => {
-      container.tags = Ref.make(index!);
-    });
-  }
-
+  const index = yield* ensureTagIndex(container);
   const tag = yield* Effect.promise(() => findOrCreateSystemTag(db, tagId));
   const uri = Obj.getURI(tag).toString();
   if (Tagging.get(object, { index }).includes(uri)) {
@@ -207,17 +221,7 @@ export const applyTagToAll = Effect.fn('SystemTags.applyTagToAll')(function* (
   }
 
   const { db } = yield* Database.Service;
-
-  // Lazily provision the tag index, as `toggleTag` does: a mailbox created before the `tags` field
-  // existed has none, and bulk labelling should not be the one path that fails on it.
-  let index = container.tags?.target;
-  if (!index) {
-    index = db.add(Obj.make(TagIndex.TagIndex, { index: {}, [Obj.Parent]: container }));
-    Obj.update(container, (container) => {
-      container.tags = Ref.make(index!);
-    });
-  }
-
+  const index = yield* ensureTagIndex(container);
   const tag = yield* Effect.promise(() => findOrCreateSystemTag(db, tagId));
   const uri = Obj.getURI(tag).toString();
   let applied = 0;
@@ -229,4 +233,36 @@ export const applyTagToAll = Effect.fn('SystemTags.applyTagToAll')(function* (
   }
 
   return applied;
+});
+
+/**
+ * Removes a system tag from members that carry it, idempotently. Unlike {@link toggleTag} it never
+ * creates the tag or the container's index: with neither there is nothing to remove.
+ */
+export const removeTag = Effect.fn('SystemTags.removeTag')(function* (
+  container: Obj.Any & TagContainer,
+  objects: readonly (Obj.Any | Obj.Snapshot<Obj.Any>)[],
+  tagId: SystemTagId,
+) {
+  if (objects.length === 0 || !container.tags) {
+    return 0;
+  }
+
+  const { db } = yield* Database.Service;
+  const [tag] = yield* Effect.promise(() => db.query(Filter.foreignKeys(Tag.Tag, [systemTagKey(tagId)])).run());
+  if (!tag) {
+    return 0;
+  }
+
+  const index = yield* ensureTagIndex(container);
+  const uri = Obj.getURI(tag).toString();
+  let removed = 0;
+  for (const object of objects) {
+    if (Tagging.get(object, { index }).includes(uri)) {
+      Tagging.unset(object, uri, { index });
+      removed++;
+    }
+  }
+
+  return removed;
 });
