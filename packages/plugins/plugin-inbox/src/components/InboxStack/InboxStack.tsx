@@ -557,7 +557,6 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
             from={from}
             created={message.created}
             subject={subject}
-            unread={unread}
             menuItems={menuItems}
             starred={starred}
             getContact={getContact}
@@ -573,7 +572,6 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
             title={
               <>
                 <span className='grow truncate font-medium'>{subject}</span>
-                <ReadStateIcon unread={unread} />
                 <span className='text-xs text-fg-muted whitespace-nowrap shrink-0'>{date}</span>
               </>
             }
@@ -591,7 +589,7 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
           )}
           {/* A message with body text always has a truthy `snippet` (`properties.snippet ?? first text block`), so gating the search snippet on `snippet` is safe. */}
           {snippet && (
-            <Card.Row>
+            <Card.Row leading={<ReadStateIcon unread={unread} />}>
               <Card.Text variant='muted' lines={senderFirst ? SENDER_FIRST_SNIPPET_LINES : undefined}>
                 {searchQuery && searchSnippet ? <Highlighted text={searchSnippet} query={searchQuery} /> : snippet}
               </Card.Text>
@@ -726,7 +724,6 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
             from={from}
             created={latest.created}
             subject={subject}
-            unread={unread}
             menuItems={menuItems}
             starred={starred}
             getContact={getContact}
@@ -742,6 +739,7 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
             title={
               <>
                 <span className='grow truncate font-medium'>{subject}</span>
+                {/* In the title: each body row leads with its sender's avatar, so the gutter has no free slot. */}
                 <ReadStateIcon unread={unread} />
               </>
             }
@@ -754,6 +752,7 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
               <LatestSnippetRow
                 key={message.id}
                 message={message}
+                unread={unread}
                 searchQuery={searchQuery}
                 onMessageClick={handleMessageClick}
               />
@@ -794,8 +793,6 @@ type SenderHeaderProps = {
   /** The message's ISO timestamp, shown as its age. */
   created?: string;
   subject: string;
-  /** `undefined` when read state is unknown, which draws no icon. */
-  unread?: boolean;
   starred?: boolean;
   menuItems?: CardTileMenuItem[];
   getContact?: (actor: Actor.Actor) => EID.EID | undefined;
@@ -809,7 +806,6 @@ const SenderHeader = ({
   from,
   created,
   subject,
-  unread,
   starred,
   menuItems,
   getContact,
@@ -835,7 +831,7 @@ const SenderHeader = ({
         </>
       }
     />
-    <Card.Row leading={<Row.Star starred={starred} onToggle={onToggleStar} />} end={<ReadStateIcon unread={unread} />}>
+    <Card.Row leading={<Row.Star starred={starred} onToggle={onToggleStar} />}>
       <span className='truncate font-medium'>{subject}</span>
     </Card.Row>
   </>
@@ -862,10 +858,11 @@ const ReadStateIcon = ({ unread }: ReadStateIconProps) =>
 // LatestSnippetRow
 //
 
-type LatestSnippetRowProps = Pick<ConversationMessageRowProps, 'message' | 'searchQuery' | 'onMessageClick'>;
+type LatestSnippetRowProps = Pick<ConversationMessageRowProps, 'message' | 'searchQuery' | 'onMessageClick'> &
+  ReadStateIconProps;
 
 /** The latest message's snippet alone, under a {@link SenderHeader} that already names its sender and date. */
-const LatestSnippetRow = ({ message, searchQuery, onMessageClick }: LatestSnippetRowProps) => {
+const LatestSnippetRow = ({ message, unread, searchQuery, onMessageClick }: LatestSnippetRowProps) => {
   const { snippet } = getMessageProps(message, new Date(), { compact: true });
   const searchSnippet = useMemo(
     () => (searchQuery && message.blocks?.length ? buildSnippet(getMessageBodyText(message), searchQuery) : undefined),
@@ -876,7 +873,7 @@ const LatestSnippetRow = ({ message, searchQuery, onMessageClick }: LatestSnippe
   }
 
   return (
-    <Card.Row>
+    <Card.Row leading={<ReadStateIcon unread={unread} />}>
       <Card.Text
         variant='muted'
         lines={SENDER_FIRST_SNIPPET_LINES}
