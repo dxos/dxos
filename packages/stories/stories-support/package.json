@@ -1,6 +1,6 @@
 {
   "name": "@dxos/stories-support",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "Customer support demo: messages run through a pipeline that extracts CRM objects and facts, drafts cited answers and creates tasks.",
   "homepage": "https://dxos.org",

@@ -1,5 +1,92 @@
 # @dxos/plugin-routine
 
+## 0.18.0
+
+### Patch Changes
+
+- c9e6cdc: Skills gain `resources`, named documents read on demand. Code mode's reference docs are now the resources of a Code mode skill that every Effect-dialect turn states; there, a program finds documentation with `yield* search(words)`, a full-text query over skills, their resources, operations and types that ranks what the query names first, and reads it with `yield* read(skill, resource?)`. `EFFECT_API` is replaced by `CodeModeSkill.API`. Ref traversal follows a map of refs, and a plugin's bundled spec is linked as the `spec` resource of its skills. Code mode has `Feed` in scope, and its docs cover feeds and foreign keys. An operation whose fields are all optional is handed `{}` when invoked with no input, and a routine whose runnable is a Script runs from "Run now".
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [24286eb]
+- Updated dependencies [56b78ea]
+- Updated dependencies [29e7b76]
+- Updated dependencies [96ee92a]
+- Updated dependencies [0849479]
+- Updated dependencies [127bbe7]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [6dc833e]
+- Updated dependencies [3d2162a]
+- Updated dependencies [8d94d3b]
+- Updated dependencies [794c28c]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [49790f7]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/echo@0.18.0
+  - @dxos/compute@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/agent-runtime@0.18.0
+  - @dxos/edge-compute@0.18.0
+  - @dxos/assistant-toolkit@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/cli-util@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/react-ui-search@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/react-ui-components@0.18.0
+  - @dxos/react-ui-syntax-highlighter@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/graph@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/ui@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

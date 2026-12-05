@@ -1,0 +1,81 @@
+# @dxos/stories-finance
+
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [0bb1251]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [72a12c0]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b2afa8e]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [56b78ea]
+- Updated dependencies [29e7b76]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [ba17115]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [8c5fbc4]
+- Updated dependencies [352c3fc]
+- Updated dependencies [6b6ec2e]
+- Updated dependencies [7d8cddb]
+- Updated dependencies [5780381]
+- Updated dependencies [b930857]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d602fd7]
+- Updated dependencies [8d94d3b]
+- Updated dependencies [794c28c]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [8d2c135]
+  - @dxos/assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/plugin-assistant@0.18.0
+  - @dxos/compute@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/assistant-toolkit@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/plugin-markdown@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/plugin-google@0.18.0
+  - @dxos/plugin-script@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/plugin-routine@0.18.0
+  - @dxos/plugin-inbox@0.18.0
+  - @dxos/storybook-testing@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/plugin-file@0.18.0
+  - @dxos/plugin-finance@0.18.0
+  - @dxos/plugin-preview@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/react-ui-table@0.18.0
+  - @dxos/config@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/pipeline@0.18.0

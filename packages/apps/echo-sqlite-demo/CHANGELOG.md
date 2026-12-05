@@ -1,5 +1,50 @@
 # @dxos/echo-sqlite-demo
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [0471a3a]
+- Updated dependencies [94efc6d]
+- Updated dependencies [b930857]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [6dc833e]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [49790f7]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/echo@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/echo-sqlite@0.18.0
+  - @dxos/echo-sync-worker@0.18.0
+  - @dxos/react-ui-table@0.18.0
+  - @dxos/react-ui-graph@0.18.0
+  - @dxos/react-ui-masonry@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/graph@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/random@0.18.0
+  - @dxos/sql-sqlite@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

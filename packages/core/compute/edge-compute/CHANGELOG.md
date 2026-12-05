@@ -1,5 +1,59 @@
 # @dxos/edge-compute
 
+## 0.18.0
+
+### Minor Changes
+
+- 24286eb: Runtime support for cloud coding:
+  
+  - `@dxos/edge-compute/host-process-manager`: `HostProcessManager.makeControl` is the full `RemoteProcessManager.Control` over EDGE's `@dxos/compute/Process.ManagerService` host service (adding `list`, `status` and `terminate`, and forwarding the process key on `spawn`), and `HostProcessManager.make` builds the `Process.ManagerService` the Cloudflare plugin host gives every bundle, for processes in the invocation's space on EDGE.
+  - `SandboxService` can start a job: a command in an EDGE sandbox with its stdin open, whose output streams out and resumes from offsets, and which can be signalled. A later call re-attaches to it by id.
+  - EDGE functions get `Credential.AccessTokenResolver` on its own, and the resolver can ask EDGE to exchange a managed token's grant again when the provider refused the stored token.
+- 3d2162a: Scripts can import a space's types and operations by DXN with an import attribute, such as `import Contact from 'dxn:com.example.type.contact' with { type: 'dx-type' }` or `with { type: 'dx-operation' }`, which binds the Type entity or the `Operation.Definition` the space holds. A script run in Composer resolves them when it runs; a deployed function resolves them when it is bundled. The bundled `esbuild-wasm` is updated to 0.28.2.
+- 8d94d3b: Fix script deploy from Composer: a deploy bundles against the script runtime served by the EDGE it deploys to (`<edge>/compute/script-runtime/`). The Data Generator template now uses `@dxos/compute/Operation` instead of the removed `dxos:functions` API, so it deploys again. `@dxos/edge-compute/bundler` exports `getScriptRuntimeUrl`, which derives that URL from an EDGE URL. `@dxos/edge-compute/script-runtime` exports the runtime's module list (`SCRIPT_RUNTIME_PACKAGES`) and `getMissingScriptRuntimeDependencies`, which checks that the package building the runtime declares every runtime package; `@dxos/edge-compute/native` exports the builder, `buildScriptRuntime`.
+  
+  Breaking: script deploy from Composer needs an EDGE whose compute-service serves `/compute/script-runtime/` (dxos/edge#1598). Against an older EDGE it fails at bundling, so update EDGE first. `bundleFunction` from `@dxos/edge-compute/bundler` now requires a `runtimeUrl`, and keeps `node:*` and `cloudflare:*` imports external.
+
+### Patch Changes
+
+- ac5df84: An operation that runs in a plugin bundle on EDGE gets the full `Agent.Service` from the EDGE process that hosts its session (`PluginProtocol.InvocationScope.agent`), and the bundle runs no process of its own. There, `Agent.running` answers an atom fixed at the time of the call rather than a live one, since a live atom would hold an RPC open past the invocation. `Agent.open` there takes no `provider`, `systemPrompt` or `location` and dies if given them, since EDGE opens a session's process as the session was created. `Agent.conversationService` is removed. The `ProcessProtocol` decoders are now `ProcessProtocolCodec` in `@dxos/compute-runtime/remote-process`, and `@dxos/agent-runtime` exports `prepareSessionDelegation` and `prepareAgentDelegation`.
+  
+  `Database.absorbWorkingSet` now waits until the documents a refresh delivered are integrated (`RepoProxy.integrated`), so a caller resolves the objects a nested call created instead of falling back to a lagging index.
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [ab30077]
+- Updated dependencies [56b78ea]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [06e681f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [5780381]
+- Updated dependencies [6dc833e]
+- Updated dependencies [c9e6cdc]
+  - @dxos/echo@0.18.0
+  - @dxos/compute@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/functions-runtime-cloudflare@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/crypto@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

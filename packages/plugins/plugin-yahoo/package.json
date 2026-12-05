@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-yahoo",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "DXOS plugin that answers instrument price history from Yahoo Finance's keyless chart endpoint, and feeds daily bars into the finance research pipeline.",
   "homepage": "https://dxos.org",

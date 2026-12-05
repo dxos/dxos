@@ -1,5 +1,88 @@
 # @dxos/plugin-sheet
 
+## 0.18.0
+
+### Minor Changes
+
+- b11bcdc: `Card.Poster` takes content other than an image and a `position='end'` that bleeds it to the card's bottom edge; grids gain `useFitWidth` to fit columns to a card's width by their content. Sheets get a card preview of their first chart or their grid, and the table card shows its grid at the same fitted width.
+
+### Patch Changes
+
+- 1f59605: Code mode now defaults to the Effect dialect, whose much smaller prompt has the model look up operations, types and skill instructions on demand, and a program can call the operations of a skill it enabled in the same `eval`, on EDGE too; pass `dialect: PlainDialect` to keep the plain dialect. On EDGE, operations invoked for a conversation (such as enabling a skill) work again, and the sheet skill is exported as `@dxos/plugin-sheet/SheetSkill`.
+- d602fd7: The Script skill's guidance shows a whole script over a feed and recommends its shape: process the items with a `@dxos/pipeline` pipeline, and make a second run give the same result. `WriteScript` returns advice when a script over a feed has no pipeline, and its guidance has a script resolve an app operation with `Database.resolve('dxn:<key>')`. Scripts may now import `@dxos/pipeline-email`. The script editor highlights TypeScript but, for now, runs no type checking, so a script's imports are not marked as errors. The sheet grid now shows cells written outside the editor, and a cut keeps its cells until the paste moves them.
+- 620eb9f: Serve the `addChart` operation from the headless entry, so an agent on EDGE can add a chart to a sheet.
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [ac5df84]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [29e7b76]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [ba17115]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [8c5fbc4]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [6dc833e]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [49790f7]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/echo@0.18.0
+  - @dxos/compute@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/plugin-markdown@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-plot@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/plugin-review@0.18.0
+  - @dxos/compute-hyperformula@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/react-ui-grid@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/halo-react@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/crypto@0.18.0
+  - @dxos/debug@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/lit-grid@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

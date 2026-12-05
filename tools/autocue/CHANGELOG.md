@@ -1,5 +1,34 @@
 # @dxos/autocue
 
+## 0.18.0
+
+### Minor Changes
+
+- b9a5d31: `@dxos/autocue` now builds to `dist/` with browser-safe entry points: `@dxos/autocue` (Frame, tokens), `@dxos/autocue/player` (Player, `loadBundle`), `@dxos/autocue/grid` and `@dxos/autocue/ident`; the root no longer re-exports the Ident. The Player takes `layout: 'embedded'` to fill a host container, and the new `@dxos/plugin-autocue` plays a hosted autocue bundle as a Composer object.
+
+### Patch Changes
+
+- Updated dependencies [f75abf8]
+- Updated dependencies [bb40afe]
+- Updated dependencies [7ee0859]
+- Updated dependencies [ceb9448]
+- Updated dependencies [3b9147d]
+- Updated dependencies [c346f6a]
+- Updated dependencies [695e9c0]
+- Updated dependencies [0471a3a]
+- Updated dependencies [5cb7fec]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/react-ui-canvas@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/scene@0.18.0
+  - @dxos/plugin-deck@0.18.0
+  - @dxos/brand@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/react-ui-dnd@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

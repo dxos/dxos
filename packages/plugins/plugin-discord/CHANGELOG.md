@@ -1,5 +1,97 @@
 # @dxos/plugin-discord
 
+## 0.18.0
+
+### Minor Changes
+
+- 0849479: plugin-discord's `sendMessage`, `sendDirectMessage` and `addReaction` operations take `agent` as optional: left out, they act as the agent that is running, read from `Agent.Service`, and fail asking for `agent` when no agent is running. They now declare `Agent.Service`, so EDGE runs them in the caller's conversation.
+  
+  `Agent.currentAgent` from agent-runtime's `AgentService` falls back to the agent the current session runs as when the process carries no `AgentAnnotation`, as EDGE's bundle host already answers. EDGE's operation-service stamps a conversation's process with its session alone, so before this the running agent read as none there.
+  
+  Breaking: a host that resolves declared services before the handler runs (the app's `OperationInvoker`, the process manager) now refuses these operations when it has no `Agent.Service`, even when the call names `agent`. Such a host must provide `Agent.Service`, for example by loading plugin-assistant; plugin-discord does not depend on it, so Composer with the Assistant plugin turned off cannot run these operations.
+- ff7c6a9: The Discord channel backend posts every send through the bot's `act` on EDGE, so a relay into another Discord thread and a DM the agent opens are posted at once, with Kai's token too; Discord sends no longer call Discord's REST API from the client with a pasted token. Mirrored delivery is removed: `ChannelBackendProvider.mirrored` and `ChannelBackend.isMirrored` are gone, and an agent posts every channel message through `SendToChannel`. Where the backend's capability is not visible (its own bundle on EDGE), `SendToChannel` and `OpenDirect` invoke the backend's own operations from `ThreadOperation.backendOperations(kind)`, which plugin-discord handles. `ThreadOperation.SendReceipt` gains an optional `thread`, the thread a message landed in; a DM opened by its first post reports its DM channel there, and plugin-agent keys the conversation's chat by it.
+- b3a4967: plugin-discord's direct-message operation records the DM it sends in the agent's chat for that DM (keyed by the DM channel the post opened, with the bot's receipt), through plugin-agent's new `RecordChannelSend` operation, so the person's answer reads in context. EDGE's Discord bot no longer records DMs it posts; the agent owns the DM's chat.
+
+### Patch Changes
+
+- Updated dependencies [0bb1251]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [29e7b76]
+- Updated dependencies [7a34270]
+- Updated dependencies [96ee92a]
+- Updated dependencies [ff7c6a9]
+- Updated dependencies [b3a4967]
+- Updated dependencies [127bbe7]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [d38490c]
+- Updated dependencies [6dc833e]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [49790f7]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/compute@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/plugin-agent@0.18.0
+  - @dxos/plugin-thread@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/crawler@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/pipeline-discord@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/plugin-connector@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/config@0.18.0
+  - @dxos/pipeline-rdf@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/pipeline@0.18.0
+  - @dxos/blob@0.18.0
+  - @dxos/echo-memory@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes
