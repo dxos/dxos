@@ -15,7 +15,7 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';
 import * as Spec from '@dxos/compute/Spec';
 import * as Template from '@dxos/compute/Template';
-import { Database, Feed, Obj, Ref, Registry, Type } from '@dxos/echo';
+import { Database, Feed, Filter, Obj, Ref, Registry, Type } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN, EntityId, type URI } from '@dxos/keys';
@@ -125,13 +125,24 @@ const ConversationLayer = Layer.unwrap(
     const feed = yield* Database.add(Feed.make());
     const runtime = yield* Effect.context<Database.Service>();
     const binder = yield* EffectEx.acquireReleaseResource(() => new AiContext.Binder({ feed, runtime }));
-    const scoring = yield* Skill.upsert('com.example.skill.score');
-    yield* Effect.promise(() => binder.bind({ skills: [Ref.make(scoring)] }));
+    yield* Effect.promise(() => binder.bind({ skills: [Ref.fromURI(Skill.registryURI('com.example.skill.score'))] }));
     return Layer.succeed(TestConversation, { conversation: Obj.getURI(feed) });
   }),
 );
 
 const provideTestLayers = Effect.provide(ConversationLayer.pipe(Layer.provideMerge(TestLayer)));
+
+/** The conversation's bound skills, read through a binder of its own since the test runs outside its process. */
+const boundSkills = Effect.gen(function* () {
+  const { conversation } = yield* TestConversation;
+  const feed = yield* Database.resolve(conversation, Feed.Feed).pipe(Effect.orDie);
+  const runtime = yield* Effect.context<Database.Service>();
+  const binder = yield* EffectEx.acquireReleaseResource(() => new AiContext.Binder({ feed, runtime }));
+  yield* Effect.promise(() => binder.sync());
+  return binder.getSkills();
+}).pipe(Effect.scoped);
+
+const spaceSkills = Database.query(Filter.type(Skill.Skill)).run;
 
 /** Keys as the registry may spell them, with or without `dxn:`. */
 const bare = (key: string) => key.replace(/^dxn:/, '');
@@ -432,6 +443,90 @@ describe('Skill Manager lookups', () => {
         expect(
           yield* Operation.invoke(ReadSkill, { key: 'com.example.skill.ledger', resource: 'spec' }, { conversation }),
         ).toContain('# Ledger');
+      },
+      provideTestLayers,
+      TestHelpers.provideTestContext,
+    ),
+  );
+  it.effect(
+    'enable-skills binds a registry skill by reference and copies nothing into the space',
+    Effect.fnUntraced(
+      function* (_) {
+        const { conversation } = yield* TestConversation;
+        const { enabled, rejected } = yield* Operation.invoke(
+          EnableSkills,
+          { keys: ['com.example.skill.notes'] },
+          { conversation },
+        );
+        expect(enabled.map(Skill.getKey)).toEqual(['com.example.skill.notes']);
+        expect(rejected).toEqual([]);
+        expect(yield* spaceSkills).toEqual([]);
+
+        const notes = (yield* boundSkills).find((skill) => Obj.getMeta(skill).key === 'com.example.skill.notes');
+        expect(notes).toBeDefined();
+        expect(notes && Obj.getDatabase(notes)).toBeUndefined();
+        expect(notes?.tools).toEqual(Skill.toolDefinitions({ operations: [AddNote] }));
+        expect(yield* Operation.invoke(ReadSkill, { key: 'com.example.skill.notes' }, { conversation })).toContain(
+          'Write notes in lower case.',
+        );
+        const [addNote] = yield* Operation.invoke(QueryOperations, { query: 'notebook' }, { conversation });
+        expect(addNote.enabled).toBe(true);
+      },
+      provideTestLayers,
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'enable-skills rejects an unknown key and a skill an agent may not enable',
+    Effect.fnUntraced(
+      function* (_) {
+        const { conversation } = yield* TestConversation;
+        const { enabled, rejected } = yield* Operation.invoke(
+          EnableSkills,
+          { keys: ['com.example.skill.missing', 'com.example.skill.hidden'] },
+          { conversation },
+        );
+        expect(enabled).toEqual([]);
+        expect(rejected.map(({ key }) => key)).toEqual(['com.example.skill.missing', 'com.example.skill.hidden']);
+        expect(rejected[0].reason).toContain('not found');
+        expect(rejected[1].reason).toContain('agentCanEnable');
+        expect((yield* boundSkills).map(Skill.getKey)).toEqual(['com.example.skill.score']);
+        expect(yield* spaceSkills).toEqual([]);
+      },
+      provideTestLayers,
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    "enable-skills binds the space's fork of a registry skill, which carries the user's edits",
+    Effect.fnUntraced(
+      function* (_) {
+        const { conversation } = yield* TestConversation;
+        const fork = yield* Database.add(
+          Skill.make({
+            key: 'com.example.skill.notes',
+            name: 'Notes',
+            instructions: Template.make({ source: 'Write notes in UPPER case.' }),
+            agentCanEnable: true,
+          }),
+        );
+        yield* Database.flush();
+
+        const { enabled } = yield* Operation.invoke(
+          EnableSkills,
+          { keys: ['com.example.skill.notes'] },
+          { conversation },
+        );
+        expect(enabled.map((skill) => skill.id)).toEqual([fork.id]);
+        expect((yield* spaceSkills).map((skill) => skill.id)).toEqual([fork.id]);
+
+        const notes = (yield* boundSkills).find((skill) => Obj.getMeta(skill).key === 'com.example.skill.notes');
+        expect(notes?.id).toEqual(fork.id);
+        expect(yield* Operation.invoke(ReadSkill, { key: 'com.example.skill.notes' }, { conversation })).toContain(
+          'Write notes in UPPER case.',
+        );
       },
       provideTestLayers,
       TestHelpers.provideTestContext,
