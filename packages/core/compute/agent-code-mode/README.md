@@ -106,7 +106,7 @@ Listing every skill, operation and type, each operation as a tool, is what tool 
 runs when code mode is off (the default; `Settings.codeMode` turns it on); there the Skill
 Manager lists every skill in its instructions.
 
-The lookups are `querySkills`, `queryOperations`, `queryTypes` and `enableSkills`. The Skill
+The lookups are `querySkills`, `queryOperations`, `queryTypes`, `enableSkills` and `askToEnablePlugin`. The Skill
 Manager's MCP connection operations are not among them: a conversation gets those only by binding
 the Skill Manager, as under tool calling, so an agent cannot add or turn on an MCP server it was not
 given. A bound Skill Manager is stated in its code-mode form, since its own instructions list every
@@ -120,6 +120,7 @@ The model looks the rest up from code, a level of detail at a time:
 | `queryOperations` | `query` searches the operations of the skills it can use by what they do; `skill` lists one skill's. | `keys`: each operation's full description and input, refs as `Ref<typename>`.  |
 | `queryTypes`      | Every type's typename, DXN and kind; `query` searches type and field names.                          | `typenames`: their fields, every variant of a union spelled out.               |
 | `enableSkills`    |                                                                                                      | Enables skills an agent may enable; see below for when their operations resolve. |
+| `askToEnablePlugin` |                                                                                                    | For a plugin `search` lists as installed but not enabled: returns the `plugin-prompt` the model puts in its reply. The user's click enables the plugin; the agent never does. |
 
 A typical request uses the enabled skills directly. One that needs more: `queryOperations({ query })`
 to find an operation, `queryOperations({ keys })` for its input, `enableSkills` if its skill is not

@@ -58,11 +58,15 @@ const ListedType = Schema.Struct({
 
 export interface ListedType extends Schema.Schema.Type<typeof ListedType> {}
 
-/** One hit of `search`: a skill, a passage of a skill's instructions or resource, an operation, or a type. */
+/**
+ * One hit of `search`: a skill, a passage of a skill's instructions or resource, an operation, a type, or a plugin
+ * installed but not enabled.
+ */
 const SearchHit = Schema.Struct({
-  kind: Schema.Literals(['skill', 'resource', 'operation', 'type']),
+  kind: Schema.Literals(['skill', 'resource', 'operation', 'type', 'plugin']),
   key: Schema.String.annotate({
-    description: "The skill's, operation's or type's key (a type's versioned DXN); a resource's skill key.",
+    description:
+      "The skill's, operation's or type's key (a type's versioned DXN); a resource's skill key; a plugin's id.",
   }),
   name: Schema.optional(Schema.String),
   description: Schema.optional(Schema.String),
@@ -74,8 +78,11 @@ const SearchHit = Schema.Struct({
   tool: Schema.optional(Schema.String).annotate({ description: "An operation's tool name." }),
   input: Schema.optional(Schema.String).annotate({ description: "An operation's input." }),
   fields: Schema.optional(Schema.String).annotate({ description: "A type's fields with their types." }),
+  tags: Schema.optional(Schema.Array(Schema.String)).annotate({ description: "A plugin's tags." }),
   enabled: Schema.optional(Schema.Boolean).annotate({
-    description: "Whether the skill (or the operation's skill) is enabled in this conversation.",
+    description:
+      "Whether the skill (or the operation's skill) is enabled in this conversation; for a plugin always false, " +
+      'since its skills and operations are absent until the user enables it.',
   }),
   agentCanEnable: Schema.optional(Schema.Boolean),
 });
@@ -88,7 +95,8 @@ export const Search = Operation.make({
     name: 'Search',
     description:
       'Searches the documentation: skills, the passages of their instructions and resources, operations (with their ' +
-      'input) and types, best match first. Use it before guessing at an API or an operation.',
+      'input), types, and plugins installed but not enabled, best match first. Use it before guessing at an API or ' +
+      'an operation.',
     icon: 'ph--magnifying-glass--regular',
   },
   input: Schema.Struct({
@@ -197,6 +205,30 @@ export const EnableSkills = Operation.make({
     ),
   }),
   services: [Registry.Service, Database.Service, Agent.Service, Process.ManagerService],
+});
+
+export const AskToEnablePlugin = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.assistantToolkit.askToEnablePlugin'),
+    name: 'Ask to enable plugin',
+    description:
+      'Asks the user to enable a plugin that is installed but not enabled, as search lists it. It does not enable the ' +
+      'plugin: it returns a `prompt` to put in your reply verbatim, which shows the user a button to enable it. A ' +
+      'message saying the plugin was enabled arrives as the next user turn; then enable its skills.',
+    icon: 'ph--plugs--regular',
+  },
+  input: Schema.Struct({
+    plugin: Schema.String.annotate({ description: "The plugin's id, as search gives it." }),
+  }),
+  output: Schema.Struct({
+    status: Schema.Literals(['requested', 'unavailable']).annotate({
+      description:
+        '`requested`: put `prompt` in your reply and wait for the user. `unavailable`: the plugin is not among the ' +
+        "host's disabled plugins (already enabled, not installed, or this host has no plugin registry).",
+    }),
+    prompt: Schema.optional(Schema.String).annotate({ description: 'The prompt to put in your reply verbatim.' }),
+  }),
+  services: [Registry.Service, Database.Service],
 });
 
 const McpConnection = Schema.Struct({

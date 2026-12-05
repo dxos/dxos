@@ -4,6 +4,7 @@
 
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 
 import { AiContext } from '@dxos/assistant';
 import { describeInput } from '@dxos/assistant/Describe';
@@ -11,7 +12,7 @@ import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import type * as Skill from '@dxos/compute/Skill';
-import { Database, type Entity, Obj, type Query, Registry } from '@dxos/echo';
+import { Database, type Entity, Filter, Obj, Query, Registry } from '@dxos/echo';
 
 import type { ListedOperation, ListedSkill } from './definitions.ts';
 
@@ -200,3 +201,42 @@ export const registered = Effect.fnUntraced(function* <T extends Entity.Unknown>
   const seen = new Set(fromService.map((entity) => entity.id));
   return [...fromService, ...db.registry.query(query).results.filter((entity) => !seen.has(entity.id))];
 });
+
+/**
+ * The app registry's operation listing the plugins installed but not enabled. Named by key rather than imported: the
+ * registry plugin sits above this package, and the agent may run in a host that does not have it.
+ */
+const QUERY_DISABLED_PLUGINS = 'dxn:org.dxos.operation.registry.queryDisabledPlugins';
+
+const DisabledPlugin = Schema.Struct({
+  id: Schema.String,
+  name: Schema.optional(Schema.String),
+  description: Schema.optional(Schema.String),
+  tags: Schema.optional(Schema.Array(Schema.String)),
+  core: Schema.Boolean,
+});
+
+/** A plugin installed on the host but not enabled, as the app registry describes it. */
+export interface DisabledPlugin extends Schema.Schema.Type<typeof DisabledPlugin> {}
+
+const DisabledPlugins = Schema.Struct({ plugins: Schema.Array(DisabledPlugin) });
+
+/**
+ * The plugins installed on this host but not enabled, or none where the host has no plugin registry (an agent running
+ * outside the app window): a missing catalogue only narrows the search, so it never fails it.
+ */
+export const disabledPlugins: Effect.Effect<
+  readonly DisabledPlugin[],
+  never,
+  Registry.Service | Database.Service | Operation.Service
+> = Effect.gen(function* () {
+  const [record] = yield* registered(
+    Query.select(Filter.and(Filter.type(Operation.PersistentOperation), Filter.key(QUERY_DISABLED_PLUGINS))),
+  );
+  if (record === undefined) {
+    return [];
+  }
+  const { plugins } = yield* Schema.decodeUnknownEffect(DisabledPlugins)(yield* Operation.invoke(record, {}));
+  // A core plugin is always on; one listed off is mid-startup, not something to offer.
+  return plugins.filter((plugin) => !plugin.core);
+}).pipe(Effect.catchCause(() => Effect.succeed([])));

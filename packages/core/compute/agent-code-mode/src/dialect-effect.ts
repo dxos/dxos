@@ -264,6 +264,7 @@ const describeKind = (value: unknown): string =>
 
 /** The Skill Manager's lookups by DXN: the model guesses one it is told only by tool name. */
 const ENABLE_SKILLS = String(SkillManagerSkill.Operations.EnableSkills.meta.key);
+const ASK_TO_ENABLE_PLUGIN = String(SkillManagerSkill.Operations.AskToEnablePlugin.meta.key);
 
 const EFFECT_OPERATIONS = trim`
   ### Operations
@@ -337,6 +338,13 @@ const renderHit = (hit: SkillManagerSkill.Operations.SearchHit): string => {
       return [
         `[type] \`${hit.key}\` (${hit.description}) — \`yield* Database.resolve('${hit.key}')\``,
         ...(hit.fields ? [`  fields: ${hit.fields}`] : []),
+      ].join('\n');
+    case 'plugin':
+      return [
+        `[plugin] \`${hit.key}\` — ${hit.name ?? hit.key}${hit.description ? `: ${hit.description}` : ''} (not enabled)`,
+        ...(hit.tags && hit.tags.length > 0 ? [`  tags: ${hit.tags.join(', ')}`] : []),
+        `  ask the user to enable it: \`yield* Operation.invoke(yield* Database.resolve('${ASK_TO_ENABLE_PLUGIN}'), { plugin: '${hit.key}' })\`, ` +
+          'then put the `prompt` it returns in your reply',
       ].join('\n');
   }
 };

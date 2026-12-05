@@ -21,7 +21,15 @@ import { TestHelpers } from '@dxos/effect/testing';
 import { DXN, EntityId, type URI } from '@dxos/keys';
 import { Text } from '@dxos/schema';
 
-import { EnableSkills, QueryOperations, QuerySkills, QueryTypes, ReadSkill, Search } from './operations/definitions.ts';
+import {
+  AskToEnablePlugin,
+  EnableSkills,
+  QueryOperations,
+  QuerySkills,
+  QueryTypes,
+  ReadSkill,
+  Search,
+} from './operations/definitions.ts';
 import { SkillManagerHandlers } from './operations/index.ts';
 import * as SkillManagerSkill from './SkillManagerSkill.ts';
 
@@ -279,7 +287,7 @@ describe('Skill Manager lookups', () => {
         // The lookups only: an MCP connection is a bound Skill Manager's to give, not every conversation's.
         expect(SkillManagerSkill.makeForCodeMode().tools).toEqual(
           Skill.toolDefinitions({
-            operations: [Search, ReadSkill, QuerySkills, EnableSkills, QueryOperations, QueryTypes],
+            operations: [Search, ReadSkill, QuerySkills, EnableSkills, QueryOperations, QueryTypes, AskToEnablePlugin],
           }),
         );
       },
@@ -527,6 +535,22 @@ describe('Skill Manager lookups', () => {
         expect(yield* Operation.invoke(ReadSkill, { key: 'com.example.skill.notes' }, { conversation })).toContain(
           'Write notes in UPPER case.',
         );
+      },
+      provideTestLayers,
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'a host with no plugin registry offers no disabled plugins, and a request to enable one is unavailable',
+    Effect.fnUntraced(
+      function* (_) {
+        const { conversation } = yield* TestConversation;
+        const hits = yield* Operation.invoke(Search, { query: 'notes plugin' }, { conversation });
+        expect(hits.filter(({ kind }) => kind === 'plugin')).toEqual([]);
+        expect(
+          yield* Operation.invoke(AskToEnablePlugin, { plugin: 'org.dxos.plugin.notes' }, { conversation }),
+        ).toEqual({ status: 'unavailable' });
       },
       provideTestLayers,
       TestHelpers.provideTestContext,

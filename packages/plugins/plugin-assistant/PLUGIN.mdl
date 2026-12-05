@@ -1060,6 +1060,18 @@ decision D-37: QA-9 records code mode finding a skill with `search` before it ac
     - A storybook chat: it does not run Composer's code mode engine, which the host supplies.
 ```
 
+```mdl
+decision D-38: Code mode's `search` also lists plugins that are installed but not enabled, from their config (name, description, tags), each marked as not enabled. The agent cannot enable one: `ask-to-enable-plugin` hands it the `plugin-prompt` surface to put in its reply, and the user's click on that card enables the plugin and reports it as the next turn, telling the agent to enable the plugin's skills.
+  date: 2026-12-05
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [F-3.2, F-5.5]
+  why: A disabled plugin contributes no skills or operations, so a search over those never found the capability the user lacked. Enabling a plugin reshapes the user's workspace, so it stays the user's decision, taken on the card the Plugin Manager skill already uses. The list comes from the registry plugin's `queryDisabledPlugins`, found by key, so a host without the registry plugin (an agent running outside the app window) gets no plugins rather than an error.
+  rejected:
+    - Letting the agent call `enablePlugins`: it would change the workspace without the user's approval.
+    - Listing the skills a disabled plugin would contribute: they exist only once it activates.
+```
+
 ---
 
 ## Appendix: Extension Definitions

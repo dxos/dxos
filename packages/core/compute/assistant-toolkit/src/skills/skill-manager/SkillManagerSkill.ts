@@ -11,6 +11,7 @@ import { trim } from '@dxos/util';
 
 import {
   AddMcpConnection,
+  AskToEnablePlugin,
   EnableSkills,
   QueryMcpConnections,
   QueryOperations,
@@ -33,6 +34,7 @@ const tools = Skill.toolDefinitions({
     EnableSkills,
     QueryOperations,
     QueryTypes,
+    AskToEnablePlugin,
     AddMcpConnection,
     QueryMcpConnections,
     SetMcpConnection,
@@ -65,6 +67,12 @@ export const make = () =>
         [query-operations] with a \`query\` describing what it does (e.g. "link task to feature"). Each
         operation it returns names the skill that provides it; enable that skill. [query-types] lists
         the registered types, and with \`typenames\` their fields.
+
+        When no skill offers the capability but a plugin that is installed and not enabled would, you
+        cannot enable the plugin: call [ask-to-enable-plugin] with its id, put the \`prompt\` it returns
+        in your reply verbatim and end your turn. The user enables the plugin by clicking that prompt; a
+        message saying so arrives as the next user turn, and the plugin's skills are then listed for
+        [enable-skills].
 
         Connections to services can also give you their MCP servers' tools. A space's connections are
         on unless this conversation turned them off; the built-in servers Composer ships are off until
@@ -107,6 +115,13 @@ export const makeForCodeMode = ({
           : 'its instructions and operations are stated from your next eval call.'
       }
   `;
+  const plugins = trim`
+    - A capability no skill offers may come from a plugin that is installed but not enabled: ${search ? '`search`' : 'Search'}
+      lists it as a plugin (\`kind: 'plugin'\`, \`enabled: false\`), whose skills and operations are absent until it
+      is on. You cannot enable a plugin. Call Ask to enable plugin with its id, put the \`prompt\` it returns in your
+      reply verbatim and end your turn: the user enables the plugin by clicking that prompt, and a message saying so
+      arrives as the next user turn. Then find the plugin's skills and enable them with Enable skills.
+  `;
   return Skill.make({
     key,
     name,
@@ -119,6 +134,7 @@ export const makeForCodeMode = ({
             fields; \`yield* read(key, resource?)\` reads a skill or one of its resources whole.
 
             ${enabling}
+            ${plugins}
             - Query skills, Query operations and Query types list everything \`search\` ranks, when you need the whole list.
           `
         : trim`
@@ -133,10 +149,11 @@ export const makeForCodeMode = ({
               its input. Call it the way the Operations section calls the stated ones, by its \`key\` or its \`tool\` name.
             ${enabling}
             - Query types searches the registered types (\`query\`); pass \`typenames\` to get their fields.
+            ${plugins}
           `,
     }),
     tools: Skill.toolDefinitions({
-      operations: [Search, ReadSkill, QuerySkills, EnableSkills, QueryOperations, QueryTypes],
+      operations: [Search, ReadSkill, QuerySkills, EnableSkills, QueryOperations, QueryTypes, AskToEnablePlugin],
     }),
   });
 };
