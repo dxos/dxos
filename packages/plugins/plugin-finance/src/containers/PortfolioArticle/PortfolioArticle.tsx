@@ -218,6 +218,7 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
         total: valuation.total,
         cash: valuation.cash,
         currency: valuation.currency,
+        source: valuation.source,
       })),
       prices,
     };

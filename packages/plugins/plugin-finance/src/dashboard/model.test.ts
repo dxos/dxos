@@ -11,6 +11,7 @@ import {
   type PriceInput,
   type TransactionInfo,
   buildDashboard,
+  byPriority,
   navFromPrices,
 } from './model.ts';
 
@@ -285,5 +286,46 @@ describe('valuing from cached prices', () => {
     // 1,200 PLN at 0.30 on the 5th; the 6th is computed again.
     expect(values[3]).toBeCloseTo(360);
     expect(values[4]).toBeCloseTo(330);
+  });
+
+  test('a stored computed valuation ranks below the ledger at cached prices', ({ expect }) => {
+    const model = buildDashboard(
+      {
+        ...input,
+        valuations: [{ date: '2026-01-05', account: 'xtb', total: 9_999, currency: 'PLN', source: 'computed' }],
+      },
+      { ...DEFAULT_VIEW, range: 'all' },
+    );
+    expect(model.chart.rows.map((row) => row.portfolio)[3]).toBeCloseTo(330);
+  });
+
+  test('without prices, a reported valuation wins over a computed one of the same day', ({ expect }) => {
+    const model = buildDashboard(
+      {
+        ...input,
+        prices: undefined,
+        valuations: [
+          { date: '2026-01-05', account: 'xtb', total: 100, currency: 'USD', source: 'computed' },
+          { date: '2026-01-05', account: 'xtb', total: 200, currency: 'USD' },
+          { date: '2026-01-06', account: 'xtb', total: 300, currency: 'USD', source: 'computed' },
+        ],
+      },
+      { ...DEFAULT_VIEW, range: 'all' },
+    );
+    expect(model.chart.rows.map((row) => row.portfolio)).toEqual([200, 300]);
+  });
+});
+
+describe('byPriority', () => {
+  test('keeps a point only when no earlier source values its account and day', ({ expect }) => {
+    const points = byPriority(
+      [{ date: '2026-01-05', account: 'a', total: 1 }],
+      [
+        { date: '2026-01-05T00:00:00Z', account: 'a', total: 2 },
+        { date: '2026-01-05', account: 'b', total: 3 },
+        { date: '2026-01-06', account: 'a', total: 4 },
+      ],
+    );
+    expect(points.map((point) => point.total)).toEqual([1, 3, 4]);
   });
 });

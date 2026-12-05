@@ -60,6 +60,30 @@ export type ValuationInfo = {
   readonly total: number;
   readonly cash?: number;
   readonly currency: string;
+  /** `computed` ranks below the ledger; absent reads as `reported`. */
+  readonly source?: 'reported' | 'computed';
+};
+
+/** Whether a valuation is a reported balance, which outranks any computed value of its account and day. */
+export const isReported = (valuation: Pick<ValuationInfo, 'source'>): boolean => valuation.source !== 'computed';
+
+/**
+ * Points from several sources, highest priority first: a point is dropped when an earlier source already values its
+ * account on its day.
+ */
+export const byPriority = (...sources: readonly (readonly Analytics.NavPoint[])[]): Analytics.NavPoint[] => {
+  const taken = new Set<string>();
+  const points: Analytics.NavPoint[] = [];
+  for (const source of sources) {
+    const keys = source.map((point) => `${point.account}|${Analytics.day(point.date)}`);
+    source.forEach((point, index) => {
+      if (!taken.has(keys[index])) {
+        points.push(point);
+      }
+    });
+    keys.forEach((key) => taken.add(key));
+  }
+  return points;
 };
 
 /** Cached daily closes (instruments and FX pairs) the dashboard values holdings with. */
@@ -517,24 +541,28 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
     });
   };
 
-  const reported: Analytics.NavPoint[] = input.valuations.map((valuation) => ({
+  const valuationPoint = (valuation: ValuationInfo): Analytics.NavPoint => ({
     date: Analytics.day(valuation.date),
     account: valuation.account ?? '',
     total: toBase(valuation.total, valuation.currency),
     cash: valuation.cash === undefined ? undefined : toBase(valuation.cash, valuation.currency),
-  }));
+  });
+  const reported = input.valuations.filter(isReported).map(valuationPoint);
+  const storedComputed = input.valuations.filter((valuation) => !isReported(valuation)).map(valuationPoint);
 
   /**
-   * With cached prices, every day is valued from the ledger at that day's closes, and a reported valuation replaces
-   * the computed value of its account and day; accounts the ledger cannot value (lots only) keep today's holdings.
+   * With cached prices, every day is valued from the ledger at that day's closes; a reported valuation replaces the
+   * computed value of its account and day, and a stored computed one fills only days the ledger does not value.
+   * Accounts valued by none of them (lots only) keep today's holdings.
    */
   const navFromCache = (cache: PriceInput): Analytics.NavPoint[] => {
-    const reportedDays = new Set(reported.map((point) => `${point.account}|${point.date}`));
-    const computed = navFromPrices(input.transactions, cache, base, input.today, rates).filter(
-      (point) => !reportedDays.has(`${point.account}|${point.date}`),
+    const points = byPriority(
+      reported,
+      navFromPrices(input.transactions, cache, base, input.today, rates),
+      storedComputed,
     );
-    const valued = new Set([...reported, ...computed].map((point) => point.account));
-    return [...reported, ...computed, ...valueFromLedger().filter((point) => !valued.has(point.account))];
+    const valued = new Set(points.map((point) => point.account));
+    return [...points, ...valueFromLedger().filter((point) => !valued.has(point.account))];
   };
 
   // NAV: valuations where there are any; otherwise the history the ledger implies, ending with today's holdings, so a
@@ -542,7 +570,7 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
   const navPoints: Analytics.NavPoint[] = prices
     ? navFromCache(prices)
     : input.valuations.length > 0
-      ? reported
+      ? byPriority(reported, storedComputed)
       : [
           ...navFromTransactions(
             entries.map(({ transaction }) => transaction),

@@ -72,6 +72,7 @@ export const make = () =>
         calling GetPriceHistory per instrument and day.
         The portfolio dashboard and GetPortfolioSummary value every day from the ledger at the cached closes and FX
         rates. Never write Valuation rows to record computed values: a Valuation records a balance a statement reports.
+        Code that must store a computed value sets the Valuation's source to "computed", so it never outranks evidence.
       `,
     }),
     agentCanEnable: true,

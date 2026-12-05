@@ -191,6 +191,9 @@ type Valuation
   desc: |
     DXN typename: org.dxos.type.finance.valuation@0.1.0.
     The value of one account on one day, in `currency`: holdings plus cash. The dashboard's NAV walk reads these.
+    `source` says whether a statement reported it — evidence, which outranks any computed value of its account and
+    day — or a script or importer computed it, which ranks below the ledger valued at cached prices ([F-6.18]). A
+    valuation without `source` is reported.
   fields:
     account?: Ref<Account>
     date: string
@@ -198,6 +201,7 @@ type Valuation
     total: number
     cash?: number
     holdings?: number
+    source?: 'reported' | 'computed'
 ```
 
 ```mdl
@@ -1023,4 +1027,14 @@ decision D-41: The first dashboard opened in a space in an app session refreshes
   affects: [F-6.19, PortfolioArticle]
   why: Values should be current without the user running anything; once a session bounds the fetches to one per listing, and the refresh fetches only days the cache lacks.
   rejected: A refresh on every open, which refetches every listing on weekends, when the last close is older than yesterday.
+```
+
+```mdl
+decision D-42: A Valuation carries an optional `source`, `reported` or `computed`; one without it is reported. For an account and day, a reported valuation outranks the ledger valued at cached prices, which outranks a stored computed valuation. The type keeps version 0.1.0. Fills in [D-40].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Valuation, F-6.18, GetPortfolioSummary]
+  why: Every valuation written so far came from a broker or a statement, except one Script's daily rows, so reading absence as reported keeps them all evidence; an optional field changes no stored object, so no migration or version bump is needed.
+  rejected: A separate type for computed values, which splits the NAV walk's one input; a required field, which needs a migration of every stored valuation.
 ```

@@ -272,6 +272,13 @@ export const makeTransaction = (props: Obj.MakeProps<typeof Transaction> & { rea
   return Obj.make(Transaction, { ...(key ? { [Obj.Meta]: { keys: [{ ...key }] } } : {}), ...fields });
 };
 
+/**
+ * Where a {@link Valuation} comes from: `reported`, a balance a statement or broker states (evidence); or `computed`,
+ * derived from the ledger and prices by a script or importer.
+ */
+export const ValuationSource = Schema.Literals(['reported', 'computed']);
+export type ValuationSource = Schema.Schema.Type<typeof ValuationSource>;
+
 /** The value of one account on one day, in `currency`. */
 export class Valuation extends Type.makeObject<Valuation>(DXN.make('org.dxos.type.finance.valuation', '0.1.0'))(
   Schema.Struct({
@@ -283,6 +290,8 @@ export class Valuation extends Type.makeObject<Valuation>(DXN.make('org.dxos.typ
     total: Schema.Number,
     cash: Schema.optional(Schema.Number),
     holdings: Schema.optional(Schema.Number),
+    /** Absent reads as `reported`, which every valuation written before the field existed was taken to be. */
+    source: Schema.optional(ValuationSource.pipe(Schema.annotate({ title: 'Source' }))),
   }).pipe(Annotation.IconAnnotation.set({ icon: 'ph--chart-line--regular', hue: 'green' })),
 ) {}
 

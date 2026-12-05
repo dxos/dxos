@@ -13,6 +13,8 @@ import * as Analytics from '../analytics/Analytics.ts';
 import {
   type PriceInput,
   type TransactionInfo,
+  byPriority,
+  isReported,
   lotsFromTransactions,
   markLots,
   navFromPrices,
@@ -76,23 +78,23 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
                 baseValue: toBase(baseCurrency)(lot.value ?? 0, lot.currency, lot.fxRate),
               }));
         const valuations = yield* Ledger.items(feed, Finance.Valuation);
-        const reported = valuations.map((valuation) => ({
+        const point = (valuation: Finance.Valuation) => ({
           date: valuation.date.slice(0, 10),
           account: valuation.account ? Ledger.targetId(valuation.account) : '',
           total: valuation.total,
-        }));
-        // As the dashboard: with cached prices, days without a reported valuation are valued from the ledger.
-        const reportedDays = new Set(reported.map((point) => `${point.account}|${point.date}`));
+        });
+        const reported = valuations.filter(isReported).map(point);
+        const storedComputed = valuations.filter((valuation) => !isReported(valuation)).map(point);
+        // As the dashboard: reported valuations, then the ledger at cached prices, then stored computed valuations.
         const nav = Analytics.navWalk(
           prices
-            ? [
-                ...reported,
-                ...navFromPrices(transactions.map(transactionInfo), prices, baseCurrency, today).filter(
-                  (point) => !reportedDays.has(`${point.account}|${point.date}`),
-                ),
-              ]
+            ? byPriority(
+                reported,
+                navFromPrices(transactions.map(transactionInfo), prices, baseCurrency, today),
+                storedComputed,
+              )
             : valuations.length > 0
-              ? reported
+              ? byPriority(reported, storedComputed)
               : navFromTransactions(transactions.map(transactionInfo), toBase(baseCurrency)),
         );
         const latest = nav.at(-1);
