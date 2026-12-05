@@ -227,15 +227,6 @@ export const Kitchen: Story = {
   },
 };
 
-/** Wordgard's own menu bar (`menu: true`) instead of the Composer toolbar, for comparison. */
-export const NativeMenuBar: Story = {
-  args: {
-    initialValue: content.document,
-    options: { menu: true, tables: true },
-    toolbar: false,
-  },
-};
-
 const ThemePanel = ({ themeMode }: { themeMode: ThemeMode }) => {
   const extensions = useMemo(() => createBasicExtensions(), []);
   const { parentRef } = useWordgard({ initialValue: content.document, extensions, themeMode });
