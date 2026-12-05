@@ -13,3 +13,5 @@ The File plugin reads spreadsheets and zip archives. `file.readTable` returns a 
 The trace panel builds its graph from the newest 2,000 trace messages instead of the space's whole trace history, which it re-read on every trace write: a space with a long history stalled the page about once a second while anything ran. `getTraceMessagesAtom` and `useTraceMessages` take a `limit`, and `traceMessagesQuery` builds the bounded query.
 
 A feed-sync hint for one space pulls only that space. After a round with nothing left to pull, the syncer already queued every space for the next full poll, so each hint (including the echo of every one of its own pushes) pulled every namespace of every space: about ten pulls a second while an agent wrote traces.
+
+A feed append no longer re-runs every live query over the space's documents. Repositioned or newly indexed feed rows produced an invalidation hint with no type or object constraint, which matched every space query, so a chat streaming into its feed re-ran the whole space's queries about once a second. Such a hint is now marked `feedsOnly` and skips queries that read no feed.

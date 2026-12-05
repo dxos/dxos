@@ -15,6 +15,11 @@ export type InvalidationHint = {
    */
   typenames?: ReadonlySet<string>;
   objectIds?: ReadonlySet<EntityId>;
+  /**
+   * Every change is to feed rows, which a query reading no feed cannot see; without it a feed append
+   * re-runs every query over the space's documents.
+   */
+  feedsOnly?: boolean;
 };
 
 /**
@@ -41,6 +46,7 @@ export const hintFromIndexingResult = (r: IndexingResult): InvalidationHint | un
     queueIds: r.queues.size > 0 ? r.queues : undefined,
     typenames: r.types.size > 0 ? new Set(Array.from(r.types, canonicalTypename)) : undefined,
     objectIds: r.objects.size > 0 ? r.objects : undefined,
+    feedsOnly: r.documents.size === 0 && r.queues.size > 0,
   };
 };
 
@@ -53,6 +59,7 @@ export const mergeHints = (a: InvalidationHint, b: InvalidationHint): Invalidati
   queueIds: unionOrUndefined(a.queueIds, b.queueIds),
   typenames: unionOrUndefined(a.typenames, b.typenames),
   objectIds: unionOrUndefined(a.objectIds, b.objectIds),
+  feedsOnly: !!a.feedsOnly && !!b.feedsOnly,
 });
 
 const unionOrUndefined = <T>(

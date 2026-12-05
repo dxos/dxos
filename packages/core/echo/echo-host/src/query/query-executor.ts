@@ -1105,6 +1105,10 @@ export class QueryExecutor extends Resource {
    * for any dimension where either the hint or the query is unconstrained.
    */
   matchesHint(hint: InvalidationHint): boolean {
+    // A relation traversal may reach feed items through its endpoints, so only a plain document read is skipped.
+    if (hint.feedsOnly && !this.readsFeeds && this.#scopes.relationTypenames === null) {
+      return false;
+    }
     if (!this.#scopes.isSimple) {
       return true;
     }

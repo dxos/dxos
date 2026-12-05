@@ -144,7 +144,7 @@ type FeedChanges = { spaceIds: Set<SpaceId>; queueIds: Set<EntityId> };
 const makeFeedChanges = (): FeedChanges => ({ spaceIds: new Set(), queueIds: new Set() });
 
 const hintFromFeedChanges = (changes: FeedChanges): InvalidationHint | undefined =>
-  changes.queueIds.size === 0 ? undefined : { spaceIds: changes.spaceIds, queueIds: changes.queueIds };
+  changes.queueIds.size === 0 ? undefined : { spaceIds: changes.spaceIds, queueIds: changes.queueIds, feedsOnly: true };
 
 import { type QueryExecutorMode } from '../query/index.ts';
 
