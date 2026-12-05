@@ -3,6 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
+import * as Atom from 'effect/reactivity/Atom';
 import React, { useCallback, useMemo, useState } from 'react';
 
 import { withAttention } from '@dxos/react-ui-attention/testing';
@@ -16,7 +17,7 @@ import { Topics } from '#types';
 
 import { getMessageProps } from '../../util/index.ts';
 import { type InboxStackItem, type MessageGroup, isMessageGroup } from '../InboxStack/index.ts';
-import { TopicBoard, type TopicColumn, UNSORTED_COLUMN_ID } from './TopicBoard.tsx';
+import { TopicBoard, type TopicBoardProps, type TopicColumn, UNSORTED_COLUMN_ID } from './TopicBoard.tsx';
 
 type Topic = { id: string; label: string; hue: string };
 
@@ -51,6 +52,17 @@ const DefaultStory = ({ count = 30, topics: initialTopics = 2 }: { count?: numbe
       items.slice(0, initialTopics * 2).map((item, index) => [item.id, `topic-${index % Math.max(initialTopics, 1)}`]),
     ),
   );
+
+  // Every third conversation is unread, so both read states show; opening a card marks it read.
+  const [unread, setUnread] = useState<ReadonlySet<string>>(
+    () => new Set(items.filter((_, index) => index % 3 === 0).map((item) => item.messages[0].id)),
+  );
+  const unreadAtom = useMemo(() => Atom.family((messageId: string) => Atom.make(unread.has(messageId))), [unread]);
+  const handleAction = useCallback<NonNullable<TopicBoardProps['onAction']>>((action) => {
+    if (action.type === 'current') {
+      setUnread((unread) => new Set([...unread].filter((id) => id !== action.messageId)));
+    }
+  }, []);
 
   const columns = useMemo<TopicColumn[]>(
     () => [
@@ -104,6 +116,8 @@ const DefaultStory = ({ count = 30, topics: initialTopics = 2 }: { count?: numbe
     <TopicBoard
       id='story'
       columns={columns}
+      unreadAtom={unreadAtom}
+      onAction={handleAction}
       onMove={handleMove}
       onColumnMove={handleColumnMove}
       onColumnDelete={handleColumnDelete}

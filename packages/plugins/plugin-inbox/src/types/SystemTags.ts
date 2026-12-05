@@ -7,7 +7,7 @@
 import * as Effect from 'effect/Effect';
 import * as Atom from 'effect/reactivity/Atom';
 
-import { Database, Obj, Ref, Tag } from '@dxos/echo';
+import { Database, Filter, Obj, Ref, Tag } from '@dxos/echo';
 import { type EntityId } from '@dxos/keys';
 import { Tagging, TagIndex } from '@dxos/schema';
 
@@ -40,6 +40,12 @@ export const SystemTag = {
     id: 'inbox',
     label: 'Inbox',
     hue: 'blue',
+  },
+  // Mapped from Gmail's `UNREAD` both ways, and removed locally when a message is opened.
+  unread: {
+    id: 'unread',
+    label: 'Unread',
+    hue: 'sky',
   },
   important: {
     id: 'important',
@@ -227,4 +233,36 @@ export const applyTagToAll = Effect.fn('SystemTags.applyTagToAll')(function* (
   }
 
   return applied;
+});
+
+/**
+ * Removes a system tag from members that carry it, idempotently. Unlike {@link toggleTag} it never
+ * creates the tag or the container's index: with neither there is nothing to remove.
+ */
+export const removeTag = Effect.fn('SystemTags.removeTag')(function* (
+  container: Obj.Any & TagContainer,
+  objects: readonly (Obj.Any | Obj.Snapshot<Obj.Any>)[],
+  tagId: SystemTagId,
+) {
+  if (objects.length === 0 || !container.tags) {
+    return 0;
+  }
+
+  const { db } = yield* Database.Service;
+  const [tag] = yield* Effect.promise(() => db.query(Filter.foreignKeys(Tag.Tag, [systemTagKey(tagId)])).run());
+  if (!tag) {
+    return 0;
+  }
+
+  const index = yield* ensureTagIndex(container);
+  const uri = Obj.getURI(tag).toString();
+  let removed = 0;
+  for (const object of objects) {
+    if (Tagging.get(object, { index }).includes(uri)) {
+      Tagging.unset(object, uri, { index });
+      removed++;
+    }
+  }
+
+  return removed;
 });

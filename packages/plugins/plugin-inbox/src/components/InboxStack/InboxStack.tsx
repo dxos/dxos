@@ -113,6 +113,8 @@ export type InboxStackProps = {
    * is that tag coming off, so the same entry restores a message that no longer carries it.
    */
   inboxAtom?: MembershipFamily;
+  /** Per-message `unread`-membership atom family; omitted, cards show no read state. */
+  unreadAtom?: MembershipFamily;
   /**
    * When `messages` is a lazily-loaded window (see `usePagination`), drives loading more
    * older messages as the user scrolls toward the loaded end. Accepts `usePagination`'s full
@@ -162,6 +164,7 @@ export const InboxStack = Util.composable<HTMLDivElement, InboxStackProps>(
       selectedIds,
       starredAtom,
       inboxAtom,
+      unreadAtom,
       pagination,
       loading,
       enableArchive,
@@ -193,6 +196,7 @@ export const InboxStack = Util.composable<HTMLDivElement, InboxStackProps>(
               tagsAtom,
               starredAtom,
               inboxAtom,
+              unreadAtom,
               enableArchive,
               enableIgnoreSender,
               enableCreateTopic,
@@ -209,6 +213,7 @@ export const InboxStack = Util.composable<HTMLDivElement, InboxStackProps>(
         tagsAtom,
         starredAtom,
         inboxAtom,
+        unreadAtom,
         enableArchive,
         enableIgnoreSender,
         enableCreateTopic,
@@ -341,6 +346,7 @@ export type StackTileOptions = Pick<
   | 'tagsAtom'
   | 'starredAtom'
   | 'inboxAtom'
+  | 'unreadAtom'
   | 'enableArchive'
   | 'enableIgnoreSender'
   | 'enableCreateTopic'
@@ -360,7 +366,7 @@ export const getStackTileId = (data: StackTileData): string =>
 /** Builds the tile data for one stack entry; shared by every layout that renders mailbox tiles. */
 export const toStackTileData = (
   item: InboxStackItem,
-  { tagsAtom, starredAtom, inboxAtom, ...options }: StackTileOptions,
+  { tagsAtom, starredAtom, inboxAtom, unreadAtom, ...options }: StackTileOptions,
 ): StackTileData =>
   isMessageGroup(item)
     ? {
@@ -371,6 +377,7 @@ export const toStackTileData = (
         // Conversations show the latest message; star reflects/toggles that message.
         starredAtom: starredAtom?.(item.messages[0]?.id),
         inboxAtom: inboxAtom?.(item.messages[0]?.id),
+        unreadAtom: unreadAtom?.(item.messages[0]?.id),
       }
     : {
         ...options,
@@ -378,6 +385,7 @@ export const toStackTileData = (
         tagsAtom: tagsAtom?.(item.id),
         starredAtom: starredAtom?.(item.id),
         inboxAtom: inboxAtom?.(item.id),
+        unreadAtom: unreadAtom?.(item.id),
       };
 
 type StackTileProps = Pick<MosaicTileProps<StackTileData>, 'data' | 'location' | 'current' | 'binding' | 'draggable'>;
@@ -444,6 +452,7 @@ type MessageTileData = SectionData & {
   tagsAtom?: Atom.Atom<InboxStackTag[]>;
   starredAtom?: Atom.Atom<boolean>;
   inboxAtom?: Atom.Atom<boolean>;
+  unreadAtom?: Atom.Atom<boolean>;
   enableArchive?: boolean;
   enableIgnoreSender?: boolean;
   enableCreateTopic?: boolean;
@@ -469,6 +478,7 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
       tagsAtom,
       starredAtom,
       inboxAtom,
+      unreadAtom,
       enableArchive,
       enableIgnoreSender,
       enableCreateTopic,
@@ -483,6 +493,8 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
     const tags = useAtomValue(tagsAtom ?? EMPTY_TAGS_ATOM);
     const starred = useAtomValue(starredAtom ?? NOT_STARRED_ATOM);
     const inInbox = useAtomValue(inboxAtom ?? NOT_STARRED_ATOM);
+    const unreadValue = useAtomValue(unreadAtom ?? NOT_STARRED_ATOM);
+    const unread = unreadAtom ? unreadValue : undefined;
     const messageTags = useVisibleTags(tags);
 
     // Click / Enter commit current; the container's `itemProps` selects. Arrow keys only move
@@ -545,6 +557,7 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
             from={from}
             created={message.created}
             subject={subject}
+            unread={unread}
             menuItems={menuItems}
             starred={starred}
             getContact={getContact}
@@ -560,6 +573,7 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
             title={
               <>
                 <span className='grow truncate font-medium'>{subject}</span>
+                <ReadStateIcon unread={unread} />
                 <span className='text-xs text-fg-muted whitespace-nowrap shrink-0'>{date}</span>
               </>
             }
@@ -603,6 +617,7 @@ type ConversationTileData = SectionData & {
   total?: number;
   starredAtom?: Atom.Atom<boolean>;
   inboxAtom?: Atom.Atom<boolean>;
+  unreadAtom?: Atom.Atom<boolean>;
   enableArchive?: boolean;
   enableIgnoreSender?: boolean;
   enableCreateTopic?: boolean;
@@ -629,6 +644,7 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
       total,
       starredAtom,
       inboxAtom,
+      unreadAtom,
       enableArchive,
       enableIgnoreSender,
       enableCreateTopic,
@@ -643,6 +659,8 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
     const remaining = total !== undefined ? total - messages.length : 0;
     const starred = useAtomValue(starredAtom ?? NOT_STARRED_ATOM);
     const inInbox = useAtomValue(inboxAtom ?? NOT_STARRED_ATOM);
+    const unreadValue = useAtomValue(unreadAtom ?? NOT_STARRED_ATOM);
+    const unread = unreadAtom ? unreadValue : undefined;
     const { subject, from, date } = getMessageProps(latest, new Date(), { compact: true, time: true });
     const { setCurrentId } = useMosaicContainer('ConversationTile');
 
@@ -708,6 +726,7 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
             from={from}
             created={latest.created}
             subject={subject}
+            unread={unread}
             menuItems={menuItems}
             starred={starred}
             getContact={getContact}
@@ -720,7 +739,12 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
             menuItems={menuItems}
             starred={starred}
             onToggleStar={onAction ? handleToggleStar : undefined}
-            title={<span className='grow truncate font-medium'>{subject}</span>}
+            title={
+              <>
+                <span className='grow truncate font-medium'>{subject}</span>
+                <ReadStateIcon unread={unread} />
+              </>
+            }
           />
         )}
         <Card.Body>
@@ -770,6 +794,8 @@ type SenderHeaderProps = {
   /** The message's ISO timestamp, shown as its age. */
   created?: string;
   subject: string;
+  /** `undefined` when read state is unknown, which draws no icon. */
+  unread?: boolean;
   starred?: boolean;
   menuItems?: CardTileMenuItem[];
   getContact?: (actor: Actor.Actor) => EID.EID | undefined;
@@ -783,6 +809,7 @@ const SenderHeader = ({
   from,
   created,
   subject,
+  unread,
   starred,
   menuItems,
   getContact,
@@ -808,11 +835,28 @@ const SenderHeader = ({
         </>
       }
     />
-    <Card.Row leading={<Row.Star starred={starred} onToggle={onToggleStar} />}>
+    <Card.Row leading={<Row.Star starred={starred} onToggle={onToggleStar} />} end={<ReadStateIcon unread={unread} />}>
       <span className='truncate font-medium'>{subject}</span>
     </Card.Row>
   </>
 );
+
+//
+// ReadStateIcon
+//
+
+type ReadStateIconProps = { unread?: boolean };
+
+/** An open envelope for an unread message, a subdued closed one once it is read; nothing when unknown. */
+const ReadStateIcon = ({ unread }: ReadStateIconProps) =>
+  unread === undefined ? null : (
+    <Icon.Icon
+      icon={unread ? 'ph--envelope-simple-open--regular' : 'ph--envelope-simple--regular'}
+      tone={unread ? undefined : 'subtle'}
+      classNames='shrink-0'
+      data-testid={unread ? 'inbox.message.unread' : 'inbox.message.read'}
+    />
+  );
 
 //
 // LatestSnippetRow

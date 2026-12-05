@@ -15,6 +15,7 @@ import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Aggregate, Database, Ref as EchoRef, Filter, Obj, Order, Query, Scope, Tag } from '@dxos/echo';
 import { formatTag } from '@dxos/echo-query';
 import { usePagination, useQuery, useResolveRef } from '@dxos/echo-react';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { type EntityId } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -129,6 +130,10 @@ export const MailboxArticle = ({
   // Inbox membership drives the tile menu's archive direction; archiving is this tag coming off.
   const inboxUri = useSystemTagUri(db, 'inbox');
   const inboxAtom = useMemo(() => SystemTags.tagAtom(tagIndex, inboxUri), [tagIndex, inboxUri]);
+
+  // Read state: a message is unread while it carries the `unread` tag, which opening it removes.
+  const unreadUri = useSystemTagUri(db, 'unread');
+  const unreadAtom = useMemo(() => SystemTags.tagAtom(tagIndex, unreadUri), [tagIndex, unreadUri]);
 
   // This view's canonical system tag, resolved by id (`undefined` until sync/first draft creates it).
   const systemTagUri = useSystemTagUri(db, systemTag);
@@ -276,13 +281,17 @@ export const MailboxArticle = ({
   });
   const handleNavigate = useCallback(
     (messageId: string, newPlank = false) => {
-      if (!db || !messages.some((message) => message.id === messageId)) {
+      const message = messages.find((message) => message.id === messageId);
+      if (!db || !message) {
         return;
       }
 
       openDetail(messageId, { modified: newPlank });
+      EffectEx.runPromise(
+        SystemTags.removeTag(mailbox, [message], 'unread').pipe(Effect.provide(Database.layer(db))),
+      ).catch((error) => log.catch(error));
     },
-    [db, messages, openDetail],
+    [db, mailbox, messages, openDetail],
   );
 
   useArticleKeyboardNavigation({ articleId: id, items: navigationMessages, currentId, onSelect: handleNavigate });
@@ -403,6 +412,7 @@ export const MailboxArticle = ({
               db={db}
               tagsAtom={tagsAtom}
               starredAtom={starredAtom}
+              unreadAtom={unreadAtom}
               inboxAtom={inboxAtom}
               enableArchive
               enableIgnoreSender
@@ -426,6 +436,7 @@ export const MailboxArticle = ({
               currentId={currentId}
               tagsAtom={tagsAtom}
               starredAtom={starredAtom}
+              unreadAtom={unreadAtom}
               inboxAtom={inboxAtom}
               pagination={pagination}
               loading={loading}
