@@ -1,5 +1,40 @@
 # @dxos/pipeline-email
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [ac5df84]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [ab30077]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [06e681f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [5780381]
+- Updated dependencies [6dc833e]
+- Updated dependencies [c9e6cdc]
+  - @dxos/echo@0.18.0
+  - @dxos/compute@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/extractor@0.18.0
+  - @dxos/extractor-lib@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/pipeline-rdf@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/markdown@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/pipeline@0.18.0
+  - @dxos/echo-memory@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

@@ -1,5 +1,24 @@
 # @dxos/react-ui-plot
 
+## 0.18.0
+
+### Minor Changes
+
+- ba17115: Finance gets one model with a portfolio dashboard, and IBKR becomes a connector that imports into it. `Plot` gains a `line` type for time series (ISO dates on a time axis, `dashed` series, and `masked` values for line and bar charts), and `Board.Root` takes `initialScroll: 'start'` for boards read from the top. `@dxos/plugin-google/Gmail` exposes the Gmail API service, its credentials and message types so a script can read mail without syncing a mailbox. Scripts may import `effect/Stream` and `@dxos/pipeline` to run pipeline stages, and `Database.resolve('dxn:<operation key>')` in a script resolves another plugin's operation for `Operation.invoke`, as in agent code mode.
+
+### Patch Changes
+
+- Updated dependencies [695e9c0]
+- Updated dependencies [0471a3a]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-geo@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

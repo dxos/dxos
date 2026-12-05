@@ -1,5 +1,119 @@
 # @dxos/plugin-script
 
+## 0.18.0
+
+### Minor Changes
+
+- ba17115: Finance gets one model with a portfolio dashboard, and IBKR becomes a connector that imports into it. `Plot` gains a `line` type for time series (ISO dates on a time axis, `dashed` series, and `masked` values for line and bar charts), and `Board.Root` takes `initialScroll: 'start'` for boards read from the top. `@dxos/plugin-google/Gmail` exposes the Gmail API service, its credentials and message types so a script can read mail without syncing a mailbox. Scripts may import `effect/Stream` and `@dxos/pipeline` to run pipeline stages, and `Database.resolve('dxn:<operation key>')` in a script resolves another plugin's operation for `Operation.invoke`, as in agent code mode.
+- 94efc6d: `Ref.Ref` accepts a union of object types' schemas (`Ref.Ref(Schema.Union([Type.getSchema(A), Type.getSchema(B)]))`): the ref decodes to an instance of either, survives a JSON-schema round trip, and form ref pickers offer only the member types. `Operation.Operation` is the union of a registry record and a `Script`, and replaces `Runnable.Runnable` (removed) as the type of `Trigger.runnable` and a routine's operation action, so a trigger can fire a `Script` object directly. `Operation.invoke` also takes a stored operation, resolved with the new `Operation.toDefinition`. The Script skill's new `AutomateScript` makes a Script run on every new item in a feed (a mailbox's new emails) by adding a routine whose trigger, a subscription to the feed, fires the Script itself.
+- 6b6ec2e: Scripts run just in time in Composer. A "Run once" action in the script toolbar invokes the Script object as a script operation, which this plugin's local `ScriptRunner` serves for the `typescript` and `javascript` dialects: a module that `export default`s an operation with its handler, transpiled with esbuild and bound to the app's own `effect` and `@dxos` modules. Its output shows under the editor.
+  
+  The Script skill now offers `WriteScript` and `RunScript` in place of the deploy, invoke and function-management tools. `CreateScript` no longer takes a `db` input (it resolves nothing from it); the space menu never passed one, so creating a Script from it works again.
+- d602fd7: The Script skill's guidance shows a whole script over a feed and recommends its shape: process the items with a `@dxos/pipeline` pipeline, and make a second run give the same result. `WriteScript` returns advice when a script over a feed has no pipeline, and its guidance has a script resolve an app operation with `Database.resolve('dxn:<key>')`. Scripts may now import `@dxos/pipeline-email`. The script editor highlights TypeScript but, for now, runs no type checking, so a script's imports are not marked as errors. The sheet grid now shows cells written outside the editor, and a cut keeps its cells until the paste moves them.
+
+### Patch Changes
+
+- 7d8cddb: The script Test panel shows each JSON reply in full instead of a narrow empty strip.
+- 8d94d3b: Fix script deploy from Composer: a deploy bundles against the script runtime served by the EDGE it deploys to (`<edge>/compute/script-runtime/`). The Data Generator template now uses `@dxos/compute/Operation` instead of the removed `dxos:functions` API, so it deploys again. `@dxos/edge-compute/bundler` exports `getScriptRuntimeUrl`, which derives that URL from an EDGE URL. `@dxos/edge-compute/script-runtime` exports the runtime's module list (`SCRIPT_RUNTIME_PACKAGES`) and `getMissingScriptRuntimeDependencies`, which checks that the package building the runtime declares every runtime package; `@dxos/edge-compute/native` exports the builder, `buildScriptRuntime`.
+  
+  Breaking: script deploy from Composer needs an EDGE whose compute-service serves `/compute/script-runtime/` (dxos/edge#1598). Against an older EDGE it fails at bundling, so update EDGE first. `bundleFunction` from `@dxos/edge-compute/bundler` now requires a `runtimeUrl`, and keeps `node:*` and `cloudflare:*` imports external.
+- Updated dependencies [0bb1251]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [24286eb]
+- Updated dependencies [56b78ea]
+- Updated dependencies [29e7b76]
+- Updated dependencies [ee536b6]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [8c5fbc4]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [6dc833e]
+- Updated dependencies [3d2162a]
+- Updated dependencies [8d94d3b]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/compute@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/edge-compute@0.18.0
+  - @dxos/assistant-toolkit@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/devtools@0.18.0
+  - @dxos/plugin-markdown@0.18.0
+  - @dxos/plugin-explorer@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/plugin-routine@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/pipeline-email@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/echo-query@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/plugin-chess@0.18.0
+  - @dxos/plugin-game@0.18.0
+  - @dxos/client-protocol@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/react-ui-mosaic@0.18.0
+  - @dxos/react-ui-query@0.18.0
+  - @dxos/halo@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/config@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/react-ui-dnd@0.18.0
+  - @dxos/react-ui-syntax-highlighter@0.18.0
+  - @dxos/halo-react@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/pipeline@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/ui@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

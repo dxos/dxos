@@ -1,5 +1,32 @@
 # @dxos/react-ui-menu
 
+## 0.18.0
+
+### Minor Changes
+
+- a218123: `@dxos/react-ui-menu` exports `RadialMenu`, a pie menu modelled on Kando: items sit in a ring around the pointer, submenus open in place, and a click or a held stroke released over a slice selects an item by direction; a click past the ring cancels it, and the arrow keys step round the ring. With `submenuLayout: 'arc'`, submenus open on hover as arcs beyond their slice, any number deep; `size` is `sm` (default), `md` or `lg`; an item's optional `angle` fixes its direction in the ring, so the rest stay put when items come and go; the backdrop is opaque and outlined by default (`surface: 'translucent'` shows the surface through). `CanvasEditor.Root` takes `contextMenu: 'radial'`, and with `CanvasEditor.RadialMenu` composed inside it the 2D canvas opens the radial menu on right-click instead of the list menu, with submenus as arcs and a pressed link end's markers as a Start/End submenu (a dimension's `menuLead`). plugin-canvas uses the radial menu by default; its Context menu setting switches back to the list.
+
+### Patch Changes
+
+- 8af364f: `RadialMenu` keeps an open arc while the pointer crosses a sibling slot on its way out to the arc, for `transitDelay` ms (300 by default; 0 closes at once). Resting on the sibling for the delay opens the sibling's arc instead. Each ring level's outline takes its own hue (the focus orange for the inner ring, then blue, teal, violet, amber for the arcs), so nested arcs read apart; the pointed-at item lights in a deeper tone of its ring's hue, a submenu item's port sits on the middle of its ring's outline in the colour of the ring it opens, and an open arc is joined to that port by a line that ends on the arc's outline; the lit item drops its grey ring, and the inner ring no longer fills the pointed-at wedge.
+- Updated dependencies [695e9c0]
+- Updated dependencies [0471a3a]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/react-ui@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/graph@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/react-focus@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

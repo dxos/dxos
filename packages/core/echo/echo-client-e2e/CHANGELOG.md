@@ -1,5 +1,51 @@
 # @dxos/echo-client-e2e
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [ab30077]
+- Updated dependencies [96ee92a]
+- Updated dependencies [127bbe7]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [2a4a00c]
+- Updated dependencies [6fe828e]
+- Updated dependencies [f00bc5d]
+- Updated dependencies [c53dd84]
+- Updated dependencies [06e681f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [5780381]
+- Updated dependencies [6dc833e]
+- Updated dependencies [c9e6cdc]
+  - @dxos/echo@0.18.0
+  - @dxos/compute@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/echo-host@0.18.0
+  - @dxos/echo-panproto@0.18.0
+  - @dxos/index-core@0.18.0
+  - @dxos/echo-protocol@0.18.0
+  - @dxos/teleport@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/random@0.18.0
+  - @dxos/sql-sqlite@0.18.0
+  - @dxos/test-utils@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/perf-harness@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes
