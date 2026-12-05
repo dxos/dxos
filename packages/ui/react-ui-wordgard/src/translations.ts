@@ -41,8 +41,6 @@ export const translations = [
         'table.header.label': 'Toggle header cell',
 
         'image.label': 'Insert image',
-        'link-dialog.title': 'Link',
-        'image-dialog.title': 'Image',
         'undo.label': 'Undo',
         'redo.label': 'Redo',
       },
