@@ -9,6 +9,11 @@ React wrapper for [Wordgard](https://wordgard.net), a schema-driven rich text ed
 - `createThemeExtensions` — maps Wordgard's palette onto the Composer theme tokens.
 - `toHtml` — serializes a document or state to HTML.
 - `automerge(accessor)` / `automergeDoc(accessor)` / `updateDoc(accessor, doc)` — binds the editor to an Automerge rich-text field (e.g., an ECHO object's `content`).
+- `awareness(props)` — remote carets and selections over the space awareness channel.
+- Link and image popovers — `WordgardEditor.View` replaces Wordgard's link and image dialogs (toolbar, menu and key bindings) with `react-ui-form` popovers (`dialogs`).
+- `tableEditor()` — draws tables with the grid `TableEditor` of `@dxos/react-ui-editor`; cells hold plain text, and cells whose text is unchanged keep their formatting.
+- `objects({ embed })` — object links (`echo:`, `eid:`, `dxn:`) as `<dx-anchor>` chips with the app's preview card, and embedded objects drawn by the host's component (e.g., a `Surface`).
+- `reactWidget(component)` — a Wordgard widget drawn by a React component; `WordgardEditor.View` renders it as a portal.
 
 ```tsx
 const extensions = useMemo(() => createBasicExtensions({ tables: true }), []);

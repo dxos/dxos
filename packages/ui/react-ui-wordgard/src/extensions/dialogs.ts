@@ -9,6 +9,8 @@ import { image, link } from 'wordgard/schema';
 import { GardSelection, GardState } from 'wordgard/state';
 import { Alignment, Figure, Image, ImageAlt, ImageSize, Link } from 'wordgard/types';
 
+import { ObjectLabel, ObjectLink, createObjectNode, isObjectUrl } from './objects.ts';
+
 //
 // Requests.
 //
@@ -62,6 +64,15 @@ const linkRequest = (editor: Wordgard): LinkRequest => {
   const { state } = editor;
   const { selection, sel, doc } = state;
   const anchor = PositioningHint.get() ?? editor.coordsAtPos(selection.from);
+  if (
+    selection instanceof GardSelection.Node &&
+    selection.node.type === ObjectLink &&
+    typeof selection.node.tag.param === 'string'
+  ) {
+    const url = selection.node.tag.param;
+    const label = selection.node.mark(ObjectLabel) ?? '';
+    return { kind: 'link', from: selection.from, to: selection.to, label, url, anchor };
+  }
   if (!selection.empty) {
     let url: string | undefined;
     doc.iterate(selection.from, selection.to, (node) => {
@@ -117,7 +128,15 @@ export const applyLink = (
     }
   });
 
-  if (!url) {
+  if (url && isObjectUrl(url) && editor.state.schema.has(ObjectLink)) {
+    // An object URL is drawn as a chip; the text becomes its label.
+    const node = createObjectNode(ObjectLink, { url, label: text });
+    editor.dispatch({
+      changes: { from, to, insert: [node] },
+      selection: { anchor: from + node.length },
+      userEvent: 'input',
+    });
+  } else if (!url) {
     if (remove.length > 0) {
       editor.dispatch({ changes: remove, userEvent: 'mark.remove' });
     }
