@@ -143,6 +143,7 @@ export const Tables: Story = {
  * Test:
  * 1. Text typed in a cell is written to the document when the cell is left.
  * 2. The focus moves on to the next cell (the table keeps its element across the edit).
+ * 3. Rows and columns the toolbar inserts are drawn in the grid as well as written to the document.
  */
 export const TableGrid: Story = {
   args: {
@@ -161,6 +162,21 @@ export const TableGrid: Story = {
     await waitFor(() => expect(output.textContent).toContain('Tomatoes (red)'));
     await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toHaveValue('Summer'));
     await expect(cell.isConnected).toBe(true);
+    await expect(within(table).getByDisplayValue('Tomatoes (red)')).toBeInTheDocument();
+
+    const body = within(canvasElement.ownerDocument.body);
+    const cells = () => within(table).getAllByTestId('table-editor.cell');
+    await userEvent.click(within(table).getByDisplayValue('Winter'));
+    await userEvent.click(within(table).getByTestId('table-editor.row'));
+    await userEvent.click(await body.findByTestId('table-editor.row.insert-before'));
+    await waitFor(() => expect(output.textContent?.match(/<tr>/g)).toHaveLength(4));
+    await waitFor(() => expect(cells()).toHaveLength(12));
+
+    await userEvent.click(within(table).getByDisplayValue('Winter'));
+    await userEvent.click(within(table).getByTestId('table-editor.column'));
+    await userEvent.click(await body.findByTestId('table-editor.column.insert-after'));
+    await waitFor(() => expect(output.textContent?.match(/<t[dh]>/g)).toHaveLength(16));
+    await waitFor(() => expect(cells()).toHaveLength(16));
   },
 };
 

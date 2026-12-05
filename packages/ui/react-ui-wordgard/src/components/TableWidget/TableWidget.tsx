@@ -4,7 +4,7 @@
 
 import React, { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { Plot } from 'wordgard/doc';
-import { Decoration } from 'wordgard/editor';
+import { Decoration, type Wordgard } from 'wordgard/editor';
 import { type GardState } from 'wordgard/state';
 import { Table } from 'wordgard/types';
 
@@ -20,10 +20,11 @@ import {
   toMarkdownTable,
 } from '../../extensions/index.ts';
 
-/** The table plot the widget draws, read afresh: the widget keeps its element while the table changes. */
-const locate = ({ editor, dom }: Pick<WidgetComponentProps<null>, 'editor' | 'dom'>) => {
-  const found = editor.nodeFromDOM(dom);
-  return found && found.node instanceof Plot ? { pos: found.pos, node: found.node } : undefined;
+/** The table plot the widget draws in `doc`: the widget keeps its element while the table changes. */
+const locate = (editor: Wordgard, dom: HTMLElement, doc: Plot.Doc) => {
+  const pos = editor.nodeFromDOM(dom)?.pos;
+  const node = pos === undefined ? undefined : doc.nodeAt(pos);
+  return pos !== undefined && node instanceof Plot ? { pos, node } : undefined;
 };
 
 /**
@@ -32,14 +33,15 @@ const locate = ({ editor, dom }: Pick<WidgetComponentProps<null>, 'editor' | 'do
  */
 const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
   const host = getWidgetHost(editor);
-  const version = useSyncExternalStore(host.subscribeUpdates, () => host.version);
-  const located = useMemo(() => locate({ editor, dom }), [editor, dom, version]);
+  // The document is read from the snapshot, which React Compiler sees change; a counter it never reads it would drop.
+  const { doc } = useSyncExternalStore(host.subscribeUpdates, () => editor.state);
+  const located = useMemo(() => locate(editor, dom, doc), [editor, dom, doc]);
   const node = located?.node;
   const table = useMemo(() => (node ? toMarkdownTable(node) : undefined), [node]);
 
   const handleEdit = useCallback(
     (edit: TableEdit) => {
-      const current = locate({ editor, dom });
+      const current = locate(editor, dom, editor.state.doc);
       if (!current) {
         return;
       }
@@ -57,7 +59,7 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
 
   const handleLeave = useCallback(
     (crossing?: TableCrossing) => {
-      const current = locate({ editor, dom });
+      const current = locate(editor, dom, editor.state.doc);
       if (!current) {
         return false;
       }

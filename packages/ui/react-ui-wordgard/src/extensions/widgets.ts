@@ -30,14 +30,9 @@ export class WidgetHost {
   readonly #listeners = new Set<() => void>();
   readonly #updateListeners = new Set<() => void>();
   #snapshot: readonly MountedWidget[] = [];
-  #version = 0;
 
   get widgets(): readonly MountedWidget[] {
     return this.#snapshot;
-  }
-
-  get version(): number {
-    return this.#version;
   }
 
   mount(widget: MountedWidget): void {
@@ -53,7 +48,6 @@ export class WidgetHost {
 
   /** Called for every editor update. */
   update(): void {
-    this.#version++;
     this.#updateListeners.forEach((listener) => listener());
   }
 
