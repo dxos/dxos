@@ -9,6 +9,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Registry, Type } from '@dxos/echo';
+import { BaseError } from '@dxos/errors';
 import { DXN } from '@dxos/keys';
 
 /** An operation of a skill, as the lookups below describe it. */
@@ -177,6 +178,68 @@ export const QueryTypes = Operation.make({
     }),
   }),
   output: Schema.Array(ListedType),
+  services: [Database.Service],
+});
+
+/** A key that already names a skill, in the registry or this space: a second would shadow or be shadowed by it. */
+export class SkillKeyTakenError extends BaseError.extend('SkillKeyTaken', 'Skill key is taken') {}
+
+export const CreateSkill = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.assistantToolkit.createSkill'),
+    name: 'Create skill',
+    description:
+      "Creates a skill in this space from markdown instructions, e.g. to record the user's preferences, and enables " +
+      'it in the current conversation. Add to it later with update-skill.',
+    icon: 'ph--student--regular',
+  },
+  input: Schema.Struct({
+    name: Schema.String.annotate({ description: 'Its name, e.g. "Portfolio preferences".' }),
+    description: Schema.String.annotate({
+      description: 'One sentence on when to use it; the skill list shows it, so it decides when the skill is enabled.',
+    }),
+    instructions: Schema.String.annotate({ description: 'The instructions, as markdown.' }),
+    key: Schema.optional(DXN.NameSchema).annotate({
+      description:
+        'Its key, e.g. `user.skill.portfolioPreferences` (final segment camelCase). Omit to derive one from the name. ' +
+        'A key a skill already has is refused.',
+    }),
+    agentCanEnable: Schema.optional(Schema.Boolean).annotate({
+      description: 'Whether an agent may enable it in other conversations; true by default.',
+    }),
+    tools: Schema.optional(Schema.Array(Schema.String)).annotate({
+      description: 'Keys of the operations it gives the agent, as search or query-operations list them.',
+    }),
+    enable: Schema.optional(Schema.Boolean).annotate({
+      description: 'Enable it in the current conversation; true by default.',
+    }),
+  }),
+  output: Schema.Struct({
+    key: Schema.String,
+    uri: Schema.String.annotate({ description: 'The skill object.' }),
+    enabled: Schema.Boolean.annotate({ description: 'Whether it is enabled in the current conversation.' }),
+  }),
+  services: [Registry.Service, Database.Service, Agent.Service, Process.ManagerService],
+});
+
+export const UpdateSkill = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.assistantToolkit.updateSkill'),
+    name: 'Update skill',
+    description:
+      'Changes a skill in this space: `append` adds markdown to the end of its instructions (e.g. a preference the ' +
+      'user just stated), `instructions` replaces them. A conversation it is enabled in reads the change from its ' +
+      'next turn. Skills a plugin provides cannot be changed.',
+    icon: 'ph--student--regular',
+  },
+  input: Schema.Struct({
+    key: Schema.String.annotate({ description: 'The skill key.' }),
+    append: Schema.optional(Schema.String).annotate({ description: 'Markdown to add to the end of the instructions.' }),
+    instructions: Schema.optional(Schema.String).annotate({ description: 'Markdown that replaces the instructions.' }),
+    name: Schema.optional(Schema.String),
+    description: Schema.optional(Schema.String),
+  }),
+  output: Schema.Struct({ key: Schema.String, uri: Schema.String }),
   services: [Database.Service],
 });
 

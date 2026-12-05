@@ -23,12 +23,14 @@ import { Text } from '@dxos/schema';
 
 import {
   AskToEnablePlugin,
+  CreateSkill,
   EnableSkills,
   QueryOperations,
   QuerySkills,
   QueryTypes,
   ReadSkill,
   Search,
+  UpdateSkill,
 } from './operations/definitions.ts';
 import { SkillManagerHandlers } from './operations/index.ts';
 import * as SkillManagerSkill from './SkillManagerSkill.ts';
@@ -287,7 +289,17 @@ describe('Skill Manager lookups', () => {
         // The lookups only: an MCP connection is a bound Skill Manager's to give, not every conversation's.
         expect(SkillManagerSkill.makeForCodeMode().tools).toEqual(
           Skill.toolDefinitions({
-            operations: [Search, ReadSkill, QuerySkills, EnableSkills, QueryOperations, QueryTypes, AskToEnablePlugin],
+            operations: [
+              Search,
+              ReadSkill,
+              QuerySkills,
+              EnableSkills,
+              QueryOperations,
+              QueryTypes,
+              AskToEnablePlugin,
+              CreateSkill,
+              UpdateSkill,
+            ],
           }),
         );
       },
@@ -551,6 +563,81 @@ describe('Skill Manager lookups', () => {
         expect(
           yield* Operation.invoke(AskToEnablePlugin, { plugin: 'org.dxos.plugin.notes' }, { conversation }),
         ).toEqual({ status: 'unavailable' });
+      },
+      provideTestLayers,
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'create-skill puts a skill in the space and enables it here; update-skill appends to its instructions',
+    Effect.fnUntraced(
+      function* (_) {
+        const { conversation } = yield* TestConversation;
+        const created = yield* Operation.invoke(
+          CreateSkill,
+          {
+            name: 'Portfolio preferences',
+            description: "The user's preferences for managing their portfolio.",
+            instructions: '# Preferences\n\n- Rebalance quarterly.',
+            tools: ['com.example.operation.score'],
+          },
+          { conversation },
+        );
+        expect(created).toEqual(expect.objectContaining({ key: 'user.skill.portfolioPreferences', enabled: true }));
+
+        const [skill] = yield* spaceSkills;
+        expect(Skill.getKey(skill)).toEqual('user.skill.portfolioPreferences');
+        expect(skill.name).toEqual('Portfolio preferences');
+        expect(skill.description).toEqual("The user's preferences for managing their portfolio.");
+        expect(skill.agentCanEnable).toBe(true);
+        expect(skill.tools).toEqual(Skill.toolDefinitions({ operations: [Score] }));
+        expect(String(Obj.getURI(skill))).toEqual(created.uri);
+
+        const bound = (yield* boundSkills).find((candidate) => candidate.id === skill.id);
+        expect(bound).toBeDefined();
+        expect(yield* Template.processTemplate(skill.instructions)).toEqual('# Preferences\n\n- Rebalance quarterly.');
+
+        yield* Operation.invoke(UpdateSkill, { key: created.key, append: '- Keep 10% in cash.' }, { conversation });
+        expect(
+          yield* Operation.invoke(ReadSkill, { key: 'user.skill.portfolioPreferences' }, { conversation }),
+        ).toEqual('# Preferences\n\n- Rebalance quarterly.\n\n- Keep 10% in cash.');
+
+        yield* Operation.invoke(UpdateSkill, { key: created.key, instructions: 'Hold.' }, { conversation });
+        expect(yield* Template.processTemplate(skill.instructions)).toEqual('Hold.');
+
+        // A second skill of the same name gets a key of its own.
+        const second = yield* Operation.invoke(
+          CreateSkill,
+          { name: 'Portfolio preferences', description: 'Another.', instructions: 'More.', enable: false },
+          { conversation },
+        );
+        expect(second).toEqual(expect.objectContaining({ key: 'user.skill.portfolioPreferences2', enabled: false }));
+      },
+      provideTestLayers,
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    "create-skill refuses a key a skill already has, and update-skill refuses a plugin's skill",
+    Effect.fnUntraced(
+      function* (_) {
+        const { conversation } = yield* TestConversation;
+        const taken = yield* Effect.exit(
+          Operation.invoke(
+            CreateSkill,
+            { key: 'com.example.skill.notes', name: 'Notes', description: 'Mine.', instructions: 'Mine.' },
+            { conversation },
+          ),
+        );
+        expect(String(taken)).toContain('already has the key');
+        expect(yield* spaceSkills).toEqual([]);
+
+        const pluginSkill = yield* Effect.exit(
+          Operation.invoke(UpdateSkill, { key: 'com.example.skill.notes', append: 'More.' }, { conversation }),
+        );
+        expect(String(pluginSkill)).toContain('cannot be changed');
       },
       provideTestLayers,
       TestHelpers.provideTestContext,

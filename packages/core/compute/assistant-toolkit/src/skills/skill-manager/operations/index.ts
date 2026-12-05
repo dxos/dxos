@@ -8,6 +8,7 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import {
   AddMcpConnection,
   AskToEnablePlugin,
+  CreateSkill,
   EnableSkills,
   QueryMcpConnections,
   QueryOperations,
@@ -16,6 +17,7 @@ import {
   ReadSkill,
   Search,
   SetMcpConnection,
+  UpdateSkill,
 } from './definitions.ts';
 
 export * as SkillManagerOperations from './definitions.ts';
@@ -31,4 +33,6 @@ export const SkillManagerHandlers = OperationHandlerSet.lazy([
   Search.pipe(Operation.lazyHandler(() => import('./search.ts'))),
   ReadSkill.pipe(Operation.lazyHandler(() => import('./read-skill.ts'))),
   AskToEnablePlugin.pipe(Operation.lazyHandler(() => import('./ask-to-enable-plugin.ts'))),
+  CreateSkill.pipe(Operation.lazyHandler(() => import('./create-skill.ts'))),
+  UpdateSkill.pipe(Operation.lazyHandler(() => import('./update-skill.ts'))),
 ]);

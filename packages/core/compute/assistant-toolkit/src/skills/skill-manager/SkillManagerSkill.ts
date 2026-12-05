@@ -12,6 +12,7 @@ import { trim } from '@dxos/util';
 import {
   AddMcpConnection,
   AskToEnablePlugin,
+  CreateSkill,
   EnableSkills,
   QueryMcpConnections,
   QueryOperations,
@@ -20,6 +21,7 @@ import {
   ReadSkill,
   Search,
   SetMcpConnection,
+  UpdateSkill,
 } from './operations/definitions.ts';
 
 export const key = 'org.dxos.skill.skillManager';
@@ -35,6 +37,8 @@ const tools = Skill.toolDefinitions({
     QueryOperations,
     QueryTypes,
     AskToEnablePlugin,
+    CreateSkill,
+    UpdateSkill,
     AddMcpConnection,
     QueryMcpConnections,
     SetMcpConnection,
@@ -67,6 +71,11 @@ export const make = () =>
         [query-operations] with a \`query\` describing what it does (e.g. "link task to feature"). Each
         operation it returns names the skill that provides it; enable that skill. [query-types] lists
         the registered types, and with \`typenames\` their fields.
+
+        To create a skill, e.g. when the user asks you to remember their preferences or a way of
+        working, call [create-skill] with a name, a one-sentence description and the instructions as
+        markdown; it is enabled in this conversation at once. To add to it later, call [update-skill]
+        with its key and \`append\`; \`instructions\` replaces them instead.
 
         When no skill offers the capability but a plugin that is installed and not enabled would, you
         cannot enable the plugin: call [ask-to-enable-plugin] with its id, put the \`prompt\` it returns
@@ -122,6 +131,12 @@ export const makeForCodeMode = ({
       reply verbatim and end your turn: the user enables the plugin by clicking that prompt, and a message saying so
       arrives as the next user turn. Then find the plugin's skills and enable them with Enable skills.
   `;
+  const creating = trim`
+    - To create a skill, e.g. when the user asks you to remember their preferences or a way of working, call Create
+      skill with a name, a one-sentence description and the instructions as markdown; do not build a Skill object
+      yourself. It is enabled in this conversation at once. Add to it later with Update skill and \`append\`
+      (\`instructions\` replaces them instead).
+  `;
   return Skill.make({
     key,
     name,
@@ -135,6 +150,7 @@ export const makeForCodeMode = ({
 
             ${enabling}
             ${plugins}
+            ${creating}
             - Query skills, Query operations and Query types list everything \`search\` ranks, when you need the whole list.
           `
         : trim`
@@ -150,10 +166,21 @@ export const makeForCodeMode = ({
             ${enabling}
             - Query types searches the registered types (\`query\`); pass \`typenames\` to get their fields.
             ${plugins}
+            ${creating}
           `,
     }),
     tools: Skill.toolDefinitions({
-      operations: [Search, ReadSkill, QuerySkills, EnableSkills, QueryOperations, QueryTypes, AskToEnablePlugin],
+      operations: [
+        Search,
+        ReadSkill,
+        QuerySkills,
+        EnableSkills,
+        QueryOperations,
+        QueryTypes,
+        AskToEnablePlugin,
+        CreateSkill,
+        UpdateSkill,
+      ],
     }),
   });
 };
