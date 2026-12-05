@@ -250,7 +250,7 @@ const load = <T>(ref: Ref.Ref<T> | T, options?: Parameters<typeof Database.load>
       ? Effect.succeed(ref)
       : Effect.fail(
           new ArgumentError({
-            message: `\`Database.load\` takes a Ref, such as a \`Ref<…>\` field; this is ${describeKind(ref)}.`,
+            message: `\`Database.load\` takes a Ref, such as a \`Ref<…>\` field; this is ${describeKind(ref)}.${refFieldsHint(ref)}`,
           }),
         );
 
@@ -259,8 +259,19 @@ class ArgumentError extends Schema.TaggedError<ArgumentError>('ArgumentError')('
   message: Schema.String,
 }) {}
 
+/** Names the Ref fields of a wrapper such as a skill's `instructions` template, which a model loads instead of its `source`. */
+const refFieldsHint = (value: unknown): string => {
+  if (typeof value !== 'object' || value === null) {
+    return '';
+  }
+  const fields = Object.entries(value).flatMap(([field, inner]) => (Ref.isRef(inner) ? [`\`.${field}\``] : []));
+  return fields.length === 0
+    ? ''
+    : ` Its ${fields.join(', ')} ${fields.length === 1 ? 'is a Ref' : 'are Refs'}: load that.`;
+};
+
 const describeKind = (value: unknown): string =>
-  value === null || value === undefined ? String(value) : `a ${typeof value}`;
+  value === null || value === undefined ? String(value) : `${typeof value === 'object' ? 'an' : 'a'} ${typeof value}`;
 
 /** The Skill Manager's lookups by DXN: the model guesses one it is told only by tool name. */
 const ENABLE_SKILLS = String(SkillManagerSkill.Operations.EnableSkills.meta.key);
