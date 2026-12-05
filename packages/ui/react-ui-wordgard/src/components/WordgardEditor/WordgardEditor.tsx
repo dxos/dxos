@@ -126,7 +126,7 @@ const WordgardEditorView = forwardRef<WordgardEditorController, WordgardEditorVi
       [editor],
     );
 
-    return <div role='none' className={mx('flex flex-col min-h-0 w-full', classNames)} ref={parentRef} />;
+    return <div role='none' className={mx('flex flex-col dx-grow w-full', classNames)} ref={parentRef} />;
   },
 );
 

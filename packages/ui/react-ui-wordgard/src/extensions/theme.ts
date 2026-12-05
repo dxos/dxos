@@ -46,6 +46,8 @@ export const defaultTheme = Wordgard.theme({
   //
 
   'wg-scroller': {
+    flex: '1 1 auto',
+    minHeight: '0',
     overflowY: 'auto',
     scrollbarWidth: 'thin',
     scrollbarColor: 'var(--color-scrollbar-thumb, var(--color-separator)) transparent',
@@ -206,7 +208,7 @@ export const colorScheme = (themeMode: ThemeMode = 'light'): GardState.Extension
 
 export type ThemeExtensionsOptions = {
   themeMode?: ThemeMode;
-  /** Fixed height (px or CSS length) with internal scrolling; by default the editor fits its content. */
+  /** Fixed height (px or CSS length) with internal scrolling; by default the editor fills its container. */
   height?: number | string;
 };
 

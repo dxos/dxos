@@ -204,8 +204,15 @@ export const ReadOnly: Story = {
   },
 };
 
-/** Fixed height with internal scrolling. */
+/** Fills its container and scrolls internally. */
 export const Scrolling: Story = {
+  args: {
+    initialValue: content.long,
+  },
+};
+
+/** Fixed height (`height`) with internal scrolling. */
+export const FixedHeight: Story = {
   args: {
     initialValue: content.long,
     height: 240,
