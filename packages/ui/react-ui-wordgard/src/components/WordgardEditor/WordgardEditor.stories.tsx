@@ -3,17 +3,22 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Command, insertText } from 'wordgard/command';
 import { Wordgard } from 'wordgard/editor';
 
-import { withLayout, withTheme } from '@dxos/react-ui/testing';
+import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
+import { SyntaxHighlighter } from '@dxos/react-ui-syntax-highlighter';
+import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { type ThemeMode } from '@dxos/ui-types';
+
+import { translations } from '#translations';
 
 import { type BasicExtensionsOptions, createBasicExtensions } from '../../extensions/index.ts';
 import { useWordgard } from '../../hooks/index.ts';
-import { WordgardEditor, type WordgardEditorProps } from './WordgardEditor.tsx';
+import { type WordgardToolbarFeatures } from '../WordgardToolbar/index.ts';
+import { WordgardEditor, type WordgardEditorController, type WordgardEditorViewProps } from './WordgardEditor.tsx';
 
 const content = {
   document: [
@@ -31,7 +36,7 @@ const content = {
     '<table><tr><th>Crop</th><th>Season</th><th>Yield</th></tr>',
     '<tr><td>Tomatoes</td><td>Summer</td><td>12kg</td></tr>',
     '<tr><td>Kale</td><td>Winter</td><td>4kg</td></tr></table>',
-    '<p>Use the table button in the menu to insert a new table.</p>',
+    '<p>Use the table menu in the toolbar to insert a table or change the current one.</p>',
   ].join(''),
   code: [
     '<h2>Code blocks</h2>',
@@ -44,33 +49,99 @@ const content = {
   ).join(''),
 };
 
-type StoryProps = Omit<WordgardEditorProps, 'extensions'> & { options?: BasicExtensionsOptions };
+/** Blocks that hold other blocks get their own lines and indent their children. */
+const containerTags = new Set(['ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'figure']);
 
-const DefaultStory = ({ options, ...props }: StoryProps) => {
+/** Blocks that hold inline content are kept on one line. */
+const leafTags = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'td', 'th', 'figcaption', 'hr', 'img']);
+
+/** Indents serialized HTML so its structure is readable beside the editor. */
+const formatHtml = (html: string): string => {
+  const lines: string[] = [];
+  let depth = 0;
+  let line = '';
+  const flush = () => {
+    if (line.length > 0) {
+      lines.push('  '.repeat(depth) + line);
+      line = '';
+    }
+  };
+
+  for (const token of html.split(/(<\/?[a-zA-Z][a-zA-Z0-9]*[^>]*>)/).filter(Boolean)) {
+    const match = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)/.exec(token);
+    const tag = match?.[2].toLowerCase();
+    const closing = match?.[1] === '/';
+    if (tag && containerTags.has(tag)) {
+      flush();
+      if (closing) {
+        depth = Math.max(0, depth - 1);
+      }
+      lines.push('  '.repeat(depth) + token);
+      if (!closing) {
+        depth++;
+      }
+    } else if (tag && leafTags.has(tag)) {
+      if (!closing) {
+        flush();
+      }
+      line += token;
+      if (closing || tag === 'hr' || tag === 'img') {
+        flush();
+      }
+    } else {
+      line += token;
+    }
+  }
+  flush();
+
+  return lines.join('\n');
+};
+
+type StoryProps = Omit<WordgardEditorViewProps, 'extensions'> & {
+  options?: BasicExtensionsOptions;
+  toolbar?: boolean | WordgardToolbarFeatures;
+};
+
+/** The editor (with its toolbar) on the left, and the document it produces, as HTML, on the right. */
+const DefaultStory = ({ options, toolbar = true, ...props }: StoryProps) => {
   const extensions = useMemo(() => createBasicExtensions(options), [options]);
+  const [controller, setController] = useState<WordgardEditorController | null>(null);
   const [html, setHtml] = useState<string>();
+  useEffect(() => {
+    setHtml(controller?.getHtml());
+  }, [controller]);
+
   return (
-    <div className='flex flex-col size-full overflow-hidden bg-base-surface text-fg'>
-      <WordgardEditor extensions={extensions} onChange={setHtml} {...props} />
-      {html && (
-        <pre
-          className='shrink-0 max-h-32 overflow-auto p-2 text-xs text-fg-subtle border-t border-separator whitespace-pre-wrap'
-          data-testid='wordgard.html'
-        >
-          {html}
-        </pre>
-      )}
+    <div className='grid grid-cols-2 size-full overflow-hidden bg-base-surface text-fg'>
+      <WordgardEditor.Root>
+        <div className='flex flex-col overflow-hidden border-e border-separator'>
+          {toolbar && (
+            <WordgardEditor.Toolbar
+              alwaysActive
+              classNames='border-b border-separator'
+              {...(toolbar === true ? {} : toolbar)}
+            />
+          )}
+          <WordgardEditor.View {...props} extensions={extensions} onChange={setHtml} ref={setController} />
+        </div>
+      </WordgardEditor.Root>
+      <div className='flex flex-col overflow-hidden' data-testid='wordgard.html'>
+        <SyntaxHighlighter language='html' classNames='text-xs' fallback=''>
+          {html ? formatHtml(html) : ''}
+        </SyntaxHighlighter>
+      </div>
     </div>
   );
 };
 
 const meta = {
   title: 'ui/react-ui-wordgard/WordgardEditor',
-  component: WordgardEditor,
+  component: WordgardEditor.View,
   render: DefaultStory,
-  decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
+  decorators: [withTheme(), withRegistry, withLayout({ layout: 'fullscreen' })],
   parameters: {
     layout: 'fullscreen',
+    translations: [...translations, ...menuTranslations],
   },
 } satisfies Meta<StoryProps>;
 
@@ -78,15 +149,15 @@ export default meta;
 
 type Story = StoryObj<StoryProps>;
 
-/** Full schema with the menu bar, undo history and key binding help (Shift-Ctrl-/). */
+/** Full schema with the toolbar, undo history and key binding help (Shift-Ctrl-/). */
 export const Default: Story = {
   args: {
     initialValue: content.document,
-    options: { menu: true, label: 'Document' },
+    options: { label: 'Document' },
   },
 };
 
-/** Basic schema (paragraphs, headings, strong, emphasis, links) with no menu: key bindings only. */
+/** Basic schema (paragraphs, headings, strong, emphasis, links): the toolbar offers only what the schema supports. */
 export const Minimal: Story = {
   args: {
     options: { schema: 'basic', placeholder: 'Start writing…' },
@@ -96,23 +167,16 @@ export const Minimal: Story = {
 
 /** Inline schema: the document is a single textblock, like a rich text input field. */
 export const Inline: Story = {
-  render: (args) => (
-    <div className='p-4 size-full bg-base-surface text-fg'>
-      <div className='border border-separator rounded-sm'>
-        <DefaultStory {...args} />
-      </div>
-    </div>
-  ),
   args: {
-    options: { schema: 'inline', history: true, placeholder: 'Write a caption…' },
+    options: { schema: 'inline', placeholder: 'Write a caption…' },
   },
 };
 
-/** Tables with cell selection, merging and the table menu. */
+/** Tables with cell selection, merging and the toolbar's table menu. */
 export const Tables: Story = {
   args: {
     initialValue: content.tables,
-    options: { menu: true, tables: true },
+    options: { tables: true },
   },
 };
 
@@ -120,39 +184,30 @@ export const Tables: Story = {
 export const Code: Story = {
   args: {
     initialValue: content.code,
-    options: { menu: true, codeHighlighting: true },
+    options: { codeHighlighting: true },
   },
 };
 
 /** Smart quotes, em dashes and ellipses as you type. */
 export const Typography: Story = {
   args: {
-    options: { menu: true, typography: true, placeholder: 'Type "quotes", -- or ...' },
+    options: { typography: true, placeholder: 'Type "quotes", -- or ...' },
     autoFocus: true,
   },
 };
 
-/** Not editable: commands and menus are disabled. */
+/** Not editable: the toolbar is disabled. */
 export const ReadOnly: Story = {
   args: {
     initialValue: content.document,
-    options: { menu: true },
     readOnly: true,
   },
 };
 
-/** Fixed height with internal scrolling; the menu bar stays pinned. */
+/** Fixed height with internal scrolling. */
 export const Scrolling: Story = {
-  render: (args) => (
-    <div className='p-4 size-full bg-base-surface text-fg'>
-      <div className='border border-separator rounded-sm'>
-        <DefaultStory {...args} />
-      </div>
-    </div>
-  ),
   args: {
     initialValue: content.long,
-    options: { menu: true },
     height: 240,
   },
 };
@@ -161,12 +216,21 @@ export const Scrolling: Story = {
 export const Kitchen: Story = {
   args: {
     initialValue: content.document + content.tables + content.code,
-    options: { menu: true, tables: true, codeHighlighting: true, typography: true },
+    options: { tables: true, codeHighlighting: true, typography: true },
+  },
+};
+
+/** Wordgard's own menu bar (`menu: true`) instead of the Composer toolbar, for comparison. */
+export const NativeMenuBar: Story = {
+  args: {
+    initialValue: content.document,
+    options: { menu: true, tables: true },
+    toolbar: false,
   },
 };
 
 const ThemePanel = ({ themeMode }: { themeMode: ThemeMode }) => {
-  const extensions = useMemo(() => createBasicExtensions({ menu: true }), []);
+  const extensions = useMemo(() => createBasicExtensions(), []);
   const { parentRef } = useWordgard({ initialValue: content.document, extensions, themeMode });
   return (
     <div
@@ -191,7 +255,8 @@ export const LightAndDark: Story = {
 /**
  * Test:
  * 1. Inserting text reports the document as HTML.
- * 2. Undo (Mod-z) restores the empty document.
+ * 2. The toolbar's Bold button marks the selection.
+ * 3. Undo (Mod-z) reverts the formatting.
  */
 export const EditTest: Story = {
   args: {
@@ -200,20 +265,28 @@ export const EditTest: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const content = await canvas.findByRole('textbox');
+    const output = canvas.getByTestId('wordgard.html');
     await userEvent.click(content);
 
     // Inserted through the editor: Wordgard re-renders text after each input, which invalidates `userEvent`'s simulated selection.
     const root = content.closest('wordgard-editor');
     const editor = root ? Wordgard.findFromDOM(root) : null;
     await expect(editor).not.toBeNull();
-    if (editor) {
-      const { head } = editor.state.selection;
-      Command.dispatch(editor, insertText, { from: head, to: head, insert: 'Hello world', userEvent: 'input.type' });
+    if (!editor) {
+      return;
     }
-    await waitFor(() => expect(canvas.getByTestId('wordgard.html').textContent).toBe('<p>Hello world</p>'));
+    const { head } = editor.state.selection;
+    Command.dispatch(editor, insertText, { from: head, to: head, insert: 'Hello world', userEvent: 'input.type' });
+    await waitFor(() => expect(output.textContent).toContain('<p>Hello world</p>'));
+
+    // Select the paragraph's text, then make it bold from the toolbar.
+    editor.dispatch({ selection: { anchor: head, head: head + 'Hello world'.length } });
+    const strong = await canvas.findByTestId('wordgard.toolbar.strong');
+    await userEvent.click(strong);
+    await waitFor(() => expect(output.textContent).toContain('<p><strong>Hello world</strong></p>'));
 
     const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? 'Meta' : 'Control';
     await userEvent.keyboard(`{${mod}>}z{/${mod}}`);
-    await waitFor(() => expect(content.textContent).toBe(''));
+    await waitFor(() => expect(output.textContent).toContain('<p>Hello world</p>'));
   },
 };

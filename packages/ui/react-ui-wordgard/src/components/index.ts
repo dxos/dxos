@@ -3,3 +3,4 @@
 //
 
 export * from './WordgardEditor/index.ts';
+export * from './WordgardToolbar/index.ts';

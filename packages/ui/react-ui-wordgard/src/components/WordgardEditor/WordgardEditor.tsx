@@ -2,7 +2,20 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { forwardRef, useImperativeHandle, useRef } from 'react';
+import { RegistryContext } from '@effect/atom-react/RegistryContext';
+import * as Atom from 'effect/reactivity/Atom';
+import React, {
+  type PropsWithChildren,
+  createContext,
+  forwardRef,
+  useCallback,
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { type Wordgard } from 'wordgard/editor';
 
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -11,6 +24,46 @@ import { mx } from '@dxos/ui-theme';
 
 import { type UseWordgardProps, useWordgard } from '../../hooks/index.ts';
 import { toHtml } from '../../util/index.ts';
+import { WordgardToolbar, type WordgardToolbarProps, type WordgardToolbarState } from '../WordgardToolbar/index.ts';
+
+//
+// Context
+//
+
+type WordgardContextValue = {
+  editor: Wordgard | undefined;
+  setEditor: (editor: Wordgard | undefined) => void;
+  state: Atom.Writable<WordgardToolbarState>;
+};
+
+const WordgardContext = createContext<WordgardContextValue | undefined>(undefined);
+
+const useWordgardContext = (name: string): WordgardContextValue => {
+  const context = useContext(WordgardContext);
+  if (!context) {
+    throw new Error(`${name} must be used within WordgardEditor.Root`);
+  }
+  return context;
+};
+
+//
+// Root
+//
+
+type WordgardEditorRootProps = PropsWithChildren;
+
+/** Shares the editor and its toolbar state between the view and the toolbar. */
+const WordgardEditorRoot = ({ children }: WordgardEditorRootProps) => {
+  const [editor, setEditor] = useState<Wordgard>();
+  const state = useMemo(() => Atom.make<WordgardToolbarState>({}).pipe(Atom.keepAlive), []);
+  return <WordgardContext.Provider value={{ editor, setEditor, state }}>{children}</WordgardContext.Provider>;
+};
+
+WordgardEditorRoot.displayName = 'WordgardEditor.Root';
+
+//
+// View
+//
 
 export type WordgardEditorController = {
   /** The underlying editor, once mounted. */
@@ -20,7 +73,7 @@ export type WordgardEditorController = {
   focus: () => void;
 };
 
-export type WordgardEditorProps = Util.ThemedClassName<
+type WordgardEditorViewProps = Util.ThemedClassName<
   Omit<UseWordgardProps, 'themeMode'> & {
     /** Called with the document as HTML whenever it changes. */
     onChange?: (html: string) => void;
@@ -29,11 +82,13 @@ export type WordgardEditorProps = Util.ThemedClassName<
 
 /**
  * Rich text editor backed by Wordgard (https://wordgard.net).
- * Follows the Composer light/dark mode from the theme context.
+ * Follows the Composer light/dark mode from the theme context; inside a `Root`, it feeds the toolbar.
  */
-export const WordgardEditor = forwardRef<WordgardEditorController, WordgardEditorProps>(
+const WordgardEditorView = forwardRef<WordgardEditorController, WordgardEditorViewProps>(
   ({ classNames, onChange, onUpdate, ...props }, forwardedRef) => {
     const themeMode = Hooks.useThemeMode();
+    const context = useContext(WordgardContext);
+    const registry = useContext(RegistryContext);
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
 
@@ -42,11 +97,24 @@ export const WordgardEditor = forwardRef<WordgardEditorController, WordgardEdito
       themeMode,
       onUpdate: (update) => {
         onUpdate?.(update);
+        if (context) {
+          registry.set(context.state, { state: update.state, editable: update.editor.editable });
+        }
         if (update.docChanged && onChangeRef.current) {
           onChangeRef.current(toHtml(update.state));
         }
       },
     });
+
+    // The listener reports changes only, so the state the editor opens with is published here.
+    const setEditor = context?.setEditor;
+    const stateAtom = context?.state;
+    useEffect(() => {
+      setEditor?.(editor);
+      if (editor && stateAtom) {
+        registry.set(stateAtom, { state: editor.state, editable: editor.editable });
+      }
+    }, [editor, setEditor, stateAtom, registry]);
 
     useImperativeHandle(
       forwardedRef,
@@ -62,4 +130,31 @@ export const WordgardEditor = forwardRef<WordgardEditorController, WordgardEdito
   },
 );
 
-WordgardEditor.displayName = 'WordgardEditor';
+WordgardEditorView.displayName = 'WordgardEditor.View';
+
+//
+// Toolbar
+//
+
+type WordgardEditorToolbarProps = Omit<WordgardToolbarProps, 'state' | 'getEditor'>;
+
+/** The formatting toolbar of the editor in the enclosing `Root`. */
+const WordgardEditorToolbar = (props: WordgardEditorToolbarProps) => {
+  const { editor, state } = useWordgardContext(WordgardEditorToolbar.displayName);
+  const getEditor = useCallback(() => editor, [editor]);
+  return <WordgardToolbar {...props} state={state} getEditor={getEditor} />;
+};
+
+WordgardEditorToolbar.displayName = 'WordgardEditor.Toolbar';
+
+//
+// WordgardEditor
+//
+
+export const WordgardEditor = {
+  Root: WordgardEditorRoot,
+  View: WordgardEditorView,
+  Toolbar: WordgardEditorToolbar,
+};
+
+export type { WordgardEditorRootProps, WordgardEditorToolbarProps, WordgardEditorViewProps };
