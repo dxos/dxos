@@ -15,14 +15,16 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { type Wordgard } from 'wordgard/editor';
 
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 
-import { type DialogRequest, dialogs } from '../../extensions/index.ts';
+import { type DialogRequest, type MountedWidget, dialogs, getWidgetHost } from '../../extensions/index.ts';
 import { type UseWordgardProps, useWordgard } from '../../hooks/index.ts';
 import { toHtml } from '../../util/index.ts';
 import { WordgardToolbar, type WordgardToolbarProps, type WordgardToolbarState } from '../WordgardToolbar/index.ts';
@@ -37,6 +39,9 @@ type WordgardContextValue = {
   setEditor: (editor: Wordgard | undefined) => void;
   state: Atom.Writable<WordgardToolbarState>;
 };
+
+const noWidgets: readonly MountedWidget[] = [];
+const noSubscription = () => () => {};
 
 const WordgardContext = createContext<WordgardContextValue | undefined>(undefined);
 
@@ -104,6 +109,7 @@ const WordgardEditorView = forwardRef<WordgardEditorController, WordgardEditorVi
       themeMode,
       onUpdate: (update) => {
         onUpdate?.(update);
+        getWidgetHost(update.editor).update();
         if (context) {
           registry.set(context.state, { state: update.state, editable: update.editor.editable });
         }
@@ -123,6 +129,10 @@ const WordgardEditorView = forwardRef<WordgardEditorController, WordgardEditorVi
       }
     }, [editor, setEditor, stateAtom, registry]);
 
+    // React widgets (tables, embeds) are drawn by the editor and rendered here, into their elements.
+    const host = useMemo(() => (editor ? getWidgetHost(editor) : undefined), [editor]);
+    const widgets = useSyncExternalStore(host?.subscribe ?? noSubscription, () => host?.widgets ?? noWidgets);
+
     useImperativeHandle(
       forwardedRef,
       () => ({
@@ -137,6 +147,7 @@ const WordgardEditorView = forwardRef<WordgardEditorController, WordgardEditorVi
       <>
         <div role='none' className={mx('flex flex-col dx-grow w-full', classNames)} ref={parentRef} />
         <DialogPopover editor={editor} request={request} onClose={() => setRequest(undefined)} />
+        {widgets.map(({ key, dom, element }) => createPortal(element, dom, key))}
       </>
     );
   },

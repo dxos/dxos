@@ -1,0 +1,91 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import React, { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { Plot } from 'wordgard/doc';
+import { Decoration } from 'wordgard/editor';
+import { type GardState } from 'wordgard/state';
+import { Table } from 'wordgard/types';
+
+import { TableEditor, TableEditorFrame } from '@dxos/react-ui-editor';
+import { type TableCrossing, type TableEdit } from '@dxos/ui-editor';
+
+import {
+  type WidgetComponentProps,
+  diffDocs,
+  fromMarkdownTable,
+  getWidgetHost,
+  reactWidget,
+  toMarkdownTable,
+} from '../../extensions/index.ts';
+
+/** The table plot the widget draws, read afresh: the widget keeps its element while the table changes. */
+const locate = ({ editor, dom }: Pick<WidgetComponentProps<null>, 'editor' | 'dom'>) => {
+  const found = editor.nodeFromDOM(dom);
+  return found && found.node instanceof Plot ? { pos: found.pos, node: found.node } : undefined;
+};
+
+/**
+ * A table of the document drawn by the grid-based `TableEditor` of `@dxos/react-ui-editor`. Each edit is made of the
+ * table as the document holds it when the edit is written, and dispatched as the smallest change to the document.
+ */
+const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
+  const host = getWidgetHost(editor);
+  const version = useSyncExternalStore(host.subscribeUpdates, () => host.version);
+  const located = useMemo(() => locate({ editor, dom }), [editor, dom, version]);
+  const node = located?.node;
+  const table = useMemo(() => (node ? toMarkdownTable(node) : undefined), [node]);
+
+  const handleEdit = useCallback(
+    (edit: TableEdit) => {
+      const current = locate({ editor, dom });
+      if (!current) {
+        return;
+      }
+      const next = fromMarkdownTable(edit(toMarkdownTable(current.node)), current.node);
+      const { state } = editor.state.update({
+        changes: { from: current.pos, to: current.pos + current.node.length, insert: [next] },
+      });
+      const change = diffDocs(editor.state.doc, state.doc);
+      if (change) {
+        editor.dispatch({ changes: change, userEvent: 'input' });
+      }
+    },
+    [editor, dom],
+  );
+
+  const handleLeave = useCallback(
+    (crossing?: TableCrossing) => {
+      const current = locate({ editor, dom });
+      if (!current) {
+        return false;
+      }
+      const before = crossing?.edge === 'top' || crossing?.edge === 'start';
+      editor.focus();
+      editor.dispatch({ selection: { anchor: before ? current.pos : current.pos + current.node.length } });
+      return true;
+    },
+    [editor, dom],
+  );
+
+  if (!table) {
+    return null;
+  }
+
+  return (
+    <TableEditor.Root value={table} onEdit={handleEdit} onLeave={handleLeave}>
+      <TableEditorFrame first={located?.pos === 0} />
+    </TableEditor.Root>
+  );
+};
+
+// One widget for every table: it keeps its element (and the grid's state) as the table changes.
+const tableWidget = reactWidget<null>(TableWidget, { eq: () => true });
+
+/**
+ * Draws each table of the document with the grid table editor: cells to type in, and a toolbar to add, remove, move
+ * and align rows and columns. Cells hold plain text; formatting survives in cells whose text is not changed.
+ * Needs the table schema (`createBasicExtensions({ tables: true })`) and a `WordgardEditor.View`, which mounts it.
+ */
+export const tableEditor = (): GardState.Extension => Decoration.Tag.shape(Table, tableWidget.of(null), { atom: true });

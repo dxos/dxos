@@ -5,4 +5,6 @@
 export * from './automerge/index.ts';
 export * from './basic.ts';
 export * from './dialogs.ts';
+export * from './table.ts';
 export * from './theme.ts';
+export * from './widgets.ts';

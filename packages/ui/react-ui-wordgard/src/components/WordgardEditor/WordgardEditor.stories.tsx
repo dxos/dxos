@@ -8,6 +8,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Command, insertText } from 'wordgard/command';
 import { Wordgard } from 'wordgard/editor';
 
+import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
 import { SyntaxHighlighter } from '@dxos/react-ui-syntax-highlighter';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
@@ -17,6 +18,7 @@ import { translations } from '#translations';
 
 import { type BasicExtensionsOptions, createBasicExtensions } from '../../extensions/index.ts';
 import { useWordgard } from '../../hooks/index.ts';
+import { tableEditor } from '../TableWidget/index.ts';
 import { type WordgardToolbarFeatures } from '../WordgardToolbar/index.ts';
 import { WordgardEditor, type WordgardEditorController, type WordgardEditorViewProps } from './WordgardEditor.tsx';
 
@@ -99,12 +101,14 @@ const formatHtml = (html: string): string => {
 
 type StoryProps = Omit<WordgardEditorViewProps, 'extensions'> & {
   options?: BasicExtensionsOptions;
+  /** Draws tables with the grid table editor (see `tableEditor`). */
+  grid?: boolean;
   toolbar?: boolean | WordgardToolbarFeatures;
 };
 
 /** The editor (with its toolbar) on the left, and the document it produces, as HTML, on the right. */
-const DefaultStory = ({ options, toolbar = true, ...props }: StoryProps) => {
-  const extensions = useMemo(() => createBasicExtensions(options), [options]);
+const DefaultStory = ({ options, grid, toolbar = true, ...props }: StoryProps) => {
+  const extensions = useMemo(() => [createBasicExtensions(options), grid ? tableEditor() : []], [options, grid]);
   const [controller, setController] = useState<WordgardEditorController | null>(null);
   const [html, setHtml] = useState<string>();
   useEffect(() => {
@@ -141,7 +145,7 @@ const meta = {
   decorators: [withTheme(), withRegistry, withLayout({ layout: 'fullscreen' })],
   parameters: {
     layout: 'fullscreen',
-    translations: [...translations, ...menuTranslations],
+    translations: [...translations, ...menuTranslations, ...editorTranslations],
   },
 } satisfies Meta<StoryProps>;
 
@@ -177,6 +181,33 @@ export const Tables: Story = {
   args: {
     initialValue: content.tables,
     options: { tables: true },
+  },
+};
+
+/**
+ * Tables drawn by the grid table editor of `@dxos/react-ui-editor`: type in a cell; its toolbar edits rows and columns.
+ *
+ * Test:
+ * 1. Text typed in a cell is written to the document when the cell is left.
+ * 2. The focus moves on to the next cell (the table keeps its element across the edit).
+ */
+export const TableGrid: Story = {
+  args: {
+    initialValue: content.tables,
+    options: { tables: true },
+    grid: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const output = canvas.getByTestId('wordgard.html');
+    const table = await canvas.findByTestId('table-editor');
+    const cell = await within(table).findByDisplayValue('Tomatoes');
+    await userEvent.click(cell);
+    await userEvent.keyboard('{End} (red)');
+    await userEvent.keyboard('{Tab}');
+    await waitFor(() => expect(output.textContent).toContain('Tomatoes (red)'));
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toHaveValue('Summer'));
+    await expect(cell.isConnected).toBe(true);
   },
 };
 
