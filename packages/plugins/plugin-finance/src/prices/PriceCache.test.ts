@@ -256,6 +256,17 @@ describe('PriceCache', () => {
         const book = yield* PriceCache.load();
         expect(PriceCache.rateOn(book.closes, 'PLN', 'USD', '2026-01-09')).toBe(0.25);
 
+        // The summary values holdings at the last cached close: AAPL at 109 and CD Projekt at 109 PLN × 0.25.
+        const summary = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
+          portfolio: Ref.make(portfolio),
+        });
+        expect(summary.holdings.map(({ symbol, value, currency }) => ({ symbol, value, currency }))).toEqual([
+          { symbol: 'AAPL', value: 109, currency: 'USD' },
+          { symbol: 'CDR.WA', value: 109, currency: 'PLN' },
+        ]);
+        expect(summary.total).toBeCloseTo(109 + 27.25 - 200);
+        expect(summary.valuedAt).toBe(PROVIDER_TODAY);
+
         const again = yield* Operation.invoke(FinanceOperation.RefreshPriceHistory, {});
         expect(again.added).toBe(0);
       },

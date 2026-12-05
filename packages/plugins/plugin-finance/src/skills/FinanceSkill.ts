@@ -70,6 +70,8 @@ export const make = () =>
         cached yet, so it is safe to call daily. The closes are Observations (kind price, symbol, date, values.close,
         labels.currency) in the space feed of kind org.dxos.plugin.finance.feed/price-history. Read them there rather than
         calling GetPriceHistory per instrument and day.
+        The portfolio dashboard and GetPortfolioSummary value every day from the ledger at the cached closes and FX
+        rates. Never write Valuation rows to record computed values: a Valuation records a balance a statement reports.
       `,
     }),
     agentCanEnable: true,

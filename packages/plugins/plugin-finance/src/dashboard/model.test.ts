@@ -5,7 +5,14 @@
 import { describe, test } from 'vitest';
 
 import { makeSamplePortfolio } from '../testing/sample.ts';
-import { DEFAULT_VIEW, type TransactionInfo, buildDashboard } from './model.ts';
+import {
+  type DashboardInput,
+  DEFAULT_VIEW,
+  type PriceInput,
+  type TransactionInfo,
+  buildDashboard,
+  navFromPrices,
+} from './model.ts';
 
 describe('buildDashboard', () => {
   const sample = makeSamplePortfolio();
@@ -187,5 +194,96 @@ describe('buildDashboard', () => {
     // One row per day from the first deposit to today, not a single point.
     expect(model.chart.start).toBe('2026-03-02');
     expect(model.chart.rows.length).toBeGreaterThan(200);
+  });
+});
+
+describe('valuing from cached prices', () => {
+  // A złoty account in a dollar portfolio: 1,000 PLN in, 10 CD Projekt bought at 50 PLN.
+  const transactions: TransactionInfo[] = [
+    { id: '1', date: '2026-01-02', kind: 'deposit', amount: 1_000, currency: 'PLN', account: 'xtb' },
+    {
+      id: '2',
+      date: '2026-01-02',
+      kind: 'buy',
+      amount: -500,
+      currency: 'PLN',
+      account: 'xtb',
+      instrument: 'cdr',
+      symbol: 'CDR',
+      quantity: 10,
+      price: 50,
+    },
+  ];
+  const prices: PriceInput = {
+    closes: new Map([
+      [
+        'CDR.WA',
+        [
+          { date: '2026-01-02', close: 50 },
+          { date: '2026-01-05', close: 60 },
+        ],
+      ],
+      [
+        'PLNUSD=X',
+        [
+          { date: '2026-01-02', close: 0.25 },
+          { date: '2026-01-05', close: 0.3 },
+        ],
+      ],
+    ]),
+    currencies: new Map([
+      ['CDR.WA', 'PLN'],
+      ['PLNUSD=X', 'USD'],
+    ]),
+    symbols: new Map([['cdr', 'CDR.WA']]),
+  };
+  const input: DashboardInput = {
+    baseCurrency: 'USD',
+    accounts: [{ id: 'xtb', name: 'XTB', institution: 'XTB', kind: 'brokerage', currency: 'PLN' }],
+    lots: [],
+    transactions,
+    valuations: [],
+    today: '2026-01-06',
+    prices,
+  };
+
+  test("every day is the ledger's cash and shares at that day's close and FX rate", ({ expect }) => {
+    const points = navFromPrices(transactions, prices, 'USD', '2026-01-06');
+    expect(points.map(({ date, total, cash }) => ({ date, total, cash }))).toEqual([
+      // 500 PLN cash and 10 × 50 PLN of shares, at 0.25.
+      { date: '2026-01-02', total: 250, cash: 125 },
+      { date: '2026-01-03', total: 250, cash: 125 },
+      { date: '2026-01-04', total: 250, cash: 125 },
+      // 500 PLN cash and 10 × 60 PLN of shares, at 0.30.
+      { date: '2026-01-05', total: 330, cash: 150 },
+      { date: '2026-01-06', total: 330, cash: 150 },
+    ]);
+  });
+
+  test('a position with no cached close is marked at its last trade price', ({ expect }) => {
+    const points = navFromPrices(transactions, { ...prices, closes: new Map() }, 'USD', '2026-01-02', { PLN: 0.2 });
+    expect(points).toEqual([{ date: '2026-01-02', account: 'xtb', total: 200, cash: 100 }]);
+  });
+
+  test('the dashboard values holdings and the hero from the cache, in the base currency', ({ expect }) => {
+    const model = buildDashboard(input, { ...DEFAULT_VIEW, range: 'all' });
+    const [cdr] = model.holdings;
+    expect(cdr).toMatchObject({ symbol: 'CDR', lastPrice: 60, currency: 'PLN' });
+    expect(cdr.value).toBeCloseTo(180);
+    expect(cdr.unrealizedPnl).toBeCloseTo(30);
+    expect(model.hero.value).toBeCloseTo(330);
+    expect(model.chart.rows.length).toBe(5);
+    expect(model.rates.PLN).toBe(0.3);
+  });
+
+  test('a reported valuation wins over the computed value of its day', ({ expect }) => {
+    const model = buildDashboard(
+      { ...input, valuations: [{ date: '2026-01-05', account: 'xtb', total: 1_200, currency: 'PLN' }] },
+      { ...DEFAULT_VIEW, range: 'all' },
+    );
+    const values = model.chart.rows.map((row) => row.portfolio);
+    // 1,200 PLN at 0.30 on the 5th; the 6th is computed again.
+    expect(values[3]).toBeCloseTo(360);
+    expect(values[4]).toBeCloseTo(330);
   });
 });

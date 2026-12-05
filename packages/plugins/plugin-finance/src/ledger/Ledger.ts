@@ -40,16 +40,20 @@ export const items = <T extends Type.AnyObj>(
     Effect.map((found) => [...found]),
   );
 
+/** The space feed a source writes to (kind {@link Finance.feedKind}), if it exists. */
+export const findFeed = (source: string): Effect.Effect<Feed.Feed | undefined, never, Database.Service> =>
+  Database.query(Filter.type(Feed.Feed)).run.pipe(
+    Effect.map((feeds) => feeds.find((feed) => feed.kind === Finance.feedKind(source))),
+  );
+
 /** The space feed a source writes to (kind {@link Finance.feedKind}), created on first use. */
 export const feedFor = (source: string): Effect.Effect<Feed.Feed, never, Database.Service> =>
   Effect.gen(function* () {
-    const kind = Finance.feedKind(source);
-    const feeds = yield* Database.query(Filter.type(Feed.Feed)).run;
-    const existing = feeds.find((feed) => feed.kind === kind);
+    const existing = yield* findFeed(source);
     if (existing) {
       return existing;
     }
-    return yield* Database.add(Feed.make({ name: source, kind }));
+    return yield* Database.add(Feed.make({ name: source, kind: Finance.feedKind(source) }));
   });
 
 /**

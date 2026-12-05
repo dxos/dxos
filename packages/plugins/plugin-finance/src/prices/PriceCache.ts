@@ -324,10 +324,10 @@ export const heldFxListings = Effect.fn('PriceCache.heldFxListings')(function* (
   return fxListings(needs);
 });
 
-/** The cached closes of the space, by symbol, with each symbol's quote currency. */
+/** The cached closes of the space, by symbol, with each symbol's quote currency; empty before the first refresh. */
 export const load = Effect.fn('PriceCache.load')(function* () {
-  const feed = yield* Ledger.feedFor(PRICE_HISTORY_FEED);
-  return bookOf(yield* Ledger.items(feed, Finance.Observation));
+  const feed = yield* Ledger.findFeed(PRICE_HISTORY_FEED);
+  return bookOf(feed ? yield* Ledger.items(feed, Finance.Observation) : []);
 });
 
 /**

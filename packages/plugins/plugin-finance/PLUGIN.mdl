@@ -343,8 +343,8 @@ op GetPortfolioSummary
 ```mdl
 component PortfolioArticle
   desc: |
-    The portfolio dashboard surface. Reads the portfolio's accounts, lots, instruments, transactions and valuations,
-    builds the dashboard model and renders PortfolioDashboard. Its toolbar carries the actions other plugins
+    The portfolio dashboard surface. Reads the portfolio's accounts, lots, instruments, transactions and valuations
+    and the space's price cache, builds the dashboard model and renders PortfolioDashboard. Its toolbar carries the actions other plugins
     contribute to the portfolio (a connector's import and sync). ⌘/Ctrl-Shift-H toggles privacy mode.
   props:
     subject: Portfolio
@@ -478,6 +478,15 @@ feat F-6: Portfolio dashboard
   req F-6.3: Daily NAV is walked from the first valuation to today, carrying each account's last valuation over days
     without one. Without valuations, each account is valued today at its holdings plus the cash its ledger leaves; a
     portfolio without lots holds the net quantity of its trades at average cost, marked at the last trade price.
+
+  req F-6.18: With a price cache ([F-9.1]), the dashboard recomputes every account's value for every day from its
+    first transaction to today: the cash its ledger leaves in each currency plus the shares it holds, at that day's
+    close and FX rate, carried over days without one. A reported valuation replaces the computed value of its account
+    and day; an account the ledger does not value keeps today's holdings. Positions derived from trades are marked at
+    their latest close in their quote currency. No valuation is written. op:GetPortfolioSummary values the same way.
+
+  req F-6.19: The first portfolio dashboard opened in a space in an app session runs op:RefreshPriceHistory once; a
+    missing price-data plugin leaves the dashboard on last trade prices.
 
   req F-6.4: Time-weighted return chains returns (V_t − cf − V_prev) / V_prev between measured values, where cf is the
     deposits, withdrawals and transfers since the previous measurement; flows on days whose value is carried forward
@@ -994,4 +1003,24 @@ decision D-39: FX rates are cached as provider pairs (`PLNUSD=X`) in the same `p
   affects: [F-9.4, F-9.5, GetPriceHistory]
   why: A multi-currency total needs each day's rate, which a transaction's own `fxRate` gives only on the days it trades; one pair per currency and base keeps the fetches to a handful. Rounding to cents turned PLNUSD 0.2537 into 0.25, a 1.5% error on every złoty.
   rejected: Cross rates through USD, which double the error and the fetches for a base that is not USD; a rate of 1 for a missing pair, which silently adds złoty to dollars.
+```
+
+```mdl
+decision D-40: With a price cache, every account and day is valued live from the ledger, and a reported valuation replaces only the computed value of its own account and day; GetPortfolioSummary values the same way. Fills in [D-35].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.3, F-6.18, GetPortfolioSummary]
+  why: A statement balance is evidence and the ledger fills the days between statements; 50 instruments over six years and five accounts compute in about 40 ms, so nothing beyond the dashboard's input memo is cached.
+  rejected: Using valuations whenever any exist, which leaves days between weekly statements carried flat; a stored computed valuation per account and day, which is what the cache replaces.
+```
+
+```mdl
+decision D-41: The first dashboard opened in a space in an app session refreshes the price cache. Fills in [D-38].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.19, PortfolioArticle]
+  why: Values should be current without the user running anything; once a session bounds the fetches to one per listing, and the refresh fetches only days the cache lacks.
+  rejected: A refresh on every open, which refetches every listing on weekends, when the last close is older than yesterday.
 ```

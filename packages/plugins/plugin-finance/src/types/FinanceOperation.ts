@@ -195,6 +195,13 @@ export const GetPortfolioSummary = Operation.make({
     transactions: Schema.Number,
     valuedAt: Schema.optional(Schema.String),
   }),
-  types: [Finance.Portfolio, Finance.Lot, Finance.Instrument, Finance.Transaction, Finance.Valuation],
+  types: [
+    Finance.Portfolio,
+    Finance.Lot,
+    Finance.Instrument,
+    Finance.Transaction,
+    Finance.Valuation,
+    Finance.Observation,
+  ],
   services: [Database.Service],
 });

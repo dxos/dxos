@@ -5,13 +5,21 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database } from '@dxos/echo';
+import { Database, Filter } from '@dxos/echo';
 
 import { Finance, FinanceOperation } from '#types';
 
 import * as Analytics from '../analytics/Analytics.ts';
-import { type TransactionInfo, lotsFromTransactions, navFromTransactions } from '../dashboard/model.ts';
+import {
+  type PriceInput,
+  type TransactionInfo,
+  lotsFromTransactions,
+  markLots,
+  navFromPrices,
+  navFromTransactions,
+} from '../dashboard/model.ts';
 import * as Ledger from '../ledger/Ledger.ts';
+import * as PriceCache from '../prices/PriceCache.ts';
 
 const transactionInfo = (transaction: Finance.Transaction): TransactionInfo => ({
   id: transaction.id,
@@ -46,11 +54,19 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
         const baseCurrency = portfolio.baseCurrency ?? 'USD';
         const transactions = yield* Ledger.items(feed, Finance.Transaction);
         const lots = yield* Ledger.lotsOf(portfolio);
+        const book = yield* PriceCache.load();
+        const instruments = yield* Database.query(Filter.type(Finance.Instrument)).run;
+        const prices: PriceInput | undefined =
+          book.closes.size > 0
+            ? { ...book, symbols: new Map(instruments.map((instrument) => [instrument.id, instrument.symbol])) }
+            : undefined;
+        const today = yield* PriceCache.today;
         // A portfolio recorded from documents has no lots: its positions are what its trades imply, as the dashboard shows.
+        const derived = lotsFromTransactions(transactions.map(transactionInfo));
         const positions: readonly HoldingSummary[] =
           lots.length > 0
             ? Ledger.holdings(lots, baseCurrency)
-            : lotsFromTransactions(transactions.map(transactionInfo)).map((lot) => ({
+            : (prices ? markLots(derived, prices, baseCurrency, today) : derived).map((lot) => ({
                 symbol: lot.symbol,
                 quantity: lot.quantity,
                 value: lot.value ?? 0,
@@ -60,14 +76,24 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
                 baseValue: toBase(baseCurrency)(lot.value ?? 0, lot.currency, lot.fxRate),
               }));
         const valuations = yield* Ledger.items(feed, Finance.Valuation);
+        const reported = valuations.map((valuation) => ({
+          date: valuation.date.slice(0, 10),
+          account: valuation.account ? Ledger.targetId(valuation.account) : '',
+          total: valuation.total,
+        }));
+        // As the dashboard: with cached prices, days without a reported valuation are valued from the ledger.
+        const reportedDays = new Set(reported.map((point) => `${point.account}|${point.date}`));
         const nav = Analytics.navWalk(
-          valuations.length > 0
-            ? valuations.map((valuation) => ({
-                date: valuation.date,
-                account: valuation.account ? Ledger.targetId(valuation.account) : '',
-                total: valuation.total,
-              }))
-            : navFromTransactions(transactions.map(transactionInfo), toBase(baseCurrency)),
+          prices
+            ? [
+                ...reported,
+                ...navFromPrices(transactions.map(transactionInfo), prices, baseCurrency, today).filter(
+                  (point) => !reportedDays.has(`${point.account}|${point.date}`),
+                ),
+              ]
+            : valuations.length > 0
+              ? reported
+              : navFromTransactions(transactions.map(transactionInfo), toBase(baseCurrency)),
         );
         const latest = nav.at(-1);
         const invested = positions.reduce((total, holding) => total + holding.baseValue, 0);
@@ -88,7 +114,7 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
             (holding) => holding.baseValue,
           ),
           transactions: transactions.length,
-          ...(latest && valuations.length > 0 ? { valuedAt: latest.date } : {}),
+          ...(latest && (valuations.length > 0 || prices) ? { valuedAt: latest.date } : {}),
         };
       }),
     ),

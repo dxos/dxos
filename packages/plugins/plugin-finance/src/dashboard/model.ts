@@ -3,6 +3,7 @@
 //
 
 import * as Analytics from '../analytics/Analytics.ts';
+import * as PriceCache from '../prices/PriceCache.ts';
 
 /** An account as the dashboard shows it. */
 export type AccountInfo = {
@@ -61,6 +62,12 @@ export type ValuationInfo = {
   readonly currency: string;
 };
 
+/** Cached daily closes (instruments and FX pairs) the dashboard values holdings with. */
+export type PriceInput = PriceCache.PriceBook & {
+  /** The cached symbol of each instrument, by instrument id. */
+  readonly symbols: ReadonlyMap<string, string>;
+};
+
 /** Everything the dashboard computes from. */
 export type DashboardInput = {
   readonly baseCurrency: string;
@@ -70,6 +77,8 @@ export type DashboardInput = {
   readonly valuations: readonly ValuationInfo[];
   /** Today, ISO date; the NAV walk runs to it. */
   readonly today: string;
+  /** Cached closes; with them, days without a reported valuation are valued from the ledger at each day's close. */
+  readonly prices?: PriceInput;
 };
 
 export const COMPOSITION_GROUPS = ['assetClass', 'account', 'currency', 'holding'] as const;
@@ -300,17 +309,145 @@ export const navFromTransactions = (
   return points;
 };
 
+/** Converts an amount to base on a day: at the cached rate of that day, else at the latest rate a row carries. */
+type DayConverter = (amount: number, currency: string | undefined, date: string) => number;
+
+const dayConverter =
+  (base: string, prices: PriceInput, rates: Readonly<Record<string, number>>): DayConverter =>
+  (amount, currency, date) => {
+    if (!currency) {
+      return amount;
+    }
+    const rate = PriceCache.rateOn(prices.closes, currency, base, date);
+    return rate !== undefined ? amount * rate : Analytics.toBase(amount, currency, base, rates);
+  };
+
+/** A position's price on a day: its cached close, in the currency it is quoted in, else its last trade price. */
+const markOn = (
+  position: Position,
+  prices: PriceInput,
+  date: string,
+): { readonly price: number; readonly currency?: string; readonly priced: boolean } => {
+  const { last } = position;
+  const symbol = (last.instrument ? prices.symbols.get(last.instrument) : undefined) ?? last.symbol;
+  const close = symbol ? PriceCache.closeOn(prices.closes.get(symbol) ?? [], date) : undefined;
+  return close !== undefined
+    ? { price: close, currency: (symbol ? prices.currencies.get(symbol) : undefined) ?? last.currency, priced: true }
+    : { price: position.markPrice, currency: last.currency, priced: false };
+};
+
+/**
+ * Each account's value on every day from its first transaction to `today`, recomputed from the ledger: the cash it
+ * leaves in each currency plus the shares it holds, both at that day's close and FX rate from the price cache. A
+ * position with no cached close is marked at its last trade price.
+ */
+export const navFromPrices = (
+  transactions: readonly TransactionInfo[],
+  prices: PriceInput,
+  base: string,
+  today: string,
+  rates: Readonly<Record<string, number>> = {},
+): Analytics.NavPoint[] => {
+  const sorted = byDate(transactions);
+  if (sorted.length === 0) {
+    return [];
+  }
+  const toBase = dayConverter(base, prices, rates);
+  const cash = new Map<string, Map<string, number>>();
+  const positions = new Map<string, Position>();
+  const points: Analytics.NavPoint[] = [];
+  let next = 0;
+  for (const date of Analytics.dateRange(Analytics.day(sorted[0].date), today)) {
+    for (; next < sorted.length && Analytics.day(sorted[next].date) <= date; next++) {
+      const transaction = sorted[next];
+      const balances = cash.get(transaction.account ?? '') ?? new Map<string, number>();
+      balances.set(transaction.currency, (balances.get(transaction.currency) ?? 0) + transaction.amount);
+      cash.set(transaction.account ?? '', balances);
+      if (movesShares(transaction)) {
+        positions.set(positionKey(transaction), applyToPosition(positions.get(positionKey(transaction)), transaction));
+      }
+    }
+    const holdings = new Map<string, number>();
+    for (const position of positions.values()) {
+      if (position.quantity <= 1e-9) {
+        continue;
+      }
+      const mark = markOn(position, prices, date);
+      const account = position.last.account ?? '';
+      holdings.set(account, (holdings.get(account) ?? 0) + toBase(position.quantity * mark.price, mark.currency, date));
+    }
+    for (const account of new Set([...cash.keys(), ...holdings.keys()])) {
+      const balance = [...(cash.get(account) ?? [])].reduce(
+        (total, [currency, amount]) => total + toBase(amount, currency, date),
+        0,
+      );
+      points.push({ date, account, total: balance + (holdings.get(account) ?? 0), cash: balance });
+    }
+  }
+  return points;
+};
+
+/**
+ * Re-marks positions derived from the ledger at their latest cached close, in the currency the listing is quoted in;
+ * the cost moves into that currency when it differs from the one the shares were bought in.
+ */
+export const markLots = (lots: readonly LotInfo[], prices: PriceInput, base: string, today: string): LotInfo[] =>
+  lots.map((lot) => {
+    const symbol = prices.symbols.get(lot.instrument) ?? lot.symbol;
+    const close = PriceCache.closeOn(prices.closes.get(symbol) ?? [], today);
+    if (close === undefined) {
+      return lot;
+    }
+    const currency = prices.currencies.get(symbol) ?? lot.currency;
+    const value = lot.quantity * close;
+    const rate = (code: string | undefined) =>
+      code === undefined ? undefined : PriceCache.rateOn(prices.closes, code, base, today);
+    const costRate =
+      lot.currency === currency ? 1 : (rate(lot.currency) ?? Number.NaN) / (rate(currency) ?? Number.NaN);
+    const costBasis = lot.costBasis !== undefined && Number.isFinite(costRate) ? lot.costBasis * costRate : undefined;
+    return {
+      ...lot,
+      markPrice: close,
+      value,
+      currency,
+      fxRate: rate(currency),
+      costBasis,
+      unrealizedPnl: costBasis === undefined ? undefined : value - costBasis,
+    };
+  });
+
 /** Computes every panel of the dashboard from its input and the viewer's choices. */
 export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardView): DashboardModel => {
+  const prices = dashboardInput.prices && dashboardInput.prices.closes.size > 0 ? dashboardInput.prices : undefined;
+  const base = dashboardInput.baseCurrency;
   const input =
     dashboardInput.lots.length > 0
       ? dashboardInput
-      : { ...dashboardInput, lots: lotsFromTransactions(dashboardInput.transactions) };
-  const base = input.baseCurrency;
-  const rates = Analytics.latestRates([
-    ...input.lots.map((lot) => ({ ...lot, date: input.today })),
-    ...input.transactions,
-  ]);
+      : {
+          ...dashboardInput,
+          lots: prices
+            ? markLots(lotsFromTransactions(dashboardInput.transactions), prices, base, dashboardInput.today)
+            : lotsFromTransactions(dashboardInput.transactions),
+        };
+  // Today's cached FX rates win over the latest rate a row happens to carry.
+  const cachedRates = prices
+    ? Object.fromEntries(
+        [
+          ...new Set([
+            ...input.lots.flatMap((lot) => (lot.currency ? [lot.currency] : [])),
+            ...input.transactions.map((transaction) => transaction.currency),
+            ...input.accounts.flatMap((account) => (account.currency ? [account.currency] : [])),
+          ]),
+        ].flatMap((currency) => {
+          const rate = PriceCache.rateOn(prices.closes, currency, base, input.today);
+          return rate === undefined ? [] : [[currency.toUpperCase(), rate]];
+        }),
+      )
+    : {};
+  const rates = {
+    ...Analytics.latestRates([...input.lots.map((lot) => ({ ...lot, date: input.today })), ...input.transactions]),
+    ...cachedRates,
+  };
   const toBase = (amount: number, currency: string | undefined, fxRate?: number) =>
     Analytics.toBase(amount, currency ?? base, base, rates, fxRate);
   const accountsById = new Map(input.accounts.map((account) => [account.id, account]));
@@ -380,16 +517,32 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
     });
   };
 
+  const reported: Analytics.NavPoint[] = input.valuations.map((valuation) => ({
+    date: Analytics.day(valuation.date),
+    account: valuation.account ?? '',
+    total: toBase(valuation.total, valuation.currency),
+    cash: valuation.cash === undefined ? undefined : toBase(valuation.cash, valuation.currency),
+  }));
+
+  /**
+   * With cached prices, every day is valued from the ledger at that day's closes, and a reported valuation replaces
+   * the computed value of its account and day; accounts the ledger cannot value (lots only) keep today's holdings.
+   */
+  const navFromCache = (cache: PriceInput): Analytics.NavPoint[] => {
+    const reportedDays = new Set(reported.map((point) => `${point.account}|${point.date}`));
+    const computed = navFromPrices(input.transactions, cache, base, input.today, rates).filter(
+      (point) => !reportedDays.has(`${point.account}|${point.date}`),
+    );
+    const valued = new Set([...reported, ...computed].map((point) => point.account));
+    return [...reported, ...computed, ...valueFromLedger().filter((point) => !valued.has(point.account))];
+  };
+
   // NAV: valuations where there are any; otherwise the history the ledger implies, ending with today's holdings, so a
   // portfolio without statements still has a value and a chart.
-  const navPoints: Analytics.NavPoint[] =
-    input.valuations.length > 0
-      ? input.valuations.map((valuation) => ({
-          date: valuation.date,
-          account: valuation.account ?? '',
-          total: toBase(valuation.total, valuation.currency),
-          cash: valuation.cash === undefined ? undefined : toBase(valuation.cash, valuation.currency),
-        }))
+  const navPoints: Analytics.NavPoint[] = prices
+    ? navFromCache(prices)
+    : input.valuations.length > 0
+      ? reported
       : [
           ...navFromTransactions(
             entries.map(({ transaction }) => transaction),
