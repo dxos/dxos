@@ -916,6 +916,8 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
         classNames={mx(
           // Over the unseen text, so the input's own width never sets the column's.
           'dx-cover size-full',
+          // The grid's frame marks the cell with the focus, so the input's own (rounded) ring would draw a second one.
+          'rounded-none focus-visible:[box-shadow:none]',
           align && TEXT_ALIGN[align],
           cell.role === TABLE_HEADER_ROLE && 'font-medium',
           // A press dragged to another cell selects text here until it is let go, which is not shown.
