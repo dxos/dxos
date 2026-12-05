@@ -141,6 +141,97 @@ export const firstDays = (
   return days;
 };
 
+/** The quote currency each cached symbol was priced in, from its closes' `labels.currency`. */
+export const currenciesOf = (observations: Iterable<Finance.Observation>): Map<string, string> => {
+  const currencies = new Map<string, string>();
+  for (const observation of observations) {
+    const currency = observation.labels.currency;
+    if (observation.kind === 'price' && observation.symbol && currency) {
+      currencies.set(observation.symbol, currency);
+    }
+  }
+  return currencies;
+};
+
+/** Cached closes and the currency each symbol is quoted in. */
+export type PriceBook = {
+  readonly closes: ReadonlyMap<string, readonly Close[]>;
+  readonly currencies: ReadonlyMap<string, string>;
+};
+
+/** A price book from a feed's price observations. */
+export const bookOf = (observations: readonly Finance.Observation[]): PriceBook => ({
+  closes: seriesOf(observations),
+  currencies: currenciesOf(observations),
+});
+
+//
+// FX
+//
+
+/** Quote currencies in minor units (Yahoo quotes London listings in pence), as their major currency and factor. */
+const MINOR_UNITS: Readonly<Record<string, { readonly currency: string; readonly factor: number }>> = {
+  GBp: { currency: 'GBP', factor: 0.01 },
+  GBX: { currency: 'GBP', factor: 0.01 },
+  ZAc: { currency: 'ZAR', factor: 0.01 },
+  ILA: { currency: 'ILS', factor: 0.01 },
+};
+
+/** A currency code as its major currency and the factor that converts an amount in it to that currency. */
+export const majorUnit = (currency: string): { readonly currency: string; readonly factor: number } =>
+  MINOR_UNITS[currency] ?? { currency: currency.toUpperCase(), factor: 1 };
+
+/** Yahoo's symbol for the price of one `from` in `to`, e.g. `PLNUSD=X`. */
+export const fxSymbol = (from: string, to: string): string => `${from}${to}=X`;
+
+/**
+ * The FX listings that convert every currency a portfolio uses into its base: one pair per currency and base, wanted
+ * from the earliest day any portfolio needing it is wanted from.
+ */
+export const fxListings = (
+  portfolios: readonly { readonly base: string; readonly from: string; readonly currencies: Iterable<string> }[],
+): Listing[] => {
+  const pairs = new Map<string, string>();
+  for (const { base, from, currencies } of portfolios) {
+    const to = majorUnit(base).currency;
+    for (const code of currencies) {
+      const currency = majorUnit(code).currency;
+      if (currency === to) {
+        continue;
+      }
+      const symbol = fxSymbol(currency, to);
+      const known = pairs.get(symbol);
+      if (known === undefined || from < known) {
+        pairs.set(symbol, from);
+      }
+    }
+  }
+  return [...pairs.entries()].map(([symbol, from]) => ({ symbol, from }));
+};
+
+/**
+ * The rate converting one unit of `currency` into `base` on `date`, carried forward over days without a close; from
+ * the direct pair, else the inverse of the reverse pair. Undefined when the cache holds neither.
+ */
+export const rateOn = (
+  closes: PriceBook['closes'],
+  currency: string,
+  base: string,
+  date: string,
+): number | undefined => {
+  const from = majorUnit(currency);
+  const to = majorUnit(base);
+  if (from.currency === to.currency) {
+    return from.factor / to.factor;
+  }
+  const direct = closeOn(closes.get(fxSymbol(from.currency, to.currency)) ?? [], date);
+  if (direct !== undefined) {
+    return (direct * from.factor) / to.factor;
+  }
+  const inverse = closeOn(closes.get(fxSymbol(to.currency, from.currency)) ?? [], date);
+  return inverse ? from.factor / (inverse * to.factor) : undefined;
+};
+
 //
 // Effects
 //
@@ -186,10 +277,57 @@ export const heldListings = Effect.fn('PriceCache.heldListings')(function* (fall
   });
 });
 
-/** The cached closes of the space, by symbol. */
+/**
+ * The FX listings the space's portfolios need: each currency its transactions, accounts, lots and held instruments'
+ * cached quotes use, against the portfolio's base (USD when unset), from its first transaction.
+ */
+export const heldFxListings = Effect.fn('PriceCache.heldFxListings')(function* (fallback: string) {
+  const portfolios = yield* Database.query(Filter.type(Finance.Portfolio)).run;
+  const book = yield* load();
+  const instrumentsById = new Map(
+    (yield* Database.query(Filter.type(Finance.Instrument)).run).map((instrument) => [instrument.id, instrument]),
+  );
+  const needs = yield* Effect.forEach(portfolios, (portfolio) =>
+    Effect.gen(function* () {
+      const transactions = yield* Database.load(portfolio.feed).pipe(
+        Effect.flatMap((feed) => Ledger.items(feed, Finance.Transaction)),
+        Effect.catchTag('EntityNotFoundError', () => Effect.succeed([])),
+      );
+      const children = yield* Database.query(Filter.childOf(portfolio, { transitive: false })).run;
+      const accounts = children.filter(Finance.isAccount);
+      const lots = children.filter(Finance.isLot);
+      const instrumentIds = new Set([
+        ...transactions.flatMap((transaction) =>
+          transaction.instrument ? [Ledger.targetId(transaction.instrument)] : [],
+        ),
+        ...lots.map((lot) => Ledger.targetId(lot.instrument)),
+      ]);
+      const quoted = [...instrumentIds].flatMap((id) => {
+        const instrument = instrumentsById.get(id);
+        const currency = instrument && (book.currencies.get(instrument.symbol) ?? instrument.currency);
+        return currency ? [currency] : [];
+      });
+      const currencies = new Set([
+        ...transactions.map((transaction) => transaction.currency),
+        ...accounts.flatMap((account) => (account.currency ? [account.currency] : [])),
+        ...lots.flatMap((lot) => (lot.currency ? [lot.currency] : [])),
+        ...quoted,
+      ]);
+      const first = transactions.reduce<string | undefined>(
+        (earliest, transaction) =>
+          earliest === undefined || transaction.date < earliest ? transaction.date.slice(0, 10) : earliest,
+        undefined,
+      );
+      return { base: portfolio.baseCurrency ?? 'USD', from: first ?? fallback, currencies };
+    }),
+  );
+  return fxListings(needs);
+});
+
+/** The cached closes of the space, by symbol, with each symbol's quote currency. */
 export const load = Effect.fn('PriceCache.load')(function* () {
   const feed = yield* Ledger.feedFor(PRICE_HISTORY_FEED);
-  return seriesOf(yield* Ledger.items(feed, Finance.Observation));
+  return bookOf(yield* Ledger.items(feed, Finance.Observation));
 });
 
 /**

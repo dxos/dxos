@@ -149,7 +149,7 @@ export const RefreshPriceHistory = Operation.make({
     key: DXN.make('org.dxos.operation.finance.refreshPriceHistory'),
     name: 'Refresh price history',
     description:
-      'Cache daily closes for every instrument the space holds up to yesterday, fetching only days not cached yet. Safe to run daily.',
+      'Cache daily closes for every instrument the space holds, and the FX rates its portfolios need, up to yesterday, fetching only days not cached yet. Safe to run daily.',
     icon: 'ph--arrows-clockwise--regular',
   },
   input: Schema.Struct({

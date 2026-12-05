@@ -292,8 +292,9 @@ op GetPriceHistory
 op RefreshPriceHistory
   key: org.dxos.operation.finance.refreshPriceHistory
   desc: |
-    Brings the space's `price-history` feed up to yesterday for every instrument the space holds, through
-    op:GetPriceHistory, fetching only the days it does not hold. Idempotent, so a routine can run it daily.
+    Brings the space's `price-history` feed up to yesterday for every instrument the space holds and every FX pair
+    its portfolios need, through op:GetPriceHistory, fetching only the days it does not hold. Idempotent, so a
+    routine can run it daily.
   input:
     since?: string                     # first day for an instrument the ledger dates nothing for; default a year ago
   output:
@@ -538,6 +539,15 @@ feat F-9: Price history cache
   req F-9.3: op:RefreshPriceHistory refreshes every instrument a transaction or lot in the space names, except cash,
     from its earliest transaction or lot, with one daily op:GetPriceHistory call per listing. A listing whose fetch
     fails is reported in `failed`; the others are still cached.
+
+  req F-9.4: The same feed caches a daily FX series for each currency a portfolio uses — its transactions', accounts'
+    and lots' currencies and the quote currency of each instrument it holds — against its base currency, as the
+    provider's pair (`PLNUSD=X`, one złoty in dollars), from the portfolio's first transaction. op:RefreshPriceHistory
+    refreshes them after the instruments, whose quote currency is known once their closes are cached.
+
+  req F-9.5: A rate on a day is the pair's last close on or before it, else the inverse of the reverse pair's; a
+    quote in minor units (GBp, ZAc, ILA) converts through its major currency at a hundredth. With neither pair cached
+    the rate is unknown, never 1.
 ```
 
 ```mdl
@@ -974,4 +984,14 @@ decision D-38: op:RefreshPriceHistory refreshes every instrument a transaction o
   affects: [F-9.3, RefreshPriceHistory]
   why: The plugin has no schedule of its own to follow, and the operation is idempotent, so a routine or the dashboard can call it as often as it likes.
   rejected: A per-portfolio daily trigger like plugin-ibkr's sync, which would duplicate one space-wide refresh once per portfolio.
+```
+
+```mdl
+decision D-39: FX rates are cached as provider pairs (`PLNUSD=X`) in the same `price-history` feed, one per currency a portfolio uses against its base, and a rate falls back to the inverse of the reverse pair. Prices keep eight significant digits instead of cents. Fills in [D-35].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.4, F-9.5, GetPriceHistory]
+  why: A multi-currency total needs each day's rate, which a transaction's own `fxRate` gives only on the days it trades; one pair per currency and base keeps the fetches to a handful. Rounding to cents turned PLNUSD 0.2537 into 0.25, a 1.5% error on every złoty.
+  rejected: Cross rates through USD, which double the error and the fetches for a base that is not USD; a rate of 1 for a missing pair, which silently adds złoty to dollars.
 ```

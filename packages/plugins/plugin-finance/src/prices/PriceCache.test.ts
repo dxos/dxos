@@ -24,17 +24,22 @@ const PROVIDER_TODAY = '2026-01-10';
 /** Requests the provider below served, to show what the cache asks for. */
 const requests: { symbol?: string; since?: string }[] = [];
 
-/** A deterministic price provider for the `GetPriceHistory` contract: one close a day, `100 + day of month`. */
+/**
+ * A deterministic price provider for the `GetPriceHistory` contract: one close a day, `100 + day of month` for a
+ * listing (in złoty for a Warsaw `.WA` symbol, else dollars) and 0.25 for an FX pair.
+ */
 const TestPriceProvider = OperationHandlerSet.make(
   CompanyOperation.GetPriceHistory.pipe(
     Operation.withHandler(
-      Effect.fn(function* ({ symbol, since }) {
+      Effect.fn(function* ({ symbol = '', since }) {
         requests.push({ symbol, since });
+        const fx = symbol.endsWith('=X');
         const prices: CompanyOperation.PricePoint[] = [];
         for (let day = since ?? PROVIDER_TODAY; day <= PROVIDER_TODAY; day = PriceCache.addDays(day, 1)) {
-          prices.push({ date: day, close: 100 + Number(day.slice(8, 10)) });
+          prices.push({ date: day, close: fx ? 0.25 : 100 + Number(day.slice(8, 10)) });
         }
-        return { currency: 'USD', prices, source: 'Yahoo Finance' };
+        const currency = fx ? symbol.slice(3, 6) : symbol.endsWith('.WA') ? 'PLN' : 'USD';
+        return { currency, prices, source: 'Yahoo Finance' };
       }),
     ),
   ),
@@ -117,6 +122,52 @@ describe('PriceCache', () => {
     expect(Object.fromEntries(days)).toEqual({ a: '2026-02-01', b: '2025-06-01', c: '2025-12-31' });
   });
 
+  describe('FX', () => {
+    it('lists one pair per foreign currency and base, from the earliest portfolio needing it', ({ expect }) => {
+      const listings = PriceCache.fxListings([
+        { base: 'USD', from: '2024-01-01', currencies: ['USD', 'PLN', 'EUR'] },
+        { base: 'USD', from: '2023-06-01', currencies: ['PLN', 'GBp'] },
+        { base: 'PLN', from: '2025-01-01', currencies: ['PLN'] },
+      ]);
+      expect(listings).toEqual([
+        { symbol: 'PLNUSD=X', from: '2023-06-01' },
+        { symbol: 'EURUSD=X', from: '2024-01-01' },
+        { symbol: 'GBPUSD=X', from: '2023-06-01' },
+      ]);
+    });
+
+    const closes = new Map([
+      [
+        'PLNUSD=X',
+        [
+          { date: '2026-01-02', close: 0.25 },
+          { date: '2026-01-05', close: 0.26 },
+        ],
+      ],
+      ['USDEUR=X', [{ date: '2026-01-02', close: 0.8 }]],
+      ['GBPUSD=X', [{ date: '2026-01-02', close: 1.25 }]],
+    ]);
+
+    it('converts with the direct pair, carried over days without a close', ({ expect }) => {
+      expect(PriceCache.rateOn(closes, 'PLN', 'USD', '2026-01-04')).toBe(0.25);
+      expect(PriceCache.rateOn(closes, 'PLN', 'USD', '2026-01-06')).toBe(0.26);
+    });
+
+    it('converts with the inverse of the reverse pair', ({ expect }) => {
+      expect(PriceCache.rateOn(closes, 'EUR', 'USD', '2026-01-04')).toBe(1.25);
+    });
+
+    it('converts a quote in pence', ({ expect }) => {
+      expect(PriceCache.rateOn(closes, 'GBp', 'USD', '2026-01-04')).toBe(0.0125);
+    });
+
+    it('is one in the base currency and unknown without a pair', ({ expect }) => {
+      expect(PriceCache.rateOn(closes, 'USD', 'USD', '2026-01-04')).toBe(1);
+      expect(PriceCache.rateOn(closes, 'CHF', 'USD', '2026-01-04')).toBeUndefined();
+      expect(PriceCache.rateOn(closes, 'PLN', 'USD', '2026-01-01')).toBeUndefined();
+    });
+  });
+
   it.effect(
     'caches closed days once and extends only at the head',
     Effect.fnUntraced(
@@ -150,8 +201,9 @@ describe('PriceCache', () => {
           'yahoo|AAPL:2026-01-09',
         ]);
         expect(stored[0].labels).toEqual({ currency: 'USD' });
-        const series = yield* PriceCache.load();
-        expect(PriceCache.closeOn(series.get('AAPL') ?? [], '2026-01-09')).toBe(109);
+        const book = yield* PriceCache.load();
+        expect(PriceCache.closeOn(book.closes.get('AAPL') ?? [], '2026-01-09')).toBe(109);
+        expect(book.currencies.get('AAPL')).toBe('USD');
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
@@ -159,12 +211,13 @@ describe('PriceCache', () => {
   );
 
   it.effect(
-    'RefreshPriceHistory caches the instruments the space holds, and reruns add nothing',
+    'RefreshPriceHistory caches the instruments the space holds and the FX they need, and reruns add nothing',
     Effect.fnUntraced(
       function* ({ expect }) {
         requests.length = 0;
         yield* TestClock.setTime(Date.parse(`${PROVIDER_TODAY}T12:00:00Z`));
-        const held = yield* Database.add(Finance.makeInstrument({ name: 'Apple', symbol: 'AAPL' }));
+        const apple = yield* Database.add(Finance.makeInstrument({ name: 'Apple', symbol: 'AAPL' }));
+        const cdr = yield* Database.add(Finance.makeInstrument({ name: 'CD Projekt', symbol: 'CDR.WA' }));
         yield* Database.add(Finance.makeInstrument({ name: 'Unheld', symbol: 'NOPE' }));
         const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Brokerage', baseCurrency: 'USD' }));
         const feed = yield* Database.load(portfolio.feed);
@@ -176,15 +229,32 @@ describe('PriceCache', () => {
             currency: 'USD',
             symbol: 'AAPL',
             quantity: 1,
-            instrument: Ref.make(held),
+            instrument: Ref.make(apple),
             key: { source: 'test', id: '1' },
+          }),
+          // Bought with dollars, but quoted in złoty: the quote currency comes from the cached closes.
+          Finance.makeTransaction({
+            kind: 'buy',
+            date: '2026-01-07',
+            amount: -100,
+            currency: 'USD',
+            symbol: 'CDR.WA',
+            quantity: 1,
+            instrument: Ref.make(cdr),
+            key: { source: 'test', id: '2' },
           }),
         ]);
 
         const first = yield* Operation.invoke(FinanceOperation.RefreshPriceHistory, {});
-        // The 6th to the 9th: the provider's day, the 10th, is today and may still be trading.
-        expect(first).toEqual({ listings: 1, added: 4, failed: [] });
-        expect(requests).toEqual([{ symbol: 'AAPL', since: '2026-01-06' }]);
+        // Days before the provider's last, the 10th, which is today and may still be trading.
+        expect(first).toEqual({ listings: 3, added: 4 + 3 + 4, failed: [] });
+        expect(requests).toEqual([
+          { symbol: 'AAPL', since: '2026-01-06' },
+          { symbol: 'CDR.WA', since: '2026-01-07' },
+          { symbol: 'PLNUSD=X', since: '2026-01-06' },
+        ]);
+        const book = yield* PriceCache.load();
+        expect(PriceCache.rateOn(book.closes, 'PLN', 'USD', '2026-01-09')).toBe(0.25);
 
         const again = yield* Operation.invoke(FinanceOperation.RefreshPriceHistory, {});
         expect(again.added).toBe(0);

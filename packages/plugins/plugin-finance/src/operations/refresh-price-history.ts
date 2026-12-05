@@ -15,8 +15,15 @@ const handler: Operation.WithHandler<typeof FinanceOperation.RefreshPriceHistory
     Operation.withHandler(
       Effect.fn(function* ({ since }) {
         const day = yield* PriceCache.today;
-        const listings = yield* PriceCache.heldListings(since ?? PriceCache.addDays(day, -365));
-        return yield* PriceCache.refresh(listings);
+        const fallback = since ?? PriceCache.addDays(day, -365);
+        const instruments = yield* PriceCache.refresh(yield* PriceCache.heldListings(fallback));
+        // After the instruments, since the currency each one is quoted in is known only once its closes are cached.
+        const fx = yield* PriceCache.refresh(yield* PriceCache.heldFxListings(fallback));
+        return {
+          listings: instruments.listings + fx.listings,
+          added: instruments.added + fx.added,
+          failed: [...instruments.failed, ...fx.failed],
+        };
       }),
     ),
     Operation.opaqueHandler,

@@ -29,6 +29,21 @@ describe('parsePriceHistory', () => {
     });
   });
 
+  test('an FX rate keeps its precision', ({ expect }) => {
+    const chart = {
+      chart: {
+        result: [
+          {
+            meta: { currency: 'USD' },
+            timestamp: [1704153600],
+            indicators: { quote: [{ open: [null], high: [null], low: [null], close: [0.2536798417568], volume: [0] }] },
+          },
+        ],
+      },
+    };
+    expect(parsePriceHistory(JSON.stringify(chart)).prices).toEqual([{ date: '2024-01-02', close: 0.25367984 }]);
+  });
+
   test('a response with no result has no prices', ({ expect }) => {
     expect(parsePriceHistory(JSON.stringify({ chart: { result: [] } }))).toEqual({
       prices: [],

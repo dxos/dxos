@@ -58,7 +58,10 @@ export type PriceHistory = Operation.Definition.Output<typeof CompanyOperation.G
 /** The source a price history names. */
 export const PRICE_HISTORY_SOURCE = 'Yahoo Finance';
 
-/** Closing prices from a chart response, oldest first; bars with no close (a halt) are left out. */
+/**
+ * Closing prices from a chart response, oldest first; bars with no close (a halt) are left out. Closes keep eight
+ * significant digits, since an FX rate such as PLNUSD (0.27…) needs more than two decimals.
+ */
 export const parsePriceHistory = (json: string): PriceHistory => {
   const decoded = Schema.decodeUnknownSync(Schema.fromJsonString(Chart))(json);
   const [result] = decoded.chart.result;
@@ -67,7 +70,7 @@ export const parsePriceHistory = (json: string): PriceHistory => {
     const close = closes[index];
     return close == null
       ? []
-      : [{ date: new Date(time * 1000).toISOString().slice(0, 10), close: Math.round(close * 100) / 100 }];
+      : [{ date: new Date(time * 1000).toISOString().slice(0, 10), close: Number(close.toPrecision(8)) }];
   });
   const currency = result?.meta?.currency;
   return { ...(currency ? { currency } : {}), prices, source: PRICE_HISTORY_SOURCE };
