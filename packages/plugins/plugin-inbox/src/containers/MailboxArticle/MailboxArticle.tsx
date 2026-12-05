@@ -238,7 +238,7 @@ export const MailboxArticle = ({
     [items, priorityRanks],
   );
 
-  // Flat message list backing keyboard navigation and message-id lookups in action handlers.
+  // Flat message list backing message-id lookups in action handlers.
   const messages = useMemo(
     () => rankedItems.flatMap((item) => (isMessageGroup(item) ? item.messages : [item])),
     [rankedItems],
@@ -246,6 +246,17 @@ export const MailboxArticle = ({
 
   // The board lays out the same entries by topic rather than by priority band.
   const topicBoard = useTopicBoard({ mailbox, db, tagIndex, tagMap, items, scopes });
+
+  // j/k walk the messages in the order the current layout shows them: column by column on the board.
+  const navigationMessages = useMemo(
+    () =>
+      layout === 'board'
+        ? topicBoard.columns.flatMap((column) =>
+            column.items.flatMap((item) => (isMessageGroup(item) ? item.messages : [item])),
+          )
+        : messages,
+    [layout, topicBoard.columns, messages],
+  );
 
   // Drives an in-flow spinner in the list, never a full-panel fallback — a page fetch or a
   // background refresh must not blank the list. `source` is undefined until a free-text feed resolves.
@@ -274,7 +285,7 @@ export const MailboxArticle = ({
     [db, messages, openDetail],
   );
 
-  useArticleKeyboardNavigation({ articleId: id, items: messages, currentId, onSelect: handleNavigate });
+  useArticleKeyboardNavigation({ articleId: id, items: navigationMessages, currentId, onSelect: handleNavigate });
 
   const handleAction = useCallback<InboxStackActionHandler>(
     (action) => {

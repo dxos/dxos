@@ -222,7 +222,8 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
 
     return (
       <TopicBoardContextProvider {...context}>
-        <Board.Root model={model} itemProps={itemProps}>
+        {/* Grid: the arrows move between cards by position, so left and right cross into the neighbouring column. */}
+        <Board.Root model={model} navigation='grid' itemProps={itemProps}>
           <Board.Content
             {...Util.composableProps(props)}
             eventHandler={columnHandler}
