@@ -21,6 +21,7 @@ export const operations: readonly Operation.Definition.Any[] = [
   FinanceOperation.GetPortfolioSummary,
   FinanceOperation.MaterializeInstrument,
   FinanceOperation.GetInstrumentFundamentals,
+  FinanceOperation.RefreshPriceHistory,
 ];
 
 export const make = () =>
@@ -63,6 +64,12 @@ export const make = () =>
         # Instruments
         Use MaterializeInstrument to find or create an Instrument: key { source: "ticker/{EXCHANGE}", id: "{SYMBOL}" } when the exchange is known.
         Use GetInstrumentFundamentals for filing-based fundamentals; pass a price for market cap, P/E and P/B.
+
+        # Price history
+        Use RefreshPriceHistory to cache daily closes for every instrument the space holds; a rerun fetches only days not
+        cached yet, so it is safe to call daily. The closes are Observations (kind price, symbol, date, values.close,
+        labels.currency) in the space feed of kind org.dxos.plugin.finance.feed/price-history. Read them there rather than
+        calling GetPriceHistory per instrument and day.
       `,
     }),
     agentCanEnable: true,

@@ -14,15 +14,20 @@ import { fetchPriceHistory } from '../services/index.ts';
 
 const handler: Operation.WithHandler<typeof CompanyOperation.GetPriceHistory> = CompanyOperation.GetPriceHistory.pipe(
   Operation.withHandler(
-    Effect.fn(function* ({ instrument: instrumentRef, range }) {
-      const instrument = yield* Database.resolve(instrumentRef, Finance.Instrument);
-      const symbol = instrument.symbol?.trim();
+    Effect.fn(function* ({ instrument: instrumentRef, symbol: givenSymbol, range, since }) {
+      const instrument = instrumentRef ? yield* Database.resolve(instrumentRef, Finance.Instrument) : undefined;
+      const symbol = givenSymbol?.trim() || instrument?.symbol?.trim();
       if (!symbol) {
         return yield* Effect.fail(new InstrumentMissingSymbolError());
       }
 
       return yield* Effect.tryPromise({
-        try: () => fetchPriceHistory({ ticker: symbol, ...(range !== undefined ? { range } : {}) }),
+        try: () =>
+          fetchPriceHistory({
+            ticker: symbol,
+            ...(range !== undefined ? { range } : {}),
+            ...(since !== undefined ? { since } : {}),
+          }),
         catch: (cause) => (cause instanceof YahooFetchError ? cause : new YahooFetchError(cause)),
       });
     }),

@@ -7,7 +7,7 @@
 import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN, Ref } from '@dxos/echo';
+import { Database, DXN, Feed, Ref } from '@dxos/echo';
 
 import * as Finance from './Finance.ts';
 
@@ -140,6 +140,29 @@ export const ImportStatement = Operation.make({
     errors: Schema.Array(StatementError),
   }),
   types: [Finance.Transaction, Finance.Account, Finance.Instrument, Finance.Portfolio],
+  services: [Database.Service, Operation.Service],
+});
+
+/** Brings the space's cache of daily closes up to yesterday for every instrument it holds. */
+export const RefreshPriceHistory = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.finance.refreshPriceHistory'),
+    name: 'Refresh price history',
+    description:
+      'Cache daily closes for every instrument the space holds up to yesterday, fetching only days not cached yet. Safe to run daily.',
+    icon: 'ph--arrows-clockwise--regular',
+  },
+  input: Schema.Struct({
+    since: Schema.optional(Schema.String).annotate({
+      description: 'ISO day to cache instruments from when the ledger gives no earlier day (default a year ago).',
+    }),
+  }),
+  output: Schema.Struct({
+    listings: Schema.Number.annotate({ description: 'Instruments and FX pairs checked.' }),
+    added: Schema.Number.annotate({ description: 'Daily closes added to the cache.' }),
+    failed: Schema.Array(Schema.Struct({ symbol: Schema.String, reason: Schema.String })),
+  }),
+  types: [Finance.Instrument, Finance.Observation, Finance.Portfolio, Finance.Transaction, Finance.Lot, Feed.Feed],
   services: [Database.Service, Operation.Service],
 });
 

@@ -31,7 +31,7 @@ const ingest = (dataRoot: string, candidates: Finance.Observation[]) =>
     Effect.gen(function* () {
       const { db } = yield* FinanceSpace.open(dataRoot);
       return yield* Effect.gen(function* () {
-        const feed = yield* FinanceSpace.feedFor('example.com');
+        const feed = yield* Ledger.feedFor('example.com');
         const added = yield* Ledger.appendNew(feed, Finance.Observation, candidates);
         const stored = yield* Ledger.items(feed, Finance.Observation);
         return { added, stored: stored.map((item) => item.values.close).sort() };

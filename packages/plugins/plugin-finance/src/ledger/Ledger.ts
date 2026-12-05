@@ -40,6 +40,18 @@ export const items = <T extends Type.AnyObj>(
     Effect.map((found) => [...found]),
   );
 
+/** The space feed a source writes to (kind {@link Finance.feedKind}), created on first use. */
+export const feedFor = (source: string): Effect.Effect<Feed.Feed, never, Database.Service> =>
+  Effect.gen(function* () {
+    const kind = Finance.feedKind(source);
+    const feeds = yield* Database.query(Filter.type(Feed.Feed)).run;
+    const existing = feeds.find((feed) => feed.kind === kind);
+    if (existing) {
+      return existing;
+    }
+    return yield* Database.add(Feed.make({ name: source, kind }));
+  });
+
 /**
  * Appends the items whose foreign key the feed does not hold yet, so a rerun of an import adds only what is new.
  * With no feed the items are added to the space. `alsoKeyedBy` names further identities an item is a duplicate under

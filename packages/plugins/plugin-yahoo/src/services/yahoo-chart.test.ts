@@ -54,6 +54,22 @@ describe('fetchPriceHistory', () => {
     expect(history.prices).toHaveLength(5);
   });
 
+  test('asks for daily bars between a day and now when given `since`', async ({ expect }) => {
+    const urls: string[] = [];
+    await fetchPriceHistory({
+      ticker: 'PLNUSD=X',
+      since: '2024-01-02',
+      now: Date.parse('2024-01-10T12:00:00Z'),
+      fetchImpl: async (url) => {
+        urls.push(url.toString());
+        return new Response(chartFixture, { status: 200 });
+      },
+    });
+    expect(urls).toEqual([
+      'https://query1.finance.yahoo.com/v8/finance/chart/PLNUSD%3DX?period1=1704153600&period2=1704888000&interval=1d',
+    ]);
+  });
+
   test('a refused request fails', async ({ expect }) => {
     await expect(
       fetchPriceHistory({ ticker: 'AAPL', fetchImpl: async () => new Response('', { status: 429 }) }),

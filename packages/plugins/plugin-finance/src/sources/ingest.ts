@@ -148,7 +148,7 @@ export const ingest = (options: IngestOptions = {}): Effect.Effect<SourceResult[
       report,
       run: (feedName, source, type, fetch, alsoKeyedBy) =>
         Effect.gen(function* () {
-          const feed = yield* FinanceSpace.feedFor(feedName);
+          const feed = yield* Ledger.feedFor(feedName);
           const outcome = yield* fetch.pipe(Effect.result);
           if (outcome._tag === 'Failure') {
             report({ feed: feedName, source, fetched: 0, added: 0, error: outcome.failure.message });
@@ -159,7 +159,7 @@ export const ingest = (options: IngestOptions = {}): Effect.Effect<SourceResult[
         }),
       stored: (feedName) =>
         Effect.gen(function* () {
-          return yield* Ledger.items(yield* FinanceSpace.feedFor(feedName), Finance.Observation);
+          return yield* Ledger.items(yield* Ledger.feedFor(feedName), Finance.Observation);
         }),
     };
 

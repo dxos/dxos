@@ -489,7 +489,8 @@ export const ObservationFields = {
       volume: Schema.optional(Schema.Number),
       changePercent: Schema.optional(Schema.Number),
     }),
-    labels: NoFields,
+    /** `currency` is the listing's quote currency, which converting a close to a portfolio's base currency needs. */
+    labels: Schema.Struct({ currency: Schema.optional(Schema.String) }),
   },
   'short-volume': {
     values: Schema.Struct({

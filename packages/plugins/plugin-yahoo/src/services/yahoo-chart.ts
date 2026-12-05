@@ -40,6 +40,10 @@ export type Chart = Schema.Schema.Type<typeof Chart>;
 export const chartUrl = (ticker: string, range: string, interval: string): string =>
   `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker.replace('.', '-'))}?range=${range}&interval=${interval}`;
 
+/** The chart endpoint for a ticker's daily bars from an ISO day to `now` (epoch ms). */
+export const dailyChartUrl = (ticker: string, since: string, now: number): string =>
+  `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker.replace('.', '-'))}?period1=${Math.floor(Date.parse(`${since}T00:00:00Z`) / 1000)}&period2=${Math.floor(now / 1000)}&interval=1d`;
+
 /** Bars per range: daily for a year, weekly to ten years, monthly beyond, so every range stays a few hundred points. */
 export const RANGE_INTERVALS: Record<CompanyOperation.PriceRange, { range: string; interval: string }> = {
   '1y': { range: '1y', interval: '1d' },
@@ -72,6 +76,9 @@ export const parsePriceHistory = (json: string): PriceHistory => {
 export type FetchPriceHistoryOptions = {
   ticker: string;
   range?: CompanyOperation.PriceRange;
+  /** ISO day: daily closes from it to now, instead of `range`. */
+  since?: string;
+  now?: number;
   fetchImpl?: (url: URL, init: RequestInit) => Promise<Response>;
 };
 
@@ -79,10 +86,13 @@ export type FetchPriceHistoryOptions = {
 export const fetchPriceHistory = async ({
   ticker,
   range = '1y',
+  since,
+  now = Date.now(),
   fetchImpl = proxyFetchLegacy,
 }: FetchPriceHistoryOptions): Promise<PriceHistory> => {
   const { range: yahooRange, interval } = RANGE_INTERVALS[range];
-  const response = await fetchImpl(new URL(chartUrl(ticker, yahooRange, interval)), {
+  const url = since !== undefined ? dailyChartUrl(ticker, since, now) : chartUrl(ticker, yahooRange, interval);
+  const response = await fetchImpl(new URL(url), {
     headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept': 'application/json' },
   });
   if (!response.ok) {
