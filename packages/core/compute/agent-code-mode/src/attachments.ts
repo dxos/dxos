@@ -93,6 +93,10 @@ export const resolveAttachment = (
         : attachment,
     );
   }
+  const declared = attachment.mediaType ?? dataUrlType(attachment.url);
+  if (declared !== undefined && !SHOWN_FILE_TYPES.has(baseType(declared))) {
+    return Effect.succeed(notShown(attachment, declared));
+  }
   if (attachment.url.startsWith('data:')) {
     const size = base64Bytes(attachment.url.slice(attachment.url.indexOf(',') + 1));
     return Effect.succeed(size > maxBytes ? tooLarge(attachment, size, maxBytes) : attachment);
@@ -109,6 +113,9 @@ export const resolveAttachment = (
         return tooLarge(attachment, bytes.length, maxBytes);
       }
       const mediaType = attachment.mediaType ?? type ?? 'application/octet-stream';
+      if (!SHOWN_FILE_TYPES.has(baseType(mediaType))) {
+        return notShown(attachment, mediaType);
+      }
       return { ...attachment, mediaType, url: `data:${mediaType};base64,${bytesToBase64(bytes)}` };
     }),
     Effect.catch((error) =>
@@ -118,6 +125,28 @@ export const resolveAttachment = (
     ),
   );
 };
+
+/**
+ * The file types a model provider accepts. Any other one fails the request outright, and since the result stays in the
+ * history, every request after it: a zip or a spreadsheet must reach the model as text, never as a file.
+ */
+const SHOWN_FILE_TYPES = new Set([
+  'application/pdf',
+  'text/plain',
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+]);
+
+const baseType = (mediaType: string): string => mediaType.split(';')[0].trim().toLowerCase();
+
+const dataUrlType = (url: string): string | undefined =>
+  url.startsWith('data:') ? url.slice(5, url.search(/[;,]/)) || undefined : undefined;
+
+const notShown = (attachment: Attachment, mediaType: string): string =>
+  `[The ${describeAttachment(attachment)} is ${mediaType}, which you cannot be shown as a file, so it is not attached; ` +
+  'read its content as text or data instead.]';
 
 const tooLarge = (attachment: Attachment, size: number, maxBytes: number): string =>
   `[The ${describeAttachment(attachment)} is ${size} bytes, over the ${maxBytes}-byte limit on what you can be shown, so it is not attached.]`;

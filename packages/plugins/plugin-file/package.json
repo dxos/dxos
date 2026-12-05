@@ -163,7 +163,9 @@
     "@dxos/types": "workspace:*",
     "@dxos/ui-editor": "workspace:*",
     "@dxos/util": "workspace:*",
+    "@e965/xlsx": "catalog:",
     "effect": "catalog:",
+    "fflate": "catalog:",
     "pdfjs-dist": "catalog:",
     "react-dropzone": "catalog:"
   },

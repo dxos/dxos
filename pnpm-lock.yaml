@@ -162,6 +162,9 @@ catalogs:
     '@dxos/wa-sqlite':
       specifier: ^0.2.1
       version: 0.2.1
+    '@e965/xlsx':
+      specifier: 0.20.3
+      version: 0.20.3
     '@effect/ai-anthropic':
       specifier: 4.1.5
       version: 4.1.5
@@ -1035,6 +1038,9 @@ catalogs:
     fetch-mock:
       specifier: ^11.0.0
       version: 11.1.0
+    fflate:
+      specifier: ^0.8.2
+      version: 0.8.2
     flubber:
       specifier: ^0.4.2
       version: 0.4.2
@@ -13393,9 +13399,15 @@ importers:
       '@dxos/util':
         specifier: workspace:*
         version: link:../../common/util
+      '@e965/xlsx':
+        specifier: 'catalog:'
+        version: 0.20.3
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.2
       pdfjs-dist:
         specifier: 'catalog:'
         version: 6.2.108
@@ -32453,6 +32465,11 @@ packages:
 
   '@dxos/wa-sqlite@0.2.1':
     resolution: {integrity: sha512-RVktTCzwJ1ix1MP/LWDjpO1HOOP0JpnAtjB/Zp/csbrlBEhhYYpwIlgDJzCi1Ri4cWHOo04iy+YtlnjfshM1Zw==}
+
+  '@e965/xlsx@0.20.3':
+    resolution: {integrity: sha512-703RN/3OdsRD5mtse2HBX7Um7xwaP9tlswEG6svOtjqokXoX7rJdQj7DyabD2I+xk22RgaIIU+R6BHgkpZGB/w==}
+    engines: {node: '>=0.8'}
+    hasBin: true
 
   '@ec-ts/twoslash-vue@1.0.0':
     resolution: {integrity: sha512-3bB0/1DPPLHjS0eok2Cne7xQjCQVU5AWScEBGYTqsKuTCTukDUMxUiYI54rDPQME3OLnpysiORi0FQKLA96pAg==}
@@ -54978,6 +54995,8 @@ snapshots:
       - utf-8-validate
 
   '@dxos/wa-sqlite@0.2.1': {}
+
+  '@e965/xlsx@0.20.3': {}
 
   '@ec-ts/twoslash-vue@1.0.0':
     dependencies:

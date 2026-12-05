@@ -181,4 +181,20 @@ describe('printed files reach the model as content', () => {
     );
     expect(MAX_ATTACHMENT_BYTES).toBeGreaterThan(PDF_BYTES.length);
   });
+
+  test('a file of a type the provider rejects is named in the text instead of failing the conversation', async () => {
+    const zip = await EffectEx.runPromise(
+      resolveAttachment(ContentBlock.File.make({ url: 'data:application/zip;base64,UEsFBg==', name: 'export.zip' })),
+    );
+    expect(zip).toEqual(
+      '[The file "export.zip" is application/zip, which you cannot be shown as a file, so it is not attached; read its content as text or data instead.]',
+    );
+
+    const pdf = ContentBlock.File.make({
+      url: `data:application/pdf;base64,${base64(PDF_BYTES)}`,
+      name: 'statement.pdf',
+      mediaType: 'application/pdf; charset=binary',
+    });
+    expect(await EffectEx.runPromise(resolveAttachment(pdf))).toBe(pdf);
+  });
 });

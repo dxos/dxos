@@ -51,8 +51,21 @@ const Read = yield* Database.resolve('dxn:org.dxos.operation.file.read');
 yield* print(yield* Operation.invoke(Read, { file: Ref.make(file) }));
 ```
 
-Never fetch a file's URL or decode its bytes: a PDF or an image cannot be read from its bytes. A file
-over 10 MB is not shown; the output says so.
+`file.read` shows every file the way it can be read: a spreadsheet prints as its rows, text as text,
+and a zip archive with every entry shown the same way (a large one as the list of its entries). To
+compute with a spreadsheet, read its rows as data — typed cells, dates as ISO strings — and pass
+`entry` to reach a file inside a zip:
+
+```js
+const ReadTable = yield* Database.resolve('dxn:org.dxos.operation.file.readTable');
+const { header, rows } = yield* Operation.invoke(ReadTable, { file: Ref.make(file), entry: 'cash.xlsx' });
+```
+
+`dxn:org.dxos.operation.file.listEntries` returns a zip's entries as data, and `file.read` with
+`{ file, entry }` shows one entry as a file of its own.
+
+Never fetch a file's URL or decode its bytes: a PDF, an image, a workbook or an archive cannot be read
+from its bytes. A file over 10 MB is not shown; the output says so.
 
 ## Everything else prints as JSON
 

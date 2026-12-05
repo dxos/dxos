@@ -15,6 +15,8 @@ export const key = 'org.dxos.skill.file';
 // operations without the plugin being activated.
 export const operations: readonly Operation.Definition.Any[] = [
   FileOperation.Read,
+  FileOperation.ReadTable,
+  FileOperation.ListEntries,
   FileOperation.CreateFromSource,
   FileOperation.CreateFromUpload,
 ];
@@ -25,8 +27,10 @@ export const make = () =>
     name: 'File',
     // The skill index states this alone, so it carries how to read a file: a model that has to search for that spends turns.
     description:
-      'Read the contents of files (images, videos, PDFs), and add new files to a space. ' +
-      `To read a file, invoke \`${FileOperation.Read.meta.key}\` with \`{ file: Ref.make(file) }\` and print the result: the file is shown to you.`,
+      'Read files (PDFs, images, spreadsheets, zip archives, text), and add new files to a space. ' +
+      `To read a file, invoke \`${FileOperation.Read.meta.key}\` with \`{ file: Ref.make(file) }\` and print the result: the file is shown to you. ` +
+      `A spreadsheet's rows as data come from \`${FileOperation.ReadTable.meta.key}\`. A zip prints with every entry shown; ` +
+      'pass `entry: path` to either operation to read one.',
     tools: Skill.toolDefinitions({
       operations,
     }),
@@ -42,8 +46,21 @@ export const make = () =>
         program's output:
         \`const Read = yield* Database.resolve('${FileOperation.Read.meta.key}');\`
         \`yield* print(yield* Operation.invoke(Read, { file: Ref.make(file) }));\`
-        Never fetch the file's URL or decode its bytes yourself: you cannot read a PDF or an image
-        from its bytes, and you can read it when it is shown to you.
+        A spreadsheet (xlsx, xls, ods, csv) is shown as its rows and text as text. A zip archive is
+        shown with every entry in it, each the same way, so one read covers all of them; an archive
+        too large for that is shown as the list of its entries.
+
+        To compute with a spreadsheet, read its rows as data with ${Operation.toolName(FileOperation.ReadTable)}:
+        it returns \`{ sheets, sheet, header, rows }\`, with numbers as numbers and dates as ISO strings.
+        Pass \`sheet\` for a sheet other than the first.
+        To look inside a zip archive, read the archive itself first: it shows you every entry at once.
+        Then pass \`entry\` (an entry's path) to ${Operation.toolName(FileOperation.Read)} or ${Operation.toolName(FileOperation.ReadTable)}
+        to read one file inside it, such as a spreadsheet's rows as data.
+        ${Operation.toolName(FileOperation.ListEntries)} returns only the entries' paths, for a program that loops
+        over them.
+
+        Never fetch the file's URL or decode its bytes yourself: you cannot read a PDF, an image, a
+        workbook or an archive from its bytes, and these operations read them for you.
 
         You can also add a file to the space with the ${Operation.toolName(FileOperation.CreateFromSource)} tool, from one of two sources:
         - \`{ "type": "http", "url": "https://..." }\` when the content is already reachable at a URL.
