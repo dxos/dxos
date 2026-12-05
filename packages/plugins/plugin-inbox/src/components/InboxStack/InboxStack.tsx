@@ -578,7 +578,7 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
           {/* A message with body text always has a truthy `snippet` (`properties.snippet ?? first text block`), so gating the search snippet on `snippet` is safe. */}
           {snippet && (
             <Card.Row>
-              <Card.Text variant='muted'>
+              <Card.Text variant='muted' lines={senderFirst ? SENDER_FIRST_SNIPPET_LINES : undefined}>
                 {searchQuery && searchSnippet ? <Highlighted text={searchSnippet} query={searchQuery} /> : snippet}
               </Card.Text>
             </Card.Row>
@@ -761,6 +761,9 @@ ConversationTile.displayName = 'ConversationTile';
 // SenderHeader
 //
 
+/** Snippet lines on a sender-first (board) card: sorting by topic needs more of the body than the list shows. */
+const SENDER_FIRST_SNIPPET_LINES = 3;
+
 type SenderHeaderProps = {
   actor?: Actor.Actor;
   from?: string;
@@ -825,12 +828,14 @@ const LatestSnippetRow = ({ message, searchQuery, onMessageClick }: LatestSnippe
 
   return (
     <Card.Row>
-      <div
-        className='text-start text-sm text-fg-muted line-clamp-2 dx-link-hover cursor-pointer'
+      <Card.Text
+        variant='muted'
+        lines={SENDER_FIRST_SNIPPET_LINES}
+        classNames='dx-link-hover cursor-pointer'
         onClick={(event) => onMessageClick(event, message.id)}
       >
         {searchQuery && searchSnippet ? <Highlighted text={searchSnippet} query={searchQuery} /> : snippet}
-      </div>
+      </Card.Text>
     </Card.Row>
   );
 };
