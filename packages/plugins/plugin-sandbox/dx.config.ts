@@ -41,6 +41,16 @@ const config: Plugin.PluginConfig = Plugin.config({
       { provides: [SandboxCapabilities.LocalLauncher], activatesOn: ActivationEvents.Startup, environments: ['tauri'] },
       () => import('./src/capabilities/local-launcher.ts', { with: { type: 'module-url' } }),
     ),
+    /** A page a vite dev server serves runs local sandboxes through the helper the dev server starts. */
+    Capability.lazyModule(
+      'DevLauncher',
+      {
+        provides: [SandboxCapabilities.LocalLauncher],
+        activatesOn: ActivationEvents.Startup,
+        environments: ['browser'],
+      },
+      () => import('./src/capabilities/dev-launcher.ts', { with: { type: 'module-url' } }),
+    ),
     // Migration providers stay eager: a migration missing when a space opens is a data hazard.
     Capability.lazyModule(
       'SandboxMigrations',
@@ -72,9 +82,15 @@ const config: Plugin.PluginConfig = Plugin.config({
       roles: [AppSurface.Article, AppSurface.Section],
     }),
     AppCapability.serviceProvider(
-      () => import('./src/capabilities/sandbox-service.ts', { with: { type: 'module-url' } }),
+      () => import('./src/capabilities/repository-service.ts', { with: { type: 'module-url' } }),
       {
-        name: 'SandboxLayer',
+        name: 'RepositoryLayer',
+      },
+    ),
+    AppCapability.machineProvider(
+      () => import('./src/capabilities/sandbox-machines.ts', { with: { type: 'module-url' } }),
+      {
+        name: 'SandboxMachines',
       },
     ),
     AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),

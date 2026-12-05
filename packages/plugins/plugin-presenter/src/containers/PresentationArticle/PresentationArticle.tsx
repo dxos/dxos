@@ -24,6 +24,7 @@ import { type SlideSource } from '#deck';
 import {
   useGridSize,
   useIsPresenting,
+  useKeptLayouts,
   usePresentationDeck,
   usePresentedIndex,
   usePresentedPositions,
@@ -44,6 +45,7 @@ export const PresentationArticle = ({ role, subject, attendableId }: Presentatio
   const readonly = ToolkitHooks.useReadOnly();
   const { t } = Hooks.useTranslation(PresenterNamespace.key);
   const slides = usePresentationDeck(subject);
+  useKeptLayouts(subject);
   const [theme] = useObject(subject, 'theme');
   const [footer] = useObject(subject, 'footer');
   const [index, setIndex] = useSlideIndex(Obj.getURI(subject), slides.length);

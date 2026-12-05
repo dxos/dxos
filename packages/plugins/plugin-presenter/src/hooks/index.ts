@@ -16,3 +16,4 @@ export * from './useObjectOptions.ts';
 export * from './useSpeakerNotes.ts';
 export * from './useSlideLabel.ts';
 export * from './useElapsed.ts';
+export * from './useKeptLayouts.ts';

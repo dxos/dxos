@@ -9,15 +9,19 @@ import { expect, within } from 'storybook/test';
 import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 
+import { translations } from '#translations';
+
+import { COMPOSER_SERVICES } from './composer-services.ts';
 import { SERVICE_ARRANGEMENTS, ServiceGraph } from './ServiceGraph.tsx';
 import { ServiceGraphView } from './ServiceGraphView.tsx';
+import { ServiceHypercube } from './ServiceHypercube.tsx';
 import { LARGE_SERVICES, SERVICES } from './testing.ts';
 
 const meta = {
   title: 'plugins/plugin-devtools/components/ServiceGraph',
   component: ServiceGraphView,
   decorators: [withRegistry, withTheme()],
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', translations },
   args: { hostId: 'local', services: SERVICES },
 } satisfies Meta<typeof ServiceGraphView>;
 
@@ -59,4 +63,66 @@ export const Arrangements: Story = {
       ))}
     </Layout.Grid>
   ),
+};
+
+/** One provider at a time: its dependents to the left, its requirements to the right; click a card to re-center. */
+export const Hypercube: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  render: ({ hostId, services }) => (
+    <ServiceHypercube hostId={hostId} services={services} defaultFocus={['system/process-manager']} />
+  ),
+};
+
+/** The larger stack, focused on a provider in the middle of it, so both dependents and requirements fan out. */
+export const HypercubeLarge: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: LARGE_SERVICES },
+  render: ({ hostId, services }) => (
+    <ServiceHypercube hostId={hostId} services={services} defaultFocus={['system/ProcessManager']} />
+  ),
+};
+
+/** What a local Composer dev build reaches: the whole graph, layered, since the semantic grid takes seconds at this size. */
+export const ComposerGraph: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: COMPOSER_SERVICES, orientation: 'horizontal', arrangement: 'crossings' },
+};
+
+/** The same services in the Hypercube, opened on the most linked provider. */
+export const ComposerHypercube: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: COMPOSER_SERVICES },
+  render: ({ hostId, services }) => <ServiceHypercube hostId={hostId} services={services} />,
+};
+
+/** Every Composer service in the middle column: what each depends on to the right, what depends on it to the left. */
+export const ComposerHypercubeAll: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: COMPOSER_SERVICES },
+  render: ({ hostId, services }) => (
+    <ServiceHypercube
+      hostId={hostId}
+      services={services}
+      defaultFocus={services.map((service) => service.id)}
+      cardMode='compact'
+    />
+  ),
+};
+
+/** The Composer services nothing else requires, the top of the stack, with what they need beside them. */
+export const ComposerHypercubeRoots: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: COMPOSER_SERVICES },
+  render: ({ hostId, services }) => {
+    const required = new Set(services.flatMap((service) => service.requires.map((requirement) => requirement.key)));
+    const roots = services.filter((service) => !required.has(service.key)).map((service) => service.id);
+    return <ServiceHypercube hostId={hostId} services={services} defaultFocus={roots} cardMode='compact' />;
+  },
+};
+
+/** The whole Composer graph on one page: the roots of the stack, then every column of what they require. */
+export const ComposerHypercubeExpanded: Story = {
+  decorators: [withLayout({ layout: 'fullscreen' })],
+  args: { services: COMPOSER_SERVICES },
+  render: ({ hostId, services }) => <ServiceHypercube hostId={hostId} services={services} expanded />,
 };

@@ -9,11 +9,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, test } from 'vitest';
 
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { DevShellOperationHandlerSet } from '#operations';
+import { DevServerMachine } from '#shell';
 import { DevShellSkill } from '#skills';
 import { DevShellOperation } from '#types';
 
@@ -93,14 +95,13 @@ describe('dev shell operations', () => {
    * definition's output schema — the shape the model actually receives, which the handler's own types
    * do not pin down (an extra or missing optional field passes typecheck and fails at the tool call).
    */
-  // `never` services: these handlers ask for none, which is what lets the suite run them without a
-  // resolver — an operation that grew a service dependency would fail here rather than at runtime.
-  const invoke = <I, O>(definition: Operation.Definition<I, O, never>, input: I): Promise<O> =>
+  // The host is the dev server's machine, as in a page the dev server serves.
+  const invoke = <I, O>(definition: Operation.Definition<I, O, MachineService.MachineService>, input: I): Promise<O> =>
     EffectEx.runPromise(
       Effect.gen(function* () {
         const { handler } = yield* OperationHandlerSet.getHandler(DevShellOperationHandlerSet, definition);
         const output = yield* handler(input);
         return yield* Schema.decodeUnknownEffect(definition.output)(output);
-      }),
+      }).pipe(Effect.provide(MachineService.layer([Effect.sync(() => DevServerMachine.provider())]))),
     );
 });

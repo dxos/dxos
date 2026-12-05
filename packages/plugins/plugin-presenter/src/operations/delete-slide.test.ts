@@ -10,9 +10,10 @@ import * as Operation from '@dxos/compute/Operation';
 import { Database, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
-import { gridTemplate } from '@dxos/react-ui-slides/dialect';
+import { frontmatterLayout, gridTemplate } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
+import { templatesAtom } from '#deck';
 import { Presentation } from '#types';
 
 import { OperationTestLayer } from './operation-test-layer.ts';
@@ -62,9 +63,14 @@ describe('deleting a page', () => {
         );
         yield* Database.flush();
         const slide = yield* Database.load(presentation.slides[0]);
-        // What the renderer reads: a deleted page reads as none, and the slide's own layout lays it out.
+        const text = yield* Database.load(slide.content);
+        // What the renderer reads: a deleted page reads as none, and the built-in layout of that name lays it out.
         const registry = AtomRegistry.make();
-        const page = () => (slide.template ? registry.get(Obj.atom(slide.template))?.name : undefined);
+        const page = () =>
+          Obj.instanceOf(Text.Text, text)
+            ? Presentation.findTemplate(registry.get(templatesAtom(presentation)), frontmatterLayout(text.content))
+                ?.page.name
+            : undefined;
         expect(page()).toBe('cards');
 
         const removed = yield* Operation.invoke(SpaceOperation.RemoveObjects, { objects: [template] });

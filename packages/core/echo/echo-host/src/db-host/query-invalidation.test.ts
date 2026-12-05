@@ -544,6 +544,60 @@ describe('QueryExecutor.matchesHint — queue scope derives spaceId', () => {
 });
 
 // ---------------------------------------------------------------------------
+// QueryExecutor.matchesHint — feed store blocks
+// ---------------------------------------------------------------------------
+
+// The index does not hold every block, so a change to the store's blocks reaches only queries that read the store.
+describe('QueryExecutor.matchesHint — feed store blocks', () => {
+  const makeFeedExecutor = (walk: QueryAST.FeedScope['walk']) =>
+    new QueryExecutor({
+      ...testDeps,
+      queryId: 'test',
+      query: Query.select(Filter.everything()).from([
+        { _tag: 'feed' as const, feedUri: QUEUE_DXN, ...(walk ? { walk } : {}) },
+      ]).ast,
+      reactivity: QueryReactivity.REACTIVE,
+    });
+
+  test('a walk of the feed matches, and an index-backed read of it does not', ({ expect }) => {
+    const hint = makeHint({ queueIds: makeObjectSet(QUEUE_ID), storeBlocks: true });
+    expect(makeFeedExecutor({ branch: 'all' }).matchesHint(hint)).toBe(true);
+    expect(makeFeedExecutor(undefined).matchesHint(hint)).toBe(false);
+    expect(
+      makeFeedExecutor({ branch: 'all' }).matchesHint(
+        makeHint({ queueIds: makeObjectSet(EntityId.random()), storeBlocks: true }),
+      ),
+    ).toBe(false);
+  });
+
+  test('a walk inside a union or set difference matches', ({ expect }) => {
+    const hint = makeHint({ queueIds: makeObjectSet(QUEUE_ID), storeBlocks: true });
+    const walked = Query.select(Filter.everything()).from([
+      { _tag: 'feed' as const, feedUri: QUEUE_DXN, walk: { branch: 'all' } },
+    ]);
+    const other = Query.select(Filter.everything()).from([{ _tag: 'feed' as const, feedUri: QUEUE_DXN }]);
+    for (const query of [Query.all(walked, other), Query.without(other, walked)]) {
+      const executor = new QueryExecutor({
+        ...testDeps,
+        queryId: 'test',
+        query: query.ast,
+        reactivity: QueryReactivity.REACTIVE,
+      });
+      expect(executor.matchesHint(hint)).toBe(true);
+    }
+  });
+
+  test('merged with an index hint, the change reaches index-backed reads', ({ expect }) => {
+    const merged = mergeHints(
+      makeHint({ queueIds: makeObjectSet(QUEUE_ID), storeBlocks: true }),
+      makeHint({ queueIds: makeObjectSet(EntityId.random()) }),
+    );
+    expect(merged.storeBlocks).toBeUndefined();
+    expect(makeFeedExecutor(undefined).matchesHint(merged)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // QueryExecutor.matchesHint — compiled (sql) plan
 // ---------------------------------------------------------------------------
 

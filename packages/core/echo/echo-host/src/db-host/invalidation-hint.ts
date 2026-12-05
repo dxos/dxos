@@ -20,6 +20,11 @@ export type InvalidationHint = {
    * re-runs every query over the space's documents.
    */
   feedsOnly?: boolean;
+  /**
+   * A change to the blocks of the feed store, on any branch. The index holds only some of them, so only
+   * queries that read one of `queueIds` from the store match, whatever their other dimensions.
+   */
+  storeBlocks?: true;
 };
 
 /**
@@ -60,6 +65,8 @@ export const mergeHints = (a: InvalidationHint, b: InvalidationHint): Invalidati
   typenames: unionOrUndefined(a.typenames, b.typenames),
   objectIds: unionOrUndefined(a.objectIds, b.objectIds),
   feedsOnly: !!a.feedsOnly && !!b.feedsOnly,
+  // Merged with any other hint, the change may reach queries that read the index.
+  ...(a.storeBlocks && b.storeBlocks ? { storeBlocks: true } : {}),
 });
 
 const unionOrUndefined = <T>(

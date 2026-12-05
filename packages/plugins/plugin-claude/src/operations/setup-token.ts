@@ -5,8 +5,8 @@
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
-import * as ShellService from '@dxos/compute/ShellService';
 
 import { ClaudeCodeOperation } from '#types';
 
@@ -20,7 +20,7 @@ const handler: Operation.WithHandler<typeof ClaudeCodeOperation.CreateSetupToken
   ClaudeCodeOperation.CreateSetupToken.pipe(
     Operation.withHandler(() =>
       Effect.gen(function* () {
-        const { exitCode, stdout, stderr } = yield* ShellService.exec({ script: SETUP_TOKEN_SCRIPT }).pipe(
+        const { exitCode, stdout, stderr } = yield* MachineService.exec({ command: SETUP_TOKEN_SCRIPT }).pipe(
           Effect.mapError((error) => new ClaudeSetupTokenError({ message: error.message, cause: error })),
         );
         const token = parseSetupToken(stdout);

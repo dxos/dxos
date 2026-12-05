@@ -9,7 +9,17 @@ import * as Skill from '@dxos/compute/Skill';
 import { Annotation, Collection, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
 import * as MediaArtifact from '@dxos/plugin-studio/MediaArtifact';
 import * as Variant from '@dxos/plugin-studio/Variant';
-import { Template as PageTemplate, SlideFooter, SlideTheme, normalizeTemplate } from '@dxos/react-ui-slides/dialect';
+import { toSlug } from '@dxos/react-ui-grid-layout/model';
+import {
+  Template as PageTemplate,
+  SlideFooter,
+  SlideTheme,
+  applyEdit,
+  frontmatterLayout,
+  normalizeTemplate,
+  setFrontmatter,
+  takesFrontmatter,
+} from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 
 import { PresenterNamespace } from '../namespace.ts';
@@ -67,8 +77,6 @@ export class Slide extends Type.makeObject<Slide>(DXN.make('org.dxos.type.slide'
     notes: Schema.optional(Ref.Ref(Text.Text)).pipe(Annotation.FormInputAnnotation.set(false)),
     /** The image a layout places (cover and image layouts): a generated media artifact. */
     image: Schema.optional(Ref.Ref(MediaArtifact.MediaArtifact)).pipe(Annotation.FormInputAnnotation.set(false)),
-    /** The page the slide's markdown is laid out on, in place of the layout its frontmatter names. */
-    template: Schema.optional(Ref.Ref(Template)).pipe(Annotation.FormInputAnnotation.set(false)),
   }).pipe(
     Annotation.LabelAnnotation.set(['title']),
     Annotation.IconAnnotation.set({ icon: 'ph--rectangle--regular', hue: 'indigo' }),
@@ -85,7 +93,7 @@ export class Presentation extends Type.makeObject<Presentation>(DXN.make('org.dx
     description: Schema.optional(Schema.String.pipe(Format.FormatAnnotation.set(Format.TypeFormat.Text))),
     /** Slides in order, each parented to the presentation. */
     slides: Schema.Array(Ref.Ref(Slide)).pipe(Annotation.FormInputAnnotation.set(false)),
-    /** The pages its slides are laid out on, owned by it; a slide names one by its `template`. */
+    /** The pages its slides are laid out on, owned by it; a slide names one by name in its frontmatter's `layout:`. */
     templates: Schema.Array(Ref.Ref(Template)).pipe(
       Annotation.SetParent.set(),
       Annotation.FormInputAnnotation.set(false),
@@ -200,7 +208,86 @@ type MakeProps = {
   footer?: SlideFooter.Settings;
 };
 
-/** A slide to make: its markdown, and the page it is laid out on where that is not its frontmatter's layout. */
+/** A page as a slide's `layout:` names it: by its name, else by its id. */
+type Named = { id: string; name?: string };
+
+const nameKey = (template: Named): string => toSlug(template.name ?? '');
+
+/**
+ * How a slide's `layout:` names `template` among the pages `templates` its presentation keeps: its name as a slug
+ * (`Two columns copy` is `two-columns-copy`), else its id as one, where the name makes none or an earlier page
+ * already goes by it. A page not among `templates` counts as after them.
+ */
+export const layoutName = (template: Named, templates: readonly Named[] = []): string => {
+  const key = nameKey(template);
+  const index = templates.findIndex((other) => other.id === template.id);
+  const before = index < 0 ? templates : templates.slice(0, index);
+  // Another page's id is its key once its name is taken, so a name matching that id would name two pages.
+  const otherId = (other: Named) => other.id !== template.id && toSlug(other.id) === key;
+  return key.length > 0 && !before.some((other) => nameKey(other) === key) && !templates.some(otherId)
+    ? key
+    : toSlug(template.id);
+};
+
+/**
+ * The page of `templates` that a slide's `layout:` names, as `layoutName` names it; the layout is read as a slug, so
+ * one written as the page's name still finds it, and a page named after a built-in layout takes that layout's place.
+ */
+export const findTemplate = <T extends Named>(templates: readonly T[], layout: string | undefined): T | undefined => {
+  const wanted = toSlug(layout ?? '');
+  if (wanted.length === 0) {
+    return undefined;
+  }
+  // By id as well, so a slide written while another page shared the name still finds its page once that one goes.
+  return (
+    templates.find((template) => layoutName(template, templates) === wanted) ??
+    templates.find((template) => toSlug(template.id) === wanted)
+  );
+};
+
+/**
+ * Rewrites the `layout:` of each slide of `presentation` that named a page in `before` but would name another page, or
+ * none, in `after`, so renaming a page keeps every slide on the page it was laid out on. Only a rename is followed:
+ * where the pages themselves differ (one added, deleted, moved or still loading) nothing is rewritten, since a slide
+ * then may well mean the page its key now finds.
+ */
+export const keepLayouts = async (
+  presentation: Presentation,
+  before: readonly Named[],
+  after: readonly Named[],
+): Promise<void> => {
+  const renamed =
+    before.length === after.length &&
+    before.every((page, index) => page.id === after[index].id) &&
+    before.some((page, index) => page.name !== after[index].name);
+  if (!renamed) {
+    return;
+  }
+  // Loaded first, since the names `before` gives are gone once the rename is taken and a slide still loading is missed.
+  const loaded = await Promise.all(
+    presentation.slides.map(async (ref) => {
+      const slide = await ref.tryLoad();
+      const content = slide && (await slide.content.tryLoad());
+      return slide && content && isOwnedContent(slide, content) ? content : undefined;
+    }),
+  );
+  for (const content of loaded) {
+    if (!content) {
+      continue;
+    }
+    const markdown = content.content;
+    const layout = frontmatterLayout(markdown);
+    const page = findTemplate(before, layout);
+    const now = page && after.find((other) => other.id === page.id);
+    if (now && findTemplate(after, layout)?.id !== now.id) {
+      Obj.update(content, (content) => {
+        content.content = applyEdit(markdown, setFrontmatter(markdown, { layout: layoutName(now, after) }));
+      });
+    }
+  }
+};
+
+/** A slide to make: its markdown, and a page to lay it out on, which its frontmatter's `layout:` is set to name. */
 export type SlideProps = string | { content: string; template?: Template };
 
 /**
@@ -215,9 +302,18 @@ export const make = ({
 }: MakeProps & { slides?: readonly SlideProps[] } = {}): Presentation => {
   const entries = slides.map((slide) => (typeof slide === 'string' ? { content: slide } : slide));
   const templates = [...new Set(entries.flatMap(({ template }) => (template ? [template] : [])))];
-  const owned = entries.map(({ content, template }) =>
-    makeSlide(Text.make({ content }), template ? { template: Ref.make(template) } : {}),
-  );
+  const owned = entries.map(({ content, template }) => {
+    if (template && !takesFrontmatter(content)) {
+      throw new Error('A slide laid out on a page needs frontmatter that can take its `layout:` key.');
+    }
+    return makeSlide(
+      Text.make({
+        content: template
+          ? applyEdit(content, setFrontmatter(content, { layout: layoutName(template, templates) }))
+          : content,
+      }),
+    );
+  });
   const presentation = Obj.make(Presentation, {
     name,
     description,
@@ -238,13 +334,6 @@ export const make = ({
  */
 export const isOwnedContent = (slide: Slide, content: Obj.Unknown): content is Text.Text =>
   Obj.instanceOf(Text.Text, content) && Obj.getParent(content)?.id === slide.id;
-
-/** Lays a slide out on a page its presentation keeps or, given none, on the layout its frontmatter names again. */
-export const setSlideTemplate = (slide: Slide, template: Template | undefined): void => {
-  Obj.update(slide, (slide) => {
-    slide.template = template ? Ref.make(template) : undefined;
-  });
-};
 
 /**
  * The slide an object belongs to: the slide itself, or the slide owning a markdown `Text`.

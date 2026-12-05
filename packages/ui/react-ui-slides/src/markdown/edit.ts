@@ -26,6 +26,16 @@ export const frontmatterTitle = (content: string): string | undefined => {
   return title ? title : undefined;
 };
 
+/**
+ * The layout a slide's frontmatter names, as written: a built-in layout, or the name of a template its presentation
+ * keeps, which the slides package does not know of.
+ */
+export const frontmatterLayout = (content: string): string | undefined => {
+  const match = FRONTMATTER.exec(content);
+  const layout = match ? parseFrontmatter(match[1]).frontmatter.layout?.trim() : undefined;
+  return layout ? layout : undefined;
+};
+
 const readFrontmatter = (content: string) => {
   const match = FRONTMATTER.exec(content);
   const document = Yaml.parseDocument(match?.[1] ?? '');
