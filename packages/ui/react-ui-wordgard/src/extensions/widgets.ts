@@ -119,6 +119,8 @@ export const reactWidget = <Param>(
     render: (_value, editor) => {
       const dom = document.createElement(inline ? 'span' : 'div');
       dom.contentEditable = 'false';
+      // The content hides the native caret (Wordgard draws its own); inputs inside the widget need it back.
+      dom.style.caretColor = 'auto';
       if (className) {
         dom.className = className;
       }
