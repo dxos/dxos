@@ -15,6 +15,7 @@ import {
   SlideFooter,
   SlideTheme,
   applyEdit,
+  frontmatterLayout,
   normalizeTemplate,
   setFrontmatter,
   takesFrontmatter,
@@ -242,6 +243,38 @@ export const findTemplate = <T extends Named>(templates: readonly T[], layout: s
     templates.find((template) => layoutName(template, templates) === wanted) ??
     templates.find((template) => toSlug(template.id) === wanted)
   );
+};
+
+/**
+ * Rewrites the `layout:` of each slide of `presentation` that named a page in `before` but would name another page, or
+ * none, in `after`, so renaming a page keeps every slide on the page it was laid out on. Only a rename is followed:
+ * where the pages themselves differ (one added, deleted, moved or still loading) nothing is rewritten, since a slide
+ * then may well mean the page its key now finds.
+ */
+export const keepLayouts = (presentation: Presentation, before: readonly Named[], after: readonly Named[]): void => {
+  const renamed =
+    before.length === after.length &&
+    before.every((page, index) => page.id === after[index].id) &&
+    before.some((page, index) => page.name !== after[index].name);
+  if (!renamed) {
+    return;
+  }
+  for (const ref of presentation.slides) {
+    const slide = ref.target;
+    const content = slide?.content.target;
+    if (!slide || !content || !isOwnedContent(slide, content)) {
+      continue;
+    }
+    const markdown = content.content;
+    const layout = frontmatterLayout(markdown);
+    const page = findTemplate(before, layout);
+    const now = page && after.find((other) => other.id === page.id);
+    if (now && findTemplate(after, layout)?.id !== now.id) {
+      Obj.update(content, (content) => {
+        content.content = applyEdit(markdown, setFrontmatter(markdown, { layout: layoutName(now, after) }));
+      });
+    }
+  }
 };
 
 /** A slide to make: its markdown, and a page to lay it out on, which its frontmatter's `layout:` is set to name. */

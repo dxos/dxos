@@ -19,6 +19,7 @@ import { Editor } from '@dxos/react-ui-editor';
 import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { frontmatterLayout, gridTemplate } from '@dxos/react-ui-slides/dialect';
+import * as Button from '@dxos/react-ui/Button';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { translations as reactUiTranslations } from '@dxos/react-ui/translations';
 import { Text } from '@dxos/schema';
@@ -155,6 +156,29 @@ const ToolbarsStory = ({ slide: index = 0 }: { slide?: number }) => {
         {markdown}
       </p>
     </Editor.Root>
+  );
+};
+
+/** The editor, with a button that renames the page the presentation keeps, as the navtree or a properties form does. */
+const RenameStory = (props: DefaultStoryProps) => {
+  const { space } = useClientStory();
+  const [presentation] = useQuery(space?.db, Filter.type(Presentation.Presentation));
+  const page = useResolveRef(presentation?.templates?.[0]);
+  const handleRename = () => {
+    if (page) {
+      Obj.update(page, (page) => {
+        page.name = 'Card deck';
+      });
+    }
+  };
+
+  return (
+    <div className='flex flex-col size-full'>
+      <Button.Root data-testid='presenter.story.rename' onClick={handleRename}>
+        Rename page
+      </Button.Root>
+      <DefaultStory {...props} />
+    </div>
   );
 };
 
@@ -705,5 +729,19 @@ export const TemplateReadOnlyTest: Story = {
       await canvas.findByTestId('presenter.slide-editor.template-read-only', undefined, LOAD_TIMEOUT),
     ).toHaveTextContent('frontmatter');
     await expect(article).toHaveAttribute('data-templates', '1');
+  },
+};
+
+/** A page renamed from outside the editor keeps its slides: their `layout:` follows the page's new name. */
+export const TemplateRenameTest: Story = {
+  render: RenameStory,
+  args: { slide: 6 },
+  play: async ({ canvasElement: root }) => {
+    await storySubject(root);
+    const source = await within(root).findByTestId('presenter.story.source', undefined, LOAD_TIMEOUT);
+    await expect(source.textContent).toContain('layout: Cards');
+
+    await userEvent.click(await within(root).findByTestId('presenter.story.rename'));
+    await waitFor(() => expect(source.textContent).toContain('layout: card-deck'), LOAD_TIMEOUT);
   },
 };

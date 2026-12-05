@@ -51,7 +51,7 @@ import {
   useSlideInsertActions,
 } from '#components';
 import { type SlideSource, type StoredPage, keptTemplate, slideSourcesAtom, templatesAtom } from '#deck';
-import { slideEditorSyncAtom, useObjectOptions } from '#hooks';
+import { slideEditorSyncAtom, useKeptLayouts, useObjectOptions } from '#hooks';
 import { DefaultTemplate, Presentation, PresenterOperation, SlideEditorViewState, SlideViewState } from '#types';
 
 import { PresenterNamespace } from '../../namespace.ts';
@@ -70,6 +70,7 @@ export const SlideEditorArticle = ({ role, subject, attendableId }: SlideEditorA
   const presentation = Presentation.getPresentation(subject);
   // The mode is shared by every slide, and a slide with no presentation has no page to edit.
   const mode = chosen === 'template' && !presentation ? 'markdown' : chosen;
+  useKeptLayouts(presentation);
 
   return (
     <Editor.Root>

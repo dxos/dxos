@@ -6,6 +6,7 @@ import React, { type PropsWithChildren, useCallback, useMemo, useRef, useState }
 
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { toSlug } from '@dxos/react-ui-grid-layout/model';
 import { TemplateEditor } from '@dxos/react-ui-slides';
@@ -13,6 +14,7 @@ import { type LayoutName, type Template, layoutTemplate } from '@dxos/react-ui-s
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 
+import { useKeptLayouts } from '#hooks';
 import { DefaultTemplate, Presentation } from '#types';
 
 import { PresenterNamespace } from '../../namespace.ts';
@@ -32,6 +34,8 @@ export type TemplateArticleProps = Omit<AppSurface.ObjectArticleProps<Presentati
  */
 export const TemplateArticle = ({ role, subject, onCopy }: TemplateArticleProps) => {
   const readOnly = ToolkitHooks.useReadOnly();
+  const parent = Obj.instanceOf(Presentation.Template, subject) ? Obj.getParent(subject) : undefined;
+  useKeptLayouts(Obj.instanceOf(Presentation.Presentation, parent) ? parent : undefined);
   return (
     <TemplatePage subject={subject} onCopy={onCopy}>
       <Panel.Root role={role}>

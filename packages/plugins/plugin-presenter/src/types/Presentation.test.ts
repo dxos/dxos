@@ -83,6 +83,55 @@ describe('Presentation', () => {
     );
   });
 
+  test('keepLayouts keeps each slide on its page as pages are renamed, and only then', async ({ expect }) => {
+    const { db } = await setup();
+    const first = Presentation.makeTemplate(gridTemplate({ name: 'Cards', cols: [1], rows: [1] }));
+    const second = Presentation.makeTemplate(gridTemplate({ name: 'Cards', cols: [1, 1], rows: [1] }));
+    const presentation = db.add(
+      Presentation.make({
+        slides: [
+          { content: '# A', template: first },
+          { content: '# B', template: second },
+        ],
+      }),
+    );
+    await db.flush({ indexes: true });
+    const pages = () => [first, second].map(({ id, name }) => ({ id, name }));
+    const layouts = async () => (await contents(presentation)).map((content) => content && frontmatterLayout(content));
+    const secondKey = Presentation.layoutName(second, pages());
+    expect(await layouts()).toEqual(['cards', secondKey]);
+
+    // 1. The first page renamed: its slide follows it, and the second's slide still finds the second by its id.
+    let before = pages();
+    Obj.update(first, (first) => {
+      first.name = 'Other';
+    });
+    Presentation.keepLayouts(presentation, before, pages());
+    expect(await layouts()).toEqual(['other', secondKey]);
+
+    // 2. A page renamed that no other page shares a name with: its slide follows the new name.
+    before = pages();
+    Obj.update(second, (second) => {
+      second.name = 'Deck';
+    });
+    Presentation.keepLayouts(presentation, before, pages());
+    expect(await layouts()).toEqual(['other', secondKey]);
+    Obj.update(first, (first) => {
+      first.name = 'Cover page';
+    });
+    Presentation.keepLayouts(presentation, [{ id: first.id, name: 'Other' }, pages()[1]], pages());
+    expect(await layouts()).toEqual(['cover-page', secondKey]);
+
+    // 3. Pages that differ, as while one loads, rewrite nothing.
+    Presentation.keepLayouts(presentation, [pages()[1]], pages());
+    Presentation.keepLayouts(
+      presentation,
+      [{ id: first.id, name: 'Cards' }],
+      [{ id: first.id, name: 'Cards' }, pages()[1]],
+    );
+    expect(await layouts()).toEqual(['cover-page', secondKey]);
+  });
+
   test('make refuses a page for a slide whose frontmatter cannot name it', ({ expect }) => {
     const template = Presentation.makeTemplate(gridTemplate({ name: 'cards', cols: [1], rows: [1] }));
     expect(() => Presentation.make({ slides: [{ content: '---\n- a list\n---\n# Title', template }] })).toThrow(

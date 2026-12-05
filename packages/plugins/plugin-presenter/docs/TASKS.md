@@ -220,6 +220,10 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 - [x] **One article for every page** (user, 2026-12-04): `TemplateArticle` edits a kept page or a layout, which
   it copies on the first edit; `DefaultTemplateArticle` is gone (D-161). Story tests `StoredTest`,
   `LayoutCopyTest`, `LayoutSwitchTest`.
+- [x] **A renamed page keeps its slides** (user, 2026-12-04): `Presentation.keepLayouts` rewrites the `layout:` of a
+  slide whose page a rename moves; `useKeptLayouts` runs it from `PresentationArticle`, `SlideEditorArticle` and
+  `TemplateArticle` on a rename only (D-165). Not covered: a rename while none of them is open. Story
+  `TemplateRenameTest`.
 - [x] **Slug layout names, region completion, real markdown editor in stories** (user, 2026-12-04): `layout:`
   names a kept page by `toSlug(name)` (`layoutName`, `findTemplate`); `::` completes to the slide page's regions
   (`regionCompletion`, `regionNames`, `slideCompletion` `template`); `slideMarkdown` is the one editor setup the slide

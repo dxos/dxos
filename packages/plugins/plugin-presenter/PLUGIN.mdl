@@ -2378,6 +2378,16 @@ decision D-164: A slide's `layout:` names a kept page by its name as a slug (`Tw
   why: The user asked for template and cell ids as lowercase hyphenated slugs, for `::left::` to complete from the slide's template, and for the real markdown editor beside the slide in the stories.
   rejected:
     - Renaming a copy to its slug, which would show `two-columns-copy` where the page is listed by name.
+
+decision D-165: Renaming a kept page rewrites the `layout:` of each slide that named it, so the slide stays on the page; the presentation, slide editor and page articles watch the presentation's pages and rewrite on a rename only, never while a page loads, is added or is deleted.
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [PresentationArticle, SlideEditorArticle, TemplateArticle]
+  why: A slide names its page only by the page's name, so a rename (from the navtree, a properties form or the page editor) left its slides on another page or none; the user asked for the slides to follow.
+  rejected:
+    - A reference from the slide to its page, which the markdown alone could no longer carry.
+    - Rewriting in `setPage` alone, which the navtree and the properties form do not go through.
 ```
 
 ## Appendix: Extension Definitions
