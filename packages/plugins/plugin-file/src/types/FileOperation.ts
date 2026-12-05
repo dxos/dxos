@@ -108,7 +108,8 @@ export const Read = Operation.make({
     key: DXN.make('org.dxos.operation.file.read'),
     name: 'Read File',
     description:
-      'Reads the contents of a file and returns them as a File content block (data URL for inline files, original URL for external files).',
+      'Reads the contents of a file and returns them as a File content block holding its bytes as a data URL. ' +
+      'In code mode, print the result to be shown the file.',
     icon: 'ph--file-arrow-down--regular',
   },
   input: Schema.Struct({

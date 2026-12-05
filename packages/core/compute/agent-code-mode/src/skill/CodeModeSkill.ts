@@ -56,7 +56,8 @@ export const API = trim`
     \`Operation\`, \`Feed\`, \`Effect\` — the DXOS modules.
   - \`yield* print(...values)\` — strings verbatim, an object as a card (its fields, refs, and the code
     that fetches its relations, children and referrers), anything else as JSON. Print the object
-    itself, not \`JSON.stringify\` of it.
+    itself, not \`JSON.stringify\` of it. A file or image printed (what \`file.read\` returns) is shown to
+    you after the output as the file itself: print it to read a PDF or look at an image, never decode its bytes.
   - \`yield* search(words)\` — searches the documentation and returns it as text: skills, the passages of
     their instructions and resources that mention the words, operations with their DXN and input, and
     types. Start here: \`yield* print(yield* search('task artifact'))\`.

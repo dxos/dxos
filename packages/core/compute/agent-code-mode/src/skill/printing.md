@@ -41,6 +41,19 @@ com.example.type.task 01J… "Write"
 A list of objects prints one card per object, without the counts; print an object on its own to get
 them.
 
+## A file or image is shown to you
+
+A file or image block — what `file.read` returns — prints as a line naming it, and the file itself is
+shown to you after the program's output, where you read it as you read any attachment:
+
+```js
+const Read = yield* Database.resolve('dxn:org.dxos.operation.file.read');
+yield* print(yield* Operation.invoke(Read, { file: Ref.make(file) }));
+```
+
+Never fetch a file's URL or decode its bytes: a PDF or an image cannot be read from its bytes. A file
+over 10 MB is not shown; the output says so.
+
 ## Everything else prints as JSON
 
 Effect values print by their real fields:

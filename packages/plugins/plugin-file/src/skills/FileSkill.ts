@@ -23,7 +23,10 @@ export const make = () =>
   Skill.make({
     key: key,
     name: 'File',
-    description: 'Read the contents of files (images, videos, PDFs), and add new files to a space.',
+    // The skill index states this alone, so it carries how to read a file: a model that has to search for that spends turns.
+    description:
+      'Read the contents of files (images, videos, PDFs), and add new files to a space. ' +
+      `To read a file, invoke \`${FileOperation.Read.meta.key}\` with \`{ file: Ref.make(file) }\` and print the result: the file is shown to you.`,
     tools: Skill.toolDefinitions({
       operations,
     }),
@@ -32,9 +35,15 @@ export const make = () =>
         {{! File }}
 
         You can read the contents of files.
-        Calling the ${Operation.toolName(FileOperation.Read)} tool returns the file contents as a File content block (a data URL for
-        inline files, the original URL for external files). The model receives the file natively
-        and can describe, transcribe, or otherwise reason over its contents.
+        Calling the ${Operation.toolName(FileOperation.Read)} tool returns the file contents as a File content block (the bytes as
+        a data URL, whatever storage holds them). You receive the file natively and can describe,
+        transcribe, or otherwise reason over its contents.
+        In code mode, print what the operation returns and the file is shown to you after the
+        program's output:
+        \`const Read = yield* Database.resolve('${FileOperation.Read.meta.key}');\`
+        \`yield* print(yield* Operation.invoke(Read, { file: Ref.make(file) }));\`
+        Never fetch the file's URL or decode its bytes yourself: you cannot read a PDF or an image
+        from its bytes, and you can read it when it is shown to you.
 
         You can also add a file to the space with the ${Operation.toolName(FileOperation.CreateFromSource)} tool, from one of two sources:
         - \`{ "type": "http", "url": "https://..." }\` when the content is already reachable at a URL.
