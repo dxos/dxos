@@ -288,3 +288,41 @@ export const EditTest: Story = {
     await waitFor(() => expect(output.textContent).toContain('<p>Hello world</p>'));
   },
 };
+
+/**
+ * Test:
+ * 1. The toolbar's Link button opens the link form for the selection; saving links the text.
+ * 2. The toolbar's Image button opens the image form; saving inserts the image.
+ */
+export const DialogsTest: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const content = await canvas.findByRole('textbox');
+    const output = canvas.getByTestId('wordgard.html');
+    await userEvent.click(content);
+
+    const root = content.closest('wordgard-editor');
+    const editor = root ? Wordgard.findFromDOM(root) : null;
+    await expect(editor).not.toBeNull();
+    if (!editor) {
+      return;
+    }
+    const { head } = editor.state.selection;
+    Command.dispatch(editor, insertText, { from: head, to: head, insert: 'Hello world', userEvent: 'input.type' });
+    editor.dispatch({ selection: { anchor: head + 6, head: head + 11 } });
+
+    await userEvent.click(await canvas.findByTestId('wordgard.toolbar.link'));
+    const url = await body.findByLabelText('URL');
+    await expect(body.getByLabelText('Label')).toHaveValue('world');
+    await userEvent.type(url, 'https://dxos.org');
+    await userEvent.click(body.getByTestId('save-button'));
+    await waitFor(() => expect(output.textContent).toContain('<a href="https://dxos.org">world</a>'));
+
+    await userEvent.click(await canvas.findByTestId('wordgard.toolbar.image'));
+    const src = await body.findByLabelText(/Image source/);
+    await userEvent.type(src, 'https://dxos.org/icon.png');
+    await userEvent.click(body.getByTestId('save-button'));
+    await waitFor(() => expect(output.textContent).toContain('src="https://dxos.org/icon.png"'));
+  },
+};

@@ -22,9 +22,11 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 
+import { type DialogRequest, dialogs } from '../../extensions/index.ts';
 import { type UseWordgardProps, useWordgard } from '../../hooks/index.ts';
 import { toHtml } from '../../util/index.ts';
 import { WordgardToolbar, type WordgardToolbarProps, type WordgardToolbarState } from '../WordgardToolbar/index.ts';
+import { DialogPopover } from './DialogPopover.tsx';
 
 //
 // Context
@@ -85,15 +87,20 @@ type WordgardEditorViewProps = Util.ThemedClassName<
  * Follows the Composer light/dark mode from the theme context; inside a `Root`, it feeds the toolbar.
  */
 const WordgardEditorView = forwardRef<WordgardEditorController, WordgardEditorViewProps>(
-  ({ classNames, onChange, onUpdate, ...props }, forwardedRef) => {
+  ({ classNames, extensions, onChange, onUpdate, ...props }, forwardedRef) => {
     const themeMode = Hooks.useThemeMode();
     const context = useContext(WordgardContext);
     const registry = useContext(RegistryContext);
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
 
+    // Link and image dialogs open as popover forms rendered below, instead of Wordgard's own.
+    const [request, setRequest] = useState<DialogRequest>();
+    const allExtensions = useMemo(() => [extensions ?? [], dialogs({ onRequest: setRequest })], [extensions]);
+
     const { parentRef, editor } = useWordgard({
       ...props,
+      extensions: allExtensions,
       themeMode,
       onUpdate: (update) => {
         onUpdate?.(update);
@@ -126,7 +133,12 @@ const WordgardEditorView = forwardRef<WordgardEditorController, WordgardEditorVi
       [editor],
     );
 
-    return <div role='none' className={mx('flex flex-col dx-grow w-full', classNames)} ref={parentRef} />;
+    return (
+      <>
+        <div role='none' className={mx('flex flex-col dx-grow w-full', classNames)} ref={parentRef} />
+        <DialogPopover editor={editor} request={request} onClose={() => setRequest(undefined)} />
+      </>
+    );
   },
 );
 

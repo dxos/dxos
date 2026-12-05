@@ -75,7 +75,14 @@ export type WordgardToolbarActionsProps = {
 /** A schema element a button acts on; the button is offered only when the schema includes it. */
 type SchemaElement = Parameters<Schema['has']>[0];
 
-type ButtonItem = { id: string; button: Menu.Button; icon: string; element: SchemaElement };
+type ButtonItem = {
+  id: string;
+  button: Menu.Button;
+  icon: string;
+  element: SchemaElement;
+  /** Overrides the button's own predicate. */
+  enable?: (state: GardState) => boolean;
+};
 
 const blockItems: ButtonItem[] = [
   { id: 'paragraph', button: paragraph.button, element: Paragraph, icon: 'ph--paragraph--regular' },
@@ -96,7 +103,8 @@ const formattingItems: ButtonItem[] = [
     icon: 'ph--text-strikethrough--regular',
   },
   { id: 'code', button: code.button, element: Code, icon: 'ph--code--regular' },
-  { id: 'link', button: link.button, element: Link, icon: 'ph--link--regular' },
+  // The link popover (see `dialogs`) also edits the link at the caret, or inserts one, so it needs no selection.
+  { id: 'link', button: link.button, element: Link, icon: 'ph--link--regular', enable: () => true },
 ];
 
 const listItems: ButtonItem[] = [
@@ -138,11 +146,11 @@ const emptyTable = [
 ].join('');
 
 /** Evaluates a Wordgard menu button against a state; it is present when the configuration supports it. */
-const inspect = (button: Menu.Button, state: GardState | undefined, supported: boolean) => {
+const inspect = (button: Menu.Button, state: GardState | undefined, supported: boolean, enable = button.enable) => {
   const present = !!state && supported && (button.select?.(state) ?? true);
   return {
     present,
-    enabled: present && !!state && (button.enable?.(state) ?? true),
+    enabled: present && !!state && (enable?.(state) ?? true),
     active: present && !!state && (button.active?.(state) ?? false),
   };
 };
@@ -218,7 +226,10 @@ export const createWordgardToolbarActions = ({
     const addToggles =
       (id: string, items: ButtonItem[], cardinality: 'single' | 'multiple'): ActionGroupBuilderFn =>
       (builder) => {
-        const inspected = items.map((item) => ({ ...item, ...inspect(item.button, state, has(item.element)) }));
+        const inspected = items.map((item) => ({
+          ...item,
+          ...inspect(item.button, state, has(item.element), item.enable),
+        }));
         const present = inspected.filter((item) => item.present);
         if (present.length === 0) {
           return;
@@ -293,7 +304,13 @@ export const createWordgardToolbarActions = ({
       if (present) {
         builder.action(
           'image',
-          { label: label('image.label'), icon: 'ph--image--regular', iconOnly: true, disabled: disabled || !enabled },
+          {
+            label: label('image.label'),
+            icon: 'ph--image--regular',
+            iconOnly: true,
+            disabled: disabled || !enabled,
+            testId: 'wordgard.toolbar.image',
+          },
           () => run(getEditor, image.button.run),
         );
       }

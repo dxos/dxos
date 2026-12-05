@@ -41,6 +41,7 @@
     "@automerge/automerge": "catalog:",
     "@dxos/echo-doc": "workspace:*",
     "@dxos/protocols": "workspace:*",
+    "@dxos/react-ui-form": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@dxos/ui-types": "workspace:*",

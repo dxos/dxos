@@ -28614,6 +28614,9 @@ importers:
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../core/protocols
+      '@dxos/react-ui-form':
+        specifier: workspace:*
+        version: link:../react-ui-form
       '@dxos/react-ui-menu':
         specifier: workspace:*
         version: link:../react-ui-menu
