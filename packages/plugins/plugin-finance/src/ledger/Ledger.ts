@@ -135,11 +135,20 @@ export const findOrCreateAccount = Effect.fn('findOrCreateAccount')(function* (
 ): Effect.fn.Return<Finance.Account, never, Database.Service> {
   const { key = accountKey(props), ...fields } = props;
   const keyed = Filter.foreignKeys(Finance.Account, [key]);
-  const [existing] = yield* Database.query(
-    Query.select(portfolio ? Filter.and(keyed, Filter.childOf(portfolio, { transitive: false })) : keyed),
-  ).run;
+  const inPortfolio = <F extends Filter.Any>(filter: F) =>
+    portfolio ? Filter.and(filter, Filter.childOf(portfolio, { transitive: false })) : filter;
+  const [existing] = yield* Database.query(Query.select(inPortfolio(keyed))).run;
   if (existing) {
     return existing;
+  }
+  // An account made by hand carries no foreign key, so it is matched on the fields the key is derived from.
+  const sameKey = (account: Finance.Account) => {
+    const derived = accountKey(account);
+    return derived.source === key.source && derived.id === key.id;
+  };
+  const unkeyed = (yield* Database.query(Query.select(inPortfolio(Filter.type(Finance.Account)))).run).find(sameKey);
+  if (unkeyed) {
+    return unkeyed;
   }
   return yield* Database.add(
     Obj.make(Finance.Account, {

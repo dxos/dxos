@@ -108,6 +108,29 @@ describe('Finance operations', () => {
         TestHelpers.provideTestContext,
       ),
     );
+
+    // An account made by hand under the portfolio carries no foreign key, yet is the account a statement names.
+    it.effect(
+      'records into an account made by hand under the portfolio',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Brokerage', baseCurrency: 'USD' }));
+          const existing = yield* Database.add(
+            Obj.make(Finance.Account, { [Obj.Parent]: portfolio, ...account, currency: 'USD' }),
+          );
+          const result = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account,
+            transactions: statement,
+          });
+          expect(result.account?.target?.id).toBe(existing.id);
+          const accounts = yield* Database.query(Filter.type(Finance.Account)).run;
+          expect(accounts.map((entry) => entry.id)).toEqual([existing.id]);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
   });
 
   describe('ImportStatement', () => {
