@@ -536,6 +536,94 @@ export const CountTest: Story = {
   },
 };
 
+/**
+ * A right-click on a ruler opens the menu of its track, in place of the app's own.
+ *
+ * Test:
+ * 1. Right-click the first column's size on the ruler: the menu offers to insert a column either side, to move it
+ *    left (disabled, it is the first) or right, and to remove it. No Home, Back or Forward.
+ * 2. Insert a column right: the cells after it move along, and the new column is selected.
+ * 3. Right-click the column of the cell "right" and move it left: the cell goes with it.
+ * 4. Right-click the inserted column and remove it; undo puts it back.
+ * 5. Focus a row's size and press Shift+F10: the row's menu opens, with nothing to move to and the only row not to
+ *    be removed. Escape closes it and the focus is on the row again.
+ */
+export const HeaderMenu: Story = {
+  args: { grid: COLUMNS },
+};
+
+export const HeaderMenuTest: Story = {
+  args: HeaderMenu.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const track = (axis: 'cols' | 'rows', index: number) =>
+      required(query(canvasElement, `grid-editor.track.${axis}`)[index]);
+    const cols = () => text(canvasElement, 'grid-editor.story.cols');
+    const placed = () => cells(canvasElement).map((cell) => `${cell.dataset.cell}: ${cell.dataset.placement}`);
+    const item = (kind: string) => body.findByTestId(`grid-editor.track.${kind}`);
+    const disabled = async (kind: string) => (await item(kind)).hasAttribute('data-disabled');
+    const closed = () => waitFor(() => expect(body.queryByTestId('grid-editor.track.remove')).toBeNull());
+    /** Right-clicks a track, and gives whether the click was kept from every other menu. */
+    const openMenu = async (axis: 'cols' | 'rows', index: number) => {
+      const kept = !fireEvent.contextMenu(track(axis, index));
+      await item('remove');
+      return kept;
+    };
+    await waitFor(() => expect(cells(canvasElement)).toHaveLength(2));
+    await expect(cols()).toBe('4rem 1fr 2rem 1fr 4rem');
+
+    // 1. The menu of the first column, and none of the app's.
+    await expect(await openMenu('cols', 0)).toBe(true);
+    for (const name of ['Home', 'Back', 'Forward']) {
+      await expect(body.queryByRole('menuitem', { name })).toBeNull();
+    }
+    for (const name of ['Insert column left', 'Insert column right', 'Move column left', 'Move column right']) {
+      await expect(body.getByRole('menuitem', { name })).toBeInTheDocument();
+    }
+    await expect(body.getByRole('menuitem', { name: 'Remove column' })).toBeInTheDocument();
+    await expect(await disabled('move-before')).toBe(true);
+    await expect(await disabled('move-after')).toBe(false);
+    await expect(await disabled('remove')).toBe(false);
+    await expect(track('cols', 0).getAttribute('aria-pressed')).toBe('true');
+
+    // 2. Insert a column after it: the cells after it move along, and the new column is selected.
+    await user.click(await item('insert-after'));
+    await closed();
+    await waitFor(() => expect(cols()).toBe('4rem 1fr 1fr 2rem 1fr 4rem'));
+    await expect(placed()).toEqual(['left: 2 0 1 1', 'right: 4 0 1 1']);
+    await waitFor(() => expect(track('cols', 1).getAttribute('aria-pressed')).toBe('true'));
+
+    // 3. Move the column of "right" before the gap: the cell goes with it.
+    await openMenu('cols', 4);
+    await user.click(await item('move-before'));
+    await closed();
+    await waitFor(() => expect(cols()).toBe('4rem 1fr 1fr 1fr 2rem 4rem'));
+    await expect(placed()).toEqual(['left: 2 0 1 1', 'right: 3 0 1 1']);
+
+    // 4. Remove the inserted column; undo puts it back, as for any other edit.
+    await openMenu('cols', 1);
+    await user.click(await item('remove'));
+    await closed();
+    await waitFor(() => expect(cols()).toBe('4rem 1fr 1fr 2rem 4rem'));
+    await expect(placed()).toEqual(['left: 1 0 1 1', 'right: 2 0 1 1']);
+    await user.click(canvas.getByTestId('grid-editor.undo'));
+    await waitFor(() => expect(cols()).toBe('4rem 1fr 1fr 1fr 2rem 4rem'));
+
+    // 5. Shift+F10 opens the menu of the row with the focus; Escape gives the focus back to the row.
+    track('rows', 0).focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    await expect(await body.findByRole('menuitem', { name: 'Insert row above' })).toBeInTheDocument();
+    await expect(await disabled('move-before')).toBe(true);
+    await expect(await disabled('move-after')).toBe(true);
+    await expect(await disabled('remove')).toBe(true);
+    await user.keyboard('{Escape}');
+    await closed();
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toBe(track('rows', 0)));
+  },
+};
+
 export const TrackSizeTest: Story = {
   args: Gapped.args,
   play: async ({ canvasElement }) => {

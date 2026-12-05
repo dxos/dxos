@@ -344,8 +344,11 @@ export const SlideFooterLayer = () => {
   );
 };
 
-/** The deck's theme with this slide's own color overrides applied, as inline `--slide-*` variables. */
-const slideStyle = (style: SlideThemeStyle, frontmatter: SlideFrontmatter): SlideThemeStyle => {
+/**
+ * The deck's theme with this slide's own color overrides applied, as inline `--slide-*` variables; what stands over
+ * the slide rather than in it, such as its region editor, takes them to be set in the slide's type.
+ */
+export const slideStyle = (style: SlideThemeStyle, frontmatter: SlideFrontmatter): SlideThemeStyle => {
   const overrides = SLIDE_COLORS.filter((color) => frontmatter[color] !== undefined);
   if (overrides.length === 0) {
     return style;

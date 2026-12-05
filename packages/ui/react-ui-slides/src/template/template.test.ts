@@ -21,7 +21,7 @@ import {
   renameGridCell,
   setGridCellProperties,
   setGridMainCount,
-  toCellName,
+  toSlug,
 } from '@dxos/react-ui-grid-layout/model';
 
 import { templateToHtml, templateToTailwind } from './template.ts';
@@ -237,9 +237,9 @@ describe('template', () => {
   });
 
   test('a cell is named as a marker can carry it, and no two cells share a name', ({ expect }) => {
-    expect(toCellName('  Main Heading! ')).toBe('main-heading');
-    expect(toCellName('bottom_left 2')).toBe('bottom-left-2');
-    expect(toCellName('—')).toBe('');
+    expect(toSlug('  Main Heading! ')).toBe('main-heading');
+    expect(toSlug('bottom_left 2')).toBe('bottom-left-2');
+    expect(toSlug('—')).toBe('');
     const page = laidOut();
     const key = (template: Template, id: string) => template.cells.filter((cell) => cell.id === id).map(gridCellKey);
     expect(key(page, 'cell-1')).toEqual(['title']);

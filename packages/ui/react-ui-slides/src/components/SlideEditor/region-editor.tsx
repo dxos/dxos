@@ -29,6 +29,15 @@ const headingSize = (level: number): string => `${theme.headingText[level - 1] /
 
 const HEADING_LEADING = '1.25';
 
+/** A list's inset on the slide (`ml-16`), in canvas pixels. */
+const LIST_MARGIN = 64;
+
+/** A list item's own inset on the slide (`pl-6`), between its bullet and its text. */
+const ITEM_PADDING = 24;
+
+/** The space the slide leaves between two blocks: its region's `gap-8` and a list's `my-[16px]`, in canvas pixels. */
+const BLOCK_GAP = 32 + 16;
+
 /**
  * The slide's type in the editor, in the canvas's own pixels since the editor stands on the canvas: the theme's fonts
  * and colors, and its heading sizes in em, where the document editor's are in rem, which the canvas cannot scale.
@@ -47,6 +56,8 @@ const slideType = EditorView.theme({
     '--text-3xl--line-height': HEADING_LEADING,
     '--text-4xl--line-height': HEADING_LEADING,
     '--color-cm-heading': 'var(--slide-heading, var(--slide-accent))',
+    // An item's text starts where the slide's does, at each level of a nested list.
+    '--cm-bullet-list-indent': `${LIST_MARGIN + ITEM_PADDING}px`,
     'color': 'var(--slide-fg)',
     'fontSize': `${theme.cellText.body}px`,
   },
@@ -65,6 +76,25 @@ const slideType = EditorView.theme({
   },
   '& .cm-line:has(.cm-slide-heading)': {
     lineHeight: HEADING_LEADING,
+  },
+  // The slide draws the blank line between two blocks as the gap between them, not as a line of text.
+  '& .cm-line:has(> br:only-child)': {
+    lineHeight: `${BLOCK_GAP}px`,
+  },
+  // The bullet is the browser's own list marker, placed as the slide's is (outside an item that starts `ml-16` in),
+  // since a glyph of the editor's lands elsewhere by a width that depends on the font.
+  '& .cm-list-mark-bullet': {
+    position: 'relative',
+    color: 'transparent',
+  },
+  '& .cm-list-mark-bullet::before': {
+    content: '"\\200b"',
+    position: 'absolute',
+    insetBlockStart: '0',
+    insetInlineStart: `${LIST_MARGIN}px`,
+    display: 'list-item',
+    listStyle: 'disc outside',
+    color: 'var(--slide-fg)',
   },
 });
 
@@ -110,17 +140,16 @@ export const RegionEditor = ({ content, onChange }: RegionEditorProps) => {
     [themeMode, placeholder],
   );
 
+  // In the slide editor's own editor context, so its toolbar formats this box.
   return (
-    <Editor.Root>
-      <Editor.View
-        classNames={editorClassNames()}
-        extensions={extensions}
-        autoFocus
-        // The region around it is the stop Escape returns to; a second one here would draw a second ring.
-        focusable={false}
-        value={initial}
-        onChange={onChange}
-      />
-    </Editor.Root>
+    <Editor.View
+      classNames={editorClassNames()}
+      extensions={extensions}
+      autoFocus
+      // The region around it is the stop Escape returns to; a second one here would draw a second ring.
+      focusable={false}
+      value={initial}
+      onChange={onChange}
+    />
   );
 };

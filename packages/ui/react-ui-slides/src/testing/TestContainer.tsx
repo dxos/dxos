@@ -2,28 +2,19 @@
 // Copyright 2026 DXOS.org
 //
 
-import { EditorView as NaturalEditorView } from '@codemirror/view';
 import React, { type KeyboardEvent, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 
 import { Editor } from '@dxos/react-ui-editor';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Splitter from '@dxos/react-ui/Splitter';
 import type * as Util from '@dxos/react-ui/Util';
-import {
-  createBasicExtensions,
-  createMarkdownExtensions,
-  createThemeExtensions,
-  decorateMarkdown,
-  documentSlots,
-  editorClassNames,
-  scrollbarAutohide,
-} from '@dxos/ui-editor';
+import { editorClassNames } from '@dxos/ui-editor';
 
 import { SlideFrame } from '../components/canvas.tsx';
 import { MarkdownSlide, type MarkdownSlideProps } from '../components/MarkdownSlide/index.ts';
-import { slideCompletion } from '../editor/slide-completion.ts';
-import { slideHighlight } from '../editor/slide-highlight.ts';
+import { slideMarkdown } from '../editor/slide-markdown.ts';
 import { parseSlide } from '../markdown/index.ts';
+import { type Template } from '../template/index.ts';
 
 export type TestContainerProps = Util.ThemedClassName<
   Omit<MarkdownSlideProps, 'content'> & {
@@ -90,7 +81,7 @@ export const TestContainer = ({
       </Splitter.Panel>
       <Splitter.ResizeTrigger aria-label='Resize' />
       <Splitter.Panel position='end'>
-        <SlideSourceEditor value={value} onChange={handleChange} />
+        <SlideSourceEditor value={value} template={props.template} onChange={handleChange} />
       </Splitter.Panel>
     </Splitter.Root>
   );
@@ -98,27 +89,15 @@ export const TestContainer = ({
 
 export type SlideSourceEditorProps = {
   value: string;
+  /** The page the slide is laid out on; without one, the built-in layout its `layout:` names. */
+  template?: Template;
   onChange: (value: string) => void;
 };
 
 /** The slide's markdown in the same editor the plugin uses, minus the parts that need an ECHO document. */
-export const SlideSourceEditor = ({ value, onChange }: SlideSourceEditorProps) => {
+export const SlideSourceEditor = ({ value, template, onChange }: SlideSourceEditorProps) => {
   const themeMode = Hooks.useThemeMode();
-  const extensions = useMemo(
-    () => [
-      createBasicExtensions({ lineWrapping: true }),
-      createThemeExtensions({ themeMode, slots: documentSlots }),
-      createMarkdownExtensions(),
-      // As in the slide editor: fenced code is drawn, the rest stays source so `---` frontmatter is not a rule.
-      decorateMarkdown({ nodes: ['FencedCode'] }),
-      slideHighlight(),
-      // Layout names only; a story has no translations to describe them with.
-      slideCompletion({ describeLayout: (layout) => layout }),
-      NaturalEditorView.theme({ '.cm-content': { paddingInlineStart: '32px' } }),
-      scrollbarAutohide(),
-    ],
-    [themeMode],
-  );
+  const extensions = useMemo(() => slideMarkdown({ themeMode, template: () => template }), [themeMode, template]);
 
   return (
     <Editor.Root>

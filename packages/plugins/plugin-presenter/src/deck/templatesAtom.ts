@@ -3,9 +3,10 @@
 //
 
 import * as Atom from 'effect/reactivity/Atom';
+import type * as Registry from 'effect/reactivity/AtomRegistry';
 
 import { Obj } from '@dxos/echo';
-import { type Template } from '@dxos/react-ui-slides/dialect';
+import { type Template, frontmatterLayout } from '@dxos/react-ui-slides/dialect';
 import { isNonNullable } from '@dxos/util';
 
 import { Presentation } from '#types';
@@ -28,3 +29,14 @@ export const templatesAtom = Atom.family((presentation: Presentation.Presentatio
       .filter(isNonNullable),
   ),
 );
+
+/**
+ * The page a slide's markdown is laid out on among those `presentation` keeps, read from `registry` when it is asked
+ * for, so an editor that holds the reader is not rebuilt as pages are edited; undefined for a built-in layout.
+ */
+export const keptTemplate =
+  (registry: Registry.AtomRegistry, presentation: Presentation.Presentation | undefined) =>
+  (content: string): Template | undefined =>
+    presentation
+      ? Presentation.findTemplate(registry.get(templatesAtom(presentation)), frontmatterLayout(content))?.page
+      : undefined;
