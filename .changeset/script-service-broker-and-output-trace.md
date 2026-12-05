@@ -15,3 +15,5 @@ The trace panel builds its graph from the newest 2,000 trace messages instead of
 A feed-sync hint for one space pulls only that space. After a round with nothing left to pull, the syncer already queued every space for the next full poll, so each hint (including the echo of every one of its own pushes) pulled every namespace of every space: about ten pulls a second while an agent wrote traces.
 
 A feed append no longer re-runs every live query over the space's documents. Repositioned or newly indexed feed rows produced an invalidation hint with no type or object constraint, which matched every space query, so a chat streaming into its feed re-ran the whole space's queries about once a second. Such a hint is now marked `feedsOnly` and skips queries that read no feed.
+
+The trace panel unmounts when the sidebar collapses or closes, not only when another companion is selected, so a hidden panel no longer keeps a live query over the trace feed.
