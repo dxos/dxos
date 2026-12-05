@@ -23,6 +23,17 @@ type Topic = { id: string; label: string; hue: string };
 
 const HUES = ['blue', 'green', 'amber', 'purple'];
 
+/** A copy of `set` with `id` toggled, or set to `member` when given. */
+const toggleMember = (set: ReadonlySet<string>, id: string, member = !set.has(id)): ReadonlySet<string> => {
+  const next = new Set(set);
+  if (member) {
+    next.add(id);
+  } else {
+    next.delete(id);
+  }
+  return next;
+};
+
 /** Conversations from generated messages, newest first, as the mailbox's conversation query returns them. */
 const makeConversations = (count: number): MessageGroup[] => {
   const { messages } = new Builder().createMessages(count).build();
@@ -58,9 +69,19 @@ const DefaultStory = ({ count = 30, topics: initialTopics = 2 }: { count?: numbe
     () => new Set(items.filter((_, index) => index % 3 === 0).map((item) => item.messages[0].id)),
   );
   const unreadAtom = useMemo(() => Atom.family((messageId: string) => Atom.make(unread.has(messageId))), [unread]);
+  const [starred, setStarred] = useState<ReadonlySet<string>>(() => new Set());
+  const starredAtom = useMemo(() => Atom.family((messageId: string) => Atom.make(starred.has(messageId))), [starred]);
   const handleAction = useCallback<NonNullable<TopicBoardProps['onAction']>>((action) => {
-    if (action.type === 'current') {
-      setUnread((unread) => new Set([...unread].filter((id) => id !== action.messageId)));
+    switch (action.type) {
+      case 'current':
+        setUnread((unread) => toggleMember(unread, action.messageId, false));
+        break;
+      case 'toggle-read':
+        setUnread((unread) => toggleMember(unread, action.messageId));
+        break;
+      case 'star':
+        setStarred((starred) => toggleMember(starred, action.messageId));
+        break;
     }
   }, []);
 
@@ -117,6 +138,7 @@ const DefaultStory = ({ count = 30, topics: initialTopics = 2 }: { count?: numbe
       id='story'
       columns={columns}
       unreadAtom={unreadAtom}
+      starredAtom={starredAtom}
       onAction={handleAction}
       onMove={handleMove}
       onColumnMove={handleColumnMove}

@@ -318,6 +318,16 @@ export const MailboxArticle = ({
           break;
         }
 
+        case 'toggle-read': {
+          const message = messages.find((message) => message.id === action.messageId);
+          if (message && db) {
+            void Effect.runFork(
+              SystemTags.toggleTag(mailbox, message, 'unread').pipe(Effect.provide(Database.layer(db))),
+            );
+          }
+          break;
+        }
+
         case 'archive': {
           const message = messages.find((message) => message.id === action.messageId);
           if (message && db) {

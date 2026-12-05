@@ -12,8 +12,10 @@ import { EID } from '@dxos/keys';
 import { CardTile, type CardTileMenuItem, ContactAvatar, Row } from '@dxos/react-ui-card';
 import { Mosaic, type MosaicTileProps, useMosaicContainer } from '@dxos/react-ui-mosaic';
 import { Highlighted, buildSnippet } from '@dxos/react-ui-search';
+import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Focus from '@dxos/react-ui/Focus';
+import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
@@ -24,6 +26,7 @@ import { toHue } from '@dxos/ui-theme';
 
 import { useVisibleTags } from '#hooks';
 
+import { InboxNamespace } from '../../namespace.ts';
 import { formatAge, getMessageBodyText, getMessageProps } from '../../util/index.ts';
 import { buildContactIndex } from './contact-index.ts';
 import { isMessageGroup } from './is-message-group.ts';
@@ -37,6 +40,7 @@ export type InboxStackAction =
   | { type: 'select'; messageId: string }
   | { type: 'select-tag'; label: string }
   | { type: 'star'; messageId: string }
+  | { type: 'toggle-read'; messageId: string }
   | { type: 'archive'; messageId: string }
   | { type: 'ignore-sender'; messageId: string }
   | { type: 'create-topic'; messageId: string };
@@ -516,6 +520,10 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
       () => onAction?.({ type: 'star', messageId: message.id }),
       [message.id, onAction],
     );
+    const handleToggleRead = useCallback(
+      () => onAction?.({ type: 'toggle-read', messageId: message.id }),
+      [message.id, onAction],
+    );
 
     const handleTagClick = useCallback((label: string) => onAction?.({ type: 'select-tag', label }), [onAction]);
 
@@ -589,7 +597,7 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
           )}
           {/* A message with body text always has a truthy `snippet` (`properties.snippet ?? first text block`), so gating the search snippet on `snippet` is safe. */}
           {snippet && (
-            <Card.Row leading={<ReadStateIcon unread={unread} />}>
+            <Card.Row leading={<ReadStateIcon unread={unread} onToggle={onAction ? handleToggleRead : undefined} />}>
               <Card.Text variant='muted' lines={senderFirst ? SENDER_FIRST_SNIPPET_LINES : undefined}>
                 {searchQuery && searchSnippet ? <Highlighted text={searchSnippet} query={searchQuery} /> : snippet}
               </Card.Text>
@@ -689,6 +697,10 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
       [handleCurrentChange, onAction],
     );
 
+    const handleToggleRead = useCallback(
+      () => onAction?.({ type: 'toggle-read', messageId: latest.id }),
+      [latest.id, onAction],
+    );
     const handleToggleStar = useCallback(
       () => onAction?.({ type: 'star', messageId: latest.id }),
       [latest.id, onAction],
@@ -740,7 +752,7 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
               <>
                 <span className='grow truncate font-medium'>{subject}</span>
                 {/* In the title: each body row leads with its sender's avatar, so the gutter has no free slot. */}
-                <ReadStateIcon unread={unread} />
+                <ReadStateIcon unread={unread} onToggle={onAction ? handleToggleRead : undefined} />
               </>
             }
           />
@@ -753,6 +765,7 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
                 key={message.id}
                 message={message}
                 unread={unread}
+                onToggleRead={onAction ? handleToggleRead : undefined}
                 searchQuery={searchQuery}
                 onMessageClick={handleMessageClick}
               />
@@ -841,28 +854,57 @@ const SenderHeader = ({
 // ReadStateIcon
 //
 
-type ReadStateIconProps = { unread?: boolean };
+type ReadStateIconProps = {
+  unread?: boolean;
+  /** Toggles read state; without it the icon is not a button. */
+  onToggle?: () => void;
+};
 
-/** An open envelope for an unread message, a subdued closed one once it is read; nothing when unknown. */
-const ReadStateIcon = ({ unread }: ReadStateIconProps) =>
-  unread === undefined ? null : (
-    <Icon.Icon
-      icon={unread ? 'ph--envelope-simple-open--regular' : 'ph--envelope-simple--regular'}
-      tone={unread ? undefined : 'subtle'}
-      classNames='shrink-0'
-      data-testid={unread ? 'inbox.message.unread' : 'inbox.message.read'}
-    />
+/**
+ * An open envelope for an unread message, a subdued closed one once it is read; nothing when unknown.
+ * With `onToggle` it is a button, stopping the click so marking read does not also open the card.
+ */
+const ReadStateIcon = ({ unread, onToggle }: ReadStateIconProps) => {
+  const { t } = Hooks.useTranslation(InboxNamespace.key);
+  const handleClick = useCallback(
+    (event: MouseEvent) => {
+      event.stopPropagation();
+      onToggle?.();
+    },
+    [onToggle],
   );
+  if (unread === undefined) {
+    return null;
+  }
+
+  const icon = unread ? 'ph--envelope-simple-open--regular' : 'ph--envelope-simple--regular';
+  const testId = unread ? 'inbox.message.unread' : 'inbox.message.read';
+  return onToggle ? (
+    <Button.Root
+      iconOnly
+      variant='ghost'
+      icon={icon}
+      iconClassNames={unread ? undefined : 'text-fg-subtle'}
+      label={t(unread ? 'message-mark-read.label' : 'message-mark-unread.label')}
+      onClick={handleClick}
+      data-testid={testId}
+    />
+  ) : (
+    <Icon.Icon icon={icon} tone={unread ? undefined : 'subtle'} classNames='shrink-0' data-testid={testId} />
+  );
+};
 
 //
 // LatestSnippetRow
 //
 
-type LatestSnippetRowProps = Pick<ConversationMessageRowProps, 'message' | 'searchQuery' | 'onMessageClick'> &
-  ReadStateIconProps;
+type LatestSnippetRowProps = Pick<ConversationMessageRowProps, 'message' | 'searchQuery' | 'onMessageClick'> & {
+  unread?: boolean;
+  onToggleRead?: () => void;
+};
 
 /** The latest message's snippet alone, under a {@link SenderHeader} that already names its sender and date. */
-const LatestSnippetRow = ({ message, unread, searchQuery, onMessageClick }: LatestSnippetRowProps) => {
+const LatestSnippetRow = ({ message, unread, onToggleRead, searchQuery, onMessageClick }: LatestSnippetRowProps) => {
   const { snippet } = getMessageProps(message, new Date(), { compact: true });
   const searchSnippet = useMemo(
     () => (searchQuery && message.blocks?.length ? buildSnippet(getMessageBodyText(message), searchQuery) : undefined),
@@ -873,7 +915,7 @@ const LatestSnippetRow = ({ message, unread, searchQuery, onMessageClick }: Late
   }
 
   return (
-    <Card.Row leading={<ReadStateIcon unread={unread} />}>
+    <Card.Row leading={<ReadStateIcon unread={unread} onToggle={onToggleRead} />}>
       <Card.Text
         variant='muted'
         lines={SENDER_FIRST_SNIPPET_LINES}

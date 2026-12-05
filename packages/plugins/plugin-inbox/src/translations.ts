@@ -136,6 +136,8 @@ export const translations = [
         'mailbox-toolbar-filter.menu': 'Filter messages',
         'mailbox-toolbar-layout-board.menu': 'Show topic columns',
         'mailbox-toolbar-layout-list.menu': 'Show list',
+        'message-mark-read.label': 'Mark as read',
+        'message-mark-unread.label': 'Mark as unread',
 
         'topic-board-unsorted-column.label': 'Unsorted',
         'topic-board-new-column.label': 'New topic',
