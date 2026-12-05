@@ -10,21 +10,33 @@ import { Command, insertText } from 'wordgard/command';
 import { Wordgard } from 'wordgard/editor';
 import { GardState } from 'wordgard/state';
 
+import { generateName } from '@dxos/display-name';
 import { Obj, Query, Ref } from '@dxos/echo';
 import { createObject } from '@dxos/echo-client';
 import { Doc } from '@dxos/echo-doc';
 import { useQuery, useResolveRef } from '@dxos/echo-react';
 import { TestSchema } from '@dxos/echo/testing';
+import * as Awareness from '@dxos/protocols/Awareness';
+import { requirePublicKey } from '@dxos/protocols/buf';
 import { useSpace } from '@dxos/react-client/echo';
+import { useIdentity } from '@dxos/react-client/halo';
 import { useClientStory, withMultiClientProvider } from '@dxos/react-client/testing';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
 import { SyntaxHighlighter } from '@dxos/react-ui-syntax-highlighter';
 import { Loading, withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
+import { hexToHue } from '@dxos/util';
 
 import { translations } from '#translations';
 
-import { automerge, automergeDoc, createBasicExtensions, updateDoc } from '../../extensions/index.ts';
+import {
+  type AwarenessProps,
+  automerge,
+  automergeDoc,
+  awareness,
+  createBasicExtensions,
+  updateDoc,
+} from '../../extensions/index.ts';
 import { WordgardEditor } from './WordgardEditor.tsx';
 
 const initialContent = [
@@ -44,11 +56,16 @@ const seed = (accessor: Doc.Accessor, html: string) => {
 
 type EditorColumnProps = {
   accessor: Doc.Accessor;
+  /** Shares carets with the other peers when given. */
+  presence?: Omit<AwarenessProps, 'accessor'>;
   autoFocus?: boolean;
 };
 
-const EditorColumn = ({ accessor, autoFocus }: EditorColumnProps) => {
-  const extensions = useMemo(() => [createBasicExtensions(options), automerge(accessor)], [accessor]);
+const EditorColumn = ({ accessor, presence, autoFocus }: EditorColumnProps) => {
+  const extensions = useMemo(
+    () => [createBasicExtensions(options), automerge(accessor), presence ? awareness({ accessor, ...presence }) : []],
+    [accessor, presence],
+  );
   const initialValue = useMemo(() => automergeDoc(accessor), [accessor]);
   return (
     <WordgardEditor.Root>
@@ -103,6 +120,7 @@ const EchoPeer = () => {
   const space = useSpace(spaceId);
   const [object] = useQuery(space?.db, Query.type(TestSchema.Expando, { type: 'wordgard' }));
   const content = useResolveRef(object?.content);
+  const identity = useIdentity();
   const [accessor, setAccessor] = useState<Doc.Accessor>();
   useEffect(() => {
     if (!accessor && content) {
@@ -110,9 +128,34 @@ const EchoPeer = () => {
     }
   }, [content, accessor]);
 
+  const presence = useMemo((): EditorColumnProps['presence'] => {
+    if (!space || !content || !identity) {
+      return undefined;
+    }
+    const peerId = requirePublicKey(identity.identityKey).toHex();
+    const hue = hexToHue(peerId);
+    return {
+      messenger: space,
+      channel: Awareness.channelId('wordgard', content.id),
+      peer: {
+        peerId,
+        info: {
+          displayName: identity.profile?.displayName ?? generateName(peerId),
+          lightColor: `var(--color-${hue}-border)`,
+          darkColor: `var(--color-${hue}-border)`,
+          hue,
+        },
+      },
+    };
+  }, [space, content, identity]);
+
   return (
     <div className='flex flex-col size-full overflow-hidden bg-base-surface text-fg'>
-      {accessor ? <EditorColumn accessor={accessor} /> : <Loading data={{ content: !!content }} />}
+      {accessor && presence ? (
+        <EditorColumn accessor={accessor} presence={presence} />
+      ) : (
+        <Loading data={{ content: !!content, identity: !!identity }} />
+      )}
     </div>
   );
 };
@@ -179,6 +222,7 @@ export const Default: Story = {
  * Test:
  * 1. Both peers load the seeded document.
  * 2. Text typed on one peer replicates to the other.
+ * 3. The focused peer's caret is drawn on the other.
  */
 export const WithEcho: Story = {
   decorators: [
@@ -215,5 +259,12 @@ export const WithEcho: Story = {
     }
     typeInto(editorA, ' (peer A)');
     await waitFor(() => expect(columns[1]).toHaveTextContent('Shared document (peer A)'), { timeout: 15_000 });
+
+    // Focusing peer A shares its caret; peer B draws it with peer A's name.
+    editorA.focus();
+    editorA.dispatch({ selection: { anchor: 1 } });
+    await waitFor(() => expect(columns[1].querySelector('.wg-collab-caret')).toBeInstanceOf(HTMLElement), {
+      timeout: 10_000,
+    });
   },
 };

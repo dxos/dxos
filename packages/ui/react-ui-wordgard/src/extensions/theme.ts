@@ -75,6 +75,33 @@ export const defaultTheme = Wordgard.theme({
   },
 
   //
+  // Remote carets and selections (`awareness`).
+  //
+
+  '.wg-collab-caret': {
+    position: 'relative',
+    borderLeft: '2px solid',
+    marginLeft: '-1px',
+    marginRight: '-1px',
+    pointerEvents: 'none',
+  },
+  '.wg-collab-label': {
+    position: 'absolute',
+    bottom: '100%',
+    left: '-2px',
+    padding: '0 4px',
+    borderRadius: '3px 3px 3px 0',
+    color: 'white',
+    fontFamily: 'var(--font-body)',
+    fontSize: 'var(--text-xs)',
+    lineHeight: 'var(--text-xs--line-height)',
+    fontWeight: '400',
+    fontStyle: 'normal',
+    whiteSpace: 'nowrap',
+    userSelect: 'none',
+  },
+
+  //
   // Typography (the Tailwind preflight resets these).
   //
 

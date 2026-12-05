@@ -12,6 +12,9 @@
   ],
   "references": [
     {
+      "path": "../../common/display-name"
+    },
+    {
       "path": "../../common/util"
     },
     {
@@ -25,6 +28,9 @@
     },
     {
       "path": "../../core/echo/echo-react"
+    },
+    {
+      "path": "../../core/protocols"
     },
     {
       "path": "../../sdk/react-client"

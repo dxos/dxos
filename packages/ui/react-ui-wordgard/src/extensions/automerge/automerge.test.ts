@@ -12,6 +12,7 @@ import { type Doc } from '@dxos/echo-doc';
 
 import { createBasicExtensions } from '../basic.ts';
 import { diffDocs } from './diff.ts';
+import { indexToPosition, positionToIndex } from './positions.ts';
 import { docToSpans, spansToDoc } from './spans.ts';
 import { automerge, automergeDoc, updateDoc } from './sync.ts';
 
@@ -152,6 +153,31 @@ describe('diff', () => {
   test('equal documents', ({ expect }) => {
     const state = createState(document);
     expect(diffDocs(state.doc, createState(document).doc)).toBeNull();
+  });
+});
+
+describe('positions', () => {
+  test('editor positions and Automerge indices', ({ expect }) => {
+    // Automerge text: [P] a b [P] c d — one marker per paragraph; the editor also counts close tokens.
+    const { doc } = createState('<p>ab</p><p>cd</p>');
+    expect([1, 2, 3, 5, 7].map((pos) => positionToIndex(doc, pos))).toEqual([1, 2, 3, 4, 6]);
+    expect([1, 2, 3, 4, 6].map((index) => indexToPosition(doc, index))).toEqual([1, 2, 3, 5, 7]);
+  });
+
+  test('every text position round trips', ({ expect }) => {
+    const { doc } = createState(document);
+    const positions: number[] = [];
+    doc.iterate((node, pos) => {
+      if (node.isText) {
+        for (let offset = 0; offset <= node.length; offset++) {
+          positions.push(pos + offset);
+        }
+      }
+    });
+    expect(positions.length).toBeGreaterThan(0);
+    for (const pos of positions) {
+      expect(indexToPosition(doc, positionToIndex(doc, pos))).toBe(pos);
+    }
   });
 });
 

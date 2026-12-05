@@ -28611,6 +28611,9 @@ importers:
       '@dxos/echo-doc':
         specifier: workspace:*
         version: link:../../core/echo/echo-doc
+      '@dxos/protocols':
+        specifier: workspace:*
+        version: link:../../core/protocols
       '@dxos/react-ui-menu':
         specifier: workspace:*
         version: link:../react-ui-menu
@@ -28627,6 +28630,9 @@ importers:
         specifier: 'catalog:'
         version: 0.7.0
     devDependencies:
+      '@dxos/display-name':
+        specifier: workspace:*
+        version: link:../../common/display-name
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
