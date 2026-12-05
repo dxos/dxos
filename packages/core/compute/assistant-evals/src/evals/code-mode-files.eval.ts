@@ -17,7 +17,7 @@ import { completedBlocks } from '../assertions.ts';
 import { createEvalRunner } from '../runner.ts';
 import * as Scorer from '../Scorer.ts';
 import { getDefaultSkills } from '../skills.ts';
-import { renderPdf, renderWordPng } from './files/fixtures.ts';
+import { type SheetCell, renderPdf, renderWordPng, renderXlsx, renderZip } from './files/fixtures.ts';
 
 /**
  * Code mode reading a file the user handed it, as Composer runs it: the effect dialect, as an agent session. The answer
@@ -126,5 +126,65 @@ evalite('Code mode files — read a PDF', {
     }),
     Scorer.toolCallSuccess(),
     Scorer.turns({ target: 2, budget: 5 }),
+  ]),
+});
+
+//
+// A broker's export: a zip of spreadsheets, whose dates are serial numbers only their styles make dates.
+//
+
+const at = (date: string): SheetCell => ({ date: new Date(`${date}Z`) });
+
+const CASH_OPERATIONS: readonly (readonly SheetCell[])[] = [
+  ['ID', 'Type', 'Time', 'Comment', 'Symbol', 'Amount'],
+  ['70211', 'deposit', at('2026-09-03T09:12:44'), 'Transfer in', '', { amount: 5000 }],
+  ['70388', 'DIVIDENT', at('2026-09-15T13:00:00'), 'AAPL.US USD 0.2600/ SHR', 'AAPL.US', { amount: 12.48 }],
+  ['70389', 'Withholding Tax', at('2026-09-15T13:00:00'), 'AAPL.US USD WHT 15%', 'AAPL.US', { amount: -1.87 }],
+  ['70412', 'DIVIDENT', at('2026-09-30T23:40:00'), 'PG.US USD 1.0065/ SHR', 'PG.US', { amount: 10.07 }],
+  ['70533', 'DIVIDENT', at('2026-10-01T00:30:00'), 'MSFT.US USD 0.8300/ SHR', 'MSFT.US', { amount: 23.15 }],
+  ['70702', 'DIVIDENT', at('2026-10-14T13:00:00'), 'KO.US USD 0.5100/ SHR', 'KO.US', { amount: 31.62 }],
+  ['70703', 'Withholding Tax', at('2026-10-14T13:00:00'), 'KO.US USD WHT 15%', 'KO.US', { amount: -4.74 }],
+  ['70950', 'DIVIDENT', at('2026-10-28T13:00:00'), 'JNJ.US USD 1.2400/ SHR', 'JNJ.US', { amount: 18.07 }],
+  ['71034', 'DIVIDENT', at('2026-11-01T00:05:00'), 'AAPL.US USD 0.2600/ SHR', 'AAPL.US', { amount: 12.48 }],
+  ['71102', 'withdrawal', at('2026-11-05T14:02:09'), 'Transfer out', '', { amount: -750 }],
+];
+
+/** October's gross dividends: MSFT, KO and JNJ; not PG the evening before, nor AAPL just after midnight. */
+const OCTOBER_DIVIDENDS = '72.84';
+
+const ARCHIVE_NAME = 'xtb-export-2026.zip';
+
+const archive = () =>
+  renderZip([
+    { path: 'cash-operations.xlsx', data: renderXlsx('Cash Operations', CASH_OPERATIONS) },
+    {
+      path: 'open-positions.xlsx',
+      data: renderXlsx('Open Positions', [
+        ['Symbol', 'Volume', 'Open time', 'Open price'],
+        ['AAPL.US', { amount: 48 }, at('2025-02-11T15:31:07'), { amount: 187.42 }],
+        ['KO.US', { amount: 62 }, at('2025-06-02T16:05:51'), { amount: 61.3 }],
+      ]),
+    },
+    { path: 'README.pdf', data: renderPdf(['XTB account export', 'Generated 2026-12-01']) },
+  ]);
+
+evalite('Code mode files — read a spreadsheet in a zip', {
+  data: [{ input: null }],
+  task: fileRunner({
+    name: 'Code mode files — read a spreadsheet in a zip',
+    instructions: trim`
+      "${ARCHIVE_NAME}" is my broker's export. What is the total of the dividends paid in October 2026, before
+      withholding tax?
+    `,
+    seed: seedFile(archive(), ARCHIVE_NAME, 'application/zip'),
+  }),
+  scorers: Scorer.toEvalite([
+    Scorer.make({
+      name: 'total-read',
+      description: `The assistant reports October's gross dividends, ${OCTOBER_DIVIDENDS}.`,
+      score: assistantText.pipe(Effect.map((text) => text.includes(OCTOBER_DIVIDENDS))),
+    }),
+    Scorer.toolCallSuccess(),
+    Scorer.turns({ target: 3, budget: 7 }),
   ]),
 });
