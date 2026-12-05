@@ -565,6 +565,27 @@ export const OperationOutput = EventType('operation.output', {
 });
 
 /**
+ * What a script operation printed during one run, written just before its {@link OperationEnd}.
+ *
+ * Persistent because a triggered run has no caller to read its result: without this, the only record
+ * of what the script logged is the error message on {@link OperationEnd}.
+ */
+export const ScriptOutput = EventType('script.output', {
+  schema: Schema.Struct({
+    /** Operation key. */
+    key: Schema.String,
+    /** Printed output; when over the bound, its end is kept, since that is where a run fails. */
+    output: Schema.String,
+    /** Characters dropped from the start of the output to fit the bound. */
+    truncated: Schema.optional(Schema.Number),
+  }),
+  isEphemeral: false,
+});
+
+/** Characters of script output a {@link ScriptOutput} event keeps. */
+export const SCRIPT_OUTPUT_MAX = 4_000;
+
+/**
  * Emitted when a task's status changes — a new task counts as a change from nothing.
  *
  * Nothing else in a trace says which task an agent was working on, so these events are what cut a

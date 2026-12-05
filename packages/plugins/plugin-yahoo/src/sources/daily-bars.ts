@@ -8,7 +8,7 @@ import * as Schema from 'effect/Schema';
 import * as Finance from '@dxos/plugin-finance/Finance';
 import * as Research from '@dxos/plugin-finance/Research';
 
-import { Chart, chartUrl } from '../services/yahoo-chart.ts';
+import { Chart, chartUrl, yahooTicker } from '../services/yahoo-chart.ts';
 
 /** The foreign-key source of daily bars (Yahoo Finance's keyless chart endpoint; Stooq now demands a JS challenge). */
 export const PRICE_SOURCE = 'query1.finance.yahoo.com';
@@ -66,7 +66,7 @@ export const parseChart = (ticker: string, json: string, now = Date.now()): Fina
 
 /** A ticker's daily bars over `range` (`3mo`). */
 export const dailyBars = (ticker: string, range = '3mo'): Effect.Effect<Finance.Observation[], Research.SourceError> =>
-  Research.getText(chartUrl(ticker, range, '1d')).pipe(
+  Research.getText(chartUrl(yahooTicker({ symbol: ticker }), range, '1d')).pipe(
     Effect.flatMap((json) =>
       Effect.try({
         try: () => parseChart(ticker, json),

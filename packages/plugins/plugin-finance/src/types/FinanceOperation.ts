@@ -7,7 +7,7 @@
 import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN, Ref } from '@dxos/echo';
+import { Database, DXN, Feed, Ref } from '@dxos/echo';
 
 import * as Finance from './Finance.ts';
 
@@ -143,6 +143,29 @@ export const ImportStatement = Operation.make({
   services: [Database.Service, Operation.Service],
 });
 
+/** Brings the space's cache of daily closes up to yesterday for every instrument it holds. */
+export const RefreshPriceHistory = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.finance.refreshPriceHistory'),
+    name: 'Refresh price history',
+    description:
+      'Cache daily closes for every instrument the space holds, and the FX rates its portfolios need, up to yesterday, fetching only days not cached yet. Safe to run daily.',
+    icon: 'ph--arrows-clockwise--regular',
+  },
+  input: Schema.Struct({
+    since: Schema.optional(Schema.String).annotate({
+      description: 'ISO day to cache instruments from when the ledger gives no earlier day (default a year ago).',
+    }),
+  }),
+  output: Schema.Struct({
+    listings: Schema.Number.annotate({ description: 'Instruments and FX pairs checked.' }),
+    added: Schema.Number.annotate({ description: 'Daily closes added to the cache.' }),
+    failed: Schema.Array(Schema.Struct({ symbol: Schema.String, reason: Schema.String })),
+  }),
+  types: [Finance.Instrument, Finance.Observation, Finance.Portfolio, Finance.Transaction, Finance.Lot, Feed.Feed],
+  services: [Database.Service, Operation.Service],
+});
+
 /** Summarizes a portfolio: holdings by instrument, cash, allocation and the latest valuation, in base currency. */
 export const GetPortfolioSummary = Operation.make({
   meta: {
@@ -166,12 +189,24 @@ export const GetPortfolioSummary = Operation.make({
         costBasis: Schema.optional(Schema.Number),
         unrealizedPnl: Schema.optional(Schema.Number),
         currency: Schema.String,
+        unpriced: Schema.optional(
+          Schema.Boolean.pipe(
+            Schema.annotate({ description: 'No price is known, so value 0 means not valued, not worthless.' }),
+          ),
+        ),
       }),
     ),
     allocation: Schema.Array(Schema.Struct({ group: Schema.String, value: Schema.Number, weight: Schema.Number })),
     transactions: Schema.Number,
     valuedAt: Schema.optional(Schema.String),
   }),
-  types: [Finance.Portfolio, Finance.Lot, Finance.Instrument, Finance.Transaction, Finance.Valuation],
+  types: [
+    Finance.Portfolio,
+    Finance.Lot,
+    Finance.Instrument,
+    Finance.Transaction,
+    Finance.Valuation,
+    Finance.Observation,
+  ],
   services: [Database.Service],
 });

@@ -389,6 +389,7 @@
       "@dxos/plugin-typesafe",
       "@dxos/plugin-uml",
       "@dxos/plugin-video",
+      "@dxos/plugin-viewport",
       "@dxos/plugin-voxel",
       "@dxos/plugin-wnfs",
       "@dxos/plugin-yahoo",

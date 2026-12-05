@@ -17,7 +17,7 @@ import type { Database } from '@dxos/echo';
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
 import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
-import { type EvalToolkitOptions, evaluate } from './eval-tool.ts';
+import { type EvalToolkitOptions, evaluateWithAttachments } from './eval-tool.ts';
 import type * as Sandbox from './Sandbox.ts';
 
 /** The dialects code mode serves, keyed by the name an `Operation.ScriptRequest` names them by. */
@@ -75,7 +75,7 @@ export const make = (options: Options): Operation.ScriptRunner => {
 
         const maxOutput = request.maxOutput ?? options.maxOutput;
         const timeout: Duration.Input | undefined = request.timeoutMs ?? options.timeout;
-        const result = yield* evaluate({
+        const result = yield* evaluateWithAttachments({
           code,
           // `input` is bound beside the dialect's own names so a script operation's input reaches its
           // body. In-process only: an out-of-process sandbox is sent the dialect's NAME and builds its
@@ -100,7 +100,10 @@ export const make = (options: Options): Operation.ScriptRunner => {
         // A script that failed is a result, not a failure of the call: the caller is meant to read
         // the message — the model writes different code, a person at `dx eval` fixes theirs.
         return Result.isSuccess(result)
-          ? { output: result.success }
+          ? {
+              output: result.success.output,
+              ...(result.success.attachments.length > 0 ? { attachments: result.success.attachments } : {}),
+            }
           : { output: result.failure, error: errorLine(result.failure) };
       }),
   };

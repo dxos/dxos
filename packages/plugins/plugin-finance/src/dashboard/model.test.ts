@@ -5,7 +5,15 @@
 import { describe, test } from 'vitest';
 
 import { makeSamplePortfolio } from '../testing/sample.ts';
-import { DEFAULT_VIEW, type TransactionInfo, buildDashboard } from './model.ts';
+import {
+  type DashboardInput,
+  DEFAULT_VIEW,
+  type PriceInput,
+  type TransactionInfo,
+  buildDashboard,
+  byPriority,
+  navFromPrices,
+} from './model.ts';
 
 describe('buildDashboard', () => {
   const sample = makeSamplePortfolio();
@@ -140,5 +148,222 @@ describe('buildDashboard', () => {
     expect(model.hero.cash).toBeCloseTo(5_497);
     expect(model.hero.value).toBeCloseTo(10_297);
     expect(model.hero.pnl).toBeCloseTo(297);
+  });
+
+  test('a portfolio with only transactions charts the value its ledger implies over time', ({ expect }) => {
+    const transactions: TransactionInfo[] = [
+      { id: '1', date: '2026-03-02', kind: 'deposit', amount: 1_000, currency: 'USD', account: 'a' },
+      {
+        id: '2',
+        date: '2026-03-03',
+        kind: 'buy',
+        amount: -500,
+        currency: 'USD',
+        account: 'a',
+        symbol: 'AMZN',
+        quantity: 1,
+        price: 500,
+      },
+      // A 20-for-1 split: 19 shares arrive and no cash moves.
+      {
+        id: '3',
+        date: '2026-06-06',
+        kind: 'other',
+        amount: 0,
+        currency: 'USD',
+        account: 'a',
+        symbol: 'AMZN',
+        quantity: 19,
+      },
+      { id: '4', date: '2026-09-01', kind: 'deposit', amount: 200, currency: 'USD', account: 'a' },
+    ];
+    const model = buildDashboard(
+      {
+        baseCurrency: 'USD',
+        accounts: [{ id: 'a', name: 'Brokerage', institution: 'Example Securities', kind: 'brokerage' }],
+        lots: [],
+        transactions,
+        valuations: [],
+        today: '2026-11-30',
+      },
+      { ...DEFAULT_VIEW, range: 'all' },
+    );
+
+    const [amzn] = model.holdings;
+    expect(amzn).toMatchObject({ symbol: 'AMZN', quantity: 20, value: 500 });
+    expect(model.hero.value).toBeCloseTo(1_200);
+    // One row per day from the first deposit to today, not a single point.
+    expect(model.chart.start).toBe('2026-03-02');
+    expect(model.chart.rows.length).toBeGreaterThan(200);
+  });
+
+  test('a holding with no price is unpriced rather than worth nothing', ({ expect }) => {
+    const transactions: TransactionInfo[] = [
+      { id: '1', date: '2026-03-02', kind: 'deposit', amount: 1_000, currency: 'USD', account: 'a' },
+      // Tokens received with no cash and no price, as an airdrop is recorded.
+      {
+        id: '2',
+        date: '2026-03-03',
+        kind: 'other',
+        amount: 0,
+        currency: 'USD',
+        account: 'a',
+        symbol: 'WLD',
+        quantity: 40,
+      },
+    ];
+    const input: DashboardInput = {
+      baseCurrency: 'USD',
+      accounts: [{ id: 'a', name: 'Wallet', institution: 'Example Exchange', kind: 'brokerage' }],
+      lots: [],
+      transactions,
+      valuations: [],
+      today: '2026-03-10',
+    };
+    const unpriced = buildDashboard(input, DEFAULT_VIEW);
+    expect(unpriced.holdings).toMatchObject([{ symbol: 'WLD', quantity: 40, unpriced: true, value: 0 }]);
+    expect(unpriced.holdings[0].lastPrice).toBeUndefined();
+    expect(unpriced.hero.unpriced).toBe(1);
+
+    const prices: PriceInput = {
+      closes: new Map([['WLD', [{ date: '2026-03-09', close: 2 }]]]),
+      currencies: new Map([['WLD', 'USD']]),
+      symbols: new Map(),
+    };
+    const priced = buildDashboard({ ...input, prices }, DEFAULT_VIEW);
+    expect(priced.holdings).toMatchObject([{ symbol: 'WLD', unpriced: false, value: 80, lastPrice: 2 }]);
+    expect(priced.hero.unpriced).toBe(0);
+  });
+});
+
+describe('valuing from cached prices', () => {
+  // A złoty account in a dollar portfolio: 1,000 PLN in, 10 CD Projekt bought at 50 PLN.
+  const transactions: TransactionInfo[] = [
+    { id: '1', date: '2026-01-02', kind: 'deposit', amount: 1_000, currency: 'PLN', account: 'xtb' },
+    {
+      id: '2',
+      date: '2026-01-02',
+      kind: 'buy',
+      amount: -500,
+      currency: 'PLN',
+      account: 'xtb',
+      instrument: 'cdr',
+      symbol: 'CDR',
+      quantity: 10,
+      price: 50,
+    },
+  ];
+  const prices: PriceInput = {
+    closes: new Map([
+      [
+        'CDR.WA',
+        [
+          { date: '2026-01-02', close: 50 },
+          { date: '2026-01-05', close: 60 },
+        ],
+      ],
+      [
+        'PLNUSD=X',
+        [
+          { date: '2026-01-02', close: 0.25 },
+          { date: '2026-01-05', close: 0.3 },
+        ],
+      ],
+    ]),
+    currencies: new Map([
+      ['CDR.WA', 'PLN'],
+      ['PLNUSD=X', 'USD'],
+    ]),
+    symbols: new Map([['cdr', 'CDR.WA']]),
+  };
+  const input: DashboardInput = {
+    baseCurrency: 'USD',
+    accounts: [{ id: 'xtb', name: 'XTB', institution: 'XTB', kind: 'brokerage', currency: 'PLN' }],
+    lots: [],
+    transactions,
+    valuations: [],
+    today: '2026-01-06',
+    prices,
+  };
+
+  test("every day is the ledger's cash and shares at that day's close and FX rate", ({ expect }) => {
+    const points = navFromPrices(transactions, prices, 'USD', '2026-01-06');
+    expect(points.map(({ date, total, cash }) => ({ date, total, cash }))).toEqual([
+      // 500 PLN cash and 10 × 50 PLN of shares, at 0.25.
+      { date: '2026-01-02', total: 250, cash: 125 },
+      { date: '2026-01-03', total: 250, cash: 125 },
+      { date: '2026-01-04', total: 250, cash: 125 },
+      // 500 PLN cash and 10 × 60 PLN of shares, at 0.30.
+      { date: '2026-01-05', total: 330, cash: 150 },
+      { date: '2026-01-06', total: 330, cash: 150 },
+    ]);
+  });
+
+  test('a position with no cached close is marked at its last trade price', ({ expect }) => {
+    const points = navFromPrices(transactions, { ...prices, closes: new Map() }, 'USD', '2026-01-02', { PLN: 0.2 });
+    expect(points).toEqual([{ date: '2026-01-02', account: 'xtb', total: 200, cash: 100 }]);
+  });
+
+  test('the dashboard values holdings and the hero from the cache, in the base currency', ({ expect }) => {
+    const model = buildDashboard(input, { ...DEFAULT_VIEW, range: 'all' });
+    const [cdr] = model.holdings;
+    expect(cdr).toMatchObject({ symbol: 'CDR', lastPrice: 60, currency: 'PLN' });
+    expect(cdr.value).toBeCloseTo(180);
+    expect(cdr.unrealizedPnl).toBeCloseTo(30);
+    expect(model.hero.value).toBeCloseTo(330);
+    expect(model.chart.rows.length).toBe(5);
+    expect(model.rates.PLN).toBe(0.3);
+  });
+
+  test('a reported valuation wins over the computed value of its day', ({ expect }) => {
+    const model = buildDashboard(
+      { ...input, valuations: [{ date: '2026-01-05', account: 'xtb', total: 1_200, currency: 'PLN' }] },
+      { ...DEFAULT_VIEW, range: 'all' },
+    );
+    const values = model.chart.rows.map((row) => row.portfolio);
+    // 1,200 PLN at 0.30 on the 5th; the 6th is computed again.
+    expect(values[3]).toBeCloseTo(360);
+    expect(values[4]).toBeCloseTo(330);
+  });
+
+  test('a stored computed valuation ranks below the ledger at cached prices', ({ expect }) => {
+    const model = buildDashboard(
+      {
+        ...input,
+        valuations: [{ date: '2026-01-05', account: 'xtb', total: 9_999, currency: 'PLN', source: 'computed' }],
+      },
+      { ...DEFAULT_VIEW, range: 'all' },
+    );
+    expect(model.chart.rows.map((row) => row.portfolio)[3]).toBeCloseTo(330);
+  });
+
+  test('without prices, a reported valuation wins over a computed one of the same day', ({ expect }) => {
+    const model = buildDashboard(
+      {
+        ...input,
+        prices: undefined,
+        valuations: [
+          { date: '2026-01-05', account: 'xtb', total: 100, currency: 'USD', source: 'computed' },
+          { date: '2026-01-05', account: 'xtb', total: 200, currency: 'USD' },
+          { date: '2026-01-06', account: 'xtb', total: 300, currency: 'USD', source: 'computed' },
+        ],
+      },
+      { ...DEFAULT_VIEW, range: 'all' },
+    );
+    expect(model.chart.rows.map((row) => row.portfolio)).toEqual([200, 300]);
+  });
+});
+
+describe('byPriority', () => {
+  test('keeps a point only when no earlier source values its account and day', ({ expect }) => {
+    const points = byPriority(
+      [{ date: '2026-01-05', account: 'a', total: 1 }],
+      [
+        { date: '2026-01-05T00:00:00Z', account: 'a', total: 2 },
+        { date: '2026-01-05', account: 'b', total: 3 },
+        { date: '2026-01-06', account: 'a', total: 4 },
+      ],
+    );
+    expect(points.map((point) => point.total)).toEqual([1, 3, 4]);
   });
 });

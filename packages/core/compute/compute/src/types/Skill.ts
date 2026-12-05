@@ -334,20 +334,4 @@ export const resolve = (key: string): Effect.Effect<Skill, NotFoundError, Regist
     return skill;
   });
 
-/**
- * Upserts a skill into the database.
- * If the skill already exists in the database, the local (possibly forked) copy is returned as-is.
- * Otherwise, a fresh copy is cloned from the registry and added.
- * @deprecated Since we're using a registry we no longer need to store skills in the database.
- */
-// TODO(dmaretskyi): Remove.
-export const upsert = (key: string): Effect.Effect<Skill, NotFoundError, Registry.Service | Database.Service> =>
-  Effect.gen(function* () {
-    const local = yield* Database.query(Filter.and(Filter.type(Skill), Filter.key(key))).run;
-    if (local.length > 0) {
-      return local[0];
-    }
-    return yield* Database.add(Obj.clone(yield* resolve(key), { deep: 'all' }));
-  });
-
 export class NotFoundError extends BaseError.extend('SkillNotFound', 'Skill not found') {}

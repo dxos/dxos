@@ -87,6 +87,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `prices`             | Yahoo Finance chart endpoint, daily bars (plugin-yahoo)                 | `Observation` | deterministic |
 | `finra-short-volume` | FINRA daily short-sale volume files                                     | `Observation` | deterministic |
 | `house-disclosures`  | House Clerk financial-disclosure index (periodic transaction reports)   | `Observation` | deterministic |
+| `price-history`      | `op:GetPriceHistory` daily closes of the instruments a space holds, in that space | `Observation` | none; the dashboard reads it |
 
 
 ## Model
@@ -190,6 +191,9 @@ type Valuation
   desc: |
     DXN typename: org.dxos.type.finance.valuation@0.1.0.
     The value of one account on one day, in `currency`: holdings plus cash. The dashboard's NAV walk reads these.
+    `source` says whether a statement reported it — evidence, which outranks any computed value of its account and
+    day — or a script or importer computed it, which ranks below the ledger valued at cached prices ([F-6.18]). A
+    valuation without `source` is reported.
   fields:
     account?: Ref<Account>
     date: string
@@ -197,6 +201,7 @@ type Valuation
     total: number
     cash?: number
     holdings?: number
+    source?: 'reported' | 'computed'
 ```
 
 ```mdl
@@ -272,16 +277,35 @@ op GetCompanyFinancials
 op GetPriceHistory
   key: org.dxos.operation.finance.getPriceHistory
   desc: |
-    An instrument's closing prices over a range: daily for a year, weekly for five and ten years, monthly for its whole
-    history. A contract: plugin-yahoo handles it.
+    A listing's closing prices over a range — daily for a year, weekly for five and ten years, monthly for its whole
+    history — or daily from `since` to today. The listing is an instrument or a bare provider `symbol` (an FX pair
+    such as `PLNUSD=X`), which wins over the instrument's. A contract: plugin-yahoo handles it.
   input:
-    instrument: Ref<Instrument>
+    instrument?: Ref<Instrument>
+    symbol?: string
     range?: '1y' | '5y' | '10y' | 'max'
+    since?: string                     # ISO day; daily closes from it, instead of a range
   output:
     currency?: string
     prices: { date, close }[]
     source: string
   effects: [http, echo:read]
+```
+
+```mdl
+op RefreshPriceHistory
+  key: org.dxos.operation.finance.refreshPriceHistory
+  desc: |
+    Brings the space's `price-history` feed up to yesterday for every instrument the space holds and every FX pair
+    its portfolios need, through op:GetPriceHistory, fetching only the days it does not hold. Idempotent, so a
+    routine can run it daily.
+  input:
+    since?: string                     # first day for an instrument the ledger dates nothing for; default a year ago
+  output:
+    listings: number
+    added: number
+    failed: { symbol, reason }[]
+  effects: [http, echo:read, echo:write]
 ```
 
 ```mdl
@@ -323,8 +347,8 @@ op GetPortfolioSummary
 ```mdl
 component PortfolioArticle
   desc: |
-    The portfolio dashboard surface. Reads the portfolio's accounts, lots, instruments, transactions and valuations,
-    builds the dashboard model and renders PortfolioDashboard. Its toolbar carries the actions other plugins
+    The portfolio dashboard surface. Reads the portfolio's accounts, lots, instruments, transactions and valuations
+    and the space's price cache, builds the dashboard model and renders PortfolioDashboard. Its toolbar carries the actions other plugins
     contribute to the portfolio (a connector's import and sync). ⌘/Ctrl-Shift-H toggles privacy mode.
   props:
     subject: Portfolio
@@ -459,6 +483,15 @@ feat F-6: Portfolio dashboard
     without one. Without valuations, each account is valued today at its holdings plus the cash its ledger leaves; a
     portfolio without lots holds the net quantity of its trades at average cost, marked at the last trade price.
 
+  req F-6.18: With a price cache ([F-9.1]), the dashboard recomputes every account's value for every day from its
+    first transaction to today: the cash its ledger leaves in each currency plus the shares it holds, at that day's
+    close and FX rate, carried over days without one. A reported valuation replaces the computed value of its account
+    and day; an account the ledger does not value keeps today's holdings. Positions derived from trades are marked at
+    their latest close in their quote currency. No valuation is written. op:GetPortfolioSummary values the same way.
+
+  req F-6.19: The first portfolio dashboard opened in a space in an app session runs op:RefreshPriceHistory once; a
+    missing price-data plugin leaves the dashboard on last trade prices.
+
   req F-6.4: Time-weighted return chains returns (V_t − cf − V_prev) / V_prev between measured values, where cf is the
     deposits, withdrawals and transfers since the previous measurement; flows on days whose value is carried forward
     wait for the next measured day. The leading near-zero ramp is skipped and moves above 50% are treated as artefacts.
@@ -499,6 +532,43 @@ feat F-6: Portfolio dashboard
 
   req F-6.17: A tile's controls (chart mode and range, composition grouping, ledger tabs) sit at the end of its header,
     level with the title; its content starts at the title's edge, and tables show the tile's surface.
+```
+
+```mdl
+feat F-9: Price history cache
+
+  Daily values are computed from the ledger and cached closes, not stored per account and day.
+
+  req F-9.1: A space caches daily closes in its own feed `price-history` (kind
+    `org.dxos.plugin.finance.feed/price-history`) as `Observation`s of kind `price` with the listing's `symbol`, `date`,
+    `values.close` and its quote currency in `labels.currency`. Each is keyed `{ source: <provider>, id:
+    <symbol>:<date> }`, the provider being the first word of op:GetPriceHistory's `source` (`yahoo`), and a key is
+    stored once.
+
+  req F-9.2: Only closed days — before today, UTC — are cached, since a closed day's close never changes. A listing
+    already cached is fetched only from the day after its last close; one wanted from before its first close is
+    fetched from that day, and the days already held are skipped.
+
+  req F-9.3: op:RefreshPriceHistory refreshes every instrument a transaction or lot in the space names, except cash,
+    from its earliest transaction or lot, with one daily op:GetPriceHistory call per listing. A listing whose fetch
+    fails is reported in `failed`; the others are still cached.
+
+  req F-9.4: The same feed caches a daily FX series for each currency a portfolio uses — its transactions', accounts'
+    and lots' currencies and the quote currency of each instrument it holds — against its base currency, as the
+    provider's pair (`PLNUSD=X`, one złoty in dollars), from the portfolio's first transaction. op:RefreshPriceHistory
+    refreshes them after the instruments, whose quote currency is known once their closes are cached.
+
+  req F-9.5: A rate on a day is the pair's last close on or before it, else the inverse of the reverse pair's; a
+    quote in minor units (GBp, ZAc, ILA) converts through its major currency at a hundredth. With neither pair cached
+    the rate is unknown, never 1.
+
+  req F-9.6: The provider maps an instrument to its own ticker: a crypto asset (asset class `crypto` or exchange
+    `CRYPTO`) is quoted against the dollar (`WLD-USD`), and a listing on an exchange outside the US carries that
+    market's suffix (`ACWD` on LSE is `ACWD.L`). A symbol that already names its market is kept.
+
+  req F-9.7: A holding of shares that nothing values — no reported value, no trade price and no cached close — is
+    unpriced. The dashboard shows its value, price and weight blank and counts unpriced holdings beside the value and
+    in the holdings title; op:GetPortfolioSummary marks it `unpriced`. Its 0 is never read as worthless.
 ```
 
 ```mdl
@@ -898,4 +968,89 @@ decision D-34: The Script reads only transfer mail of the banks it knows, with o
   affects: [T-9, AddTransactions]
   why: Transfers are all the Script keeps, so it needs no classifier of other mail; AddTransactions already finds or creates the account and skips rows recorded before, so the Gmail id makes a rerun add nothing. The fuller classifier and parser stay in stories-finance's offline Gmail CLI.
   rejected: [a script that writes Finance.Transaction objects itself — it would duplicate AddTransactions' account matching and dedupe]
+```
+
+```mdl
+decision D-35: Prices are fetched per instrument and cached, in a feed or the SQLite service, and the dashboard recomputes the portfolio aggregate live from them instead of reading a valuation per account and day. About 50 instruments over 365 days and a few years is small, so fetches are batched, and the result is cached too if needed.
+  date: 2026-12-05
+  by: user:dmaretskyi
+  affects: [F-9.1, F-9.3, F-6.3]
+```
+
+```mdl
+decision D-36: The closes are cached as `price` Observations in an ECHO feed of the space, `price-history`, not in the SQLite service. Fills in [D-35].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.1]
+  why: It is the source → feed shape of [D-2], already deduped by foreign key, and it replicates with the space, so every device computes the same values without fetching again; tens of thousands of rows are small for a feed.
+  rejected: The SQLite service, which keeps the cache on one device and needs a schema migration for a cache.
+```
+
+```mdl
+decision D-37: A close is keyed by provider, symbol and day; only days before today are cached, and a cached listing is extended only from the day after its last close. op:GetPriceHistory gains `since` for daily closes from a day and `symbol` for listings with no instrument. Fills in [D-35].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.1, F-9.2, GetPriceHistory]
+  why: A closed day never changes, so one fetch per listing and day is enough; today's bar may still be trading. The `max` range answers with monthly bars, too coarse to value a portfolio by day.
+  rejected: Refetching the whole history on each refresh; storing today's provisional bar and overwriting it.
+```
+
+```mdl
+decision D-38: op:RefreshPriceHistory refreshes every instrument a transaction or lot names, from its first transaction or lot, and no schedule is created for it. Fills in [D-35].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.3, RefreshPriceHistory]
+  why: The plugin has no schedule of its own to follow, and the operation is idempotent, so a routine or the dashboard can call it as often as it likes.
+  rejected: A per-portfolio daily trigger like plugin-ibkr's sync, which would duplicate one space-wide refresh once per portfolio.
+```
+
+```mdl
+decision D-39: FX rates are cached as provider pairs (`PLNUSD=X`) in the same `price-history` feed, one per currency a portfolio uses against its base, and a rate falls back to the inverse of the reverse pair. Prices keep eight significant digits instead of cents. Fills in [D-35].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.4, F-9.5, GetPriceHistory]
+  why: A multi-currency total needs each day's rate, which a transaction's own `fxRate` gives only on the days it trades; one pair per currency and base keeps the fetches to a handful. Rounding to cents turned PLNUSD 0.2537 into 0.25, a 1.5% error on every złoty.
+  rejected: Cross rates through USD, which double the error and the fetches for a base that is not USD; a rate of 1 for a missing pair, which silently adds złoty to dollars.
+```
+
+```mdl
+decision D-40: With a price cache, every account and day is valued live from the ledger, and a reported valuation replaces only the computed value of its own account and day; GetPortfolioSummary values the same way. Fills in [D-35].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.3, F-6.18, GetPortfolioSummary]
+  why: A statement balance is evidence and the ledger fills the days between statements; 50 instruments over six years and five accounts compute in about 40 ms, so nothing beyond the dashboard's input memo is cached.
+  rejected: Using valuations whenever any exist, which leaves days between weekly statements carried flat; a stored computed valuation per account and day, which is what the cache replaces.
+```
+
+```mdl
+decision D-41: The first dashboard opened in a space in an app session refreshes the price cache. Fills in [D-38].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.19, PortfolioArticle]
+  why: Values should be current without the user running anything; once a session bounds the fetches to one per listing, and the refresh fetches only days the cache lacks.
+  rejected: A refresh on every open, which refetches every listing on weekends, when the last close is older than yesterday.
+```
+
+```mdl
+decision D-42: A Valuation carries an optional `source`, `reported` or `computed`; one without it is reported. For an account and day, a reported valuation outranks the ledger valued at cached prices, which outranks a stored computed valuation. The type keeps version 0.1.0. Fills in [D-40].
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Valuation, F-6.18, GetPortfolioSummary]
+  why: Every valuation written so far came from a broker or a statement, except one Script's daily rows, so reading absence as reported keeps them all evidence; an optional field changes no stored object, so no migration or version bump is needed.
+  rejected: A separate type for computed values, which splits the NAV walk's one input; a required field, which needs a migration of every stored valuation.
+
+decision D-43: Crypto and non-US listings are priced through the provider's own ticker (`WLD-USD`, `ACWD.L`), derived from the instrument's asset class and exchange; a holding still without a price is marked unpriced and shown blank rather than as 0.
+  date: 2026-12-05
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.6, F-9.7, GetPortfolioSummary]
+  why: Yahoo already quotes crypto pairs and exchange-suffixed listings, so mapping the ticker is cheaper than a second provider; an instrument with no asset class or exchange can still miss, and a blank value with a count keeps it from reading as worthless.
+  rejected: A dedicated crypto price provider, which adds a service for a few holdings; leaving unpriced holdings at 0, which understates the portfolio silently.
 ```

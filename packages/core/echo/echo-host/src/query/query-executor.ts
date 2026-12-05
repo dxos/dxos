@@ -1126,6 +1126,10 @@ export class QueryExecutor extends Resource {
         ? this.#scopes.walkedFeeds.size > 0 || this.#wantedStoreFeeds.size > 0
         : [...hint.queueIds].some(readsStore);
     }
+    // A relation traversal may reach feed items through its endpoints, so only a plain document read is skipped.
+    if (hint.feedsOnly && !this.readsFeeds && this.#scopes.relationTypenames === null) {
+      return false;
+    }
     if (!this.#scopes.isSimple) {
       return true;
     }

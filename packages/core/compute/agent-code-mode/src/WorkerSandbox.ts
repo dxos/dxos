@@ -141,6 +141,7 @@ export const make = (options: Options): Sandbox.Sandbox => ({
           makeClientServicesHandlers({ services: () => served }),
           SandboxHostRpcs.toLayer({
             'Sandbox.print': ({ values }) => Effect.sync(() => context.print(...values)),
+            'Sandbox.attach': ({ attachment }) => Effect.sync(() => context.attach?.(attachment)),
             'Sandbox.invokeOperation': ({ key, input }) => invokeOperation(context, key, input),
             'Sandbox.invokeDefinition': ({ key, input, heads }) =>
               invokeDefinition(context, key, input, heads, refresh),

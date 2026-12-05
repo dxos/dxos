@@ -900,6 +900,16 @@ describe('code mode output', () => {
         const load = yield* runEvalResult('yield* Database.load(undefined);', EffectDialect);
         expect(load.ok).toBe(false);
         expect(load.output).toContain('`Database.load` takes a Ref, such as a `Ref<…>` field; this is undefined.');
+        // A skill's `instructions` is a template whose `source` is the Ref; the model loads the template.
+        const wrapped = yield* runEvalResult(
+          [
+            `const [task] = yield* Database.query(Filter.type('${TASK_TYPENAME}')).run;`,
+            'yield* Database.load({ inputs: [], source: Ref.make(task) });',
+          ].join('\n'),
+          EffectDialect,
+        );
+        expect(wrapped.ok).toBe(false);
+        expect(wrapped.output).toContain('this is an object. Its `.source` is a Ref: load that.');
         // A helper that does not exist, as a model wrote it: it failed reading `.uri` of undefined.
         const resolve = yield* runEvalResult('yield* Database.resolve(Obj.getDXN);', EffectDialect);
         expect(resolve.ok).toBe(false);

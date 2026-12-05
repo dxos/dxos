@@ -108,6 +108,29 @@ describe('Finance operations', () => {
         TestHelpers.provideTestContext,
       ),
     );
+
+    // An account made by hand under the portfolio carries no foreign key, yet is the account a statement names.
+    it.effect(
+      'records into an account made by hand under the portfolio',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Brokerage', baseCurrency: 'USD' }));
+          const existing = yield* Database.add(
+            Obj.make(Finance.Account, { [Obj.Parent]: portfolio, ...account, currency: 'USD' }),
+          );
+          const result = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account,
+            transactions: statement,
+          });
+          expect(result.account?.target?.id).toBe(existing.id);
+          const accounts = yield* Database.query(Filter.type(Finance.Account)).run;
+          expect(accounts.map((entry) => entry.id)).toEqual([existing.id]);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
   });
 
   describe('ImportStatement', () => {
@@ -156,6 +179,32 @@ describe('Finance operations', () => {
   });
 
   describe('GetPortfolioSummary', () => {
+    it.effect(
+      'derives holdings and value from the trades of a portfolio that has no lots',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Brokerage', baseCurrency: 'USD' }));
+          yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account,
+            transactions: statement,
+          });
+
+          const summary = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
+            portfolio: Ref.make(portfolio),
+          });
+          expect(summary.holdings).toEqual([
+            expect.objectContaining({ symbol: 'MSFT', quantity: 20, value: 9_000, currency: 'USD' }),
+          ]);
+          // Cash 10,000 − 9,002 + 16.6 − 5, plus 20 shares at 450.
+          expect(summary.total).toBeCloseTo(10_009.6);
+          expect(summary.valuedAt).toBeUndefined();
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+
     it.effect(
       'sums open lots by instrument and weights them',
       Effect.fnUntraced(

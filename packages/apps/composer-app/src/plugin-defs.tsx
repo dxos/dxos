@@ -103,6 +103,7 @@ import * as TypefullyPlugin from '@dxos/plugin-typefully/TypefullyPlugin';
 import * as TypeSafePlugin from '@dxos/plugin-typesafe/TypeSafePlugin';
 import * as UmlPlugin from '@dxos/plugin-uml/UmlPlugin';
 import * as VideoPlugin from '@dxos/plugin-video/VideoPlugin';
+import * as ViewportPlugin from '@dxos/plugin-viewport/ViewportPlugin';
 import * as VoxelPlugin from '@dxos/plugin-voxel/VoxelPlugin';
 import * as WnfsPlugin from '@dxos/plugin-wnfs/WnfsPlugin';
 import * as YahooPlugin from '@dxos/plugin-yahoo/YahooPlugin';
@@ -197,6 +198,7 @@ export const getDefaults = ({ isDev, isLocal, isMobile }: PluginConfig): string[
       TypefullyPlugin.meta.profile.key,
       UmlPlugin.meta.profile.key,
       VideoPlugin.meta.profile.key,
+      ViewportPlugin.meta.profile.key,
       ZenPlugin.meta.profile.key,
     ],
   ]
@@ -383,6 +385,7 @@ const experimental: Plugin.Plugin[] = [
   TripPlugin.make(),
   TypefullyPlugin.make(),
   VideoPlugin.make(),
+  ViewportPlugin.make(),
   VoxelPlugin.make(),
   WnfsPlugin.make(),
   YahooPlugin.make(),

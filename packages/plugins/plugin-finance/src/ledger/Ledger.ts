@@ -40,6 +40,22 @@ export const items = <T extends Type.AnyObj>(
     Effect.map((found) => [...found]),
   );
 
+/** The space feed a source writes to (kind {@link Finance.feedKind}), if it exists. */
+export const findFeed = (source: string): Effect.Effect<Feed.Feed | undefined, never, Database.Service> =>
+  Database.query(Filter.type(Feed.Feed)).run.pipe(
+    Effect.map((feeds) => feeds.find((feed) => feed.kind === Finance.feedKind(source))),
+  );
+
+/** The space feed a source writes to (kind {@link Finance.feedKind}), created on first use. */
+export const feedFor = (source: string): Effect.Effect<Feed.Feed, never, Database.Service> =>
+  Effect.gen(function* () {
+    const existing = yield* findFeed(source);
+    if (existing) {
+      return existing;
+    }
+    return yield* Database.add(Feed.make({ name: source, kind: Finance.feedKind(source) }));
+  });
+
 /**
  * Appends the items whose foreign key the feed does not hold yet, so a rerun of an import adds only what is new.
  * With no feed the items are added to the space. `alsoKeyedBy` names further identities an item is a duplicate under
@@ -135,11 +151,20 @@ export const findOrCreateAccount = Effect.fn('findOrCreateAccount')(function* (
 ): Effect.fn.Return<Finance.Account, never, Database.Service> {
   const { key = accountKey(props), ...fields } = props;
   const keyed = Filter.foreignKeys(Finance.Account, [key]);
-  const [existing] = yield* Database.query(
-    Query.select(portfolio ? Filter.and(keyed, Filter.childOf(portfolio, { transitive: false })) : keyed),
-  ).run;
+  const inPortfolio = <F extends Filter.Any>(filter: F) =>
+    portfolio ? Filter.and(filter, Filter.childOf(portfolio, { transitive: false })) : filter;
+  const [existing] = yield* Database.query(Query.select(inPortfolio(keyed))).run;
   if (existing) {
     return existing;
+  }
+  // An account made by hand carries no foreign key, so it is matched on the fields the key is derived from.
+  const sameKey = (account: Finance.Account) => {
+    const derived = accountKey(account);
+    return derived.source === key.source && derived.id === key.id;
+  };
+  const unkeyed = (yield* Database.query(Query.select(inPortfolio(Filter.type(Finance.Account)))).run).find(sameKey);
+  if (unkeyed) {
+    return unkeyed;
   }
   return yield* Database.add(
     Obj.make(Finance.Account, {

@@ -3,14 +3,17 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
+import * as Scope from 'effect/Scope';
 import { expect } from 'vitest';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { callTool } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import type { Database } from '@dxos/echo';
 import { Feed } from '@dxos/echo';
@@ -218,6 +221,36 @@ describe('code-mode script runner', () => {
           { toolCallId: 'call-1', invocations: [{ operationKey: String(Score.meta.key) }] },
         ]);
       },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'an effect program resolves a service no operation exposes through the service broker',
+    Effect.fnUntraced(
+      function* (_) {
+        const Greeter = Context.Service<{ readonly greet: (name: string) => string }>('com.example/Greeter');
+        const base = yield* Effect.context<Database.Service | Operation.Service>();
+        // As a session process holds them: its own broker, and the scope its services live in.
+        const runtime = Context.merge(
+          base,
+          Context.make(
+            ServiceBroker.ServiceBroker,
+            ServiceBroker.fromContext(Context.make(Greeter, { greet: (name) => `hello ${name}` })),
+          ).pipe(Context.add(Scope.Scope, yield* Effect.scope)),
+        );
+        const run = Runner.make({ sandbox: Sandbox.inProcess, runtime, operations: [] });
+        const result = yield* run.run({
+          source: Operation.inlineScript(
+            "const greeter = yield* ServiceBroker.get(Context.Service('com.example/Greeter'));\nyield* print(greeter.greet('eval'));",
+            { dialect: 'effect' },
+          ),
+        });
+        expect(result.error).toBeUndefined();
+        expect(result.output).toBe('hello eval');
+      },
+      Effect.scoped,
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
     ),

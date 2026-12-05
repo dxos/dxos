@@ -26,9 +26,11 @@ import { assertArgument, invariant } from '@dxos/invariant';
 import type { URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { Requirement } from '@dxos/permission';
+import { ContentBlock } from '@dxos/types';
 
 import { type NoHandlerError, RunAgainError } from './errors.ts';
 import type * as Process from './Process.ts';
+import type * as ServiceBroker from './ServiceBroker.ts';
 import type * as StorageService from './StorageService.ts';
 import type * as Trace from './Trace.ts';
 import * as Script from './types/Script.ts';
@@ -816,17 +818,22 @@ export const ScriptResult = Schema$.Struct({
   /** Present exactly when the script itself failed; `output` then holds what it printed first. */
   error: Schema$.optional(Schema$.String),
   stats: Schema$.optional(ScriptStats),
+  /**
+   * Files and images the script printed, for a caller that shows them as content (a model reads a PDF it is shown,
+   * not its bytes); `output` holds a line in place of each.
+   */
+  attachments: Schema$.optional(Schema$.Array(Schema$.Union([ContentBlock.Image, ContentBlock.File]))),
 });
 export type ScriptResult = Schema$.Schema.Type<typeof ScriptResult>;
 
 /**
- * What a script's body may reach: the operation invoker and the process manager of the process the
- * script is running as.
+ * What a script's body may reach: the operation invoker, the process manager and the service broker of
+ * the process the script is running as.
  *
  * The running script's own, not the caller's, which is what makes a script's calls and the processes
  * it spawns belong to the script's process — a script delegates work the way a handler does.
  */
-export type ScriptRequirements = Service | Process.ManagerService;
+export type ScriptRequirements = Service | Process.ManagerService | ServiceBroker.ServiceBroker;
 
 /**
  * The process a script is running as, as its backend sees it.

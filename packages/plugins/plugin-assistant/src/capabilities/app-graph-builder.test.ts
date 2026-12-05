@@ -21,7 +21,7 @@ import * as GraphNodeMatcher from '@dxos/graph/GraphNodeMatcher';
 import * as SpaceSchema from '@dxos/plugin-space/SpaceSchema';
 
 import { ASSISTANT_COMPANION_VARIANT } from '../constants.ts';
-import { createChatSectionExtensions, createPromptExtension } from './app-graph-builder.ts';
+import { createChatSectionExtensions, createPromptExtension, makeTraceCompanion } from './app-graph-builder.ts';
 
 describe('prompt extension', () => {
   test('a prompt node goes under each node that hosts a chat prompt, and no other', async ({ expect }) => {
@@ -103,5 +103,13 @@ describe('chat section', () => {
     expect(graph.registry.get(graph.graph.actions(sectionId)).map((action) => GraphNode.segmentId(action.id))).toEqual([
       'create-chat',
     ]);
+  });
+});
+
+describe('trace companion', () => {
+  // The deck unmounts an `open` companion when its tab is deselected or the sidebar collapses or closes,
+  // which disposes the panel's live trace-feed query; `selected` kept it running behind a collapsed sidebar.
+  test('mounts only while selected in an expanded sidebar', ({ expect }) => {
+    expect(makeTraceCompanion().properties?.mount).toBe('open');
   });
 });

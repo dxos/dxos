@@ -122,6 +122,7 @@ export const Portfolio = Schema.Struct({
 }).pipe(
   Annotation.LabelAnnotation.set(['name']),
   Annotation.IconAnnotation.set({ icon: 'ph--briefcase--regular', hue: 'green' }),
+  Annotation.UserType.set(),
   ConnectorAnnotations.ConnectorAuthAnnotation.set({
     // Read off the object rather than through `isPortfolio`, which would make the schema refer to itself.
     connectorIds: (object): readonly string[] => {
@@ -227,6 +228,7 @@ export const TransactionKind = Schema.Literals([
   'payment',
   /** Money returned by a merchant or payee. */
   'refund',
+  /** Anything else; with no cash and a signed `quantity`, a corporate action that adds or removes shares. */
   'other',
 ]);
 export type TransactionKind = Schema.Schema.Type<typeof TransactionKind>;
@@ -247,6 +249,7 @@ export class Transaction extends Type.makeObject<Transaction>(DXN.make('org.dxos
     account: Schema.optional(Ref.Ref(Account)),
     instrument: Schema.optional(Ref.Ref(Instrument)),
     symbol: Schema.optional(Schema.String.pipe(Schema.annotate({ title: 'Symbol' }))),
+    /** Shares traded (positive) on a buy or sell; on a zero-cash `other` row (a split), the shares added or removed. */
     quantity: Schema.optional(Schema.Number.pipe(Schema.annotate({ title: 'Quantity' }))),
     price: Schema.optional(Schema.Number.pipe(Schema.annotate({ title: 'Price' }))),
     commission: Schema.optional(Schema.Number.pipe(Schema.annotate({ title: 'Commission' }))),
@@ -269,6 +272,13 @@ export const makeTransaction = (props: Obj.MakeProps<typeof Transaction> & { rea
   return Obj.make(Transaction, { ...(key ? { [Obj.Meta]: { keys: [{ ...key }] } } : {}), ...fields });
 };
 
+/**
+ * Where a {@link Valuation} comes from: `reported`, a balance a statement or broker states (evidence); or `computed`,
+ * derived from the ledger and prices by a script or importer.
+ */
+export const ValuationSource = Schema.Literals(['reported', 'computed']);
+export type ValuationSource = Schema.Schema.Type<typeof ValuationSource>;
+
 /** The value of one account on one day, in `currency`. */
 export class Valuation extends Type.makeObject<Valuation>(DXN.make('org.dxos.type.finance.valuation', '0.1.0'))(
   Schema.Struct({
@@ -280,6 +290,8 @@ export class Valuation extends Type.makeObject<Valuation>(DXN.make('org.dxos.typ
     total: Schema.Number,
     cash: Schema.optional(Schema.Number),
     holdings: Schema.optional(Schema.Number),
+    /** Absent reads as `reported`, which every valuation written before the field existed was taken to be. */
+    source: Schema.optional(ValuationSource.pipe(Schema.annotate({ title: 'Source' }))),
   }).pipe(Annotation.IconAnnotation.set({ icon: 'ph--chart-line--regular', hue: 'green' })),
 ) {}
 
@@ -486,7 +498,8 @@ export const ObservationFields = {
       volume: Schema.optional(Schema.Number),
       changePercent: Schema.optional(Schema.Number),
     }),
-    labels: NoFields,
+    /** `currency` is the listing's quote currency, which converting a close to a portfolio's base currency needs. */
+    labels: Schema.Struct({ currency: Schema.optional(Schema.String) }),
   },
   'short-volume': {
     values: Schema.Struct({

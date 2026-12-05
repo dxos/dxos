@@ -9,6 +9,8 @@ import * as Schema from 'effect/Schema';
 import { ClientServicesRpcs } from '@dxos/client-protocol';
 import type { JsonSchema } from '@dxos/echo';
 
+import { Attachment } from './attachments.ts';
+
 /** Document id to Automerge heads. */
 const DocumentHeads = Schema.Record(Schema.String, Schema.mutable(Schema.Array(Schema.String)));
 
@@ -43,6 +45,11 @@ export const SandboxHostRpcs = RpcGroup.make(
   // Printed forms, not values: the code's values include live objects, which cannot cross the port.
   Rpc.make('Sandbox.print', {
     payload: Schema.Struct({ values: Schema.Array(Schema.String) }),
+    success: Schema.Void,
+  }),
+  // A file or image the code printed, shown to the model after the call's text; checked, as the worker is untrusted.
+  Rpc.make('Sandbox.attach', {
+    payload: Schema.Struct({ attachment: Attachment }),
     success: Schema.Void,
   }),
   Rpc.make('Sandbox.invokeOperation', {
