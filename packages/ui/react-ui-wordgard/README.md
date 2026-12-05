@@ -8,6 +8,7 @@ React wrapper for [Wordgard](https://wordgard.net), a schema-driven rich text ed
 - `createBasicExtensions` — stock configuration (schema preset, history, menu bar, tables, code highlighting, typography).
 - `createThemeExtensions` — maps Wordgard's palette onto the Composer theme tokens.
 - `toHtml` — serializes a document or state to HTML.
+- `automerge(accessor)` / `automergeDoc(accessor)` / `updateDoc(accessor, doc)` — binds the editor to an Automerge rich-text field (e.g., an ECHO object's `content`).
 
 ```tsx
 const extensions = useMemo(() => createBasicExtensions({ tables: true }), []);
@@ -18,3 +19,20 @@ return (
   </WordgardEditor.Root>
 );
 ```
+
+## Collaboration
+
+The Automerge binding stores the document as Automerge rich text, not as HTML or Markdown, so concurrent edits merge structurally.
+
+- Every node other than text is a block marker `{ type, parents, leaf?, param?, marks? }`, in document order; `parents` names the enclosing nodes, so the tree is rebuilt from the flat sequence.
+- Text formatting is Automerge marks (`Strong: true`, `Link: '<href>'`); marks the schema calls non-inclusive (links) do not extend over text typed at their end.
+- Local edits are written with `changeAt(lastHeads)` and `updateSpans`, so Automerge merges them with concurrent changes; remote changes replace the smallest range of the document that differs, which keeps the local selection.
+- Rebuilding tolerates spans that concurrent edits left out of shape: missing parents are created and plain text with newlines becomes paragraphs.
+
+```tsx
+const accessor = useMemo(() => Doc.createAccessor(object, ['content']), [object]);
+const extensions = useMemo(() => [createBasicExtensions(), automerge(accessor)], [accessor]);
+return <WordgardEditor.View extensions={extensions} initialValue={automergeDoc(accessor)} />;
+```
+
+A field that holds rich text contains a U+FFFC character per block marker when read as a plain string, so it should not also be opened in a plain-text editor.

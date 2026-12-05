@@ -11,12 +11,12 @@ import { type ThemeMode } from '@dxos/ui-types';
 import { type ThemeExtensionsOptions, createThemeExtensions } from '../extensions/index.ts';
 
 export type UseWordgardProps = {
-  /** Initial document as an HTML string; read once when the editor is created. */
-  initialValue?: string;
+  /** Initial document (HTML, a document, or a function of the schema, e.g. `automergeDoc`); read once when the editor is created. */
+  initialValue?: GardState.Spec['doc'];
   /** Configuration (schema, history, menus, etc.); changing it recreates the editor. */
   extensions?: GardState.Extension;
   themeMode?: ThemeMode;
-  /** Fixed height with internal scrolling; by default the editor fits its content. */
+  /** Fixed height with internal scrolling; by default the editor fills its container. */
   height?: ThemeExtensionsOptions['height'];
   readOnly?: boolean;
   autoFocus?: boolean;
