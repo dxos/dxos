@@ -24,7 +24,7 @@ import { toHue } from '@dxos/ui-theme';
 
 import { useVisibleTags } from '#hooks';
 
-import { getMessageBodyText, getMessageProps } from '../../util/index.ts';
+import { formatAge, getMessageBodyText, getMessageProps } from '../../util/index.ts';
 import { buildContactIndex } from './contact-index.ts';
 import { isMessageGroup } from './is-message-group.ts';
 import { buildTileMenuItems } from './tile-menu.ts';
@@ -543,7 +543,7 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
           <SenderHeader
             actor={message.sender}
             from={from}
-            date={date}
+            created={message.created}
             subject={subject}
             menuItems={menuItems}
             starred={starred}
@@ -706,7 +706,7 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
           <SenderHeader
             actor={latest.sender}
             from={from}
-            date={date}
+            created={latest.created}
             subject={subject}
             menuItems={menuItems}
             starred={starred}
@@ -767,7 +767,8 @@ const SENDER_FIRST_SNIPPET_LINES = 3;
 type SenderHeaderProps = {
   actor?: Actor.Actor;
   from?: string;
-  date?: string;
+  /** The message's ISO timestamp, shown as its age. */
+  created?: string;
   subject: string;
   starred?: boolean;
   menuItems?: CardTileMenuItem[];
@@ -780,7 +781,7 @@ type SenderHeaderProps = {
 const SenderHeader = ({
   actor,
   from,
-  date,
+  created,
   subject,
   starred,
   menuItems,
@@ -799,7 +800,11 @@ const SenderHeader = ({
       title={
         <>
           <span className='grow truncate'>{from}</span>
-          <span className='text-xs text-fg-muted whitespace-nowrap shrink-0'>{date}</span>
+          {created && (
+            <span className='text-xs text-fg-muted whitespace-nowrap shrink-0'>
+              {formatAge(new Date(created), new Date())}
+            </span>
+          )}
         </>
       }
     />
