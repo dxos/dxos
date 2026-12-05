@@ -106,7 +106,7 @@ describe('Presentation', () => {
     Obj.update(first, (first) => {
       first.name = 'Other';
     });
-    Presentation.keepLayouts(presentation, before, pages());
+    await Presentation.keepLayouts(presentation, before, pages());
     expect(await layouts()).toEqual(['other', secondKey]);
 
     // 2. A page renamed that no other page shares a name with: its slide follows the new name.
@@ -114,17 +114,17 @@ describe('Presentation', () => {
     Obj.update(second, (second) => {
       second.name = 'Deck';
     });
-    Presentation.keepLayouts(presentation, before, pages());
+    await Presentation.keepLayouts(presentation, before, pages());
     expect(await layouts()).toEqual(['other', secondKey]);
     Obj.update(first, (first) => {
       first.name = 'Cover page';
     });
-    Presentation.keepLayouts(presentation, [{ id: first.id, name: 'Other' }, pages()[1]], pages());
+    await Presentation.keepLayouts(presentation, [{ id: first.id, name: 'Other' }, pages()[1]], pages());
     expect(await layouts()).toEqual(['cover-page', secondKey]);
 
     // 3. Pages that differ, as while one loads, rewrite nothing.
-    Presentation.keepLayouts(presentation, [pages()[1]], pages());
-    Presentation.keepLayouts(
+    await Presentation.keepLayouts(presentation, [pages()[1]], pages());
+    await Presentation.keepLayouts(
       presentation,
       [{ id: first.id, name: 'Cards' }],
       [{ id: first.id, name: 'Cards' }, pages()[1]],

@@ -251,7 +251,11 @@ export const findTemplate = <T extends Named>(templates: readonly T[], layout: s
  * where the pages themselves differ (one added, deleted, moved or still loading) nothing is rewritten, since a slide
  * then may well mean the page its key now finds.
  */
-export const keepLayouts = (presentation: Presentation, before: readonly Named[], after: readonly Named[]): void => {
+export const keepLayouts = async (
+  presentation: Presentation,
+  before: readonly Named[],
+  after: readonly Named[],
+): Promise<void> => {
   const renamed =
     before.length === after.length &&
     before.every((page, index) => page.id === after[index].id) &&
@@ -259,10 +263,16 @@ export const keepLayouts = (presentation: Presentation, before: readonly Named[]
   if (!renamed) {
     return;
   }
-  for (const ref of presentation.slides) {
-    const slide = ref.target;
-    const content = slide?.content.target;
-    if (!slide || !content || !isOwnedContent(slide, content)) {
+  // Loaded first, since the names `before` gives are gone once the rename is taken and a slide still loading is missed.
+  const loaded = await Promise.all(
+    presentation.slides.map(async (ref) => {
+      const slide = await ref.tryLoad();
+      const content = slide && (await slide.content.tryLoad());
+      return slide && content && isOwnedContent(slide, content) ? content : undefined;
+    }),
+  );
+  for (const content of loaded) {
+    if (!content) {
       continue;
     }
     const markdown = content.content;

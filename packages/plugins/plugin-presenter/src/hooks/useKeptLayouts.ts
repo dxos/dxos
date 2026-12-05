@@ -6,6 +6,8 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
 import { useEffect, useMemo } from 'react';
 
+import { log } from '@dxos/log';
+
 import { type StoredPage, templatesAtom } from '#deck';
 import { Presentation } from '#types';
 
@@ -29,7 +31,7 @@ export const useKeptLayouts = (presentation: Presentation.Presentation | undefin
     const before = seen.get(presentation);
     seen.set(presentation, stored);
     if (before && before !== stored) {
-      Presentation.keepLayouts(presentation, before, stored);
+      void Presentation.keepLayouts(presentation, before, stored).catch((error) => log.catch(error));
     }
   }, [presentation, stored]);
 };
