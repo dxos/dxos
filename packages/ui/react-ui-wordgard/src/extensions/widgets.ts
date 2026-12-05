@@ -5,6 +5,9 @@
 import { type FC, type ReactElement, createElement } from 'react';
 import { Widget, type Wordgard } from 'wordgard/editor';
 
+/** The class of every React widget's element; the document's typography stops at it. */
+export const WIDGET_CLASS = 'wg-widget';
+
 /** Props of a React component drawn in the document; `dom` is the widget's element, which it is portaled into. */
 export type WidgetComponentProps<Param> = {
   editor: Wordgard;
@@ -115,8 +118,9 @@ export const reactWidget = <Param>(
       dom.contentEditable = 'false';
       // The content hides the native caret (Wordgard draws its own); inputs inside the widget need it back.
       dom.style.caretColor = 'auto';
+      dom.classList.add(WIDGET_CLASS);
       if (className) {
-        dom.className = className;
+        dom.classList.add(className);
       }
       owners.set(dom, editor);
       return dom;

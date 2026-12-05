@@ -42,7 +42,14 @@ const PreviewCard = () => {
     return null;
   }
   return (
-    <Popover.Content data-testid='preview-card'>
+    <Popover.Content
+      data-testid='preview-card'
+      classNames={[
+        'origin-(--transform-origin)',
+        'data-[state=open]:animate-popover-in',
+        'data-[state=closed]:animate-popover-out',
+      ]}
+    >
       <Popover.Body>
         <Card.Root border={false} classNames='dx-card-popover'>
           <Card.Header>
@@ -50,7 +57,13 @@ const PreviewCard = () => {
               <Icon.Icon icon='ph--file-text--regular' />
             </Layout.Block>
             <Card.Title>{target.label}</Card.Title>
+            <Popover.CloseTrigger asChild>
+              <Card.Action system='close' />
+            </Popover.CloseTrigger>
           </Card.Header>
+          <Card.Row>
+            <Card.Text variant='muted'>{target.label}</Card.Text>
+          </Card.Row>
         </Card.Root>
       </Popover.Body>
     </Popover.Content>
@@ -68,7 +81,7 @@ const PreviewWrapper = ({ children }: PropsWithChildren) => (
 
 /** Stands in for the object's surface (in Composer, `Surface` with the object as its subject). */
 const EmbedCard = ({ eid, label }: ObjectEmbedProps) => (
-  <Card.Root classNames='my-2' data-testid='wordgard.embed'>
+  <Card.Root data-testid='wordgard.embed'>
     <Card.Header>
       <Layout.Block>
         <Icon.Icon icon='ph--arrow-square-up--regular' />

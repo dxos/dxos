@@ -7,6 +7,12 @@ import { GardState } from 'wordgard/state';
 
 import { type ThemeMode } from '@dxos/ui-types';
 
+import { WIDGET_CLASS } from './widgets.ts';
+
+/** Elements of the document, not of a widget in it: a widget's content (a surface, a grid) keeps its own styles. */
+const content = (...selectors: string[]) =>
+  selectors.map((selector) => `wg-content ${selector}:not(.${WIDGET_CLASS} *)`).join(', ');
+
 /**
  * Styles that map Wordgard's own palette onto the Composer theme tokens.
  *
@@ -105,61 +111,63 @@ export const defaultTheme = Wordgard.theme({
   // Typography (the Tailwind preflight resets these).
   //
 
-  'wg-content p, wg-content ul, wg-content ol, wg-content blockquote, wg-content pre, wg-content table, wg-content figure':
-    {
-      margin: '0 0 0.75em',
-    },
-  'wg-content h1, wg-content h2, wg-content h3, wg-content h4, wg-content h5, wg-content h6': {
+  [content('p', 'ul', 'ol', 'blockquote', 'pre', 'table', 'figure')]: {
+    margin: '0 0 0.75em',
+  },
+  '.wg-object-embed': {
+    margin: '0 0 0.75em',
+  },
+  [content('h1', 'h2', 'h3', 'h4', 'h5', 'h6')]: {
     color: 'var(--color-cm-heading)',
     fontWeight: '600',
     margin: '0.75em 0 0.5em',
   },
-  'wg-content h1': { fontSize: 'var(--text-3xl)', lineHeight: 'var(--text-3xl--line-height)' },
-  'wg-content h2': { fontSize: 'var(--text-2xl)', lineHeight: 'var(--text-2xl--line-height)' },
-  'wg-content h3': { fontSize: 'var(--text-xl)', lineHeight: 'var(--text-xl--line-height)' },
-  'wg-content h4': { fontSize: 'var(--text-lg)', lineHeight: 'var(--text-lg--line-height)' },
-  'wg-content h5, wg-content h6': { fontSize: 'var(--text-base)', lineHeight: 'var(--text-base--line-height)' },
-  'wg-content ul': { listStyle: 'disc', paddingInlineStart: '1.5em' },
-  'wg-content ol': { listStyle: 'decimal', paddingInlineStart: '1.5em' },
-  'wg-content li > p': { margin: '0' },
-  'wg-content blockquote': {
+  [content('h1')]: { fontSize: 'var(--text-3xl)', lineHeight: 'var(--text-3xl--line-height)' },
+  [content('h2')]: { fontSize: 'var(--text-2xl)', lineHeight: 'var(--text-2xl--line-height)' },
+  [content('h3')]: { fontSize: 'var(--text-xl)', lineHeight: 'var(--text-xl--line-height)' },
+  [content('h4')]: { fontSize: 'var(--text-lg)', lineHeight: 'var(--text-lg--line-height)' },
+  [content('h5', 'h6')]: { fontSize: 'var(--text-base)', lineHeight: 'var(--text-base--line-height)' },
+  [content('ul')]: { listStyle: 'disc', paddingInlineStart: '1.5em' },
+  [content('ol')]: { listStyle: 'decimal', paddingInlineStart: '1.5em' },
+  [content('li > p')]: { margin: '0' },
+  [content('blockquote')]: {
     borderInlineStart: '3px solid var(--color-separator)',
     paddingInlineStart: '1em',
     color: 'var(--color-fg-subtle)',
   },
-  'wg-content a': {
+  [content('a')]: {
     color: 'var(--color-accent-text)',
     textDecoration: 'underline',
   },
-  'wg-content code': {
+  [content('code')]: {
     fontFamily: 'var(--font-mono)',
     fontSize: '0.9em',
     color: 'var(--color-cm-code-inline)',
   },
-  'wg-content pre': {
+  [content('pre')]: {
     fontFamily: 'var(--font-mono)',
     fontSize: 'var(--text-sm)',
     padding: '0.5em 0.75em',
     borderRadius: '4px',
     backgroundColor: 'var(--color-cm-codeblock)',
   },
-  'wg-content pre code': {
+  [content('pre code')]: {
     color: 'inherit',
   },
-  'wg-content hr': {
+  [content('hr')]: {
     border: 'none',
     borderTop: '1px solid var(--color-separator)',
     margin: '1em 0',
   },
-  'wg-content table': {
+  [content('table')]: {
     borderCollapse: 'collapse',
   },
-  'wg-content td, wg-content th': {
+  [content('td', 'th')]: {
     border: '1px solid var(--color-separator)',
     padding: '0.25em 0.5em',
     verticalAlign: 'top',
   },
-  'wg-content th': {
+  [content('th')]: {
     fontWeight: '600',
     backgroundColor: 'var(--color-group-surface)',
   },
