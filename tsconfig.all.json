@@ -970,6 +970,9 @@
       "path": "packages/ui/react-ui-virtual/tsconfig.json"
     },
     {
+      "path": "packages/ui/react-ui-wordgard/tsconfig.json"
+    },
+    {
       "path": "packages/core/mesh/rpc/tsconfig.json"
     },
     {
