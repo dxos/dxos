@@ -20,7 +20,7 @@ import { type EntityId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
 import { AtomState, useAtomState } from '@dxos/react-hooks';
-import { Attention, useArticleKeyboardNavigation, useSelection } from '@dxos/react-ui-attention';
+import { Attention, useArticleKeyboardNavigation, useManager, useSelection } from '@dxos/react-ui-attention';
 import { ProgressMeter } from '@dxos/react-ui-components';
 import {
   ActionToolbar,
@@ -42,6 +42,7 @@ import {
   type InboxStackItem,
   type InboxStackSection,
   type MessageTagsFamily,
+  TopicBoard,
   isMessageGroup,
 } from '#components';
 import {
@@ -60,6 +61,7 @@ import { getFeedObjectPath, getMailboxPath } from '../../paths.ts';
 import { buildSearchSelection, getSearchText, messageMatchesQuery } from '../../util/index.ts';
 import { InitializeMailbox } from './InitializeMailbox.tsx';
 import { buildSystemTagSelection, buildThreadSemiJoin } from './mailbox-search.ts';
+import { type MailboxLayout, mailboxLayoutAspect, useTopicBoard } from './useTopicBoard.ts';
 
 /** Messages per page for the lazily-loaded message window. */
 const MAILBOX_PAGE_SIZE = 10;
@@ -109,6 +111,10 @@ export const MailboxArticle = ({
 
   // Menu state.
   const sortDescending = useAtomState(true);
+  const viewState = useManager();
+  const layoutAtom = useMemo(() => viewState.atom(mailboxLayoutAspect, id), [viewState, id]);
+  const layout = useAtomValue(layoutAtom);
+  const setLayout = useCallback((next: MailboxLayout) => viewState.set(mailboxLayoutAspect, id, next), [viewState, id]);
 
   const tagMap = useTagMap(db);
   const feed = useResolveRef(mailbox.feed);
@@ -238,6 +244,9 @@ export const MailboxArticle = ({
     [rankedItems],
   );
 
+  // The board lays out the same entries by topic rather than by priority band.
+  const topicBoard = useTopicBoard({ mailbox, db, tagIndex, tagMap, items, scopes });
+
   // Drives an in-flow spinner in the list, never a full-panel fallback — a page fetch or a
   // background refresh must not blank the list. `source` is undefined until a free-text feed resolves.
   //
@@ -362,6 +371,8 @@ export const MailboxArticle = ({
 
   const menuActions = useMailboxActions(mailbox, {
     sortDescending,
+    layout,
+    setLayout,
     nodeId: id,
     filterElement,
     hideFilterEditor: systemTag === 'draft',
@@ -374,23 +385,44 @@ export const MailboxArticle = ({
       </Panel.Header>
       <Panel.Body>
         <Status.Deferred pending={showEmptyState} fallback={() => <InitializeMailbox mailbox={mailbox} />}>
-          <InboxStack
-            id={id}
-            items={rankedItems}
-            getSection={getSection}
-            animateReorder
-            currentId={currentId}
-            tagsAtom={tagsAtom}
-            starredAtom={starredAtom}
-            inboxAtom={inboxAtom}
-            pagination={pagination}
-            loading={loading}
-            enableArchive
-            enableIgnoreSender
-            enableCreateTopic
-            searchQuery={searchQuery}
-            onAction={handleAction}
-          />
+          {layout === 'board' ? (
+            <TopicBoard
+              id={id}
+              columns={topicBoard.columns}
+              db={db}
+              tagsAtom={tagsAtom}
+              starredAtom={starredAtom}
+              inboxAtom={inboxAtom}
+              enableArchive
+              enableIgnoreSender
+              enableCreateTopic
+              searchQuery={searchQuery}
+              hasMore={pagination.hasMore}
+              onLoadMore={pagination.getNext}
+              onAction={handleAction}
+              onMove={topicBoard.onMove}
+              onColumnMove={topicBoard.onColumnMove}
+              onColumnDelete={topicBoard.onColumnDelete}
+            />
+          ) : (
+            <InboxStack
+              id={id}
+              items={rankedItems}
+              getSection={getSection}
+              animateReorder
+              currentId={currentId}
+              tagsAtom={tagsAtom}
+              starredAtom={starredAtom}
+              inboxAtom={inboxAtom}
+              pagination={pagination}
+              loading={loading}
+              enableArchive
+              enableIgnoreSender
+              enableCreateTopic
+              searchQuery={searchQuery}
+              onAction={handleAction}
+            />
+          )}
         </Status.Deferred>
       </Panel.Body>
       <Panel.Footer>
@@ -581,6 +613,8 @@ const useTaggedIds = (tagIndex: TagIndex.TagIndex | undefined, tagUri: string | 
 
 type MailboxActionsOptions = {
   sortDescending: AtomState<boolean>;
+  layout: MailboxLayout;
+  setLayout: (layout: MailboxLayout) => void;
   /** The mailbox's graph node id (the article's `attendableId`); contributed actions hang off it. */
   nodeId: string;
   /** Search box, custom-rendered as a toolbar item so the connect group can sit to its right. */
@@ -591,7 +625,7 @@ type MailboxActionsOptions = {
 
 const useMailboxActions = (
   mailbox: Mailbox.Mailbox,
-  { sortDescending, nodeId, filterElement, hideFilterEditor }: MailboxActionsOptions,
+  { sortDescending, layout, setLayout, nodeId, filterElement, hideFilterEditor }: MailboxActionsOptions,
 ) => {
   const { graph } = ToolkitHooks.useAppGraph();
   const invoker = Hooks.useOperationInvoker();
@@ -629,6 +663,19 @@ const useMailboxActions = (
             label: ['mailbox-toolbar-sort.menu', { ns: InboxNamespace.key }],
           },
           () => sortDescending.set((value) => !value),
+        )
+        .action(
+          'layout',
+          {
+            type: 'layout',
+            icon: layout === 'board' ? 'ph--rows--regular' : 'ph--kanban--regular',
+            label: [
+              layout === 'board' ? 'mailbox-toolbar-layout-list.menu' : 'mailbox-toolbar-layout-board.menu',
+              { ns: InboxNamespace.key },
+            ],
+            testId: 'inbox.mailbox.layout',
+          },
+          () => setLayout(layout === 'board' ? 'list' : 'board'),
         )
         .action(
           'loadRemoteImages',
@@ -712,6 +759,8 @@ const useMailboxActions = (
       filterElement,
       hideFilterEditor,
       sortDescending,
+      layout,
+      setLayout,
       loadRemoteImages,
       setSettings,
       handleCompose,

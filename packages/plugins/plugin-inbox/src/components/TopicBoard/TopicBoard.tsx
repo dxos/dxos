@@ -1,0 +1,339 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import * as Atom from 'effect/reactivity/Atom';
+import React, { useCallback, useMemo, useState } from 'react';
+
+import { type Database } from '@dxos/echo';
+import { createContext } from '@dxos/react-hooks';
+import { ActionMenu, createMenuAction } from '@dxos/react-ui-menu';
+import {
+  Board,
+  type BoardModel,
+  type MosaicContainerProps,
+  type MosaicTileProps,
+  useBoard,
+} from '@dxos/react-ui-mosaic';
+import * as Button from '@dxos/react-ui/Button';
+import * as DragHandle from '@dxos/react-ui/DragHandle';
+import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Layout from '@dxos/react-ui/Layout';
+import * as Tag from '@dxos/react-ui/Tag';
+import * as Toolbar from '@dxos/react-ui/Toolbar';
+import * as Util from '@dxos/react-ui/Util';
+import { toHue } from '@dxos/ui-theme';
+
+import { InboxNamespace } from '../../namespace.ts';
+import {
+  type InboxStackItem,
+  StackTile,
+  type StackTileData,
+  type StackTileOptions,
+  getStackTileId,
+  toStackTileData,
+  useContactLookup,
+} from '../InboxStack/index.ts';
+import { isMessageGroup } from '../InboxStack/is-message-group.ts';
+
+type ContainerHandler = NonNullable<MosaicContainerProps['eventHandler']>;
+
+/** A board column: the unsorted pile, a topic, or the empty column a drop turns into a new topic. */
+export type TopicColumn = {
+  /** The topic's tag URI for a topic column; a fixed id for the other two. */
+  id: string;
+  kind: 'unsorted' | 'topic' | 'new';
+  label: string;
+  hue?: string;
+  /** In display (time) order. */
+  items: InboxStackItem[];
+};
+
+/** Id of the leftmost column, holding conversations in no topic. */
+export const UNSORTED_COLUMN_ID = 'unsorted';
+
+/** Id of the trailing empty column; dropping a card on it starts a topic. */
+export const NEW_COLUMN_ID = 'new';
+
+export type TopicBoardProps = Util.ThemedClassName<
+  Omit<StackTileOptions, 'getContact'> & {
+    id: string;
+    /** The unsorted column then the topic columns, in order; the board adds the empty new-topic column itself. */
+    columns: TopicColumn[];
+    /** Resolves each sender's contact for every card from one query (see `InboxStackProps.db`). */
+    db?: Database.Database;
+    /** Whether older messages remain beyond those loaded; shows a load button under the unsorted column. */
+    hasMore?: boolean;
+    onLoadMore?: () => void;
+    /** A card was dropped on another column: on a topic, on unsorted (no topic), or on the new column (a new topic). */
+    onMove?: (item: InboxStackItem, column: TopicColumn) => void;
+    /** A topic column was dragged to `index` among the topic columns. */
+    onColumnMove?: (columnId: string, index: number) => void;
+    onColumnDelete?: (columnId: string) => void;
+  }
+>;
+
+type TopicBoardContextValue = Pick<TopicBoardProps, 'hasMore' | 'onLoadMore' | 'onColumnDelete'> & {
+  boardId: string;
+  /** The stack entry a card stands for, by tile id. */
+  getItem: (tileId: string) => InboxStackItem | undefined;
+  onMove: (item: InboxStackItem, column: TopicColumn) => void;
+};
+
+const [TopicBoardContextProvider, useTopicBoardContext] = createContext<TopicBoardContextValue>('TopicBoard');
+
+const isTileData = (data: unknown): data is StackTileData =>
+  typeof data === 'object' && data !== null && ('conversationId' in data || 'message' in data);
+
+const isTopicColumn = (data: unknown): data is TopicColumn =>
+  typeof data === 'object' && data !== null && 'kind' in data && 'items' in data;
+
+const getItemId = (item: InboxStackItem): string => item.id;
+
+/**
+ * Horizontally scrolling columns of mailbox cards, one column per topic, with unsorted conversations
+ * leftmost and an empty column last. Dragging a card to another column moves its conversation there;
+ * dropping one on the empty column starts a topic. Topic columns can be reordered by their handles.
+ */
+export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
+  (
+    {
+      id,
+      columns: columnsProp,
+      db,
+      hasMore,
+      onLoadMore,
+      onMove,
+      onColumnMove,
+      onColumnDelete,
+      tagsAtom,
+      starredAtom,
+      inboxAtom,
+      enableArchive,
+      enableIgnoreSender,
+      enableCreateTopic,
+      searchQuery,
+      onContactCreate,
+      onAction,
+      ...props
+    },
+    forwardedRef,
+  ) => {
+    const { t } = Hooks.useTranslation(InboxNamespace.key);
+    const getContact = useContactLookup(db);
+
+    const columns = useMemo<TopicColumn[]>(
+      () => [...columnsProp, { id: NEW_COLUMN_ID, kind: 'new', label: t('topic-board-new-column.label'), items: [] }],
+      [columnsProp, t],
+    );
+
+    const tileOptions = useMemo<StackTileOptions>(
+      () => ({
+        tagsAtom,
+        starredAtom,
+        inboxAtom,
+        enableArchive,
+        enableIgnoreSender,
+        enableCreateTopic,
+        searchQuery,
+        getContact,
+        onContactCreate,
+        // A narrow column reads better sender first: who wrote matters most when sorting by topic.
+        senderFirst: true,
+        onAction,
+      }),
+      [
+        tagsAtom,
+        starredAtom,
+        inboxAtom,
+        enableArchive,
+        enableIgnoreSender,
+        enableCreateTopic,
+        searchQuery,
+        getContact,
+        onContactCreate,
+        onAction,
+      ],
+    );
+
+    // Rebuilt with the columns: the board reads columns and cards through atoms, but they derive from props here.
+    const model = useMemo<BoardModel<TopicColumn, StackTileData>>(() => {
+      const tiles = new Map(
+        columns.map((column) => [column.id, column.items.map((item) => toStackTileData(item, tileOptions))]),
+      );
+      const columnsAtom = Atom.make(columns);
+      const itemsFamily = Atom.family((columnId: string) => Atom.make(tiles.get(columnId) ?? []));
+      return {
+        getColumnId: (column) => column.id,
+        getItemId: getStackTileId,
+        isColumn: isTopicColumn,
+        isItem: isTileData,
+        columns: columnsAtom,
+        items: (column) => itemsFamily(column.id),
+        getColumns: () => columns,
+        getItems: (column) => tiles.get(column.id) ?? [],
+      };
+    }, [columns, tileOptions]);
+
+    const items = useMemo(
+      () => new Map(columns.flatMap((column) => column.items.map((item) => [getItemId(item), item] as const))),
+      [columns],
+    );
+    const getItem = useCallback((tileId: string) => items.get(tileId), [items]);
+    const handleMove = useCallback((item: InboxStackItem, column: TopicColumn) => onMove?.(item, column), [onMove]);
+
+    // Opening a card opens its message (a conversation's latest), as clicking it in the list does.
+    const itemProps = useCallback(
+      (tileId: string) => ({
+        onActivate: () => {
+          const item = items.get(tileId);
+          const messageId = item && (isMessageGroup(item) ? item.messages[0]?.id : item.id);
+          if (messageId) {
+            onAction?.({ type: 'current', messageId });
+          }
+        },
+      }),
+      [items, onAction],
+    );
+
+    const columnHandler = useMemo<ContainerHandler>(
+      () => ({
+        id: `${id}/columns`,
+        canDrop: ({ source }) => isTopicColumn(source.data) && source.data.kind === 'topic',
+        onDrop: ({ source, target }) => {
+          // Drop locations count the columns without the dragged one; the unsorted column is always first.
+          const rest = columns.filter((column) => column.id !== source.id);
+          const at =
+            target?.type === 'tile'
+              ? rest.findIndex((column) => column.id === target.id) + 1
+              : target?.type === 'placeholder'
+                ? Math.floor(Number(target.location))
+                : rest.length;
+          onColumnMove?.(source.id, at - 1);
+        },
+      }),
+      [id, columns, onColumnMove],
+    );
+
+    const context = useMemo<TopicBoardContextValue>(
+      () => ({ boardId: id, getItem, onMove: handleMove, hasMore, onLoadMore, onColumnDelete }),
+      [id, getItem, handleMove, hasMore, onLoadMore, onColumnDelete],
+    );
+
+    return (
+      <TopicBoardContextProvider {...context}>
+        <Board.Root model={model} itemProps={itemProps}>
+          <Board.Content
+            {...Util.composableProps(props)}
+            eventHandler={columnHandler}
+            Tile={TopicBoardColumn}
+            ref={forwardedRef}
+          />
+        </Board.Root>
+      </TopicBoardContextProvider>
+    );
+  },
+);
+
+TopicBoard.displayName = 'TopicBoard';
+
+//
+// Column
+//
+
+const TOPIC_BOARD_COLUMN_NAME = 'TopicBoard.Column';
+
+const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps<TopicColumn>) => {
+  const { t } = Hooks.useTranslation(InboxNamespace.key);
+  const { model } = useBoard<TopicColumn, StackTileData>(TOPIC_BOARD_COLUMN_NAME);
+  const { boardId, getItem, onMove, hasMore, onLoadMore, onColumnDelete } =
+    useTopicBoardContext(TOPIC_BOARD_COLUMN_NAME);
+  const [dragHandle, setDragHandle] = useState<HTMLButtonElement | null>(null);
+  const movable = column.kind === 'topic';
+
+  const eventHandler = useMemo<ContainerHandler>(
+    () => ({
+      id: `${boardId}/${column.id}`,
+      canDrop: ({ source }) => isTileData(source.data),
+      // The source column keeps nothing of its own to remove: columns are derived from topic tags, which the drop moves.
+      onTake: ({ source }, take) => void take(source.data),
+      onDrop: ({ source }) => {
+        // A card dropped back on its own column is a reorder, and columns keep time order.
+        if (column.items.some((item) => getItemId(item) === source.id)) {
+          return;
+        }
+        const item = getItem(source.id);
+        if (item) {
+          onMove(item, column);
+        }
+      },
+    }),
+    [boardId, column, getItem, onMove],
+  );
+
+  const menuActions = useMemo(
+    () =>
+      movable && onColumnDelete
+        ? [
+            createMenuAction('delete-topic', () => onColumnDelete(column.id), {
+              label: t('topic-board-delete-column.label'),
+              icon: 'ph--trash--regular',
+            }),
+          ]
+        : [],
+    [movable, onColumnDelete, column.id, t],
+  );
+
+  return (
+    <Board.Column.Root
+      data={column}
+      location={location}
+      draggable={draggable && movable}
+      dragHandle={dragHandle}
+      classNames={
+        column.kind === 'new'
+          ? 'grid grid-rows-[var(--dx-rail-action)_min-content_1fr]'
+          : 'grid grid-rows-[var(--dx-rail-action)_1fr_min-content]'
+      }
+    >
+      <Toolbar.Root classNames='gap-0' data-testid='inbox.topic-board.column-header'>
+        {movable ? <DragHandle.DragHandle ref={setDragHandle} /> : <Layout.Block />}
+        <Toolbar.Text classNames='grow px-0 flex items-center gap-2 min-w-0'>
+          {column.kind === 'topic' ? (
+            <Tag.Tag hue={toHue(column.hue)} classNames='min-w-0 truncate'>
+              {column.label}
+            </Tag.Tag>
+          ) : (
+            <span className='truncate'>{column.label}</span>
+          )}
+          {column.kind !== 'new' && <span className='shrink-0 text-sm text-description'>{column.items.length}</span>}
+        </Toolbar.Text>
+        {menuActions.length > 0 && (
+          <ActionMenu actions={menuActions}>
+            <Button.Root
+              iconOnly
+              variant='ghost'
+              icon='ph--dots-three-vertical--regular'
+              label={t('topic-board-column-menu.label')}
+            />
+          </ActionMenu>
+        )}
+      </Toolbar.Root>
+      {column.kind === 'new' && (
+        <p className='px-3 py-2 text-sm text-description'>{t('topic-board-new-column.description')}</p>
+      )}
+      <Board.Column.Body<StackTileData> data={column} eventHandler={eventHandler} Tile={StackTile} />
+      {column.kind === 'unsorted' && hasMore && onLoadMore ? (
+        <Toolbar.Root>
+          <Button.Root variant='ghost' icon='ph--arrow-down--regular' onClick={onLoadMore}>
+            {t('topic-board-load-more.label')}
+          </Button.Root>
+        </Toolbar.Root>
+      ) : (
+        column.kind !== 'new' && <div />
+      )}
+    </Board.Column.Root>
+  );
+};
+
+TopicBoardColumn.displayName = TOPIC_BOARD_COLUMN_NAME;

@@ -134,6 +134,15 @@ export const translations = [
         'mailbox-toolbar-sort.menu': 'Sort messages',
         'mailbox-toolbar-extract.menu': 'Extract',
         'mailbox-toolbar-filter.menu': 'Filter messages',
+        'mailbox-toolbar-layout-board.menu': 'Show topic columns',
+        'mailbox-toolbar-layout-list.menu': 'Show list',
+
+        'topic-board-unsorted-column.label': 'Unsorted',
+        'topic-board-new-column.label': 'New topic',
+        'topic-board-new-column.description': 'Drop a conversation here to start a topic.',
+        'topic-board-delete-column.label': 'Remove topic',
+        'topic-board-column-menu.label': 'Topic actions',
+        'topic-board-load-more.label': 'Load older messages',
 
         'query-filter-save-button.label': 'Save',
         'query-filter-clear-button.label': 'Clear',

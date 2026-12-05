@@ -161,6 +161,25 @@ export const tagAtom = (tagIndex: TagIndex.TagIndex | undefined, tagUri: string 
 };
 
 /**
+ * The container's tag index, provisioned on first use: containers created before the `tags` field
+ * existed have none, and no tagging path should be the one that fails on it.
+ */
+export const ensureTagIndex = (
+  db: Pick<Database.Database, 'add'>,
+  container: Obj.Any & TagContainer,
+): TagIndex.TagIndex => {
+  const existing = container.tags?.target;
+  if (existing) {
+    return existing;
+  }
+  const index = db.add(Obj.make(TagIndex.TagIndex, { index: {}, [Obj.Parent]: container }));
+  Obj.update(container, (container) => {
+    container.tags = Ref.make(index);
+  });
+  return index;
+};
+
+/**
  * Toggles a canonical system tag on a member object, provisioning the container's tag index on first
  * use. Depends on `Database.Service` for `db` — run within a layer that provides it, or
  * `.pipe(Effect.provide(Database.layer(db)))` from a plain `Database.Database`.
@@ -172,16 +191,7 @@ export const toggleTag = Effect.fn('SystemTags.toggleTag')(function* (
   tagId: SystemTagId,
 ) {
   const { db } = yield* Database.Service;
-
-  // Lazily provision the tag index for containers created before the `tags` field existed.
-  let index = container.tags?.target;
-  if (!index) {
-    index = db.add(Obj.make(TagIndex.TagIndex, { index: {}, [Obj.Parent]: container }));
-    Obj.update(container, (container) => {
-      container.tags = Ref.make(index!);
-    });
-  }
-
+  const index = ensureTagIndex(db, container);
   const tag = yield* Effect.promise(() => findOrCreateSystemTag(db, tagId));
   const uri = Obj.getURI(tag).toString();
   if (Tagging.get(object, { index }).includes(uri)) {
@@ -207,17 +217,7 @@ export const applyTagToAll = Effect.fn('SystemTags.applyTagToAll')(function* (
   }
 
   const { db } = yield* Database.Service;
-
-  // Lazily provision the tag index, as `toggleTag` does: a mailbox created before the `tags` field
-  // existed has none, and bulk labelling should not be the one path that fails on it.
-  let index = container.tags?.target;
-  if (!index) {
-    index = db.add(Obj.make(TagIndex.TagIndex, { index: {}, [Obj.Parent]: container }));
-    Obj.update(container, (container) => {
-      container.tags = Ref.make(index!);
-    });
-  }
-
+  const index = ensureTagIndex(db, container);
   const tag = yield* Effect.promise(() => findOrCreateSystemTag(db, tagId));
   const uri = Obj.getURI(tag).toString();
   let applied = 0;

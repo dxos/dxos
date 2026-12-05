@@ -9,7 +9,7 @@ import React, { type KeyboardEvent, type MouseEvent, forwardRef, useCallback, us
 import { type Database, Filter } from '@dxos/echo';
 import { type PaginationResult, useQuery } from '@dxos/echo-react';
 import { EID } from '@dxos/keys';
-import { CardTile, ContactAvatar, Row } from '@dxos/react-ui-card';
+import { CardTile, type CardTileMenuItem, ContactAvatar, Row } from '@dxos/react-ui-card';
 import { Mosaic, type MosaicTileProps, useMosaicContainer } from '@dxos/react-ui-mosaic';
 import { Highlighted, buildSnippet } from '@dxos/react-ui-search';
 import * as Card from '@dxos/react-ui/Card';
@@ -86,7 +86,7 @@ const NOT_STARRED_ATOM = Atom.make(() => false);
  * Resolves any sender's contact from ONE query of the space's people, so a list of tiles costs a
  * single query rather than one per row (which is why the tiles were previously contact-blind).
  */
-const useContactLookup = (db?: Database.Database) => {
+export const useContactLookup = (db?: Database.Database) => {
   const people = useQuery(db, Filter.type(Person.Person));
   return useMemo(() => {
     if (!db) {
@@ -187,37 +187,21 @@ export const InboxStack = Util.composable<HTMLDivElement, InboxStackProps>(
           const previous = index > 0 ? getSection?.(items[index - 1]) : undefined;
           // Only the first entry of a run draws the heading.
           const heading = section && section.id !== previous?.id ? { section } : {};
-          return isMessageGroup(item)
-            ? {
-                ...heading,
-                conversationId: item.id,
-                messages: item.messages,
-                total: item.total,
-                // Conversations show the latest message; star reflects/toggles that message.
-                starredAtom: starredAtom?.(item.messages[0]?.id),
-                inboxAtom: inboxAtom?.(item.messages[0]?.id),
-                enableArchive,
-                enableIgnoreSender,
-                enableCreateTopic,
-                searchQuery,
-                getContact,
-                onContactCreate,
-                onAction,
-              }
-            : {
-                ...heading,
-                message: item,
-                tagsAtom: tagsAtom?.(item.id),
-                starredAtom: starredAtom?.(item.id),
-                inboxAtom: inboxAtom?.(item.id),
-                enableArchive,
-                enableIgnoreSender,
-                enableCreateTopic,
-                searchQuery,
-                getContact,
-                onContactCreate,
-                onAction,
-              };
+          return {
+            ...heading,
+            ...toStackTileData(item, {
+              tagsAtom,
+              starredAtom,
+              inboxAtom,
+              enableArchive,
+              enableIgnoreSender,
+              enableCreateTopic,
+              searchQuery,
+              getContact,
+              onContactCreate,
+              onAction,
+            }),
+          };
         }),
       [
         items,
@@ -283,10 +267,7 @@ export const InboxStack = Util.composable<HTMLDivElement, InboxStackProps>(
       }
     }, []);
 
-    const getItemId = useCallback(
-      (item: StackTileData) => ('conversationId' in item ? item.conversationId : item.message.id),
-      [],
-    );
+    const getItemId = getStackTileId;
 
     // Click / Enter select the tile's message (a conversation's latest), as they make it current; the action handler
     // resolves message ids, not conversation ids.
@@ -351,27 +332,89 @@ InboxStack.displayName = 'InboxStack';
 // StackTile
 //
 
-type StackTileData = MessageTileData | ConversationTileData;
+/** A stack entry as its tile renders it: the entry plus the list-level state and callbacks it needs. */
+export type StackTileData = MessageTileData | ConversationTileData;
 
-type StackTileProps = Pick<MosaicTileProps<StackTileData>, 'data' | 'location' | 'current' | 'binding'>;
+/** The list-level state and callbacks every tile receives (see {@link InboxStackProps}). */
+export type StackTileOptions = Pick<
+  InboxStackProps,
+  | 'tagsAtom'
+  | 'starredAtom'
+  | 'inboxAtom'
+  | 'enableArchive'
+  | 'enableIgnoreSender'
+  | 'enableCreateTopic'
+  | 'searchQuery'
+  | 'onContactCreate'
+  | 'onAction'
+> & {
+  getContact?: (actor: Actor.Actor) => EID.EID | undefined;
+  /** Leads each card with its sender (avatar, name, date) and puts the subject on the line below. */
+  senderFirst?: boolean;
+};
+
+/** A tile's id: its conversation's id, or its message's. */
+export const getStackTileId = (data: StackTileData): string =>
+  'conversationId' in data ? data.conversationId : data.message.id;
+
+/** Builds the tile data for one stack entry; shared by every layout that renders mailbox tiles. */
+export const toStackTileData = (
+  item: InboxStackItem,
+  { tagsAtom, starredAtom, inboxAtom, ...options }: StackTileOptions,
+): StackTileData =>
+  isMessageGroup(item)
+    ? {
+        ...options,
+        conversationId: item.id,
+        messages: item.messages,
+        total: item.total,
+        // Conversations show the latest message; star reflects/toggles that message.
+        starredAtom: starredAtom?.(item.messages[0]?.id),
+        inboxAtom: inboxAtom?.(item.messages[0]?.id),
+      }
+    : {
+        ...options,
+        message: item,
+        tagsAtom: tagsAtom?.(item.id),
+        starredAtom: starredAtom?.(item.id),
+        inboxAtom: inboxAtom?.(item.id),
+      };
+
+type StackTileProps = Pick<MosaicTileProps<StackTileData>, 'data' | 'location' | 'current' | 'binding' | 'draggable'>;
 
 /** Dispatches on the entry kind: message entries render a message tile, groups a conversation tile. */
-const StackTile = forwardRef<HTMLDivElement, StackTileProps>(({ data, location, current, binding }, forwardedRef) => {
-  const tile =
-    'message' in data ? (
-      <MessageTile ref={forwardedRef} data={data} location={location} current={current} binding={binding} />
+export const StackTile = forwardRef<HTMLDivElement, StackTileProps>(
+  ({ data, location, current, binding, draggable }, forwardedRef) => {
+    const tile =
+      'message' in data ? (
+        <MessageTile
+          ref={forwardedRef}
+          data={data}
+          location={location}
+          current={current}
+          binding={binding}
+          draggable={draggable}
+        />
+      ) : (
+        <ConversationTile
+          ref={forwardedRef}
+          data={data}
+          location={location}
+          current={current}
+          binding={binding}
+          draggable={draggable}
+        />
+      );
+    return data.section ? (
+      <>
+        <SectionHeading section={data.section} />
+        {tile}
+      </>
     ) : (
-      <ConversationTile ref={forwardedRef} data={data} location={location} current={current} binding={binding} />
+      tile
     );
-  return data.section ? (
-    <>
-      <SectionHeading section={data.section} />
-      {tile}
-    </>
-  ) : (
-    tile
-  );
-});
+  },
+);
 
 StackTile.displayName = 'StackTile';
 
@@ -409,13 +452,18 @@ type MessageTileData = SectionData & {
   /** List-level contact lookup (see `InboxStackProps.db`). */
   getContact?: (actor: Actor.Actor) => EID.EID | undefined;
   onContactCreate?: (actor: Actor.Actor) => void;
+  /** See {@link StackTileOptions.senderFirst}. */
+  senderFirst?: boolean;
   onAction?: InboxStackActionHandler;
 };
 
-type MessageTileProps = Pick<MosaicTileProps<MessageTileData>, 'data' | 'location' | 'current' | 'binding'>;
+type MessageTileProps = Pick<
+  MosaicTileProps<MessageTileData>,
+  'data' | 'location' | 'current' | 'binding' | 'draggable'
+>;
 
 const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
-  ({ data, location, current, binding }, forwardedRef) => {
+  ({ data, location, current, binding, draggable }, forwardedRef) => {
     const {
       message,
       tagsAtom,
@@ -427,9 +475,10 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
       searchQuery,
       getContact,
       onContactCreate,
+      senderFirst,
       onAction,
     } = data;
-    const { date, subject, snippet } = getMessageProps(message, new Date(), { compact: true });
+    const { from, date, subject, snippet } = getMessageProps(message, new Date(), { compact: true });
     const { setCurrentId } = useMosaicContainer('MessageTile');
     const tags = useAtomValue(tagsAtom ?? EMPTY_TAGS_ATOM);
     const starred = useAtomValue(starredAtom ?? NOT_STARRED_ATOM);
@@ -485,30 +534,47 @@ const MessageTile = forwardRef<HTMLDivElement, MessageTileProps>(
         data={data}
         location={location}
         binding={binding}
+        draggable={draggable}
         current={current}
         onCurrentChange={handleCurrentChange}
         data-testid='inbox.message.row'
       >
-        <CardTile.Header
-          menu
-          menuItems={menuItems}
-          starred={starred}
-          onToggleStar={onAction ? handleToggleStar : undefined}
-          title={
-            <>
-              <span className='grow truncate font-medium'>{subject}</span>
-              <span className='text-xs text-fg-muted whitespace-nowrap shrink-0'>{date}</span>
-            </>
-          }
-        />
-        <Card.Body>
-          <Row.Person
+        {senderFirst ? (
+          <SenderHeader
             actor={message.sender}
-            role='from'
+            from={from}
+            date={date}
+            subject={subject}
+            menuItems={menuItems}
+            starred={starred}
             getContact={getContact}
             onContactCreate={onContactCreate}
-            onClick={handleAvatarClick}
+            onToggleStar={onAction ? handleToggleStar : undefined}
           />
+        ) : (
+          <CardTile.Header
+            menu
+            menuItems={menuItems}
+            starred={starred}
+            onToggleStar={onAction ? handleToggleStar : undefined}
+            title={
+              <>
+                <span className='grow truncate font-medium'>{subject}</span>
+                <span className='text-xs text-fg-muted whitespace-nowrap shrink-0'>{date}</span>
+              </>
+            }
+          />
+        )}
+        <Card.Body>
+          {!senderFirst && (
+            <Row.Person
+              actor={message.sender}
+              role='from'
+              getContact={getContact}
+              onContactCreate={onContactCreate}
+              onClick={handleAvatarClick}
+            />
+          )}
           {/* A message with body text always has a truthy `snippet` (`properties.snippet ?? first text block`), so gating the search snippet on `snippet` is safe. */}
           {snippet && (
             <Card.Row>
@@ -545,13 +611,18 @@ type ConversationTileData = SectionData & {
   /** List-level contact lookup (see `InboxStackProps.db`). */
   getContact?: (actor: Actor.Actor) => EID.EID | undefined;
   onContactCreate?: (actor: Actor.Actor) => void;
+  /** See {@link StackTileOptions.senderFirst}. */
+  senderFirst?: boolean;
   onAction?: InboxStackActionHandler;
 };
 
-type ConversationTileProps = Pick<MosaicTileProps<ConversationTileData>, 'data' | 'location' | 'current' | 'binding'>;
+type ConversationTileProps = Pick<
+  MosaicTileProps<ConversationTileData>,
+  'data' | 'location' | 'current' | 'binding' | 'draggable'
+>;
 
 const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
-  ({ data, location, current, binding }, forwardedRef) => {
+  ({ data, location, current, binding, draggable }, forwardedRef) => {
     const {
       conversationId,
       messages,
@@ -564,6 +635,7 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
       searchQuery,
       getContact,
       onContactCreate,
+      senderFirst,
       onAction,
     } = data;
     const latest = messages[0];
@@ -571,7 +643,7 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
     const remaining = total !== undefined ? total - messages.length : 0;
     const starred = useAtomValue(starredAtom ?? NOT_STARRED_ATOM);
     const inInbox = useAtomValue(inboxAtom ?? NOT_STARRED_ATOM);
-    const { subject } = getMessageProps(latest, new Date());
+    const { subject, from, date } = getMessageProps(latest, new Date(), { compact: true, time: true });
     const { setCurrentId } = useMosaicContainer('ConversationTile');
 
     // Click / Enter commit current + selection using the LATEST message's ID, not
@@ -606,6 +678,17 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
       [latest.id, onAction],
     );
 
+    // Acts on the latest message, as the star does — the conversation is represented by it everywhere else in this tile.
+    const menuItems = buildTileMenuItems({
+      messageId: latest.id,
+      senderEmail: latest.sender?.email,
+      inInbox,
+      enableArchive,
+      enableIgnoreSender,
+      enableCreateTopic,
+      onAction,
+    });
+
     return (
       <CardTile.Root
         ref={forwardedRef}
@@ -613,39 +696,54 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
         data={data}
         location={location}
         binding={binding}
+        draggable={draggable}
         current={current}
         onCurrentChange={handleCurrentChange}
         onClick={handleConversationClick}
         data-testid='inbox.conversation.row'
       >
-        <CardTile.Header
-          menu
-          // Acts on the latest message, as the star does — the conversation is represented by it
-          // everywhere else in this tile.
-          menuItems={buildTileMenuItems({
-            messageId: latest.id,
-            senderEmail: latest.sender?.email,
-            inInbox,
-            enableArchive,
-            enableIgnoreSender,
-            enableCreateTopic,
-            onAction,
-          })}
-          starred={starred}
-          onToggleStar={onAction ? handleToggleStar : undefined}
-          title={<span className='grow truncate font-medium'>{subject}</span>}
-        />
+        {senderFirst ? (
+          <SenderHeader
+            actor={latest.sender}
+            from={from}
+            date={date}
+            subject={subject}
+            menuItems={menuItems}
+            starred={starred}
+            getContact={getContact}
+            onContactCreate={onContactCreate}
+            onToggleStar={onAction ? handleToggleStar : undefined}
+          />
+        ) : (
+          <CardTile.Header
+            menu
+            menuItems={menuItems}
+            starred={starred}
+            onToggleStar={onAction ? handleToggleStar : undefined}
+            title={<span className='grow truncate font-medium'>{subject}</span>}
+          />
+        )}
         <Card.Body>
-          {messages.map((message) => (
-            <ConversationMessageRow
-              key={message.id}
-              message={message}
-              searchQuery={searchQuery}
-              getContact={getContact}
-              onContactCreate={onContactCreate}
-              onMessageClick={handleMessageClick}
-            />
-          ))}
+          {messages.map((message, index) =>
+            // The header already names the latest message's sender, so its row keeps only the snippet.
+            senderFirst && index === 0 ? (
+              <LatestSnippetRow
+                key={message.id}
+                message={message}
+                searchQuery={searchQuery}
+                onMessageClick={handleMessageClick}
+              />
+            ) : (
+              <ConversationMessageRow
+                key={message.id}
+                message={message}
+                searchQuery={searchQuery}
+                getContact={getContact}
+                onContactCreate={onContactCreate}
+                onMessageClick={handleMessageClick}
+              />
+            ),
+          )}
           {remaining > 0 && (
             <Card.Row>
               <Card.Text variant='muted'>{`+${remaining} more`}</Card.Text>
@@ -658,6 +756,84 @@ const ConversationTile = forwardRef<HTMLDivElement, ConversationTileProps>(
 );
 
 ConversationTile.displayName = 'ConversationTile';
+
+//
+// SenderHeader
+//
+
+type SenderHeaderProps = {
+  actor?: Actor.Actor;
+  from?: string;
+  date?: string;
+  subject: string;
+  starred?: boolean;
+  menuItems?: CardTileMenuItem[];
+  getContact?: (actor: Actor.Actor) => EID.EID | undefined;
+  onContactCreate?: (actor: Actor.Actor) => void;
+  onToggleStar?: () => void;
+};
+
+/** A card's first two lines when it leads with its sender: avatar · sender · date, then star · subject. */
+const SenderHeader = ({
+  actor,
+  from,
+  date,
+  subject,
+  starred,
+  menuItems,
+  getContact,
+  onContactCreate,
+  onToggleStar,
+}: SenderHeaderProps) => (
+  <>
+    <CardTile.Header
+      menu
+      menuItems={menuItems}
+      leading={
+        // An empty cell rather than `undefined`, which would put the header's default star here beside the one below.
+        actor ? <ContactAvatar actor={actor} getContact={getContact} onContactCreate={onContactCreate} /> : <span />
+      }
+      title={
+        <>
+          <span className='grow truncate'>{from}</span>
+          <span className='text-xs text-fg-muted whitespace-nowrap shrink-0'>{date}</span>
+        </>
+      }
+    />
+    <Card.Row leading={<Row.Star starred={starred} onToggle={onToggleStar} />}>
+      <span className='truncate font-medium'>{subject}</span>
+    </Card.Row>
+  </>
+);
+
+//
+// LatestSnippetRow
+//
+
+type LatestSnippetRowProps = Pick<ConversationMessageRowProps, 'message' | 'searchQuery' | 'onMessageClick'>;
+
+/** The latest message's snippet alone, under a {@link SenderHeader} that already names its sender and date. */
+const LatestSnippetRow = ({ message, searchQuery, onMessageClick }: LatestSnippetRowProps) => {
+  const { snippet } = getMessageProps(message, new Date(), { compact: true });
+  const searchSnippet = useMemo(
+    () => (searchQuery && message.blocks?.length ? buildSnippet(getMessageBodyText(message), searchQuery) : undefined),
+    [message, searchQuery],
+  );
+  if (!snippet) {
+    return null;
+  }
+
+  return (
+    <Card.Row>
+      <div
+        className='text-start text-sm text-fg-muted line-clamp-2 dx-link-hover cursor-pointer'
+        onClick={(event) => onMessageClick(event, message.id)}
+      >
+        {searchQuery && searchSnippet ? <Highlighted text={searchSnippet} query={searchQuery} /> : snippet}
+      </div>
+    </Card.Row>
+  );
+};
 
 //
 // ConversationMessageRow
