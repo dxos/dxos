@@ -257,6 +257,7 @@ const describeKind = (value: unknown): string =>
 
 /** The Skill Manager's lookups by DXN: the model guesses one it is told only by tool name. */
 const ENABLE_SKILLS = String(SkillManagerSkill.Operations.EnableSkills.meta.key);
+const QUERY_TYPES = String(SkillManagerSkill.Operations.QueryTypes.meta.key);
 
 const EFFECT_OPERATIONS = trim`
   ### Operations
@@ -266,7 +267,8 @@ const EFFECT_OPERATIONS = trim`
   Skill Manager's \`${ENABLE_SKILLS}\` (\`{ keys }\`) enables. Then run it: \`yield* Operation.invoke(yield* Database.resolve('<dxn>'), input)\`. Pass an object or
   \`Ref.make(obj)\` where the input takes one, never an id or a URI string. In an output, a typename is
   that object and a \`Ref<typename>\` a reference. Prefer plain \`Obj\`/\`Database\` code when it does
-  the job.
+  the job, except to create an object whose type lists \`skills\` (\`${QUERY_TYPES}\`): create it with that skill's
+  operation, which also makes the objects it owns.
 `;
 
 /** Operations by tool name and DXN, for a notice that more became available: `search` gives their inputs. */
