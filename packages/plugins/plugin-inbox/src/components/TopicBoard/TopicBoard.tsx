@@ -65,6 +65,9 @@ export type TopicBoardProps = Util.ThemedClassName<
     /** Whether older messages remain beyond those loaded; shows a load button under the unsorted column. */
     hasMore?: boolean;
     onLoadMore?: () => void;
+    /** False once loading older messages has slid the newest out of the window; shows a button to bring them back. */
+    atHead?: boolean;
+    onJumpToHead?: () => void;
     /** A card was dropped on another column: on a topic, on unsorted (no topic), or on the new column (a new topic). */
     onMove?: (item: InboxStackItem, column: TopicColumn) => void;
     /** A topic column was dragged to `index` among the topic columns. */
@@ -73,7 +76,10 @@ export type TopicBoardProps = Util.ThemedClassName<
   }
 >;
 
-type TopicBoardContextValue = Pick<TopicBoardProps, 'hasMore' | 'onLoadMore' | 'onColumnDelete'> & {
+type TopicBoardContextValue = Pick<
+  TopicBoardProps,
+  'hasMore' | 'onLoadMore' | 'atHead' | 'onJumpToHead' | 'onColumnDelete'
+> & {
   boardId: string;
   /** The stack entry a card stands for, by tile id. */
   getItem: (tileId: string) => InboxStackItem | undefined;
@@ -103,6 +109,8 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
       db,
       hasMore,
       onLoadMore,
+      atHead = true,
+      onJumpToHead,
       onMove,
       onColumnMove,
       onColumnDelete,
@@ -216,8 +224,8 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
     );
 
     const context = useMemo<TopicBoardContextValue>(
-      () => ({ boardId: id, getItem, onMove: handleMove, hasMore, onLoadMore, onColumnDelete }),
-      [id, getItem, handleMove, hasMore, onLoadMore, onColumnDelete],
+      () => ({ boardId: id, getItem, onMove: handleMove, hasMore, onLoadMore, atHead, onJumpToHead, onColumnDelete }),
+      [id, getItem, handleMove, hasMore, onLoadMore, atHead, onJumpToHead, onColumnDelete],
     );
 
     return (
@@ -247,7 +255,7 @@ const TOPIC_BOARD_COLUMN_NAME = 'TopicBoard.Column';
 const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps<TopicColumn>) => {
   const { t } = Hooks.useTranslation(InboxNamespace.key);
   const { model } = useBoard<TopicColumn, StackTileData>(TOPIC_BOARD_COLUMN_NAME);
-  const { boardId, getItem, onMove, hasMore, onLoadMore, onColumnDelete } =
+  const { boardId, getItem, onMove, hasMore, onLoadMore, atHead, onJumpToHead, onColumnDelete } =
     useTopicBoardContext(TOPIC_BOARD_COLUMN_NAME);
   const [dragHandle, setDragHandle] = useState<HTMLButtonElement | null>(null);
   const movable = column.kind === 'topic';
@@ -309,6 +317,15 @@ const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps
           )}
           {column.kind !== 'new' && <span className='shrink-0 text-sm text-description'>{column.items.length}</span>}
         </Toolbar.Text>
+        {column.kind === 'unsorted' && !atHead && onJumpToHead && (
+          <Button.Root
+            iconOnly
+            variant='ghost'
+            icon='ph--arrow-line-up--regular'
+            label={t('topic-board-jump-to-head.label')}
+            onClick={onJumpToHead}
+          />
+        )}
         {menuActions.length > 0 && (
           <ActionMenu actions={menuActions}>
             <Button.Root

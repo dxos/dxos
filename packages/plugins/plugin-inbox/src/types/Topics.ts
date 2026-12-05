@@ -95,10 +95,10 @@ export const assign = Effect.fn('Topics.assign')(function* (
   messageIds: readonly EntityId[],
   topicUri: string | undefined,
 ) {
-  const { db } = yield* Database.Service;
-  const accessor = TagIndex.bind(SystemTags.ensureTagIndex(db, mailbox));
+  const accessor = TagIndex.bind(yield* SystemTags.ensureTagIndex(mailbox));
   const target = topicUri && tagEntityId(topicUri);
-  const topicIds = new Set(getTags(mailbox).map((tag) => tag.id));
+  // From the stored refs, not their targets: a topic whose tag has not loaded must still come off.
+  const topicIds = new Set((mailbox.topics ?? []).map((ref) => tagEntityId(ref.uri)));
   for (const messageId of messageIds) {
     // The stored keys themselves, since `unsetTag` matches a key exactly.
     for (const key of accessor.tags(messageId)) {
@@ -122,7 +122,7 @@ export const create = Effect.fn('Topics.create')(function* (mailbox: Mailbox.Mai
   const { db } = yield* Database.Service;
   const hue = HUES[(mailbox.topics?.length ?? 0) % HUES.length];
   const tag = yield* Effect.promise(() => Tag.findOrCreate(db, { label, hue }));
-  if (!getTags(mailbox).some((existing) => existing.id === tag.id)) {
+  if (!(mailbox.topics ?? []).some((ref) => tagEntityId(ref.uri) === tag.id)) {
     Obj.update(mailbox, (mailbox) => {
       if (mailbox.topics === undefined) {
         mailbox.topics = [];
@@ -139,8 +139,7 @@ export const create = Effect.fn('Topics.create')(function* (mailbox: Mailbox.Mai
  * objects in the space may carry it.
  */
 export const remove = Effect.fn('Topics.remove')(function* (mailbox: Mailbox.Mailbox, topicUri: string) {
-  const { db } = yield* Database.Service;
-  const accessor = TagIndex.bind(SystemTags.ensureTagIndex(db, mailbox));
+  const accessor = TagIndex.bind(yield* SystemTags.ensureTagIndex(mailbox));
   for (const messageId of [...accessor.objects(topicUri)]) {
     for (const key of accessor.tags(messageId)) {
       if (tagEntityId(key) === tagEntityId(topicUri)) {
@@ -151,7 +150,7 @@ export const remove = Effect.fn('Topics.remove')(function* (mailbox: Mailbox.Mai
 
   const id = tagEntityId(topicUri);
   Obj.update(mailbox, (mailbox) => {
-    const at = mailbox.topics?.findIndex((ref) => ref.target?.id === id) ?? -1;
+    const at = mailbox.topics?.findIndex((ref) => tagEntityId(ref.uri) === id) ?? -1;
     if (at !== -1) {
       mailbox.topics?.splice(at, 1);
     }
@@ -163,7 +162,7 @@ export const move = (mailbox: Mailbox.Mailbox, topicUri: string, index: number):
   const id = tagEntityId(topicUri);
   Obj.update(mailbox, (mailbox) => {
     const topics = mailbox.topics;
-    const from = topics?.findIndex((ref) => ref.target?.id === id) ?? -1;
+    const from = topics?.findIndex((ref) => tagEntityId(ref.uri) === id) ?? -1;
     if (!topics || from === -1) {
       return;
     }

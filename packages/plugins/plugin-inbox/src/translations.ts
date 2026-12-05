@@ -143,6 +143,7 @@ export const translations = [
         'topic-board-delete-column.label': 'Remove topic',
         'topic-board-column-menu.label': 'Topic actions',
         'topic-board-load-more.label': 'Load older messages',
+        'topic-board-jump-to-head.label': 'Show newest messages',
 
         'query-filter-save-button.label': 'Save',
         'query-filter-clear-button.label': 'Clear',

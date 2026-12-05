@@ -162,22 +162,20 @@ export const tagAtom = (tagIndex: TagIndex.TagIndex | undefined, tagUri: string 
 
 /**
  * The container's tag index, provisioned on first use: containers created before the `tags` field
- * existed have none, and no tagging path should be the one that fails on it.
+ * existed have none, and no tagging path should be the one that fails on it. An index that exists but
+ * is not loaded yet is loaded, never replaced, since a fresh one would orphan every membership it holds.
  */
-export const ensureTagIndex = (
-  db: Pick<Database.Database, 'add'>,
-  container: Obj.Any & TagContainer,
-): TagIndex.TagIndex => {
-  const existing = container.tags?.target;
-  if (existing) {
-    return existing;
+export const ensureTagIndex = Effect.fn('SystemTags.ensureTagIndex')(function* (container: Obj.Any & TagContainer) {
+  if (container.tags) {
+    return yield* Database.load(container.tags);
   }
+  const { db } = yield* Database.Service;
   const index = db.add(Obj.make(TagIndex.TagIndex, { index: {}, [Obj.Parent]: container }));
   Obj.update(container, (container) => {
     container.tags = Ref.make(index);
   });
   return index;
-};
+});
 
 /**
  * Toggles a canonical system tag on a member object, provisioning the container's tag index on first
@@ -191,7 +189,7 @@ export const toggleTag = Effect.fn('SystemTags.toggleTag')(function* (
   tagId: SystemTagId,
 ) {
   const { db } = yield* Database.Service;
-  const index = ensureTagIndex(db, container);
+  const index = yield* ensureTagIndex(container);
   const tag = yield* Effect.promise(() => findOrCreateSystemTag(db, tagId));
   const uri = Obj.getURI(tag).toString();
   if (Tagging.get(object, { index }).includes(uri)) {
@@ -217,7 +215,7 @@ export const applyTagToAll = Effect.fn('SystemTags.applyTagToAll')(function* (
   }
 
   const { db } = yield* Database.Service;
-  const index = ensureTagIndex(db, container);
+  const index = yield* ensureTagIndex(container);
   const tag = yield* Effect.promise(() => findOrCreateSystemTag(db, tagId));
   const uri = Obj.getURI(tag).toString();
   let applied = 0;

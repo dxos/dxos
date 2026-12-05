@@ -105,12 +105,13 @@ export const useTopicBoard = ({ mailbox, db, tagIndex, tagMap, items, scopes }: 
   const scopesRef = useRef(scopes);
   scopesRef.current = scopes;
 
-  // A card previews only a conversation's latest messages; a move must retag the whole thread.
+  // A card previews only a conversation's latest messages, and its count can trail a newly arrived one,
+  // so a move queries the whole thread at drop time.
   const getMessageIds = useCallback(
     async (item: InboxStackItem): Promise<string[]> => {
       const preview = getPreviewIds(item);
       const scopes = scopesRef.current;
-      if (!db || !scopes || !isMessageGroup(item) || (item.total ?? 0) <= item.messages.length) {
+      if (!db || !scopes || !isMessageGroup(item)) {
         return preview;
       }
       const thread = await db
