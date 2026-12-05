@@ -14,6 +14,7 @@ import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { DXN } from '@dxos/keys';
 import { trim } from '@dxos/util';
 
+import { takeAttachments } from './attachments.ts';
 import { type HintSyntax, makeDescriber } from './describe.ts';
 import {
   type BindingsContext,
@@ -56,14 +57,15 @@ export const EffectDialect: Dialect = {
 
   wrap: (code) => `return await runEffect(Effect.gen(function* () {\n${code}\n}));`,
 
-  bindings: ({ runtime, operations, lookupOperation, skills, print }: BindingsContext) => {
+  bindings: ({ runtime, operations, lookupOperation, skills, print, attach }: BindingsContext) => {
     const describe = makeDescriber({ syntax: EFFECT_HINTS, skills });
     // A print built without `yield*` runs when the program ends: told nothing printed, a model runs it all again.
     const unyielded = new Set<Effect.Effect<void>>();
     const printEffect = (...values: unknown[]): Effect.Effect<void> => {
       const effect: Effect.Effect<void> = Effect.suspend(() => {
         unyielded.delete(effect);
-        return Effect.forEach(values, describe).pipe(
+        // Taken before `describe`, which renders every value as text and would print a file as its bytes.
+        return Effect.forEach(takeAttachments(values, attach), describe).pipe(
           Effect.map((lines) => print(...lines)),
           Effect.provideContext(runtime),
         );

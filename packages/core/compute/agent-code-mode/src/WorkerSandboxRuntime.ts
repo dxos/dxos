@@ -20,6 +20,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN, PublicKey, SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 
+import { type Attachment, takeAttachments } from './attachments.ts';
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
 import { type Dialect, type SandboxOperation } from './Dialect.ts';
@@ -167,6 +168,9 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
       // Named rather than left to fail as `undefined.bindings`, since the host chose this value.
       return yield* Effect.fail(new ModelCodeFailed({ message: `Unknown dialect: ${init.dialect}` }));
     }
+    const attach = (attachment: Attachment) => {
+      Effect.runFork(client['Sandbox.attach']({ attachment }));
+    };
     const bindings = dialect.bindings({
       runtime,
       operations,
@@ -182,8 +186,9 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
       // Sent as it happens rather than batched with the result, so output survives a worker that is
       // killed for outrunning its budget; sent formatted, since a live object cannot cross the port.
       print: (...values: unknown[]) => {
-        Effect.runFork(client['Sandbox.print']({ values: values.map(formatPrinted) }));
+        Effect.runFork(client['Sandbox.print']({ values: takeAttachments(values, attach).map(formatPrinted) }));
       },
+      attach,
     });
 
     return yield* Effect.tryPromise({
@@ -193,7 +198,7 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
       Effect.match({
         // Formatted like printed output, which is all the host does with it.
         onSuccess: (value: unknown) => ({
-          value: value === undefined ? undefined : formatPrinted(value),
+          value: value === undefined ? undefined : formatPrinted(takeAttachments([value], attach)[0]),
           failure: null,
         }),
         onFailure: (error: ModelCodeFailed) => ({ value: undefined, failure: error.message }),

@@ -15,6 +15,7 @@ import { Database, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
+import { ContentBlock } from '@dxos/types';
 
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
@@ -259,6 +260,23 @@ describe('worker sandbox', () => {
     `,
     );
     expect(output).toEqual('tasks 1 tagged Failure');
+  }, 60_000);
+
+  test('a file printed in the worker reaches the model as a file block', async () => {
+    const { call } = await setup();
+    const url = `data:application/pdf;base64,${Buffer.from('%PDF-1.4').toString('base64')}`;
+    const file = `{ _tag: 'file', url: '${url}', name: 'a.pdf', mediaType: 'application/pdf' }`;
+    for (const [dialect, code] of [
+      [PlainDialect, `print({ _tag: '~@dxos/types/ContentBlock.ContentBlockResult', content: [${file}] });`],
+      [EffectDialect, `yield* print('statement', ${file});`],
+    ] as const) {
+      const result = await call(dialect, code);
+      expect(result.error).toBeUndefined();
+      expect(ContentBlock.isContentBlockResult(result.result)).toBe(true);
+      const content = ContentBlock.isContentBlockResult(result.result) ? result.result.content : [];
+      expect(content[0]?._tag === 'text' && content[0].text).toContain('[file "a.pdf" (application/pdf): attached');
+      expect(content[1]).toMatchObject({ _tag: 'file', url, name: 'a.pdf' });
+    }
   }, 60_000);
 
   test('prints a live object as its card', async () => {
@@ -543,7 +561,22 @@ const setup = async () => {
   const runWithLookup = (dialect: Dialect, code: string, lookupOperation: FindOperation) =>
     runOn(sandbox, dialect, code, undefined, lookupOperation);
 
-  const runOn = (
+  const runOn = async (
+    sandbox: Sandbox.Sandbox,
+    dialect: Dialect,
+    code: string,
+    timeout?: Duration.Input,
+    lookupOperation?: FindOperation,
+  ) => {
+    const result = await callOn(sandbox, dialect, code, timeout, lookupOperation);
+    // A failed call's text is what the model is shown in place of a result.
+    return untrailed(result.error ?? Schema.decodeUnknownSync(Schema.String)(JSON.parse(String(result.result))));
+  };
+
+  /** The tool result itself, for a call whose result is content blocks rather than text. */
+  const call = (dialect: Dialect, code: string) => callOn(sandbox, dialect, code);
+
+  const callOn = (
     sandbox: Sandbox.Sandbox,
     dialect: Dialect,
     code: string,
@@ -560,17 +593,15 @@ const setup = async () => {
           ...(lookupOperation !== undefined ? { lookupOperation } : {}),
           timeout,
         });
-        const result = yield* callTool(yield* toolkit.handlers, {
+        return yield* callTool(yield* toolkit.handlers, {
           _tag: 'toolCall',
           toolCallId: 'test',
           name: EVAL_TOOL_NAME,
           input: JSON.stringify({ code }),
           providerExecuted: false,
         });
-        // A failed call's text is what the model is shown in place of a result.
-        return untrailed(result.error ?? Schema.decodeUnknownSync(Schema.String)(JSON.parse(String(result.result))));
       }),
     );
 
-  return { db, run, runWith, runWithEntry, runWithLookup };
+  return { db, run, runWith, runWithEntry, runWithLookup, call };
 };

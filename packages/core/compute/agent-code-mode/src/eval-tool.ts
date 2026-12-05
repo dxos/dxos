@@ -15,8 +15,9 @@ import { OpaqueToolkit } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import type { Database } from '@dxos/echo';
 import { log } from '@dxos/log';
-import type { ContentBlock } from '@dxos/types';
+import { ContentBlock } from '@dxos/types';
 
+import { type Attachment, resolveAttachment, takeAttachments } from './attachments.ts';
 import { camelCase } from './dialect-plain.ts';
 import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
 import { formatPrinted } from './format.ts';
@@ -31,6 +32,26 @@ export const STATE_TRAILER =
   'Load again what you need.]';
 
 const withStateTrailer = (output: string): string => `${output}\n\n${STATE_TRAILER}`;
+
+/**
+ * What the model is shown for a successful call: the printed text, then any files and images the code printed, which
+ * a `ContentBlockResult` carries to the model as content it reads rather than as text.
+ */
+export type EvalResult = string | ContentBlock.ContentBlockResult;
+
+/** One evaluation's output: the printed text, and the files and images the code printed. */
+export type EvaluationOutput = {
+  readonly output: string;
+  readonly attachments: readonly Attachment[];
+};
+
+/** The tool result for an evaluation's output: plain text, unless the code printed a file or an image. */
+export const toEvalResult = ({ output, attachments }: EvaluationOutput): EvalResult =>
+  attachments.length === 0
+    ? withStateTrailer(output)
+    : ContentBlock.ContentBlockResult.make({
+        content: [ContentBlock.Text.make({ text: withStateTrailer(output) }), ...attachments],
+      });
 
 /** The single tool a code-mode agent carries. */
 export const EVAL_TOOL_NAME = 'eval';
@@ -50,6 +71,7 @@ export const EvalTool = Tool.make(EVAL_TOOL_NAME, {
     'Runs code against the workspace and returns whatever that code printed. ' +
     'If the code throws, the call fails with what it printed before the throw, followed by the error. ' +
     'This is the only tool: every read, every write and every operation happens inside it. ' +
+    'A file or image the code prints (e.g. what `file.read` returns) is shown to you after the text, as the file itself. ' +
     `Printed output is capped (at ${DEFAULT_MAX_OUTPUT} characters by default) and cut off beyond that, ` +
     'so print the values you need rather than whole objects or long lists.',
   parameters: Schema.Struct({
@@ -57,7 +79,7 @@ export const EvalTool = Tool.make(EVAL_TOOL_NAME, {
       description: 'The program, in the dialect the system prompt describes. Print anything you need to see.',
     }),
   }),
-  success: Schema.String,
+  success: Schema.Union([Schema.String, ContentBlock.ContentBlockResult]),
   /** What the code printed before it failed, with the failure as the last line. */
   failure: Schema.String,
 });
@@ -109,7 +131,14 @@ export type EvaluateOptions = EvalToolkitOptions & {
  * with the same text the model would have seen: what the code printed, or — failing — what it printed
  * before the throw with the error as the last line.
  */
-export const evaluate = Effect.fnUntraced(function* ({
+export const evaluate = (options: EvaluateOptions): Effect.Effect<string, string> =>
+  evaluateWithAttachments(options).pipe(Effect.map(({ output }) => output));
+
+/**
+ * {@link evaluate}, keeping the files and images the code printed, each read into a `data:` URL the model can be shown
+ * (see {@link resolveAttachment}); one that cannot be is replaced by a line in the output saying why.
+ */
+export const evaluateWithAttachments = Effect.fnUntraced(function* ({
   code,
   dialect,
   sandbox,
@@ -122,7 +151,11 @@ export const evaluate = Effect.fnUntraced(function* ({
   onEvaluated,
   toolCallId,
 }: EvaluateOptions) {
-  const printer = makePrinter(maxOutput);
+  const attached: Attachment[] = [];
+  const attach = (attachment: Attachment) => {
+    attached.push(attachment);
+  };
+  const printer = makePrinter(maxOutput, attach);
   const invocations: ContentBlock.Invocation[] = [];
   // Recorded on both paths an operation is reached by: the plain dialect calls `SandboxOperation.invoke` (the tool
   // path, whose handlers hold their own services), while the Effect dialect and the worker sandbox call
@@ -142,6 +175,7 @@ export const evaluate = Effect.fnUntraced(function* ({
         ...(lookupOperation !== undefined ? { lookupOperation } : {}),
         skills,
         print: printer.print,
+        attach,
       },
       timeout,
     })
@@ -171,7 +205,15 @@ export const evaluate = Effect.fnUntraced(function* ({
     );
   }
 
-  return printer.output();
+  const attachments: Attachment[] = [];
+  for (const resolved of yield* Effect.forEach(attached, (attachment) => resolveAttachment(attachment))) {
+    if (typeof resolved === 'string') {
+      printer.fail(resolved);
+    } else {
+      attachments.push(resolved);
+    }
+  }
+  return { output: printer.output(), attachments } satisfies EvaluationOutput;
 });
 
 /**
@@ -197,8 +239,8 @@ export const makeEvalToolkit = (
       [EVAL_TOOL_NAME]: ({ code }: { code: string }, { toolCallId }) =>
         (options.runner !== undefined
           ? runThroughRunner(options.runner({ toolCallId }), options, code)
-          : evaluate({ ...options, code, toolCallId })
-        ).pipe(Effect.map(withStateTrailer), Effect.mapError(withStateTrailer)),
+          : evaluateWithAttachments({ ...options, code, toolCallId })
+        ).pipe(Effect.map(toEvalResult), Effect.mapError(withStateTrailer)),
     }),
   );
 
@@ -264,7 +306,7 @@ const runThroughRunner = (
   runner: Operation.ScriptRunner,
   options: EvalToolkitOptions,
   code: string,
-): Effect.Effect<string, string> =>
+): Effect.Effect<EvaluationOutput, string> =>
   Effect.suspend(() => {
     const dialect = options.dialect.name;
     if (!Operation.isScriptDialect(dialect)) {
@@ -277,7 +319,9 @@ const runThroughRunner = (
       })
       .pipe(
         Effect.flatMap((result) =>
-          result.error === undefined ? Effect.succeed(result.output) : Effect.fail(result.output),
+          result.error === undefined
+            ? Effect.succeed({ output: result.output, attachments: result.attachments ?? [] })
+            : Effect.fail(result.output),
         ),
         Effect.catchTag('ScriptError', (error) => Effect.fail(`Error: ${error.message}`)),
       );
@@ -347,16 +391,18 @@ const firstMention = (text: string, names: readonly string[]): number => {
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Collects the lines the model's code printed, truncating once the budget is spent. */
-const makePrinter = (maxOutput: number) => {
+const makePrinter = (maxOutput: number, attach: (attachment: Attachment) => void) => {
   const lines: string[] = [];
   let printed = 0;
   let truncated = false;
   return {
     print: (...values: unknown[]): void => {
+      // Taken before the budget is checked: a file is not text, so a long log does not cost the model the file.
+      const printable = takeAttachments(values, attach);
       if (truncated) {
         return;
       }
-      const line = values.map(formatPrinted).join(' ');
+      const line = printable.map(formatPrinted).join(' ');
       // The joining newline counts against the budget: a loop printing nothing at all is all
       // separators, which would otherwise grow the buffer without ever spending it.
       const separator = lines.length > 0 ? 1 : 0;

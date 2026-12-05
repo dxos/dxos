@@ -26,6 +26,7 @@ import { assertArgument, invariant } from '@dxos/invariant';
 import type { URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { Requirement } from '@dxos/permission';
+import { ContentBlock } from '@dxos/types';
 
 import { type NoHandlerError, RunAgainError } from './errors.ts';
 import type * as Process from './Process.ts';
@@ -817,6 +818,11 @@ export const ScriptResult = Schema$.Struct({
   /** Present exactly when the script itself failed; `output` then holds what it printed first. */
   error: Schema$.optional(Schema$.String),
   stats: Schema$.optional(ScriptStats),
+  /**
+   * Files and images the script printed, for a caller that shows them as content (a model reads a PDF it is shown,
+   * not its bytes); `output` holds a line in place of each.
+   */
+  attachments: Schema$.optional(Schema$.Array(Schema$.Union([ContentBlock.Image, ContentBlock.File]))),
 });
 export type ScriptResult = Schema$.Schema.Type<typeof ScriptResult>;
 
