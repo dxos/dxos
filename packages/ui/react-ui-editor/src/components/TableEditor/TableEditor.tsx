@@ -230,7 +230,7 @@ const offered = (actions: readonly (TableAction | false)[]): TableAction[] =>
  * selection, a ruler the track it stands at. The selection follows what an edit moved.
  */
 const useTableActions = () => {
-  const { table, onEdit } = useTableEditorContext('TableEditor.Actions');
+  const { table, awaited, focused, onEdit } = useTableEditorContext('TableEditor.Actions');
   const { onSelect } = GridEditor.useGridEditor('TableEditor.Actions');
   const [rowCount, colCount] = [tableRowCount(table), table.header.length];
 
@@ -240,6 +240,14 @@ const useTableActions = () => {
       if (axis && to) {
         onSelect((selection) => renumber(selection, axis, to));
       }
+    };
+
+    /** Inserts a track; its cell in the row or column of the last cell with the focus takes the focus once drawn. */
+    const insert = (change: TableEdit, axis: Axis, index: number) => {
+      const id = focused.current?.getAttribute(CELL_ATTRIBUTE);
+      const from = id ? tableCellPosition(id) : undefined;
+      awaited.current = axis === 'rows' ? { row: index, col: from?.col ?? 0 } : { row: from?.row ?? 0, col: index };
+      edit(change, axis, () => index);
     };
 
     const columnActions = (cols: readonly number[]): TableAction[] => {
@@ -254,12 +262,7 @@ const useTableActions = () => {
             ...GridEditor.trackActionProperties('cols', 'insert-before'),
             testId: 'table-editor.column.insert-before',
           },
-          invoke: () =>
-            edit(
-              (table) => insertTableColumn(table, first),
-              'cols',
-              () => first,
-            ),
+          invoke: () => insert((table) => insertTableColumn(table, first), 'cols', first),
         },
         {
           id: 'column-insert-after',
@@ -267,12 +270,7 @@ const useTableActions = () => {
             ...GridEditor.trackActionProperties('cols', 'insert-after'),
             testId: 'table-editor.column.insert-after',
           },
-          invoke: () =>
-            edit(
-              (table) => insertTableColumn(table, last + 1),
-              'cols',
-              () => last + 1,
-            ),
+          invoke: () => insert((table) => insertTableColumn(table, last + 1), 'cols', last + 1),
         },
         first > 0 && {
           id: 'column-move-before',
@@ -330,12 +328,7 @@ const useTableActions = () => {
             ...GridEditor.trackActionProperties('rows', 'insert-before'),
             testId: 'table-editor.row.insert-before',
           },
-          invoke: () =>
-            edit(
-              (table) => insertTableRow(table, first),
-              'rows',
-              () => first,
-            ),
+          invoke: () => insert((table) => insertTableRow(table, first), 'rows', first),
         },
         {
           id: 'row-insert-after',
@@ -343,12 +336,7 @@ const useTableActions = () => {
             ...GridEditor.trackActionProperties('rows', 'insert-after'),
             testId: 'table-editor.row.insert-after',
           },
-          invoke: () =>
-            edit(
-              (table) => insertTableRow(table, last + 1),
-              'rows',
-              () => last + 1,
-            ),
+          invoke: () => insert((table) => insertTableRow(table, last + 1), 'rows', last + 1),
         },
         first > 1 && {
           id: 'row-move-before',
@@ -394,7 +382,7 @@ const useTableActions = () => {
     };
 
     return { edit, columnActions, rowActions };
-  }, [onEdit, onSelect, rowCount, colCount]);
+  }, [awaited, focused, onEdit, onSelect, rowCount, colCount]);
 };
 
 /** What takes the focus first in a toolbar: the one of its buttons the Tab key stops at, or else its first. */
@@ -678,14 +666,15 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
     setDraft(text);
   };
 
-  // The cell a key added its row for is first drawn after the key, so it takes the focus here.
+  // The cell an edit added its row or column for is drawn after the edit, so it takes the focus here; a track
+  // inserted before this cell's keeps this cell's place in the grid, so the table's shape is watched as well.
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (awaited.current?.row === row && awaited.current.col === col && input.current) {
       awaited.current = undefined;
       arrive(input.current);
     }
-  }, [awaited, row, col]);
+  }, [awaited, row, col, rows, cols]);
 
   /** Takes what is typed out of the cell, as the edit that writes it; none where nothing is typed. */
   const take = (): TableEdit | undefined => {

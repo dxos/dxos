@@ -144,6 +144,7 @@ export const Tables: Story = {
  * 1. Text typed in a cell is written to the document when the cell is left.
  * 2. The focus moves on to the next cell (the table keeps its element across the edit).
  * 3. Rows and columns the toolbar inserts are drawn in the grid as well as written to the document.
+ * 4. The inserted row's or column's cell in the line of the cell that had the focus takes the focus.
  */
 export const TableGrid: Story = {
   args: {
@@ -171,12 +172,15 @@ export const TableGrid: Story = {
     await userEvent.click(await body.findByTestId('table-editor.row.insert-before'));
     await waitFor(() => expect(output.textContent?.match(/<tr>/g)).toHaveLength(4));
     await waitFor(() => expect(cells()).toHaveLength(12));
+    const active = () => canvasElement.ownerDocument.activeElement;
+    await waitFor(() => expect(active()?.getAttribute('data-table-cell')).toBe('r2c1'));
 
     await userEvent.click(within(table).getByDisplayValue('Winter'));
     await userEvent.click(within(table).getByTestId('table-editor.column'));
     await userEvent.click(await body.findByTestId('table-editor.column.insert-after'));
     await waitFor(() => expect(output.textContent?.match(/<t[dh]>/g)).toHaveLength(16));
     await waitFor(() => expect(cells()).toHaveLength(16));
+    await waitFor(() => expect(active()?.getAttribute('data-table-cell')).toBe('r3c2'));
   },
 };
 
