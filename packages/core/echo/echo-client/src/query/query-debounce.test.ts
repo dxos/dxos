@@ -78,11 +78,11 @@ describe('cost-proportional live query debounce', () => {
     }
   });
 
-  test('a background query runs after the batch and is paced even when cheap', async ({ expect }) => {
+  test('a low-priority query runs after the batch and is paced even when cheap', async ({ expect }) => {
     const order: string[] = [];
     const cost = (query: QueryAST.Query): number => {
       const json = JSON.stringify(query);
-      order.push(json.includes(SLOW_TYPENAME) ? 'background' : json.includes(FAST_TYPENAME) ? 'batched' : 'other');
+      order.push(json.includes(SLOW_TYPENAME) ? 'low' : json.includes(FAST_TYPENAME) ? 'normal' : 'other');
       return 0;
     };
     const count = (name: string) => order.filter((entry) => entry === name).length;
@@ -92,35 +92,35 @@ describe('cost-proportional live query debounce', () => {
     try {
       const peer = await builder.createPeer({
         types: [TestSchema.Person, TestSchema.Organization],
-        queryDebounce: { cost, background: { minInterval: 2_000 } },
+        queryDebounce: { cost, lowPriority: { minInterval: 2_000 } },
       });
       const db = await peer.createDatabase();
-      const unsubscribeBackground = db
-        .query(Query.select(Filter.type(TestSchema.Organization)).options({ refresh: 'background' }))
+      const unsubscribeLow = db
+        .query(Query.select(Filter.type(TestSchema.Organization)).options({ priority: 'low' }))
         .subscribe();
-      const unsubscribeBatched = db.query(Filter.type(TestSchema.Person)).subscribe();
+      const unsubscribeNormal = db.query(Filter.type(TestSchema.Person)).subscribe();
       try {
-        await expect.poll(() => count('batched') > 0 && count('background') > 0).toBe(true);
-        // Subscribed first, yet its first run waits for the batched query's.
-        expect(order.indexOf('batched')).toBeLessThan(order.indexOf('background'));
+        await expect.poll(() => count('normal') > 0 && count('low') > 0).toBe(true);
+        // Subscribed first, yet its first run waits for the normal query's.
+        expect(order.indexOf('normal')).toBeLessThan(order.indexOf('low'));
 
-        // A zero-cost batched query would re-run on every write; the background one waits out `minInterval`.
-        const backgroundBefore = count('background');
+        // A zero-cost normal query would re-run on every write; the low-priority one waits out `minInterval`.
+        const lowBefore = count('low');
         for (let index = 0; index < 5; index++) {
-          const batchedBefore = count('batched');
+          const normalBefore = count('normal');
           db.add(Obj.make(TestSchema.Person, { name: `person-${index}` }));
           db.add(Obj.make(TestSchema.Organization, { name: `org-${index}` }));
           await db.flush({ indexes: false });
-          await expect.poll(() => count('batched'), { timeout: 1_500 }).toBeGreaterThan(batchedBefore);
+          await expect.poll(() => count('normal'), { timeout: 1_500 }).toBeGreaterThan(normalBefore);
         }
-        expect(count('background') - backgroundBefore).toBeLessThanOrEqual(1);
+        expect(count('low') - lowBefore).toBeLessThanOrEqual(1);
 
         // The pending invalidation runs once the window closes.
-        const backgroundAfterWrites = count('background');
-        await expect.poll(() => count('background'), { timeout: 5_000 }).toBeGreaterThan(backgroundAfterWrites);
+        const lowAfterWrites = count('low');
+        await expect.poll(() => count('low'), { timeout: 5_000 }).toBeGreaterThan(lowAfterWrites);
       } finally {
-        unsubscribeBackground();
-        unsubscribeBatched();
+        unsubscribeLow();
+        unsubscribeNormal();
       }
     } finally {
       await builder.close();

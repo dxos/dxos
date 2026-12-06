@@ -25,7 +25,7 @@ export const useRoutineRuns = (db: Database.Database | undefined, routine: Routi
   const messages = useQuery(
     db,
     traceFeed
-      ? Query.select(Filter.type(Trace.Message)).options({ refresh: 'background' }).from(traceFeed)
+      ? Query.select(Filter.type(Trace.Message)).options({ priority: 'low' }).from(traceFeed)
       : Query.select(Filter.nothing()),
   );
 

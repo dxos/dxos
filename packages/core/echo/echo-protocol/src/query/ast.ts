@@ -718,13 +718,13 @@ export const QueryOptions = Schema.Struct({
   debugLabel: Schema.optional(Schema.String),
 
   /**
-   * How a reactive query re-runs after a write invalidates it; results are the same either way.
-   * - `batched` (default): with the next batch of invalidated queries.
-   * - `background`: outside the batch, only once no batch is pending, at most once per window
+   * How eagerly a reactive query re-runs after a write invalidates it; results are the same either way.
+   * - `normal` (default): with the next batch of invalidated queries.
+   * - `low`: outside the batch, only once no batch is pending, at most once per window
    *   proportional to what its last run cost. For heavy views (traces, timelines) that may lag
    *   behind writes rather than slow every other query down.
    */
-  refresh: Schema.optional(Schema.Literals(['batched', 'background'])),
+  priority: Schema.optional(Schema.Literals(['normal', 'low'])),
 });
 
 export interface QueryOptions extends Schema.Schema.Type<typeof QueryOptions> {}

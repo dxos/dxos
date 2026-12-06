@@ -81,23 +81,23 @@ export type QueryDebounceOptions = {
   maxDelay: number;
   /** Cost (ms) charged for a run; defaults to its wall-clock time, which tests replace to be deterministic. */
   cost?: (query: QueryAST.Query, measured: number) => number;
-  /** Pacing for queries that opt into `refresh: 'background'`. */
-  background: BackgroundRefreshOptions;
+  /** Pacing for queries that opt into `priority: 'low'`. */
+  lowPriority: LowPriorityOptions;
 };
 
-/** Partial {@link QueryDebounceOptions}, down to the background pacing. */
-export type QueryDebounceOverrides = Partial<Omit<QueryDebounceOptions, 'background'>> & {
-  background?: Partial<BackgroundRefreshOptions>;
+/** Partial {@link QueryDebounceOptions}, down to the low-priority pacing. */
+export type QueryDebounceOverrides = Partial<Omit<QueryDebounceOptions, 'lowPriority'>> & {
+  lowPriority?: Partial<LowPriorityOptions>;
 };
 
 /**
- * Pacing for `refresh: 'background'` queries: every re-run waits `factor` times its last cost, clamped to
+ * Pacing for `priority: 'low'` queries: every re-run waits `factor` times its last cost, clamped to
  * [`minInterval`, `maxDelay`], whatever the cost, since the query has said it may lag behind writes.
  */
-export type BackgroundRefreshOptions = {
-  /** At 10 a background query spends at most a tenth of the worker's time running. */
+export type LowPriorityOptions = {
+  /** At 10 a low-priority query spends at most a tenth of the worker's time running. */
   factor: number;
-  /** Shortest gap (ms) between two runs, so a cheap background query still coalesces a burst of writes. */
+  /** Shortest gap (ms) between two runs, so a cheap low-priority query still coalesces a burst of writes. */
   minInterval: number;
   /** Longest gap (ms) between two runs, and how long a pending run may give way to batches before it runs anyway. */
   maxDelay: number;
@@ -110,7 +110,7 @@ export const DEFAULT_QUERY_DEBOUNCE: QueryDebounceOptions = {
   factor: 4,
   minCost: 16,
   maxDelay: 5_000,
-  background: {
+  lowPriority: {
     factor: 10,
     minInterval: 250,
     maxDelay: 10_000,
@@ -143,8 +143,8 @@ type ActiveQuery = {
   /** `performance.now()` before which an invalidated query is left dirty rather than re-run. */
   debouncedUntil: number;
 
-  /** Opted into `refresh: 'background'`: runs after the batch, never inside it. */
-  background: boolean;
+  /** Opted into `priority: 'low'`: runs after the batch, never inside it. */
+  lowPriority: boolean;
 
   /** `performance.now()` when the query last went from clean to dirty. */
   dirtySince: number;
@@ -167,10 +167,10 @@ type QueryInvalidationStats = {
   averageQueriesActive: number;
   /** Times a dirty query was left for a later batch because its debounce window was still open. */
   totalDebounced: number;
-  /** Runs of `refresh: 'background'` queries. */
-  totalBackgroundRuns: number;
-  /** Times a due background query gave way to a newly queued batch. */
-  totalBackgroundYields: number;
+  /** Runs of `priority: 'low'` queries. */
+  totalLowPriorityRuns: number;
+  /** Times a due low-priority query gave way to a newly queued batch. */
+  totalLowPriorityYields: number;
 };
 
 export class QueryServiceImpl extends Resource implements QueryService.Handlers {
@@ -228,8 +228,8 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
     averageDirtyPerBatch: 0,
     averageQueriesActive: 0,
     totalDebounced: 0,
-    totalBackgroundRuns: 0,
-    totalBackgroundYields: 0,
+    totalLowPriorityRuns: 0,
+    totalLowPriorityYields: 0,
   };
 
   readonly #debounce: QueryDebounceOptions;
@@ -247,7 +247,7 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
     this.#debounce = {
       ...DEFAULT_QUERY_DEBOUNCE,
       ..._params.debounce,
-      background: { ...DEFAULT_QUERY_DEBOUNCE.background, ..._params.debounce?.background },
+      lowPriority: { ...DEFAULT_QUERY_DEBOUNCE.lowPriority, ..._params.debounce?.lowPriority },
     };
 
     trace.diagnostic({
@@ -405,7 +405,7 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
       oneShot: request.reactivity === QueryReactivity.ONE_SHOT,
       cost: 0,
       debouncedUntil: 0,
-      background: request.reactivity !== QueryReactivity.ONE_SHOT && queryRefresh(parsedQuery) === 'background',
+      lowPriority: request.reactivity !== QueryReactivity.ONE_SHOT && queryPriority(parsedQuery) === 'low',
       dirtySince: performance.now(),
       sendResults: (results, executionTime, truncated) => {
         if (ctx.disposed) {
@@ -471,7 +471,7 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
     const begin = performance.now();
     const activeCount = this._queries.size;
     const ready: ActiveQuery[] = [];
-    const background: ActiveQuery[] = [];
+    const lowPriority: ActiveQuery[] = [];
     const deferred: ActiveQuery[] = [];
     for (const query of this._queries) {
       if (!query.dirty || !query.open) {
@@ -479,8 +479,8 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
       }
       if (!flush && !query.firstResult && query.debouncedUntil > begin) {
         deferred.push(query);
-      } else if (query.background) {
-        background.push(query);
+      } else if (query.lowPriority) {
+        lowPriority.push(query);
       } else {
         ready.push(query);
       }
@@ -507,18 +507,18 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
     }
     const dirtyCount = ready.length;
 
-    // Background queries fill the gap after the batch, each behind a turn of the event loop, and give way as soon as
+    // Low-priority queries fill the gap after the batch, each behind a turn of the event loop, and give way as soon as
     // a write queues another batch; one pending longer than `maxDelay` runs anyway so a steady stream of writes cannot
     // starve it.
-    background.sort((left, right) => left.dirtySince - right.dirtySince);
-    for (const query of background) {
+    lowPriority.sort((left, right) => left.dirtySince - right.dirtySince);
+    for (const query of lowPriority) {
       if (!flush) {
         await yieldBehindQueuedTasks();
         if (
           this._updateQueries.scheduled &&
-          performance.now() - query.dirtySince < this.#debounce.background.maxDelay
+          performance.now() - query.dirtySince < this.#debounce.lowPriority.maxDelay
         ) {
-          this.#stats.totalBackgroundYields++;
+          this.#stats.totalLowPriorityYields++;
           break;
         }
       }
@@ -526,8 +526,11 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
         continue;
       }
       await this.#runQuery(query);
-      this.#stats.totalBackgroundRuns++;
-      log.verbose('executed background query', { cost: query.cost, nextIn: query.debouncedUntil - performance.now() });
+      this.#stats.totalLowPriorityRuns++;
+      log.verbose('executed low-priority query', {
+        cost: query.cost,
+        nextIn: query.debouncedUntil - performance.now(),
+      });
     }
 
     this.#scheduleWake(deferred);
@@ -590,8 +593,8 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
 
   /** How long (ms) after a run an invalidation of the query is left pending. */
   #debounceWindow(query: ActiveQuery): number {
-    if (query.background) {
-      const { factor, minInterval, maxDelay } = this.#debounce.background;
+    if (query.lowPriority) {
+      const { factor, minInterval, maxDelay } = this.#debounce.lowPriority;
       return Math.min(Math.max(factor * query.cost, minInterval), maxDelay);
     }
     return query.cost < this.#debounce.minCost
@@ -632,16 +635,16 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
 }
 
 /**
- * The query's `refresh` option, from any options clause in it.
+ * The query's `priority` option, from any options clause in it.
  */
-const queryRefresh = (query: QueryAST.Query): QueryAST.QueryOptions['refresh'] => {
-  let refresh: QueryAST.QueryOptions['refresh'];
+const queryPriority = (query: QueryAST.Query): QueryAST.QueryOptions['priority'] => {
+  let priority: QueryAST.QueryOptions['priority'];
   QueryAST.visit(query, (node) => {
-    if (node.type === 'options' && node.options.refresh !== undefined) {
-      refresh ??= node.options.refresh;
+    if (node.type === 'options' && node.options.priority !== undefined) {
+      priority ??= node.options.priority;
     }
   });
-  return refresh;
+  return priority;
 };
 
 /**
