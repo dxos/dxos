@@ -79,6 +79,8 @@ export type TopicBoardProps = Util.ThemedClassName<
     onMove?: (item: InboxStackItem, column: TopicColumn) => void;
     /** A document card was dropped on another column, as `onMove` for mail. */
     onDocumentMove?: (document: Markdown.Document, column: TopicColumn) => void;
+    /** Saves an edit of a document card's text; document cards offer Edit only when this is set. */
+    onDocumentChange?: (document: Markdown.Document, content: string) => void;
     /** A topic column was dragged to `index` among the topic columns. */
     onColumnMove?: (columnId: string, index: number) => void;
     onColumnDelete?: (columnId: string) => void;
@@ -129,6 +131,7 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
       onJumpToHead,
       onMove,
       onDocumentMove,
+      onDocumentChange,
       onColumnMove,
       onColumnDelete,
       tagsAtom,
@@ -191,7 +194,7 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
           column.id,
           [
             ...column.items.map((item) => toStackTileData(item, tileOptions)),
-            ...(column.documents ?? []).map((document) => ({ document })),
+            ...(column.documents ?? []).map((document) => ({ document, onChange: onDocumentChange })),
           ],
         ]),
       );
@@ -207,7 +210,7 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
         getColumns: () => columns,
         getItems: (column) => tiles.get(column.id) ?? [],
       };
-    }, [columns, tileOptions]);
+    }, [columns, tileOptions, onDocumentChange]);
 
     const items = useMemo(
       () => new Map(columns.flatMap((column) => column.items.map((item) => [getItemId(item), item] as const))),

@@ -6,6 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Atom from 'effect/reactivity/Atom';
 import React, { useCallback, useMemo, useState } from 'react';
 
+import { Obj } from '@dxos/echo';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { withAttention } from '@dxos/react-ui-attention/testing';
 import { withMosaic } from '@dxos/react-ui-mosaic/testing';
@@ -170,6 +171,15 @@ const DefaultStory = ({
     [assign],
   );
 
+  const handleDocumentChange = useCallback((document: Markdown.Document, content: string) => {
+    const text = document.content.target;
+    if (text) {
+      Obj.update(text, (text) => {
+        text.content = content;
+      });
+    }
+  }, []);
+
   const handleColumnMove = useCallback((columnId: string, index: number) => {
     setTopics((topics) => {
       const topic = topics.find((topic) => topic.id === columnId);
@@ -196,6 +206,7 @@ const DefaultStory = ({
       onAction={handleAction}
       onMove={handleMove}
       onDocumentMove={handleDocumentMove}
+      onDocumentChange={handleDocumentChange}
       onColumnMove={handleColumnMove}
       onColumnDelete={handleColumnDelete}
     />
