@@ -17,6 +17,7 @@ const handler: Operation.WithHandler<typeof FinanceOperation.RefreshPriceHistory
       Effect.fn(function* ({ since }) {
         // The first dashboard opened in a session runs this, which makes it where stored portfolios are migrated.
         yield* Ledger.migrateAll();
+        yield* PriceCache.migrateLegacy();
         const day = yield* PriceCache.today;
         const fallback = since ?? PriceCache.addDays(day, -365);
         const instruments = yield* PriceCache.refresh(yield* PriceCache.heldListings(fallback));

@@ -68,6 +68,19 @@ export const accountFeed = Effect.fn('Ledger.accountFeed')(function* (account: F
   return feed;
 });
 
+/** The feed holding an instrument's cached closes, made on first use. */
+export const instrumentFeed = Effect.fn('Ledger.instrumentFeed')(function* (instrument: Finance.Instrument) {
+  if (instrument.feed) {
+    return yield* Effect.orDie(Database.load(instrument.feed));
+  }
+  const feed = yield* Database.add(Finance.makeInstrumentFeed(instrument.symbol));
+  Obj.setParent(feed, instrument);
+  Obj.update(instrument, (instrument) => {
+    instrument.feed = Ref.make(feed);
+  });
+  return feed;
+});
+
 /**
  * A connector portfolio's store of the raw reports it fetched, made on first use. It holds no history: that is in
  * the accounts' feeds.

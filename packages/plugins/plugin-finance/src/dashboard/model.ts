@@ -86,11 +86,8 @@ export const byPriority = (...sources: readonly (readonly Analytics.NavPoint[])[
   return points;
 };
 
-/** Cached daily closes (instruments and FX pairs) the dashboard values holdings with. */
-export type PriceInput = PriceCache.PriceBook & {
-  /** The cached symbol of each instrument, by instrument id. */
-  readonly symbols: ReadonlyMap<string, string>;
-};
+/** Cached daily closes, by instrument id, and FX series the dashboard values holdings with. */
+export type PriceInput = PriceCache.PriceBook;
 
 /** Everything the dashboard computes from. */
 export type DashboardInput = {
@@ -354,7 +351,7 @@ const dayConverter =
     if (!currency) {
       return amount;
     }
-    const rate = PriceCache.rateOn(prices.closes, currency, base, date);
+    const rate = PriceCache.rateOn(prices.fx, currency, base, date);
     return rate !== undefined ? amount * rate : Analytics.toBase(amount, currency, base, rates);
   };
 
@@ -365,10 +362,10 @@ const markOn = (
   date: string,
 ): { readonly price: number; readonly currency?: string; readonly priced: boolean } => {
   const { last } = position;
-  const symbol = (last.instrument ? prices.symbols.get(last.instrument) : undefined) ?? last.symbol;
-  const close = symbol ? PriceCache.closeOn(prices.closes.get(symbol) ?? [], date) : undefined;
-  return close !== undefined
-    ? { price: close, currency: (symbol ? prices.currencies.get(symbol) : undefined) ?? last.currency, priced: true }
+  const instrument = last.instrument ?? last.symbol;
+  const close = instrument ? PriceCache.closeOn(prices.closes.get(instrument) ?? [], date) : undefined;
+  return close !== undefined && instrument
+    ? { price: close, currency: prices.currencies.get(instrument) ?? last.currency, priced: true }
     : { price: position.markPrice, currency: last.currency, priced: false };
 };
 
@@ -429,15 +426,14 @@ export const navFromPrices = (
  */
 export const markLots = (lots: readonly LotInfo[], prices: PriceInput, base: string, today: string): LotInfo[] =>
   lots.map((lot) => {
-    const symbol = prices.symbols.get(lot.instrument) ?? lot.symbol;
-    const close = PriceCache.closeOn(prices.closes.get(symbol) ?? [], today);
+    const close = PriceCache.closeOn(prices.closes.get(lot.instrument) ?? [], today);
     if (close === undefined) {
       return lot;
     }
-    const currency = prices.currencies.get(symbol) ?? lot.currency;
+    const currency = prices.currencies.get(lot.instrument) ?? lot.currency;
     const value = lot.quantity * close;
     const rate = (code: string | undefined) =>
-      code === undefined ? undefined : PriceCache.rateOn(prices.closes, code, base, today);
+      code === undefined ? undefined : PriceCache.rateOn(prices.fx, code, base, today);
     const costRate =
       lot.currency === currency ? 1 : (rate(lot.currency) ?? Number.NaN) / (rate(currency) ?? Number.NaN);
     const costBasis = lot.costBasis !== undefined && Number.isFinite(costRate) ? lot.costBasis * costRate : undefined;
@@ -475,7 +471,7 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
             ...input.accounts.flatMap((account) => (account.currency ? [account.currency] : [])),
           ]),
         ].flatMap((currency) => {
-          const rate = PriceCache.rateOn(prices.closes, currency, base, input.today);
+          const rate = PriceCache.rateOn(prices.fx, currency, base, input.today);
           return rate === undefined ? [] : [[currency.toUpperCase(), rate]];
         }),
       )

@@ -228,7 +228,7 @@ describe('buildDashboard', () => {
     const prices: PriceInput = {
       closes: new Map([['WLD', [{ date: '2026-03-09', close: 2 }]]]),
       currencies: new Map([['WLD', 'USD']]),
-      symbols: new Map(),
+      fx: new Map(),
     };
     const priced = buildDashboard({ ...input, prices }, DEFAULT_VIEW);
     expect(priced.holdings).toMatchObject([{ symbol: 'WLD', unpriced: false, value: 80, lastPrice: 2 }]);
@@ -254,14 +254,18 @@ describe('valuing from cached prices', () => {
     },
   ];
   const prices: PriceInput = {
+    // Keyed by instrument id, so the listing's provider symbol (`CDR.WA`) never has to match the row's (`CDR`).
     closes: new Map([
       [
-        'CDR.WA',
+        'cdr',
         [
           { date: '2026-01-02', close: 50 },
           { date: '2026-01-05', close: 60 },
         ],
       ],
+    ]),
+    currencies: new Map([['cdr', 'PLN']]),
+    fx: new Map([
       [
         'PLNUSD=X',
         [
@@ -270,11 +274,6 @@ describe('valuing from cached prices', () => {
         ],
       ],
     ]),
-    currencies: new Map([
-      ['CDR.WA', 'PLN'],
-      ['PLNUSD=X', 'USD'],
-    ]),
-    symbols: new Map([['cdr', 'CDR.WA']]),
   };
   const input: DashboardInput = {
     baseCurrency: 'USD',
@@ -307,9 +306,9 @@ describe('valuing from cached prices', () => {
       { ...btc, id: 'c', date: '2026-01-05', kind: 'fee', quantity: -0.5 },
     ];
     const btcPrices: PriceInput = {
-      closes: new Map([['BTC-USD', [{ date: '2026-01-02', close: 100 }]]]),
-      currencies: new Map([['BTC-USD', 'USD']]),
-      symbols: new Map([['btc', 'BTC-USD']]),
+      closes: new Map([['btc', [{ date: '2026-01-02', close: 100 }]]]),
+      currencies: new Map([['btc', 'USD']]),
+      fx: new Map(),
     };
     const points = navFromPrices(inKind, btcPrices, 'USD', '2026-01-05');
     expect(points.map(({ date, total, cash }) => ({ date, total, cash }))).toEqual([
@@ -321,7 +320,9 @@ describe('valuing from cached prices', () => {
   });
 
   test('a position with no cached close is marked at its last trade price', ({ expect }) => {
-    const points = navFromPrices(transactions, { ...prices, closes: new Map() }, 'USD', '2026-01-02', { PLN: 0.2 });
+    const points = navFromPrices(transactions, { ...prices, closes: new Map(), fx: new Map() }, 'USD', '2026-01-02', {
+      PLN: 0.2,
+    });
     expect(points).toEqual([{ date: '2026-01-02', account: 'xtb', total: 200, cash: 100 }]);
   });
 

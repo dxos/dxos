@@ -42,6 +42,7 @@ const instrumentFor = Effect.fn(function* ({
   const known = yield* Database.query(Filter.type(Finance.Instrument)).run;
   const match = known.find(
     (instrument) =>
+      !Finance.isFxInstrument(instrument) &&
       instrument.symbol.toUpperCase() === upper &&
       (exchange === undefined ||
         instrument.exchange === undefined ||

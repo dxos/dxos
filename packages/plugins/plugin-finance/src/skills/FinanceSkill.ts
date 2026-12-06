@@ -92,9 +92,10 @@ export const make = () =>
 
         # Price history
         Use RefreshPriceHistory to cache daily closes for every instrument the space holds; a rerun fetches only days not
-        cached yet, so it is safe to call daily. The closes are Observations (kind price, symbol, date, values.close,
-        labels.currency) in the space feed of kind org.dxos.plugin.finance.feed/price-history. Read them there rather than
-        calling GetPriceHistory per instrument and day.
+        cached yet, so it is safe to call daily. Each instrument owns a feed (\`instrument.feed\`) of its closes:
+        Observations of kind price with date, values.close and labels.currency. Read them there rather than calling
+        GetPriceHistory per instrument and day. A currency pair is an Instrument too (assetClass "fx", symbol PLNUSD=X,
+        one PLN in USD), with its rates in its own feed; it is never a holding.
         The portfolio dashboard and GetPortfolioSummary value every day from the ledger at the cached closes and FX
         rates, so there is nothing to recompute or store after a refresh.
       `,

@@ -9,7 +9,7 @@ import * as TestClock from 'effect/testing/TestClock';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import { Database, Feed, Obj, Ref } from '@dxos/echo';
+import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 
 import { FinanceOperationHandlerSet } from '#operations';
@@ -124,16 +124,18 @@ describe('PriceCache', () => {
 
   describe('FX', () => {
     it('lists one pair per foreign currency and base, from the earliest portfolio needing it', ({ expect }) => {
-      const listings = PriceCache.fxListings([
+      const pairs = PriceCache.fxPairs([
         { base: 'USD', from: '2024-01-01', currencies: ['USD', 'PLN', 'EUR'] },
         { base: 'USD', from: '2023-06-01', currencies: ['PLN', 'GBp'] },
         { base: 'PLN', from: '2025-01-01', currencies: ['PLN'] },
       ]);
-      expect(listings).toEqual([
-        { symbol: 'PLNUSD=X', from: '2023-06-01' },
-        { symbol: 'EURUSD=X', from: '2024-01-01' },
-        { symbol: 'GBPUSD=X', from: '2023-06-01' },
+      expect(pairs).toEqual([
+        { pair: 'PLNUSD', symbol: 'PLNUSD=X', from: '2023-06-01' },
+        { pair: 'EURUSD', symbol: 'EURUSD=X', from: '2024-01-01' },
+        { pair: 'GBPUSD', symbol: 'GBPUSD=X', from: '2023-06-01' },
       ]);
+      expect(PriceCache.fxPairOf('PLNUSD=X')).toBe('PLNUSD');
+      expect(PriceCache.fxPairOf('BTC-USD')).toBeUndefined();
     });
 
     const closes = new Map([
@@ -174,7 +176,7 @@ describe('PriceCache', () => {
       function* ({ expect }) {
         requests.length = 0;
         const instrument = yield* Database.add(Finance.makeInstrument({ name: 'Apple', symbol: 'AAPL' }));
-        const listing: PriceCache.Listing = { symbol: 'AAPL', instrument, from: '2026-01-05' };
+        const listing: PriceCache.Listing = { instrument, from: '2026-01-05' };
 
         const first = yield* PriceCache.refresh([listing], { today: '2026-01-08' });
         // Today's bar may belong to a session still open, so only 5, 6 and 7 January are stored.
@@ -190,8 +192,7 @@ describe('PriceCache', () => {
           { symbol: 'AAPL', since: '2026-01-08' },
         ]);
 
-        const feed = yield* Ledger.feedFor(PriceCache.PRICE_HISTORY_FEED);
-        const stored = yield* Ledger.items(feed, Finance.Observation);
+        const stored = yield* Ledger.items(yield* Ledger.instrumentFeed(instrument), Finance.Observation);
         const cacheKeys = stored.flatMap(Ledger.keysOf).filter((id) => id.startsWith('yahoo|'));
         expect(cacheKeys.sort()).toEqual([
           'yahoo|AAPL:2026-01-05',
@@ -200,10 +201,10 @@ describe('PriceCache', () => {
           'yahoo|AAPL:2026-01-08',
           'yahoo|AAPL:2026-01-09',
         ]);
-        expect(stored[0].labels).toEqual({ currency: 'USD' });
+        expect(stored[0].labels).toEqual({ currency: 'USD', instrument: instrument.id });
         const book = yield* PriceCache.load();
-        expect(PriceCache.closeOn(book.closes.get('AAPL') ?? [], '2026-01-09')).toBe(109);
-        expect(book.currencies.get('AAPL')).toBe('USD');
+        expect(PriceCache.closeOn(book.closes.get(instrument.id) ?? [], '2026-01-09')).toBe(109);
+        expect(book.currencies.get(instrument.id)).toBe('USD');
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,
@@ -258,7 +259,11 @@ describe('PriceCache', () => {
           { symbol: 'PLNUSD=X', since: '2026-01-06' },
         ]);
         const book = yield* PriceCache.load();
-        expect(PriceCache.rateOn(book.closes, 'PLN', 'USD', '2026-01-09')).toBe(0.25);
+        expect(PriceCache.rateOn(book.fx, 'PLN', 'USD', '2026-01-09')).toBe(0.25);
+        // The pair is an instrument with its own feed, and never a holding.
+        const fx = (yield* Database.query(Filter.type(Finance.Instrument)).run).filter(Finance.isFxInstrument);
+        expect(fx.map((instrument) => instrument.symbol)).toEqual(['PLNUSD=X']);
+        expect(book.closes.get(fx[0].id)).toHaveLength(4);
 
         // The summary values holdings at the last cached close: AAPL at 109 and CD Projekt at 109 PLN × 0.25.
         const summary = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
@@ -273,6 +278,106 @@ describe('PriceCache', () => {
 
         const again = yield* Operation.invoke(FinanceOperation.RefreshPriceHistory, {});
         expect(again.added).toBe(0);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'keeps a series per instrument: two listings of one symbol stay apart, and a renamed symbol keeps its history',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        requests.length = 0;
+        const london = yield* Database.add(Finance.makeInstrument({ name: 'Acme', symbol: 'ACME', exchange: 'LSE' }));
+        const newYork = yield* Database.add(Finance.makeInstrument({ name: 'Acme', symbol: 'ACME', exchange: 'NYSE' }));
+        yield* PriceCache.refresh(
+          [
+            { instrument: london, from: '2026-01-05' },
+            { instrument: newYork, from: '2026-01-07' },
+          ],
+          { today: '2026-01-09' },
+        );
+        expect(london.feed && newYork.feed && Ledger.targetId(london.feed) !== Ledger.targetId(newYork.feed)).toBe(
+          true,
+        );
+        const book = yield* PriceCache.load();
+        expect(book.closes.get(london.id)?.map((close) => close.date)).toEqual([
+          '2026-01-05',
+          '2026-01-06',
+          '2026-01-07',
+          '2026-01-08',
+        ]);
+        expect(book.closes.get(newYork.id)?.map((close) => close.date)).toEqual(['2026-01-07', '2026-01-08']);
+
+        Obj.update(london, (london) => {
+          london.symbol = 'ACME2';
+        });
+        const renamed = yield* PriceCache.refresh([{ instrument: london, from: '2026-01-05' }], {
+          today: '2026-01-10',
+        });
+        // Only the new day is fetched, under the new symbol; the days cached under the old one are still its history.
+        expect(renamed.added).toBe(1);
+        expect(requests.at(-1)).toEqual({ symbol: 'ACME2', since: '2026-01-09' });
+        expect((yield* PriceCache.load()).closes.get(london.id)).toHaveLength(5);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'moves the closes of the legacy space feed to the instruments they price, once',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const apple = yield* Database.add(Finance.makeInstrument({ name: 'Apple', symbol: 'AAPL' }));
+        yield* Database.add(Finance.makeInstrument({ name: 'Acme', symbol: 'ACME', exchange: 'LSE' }));
+        yield* Database.add(Finance.makeInstrument({ name: 'Acme', symbol: 'ACME', exchange: 'NYSE' }));
+        const legacyClose = (symbol: string, date: string, close: number, currency: string) =>
+          Finance.makeObservation({
+            key: PriceCache.cacheKey('yahoo', symbol, date),
+            kind: 'price',
+            symbol,
+            date,
+            values: { close },
+            labels: { currency },
+          });
+        const legacy = yield* Ledger.feedFor(PriceCache.LEGACY_PRICE_HISTORY_FEED);
+        yield* Feed.append(legacy, [
+          legacyClose('AAPL', '2026-01-05', 105, 'USD'),
+          legacyClose('AAPL', '2026-01-06', 106, 'USD'),
+          // Two instruments have this symbol, so nothing says whose closes these are.
+          legacyClose('ACME', '2026-01-05', 7, 'USD'),
+          legacyClose('GONE', '2026-01-05', 9, 'USD'),
+          legacyClose('PLNUSD=X', '2026-01-05', 0.25, 'USD'),
+        ]);
+        // An earlier run that stopped after appending one close and before removing it from the legacy feed.
+        yield* Feed.append(yield* Ledger.instrumentFeed(apple), [
+          Finance.makeObservation({
+            key: PriceCache.cacheKey('yahoo', 'AAPL', '2026-01-05'),
+            kind: 'price',
+            symbol: 'AAPL',
+            date: '2026-01-05',
+            values: { close: 105 },
+            labels: { currency: 'USD', instrument: apple.id },
+          }),
+        ]);
+        yield* Database.flush();
+
+        expect(yield* PriceCache.migrateLegacy()).toEqual({ moved: 3, dropped: 2 });
+        const book = yield* PriceCache.load();
+        expect(book.closes.get(apple.id)).toEqual([
+          { date: '2026-01-05', close: 105 },
+          { date: '2026-01-06', close: 106 },
+        ]);
+        expect(book.currencies.get(apple.id)).toBe('USD');
+        expect(PriceCache.rateOn(book.fx, 'PLN', 'USD', '2026-01-06')).toBe(0.25);
+        const [pair] = (yield* Database.query(Filter.type(Finance.Instrument)).run).filter(Finance.isFxInstrument);
+        expect(pair).toMatchObject({ symbol: 'PLNUSD=X', assetClass: 'fx', currency: 'USD' });
+        expect(Ledger.keysOf(pair)).toEqual(['fx|PLNUSD']);
+
+        expect(yield* Ledger.findFeed(PriceCache.LEGACY_PRICE_HISTORY_FEED)).toBeUndefined();
+        expect(yield* PriceCache.migrateLegacy()).toEqual({ moved: 0, dropped: 0 });
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,

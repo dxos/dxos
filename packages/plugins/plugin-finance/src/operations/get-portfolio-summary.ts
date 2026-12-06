@@ -55,12 +55,19 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
         const baseCurrency = portfolio.baseCurrency ?? 'USD';
         const { transactions, valuations, orphaned } = yield* Ledger.historyOf(portfolio);
         const lots = yield* Ledger.lotsOf(portfolio);
-        const book = yield* PriceCache.load();
-        const instruments = yield* Database.query(Filter.type(Finance.Instrument)).run;
-        const prices: PriceInput | undefined =
-          book.closes.size > 0
-            ? { ...book, symbols: new Map(instruments.map((instrument) => [instrument.id, instrument.symbol])) }
-            : undefined;
+        // Only the feeds of what this portfolio holds or held, and the currency pairs, are read.
+        const held = new Set([
+          ...lots.map((lot) => Ledger.targetId(lot.instrument)),
+          ...transactions.flatMap((transaction) =>
+            transaction.instrument ? [Ledger.targetId(transaction.instrument)] : [],
+          ),
+        ]);
+        const book = yield* PriceCache.load(
+          (yield* Database.query(Filter.type(Finance.Instrument)).run).filter(
+            (instrument) => held.has(instrument.id) || Finance.isFxInstrument(instrument),
+          ),
+        );
+        const prices: PriceInput | undefined = book.closes.size > 0 ? book : undefined;
         const today = yield* PriceCache.today;
         // A portfolio recorded from documents has no lots: its positions are what its trades imply, as the dashboard shows.
         const derived = lotsFromTransactions(transactions.map(transactionInfo));

@@ -91,19 +91,30 @@ const usePrivacyMode = (): [boolean, (next: boolean) => void] => {
 const refreshedSpaces = new Set<string>();
 
 /**
- * The space's cached closes and FX rates, for valuing the portfolio by day. The first dashboard opened in a space in
- * an app session brings the cache up to yesterday through `RefreshPriceHistory`; without a price-data plugin that
- * fails quietly and the dashboard values holdings at their last trade price.
+ * The cached closes of the instruments the portfolio holds or held, and the FX rates, for valuing it by day: one
+ * query over those instruments' feeds, so another portfolio's instruments cost nothing. The first dashboard opened
+ * in a space in an app session brings the cache up to yesterday through `RefreshPriceHistory`; without a price-data
+ * plugin that fails quietly and the dashboard values holdings at their last trade price.
  */
 const usePriceCache = (
   db: Database.Database | undefined,
   instruments: readonly Finance.Instrument[],
+  held: ReadonlySet<string>,
 ): PriceInput | undefined => {
   const feeds = useQuery(db, Filter.type(Feed.Feed));
-  const priceFeed = feeds.find((feed) => feed.kind === Finance.feedKind(PriceCache.PRICE_HISTORY_FEED));
+  const priced = useMemo(
+    () => instruments.filter((instrument) => held.has(instrument.id) || Finance.isFxInstrument(instrument)),
+    [instruments, held],
+  );
+  const priceFeeds = useMemo(() => {
+    const owned = new Set(priced.flatMap((instrument) => (instrument.feed ? [Ledger.targetId(instrument.feed)] : [])));
+    return feeds.filter((feed) => owned.has(feed.id));
+  }, [feeds, priced]);
   const observations = useQuery(
     db,
-    priceFeed ? Query.select(Filter.type(Finance.Observation)).from(priceFeed) : Query.select(Filter.nothing()),
+    priceFeeds.length > 0
+      ? Query.select(Filter.type(Finance.Observation)).from(priceFeeds)
+      : Query.select(Filter.nothing()),
   );
 
   const { invokePromise } = Hooks.useOperationInvoker();
@@ -121,14 +132,8 @@ const usePriceCache = (
   }, [invokePromise, spaceId]);
 
   return useMemo(
-    () =>
-      observations.length === 0
-        ? undefined
-        : {
-            ...PriceCache.bookOf(observations),
-            symbols: new Map(instruments.map((instrument) => [instrument.id, instrument.symbol])),
-          },
-    [observations, instruments],
+    () => (observations.length === 0 ? undefined : PriceCache.bookOf(observations, priced)),
+    [observations, priced],
   );
 };
 
@@ -171,7 +176,17 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
     db,
     feeds.length > 0 ? Query.select(Filter.type(Finance.Valuation)).from(feeds) : Query.select(Filter.nothing()),
   );
-  const prices = usePriceCache(db, instruments);
+  const held = useMemo(
+    () =>
+      new Set([
+        ...lots.map((lot) => Ledger.targetId(lot.instrument)),
+        ...transactions.flatMap((transaction) =>
+          transaction.instrument ? [Ledger.targetId(transaction.instrument)] : [],
+        ),
+      ]),
+    [lots, transactions],
+  );
+  const prices = usePriceCache(db, instruments, held);
 
   const input = useMemo((): DashboardInput => {
     const instrumentsById = new Map(instruments.map((instrument) => [instrument.id, instrument]));

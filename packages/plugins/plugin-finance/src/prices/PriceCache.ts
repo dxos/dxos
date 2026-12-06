@@ -16,16 +16,22 @@ import { CompanyOperation, Finance } from '#types';
 
 import * as Ledger from '../ledger/Ledger.ts';
 
-/** The space feed (`Finance.feedKind`) holding cached daily closes. */
-export const PRICE_HISTORY_FEED = 'price-history';
+/** The space-wide feed (`Finance.feedKind`) closes were cached in before each instrument owned a feed. */
+export const LEGACY_PRICE_HISTORY_FEED = 'price-history';
 
 /** One daily close. */
 export type Close = { readonly date: string; readonly close: number };
 
-/** A listing to keep cached: a provider symbol, the instrument it prices (if any), and the first day wanted. */
+/** A listing to keep cached: the instrument, whose feed takes its closes, and the first day wanted. */
 export type Listing = {
+  readonly instrument: Finance.Instrument;
+  readonly from: string;
+};
+
+/** A currency pair to keep cached: `pair` is both codes (`PLNUSD`), `symbol` the provider's (`PLNUSD=X`). */
+export type FxPair = {
+  readonly pair: string;
   readonly symbol: string;
-  readonly instrument?: Finance.Instrument;
   readonly from: string;
 };
 
@@ -56,17 +62,22 @@ export const cacheKey = (provider: string, symbol: string, date: string): Financ
   id: `${symbol}:${date}`,
 });
 
-/** Cached closes by symbol, oldest first, from a feed's price observations. */
+/** The id of the instrument whose feed holds a cached close. */
+const instrumentOf = (observation: Finance.Observation): string | undefined =>
+  observation.kind === 'price' ? observation.labels.instrument : undefined;
+
+/** Cached closes by instrument id, oldest first, from the instruments' price observations. */
 export const seriesOf = (observations: Iterable<Finance.Observation>): Map<string, Close[]> => {
   const series = new Map<string, Close[]>();
   for (const observation of observations) {
+    const instrument = instrumentOf(observation);
     const close = observation.values.close;
-    if (observation.kind !== 'price' || !observation.symbol || close === undefined) {
+    if (!instrument || close === undefined) {
       continue;
     }
-    const closes = series.get(observation.symbol) ?? [];
+    const closes = series.get(instrument) ?? [];
     closes.push({ date: observation.date.slice(0, 10), close });
-    series.set(observation.symbol, closes);
+    series.set(instrument, closes);
   }
   for (const closes of series.values()) {
     closes.sort((left, right) => left.date.localeCompare(right.date));
@@ -141,29 +152,43 @@ export const firstDays = (
   return days;
 };
 
-/** The quote currency each cached symbol was priced in, from its closes' `labels.currency`. */
+/** The quote currency each instrument was priced in, by instrument id, from its closes' `labels.currency`. */
 export const currenciesOf = (observations: Iterable<Finance.Observation>): Map<string, string> => {
   const currencies = new Map<string, string>();
   for (const observation of observations) {
+    const instrument = instrumentOf(observation);
     const currency = observation.labels.currency;
-    if (observation.kind === 'price' && observation.symbol && currency) {
-      currencies.set(observation.symbol, currency);
+    if (instrument && currency) {
+      currencies.set(instrument, currency);
     }
   }
   return currencies;
 };
 
-/** Cached closes and the currency each symbol is quoted in. */
+/** Cached closes and quote currencies by instrument id, and the FX series by pair symbol (`PLNUSD=X`). */
 export type PriceBook = {
   readonly closes: ReadonlyMap<string, readonly Close[]>;
   readonly currencies: ReadonlyMap<string, string>;
+  readonly fx: ReadonlyMap<string, readonly Close[]>;
 };
 
-/** A price book from a feed's price observations. */
-export const bookOf = (observations: readonly Finance.Observation[]): PriceBook => ({
-  closes: seriesOf(observations),
-  currencies: currenciesOf(observations),
-});
+/** A price book from the price observations of the given instruments' feeds. */
+export const bookOf = (
+  observations: readonly Finance.Observation[],
+  instruments: readonly Finance.Instrument[],
+): PriceBook => {
+  const closes = seriesOf(observations);
+  return {
+    closes,
+    currencies: currenciesOf(observations),
+    fx: new Map(
+      instruments.flatMap((instrument): [string, readonly Close[]][] => {
+        const series = Finance.isFxInstrument(instrument) ? closes.get(instrument.id) : undefined;
+        return series ? [[instrument.symbol, series]] : [];
+      }),
+    ),
+  };
+};
 
 //
 // FX
@@ -184,13 +209,16 @@ export const majorUnit = (currency: string): { readonly currency: string; readon
 /** Yahoo's symbol for the price of one `from` in `to`, e.g. `PLNUSD=X`. */
 export const fxSymbol = (from: string, to: string): string => `${from}${to}=X`;
 
+/** The pair a provider's FX symbol names (`PLNUSD=X` → `PLNUSD`), or undefined for any other symbol. */
+export const fxPairOf = (symbol: string): string | undefined => /^([A-Z]{6})=X$/.exec(symbol.trim())?.[1];
+
 /**
- * The FX listings that convert every currency a portfolio uses into its base: one pair per currency and base, wanted
+ * The FX pairs that convert every currency a portfolio uses into its base: one pair per currency and base, wanted
  * from the earliest day any portfolio needing it is wanted from.
  */
-export const fxListings = (
+export const fxPairs = (
   portfolios: readonly { readonly base: string; readonly from: string; readonly currencies: Iterable<string> }[],
-): Listing[] => {
+): FxPair[] => {
   const pairs = new Map<string, string>();
   for (const { base, from, currencies } of portfolios) {
     const to = majorUnit(base).currency;
@@ -199,36 +227,31 @@ export const fxListings = (
       if (currency === to) {
         continue;
       }
-      const symbol = fxSymbol(currency, to);
-      const known = pairs.get(symbol);
+      const pair = `${currency}${to}`;
+      const known = pairs.get(pair);
       if (known === undefined || from < known) {
-        pairs.set(symbol, from);
+        pairs.set(pair, from);
       }
     }
   }
-  return [...pairs.entries()].map(([symbol, from]) => ({ symbol, from }));
+  return [...pairs.entries()].map(([pair, from]) => ({ pair, symbol: `${pair}=X`, from }));
 };
 
 /**
  * The rate converting one unit of `currency` into `base` on `date`, carried forward over days without a close; from
  * the direct pair, else the inverse of the reverse pair. Undefined when the cache holds neither.
  */
-export const rateOn = (
-  closes: PriceBook['closes'],
-  currency: string,
-  base: string,
-  date: string,
-): number | undefined => {
+export const rateOn = (fx: PriceBook['fx'], currency: string, base: string, date: string): number | undefined => {
   const from = majorUnit(currency);
   const to = majorUnit(base);
   if (from.currency === to.currency) {
     return from.factor / to.factor;
   }
-  const direct = closeOn(closes.get(fxSymbol(from.currency, to.currency)) ?? [], date);
+  const direct = closeOn(fx.get(fxSymbol(from.currency, to.currency)) ?? [], date);
   if (direct !== undefined) {
     return (direct * from.factor) / to.factor;
   }
-  const inverse = closeOn(closes.get(fxSymbol(to.currency, from.currency)) ?? [], date);
+  const inverse = closeOn(fx.get(fxSymbol(to.currency, from.currency)) ?? [], date);
   return inverse ? from.factor / (inverse * to.factor) : undefined;
 };
 
@@ -268,21 +291,21 @@ export const heldListings = Effect.fn('PriceCache.heldListings')(function* (fall
   );
   return instruments.flatMap((instrument): Listing[] => {
     const from = days.get(instrument.id);
-    const symbol = instrument.symbol?.trim();
-    return from !== undefined && symbol && instrument.assetClass !== 'cash' ? [{ symbol, instrument, from }] : [];
+    return from !== undefined && instrument.symbol?.trim() && instrument.assetClass !== 'cash'
+      ? [{ instrument, from }]
+      : [];
   });
 });
 
 /**
- * The FX listings the space's portfolios need: each currency its transactions, accounts, lots and held instruments'
+ * The FX listings the space's portfolios need, as the pairs' instruments (made when missing): each currency its transactions, accounts, lots and held instruments'
  * cached quotes use, against the portfolio's base (USD when unset), from its first transaction.
  */
 export const heldFxListings = Effect.fn('PriceCache.heldFxListings')(function* (fallback: string) {
   const portfolios = yield* Database.query(Filter.type(Finance.Portfolio)).run;
-  const book = yield* load();
-  const instrumentsById = new Map(
-    (yield* Database.query(Filter.type(Finance.Instrument)).run).map((instrument) => [instrument.id, instrument]),
-  );
+  const instruments = yield* Database.query(Filter.type(Finance.Instrument)).run;
+  const book = yield* load(instruments);
+  const instrumentsById = new Map(instruments.map((instrument) => [instrument.id, instrument]));
   const needs = yield* Effect.forEach(portfolios, (portfolio) =>
     Effect.gen(function* () {
       const transactions = yield* Ledger.items(portfolio, Finance.Transaction);
@@ -296,7 +319,7 @@ export const heldFxListings = Effect.fn('PriceCache.heldFxListings')(function* (
       ]);
       const quoted = [...instrumentIds].flatMap((id) => {
         const instrument = instrumentsById.get(id);
-        const currency = instrument && (book.currencies.get(instrument.symbol) ?? instrument.currency);
+        const currency = instrument && (book.currencies.get(instrument.id) ?? instrument.currency);
         return currency ? [currency] : [];
       });
       const currencies = new Set([
@@ -313,69 +336,82 @@ export const heldFxListings = Effect.fn('PriceCache.heldFxListings')(function* (
       return { base: portfolio.baseCurrency ?? 'USD', from: first ?? fallback, currencies };
     }),
   );
-  return fxListings(needs);
+  return yield* Effect.forEach(fxPairs(needs), ({ pair, from }) =>
+    fxInstrument(pair).pipe(Effect.map((instrument): Listing => ({ instrument, from }))),
+  );
 });
 
-/** The cached closes of the space, by symbol, with each symbol's quote currency; empty before the first refresh. */
-export const load = Effect.fn('PriceCache.load')(function* () {
-  const feed = yield* Ledger.findFeed(PRICE_HISTORY_FEED);
-  return bookOf(feed ? yield* Ledger.items(feed, Finance.Observation) : []);
+/** The instrument of a currency pair (`PLNUSD`), found by its `fx` foreign key and made when the space has none. */
+export const fxInstrument = Effect.fn('PriceCache.fxInstrument')(function* (pair: string) {
+  const [existing] = yield* Database.query(
+    Query.select(Filter.foreignKeys(Finance.Instrument, [{ source: Finance.FX_SOURCE, id: pair }])),
+  ).run;
+  if (existing) {
+    return existing;
+  }
+  return yield* Database.add(
+    Finance.makeInstrument({
+      keys: [{ source: Finance.FX_SOURCE, id: pair }],
+      name: `${pair.slice(0, 3)}/${pair.slice(3)}`,
+      symbol: `${pair}=X`,
+      assetClass: 'fx',
+      currency: pair.slice(3),
+    }),
+  );
+});
+
+/** The feeds that exist for the given instruments, without making any. */
+const feedsOf = Effect.fn('PriceCache.feedsOf')(function* (instruments: readonly Finance.Instrument[]) {
+  const feeds = yield* Effect.forEach(instruments, (instrument) =>
+    instrument.feed
+      ? Database.load(instrument.feed).pipe(
+          Effect.map((feed) => [feed]),
+          Effect.catchTag('EntityNotFoundError', () => Effect.succeed([])),
+        )
+      : Effect.succeed([]),
+  );
+  return feeds.flat();
+});
+
+/** The cached closes in the given instruments' feeds, read in one query however many instruments there are. */
+const observationsOf = Effect.fn('PriceCache.observationsOf')(function* (instruments: readonly Finance.Instrument[]) {
+  const feeds = yield* feedsOf(instruments);
+  return feeds.length === 0
+    ? []
+    : [...(yield* Database.query(Query.select(Filter.type(Finance.Observation)).from(feeds)).run)];
 });
 
 /**
- * Brings the cache up to yesterday for each listing through `op:GetPriceHistory`, one daily fetch per listing that
- * needs one. Only closed days are stored, each keyed by {@link cacheKey}, so a rerun adds only what is new; a listing
- * whose fetch fails is reported and the others still run.
+ * The cached closes of the given instruments — every instrument of the space when none are given — with each one's
+ * quote currency and the FX series; empty before the first refresh.
  */
-export const refresh = Effect.fn('PriceCache.refresh')(function* (
-  listings: readonly Listing[],
-  options: { readonly today?: string } = {},
+export const load = Effect.fn('PriceCache.load')(function* (given?: readonly Finance.Instrument[]) {
+  const instruments = given ?? (yield* Database.query(Filter.type(Finance.Instrument)).run);
+  return bookOf(yield* observationsOf(instruments), instruments);
+});
+
+/** One close as stored in an instrument's feed. */
+const makeClose = (
+  instrument: Finance.Instrument,
+  fields: { readonly key: Finance.ForeignKey; readonly symbol: string; readonly date: string; readonly close: number },
+  currency: string | undefined,
+): Finance.Observation =>
+  Finance.makeObservation({
+    key: fields.key,
+    kind: 'price',
+    symbol: fields.symbol,
+    date: fields.date,
+    values: { close: fields.close },
+    labels: { instrument: instrument.id, ...(currency ? { currency } : {}) },
+  });
+
+/** Appends the closes whose foreign key the instrument's feed does not hold. Returns how many were added. */
+const appendCloses = Effect.fn('PriceCache.appendCloses')(function* (
+  instrument: Finance.Instrument,
+  closes: readonly Finance.Observation[],
+  known: Set<string>,
 ) {
-  const day = options.today ?? (yield* today);
-  const feed = yield* Ledger.feedFor(PRICE_HISTORY_FEED);
-  const stored = yield* Ledger.items(feed, Finance.Observation);
-  const known = new Set(stored.flatMap(Ledger.keysOf));
-  const series = seriesOf(stored);
-  const failed: { symbol: string; reason: string }[] = [];
-
-  const fetched = yield* Effect.forEach(
-    listings,
-    (listing) =>
-      Effect.gen(function* () {
-        const since = fetchFrom({ from: listing.from, cached: series.get(listing.symbol), today: day });
-        if (since === undefined) {
-          return [];
-        }
-        const exit = yield* Effect.exit(
-          Operation.invoke(CompanyOperation.GetPriceHistory, {
-            ...(listing.instrument ? { instrument: Ref.make(listing.instrument) } : {}),
-            symbol: listing.symbol,
-            since,
-          }),
-        );
-        if (Exit.isFailure(exit)) {
-          failed.push({ symbol: listing.symbol, reason: Cause.pretty(exit.cause).split('\n')[0] ?? 'failed' });
-          return [];
-        }
-        const { prices, currency, source } = exit.value;
-        const provider = providerKey(source);
-        return prices
-          .filter((price) => price.date >= since && price.date < day)
-          .map((price) =>
-            Finance.makeObservation({
-              key: cacheKey(provider, listing.symbol, price.date),
-              kind: 'price',
-              symbol: listing.symbol,
-              date: price.date,
-              values: { close: price.close },
-              labels: currency ? { currency } : {},
-            }),
-          );
-      }),
-    { concurrency: 4 },
-  );
-
-  const fresh = fetched.flat().filter((observation) => {
+  const fresh = closes.filter((observation) => {
     const ids = Ledger.keysOf(observation);
     if (ids.some((id) => known.has(id))) {
       return false;
@@ -383,9 +419,148 @@ export const refresh = Effect.fn('PriceCache.refresh')(function* (
     ids.forEach((id) => known.add(id));
     return true;
   });
-  for (let start = 0; start < fresh.length; start += 500) {
-    yield* Feed.append(feed, fresh.slice(start, start + 500));
+  if (fresh.length > 0) {
+    const feed = yield* Ledger.instrumentFeed(instrument);
+    for (let start = 0; start < fresh.length; start += 500) {
+      yield* Feed.append(feed, fresh.slice(start, start + 500));
+    }
+  }
+  return fresh.length;
+});
+
+/** The foreign keys each instrument's feed holds, by instrument id. */
+const knownKeys = (observations: readonly Finance.Observation[]): Map<string, Set<string>> => {
+  const known = new Map<string, Set<string>>();
+  for (const observation of observations) {
+    const instrument = instrumentOf(observation);
+    if (instrument) {
+      const keys = known.get(instrument) ?? new Set<string>();
+      Ledger.keysOf(observation).forEach((key) => keys.add(key));
+      known.set(instrument, keys);
+    }
+  }
+  return known;
+};
+
+/** What moving the legacy space-wide cache did. */
+export type LegacyMigration = { readonly moved: number; readonly dropped: number };
+
+/**
+ * Moves the closes of the legacy space-wide feed into the feeds of the instruments they price, then deletes that
+ * feed. A symbol's closes move only when exactly one instrument has the symbol — an FX pair's go to the pair's
+ * instrument — and are appended, deduplicated by key, before they are removed, so an interrupted run loses nothing.
+ * Closes of a symbol that names no instrument, or several, are dropped: the next refresh fetches them again.
+ */
+export const migrateLegacy = Effect.fn('PriceCache.migrateLegacy')(function* () {
+  const legacy = yield* Ledger.findFeed(LEGACY_PRICE_HISTORY_FEED);
+  if (!legacy) {
+    return { moved: 0, dropped: 0 } satisfies LegacyMigration;
+  }
+  const rows = (yield* Ledger.items(legacy, Finance.Observation)).filter(
+    (observation) => observation.kind === 'price' && observation.symbol !== undefined,
+  );
+  const bySymbol = new Map<string, Finance.Observation[]>();
+  for (const row of rows) {
+    const symbol = row.symbol ?? '';
+    bySymbol.set(symbol, [...(bySymbol.get(symbol) ?? []), row]);
+  }
+  const instruments = yield* Database.query(Filter.type(Finance.Instrument)).run;
+  const owners = new Map<string, Finance.Instrument[]>();
+  for (const instrument of instruments) {
+    const symbol = instrument.symbol.trim();
+    owners.set(symbol, [...(owners.get(symbol) ?? []), instrument]);
+  }
+  const known = knownKeys(yield* observationsOf(instruments));
+  let moved = 0;
+  let dropped = 0;
+  for (const [symbol, closes] of bySymbol) {
+    const pair = fxPairOf(symbol);
+    const candidates = owners.get(symbol) ?? [];
+    const owner =
+      candidates.length === 1 ? candidates[0] : pair && candidates.length === 0 ? yield* fxInstrument(pair) : undefined;
+    if (!owner) {
+      dropped += closes.length;
+      continue;
+    }
+    const keys = known.get(owner.id) ?? new Set<string>();
+    known.set(owner.id, keys);
+    yield* appendCloses(
+      owner,
+      closes.flatMap((row) => {
+        const [key] = Ledger.foreignKeysOf(row);
+        const close = row.values.close;
+        return key && close !== undefined
+          ? [makeClose(owner, { key, symbol, date: row.date, close }, row.labels.currency)]
+          : [];
+      }),
+      keys,
+    );
+    moved += closes.length;
   }
   yield* Database.flush();
-  return { listings: listings.length, added: fresh.length, failed } satisfies RefreshResult;
+  for (let start = 0; start < rows.length; start += 500) {
+    yield* Feed.remove(legacy, rows.slice(start, start + 500));
+  }
+  yield* Database.remove(legacy);
+  yield* Database.flush();
+  return { moved, dropped } satisfies LegacyMigration;
+});
+
+/**
+ * Brings each listing's feed up to yesterday through `op:GetPriceHistory`, one daily fetch per listing that needs
+ * one. Only closed days are stored, each keyed by {@link cacheKey}, so a rerun adds only what is new; a listing whose
+ * fetch fails is reported and the others still run.
+ */
+export const refresh = Effect.fn('PriceCache.refresh')(function* (
+  listings: readonly Listing[],
+  options: { readonly today?: string } = {},
+) {
+  const day = options.today ?? (yield* today);
+  const stored = yield* observationsOf(listings.map((listing) => listing.instrument));
+  const known = knownKeys(stored);
+  const series = seriesOf(stored);
+  const failed: { symbol: string; reason: string }[] = [];
+
+  const fetched = yield* Effect.forEach(
+    listings,
+    ({ instrument, from }) =>
+      Effect.gen(function* () {
+        const symbol = instrument.symbol.trim();
+        const since = fetchFrom({ from, cached: series.get(instrument.id), today: day });
+        if (since === undefined) {
+          return { instrument, closes: [] };
+        }
+        const exit = yield* Effect.exit(
+          Operation.invoke(CompanyOperation.GetPriceHistory, { instrument: Ref.make(instrument), symbol, since }),
+        );
+        if (Exit.isFailure(exit)) {
+          failed.push({ symbol, reason: Cause.pretty(exit.cause).split('\n')[0] ?? 'failed' });
+          return { instrument, closes: [] };
+        }
+        const { prices, currency, source } = exit.value;
+        const provider = providerKey(source);
+        return {
+          instrument,
+          closes: prices
+            .filter((price) => price.date >= since && price.date < day)
+            .map((price) =>
+              makeClose(
+                instrument,
+                { key: cacheKey(provider, symbol, price.date), symbol, date: price.date, close: price.close },
+                currency,
+              ),
+            ),
+        };
+      }),
+    { concurrency: 4 },
+  );
+
+  let added = 0;
+  for (const { instrument, closes } of fetched) {
+    const keys = known.get(instrument.id) ?? new Set<string>();
+    known.set(instrument.id, keys);
+    added += yield* appendCloses(instrument, closes, keys);
+  }
+  yield* Database.flush();
+  return { listings: listings.length, added, failed } satisfies RefreshResult;
 });

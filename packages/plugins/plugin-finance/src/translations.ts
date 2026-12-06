@@ -83,6 +83,7 @@ export const translations = [
         'composition.holding.label': 'Holding',
 
         'asset-class.stock.label': 'Stocks',
+        'asset-class.fx.label': 'Currencies',
         'asset-class.etf.label': 'ETFs',
         'asset-class.mutual_fund.label': 'Funds',
         'asset-class.adr.label': 'ADRs',

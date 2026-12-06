@@ -48,6 +48,7 @@ export const AssetClass = Schema.Literals([
   'bond',
   'crypto',
   'cash',
+  'fx',
   'other',
 ]);
 export type AssetClass = Schema.Schema.Type<typeof AssetClass>;
@@ -58,12 +59,15 @@ export const CUSIP_SOURCE = 'cusip';
 export const IBKR_CONID_SOURCE = 'ibkr.com';
 export const TRADINGVIEW_SOURCE = 'tradingview.com';
 
+/** Foreign-key source of a currency pair's instrument; the id is the pair, e.g. `PLNUSD`. */
+export const FX_SOURCE = 'fx';
+
 /** Exchange-qualified ticker foreign-key source, e.g. `ticker/NASDAQ`. */
 export const tickerSource = (exchange: string): string => `ticker/${exchange.toUpperCase()}`;
 
 /**
- * A first-class reference to a tradable security. Holds static identity metadata only; market data
- * and fundamentals are fetched at view time via operations and never persisted on the object.
+ * A first-class reference to a tradable security, or to a currency pair (`assetClass: fx`). Holds static identity
+ * metadata; its cached daily closes are in the feed it owns, and fundamentals are fetched at view time.
  * Identity lives on `Obj.Meta.keys`: ISIN, CUSIP, IBKR conid, and `ticker/<exchange>`.
  */
 export class Instrument extends Type.makeObject<Instrument>(DXN.make('org.dxos.type.finance.instrument', '0.1.0'))(
@@ -77,6 +81,12 @@ export class Instrument extends Type.makeObject<Instrument>(DXN.make('org.dxos.t
     industry: Schema.optional(Schema.String.pipe(Schema.annotate({ title: 'Industry' }))),
     country: Schema.optional(Schema.String.pipe(Schema.annotate({ title: 'Country' }))),
     description: Schema.optional(Schema.String.pipe(Schema.annotate({ title: 'Description' }))),
+    /** Owned feed of the instrument's cached daily closes; made on the first price refresh. */
+    feed: Ref.Ref(Feed.Feed).pipe(
+      Annotation.SetParent.set(),
+      Annotation.FormInputAnnotation.set(false),
+      Schema.optional,
+    ),
   }).pipe(
     Annotation.LabelAnnotation.set(['symbol', 'name']),
     Annotation.IconAnnotation.set({ icon: 'ph--chart-line-up--regular', hue: 'blue' }),
@@ -86,6 +96,15 @@ export class Instrument extends Type.makeObject<Instrument>(DXN.make('org.dxos.t
 
 /** Checks if a value is an Instrument object. */
 export const isInstrument = (value: unknown): value is Instrument => Obj.instanceOf(Instrument, value);
+
+/** The `Feed.kind` of an instrument's owned feed of closes. */
+export const INSTRUMENT_FEED_KIND = 'org.dxos.plugin.finance.instrument';
+
+/** A feed of that kind, for an instrument's closes. */
+export const makeInstrumentFeed = (name: string): Feed.Feed => Feed.make({ name, kind: INSTRUMENT_FEED_KIND });
+
+/** Whether an instrument is a currency pair rather than something a portfolio holds. */
+export const isFxInstrument = (instrument: Instrument): boolean => instrument.assetClass === 'fx';
 
 /** Creates an Instrument with optional foreign keys stamped on `Obj.Meta.keys`. */
 export const makeInstrument = (
@@ -529,8 +548,12 @@ export const ObservationFields = {
       volume: Schema.optional(Schema.Number),
       changePercent: Schema.optional(Schema.Number),
     }),
-    /** `currency` is the listing's quote currency, which converting a close to a portfolio's base currency needs. */
-    labels: Schema.Struct({ currency: Schema.optional(Schema.String) }),
+    /**
+     * `currency` is the listing's quote currency, which converting a close to a portfolio's base currency needs.
+     * `instrument` is the id of the instrument whose feed holds the close, since a query over many feeds does not say
+     * which feed a row came from.
+     */
+    labels: Schema.Struct({ currency: Schema.optional(Schema.String), instrument: Schema.optional(Schema.String) }),
   },
   'short-volume': {
     values: Schema.Struct({

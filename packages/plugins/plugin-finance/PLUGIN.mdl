@@ -87,7 +87,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `prices`             | Yahoo Finance chart endpoint, daily bars (plugin-yahoo)                 | `Observation` | deterministic |
 | `finra-short-volume` | FINRA daily short-sale volume files                                     | `Observation` | deterministic |
 | `house-disclosures`  | House Clerk financial-disclosure index (periodic transaction reports)   | `Observation` | deterministic |
-| `price-history`      | `op:GetPriceHistory` daily closes of the instruments a space holds, in that space | `Observation` | none; the dashboard reads it |
+| an instrument's own  | `op:GetPriceHistory` daily closes of that instrument or currency pair ([F-9.1])   | `Observation` | none; the dashboard reads it |
 
 
 ## Model
@@ -96,14 +96,17 @@ Each extension is defined in the Appendix or resolved via its URI.
 type Instrument
   desc: |
     DXN typename: org.dxos.type.finance.instrument@0.1.0.
-    A tradable security. Static identity only; prices and fundamentals are fetched at view time. Identity lives on
-    `Obj.Meta.keys`: ISIN, CUSIP, IBKR conid and `ticker/<exchange>`; a symbol alone never names an exchange.
+    A tradable security, or a currency pair (`assetClass: fx`, symbol `PLNUSD=X`, key `fx/PLNUSD`), which is never a
+    holding. Static identity, and an owned feed of its cached daily closes ([F-9.1]); fundamentals are fetched at view
+    time. Identity lives on `Obj.Meta.keys`: ISIN, CUSIP, IBKR conid and `ticker/<exchange>`; a symbol alone never
+    names an exchange.
   fields:
     name: string
     symbol: string
     exchange?: string
-    assetClass?: AssetClass       # stock, etf, mutual_fund, adr, reit, warrant, option, future, bond, crypto, cash, other
+    assetClass?: AssetClass       # stock, etf, mutual_fund, adr, reit, warrant, option, future, bond, crypto, cash, fx, other
     currency?: string
+    feed?: Ref<Feed>              # owned; its cached closes, made on the first refresh
     sector?: string
     industry?: string
     country?: string
@@ -301,9 +304,9 @@ op GetPriceHistory
 op RefreshPriceHistory
   key: org.dxos.operation.finance.refreshPriceHistory
   desc: |
-    Brings the space's `price-history` feed up to yesterday for every instrument the space holds and every FX pair
-    its portfolios need, through op:GetPriceHistory, fetching only the days it does not hold. Idempotent, so a
-    routine can run it daily.
+    Brings the feed of every instrument the space holds, and of every FX pair its portfolios need, up to yesterday
+    through op:GetPriceHistory, fetching only the days it does not hold. Idempotent, so a routine can run it daily.
+    Before that it moves history stored the old way: portfolio feeds ([F-4.8]) and the space-wide price feed ([F-9.8]).
   input:
     since?: string                     # first day for an instrument the ledger dates nothing for; default a year ago
   output:
@@ -612,11 +615,12 @@ feat F-9: Price history cache
 
   Daily values are computed from the ledger and cached closes, not stored per account and day.
 
-  req F-9.1: A space caches daily closes in its own feed `price-history` (kind
-    `org.dxos.plugin.finance.feed/price-history`) as `Observation`s of kind `price` with the listing's `symbol`, `date`,
-    `values.close` and its quote currency in `labels.currency`. Each is keyed `{ source: <provider>, id:
+  req F-9.1: Each instrument owns a feed (kind `org.dxos.plugin.finance.instrument`), made on its first refresh, that
+    caches its daily closes as `Observation`s of kind `price` with `date`, `values.close`, its quote currency in
+    `labels.currency` and the instrument's id in `labels.instrument`. Each is keyed `{ source: <provider>, id:
     <symbol>:<date> }`, the provider being the first word of op:GetPriceHistory's `source` (`yahoo`), and a key is
-    stored once.
+    stored once. Prices are read by instrument id: two instruments with one symbol keep separate series, and an
+    instrument whose symbol changes keeps its history.
 
   req F-9.2: Only closed days — before today, UTC — are cached, since a closed day's close never changes. A listing
     already cached is fetched only from the day after its last close; one wanted from before its first close is
@@ -626,10 +630,12 @@ feat F-9: Price history cache
     from its earliest transaction or lot, with one daily op:GetPriceHistory call per listing. A listing whose fetch
     fails is reported in `failed`; the others are still cached.
 
-  req F-9.4: The same feed caches a daily FX series for each currency a portfolio uses — its transactions', accounts'
-    and lots' currencies and the quote currency of each instrument it holds — against its base currency, as the
-    provider's pair (`PLNUSD=X`, one złoty in dollars), from the portfolio's first transaction. op:RefreshPriceHistory
-    refreshes them after the instruments, whose quote currency is known once their closes are cached.
+  req F-9.4: A daily FX series is cached for each currency a portfolio uses — its transactions', accounts' and lots'
+    currencies and the quote currency of each instrument it holds — against its base currency, from the portfolio's
+    first transaction. The pair is an `Instrument` of asset class `fx` with the provider's symbol (`PLNUSD=X`, one
+    złoty in dollars) and key `fx/PLNUSD`, made when the space has none, and its series is in its own feed.
+    op:RefreshPriceHistory refreshes pairs after the other instruments, whose quote currency is known once their
+    closes are cached. A pair is never a holding and no transaction's symbol links to one.
 
   req F-9.5: A rate on a day is the pair's last close on or before it, else the inverse of the reverse pair's; a
     quote in minor units (GBp, ZAc, ILA) converts through its major currency at a hundredth. With neither pair cached
@@ -642,6 +648,15 @@ feat F-9: Price history cache
   req F-9.7: A holding of shares that nothing values — no reported value, no trade price and no cached close — is
     unpriced. The dashboard shows its value, price and weight blank and counts unpriced holdings beside the value and
     in the holdings title; op:GetPortfolioSummary marks it `unpriced`. Its 0 is never read as worthless.
+
+  req F-9.8: Closes cached in the old space-wide feed `price-history` are moved by op:RefreshPriceHistory into the
+    feeds of the instruments they price, and that feed is deleted. A symbol's closes move only when exactly one
+    instrument has the symbol; an FX symbol's move to its pair's instrument. They are appended, skipping keys already
+    there, before any are removed. Closes of a symbol that names no instrument, or several, are dropped and fetched
+    again. Nothing reads the old feed.
+
+  req F-9.9: The dashboard and op:GetPortfolioSummary read only the feeds of the instruments the portfolio holds or
+    held, and of the currency pairs, in one query.
 ```
 
 ```mdl
@@ -1232,4 +1247,41 @@ decision D-54: Moving an account to a portfolio with another base currency clear
   for: user:dmaretskyi
   affects: [MoveAccount, F-4.4]
   why: The rate converts to the base it was recorded against, so it is wrong in the new portfolio; without it amounts convert at the cached FX series ([F-9.4]).
+```
+
+```mdl
+decision D-55: Each instrument has its own feed of prices.
+  date: 2026-12-06
+  by: user:dmaretskyi
+  affects: [Instrument, F-9.1, F-9.4, F-9.8, RefreshPriceHistory]
+  why: "yes, lets have each instrument have its own feed".
+```
+
+```mdl
+decision D-56: `Instrument` gains an owned optional `feed`, made on the first refresh, that holds its closes; prices are read by instrument id, never by symbol. A currency pair is an `Instrument` of asset class `fx` (symbol `PLNUSD=X`, key `fx/PLNUSD`) with its own feed. Fills in [D-55]. Supersedes [D-36] and [D-39] on where closes are stored.
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Instrument, AssetClass, Observation, F-9.1, F-9.4, F-9.5, PortfolioArticle, GetPortfolioSummary]
+  why: Two listings of one ticker on different exchanges shared one series under the symbol, and renaming a symbol orphaned its history; the instrument's id has neither problem. Modelling a pair as an instrument gives FX the same feed, refresh and migration path instead of a second one. The dashboard and the summary read only the feeds of what the portfolio holds or held, plus the pairs, in one query. Read time was measured once in the node test database: 50 instruments with 365 closes each (18,250 rows) took 1.0 to 2.3 s over three runs; the single space feed was not timed for comparison.
+  rejected: A separate FX feed type, which keeps two code paths; keeping the space feed and keying rows by instrument id, which still makes every dashboard read every instrument's closes.
+```
+
+```mdl
+decision D-57: Each cached close carries its instrument's id in `labels.instrument`. Fills in [D-56].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Observation, F-9.1]
+  why: A query over many feeds returns rows without saying which feed each came from, so without the label one query per instrument would be needed, and a React view cannot run a varying number of queries. The row's `symbol` is the symbol at the time of the fetch and is not used to find its instrument.
+```
+
+```mdl
+decision D-58: op:RefreshPriceHistory first moves the closes of the old space-wide `price-history` feed into the instruments' feeds and deletes that feed. A symbol's closes move only when exactly one instrument has that symbol; an FX symbol's go to its pair's instrument, made if missing. Other closes are dropped and fetched again. Fills in [D-56].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.8, RefreshPriceHistory]
+  why: Closes are appended by foreign key before any are removed, so an interrupted run duplicates and loses nothing. A symbol shared by two instruments says nothing about whose closes they are, and cached market data can always be fetched again, so guessing is worse than dropping. Nothing reads the old feed afterwards, so there is one read path.
+  rejected: Reading both the old feed and the instruments' feeds, which keeps the symbol-keyed path alive.
 ```
