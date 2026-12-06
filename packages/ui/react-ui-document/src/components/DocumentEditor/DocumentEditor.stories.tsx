@@ -633,6 +633,46 @@ export const ScrollerFocusTest: Story = {
 
 /**
  * Test:
+ * 1. A table wider and taller than the document is drawn at its own size and scrolls in its own box: its columns are
+ *    not squeezed, and the document does not grow sideways.
+ * 2. Its cells take an edit.
+ */
+export const LargeTableGridTest: Story = {
+  args: {
+    initialValue: [
+      '<p>Before the table.</p><table><tr>',
+      Array.from({ length: 30 }, (_, column) => `<th>Column ${column}</th>`).join(''),
+      '</tr>',
+      Array.from(
+        { length: 300 },
+        (_, row) => `<tr>${Array.from({ length: 30 }, (_, column) => `<td>R${row} C${column}</td>`).join('')}</tr>`,
+      ).join(''),
+      '</table><p>After the table.</p>',
+    ].join(''),
+    options: { tables: true },
+    grid: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const content = within(await canvas.findByTestId('table-editor')).getByTestId('grid-editor.content');
+    const cells = await within(content).findAllByTestId('table-editor.cell');
+    await expect(cells).toHaveLength(301 * 30);
+    // 1. The table scrolls in its own box; its cells are wide enough for their text.
+    await expect(content.scrollWidth).toBeGreaterThan(content.clientWidth);
+    await expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
+    await expect(cells[0].getBoundingClientRect().width).toBeGreaterThan(48);
+    const scroller = canvasElement.querySelector<HTMLElement>('wg-scroller');
+    await expect(scroller && scroller.scrollWidth <= scroller.clientWidth).toBe(true);
+    // 2. An edit of a cell is written to the document.
+    const cell = cells[31];
+    await userEvent.clear(cell);
+    await userEvent.type(cell, 'Edited{Enter}');
+    await waitFor(() => expect(canvas.getByTestId('document.html').textContent).toContain('Edited'));
+  },
+};
+
+/**
+ * Test:
  * 1. A table too large to pad as a grid (one wide row over many short ones) is drawn as its own cells, not edited.
  */
 export const LargeTableTest: Story = {
