@@ -6,7 +6,7 @@ import { next as A, type Heads } from '@automerge/automerge';
 import { describe, onTestFinished, test } from 'vitest';
 import { Leaf } from 'wordgard/doc';
 import { Wordgard } from 'wordgard/editor';
-import { GardState } from 'wordgard/state';
+import { GardState, Transaction } from 'wordgard/state';
 
 import { type Doc } from '@dxos/echo-doc';
 
@@ -17,6 +17,9 @@ import { docToSpans, spansToDoc } from './spans.ts';
 import { automerge, automergeDoc, updateDoc } from './sync.ts';
 
 type TestDoc = { content?: string };
+
+/** A document whose rich-text field exists from the start, as an object created with it would have. */
+const createHandle = () => new TestHandle(A.from<TestDoc>({ content: '' }));
 
 const path = ['content'];
 
@@ -89,13 +92,13 @@ const write = (handle: TestHandle, state: GardState) => updateDoc(accessorOf(han
 
 const read = (handle: TestHandle, state: GardState) => spansToDoc(state.schema, A.spans(handle.doc(), path));
 
-const createEditor = (handle: TestHandle, initialValue = '') => {
+const createEditor = (handle: TestHandle, initialValue = '', extensions: GardState.Extension = []) => {
   const parent = window.document.createElement('div');
   window.document.body.appendChild(parent);
   const editor = Wordgard.create({
     parent,
     doc: automergeDoc(accessorOf(handle)) ?? initialValue,
-    config: [config, automerge(accessorOf(handle))],
+    config: [config, automerge(accessorOf(handle)), extensions],
   });
   onTestFinished(() => editor.dom.remove());
   return editor;
@@ -112,7 +115,7 @@ describe('spans', () => {
 
   test('round trip through Automerge', ({ expect }) => {
     const state = createState(document);
-    const handle = new TestHandle();
+    const handle = createHandle();
     write(handle, state);
     expect(read(handle, state).eq(state.doc)).toBe(true);
   });
@@ -121,6 +124,37 @@ describe('spans', () => {
     const state = createState('<p></p>');
     const doc = spansToDoc(state.schema, [{ type: 'text', value: 'one\ntwo' }]);
     expect(doc.eq(createState('<p>one</p><p>two</p>').doc)).toBe(true);
+  });
+
+  test('an inline document keeps its text', ({ expect }) => {
+    const state = GardState.create({
+      doc: 'Plain <strong>bold</strong>',
+      config: createBasicExtensions({ schema: 'inline' }),
+    });
+    expect(state.doc.textContent()).toBe('Plain bold');
+    const doc = spansToDoc(state.schema, docToSpans(state.doc));
+    expect(doc.eq(state.doc)).toBe(true);
+  });
+
+  test('a code block keeps its lines', ({ expect }) => {
+    const state = createState('<pre><code>one\ntwo</code></pre><p>after</p>');
+    const handle = createHandle();
+    write(handle, state);
+    expect(read(handle, state).eq(state.doc)).toBe(true);
+  });
+
+  test('a newline written into a code block is a line break', ({ expect }) => {
+    const state = createState('<p></p>');
+    const doc = spansToDoc(state.schema, [
+      { type: 'block', value: { type: 'CodeBlock', parents: [] } },
+      { type: 'text', value: 'one\ntwo', marks: { Code: true } },
+    ]);
+    expect(doc.eq(createState('<pre><code>one\ntwo</code></pre>').doc)).toBe(true);
+  });
+
+  test('no spans make the empty document', ({ expect }) => {
+    const state = createState('<p></p>');
+    expect(spansToDoc(state.schema, []).eq(state.doc)).toBe(true);
   });
 
   test('missing parents are recreated', ({ expect }) => {
@@ -184,7 +218,7 @@ describe('positions', () => {
 describe('merge', () => {
   test('concurrent edits to different blocks', ({ expect }) => {
     const base = createState('<p>First</p><p>Second</p>');
-    const peer1 = new TestHandle();
+    const peer1 = createHandle();
     write(peer1, base);
     const peer2 = peer1.fork();
 
@@ -195,9 +229,24 @@ describe('merge', () => {
     expect(read(peer1, base).eq(createState('<p>First edited</p><p>Second <strong>bold</strong></p>').doc)).toBe(true);
   });
 
+  test('peers that both write first keep both texts', ({ expect }) => {
+    const peer1 = createHandle();
+    const peer2 = peer1.fork();
+    write(peer1, createState('<p>one</p>'));
+    write(peer2, createState('<p>two</p>'));
+    peer1.merge(peer2);
+    expect(read(peer1, createState('<p></p>')).textContent()).toMatch(/^(one\ntwo|two\none)$/);
+  });
+
+  test('a write never creates the field', ({ expect }) => {
+    const handle = new TestHandle();
+    expect(() => write(handle, createState('<p>one</p>'))).toThrow(/rich-text field/);
+    expect(handle.doc().content).toBeUndefined();
+  });
+
   test('concurrent typing in one paragraph', ({ expect }) => {
     const base = createState('<p>ac</p>');
-    const peer1 = new TestHandle();
+    const peer1 = createHandle();
     write(peer1, base);
     const peer2 = peer1.fork();
 
@@ -211,21 +260,70 @@ describe('merge', () => {
 
 describe('editor', () => {
   test('an empty editor does not write', async ({ expect }) => {
-    const handle = new TestHandle();
+    const handle = createHandle();
     createEditor(handle);
     await settle();
-    expect(handle.doc().content).toBeUndefined();
+    expect(handle.doc().content).toBe('');
   });
 
   test('initial content is written to an empty document', async ({ expect }) => {
-    const handle = new TestHandle();
+    const handle = createHandle();
     const editor = createEditor(handle, '<p>Hello</p>');
     await settle();
     expect(read(handle, editor.state).eq(editor.state.doc)).toBe(true);
   });
 
+  test('initial content without text is written', async ({ expect }) => {
+    const handle = createHandle();
+    const editor = createEditor(handle, '<hr>');
+    await settle();
+    expect(A.spans(handle.doc(), path).length).toBeGreaterThan(0);
+    expect(read(handle, editor.state).eq(editor.state.doc)).toBe(true);
+  });
+
+  test('a local edit not yet flushed survives a remote change', async ({ expect }) => {
+    const handle = createHandle();
+    write(handle, createState('<p>ab</p>'));
+    const editor = createEditor(handle);
+    await settle();
+
+    editor.dispatch({ changes: { from: 2, insert: [Leaf.text('X')] } });
+    const remote = handle.fork();
+    write(remote, createState('<p>abY</p>'));
+    handle.merge(remote);
+    await settle();
+    await settle();
+
+    expect(editor.state.doc.textContent()).toBe('aXbY');
+    expect(read(handle, editor.state).textContent()).toBe('aXbY');
+  });
+
+  test('an edit appended to a remote change is written', async ({ expect }) => {
+    const handle = createHandle();
+    write(handle, createState('<p>ab</p>'));
+    // Marks a document that a peer changed, as an extension reacting to remote edits might.
+    const appender = Transaction.appender.of((transactions, state) =>
+      transactions.some((transaction) => transaction.annotation(Transaction.remote)) &&
+      !state.doc.textContent().startsWith('!')
+        ? { changes: { from: 1, insert: [Leaf.text('!')] } }
+        : null,
+    );
+    const editor = createEditor(handle, '', appender);
+    await settle();
+
+    const remote = handle.fork();
+    write(remote, createState('<p>abY</p>'));
+    handle.merge(remote);
+    await settle();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await settle();
+
+    expect(editor.state.doc.textContent()).toBe('!abY');
+    expect(read(handle, editor.state).textContent()).toBe('!abY');
+  });
+
   test('two editors stay in step', async ({ expect }) => {
-    const handle = new TestHandle();
+    const handle = createHandle();
     write(handle, createState('<p>Hello</p>'));
     const editor1 = createEditor(handle);
     const editor2 = createEditor(handle);
@@ -237,7 +335,7 @@ describe('editor', () => {
   });
 
   test('remote change keeps the local selection', async ({ expect }) => {
-    const handle = new TestHandle();
+    const handle = createHandle();
     write(handle, createState('<p>world</p>'));
     const editor = createEditor(handle);
     await settle();

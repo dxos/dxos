@@ -37,7 +37,7 @@ import {
   createBasicExtensions,
   updateDoc,
 } from '../../extensions/index.ts';
-import { WordgardEditor } from './WordgardEditor.tsx';
+import { DocumentEditor } from './DocumentEditor.tsx';
 
 const initialContent = [
   '<h1>Shared document</h1>',
@@ -68,12 +68,12 @@ const EditorColumn = ({ accessor, presence, autoFocus }: EditorColumnProps) => {
   );
   const initialValue = useMemo(() => automergeDoc(accessor), [accessor]);
   return (
-    <WordgardEditor.Root>
-      <div className='flex flex-col overflow-hidden border-e border-separator' data-testid='wordgard.column'>
-        <WordgardEditor.Toolbar alwaysActive classNames='border-b border-separator' />
-        <WordgardEditor.View extensions={extensions} initialValue={initialValue} autoFocus={autoFocus} />
+    <DocumentEditor.Root>
+      <div className='flex flex-col overflow-hidden border-e border-separator' data-testid='document.column'>
+        <DocumentEditor.Toolbar alwaysActive classNames='border-b border-separator' />
+        <DocumentEditor.View extensions={extensions} initialValue={initialValue} autoFocus={autoFocus} />
       </div>
-    </WordgardEditor.Root>
+    </DocumentEditor.Root>
   );
 };
 
@@ -89,7 +89,7 @@ const SpansPanel = ({ accessor }: { accessor: Doc.Accessor }) => {
   }, [accessor]);
 
   return (
-    <div className='grid grid-rows-[minmax(0,1fr)] overflow-hidden' data-testid='wordgard.spans'>
+    <div className='grid grid-rows-[minmax(0,1fr)] overflow-hidden' data-testid='document.spans'>
       <SyntaxHighlighter language='json' classNames='text-xs' fallback=''>
         {spans.map((span) => JSON.stringify(span)).join('\n')}
       </SyntaxHighlighter>
@@ -196,7 +196,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const [left, right] = await canvas.findAllByTestId('wordgard.column');
+    const [left, right] = await canvas.findAllByTestId('document.column');
     const editorA = findEditor(left);
     const editorB = findEditor(right);
     await expect(editorA).not.toBeNull();
@@ -210,7 +210,7 @@ export const Default: Story = {
     await waitFor(() => expect(right).toHaveTextContent('Shared document (edited)'), { timeout });
 
     editorA.dispatch({ selection: { anchor: 1, head: 7 } });
-    const strong = within(left).getByTestId('wordgard.toolbar.strong');
+    const strong = within(left).getByTestId('document.toolbar.strong');
     await userEvent.click(strong);
     await waitFor(() => expect(right.querySelector('wg-content h1 strong')).toHaveTextContent('Shared'), { timeout });
   },
@@ -242,7 +242,7 @@ export const WithEcho: Story = {
   play: async ({ canvasElement }) => {
     const columns = await waitFor(
       async () => {
-        const found = Array.from(canvasElement.querySelectorAll('[data-testid="wordgard.column"]'));
+        const found = Array.from(canvasElement.querySelectorAll('[data-testid="document.column"]'));
         await expect(found).toHaveLength(2);
         return found;
       },

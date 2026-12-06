@@ -48,6 +48,16 @@ export type ImageRequest = {
 
 export type DialogRequest = LinkRequest | ImageRequest;
 
+/**
+ * The request with its range moved through a change made while its form is open (e.g., a peer's edit), so the form
+ * still applies to the text it was opened for. Text inserted at either end is left outside the range.
+ */
+export const mapDialogRequest = <Request extends DialogRequest>(request: Request, changes: ChangeSet): Request => {
+  const from = changes.mapPos(request.from, 1);
+  const to = Math.max(from, changes.mapPos(request.to, -1));
+  return from === request.from && to === request.to ? request : { ...request, from, to };
+};
+
 export type DialogsOptions = {
   /** Called instead of opening Wordgard's own dialog. */
   onRequest: (request: DialogRequest) => void;
@@ -104,6 +114,24 @@ const linkRequest = (editor: Wordgard): LinkRequest => {
   return { kind: 'link', from, to, label: doc.textContent({ from, to }), url, anchor };
 };
 
+/** Schemes a link may use: none of them runs script when the link is followed. */
+const LINK_PROTOCOLS = ['http:', 'https:', 'mailto:'];
+
+/** Whether `url` is safe to store as a link; a relative URL resolves to `https:`. */
+export const isSafeLinkUrl = (url: string): boolean => {
+  try {
+    return LINK_PROTOCOLS.includes(new URL(url, 'https://localhost').protocol);
+  } catch {
+    return false;
+  }
+};
+
+/** Whether a link form may save `url`: empty (to remove the link), an object's URL, or a safe link. */
+export const isAllowedLinkUrl = (url: string): boolean => {
+  const trimmed = url.trim();
+  return trimmed.length === 0 || isObjectUrl(trimmed) || isSafeLinkUrl(trimmed);
+};
+
 /**
  * Applies the popover's values: an empty URL removes the link; a changed label replaces the text.
  * The text keeps the formatting of its first character.
@@ -115,6 +143,10 @@ export const applyLink = (
 ) => {
   const { doc } = editor.state;
   const url = values.url?.trim() ?? '';
+  if (!isAllowedLinkUrl(url)) {
+    editor.focus();
+    return;
+  }
   const text = values.label || url;
   let marks: Mark.Set | undefined;
   const remove: ChangeSet.Change[] = [];
@@ -239,7 +271,7 @@ const toggleLink = link.button.run;
 
 /**
  * Replaces Wordgard's link and image dialogs (from the menu, toolbar and key bindings) with a request the host
- * renders, e.g. as a popover form (see `WordgardEditor.View`).
+ * renders, e.g. as a popover form (see `DocumentEditor.View`).
  */
 export const dialogs = ({ onRequest }: DialogsOptions): GardState.Extension => [
   typeof toggleLink === 'function'

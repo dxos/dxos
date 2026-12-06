@@ -53,12 +53,12 @@ import { type Label } from '@dxos/ui-types';
 import { translationKey } from '#translations';
 
 /** What the toolbar reflects: the latest editor state, published by the view on every update. */
-export type WordgardToolbarState = {
+export type DocumentToolbarState = {
   state?: GardState;
   editable?: boolean;
 };
 
-export type WordgardToolbarFeatures = Partial<{
+export type DocumentToolbarFeatures = Partial<{
   showBlocks: boolean;
   showFormatting: boolean;
   showLists: boolean;
@@ -67,10 +67,10 @@ export type WordgardToolbarFeatures = Partial<{
   showHistory: boolean;
 }>;
 
-export type WordgardToolbarActionsProps = {
-  state: Atom.Atom<WordgardToolbarState>;
+export type DocumentToolbarActionsProps = {
+  state: Atom.Atom<DocumentToolbarState>;
   getEditor: () => Wordgard | undefined;
-} & WordgardToolbarFeatures;
+} & DocumentToolbarFeatures;
 
 /** A schema element a button acts on; the button is offered only when the schema includes it. */
 type SchemaElement = Parameters<Schema['has']>[0];
@@ -176,7 +176,7 @@ const label = (key: string): Label => [key, { ns: translationKey }];
  * The toolbar's action graph. Commands and their active/enabled predicates come from Wordgard's own
  * menu buttons; only icons and labels are ours.
  */
-export const createWordgardToolbarActions = ({
+export const createDocumentToolbarActions = ({
   state: stateAtom,
   getEditor,
   showBlocks = true,
@@ -185,7 +185,7 @@ export const createWordgardToolbarActions = ({
   showTables = true,
   showImage = true,
   showHistory = true,
-}: WordgardToolbarActionsProps): Atom.Atom<ActionGraphProps> =>
+}: DocumentToolbarActionsProps): Atom.Atom<ActionGraphProps> =>
   Atom.make((get) => {
     const { state, editable = true } = get(stateAtom);
     const has = (element: SchemaElement) => !!state?.schema.has(element);
@@ -210,7 +210,7 @@ export const createWordgardToolbarActions = ({
           selectCardinality: 'single',
           value,
           disabled,
-          testId: 'wordgard.toolbar.block',
+          testId: 'document.toolbar.block',
         } satisfies ToolbarMenuActionGroupProperties,
         (group) => {
           for (const item of present) {
@@ -262,7 +262,7 @@ export const createWordgardToolbarActions = ({
                   icon: item.icon,
                   checked: item.active,
                   disabled: disabled || !item.enabled,
-                  testId: `wordgard.toolbar.${item.id}`,
+                  testId: `document.toolbar.${item.id}`,
                 },
                 () => run(getEditor, item.button.run),
               );
@@ -283,7 +283,7 @@ export const createWordgardToolbarActions = ({
           iconOnly: true,
           variant: 'dropdownMenu',
           disabled,
-          testId: 'wordgard.toolbar.table',
+          testId: 'document.toolbar.table',
         } satisfies ToolbarMenuActionGroupProperties,
         (group) => {
           group.action('insert', { label: label('table.insert.label'), icon: 'ph--plus--regular', disabled }, () => {
@@ -316,7 +316,7 @@ export const createWordgardToolbarActions = ({
             icon: 'ph--image--regular',
             iconOnly: true,
             disabled: disabled || !enabled,
-            testId: 'wordgard.toolbar.image',
+            testId: 'document.toolbar.image',
           },
           () => run(getEditor, image.button.run),
         );
@@ -337,7 +337,7 @@ export const createWordgardToolbarActions = ({
               icon,
               iconOnly: true,
               disabled: disabled || !enabled,
-              testId: `wordgard.toolbar.${id}`,
+              testId: `document.toolbar.${id}`,
             },
             () => run(getEditor, button.run),
           );
