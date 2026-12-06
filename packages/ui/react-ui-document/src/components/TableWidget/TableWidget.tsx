@@ -14,10 +14,12 @@ import { type TableCrossing, type TableEdit } from '@dxos/ui-editor';
 import {
   type WidgetComponentProps,
   diffDocs,
+  fitsGrid,
   fromMarkdownTable,
   getWidgetHost,
   hasSpans,
   reactWidget,
+  tableTexts,
   toMarkdownTable,
 } from '../../extensions/index.ts';
 
@@ -40,6 +42,35 @@ const locateCurrent = (editor: Wordgard, dom: HTMLElement) => {
   return locate(editor, dom, editor.state.doc);
 };
 
+/** A table too large for the grid, drawn as its own cells and not edited here. */
+const PlainTable = ({ table }: { table: Plot }) => {
+  const [header = [], ...rows] = useMemo(() => tableTexts(table), [table]);
+  return (
+    <table className='border-collapse' data-testid='document.plain-table'>
+      <thead>
+        <tr>
+          {header.map((text, index) => (
+            <th key={index} className='border border-separator px-2 py-1 text-start align-top font-semibold'>
+              {text}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row, rowIndex) => (
+          <tr key={rowIndex}>
+            {row.map((text, index) => (
+              <td key={index} className='border border-separator px-2 py-1 align-top'>
+                {text}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+};
+
 /**
  * A table of the document drawn by the grid-based `TableEditor` of `@dxos/react-ui-editor`. Each edit is made of the
  * table as the document holds it when the edit is written, and dispatched as the smallest change to the document.
@@ -50,7 +81,8 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
   const { doc, readOnly } = useSyncExternalStore(host.subscribeUpdates, () => editor.state);
   const located = useMemo(() => locate(editor, dom, doc), [editor, dom, doc]);
   const node = located?.node;
-  const table = useMemo(() => (node ? toMarkdownTable(node) : undefined), [node]);
+  const fits = useMemo(() => !node || fitsGrid(node), [node]);
+  const table = useMemo(() => (node && fits ? toMarkdownTable(node) : undefined), [node, fits]);
   // The grid cannot write merged cells back, so a table with any is shown but not edited here.
   const spanning = useMemo(() => !!node && hasSpans(node), [node]);
 
@@ -61,7 +93,7 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
         return;
       }
       const current = locateCurrent(editor, dom);
-      if (!current || hasSpans(current.node)) {
+      if (!current || hasSpans(current.node) || !fitsGrid(current.node)) {
         return;
       }
       const next = fromMarkdownTable(edit(toMarkdownTable(current.node)), current.node);
@@ -91,6 +123,9 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
     [editor, dom],
   );
 
+  if (node && !fits) {
+    return <PlainTable table={node} />;
+  }
   if (!table) {
     return null;
   }

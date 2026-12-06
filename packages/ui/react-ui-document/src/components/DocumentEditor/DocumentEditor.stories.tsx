@@ -630,3 +630,28 @@ export const ScrollerFocusTest: Story = {
     await expect(style.boxShadow).toContain('inset');
   },
 };
+
+/**
+ * Test:
+ * 1. A table too large to pad as a grid (one wide row over many short ones) is drawn as its own cells, not edited.
+ */
+export const LargeTableTest: Story = {
+  args: {
+    initialValue: [
+      '<table><tr>',
+      Array.from({ length: 200 }, (_, index) => `<th>H${index}</th>`).join(''),
+      '</tr>',
+      Array.from({ length: 600 }, (_, index) => `<tr><td>R${index}</td></tr>`).join(''),
+      '</table>',
+    ].join(''),
+    options: { tables: true },
+    grid: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = await canvas.findByTestId('document.plain-table');
+    await expect(within(table).getByText('H199')).toBeInTheDocument();
+    await expect(within(table).getByText('R599')).toBeInTheDocument();
+    await expect(canvas.queryByTestId('table-editor')).toBeNull();
+  },
+};

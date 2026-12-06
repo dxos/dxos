@@ -8,7 +8,7 @@ import { GardState } from 'wordgard/state';
 import { Alignment, BlockCell, BlockHeaderCell, Paragraph, Strong, Table, TableRow } from 'wordgard/types';
 
 import { createBasicExtensions } from './basic.ts';
-import { fromMarkdownTable, hasSpans, toMarkdownTable } from './table.ts';
+import { fitsGrid, fromMarkdownTable, hasSpans, tableTexts, toMarkdownTable } from './table.ts';
 
 const firstTable = (html: string): Plot => {
   const state = GardState.create({ doc: html, config: createBasicExtensions({ tables: true }) });
@@ -163,5 +163,17 @@ describe('table', () => {
     const markdown = toMarkdownTable(table);
     expect(markdown.header).toHaveLength(1);
     expect(markdown.rows).toHaveLength(10_000);
+  });
+
+  test('a table too wide to pad does not fit the grid, and keeps its own cells', ({ expect }) => {
+    const header = Array.from({ length: 1000 }, (_, index) => `<th>${index}</th>`).join('');
+    const rows = Array.from({ length: 10_000 }, (_, index) => `<tr><td>${index}</td></tr>`).join('');
+    const table = firstTable(`<table><tr>${header}</tr>${rows}</table>`);
+    expect(fitsGrid(table)).toBe(false);
+    const texts = tableTexts(table);
+    expect(texts).toHaveLength(10_001);
+    expect(texts[0]).toHaveLength(1000);
+    expect(texts[1]).toEqual(['0']);
+    expect(fitsGrid(firstTable(html))).toBe(true);
   });
 });

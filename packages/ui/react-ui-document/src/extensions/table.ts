@@ -100,8 +100,21 @@ const layout = (table: Plot, withSpans = true): (Node | null | undefined)[][] =>
 };
 
 /**
+ * Whether the table can be drawn as a grid: its rows padded to the widest stay within the limit. A table past it
+ * (e.g., one very wide row over many short ones) is too large to pad, whatever its spans.
+ */
+export const fitsGrid = (table: Plot): boolean => {
+  const grid = layout(table);
+  return grid.length * widthOf(grid) <= MAX_CROSSINGS;
+};
+
+/** The text of each cell of each row, as the table holds them: no row is padded and no span is laid out. */
+export const tableTexts = (table: Plot): string[][] => rowsOf(table).map((row) => row.content.map(cellText));
+
+/**
  * A table plot as a markdown table: the first row is its header, a column's alignment is its header cell's, and
- * every cell is plain text. A merged cell's text is at its top-left crossing; rows are padded to the widest.
+ * every cell is plain text. A merged cell's text is at its top-left crossing; rows are padded to the widest, so a
+ * caller checks `fitsGrid` first.
  */
 export const toMarkdownTable = (table: Plot): MarkdownTable => {
   const grid = layout(table);
