@@ -213,15 +213,14 @@ type Position = {
 };
 
 /**
- * Whether a transaction changes a position's share count: a trade, or a zero-cash `other` row (a split, a merger's
- * share leg) whose signed quantity is the shares it adds or removes.
+ * Whether a transaction changes a position's share count: a trade, or a zero-cash row (a split, a merger's share leg,
+ * an in-kind deposit, withdrawal or fee such as a crypto transfer) whose signed quantity is the shares it adds or
+ * removes.
  */
 const movesShares = (transaction: TransactionInfo): boolean =>
   Boolean(transaction.symbol) &&
   Boolean(transaction.quantity) &&
-  (transaction.kind === 'buy' ||
-    transaction.kind === 'sell' ||
-    (transaction.kind === 'other' && transaction.amount === 0));
+  (transaction.kind === 'buy' || transaction.kind === 'sell' || transaction.amount === 0);
 
 const positionKey = (transaction: TransactionInfo) =>
   `${transaction.account ?? ''}|${transaction.instrument ?? transaction.symbol}`;
@@ -231,6 +230,11 @@ const applyToPosition = (position: Position | undefined, transaction: Transactio
   const state = position ?? { quantity: 0, cost: 0, markPrice: 0, last: transaction };
   const signed = transaction.quantity ?? 0;
   const shares = Math.abs(signed);
+  if (transaction.kind !== 'buy' && transaction.kind !== 'sell' && transaction.kind !== 'other') {
+    // An in-kind movement changes the holding but carries no price, so cost and mark price stay.
+    const quantity = Math.max(0, state.quantity + signed);
+    return { ...state, quantity, cost: quantity <= 1e-9 ? 0 : state.cost, last: transaction };
+  }
   if (transaction.kind === 'other') {
     // A split keeps the position's value and cost, so the mark price scales with the share count.
     const quantity = Math.max(0, state.quantity + signed);

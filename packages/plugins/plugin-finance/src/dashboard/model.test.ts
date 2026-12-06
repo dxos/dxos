@@ -299,6 +299,27 @@ describe('valuing from cached prices', () => {
     ]);
   });
 
+  test('zero-cash deposits, withdrawals and fees move the holding they name', ({ expect }) => {
+    const btc = { account: 'wallet', instrument: 'btc', symbol: 'BTC', amount: 0, currency: 'USD' };
+    const inKind: TransactionInfo[] = [
+      { ...btc, id: 'a', date: '2026-01-02', kind: 'deposit', quantity: 2 },
+      { ...btc, id: 'b', date: '2026-01-05', kind: 'withdrawal', quantity: -0.5 },
+      { ...btc, id: 'c', date: '2026-01-05', kind: 'fee', quantity: -0.5 },
+    ];
+    const btcPrices: PriceInput = {
+      closes: new Map([['BTC-USD', [{ date: '2026-01-02', close: 100 }]]]),
+      currencies: new Map([['BTC-USD', 'USD']]),
+      symbols: new Map([['btc', 'BTC-USD']]),
+    };
+    const points = navFromPrices(inKind, btcPrices, 'USD', '2026-01-05');
+    expect(points.map(({ date, total, cash }) => ({ date, total, cash }))).toEqual([
+      { date: '2026-01-02', total: 200, cash: 0 },
+      { date: '2026-01-03', total: 200, cash: 0 },
+      { date: '2026-01-04', total: 200, cash: 0 },
+      { date: '2026-01-05', total: 100, cash: 0 },
+    ]);
+  });
+
   test('a position with no cached close is marked at its last trade price', ({ expect }) => {
     const points = navFromPrices(transactions, { ...prices, closes: new Map() }, 'USD', '2026-01-02', { PLN: 0.2 });
     expect(points).toEqual([{ date: '2026-01-02', account: 'xtb', total: 200, cash: 100 }]);

@@ -488,7 +488,8 @@ feat F-6: Portfolio dashboard
 
   req F-6.18: With a price cache ([F-9.1]), the dashboard recomputes every account's value for every day from its
     first transaction to today: the cash its ledger leaves in each currency plus the shares it holds, at that day's
-    close and FX rate, carried over days without one. A reported valuation replaces the computed value of its account
+    close and FX rate, carried over days without one. The shares it holds change with every trade and every zero-cash
+    row with a signed quantity (a split, or an in-kind deposit, withdrawal or fee such as a crypto transfer). A reported valuation replaces the computed value of its account
     and day; an account the ledger does not value keeps today's holdings. Positions derived from trades are marked at
     their latest close in their quote currency. No valuation is written. op:GetPortfolioSummary values the same way.
 
@@ -1073,4 +1074,14 @@ decision D-45: `AccountKind` gains `crypto`, and `Account` gains optional `chain
   affects: [Account]
   why: One account type keeps a crypto account in the dashboard's account filter, allocation and ledger like any other; the two fields are all a chain plugin needs to find the accounts it syncs, and watch-only addresses need no credential.
   rejected: A separate `CryptoWallet` type, which every dashboard tile would have to learn; storing addresses in `number`, which holds one value and is shown masked.
+```
+
+```mdl
+decision D-46: A zero-cash deposit, withdrawal or fee with a signed quantity moves the shares of the instrument it names, at unchanged cost and mark price, when the ledger is replayed. Fills in [D-44].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.18]
+  why: A crypto account's ledger is only in-kind movements, so without them the daily values the dashboard computes from cached prices would show the account empty until its balance lot is read.
+  rejected: Recording crypto movements as `other` rows, which the ledger would show without their deposit, withdrawal or fee kind; a crypto-specific branch, which D-45 keeps out of plugin-finance.
 ```
