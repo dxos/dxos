@@ -17,3 +17,5 @@ A feed-sync hint for one space pulls only that space. After a round with nothing
 A feed append no longer re-runs every live query over the space's documents. Repositioned or newly indexed feed rows produced an invalidation hint with no type or object constraint, which matched every space query, so a chat streaming into its feed re-ran the whole space's queries about once a second. Such a hint is now marked `feedsOnly` and skips queries that read no feed.
 
 The trace panel unmounts when the sidebar collapses or closes, not only when another companion is selected, so a hidden panel no longer keeps a live query over the trace feed.
+
+Stopping a chat turn puts the prompt back into the prompt box only when the agent had not accepted it yet; an accepted prompt stays in the thread and the box stays empty (`ChatModel.cancel` now resolves with the `withdrawn` request, if any). A prompt waiting in the agent's queue has a "Send now" action, which stops the running turn and sends that prompt next, with the other waiting prompts behind it in their order (`ChatModel.sendNow`, and the `send-now` thread event of `@dxos/react-ui-assistant`).

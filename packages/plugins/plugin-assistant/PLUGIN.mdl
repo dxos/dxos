@@ -236,6 +236,14 @@ feat F-1: AI Chat
   req F-1.5:
     when: a request fails
     then: the error offers "Try again", which runs the request again without showing the prompt twice
+  req F-1.6:
+    when: user stops a turn
+    then: the prompt goes back into the prompt box only if the agent had not accepted it; an accepted
+      prompt stays in the thread as a cancelled turn and the prompt box stays empty
+  req F-1.7:
+    when: a prompt waits in the agent's queue behind a running turn
+    then: its "Send now" action stops the running turn and sends that prompt next, with the other
+      waiting prompts behind it in the order they had
 ```
 
 ```mdl
@@ -1070,6 +1078,58 @@ decision D-38: Code mode's `search` also lists plugins that are installed but no
   rejected:
     - Letting the agent call `enablePlugins`: it would change the workspace without the user's approval.
     - Listing the skills a disabled plugin would contribute: they exist only once it activates.
+```
+
+```mdl
+decision D-39: Stopping a turn puts the prompt back into the prompt box only when the turn was cancelled before the agent accepted the prompt. After acceptance the prompt box stays empty and the prompt stays in the thread as a cancelled turn.
+  date: 2026-12-05
+  by: user:dmaretskyi
+  affects: [F-1.6]
+  why: An accepted prompt is already part of the conversation, so restoring it leaves the same text in two places and risks sending again a prompt that was already acted on, possibly in part.
+```
+
+```mdl
+decision D-40: The agent has accepted a prompt once the chat model's request has handed it over (`Agent.submitPrompt` returned). `ChatModel.cancel` reports the request it stopped before that as `withdrawn`, and the chat restores only that prompt; a synthetic request is never restored. A stop that lands while the prompt is being handed over counts as not accepted. Fills in [D-39].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.6]
+  why: Until the hand-over the prompt exists only in this client's outbox, and the stop drops that row, so the prompt box is the only place left for the text. The chat used to restore the last prompt whenever a turn was streaming, which is exactly when the agent already had it.
+  rejected:
+    - Reading the row's delivery status in the view: the feed's copy of a prompt lags the hand-over, so a prompt the agent holds can still read as sent.
+    - Making the hand-over uninterruptible so a stop is never ambiguous: a hand-over that hangs would then hang the stop.
+    - Not restoring when the stop lands during the hand-over: the reader's text could be lost, which is worse than showing it twice.
+```
+
+```mdl
+decision D-41: User messages in the chat have a "send now" option.
+  date: 2026-12-05
+  by: user:dmaretskyi
+  affects: [F-1.7]
+```
+
+```mdl
+decision D-42: "Send now" is an action on a prompt that waits in the agent's queue behind a running turn (delivery `delivered`). It stops the running turn as Stop does, restores no draft, and sends that prompt next; the other waiting prompts follow it in the order they had. Fills in [D-41].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.7]
+  why: A message the agent already read has nothing left to send, and one typed while the agent is idle is sent at once, so a queued prompt is the only user message the option can act on. It sits in the prompt's toolbar beside Remove, the other action a queued prompt has.
+  rejected:
+    - A "send now" mode of the Send button that interrupts with the text being typed: the title names user messages, which are rows of the thread.
+    - Dropping the other waiting prompts: the reader asked for one prompt to go first, not for the rest to be withdrawn.
+```
+
+```mdl
+decision D-43: `ChatModel.sendNow` withdraws every waiting prompt from the agent's queue and sends them again through the outbox, the chosen one first, so each gets a new thread row. Fills in [D-42].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.7]
+  why: A stopped process's queue is discarded by the process that replaces it, so a prompt left in it would be lost, and the queue is append-only, so nothing can be moved to its head. The withdrawn entries are hidden in the thread at once, since the feed's view drops them a query later and the same text would otherwise show twice.
+  rejected:
+    - A reorder verb in the agent's queue: it changes the session process and the agent protocol on both runtimes for one chat action.
+    - Sending only the chosen prompt again: the replacement process discards the others.
 ```
 
 ---
