@@ -89,7 +89,7 @@ const SpansPanel = ({ accessor }: { accessor: Doc.Accessor }) => {
   }, [accessor]);
 
   return (
-    <div className='flex flex-col overflow-hidden' data-testid='wordgard.spans'>
+    <div className='grid grid-rows-[minmax(0,1fr)] overflow-hidden' data-testid='wordgard.spans'>
       <SyntaxHighlighter language='json' classNames='text-xs' fallback=''>
         {spans.map((span) => JSON.stringify(span)).join('\n')}
       </SyntaxHighlighter>

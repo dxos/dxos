@@ -7,6 +7,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Command, insertText } from 'wordgard/command';
 import { Wordgard } from 'wordgard/editor';
+import { GardSelection } from 'wordgard/state';
 
 import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
@@ -93,7 +94,7 @@ const DefaultStory = ({ options, grid, toolbar = true, ...props }: StoryProps) =
           <WordgardEditor.View {...props} extensions={extensions} onChange={setHtml} ref={setController} />
         </div>
       </WordgardEditor.Root>
-      <div className='flex flex-col overflow-hidden' data-testid='wordgard.html'>
+      <div className='grid grid-rows-[minmax(0,1fr)] overflow-hidden' data-testid='wordgard.html'>
         <SyntaxHighlighter language='html' classNames='text-xs' fallback=''>
           {html ? formatHtml(html) : ''}
         </SyntaxHighlighter>
@@ -146,6 +147,7 @@ export const Inline: Story = {
  * Test:
  * 1. Each image keeps the width written in the HTML.
  * 2. Images are laid out inline, so a figure's alignment applies and the resize handle shown on hover moves nothing.
+ * 3. With an image selected, no mark, list or quote toggle shows as pressed.
  */
 export const Images: Story = {
   args: {
@@ -162,10 +164,23 @@ export const Images: Story = {
     for (const image of images()) {
       await expect(getComputedStyle(image).display).toBe('inline');
     }
-    const [figure] = images();
-    const frame = figure.parentElement?.getBoundingClientRect();
-    const box = figure.getBoundingClientRect();
+    const [image] = images();
+    const frame = image.parentElement?.getBoundingClientRect();
+    const box = image.getBoundingClientRect();
     await expect(frame && Math.abs(box.left - frame.left - (frame.right - box.right))).toBeLessThan(2);
+
+    // A synthetic click moves no DOM selection, so the image is selected as a pointer selection would.
+    const root = image.closest('wordgard-editor');
+    const figure = image.closest('figure');
+    const editor = root && Wordgard.findFromDOM(root);
+    const found = figure && editor?.nodeFromDOM(figure);
+    await expect(found).toBeTruthy();
+    if (editor && found) {
+      editor.dispatch({ selection: GardSelection.node(found.pos, found.node) });
+    }
+    await waitFor(() => expect(canvasElement.querySelector('wg-content figure.wg-selected-node')).not.toBeNull());
+    const pressed = [...canvasElement.querySelectorAll('[data-testid^="wordgard.toolbar."][aria-pressed="true"]')];
+    await expect(pressed.map((button) => button.getAttribute('data-testid'))).toEqual([]);
   },
 };
 

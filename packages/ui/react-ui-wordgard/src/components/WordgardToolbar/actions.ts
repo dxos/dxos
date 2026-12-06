@@ -22,7 +22,7 @@ import {
   strong,
   underline,
 } from 'wordgard/schema';
-import { type GardState } from 'wordgard/state';
+import { GardSelection, type GardState } from 'wordgard/state';
 import { addColumn, addRow, deleteColumn, deleteRow, mergeCells, splitCell, toggleHeaderCell } from 'wordgard/table';
 import {
   Blockquote,
@@ -145,6 +145,12 @@ const emptyTable = [
   '</table>',
 ].join('');
 
+/**
+ * Whether the selection holds text a mark, list or block toggle reads; Wordgard's own predicates are vacuously true for
+ * a selected node (an image), which has no text and no textblock.
+ */
+const selectsText = (state: GardState): boolean => !(state.selection instanceof GardSelection.Node);
+
 /** Evaluates a Wordgard menu button against a state; it is present when the configuration supports it. */
 const inspect = (button: Menu.Button, state: GardState | undefined, supported: boolean, enable = button.enable) => {
   const present = !!state && supported && (button.select?.(state) ?? true);
@@ -226,10 +232,11 @@ export const createWordgardToolbarActions = ({
     const addToggles =
       (id: string, items: ButtonItem[], cardinality: 'single' | 'multiple'): ActionGroupBuilderFn =>
       (builder) => {
-        const inspected = items.map((item) => ({
-          ...item,
-          ...inspect(item.button, state, has(item.element), item.enable),
-        }));
+        const textSelected = !!state && selectsText(state);
+        const inspected = items.map((item) => {
+          const inspected = inspect(item.button, state, has(item.element), item.enable);
+          return { ...item, ...inspected, active: textSelected && inspected.active };
+        });
         const present = inspected.filter((item) => item.present);
         if (present.length === 0) {
           return;

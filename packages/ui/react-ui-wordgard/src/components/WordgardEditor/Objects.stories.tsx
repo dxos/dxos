@@ -51,7 +51,7 @@ const DefaultStory = () => {
             />
           </div>
         </WordgardEditor.Root>
-        <div className='flex flex-col overflow-hidden' data-testid='wordgard.html'>
+        <div className='grid grid-rows-[minmax(0,1fr)] overflow-hidden' data-testid='wordgard.html'>
           <SyntaxHighlighter language='html' classNames='text-xs' fallback=''>
             {formatHtml(html ?? controller?.getHtml() ?? '')}
           </SyntaxHighlighter>
