@@ -8,7 +8,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Command, enter, insertText } from 'wordgard/command';
 import { Plot } from 'wordgard/doc';
 import { Wordgard } from 'wordgard/editor';
-import { GardSelection } from 'wordgard/state';
+import { GardSelection, GardState } from 'wordgard/state';
 
 import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
@@ -358,6 +358,37 @@ export const ReadOnlyTableGrid: Story = {
     await userEvent.click(await within(table).findByDisplayValue('4kg'));
     await userEvent.keyboard('{Tab}');
     await waitFor(() => expect(canvasElement.ownerDocument.activeElement?.getAttribute('data-table-cell')).toBeFalsy());
+    await expect(output.textContent).toBe(before);
+  },
+};
+
+/**
+ * Test:
+ * 1. Text typed into a cell and not yet written is dropped when the document becomes read only: the cell shows the
+ *    table's own text, and nothing typed reaches the document.
+ */
+export const ReadOnlyDraftTest: Story = {
+  args: {
+    initialValue: content.tables,
+    options: { tables: true },
+    grid: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const output = canvas.getByTestId('document.html');
+    const table = await canvas.findByTestId('table-editor');
+    const cell = await within(table).findByDisplayValue('Tomatoes');
+    const before = output.textContent;
+    await userEvent.click(cell);
+    await userEvent.keyboard('{End} (red)');
+    await expect(cell).toHaveValue('Tomatoes (red)');
+
+    const root = canvasElement.querySelector('wordgard-editor');
+    const editor = root && Wordgard.findFromDOM(root);
+    editor?.dispatch({ effects: GardState.appendConfig.of(GardState.prec.highest(GardState.readOnly.of(true))) });
+    await waitFor(() => expect(cell).toHaveAttribute('readonly'));
+    await waitFor(() => expect(cell).toHaveValue('Tomatoes'));
+    await userEvent.tab();
     await expect(output.textContent).toBe(before);
   },
 };

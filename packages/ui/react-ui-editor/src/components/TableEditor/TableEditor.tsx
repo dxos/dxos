@@ -677,6 +677,14 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
     setDraft(text);
   };
 
+  // Text typed before the table became read only cannot be written, so the cell shows the table's own again.
+  useEffect(() => {
+    if (readOnly) {
+      pending.current = undefined;
+      setDraft(undefined);
+    }
+  }, [readOnly]);
+
   // The cell an edit added its row or column for is drawn after the edit, so it takes the focus here; a track
   // inserted before this cell's keeps this cell's place in the grid, so the table's shape is watched as well.
   const input = useRef<HTMLInputElement>(null);

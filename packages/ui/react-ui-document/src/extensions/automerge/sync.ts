@@ -85,7 +85,9 @@ class AutomergeSync implements Wordgard.Plugin.Value {
   }
 
   update(update: Wordgard.Update): void {
-    if (update.docChanged && update.transactions.some((tr) => tr.docChanged && !tr.annotation(syncAnnotation))) {
+    // Not gated on the batch's own `docChanged`: an edit and its undoing net to none, yet a reconcile between them may
+    // have written the edit; `#writeLocal` skips a document already written.
+    if (update.transactions.some((tr) => tr.docChanged && !tr.annotation(syncAnnotation))) {
       this.#writeLocal();
     }
   }
