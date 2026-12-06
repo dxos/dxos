@@ -23,12 +23,14 @@ const readSpans = (accessor: Doc.Accessor): Span[] | undefined => {
   return typeof getDeep(doc, path) === 'string' ? A.spans(doc, path) : undefined;
 };
 
-/** Writes spans to the field at `path`, creating it if unset; Automerge diffs them against the stored spans. */
+/**
+ * Writes spans to the field at `path`; Automerge diffs them against the stored spans.
+ * The field must have been created with its object: two peers that each created it would hold competing values,
+ * and merging keeps only one of them, losing the other peer's text.
+ */
 const applySpans = (root: A.Doc<unknown>, path: Doc.KeyPath, spans: Span[], schema: Schema): void => {
-  const parent = getDeep<Record<string | number, unknown>>(root, path.slice(0, -1));
-  const key = path.at(-1);
-  if (parent && key !== undefined && typeof parent[key] !== 'string') {
-    parent[key] = '';
+  if (typeof getDeep(root, path.slice()) !== 'string') {
+    throw new Error(`No rich-text field at ${path.join('.')}: create it (as '') when the object is created.`);
   }
   A.updateSpans(root, path.slice(), spans, { defaultExpand: 'after', perMarkExpand: getMarkExpansion(schema) });
 };
@@ -57,6 +59,8 @@ class AutomergeSync implements Wordgard.Plugin.Value {
   readonly #editor: Wordgard;
   readonly #accessor: Doc.Accessor;
   #lastHeads: Heads;
+  /** The document the shared field last held as far as the editor knows: anything else is a local edit to write. */
+  #synced: Plot.Doc;
   #initialized = false;
   #connected = false;
   #writing = false;
@@ -66,6 +70,7 @@ class AutomergeSync implements Wordgard.Plugin.Value {
     this.#editor = editor;
     this.#accessor = accessor;
     this.#lastHeads = A.getHeads(accessor.handle.doc());
+    this.#synced = editor.state.doc;
   }
 
   connect(): void {
@@ -81,7 +86,15 @@ class AutomergeSync implements Wordgard.Plugin.Value {
 
   update(update: Wordgard.Update): void {
     if (update.docChanged && update.transactions.some((tr) => tr.docChanged && !tr.annotation(syncAnnotation))) {
-      this.#write(update.state);
+      this.#writeLocal();
+    }
+  }
+
+  /** Writes the editor's local edits, which the editor's state holds before it flushes them to its DOM. */
+  #writeLocal(): void {
+    const { state } = this.#editor;
+    if (this.#initialized && state.doc !== this.#synced) {
+      this.#write(state);
     }
   }
 
@@ -105,6 +118,7 @@ class AutomergeSync implements Wordgard.Plugin.Value {
   #write(state: GardState): void {
     const { handle } = this.#accessor;
     const spans = docToSpans(state.doc);
+    this.#synced = state.doc;
     this.#writing = true;
     try {
       const heads = handle.changeAt(this.#lastHeads, (root) =>
@@ -128,6 +142,9 @@ class AutomergeSync implements Wordgard.Plugin.Value {
       return;
     }
 
+    // Edits dispatched but not yet flushed would otherwise be replaced by the shared document below.
+    this.#writeLocal();
+
     const heads = A.getHeads(this.#accessor.handle.doc());
     const spans = readSpans(this.#accessor);
     const state = this.#editor.state;
@@ -135,9 +152,10 @@ class AutomergeSync implements Wordgard.Plugin.Value {
       this.#initialized = true;
       if (!spans || spans.length === 0) {
         // An empty editor writes nothing, so peers that open an empty document together do not each add a block.
-        if (state.doc.textContent() !== '' || state.doc.content.length > 1) {
+        if (!state.doc.eq(spansToDoc(state.schema, []))) {
           this.#write(state);
         } else {
+          this.#synced = state.doc;
           this.#lastHeads = heads;
         }
         return;
@@ -148,6 +166,7 @@ class AutomergeSync implements Wordgard.Plugin.Value {
     this.#lastHeads = heads;
     const change = diffDocs(state.doc, newDoc);
     if (!change) {
+      this.#synced = state.doc;
       return;
     }
 
@@ -158,6 +177,7 @@ class AutomergeSync implements Wordgard.Plugin.Value {
       // The minimal replacement can cut through structure the change set cannot express; replace everything.
       this.#editor.dispatch({ changes: { from: 0, to: state.doc.length, insert: newDoc.content }, annotations });
     }
+    this.#synced = this.#editor.state.doc;
   }
 }
 

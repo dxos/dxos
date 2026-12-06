@@ -16,6 +16,7 @@ import {
   diffDocs,
   fromMarkdownTable,
   getWidgetHost,
+  hasSpans,
   reactWidget,
   toMarkdownTable,
 } from '../../extensions/index.ts';
@@ -25,6 +26,18 @@ const locate = (editor: Wordgard, dom: HTMLElement, doc: Plot.Doc) => {
   const pos = editor.nodeFromDOM(dom)?.pos;
   const node = pos === undefined ? undefined : doc.nodeAt(pos);
   return pos !== undefined && node instanceof Plot ? { pos, node } : undefined;
+};
+
+/**
+ * The table as the editor holds it now. The element's position is the one last drawn, and a change not drawn yet
+ * (e.g., a peer's) may have moved the table, so pending changes are drawn first; a detached element is left alone,
+ * since it is being removed by a draw already under way.
+ */
+const locateCurrent = (editor: Wordgard, dom: HTMLElement) => {
+  if (dom.isConnected) {
+    editor.flush();
+  }
+  return locate(editor, dom, editor.state.doc);
 };
 
 /**
@@ -38,6 +51,8 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
   const located = useMemo(() => locate(editor, dom, doc), [editor, dom, doc]);
   const node = located?.node;
   const table = useMemo(() => (node ? toMarkdownTable(node) : undefined), [node]);
+  // The grid cannot write merged cells back, so a table with any is shown but not edited here.
+  const spanning = useMemo(() => !!node && hasSpans(node), [node]);
 
   const handleEdit = useCallback(
     (edit: TableEdit) => {
@@ -45,8 +60,8 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
       if (editor.state.readOnly) {
         return;
       }
-      const current = locate(editor, dom, editor.state.doc);
-      if (!current) {
+      const current = locateCurrent(editor, dom);
+      if (!current || hasSpans(current.node)) {
         return;
       }
       const next = fromMarkdownTable(edit(toMarkdownTable(current.node)), current.node);
@@ -63,7 +78,7 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
 
   const handleLeave = useCallback(
     (crossing?: TableCrossing) => {
-      const current = locate(editor, dom, editor.state.doc);
+      const current = locateCurrent(editor, dom);
       if (!current) {
         return false;
       }
@@ -80,7 +95,7 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
   }
 
   return (
-    <TableEditor.Root value={table} readOnly={readOnly} onEdit={handleEdit} onLeave={handleLeave}>
+    <TableEditor.Root value={table} readOnly={readOnly || spanning} onEdit={handleEdit} onLeave={handleLeave}>
       <TableEditorFrame first={located?.pos === 0} />
     </TableEditor.Root>
   );

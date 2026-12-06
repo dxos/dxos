@@ -104,6 +104,7 @@ const readBlock = (value: { [key: string]: MaterializeValue }) => ({
  */
 export const spansToDoc = (schema: Schema, spans: readonly Span[]): Plot.Doc => {
   const fallback = schema.getNode('Paragraph');
+  const lineBreak = schema.getNode('LineBreak');
   const root: Node[] = [];
   const stack: Frame[] = [];
   const top = () => stack.at(-1)?.content ?? root;
@@ -142,12 +143,12 @@ export const spansToDoc = (schema: Schema, spans: readonly Span[]): Plot.Doc => 
   };
 
   const appendText = (text: string, marks: Mark.Set) => {
-    if (stack.length === 0) {
-      const tag = fallback?.isPlot ? fallback.default : null;
-      if (!tag) {
-        return;
+    // A document whose root holds inline content (the inline schema) takes text without a textblock around it.
+    if (stack.length === 0 && fallback?.isPlot) {
+      const tag = fallback.default;
+      if (tag) {
+        stack.push({ tag, content: [] });
       }
-      stack.push({ tag, content: [] });
     }
     if (text.length > 0) {
       top().push(Leaf.text(text, marks));
@@ -158,9 +159,13 @@ export const spansToDoc = (schema: Schema, spans: readonly Span[]): Plot.Doc => 
     if (span.type === 'text') {
       const marks = decodeMarks(schema, span.marks);
       span.value.split('\n').forEach((line, index) => {
-        if (index > 0) {
+        const frame = stack.at(-1);
+        if (index > 0 && frame?.tag.name === 'CodeBlock' && lineBreak && !lineBreak.isPlot && lineBreak.default) {
+          // Code keeps its lines in one block, as Wordgard writes them.
+          frame.content.push(lineBreak.default.withMarks(marks));
+        } else if (index > 0) {
           // A newline ends the current textblock; the next line starts a sibling of the same kind.
-          const frame = stack.pop();
+          stack.pop();
           if (frame) {
             top().push(frame.tag.create(frame.content));
             stack.push({ tag: frame.tag, content: [] });
@@ -191,5 +196,9 @@ export const spansToDoc = (schema: Schema, spans: readonly Span[]): Plot.Doc => 
   }
 
   close(0);
+  // A block schema's document needs a block: the empty document is one empty paragraph.
+  if (root.length === 0 && fallback?.isPlot && fallback.default) {
+    root.push(fallback.default.create([]));
+  }
   return schema.doc(root);
 };

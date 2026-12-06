@@ -9,9 +9,14 @@ import { type ThemeMode } from '@dxos/ui-types';
 
 import { WIDGET_CLASS } from './widgets.ts';
 
-/** Elements of the document, not of a widget in it: a widget's content (a surface, a grid) keeps its own styles. */
-const content = (...selectors: string[]) =>
-  selectors.map((selector) => `wg-content ${selector}:not(.${WIDGET_CLASS} *)`).join(', ');
+/**
+ * Elements of the document, not of a widget in it: each `wg-content` is a scope that ends at its widgets, so a
+ * widget's content (a surface, a grid) keeps its own styles, while an editor drawn inside a widget opens its own scope.
+ */
+const DOCUMENT_SCOPE = `@scope (wg-content) to (.${WIDGET_CLASS})`;
+
+/** Selectors within a document scope (`:scope` keeps them as specific as the editor's other content rules). */
+const content = (...selectors: string[]) => selectors.map((selector) => `:scope ${selector}`).join(', ');
 
 /**
  * Styles that map Wordgard's own palette onto the Composer theme tokens.
@@ -111,74 +116,76 @@ export const defaultTheme = Wordgard.theme({
   // Typography (the Tailwind preflight resets these).
   //
 
-  [content('p', 'ul', 'ol', 'blockquote', 'pre', 'table', 'figure')]: {
-    margin: '0 0 0.75em',
-  },
-  // Wordgard lays images out inline (a figure aligns its image as text, and hovering wraps it in an inline-block for
-  // the resize handle); the Tailwind preflight makes every image a block.
-  [content('img')]: {
-    display: 'inline',
-    verticalAlign: 'bottom',
-  },
   '.wg-resize-hover': {
     verticalAlign: 'bottom',
   },
   '.wg-object-embed': {
     margin: '0 0 0.75em',
   },
-  [content('h1', 'h2', 'h3', 'h4', 'h5', 'h6')]: {
-    color: 'var(--color-cm-heading)',
-    fontWeight: '600',
-    margin: '0.75em 0 0.5em',
-  },
-  [content('h1')]: { fontSize: 'var(--text-3xl)', lineHeight: 'var(--text-3xl--line-height)' },
-  [content('h2')]: { fontSize: 'var(--text-2xl)', lineHeight: 'var(--text-2xl--line-height)' },
-  [content('h3')]: { fontSize: 'var(--text-xl)', lineHeight: 'var(--text-xl--line-height)' },
-  [content('h4')]: { fontSize: 'var(--text-lg)', lineHeight: 'var(--text-lg--line-height)' },
-  [content('h5', 'h6')]: { fontSize: 'var(--text-base)', lineHeight: 'var(--text-base--line-height)' },
-  [content('ul')]: { listStyle: 'disc', paddingInlineStart: '1.5em' },
-  [content('ol')]: { listStyle: 'decimal', paddingInlineStart: '1.5em' },
-  [content('li > p')]: { margin: '0' },
-  [content('blockquote')]: {
-    borderInlineStart: '3px solid var(--color-separator)',
-    paddingInlineStart: '1em',
-    color: 'var(--color-fg-subtle)',
-  },
-  [content('a')]: {
-    color: 'var(--color-accent-text)',
-    textDecoration: 'underline',
-  },
-  [content('code')]: {
-    fontFamily: 'var(--font-mono)',
-    fontSize: '0.9em',
-    color: 'var(--color-cm-code-inline)',
-  },
-  [content('pre')]: {
-    fontFamily: 'var(--font-mono)',
-    fontSize: 'var(--text-sm)',
-    padding: '0.5em 0.75em',
-    borderRadius: '4px',
-    backgroundColor: 'var(--color-cm-codeblock)',
-  },
-  [content('pre code')]: {
-    color: 'inherit',
-  },
-  [content('hr')]: {
-    border: 'none',
-    borderTop: '1px solid var(--color-separator)',
-    margin: '1em 0',
-  },
-  [content('table')]: {
-    borderCollapse: 'collapse',
-  },
-  [content('td', 'th')]: {
-    border: '1px solid var(--color-separator)',
-    padding: '0.25em 0.5em',
-    verticalAlign: 'top',
-  },
-  [content('th')]: {
-    fontWeight: '600',
-    backgroundColor: 'var(--color-group-surface)',
+  [DOCUMENT_SCOPE]: {
+    [content('p', 'ul', 'ol', 'blockquote', 'pre', 'table', 'figure')]: {
+      margin: '0 0 0.75em',
+    },
+    // Wordgard lays images out inline (a figure aligns its image as text, and hovering wraps it in an inline-block for
+    // the resize handle); the Tailwind preflight makes every image a block.
+    [content('img')]: {
+      display: 'inline',
+      verticalAlign: 'bottom',
+    },
+    [content('h1', 'h2', 'h3', 'h4', 'h5', 'h6')]: {
+      color: 'var(--color-cm-heading)',
+      fontWeight: '600',
+      margin: '0.75em 0 0.5em',
+    },
+    [content('h1')]: { fontSize: 'var(--text-3xl)', lineHeight: 'var(--text-3xl--line-height)' },
+    [content('h2')]: { fontSize: 'var(--text-2xl)', lineHeight: 'var(--text-2xl--line-height)' },
+    [content('h3')]: { fontSize: 'var(--text-xl)', lineHeight: 'var(--text-xl--line-height)' },
+    [content('h4')]: { fontSize: 'var(--text-lg)', lineHeight: 'var(--text-lg--line-height)' },
+    [content('h5', 'h6')]: { fontSize: 'var(--text-base)', lineHeight: 'var(--text-base--line-height)' },
+    [content('ul')]: { listStyle: 'disc', paddingInlineStart: '1.5em' },
+    [content('ol')]: { listStyle: 'decimal', paddingInlineStart: '1.5em' },
+    [content('li > p')]: { margin: '0' },
+    [content('blockquote')]: {
+      borderInlineStart: '3px solid var(--color-separator)',
+      paddingInlineStart: '1em',
+      color: 'var(--color-fg-subtle)',
+    },
+    [content('a')]: {
+      color: 'var(--color-accent-text)',
+      textDecoration: 'underline',
+    },
+    [content('code')]: {
+      fontFamily: 'var(--font-mono)',
+      fontSize: '0.9em',
+      color: 'var(--color-cm-code-inline)',
+    },
+    [content('pre')]: {
+      fontFamily: 'var(--font-mono)',
+      fontSize: 'var(--text-sm)',
+      padding: '0.5em 0.75em',
+      borderRadius: '4px',
+      backgroundColor: 'var(--color-cm-codeblock)',
+    },
+    [content('pre code')]: {
+      color: 'inherit',
+    },
+    [content('hr')]: {
+      border: 'none',
+      borderTop: '1px solid var(--color-separator)',
+      margin: '1em 0',
+    },
+    [content('table')]: {
+      borderCollapse: 'collapse',
+    },
+    [content('td', 'th')]: {
+      border: '1px solid var(--color-separator)',
+      padding: '0.25em 0.5em',
+      verticalAlign: 'top',
+    },
+    [content('th')]: {
+      fontWeight: '600',
+      backgroundColor: 'var(--color-group-surface)',
+    },
   },
   '.wg-selectedCell, .selectedCell': {
     backgroundColor: 'var(--color-cm-selection) !important',

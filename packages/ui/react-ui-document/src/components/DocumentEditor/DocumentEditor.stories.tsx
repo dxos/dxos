@@ -6,6 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useEffect, useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Command, insertText } from 'wordgard/command';
+import { Plot } from 'wordgard/doc';
 import { Wordgard } from 'wordgard/editor';
 import { GardSelection } from 'wordgard/state';
 
@@ -17,7 +18,7 @@ import { type ThemeMode } from '@dxos/ui-types';
 
 import { translations } from '#translations';
 
-import { type BasicExtensionsOptions, createBasicExtensions } from '../../extensions/index.ts';
+import { type BasicExtensionsOptions, createBasicExtensions, fromMarkdownTable } from '../../extensions/index.ts';
 import { useDocumentEditor } from '../../hooks/index.ts';
 import { type DocumentToolbarFeatures } from '../DocumentToolbar/index.ts';
 import { tableEditor } from '../TableWidget/index.ts';
@@ -262,6 +263,59 @@ export const ReadOnly: Story = {
 };
 
 /**
+ * A table edited while a change not yet drawn moves it: a peer inserts another table before it.
+ *
+ * Test:
+ * 1. The cell's text is written to the table it was typed in, not to the one now at that table's old position.
+ */
+export const TableGridMoved: Story = {
+  args: {
+    initialValue: content.tables,
+    options: { tables: true },
+    grid: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const output = canvas.getByTestId('document.html');
+    const table = await canvas.findByTestId('table-editor');
+    const root = canvasElement.querySelector('wordgard-editor');
+    const editor = root ? Wordgard.findFromDOM(root) : null;
+    await expect(editor).not.toBeNull();
+    if (!editor) {
+      return;
+    }
+
+    const cell = await within(table).findByDisplayValue('Kale');
+    await userEvent.click(cell);
+    await userEvent.keyboard('{End} (curly)');
+    const original = editor.state.doc.content.find((node) => node.name === 'Table');
+    await expect(original).toBeInstanceOf(Plot);
+    if (!(original instanceof Plot)) {
+      return;
+    }
+    const other = fromMarkdownTable(
+      {
+        header: ['Crop', 'Season', 'Yield'],
+        align: [],
+        rows: [
+          ['Tomatoes', 'Summer', '12kg'],
+          ['Kale', 'Spring', '1kg'],
+        ],
+      },
+      original,
+    );
+    // The insertion and the commit happen before the editor next draws.
+    editor.dispatch({ changes: { from: 0, insert: [other] }, userEvent: 'input' });
+    cell.blur();
+
+    await waitFor(() => expect(output.textContent).toContain('Kale (curly)'));
+    const html = output.textContent?.replace(/\s+/g, '') ?? '';
+    await expect(html).toContain('<td>Kale</td><td>Spring</td>');
+    await expect(html).toContain('<td>Kale(curly)</td><td>Winter</td>');
+  },
+};
+
+/**
  * A read-only document's tables drawn with the grid.
  *
  * Test:
@@ -415,5 +469,71 @@ export const DialogsTest: Story = {
     );
     const image = canvasElement.querySelector('wg-content img');
     await expect(image?.getBoundingClientRect().width).toBe(240);
+  },
+};
+
+/**
+ * Test:
+ * 1. Text inserted before the link form's selection while the form is open (e.g., by a peer) does not move the link.
+ */
+export const DialogMovedTest: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const content = await canvas.findByRole('textbox');
+    const output = canvas.getByTestId('document.html');
+    await userEvent.click(content);
+
+    const root = content.closest('wordgard-editor');
+    const editor = root ? Wordgard.findFromDOM(root) : null;
+    await expect(editor).not.toBeNull();
+    if (!editor) {
+      return;
+    }
+    const { head } = editor.state.selection;
+    Command.dispatch(editor, insertText, { from: head, to: head, insert: 'Hello world', userEvent: 'input.type' });
+    editor.dispatch({ selection: { anchor: head + 6, head: head + 11 } });
+
+    await userEvent.click(await canvas.findByTestId('document.toolbar.link'));
+    const url = await body.findByLabelText('URL');
+    Command.dispatch(editor, insertText, { from: head, to: head, insert: 'Big ', userEvent: 'input.type' });
+    await waitFor(() => expect(output.textContent).toContain('Big Hello world'));
+    await userEvent.type(url, 'https://dxos.org');
+    await userEvent.click(body.getByTestId('save-button'));
+    await waitFor(() => expect(output.textContent).toContain('Big Hello <a href="https://dxos.org">world</a>'));
+  },
+};
+
+/**
+ * Test:
+ * 1. A widget's own elements keep their styles, while a document drawn inside the widget (e.g., an embedded editor)
+ *    has the document's typography.
+ */
+export const NestedThemeTest: Story = {
+  args: {
+    initialValue: content.tables,
+    options: { tables: true },
+    grid: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = await canvas.findByTestId('table-editor');
+    const widget = table.closest('.wg-widget');
+    await expect(widget).not.toBeNull();
+    if (!widget) {
+      return;
+    }
+    const own = document.createElement('h1');
+    const nested = document.createElement('wg-content');
+    const heading = document.createElement('h1');
+    nested.append(heading);
+    widget.append(own, nested);
+    try {
+      await expect(getComputedStyle(own).fontWeight).not.toBe('600');
+      await expect(getComputedStyle(heading).fontWeight).toBe('600');
+    } finally {
+      own.remove();
+      nested.remove();
+    }
   },
 };

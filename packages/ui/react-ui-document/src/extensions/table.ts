@@ -2,8 +2,19 @@
 // Copyright 2026 DXOS.org
 //
 
-import { Leaf, type Node, Plot } from 'wordgard/doc';
-import { Alignment, BlockCell, BlockHeaderCell, Cell, HeaderCell, Paragraph, Table, TableRow } from 'wordgard/types';
+import { Leaf, type Mark, type Node, Plot } from 'wordgard/doc';
+import {
+  Alignment,
+  BlockCell,
+  BlockHeaderCell,
+  Cell,
+  ColSpan,
+  HeaderCell,
+  Paragraph,
+  RowSpan,
+  Table,
+  TableRow,
+} from 'wordgard/types';
 
 import { type MarkdownTable, type TableAlign } from '@dxos/ui-editor';
 
@@ -32,55 +43,129 @@ const toAlignment = (align: TableAlign | undefined): 'center' | 'end' | undefine
 /** The rows of a table plot, as plots. */
 const rowsOf = (table: Plot): Plot[] => table.content.filter((row): row is Plot => row instanceof Plot);
 
+const spanOf = (cell: Node, type: typeof ColSpan | typeof RowSpan): number => Math.max(1, cell.mark(type) ?? 1);
+
+/** Whether any cell of the table spans more than one row or column. */
+export const hasSpans = (table: Plot): boolean =>
+  rowsOf(table).some((row) => row.content.some((cell) => spanOf(cell, ColSpan) > 1 || spanOf(cell, RowSpan) > 1));
+
+/**
+ * The cells of a table on the grid they cover: a cell sits at its top-left crossing, the other crossings it spans
+ * hold `null`, and a crossing no cell reaches is `undefined`.
+ */
+const layout = (table: Plot): (Node | null | undefined)[][] => {
+  const grid: (Node | null | undefined)[][] = [];
+  rowsOf(table).forEach((row, top) => {
+    grid[top] ??= [];
+    let col = 0;
+    for (const cell of row.content) {
+      while (grid[top][col] !== undefined) {
+        col++;
+      }
+      const [rows, cols] = [spanOf(cell, RowSpan), spanOf(cell, ColSpan)];
+      for (let dr = 0; dr < rows; dr++) {
+        grid[top + dr] ??= [];
+        for (let dc = 0; dc < cols; dc++) {
+          grid[top + dr][col + dc] = dr === 0 && dc === 0 ? cell : null;
+        }
+      }
+      col += cols;
+    }
+  });
+  return grid;
+};
+
 /**
  * A table plot as a markdown table: the first row is its header, a column's alignment is its header cell's, and
- * every cell is plain text. Rows are padded to the header's width.
+ * every cell is plain text. A merged cell's text is at its top-left crossing; rows are padded to the widest.
  */
 export const toMarkdownTable = (table: Plot): MarkdownTable => {
-  const [first, ...rest] = rowsOf(table);
-  const header = first ? first.content.map(cellText) : [];
+  const grid = layout(table);
+  const width = Math.max(0, ...grid.map((row) => row.length));
+  const texts = (row: readonly (Node | null | undefined)[] = []) =>
+    Array.from({ length: width }, (_, col) => {
+      const cell = row[col];
+      return cell ? cellText(cell) : '';
+    });
+  const [first = [], ...rest] = grid;
   return {
-    header,
-    align: first ? first.content.map(cellAlign) : [],
-    rows: rest.map((row) => header.map((_, col) => (row.content[col] ? cellText(row.content[col]) : ''))),
+    header: texts(first),
+    align: Array.from({ length: width }, (_, col) => {
+      const cell = first[col];
+      return cell ? cellAlign(cell) : undefined;
+    }),
+    rows: rest.map((row) => texts(row)),
   };
+};
+
+/** The cell with its alignment set (on the cell, or on the first block of a block cell), its content kept. */
+const withAlign = (cell: Node, align: TableAlign | undefined): Node => {
+  const alignment = toAlignment(align);
+  const realign = (marks: Mark.Set): Mark.Set => {
+    const cleared = Alignment.removeFromSet(marks);
+    return alignment ? Alignment.of(alignment).addToSet(cleared) : cleared;
+  };
+  if (!(cell instanceof Plot) || cellAlign(cell) === align) {
+    return cell;
+  }
+  const [first, ...rest] = cell.content;
+  if (isBlockCell(cell) && first instanceof Plot) {
+    return cell.tag.create([first.tag.withMarks(realign(first.tag.marks)).create(first.content), ...rest]);
+  }
+  return cell.tag.withMarks(realign(cell.tag.marks)).create(cell.content);
 };
 
 /**
  * A markdown table as a table plot, keeping what the previous plot had that the markdown cannot hold where the text
- * is unchanged: a cell whose text is the same as one in `previous` is reused, with its formatting and alignment.
+ * is unchanged. A cell whose text is unchanged in its place is kept there; one whose text is found elsewhere in
+ * `previous` (a row or column moved) is reused from there, with its formatting. A realigned column's cells are
+ * kept with their alignment changed.
  */
 export const fromMarkdownTable = (table: MarkdownTable, previous?: Plot): Plot => {
   const previousRows = previous ? rowsOf(previous) : [];
+  const previousGrid = previous ? layout(previous) : [];
   const sample = previousRows[1]?.content[0] ?? previousRows[0]?.content[0];
   const blocks = sample ? isBlockCell(sample) : true;
   const headerRow = previousRows[0]?.content.some(isHeaderCell) ?? true;
+  const lines = [table.header, ...table.rows];
+  const isHeader = (row: number) => row === 0 && headerRow;
 
-  // Cells of the previous table by their text, taken in order as they are reused.
+  // Cells whose text is unchanged in their place are kept there first, so no other cell can take them.
+  const kept = lines.map((cells, row) =>
+    table.header.map((_, col) => {
+      const cell = previousGrid[row]?.[col];
+      return cell && cellText(cell) === (cells[col] ?? '') && isHeaderCell(cell) === isHeader(row) ? cell : undefined;
+    }),
+  );
+  const reserved = new Set(kept.flat().filter((cell): cell is Node => cell !== undefined));
+
+  // The other cells of the previous table by their text, taken in order as they are reused.
   const unused = new Map<string, Node[]>();
   for (const row of previousRows) {
     for (const cell of row.content) {
-      const text = cellText(cell);
-      unused.set(text, [...(unused.get(text) ?? []), cell]);
+      if (!reserved.has(cell)) {
+        const text = cellText(cell);
+        unused.set(text, [...(unused.get(text) ?? []), cell]);
+      }
     }
   }
 
   // A column's alignment is its header cell's; a cell keeps its own unless the column's was changed.
   const previousAlign = previous ? toMarkdownTable(previous).align : [];
 
-  const makeCell = (text: string, header: boolean, align: TableAlign | undefined, realign: boolean): Node => {
-    const alignment = toAlignment(align);
-    const reused = unused
-      .get(text)
-      ?.find((cell) => isHeaderCell(cell) === header && (!realign || cellAlign(cell) === align));
-    if (reused) {
+  const makeCell = (text: string, row: number, col: number): Node => {
+    const header = isHeader(row);
+    const align = table.align[col];
+    const found = kept[row][col] ?? unused.get(text)?.find((cell) => isHeaderCell(cell) === header);
+    if (found) {
       unused.set(
         text,
-        (unused.get(text) ?? []).filter((cell) => cell !== reused),
+        (unused.get(text) ?? []).filter((cell) => cell !== found),
       );
-      return reused;
+      return align !== previousAlign[col] ? withAlign(found, align) : found;
     }
 
+    const alignment = toAlignment(align);
     const content = text.length > 0 ? [Leaf.text(text)] : [];
     const aligned = (tag: Plot.Tag<null>): Plot.Tag<null> =>
       alignment ? tag.withMarks(Alignment.of(alignment).addToSet(tag.marks)) : tag;
@@ -92,12 +177,8 @@ export const fromMarkdownTable = (table: MarkdownTable, previous?: Plot): Plot =
     return aligned(tag).create(content);
   };
 
-  const rows = [table.header, ...table.rows].map((cells, row) =>
-    TableRow.create(
-      table.header.map((_, col) =>
-        makeCell(cells[col] ?? '', row === 0 && headerRow, table.align[col], table.align[col] !== previousAlign[col]),
-      ),
-    ),
+  const rows = lines.map((cells, row) =>
+    TableRow.create(table.header.map((_, col) => makeCell(cells[col] ?? '', row, col))),
   );
   return (previous?.tag ?? Table).create(rows);
 };

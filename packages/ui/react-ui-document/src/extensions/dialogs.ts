@@ -48,6 +48,16 @@ export type ImageRequest = {
 
 export type DialogRequest = LinkRequest | ImageRequest;
 
+/**
+ * The request with its range moved through a change made while its form is open (e.g., a peer's edit), so the form
+ * still applies to the text it was opened for. Text inserted at either end is left outside the range.
+ */
+export const mapDialogRequest = <Request extends DialogRequest>(request: Request, changes: ChangeSet): Request => {
+  const from = changes.mapPos(request.from, 1);
+  const to = Math.max(from, changes.mapPos(request.to, -1));
+  return from === request.from && to === request.to ? request : { ...request, from, to };
+};
+
 export type DialogsOptions = {
   /** Called instead of opening Wordgard's own dialog. */
   onRequest: (request: DialogRequest) => void;

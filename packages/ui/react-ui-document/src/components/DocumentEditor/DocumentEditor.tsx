@@ -18,7 +18,7 @@ import React, {
   useSyncExternalStore,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { type Wordgard } from 'wordgard/editor';
+import { Wordgard } from 'wordgard/editor';
 
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Util from '@dxos/react-ui/Util';
@@ -30,6 +30,7 @@ import {
   createBasicExtensions,
   dialogs,
   getWidgetHost,
+  mapDialogRequest,
 } from '../../extensions/index.ts';
 import { type UseDocumentEditorProps, useDocumentEditor } from '../../hooks/index.ts';
 import { toHtml } from '../../util/index.ts';
@@ -109,8 +110,29 @@ const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorVi
 
     // Link and image dialogs open as popover forms rendered below, instead of Wordgard's own.
     const [request, setRequest] = useState<DialogRequest>();
+    // The open form's range, moved through every change made while it is open (e.g., a peer's): the form applies to
+    // it, while it shows what it opened with, so a change elsewhere does not reset what is being typed in it.
+    const range = useRef<DialogRequest | undefined>(undefined);
     const allExtensions = useMemo(
-      () => [extensions ?? createBasicExtensions(), dialogs({ onRequest: setRequest })],
+      () => [
+        extensions ?? createBasicExtensions(),
+        dialogs({
+          onRequest: (request) => {
+            range.current = request;
+            setRequest(request);
+          },
+        }),
+        Wordgard.transactionListener.of((transactions) => {
+          const current = range.current;
+          if (current) {
+            range.current = transactions.reduce(
+              (request, transaction) =>
+                transaction.docChanged ? mapDialogRequest(request, transaction.changes) : request,
+              current,
+            );
+          }
+        }),
+      ],
       [extensions],
     );
 
@@ -157,7 +179,15 @@ const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorVi
     return (
       <>
         <div role='none' className={mx('flex flex-col dx-grow w-full', classNames)} ref={parentRef} />
-        <DialogPopover editor={editor} request={request} onClose={() => setRequest(undefined)} />
+        <DialogPopover
+          editor={editor}
+          request={request}
+          getRange={() => range.current}
+          onClose={() => {
+            range.current = undefined;
+            setRequest(undefined);
+          }}
+        />
         {widgets.map(({ key, dom, element }) => createPortal(element, dom, key))}
       </>
     );

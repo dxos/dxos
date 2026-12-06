@@ -5,9 +5,10 @@
 import { describe, test } from 'vitest';
 import { Plot } from 'wordgard/doc';
 import { GardState } from 'wordgard/state';
+import { Alignment, Strong } from 'wordgard/types';
 
 import { createBasicExtensions } from './basic.ts';
-import { fromMarkdownTable, toMarkdownTable } from './table.ts';
+import { fromMarkdownTable, hasSpans, toMarkdownTable } from './table.ts';
 
 const firstTable = (html: string): Plot => {
   const state = GardState.create({ doc: html, config: createBasicExtensions({ tables: true }) });
@@ -16,6 +17,12 @@ const firstTable = (html: string): Plot => {
     throw new Error('No table.');
   }
   return table;
+};
+
+/** The cell at a row and column. */
+const cellAt = (table: Plot, row: number, col: number) => {
+  const node = table.content[row];
+  return node instanceof Plot ? node.content[col] : undefined;
 };
 
 /** The first cell of a row. */
@@ -67,5 +74,41 @@ describe('table', () => {
     // The bold cell is kept as it was.
     expect(next.content[1].eq(table.content[1])).toBe(false);
     expect(firstCell(next, 1)).toBe(firstCell(table, 1));
+  });
+
+  test('an unchanged cell keeps its place when another cell has its text', ({ expect }) => {
+    const table = firstTable(
+      '<table><tr><th>X</th><th>Y</th></tr><tr><td>A</td><td><strong>A</strong></td></tr></table>',
+    );
+    const markdown = toMarkdownTable(table);
+    const next = fromMarkdownTable({ ...markdown, rows: [['B', 'A']] }, table);
+    const row = next.content[1];
+    const second = row instanceof Plot ? row.content[1] : undefined;
+    expect(second).toBe(cellAt(table, 1, 1));
+    expect(toMarkdownTable(next).rows).toEqual([['B', 'A']]);
+  });
+
+  test('aligning a column keeps its cells formatting', ({ expect }) => {
+    const table = firstTable(html);
+    const markdown = toMarkdownTable(table);
+    const next = fromMarkdownTable({ ...markdown, align: ['center', 'center'] }, table);
+    expect(toMarkdownTable(next).align).toEqual(['center', 'center']);
+    const cell = firstCell(next, 1);
+    let bold = false;
+    if (cell instanceof Plot) {
+      cell.iterate((node) => {
+        bold ||= node.isText && Strong.isInSet(node.marks) !== null;
+      });
+    }
+    expect(bold).toBe(true);
+    const block = cell instanceof Plot ? cell.content[0] : undefined;
+    expect(cell?.mark(Alignment) ?? block?.mark(Alignment)).toBe('center');
+  });
+
+  test('merged cells are laid out on the grid they cover', ({ expect }) => {
+    const table = firstTable('<table><tr><th colspan="2">H</th></tr><tr><td>A</td><td>B</td></tr></table>');
+    expect(hasSpans(table)).toBe(true);
+    expect(toMarkdownTable(table)).toEqual({ header: ['H', ''], align: [undefined, undefined], rows: [['A', 'B']] });
+    expect(hasSpans(firstTable(html))).toBe(false);
   });
 });
