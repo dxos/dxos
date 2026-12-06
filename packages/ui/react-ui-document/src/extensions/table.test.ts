@@ -8,7 +8,15 @@ import { GardState } from 'wordgard/state';
 import { Alignment, BlockCell, BlockHeaderCell, Paragraph, Strong, Table, TableRow } from 'wordgard/types';
 
 import { createBasicExtensions } from './basic.ts';
-import { fitsGrid, fromMarkdownTable, hasSpans, tableTexts, toMarkdownTable } from './table.ts';
+import {
+  MAX_GRID_COLUMNS,
+  MAX_GRID_ROWS,
+  fitsGrid,
+  fromMarkdownTable,
+  hasSpans,
+  tableTexts,
+  toMarkdownTable,
+} from './table.ts';
 
 const firstTable = (html: string): Plot => {
   const state = GardState.create({ doc: html, config: createBasicExtensions({ tables: true }) });
@@ -175,5 +183,23 @@ describe('table', () => {
     expect(texts[0]).toHaveLength(1000);
     expect(texts[1]).toEqual(['0']);
     expect(fitsGrid(firstTable(html))).toBe(true);
+  });
+
+  test('a table fits the grid up to its columns and rows under the header', ({ expect }) => {
+    const table = (columns: number, rows: number, colspan = 1) =>
+      firstTable(
+        [
+          '<table><tr>',
+          Array.from({ length: columns }, (_, index) => `<th>${index}</th>`).join(''),
+          '</tr>',
+          Array.from({ length: rows }, (_, index) => `<tr><td colspan="${colspan}">${index}</td></tr>`).join(''),
+          '</table>',
+        ].join(''),
+      );
+    expect(fitsGrid(table(MAX_GRID_COLUMNS, MAX_GRID_ROWS))).toBe(true);
+    expect(fitsGrid(table(MAX_GRID_COLUMNS + 1, MAX_GRID_ROWS))).toBe(false);
+    expect(fitsGrid(table(MAX_GRID_COLUMNS, MAX_GRID_ROWS + 1))).toBe(false);
+    // A span counts with the columns it covers.
+    expect(fitsGrid(table(1, 1, MAX_GRID_COLUMNS + 1))).toBe(false);
   });
 });

@@ -3,7 +3,7 @@
 //
 
 import * as Atom from 'effect/reactivity/Atom';
-import { Command, type Menu } from 'wordgard/command';
+import { Command, type Menu, selectedTextblocks } from 'wordgard/command';
 import { type Schema } from 'wordgard/doc';
 import { type Wordgard } from 'wordgard/editor';
 import { history, redoButton, undoButton } from 'wordgard/history';
@@ -147,9 +147,10 @@ const emptyTable = [
 
 /**
  * Whether the selection holds text a mark, list or block toggle reads; Wordgard's own predicates are vacuously true for
- * a selected node (an image), which has no text and no textblock.
+ * a selection with no textblock, such as a selected node (an image) or the caret beside a table.
  */
-const selectsText = (state: GardState): boolean => !(state.selection instanceof GardSelection.Node);
+const selectsText = (state: GardState): boolean =>
+  !(state.selection instanceof GardSelection.Node) && selectedTextblocks(state).length > 0;
 
 /** Evaluates a Wordgard menu button against a state; it is present when the configuration supports it. */
 const inspect = (button: Menu.Button, state: GardState | undefined, supported: boolean, enable = button.enable) => {

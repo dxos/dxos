@@ -5,7 +5,7 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useEffect, useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { Command, insertText } from 'wordgard/command';
+import { Command, enter, insertText } from 'wordgard/command';
 import { Plot } from 'wordgard/doc';
 import { Wordgard } from 'wordgard/editor';
 import { GardSelection } from 'wordgard/state';
@@ -18,7 +18,13 @@ import { type ThemeMode } from '@dxos/ui-types';
 
 import { translations } from '#translations';
 
-import { type BasicExtensionsOptions, createBasicExtensions, fromMarkdownTable } from '../../extensions/index.ts';
+import {
+  type BasicExtensionsOptions,
+  MAX_GRID_COLUMNS,
+  MAX_GRID_ROWS,
+  createBasicExtensions,
+  fromMarkdownTable,
+} from '../../extensions/index.ts';
 import { useDocumentEditor } from '../../hooks/index.ts';
 import { type DocumentToolbarFeatures } from '../DocumentToolbar/index.ts';
 import { tableEditor } from '../TableWidget/index.ts';
@@ -104,6 +110,14 @@ const DefaultStory = ({ options, grid, toolbar = true, ...props }: StoryProps) =
   );
 };
 
+/** The toolbar buttons shown as pressed: a toggle and a toggle group's item mark it differently. */
+const pressedButtons = (canvasElement: HTMLElement) =>
+  [
+    ...canvasElement.querySelectorAll(
+      '[data-testid^="document.toolbar."]:is([aria-pressed="true"], [aria-checked="true"], [data-state="on"])',
+    ),
+  ].map((button) => button.getAttribute('data-testid'));
+
 const meta = {
   title: 'ui/react-ui-document/DocumentEditor',
   component: DocumentEditor.View,
@@ -178,8 +192,7 @@ export const Images: Story = {
       editor.dispatch({ selection: GardSelection.node(found.pos, found.node) });
     }
     await waitFor(() => expect(canvasElement.querySelector('wg-content figure.wg-selected-node')).not.toBeNull());
-    const pressed = [...canvasElement.querySelectorAll('[data-testid^="document.toolbar."][aria-pressed="true"]')];
-    await expect(pressed.map((button) => button.getAttribute('data-testid'))).toEqual([]);
+    await expect(pressedButtons(canvasElement)).toEqual([]);
   },
 };
 
@@ -464,6 +477,10 @@ export const DialogsTest: Story = {
     await userEvent.click(body.getByTestId('save-button'));
     await waitFor(() => expect(output.textContent).toContain('<a href="https://dxos.org">world</a>'));
 
+    // The image goes on a line of its own, after the text.
+    const end = editor.state.selection.to;
+    editor.dispatch({ selection: { anchor: end } });
+    Command.dispatch(editor, enter);
     await userEvent.click(await canvas.findByTestId('document.toolbar.image'));
     const src = await body.findByLabelText(/Image source/);
     await userEvent.type(src, `${BACKGROUNDS}/cards/echo-1x.svg`);
@@ -471,7 +488,7 @@ export const DialogsTest: Story = {
     await userEvent.click(body.getByTestId('save-button'));
     await waitFor(() =>
       expect(output.textContent?.replace(/\s+/g, ' ')).toContain(
-        `world</a> <img src="${BACKGROUNDS}/cards/echo-1x.svg" style="width: 240px">`,
+        `world</a></p> <p> <img src="${BACKGROUNDS}/cards/echo-1x.svg" style="width: 240px"> </p>`,
       ),
     );
     const image = canvasElement.querySelector('wg-content img');
@@ -633,19 +650,20 @@ export const ScrollerFocusTest: Story = {
 
 /**
  * Test:
- * 1. A table wider and taller than the document is drawn at its own size and scrolls in its own box: its columns are
- *    not squeezed, and the document does not grow sideways.
+ * 1. A table as large as the grid allows, wider and taller than the document, is drawn at its own size and scrolls in
+ *    its own box: its columns are not squeezed, and the document does not grow sideways.
  * 2. Its cells take an edit.
  */
 export const LargeTableGridTest: Story = {
   args: {
     initialValue: [
       '<p>Before the table.</p><table><tr>',
-      Array.from({ length: 30 }, (_, column) => `<th>Column ${column}</th>`).join(''),
+      Array.from({ length: MAX_GRID_COLUMNS }, (_, column) => `<th>Column ${column}</th>`).join(''),
       '</tr>',
       Array.from(
-        { length: 300 },
-        (_, row) => `<tr>${Array.from({ length: 30 }, (_, column) => `<td>R${row} C${column}</td>`).join('')}</tr>`,
+        { length: MAX_GRID_ROWS },
+        (_, row) =>
+          `<tr>${Array.from({ length: MAX_GRID_COLUMNS }, (_, column) => `<td>R${row} C${column}</td>`).join('')}</tr>`,
       ).join(''),
       '</table><p>After the table.</p>',
     ].join(''),
@@ -656,7 +674,7 @@ export const LargeTableGridTest: Story = {
     const canvas = within(canvasElement);
     const content = within(await canvas.findByTestId('table-editor')).getByTestId('grid-editor.content');
     const cells = await within(content).findAllByTestId('table-editor.cell');
-    await expect(cells).toHaveLength(301 * 30);
+    await expect(cells).toHaveLength((MAX_GRID_ROWS + 1) * MAX_GRID_COLUMNS);
     // 1. The table scrolls in its own box; its cells are wide enough for their text.
     await expect(content.scrollWidth).toBeGreaterThan(content.clientWidth);
     await expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
@@ -673,15 +691,20 @@ export const LargeTableGridTest: Story = {
 
 /**
  * Test:
- * 1. A table too large to pad as a grid (one wide row over many short ones) is drawn as its own cells, not edited.
+ * 1. A table larger than the grid allows is drawn as its own cells, not edited, in a box it scrolls in.
+ * 2. With the caret beside the table, which starts the document, no list or format button shows as pressed.
  */
 export const LargeTableTest: Story = {
   args: {
     initialValue: [
       '<table><tr>',
-      Array.from({ length: 200 }, (_, index) => `<th>H${index}</th>`).join(''),
+      Array.from({ length: MAX_GRID_COLUMNS + 10 }, (_, column) => `<th>H${column}</th>`).join(''),
       '</tr>',
-      Array.from({ length: 600 }, (_, index) => `<tr><td>R${index}</td></tr>`).join(''),
+      Array.from(
+        { length: MAX_GRID_ROWS + 20 },
+        (_, row) =>
+          `<tr>${Array.from({ length: MAX_GRID_COLUMNS + 10 }, (_, column) => `<td>R${row} C${column}</td>`).join('')}</tr>`,
+      ).join(''),
       '</table>',
     ].join(''),
     options: { tables: true },
@@ -690,11 +713,14 @@ export const LargeTableTest: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const table = await canvas.findByTestId('document.plain-table');
-    await expect(within(table).getByText('H199')).toBeInTheDocument();
-    await expect(within(table).getByText('R599')).toBeInTheDocument();
     await expect(canvas.queryByTestId('table-editor')).toBeNull();
-    // The table scrolls in its own box rather than stretching the document.
+    await expect(within(table).getByText(`H${MAX_GRID_COLUMNS + 9}`)).toBeInTheDocument();
+    await expect(within(table).getByText(`R${MAX_GRID_ROWS + 19} C${MAX_GRID_COLUMNS + 9}`)).toBeInTheDocument();
+    await expect(table.querySelector('input')).toBeNull();
     await expect(table.scrollHeight).toBeGreaterThan(table.clientHeight);
     await expect(table.scrollWidth).toBeGreaterThan(table.clientWidth);
+    // 2. The caret starts beside the table, where no textblock is selected, so nothing is shown as applying to one.
+    await expect(await canvas.findByTestId('document.toolbar.bullet')).toBeInTheDocument();
+    await expect(pressedButtons(canvasElement)).toEqual([]);
   },
 };

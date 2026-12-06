@@ -99,13 +99,22 @@ const layout = (table: Plot, withSpans = true): (Node | null | undefined)[][] =>
   return spanned && grid.length * width > MAX_CROSSINGS ? layout(table, false) : grid;
 };
 
+/** The most columns a table edited as a grid may have: a larger table belongs in a sheet, not a document. */
+export const MAX_GRID_COLUMNS = 50;
+
+/** The most rows under its header a table edited as a grid may have. */
+export const MAX_GRID_ROWS = 100;
+
 /**
- * Whether the table can be drawn as a grid: its rows padded to the widest stay within the limit. A table past it
- * (e.g., one very wide row over many short ones) is too large to pad, whatever its spans.
+ * Whether the table can be edited as a grid: laid out with its spans, it has at most `MAX_GRID_COLUMNS` columns and
+ * `MAX_GRID_ROWS` rows under its header. A larger table is shown but not edited in the document.
  */
 export const fitsGrid = (table: Plot): boolean => {
+  if (rowsOf(table).length > MAX_GRID_ROWS + 1) {
+    return false;
+  }
   const grid = layout(table);
-  return grid.length * widthOf(grid) <= MAX_CROSSINGS;
+  return grid.length <= MAX_GRID_ROWS + 1 && widthOf(grid) <= MAX_GRID_COLUMNS;
 };
 
 /** The text of each cell of each row, as the table holds them: no row is padded and no span is laid out. */

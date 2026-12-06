@@ -42,7 +42,7 @@ const locateCurrent = (editor: Wordgard, dom: HTMLElement) => {
   return locate(editor, dom, editor.state.doc);
 };
 
-/** A table too large for the grid, drawn as its own cells and not edited here; it scrolls in its own box. */
+/** A table larger than the grid edits (`fitsGrid`), which belongs in a sheet: drawn as its own cells, not edited. */
 const PlainTable = ({ table }: { table: Plot }) => {
   const [header = [], ...rows] = useMemo(() => tableTexts(table), [table]);
   return (
