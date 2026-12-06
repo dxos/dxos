@@ -684,6 +684,7 @@ export const ScrollerFocusTest: Story = {
  * 1. A table as large as the grid allows, wider and taller than the document, is drawn at its own size and scrolls in
  *    its own box: its columns are not squeezed, and the document does not grow sideways.
  * 2. Its cells take an edit.
+ * 3. At the limit it cannot grow: no row or column can be inserted, and Tab in the last cell leaves the table.
  */
 export const LargeTableGridTest: Story = {
   args: {
@@ -717,13 +718,32 @@ export const LargeTableGridTest: Story = {
     await userEvent.clear(cell);
     await userEvent.type(cell, 'Edited{Enter}');
     await waitFor(() => expect(canvas.getByTestId('document.html').textContent).toContain('Edited'));
+    // 3. No insertion is offered, and Tab past the last cell adds no row.
+    const output = canvas.getByTestId('document.html');
+    const rows = () => output.textContent?.match(/<tr>/g)?.length;
+    const before = rows();
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(cells[cells.length - 1]);
+    await userEvent.click(canvas.getByTestId('table-editor.row'));
+    await expect(await body.findByTestId('table-editor.row.remove')).toBeInTheDocument();
+    await expect(body.queryByTestId('table-editor.row.insert-after')).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(canvas.getByTestId('table-editor.column'));
+    await expect(await body.findByTestId('table-editor.column.remove')).toBeInTheDocument();
+    await expect(body.queryByTestId('table-editor.column.insert-after')).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(cells[cells.length - 1]);
+    await userEvent.keyboard('{Tab}');
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement?.getAttribute('data-table-cell')).toBeFalsy());
+    await expect(rows()).toBe(before);
   },
 };
 
 /**
  * Test:
  * 1. A table larger than the grid allows is drawn as its own cells, not edited, in a box it scrolls in.
- * 2. With the caret beside the table, which starts the document, no list or format button shows as pressed.
+ * 2. With the caret beside the table, which starts the document, no list or format button shows as pressed; a mark
+ *    stored on the caret does.
  */
 export const LargeTableTest: Story = {
   args: {
@@ -753,5 +773,8 @@ export const LargeTableTest: Story = {
     // 2. The caret starts beside the table, where no textblock is selected, so nothing is shown as applying to one.
     await expect(await canvas.findByTestId('document.toolbar.bullet')).toBeInTheDocument();
     await expect(pressedButtons(canvasElement)).toEqual([]);
+    //    A mark stored on that caret is shown as applying, though.
+    await userEvent.click(canvas.getByTestId('document.toolbar.strong'));
+    await waitFor(() => expect(pressedButtons(canvasElement)).toEqual(['document.toolbar.strong']));
   },
 };

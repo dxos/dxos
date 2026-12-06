@@ -10,8 +10,11 @@ import { Table } from 'wordgard/types';
 
 import { TableEditor, TableEditorFrame } from '@dxos/react-ui-editor';
 import { type TableCrossing, type TableEdit } from '@dxos/ui-editor';
+import { mx } from '@dxos/ui-theme';
 
 import {
+  MAX_GRID_COLUMNS,
+  MAX_GRID_ROWS,
   type WidgetComponentProps,
   diffDocs,
   fitsGrid,
@@ -19,7 +22,7 @@ import {
   getWidgetHost,
   hasSpans,
   reactWidget,
-  tableTexts,
+  tableCells,
   toMarkdownTable,
 } from '../../extensions/index.ts';
 
@@ -42,9 +45,12 @@ const locateCurrent = (editor: Wordgard, dom: HTMLElement) => {
   return locate(editor, dom, editor.state.doc);
 };
 
-/** A table larger than the grid edits (`fitsGrid`), which belongs in a sheet: drawn as its own cells, not edited. */
+/**
+ * A table larger than the grid edits (`fitsGrid`), which belongs in a sheet: drawn as its own cells, with their spans,
+ * and not edited.
+ */
 const PlainTable = ({ table }: { table: Plot }) => {
-  const [header = [], ...rows] = useMemo(() => tableTexts(table), [table]);
+  const rows = useMemo(() => tableCells(table), [table]);
   return (
     <div
       className='max-h-[32rem] max-w-full w-fit overflow-auto border border-separator'
@@ -52,26 +58,27 @@ const PlainTable = ({ table }: { table: Plot }) => {
     >
       {/* Wordgard's theme fixes every table to its editor's width and clips it, which would squeeze the columns and pin the header to the table. */}
       <table className='border-collapse table-auto! w-max! overflow-visible!'>
-        <thead>
-          <tr>
-            {header.map((text, index) => (
-              <th
-                key={index}
-                className='sticky top-0 border border-separator bg-group-surface px-2 py-1 text-start align-top font-semibold whitespace-nowrap'
-              >
-                {text}
-              </th>
-            ))}
-          </tr>
-        </thead>
+        {/* One body: a span may cross from the first row into the next, which a separate head would cut off. */}
         <tbody>
-          {rows.map((row, rowIndex) => (
-            <tr key={rowIndex}>
-              {row.map((text, index) => (
-                <td key={index} className='border border-separator px-2 py-1 align-top whitespace-nowrap'>
-                  {text}
-                </td>
-              ))}
+          {rows.map((row, top) => (
+            <tr key={top}>
+              {row.map(({ text, header, colSpan, rowSpan }, index) => {
+                const Cell = header ? 'th' : 'td';
+                return (
+                  <Cell
+                    key={index}
+                    colSpan={colSpan}
+                    rowSpan={rowSpan}
+                    className={mx(
+                      'border border-separator px-2 py-1 text-start align-top whitespace-nowrap',
+                      header && 'bg-group-surface font-semibold',
+                      top === 0 && 'sticky top-0',
+                    )}
+                  >
+                    {text}
+                  </Cell>
+                );
+              })}
             </tr>
           ))}
         </tbody>
@@ -106,6 +113,10 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
         return;
       }
       const next = fromMarkdownTable(edit(toMarkdownTable(current.node)), current.node);
+      // An edit that grows the table past the grid (e.g., a paste) would leave it no longer edited here.
+      if (!fitsGrid(next)) {
+        return;
+      }
       const { state } = editor.state.update({
         changes: { from: current.pos, to: current.pos + current.node.length, insert: [next] },
       });
@@ -140,7 +151,14 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
   }
 
   return (
-    <TableEditor.Root value={table} readOnly={readOnly || spanning} onEdit={handleEdit} onLeave={handleLeave}>
+    <TableEditor.Root
+      value={table}
+      readOnly={readOnly || spanning}
+      maxRows={MAX_GRID_ROWS + 1}
+      maxColumns={MAX_GRID_COLUMNS}
+      onEdit={handleEdit}
+      onLeave={handleLeave}
+    >
       <TableEditorFrame first={located?.pos === 0} />
     </TableEditor.Root>
   );

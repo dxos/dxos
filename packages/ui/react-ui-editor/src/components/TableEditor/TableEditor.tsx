@@ -90,6 +90,9 @@ type TableEditorContextValue = {
   onLeave?: TableEditorLeave;
   /** Nothing is edited: the cells are read only and no row or column action is offered. */
   readOnly: boolean;
+  /** Whether a row may be added, and a column: neither once the table has as many as its holder allows. */
+  growRows: boolean;
+  growColumns: boolean;
 };
 
 const [TableEditorProvider, useTableEditorContext] = createContext<TableEditorContextValue>('TableEditor');
@@ -172,6 +175,10 @@ type TableEditorRootProps = PropsWithChildren<{
   onLeave?: TableEditorLeave;
   /** Shows the table without letting it be edited. */
   readOnly?: boolean;
+  /** The most rows, the header included, the table may be given here; none is added past it. */
+  maxRows?: number;
+  /** The most columns the table may be given here; none is added past it. */
+  maxColumns?: number;
 }>;
 
 /**
@@ -179,7 +186,15 @@ type TableEditorRootProps = PropsWithChildren<{
  * by the grid editor over a grid made from the table, with every part of that editor a table cannot hold left out,
  * so each edit is an edit of the table and the grid is only how it is shown.
  */
-const TableEditorRoot = ({ children, value, onEdit, onLeave, readOnly = false }: TableEditorRootProps) => {
+const TableEditorRoot = ({
+  children,
+  value,
+  onEdit,
+  onLeave,
+  readOnly = false,
+  maxRows = Infinity,
+  maxColumns = Infinity,
+}: TableEditorRootProps) => {
   const shape = tableShape(value);
   // The grid says nothing of the text, so it is the same grid while only text changes.
   const grid = useMemo(() => tableToGrid(value), [shape]);
@@ -201,6 +216,8 @@ const TableEditorRoot = ({ children, value, onEdit, onLeave, readOnly = false }:
       onEdit={readOnly ? ignoreEdit : onEdit}
       onLeave={onLeave}
       readOnly={readOnly}
+      growRows={!readOnly && tableRowCount(value) < maxRows}
+      growColumns={!readOnly && value.header.length < maxColumns}
     >
       <GridEditor.Root value={grid} omit={OMITTED} fitted rulers='hover'>
         {children}
@@ -237,7 +254,8 @@ const offered = (actions: readonly (TableAction | false)[]): TableAction[] =>
  * selection, a ruler the track it stands at. The selection follows what an edit moved.
  */
 const useTableActions = () => {
-  const { table, awaited, focused, onEdit, readOnly } = useTableEditorContext('TableEditor.Actions');
+  const { table, awaited, focused, onEdit, readOnly, growRows, growColumns } =
+    useTableEditorContext('TableEditor.Actions');
   const { onSelect } = GridEditor.useGridEditor('TableEditor.Actions');
   const [rowCount, colCount] = [tableRowCount(table), table.header.length];
 
@@ -266,7 +284,7 @@ const useTableActions = () => {
       }
       const [first, last] = [cols[0], cols[cols.length - 1]];
       return offered([
-        {
+        growColumns && {
           id: 'column-insert-before',
           properties: {
             ...GridEditor.trackActionProperties('cols', 'insert-before'),
@@ -274,7 +292,7 @@ const useTableActions = () => {
           },
           invoke: () => insert((table) => insertTableColumn(table, first), 'cols', first),
         },
-        {
+        growColumns && {
           id: 'column-insert-after',
           properties: {
             ...GridEditor.trackActionProperties('cols', 'insert-after'),
@@ -332,15 +350,16 @@ const useTableActions = () => {
       // The header stays the header: no row goes over it, it does not move or go, and none moves into its place.
       const header = first === 0;
       return offered([
-        !header && {
-          id: 'row-insert-before',
-          properties: {
-            ...GridEditor.trackActionProperties('rows', 'insert-before'),
-            testId: 'table-editor.row.insert-before',
+        !header &&
+          growRows && {
+            id: 'row-insert-before',
+            properties: {
+              ...GridEditor.trackActionProperties('rows', 'insert-before'),
+              testId: 'table-editor.row.insert-before',
+            },
+            invoke: () => insert((table) => insertTableRow(table, first), 'rows', first),
           },
-          invoke: () => insert((table) => insertTableRow(table, first), 'rows', first),
-        },
-        {
+        growRows && {
           id: 'row-insert-after',
           properties: {
             ...GridEditor.trackActionProperties('rows', 'insert-after'),
@@ -392,7 +411,7 @@ const useTableActions = () => {
     };
 
     return { edit, columnActions, rowActions };
-  }, [awaited, focused, onEdit, onSelect, readOnly, rowCount, colCount]);
+  }, [awaited, focused, onEdit, onSelect, readOnly, growRows, growColumns, rowCount, colCount]);
 };
 
 /** What takes the focus first in a toolbar: the one of its buttons the Tab key stops at, or else its first. */
@@ -653,7 +672,7 @@ const focusEdge = (root: Element, { edge, x }: TableCrossing): boolean => {
  */
 const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { table, awaited, release, toolbar, focused, onEdit, onLeave, readOnly } =
+  const { table, awaited, release, toolbar, focused, onEdit, onLeave, readOnly, growRows } =
     useTableEditorContext('TableEditor.Cell');
   const { selection, onSelect } = GridEditor.useGridEditor('TableEditor.Cell');
   const { row, col } = cell;
@@ -820,8 +839,8 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
     switch (event.key) {
       case 'Tab': {
         const next = index + (event.shiftKey ? -1 : 1);
-        if (readOnly && (next < 0 || next >= rows * cols)) {
-          // A read-only table cannot grow, so Tab at its edge leaves it, as it leaves any other control.
+        if ((readOnly && next < 0) || (next >= rows * cols && !growRows)) {
+          // A table that cannot grow (read only, or as long as it may be) is left by Tab at its edge, as any control is.
           const { left } = event.currentTarget.getBoundingClientRect();
           if (onLeave?.({ edge: next < 0 ? 'top' : 'bottom', x: left })) {
             event.preventDefault();

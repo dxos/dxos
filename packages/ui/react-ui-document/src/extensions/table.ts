@@ -117,8 +117,24 @@ export const fitsGrid = (table: Plot): boolean => {
   return grid.length <= MAX_GRID_ROWS + 1 && widthOf(grid) <= MAX_GRID_COLUMNS;
 };
 
-/** The text of each cell of each row, as the table holds them: no row is padded and no span is laid out. */
-export const tableTexts = (table: Plot): string[][] => rowsOf(table).map((row) => row.content.map(cellText));
+/** A cell of a table as HTML draws it: its text, whether it is a header cell, and the rows and columns it spans. */
+export type TableCellText = { text: string; header: boolean; colSpan: number; rowSpan: number };
+
+/**
+ * The cells of each row as the table holds them, for HTML to lay out: no row is padded, and each span is bounded as
+ * the grid bounds it (to the table's rows, and `MAX_COLSPAN` columns).
+ */
+export const tableCells = (table: Plot): TableCellText[][] => {
+  const rows = rowsOf(table);
+  return rows.map((row, top) =>
+    row.content.map((cell) => ({
+      text: cellText(cell),
+      header: isHeaderCell(cell),
+      colSpan: Math.min(spanOf(cell, ColSpan), MAX_COLSPAN),
+      rowSpan: Math.min(spanOf(cell, RowSpan), rows.length - top),
+    })),
+  );
+};
 
 /**
  * A table plot as a markdown table: the first row is its header, a column's alignment is its header cell's, and

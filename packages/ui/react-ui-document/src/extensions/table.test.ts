@@ -14,7 +14,7 @@ import {
   fitsGrid,
   fromMarkdownTable,
   hasSpans,
-  tableTexts,
+  tableCells,
   toMarkdownTable,
 } from './table.ts';
 
@@ -178,11 +178,28 @@ describe('table', () => {
     const rows = Array.from({ length: 10_000 }, (_, index) => `<tr><td>${index}</td></tr>`).join('');
     const table = firstTable(`<table><tr>${header}</tr>${rows}</table>`);
     expect(fitsGrid(table)).toBe(false);
-    const texts = tableTexts(table);
+    const texts = tableCells(table).map((row) => row.map(({ text }) => text));
     expect(texts).toHaveLength(10_001);
     expect(texts[0]).toHaveLength(1000);
     expect(texts[1]).toEqual(['0']);
     expect(fitsGrid(firstTable(html))).toBe(true);
+  });
+
+  test('the cells of a table keep their spans, bounded as the grid bounds them', ({ expect }) => {
+    const table = firstTable(
+      '<table><tr><th>A</th><th>B</th><th>C</th></tr><tr><td colspan="2">x</td><td rowspan="9">y</td></tr></table>',
+    );
+    expect(tableCells(table)).toEqual([
+      [
+        { text: 'A', header: true, colSpan: 1, rowSpan: 1 },
+        { text: 'B', header: true, colSpan: 1, rowSpan: 1 },
+        { text: 'C', header: true, colSpan: 1, rowSpan: 1 },
+      ],
+      [
+        { text: 'x', header: false, colSpan: 2, rowSpan: 1 },
+        { text: 'y', header: false, colSpan: 1, rowSpan: 1 },
+      ],
+    ]);
   });
 
   test('a table fits the grid up to its columns and rows under the header', ({ expect }) => {

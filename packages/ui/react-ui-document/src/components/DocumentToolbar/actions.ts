@@ -146,11 +146,16 @@ const emptyTable = [
 ].join('');
 
 /**
- * Whether the selection holds text a mark, list or block toggle reads; Wordgard's own predicates are vacuously true for
- * a selection with no textblock, such as a selected node (an image) or the caret beside a table.
+ * Whether a mark toggle's state applies: Wordgard's mark predicates are vacuously true for a selected node (an image),
+ * which has no text. The caret beside a table still holds the marks stored on it, so it is not excluded.
  */
-const selectsText = (state: GardState): boolean =>
-  !(state.selection instanceof GardSelection.Node) && selectedTextblocks(state).length > 0;
+const selectsMarks = (state: GardState): boolean => !(state.selection instanceof GardSelection.Node);
+
+/**
+ * Whether a list or block toggle's state applies: Wordgard's list predicates are vacuously true for a selection with no
+ * textblock, such as a selected node or the caret beside a table.
+ */
+const selectsText = (state: GardState): boolean => selectsMarks(state) && selectedTextblocks(state).length > 0;
 
 /** Evaluates a Wordgard menu button against a state; it is present when the configuration supports it. */
 const inspect = (button: Menu.Button, state: GardState | undefined, supported: boolean, enable = button.enable) => {
@@ -231,9 +236,14 @@ export const createDocumentToolbarActions = ({
     };
 
     const addToggles =
-      (id: string, items: ButtonItem[], cardinality: 'single' | 'multiple'): ActionGroupBuilderFn =>
+      (
+        id: string,
+        items: ButtonItem[],
+        cardinality: 'single' | 'multiple',
+        applies: (state: GardState) => boolean,
+      ): ActionGroupBuilderFn =>
       (builder) => {
-        const textSelected = !!state && selectsText(state);
+        const textSelected = !!state && applies(state);
         const inspected = items.map((item) => {
           const inspected = inspect(item.button, state, has(item.element), item.enable);
           return { ...item, ...inspected, active: textSelected && inspected.active };
@@ -348,8 +358,8 @@ export const createDocumentToolbarActions = ({
 
     return MenuBuilder.make()
       .subgraph(showBlocks && addBlocks)
-      .subgraph(showFormatting && addToggles('formatting', formattingItems, 'multiple'))
-      .subgraph(showLists && addToggles('list', listItems, 'single'))
+      .subgraph(showFormatting && addToggles('formatting', formattingItems, 'multiple', selectsMarks))
+      .subgraph(showLists && addToggles('list', listItems, 'single', selectsText))
       .subgraph(showTables && addTables)
       .subgraph(showImage && addImage)
       .separator('gap')
