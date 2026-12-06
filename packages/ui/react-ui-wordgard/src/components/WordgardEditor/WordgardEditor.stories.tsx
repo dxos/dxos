@@ -350,8 +350,8 @@ export const EditTest: Story = {
 
 /**
  * Test:
- * 1. The toolbar's Link button opens the link form for the selection; saving links the text.
- * 2. The toolbar's Image button opens the image form; saving inserts the image.
+ * 1. The toolbar's Link button opens the link form for the selection; saving links the text and leaves the caret after it.
+ * 2. The toolbar's Image button opens the image form; saving inserts the image at the caret, at the width given.
  */
 export const DialogsTest: Story = {
   play: async ({ canvasElement }) => {
@@ -381,7 +381,14 @@ export const DialogsTest: Story = {
     await userEvent.click(await canvas.findByTestId('wordgard.toolbar.image'));
     const src = await body.findByLabelText(/Image source/);
     await userEvent.type(src, `${BACKGROUNDS}/cards/echo-1x.svg`);
+    await userEvent.type(body.getByLabelText(/Width/), '240');
     await userEvent.click(body.getByTestId('save-button'));
-    await waitFor(() => expect(output.textContent).toContain(`src="${BACKGROUNDS}/cards/echo-1x.svg"`));
+    await waitFor(() =>
+      expect(output.textContent?.replace(/\s+/g, ' ')).toContain(
+        `world</a> <img src="${BACKGROUNDS}/cards/echo-1x.svg" style="width: 240px">`,
+      ),
+    );
+    const image = canvasElement.querySelector('wg-content img');
+    await expect(image?.getBoundingClientRect().width).toBe(240);
   },
 };

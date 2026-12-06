@@ -141,7 +141,7 @@ export const applyLink = (
       editor.dispatch({ changes: remove, userEvent: 'mark.remove' });
     }
   } else if (from < to && text === label) {
-    editor.dispatch({ changes: { from, to, add: Link.of(url) }, userEvent: 'mark.add' });
+    editor.dispatch({ changes: { from, to, add: Link.of(url) }, selection: { anchor: to }, userEvent: 'mark.add' });
   } else if (text) {
     const node = Leaf.text(text, Link.of(url).addToSet(marks ?? editor.state.sel.activeMarks));
     editor.dispatch({

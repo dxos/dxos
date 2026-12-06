@@ -33,7 +33,7 @@ const content = (...selectors: string[]) =>
  */
 export const defaultTheme = Wordgard.theme({
   '&': {
-    '--wg-highlight-color': 'var(--color-focus-ring)',
+    '--wg-highlight-color': 'var(--color-focus)',
     '--wg-panel-color': 'var(--color-base-surface)',
     '--wg-border-color': 'var(--color-separator)',
     '--wg-dialog-font': '400 var(--text-sm)/var(--text-sm--line-height) var(--font-body)',
