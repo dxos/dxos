@@ -51,6 +51,7 @@ import {
   TABLE_HEADER_ROLE,
   type TablePosition,
   type TableRange,
+  limitTableEdit,
   tableCellId,
   tableCellPosition,
   tableRange,
@@ -206,6 +207,12 @@ const TableEditorRoot = ({
   // A press still held when the table goes is never let go here.
   useEffect(() => () => release.current?.abort(), []);
 
+  // The limits are checked against the table each edit is made of, since a peer may have grown it past what was drawn.
+  const handleEdit = useCallback(
+    (edit: TableEdit) => onEdit(limitTableEdit(edit, { maxRows, maxColumns })),
+    [onEdit, maxRows, maxColumns],
+  );
+
   return (
     <TableEditorProvider
       table={value}
@@ -213,7 +220,7 @@ const TableEditorRoot = ({
       release={release}
       toolbar={toolbar}
       focused={focused}
-      onEdit={readOnly ? ignoreEdit : onEdit}
+      onEdit={readOnly ? ignoreEdit : handleEdit}
       onLeave={onLeave}
       readOnly={readOnly}
       growRows={!readOnly && tableRowCount(value) < maxRows}
