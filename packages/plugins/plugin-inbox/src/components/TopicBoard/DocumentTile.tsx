@@ -30,11 +30,14 @@ const toPlainSnippet = (content: string): string =>
     .filter(Boolean)
     .join(' ');
 
-type DocumentTileProps = Pick<MosaicTileProps<DocumentTileData>, 'data' | 'location' | 'current' | 'binding'>;
+type DocumentTileProps = Pick<
+  MosaicTileProps<DocumentTileData>,
+  'data' | 'location' | 'current' | 'binding' | 'draggable'
+>;
 
 /** A markdown document as a board card: its name, then the first lines of its text. */
 export const DocumentTile = forwardRef<HTMLDivElement, DocumentTileProps>(
-  ({ data, location, current, binding }, forwardedRef) => {
+  ({ data, location, current, binding, draggable }, forwardedRef) => {
     const { document } = data;
     const { setCurrentId } = useMosaicContainer('DocumentTile');
     const [content] = useObject(document.content, 'content');
@@ -49,8 +52,7 @@ export const DocumentTile = forwardRef<HTMLDivElement, DocumentTileProps>(
         data={data}
         location={location}
         binding={binding}
-        // Columns take mailbox cards only, so a dragged document would have nowhere to land.
-        draggable={false}
+        draggable={draggable}
         current={current}
         onCurrentChange={handleCurrentChange}
         data-testid='inbox.topic-board.document'

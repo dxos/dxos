@@ -97,9 +97,12 @@ const DefaultStory = ({
     ...(withDocuments ? [DOCUMENTS_TOPIC] : []),
   ]);
   const [assigned, setAssigned] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      items.slice(0, initialTopics * 2).map((item, index) => [item.id, `topic-${index % Math.max(initialTopics, 1)}`]),
-    ),
+    Object.fromEntries([
+      ...items
+        .slice(0, initialTopics * 2)
+        .map((item, index) => [item.id, `topic-${index % Math.max(initialTopics, 1)}`]),
+      ...documents.map((document) => [document.id, DOCUMENTS_TOPIC.id]),
+    ]),
   );
 
   // Every third conversation is unread, so both read states show; opening a card marks it read.
@@ -130,30 +133,42 @@ const DefaultStory = ({
         kind: 'unsorted',
         label: 'Unsorted',
         items: items.filter((item) => !topics.some((topic) => topic.id === assigned[item.id])),
+        documents: documents.filter((document) => !topics.some((topic) => topic.id === assigned[document.id])),
       },
       ...topics.map((topic): TopicColumn => ({
         ...topic,
         kind: 'topic',
         items: items.filter((item) => assigned[item.id] === topic.id),
-        documents: topic.id === DOCUMENTS_TOPIC.id ? documents : undefined,
+        documents: documents.filter((document) => assigned[document.id] === topic.id),
       })),
     ],
     [items, documents, topics, assigned],
   );
 
-  const handleMove = useCallback((item: InboxStackItem, column: TopicColumn) => {
+  /** Files a card under the column's topic; the new column first creates a topic named by `getLabel`. */
+  const assign = useCallback((cardId: string, column: TopicColumn, getLabel: () => string | undefined) => {
     if (column.kind === 'new') {
-      const latest = isMessageGroup(item) ? item.messages[0] : item;
       const id = `topic-${Date.now()}`;
-      setTopics((topics) => [
-        ...topics,
-        { id, label: Topics.makeLabel(latest && getMessageProps(latest).subject), hue: HUES[topics.length % 4] },
-      ]);
-      setAssigned((assigned) => ({ ...assigned, [item.id]: id }));
+      setTopics((topics) => [...topics, { id, label: Topics.makeLabel(getLabel()), hue: HUES[topics.length % 4] }]);
+      setAssigned((assigned) => ({ ...assigned, [cardId]: id }));
     } else {
-      setAssigned((assigned) => ({ ...assigned, [item.id]: column.id }));
+      setAssigned((assigned) => ({ ...assigned, [cardId]: column.id }));
     }
   }, []);
+
+  const handleMove = useCallback(
+    (item: InboxStackItem, column: TopicColumn) =>
+      assign(item.id, column, () => {
+        const latest = isMessageGroup(item) ? item.messages[0] : item;
+        return latest && getMessageProps(latest).subject;
+      }),
+    [assign],
+  );
+
+  const handleDocumentMove = useCallback(
+    (document: Markdown.Document, column: TopicColumn) => assign(document.id, column, () => document.name),
+    [assign],
+  );
 
   const handleColumnMove = useCallback((columnId: string, index: number) => {
     setTopics((topics) => {
@@ -180,6 +195,7 @@ const DefaultStory = ({
       starredAtom={starredAtom}
       onAction={handleAction}
       onMove={handleMove}
+      onDocumentMove={handleDocumentMove}
       onColumnMove={handleColumnMove}
       onColumnDelete={handleColumnDelete}
     />

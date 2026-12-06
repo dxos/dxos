@@ -77,6 +77,8 @@ export type TopicBoardProps = Util.ThemedClassName<
     onJumpToHead?: () => void;
     /** A card was dropped on another column: on a topic, on unsorted (no topic), or on the new column (a new topic). */
     onMove?: (item: InboxStackItem, column: TopicColumn) => void;
+    /** A document card was dropped on another column, as `onMove` for mail. */
+    onDocumentMove?: (document: Markdown.Document, column: TopicColumn) => void;
     /** A topic column was dragged to `index` among the topic columns. */
     onColumnMove?: (columnId: string, index: number) => void;
     onColumnDelete?: (columnId: string) => void;
@@ -91,6 +93,7 @@ type TopicBoardContextValue = Pick<
   /** The stack entry a card stands for, by tile id. */
   getItem: (tileId: string) => InboxStackItem | undefined;
   onMove: (item: InboxStackItem, column: TopicColumn) => void;
+  onDocumentMove: (document: Markdown.Document, column: TopicColumn) => void;
 };
 
 const [TopicBoardContextProvider, useTopicBoardContext] = createContext<TopicBoardContextValue>('TopicBoard');
@@ -125,6 +128,7 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
       atHead = true,
       onJumpToHead,
       onMove,
+      onDocumentMove,
       onColumnMove,
       onColumnDelete,
       tagsAtom,
@@ -211,6 +215,10 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
     );
     const getItem = useCallback((tileId: string) => items.get(tileId), [items]);
     const handleMove = useCallback((item: InboxStackItem, column: TopicColumn) => onMove?.(item, column), [onMove]);
+    const handleDocumentMove = useCallback(
+      (document: Markdown.Document, column: TopicColumn) => onDocumentMove?.(document, column),
+      [onDocumentMove],
+    );
 
     // Opening a card opens its message (a conversation's latest), as clicking it in the list does.
     const itemProps = useCallback(
@@ -246,8 +254,18 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
     );
 
     const context = useMemo<TopicBoardContextValue>(
-      () => ({ boardId: id, getItem, onMove: handleMove, hasMore, onLoadMore, atHead, onJumpToHead, onColumnDelete }),
-      [id, getItem, handleMove, hasMore, onLoadMore, atHead, onJumpToHead, onColumnDelete],
+      () => ({
+        boardId: id,
+        getItem,
+        onMove: handleMove,
+        onDocumentMove: handleDocumentMove,
+        hasMore,
+        onLoadMore,
+        atHead,
+        onJumpToHead,
+        onColumnDelete,
+      }),
+      [id, getItem, handleMove, handleDocumentMove, hasMore, onLoadMore, atHead, onJumpToHead, onColumnDelete],
     );
 
     return (
@@ -277,7 +295,7 @@ const TOPIC_BOARD_COLUMN_NAME = 'TopicBoard.Column';
 const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps<TopicColumn>) => {
   const { t } = Hooks.useTranslation(InboxNamespace.key);
   const { model } = useBoard<TopicColumn, TopicBoardTileData>(TOPIC_BOARD_COLUMN_NAME);
-  const { boardId, getItem, onMove, hasMore, onLoadMore, atHead, onJumpToHead, onColumnDelete } =
+  const { boardId, getItem, onMove, onDocumentMove, hasMore, onLoadMore, atHead, onJumpToHead, onColumnDelete } =
     useTopicBoardContext(TOPIC_BOARD_COLUMN_NAME);
   const [dragHandle, setDragHandle] = useState<HTMLButtonElement | null>(null);
   const movable = column.kind === 'topic';
@@ -285,10 +303,17 @@ const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps
   const eventHandler = useMemo<ContainerHandler>(
     () => ({
       id: `${boardId}/${column.id}`,
-      canDrop: ({ source }) => isTileData(source.data),
+      canDrop: ({ source }) => isTopicBoardTileData(source.data),
       // The source column keeps nothing of its own to remove: columns are derived from topic tags, which the drop moves.
       onTake: ({ source }, take) => void take(source.data),
       onDrop: ({ source }) => {
+        if (isDocumentTileData(source.data)) {
+          const { document } = source.data;
+          if (!column.documents?.some((candidate) => candidate.id === document.id)) {
+            onDocumentMove(document, column);
+          }
+          return;
+        }
         // A card dropped back on its own column is a reorder, and columns keep time order.
         if (column.items.some((item) => getItemId(item) === source.id)) {
           return;
@@ -299,7 +324,7 @@ const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps
         }
       },
     }),
-    [boardId, column, getItem, onMove],
+    [boardId, column, getItem, onMove, onDocumentMove],
   );
 
   const menuActions = useMemo(
@@ -390,7 +415,14 @@ TopicBoardColumn.displayName = TOPIC_BOARD_COLUMN_NAME;
 const TopicBoardTile = forwardRef<HTMLDivElement, MosaicTileProps<TopicBoardTileData>>(
   ({ data, location, current, binding, draggable }, forwardedRef) =>
     isDocumentTileData(data) ? (
-      <DocumentTile ref={forwardedRef} data={data} location={location} current={current} binding={binding} />
+      <DocumentTile
+        ref={forwardedRef}
+        data={data}
+        location={location}
+        current={current}
+        binding={binding}
+        draggable={draggable}
+      />
     ) : (
       <StackTile
         ref={forwardedRef}
