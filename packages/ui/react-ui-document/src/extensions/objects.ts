@@ -94,7 +94,7 @@ export type ObjectsOptions = {
 
 /**
  * Object links and embeds, as `react-ui-editor` draws `[label](echo:…)` and `![label](echo:…)`: links are chips with
- * the app's preview card, embeds are drawn by `embed` (rendered by `WordgardEditor.View`).
+ * the app's preview card, embeds are drawn by `embed` (rendered by `DocumentEditor.View`).
  * A link saved in the link popover with an object URL becomes an object link.
  */
 export const objects = ({ embed }: ObjectsOptions = {}): GardState.Extension => {

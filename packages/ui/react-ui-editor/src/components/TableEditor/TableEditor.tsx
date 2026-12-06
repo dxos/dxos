@@ -88,9 +88,13 @@ type TableEditorContextValue = {
   onEdit: (edit: TableEdit) => void;
   /** Leaves the table for whatever is around it; false where nothing is there to leave for. */
   onLeave?: TableEditorLeave;
+  /** Nothing is edited: the cells are read only and no row or column action is offered. */
+  readOnly: boolean;
 };
 
 const [TableEditorProvider, useTableEditorContext] = createContext<TableEditorContextValue>('TableEditor');
+
+const ignoreEdit = (_edit: TableEdit) => {};
 
 /** A grid's own editing is all of it more than a table's markdown can hold: sizes, spans, nesting, a cell's own alignment. */
 const OMITTED: readonly GridEditor.Part[] = ['tracks', 'cells', 'nesting', 'alignment', 'history'];
@@ -166,6 +170,8 @@ type TableEditorRootProps = PropsWithChildren<{
   onEdit: (edit: TableEdit) => void;
   /** Called when Escape is pressed in a cell, or an arrow key at the table's edge. */
   onLeave?: TableEditorLeave;
+  /** Shows the table without letting it be edited. */
+  readOnly?: boolean;
 }>;
 
 /**
@@ -173,7 +179,7 @@ type TableEditorRootProps = PropsWithChildren<{
  * by the grid editor over a grid made from the table, with every part of that editor a table cannot hold left out,
  * so each edit is an edit of the table and the grid is only how it is shown.
  */
-const TableEditorRoot = ({ children, value, onEdit, onLeave }: TableEditorRootProps) => {
+const TableEditorRoot = ({ children, value, onEdit, onLeave, readOnly = false }: TableEditorRootProps) => {
   const shape = tableShape(value);
   // The grid says nothing of the text, so it is the same grid while only text changes.
   const grid = useMemo(() => tableToGrid(value), [shape]);
@@ -192,8 +198,9 @@ const TableEditorRoot = ({ children, value, onEdit, onLeave }: TableEditorRootPr
       release={release}
       toolbar={toolbar}
       focused={focused}
-      onEdit={onEdit}
+      onEdit={readOnly ? ignoreEdit : onEdit}
       onLeave={onLeave}
+      readOnly={readOnly}
     >
       <GridEditor.Root value={grid} omit={OMITTED} fitted rulers='hover'>
         {children}
@@ -230,7 +237,7 @@ const offered = (actions: readonly (TableAction | false)[]): TableAction[] =>
  * selection, a ruler the track it stands at. The selection follows what an edit moved.
  */
 const useTableActions = () => {
-  const { table, awaited, focused, onEdit } = useTableEditorContext('TableEditor.Actions');
+  const { table, awaited, focused, onEdit, readOnly } = useTableEditorContext('TableEditor.Actions');
   const { onSelect } = GridEditor.useGridEditor('TableEditor.Actions');
   const [rowCount, colCount] = [tableRowCount(table), table.header.length];
 
@@ -244,14 +251,17 @@ const useTableActions = () => {
 
     /** Inserts a track; its cell in the row or column of the last cell with the focus takes the focus once drawn. */
     const insert = (change: TableEdit, axis: Axis, index: number) => {
-      const id = focused.current?.getAttribute(CELL_ATTRIBUTE);
-      const from = id ? tableCellPosition(id) : undefined;
+      const cell = focused.current;
+      const id = cell?.isConnected ? cell.getAttribute(CELL_ATTRIBUTE) : undefined;
+      const position = id ? tableCellPosition(id) : undefined;
+      // The cell may name a row or column removed since it had the focus.
+      const from = position && position.row < rowCount && position.col < colCount ? position : undefined;
       awaited.current = axis === 'rows' ? { row: index, col: from?.col ?? 0 } : { row: from?.row ?? 0, col: index };
       edit(change, axis, () => index);
     };
 
     const columnActions = (cols: readonly number[]): TableAction[] => {
-      if (cols.length === 0) {
+      if (readOnly || cols.length === 0) {
         return [];
       }
       const [first, last] = [cols[0], cols[cols.length - 1]];
@@ -315,7 +325,7 @@ const useTableActions = () => {
     };
 
     const rowActions = (rows: readonly number[]): TableAction[] => {
-      if (rows.length === 0) {
+      if (readOnly || rows.length === 0) {
         return [];
       }
       const [first, last] = [rows[0], rows[rows.length - 1]];
@@ -382,7 +392,7 @@ const useTableActions = () => {
     };
 
     return { edit, columnActions, rowActions };
-  }, [awaited, focused, onEdit, onSelect, rowCount, colCount]);
+  }, [awaited, focused, onEdit, onSelect, readOnly, rowCount, colCount]);
 };
 
 /** What takes the focus first in a toolbar: the one of its buttons the Tab key stops at, or else its first. */
@@ -643,7 +653,8 @@ const focusEdge = (root: Element, { edge, x }: TableCrossing): boolean => {
  */
 const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { table, awaited, release, toolbar, focused, onEdit, onLeave } = useTableEditorContext('TableEditor.Cell');
+  const { table, awaited, release, toolbar, focused, onEdit, onLeave, readOnly } =
+    useTableEditorContext('TableEditor.Cell');
   const { selection, onSelect } = GridEditor.useGridEditor('TableEditor.Cell');
   const { row, col } = cell;
   const value = getTableCell(table, row, col) ?? '';
@@ -913,6 +924,7 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
           range && 'selection:bg-transparent',
         )}
         value={text}
+        readOnly={readOnly}
         onChange={(event) => handleChange(event.target.value)}
         onFocus={handleFocus}
         onBlur={handleBlur}

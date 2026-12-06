@@ -24,31 +24,37 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 
-import { type DialogRequest, type MountedWidget, dialogs, getWidgetHost } from '../../extensions/index.ts';
-import { type UseWordgardProps, useWordgard } from '../../hooks/index.ts';
+import {
+  type DialogRequest,
+  type MountedWidget,
+  createBasicExtensions,
+  dialogs,
+  getWidgetHost,
+} from '../../extensions/index.ts';
+import { type UseDocumentEditorProps, useDocumentEditor } from '../../hooks/index.ts';
 import { toHtml } from '../../util/index.ts';
-import { WordgardToolbar, type WordgardToolbarProps, type WordgardToolbarState } from '../WordgardToolbar/index.ts';
+import { DocumentToolbar, type DocumentToolbarProps, type DocumentToolbarState } from '../DocumentToolbar/index.ts';
 import { DialogPopover } from './DialogPopover.tsx';
 
 //
 // Context
 //
 
-type WordgardContextValue = {
+type DocumentEditorContextValue = {
   editor: Wordgard | undefined;
   setEditor: (editor: Wordgard | undefined) => void;
-  state: Atom.Writable<WordgardToolbarState>;
+  state: Atom.Writable<DocumentToolbarState>;
 };
 
 const noWidgets: readonly MountedWidget[] = [];
 const noSubscription = () => () => {};
 
-const WordgardContext = createContext<WordgardContextValue | undefined>(undefined);
+const DocumentEditorContext = createContext<DocumentEditorContextValue | undefined>(undefined);
 
-const useWordgardContext = (name: string): WordgardContextValue => {
-  const context = useContext(WordgardContext);
+const useDocumentEditorContext = (name: string): DocumentEditorContextValue => {
+  const context = useContext(DocumentEditorContext);
   if (!context) {
-    throw new Error(`${name} must be used within WordgardEditor.Root`);
+    throw new Error(`${name} must be used within DocumentEditor.Root`);
   }
   return context;
 };
@@ -57,22 +63,24 @@ const useWordgardContext = (name: string): WordgardContextValue => {
 // Root
 //
 
-type WordgardEditorRootProps = PropsWithChildren;
+type DocumentEditorRootProps = PropsWithChildren;
 
 /** Shares the editor and its toolbar state between the view and the toolbar. */
-const WordgardEditorRoot = ({ children }: WordgardEditorRootProps) => {
+const DocumentEditorRoot = ({ children }: DocumentEditorRootProps) => {
   const [editor, setEditor] = useState<Wordgard>();
-  const state = useMemo(() => Atom.make<WordgardToolbarState>({}).pipe(Atom.keepAlive), []);
-  return <WordgardContext.Provider value={{ editor, setEditor, state }}>{children}</WordgardContext.Provider>;
+  const state = useMemo(() => Atom.make<DocumentToolbarState>({}).pipe(Atom.keepAlive), []);
+  return (
+    <DocumentEditorContext.Provider value={{ editor, setEditor, state }}>{children}</DocumentEditorContext.Provider>
+  );
 };
 
-WordgardEditorRoot.displayName = 'WordgardEditor.Root';
+DocumentEditorRoot.displayName = 'DocumentEditor.Root';
 
 //
 // View
 //
 
-export type WordgardEditorController = {
+export type DocumentEditorController = {
   /** The underlying editor, once mounted. */
   editor: Wordgard | undefined;
   /** The current document as HTML. */
@@ -80,8 +88,8 @@ export type WordgardEditorController = {
   focus: () => void;
 };
 
-type WordgardEditorViewProps = Util.ThemedClassName<
-  Omit<UseWordgardProps, 'themeMode'> & {
+type DocumentEditorViewProps = Util.ThemedClassName<
+  Omit<UseDocumentEditorProps, 'themeMode'> & {
     /** Called with the document as HTML whenever it changes. */
     onChange?: (html: string) => void;
   }
@@ -91,19 +99,22 @@ type WordgardEditorViewProps = Util.ThemedClassName<
  * Rich text editor backed by Wordgard (https://wordgard.net).
  * Follows the Composer light/dark mode from the theme context; inside a `Root`, it feeds the toolbar.
  */
-const WordgardEditorView = forwardRef<WordgardEditorController, WordgardEditorViewProps>(
+const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorViewProps>(
   ({ classNames, extensions, onChange, onUpdate, ...props }, forwardedRef) => {
     const themeMode = Hooks.useThemeMode();
-    const context = useContext(WordgardContext);
+    const context = useContext(DocumentEditorContext);
     const registry = useContext(RegistryContext);
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
 
     // Link and image dialogs open as popover forms rendered below, instead of Wordgard's own.
     const [request, setRequest] = useState<DialogRequest>();
-    const allExtensions = useMemo(() => [extensions ?? [], dialogs({ onRequest: setRequest })], [extensions]);
+    const allExtensions = useMemo(
+      () => [extensions ?? createBasicExtensions(), dialogs({ onRequest: setRequest })],
+      [extensions],
+    );
 
-    const { parentRef, editor } = useWordgard({
+    const { parentRef, editor } = useDocumentEditor({
       ...props,
       extensions: allExtensions,
       themeMode,
@@ -153,31 +164,31 @@ const WordgardEditorView = forwardRef<WordgardEditorController, WordgardEditorVi
   },
 );
 
-WordgardEditorView.displayName = 'WordgardEditor.View';
+DocumentEditorView.displayName = 'DocumentEditor.View';
 
 //
 // Toolbar
 //
 
-type WordgardEditorToolbarProps = Omit<WordgardToolbarProps, 'state' | 'getEditor'>;
+type DocumentEditorToolbarProps = Omit<DocumentToolbarProps, 'state' | 'getEditor'>;
 
 /** The formatting toolbar of the editor in the enclosing `Root`. */
-const WordgardEditorToolbar = (props: WordgardEditorToolbarProps) => {
-  const { editor, state } = useWordgardContext(WordgardEditorToolbar.displayName);
+const DocumentEditorToolbar = (props: DocumentEditorToolbarProps) => {
+  const { editor, state } = useDocumentEditorContext(DocumentEditorToolbar.displayName);
   const getEditor = useCallback(() => editor, [editor]);
-  return <WordgardToolbar {...props} state={state} getEditor={getEditor} />;
+  return <DocumentToolbar {...props} state={state} getEditor={getEditor} />;
 };
 
-WordgardEditorToolbar.displayName = 'WordgardEditor.Toolbar';
+DocumentEditorToolbar.displayName = 'DocumentEditor.Toolbar';
 
 //
-// WordgardEditor
+// DocumentEditor
 //
 
-export const WordgardEditor = {
-  Root: WordgardEditorRoot,
-  View: WordgardEditorView,
-  Toolbar: WordgardEditorToolbar,
+export const DocumentEditor = {
+  Root: DocumentEditorRoot,
+  View: DocumentEditorView,
+  Toolbar: DocumentEditorToolbar,
 };
 
-export type { WordgardEditorRootProps, WordgardEditorToolbarProps, WordgardEditorViewProps };
+export type { DocumentEditorRootProps, DocumentEditorToolbarProps, DocumentEditorViewProps };

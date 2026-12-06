@@ -7,18 +7,18 @@ import React, { memo, useMemo } from 'react';
 import { ActionToolbar, useMenuActions } from '@dxos/react-ui-menu';
 import type * as Util from '@dxos/react-ui/Util';
 
-import { type WordgardToolbarActionsProps, createWordgardToolbarActions } from './actions.ts';
+import { type DocumentToolbarActionsProps, createDocumentToolbarActions } from './actions.ts';
 
-export type WordgardToolbarProps = Util.ThemedClassName<
+export type DocumentToolbarProps = Util.ThemedClassName<
   {
     attendableId?: string;
     /** Draw the toolbar as active whatever has attention. */
     alwaysActive?: boolean;
-  } & WordgardToolbarActionsProps
+  } & DocumentToolbarActionsProps
 >;
 
 /** Formatting toolbar for a Wordgard editor, rendered with the Composer menu system. */
-export const WordgardToolbar = memo(
+export const DocumentToolbar = memo(
   ({
     classNames,
     attendableId,
@@ -31,10 +31,10 @@ export const WordgardToolbar = memo(
     showTables,
     showImage,
     showHistory,
-  }: WordgardToolbarProps) => {
+  }: DocumentToolbarProps) => {
     const actions = useMemo(
       () =>
-        createWordgardToolbarActions({
+        createDocumentToolbarActions({
           state,
           getEditor,
           showBlocks,
@@ -54,4 +54,4 @@ export const WordgardToolbar = memo(
   },
 );
 
-WordgardToolbar.displayName = 'WordgardToolbar';
+DocumentToolbar.displayName = 'DocumentToolbar';

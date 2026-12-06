@@ -3,4 +3,4 @@
 //
 
 export * from './actions.ts';
-export * from './WordgardToolbar.tsx';
+export * from './DocumentToolbar.tsx';

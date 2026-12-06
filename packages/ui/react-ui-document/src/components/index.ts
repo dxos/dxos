@@ -3,5 +3,5 @@
 //
 
 export * from './TableWidget/index.ts';
-export * from './WordgardEditor/index.ts';
-export * from './WordgardToolbar/index.ts';
+export * from './DocumentEditor/index.ts';
+export * from './DocumentToolbar/index.ts';

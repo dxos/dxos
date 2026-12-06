@@ -8,12 +8,12 @@ import { GardState } from 'wordgard/state';
 
 import { type ThemeMode } from '@dxos/ui-types';
 
-import { type ThemeExtensionsOptions, createThemeExtensions } from '../extensions/index.ts';
+import { type ThemeExtensionsOptions, createBasicExtensions, createThemeExtensions } from '../extensions/index.ts';
 
-export type UseWordgardProps = {
+export type UseDocumentEditorProps = {
   /** Initial document (HTML, a document, or a function of the schema, e.g. `automergeDoc`); read once when the editor is created. */
   initialValue?: GardState.Spec['doc'];
-  /** Configuration (schema, history, menus, etc.); changing it recreates the editor. */
+  /** Configuration (schema, history, menus, etc.); changing it recreates the editor. Defaults to the basic extensions. */
   extensions?: GardState.Extension;
   themeMode?: ThemeMode;
   /** Fixed height with internal scrolling; by default the editor fills its container. */
@@ -24,7 +24,7 @@ export type UseWordgardProps = {
   onUpdate?: (update: Wordgard.Update) => void;
 };
 
-export type UseWordgard = {
+export type UseDocumentEditor = {
   parentRef: (element: HTMLElement | null) => void;
   editor: Wordgard | undefined;
 };
@@ -38,10 +38,10 @@ const editable = (readOnly: boolean): GardState.Extension => [
  * Creates a Wordgard editor inside the element given to `parentRef`.
  * The theme and editability are held in compartments so they change without recreating the editor.
  */
-export const useWordgard = (
-  { initialValue, extensions, themeMode, height, readOnly = false, autoFocus, onUpdate }: UseWordgardProps,
+export const useDocumentEditor = (
+  { initialValue, extensions, themeMode, height, readOnly = false, autoFocus, onUpdate }: UseDocumentEditorProps,
   deps: DependencyList = [],
-): UseWordgard => {
+): UseDocumentEditor => {
   const [parent, setParent] = useState<HTMLElement | null>(null);
   const [editor, setEditor] = useState<Wordgard>();
   const compartments = useMemo(
@@ -65,7 +65,7 @@ export const useWordgard = (
       parent,
       doc: initialValue,
       config: [
-        extensions ?? [],
+        extensions ?? createBasicExtensions(),
         compartments.theme.of(createThemeExtensions({ themeMode, height })),
         compartments.editable.of(editable(readOnly)),
         Wordgard.updateListener.of((update) => onUpdateRef.current?.(update)),

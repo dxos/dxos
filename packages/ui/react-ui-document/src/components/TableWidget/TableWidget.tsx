@@ -34,13 +34,17 @@ const locate = (editor: Wordgard, dom: HTMLElement, doc: Plot.Doc) => {
 const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
   const host = getWidgetHost(editor);
   // The document is read from the snapshot, which React Compiler sees change; a counter it never reads it would drop.
-  const { doc } = useSyncExternalStore(host.subscribeUpdates, () => editor.state);
+  const { doc, readOnly } = useSyncExternalStore(host.subscribeUpdates, () => editor.state);
   const located = useMemo(() => locate(editor, dom, doc), [editor, dom, doc]);
   const node = located?.node;
   const table = useMemo(() => (node ? toMarkdownTable(node) : undefined), [node]);
 
   const handleEdit = useCallback(
     (edit: TableEdit) => {
+      // The grid may still hold a cell typed in before the document became read only.
+      if (editor.state.readOnly) {
+        return;
+      }
       const current = locate(editor, dom, editor.state.doc);
       if (!current) {
         return;
@@ -76,7 +80,7 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
   }
 
   return (
-    <TableEditor.Root value={table} onEdit={handleEdit} onLeave={handleLeave}>
+    <TableEditor.Root value={table} readOnly={readOnly} onEdit={handleEdit} onLeave={handleLeave}>
       <TableEditorFrame first={located?.pos === 0} />
     </TableEditor.Root>
   );
@@ -88,6 +92,6 @@ const tableWidget = reactWidget<null>(TableWidget, { eq: () => true });
 /**
  * Draws each table of the document with the grid table editor: cells to type in, and a toolbar to add, remove, move
  * and align rows and columns. Cells hold plain text; formatting survives in cells whose text is not changed.
- * Needs the table schema (`createBasicExtensions({ tables: true })`) and a `WordgardEditor.View`, which mounts it.
+ * Needs the table schema (`createBasicExtensions({ tables: true })`) and a `DocumentEditor.View`, which mounts it.
  */
 export const tableEditor = (): GardState.Extension => Decoration.Tag.shape(Table, tableWidget.of(null), { atom: true });

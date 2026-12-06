@@ -108,6 +108,18 @@ const linkRequest = (editor: Wordgard): LinkRequest => {
  * Applies the popover's values: an empty URL removes the link; a changed label replaces the text.
  * The text keeps the formatting of its first character.
  */
+/** Schemes a link may use: none of them runs script when the link is followed. */
+const LINK_PROTOCOLS = ['http:', 'https:', 'mailto:'];
+
+/** Whether `url` is safe to store as a link; a relative URL resolves to `https:`. */
+export const isSafeLinkUrl = (url: string): boolean => {
+  try {
+    return LINK_PROTOCOLS.includes(new URL(url, 'https://localhost').protocol);
+  } catch {
+    return false;
+  }
+};
+
 export const applyLink = (
   editor: Wordgard,
   { from, to, label }: LinkRequest,
@@ -115,6 +127,10 @@ export const applyLink = (
 ) => {
   const { doc } = editor.state;
   const url = values.url?.trim() ?? '';
+  if (url && !isObjectUrl(url) && !isSafeLinkUrl(url)) {
+    editor.focus();
+    return;
+  }
   const text = values.label || url;
   let marks: Mark.Set | undefined;
   const remove: ChangeSet.Change[] = [];
@@ -239,7 +255,7 @@ const toggleLink = link.button.run;
 
 /**
  * Replaces Wordgard's link and image dialogs (from the menu, toolbar and key bindings) with a request the host
- * renders, e.g. as a popover form (see `WordgardEditor.View`).
+ * renders, e.g. as a popover form (see `DocumentEditor.View`).
  */
 export const dialogs = ({ onRequest }: DialogsOptions): GardState.Extension => [
   typeof toggleLink === 'function'

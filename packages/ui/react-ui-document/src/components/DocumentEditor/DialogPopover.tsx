@@ -37,7 +37,7 @@ const LinkForm = ({ editor, request, onClose }: LinkFormProps) => {
       schema={LinkSchema}
       values={values}
       autoFocus
-      testId='wordgard.link-form'
+      testId='document.link-form'
       onSave={(values) => {
         applyLink(editor, request, values);
         onClose();
@@ -81,7 +81,7 @@ const ImageForm = ({ editor, request, onClose }: ImageFormProps) => {
       schema={schema}
       values={values}
       autoFocus
-      testId='wordgard.image-form'
+      testId='document.image-form'
       onSave={(values) => {
         applyImage(editor, request, values);
         onClose();

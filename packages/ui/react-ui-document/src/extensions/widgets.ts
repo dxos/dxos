@@ -25,7 +25,7 @@ export type MountedWidget = {
 };
 
 /**
- * The React widgets an editor has drawn, which its host (`WordgardEditor.View`) renders into their elements as
+ * The React widgets an editor has drawn, which its host (`DocumentEditor.View`) renders into their elements as
  * portals, and a signal for each editor update, since a widget's value says nothing of the document around it.
  */
 export class WidgetHost {
@@ -120,7 +120,7 @@ export const reactWidget = <Param>(
       dom.style.caretColor = 'auto';
       dom.classList.add(WIDGET_CLASS);
       if (className) {
-        dom.classList.add(className);
+        dom.classList.add(...className.split(/\s+/).filter(Boolean));
       }
       owners.set(dom, editor);
       return dom;

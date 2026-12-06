@@ -18,11 +18,11 @@ import { type ThemeMode } from '@dxos/ui-types';
 import { translations } from '#translations';
 
 import { type BasicExtensionsOptions, createBasicExtensions } from '../../extensions/index.ts';
-import { useWordgard } from '../../hooks/index.ts';
+import { useDocumentEditor } from '../../hooks/index.ts';
+import { type DocumentToolbarFeatures } from '../DocumentToolbar/index.ts';
 import { tableEditor } from '../TableWidget/index.ts';
-import { type WordgardToolbarFeatures } from '../WordgardToolbar/index.ts';
+import { DocumentEditor, type DocumentEditorController, type DocumentEditorViewProps } from './DocumentEditor.tsx';
 import { formatHtml } from './testing.ts';
-import { WordgardEditor, type WordgardEditorController, type WordgardEditorViewProps } from './WordgardEditor.tsx';
 
 /** Published brand art (a mirror of `@dxos/brand`'s backgrounds). */
 const BACKGROUNDS = 'https://assets.dxos.org/brand/backgrounds';
@@ -64,17 +64,17 @@ const content = {
   ).join(''),
 };
 
-type StoryProps = Omit<WordgardEditorViewProps, 'extensions'> & {
+type StoryProps = Omit<DocumentEditorViewProps, 'extensions'> & {
   options?: BasicExtensionsOptions;
   /** Draws tables with the grid table editor (see `tableEditor`). */
   grid?: boolean;
-  toolbar?: boolean | WordgardToolbarFeatures;
+  toolbar?: boolean | DocumentToolbarFeatures;
 };
 
 /** The editor (with its toolbar) on the left, and the document it produces, as HTML, on the right. */
 const DefaultStory = ({ options, grid, toolbar = true, ...props }: StoryProps) => {
   const extensions = useMemo(() => [createBasicExtensions(options), grid ? tableEditor() : []], [options, grid]);
-  const [controller, setController] = useState<WordgardEditorController | null>(null);
+  const [controller, setController] = useState<DocumentEditorController | null>(null);
   const [html, setHtml] = useState<string>();
   useEffect(() => {
     setHtml(controller?.getHtml());
@@ -82,19 +82,19 @@ const DefaultStory = ({ options, grid, toolbar = true, ...props }: StoryProps) =
 
   return (
     <div className='grid grid-cols-2 size-full overflow-hidden bg-base-surface text-fg'>
-      <WordgardEditor.Root>
+      <DocumentEditor.Root>
         <div className='flex flex-col overflow-hidden border-e border-separator'>
           {toolbar && (
-            <WordgardEditor.Toolbar
+            <DocumentEditor.Toolbar
               alwaysActive
               classNames='border-b border-separator'
               {...(toolbar === true ? {} : toolbar)}
             />
           )}
-          <WordgardEditor.View {...props} extensions={extensions} onChange={setHtml} ref={setController} />
+          <DocumentEditor.View {...props} extensions={extensions} onChange={setHtml} ref={setController} />
         </div>
-      </WordgardEditor.Root>
-      <div className='grid grid-rows-[minmax(0,1fr)] overflow-hidden' data-testid='wordgard.html'>
+      </DocumentEditor.Root>
+      <div className='grid grid-rows-[minmax(0,1fr)] overflow-hidden' data-testid='document.html'>
         <SyntaxHighlighter language='html' classNames='text-xs' fallback=''>
           {html ? formatHtml(html) : ''}
         </SyntaxHighlighter>
@@ -104,8 +104,8 @@ const DefaultStory = ({ options, grid, toolbar = true, ...props }: StoryProps) =
 };
 
 const meta = {
-  title: 'ui/react-ui-document/WordgardEditor',
-  component: WordgardEditor.View,
+  title: 'ui/react-ui-document/DocumentEditor',
+  component: DocumentEditor.View,
   render: DefaultStory,
   decorators: [withTheme(), withRegistry, withLayout({ layout: 'fullscreen' })],
   parameters: {
@@ -157,9 +157,7 @@ export const Images: Story = {
     const images = () => [...canvasElement.querySelectorAll<HTMLImageElement>('wg-content img')];
     await waitFor(() => expect(images()).toHaveLength(4));
     await waitFor(() =>
-      expect(images().map((image) => Math.round(image.getBoundingClientRect().width))).toEqual(
-        expect.arrayContaining([320, 48, 48]),
-      ),
+      expect(images().map((image) => Math.round(image.getBoundingClientRect().width))).toEqual([320, 48, 48, 480]),
     );
     for (const image of images()) {
       await expect(getComputedStyle(image).display).toBe('inline');
@@ -179,7 +177,7 @@ export const Images: Story = {
       editor.dispatch({ selection: GardSelection.node(found.pos, found.node) });
     }
     await waitFor(() => expect(canvasElement.querySelector('wg-content figure.wg-selected-node')).not.toBeNull());
-    const pressed = [...canvasElement.querySelectorAll('[data-testid^="wordgard.toolbar."][aria-pressed="true"]')];
+    const pressed = [...canvasElement.querySelectorAll('[data-testid^="document.toolbar."][aria-pressed="true"]')];
     await expect(pressed.map((button) => button.getAttribute('data-testid'))).toEqual([]);
   },
 };
@@ -209,7 +207,7 @@ export const TableGrid: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const output = canvas.getByTestId('wordgard.html');
+    const output = canvas.getByTestId('document.html');
     const table = await canvas.findByTestId('table-editor');
     const cell = await within(table).findByDisplayValue('Tomatoes');
     await userEvent.click(cell);
@@ -263,6 +261,33 @@ export const ReadOnly: Story = {
   },
 };
 
+/**
+ * A read-only document's tables drawn with the grid.
+ *
+ * Test:
+ * 1. Cells cannot be typed in, and nothing typed reaches the document.
+ */
+export const ReadOnlyTableGrid: Story = {
+  args: {
+    initialValue: content.tables,
+    options: { tables: true },
+    grid: true,
+    readOnly: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const output = canvas.getByTestId('document.html');
+    const table = await canvas.findByTestId('table-editor');
+    const cell = await within(table).findByDisplayValue('Tomatoes');
+    await expect(cell).toHaveAttribute('readonly');
+    const before = output.textContent;
+    await userEvent.click(cell);
+    await userEvent.keyboard('{End} (red){Tab}');
+    await expect(within(table).queryByDisplayValue('Tomatoes (red)')).toBeNull();
+    await expect(output.textContent).toBe(before);
+  },
+};
+
 /** Fills its container and scrolls internally. */
 export const Scrolling: Story = {
   args: {
@@ -288,7 +313,7 @@ export const Kitchen: Story = {
 
 const ThemePanel = ({ themeMode }: { themeMode: ThemeMode }) => {
   const extensions = useMemo(() => createBasicExtensions(), []);
-  const { parentRef } = useWordgard({ initialValue: content.document, extensions, themeMode });
+  const { parentRef } = useDocumentEditor({ initialValue: content.document, extensions, themeMode });
   return (
     <div
       className={themeMode === 'dark' ? 'dark' : undefined}
@@ -322,7 +347,7 @@ export const EditTest: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const content = await canvas.findByRole('textbox');
-    const output = canvas.getByTestId('wordgard.html');
+    const output = canvas.getByTestId('document.html');
     await userEvent.click(content);
 
     // Inserted through the editor: Wordgard re-renders text after each input, which invalidates `userEvent`'s simulated selection.
@@ -338,7 +363,7 @@ export const EditTest: Story = {
 
     // Select the paragraph's text, then make it bold from the toolbar.
     editor.dispatch({ selection: { anchor: head, head: head + 'Hello world'.length } });
-    const strong = await canvas.findByTestId('wordgard.toolbar.strong');
+    const strong = await canvas.findByTestId('document.toolbar.strong');
     await userEvent.click(strong);
     await waitFor(() => expect(output.textContent).toContain('<p><strong>Hello world</strong></p>'));
 
@@ -358,7 +383,7 @@ export const DialogsTest: Story = {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     const content = await canvas.findByRole('textbox');
-    const output = canvas.getByTestId('wordgard.html');
+    const output = canvas.getByTestId('document.html');
     await userEvent.click(content);
 
     const root = content.closest('wordgard-editor');
@@ -371,14 +396,14 @@ export const DialogsTest: Story = {
     Command.dispatch(editor, insertText, { from: head, to: head, insert: 'Hello world', userEvent: 'input.type' });
     editor.dispatch({ selection: { anchor: head + 6, head: head + 11 } });
 
-    await userEvent.click(await canvas.findByTestId('wordgard.toolbar.link'));
+    await userEvent.click(await canvas.findByTestId('document.toolbar.link'));
     const url = await body.findByLabelText('URL');
     await expect(body.getByLabelText('Label')).toHaveValue('world');
     await userEvent.type(url, 'https://dxos.org');
     await userEvent.click(body.getByTestId('save-button'));
     await waitFor(() => expect(output.textContent).toContain('<a href="https://dxos.org">world</a>'));
 
-    await userEvent.click(await canvas.findByTestId('wordgard.toolbar.image'));
+    await userEvent.click(await canvas.findByTestId('document.toolbar.image'));
     const src = await body.findByLabelText(/Image source/);
     await userEvent.type(src, `${BACKGROUNDS}/cards/echo-1x.svg`);
     await userEvent.type(body.getByLabelText(/Width/), '240');

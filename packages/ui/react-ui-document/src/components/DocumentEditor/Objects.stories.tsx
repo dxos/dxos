@@ -16,8 +16,8 @@ import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { translations } from '#translations';
 
 import { createBasicExtensions, objects } from '../../extensions/index.ts';
+import { DocumentEditor, type DocumentEditorController } from './DocumentEditor.tsx';
 import { formatHtml } from './testing.ts';
-import { WordgardEditor, type WordgardEditorController } from './WordgardEditor.tsx';
 
 const content = [
   '<h1>Objects</h1>',
@@ -32,15 +32,15 @@ const content = [
 
 const DefaultStory = () => {
   const extensions = useMemo(() => [createBasicExtensions(), objects({ embed: PreviewBlockCard })], []);
-  const [controller, setController] = useState<WordgardEditorController | null>(null);
+  const [controller, setController] = useState<DocumentEditorController | null>(null);
   const [html, setHtml] = useState<string>();
   return (
     <PreviewProvider>
       <div className='grid grid-cols-2 size-full overflow-hidden bg-base-surface text-fg'>
-        <WordgardEditor.Root>
+        <DocumentEditor.Root>
           <div className='flex flex-col overflow-hidden border-e border-separator'>
-            <WordgardEditor.Toolbar alwaysActive classNames='border-b border-separator' />
-            <WordgardEditor.View
+            <DocumentEditor.Toolbar alwaysActive classNames='border-b border-separator' />
+            <DocumentEditor.View
               initialValue={content}
               extensions={extensions}
               onChange={setHtml}
@@ -50,8 +50,8 @@ const DefaultStory = () => {
               }}
             />
           </div>
-        </WordgardEditor.Root>
-        <div className='grid grid-rows-[minmax(0,1fr)] overflow-hidden' data-testid='wordgard.html'>
+        </DocumentEditor.Root>
+        <div className='grid grid-rows-[minmax(0,1fr)] overflow-hidden' data-testid='document.html'>
           <SyntaxHighlighter language='html' classNames='text-xs' fallback=''>
             {formatHtml(html ?? controller?.getHtml() ?? '')}
           </SyntaxHighlighter>
@@ -100,10 +100,10 @@ export const Default: Story = {
     const last = [...canvasElement.querySelectorAll('wg-content dx-anchor')][0];
     const from = editor.posAtDOM(last) + 2;
     editor.dispatch({ selection: { anchor: from, head: from + 3 } });
-    await userEvent.click(await canvas.findByTestId('wordgard.toolbar.link'));
+    await userEvent.click(await canvas.findByTestId('document.toolbar.link'));
     await userEvent.type(await body.findByLabelText('URL'), 'echo:///sdk');
     await userEvent.click(body.getByTestId('save-button'));
     await waitFor(() => expect(canvasElement.querySelectorAll('wg-content dx-anchor')).toHaveLength(5));
-    await expect(canvas.getByTestId('wordgard.html')).toHaveTextContent('href="echo:///sdk"');
+    await expect(canvas.getByTestId('document.html')).toHaveTextContent('href="echo:///sdk"');
   },
 };
