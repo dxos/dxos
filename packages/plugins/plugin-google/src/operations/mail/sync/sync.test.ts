@@ -184,8 +184,8 @@ describe('runGoogleSync against a mock Gmail API', () => {
     const people = await db.query(Filter.type(Person.Person)).run();
     expect(people.length).toBe(senderEmails.size);
 
-    // Labels: system labels (INBOX/SENT/IMPORTANT) map onto shared canonical tags — UNREAD and other
-    // unmapped system labels are dropped — and custom user labels become provider-scoped tags.
+    // Labels: system labels (INBOX/SENT/IMPORTANT/UNREAD) map onto shared canonical tags — unmapped
+    // system labels are dropped — and custom user labels become provider-scoped tags.
     const tags = await db.query(Filter.type(Tag.Tag)).run();
     const canonical = new Set(
       dataset.labels.flatMap((label) => {
