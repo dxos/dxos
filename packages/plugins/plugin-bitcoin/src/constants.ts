@@ -15,8 +15,11 @@ export const BITCOIN_INSTITUTION = 'Bitcoin';
 /** Keyless public Esplora API; mempool.space (`https://mempool.space/api`) or a self-hosted Esplora answer the same. */
 export const DEFAULT_ESPLORA_URL = 'https://blockstream.info/api';
 
-/** Yahoo Finance's symbol for bitcoin in dollars, which plugin-finance's price cache quotes. */
-export const BTC_SYMBOL = 'BTC-USD';
+/** The asset's own symbol; the price provider maps a crypto instrument to its dollar pair (`BTC-USD`). */
+export const BTC_SYMBOL = 'BTC';
+
+/** Shared foreign-key source for a crypto asset by symbol, so every chain plugin resolves one instrument per asset. */
+export const CRYPTO_KEY_SOURCE = 'crypto';
 
 /** The currency bitcoin is quoted in. */
 export const BTC_QUOTE_CURRENCY = 'USD';

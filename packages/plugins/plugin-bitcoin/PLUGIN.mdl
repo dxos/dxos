@@ -233,15 +233,15 @@ feat F-3: Materialization
   req F-3.1:
     desc: |
       Each Movement is a Finance.Transaction in the portfolio feed with kind deposit, withdrawal or fee, the signed BTC
-      in `quantity`, `amount` 0 in USD, symbol BTC-USD, the account and the bitcoin instrument; it is keyed
+      in `quantity`, `amount` 0 in USD, symbol BTC, the account and the bitcoin instrument; it is keyed
       `bitcoin/<account id>/<txid>` (fee rows `/fee`), so a re-sync adds nothing and a payment between two accounts
       of one portfolio is recorded on both sides.
   req F-3.2:
     desc: A transfer between two addresses of one account records only its fee.
   req F-3.3:
     desc: |
-      The bitcoin Instrument is keyed `bitcoin/native` and `ticker/BTC-USD`, with symbol BTC-USD, asset class crypto
-      and currency USD, so plugin-finance's price cache quotes it.
+      The bitcoin Instrument is keyed `crypto/BTC`, with symbol BTC, asset class crypto and currency USD, so
+      plugin-finance's price cache quotes it through the provider's dollar pair.
   req F-3.4:
     desc: |
       The account's confirmed balance, summed over its addresses, is one open Finance.Lot keyed
@@ -290,7 +290,7 @@ scenario T-4: The balance is one lot
   given: an account holding the genesis address
   when: it is synced twice, then synced with a zero balance
   then:
-    - one open Lot of 57.74016643 BTC-USD exists after the syncs
+    - one open Lot of 57.74016643 BTC exists after the syncs
     - no Lot exists after the zero balance
 ```
 
@@ -321,7 +321,7 @@ test QA-1: Add a Bitcoin account and sync it
       do: Wait for the "Bitcoin synced" toast, or choose "Sync Bitcoin" in the toolbar.
       invoke: [op:SyncAccounts] { portfolio: $portfolio }
       capture: synced
-      expect: a BTC-USD holding with the address's balance appears, and the ledger lists the received transactions
+      expect: a BTC holding with the address's balance appears, and the ledger lists the received transactions
       assert: return $synced.accounts === 1 && $synced.balances[0].quantity > 50
   after:
     - name: Remove the portfolio
@@ -398,6 +398,16 @@ decision D-7: "Add Bitcoin account" is a toolbar action on every portfolio that 
   affects: [AddAccountDialog, PortfolioToolbarActions, F-1.1, F-2.4]
   why: An account lives inside a portfolio, so it is created from the portfolio; a sync right after adding shows the user the history they came for, and the trigger keeps it current without a second step.
   rejected: A create-object entry, whose dialog targets a space or collection rather than a portfolio; a daily-sync switch in the portfolio properties like plugin-ibkr's, which a keyless sync does not need.
+```
+
+```mdl
+decision D-8: The bitcoin Instrument carries the asset's own symbol BTC and is keyed `crypto/BTC`; the price provider derives its dollar pair from the crypto asset class. Fills in [D-5].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1, F-3.3]
+  why: plugin-finance prices crypto by mapping the instrument's symbol and asset class to the provider's ticker and keeps provider tickers off user data; a `crypto/` key lets every chain plugin resolve one instrument per asset.
+  rejected: Symbol BTC-USD, which ties the instrument to one provider; a `ticker/BTC` key, which collides with an exchange-traded fund of that ticker.
 ```
 
 ## Appendix: Extension Definitions

@@ -25,10 +25,10 @@ const make = () =>
         Use AddAccount with the portfolio and the addresses the user gives, then SyncAccounts with the same portfolio to
         read the balances and history from the public chain. SyncAccounts can take a minute for an address with a long
         history; run it once, never in a loop. A daily background sync keeps the accounts current afterwards.
-        Received and sent bitcoin are recorded as deposit and withdrawal transactions on the BTC-USD instrument, with
+        Received and sent bitcoin are recorded as deposit and withdrawal transactions on the BTC instrument, with
         the signed amount of bitcoin in quantity and no cash amount; network fees the account paid are fee transactions.
         Transfers between addresses of the same account count only their fee. The balance is an open lot valued at the
-        cached BTC-USD price. For portfolio totals and holdings use the finance skill.
+        cached BTC price. For portfolio totals and holdings use the finance skill.
       `,
     }),
     agentCanEnable: true,

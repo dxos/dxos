@@ -13,7 +13,7 @@ import * as Ledger from '@dxos/plugin-finance/Ledger';
 
 import { Bitcoin } from '#types';
 
-import { BITCOIN_CHAIN, BTC_QUOTE_CURRENCY, BTC_SYMBOL } from '../constants.ts';
+import { BITCOIN_CHAIN, BTC_QUOTE_CURRENCY, BTC_SYMBOL, CRYPTO_KEY_SOURCE } from '../constants.ts';
 import { type Movement, movementsOf, toBtc } from '../services/index.ts';
 
 /** What one account's sync recorded. */
@@ -134,10 +134,9 @@ const describe = (movement: Movement): string => {
   }
 };
 
-/** The bitcoin instrument, keyed by chain and by the ticker plugin-finance's price cache quotes. */
+/** The bitcoin instrument, keyed by asset rather than by ticker, since an exchange-traded `BTC` fund shares the ticker. */
 const bitcoinInstrument = Operation.invoke(FinanceOperation.MaterializeInstrument, {
-  key: { source: BITCOIN_CHAIN, id: 'native' },
-  extraKeys: [{ source: 'ticker', id: BTC_SYMBOL }],
+  key: { source: CRYPTO_KEY_SOURCE, id: BTC_SYMBOL },
   name: 'Bitcoin',
   symbol: BTC_SYMBOL,
   assetClass: 'crypto',
