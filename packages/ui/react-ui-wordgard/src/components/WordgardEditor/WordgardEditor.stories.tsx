@@ -23,6 +23,9 @@ import { type WordgardToolbarFeatures } from '../WordgardToolbar/index.ts';
 import { formatHtml } from './testing.ts';
 import { WordgardEditor, type WordgardEditorController, type WordgardEditorViewProps } from './WordgardEditor.tsx';
 
+/** Published brand art (a mirror of `@dxos/brand`'s backgrounds). */
+const BACKGROUNDS = 'https://assets.dxos.org/brand/backgrounds';
+
 const content = {
   document: [
     '<h1>A garden for words</h1>',
@@ -40,6 +43,14 @@ const content = {
     '<tr><td>Tomatoes</td><td>Summer</td><td>12kg</td></tr>',
     '<tr><td>Kale</td><td>Winter</td><td>4kg</td></tr></table>',
     '<p>Use the table menu in the toolbar to insert a table or change the current one.</p>',
+  ].join(''),
+  images: [
+    '<h2>Images</h2>',
+    `<figure style="text-align: center"><img src="${BACKGROUNDS}/cards/echo-2x.svg" alt="ECHO" style="width: 320px"></figure>`,
+    `<p>Inline images sit in the text: <img src="${BACKGROUNDS}/cards/halo-1x.svg" alt="HALO" style="width: 48px"> `,
+    `and <img src="${BACKGROUNDS}/cards/mesh-1x.svg" alt="MESH" style="width: 48px">.</p>`,
+    `<figure><img src="${BACKGROUNDS}/bg-echo-center.svg" alt="ECHO background" style="width: 480px"></figure>`,
+    '<p>Select an image and use the image button to change its source, text, style or width.</p>',
   ].join(''),
   code: [
     '<h2>Code blocks</h2>',
@@ -126,6 +137,35 @@ export const Minimal: Story = {
 export const Inline: Story = {
   args: {
     options: { schema: 'inline', placeholder: 'Write a caption…' },
+  },
+};
+
+/**
+ * Block and inline images from the published brand art; the image button edits the selected one.
+ *
+ * Test:
+ * 1. Each image keeps the width written in the HTML.
+ * 2. Images are laid out inline, so a figure's alignment applies and the resize handle shown on hover moves nothing.
+ */
+export const Images: Story = {
+  args: {
+    initialValue: content.images,
+  },
+  play: async ({ canvasElement }) => {
+    const images = () => [...canvasElement.querySelectorAll<HTMLImageElement>('wg-content img')];
+    await waitFor(() => expect(images()).toHaveLength(4));
+    await waitFor(() =>
+      expect(images().map((image) => Math.round(image.getBoundingClientRect().width))).toEqual(
+        expect.arrayContaining([320, 48, 48]),
+      ),
+    );
+    for (const image of images()) {
+      await expect(getComputedStyle(image).display).toBe('inline');
+    }
+    const [figure] = images();
+    const frame = figure.parentElement?.getBoundingClientRect();
+    const box = figure.getBoundingClientRect();
+    await expect(frame && Math.abs(box.left - frame.left - (frame.right - box.right))).toBeLessThan(2);
   },
 };
 
@@ -325,8 +365,8 @@ export const DialogsTest: Story = {
 
     await userEvent.click(await canvas.findByTestId('wordgard.toolbar.image'));
     const src = await body.findByLabelText(/Image source/);
-    await userEvent.type(src, 'https://dxos.org/icon.png');
+    await userEvent.type(src, `${BACKGROUNDS}/cards/echo-1x.svg`);
     await userEvent.click(body.getByTestId('save-button'));
-    await waitFor(() => expect(output.textContent).toContain('src="https://dxos.org/icon.png"'));
+    await waitFor(() => expect(output.textContent).toContain(`src="${BACKGROUNDS}/cards/echo-1x.svg"`));
   },
 };

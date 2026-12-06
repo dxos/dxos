@@ -114,6 +114,15 @@ export const defaultTheme = Wordgard.theme({
   [content('p', 'ul', 'ol', 'blockquote', 'pre', 'table', 'figure')]: {
     margin: '0 0 0.75em',
   },
+  // Wordgard lays images out inline (a figure aligns its image as text, and hovering wraps it in an inline-block for
+  // the resize handle); the Tailwind preflight makes every image a block.
+  [content('img')]: {
+    display: 'inline',
+    verticalAlign: 'bottom',
+  },
+  '.wg-resize-hover': {
+    verticalAlign: 'bottom',
+  },
   '.wg-object-embed': {
     margin: '0 0 0.75em',
   },

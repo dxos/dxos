@@ -9,6 +9,8 @@ import { basicSchema, codeBlockLanguage, fullSchema, inlineSchema } from 'wordga
 import { type GardState } from 'wordgard/state';
 import { tableMenu, tables } from 'wordgard/table';
 
+import { imageSizes } from './images.ts';
+
 /** The predefined Wordgard document schemas. */
 export type SchemaPreset = 'full' | 'basic' | 'inline';
 
@@ -57,6 +59,9 @@ export const createBasicExtensions = ({
   keyBindingHelp: withKeyBindingHelp = true,
 }: BasicExtensionsOptions = {}): GardState.Extension => {
   const extensions: GardState.Extension[] = [schemas[schema](), dropCursor()];
+  if (schema === 'full') {
+    extensions.push(imageSizes());
+  }
   if (withHistory) {
     extensions.push(history());
   }
