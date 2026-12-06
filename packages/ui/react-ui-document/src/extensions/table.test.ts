@@ -156,4 +156,12 @@ describe('table', () => {
     expect(markdown.header).toHaveLength(1);
     expect(markdown.rows).toHaveLength(10_001);
   });
+
+  test('a wide span over a long table is ignored', ({ expect }) => {
+    const rows = Array.from({ length: 10_000 }, (_, index) => `<tr><td>${index}</td></tr>`).join('');
+    const table = firstTable(`<table><tr><th colspan="1000">A</th></tr>${rows}</table>`);
+    const markdown = toMarkdownTable(table);
+    expect(markdown.header).toHaveLength(1);
+    expect(markdown.rows).toHaveLength(10_000);
+  });
 });

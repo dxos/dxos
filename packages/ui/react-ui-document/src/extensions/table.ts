@@ -46,7 +46,10 @@ const rowsOf = (table: Plot): Plot[] => table.content.filter((row): row is Plot 
 /** The most columns a cell may span, as HTML caps `colspan`: an imported span is not trusted to be small. */
 const MAX_COLSPAN = 1000;
 
-/** The most crossings the spans of a table may cover; past it the spans are ignored, so the grid stays small. */
+/**
+ * The most crossings the spans of a table may cover, and the most its padded grid (rows × widest row) may hold;
+ * past either the spans are ignored, so the grid stays the size of the table's own cells.
+ */
 const MAX_CROSSINGS = 100_000;
 
 const spanOf = (cell: Node, type: typeof ColSpan | typeof RowSpan): number => Math.max(1, cell.mark(type) ?? 1);
@@ -55,11 +58,15 @@ const spanOf = (cell: Node, type: typeof ColSpan | typeof RowSpan): number => Ma
 export const hasSpans = (table: Plot): boolean =>
   rowsOf(table).some((row) => row.content.some((cell) => spanOf(cell, ColSpan) > 1 || spanOf(cell, RowSpan) > 1));
 
+/** The widest row of a grid (a reduction: a long table's rows are too many to spread as arguments). */
+const widthOf = (grid: readonly (readonly unknown[])[]): number =>
+  grid.reduce((width, row) => Math.max(width, row.length), 0);
+
 /**
  * The cells of a table on the grid they cover: a cell sits at its top-left crossing, the other crossings it spans
  * hold `null`, and a crossing no cell reaches is `undefined`.
  */
-const layout = (table: Plot): (Node | null | undefined)[][] => {
+const layout = (table: Plot, withSpans = true): (Node | null | undefined)[][] => {
   const grid: (Node | null | undefined)[][] = [];
   const tableRows = rowsOf(table);
   const rowsAt = (cell: Node, top: number) => Math.min(spanOf(cell, RowSpan), tableRows.length - top);
@@ -68,7 +75,7 @@ const layout = (table: Plot): (Node | null | undefined)[][] => {
     (total, row, top) => row.content.reduce((total, cell) => total + rowsAt(cell, top) * colsOf(cell), total),
     0,
   );
-  const spanned = crossings <= MAX_CROSSINGS;
+  const spanned = withSpans && crossings <= MAX_CROSSINGS;
   tableRows.forEach((row, top) => {
     grid[top] ??= [];
     let col = 0;
@@ -87,7 +94,9 @@ const layout = (table: Plot): (Node | null | undefined)[][] => {
       col += cols;
     }
   });
-  return grid;
+  // Every row is padded to the widest, so a wide span over many rows is too large even when it covers few crossings.
+  const width = widthOf(grid);
+  return spanned && grid.length * width > MAX_CROSSINGS ? layout(table, false) : grid;
 };
 
 /**
@@ -96,7 +105,7 @@ const layout = (table: Plot): (Node | null | undefined)[][] => {
  */
 export const toMarkdownTable = (table: Plot): MarkdownTable => {
   const grid = layout(table);
-  const width = Math.max(0, ...grid.map((row) => row.length));
+  const width = widthOf(grid);
   const texts = (row: readonly (Node | null | undefined)[] = []) =>
     Array.from({ length: width }, (_, col) => {
       const cell = row[col];
