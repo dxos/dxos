@@ -59,7 +59,7 @@ export type QueryServiceProps = {
   sql: () => SqlClient.SqlClient;
 
   /** Overrides {@link DEFAULT_QUERY_DEBOUNCE}. */
-  debounce?: Partial<QueryDebounceOptions>;
+  debounce?: QueryDebounceOverrides;
 
   /** Whether any of a client's data subscriptions holds a document. */
   holdsDocument?: (subscriptionIds: readonly string[], documentId: DocumentId) => boolean;
@@ -81,6 +81,26 @@ export type QueryDebounceOptions = {
   maxDelay: number;
   /** Cost (ms) charged for a run; defaults to its wall-clock time, which tests replace to be deterministic. */
   cost?: (query: QueryAST.Query, measured: number) => number;
+  /** Pacing for queries that opt into `refresh: 'background'`. */
+  background: BackgroundRefreshOptions;
+};
+
+/** Partial {@link QueryDebounceOptions}, down to the background pacing. */
+export type QueryDebounceOverrides = Partial<Omit<QueryDebounceOptions, 'background'>> & {
+  background?: Partial<BackgroundRefreshOptions>;
+};
+
+/**
+ * Pacing for `refresh: 'background'` queries: every re-run waits `factor` times its last cost, clamped to
+ * [`minInterval`, `maxDelay`], whatever the cost, since the query has said it may lag behind writes.
+ */
+export type BackgroundRefreshOptions = {
+  /** At 10 a background query spends at most a tenth of the worker's time running. */
+  factor: number;
+  /** Shortest gap (ms) between two runs, so a cheap background query still coalesces a burst of writes. */
+  minInterval: number;
+  /** Longest gap (ms) between two runs, and how long a pending run may give way to batches before it runs anyway. */
+  maxDelay: number;
 };
 
 /** Longest stretch (ms) a batch runs queries before yielding, so answers and incoming requests are not held for the whole batch. */
@@ -90,6 +110,11 @@ export const DEFAULT_QUERY_DEBOUNCE: QueryDebounceOptions = {
   factor: 4,
   minCost: 16,
   maxDelay: 5_000,
+  background: {
+    factor: 10,
+    minInterval: 250,
+    maxDelay: 10_000,
+  },
 };
 
 /**
@@ -118,6 +143,12 @@ type ActiveQuery = {
   /** `performance.now()` before which an invalidated query is left dirty rather than re-run. */
   debouncedUntil: number;
 
+  /** Opted into `refresh: 'background'`: runs after the batch, never inside it. */
+  background: boolean;
+
+  /** `performance.now()` when the query last went from clean to dirty. */
+  dirtySince: number;
+
   sendResults: (results: QueryService.QueryResult[], executionTime: number, truncated?: 'paths' | 'manifest') => void;
   /** Reports a re-run whose result matched the last one sent. */
   sendUnchanged: (executionTime: number) => void;
@@ -136,6 +167,10 @@ type QueryInvalidationStats = {
   averageQueriesActive: number;
   /** Times a dirty query was left for a later batch because its debounce window was still open. */
   totalDebounced: number;
+  /** Runs of `refresh: 'background'` queries. */
+  totalBackgroundRuns: number;
+  /** Times a due background query gave way to a newly queued batch. */
+  totalBackgroundYields: number;
 };
 
 export class QueryServiceImpl extends Resource implements QueryService.Handlers {
@@ -193,6 +228,8 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
     averageDirtyPerBatch: 0,
     averageQueriesActive: 0,
     totalDebounced: 0,
+    totalBackgroundRuns: 0,
+    totalBackgroundYields: 0,
   };
 
   readonly #debounce: QueryDebounceOptions;
@@ -207,7 +244,11 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
   // TODO(burdon): OK for options, but not params. Pass separately and type readonly here.
   constructor(private readonly _params: QueryServiceProps) {
     super();
-    this.#debounce = { ...DEFAULT_QUERY_DEBOUNCE, ..._params.debounce };
+    this.#debounce = {
+      ...DEFAULT_QUERY_DEBOUNCE,
+      ..._params.debounce,
+      background: { ...DEFAULT_QUERY_DEBOUNCE.background, ..._params.debounce?.background },
+    };
 
     trace.diagnostic({
       id: 'active-queries',
@@ -364,6 +405,8 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
       oneShot: request.reactivity === QueryReactivity.ONE_SHOT,
       cost: 0,
       debouncedUntil: 0,
+      background: request.reactivity !== QueryReactivity.ONE_SHOT && queryRefresh(parsedQuery) === 'background',
+      dirtySince: performance.now(),
       sendResults: (results, executionTime, truncated) => {
         if (ctx.disposed) {
           return;
@@ -393,6 +436,12 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
   private async _executeQueries(_ctx: Context) {
     const hint = this.#pendingHint;
     this.#pendingHint = null;
+    const markDirty = (query: ActiveQuery) => {
+      if (!query.dirty) {
+        query.dirty = true;
+        query.dirtySince = performance.now();
+      }
+    };
 
     // Apply hint to determine which queries need re-execution.
     for (const query of this._queries) {
@@ -408,11 +457,11 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
         continue;
       }
       if (hint === 'all') {
-        query.dirty = true;
+        markDirty(query);
         continue;
       }
       if (hint && query.executor.matchesHint(hint)) {
-        query.dirty = true;
+        markDirty(query);
       }
     }
 
@@ -422,6 +471,7 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
     const begin = performance.now();
     const activeCount = this._queries.size;
     const ready: ActiveQuery[] = [];
+    const background: ActiveQuery[] = [];
     const deferred: ActiveQuery[] = [];
     for (const query of this._queries) {
       if (!query.dirty || !query.open) {
@@ -429,6 +479,8 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
       }
       if (!flush && !query.firstResult && query.debouncedUntil > begin) {
         deferred.push(query);
+      } else if (query.background) {
+        background.push(query);
       } else {
         ready.push(query);
       }
@@ -454,6 +506,29 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
       }
     }
     const dirtyCount = ready.length;
+
+    // Background queries fill the gap after the batch, each behind a turn of the event loop, and give way as soon as
+    // a write queues another batch; one pending longer than `maxDelay` runs anyway so a steady stream of writes cannot
+    // starve it.
+    background.sort((left, right) => left.dirtySince - right.dirtySince);
+    for (const query of background) {
+      if (!flush) {
+        await yieldBehindQueuedTasks();
+        if (
+          this._updateQueries.scheduled &&
+          performance.now() - query.dirtySince < this.#debounce.background.maxDelay
+        ) {
+          this.#stats.totalBackgroundYields++;
+          break;
+        }
+      }
+      if (!query.open || !query.dirty) {
+        continue;
+      }
+      await this.#runQuery(query);
+      this.#stats.totalBackgroundRuns++;
+      log.verbose('executed background query', { cost: query.cost, nextIn: query.debouncedUntil - performance.now() });
+    }
 
     this.#scheduleWake(deferred);
 
@@ -492,10 +567,7 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
       const finishedAt = performance.now();
       countWork('echo.queryExecutions');
       query.cost = this.#debounce.cost?.(query.executor.query, finishedAt - begin) ?? finishedAt - begin;
-      query.debouncedUntil =
-        query.cost < this.#debounce.minCost
-          ? 0
-          : finishedAt + Math.min(this.#debounce.factor * query.cost, this.#debounce.maxDelay);
+      query.debouncedUntil = finishedAt + this.#debounceWindow(query);
       query.dirty = false;
       if (changed || query.firstResult) {
         query.firstResult = false;
@@ -514,6 +586,17 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
       });
       query.onError(err as Error);
     }
+  }
+
+  /** How long (ms) after a run an invalidation of the query is left pending. */
+  #debounceWindow(query: ActiveQuery): number {
+    if (query.background) {
+      const { factor, minInterval, maxDelay } = this.#debounce.background;
+      return Math.min(Math.max(factor * query.cost, minInterval), maxDelay);
+    }
+    return query.cost < this.#debounce.minCost
+      ? 0
+      : Math.min(this.#debounce.factor * query.cost, this.#debounce.maxDelay);
   }
 
   /** Arms a wake-up for the earliest deferred query, so its pending invalidation is not lost. */
@@ -547,6 +630,19 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
     this.#wakeAt = Infinity;
   }
 }
+
+/**
+ * The query's `refresh` option, from any options clause in it.
+ */
+const queryRefresh = (query: QueryAST.Query): QueryAST.QueryOptions['refresh'] => {
+  let refresh: QueryAST.QueryOptions['refresh'];
+  QueryAST.visit(query, (node) => {
+    if (node.type === 'options' && node.options.refresh !== undefined) {
+      refresh ??= node.options.refresh;
+    }
+  });
+  return refresh;
+};
 
 /**
  * True when the query's `from` clause carries at least one feed scope (`Scope.feed(...)`).

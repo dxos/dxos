@@ -153,6 +153,9 @@ export const prettyQuery = (query: QueryAST.Query): string => {
       if (opts.debugLabel !== undefined) {
         parts.push(`debugLabel: ${JSON.stringify(opts.debugLabel)}`);
       }
+      if (opts.refresh !== undefined) {
+        parts.push(`refresh: ${JSON.stringify(opts.refresh)}`);
+      }
       return `${prettyQuery(query.query)}.options({ ${parts.join(', ')} })`;
     }
     case 'from': {

@@ -28,7 +28,10 @@ export const getTraceMessagesAtom = (space: Space): Atom.Atom<readonly Trace.Mes
         // several trace feeds — reading only one would silently drop the others' events.
         space.db.query(
           feeds.length > 0
-            ? Query.type(Trace.Message).from([...feeds])
+            ? // Every invocation appends to the feed; the host refreshes this heavy read in the background.
+              Query.type(Trace.Message)
+                .options({ refresh: 'background' })
+                .from([...feeds])
             : (Query.select(Filter.nothing()) as Query.Query<never>),
         ).atom,
     ),

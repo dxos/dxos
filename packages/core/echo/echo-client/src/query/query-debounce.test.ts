@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { Filter, Obj } from '@dxos/echo';
+import { Filter, Obj, Query } from '@dxos/echo';
 import { type QueryAST } from '@dxos/echo-protocol';
 import { TestSchema } from '@dxos/echo/testing';
 
@@ -72,6 +72,55 @@ describe('cost-proportional live query debounce', () => {
       } finally {
         unsubscribeFast();
         unsubscribeSlow();
+      }
+    } finally {
+      await builder.close();
+    }
+  });
+
+  test('a background query runs after the batch and is paced even when cheap', async ({ expect }) => {
+    const order: string[] = [];
+    const cost = (query: QueryAST.Query): number => {
+      const json = JSON.stringify(query);
+      order.push(json.includes(SLOW_TYPENAME) ? 'background' : json.includes(FAST_TYPENAME) ? 'batched' : 'other');
+      return 0;
+    };
+    const count = (name: string) => order.filter((entry) => entry === name).length;
+
+    const builder = new EchoTestBuilder();
+    await builder.open();
+    try {
+      const peer = await builder.createPeer({
+        types: [TestSchema.Person, TestSchema.Organization],
+        queryDebounce: { cost, background: { minInterval: 2_000 } },
+      });
+      const db = await peer.createDatabase();
+      const unsubscribeBackground = db
+        .query(Query.select(Filter.type(TestSchema.Organization)).options({ refresh: 'background' }))
+        .subscribe();
+      const unsubscribeBatched = db.query(Filter.type(TestSchema.Person)).subscribe();
+      try {
+        await expect.poll(() => count('batched') > 0 && count('background') > 0).toBe(true);
+        // Subscribed first, yet its first run waits for the batched query's.
+        expect(order.indexOf('batched')).toBeLessThan(order.indexOf('background'));
+
+        // A zero-cost batched query would re-run on every write; the background one waits out `minInterval`.
+        const backgroundBefore = count('background');
+        for (let index = 0; index < 5; index++) {
+          const batchedBefore = count('batched');
+          db.add(Obj.make(TestSchema.Person, { name: `person-${index}` }));
+          db.add(Obj.make(TestSchema.Organization, { name: `org-${index}` }));
+          await db.flush({ indexes: false });
+          await expect.poll(() => count('batched'), { timeout: 1_500 }).toBeGreaterThan(batchedBefore);
+        }
+        expect(count('background') - backgroundBefore).toBeLessThanOrEqual(1);
+
+        // The pending invalidation runs once the window closes.
+        const backgroundAfterWrites = count('background');
+        await expect.poll(() => count('background'), { timeout: 5_000 }).toBeGreaterThan(backgroundAfterWrites);
+      } finally {
+        unsubscribeBackground();
+        unsubscribeBatched();
       }
     } finally {
       await builder.close();
