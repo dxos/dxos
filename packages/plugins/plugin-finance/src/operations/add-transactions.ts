@@ -20,12 +20,24 @@ const handler: Operation.WithHandler<typeof FinanceOperation.AddTransactions> = 
     Effect.fn(function* ({ portfolio: portfolioRef, account: accountInput, transactions }) {
       const portfolio = portfolioRef ? yield* Database.load(portfolioRef) : undefined;
       const feed = portfolio ? yield* Database.load(portfolio.feed) : undefined;
-      const account = accountInput ? yield* Ledger.findOrCreateAccount(accountInput, portfolio) : undefined;
-      const added = yield* recordTransactions({ feed, account, transactions, source: IMPORT_SOURCE });
+      const resolved = accountInput ? yield* Ledger.resolveAccount(accountInput, portfolio) : undefined;
+      const added = yield* recordTransactions({
+        feed,
+        account: resolved?.account,
+        transactions,
+        source: IMPORT_SOURCE,
+      });
       return {
         added,
         skipped: transactions.length - added,
-        ...(account ? { account: Ref.make(account) } : {}),
+        ...(resolved
+          ? {
+              account: Ref.make(resolved.account),
+              accountCreated: resolved.created,
+              ...(resolved.enriched.length > 0 ? { accountEnriched: [...resolved.enriched] } : {}),
+              ...(resolved.warnings.length > 0 ? { warnings: [...resolved.warnings] } : {}),
+            }
+          : {}),
       };
     }),
   ),

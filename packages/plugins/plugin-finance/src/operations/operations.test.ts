@@ -131,6 +131,115 @@ describe('Finance operations', () => {
         TestHelpers.provideTestContext,
       ),
     );
+
+    it.effect(
+      'matches an account that had no number when a statement now states one',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Savings', baseCurrency: 'USD' }));
+          const revolut = { name: 'Revolut Trading', institution: 'Revolut Securities Europe UAB' };
+          const first = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account: revolut,
+            transactions: statement.slice(0, 1),
+          });
+          expect(first).toMatchObject({ added: 1, accountCreated: true });
+
+          const second = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account: { ...revolut, number: '31711542' },
+            transactions: statement.slice(1),
+          });
+          expect(second).toMatchObject({ added: 4, accountCreated: false, accountEnriched: ['number'] });
+          expect(second.warnings).toBeUndefined();
+          expect(second.account?.target?.id).toBe(first.account?.target?.id);
+
+          const accounts = yield* Database.query(Filter.type(Finance.Account)).run;
+          expect(accounts).toHaveLength(1);
+          expect(accounts[0].number).toBe('31711542');
+
+          // The number alone now finds it, and a row recorded before the number was known is still skipped.
+          const third = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account: { name: 'Trading', institution: 'Revolut', number: '3171 1542' },
+            transactions: statement.slice(0, 1),
+          });
+          expect(third).toMatchObject({ added: 0, skipped: 1, accountCreated: false });
+          expect(yield* Database.query(Filter.type(Finance.Account)).run).toHaveLength(1);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+
+    it.effect(
+      'matches an account whose institution a document spells differently',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Savings', baseCurrency: 'EUR' }));
+          const first = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account: { name: 'Portu', institution: 'WOOD Retail Investments a.s. (Portu)', number: '14910385' },
+            transactions: statement.slice(0, 1),
+          });
+          const byNumber = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account: { name: 'Portu investments', institution: 'WOOD Retail Investments a.s.', number: '14910385' },
+            transactions: statement.slice(1, 2),
+          });
+          expect(byNumber).toMatchObject({ added: 1, accountCreated: false });
+          expect(byNumber.account?.target?.id).toBe(first.account?.target?.id);
+
+          // Without the number, the normalized institution and name still name it.
+          const byName = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account: { name: 'portu', institution: 'Wood  Retail Investments A.S.' },
+            transactions: statement.slice(2, 3),
+          });
+          expect(byName).toMatchObject({ added: 1, accountCreated: false });
+
+          const accounts = yield* Database.query(Filter.type(Finance.Account)).run;
+          expect(accounts).toHaveLength(1);
+          expect(accounts[0].institution).toBe('WOOD Retail Investments a.s. (Portu)');
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+
+    it.effect(
+      'warns when it creates an account that looks like an existing one',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Savings', baseCurrency: 'USD' }));
+          yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account: { name: 'Trading', institution: 'XTB', number: '111' },
+            transactions: statement.slice(0, 1),
+          });
+          // Two numbers tell two accounts apart, but the shared name is worth saying.
+          const second = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account: { name: 'Trading', institution: 'XTB', number: '222' },
+            transactions: statement.slice(0, 1),
+          });
+          expect(second).toMatchObject({ added: 1, accountCreated: true });
+          expect(second.warnings).toEqual([expect.stringContaining('shares its name with existing account "Trading"')]);
+
+          // The same number under another portfolio is a separate account there, and is flagged.
+          const other = yield* Database.add(Finance.makePortfolio({ name: 'Other', baseCurrency: 'USD' }));
+          const third = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(other),
+            account: { name: 'XTB PLN', institution: 'XTB S.A.', number: '111' },
+            transactions: statement.slice(0, 1),
+          });
+          expect(third.warnings).toEqual([expect.stringContaining('shares its number 111')]);
+          expect(third.warnings?.[0]).toContain('in portfolio "Savings"');
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
   });
 
   describe('ImportStatement', () => {

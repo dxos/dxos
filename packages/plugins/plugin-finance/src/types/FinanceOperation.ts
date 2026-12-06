@@ -91,7 +91,7 @@ export const AddTransactions = Operation.make({
     key: DXN.make('org.dxos.operation.finance.addTransactions'),
     name: 'Add transactions',
     description:
-      'Record transactions read from a statement, report or notification, in a portfolio, under an account. Rows already recorded are skipped.',
+      'Record transactions read from a statement, report or notification, in a portfolio, under an account. Rows already recorded are skipped. The account is matched by number, else by institution and name, and gains a number it lacked.',
     icon: 'ph--receipt--regular',
   },
   input: Schema.Struct({
@@ -105,6 +105,15 @@ export const AddTransactions = Operation.make({
     added: Schema.Number,
     skipped: Schema.Number,
     account: Schema.optional(Ref.Ref(Finance.Account)),
+    accountCreated: Schema.optional(Schema.Boolean).annotate({
+      description: 'True when no existing account matched and one was created.',
+    }),
+    accountEnriched: Schema.optional(Schema.Array(Schema.String)).annotate({
+      description: 'Fields the matched account lacked and gained from this call (number, institution, currency, kind).',
+    }),
+    warnings: Schema.optional(Schema.Array(Schema.String)).annotate({
+      description: 'Set when a created account shares a number or name with an existing one: a likely duplicate.',
+    }),
   }),
   types: [Finance.Transaction, Finance.Account, Finance.Instrument, Finance.Portfolio],
   services: [Database.Service, Operation.Service],

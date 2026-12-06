@@ -138,42 +138,160 @@ export const accountKey = (account: {
   id: account.number ?? account.name,
 });
 
+const words = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+/**
+ * An institution's name for comparison: case, whitespace, punctuation and parenthetical suffixes dropped, since
+ * documents of one institution spell it differently (`WOOD Retail Investments a.s. (Portu)` and without the suffix).
+ */
+export const normalizeInstitution = (institution: string): string =>
+  words(institution.replace(/\([^)]*\)/g, ' ')) || words(institution);
+
+/** An account name for comparison: case, whitespace and punctuation dropped. */
+export const normalizeAccountName = (name: string): string => words(name);
+
+/** An account number for comparison: case and separators dropped, mask characters kept (`****1234`). */
+export const normalizeAccountNumber = (number: string): string =>
+  number
+    .toLowerCase()
+    .replace(/[•·]/g, '*')
+    .replace(/[\s\-_./]+/g, '');
+
 /** What {@link findOrCreateAccount} makes an account from: its fields, and optionally the key to find it by. */
 export type AccountProps = Obj.MakeProps<typeof Finance.Account> & { readonly key?: Finance.ForeignKey };
 
+export type ResolveAccountOptions = {
+  /**
+   * Also find an account carrying the key under another portfolio, for a connector whose account was moved out of
+   * the portfolio it syncs into.
+   */
+  readonly acrossPortfolios?: boolean;
+};
+
+const ENRICHABLE = ['number', 'institution', 'currency', 'kind'] as const;
+type Enrichable = (typeof ENRICHABLE)[number];
+
+export type ResolvedAccount = {
+  readonly account: Finance.Account;
+  readonly created: boolean;
+  /** Fields a match lacked that `props` supplied. */
+  readonly enriched: readonly Enrichable[];
+  /** Why a created account may duplicate an existing one. */
+  readonly warnings: readonly string[];
+};
+
 /**
- * Finds the account keyed like `props` — within `portfolio` when one is given, since one institution account can sit in
- * two portfolios — else creates it, as a child of the portfolio.
+ * Finds the account `props` names — within `portfolio` when one is given, since one institution account can sit in
+ * two portfolios — else creates it, as a child of the portfolio. In order: by foreign key; by number alone, whatever
+ * the institution is called; by normalized institution and name when either side has no number. A match gains the
+ * number and other fields it lacked instead of a second account being made, since a document that states more than
+ * the last one names the same account.
  */
-export const findOrCreateAccount = Effect.fn('findOrCreateAccount')(function* (
+export const resolveAccount = Effect.fn('resolveAccount')(function* (
   props: AccountProps,
   portfolio?: Finance.Portfolio,
-): Effect.fn.Return<Finance.Account, never, Database.Service> {
+  options: ResolveAccountOptions = {},
+): Effect.fn.Return<ResolvedAccount, never, Database.Service> {
   const { key = accountKey(props), ...fields } = props;
   const keyed = Filter.foreignKeys(Finance.Account, [key]);
   const inPortfolio = <F extends Filter.Any>(filter: F) =>
     portfolio ? Filter.and(filter, Filter.childOf(portfolio, { transitive: false })) : filter;
+
+  const enrich = (account: Finance.Account): ResolvedAccount => {
+    const missing = ENRICHABLE.filter((field) => !account[field] && fields[field]);
+    const hasKey = Obj.getMeta(account).keys.some((existing) => keyId(existing) === keyId(key));
+    if (missing.length > 0 || !hasKey) {
+      Obj.update(account, (account) => {
+        if (missing.includes('number')) {
+          account.number = fields.number;
+        }
+        if (missing.includes('institution')) {
+          account.institution = fields.institution;
+        }
+        if (missing.includes('currency')) {
+          account.currency = fields.currency;
+        }
+        if (missing.includes('kind')) {
+          account.kind = fields.kind;
+        }
+        // The key it was found without finds it directly next time.
+        if (!hasKey) {
+          Obj.getMeta(account).keys.push({ ...key });
+        }
+      });
+    }
+    return { account, created: false, enriched: missing, warnings: [] };
+  };
+
   const [existing] = yield* Database.query(Query.select(inPortfolio(keyed))).run;
   if (existing) {
-    return existing;
+    return enrich(existing);
   }
-  // An account made by hand carries no foreign key, so it is matched on the fields the key is derived from.
-  const sameKey = (account: Finance.Account) => {
-    const derived = accountKey(account);
-    return derived.source === key.source && derived.id === key.id;
+  if (options.acrossPortfolios && portfolio) {
+    const [elsewhere] = yield* Database.query(Query.select(keyed)).run;
+    if (elsewhere) {
+      return enrich(elsewhere);
+    }
+  }
+
+  const candidates = yield* Database.query(Query.select(inPortfolio(Filter.type(Finance.Account)))).run;
+  const institution = normalizeInstitution(fields.institution);
+  const name = normalizeAccountName(fields.name);
+  const number = fields.number ? normalizeAccountNumber(fields.number) : undefined;
+  const numberOf = (account: Finance.Account) => (account.number ? normalizeAccountNumber(account.number) : undefined);
+  const sameInstitution = (account: Finance.Account) => normalizeInstitution(account.institution) === institution;
+  const sameName = (account: Finance.Account) => normalizeAccountName(account.name) === name;
+
+  if (number) {
+    const numbered = candidates.filter((account) => numberOf(account) === number);
+    const match = numbered.find(sameInstitution) ?? numbered[0];
+    if (match) {
+      return enrich(match);
+    }
+  }
+  // A number on both sides that differs tells two accounts apart; on one side only it is the same account stated more fully.
+  const named = candidates.find(
+    (account) => sameInstitution(account) && sameName(account) && (!number || !numberOf(account)),
+  );
+  if (named) {
+    return enrich(named);
+  }
+
+  // Every account in the space, since a look-alike under another portfolio is as likely a fork as one beside it.
+  const others = portfolio ? yield* Database.query(Filter.type(Finance.Account)).run : candidates;
+  const describe = (account: Finance.Account) => {
+    const parent = Obj.getParent(account);
+    const where = Finance.isPortfolio(parent) ? ` in portfolio "${parent.name ?? parent.id}"` : '';
+    return `"${account.name}" (${account.institution}${account.number ? `, ${account.number}` : ''})${where}`;
   };
-  const unkeyed = (yield* Database.query(Query.select(inPortfolio(Filter.type(Finance.Account)))).run).find(sameKey);
-  if (unkeyed) {
-    return unkeyed;
-  }
-  return yield* Database.add(
+  const warnings = others.flatMap((other) => {
+    if (number && numberOf(other) === number) {
+      return [`Created an account that shares its number ${fields.number} with existing account ${describe(other)}.`];
+    }
+    return sameName(other) ? [`Created an account that shares its name with existing account ${describe(other)}.`] : [];
+  });
+
+  const account = yield* Database.add(
     Obj.make(Finance.Account, {
       [Obj.Meta]: { keys: [{ ...key }] },
       ...(portfolio ? { [Obj.Parent]: portfolio } : {}),
       ...fields,
     }),
   );
+  return { account, created: true, enriched: [], warnings };
 });
+
+/** {@link resolveAccount}, for callers that need only the account. */
+export const findOrCreateAccount = (
+  props: AccountProps,
+  portfolio?: Finance.Portfolio,
+  options?: ResolveAccountOptions,
+): Effect.Effect<Finance.Account, never, Database.Service> =>
+  resolveAccount(props, portfolio, options).pipe(Effect.map(({ account }) => account));
 
 //
 // Holdings and allocation

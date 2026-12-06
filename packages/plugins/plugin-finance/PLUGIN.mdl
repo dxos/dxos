@@ -316,8 +316,8 @@ op AddTransactions
   key: org.dxos.operation.finance.addTransactions
   desc: |
     Records transactions read from a document under one account, in a portfolio's feed or the space. Finds or
-    creates the account; links each symbol to an instrument already in the space, else materializes one. Rows already
-    recorded are skipped.
+    creates the account ([F-5.4]); links each symbol to an instrument already in the space, else materializes one.
+    Rows already recorded are skipped.
   input:
     portfolio?: Ref<Portfolio>
     account?: { name, institution, number?, currency?, kind? }
@@ -326,6 +326,9 @@ op AddTransactions
     added: number
     skipped: number
     account?: Ref<Account>
+    accountCreated?: boolean           # no existing account matched
+    accountEnriched?: string[]         # fields the matched account gained: number, institution, currency, kind
+    warnings?: string[]                # a created account shares a number or name with an existing one
   effects: [echo:read, echo:write]
 ```
 
@@ -467,6 +470,16 @@ feat F-5: Recording transactions from documents
 
   req F-5.3: The assistant reports how many rows were added and skipped, and lists rows it could not read; it never
     invents a row.
+
+  req F-5.4: An account is matched within the portfolio in this order: by foreign key; by number alone, whatever the
+    institution is called; by institution and name when either side has no number. Numbers compare without case and
+    separators; institutions and names without case, whitespace and punctuation, and institutions without
+    parenthetical suffixes (`WOOD Retail Investments a.s. (Portu)` is `WOOD Retail Investments a.s.`). A match keeps
+    its fields and gains the number, institution, currency and kind it lacked. Two different numbers under one
+    institution and name are two accounts.
+
+  req F-5.5: When op:AddTransactions creates an account that shares a number or a name with an account anywhere in the
+    space, it says so in `warnings`, naming the other account and its portfolio.
 ```
 
 ```mdl
@@ -1084,4 +1097,14 @@ decision D-46: A zero-cash deposit, withdrawal or fee with a signed quantity mov
   affects: [F-6.18]
   why: A crypto account's ledger is only in-kind movements, so without them the daily values the dashboard computes from cached prices would show the account empty until its balance lot is read.
   rejected: Recording crypto movements as `other` rows, which the ledger would show without their deposit, withdrawal or fee kind; a crypto-specific branch, which D-45 keeps out of plugin-finance.
+```
+
+```mdl
+decision D-47: An account is matched by number alone, else by normalized institution and name, and a match is enriched with the number it lacked; creating a look-alike account returns a warning.
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.4, F-5.5, AddTransactions]
+  why: Two forks came from documents that stated more than the first one did — a number the account lacked, an institution without its "(Portu)" suffix — so the exact institution-and-number key punished accuracy. A number names the account whatever the document calls the institution; without one, the name is all there is.
+  rejected: Matching a masked number (`****1234`) to a full one, which can join two accounts of one institution; matching on number across portfolios, since one account can sit in two portfolios — that case only warns.
 ```
