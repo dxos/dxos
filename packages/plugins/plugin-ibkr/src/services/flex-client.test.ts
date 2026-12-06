@@ -18,6 +18,7 @@ import {
   parsePositions,
   parseStatements,
   parseTrades,
+  parseTransfers,
 } from './flex-client.ts';
 
 const xml = readFileSync(fileURLToPath(new URL('./__fixtures__/flex-report.xml', import.meta.url)), 'utf8');
@@ -136,6 +137,20 @@ describe('flex parsers', () => {
       ['U0000002', 'withdrawal', -200, '6101'],
     ]);
     expect(rows[0]).toMatchObject({ symbol: 'ACME', conid: '1000001', date: '20250315;202000', currency: 'USD' });
+  });
+
+  test('parseTransfers reads position transfers, signed by direction, and skips cash-only rows', ({ expect }) => {
+    const rows = parseTransfers(`<Transfers>
+<Transfer accountId="U0000001" currency="EUR" fxRateToBase="1.1" assetCategory="STK" symbol="GLBX" conid="1000002" listingExchange="IBIS" date="20251120" type="FOP" direction="IN" quantity="827" transferPrice="50" positionAmount="41350" cashTransfer="0" transactionID="8001" />
+<Transfer accountId="U0000001" currency="USD" assetCategory="STK" symbol="ACME" conid="1000001" dateTime="20251121;120000" type="ACATS" direction="OUT" quantity="2" positionAmount="-400" transactionID="8002" />
+<Transfer accountId="U0000001" currency="USD" assetCategory="CASH" date="20251122" type="INTERNAL" direction="IN" quantity="0" cashTransfer="500" transactionID="8003" />
+</Transfers>`);
+    expect(rows.map((row) => [row.symbol, row.date, row.quantity, row.price, row.type, row.transactionId])).toEqual([
+      ['GLBX', '20251120', 827, 50, 'FOP', '8001'],
+      ['ACME', '20251121;120000', -2, 200, 'ACATS', '8002'],
+    ]);
+    expect(rows[0]).toMatchObject({ accountId: 'U0000001', conid: '1000002', currency: 'EUR', fxRateToBase: 1.1 });
+    expect(parseTransfers(xml)).toEqual([]);
   });
 
   test('cashTransactionKind covers the remaining IBKR types', ({ expect }) => {

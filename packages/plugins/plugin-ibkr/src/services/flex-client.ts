@@ -270,6 +270,33 @@ export const parseCashTransactions = (xml: string): Ibkr.CashTransactionRow[] =>
       };
     });
 
+/**
+ * Position transfers from the Transfers section: one row per security moved in or out. `direction` gives the sign,
+ * else the quantity's own. Rows that move only cash are left out, since Cash Transactions already carries them.
+ */
+export const parseTransfers = (xml: string): Ibkr.TransferRow[] =>
+  rows(xml, 'Transfer').flatMap((row) => {
+    const shares = num(row.quantity) ?? 0;
+    const symbol = text(row.symbol);
+    if (!symbol || shares === 0) {
+      return [];
+    }
+    const direction = row.direction?.toUpperCase();
+    const quantity = direction === 'OUT' ? -Math.abs(shares) : direction === 'IN' ? Math.abs(shares) : shares;
+    const positionAmount = num(row.positionAmount);
+    return [
+      {
+        ...rowFields(row),
+        symbol,
+        date: text(row.date) ?? text(row.dateTime) ?? text(row.settleDate) ?? '',
+        quantity,
+        price: num(row.transferPrice) ?? (positionAmount === undefined ? undefined : Math.abs(positionAmount / shares)),
+        type: text(row.type),
+        transactionId: text(row.transactionID),
+      },
+    ];
+  });
+
 /** Net asset value per account per day, in base currency, from `<EquitySummaryByReportDateInBase>`. */
 export const parseEquitySummary = (xml: string): Ibkr.EquitySummaryRow[] =>
   statementBlocks(xml).flatMap(({ attrs, body }) => {

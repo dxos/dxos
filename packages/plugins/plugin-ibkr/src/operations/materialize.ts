@@ -22,6 +22,7 @@ import {
   parsePositions,
   parseStatements,
   parseTrades,
+  parseTransfers,
 } from '../services/index.ts';
 
 /** The fields that identify an instrument on any Flex row. */
@@ -49,6 +50,7 @@ export const materializeReport = Effect.fn('materializeReport')(function* (
   const closedLots = parseClosedLots(xml);
   const trades = parseTrades(xml);
   const cashTransactions = parseCashTransactions(xml);
+  const transfers = parseTransfers(xml);
   const equity = parseEquitySummary(xml);
   yield* Ledger.migratePortfolio(portfolio);
 
@@ -77,6 +79,7 @@ export const materializeReport = Effect.fn('materializeReport')(function* (
     ...closedLots,
     ...trades,
     ...cashTransactions,
+    ...transfers,
   ]) {
     if (row.accountId) {
       accountIds.add(row.accountId);
@@ -286,6 +289,32 @@ export const materializeReport = Effect.fn('materializeReport')(function* (
       fxRate: rateFor(account, row.fxRateToBase),
     };
     candidates.add(account, Finance.makeTransaction({ ...fields, key: transactionKey(row.transactionId, fields) }));
+  }
+  // A position moved in or out without a trade is a zero-cash row with a signed quantity, which the ledger replay
+  // reads as shares arriving or leaving.
+  for (const transfer of transfers) {
+    const account = yield* accountFor(transfer.accountId);
+    const kind: Finance.TransactionKind = transfer.quantity < 0 ? 'withdrawal' : 'deposit';
+    const fields = {
+      kind,
+      date: isoDate(transfer.date) ?? transfer.date,
+      amount: 0,
+      currency: transfer.currency ?? baseCurrency ?? '',
+      account: Ref.make(account),
+      instrument: yield* instrumentFor(transfer),
+      symbol: transfer.symbol,
+      quantity: transfer.quantity,
+      price: transfer.price,
+      description: transfer.description ?? transfer.type,
+      fxRate: rateFor(account, transfer.fxRateToBase),
+    };
+    candidates.add(
+      account,
+      Finance.makeTransaction({
+        ...fields,
+        key: transactionKey(transfer.transactionId ? `transfer/${transfer.transactionId}` : undefined, fields),
+      }),
+    );
   }
   let transactions = 0;
   for (const { account, rows } of candidates.groups.values()) {

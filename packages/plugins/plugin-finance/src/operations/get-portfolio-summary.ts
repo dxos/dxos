@@ -11,14 +11,13 @@ import { Finance, FinanceOperation } from '#types';
 
 import * as Analytics from '../analytics/Analytics.ts';
 import {
+  type LotInfo,
   type PriceInput,
   type TransactionInfo,
-  byPriority,
   isReported,
   lotsFromTransactions,
   markLots,
-  navFromPrices,
-  navFromTransactions,
+  navPointsOf,
 } from '../dashboard/model.ts';
 import * as Ledger from '../ledger/Ledger.ts';
 import * as PriceCache from '../prices/PriceCache.ts';
@@ -37,15 +36,35 @@ const transactionInfo = (transaction: Finance.Transaction): TransactionInfo => (
   price: transaction.price,
 });
 
+const lotInfo = (lot: Finance.Lot): LotInfo => ({
+  instrument: Ledger.targetId(lot.instrument),
+  symbol: lot.symbol,
+  account: lot.account ? Ledger.targetId(lot.account) : undefined,
+  quantity: lot.quantity,
+  value: lot.value,
+  markPrice: lot.markPrice,
+  costBasis: lot.costBasis,
+  sold: lot.sold,
+  currency: lot.currency,
+  fxRate: lot.fxRate,
+});
+
 /** What the summary reads of a holding, whether from lots or derived from trades. */
 type HoldingSummary = Pick<
   Ledger.Holding,
   'symbol' | 'quantity' | 'value' | 'costBasis' | 'unrealizedPnl' | 'currency' | 'baseValue'
 >;
 
-/** Rate to base: one for the base currency, else the row's own rate. */
-const toBase = (baseCurrency: string) => (amount: number, currency: string | undefined, fxRate?: number) =>
-  currency === undefined || currency === baseCurrency ? amount : amount * (fxRate ?? 1);
+/** Rate to base: one for the base currency, else today's cached rate, else the row's own rate. */
+const toBase =
+  (baseCurrency: string, prices?: PriceInput, today?: string) =>
+  (amount: number, currency: string | undefined, fxRate?: number) => {
+    if (currency === undefined || currency === baseCurrency) {
+      return amount;
+    }
+    const cached = prices && today ? PriceCache.rateOn(prices.fx, currency, baseCurrency, today) : undefined;
+    return amount * (cached ?? fxRate ?? 1);
+  };
 
 const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary> =
   FinanceOperation.GetPortfolioSummary.pipe(
@@ -83,24 +102,29 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
                 currency: lot.currency ?? baseCurrency,
                 baseValue: toBase(baseCurrency)(lot.value ?? 0, lot.currency, lot.fxRate),
               }));
+        const convert = toBase(baseCurrency, prices, today);
         const point = (valuation: Finance.Valuation) => ({
           date: valuation.date.slice(0, 10),
           account: valuation.account ? Ledger.targetId(valuation.account) : '',
-          total: valuation.total,
+          total: convert(valuation.total, valuation.currency),
+          ...(valuation.cash === undefined ? {} : { cash: convert(valuation.cash, valuation.currency) }),
         });
-        const reported = valuations.filter(isReported).map(point);
-        const storedComputed = valuations.filter((valuation) => !isReported(valuation)).map(point);
-        // As the dashboard: reported valuations, then the ledger at cached prices, then stored computed valuations.
+        const infos = transactions.map(transactionInfo);
+        // The dashboard's rule, through the same function, so the two never disagree on a portfolio's value.
         const nav = Analytics.navWalk(
-          prices
-            ? byPriority(
-                reported,
-                navFromPrices(transactions.map(transactionInfo), prices, baseCurrency, today),
-                storedComputed,
-              )
-            : valuations.length > 0
-              ? byPriority(reported, storedComputed)
-              : navFromTransactions(transactions.map(transactionInfo), toBase(baseCurrency)),
+          navPointsOf({
+            reported: valuations.filter(isReported).map(point),
+            storedComputed: valuations.filter((valuation) => !isReported(valuation)).map(point),
+            transactions: infos,
+            lots:
+              lots.length > 0 ? lots.map(lotInfo) : prices ? markLots(derived, prices, baseCurrency, today) : derived,
+            storedLots: lots.length > 0,
+            prices,
+            base: baseCurrency,
+            today,
+            toBase: convert,
+          }),
+          { until: today },
         );
         const latest = nav.at(-1);
         const invested = positions.reduce((total, holding) => total + holding.baseValue, 0);

@@ -51,8 +51,10 @@ export const make = () =>
            - id: the document's own reference for the row (trade id, confirmation number) when it prints one.
            - Corporate actions that move shares but no cash (a stock split, the share leg of a merger or spin-off): kind other, amount 0,
              symbol, and quantity = the shares added (negative for shares removed). A 20-for-1 split of 1 share adds 19.
-           - Shares moved between the user's own accounts or broker entities with no cash: kind other, amount 0, signed quantity
-             per account — never transfer, which is for cash between own accounts.
+           - Securities transferred in or out with no cash (to another broker, between the user's own accounts): one row on
+             each side, amount 0, with symbol and signed quantity — kind withdrawal, negative quantity, on the account they
+             leave; kind deposit, positive quantity and price = cost basis per share, on the account they arrive at. Never
+             leave the position open at the sending broker, and never use transfer, which is for cash between own accounts.
         3. Call AddTransactions once with the account and all rows. Pass the portfolio when the user names one or one is in context.
         4. Report how many were added and how many were already recorded; list any row you could not read, and pass on any warning.
         Never invent rows or amounts. Skip summary and subtotal lines.

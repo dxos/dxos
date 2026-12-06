@@ -285,6 +285,53 @@ describe('PriceCache', () => {
   );
 
   it.effect(
+    "GetPortfolioSummary values the days after a report as the report plus the ledger's change",
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        yield* TestClock.setTime(Date.parse(`${PROVIDER_TODAY}T12:00:00Z`));
+        const apple = yield* Database.add(Finance.makeInstrument({ name: 'Apple', symbol: 'AAPL' }));
+        const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Brokerage', baseCurrency: 'USD' }));
+        const account = yield* Database.add(
+          Finance.makeAccount({ [Obj.Parent]: portfolio, name: 'Brokerage', institution: 'Example' }),
+        );
+        yield* Ledger.appendTransactions(account, [
+          Finance.makeTransaction({
+            account: Ref.make(account),
+            kind: 'buy',
+            date: '2026-01-06',
+            amount: 0,
+            currency: 'USD',
+            symbol: 'AAPL',
+            quantity: 1,
+            price: 106,
+            instrument: Ref.make(apple),
+            key: { source: 'test', id: '1' },
+          }),
+        ]);
+        // The broker states far more than the one share the ledger knows: positions came in from elsewhere.
+        yield* Ledger.appendValuations(account, [
+          Obj.make(Finance.Valuation, {
+            [Obj.Meta]: { keys: [{ source: 'test', id: 'v1' }] },
+            account: Ref.make(account),
+            date: '2026-01-08',
+            currency: 'USD',
+            total: 5_000,
+          }),
+        ]);
+        yield* Operation.invoke(FinanceOperation.RefreshPriceHistory, {});
+        const summary = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
+          portfolio: Ref.make(portfolio),
+        });
+        // 5,000 on the 8th, when the share closed at 108; it closed at 109 on the 9th.
+        expect(summary.total).toBe(5_001);
+        expect(summary.valuedAt).toBe(PROVIDER_TODAY);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
     'keeps a series per instrument: two listings of one symbol stay apart, and a renamed symbol keeps its history',
     Effect.fnUntraced(
       function* ({ expect }) {

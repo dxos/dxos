@@ -12,7 +12,10 @@ import {
   type TransactionInfo,
   buildDashboard,
   byPriority,
+  lotsFromTransactions,
   navFromPrices,
+  navPointsOf,
+  rebaseOnReports,
 } from './model.ts';
 
 describe('buildDashboard', () => {
@@ -343,9 +346,9 @@ describe('valuing from cached prices', () => {
       { ...DEFAULT_VIEW, range: 'all' },
     );
     const values = model.chart.rows.map((row) => row.portfolio);
-    // 1,200 PLN at 0.30 on the 5th; the 6th is computed again.
+    // 1,200 PLN at 0.30 on the 5th; the 6th is that report plus the ledger's change since, which is none.
     expect(values[3]).toBeCloseTo(360);
-    expect(values[4]).toBeCloseTo(330);
+    expect(values[4]).toBeCloseTo(360);
   });
 
   test('a stored computed valuation ranks below the ledger at cached prices', ({ expect }) => {
@@ -373,6 +376,151 @@ describe('valuing from cached prices', () => {
       { ...DEFAULT_VIEW, range: 'all' },
     );
     expect(model.chart.rows.map((row) => row.portfolio)).toEqual([200, 300]);
+  });
+});
+
+describe('rebasing on reports', () => {
+  test('a day after a report is the report plus what the ledger changed since', ({ expect }) => {
+    const computed = [
+      { date: '2026-01-01', account: 'ibkr', total: 100, cash: 100 },
+      { date: '2026-01-02', account: 'ibkr', total: 110, cash: 100 },
+      { date: '2026-01-03', account: 'ibkr', total: 125, cash: 90 },
+      { date: '2026-01-03', account: 'other', total: 7, cash: 7 },
+    ];
+    // The broker reports far more than the ledger implies: shares came in from another broker.
+    const reported = [{ date: '2026-01-02', account: 'ibkr', total: 1_000, cash: 20 }];
+    expect(rebaseOnReports(computed, reported)).toEqual([
+      { date: '2026-01-01', account: 'ibkr', total: 100, cash: 100 },
+      { date: '2026-01-02', account: 'ibkr', total: 1_000, cash: 20 },
+      { date: '2026-01-03', account: 'ibkr', total: 1_015, cash: 10 },
+      { date: '2026-01-03', account: 'other', total: 7, cash: 7 },
+    ]);
+  });
+
+  test('the value does not collapse to the replay the day after a report', ({ expect }) => {
+    const transactions: TransactionInfo[] = [
+      { id: '1', date: '2026-01-02', kind: 'deposit', amount: 1_000, currency: 'USD', account: 'ibkr' },
+      {
+        id: '2',
+        date: '2026-01-02',
+        kind: 'buy',
+        amount: -1_000,
+        currency: 'USD',
+        account: 'ibkr',
+        instrument: 'acme',
+        symbol: 'ACME',
+        quantity: 10,
+        price: 100,
+      },
+    ];
+    const prices: PriceInput = {
+      closes: new Map([
+        [
+          'acme',
+          [
+            { date: '2026-01-02', close: 100 },
+            { date: '2026-01-06', close: 110 },
+          ],
+        ],
+      ]),
+      currencies: new Map([['acme', 'USD']]),
+      fx: new Map(),
+    };
+    const points = navPointsOf({
+      reported: [{ date: '2026-01-05', account: 'ibkr', total: 220_000, cash: 2_400 }],
+      storedComputed: [],
+      transactions,
+      lots: [{ instrument: 'acme', symbol: 'ACME', account: 'ibkr', quantity: 2_000, value: 217_600, currency: 'USD' }],
+      storedLots: true,
+      prices,
+      base: 'USD',
+      today: '2026-01-06',
+      toBase: (amount) => amount,
+    });
+    const on = (date: string) => points.find((point) => point.date === date && point.account === 'ibkr')?.total;
+    expect(on('2026-01-04')).toBe(1_000);
+    expect(on('2026-01-05')).toBe(220_000);
+    // The ledger's ten shares gained 100; the report already holds everything the ledger does not know of.
+    expect(on('2026-01-06')).toBe(220_100);
+  });
+
+  test('an account with lots and no reported valuation is worth its lots plus its replayed cash today', ({
+    expect,
+  }) => {
+    const points = navPointsOf({
+      reported: [],
+      storedComputed: [],
+      transactions: [{ id: '1', date: '2026-01-02', kind: 'deposit', amount: 500, currency: 'USD', account: 'a' }],
+      lots: [{ instrument: 'acme', symbol: 'ACME', account: 'a', quantity: 10, value: 3_000, currency: 'USD' }],
+      storedLots: true,
+      prices: { closes: new Map([['acme', [{ date: '2026-01-02', close: 1 }]]]), currencies: new Map(), fx: new Map() },
+      base: 'USD',
+      today: '2026-01-03',
+      toBase: (amount) => amount,
+    });
+    expect(points.find((point) => point.date === '2026-01-03')).toEqual({
+      date: '2026-01-03',
+      account: 'a',
+      total: 3_500,
+      cash: 500,
+    });
+  });
+});
+
+describe('in-kind transfers', () => {
+  const acme = { instrument: 'acme', symbol: 'ACME', currency: 'USD' };
+  // Ten shares bought at broker A, then moved to broker B with no cash.
+  const transactions: TransactionInfo[] = [
+    { id: '1', date: '2026-01-02', kind: 'deposit', amount: 1_000, currency: 'USD', account: 'a' },
+    { ...acme, id: '2', date: '2026-01-02', kind: 'buy', amount: -1_000, account: 'a', quantity: 10, price: 100 },
+    { ...acme, id: '3', date: '2026-01-05', kind: 'withdrawal', amount: 0, account: 'a', quantity: -10 },
+    { ...acme, id: '4', date: '2026-01-05', kind: 'deposit', amount: 0, account: 'b', quantity: 10, price: 100 },
+  ];
+  const prices: PriceInput = {
+    closes: new Map([['acme', [{ date: '2026-01-02', close: 120 }]]]),
+    currencies: new Map([['acme', 'USD']]),
+    fx: new Map(),
+  };
+
+  test('the sender holds nothing, the receiver holds the shares at their cost basis', ({ expect }) => {
+    expect(lotsFromTransactions(transactions)).toMatchObject([
+      { account: 'b', symbol: 'ACME', quantity: 10, costBasis: 1_000, markPrice: 100, value: 1_000 },
+    ]);
+    // A partial transfer takes its share of the cost with it.
+    const partial = transactions.map((transaction) =>
+      transaction.quantity === undefined || transaction.kind === 'buy'
+        ? transaction
+        : { ...transaction, quantity: transaction.quantity * 0.4 },
+    );
+    expect(lotsFromTransactions(partial)).toMatchObject([
+      { account: 'a', quantity: 6, costBasis: 600 },
+      { account: 'b', quantity: 4, costBasis: 400 },
+    ]);
+  });
+
+  test('the portfolio total is unchanged on the transfer day, with and without cached prices', ({ expect }) => {
+    const totals = (points: readonly { date: string; account: string; total: number }[], date: string) =>
+      Object.fromEntries(points.filter((point) => point.date === date).map((point) => [point.account, point.total]));
+    const priced = navFromPrices(transactions, prices, 'USD', '2026-01-05');
+    expect(totals(priced, '2026-01-04')).toEqual({ a: 1_200 });
+    expect(totals(priced, '2026-01-05')).toEqual({ a: 0, b: 1_200 });
+
+    const model = buildDashboard(
+      {
+        baseCurrency: 'USD',
+        accounts: [
+          { id: 'a', name: 'A', institution: 'A', kind: 'brokerage' },
+          { id: 'b', name: 'B', institution: 'B', kind: 'brokerage' },
+        ],
+        lots: [],
+        transactions,
+        valuations: [],
+        today: '2026-01-05',
+      },
+      { ...DEFAULT_VIEW, range: 'all' },
+    );
+    expect(model.holdings).toMatchObject([{ symbol: 'ACME', quantity: 10, value: 1_000 }]);
+    expect(model.hero.value).toBe(1_000);
   });
 });
 

@@ -57,6 +57,10 @@ Keep the column list lean: heavy columns force full-history computation and trig
   plugin uses it as the account's cash in base currency.)
 - **Cash Transactions** (optional) — `Type`, `Date/Time`, `Amount`, `Currency`, `Symbol`,
   `Transaction ID`: dividends, interest, withholding tax, fees, deposits and withdrawals.
+- **Transfers** (optional, needed when positions were moved in from or out to another broker) — `Symbol`,
+  `Date`, `Type`, `Direction`, `Quantity`, `Transfer Price`, `Position Amount`, `Transaction ID`: each
+  security moved without a trade becomes a zero-cash deposit or withdrawal of its shares. Without it the
+  ledger never learns of those shares.
 - **Net Asset Value (NAV) in Base** (optional) — `Report Date`, `Cash`, `Stock`, `Total`: one daily
   valuation per account. Without it, each account is valued at the statement's end date from its
   positions and cash.

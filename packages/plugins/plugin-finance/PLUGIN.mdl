@@ -539,6 +539,9 @@ feat F-5: Recording transactions from documents
 
   req F-5.5: When op:AddTransactions creates an account that shares a number or a name with an account anywhere in the
     space, it says so in `warnings`, naming the other account and its portfolio.
+
+  req F-5.6: The finance skill tells the assistant to record securities transferred in or out without cash as the two
+    rows of [F-6.21], one on each account, and never to leave the position open at the sending broker.
 ```
 
 ```mdl
@@ -564,6 +567,18 @@ feat F-6: Portfolio dashboard
     row with a signed quantity (a split, or an in-kind deposit, withdrawal or fee such as a crypto transfer). A reported valuation replaces the computed value of its account
     and day; an account the ledger does not value keeps today's holdings. Positions derived from trades are marked at
     their latest close in their quote currency. No valuation is written. op:GetPortfolioSummary values the same way.
+
+  req F-6.20: A computed value never contradicts a reported one. For an account with a reported valuation, every day
+    after its latest report on or before that day is the report's total (and cash) plus the change of the ledger's
+    computed value since the report's day; days before its first report stay computed. An account with stored lots
+    and no reported valuation is worth, today, its lots plus the cash its ledger leaves. The dashboard and
+    op:GetPortfolioSummary take every account's value by day from one shared function.
+
+  req F-6.21: Securities moved without cash are a zero-cash `withdrawal` with a negative quantity on the account they
+    leave and a zero-cash `deposit` with a positive quantity on the account they arrive at, each naming the
+    instrument; the deposit's `price` is the cost basis per share. Derived positions, the daily value and the holdings
+    honour both: the sender's position shrinks and gives up its share of the cost, the receiver's grows by the stated
+    cost, and the portfolio's total is the same before and after the transfer.
 
   req F-6.19: The first portfolio dashboard opened in a space in an app session runs op:RefreshPriceHistory once; a
     missing price-data plugin leaves the dashboard on last trade prices.
@@ -1284,4 +1299,24 @@ decision D-58: op:RefreshPriceHistory first moves the closes of the old space-wi
   affects: [F-9.8, RefreshPriceHistory]
   why: Closes are appended by foreign key before any are removed, so an interrupted run duplicates and loses nothing. A symbol shared by two instruments says nothing about whose closes they are, and cached market data can always be fetched again, so guessing is worse than dropping. Nothing reads the old feed afterwards, so there is one read path.
   rejected: Reading both the old feed and the instruments' feeds, which keeps the symbol-keyed path alive.
+```
+
+```mdl
+decision D-59: A computed value never contradicts a reported one. From the day of an account's reported valuation on, each later day is that report's total plus the ledger's change since that day; an account with stored lots and no reported valuation is worth, today, its lots plus its replayed cash. The dashboard and op:GetPortfolioSummary take every account's value from one function.
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.20, F-6.18, GetPortfolioSummary, PortfolioArticle]
+  why: An account whose broker reported 220,168 on one day was valued at 69,395 the next, because the day after a report was a fresh replay of a ledger that did not know of shares transferred in from another broker. The report already contains everything the ledger misses, so only the ledger's change since is added. The summary had its own copy of the rule and fell through to the replay whenever prices existed; one function removes the chance of the two disagreeing.
+  rejected: Carrying the reported value flat until the next report, which hides trades and price moves the ledger does know; scaling the replay by the ratio of report to replay, which amplifies cash flows.
+```
+
+```mdl
+decision D-60: Securities moved without cash are first-class ledger rows: a zero-cash `withdrawal` with a negative quantity on the account they leave and a zero-cash `deposit` with a positive quantity, and the cost basis per share in `price`, on the account they arrive at. Shares leaving take their share of the cost; shares arriving bring the stated cost. Extends [D-46].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.21, F-5.6, Transaction]
+  why: Positions transferred in kind from one broker to another stayed open at the sender, where no row recorded them leaving, and were counted again from the receiver's lots: one portfolio read 224k against a reference of about 70k. With both rows the sender holds nothing, the receiver holds the shares, and the total does not move on the transfer day. The skill previously said kind `other`, which the replay reads as a split and rescales the price of what is left.
+  rejected: A paired `transfer` kind linking the two rows, which needs both sides in one import and fails when only one broker's statement is read.
 ```

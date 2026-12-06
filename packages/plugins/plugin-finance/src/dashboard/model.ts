@@ -215,7 +215,7 @@ type Position = {
  * removes.
  */
 const movesShares = (transaction: TransactionInfo): boolean =>
-  Boolean(transaction.symbol) &&
+  Boolean(transaction.symbol || transaction.instrument) &&
   Boolean(transaction.quantity) &&
   (transaction.kind === 'buy' || transaction.kind === 'sell' || transaction.amount === 0);
 
@@ -228,9 +228,20 @@ const applyToPosition = (position: Position | undefined, transaction: Transactio
   const signed = transaction.quantity ?? 0;
   const shares = Math.abs(signed);
   if (transaction.kind !== 'buy' && transaction.kind !== 'sell' && transaction.kind !== 'other') {
-    // An in-kind movement changes the holding but carries no price, so cost and mark price stay.
+    // An in-kind movement is no trade: shares arriving bring the cost basis the row states (its `price` per share),
+    // and shares leaving take their share of the cost with them.
     const quantity = Math.max(0, state.quantity + signed);
-    return { ...state, quantity, cost: quantity <= 1e-9 ? 0 : state.cost, last: transaction };
+    if (signed > 0) {
+      const price = transaction.price;
+      return {
+        quantity,
+        cost: state.cost + (price === undefined ? 0 : shares * price),
+        markPrice: state.quantity > 1e-9 || price === undefined ? state.markPrice : price,
+        last: transaction,
+      };
+    }
+    const kept = state.quantity > 1e-9 ? quantity / state.quantity : 0;
+    return { ...state, quantity, cost: quantity <= 1e-9 ? 0 : state.cost * kept, last: transaction };
   }
   if (transaction.kind === 'other') {
     // A split keeps the position's value and cost, so the mark price scales with the share count.
@@ -340,6 +351,137 @@ export const navFromTransactions = (
     }
   });
   return points;
+};
+
+/**
+ * Computed points moved onto broker truth: from the day of an account's reported valuation on, a computed point is
+ * that report's value plus what the ledger says changed since that day. A ledger that misses something the report
+ * knows of — shares transferred in from another broker, a balance from before the first statement — then no longer
+ * drops the account's value the day after a report. Days before an account's first report are left as computed.
+ */
+export const rebaseOnReports = (
+  computed: readonly Analytics.NavPoint[],
+  reported: readonly Analytics.NavPoint[],
+): Analytics.NavPoint[] => {
+  const reports = new Map<string, Analytics.NavPoint[]>();
+  for (const point of reported) {
+    reports.set(point.account, [...(reports.get(point.account) ?? []), point]);
+  }
+  if (reports.size === 0) {
+    return [...computed];
+  }
+  for (const points of reports.values()) {
+    points.sort((left, right) => left.date.localeCompare(right.date));
+  }
+  const series = new Map<string, Analytics.NavPoint[]>();
+  for (const point of computed) {
+    series.set(point.account, [...(series.get(point.account) ?? []), point]);
+  }
+  /** The last of `points`, sorted by day, on or before `date`. */
+  const latestOn = (points: readonly Analytics.NavPoint[], date: string): Analytics.NavPoint | undefined => {
+    let found: Analytics.NavPoint | undefined;
+    for (const point of points) {
+      if (Analytics.day(point.date) > date) {
+        break;
+      }
+      found = point;
+    }
+    return found;
+  };
+  return [...series.entries()].flatMap(([account, points]) => {
+    const anchors = reports.get(account);
+    if (!anchors) {
+      return points;
+    }
+    const sorted = [...points].sort((left, right) => left.date.localeCompare(right.date));
+    return sorted.map((point) => {
+      const anchor = latestOn(anchors, Analytics.day(point.date));
+      if (!anchor) {
+        return point;
+      }
+      const then = latestOn(sorted, Analytics.day(anchor.date));
+      return {
+        ...point,
+        total: anchor.total + point.total - (then?.total ?? 0),
+        cash:
+          anchor.cash === undefined || point.cash === undefined
+            ? point.cash
+            : anchor.cash + point.cash - (then?.cash ?? 0),
+      };
+    });
+  });
+};
+
+/** Each account's value on `today` from what it holds: its open lots plus the cash its ledger leaves. */
+export const valueFromLots = (
+  lots: readonly LotInfo[],
+  transactions: readonly TransactionInfo[],
+  today: string,
+  toBase: (amount: number, currency: string | undefined, fxRate?: number) => number,
+): Analytics.NavPoint[] => {
+  const cash = new Map<string, number>();
+  for (const transaction of transactions) {
+    const account = transaction.account ?? '';
+    cash.set(account, (cash.get(account) ?? 0) + toBase(transaction.amount, transaction.currency, transaction.fxRate));
+  }
+  const holdings = new Map<string, number>();
+  for (const lot of lots) {
+    if (!lot.sold) {
+      const account = lot.account ?? '';
+      const value = toBase(lot.value ?? (lot.markPrice ?? 0) * lot.quantity, lot.currency, lot.fxRate);
+      holdings.set(account, (holdings.get(account) ?? 0) + value);
+    }
+  }
+  return [...new Set([...cash.keys(), ...holdings.keys()])].map((account) => {
+    const balance = cash.get(account) ?? 0;
+    return { date: today, account, total: (holdings.get(account) ?? 0) + balance, cash: balance };
+  });
+};
+
+/** What {@link navPointsOf} values a portfolio from. */
+export type NavInput = {
+  /** Reported and stored computed valuations, in base currency. */
+  readonly reported: readonly Analytics.NavPoint[];
+  readonly storedComputed: readonly Analytics.NavPoint[];
+  readonly transactions: readonly TransactionInfo[];
+  /** The lots shown: stored ones, or those derived from the trades when `storedLots` is false. */
+  readonly lots: readonly LotInfo[];
+  readonly storedLots: boolean;
+  readonly prices?: PriceInput;
+  readonly base: string;
+  readonly today: string;
+  readonly rates?: Readonly<Record<string, number>>;
+  readonly toBase: (amount: number, currency: string | undefined, fxRate?: number) => number;
+};
+
+/**
+ * Every account's value by day, the one rule the dashboard and `GetPortfolioSummary` share. In order of trust: a
+ * reported valuation; for an account no statement values, today's stored lots plus its replayed cash; the ledger at
+ * cached closes, moved onto the account's latest report ({@link rebaseOnReports}); a stored computed valuation.
+ * Without cached prices: valuations where there are any, else the history the trades imply, ending with today's
+ * holdings.
+ */
+export const navPointsOf = (input: NavInput): Analytics.NavPoint[] => {
+  const { reported, storedComputed, transactions, lots, prices, base, today, toBase } = input;
+  const fromLots = valueFromLots(lots, transactions, today, toBase);
+  if (prices) {
+    const reportedAccounts = new Set(reported.map((point) => point.account));
+    const lotAccounts = new Set(lots.filter((lot) => !lot.sold).map((lot) => lot.account ?? ''));
+    const points = byPriority(
+      reported,
+      input.storedLots
+        ? fromLots.filter((point) => lotAccounts.has(point.account) && !reportedAccounts.has(point.account))
+        : [],
+      rebaseOnReports(navFromPrices(transactions, prices, base, today, input.rates), reported),
+      storedComputed,
+    );
+    const valued = new Set(points.map((point) => point.account));
+    return [...points, ...fromLots.filter((point) => !valued.has(point.account))];
+  }
+  if (reported.length + storedComputed.length > 0) {
+    return byPriority(reported, storedComputed);
+  }
+  return [...navFromTransactions(transactions, toBase), ...fromLots];
 };
 
 /** Converts an amount to base on a day: at the cached rate of that day, else at the latest rate a row carries. */
@@ -535,57 +677,24 @@ export const buildDashboard = (dashboardInput: DashboardInput, view: DashboardVi
     }));
   const flows = Analytics.flowsOf(entries.map(({ entry }) => entry));
 
-  /** Today's value per account without valuations: its holdings plus the cash its ledger leaves. */
-  const valueFromLedger = (): Analytics.NavPoint[] => {
-    const cashByAccount = new Map<string, number>();
-    for (const { entry } of entries) {
-      cashByAccount.set(entry.account, (cashByAccount.get(entry.account) ?? 0) + entry.amount);
-    }
-    const accounts = new Set([...cashByAccount.keys(), ...accountValues.map((slice) => slice.group)]);
-    return [...accounts].map((account) => {
-      const cash = cashByAccount.get(account) ?? 0;
-      const holdings = accountValues.find((slice) => slice.group === account)?.value ?? 0;
-      return { date: input.today, account, total: holdings + cash, cash };
-    });
-  };
-
   const valuationPoint = (valuation: ValuationInfo): Analytics.NavPoint => ({
     date: Analytics.day(valuation.date),
     account: valuation.account ?? '',
     total: toBase(valuation.total, valuation.currency),
     cash: valuation.cash === undefined ? undefined : toBase(valuation.cash, valuation.currency),
   });
-  const reported = input.valuations.filter(isReported).map(valuationPoint);
-  const storedComputed = input.valuations.filter((valuation) => !isReported(valuation)).map(valuationPoint);
-
-  /**
-   * With cached prices, every day is valued from the ledger at that day's closes; a reported valuation replaces the
-   * computed value of its account and day, and a stored computed one fills only days the ledger does not value.
-   * Accounts valued by none of them (lots only) keep today's holdings.
-   */
-  const navFromCache = (cache: PriceInput): Analytics.NavPoint[] => {
-    const points = byPriority(
-      reported,
-      navFromPrices(input.transactions, cache, base, input.today, rates),
-      storedComputed,
-    );
-    const valued = new Set(points.map((point) => point.account));
-    return [...points, ...valueFromLedger().filter((point) => !valued.has(point.account))];
-  };
-
-  // NAV: valuations where there are any; otherwise the history the ledger implies, ending with today's holdings, so a
-  // portfolio without statements still has a value and a chart.
-  const navPoints: Analytics.NavPoint[] = prices
-    ? navFromCache(prices)
-    : input.valuations.length > 0
-      ? byPriority(reported, storedComputed)
-      : [
-          ...navFromTransactions(
-            entries.map(({ transaction }) => transaction),
-            toBase,
-          ),
-          ...valueFromLedger(),
-        ];
+  const navPoints = navPointsOf({
+    reported: input.valuations.filter(isReported).map(valuationPoint),
+    storedComputed: input.valuations.filter((valuation) => !isReported(valuation)).map(valuationPoint),
+    transactions: input.transactions,
+    lots: input.lots,
+    storedLots: dashboardInput.lots.length > 0,
+    prices,
+    base,
+    today: input.today,
+    rates,
+    toBase,
+  });
   const nav = Analytics.navWalk(navPoints, { accounts: selectedAccounts, until: input.today });
   const navSeries = nav.map((entry) => ({ date: entry.date, value: entry.total, observed: entry.observed }));
   const last = nav.at(-1);

@@ -45,6 +45,7 @@ const make = () =>
         - Trades: Symbol, Buy/Sell, Quantity, Trade Price, Trade Date, IB Commission, Transaction ID. Closed lots (realized gains) need the Trades "Closed Lots" detail.
         - Cash Report: Currency, Ending Cash.
         - Cash Transactions: Type, Date/Time, Amount, Currency, Symbol, Transaction ID. This is the only source of dividends, withholding tax, interest, fees, deposits and withdrawals: the Trades section carries buys and sells and nothing else, so without Cash Transactions the ledger has trades only and income, tax and contributions computed from it are wrong. Say so rather than report zero dividends.
+        - Transfers: Symbol, Date, Type, Direction, Quantity, Transfer Price, Position Amount, Transaction ID. The only source of positions moved in from or out to another broker (ACATS, FOP): each becomes a zero-cash deposit or withdrawal of its shares. Without it the ledger does not know those shares, though Open Positions and NAV still show them.
         - Net Asset Value (NAV) in Base: Report Date, Cash, Stock, Total, for a daily valuation history; without it each account gets one valuation, at the statement's end date.
         - Account Information: Currency (the base currency).
         Account ID, Conid, ISIN, Listing Exchange, Asset Class, Currency and FX Rate To Base on each row identify the account and instrument.

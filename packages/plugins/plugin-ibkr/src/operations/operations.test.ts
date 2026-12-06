@@ -271,6 +271,50 @@ describe('IBKR operations', () => {
     );
 
     it.effect(
+      'records a position transferred in as a zero-cash deposit of its shares',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* addPortfolio();
+          const withTransfer = xml.replace(
+            '<CashReport>',
+            '<Transfers>\n<Transfer accountId="U0000001" currency="EUR" fxRateToBase="1.1" assetCategory="STK" subCategory="ETF" symbol="GLBX" conid="1000002" isin="IE0000000022" listingExchange="IBIS" date="20251120" type="FOP" direction="IN" quantity="8" transferPrice="45" transactionID="8001" />\n</Transfers>\n<CashReport>',
+          );
+          const first = yield* Operation.invoke(IbkrOperation.ImportPortfolioReport, {
+            portfolio: Ref.make(portfolio),
+            xml: withTransfer,
+          });
+          expect(first.materialized.transactions).toBe(9);
+          const transactions = yield* Ledger.items(portfolio, Finance.Transaction);
+          const transfer = transactions.find((transaction) => transaction.description === 'FOP');
+          expect(transfer).toMatchObject({
+            kind: 'deposit',
+            date: '2025-11-20',
+            amount: 0,
+            currency: 'EUR',
+            symbol: 'GLBX',
+            quantity: 8,
+            price: 45,
+          });
+          expect(transfer && Obj.getMeta(transfer).keys).toContainEqual({ source: IBKR_SOURCE, id: 'transfer/8001' });
+          // The transfer's instrument is the one the open position already names.
+          const lots = yield* Ledger.lotsOf(portfolio);
+          const glbx = lots.find((lot) => lot.symbol === 'GLBX');
+          expect(transfer?.instrument && glbx && Ledger.targetId(transfer.instrument)).toBe(
+            glbx && Ledger.targetId(glbx.instrument),
+          );
+
+          const again = yield* Operation.invoke(IbkrOperation.ImportPortfolioReport, {
+            portfolio: Ref.make(portfolio),
+            xml: withTransfer,
+          });
+          expect(again.materialized.transactions).toBe(0);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+
+    it.effect(
       'materializes accounts, instruments, lots, transactions and valuations',
       Effect.fnUntraced(
         function* ({ expect }) {

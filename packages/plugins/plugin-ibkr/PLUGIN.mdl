@@ -195,6 +195,23 @@ type CashTransactionRow
 ```
 
 ```mdl
+type TransferRow
+  extends: [Row]
+  desc: |
+    A Transfers row that moves a position in or out with no trade (ACATS, FOP,
+    internal). `direction` IN or OUT signs the quantity; without it the
+    quantity's own sign is kept. Rows that move only cash are not read: Cash
+    Transactions carries them.
+  fields:
+    symbol: string
+    date: string                # date, else dateTime, else settleDate
+    quantity: number            # signed: positive in, negative out
+    price?: number              # transferPrice, else positionAmount per share
+    type?: string               # ACATS, FOP, INTERNAL, …
+    transactionId?: string
+```
+
+```mdl
 type EquitySummaryRow
   desc: An <EquitySummaryByReportDateInBase> row — an account's net asset value on one day, in base currency.
   fields:
@@ -622,6 +639,12 @@ feat F-7: Materialization
     then: each trade and cash transaction is recorded once in its account's feed
   req F-7.6:
     desc: One Valuation per account per day is recorded in the account's feed.
+  req F-7.9:
+    when: a report has a Transfers section with a security moved in or out
+    then: |
+      a Transaction is recorded in the account's feed with kind deposit (in) or
+      withdrawal (out), amount 0, the signed quantity, the instrument and the
+      transfer price, keyed transfer/<transactionID>; a re-import adds nothing
   req F-7.7:
     when: an account was moved to another portfolio and its IBKR portfolio syncs again
     then: the same account gains the new rows and lots where it is, and no second account is made
@@ -942,6 +965,17 @@ decision D-14: Raw Flex reports stay in the IBKR portfolio's feed; what is mater
   affects: [IbkrPortfolio, MaterializeReport, F-7.1, F-7.5, F-7.6, F-7.7, F-7.8]
   why: The user decided that data belongs to the account and a portfolio only groups accounts, and that the IBKR accounts roll into the savings portfolio (plugin-finance D-49). One Flex report covers every account of the query, so it cannot live in one account's feed; the IBKR portfolio stays as the sync source that holds the token binding, the trigger and the reports, even with no account left under it.
   rejected: Splitting a report per account, which duplicates the XML and loses the sections that span accounts; making the account under the IBKR portfolio again when it is not found there, which forks every moved account.
+```
+
+
+```mdl
+decision D-15: A position moved in or out without a trade is read from the Flex Transfers section and recorded as a zero-cash deposit or withdrawal of its shares, priced at the transfer price.
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TransferRow, MaterializeReport, F-7.9]
+  why: Shares transferred in from another broker appeared in Open Positions and NAV but in no ledger row, so a replay of the ledger valued the account at a third of what the broker reported. plugin-finance replays a zero-cash row with a signed quantity as shares arriving or leaving (plugin-finance D-59, D-60). The attribute names are IBKR's documented ones; no real report with a Transfers section was available to check them against, and the query must have the section enabled.
+  rejected: Deriving transfers from the difference between positions and trades, which cannot date them; recording them as buys, which invents a cash outflow.
 ```
 
 
