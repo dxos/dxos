@@ -62,11 +62,14 @@ export const hasSpans = (table: Plot): boolean =>
 const widthOf = (grid: readonly (readonly unknown[])[]): number =>
   grid.reduce((width, row) => Math.max(width, row.length), 0);
 
+type Layout = { grid: (Node | null | undefined)[][]; spanned: boolean };
+
 /**
  * The cells of a table on the grid they cover: a cell sits at its top-left crossing, the other crossings it spans
- * hold `null`, and a crossing no cell reaches is `undefined`.
+ * hold `null`, and a crossing no cell reaches is `undefined`. `spanned` is false where the spans were too large to lay
+ * out and each cell holds one crossing.
  */
-const layout = (table: Plot, withSpans = true): (Node | null | undefined)[][] => {
+const place = (table: Plot, withSpans = true): Layout => {
   const grid: (Node | null | undefined)[][] = [];
   const tableRows = rowsOf(table);
   const rowsAt = (cell: Node, top: number) => Math.min(spanOf(cell, RowSpan), tableRows.length - top);
@@ -96,20 +99,48 @@ const layout = (table: Plot, withSpans = true): (Node | null | undefined)[][] =>
   });
   // Every row is padded to the widest, so a wide span over many rows is too large even when it covers few crossings.
   const width = widthOf(grid);
-  return spanned && grid.length * width > MAX_CROSSINGS ? layout(table, false) : grid;
+  return spanned && grid.length * width > MAX_CROSSINGS ? place(table, false) : { grid, spanned };
 };
+
+const layout = (table: Plot): (Node | null | undefined)[][] => place(table).grid;
+
+/** The most columns a table edited as a grid may have: a larger table belongs in a sheet, not a document. */
+export const MAX_GRID_COLUMNS = 50;
+
+/** The most rows under its header a table edited as a grid may have. */
+export const MAX_GRID_ROWS = 100;
 
 /**
- * Whether the table can be drawn as a grid: its rows padded to the widest stay within the limit. A table past it
- * (e.g., one very wide row over many short ones) is too large to pad, whatever its spans.
+ * Whether the table can be edited as a grid: laid out with its spans, it has at most `MAX_GRID_COLUMNS` columns and
+ * `MAX_GRID_ROWS` rows under its header. A larger table is shown but not edited in the document.
  */
 export const fitsGrid = (table: Plot): boolean => {
-  const grid = layout(table);
-  return grid.length * widthOf(grid) <= MAX_CROSSINGS;
+  if (rowsOf(table).length > MAX_GRID_ROWS + 1) {
+    return false;
+  }
+  // A table whose spans could not be laid out is larger than its own cells, however few they are.
+  const { grid, spanned } = place(table);
+  return spanned && grid.length <= MAX_GRID_ROWS + 1 && widthOf(grid) <= MAX_GRID_COLUMNS;
 };
 
-/** The text of each cell of each row, as the table holds them: no row is padded and no span is laid out. */
-export const tableTexts = (table: Plot): string[][] => rowsOf(table).map((row) => row.content.map(cellText));
+/** A cell of a table as HTML draws it: its text, whether it is a header cell, and the rows and columns it spans. */
+export type TableCellText = { text: string; header: boolean; colSpan: number; rowSpan: number };
+
+/**
+ * The cells of each row as the table holds them, for HTML to lay out: no row is padded, and each span is bounded as
+ * the grid bounds it (to the table's rows, and `MAX_COLSPAN` columns).
+ */
+export const tableCells = (table: Plot): TableCellText[][] => {
+  const rows = rowsOf(table);
+  return rows.map((row, top) =>
+    row.content.map((cell) => ({
+      text: cellText(cell),
+      header: isHeaderCell(cell),
+      colSpan: Math.min(spanOf(cell, ColSpan), MAX_COLSPAN),
+      rowSpan: Math.min(spanOf(cell, RowSpan), rows.length - top),
+    })),
+  );
+};
 
 /**
  * A table plot as a markdown table: the first row is its header, a column's alignment is its header cell's, and

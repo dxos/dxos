@@ -8,7 +8,13 @@ import { GardState } from 'wordgard/state';
 
 import { type ThemeMode } from '@dxos/ui-types';
 
-import { type ThemeExtensionsOptions, createBasicExtensions, createThemeExtensions } from '../extensions/index.ts';
+import {
+  type ThemeExtensionsOptions,
+  createBasicExtensions,
+  createThemeExtensions,
+  escapeFocus,
+  returnFocus,
+} from '../extensions/index.ts';
 
 export type UseDocumentEditorProps = {
   /** Initial document (HTML, a document, or a function of the schema, e.g. `automergeDoc`); read once when the editor is created. */
@@ -68,6 +74,7 @@ export const useDocumentEditor = (
         extensions ?? createBasicExtensions(),
         compartments.theme.of(createThemeExtensions({ themeMode, height })),
         compartments.editable.of(editable(readOnly)),
+        escapeFocus(),
         Wordgard.updateListener.of((update) => onUpdateRef.current?.(update)),
       ],
     });
@@ -76,9 +83,11 @@ export const useDocumentEditor = (
     if (autoFocus) {
       instance.focus();
     }
+    const disposeReturnFocus = returnFocus(instance);
 
     // Wordgard has no destroy method; detaching its custom element disconnects it.
     return () => {
+      disposeReturnFocus();
       instance.dom.remove();
       setEditor(undefined);
     };

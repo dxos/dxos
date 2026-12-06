@@ -152,6 +152,12 @@ const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorVi
       },
     });
 
+    // A recreated editor holds a new document, which the open form's range was never mapped through.
+    useEffect(() => {
+      range.current = undefined;
+      setRequest(undefined);
+    }, [editor]);
+
     // The listener reports changes only, so the state the editor opens with is published here.
     const setEditor = context?.setEditor;
     const stateAtom = context?.state;

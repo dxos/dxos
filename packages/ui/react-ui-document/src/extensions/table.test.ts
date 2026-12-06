@@ -8,7 +8,15 @@ import { GardState } from 'wordgard/state';
 import { Alignment, BlockCell, BlockHeaderCell, Paragraph, Strong, Table, TableRow } from 'wordgard/types';
 
 import { createBasicExtensions } from './basic.ts';
-import { fitsGrid, fromMarkdownTable, hasSpans, tableTexts, toMarkdownTable } from './table.ts';
+import {
+  MAX_GRID_COLUMNS,
+  MAX_GRID_ROWS,
+  fitsGrid,
+  fromMarkdownTable,
+  hasSpans,
+  tableCells,
+  toMarkdownTable,
+} from './table.ts';
 
 const firstTable = (html: string): Plot => {
   const state = GardState.create({ doc: html, config: createBasicExtensions({ tables: true }) });
@@ -170,10 +178,53 @@ describe('table', () => {
     const rows = Array.from({ length: 10_000 }, (_, index) => `<tr><td>${index}</td></tr>`).join('');
     const table = firstTable(`<table><tr>${header}</tr>${rows}</table>`);
     expect(fitsGrid(table)).toBe(false);
-    const texts = tableTexts(table);
+    const texts = tableCells(table).map((row) => row.map(({ text }) => text));
     expect(texts).toHaveLength(10_001);
     expect(texts[0]).toHaveLength(1000);
     expect(texts[1]).toEqual(['0']);
     expect(fitsGrid(firstTable(html))).toBe(true);
+  });
+
+  test('the cells of a table keep their spans, bounded as the grid bounds them', ({ expect }) => {
+    const table = firstTable(
+      '<table><tr><th>A</th><th>B</th><th>C</th></tr><tr><td colspan="2">x</td><td rowspan="9">y</td></tr></table>',
+    );
+    expect(tableCells(table)).toEqual([
+      [
+        { text: 'A', header: true, colSpan: 1, rowSpan: 1 },
+        { text: 'B', header: true, colSpan: 1, rowSpan: 1 },
+        { text: 'C', header: true, colSpan: 1, rowSpan: 1 },
+      ],
+      [
+        { text: 'x', header: false, colSpan: 2, rowSpan: 1 },
+        { text: 'y', header: false, colSpan: 1, rowSpan: 1 },
+      ],
+    ]);
+  });
+
+  test('a table fits the grid up to its columns and rows under the header', ({ expect }) => {
+    const table = (columns: number, rows: number, colspan = 1) =>
+      firstTable(
+        [
+          '<table><tr>',
+          Array.from({ length: columns }, (_, index) => `<th>${index}</th>`).join(''),
+          '</tr>',
+          Array.from({ length: rows }, (_, index) => `<tr><td colspan="${colspan}">${index}</td></tr>`).join(''),
+          '</table>',
+        ].join(''),
+      );
+    expect(fitsGrid(table(MAX_GRID_COLUMNS, MAX_GRID_ROWS))).toBe(true);
+    expect(fitsGrid(table(MAX_GRID_COLUMNS + 1, MAX_GRID_ROWS))).toBe(false);
+    expect(fitsGrid(table(MAX_GRID_COLUMNS, MAX_GRID_ROWS + 1))).toBe(false);
+    // A span counts with the columns it covers.
+    expect(fitsGrid(table(1, 1, MAX_GRID_COLUMNS + 1))).toBe(false);
+    // Spans too large to lay out are not dropped to fit a table: as many crossings as `MAX_CROSSINGS` allows, then as
+    // large a padded grid.
+    expect(fitsGrid(table(1, MAX_GRID_ROWS, 1000))).toBe(false);
+    expect(
+      fitsGrid(
+        firstTable(`<table><tr><th colspan="1000">A</th></tr>${'<tr><td>x</td></tr>'.repeat(MAX_GRID_ROWS)}</table>`),
+      ),
+    ).toBe(false);
   });
 });
