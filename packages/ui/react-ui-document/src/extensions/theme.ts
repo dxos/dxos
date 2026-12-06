@@ -63,6 +63,13 @@ export const defaultTheme = Wordgard.theme({
     scrollbarWidth: 'thin',
     scrollbarColor: 'var(--color-scrollbar-thumb, var(--color-separator)) transparent',
   },
+  // Wordgard lets the scroller take the focus (a click below the text); a key pressed then shows the focus ring.
+  'wg-scroller:focus': {
+    outline: 'none',
+  },
+  'wg-scroller:focus-visible': {
+    boxShadow: 'inset 0 0 0 var(--dx-focus-ring-width, 2px) var(--dx-focus-ring-color, var(--color-focus))',
+  },
   'wg-content': {
     padding: '0.5rem 1rem',
     fontSize: 'var(--text-base)',

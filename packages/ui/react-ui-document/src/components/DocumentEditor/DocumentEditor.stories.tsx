@@ -610,3 +610,23 @@ export const LinkValidationTest: Story = {
     await expect(output.textContent).not.toContain('<a');
   },
 };
+
+/**
+ * Test:
+ * 1. The scroller, which takes the focus from a click below the text, shows the standard focus ring when a key is
+ *    pressed, not the browser's.
+ */
+export const ScrollerFocusTest: Story = {
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('wg-scroller')).not.toBeNull());
+    const scroller = canvasElement.querySelector<HTMLElement>('wg-scroller');
+    if (!scroller) {
+      return;
+    }
+    scroller.focus({ focusVisible: true });
+    await expect(scroller.matches(':focus-visible')).toBe(true);
+    const style = getComputedStyle(scroller);
+    await expect(style.outlineStyle).toBe('none');
+    await expect(style.boxShadow).toContain('inset');
+  },
+};
