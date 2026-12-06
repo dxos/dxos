@@ -169,6 +169,7 @@
       "@dxos/react-ui-debug",
       "@dxos/react-ui-diagram",
       "@dxos/react-ui-dnd",
+      "@dxos/react-ui-document",
       "@dxos/react-ui-editor",
       "@dxos/react-ui-experimental",
       "@dxos/react-ui-explorer",

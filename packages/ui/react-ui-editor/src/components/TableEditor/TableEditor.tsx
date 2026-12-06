@@ -88,9 +88,13 @@ type TableEditorContextValue = {
   onEdit: (edit: TableEdit) => void;
   /** Leaves the table for whatever is around it; false where nothing is there to leave for. */
   onLeave?: TableEditorLeave;
+  /** Nothing is edited: the cells are read only and no row or column action is offered. */
+  readOnly: boolean;
 };
 
 const [TableEditorProvider, useTableEditorContext] = createContext<TableEditorContextValue>('TableEditor');
+
+const ignoreEdit = (_edit: TableEdit) => {};
 
 /** A grid's own editing is all of it more than a table's markdown can hold: sizes, spans, nesting, a cell's own alignment. */
 const OMITTED: readonly GridEditor.Part[] = ['tracks', 'cells', 'nesting', 'alignment', 'history'];
@@ -166,6 +170,8 @@ type TableEditorRootProps = PropsWithChildren<{
   onEdit: (edit: TableEdit) => void;
   /** Called when Escape is pressed in a cell, or an arrow key at the table's edge. */
   onLeave?: TableEditorLeave;
+  /** Shows the table without letting it be edited. */
+  readOnly?: boolean;
 }>;
 
 /**
@@ -173,7 +179,7 @@ type TableEditorRootProps = PropsWithChildren<{
  * by the grid editor over a grid made from the table, with every part of that editor a table cannot hold left out,
  * so each edit is an edit of the table and the grid is only how it is shown.
  */
-const TableEditorRoot = ({ children, value, onEdit, onLeave }: TableEditorRootProps) => {
+const TableEditorRoot = ({ children, value, onEdit, onLeave, readOnly = false }: TableEditorRootProps) => {
   const shape = tableShape(value);
   // The grid says nothing of the text, so it is the same grid while only text changes.
   const grid = useMemo(() => tableToGrid(value), [shape]);
@@ -192,8 +198,9 @@ const TableEditorRoot = ({ children, value, onEdit, onLeave }: TableEditorRootPr
       release={release}
       toolbar={toolbar}
       focused={focused}
-      onEdit={onEdit}
+      onEdit={readOnly ? ignoreEdit : onEdit}
       onLeave={onLeave}
+      readOnly={readOnly}
     >
       <GridEditor.Root value={grid} omit={OMITTED} fitted rulers='hover'>
         {children}
@@ -230,7 +237,7 @@ const offered = (actions: readonly (TableAction | false)[]): TableAction[] =>
  * selection, a ruler the track it stands at. The selection follows what an edit moved.
  */
 const useTableActions = () => {
-  const { table, onEdit } = useTableEditorContext('TableEditor.Actions');
+  const { table, awaited, focused, onEdit, readOnly } = useTableEditorContext('TableEditor.Actions');
   const { onSelect } = GridEditor.useGridEditor('TableEditor.Actions');
   const [rowCount, colCount] = [tableRowCount(table), table.header.length];
 
@@ -242,8 +249,19 @@ const useTableActions = () => {
       }
     };
 
+    /** Inserts a track; its cell in the row or column of the last cell with the focus takes the focus once drawn. */
+    const insert = (change: TableEdit, axis: Axis, index: number) => {
+      const cell = focused.current;
+      const id = cell?.isConnected ? cell.getAttribute(CELL_ATTRIBUTE) : undefined;
+      const position = id ? tableCellPosition(id) : undefined;
+      // The cell may name a row or column removed since it had the focus.
+      const from = position && position.row < rowCount && position.col < colCount ? position : undefined;
+      awaited.current = axis === 'rows' ? { row: index, col: from?.col ?? 0 } : { row: from?.row ?? 0, col: index };
+      edit(change, axis, () => index);
+    };
+
     const columnActions = (cols: readonly number[]): TableAction[] => {
-      if (cols.length === 0) {
+      if (readOnly || cols.length === 0) {
         return [];
       }
       const [first, last] = [cols[0], cols[cols.length - 1]];
@@ -251,36 +269,23 @@ const useTableActions = () => {
         {
           id: 'column-insert-before',
           properties: {
-            label: label('table.column.insert-before.label'),
-            icon: 'ph--columns-plus-left--regular',
+            ...GridEditor.trackActionProperties('cols', 'insert-before'),
             testId: 'table-editor.column.insert-before',
           },
-          invoke: () =>
-            edit(
-              (table) => insertTableColumn(table, first),
-              'cols',
-              () => first,
-            ),
+          invoke: () => insert((table) => insertTableColumn(table, first), 'cols', first),
         },
         {
           id: 'column-insert-after',
           properties: {
-            label: label('table.column.insert-after.label'),
-            icon: 'ph--columns-plus-right--regular',
+            ...GridEditor.trackActionProperties('cols', 'insert-after'),
             testId: 'table-editor.column.insert-after',
           },
-          invoke: () =>
-            edit(
-              (table) => insertTableColumn(table, last + 1),
-              'cols',
-              () => last + 1,
-            ),
+          invoke: () => insert((table) => insertTableColumn(table, last + 1), 'cols', last + 1),
         },
         first > 0 && {
           id: 'column-move-before',
           properties: {
-            label: label('table.column.move-before.label', cols.length),
-            icon: 'ph--arrow-left--regular',
+            ...GridEditor.trackActionProperties('cols', 'move-before', cols.length),
             testId: 'table-editor.column.move-before',
           },
           invoke: () =>
@@ -293,8 +298,7 @@ const useTableActions = () => {
         last < colCount - 1 && {
           id: 'column-move-after',
           properties: {
-            label: label('table.column.move-after.label', cols.length),
-            icon: 'ph--arrow-right--regular',
+            ...GridEditor.trackActionProperties('cols', 'move-after', cols.length),
             testId: 'table-editor.column.move-after',
           },
           invoke: () =>
@@ -307,8 +311,7 @@ const useTableActions = () => {
         cols.length < colCount && {
           id: 'column-remove',
           properties: {
-            label: label('table.column.remove.label', cols.length),
-            icon: 'ph--trash--regular',
+            ...GridEditor.trackActionProperties('cols', 'remove', cols.length),
             testId: 'table-editor.column.remove',
           },
           invoke: () =>
@@ -322,7 +325,7 @@ const useTableActions = () => {
     };
 
     const rowActions = (rows: readonly number[]): TableAction[] => {
-      if (rows.length === 0) {
+      if (readOnly || rows.length === 0) {
         return [];
       }
       const [first, last] = [rows[0], rows[rows.length - 1]];
@@ -332,36 +335,23 @@ const useTableActions = () => {
         !header && {
           id: 'row-insert-before',
           properties: {
-            label: label('table.row.insert-before.label'),
-            icon: 'ph--rows-plus-top--regular',
+            ...GridEditor.trackActionProperties('rows', 'insert-before'),
             testId: 'table-editor.row.insert-before',
           },
-          invoke: () =>
-            edit(
-              (table) => insertTableRow(table, first),
-              'rows',
-              () => first,
-            ),
+          invoke: () => insert((table) => insertTableRow(table, first), 'rows', first),
         },
         {
           id: 'row-insert-after',
           properties: {
-            label: label('table.row.insert-after.label'),
-            icon: 'ph--rows-plus-bottom--regular',
+            ...GridEditor.trackActionProperties('rows', 'insert-after'),
             testId: 'table-editor.row.insert-after',
           },
-          invoke: () =>
-            edit(
-              (table) => insertTableRow(table, last + 1),
-              'rows',
-              () => last + 1,
-            ),
+          invoke: () => insert((table) => insertTableRow(table, last + 1), 'rows', last + 1),
         },
         first > 1 && {
           id: 'row-move-before',
           properties: {
-            label: label('table.row.move-before.label', rows.length),
-            icon: 'ph--arrow-up--regular',
+            ...GridEditor.trackActionProperties('rows', 'move-before', rows.length),
             testId: 'table-editor.row.move-before',
           },
           invoke: () =>
@@ -375,8 +365,7 @@ const useTableActions = () => {
           last < rowCount - 1 && {
             id: 'row-move-after',
             properties: {
-              label: label('table.row.move-after.label', rows.length),
-              icon: 'ph--arrow-down--regular',
+              ...GridEditor.trackActionProperties('rows', 'move-after', rows.length),
               testId: 'table-editor.row.move-after',
             },
             invoke: () =>
@@ -389,8 +378,7 @@ const useTableActions = () => {
         !header && {
           id: 'row-remove',
           properties: {
-            label: label('table.row.remove.label', rows.length),
-            icon: 'ph--trash--regular',
+            ...GridEditor.trackActionProperties('rows', 'remove', rows.length),
             testId: 'table-editor.row.remove',
           },
           invoke: () =>
@@ -404,7 +392,7 @@ const useTableActions = () => {
     };
 
     return { edit, columnActions, rowActions };
-  }, [onEdit, onSelect, rowCount, colCount]);
+  }, [awaited, focused, onEdit, onSelect, readOnly, rowCount, colCount]);
 };
 
 /** What takes the focus first in a toolbar: the one of its buttons the Tab key stops at, or else its first. */
@@ -665,7 +653,8 @@ const focusEdge = (root: Element, { edge, x }: TableCrossing): boolean => {
  */
 const TableEditorCell = ({ cell }: { cell: GridCell }) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { table, awaited, release, toolbar, focused, onEdit, onLeave } = useTableEditorContext('TableEditor.Cell');
+  const { table, awaited, release, toolbar, focused, onEdit, onLeave, readOnly } =
+    useTableEditorContext('TableEditor.Cell');
   const { selection, onSelect } = GridEditor.useGridEditor('TableEditor.Cell');
   const { row, col } = cell;
   const value = getTableCell(table, row, col) ?? '';
@@ -688,14 +677,15 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
     setDraft(text);
   };
 
-  // The cell a key added its row for is first drawn after the key, so it takes the focus here.
+  // The cell an edit added its row or column for is drawn after the edit, so it takes the focus here; a track
+  // inserted before this cell's keeps this cell's place in the grid, so the table's shape is watched as well.
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (awaited.current?.row === row && awaited.current.col === col && input.current) {
       awaited.current = undefined;
       arrive(input.current);
     }
-  }, [awaited, row, col]);
+  }, [awaited, row, col, rows, cols]);
 
   /** Takes what is typed out of the cell, as the edit that writes it; none where nothing is typed. */
   const take = (): TableEdit | undefined => {
@@ -821,9 +811,17 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
     const index = row * cols + col;
     switch (event.key) {
       case 'Tab': {
+        const next = index + (event.shiftKey ? -1 : 1);
+        if (readOnly && (next < 0 || next >= rows * cols)) {
+          // A read-only table cannot grow, so Tab at its edge leaves it, as it leaves any other control.
+          const { left } = event.currentTarget.getBoundingClientRect();
+          if (onLeave?.({ edge: next < 0 ? 'top' : 'bottom', x: left })) {
+            event.preventDefault();
+          }
+          break;
+        }
         event.preventDefault();
         commit();
-        const next = index + (event.shiftKey ? -1 : 1);
         if (next >= 0 && next < rows * cols) {
           focusCell(event.currentTarget, { row: Math.floor(next / cols), col: next % cols });
         } else if (next === rows * cols) {
@@ -926,12 +924,15 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
         classNames={mx(
           // Over the unseen text, so the input's own width never sets the column's.
           'dx-cover size-full',
+          // The grid's frame marks the cell with the focus, so the input's own (rounded) ring would draw a second one.
+          'rounded-none focus-visible:[box-shadow:none]',
           align && TEXT_ALIGN[align],
           cell.role === TABLE_HEADER_ROLE && 'font-medium',
           // A press dragged to another cell selects text here until it is let go, which is not shown.
           range && 'selection:bg-transparent',
         )}
         value={text}
+        readOnly={readOnly}
         onChange={(event) => handleChange(event.target.value)}
         onFocus={handleFocus}
         onBlur={handleBlur}

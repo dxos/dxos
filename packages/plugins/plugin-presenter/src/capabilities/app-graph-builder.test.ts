@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, test } from 'vitest';
 import * as AppGraph from '@dxos/app-graph/AppGraph';
 import * as AppGraphBuilder from '@dxos/app-graph/AppGraphBuilder';
 import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
+import * as PathResolution from '@dxos/app-graph/PathResolution';
 import * as AppNode from '@dxos/app-toolkit/AppNode';
 import * as ContainerModel from '@dxos/app-toolkit/ContainerModel';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
@@ -28,11 +29,13 @@ import { DefaultTemplate, Presentation } from '#types';
 
 import { PresenterNamespace } from '../namespace.ts';
 import {
+  TEMPLATE_URL_KEY,
   TEMPLATES_SEGMENT,
   createSectionsExtension,
   createSlideActionsExtension,
   createTemplateActionsExtension,
   createTemplatesExtension,
+  makeTemplatePathResolver,
 } from './app-graph-builder.ts';
 
 const ROOT_ID = 'root';
@@ -73,7 +76,17 @@ describe('presentation sections', () => {
       }),
     );
     AppGraphBuilder.addExtension(graphBuilder, Effect.runSync(createSectionsExtension()));
-    AppGraphBuilder.addExtension(graphBuilder, Effect.runSync(createTemplatesExtension()));
+    AppGraphBuilder.addExtension(
+      graphBuilder,
+      Effect.runSync(
+        createTemplatesExtension(
+          makeTemplatePathResolver(
+            () => graphBuilder,
+            () => db,
+          ),
+        ),
+      ),
+    );
     AppGraphBuilder.addExtension(graphBuilder, Effect.runSync(createSlideActionsExtension(Atom.make(false))));
     AppGraphBuilder.addExtension(graphBuilder, Effect.runSync(createTemplateActionsExtension(readOnly)));
 
@@ -224,6 +237,79 @@ describe('presentation sections', () => {
       template.id,
       ...DefaultTemplate.LAYOUT_NAMES,
     ]);
+  });
+
+  test('a page in the folder has a URL of its own that leads back to it', async ({ expect }) => {
+    const { db, presentation } = await setup();
+    const template = Presentation.addTemplate(presentation, makeTemplate({ name: 'Cover' }));
+    await db.flush();
+
+    // The space's collection tree, cut down to the presentation; the space finds it by its id, as it does any object.
+    const collections = `${ROOT_ID}/${db.spaceId}/content/collections`;
+    const registry = AtomRegistry.make();
+    const graphBuilder = AppGraphBuilder.make({ registry });
+    AppGraphBuilder.addExtension(graphBuilder, [
+      ...Effect.runSync(
+        AppGraphBuilder.createExtension({
+          id: 'space',
+          match: (node) => (node.id === ROOT_ID ? Option.some(node) : Option.none()),
+          connector: () => Effect.succeed([{ id: db.spaceId, type: 'space', data: null }]),
+        }),
+      ),
+      ...Effect.runSync(
+        AppGraphBuilder.createExtension({
+          id: 'content',
+          match: (node) => (node.id === `${ROOT_ID}/${db.spaceId}` ? Option.some(node) : Option.none()),
+          connector: () => Effect.succeed([{ id: 'content', type: 'group', data: null }]),
+        }),
+      ),
+      ...Effect.runSync(
+        AppGraphBuilder.createExtension({
+          id: 'collections',
+          match: (node) => (node.id === `${ROOT_ID}/${db.spaceId}/content` ? Option.some(node) : Option.none()),
+          connector: () => Effect.succeed([{ id: 'collections', type: 'group', data: null }]),
+        }),
+      ),
+      ...Effect.runSync(
+        AppGraphBuilder.createExtension({
+          id: 'objects',
+          url: {
+            key: 'object',
+            kind: 'item',
+            path: ['content', 'collections'],
+            resolve: ({ id }) => Effect.succeed(`${collections}/${id}`),
+          },
+          match: (node) => (node.id === collections ? Option.some(node) : Option.none()),
+          connector: (_, get) =>
+            Effect.succeed(
+              [AppNode.makeObject({ get, db, object: presentation, navigable: true })].filter(isNonNullable),
+            ),
+        }),
+      ),
+      ...Effect.runSync(
+        createTemplatesExtension(
+          makeTemplatePathResolver(
+            () => graphBuilder,
+            () => db,
+          ),
+        ),
+      ),
+    ]);
+
+    const folder = `${collections}/${presentation.id}/${TEMPLATES_SEGMENT}`;
+    for (const page of [template.id, DefaultTemplate.segment(presentation, 'cover')]) {
+      const nodeId = `${folder}/${page}`;
+      const { workspace, ...pair } = Option.getOrThrow(PathResolution.representNode(graphBuilder, nodeId));
+      expect(pair).toEqual({ key: TEMPLATE_URL_KEY, id: page });
+      const [resolved] = await EffectEx.runPromise(
+        PathResolution.resolveUrl(graphBuilder, { workspace, pairs: [{ ...pair, workspace }] }),
+      );
+      expect(resolved?.nodeId).toBe(nodeId);
+    }
+    // The presentation itself is still an object the space addresses.
+    expect(Option.getOrThrow(PathResolution.representNode(graphBuilder, `${collections}/${presentation.id}`)).key).toBe(
+      'object',
+    );
   });
 
   test('a page is added from the folder and opened; a read-only host offers no such action', async ({ expect }) => {

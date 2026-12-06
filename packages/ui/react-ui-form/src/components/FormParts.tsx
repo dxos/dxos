@@ -133,9 +133,11 @@ export type FormActionsProps = {
   submitLabel?: string;
   submitIcon?: string;
   submitDisabled?: boolean;
+  /** Icon buttons (labels become tooltips), for compact forms such as popovers. */
+  iconOnly?: boolean;
 };
 
-export const FormActions = ({ submitLabel, submitDisabled }: FormActionsProps) => {
+export const FormActions = ({ submitLabel, submitDisabled, iconOnly = false }: FormActionsProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const {
     form: { canSave, onSave, onCancel },
@@ -150,7 +152,7 @@ export const FormActions = ({ submitLabel, submitDisabled }: FormActionsProps) =
     <Button.Group justify='end'>
       {onCancel && (
         <SystemButton.Cancel
-          iconOnly={false}
+          iconOnly={iconOnly}
           label={t('cancel-button.label')}
           onClick={onCancel}
           data-testid='cancel-button'
@@ -160,7 +162,7 @@ export const FormActions = ({ submitLabel, submitDisabled }: FormActionsProps) =
       )}
       {onSave && (
         <SystemButton.Save
-          iconOnly={false}
+          iconOnly={iconOnly}
           type='submit'
           label={submitLabel ?? t('save-button.label')}
           disabled={!canSave || submitDisabled}

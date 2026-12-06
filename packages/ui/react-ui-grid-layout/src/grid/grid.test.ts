@@ -4,7 +4,15 @@
 
 import { describe, test } from 'vitest';
 
-import { type GridTrack, type SizedGrid, formatGridTracks, gridMainRun, setGridMainCount } from './grid.ts';
+import {
+  type GridTrack,
+  type SizedGrid,
+  fillGridTrack,
+  formatGridTracks,
+  gridMainRun,
+  moveGridTrack,
+  setGridMainCount,
+} from './grid.ts';
 
 const share: GridTrack = { unit: 'fr', value: 1 };
 const gutter = (value: number): GridTrack => ({ unit: 'rem', value, role: 'gutter' });
@@ -126,5 +134,91 @@ describe('main grid count', () => {
     };
     expect(cols(setGridMainCount(uneven, 'cols', 3))).toBe('4rem 1fr 3rem 1fr 3rem 1fr 4rem');
     expect(setGridMainCount(uneven, 'cols', 2)).toBe(uneven);
+  });
+});
+
+describe('fill track', () => {
+  test('a column added to the page gets a cell where the title does not reach', ({ expect }) => {
+    const wider = setGridMainCount(twoColumns(), 'cols', 3);
+    const filled = fillGridTrack(wider, 'cols', 5);
+    // The title already spans the new column, so only the row below it is filled.
+    expect(filled.cells.slice(3)).toEqual([{ id: 'cell-1', col: 5, row: 1, colSpan: 1, rowSpan: 1 }]);
+    // A column every row of which is covered gains nothing.
+    expect(fillGridTrack(filled, 'cols', 5)).toBe(filled);
+  });
+
+  test('a row added to the page gets one cell across the columns, not the margins', ({ expect }) => {
+    const taller = setGridMainCount(twoColumns(), 'rows', 3);
+    const filled = fillGridTrack(taller, 'rows', 2);
+    expect(filled.cells.slice(3)).toEqual([{ id: 'cell-1', col: 1, row: 2, colSpan: 3, rowSpan: 1 }]);
+  });
+
+  test('a new cell takes no id another cell goes by as its name', ({ expect }) => {
+    const page = { ...twoColumns(), rows: [share, share, share] };
+    const named = {
+      ...page,
+      cells: [...page.cells, { id: 'other', name: 'cell-1', col: 1, row: 2, colSpan: 1, rowSpan: 1 }],
+    };
+    expect(fillGridTrack(named, 'rows', 2).cells.at(-1)?.id).toBe('cell-2');
+  });
+
+  test('a gutter is not filled', ({ expect }) => {
+    const page = twoColumns();
+    expect(fillGridTrack(page, 'cols', 2)).toBe(page);
+    expect(fillGridTrack(page, 'cols', 0)).toBe(page);
+  });
+});
+
+describe('move track', () => {
+  test('a column moves with the cell in it, and a cell across both tracks stays', ({ expect }) => {
+    const page = twoColumns();
+    // The second column moves before the gap: the gap is now after both columns.
+    const moved = moveGridTrack(page, 'cols', 3, 2);
+    expect(cols(moved)).toBe('4rem 1fr 1fr 2rem 4rem');
+    expect(placed(moved)).toEqual([
+      ['title', 1, 3],
+      ['left', 1, 1],
+      ['right', 2, 1],
+    ]);
+    // Moved back, the page is as it was.
+    expect(moveGridTrack(moved, 'cols', 2, 3)).toEqual(page);
+  });
+
+  test('a cell at the edge of the track that moves covers what then lies between its tracks', ({ expect }) => {
+    const page = twoColumns();
+    // The first column moves before the margin: the title still reaches from it to the second column.
+    const moved = moveGridTrack(page, 'cols', 1, 0);
+    expect(cols(moved)).toBe('1fr 4rem 2rem 1fr 4rem');
+    expect(placed(moved)).toEqual([
+      ['title', 0, 4],
+      ['left', 0, 1],
+      ['right', 3, 1],
+    ]);
+  });
+
+  test('a track moves more than one place, and rows move as columns do', ({ expect }) => {
+    const page: SizedGrid = {
+      ...twoColumns(),
+      rows: [share, gutter(1), share],
+      cells: [{ id: 'top', col: 0, row: 0, colSpan: 1, rowSpan: 1 }],
+    };
+    const moved = moveGridTrack(page, 'rows', 0, 2);
+    expect(formatGridTracks(moved.rows)).toBe('1rem 1fr 1fr');
+    expect(moved.cells).toEqual([{ id: 'top', col: 0, row: 2, colSpan: 1, rowSpan: 1 }]);
+  });
+
+  test('nothing moves where a cell would lie over another, or past either end', ({ expect }) => {
+    const page: SizedGrid = {
+      ...twoColumns(),
+      cells: [
+        { id: 'wide', col: 0, row: 0, colSpan: 2, rowSpan: 1 },
+        { id: 'next', col: 2, row: 0, colSpan: 1, rowSpan: 1 },
+      ],
+    };
+    // Moved past the gap, the wide cell would reach over the cell in it.
+    expect(moveGridTrack(page, 'cols', 1, 2)).toBe(page);
+    expect(moveGridTrack(page, 'cols', 0, -1)).toBe(page);
+    expect(moveGridTrack(page, 'cols', 4, 5)).toBe(page);
+    expect(moveGridTrack(page, 'cols', 2, 2)).toBe(page);
   });
 });

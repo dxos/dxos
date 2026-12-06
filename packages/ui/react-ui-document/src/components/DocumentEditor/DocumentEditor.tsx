@@ -1,0 +1,224 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { RegistryContext } from '@effect/atom-react/RegistryContext';
+import * as Atom from 'effect/reactivity/Atom';
+import React, {
+  type PropsWithChildren,
+  createContext,
+  forwardRef,
+  useCallback,
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { Wordgard } from 'wordgard/editor';
+
+import * as Hooks from '@dxos/react-ui/Hooks';
+import type * as Util from '@dxos/react-ui/Util';
+import { mx } from '@dxos/ui-theme';
+
+import {
+  type DialogRequest,
+  type MountedWidget,
+  createBasicExtensions,
+  dialogs,
+  getWidgetHost,
+  mapDialogRequest,
+} from '../../extensions/index.ts';
+import { type UseDocumentEditorProps, useDocumentEditor } from '../../hooks/index.ts';
+import { toHtml } from '../../util/index.ts';
+import { DocumentToolbar, type DocumentToolbarProps, type DocumentToolbarState } from '../DocumentToolbar/index.ts';
+import { DialogPopover } from './DialogPopover.tsx';
+
+//
+// Context
+//
+
+type DocumentEditorContextValue = {
+  editor: Wordgard | undefined;
+  setEditor: (editor: Wordgard | undefined) => void;
+  state: Atom.Writable<DocumentToolbarState>;
+};
+
+const noWidgets: readonly MountedWidget[] = [];
+const noSubscription = () => () => {};
+
+const DocumentEditorContext = createContext<DocumentEditorContextValue | undefined>(undefined);
+
+const useDocumentEditorContext = (name: string): DocumentEditorContextValue => {
+  const context = useContext(DocumentEditorContext);
+  if (!context) {
+    throw new Error(`${name} must be used within DocumentEditor.Root`);
+  }
+  return context;
+};
+
+//
+// Root
+//
+
+type DocumentEditorRootProps = PropsWithChildren;
+
+/** Shares the editor and its toolbar state between the view and the toolbar. */
+const DocumentEditorRoot = ({ children }: DocumentEditorRootProps) => {
+  const [editor, setEditor] = useState<Wordgard>();
+  const state = useMemo(() => Atom.make<DocumentToolbarState>({}).pipe(Atom.keepAlive), []);
+  return (
+    <DocumentEditorContext.Provider value={{ editor, setEditor, state }}>{children}</DocumentEditorContext.Provider>
+  );
+};
+
+DocumentEditorRoot.displayName = 'DocumentEditor.Root';
+
+//
+// View
+//
+
+export type DocumentEditorController = {
+  /** The underlying editor, once mounted. */
+  editor: Wordgard | undefined;
+  /** The current document as HTML. */
+  getHtml: () => string | undefined;
+  focus: () => void;
+};
+
+type DocumentEditorViewProps = Util.ThemedClassName<
+  Omit<UseDocumentEditorProps, 'themeMode'> & {
+    /** Called with the document as HTML whenever it changes. */
+    onChange?: (html: string) => void;
+  }
+>;
+
+/**
+ * Rich text editor backed by Wordgard (https://wordgard.net).
+ * Follows the Composer light/dark mode from the theme context; inside a `Root`, it feeds the toolbar.
+ */
+const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorViewProps>(
+  ({ classNames, extensions, onChange, onUpdate, ...props }, forwardedRef) => {
+    const themeMode = Hooks.useThemeMode();
+    const context = useContext(DocumentEditorContext);
+    const registry = useContext(RegistryContext);
+    const onChangeRef = useRef(onChange);
+    onChangeRef.current = onChange;
+
+    // Link and image dialogs open as popover forms rendered below, instead of Wordgard's own.
+    const [request, setRequest] = useState<DialogRequest>();
+    // The open form's range, moved through every change made while it is open (e.g., a peer's): the form applies to
+    // it, while it shows what it opened with, so a change elsewhere does not reset what is being typed in it.
+    const range = useRef<DialogRequest | undefined>(undefined);
+    const allExtensions = useMemo(
+      () => [
+        extensions ?? createBasicExtensions(),
+        dialogs({
+          onRequest: (request) => {
+            range.current = request;
+            setRequest(request);
+          },
+        }),
+        Wordgard.transactionListener.of((transactions) => {
+          const current = range.current;
+          if (current) {
+            range.current = transactions.reduce(
+              (request, transaction) =>
+                transaction.docChanged ? mapDialogRequest(request, transaction.changes) : request,
+              current,
+            );
+          }
+        }),
+      ],
+      [extensions],
+    );
+
+    const { parentRef, editor } = useDocumentEditor({
+      ...props,
+      extensions: allExtensions,
+      themeMode,
+      onUpdate: (update) => {
+        onUpdate?.(update);
+        getWidgetHost(update.editor).update();
+        if (context) {
+          registry.set(context.state, { state: update.state, editable: update.editor.editable });
+        }
+        if (update.docChanged && onChangeRef.current) {
+          onChangeRef.current(toHtml(update.state));
+        }
+      },
+    });
+
+    // The listener reports changes only, so the state the editor opens with is published here.
+    const setEditor = context?.setEditor;
+    const stateAtom = context?.state;
+    useEffect(() => {
+      setEditor?.(editor);
+      if (editor && stateAtom) {
+        registry.set(stateAtom, { state: editor.state, editable: editor.editable });
+      }
+    }, [editor, setEditor, stateAtom, registry]);
+
+    // React widgets (tables, embeds) are drawn by the editor and rendered here, into their elements.
+    const host = useMemo(() => (editor ? getWidgetHost(editor) : undefined), [editor]);
+    const widgets = useSyncExternalStore(host?.subscribe ?? noSubscription, () => host?.widgets ?? noWidgets);
+
+    useImperativeHandle(
+      forwardedRef,
+      () => ({
+        editor,
+        getHtml: () => (editor ? toHtml(editor.state) : undefined),
+        focus: () => editor?.focus(),
+      }),
+      [editor],
+    );
+
+    return (
+      <>
+        <div role='none' className={mx('flex flex-col dx-grow w-full', classNames)} ref={parentRef} />
+        <DialogPopover
+          editor={editor}
+          request={request}
+          getRange={() => range.current}
+          onClose={() => {
+            range.current = undefined;
+            setRequest(undefined);
+          }}
+        />
+        {widgets.map(({ key, dom, element }) => createPortal(element, dom, key))}
+      </>
+    );
+  },
+);
+
+DocumentEditorView.displayName = 'DocumentEditor.View';
+
+//
+// Toolbar
+//
+
+type DocumentEditorToolbarProps = Omit<DocumentToolbarProps, 'state' | 'getEditor'>;
+
+/** The formatting toolbar of the editor in the enclosing `Root`. */
+const DocumentEditorToolbar = (props: DocumentEditorToolbarProps) => {
+  const { editor, state } = useDocumentEditorContext(DocumentEditorToolbar.displayName);
+  const getEditor = useCallback(() => editor, [editor]);
+  return <DocumentToolbar {...props} state={state} getEditor={getEditor} />;
+};
+
+DocumentEditorToolbar.displayName = 'DocumentEditor.Toolbar';
+
+//
+// DocumentEditor
+//
+
+export const DocumentEditor = {
+  Root: DocumentEditorRoot,
+  View: DocumentEditorView,
+  Toolbar: DocumentEditorToolbar,
+};
+
+export type { DocumentEditorRootProps, DocumentEditorToolbarProps, DocumentEditorViewProps };

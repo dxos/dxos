@@ -61,7 +61,6 @@ type Slide
     duration?: number           # desired length in seconds, shown against the time on the slide while presenting
     takes?: Ref<Variant>[]      # recorded voice-over takes (plugin-recorder), owned by the slide
     mainTake?: Ref<Variant>     # the take that voices the slide
-    template?: Ref<SlideTemplate> # the page a markdown slide is laid out on, in place of its frontmatter's layout (F-15)
 ```
 
 ```mdl
@@ -205,9 +204,11 @@ component PresentationArticle
 component SlideEditorArticle
   desc: |
     Article for an owned slide, opened by clicking the slide's child node in the navtree. A toolbar (formatting,
-    slide tools, view controls) sits above the markdown editor; the rendered slide shows below it in a vertical
-    split, or in the plank's companion. Cursor and preview stay in sync both ways. Where the host is not read-only
-    the rendered slide is the slide's region editor (F-15.10).
+    slide tools, view controls) sits above the slide, which is edited as markdown, on the slide itself, a box per
+    region of its page (F-15.10), or by its page in the page editor; a toggle group switches between the three
+    (D-162). On the slide, an open box's formatting tools join the slide's own row. The slide and its page are drawn
+    in the same place, so switching between them moves nothing. The rendered slide also shows in the plank's
+    companion, which stays in sync with the markdown editor's cursor both ways.
   props:
     subject: Text
 ```
@@ -215,24 +216,15 @@ component SlideEditorArticle
 ```mdl
 component TemplateArticle
   desc: |
-    Article for a `SlideTemplate`, opened from the `Templates` folder under its Presentation. It is the page editor
-    (`TemplateEditor` of `@dxos/react-ui-slides`): the page's guides, cells, grids in cells, size, unit and what
-    each cell is for. Every edit is written to the stored template. A read-only host shows the page without the
-    tools that change it.
+    Article for a page of a Presentation, opened from the `Templates` folder under it: a `SlideTemplate` the
+    Presentation keeps, or a built-in template (F-15.2). It is the page editor (`TemplateEditor` of
+    `@dxos/react-ui-slides`): the page's guides, cells, grids in cells, size, unit and what each cell is for. Every
+    edit to a kept template is written to it. A built-in template is not changed: the first edit adds a copy of the
+    page to the Presentation, and that edit and every later one made in the plank are written to the copy. A
+    read-only host shows the page without the tools that change it, and adds nothing. A built-in template is given
+    as its layout's name and the Presentation it belongs to, in place of a stored template.
   props:
     subject: SlideTemplate
-```
-
-```mdl
-component DefaultTemplateArticle
-  desc: |
-    Article for a built-in template (F-15.2), opened from the `Templates` folder under a Presentation. It is the
-    same page editor as `TemplateArticle`. The built-in template is not changed: the first edit adds a copy of the
-    page to the Presentation, and that edit and every later one made in the plank are written to the copy. A
-    read-only host shows the page without the tools that change it, and adds nothing.
-  props:
-    presentation: Presentation
-    layout: string
 ```
 
 ```mdl
@@ -577,9 +569,9 @@ feat F-9: Printing
 feat F-10: Slide Editor
   uses: [Slide]
 
-  req F-10.1: The slide editor has a toolbar with markdown formatting, slide tools (layout, click step, column break, object, background, notes) and view controls (preview mode, previous/next slide, present from here).
-  req F-10.2: Picking a layout writes the slide's `layout:` frontmatter, keeping its other keys; each toolbar edit is one undo step, but for the template a layout pick clears (F-15.15), which undo does not put back.
-  req F-10.3: The preview shows below the editor in a resizable vertical split, or in the plank's companion; the mode and split position are kept per user.
+  req F-10.1: The slide editor has a toolbar with markdown formatting, slide tools (layout, click step, column break, object, background, notes) and view controls (markdown or slide, previous/next slide, present from here).
+  req F-10.2: Picking a layout writes the slide's `layout:` frontmatter, keeping its other keys; each toolbar edit is one undo step.
+  req F-10.3: The slide is edited as markdown or on the slide itself (F-15.10), one at a time, switched from the toolbar; the mode is kept per user and holds for every slide. Both edit the slide's markdown and share one undo history. The rendered slide also shows in the plank's companion.
   req F-10.4:
     when: the cursor is inside a `<v-click>` or `<v-clicks>` group
     then: the preview reveals up to that group's step, and in a slotted layout the cursor's slot is outlined
@@ -657,9 +649,9 @@ feat F-14: Deck Footer and Slide Number
 
 ```mdl
 feat F-15: Slide Templates
-  uses: [Presentation, Slide, SlideTemplate, MarkdownSlide, SlideEditorArticle, TemplateArticle, DefaultTemplateArticle]
+  uses: [Presentation, Slide, SlideTemplate, MarkdownSlide, SlideEditorArticle, TemplateArticle]
 
-  req F-15.1: Every markdown slide is drawn on a template: the `SlideTemplate` its `Slide` names, else the built-in template of its frontmatter's `layout`. The `none` layout has no template and lays nothing out.
+  req F-15.1: Every markdown slide is drawn on the template its frontmatter's `layout` names: a `SlideTemplate` the Presentation keeps, by its name (its id where it has none) without regard to case, else the built-in template of that layout. The `none` layout has no template and lays nothing out.
   req F-15.2: Each layout of F-6.2 but `none` is a built-in template whose cells are the layout's slots; the page's margins and the gaps between cells are tracks. `bleed:` moves a column's tracks to the page's edge.
   req F-15.3: A slide fills a region under a marker of the region's name (`::name::`), whatever grid of the page the region is in, and joins adjacent regions of one grid under one marker (`::a+b::`) where they make a box that covers no other cell. What a slide writes before any marker fills the region named `default`, else the first region in reading order. A marker inside a block the slide writes itself (a `<Grid>` or `<Cell>`, a `<Box>`, a list item) is that block's text and starts no region. What a slide writes for one box under several markers is drawn in the order written.
   req F-15.4: A slide cannot move a line of its template, add a track or resize a cell; content never changes the size of a box.
@@ -668,17 +660,18 @@ feat F-15: Slide Templates
   req F-15.7: A cell whose only content is one image with the title `cover` or `contain` gives the picture its whole box, filled or fitted inside; the title is not drawn. An image with no such title is drawn at its own size, as markdown draws it.
   req F-15.8: A cell of a template may hold a grid of its own. Only a cell with no grid is a region; a region's name is unique across the whole page, and a second cell of a name is dropped when the page is read. A region in a grid takes its text size from the cell that holds the grid unless it states its own.
   req F-15.9: One implementation draws every grid: a template's page, a grid in a cell, and the `<Grid>` and `<Cell>` a slide writes in a region. The `cols` and `rows` of a written `<Grid>` take a count or a list of sizes in `fr`, `rem`, `px` or `auto`.
-  req F-15.10: Where the host is not read-only, the slide editor's preview (F-10.3) is the slide's region editor: a region is selected, typed in, given a picture, and joined to or taken apart from its neighbours on the slide itself. Every such edit is written to the slide's markdown, which stays the source of truth. F-10.4 and F-10.5 hold as they do for the preview. A read-only host shows the slide alone.
-  req F-15.11: A `SlideTemplate` opens in its own plank as the page editor (`TemplateArticle`), and its edits are written to the template. Every Presentation has a `Templates` folder under its node, which lists the templates it keeps and then the built-in templates of F-15.2; the folder is not a slide and takes no part in reordering the slides.
+  req F-15.10: Where the host is not read-only, the slide editor's slide mode (F-10.3) is the slide's region editor: a region is selected, typed in, given a picture, and joined to or taken apart from its neighbours on the slide itself. Every such edit is written to the slide's markdown, which stays the source of truth. A read-only host shows the slide alone.
+  req F-15.11: A `SlideTemplate` opens in its own plank as the page editor (`TemplateArticle`), and its edits are written to the template. Every Presentation has a `Templates` folder under its node, which lists the templates it keeps and then the built-in templates of F-15.2; the folder is not a slide and takes no part in reordering the slides. Each template in the folder, kept or built-in, has a URL of its own, which opens it.
   req F-15.12: A guide dragged in the page editor sizes the track before it and writes no other track anew. That track is written in `rem`, a whole number of the template's `unit`, whatever it was: a column in `fr` that is dragged becomes one in `rem`. Near a line where a main track would be a multiple of half a share of the others (`0.5fr`, `1fr`, `1.5fr`) the guide takes that line and the track is written in `fr`. The other tracks in `fr` give way together, so two columns a gutter divides keep their ratio when the gutter is sized. Where no track in `fr` follows the guide, the track after it is the one that changes.
-  req F-15.13: Where the host is not read-only, the `Templates` folder adds a template to its Presentation, which opens in the page editor. A template a Presentation keeps is renamed and deleted as any object is, and undo gives a deleted one back; a slide that names a deleted template is drawn on the built-in template of its layout. A built-in template is neither renamed nor deleted.
-  req F-15.14: A built-in template opens in the page editor (`DefaultTemplateArticle`) and is not changed by it. The first edit adds a copy of the page to the Presentation, named after the layout, and that edit and every later one made in the plank are written to the copy.
-  req F-15.15: The layout picker of the slide editor's toolbar (F-10.1) lists the templates the Presentation keeps ahead of the layouts, each drawn with its regions. Picking a template makes the slide name it and leaves the slide's markdown as it is; picking a layout makes the slide name no template and writes the layout as F-10.2 says.
+  req F-15.13: Where the host is not read-only, the `Templates` folder adds a template to its Presentation, which opens in the page editor. A template a Presentation keeps is renamed and deleted as any object is, and undo gives a deleted one back; a slide whose `layout` names a deleted template is drawn as F-15.1 says without it. A built-in template is neither renamed nor deleted.
+  req F-15.14: A built-in template opens in the page editor (`TemplateArticle`) and is not changed by it. The first edit adds a copy of the page to the Presentation, named after the layout, and that edit and every later one made in the plank are written to the copy.
+  req F-15.15: The layout picker of the slide editor's toolbar (F-10.1) lists the templates the Presentation keeps ahead of the layouts, each drawn with its regions. Picking a template writes its name (its id where it has none) as the slide's `layout`, as picking a layout writes the layout's (F-10.2).
   req F-15.16: The ruler of the page editor states each track's size, and takes a new one typed for a track (`2fr`, `20rem`, `320px`; a number alone keeps the track's unit). The tracks that share the space take what is left; where none is left, the next main track becomes one share, so the tracks still fill the page. What is no size, and a size that would leave a share narrower than a track may be, is not entered.
   req F-15.17: A cell named `image` is painted with the slide's `image`, on a built-in template and on a template a Presentation keeps; on the latter the slide may also write in that cell, over the picture.
   req F-15.18: The page editor is worked from the keyboard as well as the pointer: Tab reaches each cell and, while the keyboard has the focus in the page, each track's handle; Space selects the cell with the focus; the arrow keys and Delete act on a cell with the focus only where it is selected. A cell with the keyboard's focus shows the focus ring whether or not it is selected.
   req F-15.19: The count of columns or of rows the page editor's toolbar sets counts the main grid's own tracks; a gutter between two of them is not counted and is kept. A track added takes a gutter before it like the last the main grid has, and a track taken away goes with the gutter before it.
   req F-15.20: A guide's drag is written to the grid it started on. Where that grid is replaced under the drag (another edit, an undo, a change from outside), the drag ends and release writes nothing.
+  req F-15.22: A right-click on a track's handle in the page editor, or the context-menu key or Shift+F10 on it, opens the track's menu in place of the browser's: a track inserted before or after it, a move of it a place either way, and its removal. A move that would lay a cell over another, a move past an end, and removing the last track are offered disabled. The markdown table editor's column and row menu uses the same labels and icons.
   req F-15.21: Frontmatter `autosize: true` shrinks the slide's body until each region fits its cell: one scale for the whole slide, the largest at which no cell overflows, never above the size the theme sets and never under half of it. A region's headings and what it embeds (`<Surface>`) keep their size, and a slide whose body fits is not changed. A body that fits at no scale down to half is drawn at half and still overflows its cell, as does a heading taller than its cell. The fit is made again when the slide's text, its theme or its size changes, and when a font or a picture arrives.
 ```
 
@@ -2328,6 +2321,73 @@ decision D-159: Fills in [D-157]: what a region embeds keeps its size in a slide
   why: Review of the pull request found that the scale reached an embedded slide, whose own scale cannot undo it, that a change of the theme's font left the body at the scale found for the old one, and that the requirement promised a fit the half-size floor does not always give.
   rejected:
     - Setting an embed back by the inverse of the scale, which holds only while nothing between the two is scaled as well.
+```
+
+```mdl
+decision D-160: A slide names its template in its frontmatter's `layout` ([F-15.1], [F-15.15]); `Slide.template` is retired. The slide editor shows markdown or the slide, not both ([F-10.3]); each template has a URL ([F-15.11]); a track's handle has a context menu ([F-15.22]).
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-10.1, F-10.2, F-10.3, F-15.1, F-15.10, F-15.11, F-15.13, F-15.15, F-15.22]
+  why: Picking a template in the slide editor left the frontmatter's `layout` saying another layout, so the markdown no longer told what the slide was drawn on. A template clicked in the navtree did not open, because its URL resolved to the Presentation. The split put two editors of one slide side by side, and a right-click on a track opened the browser's menu.
+  rejected:
+    - A new frontmatter key for templates, which would leave `layout` and the key free to disagree.
+    - A data migration for `Slide.template`, which no release has shipped.
+```
+
+```mdl
+decision D-161: One article edits every page of a Presentation: `TemplateArticle` takes a template the Presentation keeps or a built-in one, and copies a built-in one on its first edit ([F-15.14]). `DefaultTemplateArticle` is removed.
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [TemplateArticle, F-15.14]
+  why: The two articles drew the same editor and differed only in where an edit was written, so a reader met two names for one thing.
+  rejected:
+    - Two articles over one shared view, which keeps both names.
+```
+
+```mdl
+decision D-162: The slide editor's third mode edits the slide's page in place. A kept page is edited in place; a built-in layout's first edit adds a copy (named past the other pages' names) and writes it to the slide's `layout:`, so the slide shows the edit and the deck's other slides keep the layout.
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SlideEditorArticle, TemplateArticle, F-15.14]
+  why: The user asked for a toggle to edit the slide's template from the slide editor, as a third mode.
+  rejected:
+    - A separate toggle beside the markdown/slide one, which would leave two controls for one choice of view.
+    - Copying a layout without repointing the slide, which leaves the edit invisible on the slide being edited.
+```
+
+```mdl
+decision D-163: A row or column added in the page editor comes with a cell over what of it no cell covers, between the first and last main tracks across; gutters stay empty. A cell that spans the whole grid grows with a track added by the count menus, as before.
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [TemplateArticle, SlideEditorArticle]
+  why: The user added a row and saw nothing new on the slide, since a slide's boxes are its page's cells and the row held none.
+  rejected:
+    - Drawing an empty track as a box on the slide, which would leave a box that no `::name::` can address.
+```
+
+```mdl
+decision D-164: A slide's `layout:` names a kept page by its name as a slug (`Two columns copy` is `two-columns-copy`), as a cell is named; a name written as it is shown still finds the page. In the markdown, `::` at the start of a line completes to the regions of the slide's page, and the stories' markdown column is the slide editor's own editor.
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [SlideEditorArticle, TemplateArticle]
+  why: The user asked for template and cell ids as lowercase hyphenated slugs, for `::left::` to complete from the slide's template, and for the real markdown editor beside the slide in the stories.
+  rejected:
+    - Renaming a copy to its slug, which would show `two-columns-copy` where the page is listed by name.
+
+decision D-165: Renaming a kept page rewrites the `layout:` of each slide that named it, so the slide stays on the page; the presentation, slide editor and page articles watch the presentation's pages and rewrite on a rename only, never while a page loads, is added or is deleted.
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [PresentationArticle, SlideEditorArticle, TemplateArticle]
+  why: A slide names its page only by the page's name, so a rename (from the navtree, a properties form or the page editor) left its slides on another page or none; the user asked for the slides to follow.
+  rejected:
+    - A reference from the slide to its page, which the markdown alone could no longer carry.
+    - Rewriting in `setPage` alone, which the navtree and the properties form do not go through.
 ```
 
 ## Appendix: Extension Definitions
