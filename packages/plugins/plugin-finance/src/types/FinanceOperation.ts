@@ -206,7 +206,16 @@ export const GetPortfolioSummary = Operation.make({
       }),
     ),
     allocation: Schema.Array(Schema.Struct({ group: Schema.String, value: Schema.Number, weight: Schema.Number })),
-    transactions: Schema.Number,
+    transactions: Schema.Number.annotate({
+      description: 'Transactions of accounts that exist; orphaned rows are not counted.',
+    }),
+    orphanedTransactions: Schema.optional(Schema.Number).annotate({
+      description:
+        "Transactions in the portfolio's feed whose account no longer exists. Counted in no total; RemoveOrphanedRows deletes them.",
+    }),
+    orphanedValuations: Schema.optional(Schema.Number).annotate({
+      description: "Valuations in the portfolio's feed whose account no longer exists. Counted in no total.",
+    }),
     valuedAt: Schema.optional(Schema.String),
   }),
   types: [
@@ -217,5 +226,25 @@ export const GetPortfolioSummary = Operation.make({
     Finance.Valuation,
     Finance.Observation,
   ],
+  services: [Database.Service],
+});
+
+/** Deletes the rows of a portfolio's feed whose account no longer exists. */
+export const RemoveOrphanedRows = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.finance.removeOrphanedRows'),
+    name: 'Remove orphaned rows',
+    description:
+      "Delete the transactions and valuations in a portfolio's feed whose account no longer exists (GetPortfolioSummary reports them as orphaned). They already count in no total; run this only when the user asks to clean them up.",
+    icon: 'ph--broom--regular',
+  },
+  input: Schema.Struct({
+    portfolio: Ref.Ref(Finance.Portfolio),
+  }),
+  output: Schema.Struct({
+    transactions: Schema.Number,
+    valuations: Schema.Number,
+  }),
+  types: [Finance.Portfolio, Finance.Account, Finance.Transaction, Finance.Valuation, Feed.Feed],
   services: [Database.Service],
 });

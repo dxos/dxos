@@ -52,9 +52,8 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
     Operation.withHandler(
       Effect.fn(function* ({ portfolio: portfolioRef }) {
         const portfolio = yield* Database.load(portfolioRef);
-        const feed = yield* Database.load(portfolio.feed);
         const baseCurrency = portfolio.baseCurrency ?? 'USD';
-        const transactions = yield* Ledger.items(feed, Finance.Transaction);
+        const { transactions, valuations, orphaned } = yield* Ledger.historyOf(portfolio);
         const lots = yield* Ledger.lotsOf(portfolio);
         const book = yield* PriceCache.load();
         const instruments = yield* Database.query(Filter.type(Finance.Instrument)).run;
@@ -77,7 +76,6 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
                 currency: lot.currency ?? baseCurrency,
                 baseValue: toBase(baseCurrency)(lot.value ?? 0, lot.currency, lot.fxRate),
               }));
-        const valuations = yield* Ledger.items(feed, Finance.Valuation);
         const point = (valuation: Finance.Valuation) => ({
           date: valuation.date.slice(0, 10),
           account: valuation.account ? Ledger.targetId(valuation.account) : '',
@@ -117,6 +115,8 @@ const handler: Operation.WithHandler<typeof FinanceOperation.GetPortfolioSummary
             (holding) => holding.baseValue,
           ),
           transactions: transactions.length,
+          ...(orphaned.transactions.length > 0 ? { orphanedTransactions: orphaned.transactions.length } : {}),
+          ...(orphaned.valuations.length > 0 ? { orphanedValuations: orphaned.valuations.length } : {}),
           ...(latest && (valuations.length > 0 || prices) ? { valuedAt: latest.date } : {}),
         };
       }),

@@ -294,6 +294,40 @@ export const findOrCreateAccount = (
   resolveAccount(props, portfolio, options).pipe(Effect.map(({ account }) => account));
 
 //
+// Orphaned rows
+//
+
+/**
+ * Splits feed rows into those that count and the orphans: rows whose account no longer exists, left behind when a
+ * duplicate account was deleted. A row that names no account counts.
+ */
+export const withoutOrphans = <T extends { readonly account?: { readonly uri: string } }>(
+  rows: readonly T[],
+  liveAccounts: ReadonlySet<string>,
+): { readonly rows: T[]; readonly orphaned: T[] } => {
+  const kept: T[] = [];
+  const orphaned: T[] = [];
+  for (const row of rows) {
+    (row.account === undefined || liveAccounts.has(targetId(row.account)) ? kept : orphaned).push(row);
+  }
+  return { rows: kept, orphaned };
+};
+
+/** A portfolio feed's transactions and valuations, with the rows whose account no longer exists set apart. */
+export const historyOf = Effect.fn('Ledger.historyOf')(function* (portfolio: Finance.Portfolio) {
+  const feed = yield* Database.load(portfolio.feed);
+  const live = new Set((yield* Database.query(Filter.type(Finance.Account)).run).map((account) => account.id));
+  const transactions = withoutOrphans(yield* items(feed, Finance.Transaction), live);
+  const valuations = withoutOrphans(yield* items(feed, Finance.Valuation), live);
+  return {
+    feed,
+    transactions: transactions.rows,
+    valuations: valuations.rows,
+    orphaned: { transactions: transactions.orphaned, valuations: valuations.orphaned },
+  };
+});
+
+//
 // Holdings and allocation
 //
 

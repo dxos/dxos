@@ -335,7 +335,9 @@ op AddTransactions
 ```mdl
 op GetPortfolioSummary
   key: org.dxos.operation.finance.getPortfolioSummary
-  desc: Holdings by instrument, allocation by currency, the transaction count and the latest value of a portfolio.
+  desc: |
+    Holdings by instrument, allocation by currency, the transaction count and the latest value of a portfolio.
+    Orphaned rows ([F-4.5]) count in none of them and are reported apart.
   input:
     portfolio: Ref<Portfolio>
   output:
@@ -344,8 +346,24 @@ op GetPortfolioSummary
     holdings: { symbol, quantity, value, costBasis?, unrealizedPnl?, currency }[]
     allocation: { group, value, weight }[]
     transactions: number
+    orphanedTransactions?: number
+    orphanedValuations?: number
     valuedAt?: string
   effects: [echo:read]
+```
+
+```mdl
+op RemoveOrphanedRows
+  key: org.dxos.operation.finance.removeOrphanedRows
+  desc: |
+    Deletes the transactions and valuations in a portfolio's feed whose account no longer exists, with
+    `Feed.remove`. Run only when asked; nothing runs it automatically.
+  input:
+    portfolio: Ref<Portfolio>
+  output:
+    transactions: number
+    valuations: number
+  effects: [echo:read, echo:write]
 ```
 
 ## Components
@@ -458,6 +476,10 @@ feat F-4: One finance model
 
   req F-4.4: Every amount carries its currency; a lot or transaction in a currency other than the base carries its
     rate to base, and the latest such rate converts amounts that carry none.
+
+  req F-4.5: A transaction or valuation whose account no longer exists is orphaned. The dashboard and
+    op:GetPortfolioSummary leave orphaned rows out of every count, total and series; the summary reports how many
+    the portfolio's feed holds. op:RemoveOrphanedRows deletes them, only on request.
 ```
 
 ```mdl
@@ -1107,4 +1129,14 @@ decision D-47: An account is matched by number alone, else by normalized institu
   affects: [F-5.4, F-5.5, AddTransactions]
   why: Two forks came from documents that stated more than the first one did — a number the account lacked, an institution without its "(Portu)" suffix — so the exact institution-and-number key punished accuracy. A number names the account whatever the document calls the institution; without one, the name is all there is.
   rejected: Matching a masked number (`****1234`) to a full one, which can join two accounts of one institution; matching on number across portfolios, since one account can sit in two portfolios — that case only warns.
+```
+
+```mdl
+decision D-48: Rows whose account no longer exists are left out of every count and total, reported by op:GetPortfolioSummary as `orphanedTransactions` and `orphanedValuations`, and deleted only by an explicit op:RemoveOrphanedRows.
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.5, GetPortfolioSummary, RemoveOrphanedRows]
+  why: 49 transactions pointed at two deleted duplicate accounts and inflated the feed's count from 497 to 546; hiding them silently would misstate what the feed holds, so they are counted apart. Feed rows can be removed with `Feed.remove`, so cleanup is one call, but a deleted account may be a mistake the user wants to undo, so it never runs by itself.
+  rejected: Removing orphans whenever a summary is read, which destroys rows on a read; counting them under a phantom account, which is what inflated the totals.
 ```

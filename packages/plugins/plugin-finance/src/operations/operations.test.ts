@@ -356,4 +356,61 @@ describe('Finance operations', () => {
       ),
     );
   });
+
+  describe('orphaned rows', () => {
+    it.effect(
+      'are left out of every count, reported, and removed only on request',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Savings', baseCurrency: 'USD' }));
+          yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account,
+            transactions: statement,
+          });
+          yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account: { name: 'Fork', institution: 'Elsewhere', number: '999' },
+            transactions: [{ kind: 'deposit', date: '2026-10-05', amount: 50_000, currency: 'USD' }],
+          });
+          const [forked] = (yield* Database.query(Filter.type(Finance.Account)).run).filter(
+            (entry) => entry.name === 'Fork',
+          );
+          const feed = yield* Database.load(portfolio.feed);
+          yield* Feed.append(feed, [
+            Obj.make(Finance.Valuation, {
+              account: Ref.make(forked),
+              date: '2026-12-01',
+              currency: 'USD',
+              total: 50_000,
+            }),
+          ]);
+          yield* Database.remove(forked);
+          yield* Database.flush();
+
+          const summary = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
+            portfolio: Ref.make(portfolio),
+          });
+          expect(summary).toMatchObject({ transactions: 5, orphanedTransactions: 1, orphanedValuations: 1 });
+          // The dead account's deposit and valuation are in no total.
+          expect(summary.total).toBeCloseTo(10_009.6);
+          expect(yield* Ledger.items(feed, Finance.Transaction)).toHaveLength(6);
+
+          const removed = yield* Operation.invoke(FinanceOperation.RemoveOrphanedRows, {
+            portfolio: Ref.make(portfolio),
+          });
+          expect(removed).toEqual({ transactions: 1, valuations: 1 });
+          expect(yield* Ledger.items(feed, Finance.Transaction)).toHaveLength(5);
+          expect(yield* Ledger.items(feed, Finance.Valuation)).toHaveLength(0);
+          const after = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
+            portfolio: Ref.make(portfolio),
+          });
+          expect(after.orphanedTransactions).toBeUndefined();
+          expect(after.total).toBeCloseTo(10_009.6);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+  });
 });

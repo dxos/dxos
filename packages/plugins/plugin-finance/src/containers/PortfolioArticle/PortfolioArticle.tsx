@@ -160,11 +160,14 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
     db,
     feed ? Query.select(Filter.type(Finance.Valuation)).from(feed) : Query.select(Filter.nothing()),
   );
+  // Every account in the space, since a row counts while its account exists, whichever portfolio holds it.
+  const allAccounts = useQuery(db, Filter.type(Finance.Account));
   const prices = usePriceCache(db, instruments);
 
   const input = useMemo((): DashboardInput => {
     const instrumentsById = new Map(instruments.map((instrument) => [instrument.id, instrument]));
     const accountId = (ref: { readonly uri: string } | undefined) => (ref ? Ledger.targetId(ref) : undefined);
+    const live = new Set(allAccounts.map((account) => account.id));
     return {
       baseCurrency: portfolio.baseCurrency ?? 'USD',
       today: new Date().toISOString().slice(0, 10),
@@ -196,7 +199,7 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
           fxRate: lot.fxRate,
         };
       }),
-      transactions: transactions.map((transaction) => ({
+      transactions: Ledger.withoutOrphans(transactions, live).rows.map((transaction) => ({
         id: transaction.id,
         date: transaction.date,
         kind: transaction.kind,
@@ -212,7 +215,7 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
         description: transaction.description,
         counterparty: transaction.counterparty,
       })),
-      valuations: valuations.map((valuation) => ({
+      valuations: Ledger.withoutOrphans(valuations, live).rows.map((valuation) => ({
         date: valuation.date,
         account: accountId(valuation.account),
         total: valuation.total,
@@ -222,7 +225,7 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
       })),
       prices,
     };
-  }, [portfolio.baseCurrency, accounts, lots, instruments, transactions, valuations, prices]);
+  }, [portfolio.baseCurrency, accounts, allAccounts, lots, instruments, transactions, valuations, prices]);
 
   const layout = useMemo(() => dashboardLayout(portfolio.dashboard?.cells), [portfolio.dashboard?.cells]);
   const handleLayoutChange = useCallback(
