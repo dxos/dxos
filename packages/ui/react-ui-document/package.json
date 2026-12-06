@@ -1,5 +1,5 @@
 {
-  "name": "@dxos/react-ui-wordgard",
+  "name": "@dxos/react-ui-document",
   "version": "0.17.0",
   "private": true,
   "description": "React wrapper for the Wordgard rich text editor, themed for Composer.",

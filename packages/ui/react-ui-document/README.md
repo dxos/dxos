@@ -1,4 +1,4 @@
-# @dxos/react-ui-wordgard
+# @dxos/react-ui-document
 
 React wrapper for [Wordgard](https://wordgard.net), a schema-driven rich text editor, themed for Composer.
 

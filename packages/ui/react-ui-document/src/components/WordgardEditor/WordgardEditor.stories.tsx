@@ -104,7 +104,7 @@ const DefaultStory = ({ options, grid, toolbar = true, ...props }: StoryProps) =
 };
 
 const meta = {
-  title: 'ui/react-ui-wordgard/WordgardEditor',
+  title: 'ui/react-ui-document/WordgardEditor',
   component: WordgardEditor.View,
   render: DefaultStory,
   decorators: [withTheme(), withRegistry, withLayout({ layout: 'fullscreen' })],

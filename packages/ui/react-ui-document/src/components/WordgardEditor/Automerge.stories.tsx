@@ -175,7 +175,7 @@ const typeInto = (editor: Wordgard, text: string) => {
 const timeout = 5_000;
 
 const meta = {
-  title: 'ui/react-ui-wordgard/Automerge',
+  title: 'ui/react-ui-document/Automerge',
   render: DefaultStory,
   decorators: [withTheme(), withRegistry, withLayout({ layout: 'fullscreen' })],
   parameters: {

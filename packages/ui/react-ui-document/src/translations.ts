@@ -4,7 +4,7 @@
 
 import type * as Theme from '@dxos/react-ui/Theme';
 
-export const translationKey = '@dxos/react-ui-wordgard';
+export const translationKey = '@dxos/react-ui-document';
 
 export const translations = [
   {

@@ -62,7 +62,7 @@ const DefaultStory = () => {
 };
 
 const meta = {
-  title: 'ui/react-ui-wordgard/Objects',
+  title: 'ui/react-ui-document/Objects',
   render: DefaultStory,
   decorators: [withTheme(), withRegistry, withLayout({ layout: 'fullscreen' })],
   parameters: {
