@@ -62,11 +62,14 @@ export const hasSpans = (table: Plot): boolean =>
 const widthOf = (grid: readonly (readonly unknown[])[]): number =>
   grid.reduce((width, row) => Math.max(width, row.length), 0);
 
+type Layout = { grid: (Node | null | undefined)[][]; spanned: boolean };
+
 /**
  * The cells of a table on the grid they cover: a cell sits at its top-left crossing, the other crossings it spans
- * hold `null`, and a crossing no cell reaches is `undefined`.
+ * hold `null`, and a crossing no cell reaches is `undefined`. `spanned` is false where the spans were too large to lay
+ * out and each cell holds one crossing.
  */
-const layout = (table: Plot, withSpans = true): (Node | null | undefined)[][] => {
+const place = (table: Plot, withSpans = true): Layout => {
   const grid: (Node | null | undefined)[][] = [];
   const tableRows = rowsOf(table);
   const rowsAt = (cell: Node, top: number) => Math.min(spanOf(cell, RowSpan), tableRows.length - top);
@@ -96,8 +99,10 @@ const layout = (table: Plot, withSpans = true): (Node | null | undefined)[][] =>
   });
   // Every row is padded to the widest, so a wide span over many rows is too large even when it covers few crossings.
   const width = widthOf(grid);
-  return spanned && grid.length * width > MAX_CROSSINGS ? layout(table, false) : grid;
+  return spanned && grid.length * width > MAX_CROSSINGS ? place(table, false) : { grid, spanned };
 };
+
+const layout = (table: Plot): (Node | null | undefined)[][] => place(table).grid;
 
 /** The most columns a table edited as a grid may have: a larger table belongs in a sheet, not a document. */
 export const MAX_GRID_COLUMNS = 50;
@@ -113,8 +118,9 @@ export const fitsGrid = (table: Plot): boolean => {
   if (rowsOf(table).length > MAX_GRID_ROWS + 1) {
     return false;
   }
-  const grid = layout(table);
-  return grid.length <= MAX_GRID_ROWS + 1 && widthOf(grid) <= MAX_GRID_COLUMNS;
+  // A table whose spans could not be laid out is larger than its own cells, however few they are.
+  const { grid, spanned } = place(table);
+  return spanned && grid.length <= MAX_GRID_ROWS + 1 && widthOf(grid) <= MAX_GRID_COLUMNS;
 };
 
 /** A cell of a table as HTML draws it: its text, whether it is a header cell, and the rows and columns it spans. */

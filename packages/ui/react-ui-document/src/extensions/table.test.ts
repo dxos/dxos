@@ -218,5 +218,13 @@ describe('table', () => {
     expect(fitsGrid(table(MAX_GRID_COLUMNS, MAX_GRID_ROWS + 1))).toBe(false);
     // A span counts with the columns it covers.
     expect(fitsGrid(table(1, 1, MAX_GRID_COLUMNS + 1))).toBe(false);
+    // Spans too large to lay out are not dropped to fit a table: as many crossings as `MAX_CROSSINGS` allows, then as
+    // large a padded grid.
+    expect(fitsGrid(table(1, MAX_GRID_ROWS, 1000))).toBe(false);
+    expect(
+      fitsGrid(
+        firstTable(`<table><tr><th colspan="1000">A</th></tr>${'<tr><td>x</td></tr>'.repeat(MAX_GRID_ROWS)}</table>`),
+      ),
+    ).toBe(false);
   });
 });
