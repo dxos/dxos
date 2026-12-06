@@ -9,6 +9,7 @@ import { Collection, Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 
 import { Finance } from '#types';
 
+import * as Ledger from '../../ledger/Ledger.ts';
 import { type SamplePortfolio, makeSamplePortfolio, seedSamplePortfolio } from '../../testing/index.ts';
 
 /** Days of history behind the household portfolio: about three years, so every chart range has data. */
@@ -66,7 +67,7 @@ export const Partial: SampleSpace.Partial<Provides> = SampleSpace.partial('finan
       const start = (yield* SampleSpace.daysAgo(HISTORY_DAYS)).slice(0, 10);
       const today = (yield* SampleSpace.daysAgo(0)).slice(0, 10);
       const sample = makeSamplePortfolio({ start, today });
-      // Seeding appends to the portfolio's feed through the database's promise API.
+      // Seeding appends to the accounts' feeds through the database's promise API.
       const household = yield* Effect.promise(() => seedSamplePortfolio(db, sample, { name: 'Household portfolio' }));
       const instruments = new Map(
         (yield* Effect.promise(() => db.query(Filter.type(Finance.Instrument)).run())).flatMap((instrument) =>
@@ -76,7 +77,7 @@ export const Partial: SampleSpace.Partial<Provides> = SampleSpace.partial('finan
 
       const statement = yield* Database.add(Finance.makePortfolio({ name: 'Trading account', baseCurrency: 'USD' }));
       const trading = yield* Database.add(
-        Obj.make(Finance.Account, {
+        Finance.makeAccount({
           [Obj.Meta]: { keys: [{ source: STATEMENT_SOURCE, id: 'U4417' }] },
           [Obj.Parent]: statement,
           name: 'Trading',
@@ -104,8 +105,7 @@ export const Partial: SampleSpace.Partial<Provides> = SampleSpace.partial('finan
           });
         }),
       );
-      const feed = yield* Effect.orDie(Database.load(statement.feed));
-      yield* Database.appendToFeed(feed, rows);
+      yield* Ledger.appendTransactions(trading, rows);
 
       yield* SampleSpace.collection('Finance', [
         Ref.make(household),

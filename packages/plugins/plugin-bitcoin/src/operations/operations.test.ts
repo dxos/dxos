@@ -79,8 +79,7 @@ const addAccount = Effect.fn(function* (portfolio: Finance.Portfolio, addresses:
 });
 
 const transactionsOf = Effect.fn(function* (portfolio: Finance.Portfolio) {
-  const feed = yield* Database.load(portfolio.feed);
-  return yield* Ledger.items(feed, Finance.Transaction);
+  return yield* Ledger.items(portfolio, Finance.Transaction);
 });
 
 describe('AddAccount', () => {
@@ -135,7 +134,7 @@ describe('recordSnapshot', () => {
         const portfolio = yield* addPortfolio();
         const account = yield* addAccount(portfolio, [HAL]);
 
-        const first = yield* recordSnapshot(portfolio, account, recordedSnapshot([HAL]));
+        const first = yield* recordSnapshot(account, recordedSnapshot([HAL]));
         expect(first).toEqual({ fetched: 61, transactions: 55 + 6 + 5, quantity: 0 });
 
         const transactions = yield* transactionsOf(portfolio);
@@ -146,7 +145,7 @@ describe('recordSnapshot', () => {
         expect(transactions.every((transaction) => transaction.account?.target?.id === account.id)).toBe(true);
 
         // A rerun over the same chain data, and one over an overlap, add nothing.
-        expect(yield* recordSnapshot(portfolio, account, recordedSnapshot([HAL]))).toEqual({
+        expect(yield* recordSnapshot(account, recordedSnapshot([HAL]))).toEqual({
           fetched: 0,
           transactions: 0,
           quantity: 0,
@@ -168,7 +167,7 @@ describe('recordSnapshot', () => {
       function* ({ expect }) {
         const portfolio = yield* addPortfolio();
         const account = yield* addAccount(portfolio, [HAL, SWEPT_TO]);
-        yield* recordSnapshot(portfolio, account, recordedSnapshot([HAL, SWEPT_TO]));
+        yield* recordSnapshot(account, recordedSnapshot([HAL, SWEPT_TO]));
 
         const sweep = (yield* transactionsOf(portfolio)).filter((transaction) =>
           Obj.getMeta(transaction).keys.some((key) => key.id.includes(SWEEP_TXID)),
@@ -187,8 +186,8 @@ describe('recordSnapshot', () => {
         const portfolio = yield* addPortfolio();
         const hal = yield* addAccount(portfolio, [HAL]);
         const sweptTo = yield* addAccount(portfolio, [SWEPT_TO]);
-        yield* recordSnapshot(portfolio, hal, recordedSnapshot([HAL]));
-        yield* recordSnapshot(portfolio, sweptTo, recordedSnapshot([SWEPT_TO]));
+        yield* recordSnapshot(hal, recordedSnapshot([HAL]));
+        yield* recordSnapshot(sweptTo, recordedSnapshot([SWEPT_TO]));
 
         const sweep = (yield* transactionsOf(portfolio)).filter((transaction) =>
           Obj.getMeta(transaction).keys.some((key) => key.id.includes(SWEEP_TXID)),
@@ -211,15 +210,15 @@ describe('recordSnapshot', () => {
         const portfolio = yield* addPortfolio();
         const account = yield* addAccount(portfolio, [GENESIS], 'Genesis');
 
-        yield* recordSnapshot(portfolio, account, recordedSnapshot([GENESIS]));
-        yield* recordSnapshot(portfolio, account, recordedSnapshot([GENESIS]));
+        yield* recordSnapshot(account, recordedSnapshot([GENESIS]));
+        yield* recordSnapshot(account, recordedSnapshot([GENESIS]));
         const lots = yield* Ledger.lotsOf(portfolio);
         expect(lots).toHaveLength(1);
         expect(lots[0]).toMatchObject({ symbol: BTC_SYMBOL, quantity: 57.74016643, currency: 'USD' });
         expect(lots[0].account?.target?.id).toBe(account.id);
         expect(lots[0].sold).toBeUndefined();
 
-        yield* recordSnapshot(portfolio, account, { balance: 0, transactions: [] });
+        yield* recordSnapshot(account, { balance: 0, transactions: [] });
         expect(yield* Ledger.lotsOf(portfolio)).toHaveLength(0);
       },
       Effect.provide(TestLayer),

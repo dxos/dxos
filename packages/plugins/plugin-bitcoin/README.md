@@ -12,7 +12,7 @@ keys, no signing, no account to connect.
   the toolbar runs it on demand.
 - **Sync** reads each address's confirmed history page by page from `https://blockstream.info/api` (sequential,
   retried with backoff) and stops at the newest transaction already stored, so a rerun reads one page per address. New
-  transactions are appended raw to the portfolio's feed, keyed by txid.
+  transactions are appended raw to the account's own feed, keyed by txid.
 - **Materialize**: every stored transaction the account takes part in becomes ledger rows from the account's point of
   view — a deposit, a withdrawal, and a fee when the account paid it — on the `BTC` instrument (asset class crypto, priced as `BTC-USD`), with the signed BTC
   in `quantity` and no cash amount. A transfer between the account's own addresses records only its fee. The confirmed

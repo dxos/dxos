@@ -19,17 +19,17 @@ const handler: Operation.WithHandler<typeof BitcoinOperation.SyncAccounts> = Bit
   Operation.withHandler(
     Effect.fn(function* ({ portfolio: portfolioRef, account: accountRef, apiUrl = DEFAULT_ESPLORA_URL }) {
       const portfolio = yield* Database.load(portfolioRef);
+      yield* Ledger.migratePortfolio(portfolio);
       const accounts = accountRef ? [yield* Database.load(accountRef)] : yield* accountsOf(portfolio);
-      const feed = yield* Database.load(portfolio.feed);
-      const stored = storedByAddress(yield* Ledger.items(feed, Bitcoin.RawTransaction));
 
       let fetched = 0;
       let transactions = 0;
       const balances: { account: string; quantity: number }[] = [];
       // Accounts and addresses are read one at a time: public Esplora instances rate-limit bursts.
       for (const account of accounts) {
+        const stored = storedByAddress(yield* Ledger.items(account, Bitcoin.RawTransaction));
         const snapshot = yield* readChain(apiUrl, account.addresses ?? [], stored);
-        const result = yield* recordSnapshot(portfolio, account, snapshot);
+        const result = yield* recordSnapshot(account, snapshot);
         fetched += result.fetched;
         transactions += result.transactions;
         balances.push({ account: account.name, quantity: result.quantity });

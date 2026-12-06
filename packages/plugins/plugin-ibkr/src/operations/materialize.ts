@@ -31,9 +31,11 @@ type InstrumentRow = Pick<
 >;
 
 /**
- * Materializes one Flex report into the portfolio's finance objects: an `Account` per Flex account, an `Instrument`
- * per security, `Lot`s upserted by an account-scoped key, and `Transaction`s and `Valuation`s appended to the
- * portfolio's own feed, deduplicated by their IBKR ids so re-syncing overlapping reports adds nothing twice.
+ * Materializes one Flex report into finance objects: an `Account` per Flex account, an `Instrument` per security,
+ * `Lot`s upserted under their account by an account-scoped key, and `Transaction`s and `Valuation`s appended to their
+ * account's feed, deduplicated by their IBKR ids so re-syncing overlapping reports adds nothing twice. An account is
+ * found by its IBKR id wherever it is — one moved to another portfolio keeps syncing there — and made under
+ * `portfolio` only when the space has none.
  */
 export const materializeReport = Effect.fn('materializeReport')(function* (
   portfolio: Finance.Portfolio,
@@ -48,8 +50,7 @@ export const materializeReport = Effect.fn('materializeReport')(function* (
   const trades = parseTrades(xml);
   const cashTransactions = parseCashTransactions(xml);
   const equity = parseEquitySummary(xml);
-  const feed = yield* Database.load(portfolio.feed);
-  const portfolioRef = Ref.make(portfolio);
+  yield* Ledger.migratePortfolio(portfolio);
 
   const baseCurrency =
     portfolio.baseCurrency ??
@@ -94,12 +95,25 @@ export const materializeReport = Effect.fn('materializeReport')(function* (
         currency: statement?.baseCurrency ?? baseCurrency,
       },
       portfolio,
+      { acrossPortfolios: true },
     );
     accounts.set(accountId, account);
   }
-  const accountRef = (accountId: string | undefined) => {
+  let unassigned: Finance.Account | undefined;
+  /** The account a row belongs to; a row that names none goes to the portfolio's unassigned account. */
+  const accountFor = Effect.fn(function* (accountId: string | undefined) {
     const account = accountId ? accounts.get(accountId) : undefined;
-    return account ? Ref.make(account) : undefined;
+    if (account) {
+      return account;
+    }
+    unassigned ??= yield* Ledger.unassignedAccount(portfolio);
+    return unassigned;
+  });
+  /** IBKR's rate converts to the report's base, so it is kept only where the account's portfolio shares that base. */
+  const rateFor = (account: Finance.Account, rate: number | undefined): number | undefined => {
+    const home = Obj.getParent(account);
+    const homeBase = Finance.isPortfolio(home) ? home.baseCurrency : undefined;
+    return homeBase === undefined || baseCurrency === undefined || homeBase === baseCurrency ? rate : undefined;
   };
 
   //
@@ -138,7 +152,15 @@ export const materializeReport = Effect.fn('materializeReport')(function* (
   // Lots
   //
 
-  const existing = yield* Ledger.lotsOf(portfolio);
+  // The report's accounts' lots, wherever the accounts are, and any still under this portfolio.
+  const existing = [
+    ...new Map(
+      [
+        ...(yield* Ledger.lotsOf(portfolio)),
+        ...(yield* Effect.forEach([...accounts.values()], (account) => Ledger.lotsOf(account))).flat(),
+      ].map((lot) => [lot.id, lot]),
+    ).values(),
+  ];
   const lotsByKey = new Map<string, Finance.Lot>();
   for (const lot of existing) {
     for (const key of Obj.getMeta(lot).keys) {
@@ -153,9 +175,9 @@ export const materializeReport = Effect.fn('materializeReport')(function* (
   for (const snapshot of [...openLots, ...closedLots]) {
     const id = lotKey(snapshot);
     seen.add(id);
+    const account = yield* accountFor(snapshot.accountId);
     const fields = {
-      portfolio: portfolioRef,
-      account: accountRef(snapshot.accountId),
+      account: Ref.make(account),
       instrument: yield* instrumentFor(snapshot),
       symbol: snapshot.symbol,
       // IBKR signs a disposal's quantity negative; a lot's quantity is the shares it holds.
@@ -169,7 +191,7 @@ export const materializeReport = Effect.fn('materializeReport')(function* (
       unrealizedPnl: snapshot.unrealizedPnl,
       realizedPnl: snapshot.realizedPnl,
       currency: snapshot.currency,
-      fxRate: snapshot.fxRateToBase,
+      fxRate: rateFor(account, snapshot.fxRateToBase),
     };
 
     const legacyId = legacyLotKey(snapshot);
@@ -184,12 +206,15 @@ export const materializeReport = Effect.fn('materializeReport')(function* (
           keys.splice(legacyIndex, 1, { source: IBKR_SOURCE, id });
         }
       });
+      if (Obj.getParent(match)?.id !== account.id) {
+        Obj.setParent(match, account);
+      }
       lotsByKey.set(id, match);
     } else {
       const lot = yield* Database.add(
         Obj.make(Finance.Lot, {
           [Obj.Meta]: { keys: [{ source: IBKR_SOURCE, id }] },
-          [Obj.Parent]: portfolio,
+          [Obj.Parent]: account,
           ...fields,
         }),
       );
@@ -212,55 +237,76 @@ export const materializeReport = Effect.fn('materializeReport')(function* (
   // Transactions
   //
 
-  const candidates: Finance.Transaction[] = [];
+  /** Rows grouped by the account whose feed takes them. */
+  const byAccount = <T>() => {
+    const groups = new Map<string, { account: Finance.Account; rows: T[] }>();
+    return {
+      groups,
+      add: (account: Finance.Account, row: T) => {
+        const group = groups.get(account.id) ?? { account, rows: [] };
+        group.rows.push(row);
+        groups.set(account.id, group);
+      },
+    };
+  };
+
+  const candidates = byAccount<Finance.Transaction>();
   for (const trade of trades) {
+    const account = yield* accountFor(trade.accountId);
     const fields = {
       kind: trade.side,
       date: isoDate(trade.date) ?? trade.date,
       amount: tradeAmount(trade),
       currency: trade.currency ?? baseCurrency ?? '',
-      account: accountRef(trade.accountId),
+      account: Ref.make(account),
       instrument: yield* instrumentFor(trade),
       symbol: trade.symbol,
       quantity: Math.abs(trade.quantity),
       price: trade.price,
       commission: trade.commission,
       description: trade.description,
-      fxRate: trade.fxRateToBase,
+      fxRate: rateFor(account, trade.fxRateToBase),
     };
-    candidates.push(
+    candidates.add(
+      account,
       Finance.makeTransaction({ ...fields, key: transactionKey(trade.transactionId ?? trade.tradeId, fields) }),
     );
   }
   for (const row of cashTransactions) {
+    const account = yield* accountFor(row.accountId);
     const fields = {
       kind: row.kind,
       date: isoDate(row.date) ?? row.date,
       amount: row.amount,
       currency: row.currency || baseCurrency || '',
-      account: accountRef(row.accountId),
+      account: Ref.make(account),
       instrument: row.symbol ? yield* instrumentFor({ ...row, symbol: row.symbol }) : undefined,
       symbol: row.symbol,
       description: row.description ?? row.type,
-      fxRate: row.fxRateToBase,
+      fxRate: rateFor(account, row.fxRateToBase),
     };
-    candidates.push(Finance.makeTransaction({ ...fields, key: transactionKey(row.transactionId, fields) }));
+    candidates.add(account, Finance.makeTransaction({ ...fields, key: transactionKey(row.transactionId, fields) }));
   }
-  const transactions = yield* Ledger.appendTransactions(feed, candidates);
+  let transactions = 0;
+  for (const { account, rows } of candidates.groups.values()) {
+    transactions += yield* Ledger.appendTransactions(account, rows);
+  }
 
   //
   // Valuations
   //
 
-  const valuations: Finance.Valuation[] = [];
+  const valuations = byAccount<Finance.Valuation>();
   const valued = new Set<string>();
   for (const row of equity) {
     const date = isoDate(row.reportDate) ?? row.reportDate;
     valued.add(row.accountId ?? '');
-    valuations.push(
+    const account = yield* accountFor(row.accountId);
+    valuations.add(
+      account,
       makeValuation({
         accountId: row.accountId,
-        account: accountRef(row.accountId),
+        account: Ref.make(account),
         date,
         currency: row.currency ?? baseCurrency ?? '',
         total: row.total,
@@ -291,10 +337,12 @@ export const materializeReport = Effect.fn('materializeReport')(function* (
         (total, entry) => total + entry.endingCash * (entry.fxRateToBase ?? (entry.currency === currency ? 1 : 0)),
         0,
       );
-    valuations.push(
+    const account = yield* accountFor(statement.accountId);
+    valuations.add(
+      account,
       makeValuation({
         accountId: statement.accountId,
-        account: accountRef(statement.accountId),
+        account: Ref.make(account),
         date,
         currency,
         total: holdings + cashTotal,
@@ -303,7 +351,10 @@ export const materializeReport = Effect.fn('materializeReport')(function* (
       }),
     );
   }
-  const valuationsAdded = yield* Ledger.appendNew(feed, Finance.Valuation, valuations);
+  let valuationsAdded = 0;
+  for (const { account, rows } of valuations.groups.values()) {
+    valuationsAdded += yield* Ledger.appendValuations(account, rows);
+  }
 
   yield* Database.flush();
 

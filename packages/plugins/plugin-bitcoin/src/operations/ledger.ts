@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { Database, Obj, Ref } from '@dxos/echo';
 import * as Finance from '@dxos/plugin-finance/Finance';
 import * as FinanceOperation from '@dxos/plugin-finance/FinanceOperation';
 import * as Ledger from '@dxos/plugin-finance/Ledger';
@@ -34,9 +34,7 @@ export type ChainSnapshot = {
 
 /** The portfolio's Bitcoin accounts: its `crypto` child accounts on chain `bitcoin`. */
 export const accountsOf = (portfolio: Finance.Portfolio) =>
-  Database.query(
-    Query.select(Filter.and(Filter.type(Finance.Account), Filter.childOf(portfolio, { transitive: false }))),
-  ).run.pipe(Effect.map((accounts) => accounts.filter(Bitcoin.isAccount)));
+  Ledger.accountsOf(portfolio).pipe(Effect.map((accounts) => accounts.filter(Bitcoin.isAccount)));
 
 /** The txids each address has stored, so its next sync stops at the newest of them. */
 export const storedByAddress = (raws: readonly Bitcoin.RawTransaction[]): Map<string, Set<string>> => {
@@ -48,26 +46,25 @@ export const storedByAddress = (raws: readonly Bitcoin.RawTransaction[]): Map<st
 };
 
 /**
- * Stores an account's new chain transactions in the portfolio feed, then records the account's ledger from every stored
- * transaction it takes part in, and its balance as one open lot. Deduplicated by txid, so a rerun adds nothing.
+ * Stores an account's new chain transactions in the account's feed, then records the account's ledger from every
+ * stored transaction it takes part in, and its balance as one open lot. Deduplicated by txid, so a rerun adds nothing.
  */
 export const recordSnapshot = Effect.fn('recordSnapshot')(
-  function* (portfolio: Finance.Portfolio, account: Finance.Account, snapshot: ChainSnapshot) {
-    const feed = yield* Database.load(portfolio.feed);
+  function* (account: Finance.Account, snapshot: ChainSnapshot) {
     const fetched = yield* Ledger.appendNew(
-      feed,
+      account,
       Bitcoin.RawTransaction,
       snapshot.transactions.map(({ address, transaction }) => makeRawTransaction(address, transaction)),
     );
-    const transactions = yield* materializeAccount(portfolio, account);
+    const transactions = yield* materializeAccount(account);
     const quantity = toBtc(snapshot.balance);
-    yield* recordBalance(portfolio, account, quantity);
+    yield* recordBalance(account, quantity);
     return { fetched, transactions, quantity } satisfies AccountSync;
   },
   Effect.provideService(Database.Origin, 'system'),
 );
 
-/** A chain transaction as stored in the feed, keyed by its txid. */
+/** A chain transaction as stored in its account's feed, keyed by its txid. */
 export const makeRawTransaction = (address: string, transaction: Bitcoin.EsploraTransaction): Bitcoin.RawTransaction =>
   Obj.make(Bitcoin.RawTransaction, {
     [Obj.Meta]: { keys: [{ source: BITCOIN_CHAIN, id: transaction.txid }] },
@@ -85,13 +82,9 @@ const decodeTransaction = Schema.decodeUnknownSync(Schema.fromJsonString(Bitcoin
  * receives, sends and the fees it paid, in BTC on the bitcoin instrument. A row carries no cash (`amount` 0), since
  * bitcoin is a holding valued by its price, not money in the portfolio's currency. Returns how many rows were new.
  */
-export const materializeAccount = Effect.fn('materializeAccount')(function* (
-  portfolio: Finance.Portfolio,
-  account: Finance.Account,
-) {
-  const feed = yield* Database.load(portfolio.feed);
+export const materializeAccount = Effect.fn('materializeAccount')(function* (account: Finance.Account) {
   const own = new Set(account.addresses ?? []);
-  const raws = yield* Ledger.items(feed, Bitcoin.RawTransaction);
+  const raws = yield* Ledger.items(account, Bitcoin.RawTransaction);
   const movements = raws.flatMap((raw) => movementsOf(decodeTransaction(raw.json), own));
   if (movements.length === 0) {
     return 0;
@@ -99,7 +92,7 @@ export const materializeAccount = Effect.fn('materializeAccount')(function* (
   const instrument = yield* bitcoinInstrument;
   const accountRef = Ref.make(account);
   return yield* Ledger.appendTransactions(
-    feed,
+    account,
     movements.map((movement) =>
       Finance.makeTransaction({
         key: { source: BITCOIN_CHAIN, id: transactionKey(account, movement) },
@@ -118,7 +111,7 @@ export const materializeAccount = Effect.fn('materializeAccount')(function* (
   );
 });
 
-/** Scoped to the account, so a payment between two accounts of one portfolio is recorded on both sides. */
+/** Scoped to the account, so a row keeps its identity whichever portfolio the account is moved to. */
 const transactionKey = (account: Finance.Account, movement: Movement): string =>
   movement.kind === 'fee' ? `${account.id}/${movement.txid}/fee` : `${account.id}/${movement.txid}`;
 
@@ -147,13 +140,9 @@ const bitcoinInstrument = Operation.invoke(FinanceOperation.MaterializeInstrumen
 const balanceKey = (account: Finance.Account): string => `balance/${account.id}`;
 
 /** Records the account's chain-reported balance as its one open lot; the price cache values it. */
-export const recordBalance = Effect.fn('recordBalance')(function* (
-  portfolio: Finance.Portfolio,
-  account: Finance.Account,
-  quantity: number,
-) {
+export const recordBalance = Effect.fn('recordBalance')(function* (account: Finance.Account, quantity: number) {
   const id = balanceKey(account);
-  const lots = yield* Ledger.lotsOf(portfolio);
+  const lots = yield* Ledger.lotsOf(account);
   const existing = lots.find((lot) =>
     Obj.getMeta(lot).keys.some((key) => key.source === BITCOIN_CHAIN && key.id === id),
   );
@@ -174,8 +163,7 @@ export const recordBalance = Effect.fn('recordBalance')(function* (
   yield* Database.add(
     Obj.make(Finance.Lot, {
       [Obj.Meta]: { keys: [{ source: BITCOIN_CHAIN, id }] },
-      [Obj.Parent]: portfolio,
-      portfolio: Ref.make(portfolio),
+      [Obj.Parent]: account,
       account: Ref.make(account),
       instrument,
       symbol: BTC_SYMBOL,

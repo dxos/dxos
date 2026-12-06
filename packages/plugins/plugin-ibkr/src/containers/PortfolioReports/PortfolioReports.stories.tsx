@@ -69,7 +69,10 @@ const meta = {
         const portfolio = space.db.add(
           Finance.makePortfolio({ name: 'Interactive Brokers', connector: IBKR_CONNECTOR_ID }),
         );
-        const feed = await portfolio.feed.load();
+        const feed = await portfolio.feed?.load();
+        if (!feed) {
+          return;
+        }
         await space.db.appendToFeed(feed, [
           Obj.make(Ibkr.Report, { xml: SAMPLE_XML, fetchedAt: '2026-06-12T06:00:00.000Z' }),
           Obj.make(Ibkr.Report, { xml: SAMPLE_XML, fetchedAt: '2026-06-13T06:00:00.000Z' }),

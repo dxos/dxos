@@ -91,8 +91,7 @@ describe('Finance operations', () => {
           });
           expect(again).toMatchObject({ added: 0, skipped: 5 });
 
-          const feed = yield* Database.load(portfolio.feed);
-          const stored = yield* Ledger.items(feed, Finance.Transaction);
+          const stored = yield* Ledger.items(portfolio, Finance.Transaction);
           expect(stored).toHaveLength(5);
           const accounts = yield* Database.query(Filter.type(Finance.Account)).run;
           expect(accounts.map((entry) => entry.name)).toEqual(['Brokerage']);
@@ -264,8 +263,7 @@ describe('Finance operations', () => {
           const again = yield* Operation.invoke(FinanceOperation.ImportStatement, input);
           expect(again).toMatchObject({ added: 0, skipped: 7 });
 
-          const feed = yield* Database.load(portfolio.feed);
-          const stored = yield* Ledger.items(feed, Finance.Transaction);
+          const stored = yield* Ledger.items(portfolio, Finance.Transaction);
           expect(stored).toHaveLength(7);
           expect(stored.map((transaction) => transaction.amount).sort((a, b) => a - b)).toEqual([
             -4_501, -4_501, -5, -2.49, 16.6, 2_349, 10_000,
@@ -355,58 +353,286 @@ describe('Finance operations', () => {
         TestHelpers.provideTestContext,
       ),
     );
-  });
 
-  describe('orphaned rows', () => {
     it.effect(
-      'are left out of every count, reported, and removed only on request',
+      'reads the history of every account of a portfolio in one pass',
       Effect.fnUntraced(
         function* ({ expect }) {
           const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Savings', baseCurrency: 'USD' }));
-          yield* Operation.invoke(FinanceOperation.AddTransactions, {
-            portfolio: Ref.make(portfolio),
-            account,
-            transactions: statement,
-          });
-          yield* Operation.invoke(FinanceOperation.AddTransactions, {
-            portfolio: Ref.make(portfolio),
-            account: { name: 'Fork', institution: 'Elsewhere', number: '999' },
-            transactions: [{ kind: 'deposit', date: '2026-10-05', amount: 50_000, currency: 'USD' }],
-          });
-          const [forked] = (yield* Database.query(Filter.type(Finance.Account)).run).filter(
-            (entry) => entry.name === 'Fork',
-          );
-          const feed = yield* Database.load(portfolio.feed);
-          yield* Feed.append(feed, [
-            Obj.make(Finance.Valuation, {
-              account: Ref.make(forked),
-              date: '2026-12-01',
-              currency: 'USD',
-              total: 50_000,
-            }),
-          ]);
-          yield* Database.remove(forked);
+          const perAccount = 72;
+          for (let index = 0; index < 7; index++) {
+            const held = yield* Database.add(
+              Finance.makeAccount({ [Obj.Parent]: portfolio, name: `Account ${index}`, institution: 'Example Bank' }),
+            );
+            yield* Ledger.appendTransactions(
+              held,
+              Array.from({ length: perAccount }, (_, row) =>
+                Finance.makeTransaction({
+                  key: { source: 'test', id: `${index}-${row}` },
+                  account: Ref.make(held),
+                  kind: 'deposit',
+                  date: `2026-${String((row % 12) + 1).padStart(2, '0')}-01`,
+                  amount: 10,
+                  currency: 'USD',
+                }),
+              ),
+            );
+          }
           yield* Database.flush();
+
+          const history = yield* Ledger.historyOf(portfolio);
+          expect(history.accounts).toHaveLength(7);
+          expect(history.transactions).toHaveLength(7 * perAccount);
 
           const summary = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
             portfolio: Ref.make(portfolio),
           });
-          expect(summary).toMatchObject({ transactions: 5, orphanedTransactions: 1, orphanedValuations: 1 });
-          // The dead account's deposit and valuation are in no total.
-          expect(summary.total).toBeCloseTo(10_009.6);
-          expect(yield* Ledger.items(feed, Finance.Transaction)).toHaveLength(6);
+          expect(summary.total).toBe(7 * perAccount * 10);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+  });
+
+  describe('MoveAccount', () => {
+    it.effect(
+      'carries an account, its lots and its history into the target portfolio and out of the source',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const source = yield* Database.add(
+            Finance.makePortfolio({ name: 'Interactive Brokers', baseCurrency: 'EUR' }),
+          );
+          const target = yield* Database.add(Finance.makePortfolio({ name: 'Savings', baseCurrency: 'USD' }));
+          yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(source),
+            account,
+            transactions: statement,
+          });
+          const [moving] = yield* Ledger.accountsOf(source);
+          yield* Ledger.appendValuations(moving, [
+            Obj.make(Finance.Valuation, {
+              [Obj.Meta]: { keys: [{ source: 'test', id: 'nav' }] },
+              account: Ref.make(moving),
+              date: '2026-12-01',
+              currency: 'USD',
+              total: 12_000,
+            }),
+          ]);
+          const [msft] = yield* Database.query(Filter.type(Finance.Instrument)).run;
+          const lot = yield* Database.add(
+            Obj.make(Finance.Lot, {
+              [Obj.Parent]: moving,
+              account: Ref.make(moving),
+              instrument: Ref.make(msft),
+              symbol: 'MSFT',
+              quantity: 20,
+              value: 9_500,
+              currency: 'USD',
+              fxRate: 0.9,
+            }),
+          );
+          yield* Database.flush();
+
+          const before = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, { portfolio: Ref.make(source) });
+          expect(before.transactions).toBe(5);
+          expect(before.holdings).toEqual([expect.objectContaining({ symbol: 'MSFT', quantity: 20 })]);
+
+          const moved = yield* Operation.invoke(FinanceOperation.MoveAccount, {
+            account: Ref.make(moving),
+            portfolio: Ref.make(target),
+          });
+          expect(moved).toMatchObject({ moved: true, lots: 1, transactions: 5, valuations: 1 });
+          expect(moved.from?.target?.id).toBe(source.id);
+          expect(Obj.getParent(moving)?.id).toBe(target.id);
+          // The rate converted to the source's base currency, which the target does not share.
+          expect(lot.fxRate).toBeUndefined();
+
+          const into = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, { portfolio: Ref.make(target) });
+          expect(into).toMatchObject({ total: 12_000, transactions: 5, valuedAt: '2026-12-01' });
+          expect(into.holdings).toEqual([expect.objectContaining({ symbol: 'MSFT', quantity: 20, value: 9_500 })]);
+          const outOf = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, { portfolio: Ref.make(source) });
+          expect(outOf).toMatchObject({ total: 0, transactions: 0, holdings: [] });
+
+          // A re-import into the target finds the account and the rows it brought with it.
+          const again = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(target),
+            account,
+            transactions: statement,
+          });
+          expect(again).toMatchObject({ added: 0, skipped: 5, accountCreated: false });
+
+          const twice = yield* Operation.invoke(FinanceOperation.MoveAccount, {
+            account: Ref.make(moving),
+            portfolio: Ref.make(target),
+          });
+          expect(twice).toMatchObject({ moved: false, transactions: 5 });
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+  });
+
+  describe('migration from a portfolio feed', () => {
+    /** A portfolio as stored before accounts owned feeds: history in its own feed, lots as its children. */
+    const legacyPortfolio = Effect.fnUntraced(function* () {
+      const portfolio = yield* Database.add(
+        Obj.make(Finance.Portfolio, {
+          name: 'Savings',
+          baseCurrency: 'USD',
+          feed: Ref.make(Finance.makeReportFeed('Savings')),
+        }),
+      );
+      const feed = yield* Database.load(portfolio.feed ?? Ref.make(Finance.makeReportFeed()));
+      const held = yield* Database.add(
+        Obj.make(Finance.Account, { [Obj.Parent]: portfolio, name: 'Brokerage', institution: 'Example Securities' }),
+      );
+      const deleted = yield* Database.add(
+        Obj.make(Finance.Account, { [Obj.Parent]: portfolio, name: 'Fork', institution: 'Elsewhere' }),
+      );
+      const msft = yield* Database.add(Finance.makeInstrument({ name: 'Microsoft', symbol: 'MSFT' }));
+      const row = (id: string | undefined, fields: Partial<Obj.MakeProps<typeof Finance.Transaction>>) =>
+        Finance.makeTransaction({
+          ...(id ? { key: { source: 'test', id } } : {}),
+          kind: 'deposit',
+          date: '2026-10-01',
+          amount: 1_000,
+          currency: 'USD',
+          ...fields,
+        });
+      yield* Feed.append(feed, [
+        row('1', { account: Ref.make(held) }),
+        row('2', { account: Ref.make(held), kind: 'buy', amount: -450, symbol: 'MSFT', quantity: 1, price: 450 }),
+        // No foreign key and no account.
+        row(undefined, { amount: 70 }),
+        row('4', { account: Ref.make(deleted), amount: 50_000 }),
+        Obj.make(Finance.Valuation, { account: Ref.make(held), date: '2026-12-01', currency: 'USD', total: 2_000 }),
+        Obj.make(Finance.Valuation, { account: Ref.make(deleted), date: '2026-12-01', currency: 'USD', total: 50_000 }),
+      ]);
+      const lot = yield* Database.add(
+        Obj.make(Finance.Lot, {
+          [Obj.Parent]: portfolio,
+          portfolio: Ref.make(portfolio),
+          account: Ref.make(held),
+          instrument: Ref.make(msft),
+          symbol: 'MSFT',
+          quantity: 1,
+          value: 500,
+          currency: 'USD',
+        }),
+      );
+      yield* Database.remove(deleted);
+      yield* Database.flush();
+      return { portfolio, feed, held, lot };
+    });
+
+    it.effect(
+      'moves each row into the feed of its account once, and leaves rows of deleted accounts as reported orphans',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const { portfolio, feed, held, lot } = yield* legacyPortfolio();
+
+          const first = yield* Ledger.migratePortfolio(portfolio);
+          expect(first).toEqual({ transactions: 3, valuations: 1, lots: 1, orphaned: 2 });
+          expect(yield* Ledger.migratePortfolio(portfolio)).toEqual({
+            transactions: 0,
+            valuations: 0,
+            lots: 0,
+            orphaned: 2,
+          });
+
+          const moved = yield* Ledger.items(held, Finance.Transaction);
+          expect(moved.map((transaction) => Obj.getMeta(transaction).keys[0].id).sort()).toEqual(['1', '2']);
+          expect(yield* Ledger.items(held, Finance.Valuation)).toHaveLength(1);
+          expect(Obj.getParent(lot)?.id).toBe(held.id);
+
+          // The row that named no account has one now.
+          const accounts = yield* Ledger.accountsOf(portfolio);
+          const unassigned = accounts.find((entry) => entry.name === 'Unassigned');
+          expect(unassigned).toBeDefined();
+          const loose = unassigned ? yield* Ledger.items(unassigned, Finance.Transaction) : [];
+          expect(loose.map((transaction) => transaction.amount)).toEqual([70]);
+          expect(loose[0].account?.target?.id).toBe(unassigned?.id);
+          expect(Obj.getMeta(loose[0]).keys[0].source).toBe(Ledger.MIGRATED_SOURCE);
+
+          // Only the orphans are left behind, and they count nowhere.
+          expect(yield* Ledger.items(feed, Finance.Transaction)).toHaveLength(1);
+          const summary = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
+            portfolio: Ref.make(portfolio),
+          });
+          expect(summary).toMatchObject({ transactions: 3, orphanedTransactions: 1, orphanedValuations: 1 });
+          expect(summary.total).toBe(2_000);
 
           const removed = yield* Operation.invoke(FinanceOperation.RemoveOrphanedRows, {
             portfolio: Ref.make(portfolio),
           });
           expect(removed).toEqual({ transactions: 1, valuations: 1 });
-          expect(yield* Ledger.items(feed, Finance.Transaction)).toHaveLength(5);
-          expect(yield* Ledger.items(feed, Finance.Valuation)).toHaveLength(0);
+          expect(yield* Ledger.items(feed, Finance.Transaction)).toHaveLength(0);
           const after = yield* Operation.invoke(FinanceOperation.GetPortfolioSummary, {
             portfolio: Ref.make(portfolio),
           });
           expect(after.orphanedTransactions).toBeUndefined();
-          expect(after.total).toBeCloseTo(10_009.6);
+          expect(after).toMatchObject({ transactions: 3, total: 2_000 });
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+
+    it.effect(
+      'finishes a migration that stopped after copying, without duplicating a row',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const { portfolio, feed, held } = yield* legacyPortfolio();
+          // As an interrupted run leaves it: a row already in the account feed and still in the portfolio feed.
+          yield* Ledger.appendTransactions(held, [
+            Finance.makeTransaction({
+              key: { source: 'test', id: '1' },
+              kind: 'deposit',
+              date: '2026-10-01',
+              amount: 1_000,
+              currency: 'USD',
+              account: Ref.make(held),
+            }),
+          ]);
+          yield* Ledger.migratePortfolio(portfolio);
+          expect(yield* Ledger.items(held, Finance.Transaction)).toHaveLength(2);
+          expect(yield* Ledger.items(feed, Finance.Transaction)).toHaveLength(1);
+        },
+        Effect.provide(TestLayer),
+        TestHelpers.provideTestContext,
+      ),
+    );
+
+    it.effect(
+      'a write to a stored portfolio migrates it first, so a re-import still finds its rows',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* Database.add(
+            Obj.make(Finance.Portfolio, { name: 'Savings', feed: Ref.make(Finance.makeReportFeed('Savings')) }),
+          );
+          const feed = yield* Database.load(portfolio.feed ?? Ref.make(Finance.makeReportFeed()));
+          const held = yield* Database.add(Obj.make(Finance.Account, { [Obj.Parent]: portfolio, ...account }));
+          // Keyed as AddTransactions keyed them when it wrote to the portfolio feed.
+          yield* Feed.append(feed, [
+            Finance.makeTransaction({
+              key: { source: 'org.dxos.plugin.finance.import', id: `${held.id}|T-1` },
+              kind: 'buy',
+              date: '2026-10-02',
+              amount: -4_501,
+              currency: 'USD',
+              account: Ref.make(held),
+            }),
+          ]);
+          const result = yield* Operation.invoke(FinanceOperation.AddTransactions, {
+            portfolio: Ref.make(portfolio),
+            account,
+            transactions: statement,
+          });
+          expect(result).toMatchObject({ added: 4, skipped: 1, accountCreated: false });
+          expect(yield* Ledger.items(portfolio, Finance.Transaction)).toHaveLength(5);
+          expect(yield* Ledger.items(feed, Finance.Transaction)).toHaveLength(0);
         },
         Effect.provide(TestLayer),
         TestHelpers.provideTestContext,

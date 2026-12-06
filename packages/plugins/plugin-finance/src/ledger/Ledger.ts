@@ -6,7 +6,7 @@
 
 import * as Effect from 'effect/Effect';
 
-import { Database, Feed, Filter, Obj, Query, type Ref, type Type } from '@dxos/echo';
+import { Database, Feed, Filter, Obj, Query, Ref, type Type } from '@dxos/echo';
 import { EID } from '@dxos/keys';
 
 import { Finance } from '#types';
@@ -28,17 +28,94 @@ export const targetId = (ref: { readonly uri: string }): string => {
 /** The identity of a foreign key, for dedupe. */
 export const keyId = (key: { readonly source: string; readonly id: string }): string => `${key.source}|${key.id}`;
 
-/** The foreign keys of an object, as {@link keyId}s. */
-export const keysOf = (object: Obj.Unknown | Obj.Snapshot): string[] => Obj.getMeta(object).keys.map(keyId);
+/** Sources of the keys ECHO stamps on a feed item (its position, block and branch), which name no origin. */
+const SYSTEM_KEY_PREFIX = 'org.dxos.key.';
 
-/** The items of one type a feed holds; with no feed, the space's objects of that type. */
+/** The foreign keys of an object: the keys naming its origin, without those ECHO stamps on a feed item. */
+export const foreignKeysOf = (object: Obj.Unknown | Obj.Snapshot): Finance.ForeignKey[] =>
+  Obj.getMeta(object)
+    .keys.filter((key) => !key.source.startsWith(SYSTEM_KEY_PREFIX))
+    .map(({ source, id }) => ({ source, id }));
+
+/** The foreign keys of an object, as {@link keyId}s. */
+export const keysOf = (object: Obj.Unknown | Obj.Snapshot): string[] => foreignKeysOf(object).map(keyId);
+
+/**
+ * Where rows are read from or appended to: an account (its own feed), a portfolio (its accounts' feeds, read only), a
+ * feed, or with `undefined` the space itself.
+ */
+export type Source = Finance.Account | Finance.Portfolio | Feed.Feed | undefined;
+
+/** The portfolio's accounts: its child Account objects. */
+export const accountsOf = (portfolio: Finance.Portfolio): Effect.Effect<Finance.Account[], never, Database.Service> =>
+  Database.query(
+    Query.select(Filter.and(Filter.type(Finance.Account), Filter.childOf(portfolio, { transitive: false }))),
+  ).run.pipe(Effect.map((found) => [...found]));
+
+/**
+ * The account's own feed, which holds its history; made on first use for an account stored before accounts owned
+ * feeds, or created without one.
+ */
+export const accountFeed = Effect.fn('Ledger.accountFeed')(function* (account: Finance.Account) {
+  if (account.feed) {
+    return yield* Effect.orDie(Database.load(account.feed));
+  }
+  const feed = yield* Database.add(Finance.makeAccountFeed(account.name));
+  Obj.setParent(feed, account);
+  Obj.update(account, (account) => {
+    account.feed = Ref.make(feed);
+  });
+  return feed;
+});
+
+/**
+ * A connector portfolio's store of the raw reports it fetched, made on first use. It holds no history: that is in
+ * the accounts' feeds.
+ */
+export const reportFeed = Effect.fn('Ledger.reportFeed')(function* (portfolio: Finance.Portfolio) {
+  if (portfolio.feed) {
+    return yield* Effect.orDie(Database.load(portfolio.feed));
+  }
+  const feed = yield* Database.add(Finance.makeReportFeed(portfolio.name));
+  Obj.setParent(feed, portfolio);
+  Obj.update(portfolio, (portfolio) => {
+    portfolio.feed = Ref.make(feed);
+  });
+  return feed;
+});
+
+/** The feeds that exist for a source, without making any: an account's own, or those of a portfolio's accounts. */
+export const feedsOf = Effect.fn('Ledger.feedsOf')(function* (source: Finance.Account | Finance.Portfolio) {
+  const accounts = Finance.isAccount(source) ? [source] : yield* accountsOf(source);
+  const feeds = yield* Effect.forEach(accounts, (account) =>
+    account.feed
+      ? Database.load(account.feed).pipe(
+          Effect.map((feed) => [feed]),
+          Effect.catchTag('EntityNotFoundError', () => Effect.succeed([])),
+        )
+      : Effect.succeed([]),
+  );
+  return feeds.flat();
+});
+
+/**
+ * The items of one type a source holds: an account's, a portfolio's (the union of its accounts' feeds, in one query),
+ * a feed's; with no source, the space's objects of that type.
+ */
 export const items = <T extends Type.AnyObj>(
-  feed: Feed.Feed | undefined,
+  source: Source,
   type: T,
 ): Effect.Effect<Type.InstanceType<T>[], never, Database.Service> =>
-  (feed ? Feed.query(feed, Filter.type(type)).run : Database.query(Filter.type(type)).run).pipe(
-    Effect.map((found) => [...found]),
-  );
+  Effect.gen(function* () {
+    if (source === undefined) {
+      return [...(yield* Database.query(Filter.type(type)).run)];
+    }
+    if (Finance.isAccount(source) || Finance.isPortfolio(source)) {
+      const feeds = yield* feedsOf(source);
+      return feeds.length === 0 ? [] : [...(yield* Database.query(Query.select(Filter.type(type)).from(feeds)).run)];
+    }
+    return [...(yield* Feed.query(source, Filter.type(type)).run)];
+  });
 
 /** The space feed a source writes to (kind {@link Finance.feedKind}), if it exists. */
 export const findFeed = (source: string): Effect.Effect<Feed.Feed | undefined, never, Database.Service> =>
@@ -57,16 +134,17 @@ export const feedFor = (source: string): Effect.Effect<Feed.Feed, never, Databas
   });
 
 /**
- * Appends the items whose foreign key the feed does not hold yet, so a rerun of an import adds only what is new.
- * With no feed the items are added to the space. `alsoKeyedBy` names further identities an item is a duplicate under
+ * Appends the items whose foreign key the target — an account's feed, or a feed — does not hold yet, so a rerun of an
+ * import adds only what is new. With no target the items are added to the space. `alsoKeyedBy` names further identities an item is a duplicate under
  * (the same story under another link). Items without a foreign key are dropped. Returns how many were added.
  */
 export const appendNew = Effect.fn('Ledger.appendNew')(function* <T extends Type.AnyObj>(
-  feed: Feed.Feed | undefined,
+  target: Finance.Account | Feed.Feed | undefined,
   type: T,
   candidates: ReadonlyArray<Type.InstanceType<T>>,
   alsoKeyedBy: (item: Type.InstanceType<T>) => string[] = () => [],
 ) {
+  const feed = Finance.isAccount(target) ? yield* accountFeed(target) : target;
   const identities = (item: Type.InstanceType<T>) => [...keysOf(item), ...alsoKeyedBy(item)];
   const known = new Set((yield* items(feed, type)).flatMap(identities));
   const fresh = candidates.filter((item) => {
@@ -115,14 +193,20 @@ export const transactionIdentity = (
   ].join('|');
 
 /**
- * Appends transactions not yet recorded, by foreign key. A row whose source gives it no id is keyed by
+ * Appends an account's transactions not yet recorded, by foreign key. A row whose source gives it no id is keyed by
  * {@link transactionIdentity} by its importer; content is never a second identity, since two identical fills on one day
  * with distinct trade ids are two transactions.
  */
 export const appendTransactions = (
-  feed: Feed.Feed | undefined,
+  account: Finance.Account,
   candidates: ReadonlyArray<Finance.Transaction>,
-): Effect.Effect<number, never, Database.Service> => appendNew(feed, Finance.Transaction, candidates);
+): Effect.Effect<number, never, Database.Service> => appendNew(account, Finance.Transaction, candidates);
+
+/** Appends an account's valuations not yet recorded, by foreign key. */
+export const appendValuations = (
+  account: Finance.Account,
+  candidates: ReadonlyArray<Finance.Valuation>,
+): Effect.Effect<number, never, Database.Service> => appendNew(account, Finance.Valuation, candidates);
 
 //
 // Accounts
@@ -276,7 +360,7 @@ export const resolveAccount = Effect.fn('resolveAccount')(function* (
   });
 
   const account = yield* Database.add(
-    Obj.make(Finance.Account, {
+    Finance.makeAccount({
       [Obj.Meta]: { keys: [{ ...key }] },
       ...(portfolio ? { [Obj.Parent]: portfolio } : {}),
       ...fields,
@@ -293,37 +377,226 @@ export const findOrCreateAccount = (
 ): Effect.Effect<Finance.Account, never, Database.Service> =>
   resolveAccount(props, portfolio, options).pipe(Effect.map(({ account }) => account));
 
+/** Foreign-key source of the account that takes rows and lots which name none. */
+export const UNASSIGNED_SOURCE = 'org.dxos.plugin.finance.unassigned';
+
+/**
+ * The account for rows that name none — every row lives in an account's feed — found or made under the portfolio, or
+ * in the space when there is none.
+ */
+export const unassignedAccount = (
+  portfolio?: Finance.Portfolio,
+): Effect.Effect<Finance.Account, never, Database.Service> =>
+  findOrCreateAccount(
+    {
+      key: { source: UNASSIGNED_SOURCE, id: portfolio?.id ?? 'space' },
+      name: 'Unassigned',
+      institution: 'Unassigned',
+      kind: 'other',
+    },
+    portfolio,
+  );
+
 //
-// Orphaned rows
+// History
 //
 
 /**
- * Splits feed rows into those that count and the orphans: rows whose account no longer exists, left behind when a
- * duplicate account was deleted. A row that names no account counts.
+ * Moves an account to another portfolio by reparenting it: its feed and lots are its own, so its whole history
+ * follows. Returns the portfolio it left, if any.
  */
-export const withoutOrphans = <T extends { readonly account?: { readonly uri: string } }>(
-  rows: readonly T[],
-  liveAccounts: ReadonlySet<string>,
-): { readonly rows: T[]; readonly orphaned: T[] } => {
-  const kept: T[] = [];
-  const orphaned: T[] = [];
-  for (const row of rows) {
-    (row.account === undefined || liveAccounts.has(targetId(row.account)) ? kept : orphaned).push(row);
+export const moveAccount = Effect.fn('Ledger.moveAccount')(function* (
+  account: Finance.Account,
+  target: Finance.Portfolio,
+) {
+  const parent = Obj.getParent(account);
+  const source = Finance.isPortfolio(parent) ? parent : undefined;
+  if (source?.id === target.id) {
+    return { source, moved: false };
   }
-  return { rows: kept, orphaned };
+  if (source) {
+    yield* migratePortfolio(source);
+  }
+  Obj.setParent(account, target);
+  // A rate to base converts to the base it was recorded under, so it does not survive a move to another base.
+  if (source && (source.baseCurrency ?? 'USD') !== (target.baseCurrency ?? 'USD')) {
+    const rated = [...(yield* lotsOf(account)), ...(yield* items(account, Finance.Transaction))].filter(
+      (row) => row.fxRate !== undefined,
+    );
+    for (const row of rated) {
+      Obj.update(row, (row) => {
+        row.fxRate = undefined;
+      });
+    }
+  }
+  yield* Database.flush();
+  return { source, moved: true };
+});
+
+//
+// Migration from portfolio feeds
+//
+
+/** Foreign-key source given to a migrated row that had no key, so a rerun of the migration finds it. */
+export const MIGRATED_SOURCE = 'org.dxos.plugin.finance.migrated';
+
+const migratedKeys = (row: Obj.Unknown): Finance.ForeignKey[] => {
+  const keys = foreignKeysOf(row);
+  return keys.length > 0 ? keys : [{ source: MIGRATED_SOURCE, id: row.id }];
 };
 
-/** A portfolio feed's transactions and valuations, with the rows whose account no longer exists set apart. */
-export const historyOf = Effect.fn('Ledger.historyOf')(function* (portfolio: Finance.Portfolio) {
-  const feed = yield* Database.load(portfolio.feed);
-  const live = new Set((yield* Database.query(Filter.type(Finance.Account)).run).map((account) => account.id));
-  const transactions = withoutOrphans(yield* items(feed, Finance.Transaction), live);
-  const valuations = withoutOrphans(yield* items(feed, Finance.Valuation), live);
+const copyTransaction = (row: Finance.Transaction, account: Finance.Account): Finance.Transaction =>
+  Obj.make(Finance.Transaction, {
+    [Obj.Meta]: { keys: migratedKeys(row) },
+    kind: row.kind,
+    date: row.date,
+    amount: row.amount,
+    currency: row.currency,
+    account: Ref.make(account),
+    instrument: row.instrument,
+    symbol: row.symbol,
+    quantity: row.quantity,
+    price: row.price,
+    commission: row.commission,
+    counterparty: row.counterparty,
+    description: row.description,
+    fxRate: row.fxRate,
+  });
+
+const copyValuation = (row: Finance.Valuation, account: Finance.Account): Finance.Valuation =>
+  Obj.make(Finance.Valuation, {
+    [Obj.Meta]: { keys: migratedKeys(row) },
+    account: Ref.make(account),
+    date: row.date,
+    currency: row.currency,
+    total: row.total,
+    cash: row.cash,
+    holdings: row.holdings,
+    source: row.source,
+  });
+
+/** The rows a portfolio's legacy feed still holds; none once it is migrated, except orphans. */
+const legacyRows = Effect.fn('Ledger.legacyRows')(function* (portfolio: Finance.Portfolio) {
+  const feed = portfolio.feed
+    ? yield* Database.load(portfolio.feed).pipe(Effect.catchTag('EntityNotFoundError', () => Effect.succeed(undefined)))
+    : undefined;
   return {
     feed,
-    transactions: transactions.rows,
-    valuations: valuations.rows,
-    orphaned: { transactions: transactions.orphaned, valuations: valuations.orphaned },
+    transactions: feed ? yield* items(feed, Finance.Transaction) : [],
+    valuations: feed ? yield* items(feed, Finance.Valuation) : [],
+  };
+});
+
+/** What {@link migratePortfolio} did. */
+export type Migration = {
+  /** Rows moved out of the portfolio's legacy feed into account feeds. */
+  readonly transactions: number;
+  readonly valuations: number;
+  /** Lots reparented from the portfolio to their account. */
+  readonly lots: number;
+  /** Rows left in the legacy feed because their account no longer exists. */
+  readonly orphaned: number;
+};
+
+/**
+ * Moves a portfolio's history to where the model keeps it: each transaction and valuation in the portfolio's legacy
+ * feed into the feed of its account, and each lot under its account. A row is appended to the account feed (skipped
+ * when its key is already there) and only then removed from the legacy feed, so an interrupted run loses nothing and
+ * a rerun finishes it. Rows that name no account go to the portfolio's {@link unassignedAccount}; rows whose account
+ * no longer exists stay behind as orphans. A migrated portfolio costs one query of its legacy feed.
+ */
+export const migratePortfolio = Effect.fn('Ledger.migratePortfolio')(function* (portfolio: Finance.Portfolio) {
+  const { feed, transactions, valuations } = yield* legacyRows(portfolio);
+  const strays = yield* Database.query(
+    Query.select(Filter.and(Filter.type(Finance.Lot), Filter.childOf(portfolio, { transitive: false }))),
+  ).run;
+  if (transactions.length === 0 && valuations.length === 0 && strays.length === 0) {
+    return { transactions: 0, valuations: 0, lots: 0, orphaned: 0 } satisfies Migration;
+  }
+
+  const live = new Map(
+    (yield* Database.query(Filter.type(Finance.Account)).run).map((account) => [account.id, account]),
+  );
+  let unassigned: Finance.Account | undefined;
+  /** The account a ref names; the unassigned account for no ref; undefined when the account is gone. */
+  const home = Effect.fn(function* (ref: { readonly uri: string } | undefined) {
+    if (ref) {
+      return live.get(targetId(ref));
+    }
+    unassigned ??= yield* unassignedAccount(portfolio);
+    return unassigned;
+  });
+
+  const groups = new Map<
+    string,
+    { account: Finance.Account; transactions: Finance.Transaction[]; valuations: Finance.Valuation[] }
+  >();
+  const groupOf = (account: Finance.Account) => {
+    const group = groups.get(account.id) ?? { account, transactions: [], valuations: [] };
+    groups.set(account.id, group);
+    return group;
+  };
+  let orphaned = 0;
+  for (const row of transactions) {
+    const account = yield* home(row.account);
+    account ? groupOf(account).transactions.push(row) : orphaned++;
+  }
+  for (const row of valuations) {
+    const account = yield* home(row.account);
+    account ? groupOf(account).valuations.push(row) : orphaned++;
+  }
+
+  const moved = { transactions: 0, valuations: 0 };
+  for (const group of groups.values()) {
+    yield* appendTransactions(
+      group.account,
+      group.transactions.map((row) => copyTransaction(row, group.account)),
+    );
+    yield* appendValuations(
+      group.account,
+      group.valuations.map((row) => copyValuation(row, group.account)),
+    );
+    if (feed) {
+      // Only after the copies are in the account feed, so a row is never in neither.
+      yield* Feed.remove(feed, [...group.transactions, ...group.valuations]);
+    }
+    moved.transactions += group.transactions.length;
+    moved.valuations += group.valuations.length;
+  }
+
+  for (const lot of strays) {
+    const account = (yield* home(lot.account)) ?? (yield* home(undefined));
+    if (account) {
+      Obj.setParent(lot, account);
+      if (lot.account === undefined || targetId(lot.account) !== account.id) {
+        Obj.update(lot, (lot) => {
+          lot.account = Ref.make(account);
+        });
+      }
+    }
+  }
+  yield* Database.flush();
+  return { ...moved, lots: strays.length, orphaned } satisfies Migration;
+});
+
+/** {@link migratePortfolio} for every portfolio in the space. */
+export const migrateAll = Effect.fn('Ledger.migrateAll')(function* () {
+  const portfolios = yield* Database.query(Filter.type(Finance.Portfolio)).run;
+  return yield* Effect.forEach(portfolios, migratePortfolio);
+});
+
+/**
+ * A portfolio's history: its accounts and, from their feeds in one query each, their transactions and valuations.
+ * `orphaned` are the rows its legacy feed still holds because their account no longer exists; they count nowhere.
+ */
+export const historyOf = Effect.fn('Ledger.historyOf')(function* (portfolio: Finance.Portfolio) {
+  yield* migratePortfolio(portfolio);
+  const legacy = yield* legacyRows(portfolio);
+  return {
+    accounts: yield* accountsOf(portfolio),
+    transactions: yield* items(portfolio, Finance.Transaction),
+    valuations: yield* items(portfolio, Finance.Valuation),
+    orphaned: { feed: legacy.feed, transactions: legacy.transactions, valuations: legacy.valuations },
   };
 });
 
@@ -387,8 +660,10 @@ export const holdings = (lots: ReadonlyArray<Finance.Lot>, baseCurrency?: string
     .sort((left, right) => right.baseValue - left.baseValue);
 };
 
-/** The lots that belong to a portfolio. */
-export const lotsOf = (portfolio: Finance.Portfolio): Effect.Effect<Finance.Lot[], never, Database.Service> =>
-  Database.query(
-    Query.select(Filter.and(Filter.type(Finance.Lot), Filter.childOf(portfolio, { transitive: false }))),
-  ).run.pipe(Effect.map((found) => [...found]));
+/** The lots of an account, or of every account of a portfolio. */
+export const lotsOf = (
+  owner: Finance.Account | Finance.Portfolio,
+): Effect.Effect<Finance.Lot[], never, Database.Service> =>
+  Database.query(Query.select(Filter.and(Filter.type(Finance.Lot), Filter.childOf(owner)))).run.pipe(
+    Effect.map((found) => [...found]),
+  );

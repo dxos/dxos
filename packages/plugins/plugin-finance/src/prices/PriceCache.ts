@@ -10,7 +10,7 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Feed, Filter, Ref } from '@dxos/echo';
+import { Database, Feed, Filter, Query, Ref } from '@dxos/echo';
 
 import { CompanyOperation, Finance } from '#types';
 
@@ -241,17 +241,13 @@ export const today: Effect.Effect<string> = Clock.currentTimeMillis.pipe(
   Effect.map((millis) => new Date(millis).toISOString().slice(0, 10)),
 );
 
-/** Every transaction in the space: those in each portfolio's feed and those added to the space itself. */
+/** Every transaction in the space: those of every account's feed, read in one query. */
 export const allTransactions = Effect.fn('PriceCache.allTransactions')(function* () {
-  const portfolios = yield* Database.query(Filter.type(Finance.Portfolio)).run;
-  const inFeeds = yield* Effect.forEach(portfolios, (portfolio) =>
-    Database.load(portfolio.feed).pipe(
-      Effect.flatMap((feed) => Ledger.items(feed, Finance.Transaction)),
-      Effect.catchTag('EntityNotFoundError', () => Effect.succeed([])),
-    ),
-  );
-  const inSpace = yield* Ledger.items(undefined, Finance.Transaction);
-  return [...inFeeds.flat(), ...inSpace];
+  const accounts = yield* Database.query(Filter.type(Finance.Account)).run;
+  const feeds = (yield* Effect.forEach(accounts, Ledger.feedsOf)).flat();
+  return feeds.length === 0
+    ? []
+    : [...(yield* Database.query(Query.select(Filter.type(Finance.Transaction)).from(feeds)).run)];
 });
 
 /** The instruments the space holds or held, each with the first day its prices are wanted from. */
@@ -289,13 +285,9 @@ export const heldFxListings = Effect.fn('PriceCache.heldFxListings')(function* (
   );
   const needs = yield* Effect.forEach(portfolios, (portfolio) =>
     Effect.gen(function* () {
-      const transactions = yield* Database.load(portfolio.feed).pipe(
-        Effect.flatMap((feed) => Ledger.items(feed, Finance.Transaction)),
-        Effect.catchTag('EntityNotFoundError', () => Effect.succeed([])),
-      );
-      const children = yield* Database.query(Filter.childOf(portfolio, { transitive: false })).run;
-      const accounts = children.filter(Finance.isAccount);
-      const lots = children.filter(Finance.isLot);
+      const transactions = yield* Ledger.items(portfolio, Finance.Transaction);
+      const accounts = yield* Ledger.accountsOf(portfolio);
+      const lots = yield* Ledger.lotsOf(portfolio);
       const instrumentIds = new Set([
         ...transactions.flatMap((transaction) =>
           transaction.instrument ? [Ledger.targetId(transaction.instrument)] : [],

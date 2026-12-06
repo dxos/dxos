@@ -16,7 +16,8 @@ assistant can read its positions, cash balances, and trade history.
 - Each stored report is **materialized** into the finance model: an `Account` per Flex account, an
   `Instrument` per security (keyed by IBKR conid, ISIN and `ticker/<exchange>`), `Lot`s upserted by
   an account-scoped key, and `Transaction`s (trades, dividends, interest, tax, fees, deposits) and
-  daily `Valuation`s appended to the portfolio feed, deduplicated by IBKR transaction id.
+  daily `Valuation`s appended to each account's own feed, deduplicated by IBKR transaction id. The portfolio's feed
+  keeps only the raw reports, and an account moved to another portfolio keeps syncing there.
 - The **read operations** (`GetPortfolio`, `GetTrades`) and the assistant skill parse the latest
   stored snapshot — they never call IBKR. Data is an end-of-day snapshot, not a live quote stream.
 

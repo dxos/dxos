@@ -16,9 +16,10 @@ const handler: Operation.WithHandler<typeof FinanceOperation.RemoveOrphanedRows>
     Operation.withHandler(
       Effect.fn(function* ({ portfolio: portfolioRef }) {
         const portfolio = yield* Database.load(portfolioRef);
-        const { feed, orphaned } = yield* Ledger.historyOf(portfolio);
+        const { orphaned } = yield* Ledger.historyOf(portfolio);
+        const { feed } = orphaned;
         const rows = [...orphaned.transactions, ...orphaned.valuations];
-        if (rows.length > 0) {
+        if (feed && rows.length > 0) {
           yield* Feed.remove(feed, rows);
           yield* Database.flush();
         }

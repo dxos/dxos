@@ -19,20 +19,19 @@ const handler: Operation.WithHandler<typeof FinanceOperation.AddTransactions> = 
   Operation.withHandler(
     Effect.fn(function* ({ portfolio: portfolioRef, account: accountInput, transactions }) {
       const portfolio = portfolioRef ? yield* Database.load(portfolioRef) : undefined;
-      const feed = portfolio ? yield* Database.load(portfolio.feed) : undefined;
+      if (portfolio) {
+        yield* Ledger.migratePortfolio(portfolio);
+      }
       const resolved = accountInput ? yield* Ledger.resolveAccount(accountInput, portfolio) : undefined;
-      const added = yield* recordTransactions({
-        feed,
-        account: resolved?.account,
-        transactions,
-        source: IMPORT_SOURCE,
-      });
+      // Every row lives in an account's feed, so rows that name no account go to the unassigned one.
+      const account = resolved?.account ?? (yield* Ledger.unassignedAccount(portfolio));
+      const added = yield* recordTransactions({ account, transactions, source: IMPORT_SOURCE });
       return {
         added,
         skipped: transactions.length - added,
+        account: Ref.make(account),
         ...(resolved
           ? {
-              account: Ref.make(resolved.account),
               accountCreated: resolved.created,
               ...(resolved.enriched.length > 0 ? { accountEnriched: [...resolved.enriched] } : {}),
               ...(resolved.warnings.length > 0 ? { warnings: [...resolved.warnings] } : {}),

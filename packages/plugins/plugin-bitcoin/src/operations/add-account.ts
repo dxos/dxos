@@ -39,7 +39,7 @@ const handler: Operation.WithHandler<typeof BitcoinOperation.AddAccount> = Bitco
       }
 
       const account = yield* Database.add(
-        Obj.make(Finance.Account, {
+        Finance.makeAccount({
           [Obj.Meta]: { keys: [{ source: BITCOIN_CHAIN, id: [...addresses].sort().join(',') }] },
           [Obj.Parent]: portfolio,
           name: name?.trim() || BITCOIN_INSTITUTION,

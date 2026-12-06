@@ -137,12 +137,47 @@ describe('IBKR operations', () => {
           const second = yield* Operation.invoke(IbkrOperation.SyncPortfolioReport, { portfolio: Ref.make(portfolio) });
           expect(second.materialized).toMatchObject({ transactions: 1, valuations: 0, removedLots: 0 });
 
-          const feed = yield* Database.load(portfolio.feed);
-          expect(yield* Ledger.items(feed, Finance.Transaction)).toHaveLength(9);
-          expect(yield* Ledger.items(feed, Finance.Valuation)).toHaveLength(3);
+          expect(yield* Ledger.items(portfolio, Finance.Transaction)).toHaveLength(9);
+          expect(yield* Ledger.items(portfolio, Finance.Valuation)).toHaveLength(3);
           expect(yield* Database.query(Filter.type(Finance.Account)).run).toHaveLength(2);
           expect(yield* Database.query(Filter.type(Finance.Instrument)).run).toHaveLength(4);
           expect(yield* Ledger.lotsOf(portfolio)).toHaveLength(6);
+        },
+        Effect.provide(SyncTestLayer),
+        TestHelpers.provideTestContext,
+      ),
+      SYNC_TIMEOUT,
+    );
+    it.effect(
+      'keeps syncing an account that was moved to another portfolio, without making a second one',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const portfolio = yield* addPortfolio();
+          yield* Operation.invoke(IbkrOperation.SyncPortfolioReport, { portfolio: Ref.make(portfolio) });
+          const savings = yield* Database.add(Finance.makePortfolio({ name: 'Savings', baseCurrency: 'USD' }));
+          for (const account of yield* Ledger.accountsOf(portfolio)) {
+            yield* Ledger.moveAccount(account, savings);
+          }
+          expect(yield* Ledger.items(savings, Finance.Transaction)).toHaveLength(8);
+          expect(yield* Ledger.lotsOf(savings)).toHaveLength(6);
+          expect(yield* Ledger.items(portfolio, Finance.Transaction)).toHaveLength(0);
+
+          const overlapping = xml.replace(
+            '</CashTransactions>',
+            '<CashTransaction currency="USD" type="Dividends" symbol="ACME" conid="1000001" dateTime="20251215" amount="13" transactionID="6007" />\n</CashTransactions>',
+          );
+          globalThis.fetch = flexFetch(overlapping);
+          const second = yield* Operation.invoke(IbkrOperation.SyncPortfolioReport, { portfolio: Ref.make(portfolio) });
+          expect(second.materialized).toMatchObject({ accounts: 2, transactions: 1, valuations: 0, removedLots: 0 });
+
+          // The same two accounts, still in the portfolio they were moved to, carry the new row and the lots.
+          expect(yield* Database.query(Filter.type(Finance.Account)).run).toHaveLength(2);
+          expect(yield* Ledger.accountsOf(portfolio)).toHaveLength(0);
+          expect(yield* Ledger.items(savings, Finance.Transaction)).toHaveLength(9);
+          expect(yield* Ledger.lotsOf(savings)).toHaveLength(6);
+          expect(yield* Ledger.lotsOf(portfolio)).toHaveLength(0);
+          // The connector portfolio stays as the sync source, holding only the raw reports.
+          expect(yield* Ledger.items(yield* Ledger.reportFeed(portfolio), Ibkr.Report)).toHaveLength(2);
         },
         Effect.provide(SyncTestLayer),
         TestHelpers.provideTestContext,
@@ -207,7 +242,7 @@ describe('IBKR operations', () => {
           yield* Operation.invoke(IbkrOperation.ImportPortfolioReport, { portfolio: Ref.make(first), xml });
 
           const reportsOf = Effect.fnUntraced(function* (portfolio: Finance.Portfolio) {
-            return yield* Ledger.items(yield* Database.load(portfolio.feed), Ibkr.Report);
+            return yield* Ledger.items(yield* Ledger.reportFeed(portfolio), Ibkr.Report);
           });
           expect(yield* reportsOf(first)).toHaveLength(1);
           expect(yield* reportsOf(second)).toHaveLength(0);
@@ -285,9 +320,11 @@ describe('IBKR operations', () => {
           );
           expect(instruments.find((instrument) => instrument.symbol === 'GLBX')?.assetClass).toBe('etf');
 
-          // Trades and cash transactions land in the portfolio's own feed, signed by their cash effect.
-          const feed = yield* Database.load(portfolio.feed);
-          const transactions = yield* Ledger.items(feed, Finance.Transaction);
+          // Trades and cash transactions land in their account's feed, signed by their cash effect.
+          const transactions = yield* Ledger.items(portfolio, Finance.Transaction);
+          const first = accounts.find((account) => account.number === 'U0000001');
+          expect(first && (yield* Ledger.items(first, Finance.Transaction)).length).toBeGreaterThan(0);
+          expect(transactions.every((transaction) => transaction.account !== undefined)).toBe(true);
           const byId = (id: string) => transactions.find((transaction) => Obj.getMeta(transaction).keys[0]?.id === id);
           expect(byId('5001')).toMatchObject({
             kind: 'buy',
@@ -301,7 +338,7 @@ describe('IBKR operations', () => {
           expect(byId('6101')).toMatchObject({ kind: 'withdrawal', amount: -200 });
 
           // One valuation per account per day: the equity summary's two days, and the fallback for the second account.
-          const valuations = yield* Ledger.items(feed, Finance.Valuation);
+          const valuations = yield* Ledger.items(portfolio, Finance.Valuation);
           expect(
             valuations.map((valuation) => [accountOfRef(accounts, valuation.account), valuation.date, valuation.total]),
           ).toEqual(
@@ -361,7 +398,7 @@ describe('IBKR operations', () => {
         function* ({ expect }) {
           const portfolio = yield* addPortfolio();
           const report = Obj.make(Ibkr.Report, { xml, fetchedAt: '2026-01-01T06:00:00.000Z' });
-          yield* Feed.append(yield* Database.load(portfolio.feed), [report]);
+          yield* Feed.append(yield* Ledger.reportFeed(portfolio), [report]);
 
           const result = yield* Operation.invoke(IbkrOperation.MaterializeReport, {
             portfolio: Ref.make(portfolio),

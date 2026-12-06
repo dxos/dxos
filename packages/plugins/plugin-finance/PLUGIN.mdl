@@ -114,14 +114,14 @@ type Instrument
 type Portfolio
   desc: |
     DXN typename: org.dxos.type.finance.portfolio@0.1.0.
-    A group of accounts and their history. Accounts and lots are child objects; the owned feed holds transactions,
-    valuations and any raw reports a connector keeps. `connector` names the connector that syncs it, which offers
-    "Connect" in the portfolio toolbar.
+    A group of accounts and the base currency their totals are reported in. Accounts are child objects and own their
+    history ([F-4.6]); the portfolio holds none. `connector` names the connector that syncs it, which offers "Connect"
+    in the portfolio toolbar; `feed` is that connector's store of raw reports, made on first use.
   fields:
     name?: string
     baseCurrency?: string         # ISO 4217; totals are reported in it
     connector?: string            # e.g. ibkr
-    feed: Ref<Feed>               # owned; cascades with the portfolio
+    feed?: Ref<Feed>              # owned; a connector's raw reports only
     dashboard?: { cells: Record<tile, CellLayout> }   # the viewer's tile arrangement
 ```
 
@@ -131,7 +131,8 @@ type Account
     DXN typename: org.dxos.type.finance.account@0.1.0.
     An account at an institution — brokerage, checking, savings or card — keyed by the institution's account id; a
     child of its portfolio when it has one. A `crypto` account watches public addresses on one `chain` and is synced by
-    the plugin for that chain (plugin-bitcoin, plugin-ethereum); it holds no keys.
+    the plugin for that chain (plugin-bitcoin, plugin-ethereum); it holds no keys. The owned feed holds the account's
+    transactions and valuations, and anything raw a connector keeps for it; lots are child objects.
   fields:
     name: string
     institution: string
@@ -140,16 +141,17 @@ type Account
     currency?: string
     chain?: string                # crypto only: bitcoin, ethereum
     addresses?: string[]          # crypto only: watched public addresses
+    feed?: Ref<Feed>              # owned; made with the account or on first write
 ```
 
 ```mdl
 type Lot
   desc: |
     DXN typename: org.dxos.type.finance.lot@0.1.0.
-    A tax lot, child of its portfolio. Open lots have no `sold` date and carry mark price, value and unrealized gain;
+    A tax lot, child of its account. Open lots have no `sold` date and carry mark price, value and unrealized gain;
     closed lots carry proceeds and realized gain. Amounts are in `currency`; `fxRate` converts them to base.
   fields:
-    portfolio: Ref<Portfolio>
+    portfolio?: Ref<Portfolio>    # legacy; not read ([D-51])
     account?: Ref<Account>
     instrument: Ref<Instrument>
     symbol: string
@@ -315,9 +317,9 @@ op RefreshPriceHistory
 op AddTransactions
   key: org.dxos.operation.finance.addTransactions
   desc: |
-    Records transactions read from a document under one account, in a portfolio's feed or the space. Finds or
-    creates the account ([F-5.4]); links each symbol to an instrument already in the space, else materializes one.
-    Rows already recorded are skipped.
+    Records transactions read from a document in the feed of one account. Finds or creates the account ([F-5.4]),
+    or uses the portfolio's `Unassigned` account when none is given; links each symbol to an instrument already in
+    the space, else materializes one. Rows already recorded are skipped.
   input:
     portfolio?: Ref<Portfolio>
     account?: { name, institution, number?, currency?, kind? }
@@ -325,7 +327,7 @@ op AddTransactions
   output:
     added: number
     skipped: number
-    account?: Ref<Account>
+    account: Ref<Account>
     accountCreated?: boolean           # no existing account matched
     accountEnriched?: string[]         # fields the matched account gained: number, institution, currency, kind
     warnings?: string[]                # a created account shares a number or name with an existing one
@@ -361,6 +363,24 @@ op RemoveOrphanedRows
   input:
     portfolio: Ref<Portfolio>
   output:
+    transactions: number
+    valuations: number
+  effects: [echo:read, echo:write]
+```
+
+```mdl
+op MoveAccount
+  key: org.dxos.operation.finance.moveAccount
+  desc: |
+    Puts an account under another portfolio. Its feed and lots are its own, so its history moves with it and no row
+    is copied ([F-4.7]). Moving it to the portfolio it is already in changes nothing.
+  input:
+    account: Ref<Account>
+    portfolio: Ref<Portfolio>
+  output:
+    moved: boolean
+    from?: Ref<Portfolio>
+    lots: number
     transactions: number
     valuations: number
   effects: [echo:read, echo:write]
@@ -480,6 +500,20 @@ feat F-4: One finance model
   req F-4.5: A transaction or valuation whose account no longer exists is orphaned. The dashboard and
     op:GetPortfolioSummary leave orphaned rows out of every count, total and series; the summary reports how many
     the portfolio's feed holds. op:RemoveOrphanedRows deletes them, only on request.
+
+  req F-4.6: An account owns a feed that holds its transactions and valuations, and its lots are its children. No
+    row is stored without an account: a row that names none goes to its portfolio's `Unassigned` account. A portfolio's
+    history is the union of its child accounts' feeds, read in one query; no reader uses `Portfolio.feed`.
+
+  req F-4.7: op:MoveAccount puts an account under another portfolio by reparenting it. Its transactions, valuations
+    and lots count in the new portfolio's totals and no longer in the old one's, and a connector that syncs the account
+    finds it by its key and keeps writing to it there. When the base currencies differ, the `fxRate` of its lots and
+    transactions is cleared.
+
+  req F-4.8: History stored in a portfolio's feed before accounts owned feeds is moved to the accounts' feeds the first
+    time the portfolio is read or written. A row is appended to its account's feed, skipped when its key is already
+    there, and only then removed from the portfolio's feed, so a rerun or an interrupted run loses and duplicates
+    nothing. Lots that are children of the portfolio become children of their account. Orphaned rows ([F-4.5]) stay.
 ```
 
 ```mdl
@@ -1084,7 +1118,9 @@ decision D-42: A Valuation carries an optional `source`, `reported` or `computed
   affects: [Valuation, F-6.18, GetPortfolioSummary]
   why: Every valuation written so far came from a broker or a statement, except one Script's daily rows, so reading absence as reported keeps them all evidence; an optional field changes no stored object, so no migration or version bump is needed.
   rejected: A separate type for computed values, which splits the NAV walk's one input; a required field, which needs a migration of every stored valuation.
+```
 
+```mdl
 decision D-43: Crypto and non-US listings are priced through the provider's own ticker (`WLD-USD`, `ACWD.L`), derived from the instrument's asset class and exchange; a holding still without a price is marked unpriced and shown blank rather than as 0.
   date: 2026-12-05
   by: agent:claude-code
@@ -1139,4 +1175,61 @@ decision D-48: Rows whose account no longer exists are left out of every count a
   affects: [F-4.5, GetPortfolioSummary, RemoveOrphanedRows]
   why: 49 transactions pointed at two deleted duplicate accounts and inflated the feed's count from 497 to 546; hiding them silently would misstate what the feed holds, so they are counted apart. Feed rows can be removed with `Feed.remove`, so cleanup is one call, but a deleted account may be a mistake the user wants to undo, so it never runs by itself.
   rejected: Removing orphans whenever a summary is read, which destroys rows on a read; counting them under a phantom account, which is what inflated the totals.
+```
+
+```mdl
+decision D-49: Data belongs to the account, and a portfolio just aggregates its accounts. The Interactive Brokers accounts roll into the savings portfolio.
+  date: 2026-12-06
+  by: user:dmaretskyi
+  affects: [Portfolio, Account, Lot, F-4.6, F-4.7, F-4.8, MoveAccount]
+  why: "data belongs to account, and portfolio just aggregates them"; "roll ibkr into savings portfolio".
+```
+
+```mdl
+decision D-50: Each `Account` owns a feed, made with it or on first write, that holds its transactions and valuations; its lots are its children. `Portfolio.feed` becomes optional and holds only a connector's raw reports. op:MoveAccount reparents the account and nothing else. Fills in [D-49].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Portfolio, Account, Lot, F-4.6, F-4.7, MoveAccount, AddTransactions, GetPortfolioSummary]
+  why: With history in the account's own feed a move is one reparent and cannot lose or duplicate a row, and a connector that finds the account by its key keeps writing to the same feed wherever the account is. A portfolio reads the feeds of its child accounts in one query: 7 accounts and 504 rows read in about 70 ms in the node test database, once, not a benchmark.
+  rejected: Leaving rows in the portfolio's feed and reading every portfolio's feed to find an account's rows, which makes each read cost the whole space and a move a no-op that only looks right; copying rows between portfolio feeds on a move, which can lose a row when interrupted.
+```
+
+```mdl
+decision D-51: `Transaction` and `Valuation` keep their optional `account` reference, and `Lot` keeps `account`; `Lot.portfolio` stays in the schema as an optional legacy field that nothing reads. Fills in [D-50].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transaction, Valuation, Lot]
+  why: A query over several feeds returns rows without saying which feed each came from, so the dashboard groups rows per account by the reference; dropping it would cost one query per account. Removing a field from a stored schema needs a schema migration, and an unread optional field needs none.
+  rejected: Dropping `account` from feed rows and deriving it from the feed, for the reason above.
+```
+
+```mdl
+decision D-52: History written before [D-50] is moved the first time it is touched: a portfolio's read, any write to it, a connector sync, and op:RefreshPriceHistory for every portfolio in the space. Each row is appended to its account's feed by foreign key and only then removed from the portfolio's feed. Fills in [D-50].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.8, RefreshPriceHistory]
+  why: Append-then-remove deduplicated by key means an interrupted run leaves a row in both feeds, never in neither, and the rerun removes the leftover. A row with no key gets one from its id so the rerun still recognizes it. The dashboard already runs op:RefreshPriceHistory when it opens, so no separate migration step is needed.
+  rejected: A one-off migration operation the user must run, which leaves the dashboard empty until they do; reading both feeds forever, which keeps two code paths.
+```
+
+```mdl
+decision D-53: A row that names no account goes to an account named `Unassigned` (institution `Unassigned`) of its portfolio, made on first use. Rows of a deleted account are not migrated: they stay in the portfolio's feed as orphans ([F-4.5]). Fills in [D-50].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.6, F-4.8, AddTransactions]
+  why: Every row needs a feed to live in, and an explicit account keeps such rows visible and movable instead of hiding them at portfolio level. A deleted account has no feed to move its rows to, and recreating it would undo the user's delete.
+  rejected: Failing a write that names no account, which breaks importers that have none to give.
+```
+
+```mdl
+decision D-54: Moving an account to a portfolio with another base currency clears `fxRate` on its lots and transactions. Fills in [D-50].
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [MoveAccount, F-4.4]
+  why: The rate converts to the base it was recorded against, so it is wrong in the new portfolio; without it amounts convert at the cached FX series ([F-9.4]).
 ```

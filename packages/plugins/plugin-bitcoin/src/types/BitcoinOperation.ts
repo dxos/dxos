@@ -16,7 +16,7 @@ import * as Bitcoin from './Bitcoin.ts';
 /** What one sync changed. */
 export const SyncSummary = Schema.Struct({
   accounts: Schema.Number.annotate({ description: 'Bitcoin accounts synced.' }),
-  fetched: Schema.Number.annotate({ description: 'Chain transactions newly stored in the portfolio feed.' }),
+  fetched: Schema.Number.annotate({ description: "Chain transactions newly stored in the accounts' feeds." }),
   transactions: Schema.Number.annotate({ description: 'Ledger transactions (receives, sends, fees) newly recorded.' }),
   balances: Schema.Array(
     Schema.Struct({

@@ -62,7 +62,7 @@ const portfolioTransactions = Scorer.shared(
     if (!found) {
       return [];
     }
-    return yield* Ledger.items(yield* Database.load(found.feed), Finance.Transaction);
+    return yield* Ledger.items(found, Finance.Transaction);
   }),
 );
 

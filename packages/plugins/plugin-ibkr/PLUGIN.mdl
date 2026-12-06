@@ -7,8 +7,8 @@ version: 0.1.0
 An Interactive Brokers connector for `DXOS` Composer. An Interactive Brokers portfolio is a
 plugin-finance `Portfolio` whose `connector` is `ibkr`. A once-a-day background sync (or a Flex
 XML file the user imports from the portfolio toolbar) stores a Flex Web Service report in the
-portfolio's own feed, then materializes it into the finance model: an `Account` per IBKR account,
-an `Instrument` per security, `Lot`s, `Transaction`s and daily `Valuation`s. The assistant answers
+portfolio's report store, then materializes it into the finance model: an `Account` per IBKR account,
+an `Instrument` per security, and each account's `Lot`s, `Transaction`s and daily `Valuation`s, kept with the account. The assistant answers
 portfolio, cash, and trade questions from the latest stored report. plugin-finance renders the
 portfolio and researches instruments; this plugin adds the connection, the sync, the import, and a
 companion listing the stored reports.
@@ -86,9 +86,10 @@ type PortfolioReport
 type IbkrPortfolio
   desc: |
     Not a type of its own: a Finance.Portfolio (org.dxos.type.finance.portfolio)
-    with `connector: ibkr`. Its owned `feed` holds the PortfolioReports and the
-    Transactions and Valuations materialized from them; Accounts and Lots are
-    its children. The create-object entry "Interactive Brokers" creates one.
+    with `connector: ibkr`. Its owned `feed` holds only the PortfolioReports.
+    Accounts are made as its children and own what is materialized from the
+    reports: Lots as their children, Transactions and Valuations in their own
+    feeds. The create-object entry "Interactive Brokers" creates one.
   fields:
     connector: "ibkr"
     baseCurrency?: string       # set from the first report when absent
@@ -361,14 +362,16 @@ op MaterializeReport
     Materializes a stored report (by default the portfolio's latest) into the
     finance model; idempotent. For each Flex account it finds or creates a
     Finance.Account (institution "Interactive Brokers", key
-    interactivebrokers.com/<accountId>, child of the portfolio). Instruments
+    interactivebrokers.com/<accountId>), looking in the whole space, so an
+    account moved to another portfolio is found there; a new one is made a
+    child of the portfolio. Instruments
     resolve through org.dxos.plugin.finance's MaterializeInstrument, keyed by
     ibkr.com/<conid> when the row has a conid, else ticker/<listingExchange>,
     else the bare ticker, with the ISIN and ticker/<listingExchange> as extra
     keys; the exchange is the row's listing exchange and is omitted when
     unknown; the asset class maps from assetCategory/subCategory. Lots are
-    upserted as children of the portfolio, Transactions and Valuations
-    appended to its feed.
+    upserted as children of their account, Transactions and Valuations
+    appended to the account's feed.
   input:
     portfolio: Ref<IbkrPortfolio>
     report?: Ref<PortfolioReport>
@@ -601,7 +604,9 @@ feat F-7: Materialization
   uses: [MaterializeReport]
 
   req F-7.1:
-    desc: Each Flex account becomes one Finance.Account, a child of the portfolio, found again by its account id.
+    desc: |
+      Each Flex account becomes one Finance.Account, found again by its account id in any portfolio of the space,
+      and made a child of the syncing portfolio only when the space has none.
   req F-7.2:
     desc: |
       Instruments are keyed by IBKR conid, ISIN and ticker/<listingExchange>; a
@@ -614,9 +619,16 @@ feat F-7: Materialization
     then: the Lot is removed
   req F-7.5:
     when: two overlapping reports are materialized
-    then: each trade and cash transaction is recorded once in the portfolio's feed
+    then: each trade and cash transaction is recorded once in its account's feed
   req F-7.6:
-    desc: One Valuation per account per day is recorded in the portfolio's feed.
+    desc: One Valuation per account per day is recorded in the account's feed.
+  req F-7.7:
+    when: an account was moved to another portfolio and its IBKR portfolio syncs again
+    then: the same account gains the new rows and lots where it is, and no second account is made
+  req F-7.8:
+    desc: |
+      IBKR's rate to base is kept on a lot or transaction only when the account's portfolio has the report's base
+      currency; a row that names no account goes to the portfolio's Unassigned account.
 ```
 
 ## Acceptance
@@ -709,7 +721,7 @@ scenario T-10: A report materializes into the finance model
   then:
     - two Accounts exist, children of the portfolio, each with its own lots
     - the NYSE instrument carries ibkr.com/<conid>, isin/<ISIN> and ticker/NYSE keys
-    - trades and cash transactions are Transactions in the portfolio feed, a buy's amount negative incl. commission
+    - trades and cash transactions are Transactions in their account's feed, a buy's amount negative incl. commission
     - one Valuation exists per account per report date
 ```
 
@@ -778,7 +790,7 @@ test QA-1: Connect, sync, and read the portfolio
       do: Click Sync in the portfolio toolbar.
       invoke: [op:SyncPortfolioReport] { portfolio: $portfolio }
       capture: synced
-      expect: a PortfolioReport is appended to the portfolio's feed; its accounts, lots and transactions appear in the portfolio
+      expect: a PortfolioReport is appended to the portfolio's feed; its accounts, with their lots and transactions, appear in the portfolio
       assert: return $synced.positions > 0 && $synced.trades > 0
     - name: Read the portfolio
       do: Open the portfolio's Reports companion.
@@ -921,6 +933,17 @@ decision D-13: A Flex statement that arrives as CSV or text is its own Unexpecte
   affects: [FlexWebService, SyncPortfolioReport, F-3.5, F-4.6, T-13]
   why: The statement had arrived, so "never returned a statement" sent the user to the wrong cause and the retries spent a rate-limited token; an assistant that is not told the setup finds it by trial and error.
 ```
+
+```mdl
+decision D-14: Raw Flex reports stay in the IBKR portfolio's feed; what is materialized from them belongs to the accounts — lots as their children, transactions and valuations in their feeds — and an account is found by its IBKR id anywhere in the space.
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [IbkrPortfolio, MaterializeReport, F-7.1, F-7.5, F-7.6, F-7.7, F-7.8]
+  why: The user decided that data belongs to the account and a portfolio only groups accounts, and that the IBKR accounts roll into the savings portfolio (plugin-finance D-49). One Flex report covers every account of the query, so it cannot live in one account's feed; the IBKR portfolio stays as the sync source that holds the token binding, the trigger and the reports, even with no account left under it.
+  rejected: Splitting a report per account, which duplicates the XML and loses the sections that span accounts; making the account under the IBKR portfolio again when it is not found there, which forks every moved account.
+```
+
 
 ## Appendix: Extension Definitions
 

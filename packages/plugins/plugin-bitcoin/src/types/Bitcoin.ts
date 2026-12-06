@@ -12,7 +12,7 @@ import * as Finance from '@dxos/plugin-finance/Finance';
 import { BITCOIN_CHAIN } from '../constants.ts';
 
 /**
- * A confirmed transaction as the Esplora API returned it, kept in the portfolio's own feed (`Finance.Portfolio.feed`)
+ * A confirmed transaction as the Esplora API returned it, kept in its account's feed (`Finance.Account.feed`)
  * and keyed by txid. Materializing reads these, so the ledger can be rebuilt without touching the chain again.
  */
 export const RawTransaction = Schema.Struct({

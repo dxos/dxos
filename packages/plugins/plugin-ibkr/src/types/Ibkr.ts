@@ -12,7 +12,7 @@ import * as Finance from '@dxos/plugin-finance/Finance';
 import { IBKR_CONNECTOR_ID } from '../constants.ts';
 
 /**
- * A persisted Interactive Brokers Flex report, kept in its portfolio's own feed (`Finance.Portfolio.feed`).
+ * A persisted Interactive Brokers Flex report, kept in its portfolio's report store (`Finance.Portfolio.feed`).
  * Stores the raw Flex Web Service XML; reads parse it, so the rate-limited API is touched only by sync.
  */
 export const Report = Schema.Struct({

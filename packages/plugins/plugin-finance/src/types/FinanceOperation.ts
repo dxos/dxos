@@ -91,14 +91,17 @@ export const AddTransactions = Operation.make({
     key: DXN.make('org.dxos.operation.finance.addTransactions'),
     name: 'Add transactions',
     description:
-      'Record transactions read from a statement, report or notification, in a portfolio, under an account. Rows already recorded are skipped. The account is matched by number, else by institution and name, and gains a number it lacked.',
+      "Record transactions read from a statement, report or notification, in a portfolio, under an account. Rows are stored in the account's own feed; rows already recorded are skipped. The account is matched by number, else by institution and name, and gains a number it lacked.",
     icon: 'ph--receipt--regular',
   },
   input: Schema.Struct({
     portfolio: Schema.optional(Ref.Ref(Finance.Portfolio)).annotate({
-      description: 'Portfolio whose feed records the transactions; omitted, they are added to the space.',
+      description:
+        'Portfolio the account belongs to; omitted, the account is looked for, or made, outside any portfolio.',
     }),
-    account: Schema.optional(AccountInput),
+    account: Schema.optional(AccountInput).annotate({
+      description: "The account whose feed records the rows; omitted, they go to the portfolio's Unassigned account.",
+    }),
     transactions: Schema.Array(TransactionInput),
   }),
   output: Schema.Struct({
@@ -207,14 +210,15 @@ export const GetPortfolioSummary = Operation.make({
     ),
     allocation: Schema.Array(Schema.Struct({ group: Schema.String, value: Schema.Number, weight: Schema.Number })),
     transactions: Schema.Number.annotate({
-      description: 'Transactions of accounts that exist; orphaned rows are not counted.',
+      description: "Transactions in the feeds of the portfolio's accounts.",
     }),
     orphanedTransactions: Schema.optional(Schema.Number).annotate({
       description:
-        "Transactions in the portfolio's feed whose account no longer exists. Counted in no total; RemoveOrphanedRows deletes them.",
+        "Transactions left in the portfolio's legacy feed because their account no longer exists. Counted in no total; RemoveOrphanedRows deletes them.",
     }),
     orphanedValuations: Schema.optional(Schema.Number).annotate({
-      description: "Valuations in the portfolio's feed whose account no longer exists. Counted in no total.",
+      description:
+        "Valuations left in the portfolio's legacy feed because their account no longer exists. Counted in no total.",
     }),
     valuedAt: Schema.optional(Schema.String),
   }),
@@ -235,7 +239,7 @@ export const RemoveOrphanedRows = Operation.make({
     key: DXN.make('org.dxos.operation.finance.removeOrphanedRows'),
     name: 'Remove orphaned rows',
     description:
-      "Delete the transactions and valuations in a portfolio's feed whose account no longer exists (GetPortfolioSummary reports them as orphaned). They already count in no total; run this only when the user asks to clean them up.",
+      "Delete the transactions and valuations left in a portfolio's legacy feed whose account no longer exists (GetPortfolioSummary reports them as orphaned). They already count in no total; run this only when the user asks to clean them up.",
     icon: 'ph--broom--regular',
   },
   input: Schema.Struct({
@@ -246,5 +250,29 @@ export const RemoveOrphanedRows = Operation.make({
     valuations: Schema.Number,
   }),
   types: [Finance.Portfolio, Finance.Account, Finance.Transaction, Finance.Valuation, Feed.Feed],
+  services: [Database.Service],
+});
+
+/** Moves an account, with its feed and lots, to another portfolio. */
+export const MoveAccount = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.finance.moveAccount'),
+    name: 'Move account',
+    description:
+      "Move an account to another portfolio. The account owns its history — its feed of transactions and valuations, and its lots — so all of it moves with it. Use it to merge portfolios, including a connector's: the connector keeps syncing the moved account.",
+    icon: 'ph--arrows-left-right--regular',
+  },
+  input: Schema.Struct({
+    account: Ref.Ref(Finance.Account),
+    portfolio: Ref.Ref(Finance.Portfolio).annotate({ description: 'The portfolio to move the account to.' }),
+  }),
+  output: Schema.Struct({
+    moved: Schema.Boolean.annotate({ description: 'False when the account was already in the portfolio.' }),
+    from: Schema.optional(Ref.Ref(Finance.Portfolio)),
+    lots: Schema.Number.annotate({ description: 'Lots the account holds.' }),
+    transactions: Schema.Number.annotate({ description: "Transactions in the account's feed." }),
+    valuations: Schema.Number.annotate({ description: "Valuations in the account's feed." }),
+  }),
+  types: [Finance.Portfolio, Finance.Account, Finance.Lot, Finance.Transaction, Finance.Valuation, Feed.Feed],
   services: [Database.Service],
 });

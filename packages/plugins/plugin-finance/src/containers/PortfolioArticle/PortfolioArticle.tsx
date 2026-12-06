@@ -10,7 +10,7 @@ import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { type Database, Feed, Filter, Obj, Query } from '@dxos/echo';
-import { useObject, useQuery, useResolveRef } from '@dxos/echo-react';
+import { useObject, useQuery } from '@dxos/echo-react';
 import { log } from '@dxos/log';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
 import { type Layout as BoardLayout } from '@dxos/react-ui-board';
@@ -133,41 +133,49 @@ const usePriceCache = (
 };
 
 /**
- * The portfolio dashboard: reads the portfolio's accounts, lots, instruments, transactions and valuations and renders
+ * The feeds of the given accounts, which hold their history. Read off the space's feeds rather than each account's
+ * ref, so the result changes when a feed is made or loads.
+ */
+const useAccountFeeds = (db: Database.Database | undefined, accounts: readonly Finance.Account[]): Feed.Feed[] => {
+  const feeds = useQuery(db, Filter.type(Feed.Feed));
+  return useMemo(() => {
+    const owned = new Set(accounts.flatMap((account) => (account.feed ? [Ledger.targetId(account.feed)] : [])));
+    return feeds.filter((feed) => owned.has(feed.id));
+  }, [feeds, accounts]);
+};
+
+/**
+ * The portfolio dashboard: reads the portfolio's accounts, their lots, and the transactions and valuations in their
+ * feeds — two queries over all the feeds, however many accounts there are — with the instruments, and renders
  * {@link PortfolioDashboard}. The toolbar carries the actions other plugins contribute to the portfolio (a connector's
  * import and sync). Privacy mode toggles with ⌘/Ctrl-Shift-H.
  */
 export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArticleProps) => {
   const [portfolio] = useObject(subject);
   const db = useMemo(() => Obj.getDatabase(portfolio), [portfolio]);
-  const feed = useResolveRef(portfolio.feed);
   const id = attendableId ?? Obj.getURI(subject);
 
   const accounts = useQuery(
     db,
     Query.select(Filter.and(Filter.type(Finance.Account), Filter.childOf(subject, { transitive: false }))),
   );
-  const lots = useQuery(
-    db,
-    Query.select(Filter.and(Filter.type(Finance.Lot), Filter.childOf(subject, { transitive: false }))),
-  );
+  // Lots are children of their account, so of the portfolio transitively.
+  const lots = useQuery(db, Query.select(Filter.and(Filter.type(Finance.Lot), Filter.childOf(subject))));
+  const feeds = useAccountFeeds(db, accounts);
   const instruments = useQuery(db, Filter.type(Finance.Instrument));
   const transactions = useQuery(
     db,
-    feed ? Query.select(Filter.type(Finance.Transaction)).from(feed) : Query.select(Filter.nothing()),
+    feeds.length > 0 ? Query.select(Filter.type(Finance.Transaction)).from(feeds) : Query.select(Filter.nothing()),
   );
   const valuations = useQuery(
     db,
-    feed ? Query.select(Filter.type(Finance.Valuation)).from(feed) : Query.select(Filter.nothing()),
+    feeds.length > 0 ? Query.select(Filter.type(Finance.Valuation)).from(feeds) : Query.select(Filter.nothing()),
   );
-  // Every account in the space, since a row counts while its account exists, whichever portfolio holds it.
-  const allAccounts = useQuery(db, Filter.type(Finance.Account));
   const prices = usePriceCache(db, instruments);
 
   const input = useMemo((): DashboardInput => {
     const instrumentsById = new Map(instruments.map((instrument) => [instrument.id, instrument]));
     const accountId = (ref: { readonly uri: string } | undefined) => (ref ? Ledger.targetId(ref) : undefined);
-    const live = new Set(allAccounts.map((account) => account.id));
     return {
       baseCurrency: portfolio.baseCurrency ?? 'USD',
       today: new Date().toISOString().slice(0, 10),
@@ -199,7 +207,7 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
           fxRate: lot.fxRate,
         };
       }),
-      transactions: Ledger.withoutOrphans(transactions, live).rows.map((transaction) => ({
+      transactions: transactions.map((transaction) => ({
         id: transaction.id,
         date: transaction.date,
         kind: transaction.kind,
@@ -215,7 +223,7 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
         description: transaction.description,
         counterparty: transaction.counterparty,
       })),
-      valuations: Ledger.withoutOrphans(valuations, live).rows.map((valuation) => ({
+      valuations: valuations.map((valuation) => ({
         date: valuation.date,
         account: accountId(valuation.account),
         total: valuation.total,
@@ -225,7 +233,7 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
       })),
       prices,
     };
-  }, [portfolio.baseCurrency, accounts, allAccounts, lots, instruments, transactions, valuations, prices]);
+  }, [portfolio.baseCurrency, accounts, lots, instruments, transactions, valuations, prices]);
 
   const layout = useMemo(() => dashboardLayout(portfolio.dashboard?.cells), [portfolio.dashboard?.cells]);
   const handleLayoutChange = useCallback(

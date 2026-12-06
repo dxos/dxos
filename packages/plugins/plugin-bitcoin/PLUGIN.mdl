@@ -7,7 +7,7 @@ version: 0.1.0
 Watch-only Bitcoin accounts for `DXOS` Composer. A Bitcoin account is a plugin-finance `Account` of kind `crypto` on
 chain `bitcoin`, a child of a `Portfolio`, holding one or more public addresses — never keys, and nothing is ever
 signed. A sync reads each address's confirmed balance and transaction history from a public Esplora API, appends the
-transactions not stored yet to the portfolio's own feed, then materializes the account's ledger from every stored
+transactions not stored yet to the account's own feed, then materializes the account's ledger from every stored
 transaction: receives, sends and the network fees it paid, as `Transaction`s on the bitcoin `Instrument`, and its
 balance as one open `Lot` that plugin-finance's price cache values. plugin-finance renders the portfolio; this plugin
 adds the account dialog, the sync and the assistant skill.
@@ -70,7 +70,7 @@ type RawTransaction
   desc: |
     DXN typename: org.dxos.type.bitcoin.transaction@0.1.0.
     A confirmed transaction as the Esplora API reports it (the fields the plugin reads), appended to the owning
-    portfolio's own feed and keyed `bitcoin/<txid>`, so a transaction two addresses share is stored once. The ledger is
+    account's own feed and keyed `bitcoin/<txid>`, so a transaction two of its addresses share is stored once. The ledger is
     materialized from these, never from the network.
   fields:
     txid: string
@@ -173,7 +173,7 @@ op SyncAccounts
   key: org.dxos.operation.bitcoin.syncAccounts
   desc: |
     Reads the confirmed balance and the new transactions of every address of the portfolio's Bitcoin accounts (or of
-    one account), appends the new transactions to the portfolio feed as RawTransactions, then materializes each
+    one account), appends the new transactions to each account's feed as RawTransactions, then materializes each
     account: its Movements as Transactions and its balance as an open Lot. Driven by the portfolio's daily trigger,
     the toolbar, the dialog and the assistant.
   input:
@@ -232,7 +232,7 @@ feat F-3: Materialization
 
   req F-3.1:
     desc: |
-      Each Movement is a Finance.Transaction in the portfolio feed with kind deposit, withdrawal or fee, the signed BTC
+      Each Movement is a Finance.Transaction in the account's feed with kind deposit, withdrawal or fee, the signed BTC
       in `quantity`, `amount` 0 in USD, symbol BTC, the account and the bitcoin instrument; it is keyed
       `bitcoin/<account id>/<txid>` (fee rows `/fee`), so a re-sync adds nothing and a payment between two accounts
       of one portfolio is recorded on both sides.
@@ -409,6 +409,17 @@ decision D-8: The bitcoin Instrument carries the asset's own symbol BTC and is k
   why: plugin-finance prices crypto by mapping the instrument's symbol and asset class to the provider's ticker and keeps provider tickers off user data; a `crypto/` key lets every chain plugin resolve one instrument per asset.
   rejected: Symbol BTC-USD, which ties the instrument to one provider; a `ticker/BTC` key, which collides with an exchange-traded fund of that ticker.
 ```
+
+```mdl
+decision D-9: An account's raw chain transactions, its Movements and its balance Lot are stored with the account — the first two in the account's own feed, the Lot as its child — not with the portfolio. Supersedes [D-4] on where they are stored.
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [RawTransaction, SyncAccounts, F-3.1]
+  why: The user decided that data belongs to the account and a portfolio only groups accounts (plugin-finance D-49). With everything in the account's feed, moving the account to another portfolio moves its history, and the next sync continues from its newest stored transaction. Raw transactions stored in a portfolio feed before this are not moved: the sync finds none in the account's feed and reads the address history again.
+  rejected: Keeping raw transactions in the portfolio feed, which leaves them behind when the account moves and makes the sync refetch or, worse, materialize from another portfolio's feed.
+```
+
 
 ## Appendix: Extension Definitions
 

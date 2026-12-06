@@ -8,12 +8,15 @@ import * as Operation from '@dxos/compute/Operation';
 
 import { FinanceOperation } from '#types';
 
+import * as Ledger from '../ledger/Ledger.ts';
 import * as PriceCache from '../prices/PriceCache.ts';
 
 const handler: Operation.WithHandler<typeof FinanceOperation.RefreshPriceHistory> =
   FinanceOperation.RefreshPriceHistory.pipe(
     Operation.withHandler(
       Effect.fn(function* ({ since }) {
+        // The first dashboard opened in a session runs this, which makes it where stored portfolios are migrated.
+        yield* Ledger.migrateAll();
         const day = yield* PriceCache.today;
         const fallback = since ?? PriceCache.addDays(day, -365);
         const instruments = yield* PriceCache.refresh(yield* PriceCache.heldListings(fallback));

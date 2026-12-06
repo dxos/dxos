@@ -9,7 +9,7 @@ import * as TestClock from 'effect/testing/TestClock';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import { Database, Feed, Ref } from '@dxos/echo';
+import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 
 import { FinanceOperationHandlerSet } from '#operations';
@@ -220,9 +220,12 @@ describe('PriceCache', () => {
         const cdr = yield* Database.add(Finance.makeInstrument({ name: 'CD Projekt', symbol: 'CDR.WA' }));
         yield* Database.add(Finance.makeInstrument({ name: 'Unheld', symbol: 'NOPE' }));
         const portfolio = yield* Database.add(Finance.makePortfolio({ name: 'Brokerage', baseCurrency: 'USD' }));
-        const feed = yield* Database.load(portfolio.feed);
-        yield* Feed.append(feed, [
+        const account = yield* Database.add(
+          Finance.makeAccount({ [Obj.Parent]: portfolio, name: 'Brokerage', institution: 'Example' }),
+        );
+        yield* Ledger.appendTransactions(account, [
           Finance.makeTransaction({
+            account: Ref.make(account),
             kind: 'buy',
             date: '2026-01-06',
             amount: -100,
@@ -234,6 +237,7 @@ describe('PriceCache', () => {
           }),
           // Bought with dollars, but quoted in złoty: the quote currency comes from the cached closes.
           Finance.makeTransaction({
+            account: Ref.make(account),
             kind: 'buy',
             date: '2026-01-07',
             amount: -100,
