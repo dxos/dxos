@@ -479,6 +479,80 @@ describe('worker sandbox', () => {
       expect(output).toEqual(`stored ${TASK_TYPENAME} open true`);
     }, 60_000);
 
+    test('stores an update, an append and a removal of feed items', async () => {
+      const { db, runWith } = await setup();
+      const feed = db.add(Feed.make());
+      await db.appendToFeed(feed, [
+        Obj.make(Task, { title: 'Reply to Dana', status: 'open' }),
+        Obj.make(Task, { title: 'Archive the thread', status: 'open' }),
+      ]);
+      await db.flush();
+
+      const prelude = `
+        const Task = yield* Database.resolve('${TASK_DXN}');
+        const feed = yield* Database.resolve('${Obj.getURI(feed)}');
+        const tasks = yield* Feed.query(feed, Filter.type(Task)).run;
+        const titled = (title) => tasks.find((task) => task.title === title);
+      `;
+      const written = await runWith(
+        EffectDialect,
+        `${prelude}
+        Obj.update(titled('Reply to Dana'), (task) => { task.status = 'done'; });
+        yield* Feed.remove(feed, [titled('Archive the thread')]);
+        yield* Feed.append(feed, [Obj.make(Task, { title: 'Call Dana', status: 'open' })]);
+        yield* Database.flush();
+        yield* print('written');
+      `,
+      );
+      expect(written).toEqual('written');
+
+      // A second program has none of the first one's objects: it reads what was stored.
+      const stored = await runWith(
+        EffectDialect,
+        `${prelude}
+        yield* print(tasks.map((task) => task.title + ' ' + task.status).sort().join(', '));
+      `,
+      );
+      expect(stored).toEqual('Call Dana open, Reply to Dana done');
+    }, 60_000);
+
+    test('names Feed.remove when Database.remove is given a feed item', async () => {
+      const { db, runWith } = await setup();
+      const feed = db.add(Feed.make());
+      await db.appendToFeed(feed, [Obj.make(Task, { title: 'Reply to Dana', status: 'open' })]);
+      await db.flush();
+
+      const output = await runWith(
+        EffectDialect,
+        `
+        const feed = yield* Database.resolve('${Obj.getURI(feed)}');
+        const [task] = yield* Feed.query(feed, Filter.type(yield* Database.resolve('${TASK_DXN}'))).run;
+        yield* Database.remove(task);
+      `,
+      );
+      expect(output).toContain('use `Feed.remove(feed, [item])`');
+    }, 60_000);
+
+    test('fails an update of a feed item when the host serves no feed service to store it', async () => {
+      const { db, runOn, sandboxWithoutFeeds } = await setup();
+      const feed = db.add(Feed.make());
+      await db.appendToFeed(feed, [Obj.make(Task, { title: 'Reply to Dana', status: 'open' })]);
+      await db.flush();
+
+      const output = await runOn(
+        sandboxWithoutFeeds,
+        EffectDialect,
+        `
+        const feed = yield* Database.resolve('${Obj.getURI(feed)}');
+        const [task] = yield* Feed.query(feed, Filter.type(yield* Database.resolve('${TASK_DXN}'))).run;
+        Obj.update(task, (task) => { task.status = 'done'; });
+        yield* print('updated');
+      `,
+      );
+      expect(output).toContain('Feed item cannot be changed');
+      expect(output).not.toContain('updated');
+    }, 60_000);
+
     test('passes a reference to an operation as a reference', async () => {
       const { runWith } = await setup();
 
@@ -542,10 +616,20 @@ const setup = async () => {
   const makeSandbox = (entry: URL) =>
     WorkerSandbox.make({
       entry,
-      echo: () => ({ DataService: peer.host.dataService, QueryService: peer.host.queryService }),
+      echo: () => ({
+        DataService: peer.host.dataService,
+        QueryService: peer.host.queryService,
+        FeedService: peer.host.feedService,
+      }),
     });
 
   const sandbox = makeSandbox(BUILT_ENTRY);
+
+  /** A host that serves the data and query services only, as one without a feed service does. */
+  const sandboxWithoutFeeds = WorkerSandbox.make({
+    entry: BUILT_ENTRY,
+    echo: () => ({ DataService: peer.host.dataService, QueryService: peer.host.queryService }),
+  });
 
   const runtime = Context.make(Database.Service, { db }).pipe(Context.add(Operation.Service, hostOperations(db)));
 
@@ -603,5 +687,5 @@ const setup = async () => {
       }),
     );
 
-  return { db, run, runWith, runWithEntry, runWithLookup, call };
+  return { db, run, runWith, runOn, runWithEntry, runWithLookup, call, sandboxWithoutFeeds };
 };

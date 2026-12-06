@@ -47,8 +47,12 @@ export type WorkerHandle = {
   readonly limit?: (echo: EchoAccess) => EchoAccess;
 };
 
-/** What the worker's own ECHO client connects to: the host services a tab would connect to. */
-export type EchoAccess = Pick<ClientServicesHandlers, 'DataService' | 'QueryService'>;
+/**
+ * What the worker's own ECHO client connects to: the host services a tab would connect to. Without the feed service
+ * the code reads feed items and cannot append, change or remove one.
+ */
+export type EchoAccess = Pick<ClientServicesHandlers, 'DataService' | 'QueryService'> &
+  Partial<Pick<ClientServicesHandlers, 'FeedService'>>;
 
 /** A working set a database opens from and reports to, as `EchoClient.constructDatabase` takes it. */
 export type WorkingSet = NonNullable<Parameters<EchoClient['constructDatabase']>[0]['workingSet']>;
@@ -111,6 +115,7 @@ export const make = (options: Options): Sandbox.Sandbox => ({
         names: Object.keys(dialect.bindings(context)),
         handover: options.refresh === undefined ? 'heads' : 'flush',
         workingSet: workingSet !== undefined,
+        feeds: echo.FeedService !== undefined,
         space,
         types: registrySnapshot(db),
         skills: context.skills,

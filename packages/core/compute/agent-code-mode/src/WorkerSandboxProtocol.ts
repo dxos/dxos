@@ -125,6 +125,8 @@ export type SandboxInit = {
   readonly handover: 'heads' | 'flush';
   /** Whether the host keeps a working set for the space, which the worker's database then opens over. */
   readonly workingSet: boolean;
+  /** Whether the host serves the feed service, which the worker's client then connects to so feed writes are stored. */
+  readonly feeds: boolean;
   /** Which database to open, named the way the host's own client names it. */
   readonly space: { readonly spaceId: string; readonly spaceKey: string; readonly rootUrl: string };
   /** Every registered type, as schema rather than as the class the worker cannot receive. */

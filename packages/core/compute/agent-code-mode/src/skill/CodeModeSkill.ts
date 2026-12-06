@@ -21,7 +21,7 @@ export const key = 'org.dxos.skill.codeMode';
 export const RESOURCES = [
   {
     name: 'database.md',
-    covers: 'Resolving types; creating, updating, deleting; refs, relations, parents.',
+    covers: 'Resolving types; creating, updating, deleting; refs, relations, parents; feeds; collections.',
     text: database,
   },
   {
@@ -59,6 +59,8 @@ export const API = trim`
     itself, not \`JSON.stringify\` of it. A file or image printed (what \`file.read\` returns) is shown to
     you after the output as the file itself: print it to read a PDF or look at an image. A spreadsheet's rows
     come from \`file.readTable\` and a zip's entries from \`file.listEntries\`; never decode a file's bytes.
+    \`file.read\` opens text, images, PDFs, spreadsheets and zip archives. For any other type it says no
+    reader opens it: tell the user the type is not readable, rather than parse its bytes.
   - \`yield* search(words)\` — searches the documentation and returns it as text: skills, the passages of
     their instructions and resources that mention the words, operations with their DXN and input, and
     types. Start here: \`yield* print(yield* search('task artifact'))\`.

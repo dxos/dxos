@@ -51,6 +51,7 @@ yield* Database.remove(task);
 ```
 
 `Database.remove` leaves a collection that lists the object holding a ref to nothing; see Collections.
+It does not take an item of a feed: that fails, and names `Feed.remove`; see Feeds.
 
 ## Flush
 
@@ -109,6 +110,36 @@ yield* print(Obj.getParent(task)?.name);
 ```
 
 Finding the children of an object is a query — see `queries.md`.
+
+`Obj.setParent` alone does not put an object in Composer's sidebar: a collection also has to list
+it. File it with `addObject`, as Collections shows.
+
+## Feeds
+
+A feed (a mailbox's messages, a portfolio's transactions, a log) is an object that holds items apart
+from the space. Its items are objects of ordinary types, but `Database.add`, `Database.query` and
+`Database.remove` do not reach them: write and read them through the feed.
+
+```js
+const feed = yield* Database.add(Feed.make());
+yield* Feed.append(feed, [Obj.make(Task, { title: 'Logged', status: 'open' })]);
+const [logged] = yield* Feed.query(feed, Filter.type(Task)).run;
+
+Obj.update(logged, (logged) => {
+  logged.status = 'done';
+});
+yield* Feed.remove(feed, [logged]);
+yield* Database.flush();
+```
+
+- Change an item in place with `Obj.update`, as any object; `Database.flush()` stores the change.
+  Fix a wrong field or a wrong `Ref` this way rather than by adding a corrected copy.
+- Remove items with `Feed.remove(feed, [item, …])`. A removed item no longer comes back from
+  `Feed.query`.
+- A feed another object owns is usually behind a ref: `yield* Database.load(portfolio.feed)`.
+- After a change, read the items again with `Feed.query` and print what you report from that.
+- `Feed item cannot be changed` means this workspace stores no feed writes from code: nothing was
+  changed. Use the operation of the skill that owns the feed, or tell the user.
 
 ## Collections
 

@@ -85,7 +85,7 @@ const evaluate = (client: SandboxClient, init: SandboxInit, execute: Execute) =>
   Effect.gen(function* () {
     const echo = new EchoClient({});
     // The worker is simply another client of the host's services — the same connection the tab makes.
-    echo.connectToService({ dataService: client, queryService: client });
+    echo.connectToService({ dataService: client, queryService: client, ...(init.feeds && { feedService: client }) });
     yield* Effect.promise(() => echo.open());
 
     // The host's registered types, rebuilt and registered here, so queries and `make` name types exactly as on the host.

@@ -253,13 +253,16 @@ const scriptedAiServiceMiddleware = (upstream: AiService.Service): AiService.Ser
     ),
 });
 
-/** The two services the sandbox worker's ECHO client connects to, served from this tab's client. */
+/**
+ * The services the sandbox worker's ECHO client connects to, served from this tab's client. The feed service is what
+ * stores the code's writes to feed items, so it is passed whenever the client serves it.
+ */
 const echoServices = (rpc: ClientServicesRpc) => {
-  const { DataService, QueryService } = makeHandlersFromRpc(rpc);
+  const { DataService, QueryService, FeedService } = makeHandlersFromRpc(rpc);
   if (DataService === undefined || QueryService === undefined) {
     throw new Error('The client does not serve the data and query services.');
   }
-  return { DataService, QueryService };
+  return { DataService, QueryService, ...(FeedService !== undefined && { FeedService }) };
 };
 
 /**

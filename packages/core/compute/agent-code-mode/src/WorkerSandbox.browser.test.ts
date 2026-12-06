@@ -180,7 +180,11 @@ const setup = async () => {
   const peer = await builder.createPeer({ types: [Task, Person] });
   const db = await peer.createDatabase();
 
-  const echo = () => ({ DataService: peer.host.dataService, QueryService: peer.host.queryService });
+  const echo = () => ({
+    DataService: peer.host.dataService,
+    QueryService: peer.host.queryService,
+    FeedService: peer.host.feedService,
+  });
   const sandbox = WorkerSandbox.make({
     echo,
     spawn: WorkerSandboxBrowser.spawn(
