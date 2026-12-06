@@ -511,6 +511,9 @@
       "path": "packages/plugins/plugin-edgar/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-ethereum/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-excalidraw/tsconfig.json"
     },
     {

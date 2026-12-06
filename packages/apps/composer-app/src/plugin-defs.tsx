@@ -41,6 +41,7 @@ import * as DiscordPlugin from '@dxos/plugin-discord/DiscordPlugin';
 import * as DoctorPlugin from '@dxos/plugin-doctor/DoctorPlugin';
 import * as DuffelPlugin from '@dxos/plugin-duffel/DuffelPlugin';
 import * as EdgarPlugin from '@dxos/plugin-edgar/EdgarPlugin';
+import * as EthereumPlugin from '@dxos/plugin-ethereum/EthereumPlugin';
 import * as ExcalidrawPlugin from '@dxos/plugin-excalidraw/ExcalidrawPlugin';
 import * as ExplorerPlugin from '@dxos/plugin-explorer/ExplorerPlugin';
 import * as FileSystemPlugin from '@dxos/plugin-file-system/FileSystemPlugin';
@@ -365,6 +366,7 @@ const experimental: Plugin.Plugin[] = [
   BrainPlugin.make(),
   DuffelPlugin.make(),
   EdgarPlugin.make(),
+  EthereumPlugin.make(),
   FilePlugin.make(),
   FinancePlugin.make(),
   FreeqPlugin.make(),

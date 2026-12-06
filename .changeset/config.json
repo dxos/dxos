@@ -302,6 +302,7 @@
       "@dxos/plugin-doctor",
       "@dxos/plugin-duffel",
       "@dxos/plugin-edgar",
+      "@dxos/plugin-ethereum",
       "@dxos/plugin-excalidraw",
       "@dxos/plugin-explorer",
       "@dxos/plugin-file",

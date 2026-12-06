@@ -100,6 +100,7 @@
     "@dxos/plugin-doctor": "workspace:*",
     "@dxos/plugin-duffel": "workspace:*",
     "@dxos/plugin-edgar": "workspace:*",
+    "@dxos/plugin-ethereum": "workspace:*",
     "@dxos/plugin-excalidraw": "workspace:*",
     "@dxos/plugin-explorer": "workspace:*",
     "@dxos/plugin-file": "workspace:*",
