@@ -1,0 +1,372 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { type Meta, type StoryObj } from '@storybook/react-vite';
+import React, { useEffect, useMemo, useState } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { Command, insertText } from 'wordgard/command';
+import { Wordgard } from 'wordgard/editor';
+
+import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
+import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
+import { SyntaxHighlighter } from '@dxos/react-ui-syntax-highlighter';
+import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
+import { type ThemeMode } from '@dxos/ui-types';
+
+import { translations } from '#translations';
+
+import { type BasicExtensionsOptions, createBasicExtensions } from '../../extensions/index.ts';
+import { useWordgard } from '../../hooks/index.ts';
+import { tableEditor } from '../TableWidget/index.ts';
+import { type WordgardToolbarFeatures } from '../WordgardToolbar/index.ts';
+import { formatHtml } from './testing.ts';
+import { WordgardEditor, type WordgardEditorController, type WordgardEditorViewProps } from './WordgardEditor.tsx';
+
+/** Published brand art (a mirror of `@dxos/brand`'s backgrounds). */
+const BACKGROUNDS = 'https://assets.dxos.org/brand/backgrounds';
+
+const content = {
+  document: [
+    '<h1>A garden for words</h1>',
+    '<p>Wordgard is a <strong>schema-driven</strong> rich text editor. Documents are <em>structured</em>, so ',
+    'the editor only produces content the schema allows. Visit <a href="https://wordgard.net">wordgard.net</a>.</p>',
+    '<h2>Lists</h2>',
+    '<ul><li><p>Paragraphs, headings and quotes.</p></li><li><p>Bullet and ordered lists.</p></li></ul>',
+    '<ol><li><p>Undo history.</p></li><li><p>Menus, dialogs and key bindings.</p></li></ol>',
+    '<blockquote><p>The garden grows what you plant in it.</p></blockquote>',
+    '<p>Inline <code>code</code>, <u>underline</u> and <s>strikethrough</s>.</p>',
+  ].join(''),
+  tables: [
+    '<h2>Harvest</h2>',
+    '<table><tr><th>Crop</th><th>Season</th><th>Yield</th></tr>',
+    '<tr><td>Tomatoes</td><td>Summer</td><td>12kg</td></tr>',
+    '<tr><td>Kale</td><td>Winter</td><td>4kg</td></tr></table>',
+    '<p>Use the table menu in the toolbar to insert a table or change the current one.</p>',
+  ].join(''),
+  images: [
+    '<h2>Images</h2>',
+    `<figure style="text-align: center"><img src="${BACKGROUNDS}/cards/echo-2x.svg" alt="ECHO" style="width: 320px"></figure>`,
+    `<p>Inline images sit in the text: <img src="${BACKGROUNDS}/cards/halo-1x.svg" alt="HALO" style="width: 48px"> `,
+    `and <img src="${BACKGROUNDS}/cards/mesh-1x.svg" alt="MESH" style="width: 48px">.</p>`,
+    `<figure><img src="${BACKGROUNDS}/bg-echo-center.svg" alt="ECHO background" style="width: 480px"></figure>`,
+    '<p>Select an image and use the image button to change its source, text, style or width.</p>',
+  ].join(''),
+  code: [
+    '<h2>Code blocks</h2>',
+    '<pre data-language="typescript"><code>const greet = (name: string): string => {\n  // Say hello.\n  return `Hello, ${name}!`;\n};</code></pre>',
+    '<pre data-language="python"><code>def greet(name):\n    """Say hello."""\n    return f"Hello, {name}!"</code></pre>',
+  ].join(''),
+  long: Array.from(
+    { length: 30 },
+    (_, index) => `<p>Paragraph ${index + 1}: the quick brown fox jumps over the lazy dog.</p>`,
+  ).join(''),
+};
+
+type StoryProps = Omit<WordgardEditorViewProps, 'extensions'> & {
+  options?: BasicExtensionsOptions;
+  /** Draws tables with the grid table editor (see `tableEditor`). */
+  grid?: boolean;
+  toolbar?: boolean | WordgardToolbarFeatures;
+};
+
+/** The editor (with its toolbar) on the left, and the document it produces, as HTML, on the right. */
+const DefaultStory = ({ options, grid, toolbar = true, ...props }: StoryProps) => {
+  const extensions = useMemo(() => [createBasicExtensions(options), grid ? tableEditor() : []], [options, grid]);
+  const [controller, setController] = useState<WordgardEditorController | null>(null);
+  const [html, setHtml] = useState<string>();
+  useEffect(() => {
+    setHtml(controller?.getHtml());
+  }, [controller]);
+
+  return (
+    <div className='grid grid-cols-2 size-full overflow-hidden bg-base-surface text-fg'>
+      <WordgardEditor.Root>
+        <div className='flex flex-col overflow-hidden border-e border-separator'>
+          {toolbar && (
+            <WordgardEditor.Toolbar
+              alwaysActive
+              classNames='border-b border-separator'
+              {...(toolbar === true ? {} : toolbar)}
+            />
+          )}
+          <WordgardEditor.View {...props} extensions={extensions} onChange={setHtml} ref={setController} />
+        </div>
+      </WordgardEditor.Root>
+      <div className='flex flex-col overflow-hidden' data-testid='wordgard.html'>
+        <SyntaxHighlighter language='html' classNames='text-xs' fallback=''>
+          {html ? formatHtml(html) : ''}
+        </SyntaxHighlighter>
+      </div>
+    </div>
+  );
+};
+
+const meta = {
+  title: 'ui/react-ui-wordgard/WordgardEditor',
+  component: WordgardEditor.View,
+  render: DefaultStory,
+  decorators: [withTheme(), withRegistry, withLayout({ layout: 'fullscreen' })],
+  parameters: {
+    layout: 'fullscreen',
+    translations: [...translations, ...menuTranslations, ...editorTranslations],
+  },
+} satisfies Meta<StoryProps>;
+
+export default meta;
+
+type Story = StoryObj<StoryProps>;
+
+/** Full schema with the toolbar, undo history and key binding help (Shift-Ctrl-/). */
+export const Default: Story = {
+  args: {
+    initialValue: content.document,
+    options: { label: 'Document' },
+  },
+};
+
+/** Basic schema (paragraphs, headings, strong, emphasis, links): the toolbar offers only what the schema supports. */
+export const Minimal: Story = {
+  args: {
+    options: { schema: 'basic', placeholder: 'Start writing…' },
+    autoFocus: true,
+  },
+};
+
+/** Inline schema: the document is a single textblock, like a rich text input field. */
+export const Inline: Story = {
+  args: {
+    options: { schema: 'inline', placeholder: 'Write a caption…' },
+  },
+};
+
+/**
+ * Block and inline images from the published brand art; the image button edits the selected one.
+ *
+ * Test:
+ * 1. Each image keeps the width written in the HTML.
+ * 2. Images are laid out inline, so a figure's alignment applies and the resize handle shown on hover moves nothing.
+ */
+export const Images: Story = {
+  args: {
+    initialValue: content.images,
+  },
+  play: async ({ canvasElement }) => {
+    const images = () => [...canvasElement.querySelectorAll<HTMLImageElement>('wg-content img')];
+    await waitFor(() => expect(images()).toHaveLength(4));
+    await waitFor(() =>
+      expect(images().map((image) => Math.round(image.getBoundingClientRect().width))).toEqual(
+        expect.arrayContaining([320, 48, 48]),
+      ),
+    );
+    for (const image of images()) {
+      await expect(getComputedStyle(image).display).toBe('inline');
+    }
+    const [figure] = images();
+    const frame = figure.parentElement?.getBoundingClientRect();
+    const box = figure.getBoundingClientRect();
+    await expect(frame && Math.abs(box.left - frame.left - (frame.right - box.right))).toBeLessThan(2);
+  },
+};
+
+/** Tables with cell selection, merging and the toolbar's table menu. */
+export const Tables: Story = {
+  args: {
+    initialValue: content.tables,
+    options: { tables: true },
+  },
+};
+
+/**
+ * Tables drawn by the grid table editor of `@dxos/react-ui-editor`: type in a cell; its toolbar edits rows and columns.
+ *
+ * Test:
+ * 1. Text typed in a cell is written to the document when the cell is left.
+ * 2. The focus moves on to the next cell (the table keeps its element across the edit).
+ * 3. Rows and columns the toolbar inserts are drawn in the grid as well as written to the document.
+ * 4. The inserted row's or column's cell in the line of the cell that had the focus takes the focus.
+ */
+export const TableGrid: Story = {
+  args: {
+    initialValue: content.tables,
+    options: { tables: true },
+    grid: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const output = canvas.getByTestId('wordgard.html');
+    const table = await canvas.findByTestId('table-editor');
+    const cell = await within(table).findByDisplayValue('Tomatoes');
+    await userEvent.click(cell);
+    await userEvent.keyboard('{End} (red)');
+    await userEvent.keyboard('{Tab}');
+    await waitFor(() => expect(output.textContent).toContain('Tomatoes (red)'));
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toHaveValue('Summer'));
+    await expect(cell.isConnected).toBe(true);
+    await expect(within(table).getByDisplayValue('Tomatoes (red)')).toBeInTheDocument();
+
+    const body = within(canvasElement.ownerDocument.body);
+    const cells = () => within(table).getAllByTestId('table-editor.cell');
+    await userEvent.click(within(table).getByDisplayValue('Winter'));
+    await userEvent.click(within(table).getByTestId('table-editor.row'));
+    await userEvent.click(await body.findByTestId('table-editor.row.insert-before'));
+    await waitFor(() => expect(output.textContent?.match(/<tr>/g)).toHaveLength(4));
+    await waitFor(() => expect(cells()).toHaveLength(12));
+    const active = () => canvasElement.ownerDocument.activeElement;
+    await waitFor(() => expect(active()?.getAttribute('data-table-cell')).toBe('r2c1'));
+
+    await userEvent.click(within(table).getByDisplayValue('Winter'));
+    await userEvent.click(within(table).getByTestId('table-editor.column'));
+    await userEvent.click(await body.findByTestId('table-editor.column.insert-after'));
+    await waitFor(() => expect(output.textContent?.match(/<t[dh]>/g)).toHaveLength(16));
+    await waitFor(() => expect(cells()).toHaveLength(16));
+    await waitFor(() => expect(active()?.getAttribute('data-table-cell')).toBe('r3c2'));
+  },
+};
+
+/** Code blocks with a language picker and syntax highlighting mapped onto the theme palette. */
+export const Code: Story = {
+  args: {
+    initialValue: content.code,
+    options: { codeHighlighting: true },
+  },
+};
+
+/** Smart quotes, em dashes and ellipses as you type. */
+export const Typography: Story = {
+  args: {
+    options: { typography: true, placeholder: 'Type "quotes", -- or ...' },
+    autoFocus: true,
+  },
+};
+
+/** Not editable: the toolbar is disabled. */
+export const ReadOnly: Story = {
+  args: {
+    initialValue: content.document,
+    readOnly: true,
+  },
+};
+
+/** Fills its container and scrolls internally. */
+export const Scrolling: Story = {
+  args: {
+    initialValue: content.long,
+  },
+};
+
+/** Fixed height (`height`) with internal scrolling. */
+export const FixedHeight: Story = {
+  args: {
+    initialValue: content.long,
+    height: 240,
+  },
+};
+
+/** Every feature at once. */
+export const Kitchen: Story = {
+  args: {
+    initialValue: content.document + content.tables + content.code,
+    options: { tables: true, codeHighlighting: true, typography: true },
+  },
+};
+
+const ThemePanel = ({ themeMode }: { themeMode: ThemeMode }) => {
+  const extensions = useMemo(() => createBasicExtensions(), []);
+  const { parentRef } = useWordgard({ initialValue: content.document, extensions, themeMode });
+  return (
+    <div
+      className={themeMode === 'dark' ? 'dark' : undefined}
+      style={themeMode === 'light' ? { colorScheme: 'light' } : undefined}
+    >
+      <div className='flex flex-col h-full bg-base-surface text-fg' ref={parentRef} />
+    </div>
+  );
+};
+
+/** Light and dark side by side, independent of the global theme (uses the hook directly). */
+export const LightAndDark: Story = {
+  render: () => (
+    <div className='grid grid-cols-2 size-full'>
+      <ThemePanel themeMode='light' />
+      <ThemePanel themeMode='dark' />
+    </div>
+  ),
+};
+
+/**
+ * Test:
+ * 1. Inserting text reports the document as HTML.
+ * 2. The toolbar's Bold button marks the selection.
+ * 3. Undo (Mod-z) reverts the formatting.
+ */
+export const EditTest: Story = {
+  args: {
+    options: { schema: 'basic' },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const content = await canvas.findByRole('textbox');
+    const output = canvas.getByTestId('wordgard.html');
+    await userEvent.click(content);
+
+    // Inserted through the editor: Wordgard re-renders text after each input, which invalidates `userEvent`'s simulated selection.
+    const root = content.closest('wordgard-editor');
+    const editor = root ? Wordgard.findFromDOM(root) : null;
+    await expect(editor).not.toBeNull();
+    if (!editor) {
+      return;
+    }
+    const { head } = editor.state.selection;
+    Command.dispatch(editor, insertText, { from: head, to: head, insert: 'Hello world', userEvent: 'input.type' });
+    await waitFor(() => expect(output.textContent).toContain('<p>Hello world</p>'));
+
+    // Select the paragraph's text, then make it bold from the toolbar.
+    editor.dispatch({ selection: { anchor: head, head: head + 'Hello world'.length } });
+    const strong = await canvas.findByTestId('wordgard.toolbar.strong');
+    await userEvent.click(strong);
+    await waitFor(() => expect(output.textContent).toContain('<p><strong>Hello world</strong></p>'));
+
+    const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? 'Meta' : 'Control';
+    await userEvent.keyboard(`{${mod}>}z{/${mod}}`);
+    await waitFor(() => expect(output.textContent).toContain('<p>Hello world</p>'));
+  },
+};
+
+/**
+ * Test:
+ * 1. The toolbar's Link button opens the link form for the selection; saving links the text.
+ * 2. The toolbar's Image button opens the image form; saving inserts the image.
+ */
+export const DialogsTest: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const content = await canvas.findByRole('textbox');
+    const output = canvas.getByTestId('wordgard.html');
+    await userEvent.click(content);
+
+    const root = content.closest('wordgard-editor');
+    const editor = root ? Wordgard.findFromDOM(root) : null;
+    await expect(editor).not.toBeNull();
+    if (!editor) {
+      return;
+    }
+    const { head } = editor.state.selection;
+    Command.dispatch(editor, insertText, { from: head, to: head, insert: 'Hello world', userEvent: 'input.type' });
+    editor.dispatch({ selection: { anchor: head + 6, head: head + 11 } });
+
+    await userEvent.click(await canvas.findByTestId('wordgard.toolbar.link'));
+    const url = await body.findByLabelText('URL');
+    await expect(body.getByLabelText('Label')).toHaveValue('world');
+    await userEvent.type(url, 'https://dxos.org');
+    await userEvent.click(body.getByTestId('save-button'));
+    await waitFor(() => expect(output.textContent).toContain('<a href="https://dxos.org">world</a>'));
+
+    await userEvent.click(await canvas.findByTestId('wordgard.toolbar.image'));
+    const src = await body.findByLabelText(/Image source/);
+    await userEvent.type(src, `${BACKGROUNDS}/cards/echo-1x.svg`);
+    await userEvent.click(body.getByTestId('save-button'));
+    await waitFor(() => expect(output.textContent).toContain(`src="${BACKGROUNDS}/cards/echo-1x.svg"`));
+  },
+};
