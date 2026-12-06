@@ -3,9 +3,10 @@
 //
 
 import * as Atom from 'effect/reactivity/Atom';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { forwardRef, useCallback, useMemo, useState } from 'react';
 
 import { type Database } from '@dxos/echo';
+import type * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { createContext } from '@dxos/react-hooks';
 import { ActionMenu, createMenuAction } from '@dxos/react-ui-menu';
 import {
@@ -35,6 +36,7 @@ import {
   useContactLookup,
 } from '../InboxStack/index.ts';
 import { isMessageGroup } from '../InboxStack/is-message-group.ts';
+import { DocumentTile, type DocumentTileData, isDocumentTileData } from './DocumentTile.tsx';
 
 type ContainerHandler = NonNullable<MosaicContainerProps['eventHandler']>;
 
@@ -47,7 +49,12 @@ export type TopicColumn = {
   hue?: string;
   /** In display (time) order. */
   items: InboxStackItem[];
+  /** Documents filed under the topic, shown as cards after its mail. */
+  documents?: Markdown.Document[];
 };
+
+/** A card's tile data: a mailbox entry or a document. */
+type TopicBoardTileData = StackTileData | DocumentTileData;
 
 /** Id of the leftmost column, holding conversations in no topic. */
 export const UNSORTED_COLUMN_ID = 'unsorted';
@@ -90,6 +97,12 @@ const [TopicBoardContextProvider, useTopicBoardContext] = createContext<TopicBoa
 
 const isTileData = (data: unknown): data is StackTileData =>
   typeof data === 'object' && data !== null && ('conversationId' in data || 'message' in data);
+
+const isTopicBoardTileData = (data: unknown): data is TopicBoardTileData =>
+  isTileData(data) || isDocumentTileData(data);
+
+const getTileId = (data: TopicBoardTileData): string =>
+  isDocumentTileData(data) ? data.document.id : getStackTileId(data);
 
 const isTopicColumn = (data: unknown): data is TopicColumn =>
   typeof data === 'object' && data !== null && 'kind' in data && 'items' in data;
@@ -168,17 +181,23 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
     );
 
     // Rebuilt with the columns: the board reads columns and cards through atoms, but they derive from props here.
-    const model = useMemo<BoardModel<TopicColumn, StackTileData>>(() => {
+    const model = useMemo<BoardModel<TopicColumn, TopicBoardTileData>>(() => {
       const tiles = new Map(
-        columns.map((column) => [column.id, column.items.map((item) => toStackTileData(item, tileOptions))]),
+        columns.map((column): [string, TopicBoardTileData[]] => [
+          column.id,
+          [
+            ...column.items.map((item) => toStackTileData(item, tileOptions)),
+            ...(column.documents ?? []).map((document) => ({ document })),
+          ],
+        ]),
       );
       const columnsAtom = Atom.make(columns);
       const itemsFamily = Atom.family((columnId: string) => Atom.make(tiles.get(columnId) ?? []));
       return {
         getColumnId: (column) => column.id,
-        getItemId: getStackTileId,
+        getItemId: getTileId,
         isColumn: isTopicColumn,
-        isItem: isTileData,
+        isItem: isTopicBoardTileData,
         columns: columnsAtom,
         items: (column) => itemsFamily(column.id),
         getColumns: () => columns,
@@ -257,7 +276,7 @@ const TOPIC_BOARD_COLUMN_NAME = 'TopicBoard.Column';
 
 const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps<TopicColumn>) => {
   const { t } = Hooks.useTranslation(InboxNamespace.key);
-  const { model } = useBoard<TopicColumn, StackTileData>(TOPIC_BOARD_COLUMN_NAME);
+  const { model } = useBoard<TopicColumn, TopicBoardTileData>(TOPIC_BOARD_COLUMN_NAME);
   const { boardId, getItem, onMove, hasMore, onLoadMore, atHead, onJumpToHead, onColumnDelete } =
     useTopicBoardContext(TOPIC_BOARD_COLUMN_NAME);
   const [dragHandle, setDragHandle] = useState<HTMLButtonElement | null>(null);
@@ -318,7 +337,11 @@ const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps
           ) : (
             <span className='truncate'>{column.label}</span>
           )}
-          {column.kind !== 'new' && <span className='shrink-0 text-sm text-description'>{column.items.length}</span>}
+          {column.kind !== 'new' && (
+            <span className='shrink-0 text-sm text-description'>
+              {column.items.length + (column.documents?.length ?? 0)}
+            </span>
+          )}
         </Toolbar.Text>
         {column.kind === 'unsorted' && !atHead && onJumpToHead && (
           <Button.Root
@@ -343,7 +366,7 @@ const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps
       {column.kind === 'new' && (
         <p className='px-3 py-2 text-sm text-description'>{t('topic-board-new-column.description')}</p>
       )}
-      <Board.Column.Body<StackTileData> data={column} eventHandler={eventHandler} Tile={StackTile} />
+      <Board.Column.Body<TopicBoardTileData> data={column} eventHandler={eventHandler} Tile={TopicBoardTile} />
       {column.kind === 'unsorted' && hasMore && onLoadMore ? (
         <Toolbar.Root>
           <Button.Root variant='ghost' icon='ph--arrow-down--regular' onClick={onLoadMore}>
@@ -358,3 +381,26 @@ const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps
 };
 
 TopicBoardColumn.displayName = TOPIC_BOARD_COLUMN_NAME;
+
+//
+// Tile
+//
+
+/** Dispatches on the card kind: documents render a document tile, mailbox entries a stack tile. */
+const TopicBoardTile = forwardRef<HTMLDivElement, MosaicTileProps<TopicBoardTileData>>(
+  ({ data, location, current, binding, draggable }, forwardedRef) =>
+    isDocumentTileData(data) ? (
+      <DocumentTile ref={forwardedRef} data={data} location={location} current={current} binding={binding} />
+    ) : (
+      <StackTile
+        ref={forwardedRef}
+        data={data}
+        location={location}
+        current={current}
+        binding={binding}
+        draggable={draggable}
+      />
+    ),
+);
+
+TopicBoardTile.displayName = 'TopicBoard.Tile';
