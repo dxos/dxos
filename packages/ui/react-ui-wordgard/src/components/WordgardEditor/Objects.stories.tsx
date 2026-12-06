@@ -3,24 +3,19 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { type PropsWithChildren, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Wordgard } from 'wordgard/editor';
 
-import { EditorPreviewProvider, useEditorPreview } from '@dxos/react-ui-editor';
+import { PreviewBlockCard, PreviewProvider } from '@dxos/react-ui-editor/testing';
 import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
 import { SyntaxHighlighter } from '@dxos/react-ui-syntax-highlighter';
-import * as Card from '@dxos/react-ui/Card';
-import * as Icon from '@dxos/react-ui/Icon';
-import * as Layout from '@dxos/react-ui/Layout';
-import * as Popover from '@dxos/react-ui/Popover';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
-import { type PreviewLinkRef, type PreviewLinkTarget } from '@dxos/ui-types';
 
 import { translations } from '#translations';
 
-import { type ObjectEmbedProps, createBasicExtensions, objects } from '../../extensions/index.ts';
+import { createBasicExtensions, objects } from '../../extensions/index.ts';
 import { formatHtml } from './testing.ts';
 import { WordgardEditor, type WordgardEditorController } from './WordgardEditor.tsx';
 
@@ -35,71 +30,12 @@ const content = [
   '<p>Select text and use the link button with an <code>echo:///…</code> URL to link an object.</p>',
 ].join('');
 
-/** The preview card a `dx-anchor` chip opens (in Composer, the preview plugin's card). */
-const PreviewCard = () => {
-  const { target } = useEditorPreview('PreviewCard');
-  if (!target) {
-    return null;
-  }
-  return (
-    <Popover.Content
-      data-testid='preview-card'
-      classNames={[
-        'origin-(--transform-origin)',
-        'data-[state=open]:animate-popover-in',
-        'data-[state=closed]:animate-popover-out',
-      ]}
-    >
-      <Popover.Body>
-        <Card.Root border={false} classNames='dx-card-popover'>
-          <Card.Header>
-            <Layout.Block>
-              <Icon.Icon icon='ph--file-text--regular' />
-            </Layout.Block>
-            <Card.Title>{target.label}</Card.Title>
-            <Popover.CloseTrigger asChild>
-              <Card.Action system='close' />
-            </Popover.CloseTrigger>
-          </Card.Header>
-          <Card.Row>
-            <Card.Text variant='muted'>{target.label}</Card.Text>
-          </Card.Row>
-        </Card.Root>
-      </Popover.Body>
-    </Popover.Content>
-  );
-};
-
-const handleLookup = async ({ label }: PreviewLinkRef): Promise<PreviewLinkTarget> => ({ label });
-
-const PreviewWrapper = ({ children }: PropsWithChildren) => (
-  <EditorPreviewProvider onLookup={handleLookup}>
-    {children}
-    <PreviewCard />
-  </EditorPreviewProvider>
-);
-
-/** Stands in for the object's surface (in Composer, `Surface` with the object as its subject). */
-const EmbedCard = ({ eid, label }: ObjectEmbedProps) => (
-  <Card.Root data-testid='wordgard.embed'>
-    <Card.Header>
-      <Layout.Block>
-        <Icon.Icon icon='ph--arrow-square-up--regular' />
-      </Layout.Block>
-      <Card.Title>{label}</Card.Title>
-    </Card.Header>
-    <Card.Row>
-      <Card.Text variant='muted'>{eid}</Card.Text>
-    </Card.Row>
-  </Card.Root>
-);
-
 const DefaultStory = () => {
-  const extensions = useMemo(() => [createBasicExtensions(), objects({ embed: EmbedCard })], []);
+  const extensions = useMemo(() => [createBasicExtensions(), objects({ embed: PreviewBlockCard })], []);
   const [controller, setController] = useState<WordgardEditorController | null>(null);
   const [html, setHtml] = useState<string>();
   return (
-    <PreviewWrapper>
+    <PreviewProvider>
       <div className='grid grid-cols-2 size-full overflow-hidden bg-base-surface text-fg'>
         <WordgardEditor.Root>
           <div className='flex flex-col overflow-hidden border-e border-separator'>
@@ -121,7 +57,7 @@ const DefaultStory = () => {
           </SyntaxHighlighter>
         </div>
       </div>
-    </PreviewWrapper>
+    </PreviewProvider>
   );
 };
 
@@ -152,7 +88,7 @@ export const Default: Story = {
     const body = within(canvasElement.ownerDocument.body);
     await waitFor(() => expect(canvasElement.querySelectorAll('wg-content dx-anchor')).toHaveLength(4));
     await expect(canvasElement.querySelector('wg-content dx-anchor')).toHaveTextContent('DXOS');
-    await expect(await canvas.findByTestId('wordgard.embed')).toHaveTextContent('ECHO');
+    await expect(await canvas.findByTestId('preview-block-card')).toHaveTextContent('ECHO');
 
     const root = canvasElement.querySelector('wordgard-editor');
     const editor = root ? Wordgard.findFromDOM(root) : null;
