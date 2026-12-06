@@ -91,6 +91,21 @@ describe('readTable', () => {
     });
   });
 
+  // The File skill's instructions tell the model to split on these rows; this pins what it is told.
+  test('a csv of several tables keeps each later header row inside rows', async ({ expect }) => {
+    const csv =
+      '"ClientAccountID","ReportDate","Cash"\n"U0000001","20261204","12500.5"\n' +
+      '"ClientAccountID","Symbol","Quantity","MarkPrice"\n"U0000001","ACME","007","180"\n';
+    const table = await EffectEx.runPromise(readTable({ bytes: encode(csv), name: 'flex.csv' }));
+    // Every row is as wide as the widest table: narrower ones are padded.
+    expect(table.header).toEqual(['ClientAccountID', 'ReportDate', 'Cash', '']);
+    expect(table.rows).toEqual([
+      ['U0000001', 20261204, 12500.5, null],
+      ['ClientAccountID', 'Symbol', 'Quantity', 'MarkPrice'],
+      ['U0000001', 'ACME', 7, 180],
+    ]);
+  });
+
   test('reads a tsv', async ({ expect }) => {
     const table = await EffectEx.runPromise(readTable({ bytes: encode('a\tb\n1,5\t2.5\n'), name: 'export.tsv' }));
     expect(table.rows).toEqual([['1,5', 2.5]]);

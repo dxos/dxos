@@ -11,7 +11,7 @@ import { Database } from '@dxos/echo';
 import { IbkrOperation } from '#types';
 
 import { IBKR_SOURCE } from '../constants.ts';
-import { IbkrConnectionError, IbkrSyncError } from '../errors.ts';
+import { IbkrConnectionError, IbkrSyncError, IbkrUnexpectedFormatError } from '../errors.ts';
 import { fetchFlexReportXml } from '../services/index.ts';
 import { storeReport } from './portfolio.ts';
 
@@ -32,7 +32,8 @@ const handler: Operation.WithHandler<typeof IbkrOperation.SyncPortfolioReport> =
       const { token, queryId } = yield* getCredential;
       const xml = yield* Effect.tryPromise({
         try: () => fetchFlexReportXml({ token, queryId }),
-        catch: (cause) => new IbkrSyncError(cause),
+        // Kept unwrapped so the caller sees a query-configuration fault, not a failed fetch.
+        catch: (cause) => (cause instanceof IbkrUnexpectedFormatError ? cause : new IbkrSyncError(cause)),
       });
       return yield* storeReport(portfolio, xml);
     }),

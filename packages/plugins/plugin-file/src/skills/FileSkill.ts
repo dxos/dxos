@@ -38,26 +38,46 @@ export const make = () =>
       source: trim`
         {{! File }}
 
-        You can read the contents of files.
-        Calling the ${Operation.toolName(FileOperation.Read)} tool returns the file contents as a File content block (the bytes as
-        a data URL, whatever storage holds them). You receive the file natively and can describe,
-        transcribe, or otherwise reason over its contents.
+        You can read the contents of files with the ${Operation.toolName(FileOperation.Read)} tool. What it returns depends
+        on the file's kind, taken from its media type, else from its name's extension:
+        - PDF, and image (png, jpg, gif, webp; not svg): the file itself, as a File content block. You
+          receive it natively and can describe, transcribe, or otherwise reason over its contents.
+        - Text (any \`text/*\` type, json, xml, yaml, ndjson, md, html, log): its text, cut off at 100,000
+          characters.
+        - Spreadsheet (xlsx, xlsm, xls, ods, csv, tsv): text. The first line says it is a spreadsheet and
+          names the ${Operation.toolName(FileOperation.ReadTable)} call that reads its rows as data; then every sheet follows as a
+          \`Sheet "name" (N rows)\` line, the header, and the rows, tab-separated.
+        - Zip archive: every entry in it, each shown the same way, so one read covers all of them. An
+          archive too large for that is shown as the list of its entries (path, kind, size).
+        - Anything else (docx, pptx, audio, video, svg, tar/gz/7z, an archive inside a zip): not opened.
+          The result is one line saying no reader opens that type. Tell the user the type is not
+          supported; there is no URL to fetch and nothing to parse.
+        A file over 10MB is refused, whatever its kind.
         In code mode, print what the operation returns and the file is shown to you after the
         program's output:
         \`const Read = yield* Database.resolve('${FileOperation.Read.meta.key}');\`
         \`yield* print(yield* Operation.invoke(Read, { file: Ref.make(file) }));\`
-        A spreadsheet (xlsx, xls, ods, csv) is shown as its rows and text as text. A zip archive is
-        shown with every entry in it, each the same way, so one read covers all of them; an archive
-        too large for that is shown as the list of its entries.
 
         To compute with a spreadsheet, read its rows as data with ${Operation.toolName(FileOperation.ReadTable)}:
-        it returns \`{ sheets, sheet, header, rows }\`, with numbers as numbers and dates as ISO strings.
-        Pass \`sheet\` for a sheet other than the first.
+        it returns \`{ sheets, sheet, header, rows }\`. \`sheets\` names every sheet and \`sheet\` the one read;
+        pass \`sheet\` for one other than the first. \`header\` is the first non-empty row, as strings.
+        \`rows\` are the rows after it: \`rows\` does NOT include the header, and \`rows[i][j]\` belongs to
+        \`header[j]\`. Blank rows are dropped and an empty cell is null.
+        In a workbook, numbers are numbers and dates are ISO strings. A CSV or TSV carries no types:
+        a plain decimal becomes a number (so \`20261204\` and \`007\` do too) and everything else,
+        dates included, stays text as written.
+        Only the first row is treated as a header. A CSV made of several tables one after another
+        (an Interactive Brokers Flex export has one per section) puts each later table's header row
+        inside \`rows\`: find those rows (all column names, usually repeating \`header[0]\`), split
+        \`rows\` there, and read each part against its own header. Every row is padded with nulls
+        (the header with empty strings) to the widest table's width. Never apply the first header
+        to the whole file.
         To look inside a zip archive, read the archive itself first: it shows you every entry at once.
         Then pass \`entry\` (an entry's path) to ${Operation.toolName(FileOperation.Read)} or ${Operation.toolName(FileOperation.ReadTable)}
         to read one file inside it, such as a spreadsheet's rows as data.
-        ${Operation.toolName(FileOperation.ListEntries)} returns only the entries' paths, for a program that loops
-        over them.
+        ${Operation.toolName(FileOperation.ListEntries)} returns \`{ entries }\`, each \`{ path, size, kind }\` and no
+        content, for a program that loops over them; \`kind\` (pdf, image, text, table, archive, binary)
+        says which operation reads the entry. Only zip is opened.
 
         Never fetch the file's URL or decode its bytes yourself: you cannot read a PDF, an image, a
         workbook or an archive from its bytes, and these operations read them for you.

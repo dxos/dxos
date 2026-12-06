@@ -285,13 +285,18 @@ service FlexWebService
     SendRequestFailed: SendRequest returned a non-Success status
     NoReferenceCode: SendRequest succeeded but returned no reference code
     GetStatementFailed: GetStatement returned a non-retryable error code
+    UnexpectedFormat: |
+      GetStatement answered with text that is not markup: the statement itself, from
+      a query whose delivery format is CSV or text. Stops immediately; the message
+      names the fix (Format: XML in the query's Delivery Configuration).
     Timeout: report still generating after the maximum poll attempts
   effects: [http]
   note: |
     Pacing stays under IBKR's per-token cap: one SendRequest, a brief wait to
     space the first poll, then a poll every ~7s for at most 8 attempts (~50s).
     RETRYABLE codes (1001/1004-1009/1019/1021) keep polling; RATE_LIMIT codes
-    (1018/1025) stop the flow; anything else fails fast.
+    (1018/1025) stop the flow; anything else fails fast. Markup without a code (a
+    proxy page) keeps polling; a non-markup body is UnexpectedFormat.
 ```
 
 ## Operations
@@ -318,6 +323,7 @@ op SyncPortfolioReport
   errors:
     MissingCredentials: connection is missing the Flex token or query id
     RateLimited: Flex rate-limit / lockout code returned (1018/1025)
+    UnexpectedFormat: the Flex query delivers CSV or text instead of XML
     FetchFailed: SendRequest/GetStatement failed or timed out
   effects: [http, echo:read, echo:write]
   requires: [FlexWebService, CredentialsService, Database, Operation]
@@ -516,6 +522,11 @@ feat F-3: Rate Limiting
     desc: |
       The assistant runs op:SyncPortfolioReport at most once per request and never
       in a loop; repeated attempts extend the token lockout.
+
+  req F-3.5:
+    when: GetStatement returns a statement that is not XML (a Flex query set to CSV or text delivery)
+    then: service:FlexWebService fails immediately with UnexpectedFormat, whose message tells the user to set the query's format to XML; it never polls again
+    errors: [UnexpectedFormat]
 ```
 
 ```mdl
@@ -545,6 +556,15 @@ feat F-4: Assistant Skill
       Each result includes fetchedAt; the assistant relays it so the user knows the
       data is an end-of-day snapshot. Amounts are in each row's own currency;
       fxRateToBase converts to the account's base currency.
+
+  req F-4.6:
+    desc: |
+      The skill's instructions state what a sync needs: the connection the user
+      creates under Settings → Connections (the assistant never writes the token),
+      a portfolio with connector ibkr, and an XML Flex query with the sections the
+      parser reads — naming Cash Transactions as the only source of dividends, tax,
+      interest and deposits. They also say which sync failures to retry once
+      (still generating) and which never (rate limit, wrong format).
 ```
 
 ```mdl
@@ -711,6 +731,15 @@ scenario T-12: Legacy objects migrate
     - each is a finance object with the same id and fields; the portfolio has connector ibkr
     - the Lot's portfolio and instrument refs resolve to the migrated objects
     - the trigger's input names the portfolio
+```
+
+```mdl
+scenario T-13: A CSV statement fails with the fix, without polling again
+  given: SendRequest succeeds and GetStatement returns a CSV header row and rows
+  when: service:FlexWebService.fetchReportXml runs
+  then:
+    - an UnexpectedFormat error is raised whose message says to set the query's format to XML
+    - exactly one GetStatement poll is made
 ```
 
 ---
@@ -882,6 +911,15 @@ decision D-12: "Interactive Brokers" in the create dialog is its own entry, not 
   for: user:dmaretskyi
   affects: [F-2.8]
   why: plugin-finance owns the plain Portfolio entry; one typename can carry only one entry.
+```
+
+```mdl
+decision D-13: A Flex statement that arrives as CSV or text is its own UnexpectedFormat error that stops the polls and names the fix, and the skill's instructions carry the sync's prerequisites.
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [FlexWebService, SyncPortfolioReport, F-3.5, F-4.6, T-13]
+  why: The statement had arrived, so "never returned a statement" sent the user to the wrong cause and the retries spent a rate-limited token; an assistant that is not told the setup finds it by trial and error.
 ```
 
 ## Appendix: Extension Definitions
