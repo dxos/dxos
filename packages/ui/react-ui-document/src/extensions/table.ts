@@ -46,6 +46,9 @@ const rowsOf = (table: Plot): Plot[] => table.content.filter((row): row is Plot 
 /** The most columns a cell may span, as HTML caps `colspan`: an imported span is not trusted to be small. */
 const MAX_COLSPAN = 1000;
 
+/** The most crossings the spans of a table may cover; past it the spans are ignored, so the grid stays small. */
+const MAX_CROSSINGS = 100_000;
+
 const spanOf = (cell: Node, type: typeof ColSpan | typeof RowSpan): number => Math.max(1, cell.mark(type) ?? 1);
 
 /** Whether any cell of the table spans more than one row or column. */
@@ -59,6 +62,13 @@ export const hasSpans = (table: Plot): boolean =>
 const layout = (table: Plot): (Node | null | undefined)[][] => {
   const grid: (Node | null | undefined)[][] = [];
   const tableRows = rowsOf(table);
+  const rowsAt = (cell: Node, top: number) => Math.min(spanOf(cell, RowSpan), tableRows.length - top);
+  const colsOf = (cell: Node) => Math.min(spanOf(cell, ColSpan), MAX_COLSPAN);
+  const crossings = tableRows.reduce(
+    (total, row, top) => row.content.reduce((total, cell) => total + rowsAt(cell, top) * colsOf(cell), total),
+    0,
+  );
+  const spanned = crossings <= MAX_CROSSINGS;
   tableRows.forEach((row, top) => {
     grid[top] ??= [];
     let col = 0;
@@ -67,8 +77,7 @@ const layout = (table: Plot): (Node | null | undefined)[][] => {
         col++;
       }
       // A span ends at the table's last row, as in HTML, and at most `MAX_COLSPAN` columns.
-      const rows = Math.min(spanOf(cell, RowSpan), tableRows.length - top);
-      const cols = Math.min(spanOf(cell, ColSpan), MAX_COLSPAN);
+      const [rows, cols] = spanned ? [rowsAt(cell, top), colsOf(cell)] : [1, 1];
       for (let dr = 0; dr < rows; dr++) {
         grid[top + dr] ??= [];
         for (let dc = 0; dc < cols; dc++) {
@@ -115,9 +124,13 @@ const withAlign = (cell: Node, align: TableAlign | undefined): Node => {
     return cell;
   }
   const [first, ...rest] = cell.content;
-  // A block cell's alignment is on its first block, unless its schema puts it on the cell itself.
-  if (isBlockCell(cell) && cell.mark(Alignment) === undefined && first instanceof Plot) {
-    return cell.tag.create([first.tag.withMarks(realign(first.tag.marks)).create(first.content), ...rest]);
+  // A block cell's alignment is on its first block, or on the cell itself if its schema allows; both are changed
+  // where both are set, since `cellAlign` reads either.
+  if (isBlockCell(cell) && first instanceof Plot) {
+    const onCell = cell.mark(Alignment) !== undefined;
+    const onBlock = first.mark(Alignment) !== undefined || !onCell;
+    const block = onBlock ? first.tag.withMarks(realign(first.tag.marks)).create(first.content) : first;
+    return (onCell ? cell.tag.withMarks(realign(cell.tag.marks)) : cell.tag).create([block, ...rest]);
   }
   return cell.tag.withMarks(realign(cell.tag.marks)).create(cell.content);
 };

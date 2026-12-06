@@ -132,4 +132,28 @@ describe('table', () => {
     expect(markdown.rows).toHaveLength(1);
     expect(markdown.header.length).toBeLessThanOrEqual(1000);
   });
+
+  test('a block cell aligned on itself and its first block is reset on both', ({ expect }) => {
+    const centered = <Tag extends Plot.Tag<null>>(tag: Tag) =>
+      tag.withMarks(Alignment.of('center').addToSet(tag.marks));
+    const cell = (tag: Plot.Tag<null>, text: string) =>
+      centered(tag).create([centered(Paragraph).create([Leaf.text(text)])]);
+    const table = Table.create([
+      TableRow.create([cell(BlockHeaderCell, 'A')]),
+      TableRow.create([cell(BlockCell, '1')]),
+    ]);
+    const next = fromMarkdownTable({ header: ['A'], align: [undefined], rows: [['1']] }, table);
+    expect(toMarkdownTable(next).align).toEqual([undefined]);
+  });
+
+  test('spans that would cover too much of a long table are ignored', ({ expect }) => {
+    const rows = Array.from({ length: 10_000 }, (_, index) => `<tr><td>${index}</td></tr>`).join('');
+    const table = firstTable(
+      `<table><tr><th>A</th></tr><tr><td rowspan="10000" colspan="1000">x</td></tr>${rows}</table>`,
+    );
+    const markdown = toMarkdownTable(table);
+    expect(hasSpans(table)).toBe(true);
+    expect(markdown.header).toHaveLength(1);
+    expect(markdown.rows).toHaveLength(10_001);
+  });
 });

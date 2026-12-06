@@ -70,6 +70,13 @@ export const defaultTheme = Wordgard.theme({
   'wg-scroller:focus-visible': {
     boxShadow: 'inset 0 0 0 var(--dx-focus-ring-width, 2px) var(--dx-focus-ring-color, var(--color-focus))',
   },
+  // Forced colors drop box shadows, so the ring is drawn as an outline there.
+  '@media (forced-colors: active)': {
+    'wg-scroller:focus-visible': {
+      outline: '2px solid Highlight',
+      outlineOffset: '-2px',
+    },
+  },
   'wg-content': {
     padding: '0.5rem 1rem',
     fontSize: 'var(--text-base)',
