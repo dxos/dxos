@@ -26,6 +26,7 @@ import {
   fromMarkdownTable,
 } from '../../extensions/index.ts';
 import { useDocumentEditor } from '../../hooks/index.ts';
+import { toHtml } from '../../util/index.ts';
 import { type DocumentToolbarFeatures } from '../DocumentToolbar/index.ts';
 import { tableEditor } from '../TableWidget/index.ts';
 import { DocumentEditor, type DocumentEditorController, type DocumentEditorViewProps } from './DocumentEditor.tsx';
@@ -663,12 +664,15 @@ export const LinkValidationTest: Story = {
  * Test:
  * 1. The scroller, which takes the focus from a click below the text, shows the standard focus ring when a key is
  *    pressed, not the browser's.
+ * 2. Escape in the text moves the focus out of it, to the scroller, which shows the ring.
+ * 3. Enter on the scroller returns the focus to the text, with the caret where it was.
  */
 export const ScrollerFocusTest: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('wg-scroller')).not.toBeNull());
     const scroller = canvasElement.querySelector<HTMLElement>('wg-scroller');
-    if (!scroller) {
+    const content = canvasElement.querySelector<HTMLElement>('wg-content');
+    if (!scroller || !content) {
       return;
     }
     scroller.focus({ focusVisible: true });
@@ -676,6 +680,26 @@ export const ScrollerFocusTest: Story = {
     const style = getComputedStyle(scroller);
     await expect(style.outlineStyle).toBe('none');
     await expect(style.boxShadow).toContain('inset');
+
+    await userEvent.click(content);
+    await waitFor(() => expect(content.ownerDocument.activeElement).toBe(content));
+    const root = content.closest('wordgard-editor');
+    const editor = root && Wordgard.findFromDOM(root);
+    await expect(editor).toBeTruthy();
+    if (!editor) {
+      return;
+    }
+    const { selection } = editor.state;
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(content.ownerDocument.activeElement).toBe(scroller));
+    await expect(scroller.matches(':focus-visible')).toBe(true);
+
+    const html = toHtml(editor.state);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(content.ownerDocument.activeElement).toBe(content));
+    await expect(editor.state.selection.eq(selection)).toBe(true);
+    // The Enter that returned the focus splits no block.
+    await expect(toHtml(editor.state)).toBe(html);
   },
 };
 
