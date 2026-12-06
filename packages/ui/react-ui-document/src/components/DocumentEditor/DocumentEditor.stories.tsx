@@ -707,8 +707,6 @@ export const ScrollerFocusTest: Story = {
  * Test:
  * 1. A table as large as the grid allows, wider and taller than the document, is drawn at its own size and scrolls in
  *    its own box: its columns are not squeezed, and the document does not grow sideways.
- * 2. Its cells take an edit.
- * 3. At the limit it cannot grow: no row or column can be inserted, and Tab in the last cell leaves the table.
  */
 export const LargeTableGridTest: Story = {
   args: {
@@ -737,29 +735,70 @@ export const LargeTableGridTest: Story = {
     await expect(cells[0].getBoundingClientRect().width).toBeGreaterThan(48);
     const scroller = canvasElement.querySelector<HTMLElement>('wg-scroller');
     await expect(scroller && scroller.scrollWidth <= scroller.clientWidth).toBe(true);
-    // 2. An edit of a cell is written to the document.
-    const cell = cells[31];
-    await userEvent.clear(cell);
-    await userEvent.type(cell, 'Edited{Enter}');
-    await waitFor(() => expect(canvas.getByTestId('document.html').textContent).toContain('Edited'));
-    // 3. No insertion is offered, and Tab past the last cell adds no row.
+  },
+};
+
+const limitTable = (columns: number, rows: number) =>
+  [
+    '<table><tr>',
+    Array.from({ length: columns }, (_, column) => `<th>C${column}</th>`).join(''),
+    '</tr>',
+    Array.from(
+      { length: rows },
+      (_, row) => `<tr>${Array.from({ length: columns }, (_, column) => `<td>R${row}C${column}</td>`).join('')}</tr>`,
+    ).join(''),
+    '</table>',
+  ].join('');
+
+/**
+ * Two tables, each at one of the grid's limits: as many rows as it allows, and as many columns.
+ *
+ * Test:
+ * 1. A cell of the tall table takes an edit, which is written to the document.
+ * 2. The tall table offers no row to insert, and Tab past its last cell leaves the table rather than adding a row.
+ * 3. The wide table offers no column to insert.
+ */
+export const GridLimitTest: Story = {
+  args: {
+    initialValue: `<p>Tall.</p>${limitTable(2, MAX_GRID_ROWS)}<p>Wide.</p>${limitTable(MAX_GRID_COLUMNS, 1)}<p>End.</p>`,
+    options: { tables: true },
+    grid: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
     const output = canvas.getByTestId('document.html');
     const rows = () => output.textContent?.match(/<tr>/g)?.length;
+    await waitFor(() => expect(canvas.getAllByTestId('table-editor')).toHaveLength(2));
+    const [tall, wide] = canvas.getAllByTestId('table-editor');
+    const tallCells = within(tall).getAllByTestId('table-editor.cell');
+    const wideCells = within(wide).getAllByTestId('table-editor.cell');
+    await expect(tallCells).toHaveLength((MAX_GRID_ROWS + 1) * 2);
+    await expect(wideCells).toHaveLength(2 * MAX_GRID_COLUMNS);
+
+    // 1.
+    await userEvent.clear(tallCells[3]);
+    await userEvent.type(tallCells[3], 'Edited{Enter}');
+    await waitFor(() => expect(output.textContent).toContain('Edited'));
     const before = rows();
-    const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(cells[cells.length - 1]);
-    await userEvent.click(canvas.getByTestId('table-editor.row'));
+
+    // 2.
+    await userEvent.click(tallCells[tallCells.length - 1]);
+    await userEvent.click(within(tall).getByTestId('table-editor.row'));
     await expect(await body.findByTestId('table-editor.row.remove')).toBeInTheDocument();
     await expect(body.queryByTestId('table-editor.row.insert-after')).toBeNull();
     await userEvent.keyboard('{Escape}');
-    await userEvent.click(canvas.getByTestId('table-editor.column'));
-    await expect(await body.findByTestId('table-editor.column.remove')).toBeInTheDocument();
-    await expect(body.queryByTestId('table-editor.column.insert-after')).toBeNull();
-    await userEvent.keyboard('{Escape}');
-    await userEvent.click(cells[cells.length - 1]);
+    await userEvent.click(tallCells[tallCells.length - 1]);
     await userEvent.keyboard('{Tab}');
     await waitFor(() => expect(canvasElement.ownerDocument.activeElement?.getAttribute('data-table-cell')).toBeFalsy());
     await expect(rows()).toBe(before);
+
+    // 3.
+    await userEvent.click(wideCells[wideCells.length - 1]);
+    await userEvent.click(within(wide).getByTestId('table-editor.column'));
+    await expect(await body.findByTestId('table-editor.column.remove')).toBeInTheDocument();
+    await expect(body.queryByTestId('table-editor.column.insert-after')).toBeNull();
+    await userEvent.keyboard('{Escape}');
   },
 };
 
