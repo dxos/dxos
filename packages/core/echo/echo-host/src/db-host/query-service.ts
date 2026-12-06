@@ -508,18 +508,19 @@ export class QueryServiceImpl extends Resource implements QueryService.Handlers 
     const dirtyCount = ready.length;
 
     // Low-priority queries fill the gap after the batch, each behind a turn of the event loop, and give way as soon as
-    // a write queues another batch; one pending longer than `maxDelay` runs anyway so a steady stream of writes cannot
-    // starve it.
+    // a write queues another batch; a first result, or one pending longer than `maxDelay`, runs anyway so a steady
+    // stream of writes cannot leave the view empty or stale.
     lowPriority.sort((left, right) => left.dirtySince - right.dirtySince);
     for (const query of lowPriority) {
       if (!flush) {
         await yieldBehindQueuedTasks();
         if (
           this._updateQueries.scheduled &&
+          !query.firstResult &&
           performance.now() - query.dirtySince < this.#debounce.lowPriority.maxDelay
         ) {
           this.#stats.totalLowPriorityYields++;
-          break;
+          continue;
         }
       }
       if (!query.open || !query.dirty) {
