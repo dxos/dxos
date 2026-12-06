@@ -36,13 +36,13 @@ const inMenuOf = (owner: Element, target: EventTarget | null): boolean => {
   return !!opener && (owner.contains(opener) || inMenuOf(owner, opener));
 };
 
-type TableEditorFrameProps = {
+export type TableEditorFrameProps = {
   /** Whether the table starts the document, where nothing can be drawn above it. */
-  first: boolean;
+  first?: boolean;
   /** The host's own toolbar actions. */
-  actions: GridEditor.MenuExtension;
+  actions?: GridEditor.MenuExtension;
   /** Whether the table takes the focus as it is first drawn, in its first cell: one the user has just made. */
-  enter: boolean;
+  enter?: boolean;
 };
 
 /**
@@ -89,8 +89,11 @@ const useTableInUse = (frame: HTMLElement | null): boolean => {
   return used;
 };
 
-/** The table, which is all that takes space in the document: its toolbar and its handles lie over what is around it. */
-const TableEditorFrame = ({ first, actions, enter }: TableEditorFrameProps) => {
+/**
+ * The table, which is all that takes space in the document: its toolbar and its handles lie over what is around it.
+ * Used inside a `TableEditor.Root` by any host that draws a table in a document.
+ */
+export const TableEditorFrame = ({ first = false, actions, enter = false }: TableEditorFrameProps) => {
   const toolbarKeys = TableEditor.useToolbarKeys();
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const used = useTableInUse(frame);

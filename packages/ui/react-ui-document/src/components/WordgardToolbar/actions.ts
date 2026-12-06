@@ -1,0 +1,358 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import * as Atom from 'effect/reactivity/Atom';
+import { Command, type Menu } from 'wordgard/command';
+import { type Schema } from 'wordgard/doc';
+import { type Wordgard } from 'wordgard/editor';
+import { history, redoButton, undoButton } from 'wordgard/history';
+import {
+  blockquote,
+  bulletList,
+  code,
+  codeBlock,
+  emphasis,
+  heading,
+  image,
+  link,
+  orderedList,
+  paragraph,
+  strikethrough,
+  strong,
+  underline,
+} from 'wordgard/schema';
+import { GardSelection, type GardState } from 'wordgard/state';
+import { addColumn, addRow, deleteColumn, deleteRow, mergeCells, splitCell, toggleHeaderCell } from 'wordgard/table';
+import {
+  Blockquote,
+  BulletList,
+  Code,
+  CodeBlock,
+  Emphasis,
+  Heading,
+  Image,
+  Link,
+  OrderedList,
+  Paragraph,
+  Strikethrough,
+  Strong,
+  Table,
+  Underline,
+} from 'wordgard/types';
+
+import {
+  type ActionGraphProps,
+  type ActionGroupBuilderFn,
+  MenuBuilder,
+  TOOLBAR_OVERFLOW_ID,
+  type ToolbarMenuActionGroupProperties,
+} from '@dxos/react-ui-menu';
+import { type Label } from '@dxos/ui-types';
+
+import { translationKey } from '#translations';
+
+/** What the toolbar reflects: the latest editor state, published by the view on every update. */
+export type WordgardToolbarState = {
+  state?: GardState;
+  editable?: boolean;
+};
+
+export type WordgardToolbarFeatures = Partial<{
+  showBlocks: boolean;
+  showFormatting: boolean;
+  showLists: boolean;
+  showTables: boolean;
+  showImage: boolean;
+  showHistory: boolean;
+}>;
+
+export type WordgardToolbarActionsProps = {
+  state: Atom.Atom<WordgardToolbarState>;
+  getEditor: () => Wordgard | undefined;
+} & WordgardToolbarFeatures;
+
+/** A schema element a button acts on; the button is offered only when the schema includes it. */
+type SchemaElement = Parameters<Schema['has']>[0];
+
+type ButtonItem = {
+  id: string;
+  button: Menu.Button;
+  icon: string;
+  element: SchemaElement;
+  /** Overrides the button's own predicate. */
+  enable?: (state: GardState) => boolean;
+};
+
+const blockItems: ButtonItem[] = [
+  { id: 'paragraph', button: paragraph.button, element: Paragraph, icon: 'ph--paragraph--regular' },
+  { id: 'heading1', button: heading.button1, element: Heading, icon: 'ph--text-h-one--regular' },
+  { id: 'heading2', button: heading.button2, element: Heading, icon: 'ph--text-h-two--regular' },
+  { id: 'heading3', button: heading.button3, element: Heading, icon: 'ph--text-h-three--regular' },
+  { id: 'codeblock', button: codeBlock.button, element: CodeBlock, icon: 'ph--code-block--regular' },
+];
+
+const formattingItems: ButtonItem[] = [
+  { id: 'strong', button: strong.button, element: Strong, icon: 'ph--text-b--regular' },
+  { id: 'emphasis', button: emphasis.button, element: Emphasis, icon: 'ph--text-italic--regular' },
+  { id: 'underline', button: underline.button, element: Underline, icon: 'ph--text-underline--regular' },
+  {
+    id: 'strikethrough',
+    button: strikethrough.button,
+    element: Strikethrough,
+    icon: 'ph--text-strikethrough--regular',
+  },
+  { id: 'code', button: code.button, element: Code, icon: 'ph--code--regular' },
+  // The link popover (see `dialogs`) also edits the link at the caret, or inserts one, so it needs no selection.
+  { id: 'link', button: link.button, element: Link, icon: 'ph--link--regular', enable: () => true },
+];
+
+const listItems: ButtonItem[] = [
+  { id: 'bullet', button: bulletList.toggleButton, element: BulletList, icon: 'ph--list-bullets--regular' },
+  { id: 'ordered', button: orderedList.toggleButton, element: OrderedList, icon: 'ph--list-numbers--regular' },
+  { id: 'blockquote', button: blockquote.button, element: Blockquote, icon: 'ph--quotes--regular' },
+];
+
+type TableCommand = {
+  id: string;
+  icon: string;
+  enabled: (state: GardState) => boolean;
+  command: Command.Bound;
+};
+
+const tableCommand = <Param>(id: string, icon: string, command: Command.Pure<Param>, param: Param): TableCommand => ({
+  id,
+  icon,
+  enabled: (state) => command({ state }, param) !== false,
+  command: Command.bind(command, param),
+});
+
+const tableCommands: TableCommand[] = [
+  tableCommand('add-row', 'ph--rows-plus-bottom--regular', addRow, 'after'),
+  tableCommand('add-column', 'ph--columns-plus-right--regular', addColumn, 'after'),
+  tableCommand('delete-row', 'ph--trash--regular', deleteRow, null),
+  tableCommand('delete-column', 'ph--trash--regular', deleteColumn, null),
+  tableCommand('merge', 'ph--arrows-in-line-horizontal--regular', mergeCells, null),
+  tableCommand('split', 'ph--arrows-out-line-horizontal--regular', splitCell, null),
+  tableCommand('header', 'ph--table--regular', toggleHeaderCell, null),
+];
+
+const emptyTable = [
+  '<table>',
+  '<tr><th><p></p></th><th><p></p></th><th><p></p></th></tr>',
+  '<tr><td><p></p></td><td><p></p></td><td><p></p></td></tr>',
+  '<tr><td><p></p></td><td><p></p></td><td><p></p></td></tr>',
+  '</table>',
+].join('');
+
+/**
+ * Whether the selection holds text a mark, list or block toggle reads; Wordgard's own predicates are vacuously true for
+ * a selected node (an image), which has no text and no textblock.
+ */
+const selectsText = (state: GardState): boolean => !(state.selection instanceof GardSelection.Node);
+
+/** Evaluates a Wordgard menu button against a state; it is present when the configuration supports it. */
+const inspect = (button: Menu.Button, state: GardState | undefined, supported: boolean, enable = button.enable) => {
+  const present = !!state && supported && (button.select?.(state) ?? true);
+  return {
+    present,
+    enabled: present && !!state && (enable?.(state) ?? true),
+    active: present && !!state && (button.active?.(state) ?? false),
+  };
+};
+
+/** Runs a command, then returns the focus to the text the toolbar acted on. */
+const run = (getEditor: () => Wordgard | undefined, command: Command.Bound | Command) => {
+  const editor = getEditor();
+  if (editor) {
+    Command.dispatch(editor, command);
+    editor.focus();
+  }
+};
+
+const label = (key: string): Label => [key, { ns: translationKey }];
+
+/**
+ * The toolbar's action graph. Commands and their active/enabled predicates come from Wordgard's own
+ * menu buttons; only icons and labels are ours.
+ */
+export const createWordgardToolbarActions = ({
+  state: stateAtom,
+  getEditor,
+  showBlocks = true,
+  showFormatting = true,
+  showLists = true,
+  showTables = true,
+  showImage = true,
+  showHistory = true,
+}: WordgardToolbarActionsProps): Atom.Atom<ActionGraphProps> =>
+  Atom.make((get) => {
+    const { state, editable = true } = get(stateAtom);
+    const has = (element: SchemaElement) => !!state?.schema.has(element);
+    const hasHistory = state?.field(history.field, false) !== undefined;
+    const disabled = !editable;
+
+    const addBlocks: ActionGroupBuilderFn = (builder) => {
+      const items = blockItems.map((item) => ({ ...item, ...inspect(item.button, state, has(item.element)) }));
+      const present = items.filter((item) => item.present);
+      if (present.length === 0) {
+        return;
+      }
+      const value = present.find((item) => item.active)?.id ?? '';
+      builder.group(
+        'block',
+        {
+          label: label('block.label'),
+          icon: present.find((item) => item.active)?.icon ?? 'ph--paragraph--regular',
+          iconOnly: true,
+          variant: 'dropdownMenu',
+          applyActive: true,
+          selectCardinality: 'single',
+          value,
+          disabled,
+          testId: 'wordgard.toolbar.block',
+        } satisfies ToolbarMenuActionGroupProperties,
+        (group) => {
+          for (const item of present) {
+            group.action(
+              item.id,
+              {
+                label: label(`block.${item.id}.label`),
+                icon: item.icon,
+                checked: item.active,
+                disabled: disabled || !item.enabled,
+              },
+              () => run(getEditor, item.button.run),
+            );
+          }
+        },
+      );
+    };
+
+    const addToggles =
+      (id: string, items: ButtonItem[], cardinality: 'single' | 'multiple'): ActionGroupBuilderFn =>
+      (builder) => {
+        const textSelected = !!state && selectsText(state);
+        const inspected = items.map((item) => {
+          const inspected = inspect(item.button, state, has(item.element), item.enable);
+          return { ...item, ...inspected, active: textSelected && inspected.active };
+        });
+        const present = inspected.filter((item) => item.present);
+        if (present.length === 0) {
+          return;
+        }
+        const active = present.filter((item) => item.active).map((item) => item.id);
+        builder.group(
+          id,
+          {
+            label: label(`${id}.label`),
+            iconOnly: true,
+            variant: 'toggleGroup',
+            ...(cardinality === 'single'
+              ? { selectCardinality: 'single' as const, value: active[0] ?? '' }
+              : { selectCardinality: 'multiple' as const, value: active }),
+            disabled,
+          },
+          (group) => {
+            for (const item of present) {
+              group.action(
+                item.id,
+                {
+                  label: label(`${id}.${item.id}.label`),
+                  icon: item.icon,
+                  checked: item.active,
+                  disabled: disabled || !item.enabled,
+                  testId: `wordgard.toolbar.${item.id}`,
+                },
+                () => run(getEditor, item.button.run),
+              );
+            }
+          },
+        );
+      };
+
+    const addTables: ActionGroupBuilderFn = (builder) => {
+      if (!state?.schema.has(Table)) {
+        return;
+      }
+      builder.group(
+        'table',
+        {
+          label: label('table.label'),
+          icon: 'ph--table--regular',
+          iconOnly: true,
+          variant: 'dropdownMenu',
+          disabled,
+          testId: 'wordgard.toolbar.table',
+        } satisfies ToolbarMenuActionGroupProperties,
+        (group) => {
+          group.action('insert', { label: label('table.insert.label'), icon: 'ph--plus--regular', disabled }, () => {
+            const editor = getEditor();
+            editor?.paste(emptyTable);
+            editor?.focus();
+          });
+          for (const command of tableCommands) {
+            group.action(
+              command.id,
+              {
+                label: label(`table.${command.id}.label`),
+                icon: command.icon,
+                disabled: disabled || !command.enabled(state),
+              },
+              () => run(getEditor, command.command),
+            );
+          }
+        },
+      );
+    };
+
+    const addImage: ActionGroupBuilderFn = (builder) => {
+      const { present, enabled } = inspect(image.button, state, has(Image));
+      if (present) {
+        builder.action(
+          'image',
+          {
+            label: label('image.label'),
+            icon: 'ph--image--regular',
+            iconOnly: true,
+            disabled: disabled || !enabled,
+            testId: 'wordgard.toolbar.image',
+          },
+          () => run(getEditor, image.button.run),
+        );
+      }
+    };
+
+    const addHistory: ActionGroupBuilderFn = (builder) => {
+      for (const [id, button, icon] of [
+        ['undo', undoButton, 'ph--arrow-counter-clockwise--regular'],
+        ['redo', redoButton, 'ph--arrow-clockwise--regular'],
+      ] as const) {
+        const { present, enabled } = inspect(button, state, hasHistory);
+        if (present) {
+          builder.action(
+            id,
+            {
+              label: label(`${id}.label`),
+              icon,
+              iconOnly: true,
+              disabled: disabled || !enabled,
+              testId: `wordgard.toolbar.${id}`,
+            },
+            () => run(getEditor, button.run),
+          );
+        }
+      }
+    };
+
+    return MenuBuilder.make()
+      .subgraph(showBlocks && addBlocks)
+      .subgraph(showFormatting && addToggles('formatting', formattingItems, 'multiple'))
+      .subgraph(showLists && addToggles('list', listItems, 'single'))
+      .subgraph(showTables && addTables)
+      .subgraph(showImage && addImage)
+      .separator('gap')
+      .subgraph(showHistory && addHistory)
+      .menu(TOOLBAR_OVERFLOW_ID, () => {})
+      .build();
+  });

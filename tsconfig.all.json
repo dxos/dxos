@@ -874,6 +874,9 @@
       "path": "packages/ui/react-ui-dnd/tsconfig.json"
     },
     {
+      "path": "packages/ui/react-ui-document/tsconfig.json"
+    },
+    {
       "path": "packages/ui/react-ui-editor/tsconfig.json"
     },
     {
