@@ -114,10 +114,6 @@ const linkRequest = (editor: Wordgard): LinkRequest => {
   return { kind: 'link', from, to, label: doc.textContent({ from, to }), url, anchor };
 };
 
-/**
- * Applies the popover's values: an empty URL removes the link; a changed label replaces the text.
- * The text keeps the formatting of its first character.
- */
 /** Schemes a link may use: none of them runs script when the link is followed. */
 const LINK_PROTOCOLS = ['http:', 'https:', 'mailto:'];
 
@@ -130,6 +126,16 @@ export const isSafeLinkUrl = (url: string): boolean => {
   }
 };
 
+/** Whether a link form may save `url`: empty (to remove the link), an object's URL, or a safe link. */
+export const isAllowedLinkUrl = (url: string): boolean => {
+  const trimmed = url.trim();
+  return trimmed.length === 0 || isObjectUrl(trimmed) || isSafeLinkUrl(trimmed);
+};
+
+/**
+ * Applies the popover's values: an empty URL removes the link; a changed label replaces the text.
+ * The text keeps the formatting of its first character.
+ */
 export const applyLink = (
   editor: Wordgard,
   { from, to, label }: LinkRequest,
@@ -137,7 +143,7 @@ export const applyLink = (
 ) => {
   const { doc } = editor.state;
   const url = values.url?.trim() ?? '';
-  if (url && !isObjectUrl(url) && !isSafeLinkUrl(url)) {
+  if (!isAllowedLinkUrl(url)) {
     editor.focus();
     return;
   }

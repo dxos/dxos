@@ -171,13 +171,16 @@ class AutomergeSync implements Wordgard.Plugin.Value {
     }
 
     const annotations = [syncAnnotation.of(true), Transaction.remote.of(true), Transaction.addToHistory.of(false)];
+    let transaction: Transaction;
     try {
-      this.#editor.dispatch({ changes: change, annotations });
+      transaction = state.update({ changes: change, annotations });
     } catch {
       // The minimal replacement can cut through structure the change set cannot express; replace everything.
-      this.#editor.dispatch({ changes: { from: 0, to: state.doc.length, insert: newDoc.content }, annotations });
+      transaction = state.update({ changes: { from: 0, to: state.doc.length, insert: newDoc.content }, annotations });
     }
-    this.#synced = this.#editor.state.doc;
+    // The shared document as applied, not the editor's after dispatch: edits appended to it are local, still to write.
+    this.#synced = transaction.state.doc;
+    this.#editor.dispatch(transaction);
   }
 }
 

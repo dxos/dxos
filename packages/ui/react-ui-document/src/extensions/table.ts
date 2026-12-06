@@ -43,6 +43,9 @@ const toAlignment = (align: TableAlign | undefined): 'center' | 'end' | undefine
 /** The rows of a table plot, as plots. */
 const rowsOf = (table: Plot): Plot[] => table.content.filter((row): row is Plot => row instanceof Plot);
 
+/** The most columns a cell may span, as HTML caps `colspan`: an imported span is not trusted to be small. */
+const MAX_COLSPAN = 1000;
+
 const spanOf = (cell: Node, type: typeof ColSpan | typeof RowSpan): number => Math.max(1, cell.mark(type) ?? 1);
 
 /** Whether any cell of the table spans more than one row or column. */
@@ -55,14 +58,17 @@ export const hasSpans = (table: Plot): boolean =>
  */
 const layout = (table: Plot): (Node | null | undefined)[][] => {
   const grid: (Node | null | undefined)[][] = [];
-  rowsOf(table).forEach((row, top) => {
+  const tableRows = rowsOf(table);
+  tableRows.forEach((row, top) => {
     grid[top] ??= [];
     let col = 0;
     for (const cell of row.content) {
       while (grid[top][col] !== undefined) {
         col++;
       }
-      const [rows, cols] = [spanOf(cell, RowSpan), spanOf(cell, ColSpan)];
+      // A span ends at the table's last row, as in HTML, and at most `MAX_COLSPAN` columns.
+      const rows = Math.min(spanOf(cell, RowSpan), tableRows.length - top);
+      const cols = Math.min(spanOf(cell, ColSpan), MAX_COLSPAN);
       for (let dr = 0; dr < rows; dr++) {
         grid[top + dr] ??= [];
         for (let dc = 0; dc < cols; dc++) {
@@ -109,7 +115,8 @@ const withAlign = (cell: Node, align: TableAlign | undefined): Node => {
     return cell;
   }
   const [first, ...rest] = cell.content;
-  if (isBlockCell(cell) && first instanceof Plot) {
+  // A block cell's alignment is on its first block, unless its schema puts it on the cell itself.
+  if (isBlockCell(cell) && cell.mark(Alignment) === undefined && first instanceof Plot) {
     return cell.tag.create([first.tag.withMarks(realign(first.tag.marks)).create(first.content), ...rest]);
   }
   return cell.tag.withMarks(realign(cell.tag.marks)).create(cell.content);

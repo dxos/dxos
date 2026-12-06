@@ -3,9 +3,9 @@
 //
 
 import { describe, test } from 'vitest';
-import { Plot } from 'wordgard/doc';
+import { Leaf, Plot } from 'wordgard/doc';
 import { GardState } from 'wordgard/state';
-import { Alignment, Strong } from 'wordgard/types';
+import { Alignment, BlockCell, BlockHeaderCell, Paragraph, Strong, Table, TableRow } from 'wordgard/types';
 
 import { createBasicExtensions } from './basic.ts';
 import { fromMarkdownTable, hasSpans, toMarkdownTable } from './table.ts';
@@ -110,5 +110,26 @@ describe('table', () => {
     expect(hasSpans(table)).toBe(true);
     expect(toMarkdownTable(table)).toEqual({ header: ['H', ''], align: [undefined, undefined], rows: [['A', 'B']] });
     expect(hasSpans(firstTable(html))).toBe(false);
+  });
+
+  test('a block cell aligned as a whole is realigned as a whole', ({ expect }) => {
+    // A schema may put the alignment on a block cell itself rather than on its first block.
+    const centered = (tag: Plot.Tag<null>) => tag.withMarks(Alignment.of('center').addToSet(tag.marks));
+    const table = Table.create([
+      TableRow.create([centered(BlockHeaderCell).create([Paragraph.create([Leaf.text('A')])])]),
+      TableRow.create([centered(BlockCell).create([Paragraph.create([Leaf.text('1')])])]),
+    ]);
+    expect(toMarkdownTable(table).align).toEqual(['center']);
+    const next = fromMarkdownTable({ header: ['A'], align: ['right'], rows: [['1']] }, table);
+    expect(toMarkdownTable(next).align).toEqual(['right']);
+  });
+
+  test('spans beyond the table are bounded', ({ expect }) => {
+    const table = firstTable(
+      '<table><tr><th>A</th><th>B</th></tr><tr><td rowspan="100000" colspan="100000">x</td></tr></table>',
+    );
+    const markdown = toMarkdownTable(table);
+    expect(markdown.rows).toHaveLength(1);
+    expect(markdown.header.length).toBeLessThanOrEqual(1000);
   });
 });

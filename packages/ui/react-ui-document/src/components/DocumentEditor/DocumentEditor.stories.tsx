@@ -320,6 +320,7 @@ export const TableGridMoved: Story = {
  *
  * Test:
  * 1. Cells cannot be typed in, and nothing typed reaches the document.
+ * 2. Tab in the last cell moves the focus on from the cells.
  */
 export const ReadOnlyTableGrid: Story = {
   args: {
@@ -338,6 +339,12 @@ export const ReadOnlyTableGrid: Story = {
     await userEvent.click(cell);
     await userEvent.keyboard('{End} (red){Tab}');
     await expect(within(table).queryByDisplayValue('Tomatoes (red)')).toBeNull();
+    await expect(output.textContent).toBe(before);
+
+    // Tab past the last cell moves the focus on, as the table cannot grow a row.
+    await userEvent.click(await within(table).findByDisplayValue('4kg'));
+    await userEvent.keyboard('{Tab}');
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement?.getAttribute('data-table-cell')).toBeFalsy());
     await expect(output.textContent).toBe(before);
   },
 };
@@ -535,5 +542,71 @@ export const NestedThemeTest: Story = {
       own.remove();
       nested.remove();
     }
+  },
+};
+
+/**
+ * Test:
+ * 1. Text deleted (e.g., by a peer) while the link form is open on it is not put back when the form is saved.
+ */
+export const DialogDeletedTest: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const content = await canvas.findByRole('textbox');
+    const output = canvas.getByTestId('document.html');
+    await userEvent.click(content);
+
+    const root = content.closest('wordgard-editor');
+    const editor = root ? Wordgard.findFromDOM(root) : null;
+    await expect(editor).not.toBeNull();
+    if (!editor) {
+      return;
+    }
+    const { head } = editor.state.selection;
+    Command.dispatch(editor, insertText, { from: head, to: head, insert: 'Hello world', userEvent: 'input.type' });
+    editor.dispatch({ selection: { anchor: head + 6, head: head + 11 } });
+
+    await userEvent.click(await canvas.findByTestId('document.toolbar.link'));
+    const url = await body.findByLabelText('URL');
+    editor.dispatch({ changes: { from: head + 5, to: head + 11 } });
+    await waitFor(() => expect(output.textContent).toContain('<p>Hello</p>'));
+    await userEvent.type(url, 'https://dxos.org');
+    await userEvent.click(body.getByTestId('save-button'));
+    await waitFor(() => expect(body.queryByLabelText('URL')).toBeNull());
+    await expect(output.textContent).toContain('<p>Hello</p>');
+    await expect(output.textContent).not.toContain('<a');
+  },
+};
+
+/**
+ * Test:
+ * 1. A link that would run script is refused in the form, which stays open with what was typed.
+ */
+export const LinkValidationTest: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const content = await canvas.findByRole('textbox');
+    const output = canvas.getByTestId('document.html');
+    await userEvent.click(content);
+
+    const root = content.closest('wordgard-editor');
+    const editor = root ? Wordgard.findFromDOM(root) : null;
+    await expect(editor).not.toBeNull();
+    if (!editor) {
+      return;
+    }
+    const { head } = editor.state.selection;
+    Command.dispatch(editor, insertText, { from: head, to: head, insert: 'Hello world', userEvent: 'input.type' });
+    editor.dispatch({ selection: { anchor: head + 6, head: head + 11 } });
+
+    await userEvent.click(await canvas.findByTestId('document.toolbar.link'));
+    const url = await body.findByLabelText('URL');
+    await userEvent.type(url, 'javascript:alert(1)');
+    await userEvent.click(body.getByTestId('save-button'));
+    await expect(await body.findByRole('img', { name: 'Use an http, https or mailto link.' })).toBeInTheDocument();
+    await expect(body.getByLabelText('URL')).toHaveValue('javascript:alert(1)');
+    await expect(output.textContent).not.toContain('<a');
   },
 };

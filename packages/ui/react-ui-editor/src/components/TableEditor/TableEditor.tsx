@@ -811,9 +811,17 @@ const TableEditorCell = ({ cell }: { cell: GridCell }) => {
     const index = row * cols + col;
     switch (event.key) {
       case 'Tab': {
+        const next = index + (event.shiftKey ? -1 : 1);
+        if (readOnly && (next < 0 || next >= rows * cols)) {
+          // A read-only table cannot grow, so Tab at its edge leaves it, as it leaves any other control.
+          const { left } = event.currentTarget.getBoundingClientRect();
+          if (onLeave?.({ edge: next < 0 ? 'top' : 'bottom', x: left })) {
+            event.preventDefault();
+          }
+          break;
+        }
         event.preventDefault();
         commit();
-        const next = index + (event.shiftKey ? -1 : 1);
         if (next >= 0 && next < rows * cols) {
           focusCell(event.currentTarget, { row: Math.floor(next / cols), col: next % cols });
         } else if (next === rows * cols) {

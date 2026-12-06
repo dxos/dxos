@@ -15,10 +15,14 @@ import {
   type LinkRequest,
   applyImage,
   applyLink,
+  isAllowedLinkUrl,
 } from '../../extensions/index.ts';
 
-/** The request moved to the range it now covers, after the changes made since it opened. */
-type Latest = <Request extends DialogRequest>(request: Request) => Request;
+/**
+ * The request moved to the range it now covers, after the changes made since it opened; `undefined` when what it
+ * opened on was deleted meanwhile (e.g., by a peer), so saving does not put it back.
+ */
+type Latest = <Request extends DialogRequest>(request: Request) => Request | undefined;
 
 //
 // Link
@@ -26,7 +30,11 @@ type Latest = <Request extends DialogRequest>(request: Request) => Request;
 
 const LinkSchema = Schema.Struct({
   label: Schema.optional(Schema.String.annotate({ title: 'Label' })),
-  url: Schema.optional(Schema.String.annotate({ title: 'URL' })),
+  url: Schema.optional(
+    Schema.String.check(
+      Schema.makeFilter((url: string) => isAllowedLinkUrl(url) || 'Use an http, https or mailto link.'),
+    ).annotate({ title: 'URL' }),
+  ),
 });
 
 type LinkValues = Schema.Schema.Type<typeof LinkSchema>;
@@ -42,7 +50,10 @@ const LinkForm = ({ editor, request, latest, onClose }: LinkFormProps) => {
       autoFocus
       testId='document.link-form'
       onSave={(values) => {
-        applyLink(editor, latest(request), values);
+        const current = latest(request);
+        if (current) {
+          applyLink(editor, current, values);
+        }
         onClose();
       }}
       onCancel={onClose}
@@ -86,7 +97,10 @@ const ImageForm = ({ editor, request, latest, onClose }: ImageFormProps) => {
       autoFocus
       testId='document.image-form'
       onSave={(values) => {
-        applyImage(editor, latest(request), values);
+        const current = latest(request);
+        if (current) {
+          applyImage(editor, current, values);
+        }
         onClose();
       }}
       onCancel={onClose}
@@ -117,7 +131,12 @@ export type DialogPopoverProps = {
 export const DialogPopover = ({ editor, request, getRange, onClose }: DialogPopoverProps) => {
   const latest: Latest = (request) => {
     const range = getRange?.();
-    return range ? { ...request, from: range.from, to: range.to } : request;
+    if (!range) {
+      return request;
+    }
+    return request.from < request.to && range.from === range.to
+      ? undefined
+      : { ...request, from: range.from, to: range.to };
   };
   const positioning = useMemo(
     () => ({ placement: 'bottom-start' as const, getAnchorRect: () => request?.anchor ?? null }),

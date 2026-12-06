@@ -78,7 +78,8 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
 
   const handleLeave = useCallback(
     (crossing?: TableCrossing) => {
-      const current = locateCurrent(editor, dom);
+      // A read-only document's text takes no focus: the key then does what it does outside the table.
+      const current = editor.state.readOnly ? undefined : locateCurrent(editor, dom);
       if (!current) {
         return false;
       }
