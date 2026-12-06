@@ -653,5 +653,8 @@ export const LargeTableTest: Story = {
     await expect(within(table).getByText('H199')).toBeInTheDocument();
     await expect(within(table).getByText('R599')).toBeInTheDocument();
     await expect(canvas.queryByTestId('table-editor')).toBeNull();
+    // The table scrolls in its own box rather than stretching the document.
+    await expect(table.scrollHeight).toBeGreaterThan(table.clientHeight);
+    await expect(table.scrollWidth).toBeGreaterThan(table.clientWidth);
   },
 };

@@ -42,32 +42,41 @@ const locateCurrent = (editor: Wordgard, dom: HTMLElement) => {
   return locate(editor, dom, editor.state.doc);
 };
 
-/** A table too large for the grid, drawn as its own cells and not edited here. */
+/** A table too large for the grid, drawn as its own cells and not edited here; it scrolls in its own box. */
 const PlainTable = ({ table }: { table: Plot }) => {
   const [header = [], ...rows] = useMemo(() => tableTexts(table), [table]);
   return (
-    <table className='border-collapse' data-testid='document.plain-table'>
-      <thead>
-        <tr>
-          {header.map((text, index) => (
-            <th key={index} className='border border-separator px-2 py-1 text-start align-top font-semibold'>
-              {text}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row, rowIndex) => (
-          <tr key={rowIndex}>
-            {row.map((text, index) => (
-              <td key={index} className='border border-separator px-2 py-1 align-top'>
+    <div
+      className='max-h-[32rem] max-w-full w-fit overflow-auto border border-separator'
+      data-testid='document.plain-table'
+    >
+      {/* Wordgard's theme fixes every table to its editor's width and clips it, which would squeeze the columns and pin the header to the table. */}
+      <table className='border-collapse table-auto! w-max! overflow-visible!'>
+        <thead>
+          <tr>
+            {header.map((text, index) => (
+              <th
+                key={index}
+                className='sticky top-0 border border-separator bg-group-surface px-2 py-1 text-start align-top font-semibold whitespace-nowrap'
+              >
                 {text}
-              </td>
+              </th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((row, rowIndex) => (
+            <tr key={rowIndex}>
+              {row.map((text, index) => (
+                <td key={index} className='border border-separator px-2 py-1 align-top whitespace-nowrap'>
+                  {text}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 };
 
