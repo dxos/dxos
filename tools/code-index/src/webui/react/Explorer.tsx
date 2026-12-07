@@ -40,6 +40,7 @@ import { compareFromUrl, compareToUrl } from '../compareParam.ts';
 import { displayName, glyphOf } from '../glyphs.ts';
 import { languageOf } from '../language.ts';
 import { type DiffLine, lineDiff } from '../lineDiff.ts';
+import { revealElement } from '../reveal.ts';
 import { useHighlightedLines } from './useHighlightedLines.ts';
 import { useReferenceLinks } from './useReferenceLinks.ts';
 
@@ -706,11 +707,11 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
     setPushed((previous) => ({ id: node.id, count: (previous?.count ?? 0) + 1 }));
   }, []);
   useEffect(() => {
-    if (pushed) {
-      stackRef.current
-        ?.querySelector(`[data-card-id="${CSS.escape(pushed.id)}"]`)
-        ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    const card = pushed && stackRef.current?.querySelector(`[data-card-id="${CSS.escape(pushed.id)}"]`);
+    if (card instanceof HTMLElement) {
+      return revealElement(card);
     }
+    return undefined;
   }, [pushed]);
 
   // Go to definition opens the target right below the card it was clicked in, or scrolls to it if already open.
