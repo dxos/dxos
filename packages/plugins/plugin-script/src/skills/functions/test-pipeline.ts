@@ -9,6 +9,7 @@ import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import { Database, DXN, Obj, Ref } from '@dxos/echo';
 
+import { runOnce } from '../../runtime/run-once.ts';
 import { TestPipeline } from './definitions.ts';
 
 export default TestPipeline.pipe(
@@ -31,7 +32,7 @@ export default TestPipeline.pipe(
         source: Operation.scriptRef(Ref.make(script)),
       });
       // Attributed to the pipeline's trigger, which is what its history is read by, so a test shows up there.
-      return yield* Operation.invoke(operation, undefined, {
+      return yield* runOnce(operation, undefined, {
         spaceId: yield* Database.spaceId,
         ...(trigger ? { tracing: { trigger } } : {}),
       });

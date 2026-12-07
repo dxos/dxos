@@ -111,7 +111,7 @@ export const ownersOf = (skills: readonly McpSkill[]): Map<string, string[]> => 
  */
 export const toolNameOf = (record: Operation.PersistentOperation): string | undefined => {
   const key = Operation.getKey(record);
-  return key == null ? undefined : Operation.tryToolNameFromKey(key);
+  return key == null ? undefined : Skill.tryToolNameFromKey(key);
 };
 
 /** Operation records matching an optional text query, whose semantics are echo's `Filter.text`. */

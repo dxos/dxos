@@ -7,7 +7,7 @@ import { expect, waitFor, within } from 'storybook/test';
 
 import { Model } from '@dxos/ai';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import { type Database, Filter, Obj } from '@dxos/echo';
 import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as Goal from '@dxos/plugin-agent/Goal';
@@ -35,7 +35,7 @@ type Story = StoryObj<typeof meta>;
 
 const { text, toolCall, promptIncludes } = ScriptedLanguageModel;
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 // Not exported by plugin-agent, whose skills module is internal.
 const INTERVIEW_SKILL_KEY = 'org.dxos.skill.interview';

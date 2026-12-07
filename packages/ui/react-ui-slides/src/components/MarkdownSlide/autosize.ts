@@ -69,7 +69,9 @@ export const useAutosize = (enabled: boolean, drawn: unknown, style: unknown): R
       }
     };
 
-    // The observer reports once on observing, and again when a slide drawn hidden is given its size.
+    // Fitting before paint keeps a redraw from showing a frame at full size, since the cleanup clears the scale.
+    fit();
+    // The observer reports again when a slide drawn hidden is given its size.
     const observer = new ResizeObserver(fit);
     observer.observe(slide);
     // A font a theme names after the page's first fonts are in is reported here, and by no promise already kept.

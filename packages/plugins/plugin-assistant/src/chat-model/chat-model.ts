@@ -114,6 +114,8 @@ export type ChatRequest = {
   disposition?: ContentBlock.Text['disposition'];
   /** Ephemeral context (e.g. companion-document selection) captured at submit time. */
   context?: ChatRequestContext;
+  /** The prompt's content as it was first submitted, for a queued prompt sent again unchanged. */
+  blocks?: readonly ContentBlock.Any[];
   options?: ChatRequestOptions;
 };
 
@@ -125,10 +127,25 @@ export type ChatSendOptions = {
   prepare?: () => Promise<void> | void;
 };
 
+/** What a cancel stopped. */
+export type ChatCancelResult = {
+  /** The request that was stopped before the agent took its prompt, so the prompt is in no conversation. */
+  withdrawn?: ChatRequest;
+};
+
 /** Settles the dispatch of one prompt: resolved once the agent holds it, rejected if it never will. */
 export type PromptSubmission = { resolve: () => void; reject: (error: unknown) => void };
 
 type OutboxPayload = { request: ChatRequest; prepare?: () => Promise<void> | void };
+
+/** One call of `request`, from its start until the agent holds the prompt or the call ends. */
+type RequestAttempt = { readonly request: ChatRequest; submitted: boolean; cancelled: boolean };
+
+/** The words of a prompt, without the system-generated context riding on it. */
+const promptText = (blocks: readonly ContentBlock.Any[]): string =>
+  blocks
+    .flatMap((block) => (block._tag === 'text' && block.disposition !== 'synthetic' ? [block.text] : []))
+    .join('\n');
 
 /** What the chat view reads off its feed: trajectory events and the legacy records an older feed holds. */
 const trajectoryItems = Filter.or(...TrajectoryStore.types.map((type) => Filter.type(type)));
@@ -297,11 +314,13 @@ export interface ChatModel {
   /** Shows a prompt at once and dispatches it; returns the outbox id, its thread row. */
   send(request: ChatRequest, options?: ChatSendOptions): string;
   removePrompt(id: string): void;
+  /** Stops the running turn and sends a queued prompt next, ahead of the others still waiting. */
+  sendNow(id: string): Promise<void>;
   request(request: ChatRequest, submission?: PromptSubmission): Promise<void>;
   enqueue(request: ChatRequest): Promise<void>;
   /** Follows the agent's work while mounted; returns the unsubscribe. */
   adopt(): () => void;
-  cancel(): Promise<void>;
+  cancel(): Promise<ChatCancelResult>;
   /** Runs the failed request again; one the agent already holds is resumed rather than sent twice. */
   retry(): Promise<void>;
   dismissMcpErrors(): void;
@@ -361,6 +380,12 @@ export class LiveChatModel implements ChatModel {
   public readonly retryable = Atom.make<boolean>(false);
 
   readonly #outbox: Outbox<OutboxPayload>;
+
+  /** The request being started, so a cancel can tell a prompt the agent took from one it never got. */
+  #attempt: RequestAttempt | undefined;
+
+  /** Queue entries this client cancelled, hidden at once: the feed's own view drops them a query later. */
+  readonly #withdrawn = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(Atom.keepAlive);
 
   /** Prompts sent from this chat, from submit onwards, in submit order (see {@link send}). */
   public readonly outbox: Atom.Atom<readonly OutboxEntry[]>;
@@ -445,7 +470,11 @@ export class LiveChatModel implements ChatModel {
           })
         : Atom.make(EMPTY_VIEW);
     this.#selected = Atom.make((get) => selectThread(get(this.trajectory), this._options.thread));
-    this.#feedMessages = Atom.make((get) => get(this.#selected).messages);
+    this.#feedMessages = Atom.make((get) => {
+      const withdrawn = get(this.#withdrawn);
+      const messages = get(this.#selected).messages;
+      return withdrawn.size > 0 ? messages.filter((message) => !withdrawn.has(message.id)) : messages;
+    });
     this.thread = Atom.make((get) => {
       const view = get(this.#selected);
       const thread = this._options.thread;
@@ -549,6 +578,50 @@ export class LiveChatModel implements ChatModel {
   }
 
   /**
+   * Stops the running turn and sends the queued prompt `id` (its thread row) next, with the other
+   * waiting prompts behind it in the order they had.
+   *
+   * The whole queue is withdrawn and sent again: a stopped process's queue is discarded by the one
+   * that replaces it, so a prompt left in it would be lost rather than follow.
+   */
+  async sendNow(id: string): Promise<void> {
+    // A prompt still being dispatched would otherwise land behind the ones sent again here.
+    await this.#outbox.idle;
+    const { messages, delivery } = this.#registry.get(this.thread);
+    const waiting = messages.flatMap((row) => {
+      const state = delivery.get(row.id);
+      return state && (state.status === 'delivered' || state.status === 'sent') ? [{ row, state }] : [];
+    });
+    const target = waiting.find(({ row, state }) => row.id === id && state.status === 'delivered');
+    if (!target) {
+      return;
+    }
+
+    if (this.#registry.get(this.active)) {
+      await this.cancel();
+    }
+
+    const entryIds = waiting.flatMap(({ state }) => (state.entryId ? [state.entryId] : []));
+    await this._runtime.runPromise(
+      Effect.forEach(entryIds, (entryId) => TrajectoryStore.cancelPrompt(this._feed, entryId), { discard: true }).pipe(
+        Effect.provide(this._spaceLayer),
+      ),
+    );
+
+    this.#registry.update(this.#withdrawn, (withdrawn) => new Set([...withdrawn, ...entryIds]));
+    for (const { state } of waiting) {
+      if (state.outboxId) {
+        this.#outbox.remove(state.outboxId);
+      }
+    }
+    const known = new Set([...this.#registry.get(this.#feedMessages).map(({ id }) => id), ...entryIds]);
+    for (const { row } of [target, ...waiting.filter((item) => item !== target)]) {
+      const blocks = [...row.blocks];
+      this.#outbox.add({ request: { message: promptText(blocks), blocks } }, { blocks, known });
+    }
+  }
+
+  /**
    * Hands one outbox prompt to the agent, settling once it is submitted rather than when its turn
    * ends, so the next prompt can follow it into the queue while this one runs.
    */
@@ -581,7 +654,9 @@ export class LiveChatModel implements ChatModel {
       await this.cancel();
     }
 
+    const attempt: RequestAttempt = { request: requestProp, submitted: false, cancelled: false };
     try {
+      this.#attempt = attempt;
       this.#lastRequest = requestProp;
       this.#lastRequestSubmitted = false;
       this.#registry.set(this.error, Option.none());
@@ -592,6 +667,11 @@ export class LiveChatModel implements ChatModel {
       this.#registry.set(this.activity, { phase: 'starting' });
       this.#registry.set(this.active, true);
       await this.#ensureTurnReview();
+      if (attempt.cancelled) {
+        // Cancelled before there was a fiber to interrupt.
+        submission?.reject(new PromptCancelledError());
+        return;
+      }
 
       const effect = Effect.gen({ self: this }, function* () {
         // NOTE: Gets or creates a session for the feed.
@@ -609,6 +689,7 @@ export class LiveChatModel implements ChatModel {
         log('chat model submitting prompt', { length: requestProp.message.length });
         yield* Agent.submitPrompt(session, createPromptContent(requestProp), this.#submitOptions);
         markWork('chat.prompt-submitted');
+        attempt.submitted = true;
         this.#lastRequestSubmitted = true;
         submission?.resolve();
         log('chat model submitPrompt returned, waiting for agent', {});
@@ -656,6 +737,9 @@ export class LiveChatModel implements ChatModel {
       this.#registry.set(this.active, false);
       this.#registry.set(this.activity, undefined);
       this.#requestFiber = undefined;
+      if (this.#attempt === attempt) {
+        this.#attempt = undefined;
+      }
     }
   }
 
@@ -855,9 +939,14 @@ export class LiveChatModel implements ChatModel {
   }
 
   /**
-   * Cancels the current request.
+   * Cancels the current request, and reports the request it stopped before the agent took its prompt:
+   * that prompt is in no conversation, so only it can go back to the reader as a draft.
    */
-  async cancel(): Promise<void> {
+  async cancel(): Promise<ChatCancelResult> {
+    const attempt = this.#attempt;
+    if (attempt) {
+      attempt.cancelled = true;
+    }
     await EffectEx.runAndForwardErrors(
       Effect.gen({ self: this }, function* () {
         log.info('cancelling request', { fiber: this.#requestFiber });
@@ -875,6 +964,8 @@ export class LiveChatModel implements ChatModel {
     this.#requestFiber = undefined;
     this.#discardStreaming();
     this.#registry.set(this.active, false);
+    // Read after the interrupt: the fiber may have handed the prompt over while the cancel was on its way.
+    return attempt && !attempt.submitted ? { withdrawn: attempt.request } : {};
   }
 
   /**

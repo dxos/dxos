@@ -7,7 +7,7 @@ import { expect, within } from 'storybook/test';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 
 import { StoryRole } from '../../modules/index.ts';
@@ -39,7 +39,7 @@ const PROMPTS = {
   dependent: 'When the research is done, translate its summary into French.',
 } as const;
 
-const CALCULATE = Operation.toolName(Calculate);
+const CALCULATE = Skill.toolName(Calculate);
 
 /** A status line the runtime appends about other threads; never the request itself. */
 const isStatusLine = (value: string) => /^Thread \S+ .* is (running|done)/.test(value);

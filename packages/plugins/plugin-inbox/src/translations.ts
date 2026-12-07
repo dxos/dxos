@@ -146,6 +146,9 @@ export const translations = [
         'topic-board-column-menu.label': 'Topic actions',
         'topic-board-load-more.label': 'Load more messages',
         'topic-board-jump-to-head.label': 'Back to the first page',
+        'document-edit.label': 'Edit',
+        'document-save.label': 'Save',
+        'document-cancel.label': 'Cancel',
 
         'query-filter-save-button.label': 'Save',
         'query-filter-clear-button.label': 'Clear',

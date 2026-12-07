@@ -11,6 +11,7 @@ import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { callTool } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import { Database, Feed, Obj, Ref, Type } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
@@ -97,7 +98,7 @@ const TestLayer = AssistantTestLayer({
 
 /** Runs `code` through the eval tool as a turn would, failing the test if the code failed. */
 const run = Effect.fnUntraced(function* (code: string) {
-  const runtime = yield* Effect.context<Database.Service | Operation.Service>();
+  const runtime = yield* Effect.context<Database.Service | Operation.Service | Process.ManagerService>();
   const toolkit = makeEvalToolkit({
     dialect: EffectDialect,
     sandbox: Sandbox.inProcess,
@@ -281,6 +282,38 @@ describe('code mode skill resources', () => {
           yield* print('children', children.map((task) => task.title).join(','));
         `);
         expect(output.split('\n')).toEqual(['space 0', 'feed Logged', 'children Logged']);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'database.md: a feed item is changed with Obj.update and removed with Feed.remove',
+    Effect.fnUntraced(
+      function* (_) {
+        const output = yield* run(`
+          ${SETUP}
+          const feed = yield* Database.add(Feed.make());
+          yield* Feed.append(feed, [Obj.make(Task, { title: 'Logged', status: 'open' }), Obj.make(Task, { title: 'Kept', status: 'open' })]);
+          yield* Database.flush();
+          const [logged] = yield* Feed.query(feed, Filter.type(Task, { title: 'Logged' })).run;
+
+          Obj.update(logged, (logged) => {
+            logged.status = 'done';
+          });
+          yield* Database.flush();
+          const updated = yield* Feed.query(feed, Filter.type(Task)).run;
+          yield* print('updated', updated.map((task) => task.title + ' ' + task.status).sort().join(','));
+
+          const removal = yield* Effect.exit(Database.remove(logged));
+          yield* print('Database.remove', removal._tag);
+          yield* Feed.remove(feed, [logged]);
+          yield* Database.flush();
+          const left = yield* Feed.query(feed, Filter.type(Task)).run;
+          yield* print('left', left.map((task) => task.title).join(','));
+        `);
+        expect(output.split('\n')).toEqual(['updated Kept open,Logged done', 'Database.remove Failure', 'left Kept']);
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,

@@ -77,19 +77,27 @@ export const GetCompanyFinancials = Operation.make({
 });
 
 /**
- * An instrument's closing prices over a range: daily for a year, weekly beyond. Contributed by a market-data plugin
+ * A listing's closing prices: over a range (daily for a year, weekly beyond), or daily from a day on. The listing is an
+ * instrument or a bare provider symbol (an FX pair such as `PLNUSD=X`). Contributed by a market-data plugin
  * (plugin-yahoo).
  */
 export const GetPriceHistory = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.finance.getPriceHistory'),
     name: 'Get price history',
-    description: "Fetch an instrument's closing prices over a range (1y daily; 5y, 10y and max weekly).",
+    description:
+      "Fetch an instrument's or a symbol's closing prices over a range (1y daily; 5y, 10y and max weekly), or daily since a day.",
     icon: 'ph--chart-line--regular',
   },
   input: Schema.Struct({
-    instrument: Ref.Ref(Finance.Instrument),
+    instrument: Schema.optional(Ref.Ref(Finance.Instrument)),
+    symbol: Schema.optional(Schema.String).annotate({
+      description: "The provider's symbol (an FX pair such as PLNUSD=X); used instead of the instrument's.",
+    }),
     range: Schema.optional(PriceRange),
+    since: Schema.optional(Schema.String).annotate({
+      description: 'ISO day: daily closes from this day to today, instead of a range.',
+    }),
   }),
   output: Schema.Struct({
     currency: Schema.optional(Schema.String),

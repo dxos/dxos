@@ -18,7 +18,6 @@ import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Record from 'effect/Record';
 import * as Result from 'effect/Result';
 import * as Schedule from 'effect/Schedule';
-import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import * as Struct from 'effect/Struct';
@@ -717,13 +716,6 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
           Effect.map(Array.head),
           Effect.flatMap((result) => Effect.fromOption(result)),
           Effect.catchTag('NoSuchElementError', () => Effect.die(new Error('Trigger invocation produced no output'))),
-          // A script reports its own failure in its result rather than failing the run, so a caller can read it; a
-          // trigger must treat it as failed, or a feed cursor moves past the item and it is never retried.
-          Effect.flatMap((output) =>
-            Operation.isScript(functionDef) && isFailedScriptResult(output)
-              ? Effect.die(new Error(`Script failed: ${output.error}`))
-              : Effect.succeed(output),
-          ),
         );
       }).pipe(this._concurrencyLimiter.withPermits(1), Effect.exit);
 
@@ -1494,10 +1486,6 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
  * instead of re-dispatching its whole feed; dropped the first time the cursor advances.
  */
 export const LEGACY_KEY_FEED_CURSOR = 'org.dxos.key.local-trigger-dispatcher.feed-cursor';
-
-/** Whether a script run's output is a {@link Operation.ScriptResult} that reports the script failed. */
-const isFailedScriptResult = (output: unknown): output is Operation.ScriptResult & { error: string } =>
-  Schema.is(Operation.ScriptResult)(output) && output.error !== undefined;
 
 /**
  * Rewinds a feed trigger to the start of its feed; the dispatcher's live query is keyed on the cursor,

@@ -13,6 +13,7 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as NavigationOperation from '@dxos/app-toolkit/NavigationOperation';
+import { FeedTraceSink } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
 import * as Process from '@dxos/compute/Process';
 import { Annotation, Filter } from '@dxos/echo';
@@ -24,8 +25,8 @@ import {
   type TracePanelProps as NaturalTracePanelProps,
   type ProcessEnvironment,
   parseProcessEnvironments,
+  traceMessagesQuery,
   useExecutionGraph,
-  useTraceMessages,
 } from '@dxos/react-ui-trace';
 import * as Util from '@dxos/react-ui/Util';
 
@@ -154,12 +155,15 @@ const feedKey = (uri: string): string => {
   return (eid && EID.getEntityId(eid)) ?? uri;
 };
 
+// Reads the trace when called rather than subscribing: a live subscription re-reads the space's whole
+// trace history on every append, for a helper that is almost never called.
 const useTraceDumpHatch: (space: TracePanelProps['space']) => void = import.meta.env.DEV
   ? (space) => {
-      const traceMessages = useTraceMessages(space);
       useEffect(() => {
-        const debugGlobal = globalThis as typeof globalThis & { dxosDumpTrace?: () => string };
-        debugGlobal.dxosDumpTrace = () => {
+        const debugGlobal = globalThis as typeof globalThis & { dxosDumpTrace?: () => Promise<string> };
+        debugGlobal.dxosDumpTrace = async () => {
+          const feeds = await space.db.query(FeedTraceSink.query).run();
+          const traceMessages = feeds.length > 0 ? await space.db.query(traceMessagesQuery(feeds)).run() : [];
           const data = traceMessages.map((message) => ({
             meta: message.meta,
             isEphemeral: message.isEphemeral,
@@ -175,7 +179,7 @@ const useTraceDumpHatch: (space: TracePanelProps['space']) => void = import.meta
         return () => {
           delete debugGlobal.dxosDumpTrace;
         };
-      }, [traceMessages]);
+      }, [space]);
     }
   : () => {};
 

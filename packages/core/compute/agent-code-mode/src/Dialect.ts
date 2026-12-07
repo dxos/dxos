@@ -8,9 +8,11 @@ import type * as Effect from 'effect/Effect';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import { ABRIDGED_UNION, type FieldDescription, type TypeDescription, renderFields } from '@dxos/assistant/Describe';
 import * as Operation from '@dxos/compute/Operation';
-import type * as Skill from '@dxos/compute/Skill';
+import * as Skill from '@dxos/compute/Skill';
 import type { Database } from '@dxos/echo';
 import { trim } from '@dxos/util';
+
+import type { Attachment } from './attachments.ts';
 
 /**
  * An operation the sandbox exposes, projected from a skill-bound tool.
@@ -63,6 +65,11 @@ export type BindingsContext = {
   readonly skills?: readonly string[];
   /** Appends a line to this call's output — the only channel back to the model. */
   readonly print: (...values: unknown[]) => void;
+  /**
+   * Hands the model a file or image the code printed, after the call's text. Absent where the host cannot carry one, in
+   * which case a printed file prints as its fields.
+   */
+  readonly attach?: (attachment: Attachment) => void;
 };
 
 /**
@@ -131,7 +138,7 @@ export type InstructionsContext = {
 export const renderTypes = (
   types: readonly SandboxType[] | undefined,
   name: (type: SandboxType) => string = ({ typename }) => typename,
-  lookup: string = `the Skill Manager's \`${Operation.toolName(SkillManagerSkill.Operations.QueryTypes)}\`, which searches every registered type`,
+  lookup: string = `the Skill Manager's \`${Skill.toolName(SkillManagerSkill.Operations.QueryTypes)}\`, which searches every registered type`,
 ): string =>
   types === undefined
     ? `### Types\n\nTypes are not listed here: find them, and their fields, with ${lookup}.`

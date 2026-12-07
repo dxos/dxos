@@ -5,7 +5,7 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, type Feed, Filter, Ref } from '@dxos/echo';
+import { Database, Filter, Ref } from '@dxos/echo';
 
 import { Finance, FinanceOperation } from '#types';
 
@@ -42,6 +42,7 @@ const instrumentFor = Effect.fn(function* ({
   const known = yield* Database.query(Filter.type(Finance.Instrument)).run;
   const match = known.find(
     (instrument) =>
+      !Finance.isFxInstrument(instrument) &&
       instrument.symbol.toUpperCase() === upper &&
       (exchange === undefined ||
         instrument.exchange === undefined ||
@@ -62,22 +63,19 @@ const instrumentFor = Effect.fn(function* ({
 export type TransactionRecord = FinanceOperation.TransactionInput & { readonly isin?: string };
 
 /**
- * Records transactions under one account in a portfolio feed (or the space, with no feed), keyed by `source`. A row's
- * own id scopes by account; a row without one is keyed by its content, so a second import of the same document adds
- * nothing. Returns how many were added.
+ * Records transactions in an account's feed, keyed by `source`. A row's own id scopes by account; a row without one is
+ * keyed by its content, so a second import of the same document adds nothing. Returns how many were added.
  */
 export const recordTransactions = Effect.fn('recordTransactions')(function* ({
-  feed,
   account,
   transactions,
   source,
 }: {
-  feed: Feed.Feed | undefined;
-  account: Finance.Account | undefined;
+  account: Finance.Account;
   transactions: ReadonlyArray<TransactionRecord>;
   source: string;
 }) {
-  const accountRef = account ? Ref.make(account) : undefined;
+  const accountRef = Ref.make(account);
   const candidates: Finance.Transaction[] = [];
   for (const { id, symbol, exchange, isin, ...row } of transactions) {
     const instrument = symbol || isin ? yield* instrumentFor({ symbol, exchange, isin }) : undefined;
@@ -85,10 +83,10 @@ export const recordTransactions = Effect.fn('recordTransactions')(function* ({
       ...row,
       ...(symbol ? { symbol: symbol.toUpperCase() } : {}),
       ...(instrument ? { instrument } : {}),
-      ...(accountRef ? { account: accountRef } : {}),
+      account: accountRef,
     };
-    const rowId = id ? `${account?.id ?? ''}|${id}` : Ledger.transactionIdentity(fields);
+    const rowId = id ? `${account.id}|${id}` : Ledger.transactionIdentity(fields);
     candidates.push(Finance.makeTransaction({ ...fields, key: { source, id: rowId } }));
   }
-  return yield* Ledger.appendTransactions(feed, candidates);
+  return yield* Ledger.appendTransactions(account, candidates);
 });

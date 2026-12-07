@@ -355,7 +355,7 @@ const researchReplies: readonly Reply[] = [
   },
   {
     when: saying('Research'),
-    turn: { parts: [toolCall(Operation.toolName(Research), { website: 'https://cyberdyne.com' })] },
+    turn: { parts: [toolCall(Skill.toolName(Research), { website: 'https://cyberdyne.com' })] },
   },
 ];
 
@@ -1296,7 +1296,7 @@ describe('Agent Service', () => {
                   when: (request) => answersTool(request) && latest(request).includes('pong'),
                   turn: { parts: [text('The service answered pong.')] },
                 },
-                { when: saying('Ping the service.'), turn: { parts: [toolCall(Operation.toolName(Ping), {})] } },
+                { when: saying('Ping the service.'), turn: { parts: [toolCall(Skill.toolName(Ping), {})] } },
               ]).script,
             ),
           ),
@@ -1374,7 +1374,7 @@ describe('Agent Service', () => {
             ScriptedTestLayer(
               makeScriptedModel([
                 ...franceReplies,
-                { when: saying('Run the stall tool.'), turn: { parts: [toolCall(Operation.toolName(Stall), {})] } },
+                { when: saying('Run the stall tool.'), turn: { parts: [toolCall(Skill.toolName(Stall), {})] } },
               ]).script,
             ),
           ),
@@ -1612,14 +1612,14 @@ describe('Agent Service', () => {
         {
           when: saying('Hand off'),
           turn: (request) => ({
-            parts: [toolCall(Operation.toolName(Delegate), { purpose: 'Poem', task: named(request, 'Hand off') })],
+            parts: [toolCall(Skill.toolName(Delegate), { purpose: 'Poem', task: named(request, 'Hand off') })],
           }),
         },
         {
           when: saying('Ask'),
           turn: (request) => ({
             parts: [
-              toolCall(Operation.toolName(Delegate), {
+              toolCall(Skill.toolName(Delegate), {
                 purpose: 'Summary',
                 session: named(request, 'Ask'),
                 message: 'Summarize the plan.',
@@ -1753,7 +1753,7 @@ describe('Agent Service', () => {
             when: saying('Tell'),
             turn: (request) => ({
               parts: [
-                toolCall(Operation.toolName(Delegate), {
+                toolCall(Skill.toolName(Delegate), {
                   purpose: 'Summary',
                   agent: named(request, 'Tell'),
                   message: 'Summarize the plan.',

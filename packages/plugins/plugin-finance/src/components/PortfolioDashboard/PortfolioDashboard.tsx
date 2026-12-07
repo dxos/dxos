@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type PropsWithChildren, type ReactNode, useMemo } from 'react';
+import React, { type PropsWithChildren, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Format } from '@dxos/echo/Format';
 import { Board, type Layout as BoardLayout, type GridPosition } from '@dxos/react-ui-board';
@@ -32,6 +32,7 @@ import {
 } from '../../dashboard/model.ts';
 import { FinanceNamespace } from '../../namespace.ts';
 import { FilterPopover } from './FilterPopover.tsx';
+import { CELL_GAP, fitBoard } from './fit-board.ts';
 import { MASK, type MoneyFormat, moneyFormat, percent } from './format.ts';
 
 /** The dashboard's tiles, in reading order. */
@@ -68,10 +69,23 @@ export const dashboardLayout = (saved?: Readonly<Record<string, GridPosition>>):
   items: { ...DEFAULT_DASHBOARD_LAYOUT, ...saved },
 });
 
-const BOARD_BOUNDS = { columns: 12, rows: 32 };
-
-/** Cells are small, so tiles size in steps a quarter of a card wide. */
-const CELL_SIZE = { width: 6, height: 4 };
+/** The element's content width in rem, tracked as it resizes. */
+const useWidthRem = (ref: React.RefObject<HTMLElement | null>): number | undefined => {
+  const remInPx = Hooks.usePx(1);
+  const [width, setWidth] = useState<number>();
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) {
+      return;
+    }
+    const update = () => setWidth(element.clientWidth / remInPx);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, remInPx]);
+  return width;
+};
 
 export type PortfolioDashboardProps = {
   model: DashboardModel;
@@ -116,6 +130,11 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
     forwardedRef,
   ) => {
     const { t } = Hooks.useTranslation(FinanceNamespace.key);
+    const boardRef = useRef<HTMLDivElement>(null);
+    const width = useWidthRem(boardRef);
+    const fit = useMemo(() => fitBoard(layout, width, DASHBOARD_TILES), [layout, width]);
+    // A stacked board is derived from the saved one, so it is not edited: dragging there would overwrite the wide layout.
+    const editable = Boolean(onLayoutChange) && !fit.stacked;
     const currency = displayCurrency ?? model.baseCurrency;
     const cents = (value: number) => Math.round(value * 100) / 100;
     const money = useMemo(
@@ -141,6 +160,7 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
                 <span className='truncate text-sm text-description'>
                   {t('kpi.equity.label')} {amount(model.hero.equity, { compact: true })} · {t('kpi.cash.label')}{' '}
                   {amount(model.hero.cash, { compact: true })}
+                  {model.hero.unpriced > 0 && <> · {t('kpi.unpriced.label', { count: model.hero.unpriced })}</>}
                 </span>
               </Kpi>
               <Kpi label={t('kpi.pnl.label')} testId='finance.dashboard.kpi.pnl'>
@@ -266,7 +286,10 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
         ),
       },
       'holdings': {
-        title: t('holdings.title', { count: model.holdings.length }),
+        title:
+          model.hero.unpriced > 0
+            ? t('holdings.unpriced.title', { count: model.holdings.length, unpriced: model.hero.unpriced })
+            : t('holdings.title', { count: model.holdings.length }),
         body: (
           <TileBody testId='finance.dashboard.holdings'>
             <DynamicTable
@@ -277,8 +300,9 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
                 symbol: row.symbol,
                 name: row.name,
                 assetClass: t(`asset-class.${row.assetClass}.label`, { defaultValue: row.assetClass }),
-                weight: Math.round(row.weight * 10_000) / 10_000,
-                value: privacy ? MASK : cents(money.convert(row.value)),
+                // An unpriced holding shows blanks, so its 0 is not read as worthless.
+                weight: row.unpriced ? undefined : Math.round(row.weight * 10_000) / 10_000,
+                value: privacy ? MASK : row.unpriced ? undefined : cents(money.convert(row.value)),
                 unrealizedPnl:
                   privacy || row.unrealizedPnl === undefined ? MASK : cents(money.convert(row.unrealizedPnl)),
                 cost: privacy || row.cost === undefined ? MASK : cents(money.convert(row.cost)),
@@ -412,7 +436,7 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
             onChange={(classes) => onViewChange({ ...view, classes })}
           />
           <span className='grow' />
-          {onLayoutChange && (
+          {editable && onLayoutChange && (
             <Button.Root
               variant='ghost'
               icon='ph--layout--regular'
@@ -452,27 +476,28 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
           onRangeChange={(range) => isOneOf(Analytics.RANGES, range) && onViewChange({ ...view, range })}
         >
           <Board.Root
-            layout={layout}
+            layout={fit.layout}
             mode='float'
-            bounds={BOARD_BOUNDS}
-            cellSize={CELL_SIZE}
+            bounds={fit.bounds}
+            cellSize={fit.cellSize}
+            gap={CELL_GAP}
             initialScroll='start'
-            readonly={!onLayoutChange}
-            onChange={onLayoutChange}
+            readonly={!editable}
+            onChange={editable ? onLayoutChange : undefined}
           >
-            <Board.Container classNames='dx-grow'>
+            <Board.Container ref={boardRef} classNames='dx-grow'>
               <Board.Viewport>
                 <Board.Backdrop />
                 <Board.Content>
                   {DASHBOARD_TILES.map((id) => {
-                    const position = layout.items[id];
+                    const position = fit.layout.items[id];
                     return position ? (
                       <Board.Cell
                         key={id}
                         item={{ id }}
                         layout={position}
-                        draggable={Boolean(onLayoutChange)}
-                        constraints={{ minW: 3, minH: 2 }}
+                        draggable={editable}
+                        constraints={{ minW: fit.stacked ? 1 : 3, minH: 2 }}
                         // The card's `auto 1fr` rows apply only as a grid, so the body gets the tile's height;
                         // one `full` column keeps the header, which spans that named line, above the body.
                         classNames='grid grid-cols-[[full-start]_minmax(0,1fr)_[full-end]]'

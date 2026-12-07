@@ -28,6 +28,8 @@ import {
 import { BaseError } from '@dxos/errors';
 import { Stage } from '@dxos/pipeline';
 
+import { formatValue } from './format.ts';
+
 /** Loads one module a script may import, by its specifier. */
 export type ModuleLoader = () => Promise<unknown>;
 
@@ -83,17 +85,17 @@ export const DIALECTS: readonly Operation.ScriptDialect[] = [
 const DEFAULT_TIMEOUT: Duration.Input = '60 seconds';
 
 /** What a script's handler runs against: the space's database, and the invoker and process manager of its own process. */
-type HandlerServices = Echo.Database.Service | Operation.ScriptRequirements;
+type HandlerServices = Echo.Database.Service | ScriptRunner.Requirements;
 
 /**
- * A {@link Operation.ScriptRunner} for the operation-module dialect: the script is a whole module that
+ * A {@link ScriptRunner.ScriptRunner} for the operation-module dialect: the script is a whole module that
  * defines an operation with `Operation.make` and `export default`s it with its handler attached.
  *
  * The module runs in this process against the host's own copies of the modules it imports, so the
  * `Operation`, `Schema` and `Effect` the script builds with are the ones the runtime reads — a script
  * cannot bring its own. That is also why it is not a sandbox: it is the user's code in the user's app.
  */
-export const make = (options: Options): Operation.ScriptRunner => ({
+export const make = (options: Options): ScriptRunner.ScriptRunner => ({
   run: Effect.fnUntraced(function* (request, runtime) {
     const { code, dialect } = yield* ScriptRunner.resolveSource(request.source).pipe(Effect.provide(options.context));
     if (!DIALECTS.includes(dialect)) {
@@ -113,8 +115,9 @@ export const make = (options: Options): Operation.ScriptRunner => ({
       );
     }
 
-    const lines: string[] = [];
-    const print = (...values: unknown[]) => lines.push(values.map(formatValue).join(' '));
+    const writer = yield* ScriptRunner.printWriter(runtime);
+    const print = (...values: unknown[]) =>
+      writer.write(Trace.ScriptPrint, { _tag: 'text', text: values.map(formatValue).join(' ') });
     // One console for both the module's \`console\` and Effect's \`Console\`, so either reaches the output.
     const scriptConsole: Console = { ...console, log: print, info: print, warn: print, error: print, debug: print };
     const context = Context.merge(options.context, runtime.context);
@@ -142,15 +145,13 @@ export const make = (options: Options): Operation.ScriptRunner => ({
     );
 
     if (Exit.isSuccess(exit)) {
-      if (exit.value !== undefined) {
-        lines.push(formatValue(exit.value));
-      }
-      return { output: lines.join('\n') };
+      return exit.value;
     }
-
-    // A script that failed is a result, not a failure of the call: the person who wrote it reads the message.
-    const error = errorMessage(exit.cause);
-    return { output: [...lines, `Error: ${error}`].join('\n'), error };
+    if (Cause.hasInterruptsOnly(exit.cause)) {
+      return yield* Effect.interrupt;
+    }
+    // In the script's own words, whatever it failed or died with: the person who wrote it reads the message.
+    return yield* Effect.fail(new Operation.ScriptFailure({ message: errorMessage(exit.cause) }));
   }),
 });
 
@@ -268,14 +269,3 @@ const errorMessage = (cause: Cause.Cause<unknown>): string => {
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : typeof error === 'string' ? error : formatValue(error);
-
-const formatValue = (value: unknown): string => {
-  if (typeof value === 'string') {
-    return value;
-  }
-  try {
-    return JSON.stringify(value, null, 2) ?? String(value);
-  } catch {
-    return String(value);
-  }
-};

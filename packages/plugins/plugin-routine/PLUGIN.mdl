@@ -552,7 +552,7 @@ decision D-3: The routine article shows a pipeline's state. A routine whose acti
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-7, PipelinePanel]
-  why: The user asked for the routine UX to show pipeline state, with a pipeline being a routine backed by a script (plugin-script [D-29]). Runs already live in the trace feed the article's companion reads, so the state needs no field of its own.
+  why: The user asked for the routine UX to show pipeline state, with a pipeline being a routine backed by a script (plugin-script [D-31]). Runs already live in the trace feed the article's companion reads, so the state needs no field of its own.
   rejected: [a separate pipeline article — one object would have two articles, a stored state field — it would drift from the trigger's own switch in the form]
 ```
 
@@ -561,7 +561,7 @@ decision D-4: A pipeline's panel holds only its state, its stage counters, the i
   date: 2026-12-07
   by: user:dmaretskyi
   affects: [F-7, PipelinePanel]
-  why: The user found the checklist useless, missed the routine's settings, and pointed out that the runs companion already lists runs. They asked for an estimate of the items to process, for the number of outputs as a quality measure, and for a reset button. Stages come from `pipeline.stage` trace events (plugin-script [D-31]).
+  why: The user found the checklist useless, missed the routine's settings, and pointed out that the runs companion already lists runs. They asked for an estimate of the items to process, for the number of outputs as a quality measure, and for a reset button. Stages come from `pipeline.stage` trace events (plugin-script [D-33]).
   rejected: [a second list of runs in the panel — the companion has one]
 ```
 
@@ -578,7 +578,7 @@ decision D-6: The source card shows progress as processed out of total (5/9) in 
   date: 2026-12-07
   by: user:dmaretskyi
   affects: [F-7.5, PipelinePanel]
-  why: The user asked for something like "5/9 processed", and to count the artifacts created for the stages that create them. They also asked that the source and the sink say what they are the source and sink of. The count comes from the stage itself (plugin-script [D-34]).
+  why: The user asked for something like "5/9 processed", and to count the artifacts created for the stages that create them. They also asked that the source and the sink say what they are the source and sink of. The count comes from the stage itself (plugin-script [D-36]).
 ```
 
 ```mdl
@@ -586,7 +586,7 @@ decision D-7: The article shows pipeline UI for a routine whose `pipeline` field
   date: 2026-12-07
   by: user:dmaretskyi
   affects: [F-7.1, F-7.2, PipelinePanel]
-  why: The user asked for a specific field on Routine, since routines with scripts exist without being pipelines and pipelines can be non-script (plugin-script [D-35]).
+  why: The user asked for a specific field on Routine, since routines with scripts exist without being pipelines and pipelines can be non-script (plugin-script [D-37]).
 ```
 
 ## Appendix: Extension Definitions
