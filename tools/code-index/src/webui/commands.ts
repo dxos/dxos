@@ -37,6 +37,16 @@ export const registerCommands = (added: readonly Command[]): (() => void) => {
   };
 };
 
+/** The command the command menu registers for filing an issue, which the top bar's button runs too. */
+export const ISSUE_COMMAND = 'issue.submit';
+
+/** Runs the command registered under `id`; false when none is, so a caller can tell. */
+export const runCommand = (id: string): boolean => {
+  const command = commands.get(id);
+  command?.run();
+  return command !== undefined;
+};
+
 export const subscribeCommands = (listener: () => void): (() => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);

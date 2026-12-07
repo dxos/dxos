@@ -14,7 +14,14 @@ import * as Theme from '@dxos/react-ui/Theme';
 import { translations } from '@dxos/react-ui/translations';
 
 import { api } from '../client.ts';
-import { type Command, captureState, listCommands, registerCommands, subscribeCommands } from '../commands.ts';
+import {
+  type Command,
+  ISSUE_COMMAND,
+  captureState,
+  listCommands,
+  registerCommands,
+  subscribeCommands,
+} from '../commands.ts';
 
 /**
  * Cmd+Shift+P: every command the mounted parts registered, filtered as you type. It owns one command of
@@ -243,7 +250,7 @@ const CommandMenu = () => {
   }, []);
 
   useEffect(
-    () => registerCommands([{ id: 'issue.submit', label: 'Submit issue…', icon: 'ph--bug--regular', run: startIssue }]),
+    () => registerCommands([{ id: ISSUE_COMMAND, label: 'Submit issue…', icon: 'ph--bug--regular', run: startIssue }]),
     [startIssue],
   );
 

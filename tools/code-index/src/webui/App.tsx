@@ -15,6 +15,7 @@ import { compareFromUrl } from './compareParam.ts';
 import { CommandMenuIsland } from './react/CommandMenu.tsx';
 import { ExplorerIsland } from './react/Explorer.tsx';
 import { mount } from './react/Island.ts';
+import { IssueButtonIsland } from './react/IssueButton.tsx';
 import { type Tab, TabBarIsland } from './react/TabBar.tsx';
 import { ThreadIsland, type ThreadIslandProps } from './react/Thread.tsx';
 import { currentProject, lastProject, openProject } from './routing.ts';
@@ -299,7 +300,10 @@ export const App = () => {
     <div class='flex h-screen flex-col'>
       <header class='border-separator flex shrink-0 items-center justify-between border-b px-2 py-1'>
         <Island component={TabBarIsland} props={{ value: tab(), onChange: selectTab }} />
-        <ConnectionDot />
+        <span class='flex items-center gap-1'>
+          <Island component={IssueButtonIsland} props={{}} />
+          <ConnectionDot />
+        </span>
       </header>
       {/* The session list belongs to the agent: sessions are agent conversations, and the tree has none. */}
       <div class={tab() === 'agent' ? 'flex dx-grow' : 'hidden'}>

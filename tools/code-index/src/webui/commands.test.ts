@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { captureState, listCommands, registerCommands, registerState } from './commands.ts';
+import { captureState, listCommands, registerCommands, registerState, runCommand } from './commands.ts';
 
 describe('commands', () => {
   test('commands are listed by label while registered, and leave with their part', ({ expect }) => {
@@ -27,5 +27,14 @@ describe('commands', () => {
     removeTree();
     removeBroken();
     expect(captureState()).toEqual({});
+  });
+
+  test('runCommand runs a registered command by id, and says when there is none', ({ expect }) => {
+    let ran = 0;
+    const remove = registerCommands([{ id: 'issue.submit', label: 'Submit issue…', run: () => ran++ }]);
+    expect(runCommand('issue.submit')).toBe(true);
+    expect(ran).toBe(1);
+    remove();
+    expect(runCommand('issue.submit')).toBe(false);
   });
 });
