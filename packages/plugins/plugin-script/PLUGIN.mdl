@@ -477,6 +477,10 @@ feat F-9: Run On New Items
              subscription to the items of the given feed, or of the feed the given object holds (a Mailbox).
   req F-9.3: The Script skill offers automateScript, and its instructions say to call it when the user
              wants the script to run as new items arrive.
+  req F-9.4: The Script skill's description, which the skill catalog shows before the skill is enabled, says
+             a custom routine is written as a script and that a script processes a feed's items with a
+             pipeline; its instructions say a routine no existing operation can do is a script attached
+             with automateScript.
 ```
 
 ```mdl
@@ -738,11 +742,12 @@ test QA-3: Ask the assistant for a script that counts the inbox into a sheet, an
 ```
 
 ```mdl
-test QA-4: Ask the mailbox's chat for a script that keeps a sheet of counts current
+test QA-4: Ask the mailbox's chat for a routine that keeps a sheet of counts current
   desc: |
-    One ask in the chat beside a mailbox: the agent creates a Script, writes it, runs it once here in
-    the app, and attaches it to the mailbox's feed with automateScript, so a new email updates the
-    sheet with no one clicking Run once. The trigger targets the Script object itself.
+    One ask in the chat beside a mailbox, for a routine and not a script: no operation counts senders,
+    so the agent writes the routine as a Script that processes the mailbox's feed with a pipeline,
+    runs it once here in the app, and attaches it to the feed with automateScript, so a new email
+    updates the sheet with no one clicking Run once. The trigger targets the Script object itself.
   actors: human
   covers: [F-5, F-8, F-9]
   status: unverified        # driven by autocue/sender-tally.mjs
@@ -758,10 +763,11 @@ test QA-4: Ask the mailbox's chat for a script that keeps a sheet of counts curr
       expect: the mailbox lists the messages, Wes's "Depot rollout order" first
     - name: Ask the mailbox's chat
       do: |
-        Open the assistant beside the mailbox and send "Write a script that counts the emails from
-        each sender into the Email counts sheet, and have it run on every new email."
-      expect: the agent creates a Script, writes a module into it, runs it once and calls
-        automateScript; a routine whose action is the Script appears in the space
+        Open the assistant beside the mailbox and send "Set up a routine that counts the emails from
+        each sender into the Email counts sheet, and keeps it current as new email arrives."
+      expect: the agent enables the Script skill, creates a Script, writes a module into it that runs
+        the feed's messages through a pipeline, runs it once and calls automateScript; a routine
+        whose action is the Script appears in the space
     - name: See the counts
       do: Open the Email counts sheet.
       expect: one row per sender; Ruth, Mo, Gil, Dara and Wes each 1
@@ -1399,6 +1405,25 @@ decision D-48: In QA-4 the sheet starts empty and is made before the take; the m
   affects: [QA-3, QA-4]
   why: Which column the agent keys rows by is the model's choice, and a message on the feed without the Inbox tag never shows in the mailbox the demo films. Run once still needs a test once the demo stops covering it.
   rejected: [syncing a real mailbox — the demo would depend on someone's account and its mail]
+```
+
+```mdl
+decision D-49: The sender tally demo is about pipelines: its title is "Pipelines", and QA-4's prompt asks the mailbox's chat for a routine without naming a script. The Script skill carries the context that gets the agent from a routine to a script and a pipeline: a custom routine is written as a script, and a script processes a feed's items with a pipeline. Revises [D-47].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [QA-4, F-9.4]
+  why: The demo shows a feed processed by a pipeline; the script is how the agent builds it, not what the person asks for.
+  rejected: [a prompt that names the script and the pipeline — it tells the agent what the skills should]
+```
+
+```mdl
+decision D-50: The context is the Script skill's description, which the skill catalog shows before the skill is enabled and which says a custom routine is written as a script that processes a feed's items with a pipeline, plus one line in its instructions: a routine no existing operation can do is a script attached with automateScript. Fills in [D-49].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-9.4]
+  why: The skill had no description, so the agent could reach it from a request for a routine only by guessing from its name; instructions arrive only after it is enabled. WriteScript's guidance already asks for a pipeline over a feed.
+  rejected: [a line in the Triggers (automation) skill — it configures triggers on existing functions, and an agent asked for a routine would still have to find the Script skill]
 ```
 
 ---

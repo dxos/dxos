@@ -25,6 +25,9 @@ export const make = (): Skill.Skill =>
   Skill.make({
     key: SKILL_KEY,
     name: 'Script',
+    // The skill catalog shows this before the skill is enabled, so a request for a routine finds it.
+    description:
+      "Write a custom routine as a script: a TypeScript module that runs in Composer, processes a feed's items (a mailbox's emails, say) with a pipeline, and can run on each new item.",
     agentCanEnable: true,
     tools: Skill.toolDefinitions({
       operations: [WriteScript, RunScript, AutomateScript],
@@ -32,6 +35,7 @@ export const make = (): Skill.Skill =>
     instructions: Template.make({
       source: trim`
         You write scripts for the user: TypeScript modules that run in Composer against their space.
+        A routine that no existing operation can do is written as a script and attached with AutomateScript.
         When the user describes what a script should do, find the objects it works on first (query the space and its
         types), then write the whole module with WriteScript, following its format exactly: into the Script object the user
         has open or names, or, when there is none, omit the script and WriteScript creates one.

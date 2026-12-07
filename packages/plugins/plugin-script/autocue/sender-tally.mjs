@@ -3,12 +3,12 @@
 //
 
 /**
- * Northwind's sales inbox and an empty Email counts sheet. One ask in the chat beside the mailbox: a script that counts
- * each sender's email into the sheet and runs on every new email. The agent creates a Script, writes it, runs it right
- * here in Composer, and adds a routine whose trigger, on the mailbox's feed, fires the Script. Then new mail updates
- * the sheet with no one clicking anything.
+ * Northwind's sales inbox and an empty Email counts sheet. One ask in the chat beside the mailbox: a routine that
+ * keeps a count of each sender's email in the sheet. No operation does that, so the agent writes it as a script that
+ * processes the mailbox's feed with a pipeline, runs it right here in Composer, and adds a routine whose trigger, on the
+ * feed, fires the script. Then new mail updates the sheet with no one clicking anything.
  *
- * @title Scripts: count the inbox into a sheet
+ * @title Pipelines: count the inbox into a sheet
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-4
  * @app composer-app via `DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 5180`,
  *   against an EDGE that serves the assistant's model
@@ -29,7 +29,7 @@ const PLUGINS = [
   'org.dxos.plugin.sheet',
 ];
 const PROMPT =
-  'Write a script that counts the emails from each sender into the Email counts sheet, and have it run on every new email.';
+  'Set up a routine that counts the emails from each sender into the Email counts sheet, and keeps it current as new email arrives.';
 const AGENT_TIMEOUT = 300_000;
 const BEAT = 1_200;
 
@@ -401,7 +401,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await page.mouse.move(900, 500);
       await demo.cut();
-      await demo.title({ value: 'Scripts', subtitle: 'Count the inbox into a sheet', hold: 3_000 });
+      await demo.title({ value: 'Pipelines', subtitle: 'Count the inbox into a sheet', hold: 3_000 });
       await caption(demo, 'The sales inbox');
       await openTreeItem(demo, page, ['Mailboxes'], MAILBOX);
       await page.locator(`${PLANK} :text("Wes Kowalski")`).first().waitFor({ timeout: 30_000 });
@@ -411,7 +411,7 @@ export const steps = [
   {
     name: "Ask the mailbox's chat",
     narration:
-      "Ask the chat beside the mailbox for a script that counts each sender's email into the Email counts sheet and runs on every new email.",
+      "Ask the chat beside the mailbox for a routine that keeps a count of each sender's email in the Email counts sheet.",
     done: async ({ page }) => (await hasCounts(page, FIRST_COUNTS)) && hasScriptRoutine(page),
     run: async ({ demo, page }) => {
       await caption(demo, "Ask the mailbox's chat");
@@ -421,11 +421,11 @@ export const steps = [
     },
   },
   {
-    name: 'The agent writes the script, runs it and sets up a routine',
+    name: 'The agent writes a pipeline and sets up the routine',
     narration:
-      'The agent creates a Script, writes it and runs it once, here in the app. Then it adds a routine whose trigger, on the mailbox, runs the script on each new email.',
+      "No operation counts senders, so the agent writes a script that runs the mailbox's feed through a pipeline, and runs it once here in the app. Then it adds the routine, whose trigger runs the script on each new email.",
     run: async ({ demo, page }) => {
-      await caption(demo, 'The agent writes the script, runs it and sets up a routine');
+      await caption(demo, 'The agent writes a pipeline over the feed and sets up the routine');
       await demo.speed({ factor: 8 });
       await waitForSheet(page, FIRST_COUNTS, AGENT_TIMEOUT);
       const deadline = Date.now() + AGENT_TIMEOUT;
@@ -454,7 +454,7 @@ export const steps = [
   {
     name: 'New mail updates the sheet by itself',
     narration:
-      'Dara follows up and Jonas writes for the first time. The routine runs the script, and the sheet updates.',
+      'Dara follows up and Jonas writes for the first time. The routine runs the pipeline, and the sheet updates.',
     run: async ({ demo, page }) => {
       await caption(demo, 'New mail updates the sheet by itself');
       await deliver(page, DARA);
@@ -467,7 +467,7 @@ export const steps = [
   {
     name: 'Close on the sheet',
     narration:
-      "One ask in the mailbox's chat: the agent wrote the script, ran it here on the space's own data, and keeps it running as mail arrives.",
+      "One ask in the mailbox's chat: the agent wrote a pipeline over the feed, ran it here on the space's own data, and the routine keeps it running as mail arrives.",
     run: async ({ page }) => {
       await page.waitForTimeout(BEAT * 8);
     },
