@@ -538,12 +538,14 @@ export const OverlayTest: Story = {
       required(
         frame.querySelector<HTMLElement>(`[data-testid="grid-editor.cell"][data-cell="${id}"]`),
       ).getBoundingClientRect();
-    // 1. At rest the table is all there is: no toolbar and no handle is drawn, and no space is kept for either
-    //    beyond the one pixel its outer line is drawn in, which starts where the text does.
+    // 1. At rest no toolbar and no handle is drawn; the table keeps a band above it and at its end for the handles,
+    //    which its scroller would otherwise cut off, and starts where the text does, after its outer line's pixel.
     await bar('hidden');
     await handles([], []);
     const [table, box] = [part('grid-editor.fitted').getBoundingClientRect(), frame.getBoundingClientRect()];
-    await expect(box.height - table.height).toBeLessThanOrEqual(1);
+    await expect(table.top - box.top).toBeCloseTo(25, 0);
+    await expect(box.bottom - table.bottom).toBeLessThanOrEqual(1);
+    await expect(box.right - table.right).toBeCloseTo(24, 0);
     await expect(table.left - box.left).toBeCloseTo(1, 0);
     const text = required(canvasElement.querySelector<HTMLElement>('.cm-line') ?? undefined);
     await expect(Math.abs(text.getBoundingClientRect().left - box.left)).toBeLessThan(1);
