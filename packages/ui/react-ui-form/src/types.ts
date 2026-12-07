@@ -220,9 +220,9 @@ export type CreateOptions = {
 export type RefOption = {
   id: string;
   label: string;
-  /** Optional secondary line shown beneath the label in the picker list. */
+  /** Muted text after the label on its line in the picker list, truncated before the label is. */
   description?: string;
-  /** Muted text after the label on its line in the picker list, such as a title beside an id. */
+  /** Muted text between the label and the description, such as a title beside an id. */
   detail?: string;
   /** Optional leading icon in the picker list (e.g. the object's type icon). */
   icon?: string;

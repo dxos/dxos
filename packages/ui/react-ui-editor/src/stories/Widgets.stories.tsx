@@ -161,7 +161,7 @@ const imageWidgets: Record<string, WidgetDef<ObjectLinkProps>> = {
 // A stable default: a fresh `{}` per render would rebuild the editor every render.
 const NO_REGISTRY: XmlWidgetRegistry = {};
 
-type StoryArgs = Pick<ObjectLinksOptions, 'trigger'> & {
+type StoryArgs = Pick<ObjectLinksOptions, 'trigger' | 'resolve'> & {
   text?: string;
   /** XML tags rendered as widgets. */
   registry?: XmlWidgetRegistry;
@@ -171,7 +171,7 @@ type StoryArgs = Pick<ObjectLinksOptions, 'trigger'> & {
   preview?: boolean;
 };
 
-const DefaultStory = ({ text, registry = NO_REGISTRY, image: imageWidget, trigger, preview }: StoryArgs) => {
+const DefaultStory = ({ text, registry = NO_REGISTRY, image: imageWidget, trigger, resolve, preview }: StoryArgs) => {
   const themeMode = Hooks.useThemeMode();
   const [widgets, setWidgets] = useState<WidgetState[]>([]);
   const extensions = useMemo(
@@ -183,9 +183,9 @@ const DefaultStory = ({ text, registry = NO_REGISTRY, image: imageWidget, trigge
       image(),
       widgetHost({ setWidgets }),
       xmlTags({ registry }),
-      objectLinks({ trigger, image: imageWidget ? imageWidgets[imageWidget] : undefined }),
+      objectLinks({ trigger, resolve, image: imageWidget ? imageWidgets[imageWidget] : undefined }),
     ],
-    [themeMode, registry, imageWidget, trigger],
+    [themeMode, registry, imageWidget, trigger, resolve],
   );
   const { parentRef } = useTextEditor({ initialValue: text, extensions }, [extensions]);
 
@@ -278,6 +278,45 @@ export const Preview: Story = {
     text: previewText,
     image: 'card',
     preview: true,
+  },
+};
+
+const objectIcons: Record<string, string> = {
+  'echo:///tracker': 'ph--bug--regular',
+  'echo:///notes': 'ph--text-aa--regular',
+};
+
+/** Stands in for a database: a known URL answers with its object's icon, and any other with none. */
+const resolveObjectIcon: NonNullable<ObjectLinksOptions['resolve']> = async (eid) => ({ icon: objectIcons[eid] });
+
+/**
+ * A chip leads with the icon of the object it links, once the host's resolver has loaded it; a link
+ * whose object has no icon (or cannot be loaded) keeps the bare label.
+ */
+export const ObjectIcons: Story = {
+  args: {
+    text: trim`
+      # Object icons
+
+      When the build fails, log the issue in [Issue Tracker](echo:///tracker) and summarize it in [Notes](echo:///notes).
+
+      A link to an [unknown object](echo:///missing) has no icon.
+    `,
+    resolve: resolveObjectIcon,
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(
+      async () => {
+        const chips = [...canvasElement.querySelectorAll<HTMLElement>('dx-anchor')];
+        await expect(chips.map((chip) => chip.querySelector('dx-icon')?.getAttribute('icon') ?? null)).toEqual([
+          'ph--bug--regular',
+          'ph--text-aa--regular',
+          null,
+        ]);
+        await expect(chips.map((chip) => chip.textContent)).toEqual(['Issue Tracker', 'Notes', 'unknown object']);
+      },
+      { timeout: 10_000 },
+    );
   },
 };
 

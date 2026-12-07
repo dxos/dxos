@@ -10,6 +10,7 @@ import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import type { build as esbuildBuild } from 'esbuild-wasm';
 
@@ -25,6 +26,7 @@ import {
   parseDxnImportSpecifier,
 } from '@dxos/edge-compute/bundler';
 import { BaseError } from '@dxos/errors';
+import { Stage } from '@dxos/pipeline';
 
 import { formatValue } from './format.ts';
 
@@ -121,8 +123,16 @@ export const make = (options: Options): ScriptRunner.ScriptRunner => ({
     const context = Context.merge(options.context, runtime.context);
     const timeout = request.timeoutMs ?? options.timeout ?? DEFAULT_TIMEOUT;
 
+    // Each stage of a `@dxos/pipeline` the script runs writes its own counts to the run's trace.
+    const trace = yield* Effect.serviceOption(Trace.TraceService);
+    const reportStage = Option.isSome(trace)
+      ? (metric: Stage.Metric) =>
+          Trace.write(Trace.PipelineStage, metric).pipe(Effect.provideService(Trace.TraceService, trace.value))
+      : undefined;
+
     const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
       Effect.provideService(EffectConsole.Console, scriptConsole),
+      Effect.provideService(Stage.Reporter, reportStage),
       Effect.provide(context),
       Effect.timeoutOrElse({
         duration: timeout,

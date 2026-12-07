@@ -51,10 +51,12 @@ import { useFlip } from './useFlip.ts';
 type HypercubeContextValue = {
   source: HypercubeSource;
   cardMode: HypercubeCardMode;
+  sideCardMode: HypercubeCardMode;
   fieldMode: HypercubeFieldMode;
   columns: readonly HypercubeColumn[];
   highlight?: ReadonlySet<string>;
   onSelect: (event: HypercubeSelectEvent) => void;
+  onOpen?: (nodeId: string) => void;
 };
 
 const [HypercubeProvider, useHypercubeContext] = createContext<HypercubeContextValue>('Hypercube.Root');
@@ -74,12 +76,16 @@ type HypercubeRootProps = PropsWithChildren<{
   mode?: HypercubeViewMode;
   /** Opens every column of neighbors around the focus instead of one on each side, so a whole graph shows at once. */
   expanded?: boolean;
-  /** How cards in the focus column render; side columns are always compact. */
+  /** How cards in the focus column render. */
   cardMode?: HypercubeCardMode;
+  /** How cards in the other columns render; `full` suits a chain whose every card carries the numbers to read. */
+  sideCardMode?: HypercubeCardMode;
   /** Which fields full cards show. */
   fieldMode?: HypercubeFieldMode;
   /** Called with the nodes chosen by the last click (the focus set in `center` mode). */
   onFocusChange?: (ids: readonly string[]) => void;
+  /** Called from the open button of a node that has an `openLabel`. */
+  onOpen?: (nodeId: string) => void;
 }>;
 
 /** Holds the columns and applies clicks to them; renders no element. */
@@ -92,8 +98,10 @@ const HypercubeRoot = ({
   mode = 'center',
   expanded = false,
   cardMode = 'compact',
+  sideCardMode = 'compact',
   fieldMode = 'all',
   onFocusChange,
+  onOpen,
 }: HypercubeRootProps) => {
   const layout = useCallback(
     (ids: readonly string[]) => (expanded ? expandedColumns(source, ids) : centerColumns(source, ids)),
@@ -154,10 +162,12 @@ const HypercubeRoot = ({
     <HypercubeProvider
       source={source}
       cardMode={cardMode}
+      sideCardMode={sideCardMode}
       fieldMode={fieldMode}
       columns={columns}
       highlight={highlight}
       onSelect={handleSelect}
+      onOpen={onOpen}
     >
       {children}
     </HypercubeProvider>
@@ -301,7 +311,8 @@ const HypercubeItemView = ({
   item: HypercubeItem;
   refFor: RefFor;
 }) => {
-  const { source, cardMode, fieldMode, columns, highlight, onSelect } = useHypercubeContext('Hypercube.Item');
+  const { source, cardMode, sideCardMode, fieldMode, columns, highlight, onSelect, onOpen } =
+    useHypercubeContext('Hypercube.Item');
 
   if (item.type === 'list') {
     const nodes = item.group.nodes.flatMap((id) => source.getNode(id) ?? []);
@@ -328,7 +339,7 @@ const HypercubeItemView = ({
     return null;
   }
 
-  const mode = column.role === 'focus' ? cardMode : 'compact';
+  const mode = column.role === 'focus' ? cardMode : sideCardMode;
   const { fields, relations } = mode === 'full' ? nodePorts(source, node.id) : { fields: [], relations: [] };
   return (
     <NodeCard
@@ -341,6 +352,7 @@ const HypercubeItemView = ({
       dimmed={highlight !== undefined && !highlight.has(node.id)}
       portRef={(ports) => refFor(...ports.map((port) => portElementId(column.key, node.id, port)))}
       onSelect={({ additive }) => onSelect({ columnKey: column.key, nodeId: node.id, additive })}
+      onOpen={onOpen && (() => onOpen(node.id))}
       onSelectField={(field) => {
         // A field's targets are this card's descendants, in the next column.
         const next = columns[columns.indexOf(column) + 1];

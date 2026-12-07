@@ -1,0 +1,398 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+/**
+ * Ask the assistant for a pipeline, in Composer. The agent creates a routine backed by a script, writes the script and
+ * tests it against the Inbox: the Follow-ups list gets a task for each email that asks a question. The pipeline's own
+ * page shows a chain of cards under the routine's settings, source to sink, with what each stage took in and passed
+ * on, how many items wait and how many outputs it made. Deploy switches it on, a new email runs it with no one
+ * clicking anything, and Reset runs it over the Inbox from the beginning.
+ *
+ * @title Pipelines in Composer: ask, inspect, deploy
+ * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-9
+ * @app composer-app via `DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 5180`
+ *   (EDGE preview, which serves the assistant's model).
+ * @template Follow-ups
+ */
+
+const SUBTITLE = 'plugin-script/PLUGIN.mdl · QA-9';
+const SPACE = 'Follow-ups';
+const TEMPLATE = 'org.dxos.plugin-debug.template.follow-ups';
+const PLUGINS = ['org.dxos.plugin.debug', 'org.dxos.plugin.script', 'org.dxos.plugin.inbox', 'org.dxos.plugin.tasks'];
+const PROMPT =
+  'Build a pipeline over my Inbox that files a task in the Follow-ups list for each email that asks a question.';
+const AGENT_TIMEOUT = 420_000;
+/** The tasks the six seeded emails ask for. */
+const TASKS = 3;
+/** The email the demo delivers while the pipeline is live, which asks one more. */
+const NEW_EMAIL = {
+  sender: { name: 'Carol Diaz', email: 'carol@example.com' },
+  subject: 'Lunch on Thursday',
+  text: 'Are you free for lunch on Thursday?',
+};
+const BEAT = 1_200;
+
+const PIPELINE = '[data-testid="routine.pipeline"]';
+const DEPLOY = '[data-testid="routine.toolbar.deploy"]';
+const RESET = '[data-testid="routine.toolbar.reset"]';
+const PLANK = '[data-testid="deck.plank"]';
+const COMPANION = '[data-testid="deck.companion"]';
+const PROMPT_INPUT = `${COMPANION} [data-testid="assistant.prompt"] .cm-content`;
+/** A navtree entry by its exact label. */
+const TREE_ITEM = (label) => `[data-testid="deck.sidebar"] :text-is("${label}") >> visible=true`;
+
+const caption = async (demo, value, position = 'bottom', subtitle = SUBTITLE) => {
+  await demo.caption({ value, subtitle, position });
+  await demo.sleep({ ms: 1_800 });
+};
+
+/** How many tasks the Follow-ups list holds, read from the space and not the page. */
+const taskCount = (page) =>
+  page.evaluate(async (name) => {
+    try {
+      const { client, DXN, Filter } = globalThis.dxos;
+      const space = client.spaces.get().find((space) => space.properties?.name === name);
+      const lists = await space.db.query(Filter.type(DXN.make('org.dxos.type.taskSet'))).run();
+      return lists.find((list) => list.name === name)?.tasks.length ?? 0;
+    } catch {
+      return 0;
+    }
+  }, SPACE);
+
+/** Waits until the Follow-ups list holds exactly `count` tasks, and still does a moment later. */
+const waitForTasks = async (page, count, timeout = 60_000) => {
+  const deadline = Date.now() + timeout;
+  for (let held = 0; held < 3;) {
+    if (Date.now() > deadline) {
+      throw new Error(`The Follow-ups list holds ${await taskCount(page)} tasks, not ${count}.`);
+    }
+    held = (await taskCount(page)) === count ? held + 1 : 0;
+    await page.waitForTimeout(500);
+  }
+};
+
+/** A number the pipeline panel carries as an attribute: `runs`, `pending` or `outputs`. */
+const panelCount = (page, name) =>
+  page.evaluate(
+    ({ selector, name }) => Number(document.querySelector(selector)?.getAttribute(`data-${name}`) ?? Number.NaN),
+    { selector: PIPELINE, name },
+  );
+
+const waitForPanel = (page, name, test, timeout = 60_000) =>
+  page.waitForFunction(
+    ({ selector, name, test }) => {
+      const value = Number(document.querySelector(selector)?.getAttribute(`data-${name}`) ?? Number.NaN);
+      return test.above !== undefined ? value > test.above : value === test.equals;
+    },
+    { selector: PIPELINE, name, test },
+    { timeout, polling: 250 },
+  );
+
+/** The name of the space's pipeline, a routine whose action is a Script, if the agent has made one. */
+const pipelineName = (page) =>
+  page.evaluate(async (name) => {
+    try {
+      const { client, DXN, Filter } = globalThis.dxos;
+      const spaces = client.spaces.get().filter((space) => space.properties?.name === name);
+      for (const space of spaces) {
+        const routines = await space.db.query(Filter.type(DXN.make('org.dxos.type.routine'))).run();
+        for (const routine of routines) {
+          const target = routine.spec?.kind === 'runnable' ? await routine.spec.runnable.load() : undefined;
+          if (target && target.source !== undefined && target.inputSchema === undefined) {
+            return routine.name ?? null;
+          }
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }, SPACE);
+
+/** Invokes an operation once the app has booted far enough to serve it, retrying while it registers. */
+const invokeWhenReady = async (page, key, input) => {
+  await page.waitForFunction(() => globalThis.composer?.invoke, undefined, { timeout: 120_000 });
+  await page.locator('[data-testid="spacePlugin.addSpace"]').first().waitFor({ timeout: 120_000 });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await page.evaluate(({ key, input }) => globalThis.composer.invoke(key, input), { key, input });
+    } catch (error) {
+      if (attempt > 90) {
+        throw error;
+      }
+      await page.waitForTimeout(1_000);
+    }
+  }
+};
+
+/** Clicks a navtree item, expanding each ancestor first while the item is not yet visible. */
+const openTreeItem = async (demo, page, ancestors, label) => {
+  const item = TREE_ITEM(label);
+  for (const ancestor of ancestors) {
+    if (
+      await page
+        .locator(item)
+        .first()
+        .isVisible()
+        .catch(() => false)
+    ) {
+      break;
+    }
+    if (
+      await page
+        .locator(TREE_ITEM(ancestor))
+        .first()
+        .isVisible()
+        .catch(() => false)
+    ) {
+      await demo.click({ selector: `${TREE_ITEM(ancestor)} >> nth=0`, label: ancestor });
+      await page.waitForTimeout(400);
+    }
+  }
+  await demo.click({ selector: `${item} >> nth=0`, label });
+};
+
+const dismissIfVisible = async (page, selector) => {
+  const locator = page.locator(selector).first();
+  if (await locator.isVisible().catch(() => false)) {
+    await locator.click();
+  }
+};
+
+/** Opens the Follow-ups list: the Work collection opens as a plank of cards, and the list is its one card. */
+const openFollowUps = async (demo, page) => {
+  await openTreeItem(demo, page, ['Collections'], 'Work');
+  await demo.click({ selector: `${PLANK} :text-is("${SPACE}") >> nth=0`, label: SPACE });
+  await page.waitForTimeout(BEAT);
+};
+
+const openPipeline = async (demo, page) => {
+  const name = await pipelineName(page);
+  if (!name) {
+    throw new Error('The agent made no pipeline.');
+  }
+  await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
+  await openTreeItem(demo, page, ['Routines'], name);
+  await page.locator(PIPELINE).first().waitFor({ timeout: 30_000 });
+};
+
+export const steps = [
+  {
+    name: 'Prep (off camera): enable the plugins',
+    setup: true,
+    done: ({ page }) =>
+      page.evaluate((ids) => ids.every((id) => globalThis.composer?.manager.getEnabled().includes(id)), PLUGINS),
+    run: async ({ page }) => {
+      await invokeWhenReady(page, 'org.dxos.operation.registry.enablePlugins', { ids: PLUGINS });
+      await page.waitForFunction(
+        (ids) => ids.every((id) => globalThis.composer.manager.getEnabled().includes(id)),
+        PLUGINS,
+        { timeout: 30_000 },
+      );
+    },
+  },
+  {
+    name: 'Prep (off camera): create the space with the inbox and the Follow-ups list',
+    setup: true,
+    // The Follow-ups space is current and holds its fixture: a mailbox and the task list.
+    done: ({ page }) =>
+      page.evaluate(async (name) => {
+        try {
+          const { client, DXN, Filter } = globalThis.dxos;
+          const { manager } = globalThis.composer;
+          const [layout] = manager.capabilities.getAll({ identifier: 'org.dxos.app-framework.capability.layout' });
+          // The workspace is the space's qualified graph path (`root/<spaceId>`).
+          const segments = manager.registry.get(layout).workspace?.split('/') ?? [];
+          const space = client.spaces.get().find((space) => segments.includes(space.id));
+          if (space?.properties?.name !== name) {
+            return false;
+          }
+          const [lists, mailboxes] = await Promise.all([
+            space.db.query(Filter.type(DXN.make('org.dxos.type.taskSet'))).run(),
+            space.db.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run(),
+          ]);
+          return mailboxes.length > 0 && lists.some((list) => list.name === name);
+        } catch {
+          return false;
+        }
+      }, SPACE),
+    run: async ({ page }) => {
+      await invokeWhenReady(page, 'org.dxos.operation.space.create', { name: SPACE, template: TEMPLATE });
+      await dismissIfVisible(
+        page,
+        '[data-testid="org.dxos.plugin.observability.notice"] button:not(:has-text("Settings"))',
+      );
+      await dismissIfVisible(page, 'li[role="status"]:has-text("Privacy Notice") button:has-text("Close")');
+      await page.locator('[data-testid="spacePlugin.space"]').last().click();
+      await page.locator(TREE_ITEM('Mailboxes')).first().waitFor({ timeout: 60_000 });
+      await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
+      await page.waitForTimeout(2_000);
+    },
+  },
+  {
+    name: 'Open the Follow-ups list',
+    narration:
+      'The space holds an Inbox with six messages, three of which ask a question, and an empty Follow-ups list.',
+    run: async ({ demo, page }) => {
+      await page.mouse.move(900, 500);
+      await demo.cut();
+      await demo.title({ value: 'Pipelines', subtitle: 'Ask, inspect, deploy', hold: 3_600 });
+      await caption(demo, 'An Inbox, and a Follow-ups list with no tasks yet');
+      await openFollowUps(demo, page);
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'Ask the assistant for a pipeline',
+    narration: 'Open the assistant beside the list and ask for a pipeline over the Inbox.',
+    done: async ({ page }) => (await pipelineName(page)) !== null,
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Ask the assistant for a pipeline');
+      const tab = '[data-testid="deck.companion.tab.assistant-chat"]';
+      if (
+        !(await page
+          .locator(tab)
+          .first()
+          .isVisible()
+          .catch(() => false))
+      ) {
+        await demo.click({ selector: `${PLANK} [data-testid="plankHeading.companion"]`, label: 'Companion' });
+      }
+      await demo.click({ selector: tab, label: 'Assistant' });
+      await page.locator(PROMPT_INPUT).first().waitFor({ timeout: 30_000 });
+      await demo.click({ selector: PROMPT_INPUT, label: 'Prompt' });
+      await page.keyboard.type(PROMPT, { delay: 25 });
+      await page.waitForTimeout(600);
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(BEAT);
+    },
+  },
+  {
+    name: 'The agent builds the pipeline and tests it',
+    narration:
+      'The agent creates the pipeline, writes its script and tests it against the mail already in the Inbox. The list gets a task for each email that asks a question.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'The agent builds it and tests it on the Inbox');
+      await demo.speed({ factor: 8 });
+      await waitForTasks(page, TASKS, AGENT_TIMEOUT);
+      // The companion's busy line reads "Contacting…", "Thinking…", "Calling tool…" and "Generating" in turn.
+      await page.waitForFunction(
+        (companion) =>
+          [...document.querySelectorAll(companion)].every(
+            (element) => !/Generating|Contacting|Calling tool|Thinking…/.test(element.textContent ?? ''),
+          ),
+        COMPANION,
+        { timeout: AGENT_TIMEOUT, polling: 1_000 },
+      );
+      await demo.speed({ factor: 1 });
+      await caption(demo, 'Tested: three emails ask a question, three tasks');
+      await page.waitForTimeout(BEAT * 3);
+    },
+  },
+  {
+    name: 'Open the pipeline',
+    narration:
+      'The pipeline is a routine. Under its settings, its page draws the last run as a chain of cards, source to sink: what each stage took in and passed on, how many items wait to be processed, and how many outputs it has made.',
+    done: async ({ page }) => (await page.locator(PIPELINE).count()) > 0,
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Open the pipeline');
+      await openPipeline(demo, page);
+      await page.locator(`${PIPELINE}[data-state="tested"]`).first().waitFor({ timeout: 30_000 });
+      if (!(await page.locator(PIPELINE).first().getAttribute('data-stages'))) {
+        throw new Error('The pipeline shows no stages: the script ran no @dxos/pipeline stage.');
+      }
+      await caption(demo, 'Each stage: what went in, what came out');
+      await page.waitForTimeout(BEAT * 2);
+      await caption(demo, '0/6 processed: a test does not move the pipeline along');
+      await page.waitForTimeout(BEAT * 3);
+    },
+  },
+  {
+    name: 'Deploy the pipeline',
+    narration:
+      'Deploy switches it on. It works through the items that waited, and from now on runs on every new email.',
+    done: async ({ page }) => (await page.locator(`${PIPELINE}[data-state="live"]`).count()) > 0,
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Deploy it');
+      await demo.click({ selector: DEPLOY, label: 'Enable' });
+      await page.locator(`${PIPELINE}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
+      await waitForPanel(page, 'pending', { equals: 0 });
+      await caption(demo, 'Live: 6/6 processed');
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'A new email arrives',
+    narration: 'An email from Carol lands in the Inbox, and the pipeline runs with no one clicking anything.',
+    // Delivered once: a replay that appended it again would file the same question twice.
+    done: ({ page }) =>
+      page.evaluate(
+        async ({ name, subject }) => {
+          try {
+            const { client, DXN, Filter, Query } = globalThis.dxos;
+            const space = client.spaces.get().find((space) => space.properties?.name === name);
+            const [mailbox] = await space.db.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run();
+            const feed = await mailbox.feed.load();
+            const messages = await space.db
+              .query(Query.select(Filter.type(DXN.make('org.dxos.type.message'))).from(feed))
+              .run();
+            return messages.some((message) => message.properties?.subject === subject);
+          } catch {
+            return false;
+          }
+        },
+        { name: SPACE, subject: NEW_EMAIL.subject },
+      ),
+    run: async ({ demo, page }) => {
+      await caption(demo, 'A new email arrives: Carol asks about lunch');
+      const before = await panelCount(page, 'runs');
+      // Delivered as a sync would: appended to the mailbox's feed, which is what the pipeline's trigger watches.
+      await page.evaluate(
+        async ({ name, email }) => {
+          const { client, DXN, Filter, Query, Obj } = globalThis.dxos;
+          const space = client.spaces.get().find((space) => space.properties?.name === name);
+          const [mailbox] = await space.db.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run();
+          const feed = await mailbox.feed.load();
+          const [existing] = await space.db
+            .query(Query.select(Filter.type(DXN.make('org.dxos.type.message'))).from(feed))
+            .run();
+          const message = Obj.make(Obj.getType(existing), {
+            created: new Date().toISOString(),
+            sender: email.sender,
+            blocks: [{ _tag: 'text', text: email.text }],
+            properties: { subject: email.subject, to: 'me@example.com' },
+          });
+          await space.db.appendToFeed(feed, [message]);
+        },
+        { name: SPACE, email: NEW_EMAIL },
+      );
+      await waitForPanel(page, 'runs', { above: before });
+      await waitForTasks(page, TASKS + 1);
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'Reset the pipeline to the beginning',
+    narration:
+      'Reset sends the pipeline back to the first item, so it runs over the whole Inbox again. Its script skips what it already filed, so the list does not grow.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Reset it: it runs over the Inbox from the beginning');
+      const before = await panelCount(page, 'runs');
+      await demo.click({ selector: RESET, label: 'Reset' });
+      await waitForPanel(page, 'runs', { above: before });
+      await waitForPanel(page, 'pending', { equals: 0 });
+      await page.waitForTimeout(BEAT * 3);
+    },
+  },
+  {
+    name: 'The list follows',
+    narration: 'The Follow-ups list holds four tasks: three from the test, and one for Carol’s new question.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Four follow-ups: Carol’s question was filed by the pipeline', 'middle');
+      await openFollowUps(demo, page);
+      await waitForTasks(page, TASKS + 1);
+      await page.waitForTimeout(BEAT * 4);
+    },
+  },
+];

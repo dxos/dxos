@@ -530,6 +530,26 @@ export const OperationEnd = EventType('operation.end', {
 });
 
 /**
+ * What one stage of a pipeline did over a run: the items that reached it and the items it passed on. Written by the
+ * stage as it ends, so any code that runs a pipeline inside a process reports its stages with no host support.
+ */
+export const PipelineStage = EventType('pipeline.stage', {
+  schema: Schema.Struct({
+    /** The stage's id, as its pipeline names it. */
+    id: Schema.String,
+    /** The constructor that built the stage: map, filter, batch or window. */
+    kind: Schema.String,
+    in: Schema.Number,
+    out: Schema.Number,
+    /** How many stages follow this one, the sink being 0; absent on events written before stages said so. */
+    downstream: Schema.optional(Schema.Number),
+    /** The artifacts the stage said it created. */
+    created: Schema.optional(Schema.Number),
+  }),
+  isEphemeral: false,
+});
+
+/**
  * Operation input. Emitted as an ephemeral event alongside {@link OperationStart}
  * so subscribers (such as the undo/redo history tracker) can observe the raw
  * input payload without persisting it to long-lived sinks.

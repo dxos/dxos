@@ -18468,6 +18468,9 @@ importers:
       '@dxos/react-ui-editor':
         specifier: workspace:*
         version: link:../../ui/react-ui-editor
+      '@dxos/react-ui-explorer':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-explorer
       '@dxos/react-ui-form':
         specifier: workspace:*
         version: link:../../ui/react-ui-form

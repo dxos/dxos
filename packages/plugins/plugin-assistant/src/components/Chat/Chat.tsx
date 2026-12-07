@@ -47,6 +47,7 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as Toast from '@dxos/react-ui/Toast';
 import * as Util from '@dxos/react-ui/Util';
 import { type Actor, Message, Task } from '@dxos/types';
+import { createObjectLinkResolver } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 import { hexToFallback, keyToFallback, markWork } from '@dxos/util';
 
@@ -659,20 +660,33 @@ const ChatThread = ({
   const extensions = useMemo(() => renderExtensions.flat(), [renderExtensions]);
   // Embedded objects resolve against the chat's database (the fallback one while it is transient).
   const objectImage = useMemo(() => objectCardWidget(db), [db]);
+  const resolveObjectLink = useMemo(() => db && createObjectLinkResolver(db), [db]);
   // A block reference's chip reads the object's name once it is loaded — resolved through the
   // database's own ref, which honours the URI's space and the DXN forms — and the package default's
   // bare "Object" until then; the thread re-renders as the message's blocks settle.
-  const getObjectLabel = useCallback(
-    (uri: URI.URI): string => {
-      let object: Obj.Unknown | undefined;
+  const getObject = useCallback(
+    (uri: URI.URI): Obj.Unknown | undefined => {
       try {
-        object = db?.makeRef<Obj.Unknown>(uri).target;
+        return db?.makeRef<Obj.Unknown>(uri).target;
       } catch {
-        object = undefined;
+        return undefined;
       }
-      return (object && Obj.getLabel(object)) || 'Object';
     },
     [db],
+  );
+  const getObjectLabel = useCallback(
+    (uri: URI.URI): string => {
+      const object = getObject(uri);
+      return (object && Obj.getLabel(object)) || 'Object';
+    },
+    [getObject],
+  );
+  const getObjectIcon = useCallback(
+    (uri: URI.URI): string | undefined => {
+      const object = getObject(uri);
+      return object && Obj.getIcon(object)?.icon;
+    },
+    [getObject],
   );
   const [toastError, setToastError] = useState<Error | undefined>(undefined);
   // The toast renders whatever action the error declares (data-driven) rather than branching on type.
@@ -769,8 +783,10 @@ const ChatThread = ({
         viewType={viewType}
         registry={chatRegistry}
         objectImage={objectImage}
+        resolveObjectLink={resolveObjectLink}
         extensions={extensions}
         getObjectLabel={getObjectLabel}
+        getObjectIcon={getObjectIcon}
         userHue={userHue}
         userDid={identity.did}
         getAuthor={getAuthor}

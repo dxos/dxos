@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import COUNT_COMPANIES_SOURCE from './count-companies.script.ts?raw';
 import COUNT_EMAILS_SOURCE from './count-emails.script.ts?raw';
 import FILE_FOLLOW_UPS_SOURCE from './file-follow-ups.script.ts?raw';
 
@@ -17,6 +18,13 @@ export const COUNT_EMAILS_SHEET = 'Email counts';
  * text, without the file's license header.
  */
 export const COUNT_EMAILS = body(COUNT_EMAILS_SOURCE);
+
+/**
+ * A pipeline's script, as the Pipeline skill asks for one: named stages over the mailbox, counting the email each
+ * company sent into the "Email counts" sheet and leaving out free-mail addresses. Seeded by the stories and tests
+ * that show a pipeline with no agent to write it.
+ */
+export const COUNT_COMPANIES = body(COUNT_COMPANIES_SOURCE);
 
 /** The task list {@link FILE_FOLLOW_UPS} adds to. */
 export const FILE_FOLLOW_UPS_LIST = 'Follow-ups';

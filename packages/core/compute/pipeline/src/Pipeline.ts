@@ -19,9 +19,14 @@ import * as Stage from './Stage.ts';
  */
 export type Sink<Out, E = never, R = never> = (out: Out) => Effect.Effect<void, E, R>;
 
+/** The id the sink reports under in the trace, after the pipeline's stages. */
+export const SINK = 'sink';
+
 export type RunOptions<Out, E = never, R = never> = {
   /** Terminal commit for the final stage output. */
   readonly sink: Sink<Out, E, R>;
+  /** What the sink writes to (a task list, a sheet), as the run reports it; {@link SINK} when not given. */
+  readonly name?: string;
   /** Pipeline-level overflow policy. Defaults to `suspend` (back pressure, never drop). */
   readonly overflow?: Stage.Overflow;
   /** Pipeline-level bounded-buffer capacity. */
@@ -46,13 +51,18 @@ export const run: {
     options: RunOptions<Out, E2, R2>,
   ): Effect.Effect<void, E2 | E, R2 | R>;
 } = Function.dual(2, (source: Stream.Stream<any, any, any>, options: RunOptions<any, any, any>) =>
-  source.pipe(
-    Stream.buffer({
-      capacity: options.bufferSize ?? Stage.DEFAULT_BUFFER_SIZE,
-      strategy: options.overflow ?? 'suspend',
-    }),
-    Stream.runForEach(options.sink),
-  ),
+  Stage.traced(
+    options.name ?? SINK,
+    'sink',
+    source.pipe(
+      Stream.buffer({
+        capacity: options.bufferSize ?? Stage.DEFAULT_BUFFER_SIZE,
+        strategy: options.overflow ?? 'suspend',
+      }),
+    ),
+    // Tapped rather than `runForEach`, so the sink is counted like a stage: what reached it and what it committed.
+    (self) => self.pipe(Stream.tap(options.sink)),
+  ).pipe(Stream.runDrain),
 );
 
 /**
