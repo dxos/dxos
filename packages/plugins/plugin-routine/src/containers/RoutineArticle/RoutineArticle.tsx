@@ -59,7 +59,15 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
 
   // The live Script, not a snapshot: the Script tab edits it.
   const runnable = useResolveRef(Routine.runnableRef(routine));
-  const script = Obj.instanceOf(Script.Script, runnable) ? runnable : undefined;
+  // Offered only where a Section surface renders the script, so the tab is never an empty body. Subscribed, so a
+  // renderer whose module loads after this render still brings the tab.
+  Surface.useContributions(AppSurface.Section);
+  const isAvailable = Surface.useIsAvailable();
+  const script =
+    Obj.instanceOf(Script.Script, runnable) &&
+    isAvailable({ type: AppSurface.Section, data: { subject: runnable, attendableId } })
+      ? runnable
+      : undefined;
 
   // The tab is view state under the routine's URI, so it outlives the plank and the reload.
   const viewKey = Obj.getURI(subject);

@@ -7,6 +7,7 @@ import React, { useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import type * as Script from '@dxos/compute/Script';
 import { Obj } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
@@ -35,6 +36,7 @@ export const ScriptArticle = ({
   env,
 }: ScriptEditorProps) => {
   const identity = useIdentity();
+  const readOnly = ToolkitHooks.useReadOnly();
   const space = getSpace(script);
   const state = useToolbarState();
   useDeployState({ script, state });
@@ -90,6 +92,7 @@ export const ScriptArticle = ({
           initialValue={source?.content}
           extensions={extensions}
           inputMode={settings.editorInputMode}
+          options={readOnly ? { readOnly: true } : undefined}
           toolbar
         />
       </Panel.Body>
