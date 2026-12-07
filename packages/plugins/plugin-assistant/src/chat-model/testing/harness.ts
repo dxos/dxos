@@ -48,14 +48,13 @@ export const makeSpaceLayer: Effect.Effect<Layer.Layer<SpaceServices>, never, Sp
  * The chat model's space layer over the real agent service as `decorate` returns it, so a test can
  * hold one of its verbs open and observe the chat model while the agent is still on its way.
  */
-export const makeDecoratedSpaceLayer = (
+export const makeDecoratedSpaceLayer = Effect.fnUntraced(function* (
   decorate: (service: Agent.ServiceApi) => Agent.ServiceApi,
-): Effect.Effect<Layer.Layer<SpaceServices>, never, SpaceServices> =>
-  Effect.gen(function* () {
-    const base = yield* pickBaseServices;
-    const agentService = yield* Agent.Service;
-    return Layer.mergeAll(base, Layer.succeed(Agent.Service, decorate(agentService)));
-  });
+) {
+  const base = yield* pickBaseServices;
+  const agentService = yield* Agent.Service;
+  return Layer.mergeAll(base, Layer.succeed(Agent.Service, decorate(agentService)));
+});
 
 /** The chat model's space layer with a stub agent service, to script the trace stream directly. */
 export const makeStubSpaceLayer = (

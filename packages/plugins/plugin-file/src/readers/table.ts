@@ -23,51 +23,54 @@ export type TableSource = {
  * a serial number styled as a date is a date, a number is the number stored, whatever format shows it. A CSV carries no
  * types, so its cells are text, except that a plain decimal (`-1234.5`) is a number; its dates stay as written.
  */
-export const readTable = ({ bytes, name, sheet }: TableSource): Effect.Effect<FileOperation.Table, TableReadError> =>
-  Effect.gen(function* () {
-    // Imported here so the parser loads with the first spreadsheet read, not with the app.
-    const XLSX = yield* Effect.tryPromise({
-      try: () => import('@e965/xlsx'),
-      catch: (cause) => new TableReadError({ cause }),
-    });
-    const delimiter = delimiterOf(name);
-    const workbook = yield* Effect.try({
-      try: () =>
-        delimiter === undefined
-          ? XLSX.read(bytes, { type: 'array', cellDates: true, UTC: true, dense: true })
-          : // `raw` keeps every field as written: guessing dates reads 01/02 as January in one locale, February in another.
-            XLSX.read(new TextDecoder().decode(bytes), { type: 'string', raw: true, FS: delimiter, dense: true }),
-      catch: (cause) => new TableReadError({ cause }),
-    });
-    const sheets = workbook.SheetNames;
-    const chosen = sheet ?? sheets[0];
-    const worksheet = chosen === undefined ? undefined : workbook.Sheets[chosen];
-    if (chosen === undefined || worksheet === undefined) {
-      return yield* Effect.fail(
-        new TableReadError({
-          context: { sheet: chosen, sheets },
-          message: `No sheet named "${chosen}"; the workbook has ${sheets.map((name) => `"${name}"`).join(', ')}.`,
-        }),
-      );
-    }
-    const raw: unknown[][] = XLSX.utils.sheet_to_json(worksheet, {
-      header: 1,
-      raw: true,
-      defval: null,
-      blankrows: false,
-      UTC: true,
-    });
-    const rows = raw
-      .map((row) => row.map((value) => toCell(value, delimiter !== undefined)))
-      .filter((row) => row.some((cell) => cell !== null));
-    const [header = [], ...body] = rows;
-    return {
-      sheets,
-      sheet: chosen,
-      header: header.map((cell) => (cell === null ? '' : String(cell))),
-      rows: body,
-    } satisfies FileOperation.Table;
+export const readTable = Effect.fnUntraced(function* ({
+  bytes,
+  name,
+  sheet,
+}: TableSource): Effect.fn.Return<FileOperation.Table, TableReadError> {
+  // Imported here so the parser loads with the first spreadsheet read, not with the app.
+  const XLSX = yield* Effect.tryPromise({
+    try: () => import('@e965/xlsx'),
+    catch: (cause) => new TableReadError({ cause }),
   });
+  const delimiter = delimiterOf(name);
+  const workbook = yield* Effect.try({
+    try: () =>
+      delimiter === undefined
+        ? XLSX.read(bytes, { type: 'array', cellDates: true, UTC: true, dense: true })
+        : // `raw` keeps every field as written: guessing dates reads 01/02 as January in one locale, February in another.
+          XLSX.read(new TextDecoder().decode(bytes), { type: 'string', raw: true, FS: delimiter, dense: true }),
+    catch: (cause) => new TableReadError({ cause }),
+  });
+  const sheets = workbook.SheetNames;
+  const chosen = sheet ?? sheets[0];
+  const worksheet = chosen === undefined ? undefined : workbook.Sheets[chosen];
+  if (chosen === undefined || worksheet === undefined) {
+    return yield* Effect.fail(
+      new TableReadError({
+        context: { sheet: chosen, sheets },
+        message: `No sheet named "${chosen}"; the workbook has ${sheets.map((name) => `"${name}"`).join(', ')}.`,
+      }),
+    );
+  }
+  const raw: unknown[][] = XLSX.utils.sheet_to_json(worksheet, {
+    header: 1,
+    raw: true,
+    defval: null,
+    blankrows: false,
+    UTC: true,
+  });
+  const rows = raw
+    .map((row) => row.map((value) => toCell(value, delimiter !== undefined)))
+    .filter((row) => row.some((cell) => cell !== null));
+  const [header = [], ...body] = rows;
+  return {
+    sheets,
+    sheet: chosen,
+    header: header.map((cell) => (cell === null ? '' : String(cell))),
+    rows: body,
+  } satisfies FileOperation.Table;
+});
 
 /** Every sheet of a workbook, in order. */
 export const readTables = (source: Omit<TableSource, 'sheet'>): Effect.Effect<FileOperation.Table[], TableReadError> =>

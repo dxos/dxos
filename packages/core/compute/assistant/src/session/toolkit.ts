@@ -60,18 +60,17 @@ export const createToolkit = <E = never, R = never>({
  * the user's edited instructions but was copied with the tools of its day, and the plugin's operations change with
  * its code. Unchanged where no registry is provided.
  */
-const withRegistryTools = (skills: readonly Skill.Skill[]): Effect.Effect<Pick<Skill.Skill, 'tools'>[]> =>
-  Effect.gen(function* () {
-    const registry = yield* Effect.serviceOption(Registry.Service);
-    if (Option.isNone(registry) || skills.every((skill) => Obj.getMeta(skill).key === undefined)) {
-      return [...skills];
-    }
-    const registered = yield* Registry.runQuery(Filter.type(Skill.Skill)).pipe(
-      Effect.provideService(Registry.Service, registry.value),
-    );
-    return skills.map((skill) => {
-      const key = Obj.getMeta(skill).key;
-      const source = key === undefined ? undefined : registered.find((other) => Obj.getMeta(other).key === key);
-      return source === undefined || source === skill ? skill : { tools: [...skill.tools, ...source.tools] };
-    });
+const withRegistryTools = Effect.fnUntraced(function* (skills: readonly Skill.Skill[]) {
+  const registry = yield* Effect.serviceOption(Registry.Service);
+  if (Option.isNone(registry) || skills.every((skill) => Obj.getMeta(skill).key === undefined)) {
+    return skills;
+  }
+  const registered = yield* Registry.runQuery(Filter.type(Skill.Skill)).pipe(
+    Effect.provideService(Registry.Service, registry.value),
+  );
+  return skills.map((skill): Pick<Skill.Skill, 'tools'> => {
+    const key = Obj.getMeta(skill).key;
+    const source = key === undefined ? undefined : registered.find((other) => Obj.getMeta(other).key === key);
+    return source === undefined || source === skill ? skill : { tools: [...skill.tools, ...source.tools] };
   });
+});

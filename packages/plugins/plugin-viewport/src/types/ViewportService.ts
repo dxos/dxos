@@ -118,7 +118,9 @@ export type VisibleSurfacesQuery = {
 };
 
 export type ScreenshotQuery = {
+  /** Id of a plank or surface, as `visibleSurfaces` reports it. */
   readonly id: string;
+  /** Role of the surface, to pick one when several surfaces share the id. */
   readonly role?: string;
   readonly maxWidth?: number;
   readonly maxHeight?: number;

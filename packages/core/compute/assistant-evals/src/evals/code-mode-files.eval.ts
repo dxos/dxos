@@ -24,7 +24,7 @@ import { type SheetCell, renderPdf, renderWordPng, renderXlsx, renderZip } from 
  * is only in what the file shows — a word drawn as pixels, a figure in a compressed PDF stream — so the model has to be
  * shown the file, not its bytes. Reading one file is one program, so each run should take two turns.
  */
-const TIMEOUT = 180_000;
+const TIMEOUT = 3 * 60 * 1_000;
 
 /** The assistant's own words this run, which is where the answer has to appear. */
 const assistantText = Scorer.shared(
@@ -39,8 +39,8 @@ const assistantText = Scorer.shared(
 );
 
 /** A file seeded into the space and bound to the session, as a file the user dropped into the chat. */
-const seedFile = (bytes: Uint8Array, name: string, type: string) => () =>
-  Effect.gen(function* () {
+const seedFile = (bytes: Uint8Array, name: string, type: string) =>
+  Effect.fnUntraced(function* () {
     const file = yield* File.fromBytes(bytes, { name, type });
     yield* Database.add(file);
     yield* Database.flush();

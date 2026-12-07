@@ -44,58 +44,57 @@ const clamp = (value: number | undefined, fallback: number, min: number, max: nu
  * Walks the graph breadth first from `query.id` (the root by default), bounded by depth and node
  * count so a result stays small enough for a model to read.
  */
-export const queryGraph = (
+export const queryGraph = Effect.fnUntraced(function* (
   reader: GraphReader,
   translate: Translate,
   query: ViewportService.GraphQuery,
-): Effect.Effect<ViewportService.GraphQueryResult, ViewportService.NotFoundError> =>
-  Effect.gen(function* () {
-    const startId = query.id ?? reader.rootId;
-    const depth = clamp(query.depth, DEFAULT_DEPTH, 0, MAX_DEPTH);
-    const limit = clamp(query.limit, DEFAULT_LIMIT, 1, MAX_LIMIT);
-    const start = reader.getNode(startId);
-    if (Option.isNone(start)) {
-      return yield* Effect.fail(new ViewportService.NotFoundError({ context: { id: startId } }));
+): Effect.fn.Return<ViewportService.GraphQueryResult, ViewportService.NotFoundError> {
+  const startId = query.id ?? reader.rootId;
+  const depth = clamp(query.depth, DEFAULT_DEPTH, 0, MAX_DEPTH);
+  const limit = clamp(query.limit, DEFAULT_LIMIT, 1, MAX_LIMIT);
+  const start = reader.getNode(startId);
+  if (Option.isNone(start)) {
+    return yield* Effect.fail(new ViewportService.NotFoundError({ context: { id: startId } }));
+  }
+
+  const nodes: ViewportService.GraphNode[] = [];
+  const seen = new Set<string>([startId]);
+  const queue: { node: AppGraphNode.Node; parent?: string; depth: number }[] = [{ node: start.value, depth: 0 }];
+  let truncated = false;
+  while (queue.length > 0) {
+    const entry = queue.shift();
+    if (!entry) {
+      break;
+    }
+    if (nodes.length >= limit) {
+      truncated = true;
+      break;
     }
 
-    const nodes: ViewportService.GraphNode[] = [];
-    const seen = new Set<string>([startId]);
-    const queue: { node: AppGraphNode.Node; parent?: string; depth: number }[] = [{ node: start.value, depth: 0 }];
-    let truncated = false;
-    while (queue.length > 0) {
-      const entry = queue.shift();
-      if (!entry) {
-        break;
-      }
-      if (nodes.length >= limit) {
-        truncated = true;
-        break;
-      }
+    const { node, parent } = entry;
+    // Expanded even at the last level, so the child count reports what is there rather than what was loaded.
+    yield* reader.expand(node.id);
+    const children = reader.getChildren(node.id);
+    nodes.push({
+      id: node.id,
+      type: node.type,
+      label: translate(node.properties?.label),
+      parent,
+      depth: entry.depth,
+      childCount: children.length,
+      subject: summarizeSubject(node.data),
+      actions: query.actions ? collectActions(reader.getActions, translate, node.id) : undefined,
+    });
 
-      const { node, parent } = entry;
-      // Expanded even at the last level, so the child count reports what is there rather than what was loaded.
-      yield* reader.expand(node.id);
-      const children = reader.getChildren(node.id);
-      nodes.push({
-        id: node.id,
-        type: node.type,
-        label: translate(node.properties?.label),
-        parent,
-        depth: entry.depth,
-        childCount: children.length,
-        subject: summarizeSubject(node.data),
-        actions: query.actions ? collectActions(reader.getActions, translate, node.id) : undefined,
-      });
-
-      if (entry.depth < depth) {
-        for (const child of children) {
-          if (!seen.has(child.id)) {
-            seen.add(child.id);
-            queue.push({ node: child, parent: node.id, depth: entry.depth + 1 });
-          }
+    if (entry.depth < depth) {
+      for (const child of children) {
+        if (!seen.has(child.id)) {
+          seen.add(child.id);
+          queue.push({ node: child, parent: node.id, depth: entry.depth + 1 });
         }
       }
     }
+  }
 
-    return { nodes, truncated };
-  });
+  return { nodes, truncated };
+});

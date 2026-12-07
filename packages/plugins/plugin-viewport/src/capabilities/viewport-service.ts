@@ -39,52 +39,49 @@ const make = (capabilities: Context.Service.Shape<typeof Capability.Service>): V
   }).pipe(Effect.provideService(Capability.Service, capabilities));
 
   return {
-    queryGraph: (query) =>
-      Effect.gen(function* () {
-        const { graph, translate } = yield* read;
-        if (!graph) {
-          return yield* Effect.fail(new ViewportService.NotFoundError({ message: 'No app graph in this host.' }));
-        }
-        return yield* ViewportIntrospect.queryGraph(ViewportIntrospect.makeGraphReader(graph), translate, query);
-      }),
+    queryGraph: Effect.fnUntraced(function* (query: ViewportService.GraphQuery) {
+      const { graph, translate } = yield* read;
+      if (!graph) {
+        return yield* Effect.fail(new ViewportService.NotFoundError({ message: 'No app graph in this host.' }));
+      }
+      return yield* ViewportIntrospect.queryGraph(ViewportIntrospect.makeGraphReader(graph), translate, query);
+    }),
 
-    visibleSurfaces: (query) =>
-      Effect.gen(function* () {
-        const { layout, graph, translate, attention } = yield* read;
-        return ViewportIntrospect.listVisibleSurfaces({
-          layout,
-          attention,
-          window: { width: window.innerWidth, height: window.innerHeight },
-          elements: ViewportIntrospect.readSurfaceElements(document),
-          describe: (id) => {
-            const node = graph ? Option.getOrUndefined(AppGraph.getNode(graph, id)) : undefined;
-            return (
-              node && {
-                type: node.type,
-                label: translate(node.properties?.label),
-                subject: ViewportIntrospect.summarizeSubject(node.data),
-              }
-            );
-          },
-          limit: query.limit,
-          includeHidden: query.includeHidden,
-        });
-      }),
-
-    screenshot: ({ id, role, maxWidth, maxHeight }) =>
-      Effect.gen(function* () {
-        const element = ViewportIntrospect.findSurfaceElement(document, id, role);
-        if (!element) {
-          return yield* Effect.fail(
-            new ViewportService.NotFoundError({
-              message: 'No surface with that id is mounted.',
-              context: { id, role },
-            }),
+    visibleSurfaces: Effect.fnUntraced(function* (query: ViewportService.VisibleSurfacesQuery) {
+      const { layout, graph, translate, attention } = yield* read;
+      return ViewportIntrospect.listVisibleSurfaces({
+        layout,
+        attention,
+        window: { width: window.innerWidth, height: window.innerHeight },
+        elements: ViewportIntrospect.readSurfaceElements(document),
+        describe: (id) => {
+          const node = graph ? Option.getOrUndefined(AppGraph.getNode(graph, id)) : undefined;
+          return (
+            node && {
+              type: node.type,
+              label: translate(node.properties?.label),
+              subject: ViewportIntrospect.summarizeSubject(node.data),
+            }
           );
-        }
-        const image = yield* ViewportIntrospect.captureElement(element, { maxWidth, maxHeight });
-        return { id, role, mediaType: 'image/png' as const, ...image };
-      }),
+        },
+        limit: query.limit,
+        includeHidden: query.includeHidden,
+      });
+    }),
+
+    screenshot: Effect.fnUntraced(function* ({ id, role, maxWidth, maxHeight }: ViewportService.ScreenshotQuery) {
+      const element = ViewportIntrospect.findSurfaceElement(document, id, role);
+      if (!element) {
+        return yield* Effect.fail(
+          new ViewportService.NotFoundError({
+            message: 'No surface with that id is mounted.',
+            context: { id, role },
+          }),
+        );
+      }
+      const image = yield* ViewportIntrospect.captureElement(element, { maxWidth, maxHeight });
+      return { id, role, mediaType: 'image/png' as const, ...image };
+    }),
   };
 };
 

@@ -132,38 +132,37 @@ export const findSurfaceElement = (doc: Document, id: string, role?: string): HT
 };
 
 /** Captures an element as a PNG, scaled down to fit the bounds the model can usefully read. */
-export const captureElement = (
+export const captureElement = Effect.fnUntraced(function* (
   element: HTMLElement,
   options: { maxWidth?: number; maxHeight?: number } = {},
-): Effect.Effect<{ data: string; width: number; height: number }, ViewportService.CaptureError> =>
-  Effect.gen(function* () {
-    const rect = element.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
-      return yield* Effect.fail(new ViewportService.CaptureError({ message: 'The surface is not drawn.' }));
-    }
-    const maxWidth = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, options.maxWidth ?? DEFAULT_MAX_WIDTH));
-    const maxHeight = options.maxHeight ?? DEFAULT_MAX_HEIGHT;
-    const pixelRatio = Math.min(globalThis.devicePixelRatio || 1, maxWidth / rect.width, maxHeight / rect.height);
-    const doc = element.ownerDocument;
-    const backgroundColor = doc.defaultView?.getComputedStyle(doc.body).backgroundColor;
+): Effect.fn.Return<{ data: string; width: number; height: number }, ViewportService.CaptureError> {
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) {
+    return yield* Effect.fail(new ViewportService.CaptureError({ message: 'The surface is not drawn.' }));
+  }
+  const maxWidth = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, options.maxWidth ?? DEFAULT_MAX_WIDTH));
+  const maxHeight = options.maxHeight ?? DEFAULT_MAX_HEIGHT;
+  const pixelRatio = Math.min(globalThis.devicePixelRatio || 1, maxWidth / rect.width, maxHeight / rect.height);
+  const doc = element.ownerDocument;
+  const backgroundColor = doc.defaultView?.getComputedStyle(doc.body).backgroundColor;
 
-    const dataUrl = yield* Effect.tryPromise({
-      // Loaded on demand: the library is only needed when the agent asks to look.
-      try: () =>
-        import('html-to-image').then(({ toPng }) =>
-          toPng(element, {
-            pixelRatio,
-            backgroundColor,
-            filter: (node) => node.id !== OVERLAY_ID,
-          }),
-        ),
-      catch: (cause) => new ViewportService.CaptureError({ cause }),
-    });
-
-    const comma = dataUrl.indexOf(',');
-    return {
-      data: dataUrl.slice(comma + 1),
-      width: Math.round(rect.width * pixelRatio),
-      height: Math.round(rect.height * pixelRatio),
-    };
+  const dataUrl = yield* Effect.tryPromise({
+    // Loaded on demand: the library is only needed when the agent asks to look.
+    try: () =>
+      import('html-to-image').then(({ toPng }) =>
+        toPng(element, {
+          pixelRatio,
+          backgroundColor,
+          filter: (node) => node.id !== OVERLAY_ID,
+        }),
+      ),
+    catch: (cause) => new ViewportService.CaptureError({ cause }),
   });
+
+  const comma = dataUrl.indexOf(',');
+  return {
+    data: dataUrl.slice(comma + 1),
+    width: Math.round(rect.width * pixelRatio),
+    height: Math.round(rect.height * pixelRatio),
+  };
+});

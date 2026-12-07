@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { describe, it } from '@effect/vitest';
+import { beforeEach, describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as TestClock from 'effect/testing/TestClock';
 
@@ -21,45 +21,54 @@ import * as PriceCache from './PriceCache.ts';
 /** The days of the price provider below: every day up to and including this one has a bar. */
 const PROVIDER_TODAY = '2026-01-10';
 
-/** Requests the provider below served, to show what the cache asks for. */
-const requests: { symbol?: string; since?: string }[] = [];
+/** A request the provider below served, to show what the cache asks for. */
+type PriceRequest = { symbol?: string; since?: string };
 
 /**
- * A deterministic price provider for the `GetPriceHistory` contract: one close a day, `100 + day of month` for a
- * listing (in złoty for a Warsaw `.WA` symbol, else dollars) and 0.25 for an FX pair.
+ * A deterministic price provider for the `GetPriceHistory` contract, recording what it serves in `requests`: one close
+ * a day, `100 + day of month` for a listing (in złoty for a Warsaw `.WA` symbol, else dollars) and 0.25 for an FX pair.
  */
-const TestPriceProvider = OperationHandlerSet.make(
-  CompanyOperation.GetPriceHistory.pipe(
-    Operation.withHandler(
-      Effect.fn(function* ({ symbol = '', since }) {
-        requests.push({ symbol, since });
-        const fx = symbol.endsWith('=X');
-        const prices: CompanyOperation.PricePoint[] = [];
-        for (let day = since ?? PROVIDER_TODAY; day <= PROVIDER_TODAY; day = PriceCache.addDays(day, 1)) {
-          prices.push({ date: day, close: fx ? 0.25 : 100 + Number(day.slice(8, 10)) });
-        }
-        const currency = fx ? symbol.slice(3, 6) : symbol.endsWith('.WA') ? 'PLN' : 'USD';
-        return { currency, prices, source: 'Yahoo Finance' };
-      }),
+const makeTestPriceProvider = (requests: PriceRequest[]) =>
+  OperationHandlerSet.make(
+    CompanyOperation.GetPriceHistory.pipe(
+      Operation.withHandler(
+        Effect.fnUntraced(function* ({ symbol = '', since }) {
+          requests.push({ symbol, since });
+          const fx = symbol.endsWith('=X');
+          const prices: CompanyOperation.PricePoint[] = [];
+          for (let day = since ?? PROVIDER_TODAY; day <= PROVIDER_TODAY; day = PriceCache.addDays(day, 1)) {
+            prices.push({ date: day, close: fx ? 0.25 : 100 + Number(day.slice(8, 10)) });
+          }
+          const currency = fx ? symbol.slice(3, 6) : symbol.endsWith('.WA') ? 'PLN' : 'USD';
+          return { currency, prices, source: 'Yahoo Finance' };
+        }),
+      ),
     ),
-  ),
-);
+  );
 
-const TestLayer = AssistantTestLayer({
-  operationHandlers: [FinanceOperationHandlerSet, TestPriceProvider],
-  types: [
-    Feed.Feed,
-    Finance.Account,
-    Finance.Instrument,
-    Finance.Lot,
-    Finance.Observation,
-    Finance.Portfolio,
-    Finance.Transaction,
-  ],
-  disableLlmMemoization: true,
-});
+const makeTestLayer = (requests: PriceRequest[]) =>
+  AssistantTestLayer({
+    operationHandlers: [FinanceOperationHandlerSet, makeTestPriceProvider(requests)],
+    types: [
+      Feed.Feed,
+      Finance.Account,
+      Finance.Instrument,
+      Finance.Lot,
+      Finance.Observation,
+      Finance.Portfolio,
+      Finance.Transaction,
+    ],
+    disableLlmMemoization: true,
+  });
 
 describe('PriceCache', () => {
+  const requests: PriceRequest[] = [];
+  const TestLayer = makeTestLayer(requests);
+  // Each test asserts only the requests it caused.
+  beforeEach(() => {
+    requests.length = 0;
+  });
+
   describe('fetchFrom', () => {
     it('fetches an uncached listing from the first day wanted', ({ expect }) => {
       expect(PriceCache.fetchFrom({ from: '2026-01-02', today: '2026-01-10' })).toBe('2026-01-02');
@@ -174,7 +183,6 @@ describe('PriceCache', () => {
     'caches closed days once and extends only at the head',
     Effect.fnUntraced(
       function* ({ expect }) {
-        requests.length = 0;
         const instrument = yield* Database.add(Finance.makeInstrument({ name: 'Apple', symbol: 'AAPL' }));
         const listing: PriceCache.Listing = { instrument, from: '2026-01-05' };
 
@@ -215,7 +223,6 @@ describe('PriceCache', () => {
     'RefreshPriceHistory caches the instruments the space holds and the FX they need, and reruns add nothing',
     Effect.fnUntraced(
       function* ({ expect }) {
-        requests.length = 0;
         yield* TestClock.setTime(Date.parse(`${PROVIDER_TODAY}T12:00:00Z`));
         const apple = yield* Database.add(Finance.makeInstrument({ name: 'Apple', symbol: 'AAPL' }));
         const cdr = yield* Database.add(Finance.makeInstrument({ name: 'CD Projekt', symbol: 'CDR.WA' }));
@@ -335,7 +342,6 @@ describe('PriceCache', () => {
     'keeps a series per instrument: two listings of one symbol stay apart, and a renamed symbol keeps its history',
     Effect.fnUntraced(
       function* ({ expect }) {
-        requests.length = 0;
         const london = yield* Database.add(Finance.makeInstrument({ name: 'Acme', symbol: 'ACME', exchange: 'LSE' }));
         const newYork = yield* Database.add(Finance.makeInstrument({ name: 'Acme', symbol: 'ACME', exchange: 'NYSE' }));
         yield* PriceCache.refresh(

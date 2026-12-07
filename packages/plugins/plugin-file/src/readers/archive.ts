@@ -51,42 +51,43 @@ export const listEntries = (bytes: Uint8Array): Effect.Effect<FileOperation.Arch
   );
 
 /** Every file in a zip archive with its bytes, or none when they unpack to more than `maxBytes` together. */
-export const readEntries = (
+export const readEntries = Effect.fnUntraced(function* (
   bytes: Uint8Array,
   maxBytes: number,
-): Effect.Effect<{ listed: FileOperation.ArchiveEntry[]; files?: Record<string, Uint8Array> }, ArchiveReadError> =>
-  Effect.gen(function* () {
-    const sizes = yield* unzip(bytes, () => false);
-    const total = sizes.listed.reduce((sum, entry) => sum + entry.size, 0);
-    const listed = sizes.listed.map(({ path, size }) => ({ path, size, kind: contentKind(undefined, path) }));
-    if (total > maxBytes) {
-      return { listed };
-    }
-    const { files } = yield* unzip(bytes, () => true);
-    return { listed, files };
-  });
+): Effect.fn.Return<{ listed: FileOperation.ArchiveEntry[]; files?: Record<string, Uint8Array> }, ArchiveReadError> {
+  const sizes = yield* unzip(bytes, () => false);
+  const total = sizes.listed.reduce((sum, entry) => sum + entry.size, 0);
+  const listed = sizes.listed.map(({ path, size }) => ({ path, size, kind: contentKind(undefined, path) }));
+  if (total > maxBytes) {
+    return { listed };
+  }
+  const { files } = yield* unzip(bytes, () => true);
+  return { listed, files };
+});
 
 /** One file's bytes out of a zip archive. */
-export const readEntry = (bytes: Uint8Array, path: string): Effect.Effect<Uint8Array, ArchiveReadError> =>
-  Effect.gen(function* () {
-    const { listed, files } = yield* unzip(bytes, (entry) => entry.path === path && entry.size <= MAX_ENTRY_BYTES);
-    const found = listed.find((entry) => entry.path === path);
-    if (found === undefined) {
-      return yield* Effect.fail(
-        new ArchiveReadError({
-          context: { path },
-          message: `No entry "${path}" in the archive; it holds ${listed.map((entry) => `"${entry.path}"`).join(', ')}.`,
-        }),
-      );
-    }
-    const data = files[path];
-    if (data === undefined) {
-      return yield* Effect.fail(
-        new ArchiveReadError({
-          context: { path, size: found.size },
-          message: `The entry "${path}" is ${found.size} bytes, over the ${MAX_ENTRY_BYTES}-byte limit on what is unpacked.`,
-        }),
-      );
-    }
-    return data;
-  });
+export const readEntry = Effect.fnUntraced(function* (
+  bytes: Uint8Array,
+  path: string,
+): Effect.fn.Return<Uint8Array, ArchiveReadError> {
+  const { listed, files } = yield* unzip(bytes, (entry) => entry.path === path && entry.size <= MAX_ENTRY_BYTES);
+  const found = listed.find((entry) => entry.path === path);
+  if (found === undefined) {
+    return yield* Effect.fail(
+      new ArchiveReadError({
+        context: { path },
+        message: `No entry "${path}" in the archive; it holds ${listed.map((entry) => `"${entry.path}"`).join(', ')}.`,
+      }),
+    );
+  }
+  const data = files[path];
+  if (data === undefined) {
+    return yield* Effect.fail(
+      new ArchiveReadError({
+        context: { path, size: found.size },
+        message: `The entry "${path}" is ${found.size} bytes, over the ${MAX_ENTRY_BYTES}-byte limit on what is unpacked.`,
+      }),
+    );
+  }
+  return data;
+});
