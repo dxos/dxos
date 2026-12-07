@@ -70,7 +70,9 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
     // Thread the routine's first trigger as trace attribution so the run appears in history.
     // Manual runs bypass the trigger dispatcher (which normally stamps meta.trigger), so we
     // do it here — history filters on trigger entity id, and without this the run is invisible.
-    const triggerRef = routine.triggers[0];
+    // A pipeline over a feed runs through the dispatcher, which attributes the batch itself; attributing
+    // this operation too would add a run with no stages on top of it.
+    const triggerRef = pipeline && trigger?.spec?.kind === 'feed' ? undefined : routine.triggers[0];
     registry.set(runningAtom, true);
     void invokePromise(
       RoutineOperation.RunRoutine,
@@ -81,7 +83,7 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
         ...(triggerRef ? { tracing: { trigger: triggerRef } } : {}),
       },
     ).finally(() => registry.set(runningAtom, false));
-  }, [invokePromise, db, subject, routine, registry, runningAtom]);
+  }, [invokePromise, db, subject, routine, registry, runningAtom, pipeline, trigger?.spec?.kind]);
 
   const handleDeploy = useCallback(() => {
     for (const ref of routine.triggers) {
@@ -172,9 +174,12 @@ const RoutinePipeline = ({ db, routine, deployed }: RoutinePipelineProps) => {
     lastRun: last?.status === 'success' || last?.status === 'failure' ? last.status : undefined,
   });
   const outputs = useMemo(() => committed(runs), [runs]);
+  // A run that reported no stages (it had no items, or failed before its first) leaves the last chain standing.
+  const staged = runs.find((run) => run.stages !== undefined);
 
   const { invokePromise } = Hooks.useOperationInvoker();
   const sourceObject = pending?.source;
+  const sourceIcon = sourceObject ? Obj.getIcon(sourceObject) : undefined;
   const handleOpenSource = useCallback(() => {
     if (sourceObject) {
       void invokePromise(LayoutOperation.Open, { subject: [GraphPath.getObjectPathFromObject(sourceObject)] });
@@ -184,11 +189,12 @@ const RoutinePipeline = ({ db, routine, deployed }: RoutinePipelineProps) => {
   return (
     <PipelinePanel
       state={state}
-      stages={last?.stages}
+      stages={last?.stages ?? staged?.stages}
       error={last?.error}
       runs={runs.length}
       source={pending?.label}
-      sourceIcon={sourceObject ? Obj.getIcon(sourceObject)?.icon : undefined}
+      sourceIcon={sourceIcon?.icon}
+      sourceHue={sourceIcon?.hue}
       onOpenSource={sourceObject ? handleOpenSource : undefined}
       pending={pending?.pending}
       total={pending?.total}

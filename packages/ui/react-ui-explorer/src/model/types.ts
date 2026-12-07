@@ -3,7 +3,10 @@
 //
 
 import { type Port } from '@dxos/scene';
-import { type Hue } from '@dxos/ui-types';
+import { type Hue, hues } from '@dxos/ui-types';
+
+/** The theme hue a stored name stands for (a type's icon annotation holds a plain string), if it is one. */
+export const toHue = (name: string | undefined): Hue | undefined => hues.find((hue) => hue === name);
 
 /** A property shown on a full card. */
 export type HypercubeProperty = {

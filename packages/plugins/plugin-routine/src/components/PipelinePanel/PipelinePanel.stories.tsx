@@ -60,6 +60,7 @@ export const Tested: Story = {
     outputs: 6,
     source: 'Inbox',
     sourceIcon: 'ph--tray--regular',
+    sourceHue: 'rose',
     onOpenSource: () => {},
   },
   play: async ({ canvasElement }) => {

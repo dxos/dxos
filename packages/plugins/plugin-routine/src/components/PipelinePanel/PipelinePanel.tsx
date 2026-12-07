@@ -4,7 +4,7 @@
 
 import React, { useMemo } from 'react';
 
-import { Hypercube, type HypercubeNode, createMemorySource } from '@dxos/react-ui-explorer';
+import { Hypercube, type HypercubeNode, createMemorySource, toHue } from '@dxos/react-ui-explorer';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Tag from '@dxos/react-ui/Tag';
@@ -30,6 +30,8 @@ export type PipelinePanelProps = {
   source?: string;
   /** The icon of the object the pipeline reads (a mailbox's), in place of the generic feed's. */
   sourceIcon?: string;
+  /** The colour of that object's icon, so the card reads as the mailbox does elsewhere. */
+  sourceHue?: string;
   /** Opens the object the pipeline reads; the source card carries a button for it. */
   onOpenSource?: () => void;
   /** Why the newest run failed, when it did. */
@@ -73,6 +75,7 @@ export const PipelinePanel = ({
   state,
   source: sourceName,
   sourceIcon,
+  sourceHue,
   onOpenSource,
   stages = [],
   error,
@@ -90,7 +93,7 @@ export const PipelinePanel = ({
         label: sourceName ?? t('pipeline.source.label'),
         typename: t('pipeline.source.label'),
         icon: sourceIcon ?? 'ph--rss--regular',
-        hue: 'sky',
+        hue: toHue(sourceHue) ?? 'sky',
         ...(onOpenSource ? { openLabel: t('pipeline.open-source.label') } : {}),
         properties: [
           ...(pending !== undefined && total !== undefined
@@ -131,7 +134,7 @@ export const PipelinePanel = ({
         target: nodes[index + 1].id,
       })),
     });
-  }, [sourceName, sourceIcon, onOpenSource !== undefined, stages, runs, pending, total, outputs, t]);
+  }, [sourceName, sourceIcon, sourceHue, onOpenSource !== undefined, stages, runs, pending, total, outputs, t]);
 
   return (
     <Layout.Flex
@@ -161,7 +164,7 @@ export const PipelinePanel = ({
       {stages.length === 0 && !error ? (
         <p className='text-sm text-fg-muted'>{t(`pipeline.empty.${state === 'draft' ? 'draft' : 'untested'}.label`)}</p>
       ) : null}
-      {/* Remounted per chain, since the viewer lays its columns out from the focus it mounted with. */}
+      {/* Remounted per chain: the viewer's connectors are measured for the cards it mounted with. */}
       <Hypercube.Root
         key={stages.map((stage) => stage.id).join('/')}
         source={source}
