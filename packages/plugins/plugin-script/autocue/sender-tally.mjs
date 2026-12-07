@@ -4,9 +4,10 @@
 
 /**
  * Northwind's sales inbox and an empty Email counts sheet. One ask in the chat beside the mailbox: a routine that
- * keeps a count of each sender's email in the sheet. No operation does that, so the agent writes it as a script that
- * processes the mailbox's feed with a pipeline, runs it right here in Composer, and adds a routine whose trigger, on the
- * feed, fires the script. Then new mail updates the sheet with no one clicking anything.
+ * counts each sender's email into the sheet. The agent builds it as a pipeline, a routine whose script runs the
+ * mailbox's feed through named stages, and tests it on the mail already there, which fills the sheet. The routine's
+ * settings end with its Pipeline section, and Details opens the stages in a companion, source to sink, with what each
+ * took in and passed on. Enable switches it on, and new mail updates the sheet with no one clicking anything.
  *
  * @title Pipelines: count the inbox into a sheet
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-4
@@ -28,8 +29,8 @@ const PLUGINS = [
   'org.dxos.plugin.script',
   'org.dxos.plugin.sheet',
 ];
-const PROMPT =
-  'Set up a routine that counts the emails from each sender into the Email counts sheet, and keeps it current as new email arrives.';
+// Asks for a routine without naming a pipeline, and leaves enabling it to the user, as QA-9 does.
+const PROMPT = 'Make a routine that counts the emails from each sender into the Email counts sheet.';
 const AGENT_TIMEOUT = 300_000;
 const BEAT = 1_200;
 
@@ -69,6 +70,10 @@ const SECOND_COUNTS = {
   'wes@bellweather.example': 1,
 };
 
+const PIPELINE = '[data-testid="routine.pipeline"]';
+const DETAILS = '[data-testid="routine.pipeline.details"]';
+const STAGES = '[data-testid="routine.pipeline.stages"]';
+const ENABLE = '[data-testid="routine.toolbar.deploy"]';
 const PLANK = '[data-testid="deck.plank"]';
 const COMPANION = '[data-testid="deck.companion"]';
 const ASSISTANT_TAB = '[data-testid="deck.companion.tab.assistant-chat"]';
@@ -78,8 +83,9 @@ const BUSY = /Generating|Contacting|Calling tool|Thinking…/;
 /** A navtree entry by its exact label. */
 const TREE_ITEM = (label) => `[data-testid="deck.sidebar"] :text-is("${label}") >> visible=true`;
 
-const caption = async (demo, value) => {
-  await demo.caption({ value, subtitle: SUBTITLE, position: 'middle' });
+/** Over the routine, a caption sits at the bottom so it does not cover the stages; `hold` keeps a still view in the cut. */
+const caption = async (demo, value, { position = 'middle', hold } = {}) => {
+  await demo.caption({ value, subtitle: SUBTITLE, position, hold });
   await demo.sleep({ ms: 1_800 });
 };
 
@@ -135,25 +141,35 @@ const waitForSheet = async (page, expected, timeout) => {
 const waitForGrid = (page, expected, timeout = 30_000) =>
   page.waitForFunction(gridShows, { grid: GRID, expected, names: NAMES }, { timeout, polling: 250 });
 
-/** Whether the space holds a routine whose action is a Script. */
-const hasScriptRoutine = (page) =>
+/** The name of the space's pipeline, a routine whose `pipeline` field is set, if the agent has made one. */
+const pipelineName = (page) =>
   page.evaluate(async (space) => {
     try {
       const { client, DXN, Filter } = globalThis.dxos;
       const found = client.spaces.get().find((candidate) => candidate.properties?.name === space);
       const routines = await found.db.query(Filter.type(DXN.make('org.dxos.type.routine'))).run();
-      for (const routine of routines) {
-        const target = routine.spec?.kind === 'runnable' ? await routine.spec.runnable.load() : undefined;
-        // The agent may rename the script as it writes it, so any Script target counts.
-        if (target && target.source !== undefined && target.inputSchema === undefined) {
-          return true;
-        }
-      }
-      return false;
+      return routines.find((routine) => routine.pipeline === true)?.name ?? null;
     } catch {
-      return false;
+      return null;
     }
   }, SPACE);
+
+/** A number the Pipeline section carries as an attribute: `runs` or `pending`. */
+const pipelineCount = (page, name) =>
+  page.evaluate(
+    ({ selector, name }) => Number(document.querySelector(selector)?.getAttribute(`data-${name}`) ?? Number.NaN),
+    { selector: PIPELINE, name },
+  );
+
+const waitForPipeline = (page, name, test, timeout = 60_000) =>
+  page.waitForFunction(
+    ({ selector, name, test }) => {
+      const value = Number(document.querySelector(selector)?.getAttribute(`data-${name}`) ?? Number.NaN);
+      return test.above !== undefined ? value > test.above : value === test.equals;
+    },
+    { selector: PIPELINE, name, test },
+    { timeout, polling: 250 },
+  );
 
 /** Whether the mailbox holds a message with this subject. */
 const delivered = (page, subject) =>
@@ -399,40 +415,42 @@ export const steps = [
   {
     name: "Ask the mailbox's chat",
     narration:
-      "Ask the chat beside the mailbox for a routine that keeps a count of each sender's email in the Email counts sheet.",
-    done: async ({ page }) => (await hasCounts(page, FIRST_COUNTS)) && hasScriptRoutine(page),
+      "Ask the chat beside the mailbox for a routine that counts each sender's email into the Email counts sheet.",
+    done: async ({ page }) => (await pipelineName(page)) !== null && hasCounts(page, FIRST_COUNTS),
     run: async ({ demo, page }) => {
-      await caption(demo, "Ask the mailbox's chat");
+      await caption(demo, "Ask the mailbox's chat for a routine");
       await openAssistant(demo, page);
       await ask(demo, page, PROMPT);
       await page.locator(`${COMPANION} :text("Generating")`).first().waitFor({ timeout: 60_000 });
     },
   },
   {
-    name: 'The agent writes a pipeline and sets up the routine',
+    name: 'The agent builds a pipeline and tests it',
     narration:
-      "No operation counts senders, so the agent writes a script that runs the mailbox's feed through a pipeline, and runs it once here in the app. Then it adds the routine, whose trigger runs the script on each new email.",
+      "The agent builds the routine as a pipeline: a script that runs the mailbox's feed through named stages. It tests it on the mail already in the inbox, and leaves enabling it to you.",
     run: async ({ demo, page }) => {
-      await caption(demo, 'The agent writes a pipeline over the feed and sets up the routine');
+      await caption(demo, 'The agent builds a pipeline and tests it on the inbox');
       await demo.speed({ factor: 8 });
-      await waitForSheet(page, FIRST_COUNTS, AGENT_TIMEOUT);
       const deadline = Date.now() + AGENT_TIMEOUT;
-      while (!(await hasScriptRoutine(page))) {
+      while ((await pipelineName(page)) === null) {
         if (Date.now() > deadline) {
-          throw new Error('The agent set up no routine that runs a script.');
+          throw new Error('The agent made no pipeline.');
         }
         await page.waitForTimeout(1_000);
       }
+      await waitForSheet(page, FIRST_COUNTS, AGENT_TIMEOUT);
       await waitForAgent(page);
       await demo.speed({ factor: 1 });
-      await page.waitForTimeout(BEAT * 3);
+      await caption(demo, 'Built and tested; Enable is left to you');
+      await page.waitForTimeout(BEAT * 2);
     },
   },
   {
     name: 'See the counts',
-    narration: 'The Email counts sheet holds one row per sender.',
+    narration: 'The test filled the Email counts sheet: one row per sender.',
     run: async ({ demo, page }) => {
-      await caption(demo, 'One row per sender');
+      await caption(demo, 'The test filled the sheet: one row per sender');
+      await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
       await openTreeItem(demo, page, ['Collections'], SHEET);
       await page.locator(GRID).first().waitFor({ timeout: 30_000 });
       await waitForGrid(page, FIRST_COUNTS);
@@ -440,24 +458,82 @@ export const steps = [
     },
   },
   {
-    name: 'New mail updates the sheet by itself',
+    name: 'Open the routine',
     narration:
-      'Dara follows up and Jonas writes for the first time. The routine runs the pipeline, and the sheet updates.',
+      'The routine is a pipeline. Its settings end with a Pipeline section: its source and sink, its state, how much it has processed, its runs and its outputs.',
+    done: async ({ page }) => (await page.locator(PIPELINE).count()) > 0,
     run: async ({ demo, page }) => {
-      await caption(demo, 'New mail updates the sheet by itself');
-      await deliver(page, DARA);
-      await page.waitForTimeout(BEAT);
-      await deliver(page, JONAS);
-      await waitForGrid(page, SECOND_COUNTS, 120_000);
+      const name = await pipelineName(page);
+      await caption(demo, 'Open the routine');
+      await openTreeItem(demo, page, ['Routines'], name);
+      await page.locator(PIPELINE).first().waitFor({ timeout: 30_000 });
+      await page.locator(`${PIPELINE}[data-state="tested"]`).first().waitFor({ timeout: 30_000 });
+      if (!(await page.locator(PIPELINE).first().getAttribute('data-stages'))) {
+        throw new Error('The pipeline shows no stages: the script ran no @dxos/pipeline stage.');
+      }
+      await page.locator(PIPELINE).first().scrollIntoViewIfNeeded();
+      await caption(demo, 'Tested, and not yet enabled: a test does not move it along', {
+        position: 'bottom',
+        hold: 3_500,
+      });
       await page.waitForTimeout(BEAT * 2);
     },
   },
   {
-    name: 'Close on the sheet',
+    name: 'Open its stages',
     narration:
-      "One ask in the mailbox's chat: the agent wrote a pipeline over the feed, ran it here on the space's own data, and the routine keeps it running as mail arrives.",
-    run: async ({ page }) => {
-      await page.waitForTimeout(BEAT * 8);
+      'Details opens the last run in the companion as a chain of cards from the mailbox to the sheet: what each stage took in and passed on.',
+    done: async ({ page }) => (await page.locator(STAGES).count()) > 0,
+    run: async ({ demo, page }) => {
+      await demo.click({ selector: DETAILS, label: 'Details' });
+      await page.locator(STAGES).first().waitFor({ timeout: 30_000 });
+      await caption(demo, 'The pipeline: each stage, what went in and what came out', {
+        position: 'bottom',
+        hold: 5_000,
+      });
+      await page.waitForTimeout(BEAT * 4);
+    },
+  },
+  {
+    name: 'Enable the routine',
+    narration: 'Enable switches it on. It works through the mail that waited, and from now on runs on each new email.',
+    done: async ({ page }) => (await page.locator(`${PIPELINE}[data-state="live"]`).count()) > 0,
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Enable it', { position: 'bottom' });
+      await demo.click({ selector: ENABLE, label: 'Enable' });
+      await page.locator(`${PIPELINE}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
+      await waitForPipeline(page, 'pending', { equals: 0 });
+      await caption(demo, 'Live: it has processed the whole inbox', { position: 'bottom', hold: 3_000 });
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'New mail runs the pipeline',
+    narration:
+      'Dara follows up and Jonas writes for the first time. The pipeline runs on each with no one clicking anything.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'New mail arrives: Dara follows up, Jonas writes', { position: 'bottom' });
+      const before = await pipelineCount(page, 'runs');
+      await deliver(page, DARA);
+      await page.waitForTimeout(BEAT);
+      await deliver(page, JONAS);
+      await waitForPipeline(page, 'runs', { above: before }, 120_000);
+      await waitForPipeline(page, 'pending', { equals: 0 }, 120_000);
+      await waitForSheet(page, SECOND_COUNTS, 120_000);
+      await caption(demo, 'The pipeline ran on the new mail', { position: 'bottom', hold: 3_500 });
+      await page.waitForTimeout(BEAT * 3);
+    },
+  },
+  {
+    name: 'The sheet follows',
+    narration: 'The Email counts sheet shows Dara at 2 and a new row for Jonas.',
+    run: async ({ demo, page }) => {
+      await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
+      await openTreeItem(demo, page, ['Collections'], SHEET);
+      await page.locator(GRID).first().waitFor({ timeout: 30_000 });
+      await waitForGrid(page, SECOND_COUNTS);
+      await caption(demo, 'The sheet follows: Dara 2, and a row for Jonas', { hold: 4_000 });
+      await page.waitForTimeout(BEAT * 4);
     },
   },
 ];

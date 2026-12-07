@@ -477,10 +477,6 @@ feat F-9: Run On New Items
              subscription to the items of the given feed, or of the feed the given object holds (a Mailbox).
   req F-9.3: The Script skill offers automateScript, and its instructions say to call it when the user
              wants the script to run as new items arrive.
-  req F-9.4: The Script skill's description, which the skill catalog shows before the skill is enabled, says
-             a custom routine is written as a script and that a script processes a feed's items with a
-             pipeline; its instructions say a routine no existing operation can do is a script attached
-             with automateScript.
 ```
 
 ```mdl
@@ -502,6 +498,9 @@ feat F-10: Pipelines
   req F-10.5: The Pipeline skill (`org.dxos.skill.pipeline`) offers createPipeline, writeScript, testPipeline
               and deployPipeline. Its instructions have the agent build and test a pipeline, change and test
               it again when asked, and deploy only when the user asks.
+  req F-10.6: The Pipeline skill's description, which the skill catalog shows before the skill is enabled,
+              says it builds a routine that works through a feed's items as a pipeline of named stages,
+              tested on what the feed holds, that runs on each new item once the user enables it.
 ```
 
 ```mdl
@@ -744,12 +743,12 @@ test QA-3: Ask the assistant for a script that counts the inbox into a sheet, an
 ```mdl
 test QA-4: Ask the mailbox's chat for a routine that keeps a sheet of counts current
   desc: |
-    One ask in the chat beside a mailbox, for a routine and not a script: no operation counts senders,
-    so the agent writes the routine as a Script that processes the mailbox's feed with a pipeline,
-    runs it once here in the app, and attaches it to the feed with automateScript, so a new email
-    updates the sheet with no one clicking Run once. The trigger targets the Script object itself.
+    QA-9's flow over Northwind's sales inbox, with a sheet as the sink. From the chat beside the mailbox
+    the user asks for a routine, without naming a pipeline or a script, that counts each sender's email
+    into a sheet. The agent builds a pipeline and tests it, which fills the sheet; the user opens the
+    routine, sees its stages, enables it, and new mail updates the sheet with no one clicking anything.
   actors: human
-  covers: [F-5, F-8, F-9]
+  covers: [F-10]
   status: unverified        # driven by autocue/sender-tally.mjs
   given:
     - an identity exists
@@ -763,19 +762,33 @@ test QA-4: Ask the mailbox's chat for a routine that keeps a sheet of counts cur
       expect: the mailbox lists the messages, Wes's "Depot rollout order" first
     - name: Ask the mailbox's chat
       do: |
-        Open the assistant beside the mailbox and send "Set up a routine that counts the emails from
-        each sender into the Email counts sheet, and keeps it current as new email arrives."
-      expect: the agent enables the Script skill, creates a Script, writes a module into it that runs
-        the feed's messages through a pipeline, runs it once and calls automateScript; a routine
-        whose action is the Script appears in the space
+        Open the assistant beside the mailbox and send "Make a routine that counts the emails from each
+        sender into the Email counts sheet."
+      expect: the prompt in the chat
+    - name: The agent builds a pipeline and tests it
+      do: Wait for the agent to finish.
+      expect: the agent enables the Pipeline skill, creates a pipeline, writes its script with named stages and
+        tests it; it says Enable in the routine's toolbar switches it on, and does not enable it
     - name: See the counts
       do: Open the Email counts sheet.
       expect: one row per sender; Ruth, Mo, Gil, Dara and Wes each 1
+    - name: Open the routine
+      do: Open the new routine under Routines.
+      expect: its settings end with a Pipeline section that reads tested, with stages, and nothing processed
+    - name: Open its stages
+      do: Click Details in the Pipeline section.
+      expect: the pipeline companion opens with a chain of cards from the Sales mailbox to the sheet, one per
+        stage with its counts
+    - name: Enable the routine
+      do: Click Enable in its toolbar.
+      expect: it reads live, with nothing left to process
     - name: New mail arrives
       do: A follow-up from Dara and a first message from Jonas are delivered to the Inbox.
-      expect: the routine's trigger fires the script; the sheet shows Dara 2 and a row for Jonas
-        with 1, with no one clicking Run once
-  note: What the agent writes is model-behavioural; the checks read the sheet and the routines, not the source, and
+      expect: the routine runs again, with nothing left to process
+    - name: The sheet follows
+      do: Open the Email counts sheet.
+      expect: Dara 2 and a row for Jonas with 1; Wes still 1
+  note: What the agent writes is model-behavioural; the checks read the sheet and the pipeline, not the source, and
     accept a row keyed by the sender's name as well as its address.
 ```
 
@@ -1433,6 +1446,25 @@ decision D-51: A script replaces a sheet's table in one write: the Script skill 
   affects: [WriteScript]
   why: A script that cleared first and then wrote made the open sheet show empty for a frame on every routine run, which a take of the sender tally demo caught.
   rejected: [batching the sheet's redraw so two writes look like one — the script would still leave the sheet empty for any other reader between them]
+```
+
+```mdl
+decision D-52: The sender tally demo shows the pipeline: the agent builds the routine with the Pipeline skill as a pipeline and tests it, and QA-4 then opens the routine's Pipeline section, its stages in the pipeline companion, and Enable, as QA-9 does over the Follow-ups space. The prompt asks for a routine that counts into the sheet and no longer asks that it keep the sheet current, so enabling it stays the user's click. Revises [D-47], [D-49].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [QA-4]
+  why: The demo is about pipelines, and the pipeline routine and its companion now show one: the stages from the mailbox to the sheet and what each passed on, which a routine over a script did not.
+  rejected: [keeping the script attached with automateScript — the demo would show a routine with no stages]
+```
+
+```mdl
+decision D-53: The Pipeline skill carries the catalog description that [D-50] gave the Script skill: it builds a routine that works through a feed's items as a pipeline. The Script skill drops that description and its line about routines, and keeps the one-write rule of [D-51], which the Pipeline skill's instructions also state. Revises [D-50].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-10.6]
+  why: With both descriptions offering routines, the agent could take the Script skill and attach the script with automateScript, which makes a routine that is not a pipeline. The Pipeline skill had no description, so the catalog showed only its name.
+  rejected: [describing both skills — two skills would claim the same request]
 ```
 
 ---
