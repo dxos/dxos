@@ -42,11 +42,12 @@ export const EXTENSION_BASE = 'https://dxos.org/deus/extension/';
 export const iri = (term: string): NamedNode => DataFactory.namedNode(`${PREFIX}${term}`);
 
 /**
- * Bumped whenever the IRIs the indexer mints change shape. A store written under another version is
+ * Bumped whenever the IRIs the indexer mints change shape, or what one node stands for does (v11: a
+ * name declared twice in a module is one symbol node, not two merged by accident). A store written under another version is
  * dropped and rebuilt on open: the ledger keys commits by graph IRI, so mixing schemes would leave
  * graphs no row points at and rules matching only half the facts.
  */
-export const VERSION = 10;
+export const VERSION = 11;
 
 /**
  * Name and kind of the synthetic symbol carrying a file's top-level references (`describe(…)`,
@@ -236,6 +237,12 @@ export const endLine = iri('endLine');
  * declaration sees listed, kept as one literal rather than as symbols, which rules and search index.
  */
 export const members = iri('members');
+/**
+ * When one name is declared more than once in a module — `const X` and `interface X`, a namespace merged
+ * into a function — the declarations as JSON (`DeclarationFact[]`), in source order. The symbol is the
+ * name: one node whose facts are the union of its declarations', its `deus:kind` the value's.
+ */
+export const declarations = iri('declarations');
 /** The declaration its module exports as `default`, whatever it is named (`export default class X` is `X`). */
 export const defaultExport = iri('defaultExport');
 
@@ -499,6 +506,7 @@ export const CONTEXT = {
   typeTerm: 'deus:typeTerm',
   endLine: integer('endLine'),
   members: 'deus:members',
+  declarations: 'deus:declarations',
   defaultExport: boolean('defaultExport'),
   unresolvedReason: 'deus:unresolvedReason',
   pending: 'deus:pending',
@@ -616,10 +624,21 @@ export const SymbolNode = Schema.Struct({
   'typeTerm': Schema.optional(Schema.String),
   'endLine': Schema.optional(Schema.Number),
   'members': Schema.optional(Schema.String),
+  'declarations': Schema.optional(Schema.String),
   'defaultExport': Schema.optional(Schema.Boolean),
 });
 
 export type SymbolNode = typeof SymbolNode.Type;
+
+/** One entry of a symbol's `deus:declarations`: one of several declarations of the same name. */
+export const DeclarationFact = Schema.Struct({
+  /** As `deus:kind`: `variable`, `interface`, `type`, `function`, `class`, `namespace`, `enum`. */
+  kind: Schema.String,
+  line: Schema.Number,
+  endLine: Schema.Number,
+  snippet: Schema.optional(Schema.String),
+});
+export type DeclarationFact = typeof DeclarationFact.Type;
 
 /** One entry of a symbol's `deus:members`: a property, method or accessor as its owner declares it. */
 export const MemberFact = Schema.Struct({

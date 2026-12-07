@@ -290,8 +290,9 @@ const bySubpath = (left: Protocol.TreeNode, right: Protocol.TreeNode): number =>
   Number(right.detail === ROOT_ENTRY) - Number(left.detail === ROOT_ENTRY) || left.label.localeCompare(right.label);
 
 const symbolQuery = (symbol: string) => `${DEUS}
-SELECT ?name ?kind ?line ?endLine ?snippet ?members ?typeTerm ?path ?canonical ?packageName WHERE {
+SELECT ?name ?kind ?line ?endLine ?snippet ?members ?declarations ?typeTerm ?path ?canonical ?packageName WHERE {
   <${symbol}> deus:name ?name ; deus:kind ?kind .
+  OPTIONAL { <${symbol}> deus:declarations ?declarations }
   OPTIONAL { <${symbol}> deus:typeTerm ?typeTerm }
   OPTIONAL { <${symbol}> deus:line ?line }
   OPTIONAL { <${symbol}> deus:endLine ?endLine }
@@ -353,6 +354,56 @@ export const commentStart = (lines: readonly string[], start: number): number =>
     index--;
   }
   return index;
+};
+
+/** The declarations a `deus:declarations` literal lists; none for a name declared once, or one that does not decode. */
+export const parseDeclarations = (literal: string | undefined): Ontology.DeclarationFact[] => {
+  if (!literal) {
+    return [];
+  }
+  try {
+    return Schema.decodeUnknownSync(Schema.Array(Ontology.DeclarationFact))(JSON.parse(literal)).slice();
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * A name declared more than once (`interface X` and `const X`) reads as one card: each declaration with
+ * the comment above it, in source order, a blank line between, in both forms.
+ */
+const mergedSource = (lines: readonly string[], facts: readonly Ontology.DeclarationFact[]) => {
+  const parts = facts.map((fact) => {
+    const declared = Math.max(0, fact.line - 1);
+    const first = commentStart(lines, declared);
+    const last = Math.min(fact.endLine - 1, declared + MAX_LINES - 1);
+    const comment = lines.slice(first, declared);
+    return {
+      first,
+      code: dedent(lines.slice(first, last + 1)).join('\n'),
+      signature: fact.snippet === undefined ? undefined : dedent([...comment, ...fact.snippet.split('\n')]).join('\n'),
+      truncated: fact.endLine - 1 > last,
+    };
+  });
+  const first = Math.min(...parts.map((part) => part.first));
+  const last = Math.max(...facts.map((fact) => fact.endLine - 1));
+  // Declarations with only blank lines between them are one stretch of the file, shown as it is, line numbers true.
+  const adjacent = facts.every((fact, index) =>
+    index === 0
+      ? true
+      : lines.slice(facts[index - 1].endLine, parts[index].first).every((line) => line.trim().length === 0),
+  );
+  return {
+    first,
+    code:
+      adjacent && last - first < MAX_LINES
+        ? dedent(lines.slice(first, last + 1)).join('\n')
+        : parts.map((part) => part.code).join('\n\n'),
+    signature: parts.every((part) => part.signature === undefined)
+      ? undefined
+      : parts.map((part) => part.signature ?? part.code).join('\n\n'),
+    truncated: parts.some((part) => part.truncated),
+  };
 };
 
 /** Resolves node ids to their children, querying the store once per id kind for the whole batch. */
@@ -687,6 +738,21 @@ export const make = (store: Store.Api, root: string) =>
             return undefined;
           }
           const lines = (yield* readLines(row.path)) ?? [];
+          const facts = member ? [] : parseDeclarations(row.declarations);
+          if (facts.length > 1) {
+            const merged = mergedSource(lines, facts);
+            return new Protocol.TreeSource({
+              id,
+              title: row.canonical ?? row.name,
+              subtitle: facts.map((fact) => fact.kind).join(' + '),
+              packageName: row.packageName,
+              path: row.path,
+              line: merged.first + 1,
+              code: merged.code,
+              signature: merged.signature,
+              truncated: merged.truncated,
+            });
+          }
           const declared = Math.max(0, (member?.line ?? Number(row.line ?? 1)) - 1);
           const first = commentStart(lines, declared);
           // The recorded end line is exact; a store indexed before it was recorded falls back to the bracket scan.

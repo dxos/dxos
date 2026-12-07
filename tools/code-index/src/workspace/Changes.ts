@@ -206,8 +206,39 @@ const specifierName = (node: unknown): string | undefined =>
         : undefined
     : undefined;
 
-/** Types and values may share a name (`export type X`, `export const X`), so a declaration is keyed by both. */
+/** A member is keyed by name and kind, so a getter and its setter stay two. */
 const keyOf = (name: string, kind: string): string => `${name}:${kind}`;
+
+/** Which declaration of a merged name speaks for it, as the indexer ranks them: the value ahead of its type. */
+const DECLARATION_RANK = ['class', 'function', 'enum', 'variable', 'namespace', 'interface', 'type'];
+
+const rankOf = (kind: string): number => {
+  const rank = DECLARATION_RANK.indexOf(kind);
+  return rank < 0 ? DECLARATION_RANK.length : rank;
+};
+
+/**
+ * A module declaring one name twice (`interface X`, `const X`) declares one thing, as the index has it:
+ * both texts in source order, the members of both, and the value's kind.
+ */
+const mergeDeclared = (first: Declared, second: Declared): Declared => {
+  const [earlier, later] = first.line <= second.line ? [first, second] : [second, first];
+  const join = (field: (declared: Declared) => string, separator: string) =>
+    `${field(earlier)}${separator}${field(later)}`;
+  return {
+    line: earlier.line,
+    text: join((declared) => declared.text, '\n\n'),
+    signature: join((declared) => declared.signature, '\n\n'),
+    code: join((declared) => declared.code, ' '),
+    api: join((declared) => declared.api, ' '),
+    doc: join((declared) => declared.doc, ' ').trim(),
+    key: first.key,
+    name: first.name,
+    kind: rankOf(first.kind) <= rankOf(second.kind) ? first.kind : second.kind,
+    exported: first.exported || second.exported,
+    members: new Map([...earlier.members, ...later.members]),
+  };
+};
 
 /** Every declaration of a module, by key, each with its members. A file that does not parse declares nothing. */
 export const declared = (path: string, text: string): Map<string, Declared> => {
@@ -252,7 +283,7 @@ export const declared = (path: string, text: string): Map<string, Declared> => {
           continue;
         }
         const code = `export { ${local === exported ? local : `${local} as ${exported}`} } from '${from}';`;
-        const key = keyOf(exported, 'reexport');
+        const key = exported;
         found.set(key, {
           ...version(statement.start, statement.end, code),
           text: code,
@@ -269,7 +300,7 @@ export const declared = (path: string, text: string): Map<string, Declared> => {
       const alias = specifierName(statement.exported);
       const name = alias ?? `* from '${from}'`;
       const code = text.slice(statement.start, statement.end);
-      const key = keyOf(name, 'reexport');
+      const key = name;
       found.set(key, {
         ...version(statement.start, statement.end, code),
         key,
@@ -313,17 +344,18 @@ export const declared = (path: string, text: string): Map<string, Declared> => {
         members: new Map(),
       });
     }
-    const key = keyOf(declaration.name, declaration.kind);
-    if (!found.has(key)) {
-      found.set(key, {
-        ...version(span.start, span.end, signature),
-        key,
-        name: declaration.name,
-        kind,
-        exported,
-        members,
-      });
-    }
+    // A declaration is keyed by its name alone: types and values sharing one are one declaration.
+    const key = declaration.name;
+    const entry: Declared = {
+      ...version(span.start, span.end, signature),
+      key,
+      name: declaration.name,
+      kind,
+      exported,
+      members,
+    };
+    const earlier = found.get(key);
+    found.set(key, earlier ? mergeDeclared(earlier, entry) : entry);
   }
   return found;
 };

@@ -74,6 +74,20 @@ describe('Tree', () => {
     // Its default is a re-export alias, which `export *` from index.ts does not carry either.
     await writeFile(join(src, 'barrel.ts'), "export { thing as default } from './named.ts';\n");
     await writeFile(join(src, 'named.ts'), 'export const thing = 1;\nexport const hidden = 2;\n');
+    // One name, two declarations: a reader means them together.
+    await writeFile(
+      join(src, 'Db.ts'),
+      [
+        '/** Reads. */',
+        'export interface Db {',
+        '  get(): number;',
+        '}',
+        '',
+        '/** The service. */',
+        'export const Db = 1;',
+        '',
+      ].join('\n'),
+    );
     // A class whose members the tree lists under it.
     await writeFile(
       join(src, 'Box.ts'),
@@ -341,6 +355,20 @@ describe('Tree', () => {
       `sym:${symbol('Box.ts', 'Box')}`,
       grow,
     ]);
+  });
+
+  test('a name declared as an interface and a const is one row, and its card shows both', async ({ expect }) => {
+    const [module] = await withTree((tree) => tree.children([`mod:${file('Db.ts')}`]));
+    expect(module.children.map((node) => [node.label, node.detail])).toEqual([['Db', 'variable']]);
+    const source = await withTree((tree) => tree.source(`sym:${symbol('Db.ts', 'Db')}`));
+    expect(source).toMatchObject({
+      title: 'Db',
+      subtitle: 'interface + variable',
+      line: 1,
+      code: '/** Reads. */\nexport interface Db {\n  get(): number;\n}\n\n/** The service. */\nexport const Db = 1;',
+    });
+    expect(source?.signature).toContain('export interface Db');
+    expect(source?.signature).toContain('/** The service. */\nexport const Db = 1');
   });
 
   test('a class re-exported by name opens onto the members of its declaration', async ({ expect }) => {

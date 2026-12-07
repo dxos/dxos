@@ -175,9 +175,7 @@ describe('Changes', () => {
   });
 
   test('a card carries the declaration at both versions', async ({ expect }) => {
-    const source = await withChanges((changes) =>
-      changes.source('chg:sym:packages/lib/src/api.ts|sub:variable', feature),
-    );
+    const source = await withChanges((changes) => changes.source('chg:sym:packages/lib/src/api.ts|sub', feature));
     expect(source).toMatchObject({
       title: 'sub',
       path: 'packages/lib/src/api.ts',
@@ -210,12 +208,23 @@ describe('Changes', () => {
 });
 
 describe('declared', () => {
-  test('a type and a value of one name are two declarations', ({ expect }) => {
+  test('a type and a value of one name are one declaration: both texts, the value its kind', ({ expect }) => {
     const found = Changes.declared(
       'x.ts',
       'export type Id = string;\nexport const Id = (value: string): Id => value;\n',
     );
-    expect([...found.keys()]).toEqual(['Id:type', 'Id:variable']);
+    expect([...found.keys()]).toEqual(['Id']);
+    expect(found.get('Id')).toMatchObject({
+      kind: 'function',
+      line: 1,
+      text: 'export type Id = string;\n\nexport const Id = (value: string): Id => value;',
+    });
+  });
+
+  test('a change to either declaration of a merged name changes that one entity', ({ expect }) => {
+    const before = Changes.declared('x.ts', 'export interface Db { a: number }\nexport const Db = 1;\n');
+    const after = Changes.declared('x.ts', 'export interface Db { a: string }\nexport const Db = 1;\n');
+    expect(Changes.entities(before, after).map((entity) => [entity.name, entity.change])).toEqual([['Db', 'api']]);
   });
 
   test('a declaration exported by a later `export { }` is exported', ({ expect }) => {

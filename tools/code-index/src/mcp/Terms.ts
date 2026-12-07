@@ -263,6 +263,11 @@ export const TERMS: Readonly<Record<string, Term>> = {
     'xsd:string',
     "A class's, interface's or object type's members as JSON: name, kind, line, endLine, one-line signature.",
   ),
+  declarations: prop(
+    'deus:Symbol',
+    'xsd:string',
+    'When a module declares the name more than once (interface X and const X): each declaration as JSON, kind, line, endLine, snippet, in source order.',
+  ),
 
   // Argument.
   callee: prop(
