@@ -87,6 +87,8 @@ describe('code mode', () => {
 });
 
 describe('turn cap', () => {
+  /** The tools the scripted model was offered on each call of the next test. */
+  const offered: (readonly string[])[] = [];
   it.effect(
     'a model that keeps retrying a failing eval is stopped and answers once, without tools',
     Effect.fnUntraced(
@@ -129,6 +131,8 @@ describe('turn cap', () => {
     { timeout: 30_000 },
   );
 
+  /** The tools the scripted model was offered on each call of the next test. */
+  const offeredAfterCap: (readonly string[])[] = [];
   it.effect(
     'a model that still calls a tool after the cap is answered with an error and asked again',
     Effect.fnUntraced(
@@ -163,12 +167,6 @@ describe('turn cap', () => {
     { timeout: 30_000 },
   );
 });
-
-/** The tools the scripted model was offered on each call of the turn-cap test. */
-const offered: (readonly string[])[] = [];
-
-/** The tools the scripted model was offered on each call of the test that still calls a tool after the cap. */
-const offeredAfterCap: (readonly string[])[] = [];
 
 const { EnableSkills, QueryOperations, QuerySkills } = SkillManagerSkill.Operations;
 
