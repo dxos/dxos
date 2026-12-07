@@ -43,6 +43,7 @@ export const SCRIPT_RUNTIME_PACKAGES = [
   '@dxos/functions-runtime-cloudflare',
   '@dxos/keys',
   '@dxos/log',
+  '@dxos/pipeline',
   '@dxos/schema',
   '@dxos/types',
   '@dxos/util',
