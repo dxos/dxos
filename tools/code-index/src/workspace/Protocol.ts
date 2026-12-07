@@ -150,6 +150,12 @@ export class SearchHit extends Schema.Class<SearchHit>('code-index/SearchHit')({
   description: Schema.String,
 }) {}
 
+/** A report as filed: its id (`C-12`) and when. */
+export class ReportRecord extends Schema.Class<ReportRecord>('code-index/Report')({
+  id: Schema.String,
+  created: Schema.Number,
+}) {}
+
 /** Id of the tree's root, whose children are the repositories. */
 export const TREE_ROOT = 'root';
 
@@ -208,6 +214,21 @@ export class Rpcs extends RpcGroup.make(
   Rpc.make('TreeSource', {
     payload: { id: Schema.String, compare: Schema.optional(Comparison) },
     success: Schema.optional(TreeSource),
+    error: RequestFailed,
+  }),
+
+  /**
+   * Files a report from the command menu. `state` and `metadata` are JSON the UI composed; the server
+   * adds where it runs. `screenshot` is a `data:` URL.
+   */
+  Rpc.make('SubmitReport', {
+    payload: {
+      text: Schema.String,
+      state: Schema.String,
+      metadata: Schema.String,
+      screenshot: Schema.optional(Schema.String),
+    },
+    success: ReportRecord,
     error: RequestFailed,
   }),
 

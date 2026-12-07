@@ -1,0 +1,70 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+/**
+ * What the command menu (Cmd+Shift+P) lists, and what a report records of the page. Each part of the
+ * UI registers its own commands and its own account of its state while it is mounted, so the menu
+ * and the report need no knowledge of the parts.
+ */
+
+export type Command = {
+  readonly id: string;
+  readonly label: string;
+  /** A sprite icon id, as `@dxos/react-ui`'s `Icon` takes it. */
+  readonly icon?: string;
+  /** The shortcut, as the menu shows it. */
+  readonly shortcut?: string;
+  readonly run: () => void;
+};
+
+const commands = new Map<string, Command>();
+const listeners = new Set<() => void>();
+let snapshot: readonly Command[] = [];
+
+const changed = () => {
+  snapshot = [...commands.values()].toSorted((left, right) => left.label.localeCompare(right.label));
+  listeners.forEach((listener) => listener());
+};
+
+/** Adds commands until the returned function is called; a later registration of an id replaces the earlier. */
+export const registerCommands = (added: readonly Command[]): (() => void) => {
+  added.forEach((command) => commands.set(command.id, command));
+  changed();
+  return () => {
+    added.forEach((command) => commands.get(command.id) === command && commands.delete(command.id));
+    changed();
+  };
+};
+
+export const subscribeCommands = (listener: () => void): (() => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+/** The registered commands, by label; the same array until one is added or removed. */
+export const listCommands = (): readonly Command[] => snapshot;
+
+const states = new Map<string, () => unknown>();
+
+/** Contributes a part's state, under `name`, to every report filed until the returned function is called. */
+export const registerState = (name: string, read: () => unknown): (() => void) => {
+  states.set(name, read);
+  return () => {
+    if (states.get(name) === read) {
+      states.delete(name);
+    }
+  };
+};
+
+/** Every part's state now; a part whose account throws is recorded as the error rather than dropping the report. */
+export const captureState = (): Record<string, unknown> =>
+  Object.fromEntries(
+    [...states.entries()].map(([name, read]) => {
+      try {
+        return [name, read()];
+      } catch (error) {
+        return [name, { error: String(error) }];
+      }
+    }),
+  );

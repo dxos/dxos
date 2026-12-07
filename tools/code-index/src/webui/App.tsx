@@ -10,7 +10,9 @@ import * as IndexState from '../workspace/IndexState.ts';
 import type * as Protocol from '../workspace/Protocol.ts';
 import { Canvas } from './Canvas.tsx';
 import { api } from './client.ts';
+import { registerCommands, registerState } from './commands.ts';
 import { compareFromUrl } from './compareParam.ts';
+import { CommandMenuIsland } from './react/CommandMenu.tsx';
 import { ExplorerIsland } from './react/Explorer.tsx';
 import { mount } from './react/Island.ts';
 import { type Tab, TabBarIsland } from './react/TabBar.tsx';
@@ -265,6 +267,15 @@ export const App = () => {
     }
   };
 
+  onCleanup(
+    registerCommands([
+      { id: 'view.agent', label: 'Show agent', icon: 'ph--chat-circle--regular', run: () => selectTab('agent') },
+      { id: 'view.tree', label: 'Show tree', icon: 'ph--tree-structure--regular', run: () => selectTab('tree') },
+      { id: 'session.new', label: 'New session', icon: 'ph--plus--regular', run: () => void create() },
+    ]),
+  );
+  onCleanup(registerState('shell', () => ({ tab: tab(), project: resolved() })));
+
   const create = async () => {
     const project = await api.createProject();
     await refetch();
@@ -328,6 +339,7 @@ export const App = () => {
           </Show>
         </div>
       </div>
+      <Island component={CommandMenuIsland} props={{}} class='contents' />
       {/* Kept mounted while hidden, so the tree keeps what is open and Cmd+P works from either tab. */}
       <Island
         component={ExplorerIsland}

@@ -10,16 +10,19 @@ import * as FiberSet from 'effect/FiberSet';
 import * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
+import { fileURLToPath } from 'node:url';
 
 import * as Server from '../mcp/Server.ts';
 import * as Store from '../Store.ts';
 import * as Agent from './Agent.ts';
 import * as Changes from './Changes.ts';
 import * as Events from './Events.ts';
+import * as Git from './Git.ts';
 import * as IndexStatus from './IndexStatus.ts';
 import * as Log from './Log.ts';
 import type * as Models from './Models.ts';
 import * as Protocol from './Protocol.ts';
+import * as Reports from './Reports.ts';
 import * as Search from './Search.ts';
 import * as Titles from './Titles.ts';
 import * as Tree from './Tree.ts';
@@ -33,6 +36,24 @@ import * as Tree from './Tree.ts';
  */
 
 const failure = (message: string) => new Protocol.RequestFailed({ message });
+
+/** This package's checkout, whose commit a report records. */
+const CODE_INDEX_DIR = fileURLToPath(new URL('.', import.meta.url));
+
+const parseObject = (json: string): Record<string, unknown> => {
+  try {
+    const value: unknown = JSON.parse(json);
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? { ...value } : { client: value };
+  } catch {
+    return { client: json };
+  }
+};
+
+/** A `data:<type>;base64,<payload>` URL as bytes; anything else is no screenshot. */
+const decodeDataUrl = (url: string): { bytes: Uint8Array; type: string } | undefined => {
+  const match = /^data:([^;,]+);base64,(.*)$/s.exec(url);
+  return match ? { bytes: new Uint8Array(Buffer.from(match[2], 'base64')), type: match[1] } : undefined;
+};
 
 export const layer = (options: { readonly root: string; readonly model: Models.Selection }) =>
   Protocol.Rpcs.toLayer(
@@ -52,6 +73,11 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
       const tree = yield* Tree.make(store, options.root);
       const changes = yield* Changes.make(store, options.root);
       const search = yield* Search.make(store);
+      // A tracker that cannot open costs report filing, not the server.
+      const reports = yield* Reports.open().pipe(
+        Effect.tapError((error) => Console.error(`Reports unavailable: ${error.message}`)),
+        Effect.result,
+      );
       // Built now so the first Cmd+P is instant, and again after each pass that moved the revision.
       yield* search.warm.pipe(Effect.ignore, Effect.forkIn(scope));
       yield* index.changes.pipe(
@@ -179,6 +205,29 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
           ).pipe(Effect.mapError((cause) => failure(cause.message))),
 
         ListRefs: () => changes.refs,
+
+        SubmitReport: ({ text, state, metadata, screenshot }) =>
+          Effect.gen(function* () {
+            // Which build of code-index filed it, so a report is read against the code it was about.
+            const [commit, branch] = yield* Effect.all([
+              Git.git(CODE_INDEX_DIR, ['rev-parse', '--short', 'HEAD']),
+              Git.git(CODE_INDEX_DIR, ['branch', '--show-current']),
+            ]);
+            if (reports._tag === 'Failure') {
+              return yield* Effect.fail(reports.failure);
+            }
+            const report = yield* reports.success.submit({
+              text,
+              state,
+              metadata: JSON.stringify({
+                ...parseObject(metadata),
+                server: { root: options.root, codeIndex: { commit: commit?.trim(), branch: branch?.trim() } },
+              }),
+              screenshot: screenshot === undefined ? undefined : decodeDataUrl(screenshot),
+            });
+            yield* Console.log(`Filed ${report.id}: ${text.split('\n')[0]}`);
+            return new Protocol.ReportRecord({ id: report.id, created: report.created });
+          }).pipe(Effect.mapError((cause) => failure(cause.message))),
 
         ListProjects: () =>
           log.listProjects().pipe(

@@ -35,6 +35,7 @@ import { translations } from '@dxos/react-ui/translations';
 
 import * as Protocol from '../../workspace/Protocol.ts';
 import { api } from '../client.ts';
+import { registerCommands, registerState } from '../commands.ts';
 import { compareFromUrl, compareToUrl } from '../compareParam.ts';
 import { languageOf } from '../language.ts';
 import { type DiffLine, lineDiff } from '../lineDiff.ts';
@@ -777,6 +778,64 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onActivate]);
+
+  useEffect(
+    () =>
+      registerCommands([
+        {
+          id: 'tree.goto',
+          label: 'Go to symbol or package…',
+          icon: 'ph--magnifying-glass--regular',
+          shortcut: '⌘P',
+          run: () => {
+            onActivate();
+            setSearching(true);
+          },
+        },
+        {
+          id: 'tree.changes',
+          label: 'Tree: show changes',
+          icon: 'ph--git-diff--regular',
+          run: () => {
+            onActivate();
+            setComparing(true);
+          },
+        },
+        {
+          id: 'tree.all',
+          label: 'Tree: show everything',
+          icon: 'ph--tree-structure--regular',
+          run: () => {
+            onActivate();
+            setComparing(false);
+          },
+        },
+        {
+          id: 'tree.signatures',
+          label: 'Cards: signatures',
+          icon: 'ph--brackets-curly--regular',
+          run: () => setMode('signature'),
+        },
+        {
+          id: 'tree.implementations',
+          label: 'Cards: implementations',
+          icon: 'ph--code--regular',
+          run: () => setMode('implementation'),
+        },
+        { id: 'tree.close-cards', label: 'Cards: close all', icon: 'ph--x--regular', run: () => setStack([]) },
+      ]),
+    [onActivate],
+  );
+
+  // Read when a report is filed, so it describes the tree as it is then rather than when this rendered.
+  const reported = useRef({});
+  reported.current = {
+    comparing,
+    comparison: compare,
+    cardMode: mode,
+    cards: stack.map((node) => ({ id: node.id, label: node.label, kind: node.kind, change: node.change })),
+  };
+  useEffect(() => registerState('tree', () => reported.current), []);
 
   const handleOpenChange = useCallback(
     ({ path, open }: { path: string[]; open: boolean }) => registry.set(model.openAtom(path), open),

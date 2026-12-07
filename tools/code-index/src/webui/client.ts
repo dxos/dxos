@@ -71,6 +71,10 @@ export const api = {
   /** Branches and open pull requests the tree can compare. */
   listRefs: () => call((client) => client.ListRefs()),
 
+  /** Files a report; `screenshot` is a `data:` URL. */
+  submitReport: (report: { text: string; state: string; metadata: string; screenshot?: string }) =>
+    call((client) => client.SubmitReport(report)),
+
   /** Cmd+P: public symbols and packages by name, each with its path in the tree. */
   search: (query: string) => call((client) => client.Search({ query })),
 

@@ -55,6 +55,7 @@
     "@vitejs/plugin-react": "catalog:",
     "d3-force": "catalog:",
     "effect": "catalog:",
+    "html-to-image": "catalog:",
     "ldkit": "catalog:",
     "n3": "catalog:",
     "oxc-parser": "catalog:",

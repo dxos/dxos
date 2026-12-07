@@ -28867,6 +28867,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      html-to-image:
+        specifier: 'catalog:'
+        version: 1.11.13
       ldkit:
         specifier: 'catalog:'
         version: 2.9.0
