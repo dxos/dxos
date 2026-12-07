@@ -3,6 +3,7 @@
 //
 
 import * as Tool from 'effect/ai/Tool';
+import * as Clock from 'effect/Clock';
 import type * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
@@ -35,12 +36,6 @@ import * as Runner from './Runner.ts';
 import * as Sandbox from './Sandbox.ts';
 
 /**
- * Default {@link CodeModeOptions.maxTurns}: an agent on EDGE has no one watching its turn, and a model retrying a failing
- * `eval` would otherwise call the model until the platform killed the request, without ever answering.
- */
-const DEFAULT_MAX_TURNS = 25;
-
-/**
  * Calls without tools that a capped request makes for its answer: one ends unanswered when the model still calls a tool
  * or the provider pauses, and a bound keeps a model that never stops calling from holding the request open.
  */
@@ -70,11 +65,20 @@ export type CodeModeOptions = {
   maxOutput?: number;
 
   /**
-   * Cap on the model/tool turns of a single request. A code-mode agent's loop is driven entirely by what its own
-   * code printed; past the cap the model gets one more call, without tools, to write its answer.
-   * @default DEFAULT_MAX_TURNS
+   * Cap on the model/tool turns of a single turn request. A code-mode agent's loop is driven entirely by what its own
+   * code printed; past the cap the model gets calls without tools to write its answer.
+   * @default no cap
    */
   maxTurns?: number;
+
+  /**
+   * When the host stops the request, in epoch milliseconds, read before each model call; `undefined` sets none. Past
+   * it the model gets calls without tools to write its answer, as past {@link maxTurns}. A host with no one watching
+   * (EDGE) sets it before its platform kills the request: a time, unlike a turn count, holds across the follow-up
+   * turns a hook starts.
+   * @default none
+   */
+  deadline?: () => number | undefined;
 };
 
 /**
@@ -177,7 +181,7 @@ const runCodeModeTurn = ({
           // whole prompt cache. The next turn's system prompt includes it as usual.
           let turnSystem: (TurnBindings & { operations: ReadonlySet<string>; text: string }) | undefined;
 
-          const maxTurns = options.maxTurns ?? DEFAULT_MAX_TURNS;
+          const maxTurns = options.maxTurns ?? Number.POSITIVE_INFINITY;
           // Each iteration is scoped so the MCP connections it opens close before the next opens its own.
           const runIteration = (turn: number) =>
             Effect.gen(function* () {
@@ -293,14 +297,18 @@ const runCodeModeTurn = ({
               }
               // Checked before the pause branch below: a provider that keeps pausing would otherwise
               // re-issue the request forever, since a paused turn skips the rest of the loop.
-              if (turn + 1 >= maxTurns) {
+              const deadline = options.deadline?.();
+              const outOfTime = deadline !== undefined && (yield* Clock.currentTimeMillis) >= deadline;
+              if (turn + 1 >= maxTurns || outOfTime) {
                 // The calls just made get their results first, so the answer can report them; then one call with no
                 // tools, since a request that ends on a call leaves the person who asked with no answer at all.
                 if (finishReason !== 'pause') {
                   yield* request.runTools({ toolkit });
                 }
                 yield* request.submitNotice(
-                  `You have used all ${maxTurns} turns of this request, so you can no longer run code. ` +
+                  (outOfTime
+                    ? 'This request has run out of time, so you can no longer run code. '
+                    : `You have used all ${maxTurns} turns of this request, so you can no longer run code. `) +
                     'Write your answer now: what you did, what failed, and what is left.',
                 );
                 for (let call = 1; ; call++) {
@@ -311,7 +319,7 @@ const runCodeModeTurn = ({
                   if (call >= FINAL_ANSWER_CALLS) {
                     return yield* Effect.fail(
                       new AiAssistantError({
-                        message: `The model wrote no answer in ${FINAL_ANSWER_CALLS} calls after the turn cap.`,
+                        message: `The model wrote no answer in ${FINAL_ANSWER_CALLS} calls after the request stopped running code.`,
                       }),
                     );
                   }

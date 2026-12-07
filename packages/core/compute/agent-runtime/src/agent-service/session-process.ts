@@ -418,9 +418,10 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           yield* AsyncHookKeysCell.set(asyncHookKeys);
         }, Effect.provide(childServices));
 
-        // Snapshots the end-request hooks for the request now beginning, and records why each runs and any plugin a
-        // setting turns on that this host lacks, so a hook that did not run is still on file. Returns the request's
-        // failed-request hooks, kept by its own turn since another request's turn can begin before this one fails.
+        // Snapshots the end-request and failed-request hooks for the request now beginning, and records why each runs
+        // and any plugin a setting turns on that this host lacks, so a hook that did not run is still on file. Returns
+        // the request's failed-request hooks, kept by its own turn since another request's turn can begin before this
+        // one fails.
         const resolveRequestHooks = Effect.gen(function* () {
           const [properties] = yield* Database.query(Filter.type(DXN.make(SPACE_PROPERTIES_TYPENAME))).run;
           const resolve = (event: Hook.Definition['event']) =>
@@ -432,13 +433,16 @@ export const SessionProcess = (options: SessionProcessOptions) =>
                 instructions && Annotation.get(instructions, Hook.SettingsAnnotation).pipe(Option.getOrUndefined),
               skillKeys: new Set(session.getSkills().flatMap((skill) => Obj.getMeta(skill).key ?? [])),
             });
-          const resolution = resolve('end-request');
-          const run = resolution.run.map((hook) => hook.key);
-          if (run.length + resolution.inactive.length + resolution.missing.length > 0) {
-            yield* Trace.write(Trace.AgentHooksResolved, { ...resolution, run });
-          }
-          yield* RequestHooksCell.set(run);
-          return resolve('failed-request').run;
+          const record = Effect.fnUntraced(function* (event: Hook.Definition['event']) {
+            const resolution = resolve(event);
+            const run = resolution.run.map((hook) => hook.key);
+            if (run.length + resolution.inactive.length + resolution.missing.length > 0) {
+              yield* Trace.write(Trace.AgentHooksResolved, { ...resolution, run, event });
+            }
+            return { hooks: resolution.run, run };
+          });
+          yield* RequestHooksCell.set((yield* record('end-request')).run);
+          return (yield* record('failed-request')).hooks;
         });
 
         // Runs `hook` as a child operation with `conversation` set so it can read the conversation, and returns its
@@ -679,7 +683,10 @@ export const SessionProcess = (options: SessionProcessOptions) =>
                   const onTurnFailed = Option.isSome(strategy) ? strategy.value.onTurnFailed : undefined;
                   if (Exit.isFailure(exit) && !Cause.hasInterrupts(exit.cause)) {
                     // The hooks run first, since each is bounded and a strategy that stalls or dies would skip them.
-                    yield* runFailedRequestHooks(failedRequestHooks);
+                    // A subagent's failure skips them: the main lane runs on and still answers or fails for itself.
+                    if (!(thread !== undefined && subagentThreads.has(thread))) {
+                      yield* runFailedRequestHooks(failedRequestHooks);
+                    }
                     if (onTurnFailed) {
                       yield* onTurnFailed(chat, exit.cause);
                     }

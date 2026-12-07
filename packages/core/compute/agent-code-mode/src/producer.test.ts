@@ -115,7 +115,7 @@ describe('turn cap', () => {
       },
       Effect.provide(
         AssistantTestLayer({
-          agent: { makeTurnProducer: makeCodeModeTurnProducer() },
+          agent: { makeTurnProducer: makeCodeModeTurnProducer({ maxTurns: 25 }) },
           aiService: scriptedAiService((request) => {
             offered.push(request.tools);
             return request.tools.length > 0
@@ -162,7 +162,46 @@ describe('turn cap', () => {
     ),
     { timeout: 30_000 },
   );
+
+  it.effect(
+    'a request past its deadline runs no more code and answers without tools',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Make this plan a project with a task for each thing to plan.');
+        yield* session.waitForCompletion();
+
+        // No turn cap is set: the deadline alone stops the eval after the first call.
+        expect(offeredPastDeadline).toHaveLength(2);
+        expect(offeredPastDeadline[0]).toContain(EVAL_TOOL_NAME);
+        expect(offeredPastDeadline[1]).toEqual([]);
+        const messages = yield* TrajectoryStore.history(session.feed);
+        const notices = messages.flatMap((message) =>
+          message.blocks.flatMap((block) =>
+            block._tag === 'text' && block.text.includes('run out of time') ? [block] : [],
+          ),
+        );
+        expect(notices).toHaveLength(1);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          agent: { makeTurnProducer: makeCodeModeTurnProducer({ deadline: () => 0 }) },
+          aiService: scriptedAiService((request) => {
+            offeredPastDeadline.push(request.tools);
+            return request.tools.length > 0
+              ? { parts: [toolCall(EVAL_TOOL_NAME, { code: "throw new Error('milestones: Missing key');" })] }
+              : { parts: [text('I could not create the project.')] };
+          }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
 });
+
+/** The tools the scripted model was offered on each call of the deadline test. */
+const offeredPastDeadline: (readonly string[])[] = [];
 
 /** The tools the scripted model was offered on each call of the turn-cap test. */
 const offered: (readonly string[])[] = [];
