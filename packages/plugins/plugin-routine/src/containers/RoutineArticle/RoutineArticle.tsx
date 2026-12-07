@@ -49,9 +49,7 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
   const [routine] = useObject(subject);
   const db = Obj.getDatabase(subject);
 
-  // A Script action makes the routine a pipeline; a registry operation resolves to something else and does not.
-  const [runnable] = useObject(Routine.runnableRef(routine));
-  const script = Obj.instanceOf(Script.Script, runnable) ? runnable : undefined;
+  const pipeline = routine.pipeline === true;
   // MVP enforces at most one trigger, so it alone says whether the routine is deployed.
   const [trigger] = useObject(routine.triggers.at(0));
   const deployed = trigger?.enabled === true;
@@ -108,7 +106,7 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
     canRun,
     runningAtom,
     handleRun,
-    pipeline: script ? { deployed, handleDeploy, handleReset: resettable ? handleReset : undefined } : undefined,
+    pipeline: pipeline ? { deployed, handleDeploy, handleReset: resettable ? handleReset : undefined } : undefined,
   });
 
   if (!db) {
@@ -120,7 +118,7 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
       <Panel.Header>
         <ActionToolbar {...menuActions} attendableId={attendableId} classNames='dx-document' />
       </Panel.Header>
-      {script ? (
+      {pipeline ? (
         <Panel.Body asChild>
           <ScrollArea.Root orientation='vertical'>
             <ScrollArea.Viewport>
@@ -132,7 +130,7 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
                 readonly={readonly}
                 scroll={false}
               />
-              <RoutinePipeline db={db} routine={subject} script={script} deployed={deployed} />
+              <RoutinePipeline db={db} routine={subject} deployed={deployed} />
             </ScrollArea.Viewport>
           </ScrollArea.Root>
         </Panel.Body>
@@ -152,20 +150,22 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
 type RoutinePipelineProps = {
   db: Database.Database;
   routine: Routine.Routine;
-  script: Script.Script;
   deployed: boolean;
 };
 
-/** The pipeline's state, derived from its script, its trigger and its runs in the trace feed. */
-const RoutinePipeline = ({ db, routine, script, deployed }: RoutinePipelineProps) => {
-  const [source] = useObject(script.source);
+/** The pipeline's state, derived from its action, its trigger and its runs in the trace feed. */
+const RoutinePipeline = ({ db, routine, deployed }: RoutinePipelineProps) => {
+  const [runnable] = useObject(Routine.runnableRef(routine));
+  const script = Obj.instanceOf(Script.Script, runnable) ? runnable : undefined;
+  const [source] = useObject(script?.source);
   const runs = useRoutineRuns(db, routine);
   const pending = usePendingItems(db, routine);
 
   // The newest run that has ended: one still running says nothing yet about whether the script works.
   const last = runs.find((run) => run.status === 'success' || run.status === 'failure');
   const state = pipelineState({
-    built: (source?.content ?? '').trim().length > 0,
+    // A script is built once it has source; any other action is built by being set.
+    built: script ? (source?.content ?? '').trim().length > 0 : routine.spec !== undefined,
     deployed,
     lastRun: last?.status === 'success' || last?.status === 'failure' ? last.status : undefined,
   });

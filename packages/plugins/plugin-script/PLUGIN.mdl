@@ -473,8 +473,9 @@ feat F-9: Run On New Items
 feat F-10: Pipelines
   uses: [createPipeline, writeScript, testPipeline, deployPipeline, Script]
 
-  req F-10.1: A pipeline is a Routine whose action is a Script and whose one trigger is a feed trigger,
-              which keeps a cursor in the feed; it adds no type. createPipeline makes one with an empty
+  req F-10.1: A pipeline is a Routine marked by its `pipeline` field; it adds no type. The pipelines this
+              plugin makes have a Script as their action and one feed trigger, which keeps a cursor in the
+              feed. createPipeline makes one with an empty
               script and the trigger disabled.
   req F-10.2: While a script runs, each `@dxos/pipeline` stage it starts (`Stage.map`, `Stage.filter`,
               `Stage.batch`, `Stage.window`) and the sink of `Pipeline.run` writes a `pipeline.stage` event
@@ -1239,6 +1240,15 @@ decision D-34: `Pipeline.run` takes a `name` for what its sink writes to, which 
   affects: [F-10.2]
   why: The user asked to count the artifacts created for the stages that create them. Only the script knows what it wrote, so the stage reports it; counting database writes in the runner cannot tell which stage made them.
   rejected: [counting database writes in the script runner — it cannot attribute a write to a stage]
+```
+
+```mdl
+decision D-35: A pipeline is a Routine whose `pipeline` field is true, not any routine whose action is a Script. createPipeline sets the field, and testPipeline and deployPipeline refuse a routine without it. Revises [D-30].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-10.1, createPipeline, testPipeline, deployPipeline]
+  why: The user pointed out that routines with scripts exist that are not pipelines, and that a pipeline need not be a script, so the action cannot say which a routine is.
+  rejected: [inferring a pipeline from a Script action — it shows pipeline UI on every scripted routine and none on a pipeline with another action]
 ```
 
 ---

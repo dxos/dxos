@@ -166,8 +166,8 @@ component TemplateEditor
 ```mdl
 component PipelinePanel
   desc: |
-    What the routine article shows under the routine form when the routine's action is a Script (a
-    pipeline): its state, the last run's error, and the last run as a horizontal chain of Hypercube cards,
+    What the routine article shows under the routine form when the routine is a pipeline (its
+    `pipeline` field is true): its state, the last run's error, and the last run as a horizontal chain of Hypercube cards,
     source to sink. The source card's rows are the items processed out of the items in the feed (5/9)
     and the runs; a stage card's rows are the items it took in, passed on and dropped, and the artifacts
     it created when it said so; the sink card adds the total outputs. Presentational.
@@ -363,10 +363,10 @@ feat F-7: Pipeline State
   uses: [PipelinePanel]
 
   req F-7.1:
-    when: a routine's action is a Script
+    when: a routine's `pipeline` field is true
     then: its article shows PipelinePanel under the routine form, which stays as it is; runs stay in the
           article's runs companion
-  req F-7.2: The state is derived, never stored. No script source is draft; source and no finished run is
+  req F-7.2: The state is derived, never stored. A Script action with no source, or no action at all, is draft; source and no finished run is
              untested; a last run that failed is failing, deployed or not; a last run that passed is tested,
              or live when the trigger is enabled.
   req F-7.3: A routine's run carries its stages, read from the `pipeline.stage` events in the run's
@@ -579,6 +579,14 @@ decision D-6: The source card shows progress as processed out of total (5/9) in 
   by: user:dmaretskyi
   affects: [F-7.5, PipelinePanel]
   why: The user asked for something like "5/9 processed", and to count the artifacts created for the stages that create them. They also asked that the source and the sink say what they are the source and sink of. The count comes from the stage itself (plugin-script [D-34]).
+```
+
+```mdl
+decision D-7: The article shows pipeline UI for a routine whose `pipeline` field is true, whatever its action. A pipeline with a Script action is a draft until the script has source; with any other action it is built once the action is set. Revises [D-3].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-7.1, F-7.2, PipelinePanel]
+  why: The user asked for a specific field on Routine, since routines with scripts exist without being pipelines and pipelines can be non-script (plugin-script [D-35]).
 ```
 
 ## Appendix: Extension Definitions

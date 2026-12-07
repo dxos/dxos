@@ -86,6 +86,7 @@ const seedSpace = async (db: Database.Database, { pipeline }: SeedOptions): Prom
     Routine.make({
       name: 'Email counts by company',
       description: 'Count the support mail from each company into the Email counts sheet, skipping personal addresses.',
+      pipeline: true,
       spec: { kind: 'runnable', runnable: Ref.make(script) },
       triggers: [Ref.make(trigger)],
     }),

@@ -15,10 +15,15 @@ export default TestPipeline.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ routine: routineRef }) {
       const routine = yield* Database.load(routineRef);
+      if (routine.pipeline !== true) {
+        return yield* Effect.die(new Error('This routine is not a pipeline.'));
+      }
       const runnable = Routine.runnableRef(routine);
       const script = runnable ? yield* Database.load(runnable) : undefined;
       if (!Obj.instanceOf(Script.Script, script)) {
-        return yield* Effect.die(new Error('This routine is not a pipeline: its action is not a Script.'));
+        return yield* Effect.die(
+          new Error('This pipeline is not backed by a Script, which is the only kind this tool can test.'),
+        );
       }
       const [trigger] = routine.triggers;
       const operation = Operation.makeScript({

@@ -13,6 +13,9 @@ export default DeployPipeline.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ routine: routineRef, enabled = true }) {
       const routine = yield* Database.load(routineRef);
+      if (routine.pipeline !== true) {
+        return yield* Effect.die(new Error('This routine is not a pipeline.'));
+      }
       if (routine.triggers.length === 0) {
         return yield* Effect.die(new Error('This pipeline has no trigger to deploy.'));
       }

@@ -29,6 +29,7 @@ export default CreatePipeline.pipe(
         Routine.make({
           name,
           description,
+          pipeline: true,
           spec: { kind: 'runnable', runnable: Ref.make(script) },
           triggers: [Ref.make(trigger)],
         }),
