@@ -158,7 +158,7 @@ export const PipelinePanel = ({
             <Card.Title>{t('pipeline.result.title')}</Card.Title>
           </Card.Header>
           <Card.Body>
-            <pre className='max-bs-48 overflow-auto whitespace-pre-wrap text-xs font-mono'>{latest.output}</pre>
+            <pre className='max-h-48 overflow-auto whitespace-pre-wrap text-xs font-mono'>{latest.output}</pre>
           </Card.Body>
         </Card.Root>
       ) : null}

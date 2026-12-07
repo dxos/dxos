@@ -248,7 +248,7 @@ op createPipeline
 
 ```mdl
 op testPipeline
-  key: org.dxos.operation.script.testPipeline
+  key: org.dxos.operation.script.runPipelineTest
   desc: |
     Runs a pipeline's script once over everything its feed holds now, attributed to the pipeline's
     trigger so the run joins its history, and returns the script's output with each stage's counts.

@@ -278,7 +278,7 @@ export const CreatePipeline = Operation.make({
 
 export const TestPipeline = Operation.make({
   meta: {
-    key: DXN.make('org.dxos.operation.script.testPipeline'),
+    key: DXN.make('org.dxos.operation.script.runPipelineTest'),
     name: 'Test pipeline',
     description:
       "Runs a pipeline's script once over everything its feed holds now, and records the run in the pipeline's history. " +
