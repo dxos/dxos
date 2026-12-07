@@ -179,7 +179,10 @@ export const groupIntoRuns = (
     const error =
       status === 'failure'
         ? allEvents.flatMap((evt) =>
-            Trace.isOfType(Trace.OperationEnd, evt) && evt.data.outcome === 'failure' && evt.data.error
+            Trace.isOfType(Trace.OperationEnd, evt) &&
+            evt.data.outcome === 'failure' &&
+            evt.data.error &&
+            !isRunAgain(evt.data)
               ? [evt.data.error]
               : [],
           )[0]

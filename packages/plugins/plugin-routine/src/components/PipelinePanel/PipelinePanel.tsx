@@ -94,19 +94,19 @@ export const PipelinePanel = ({
       },
       ...stages.map((stage, index): HypercubeNode => {
         const sink = stage.kind === 'sink';
+        // Only a filter passes or drops each item; a batch folds many items into fewer outputs.
+        const dropped = stage.kind === 'filter' && stage.out < stage.in;
         return {
           id: stageNode(index),
           // A sink the script did not name reports under the default id, which says nothing.
           label: sink && stage.id === 'sink' ? t('pipeline.sink.label') : stage.id,
           typename: sink ? t('pipeline.sink.label') : stage.kind,
           icon: KIND_ICON[stage.kind] ?? 'ph--circle--regular',
-          hue: sink ? 'emerald' : stage.out < stage.in ? 'amber' : 'neutral',
+          hue: sink ? 'emerald' : dropped ? 'amber' : 'neutral',
           properties: [
             { label: t('pipeline.in.label'), value: String(stage.in) },
             { label: t('pipeline.out.label'), value: String(stage.out) },
-            ...(!sink && stage.out < stage.in
-              ? [{ label: t('pipeline.dropped.label'), value: String(stage.in - stage.out) }]
-              : []),
+            ...(dropped ? [{ label: t('pipeline.dropped.label'), value: String(stage.in - stage.out) }] : []),
             ...(stage.created !== undefined
               ? [{ label: t('pipeline.created.label'), value: String(stage.created) }]
               : []),

@@ -21,5 +21,7 @@ describe('Follow-ups template', () => {
     expect(countOf('type.mailbox')).toBe(1);
     expect(countOf('type.message')).toBe(FollowUpsSpace.EMAIL_SEEDS.length);
     expect(countOf('type.taskSet')).toBe(1);
+    // `type.task` also matches the task set, so equal counts mean the set holds no tasks.
+    expect(countOf('type.task')).toBe(countOf('type.taskSet'));
   });
 });
