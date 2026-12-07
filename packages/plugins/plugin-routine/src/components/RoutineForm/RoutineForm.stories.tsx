@@ -151,7 +151,7 @@ export const OperationRoundTrip: Story = {
     await waitFor(
       async () => {
         await userEvent.click(canvas.getByText('Operation'));
-        expect(primaryTrigger()?.runnable?.uri).toBe(syncOperation.uri);
+        await expect(primaryTrigger()?.runnable?.uri).toBe(syncOperation.uri);
       },
       { timeout: 10_000, interval: 250 },
     );
