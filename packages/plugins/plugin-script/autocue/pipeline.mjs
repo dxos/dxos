@@ -347,12 +347,12 @@ export const steps = [
   {
     name: 'Enable the routine',
     narration:
-      'Back on the Pipeline tab, Enable switches it on. It works through the items that waited, and from now on runs on every new email.',
+      'Back on the Pipeline tab, the Enable switch at the end of the toolbar turns it on. It works through the items that waited, and from now on runs on every new email.',
     done: async ({ page }) => (await page.locator(`${PANEL}[data-state="live"]`).count()) > 0,
     run: async ({ demo, page }) => {
       await demo.click({ selector: PIPELINE_TAB, label: 'Pipeline' });
       await page.locator(STAGES).first().waitFor({ timeout: 30_000 });
-      await caption(demo, 'Enable it');
+      await caption(demo, 'Switch on Enable');
       await demo.click({ selector: DEPLOY, label: 'Enable' });
       await page.locator(`${PANEL}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
       await waitForPanel(page, 'pending', { equals: 0 });

@@ -128,7 +128,6 @@ export const translations: Theme.Resource[] = [
         'pipeline.empty.untested.label': 'No stages yet. Run it to see what each stage does.',
         'pipeline.run.label': 'Run now',
         'pipeline.enable.label': 'Enable',
-        'pipeline.disable.label': 'Disable',
         'disabled.label': 'Disabled',
         'delete.label': 'Delete',
         'continue.label': 'Continue',

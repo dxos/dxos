@@ -401,8 +401,8 @@ feat F-7: Pipeline State
   req F-7.4:
     when: the routine is a pipeline
     then: the toolbar's Run reads Run now and runs the pipeline on the feed's next batch, moving the trigger's
-          cursor past it whether or not the trigger is enabled, and an Enable action enables the trigger and
-          reads Disable while it is enabled
+          cursor past it whether or not the trigger is enabled, and an Enable switch, the toolbar's last control,
+          turns the trigger on and off
 ```
 
 ```mdl
@@ -658,6 +658,14 @@ decision D-11: The routine article gets tabs in its toolbar, as the project arti
   affects: [F-7.1, F-7.7, F-8, PipelinePanel, PipelineSummary]
   why: The user wanted the pipeline in the routine's main article rather than a companion, with the toolbar's actions moved to the right of the tabs. They asked for the tabs to show always and for a Script tab with the script's article in place of opening the script elsewhere. They asked for the cards' read-only fields in two columns, inputs on the left and outputs on the right.
   rejected: [a disabled Pipeline tab on a routine that is not a pipeline — the tab is left out, as Script is without a script; hiding the tabs without a pipeline — the user asked for them always]
+```
+
+```mdl
+decision D-12: The Pipeline tab drops its heading row and state tag; the state shows only in the Overview's Pipeline section. Enable is a toolbar switch, the bar's last control after Run now and Reset, in place of a button that read Enable or Disable. The toolbar runs the article's full width rather than the document's. Revises [D-8], [D-11].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [F-7.4, F-8.1, PipelinePanel]
+  why: The user found the Pipeline tab's heading and state redundant there, and asked for Enable to be a real toggle, which toolbars support, at the far right, with the toolbar no longer held to the document's width.
 ```
 
 ## Appendix: Extension Definitions

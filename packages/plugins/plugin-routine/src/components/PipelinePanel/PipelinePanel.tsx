@@ -7,7 +7,7 @@ import React, { useMemo } from 'react';
 import { Hypercube, type HypercubeNode, createMemorySource, toHue } from '@dxos/react-ui-explorer';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
-import * as Tag from '@dxos/react-ui/Tag';
+import type * as Tag from '@dxos/react-ui/Tag';
 
 import { RoutineNamespace } from '../../namespace.ts';
 import type { PipelineState } from '../../util/index.ts';
@@ -72,9 +72,9 @@ const SOURCE = 'source';
 const stageNode = (index: number) => `stage:${index}`;
 
 /**
- * A pipeline's state and its newest run as a chain of cards, source at the top and sink at the bottom, each card
- * with its numbers in two columns, inputs on the left and outputs on the right. Fills its container: the routine's Pipeline tab.
- * Presentation only, so a story can show every state without a space.
+ * A pipeline's newest run as a chain of cards, source at the top and sink at the bottom, each card with its numbers in
+ * two columns, inputs on the left and outputs on the right. The state is not shown: the Overview's Pipeline section has
+ * it. Fills its container: the routine's Pipeline tab. Presentation only, so a story can show every state without a space.
  */
 export const PipelinePanel = ({
   state,
@@ -161,12 +161,6 @@ export const PipelinePanel = ({
       data-outputs={outputs}
       data-stages={stages.map((stage) => `${stage.id} ${stage.in} ${stage.out}`).join(',')}
     >
-      <Layout.Flex classNames='items-center gap-2'>
-        <span className='grow'>{t('pipeline.title')}</span>
-        <Tag.Tag hue={PIPELINE_STATE_HUE[state]} data-testid='routine.pipeline.panel.state'>
-          {t(`pipeline.state.${state}.label`)}
-        </Tag.Tag>
-      </Layout.Flex>
       {error ? (
         <p className='text-sm text-fg-muted line-clamp-3' data-testid='routine.pipeline.panel.error'>
           {error}

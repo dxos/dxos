@@ -937,7 +937,7 @@ test QA-9: Ask for a routine over the Inbox in Composer
       do: Click the Script tab.
       expect: the script the agent wrote, in the script editor
     - name: Enable the routine
-      do: Click the Pipeline tab, then Enable in the toolbar.
+      do: Click the Pipeline tab, then switch on Enable at the end of the toolbar.
       expect: it reads live, with 6/6 processed; Follow-ups still holds 3 tasks
     - name: A new email arrives
       do: Deliver a new email from Carol that asks a question to the Inbox.
@@ -1327,11 +1327,11 @@ decision D-42: QA-9 starts from the Inbox's companion chat and asks for a routin
 ```
 
 ```mdl
-decision D-43: QA-9 reads the stages from the routine's Pipeline tab, which Details switches to, opens the Script tab to show the script the agent wrote, and returns to the Pipeline tab to enable the routine, following org.dxos.plugin.automation#D-11. Revises [D-40].
+decision D-43: QA-9 reads the stages from the routine's Pipeline tab, which Details switches to, opens the Script tab to show the script the agent wrote, and returns to the Pipeline tab to switch on Enable, the toolbar's last control, following org.dxos.plugin.automation#D-11 and #D-12. Revises [D-40].
   date: 2026-12-07
   by: user:wittjosiah
   affects: [QA-9]
-  why: The user moved the pipeline from a companion into tabs on the routine's article and added a Script tab, so the demo walks the tabs instead.
+  why: The user moved the pipeline from a companion into tabs on the routine's article, added a Script tab and made Enable a switch, so the demo walks the tabs instead.
 ```
 
 ---

@@ -141,7 +141,7 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
     >
       <Panel.Root role={role}>
         <Panel.Header>
-          <ActionToolbar {...menuActions} attendableId={attendableId} classNames='dx-document' />
+          <ActionToolbar {...menuActions} attendableId={attendableId} />
         </Panel.Header>
         {/* Rendered by hand rather than through `Tabs.Panel`, as the project article does: the tablist still owns
             the switching, and a hidden panel would keep the form and the stage chain mounted. */}
@@ -238,7 +238,7 @@ type ArticleMenuActionsOptions = {
   canRun: boolean;
   runningAtom: Atom.Writable<boolean>;
   handleRun: () => void;
-  /** Set for a pipeline: Run reads Run now, Enable switches its trigger, and Reset rewinds it to its feed's start. */
+  /** Set for a pipeline: Run reads Run now, Reset rewinds it to its feed's start, and the Enable switch turns its trigger on. */
   pipeline?: { deployed: boolean; handleDeploy: () => void; handleReset?: () => void };
 };
 
@@ -280,18 +280,8 @@ const useArticleMenuActions = ({
       if (!handleDeploy) {
         return menu.build();
       }
+      // Enable is a switch, the bar's last control: its state is whether the trigger is on.
       return menu
-        .action(
-          'deploy',
-          {
-            label: [deployed ? 'pipeline.disable.label' : 'pipeline.enable.label', { ns: RoutineNamespace.key }],
-            icon: deployed ? 'ph--toggle-right--regular' : 'ph--toggle-left--regular',
-            disabled: !deployed && !canRun,
-            disposition: 'toolbar',
-            testId: 'routine.toolbar.deploy',
-          },
-          () => handleDeploy(),
-        )
         .action(
           'reset',
           {
@@ -302,6 +292,17 @@ const useArticleMenuActions = ({
             testId: 'routine.toolbar.reset',
           },
           () => handleReset?.(),
+        )
+        .switch(
+          'deploy',
+          {
+            label: ['pipeline.enable.label', { ns: RoutineNamespace.key }],
+            iconOnly: false,
+            checked: deployed === true,
+            disabled: !deployed && !canRun,
+            testId: 'routine.toolbar.deploy',
+          },
+          () => handleDeploy(),
         )
         .build();
     },
