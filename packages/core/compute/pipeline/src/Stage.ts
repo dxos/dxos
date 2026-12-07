@@ -34,10 +34,10 @@ export type Stage<In, Out, E = never, R = never> = <E0 = never, R0 = never>(
   self: Stream.Stream<In, E0, R0>,
 ) => Stream.Stream<Out, E0 | E, R0 | R>;
 
-/** How a stage transforms its stream; names the constructor that built it. */
-export type Kind = 'map' | 'window' | 'batch' | 'filter';
+/** How a stage transforms its stream; names the constructor that built it, or `sink` for the pipeline's end. */
+export type Kind = 'map' | 'window' | 'batch' | 'filter' | 'sink';
 
-/** One stage's traffic over a run: the items that reached it and the items it passed on. */
+/** What one stage did over a run: the items that reached it and the items it passed on. */
 export type Metric = {
   readonly id: string;
   readonly kind: Kind;
@@ -45,61 +45,20 @@ export type Metric = {
   readonly out: number;
 };
 
-/** Counts one stage's traffic for an {@link Observer}. */
-export type Counter = {
-  readonly in: () => void;
-  readonly out: () => void;
-};
+/**
+ * Told what each stage did as the stage ends. A host that records runs (a script runtime writing to its trace)
+ * provides one; absent by default, so a stage costs nothing extra. Not a trace write here because the trace lives
+ * in `@dxos/compute`, which this package cannot import without a cycle.
+ */
+export const Reporter: Context.Reference<((metric: Metric) => Effect.Effect<void>) | undefined> = Context.Reference<
+  ((metric: Metric) => Effect.Effect<void>) | undefined
+>('@dxos/pipeline/Stage/Reporter', { defaultValue: () => undefined });
 
 /**
- * Sees every stage of the pipelines built while it is provided. A host that runs someone else's pipeline
- * (a script runner) provides one to report what each stage did, with no change to the pipeline's code.
+ * Counts what reaches `transform` and what leaves it, and reports both as the stream ends. Counts are taken only
+ * where a {@link Reporter} is provided; elsewhere the transform is applied as is.
  */
-export type Observer = {
-  /** Called once per stage as its stream starts; answers the counter that stage reports to. */
-  readonly stage: (id: string, kind: Kind) => Counter;
-};
-
-/** The observer of the stages built in this context; absent by default, so a stage costs nothing extra. */
-export const Observer: Context.Reference<Observer | undefined> = Context.Reference<Observer | undefined>(
-  '@dxos/pipeline/Stage/Observer',
-  { defaultValue: () => undefined },
-);
-
-/**
- * An {@link Observer} that keeps each stage's counts, in pipeline order. A stream starts from its sink, so a
- * pipeline's stages register last to first, all of them before its first item moves; a stage that registers
- * after traffic therefore opens the next pipeline.
- */
-export const collector = (): { readonly observer: Observer; readonly metrics: () => readonly Metric[] } => {
-  type Counts = { id: string; kind: Kind; in: number; out: number };
-  const pipelines: Counts[][] = [];
-  return {
-    observer: {
-      stage: (id, kind) => {
-        const stage: Counts = { id, kind, in: 0, out: 0 };
-        const current = pipelines.at(-1);
-        if (current === undefined || current.some((other) => other.in > 0)) {
-          pipelines.push([stage]);
-        } else {
-          current.unshift(stage);
-        }
-        return {
-          in: () => {
-            stage.in++;
-          },
-          out: () => {
-            stage.out++;
-          },
-        };
-      },
-    },
-    metrics: () => pipelines.flat().map((stage) => ({ ...stage })),
-  };
-};
-
-// Counts are taken only when an observer is provided; without one the transform is applied as is.
-const observed = <In, Out, E0, R0, E1, R1>(
+export const traced = <In, Out, E0, R0, E1, R1>(
   id: string,
   kind: Kind,
   self: Stream.Stream<In, E0, R0>,
@@ -107,13 +66,27 @@ const observed = <In, Out, E0, R0, E1, R1>(
 ): Stream.Stream<Out, E1, R1> =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const observer = yield* Observer;
-      if (observer === undefined) {
+      const report = yield* Reporter;
+      if (report === undefined) {
         return transform(self);
       }
-      const counter = observer.stage(id, kind);
-      return transform(self.pipe(Stream.tap(() => Effect.sync(counter.in)))).pipe(
-        Stream.tap(() => Effect.sync(counter.out)),
+      const counts = { in: 0, out: 0 };
+      return transform(
+        self.pipe(
+          Stream.tap(() =>
+            Effect.sync(() => {
+              counts.in++;
+            }),
+          ),
+        ),
+      ).pipe(
+        Stream.tap(() =>
+          Effect.sync(() => {
+            counts.out++;
+          }),
+        ),
+        // Reported as the stage ends, however it ends, so a run that fails midway still says how far items got.
+        Stream.ensuring(Effect.suspend(() => report({ id, kind, in: counts.in, out: counts.out }))),
       );
     }),
   );
@@ -166,7 +139,7 @@ export const map =
     options: MapOptions = {},
   ): Stage<In, Exclude<Out, undefined>, E, R> =>
   <E0, R0>(self: Stream.Stream<In, E0, R0>) =>
-    observed(id, 'map', self, (self) =>
+    traced(id, 'map', self, (self) =>
       self.pipe(
         withBuffer(options),
         // The overflow buffer sits *before* `mapEffect`: while a run is in flight it absorbs new
@@ -200,7 +173,7 @@ export const window = <In, Out, E, R>(
   }
 
   return <E0, R0>(self: Stream.Stream<In, E0, R0>) =>
-    observed(id, 'window', self, (self) =>
+    traced(id, 'window', self, (self) =>
       self.pipe(
         Stream.mapAccum(
           () => [] as readonly In[],
@@ -250,7 +223,7 @@ export const batch = <In, Out, E, R>(
   type Pending = { readonly items: readonly In[]; readonly weight: number };
   const empty: Pending = { items: [], weight: 0 };
   return <E0, R0>(self: Stream.Stream<In, E0, R0>) =>
-    observed(id, 'batch', self, (self) =>
+    traced(id, 'batch', self, (self) =>
       self.pipe(
         Stream.mapAccum(
           () => empty,
@@ -271,7 +244,7 @@ export const batch = <In, Out, E, R>(
 export const filter =
   <In>(id: string, pred: (item: In) => boolean): Stage<In, In> =>
   <E0, R0>(self: Stream.Stream<In, E0, R0>) =>
-    observed(id, 'filter', self, (self) => self.pipe(Stream.filter(pred)));
+    traced(id, 'filter', self, (self) => self.pipe(Stream.filter(pred)));
 
 /**
  * A pass-through stage that reports live progress to the {@link Progress} registry: it registers the

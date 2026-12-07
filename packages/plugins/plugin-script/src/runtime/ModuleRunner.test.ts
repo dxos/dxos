@@ -99,6 +99,17 @@ const runnerLayer = Layer.effect(
 );
 
 /** A local runtime whose script backend is the module runner: what `Operation.invoke` of a script reaches in the app. */
+// Every trace message the runs of a test wrote, so a test can read what each pipeline stage reported.
+const traced: Trace.Message[] = [];
+
+/** The stage events written since the last call, as `[id, in, out]`. */
+const takeStages = (): [string, number, number][] =>
+  traced
+    .splice(0)
+    .flatMap(Trace.flatten)
+    .flatMap((event) => (Trace.isOfType(Trace.PipelineStage, event) ? [event.data] : []))
+    .map((stage) => [stage.id, stage.in, stage.out]);
+
 const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.make()) =>
   ProcessOperationInvoker.layer.pipe(
     Layer.provideMerge(UnifiedProcessManager.layer),
@@ -112,7 +123,7 @@ const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.
     Layer.provide(KeyValueStore.layerMemory),
     Layer.provideMerge(OperationHandlerSet.provide(handlers)),
     Layer.provideMerge(Registry.layer),
-    Layer.provide(Trace.layerNoop),
+    Layer.provide(Layer.succeed(Trace.TraceSink, { write: (message) => traced.push(message) })),
     Layer.provideMerge(TestDatabaseLayer({ types })),
   );
 
@@ -447,11 +458,13 @@ export default Operation.make({
         ]);
         yield* Database.flush({ indexes: true });
 
+        takeStages();
         const result = yield* run(COUNT_COMPANIES);
         expect(result.error).toBeUndefined();
-        expect(result.stages).toEqual([
-          { id: 'company', kind: 'map', in: 4, out: 4 },
-          { id: 'skip-free-mail', kind: 'filter', in: 4, out: 3 },
+        expect(takeStages()).toEqual([
+          ['company', 4, 4],
+          ['skip-free-mail', 4, 3],
+          ['sink', 3, 3],
         ]);
         expect(companyCells).toMatchObject({
           A1: 'Company',
@@ -478,12 +491,14 @@ export default Operation.make({
         ]);
         yield* Database.flush({ indexes: true });
 
+        takeStages();
         const first = yield* run(FILE_FOLLOW_UPS);
         expect(first.error).toBeUndefined();
-        expect(first.stages).toEqual([
-          { id: 'asks-a-question', kind: 'filter', in: 2, out: 1 },
-          { id: 'title', kind: 'map', in: 1, out: 1 },
-          { id: 'not-filed', kind: 'filter', in: 1, out: 1 },
+        expect(takeStages()).toEqual([
+          ['asks-a-question', 2, 1],
+          ['title', 1, 1],
+          ['not-filed', 1, 1],
+          ['sink', 1, 1],
         ]);
         expect(followUps.tasks.map((ref) => ref.peek()?.title)).toEqual([
           'Reply to ada@example.com: Can you resend the invoice?',
@@ -494,10 +509,11 @@ export default Operation.make({
         const second = yield* run(FILE_FOLLOW_UPS);
         expect(second.error).toBeUndefined();
         expect(second.output).toContain('filed 1 follow-ups');
-        expect(second.stages?.map((stage) => [stage.in, stage.out])).toEqual([
-          [3, 2],
-          [2, 2],
-          [2, 1],
+        expect(takeStages()).toEqual([
+          ['asks-a-question', 3, 2],
+          ['title', 2, 2],
+          ['not-filed', 2, 1],
+          ['sink', 1, 1],
         ]);
         expect(followUps.tasks).toHaveLength(2);
       },
@@ -550,11 +566,13 @@ export default Operation.make({
         expect((yield* Database.load(script.source)).content).toBe('');
 
         yield* Operation.invoke(WriteScript, { script: Ref.make(script), source: COUNT_COMPANIES }, { on: 'local' });
+        takeStages();
         const result = yield* Operation.invoke(TestPipeline, { routine: Ref.make(routine) }, { on: 'local' });
         expect(result.error).toBeUndefined();
-        expect(result.stages?.map((stage) => [stage.id, stage.in, stage.out])).toEqual([
+        expect(takeStages()).toEqual([
           ['company', 2, 2],
           ['skip-free-mail', 2, 1],
+          ['sink', 1, 1],
         ]);
         expect(pipelineCells).toMatchObject({ A2: 'lumen.example', B2: 1 });
         // Testing does not deploy: the trigger stays off until someone asks.

@@ -45,12 +45,14 @@ export const make = (): Skill.Skill =>
            as the description. It returns the pipeline and its empty script.
         3. Write the script with WriteScript, following its format exactly. Read the feed, then process the items
            with a @dxos/pipeline pipeline: one named stage per step (Stage.filter, Stage.map, Stage.batch), drained
-           by Pipeline.run with a sink that is the one place that writes. The user reads the stage names beside
-           their counts, so name each stage for what it does ('asks-a-question', not 'step1'). The script runs
+           by Pipeline.run with a sink that is the one place that writes: the user sees each stage's counts and
+           counts what reached the sink as the pipeline's outputs, so the sink is called once per thing it creates.
+           Name each stage for what it does ('asks-a-question', not 'step1'). The script runs
            again on every new item, so a second run must give the same result: replace what the last run wrote, or
            skip what it already did.
-        4. Call TestPipeline. It runs the script over everything the feed holds now and returns each stage's
-           counts. If it fails, or a stage's counts are not what the request implies, fix the script and test again.
+        4. Call TestPipeline. It runs the script over everything the feed holds now and returns what the script
+           printed, so have the script print how many items it read and wrote. If it fails, or the numbers are not
+           what the request implies, fix the script and test again.
         5. Tell the user in two or three sentences what the pipeline does and what the test produced, and that
            Deploy in the pipeline's toolbar makes it run on every new item. Do not deploy it yourself.
 

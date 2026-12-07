@@ -3,27 +3,28 @@
 //
 
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
+import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { useCallback, useContext, useMemo } from 'react';
+import React, { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import { filterReadyFeedItems, resetFeedCursor } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
-import { type Database, Obj, Ref } from '@dxos/echo';
-import { useObject } from '@dxos/echo-react';
+import { Annotation, type Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { useObject, useQuery } from '@dxos/echo-react';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
-import * as Accordion from '@dxos/react-ui/Accordion';
-import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 
-import { PipelinePanel, type PipelineRun, RoutineForm } from '#components';
+import { PipelinePanel, RoutineForm } from '#components';
 import { RoutineOperation } from '#types';
 
 import { RoutineNamespace } from '../../namespace.ts';
 import { pipelineState } from '../../util/index.ts';
+import { type RoutineRun } from '../RoutineTraceCompanion/runs.ts';
 import { useRoutineRuns } from '../RoutineTraceCompanion/useRoutineRuns.ts';
 
 export type RoutineArticleProps = AppSurface.ObjectArticleProps<Routine.Routine>;
@@ -32,9 +33,9 @@ export type RoutineArticleProps = AppSurface.ObjectArticleProps<Routine.Routine>
  * Article surface for a {@link Routine}. The form edits the live routine in place; each trigger's on/off state
  * is toggled inline in the trigger editor. The toolbar exposes Run.
  *
- * A routine whose action is a Script is a pipeline: the article leads with its state (built, tested, deployed),
- * the stages and result of its last run and its runs, the toolbar's Run reads Test and gains Deploy, and the form
- * moves under Settings.
+ * A routine whose action is a Script is a pipeline: the article leads with its state and the
+ * stages of its last run with their counts, above the same form, and the toolbar's Run reads Test and gains Deploy
+ * and Reset.
  *
  * TODO(wittjosiah): Disable editing while the routine is running (you shouldn't mutate running code). This was
  * previously wired as "read-only when enabled" via a routine-level toggle, but that is not how we want to
@@ -93,12 +94,21 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
     }
   }, [routine.triggers, deployed]);
 
+  // Only a feed trigger keeps a position to rewind; a deployed pipeline then reads its feed again from the start.
+  const resettable = trigger?.spec?.kind === 'feed';
+  const handleReset = useCallback(() => {
+    const target = routine.triggers.at(0)?.target;
+    if (target) {
+      resetFeedCursor(target);
+    }
+  }, [routine.triggers]);
+
   const menuActions = useArticleMenuActions({
     readonly,
     canRun,
     runningAtom,
     handleRun,
-    pipeline: script ? { deployed, handleDeploy } : undefined,
+    pipeline: script ? { deployed, handleDeploy, handleReset: resettable ? handleReset : undefined } : undefined,
   });
 
   if (!db) {
@@ -115,7 +125,14 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
           <ScrollArea.Root orientation='vertical'>
             <ScrollArea.Viewport>
               <RoutinePipeline db={db} routine={subject} script={script} deployed={deployed} />
-              <PipelineSettings db={db} routine={subject} readonly={readonly} />
+              {/* The form seeds its values once, so it is remounted when Deploy flips the trigger under it. */}
+              <RoutineForm
+                key={deployed ? 'deployed' : 'paused'}
+                db={db}
+                routine={subject}
+                readonly={readonly}
+                scroll={false}
+              />
             </ScrollArea.Viewport>
           </ScrollArea.Root>
         </Panel.Body>
@@ -141,63 +158,60 @@ type RoutinePipelineProps = {
 
 /** The pipeline's state, derived from its script, its trigger and its runs in the trace feed. */
 const RoutinePipeline = ({ db, routine, script, deployed }: RoutinePipelineProps) => {
-  const [{ name, description }] = useObject(routine);
-  const [{ name: scriptName }] = useObject(script);
   const [source] = useObject(script.source);
-  const history = useRoutineRuns(db, routine);
-
-  const runs = useMemo<PipelineRun[]>(
-    () =>
-      history.map((run) => ({
-        id: run.pid,
-        startedAt: run.startedAt,
-        duration: run.duration,
-        status: run.status,
-        output: run.result?.output,
-        error: run.result?.error,
-        stages: run.result?.stages,
-      })),
-    [history],
-  );
+  const runs = useRoutineRuns(db, routine);
+  const pending = usePendingItems(db, routine);
 
   // The newest run that has ended: one still running says nothing yet about whether the script works.
-  const lastRun = runs.find((run) => run.status === 'success' || run.status === 'failure')?.status;
+  const last = runs.find((run) => run.status === 'success' || run.status === 'failure');
   const state = pipelineState({
     built: (source?.content ?? '').trim().length > 0,
     deployed,
-    lastRun: lastRun === 'success' || lastRun === 'failure' ? lastRun : undefined,
+    lastRun: last?.status === 'success' || last?.status === 'failure' ? last.status : undefined,
   });
+  const outputs = useMemo(() => committed(runs), [runs]);
 
   return (
     <PipelinePanel
       state={state}
-      deployed={deployed}
-      description={description}
-      script={scriptName ?? name}
-      runs={runs}
+      stages={last?.stages}
+      error={last?.error}
+      runs={runs.length}
+      pending={pending}
+      outputs={outputs}
     />
   );
 };
 
-type PipelineSettingsProps = {
-  db: Database.Database;
-  routine: Routine.Routine;
-  readonly: boolean;
+/** What the runs' sinks committed, all runs together; undefined when no run drained a pipeline to a sink. */
+const committed = (runs: readonly RoutineRun[]): number | undefined => {
+  const sinks = runs.flatMap((run) => run.stages ?? []).filter((stage) => stage.kind === 'sink');
+  return sinks.length > 0 ? sinks.reduce((total, stage) => total + stage.out, 0) : undefined;
 };
 
-/** The routine's own form, folded away: a pipeline's name, script and trigger are set when it is built. */
-const PipelineSettings = ({ db, routine, readonly }: PipelineSettingsProps) => {
-  const { t } = UiHooks.useTranslation(RoutineNamespace.key);
-  return (
-    <Accordion.Root>
-      <Accordion.Item value='settings'>
-        <Accordion.ItemTrigger>{t('pipeline.settings.label')}</Accordion.ItemTrigger>
-        <Accordion.ItemContent>
-          <RoutineForm db={db} routine={routine} readonly={readonly} scroll={false} />
-        </Accordion.ItemContent>
-      </Accordion.Item>
-    </Accordion.Root>
+const NO_FEED = Query.select(Filter.nothing());
+
+/** Items past a feed trigger's cursor: what a deployed pipeline has yet to process. Undefined for other triggers. */
+const usePendingItems = (db: Database.Database, routine: Routine.Routine): number | undefined => {
+  const [trigger] = useObject(routine.triggers.at(0));
+  const spec = trigger?.spec?.kind === 'feed' ? trigger.spec : undefined;
+  // Subscribed so the feed's arrival re-renders; the query needs the live object rather than its snapshot.
+  useObject(spec?.feed);
+  const feed = spec?.feed?.target;
+  const items = useQuery(db, feed ? Query.select(Filter.everything()).from(feed) : NO_FEED);
+  // The cursor is an annotation, which an object's snapshot does not carry, so it is read on each change.
+  const target = routine.triggers.at(0)?.target;
+  const stored = useSyncExternalStore(
+    useCallback((onChange: () => void) => (target ? Obj.subscribe(target, onChange) : () => {}), [target]),
+    () => (target ? Annotation.get(target, Feed.CursorAnnotation).pipe(Option.getOrUndefined) : undefined),
   );
+  return useMemo(() => {
+    if (!spec) {
+      return undefined;
+    }
+    const cursor = stored !== undefined && stored !== Feed.START ? Feed.Cursor.make(stored) : undefined;
+    return filterReadyFeedItems(items, cursor).length;
+  }, [spec, items, stored]);
 };
 
 //
@@ -209,13 +223,14 @@ type ArticleMenuActionsOptions = {
   canRun: boolean;
   runningAtom: Atom.Writable<boolean>;
   handleRun: () => void;
-  /** Set for a pipeline: Run reads Test, and Deploy switches its trigger. */
-  pipeline?: { deployed: boolean; handleDeploy: () => void };
+  /** Set for a pipeline: Run reads Test, Deploy switches its trigger, and Reset rewinds it to its feed's start. */
+  pipeline?: { deployed: boolean; handleDeploy: () => void; handleReset?: () => void };
 };
 
 const useArticleMenuActions = ({ readonly, canRun, runningAtom, handleRun, pipeline }: ArticleMenuActionsOptions) => {
   const deployed = pipeline?.deployed;
   const handleDeploy = pipeline?.handleDeploy;
+  const handleReset = pipeline?.handleReset;
   return useMenuBuilder(
     (get) => {
       if (readonly) {
@@ -247,9 +262,20 @@ const useArticleMenuActions = ({ readonly, canRun, runningAtom, handleRun, pipel
           },
           () => handleDeploy(),
         )
+        .action(
+          'reset',
+          {
+            label: ['pipeline.reset.label', { ns: RoutineNamespace.key }],
+            icon: 'ph--arrow-counter-clockwise--regular',
+            disabled: !handleReset,
+            disposition: 'toolbar',
+            testId: 'routine.toolbar.reset',
+          },
+          () => handleReset?.(),
+        )
         .build();
     },
-    [readonly, canRun, handleRun, runningAtom, deployed, handleDeploy],
+    [readonly, canRun, handleRun, runningAtom, deployed, handleDeploy, handleReset],
   );
 };
 

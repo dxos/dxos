@@ -236,8 +236,8 @@ op automateScript
 op createPipeline
   key: org.dxos.operation.script.createPipeline
   desc: |
-    Creates a pipeline: a Routine whose action is a new, empty Script and whose one trigger, a
-    subscription to the feed's items, is disabled until the user deploys it.
+    Creates a pipeline: a Routine whose action is a new, empty Script and whose one trigger, a feed
+    trigger that takes up to 100 new items a run, is disabled until the user deploys it.
   input:
     name: string
     source: Ref<object>         # a Feed, or an object holding one (a Mailbox's `feed`)
@@ -251,10 +251,11 @@ op testPipeline
   key: org.dxos.operation.script.runPipelineTest
   desc: |
     Runs a pipeline's script once over everything its feed holds now, attributed to the pipeline's
-    trigger so the run joins its history, and returns the script's output with each stage's counts.
+    trigger so the run joins its history, and returns what the script printed. Each stage's counts go
+    to the run's trace, not to this result.
   input:
     routine: Ref<Routine>
-  output: { output: string, error?: string, stages?: { id: string, kind: string, in: number, out: number }[] }
+  output: { output: string, error?: string }
   effects: [echo:read, echo:write]
 ```
 
@@ -472,15 +473,15 @@ feat F-9: Run On New Items
 feat F-10: Pipelines
   uses: [createPipeline, writeScript, testPipeline, deployPipeline, Script]
 
-  req F-10.1: A pipeline is a Routine whose action is a Script and whose one trigger is a subscription to a
-              feed's items; it adds no type. createPipeline makes one with an empty script and the trigger
-              disabled.
+  req F-10.1: A pipeline is a Routine whose action is a Script and whose one trigger is a feed trigger,
+              which keeps a cursor in the feed; it adds no type. createPipeline makes one with an empty
+              script and the trigger disabled.
   req F-10.2: While a script runs, each `@dxos/pipeline` stage it starts (`Stage.map`, `Stage.filter`,
-              `Stage.batch`, `Stage.window`) reports to the runner the items it received and the items it
-              passed on; the run's result lists the stages in pipeline order with both counts.
-  req F-10.3: A script run writes its output, its error and its stages to the trace feed as a
-              `script.result` event, the output cut to 4,000 characters, so a run fired by a trigger keeps
-              its result.
+              `Stage.batch`, `Stage.window`) and the sink of `Pipeline.run` writes a `pipeline.stage` event
+              to the run's trace when it ends: its id, its kind, the items it received and the items it
+              passed on. The events are in pipeline order, the sink last.
+  req F-10.3: A stage that fails still writes its event, so a run fired by a trigger and a test show the
+              same stages. The script's result carries no stages.
   req F-10.4: testPipeline runs the script over the whole feed and attributes the run to the pipeline's
               trigger; deployPipeline enables or disables that trigger.
   req F-10.5: The Pipeline skill (`org.dxos.skill.pipeline`) offers createPipeline, writeScript, testPipeline
@@ -862,23 +863,28 @@ test QA-8: Build, change and deploy a pipeline in the support story
     - name: The agent builds the pipeline and tests it
       do: Wait for the agent to finish.
       expect: the Pipeline column shows the pipeline as tested, with its stages, each with the items it
-        took in and passed on, and one run; the script is beside it; the sheet holds a row per sender
+        took in and passed on, the items it has yet to process and its outputs; the sheet holds a row per
+        sender
     - name: Ask for a change
       do: Type "Change it: count by company instead, using the domain of the sender address, and skip
         personal addresses like gmail.com." in the chat and send it.
       expect: the prompt in the chat
     - name: The agent changes the pipeline and tests it again
       do: Wait for the agent to finish.
-      expect: the stages and their counts change and a second run is listed; the sheet holds a row per
-        company domain (lumenlabs.example, northwind.example, quantahealth.example)
+      expect: the stages and their counts change; the sheet holds a row per company domain
+        (lumenlabs.example, northwind.example, quantahealth.example)
     - name: Deploy the pipeline
       do: Click Deploy in the pipeline's toolbar.
-      expect: the pipeline reads live and the button reads Pause; it runs once for each message already in
-        the inbox
+      expect: the pipeline reads live and the button reads Pause; it runs over the messages already in
+        the inbox and has no items left to process
     - name: New mail runs the pipeline
       do: Click "Send next message" three times.
-      expect: with no Test, the pipeline lists a run for each message, and the sheet's counts follow; the
+      expect: with no Test, the pipeline runs on the new messages and the sheet's counts follow; the
         mail from eli.novak@gmail.com adds no row
+    - name: Reset the pipeline to the beginning
+      do: Click Reset in the pipeline's toolbar.
+      expect: the pipeline runs over the whole inbox again, has no items left to process, and the sheet
+        holds the same counts
   note: What the agent writes is model-behavioural; the checks read the pipeline's state, its stage rows and
     the sheet, not the source.
 ```
@@ -886,39 +892,45 @@ test QA-8: Build, change and deploy a pipeline in the support story
 ```mdl
 test QA-9: Build and deploy a pipeline in Composer
   desc: |
-    QA-8's flow in the app, over the Email counts sample space: the companion chat builds a pipeline that
-    fills the Contacts table's counts from the Inbox, the user opens it, deploys it, and a new email runs it.
+    QA-8's flow in the app, over the Follow-ups sample space: the companion chat builds a pipeline that
+    files a task for each email in the Inbox that asks a question, the user opens it, deploys it, a new
+    email runs it, and Reset runs it from the beginning.
   actors: human
   covers: [F-10]
   status: unverified        # driven by plugin-script/autocue/pipeline.mjs
   given:
-    - an identity exists, with the assistant, inbox, script, routine and table plugins enabled
-    - a space made from the template `org.dxos.plugin-debug.template.email-counts`: an Inbox of 6 messages
-      and a Contacts table whose counts are all zero
+    - an identity exists, with the assistant, inbox, script, routine and tasks plugins enabled
+    - a space made from the template `org.dxos.plugin-debug.template.follow-ups`: an Inbox of 6 messages,
+      3 of which ask a question, and a Follow-ups task list with no tasks
   steps:
-    - name: Open the Contacts table
-      do: Open Contacts in the navtree.
-      expect: Alice, Bob and Carol, each with 0 emails
+    - name: Open the Follow-ups list
+      do: Open Follow-ups in the Work collection.
+      expect: a task list with no tasks
     - name: Ask the assistant for a pipeline
-      do: Open the companion chat, type "Build a pipeline that counts each contact's emails in the Inbox
-        into the Contacts table." and send it.
+      do: Open the companion chat, type "Build a pipeline over my Inbox that files a task in the Follow-ups
+        list for each email that asks a question." and send it.
       expect: the prompt in the chat
     - name: The agent builds the pipeline and tests it
       do: Wait for the agent to finish.
-      expect: Contacts shows Alice 3, Bob 2 and Carol 1
+      expect: Follow-ups holds 3 tasks
     - name: Open the pipeline
       do: Open the new routine in the navtree.
-      expect: it reads tested, with its stages and their counts, the test's result and one run
+      expect: it reads tested, with its stages and their counts above the routine's settings, and 6 items
+        to process
     - name: Deploy the pipeline
       do: Click Deploy in its toolbar.
-      expect: it reads live
+      expect: it reads live, with no items to process; Follow-ups still holds 3 tasks
     - name: A new email arrives
-      do: Deliver a new email from Carol to the Inbox.
-      expect: the pipeline lists a second run
-    - name: The table follows
-      do: Open Contacts.
-      expect: Carol has 2 emails
-  note: What the agent writes is model-behavioural; the checks read the table and the pipeline, not the source.
+      do: Deliver a new email from Carol that asks a question to the Inbox.
+      expect: the pipeline runs again, and Follow-ups holds 4 tasks
+    - name: Reset the pipeline to the beginning
+      do: Click Reset in its toolbar.
+      expect: the pipeline runs over the whole Inbox again and has no items to process
+    - name: The list follows
+      do: Open Follow-ups.
+      expect: 4 tasks, none filed twice
+  note: What the agent writes is model-behavioural; the checks read the task list and the pipeline, not the
+    source. The agent's guidance shows a script of this shape as its example.
 ```
 
 ## Changelog
@@ -1193,6 +1205,24 @@ decision D-30: A pipeline adds no type: it is a Routine whose action is a Script
   affects: [F-10, createPipeline, testPipeline, deployPipeline]
   why: Deriving the state keeps one source of truth, and a stored state would drift from the trigger the routine form also edits. The observer needs no change to a script, so every script already written with stages shows them. A separate skill leaves the Script skill's tool list, and the recorded conversations that depend on it, as they are. A test is a real run because scripts over a feed are already idempotent ([D-28]), so it shows the user the result where they will read it.
   rejected: [a Pipeline ECHO type holding stages and state — two objects to keep in step with the script, a dry-run sandbox for tests — the user could not inspect the result in the objects the pipeline writes, parsing stage names out of the source — it shows no counts and misses stages built in a helper]
+```
+
+```mdl
+decision D-31: A stage reports itself by writing a `pipeline.stage` trace event, and the script's result carries no stages. `@dxos/pipeline` calls a `Stage.Reporter` reference when a stage ends, the sink included, and the script runner sets it to a write to the run's trace. The `script.result` event, `Stage.Observer` and the stages in the runner's result are removed, and what a script printed is no longer kept with a run. Revises [D-30].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-10.2, F-10.3, testPipeline]
+  why: The user asked to report stage state with trace messages written from the script, without new result plumbing, and accepted losing the printed-output card. The trace is where a run already lives, so a run fired by a trigger and a test report the same way.
+  rejected: [`@dxos/pipeline` importing `@dxos/compute` to write the event itself — it closes a package cycle (types, link, pipeline, compute, types), keeping the printed output as a second event — the user did not want it]
+```
+
+```mdl
+decision D-32: createPipeline's trigger is a feed trigger with a cursor, taking up to 100 items a run, so a pipeline knows how many items it has yet to process, and resetting the cursor runs it over the feed from the beginning. A test does not move the cursor. QA-9 runs over a Follow-ups sample space and files a task for each email that asks a question. Revises [D-28], [D-30].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-10.1, createPipeline, QA-8, QA-9]
+  why: The user asked for an estimate of the items a pipeline has to process and for a button that resets it to the beginning; both need a position in the feed, which a subscription does not keep. The user also asked for the demo to extract tasks from emails.
+  rejected: [counting items against the runs in the trace — a run does not say which items it took]
 ```
 
 ---

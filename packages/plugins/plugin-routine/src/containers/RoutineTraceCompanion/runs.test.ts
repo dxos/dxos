@@ -199,23 +199,24 @@ describe('groupIntoRuns', () => {
     });
   });
 
-  test("a script run carries its result: what it printed and each stage's counts", ({ expect }) => {
-    const result = {
-      key: 'test',
-      output: 'filed 1 follow-ups',
-      stages: [{ id: 'asks-a-question', kind: 'filter', in: 3, out: 1 }],
-    };
+  test("a run carries each stage's counts, in the order the stages reported", ({ expect }) => {
+    const stages = [
+      { id: 'asks-a-question', kind: 'filter', in: 3, out: 1 },
+      { id: 'file', kind: 'map', in: 1, out: 1 },
+    ];
     // The script runs as a child process of the routine's run, as it does when a manual run invokes it.
     const messages = [
       makeMessage({ pid: 'root', triggerEntityId: TRIGGER_ID, timestamp: 1000 }),
-      makeMessage({
-        pid: 'script',
-        parentPid: 'root',
-        triggerEntityId: TRIGGER_ID,
-        eventType: Trace.ScriptResult.key,
-        eventData: result,
-        timestamp: 1500,
-      }),
+      ...stages.map((stage, index) =>
+        makeMessage({
+          pid: 'script',
+          parentPid: 'root',
+          triggerEntityId: TRIGGER_ID,
+          eventType: Trace.PipelineStage.key,
+          eventData: stage,
+          timestamp: 1500 + index,
+        }),
+      ),
       makeMessage({
         pid: 'root',
         triggerEntityId: TRIGGER_ID,
@@ -226,12 +227,30 @@ describe('groupIntoRuns', () => {
     ];
     const [run] = groupIntoRuns(messages, new Set([TRIGGER_ID]));
     expect(run.status).toBe('success');
-    expect(run.result).toEqual(result);
+    expect(run.stages).toEqual(stages);
+    expect(run.error).toBeUndefined();
   });
 
-  test('a run of an action that is not a script has no result', ({ expect }) => {
+  test('a failed run carries its error', ({ expect }) => {
+    const messages = [
+      makeMessage({ pid: 'root', triggerEntityId: TRIGGER_ID, timestamp: 1000 }),
+      makeMessage({
+        pid: 'root',
+        triggerEntityId: TRIGGER_ID,
+        eventType: Trace.OperationEnd.key,
+        eventOutcome: 'failure',
+        eventError: 'boom',
+        timestamp: 2000,
+      }),
+    ];
+    const [run] = groupIntoRuns(messages, new Set([TRIGGER_ID]));
+    expect(run.status).toBe('failure');
+    expect(run.error).toBe('boom');
+  });
+
+  test('a run that ran no pipeline has no stages', ({ expect }) => {
     const [run] = groupIntoRuns([makeMessage({ pid: 'p1', triggerEntityId: TRIGGER_ID })], new Set([TRIGGER_ID]));
-    expect(run.result).toBeUndefined();
+    expect(run.stages).toBeUndefined();
   });
 
   test('deep parent chain (>20 levels) resolves to root run', ({ expect }) => {

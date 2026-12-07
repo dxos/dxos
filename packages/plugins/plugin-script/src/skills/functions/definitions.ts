@@ -282,8 +282,8 @@ export const TestPipeline = Operation.make({
     name: 'Test pipeline',
     description:
       "Runs a pipeline's script once over everything its feed holds now, and records the run in the pipeline's history. " +
-      'Returns what the script printed and, for each stage of its @dxos/pipeline, how many items reached it and how many it passed on. ' +
-      'Read the stage counts: a stage that passes nothing on, or everything, is usually a mistake. When it fails, fix the source with WriteScript and test again.',
+      "Returns what the script printed; each stage's counts go to the pipeline's page, where the user reads them. " +
+      'Have the script print what you need to judge the run (how many items it read and how many it wrote). When it fails, fix the source with WriteScript and test again.',
     icon: 'ph--flask--regular',
   },
   input: Schema.Struct({ routine: PipelineRef }),

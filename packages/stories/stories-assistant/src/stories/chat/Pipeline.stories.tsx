@@ -9,7 +9,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
-import { type Database, Feed, Filter, Query, Ref, Tag } from '@dxos/echo';
+import { type Database, Feed, Filter, Ref, Tag } from '@dxos/echo';
 import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
@@ -79,7 +79,7 @@ const seedSpace = async (db: Database.Database, { pipeline }: SeedOptions): Prom
   const script = db.add(Script.make({ name: 'Email counts by company', source: PipelineSkill.COUNT_COMPANIES }));
   const trigger = Trigger.make({
     runnable: Ref.make(script),
-    spec: Trigger.specSubscription(Query.select(Filter.everything()).from(feed)),
+    spec: Trigger.specFeed(feed, { batchSize: Trigger.MAX_FEED_BATCH_SIZE }),
     enabled: false,
   });
   const routine = db.add(
@@ -166,7 +166,11 @@ export const Flow: Story = {
     const send = async () => userEvent.click(await canvas.findByTestId('support.step', {}, TIMEOUT));
     const grid = () => canvasElement.querySelector('.dx-grid')?.textContent ?? '';
     const state = () => canvasElement.querySelector('[data-testid="routine.pipeline"]')?.getAttribute('data-state');
-    const runs = () => canvasElement.querySelectorAll('[data-testid="routine.pipeline.run"]').length;
+    const pipeline = () => canvasElement.querySelector('[data-testid="routine.pipeline"]');
+    const runs = () => Number(pipeline()?.getAttribute('data-runs') ?? 0);
+    const pending = () => Number(pipeline()?.getAttribute('data-pending') ?? -1);
+    // A run is listed when it starts, so a step waits on what its sink committed to know it has ended.
+    const outputs = () => Number(pipeline()?.getAttribute('data-outputs') ?? 0);
 
     await step('The pipeline is built and has never run', async () => {
       await waitFor(() => expect(state()).toBe('untested'), TIMEOUT);
@@ -177,16 +181,31 @@ export const Flow: Story = {
       await send();
       await userEvent.click(await canvas.findByTestId('routine.toolbar.run', {}, TIMEOUT));
       await waitFor(() => expect(state()).toBe('tested'), TIMEOUT);
-      await waitFor(() => expect(canvas.getAllByTestId('routine.pipeline.stage')).toHaveLength(2), TIMEOUT);
+      // Two stages and the sink, which reports what the pipeline committed.
+      await waitFor(() => expect(canvas.getAllByTestId('routine.pipeline.stage')).toHaveLength(3), TIMEOUT);
+      // A test reads the feed without moving the pipeline's position, so both messages are still to process.
+      await waitFor(() => expect(pending()).toBe(2), TIMEOUT);
       await waitFor(() => expect(grid()).toContain('lumenlabs.example'), TIMEOUT);
     });
 
     await step('Deploy makes it run on every new message', async () => {
       await userEvent.click(await canvas.findByTestId('routine.toolbar.deploy', {}, TIMEOUT));
       await waitFor(() => expect(state()).toBe('live'), TIMEOUT);
+      await waitFor(() => expect(pending()).toBe(0), TIMEOUT);
+      await waitFor(() => expect(outputs()).toBe(4), TIMEOUT);
       const before = runs();
       await send();
       await waitFor(() => expect(runs()).toBeGreaterThan(before), TIMEOUT);
+      await waitFor(() => expect(pending()).toBe(0), TIMEOUT);
+      await waitFor(() => expect(outputs()).toBe(7), TIMEOUT);
+    });
+
+    await step('Reset sends it back over its feed from the beginning', async () => {
+      const before = runs();
+      await userEvent.click(await canvas.findByTestId('routine.toolbar.reset', {}, TIMEOUT));
+      await waitFor(() => expect(runs()).toBeGreaterThan(before), TIMEOUT);
+      await waitFor(() => expect(pending()).toBe(0), TIMEOUT);
+      await waitFor(() => expect(outputs()).toBe(10), TIMEOUT);
     });
   },
 };

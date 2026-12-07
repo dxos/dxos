@@ -529,32 +529,18 @@ export const OperationEnd = EventType('operation.end', {
   isEphemeral: false,
 });
 
-/** Characters of a script's output kept in the trace; a run's full output goes only to its caller. */
-export const SCRIPT_OUTPUT_LIMIT = 4_000;
-
 /**
- * What a script run printed and what its pipeline stages did. Persisted, unlike {@link OperationOutput}, so a
- * run a trigger fired with no one watching can be read afterwards.
+ * What one stage of a pipeline did over a run: the items that reached it and the items it passed on. Written by the
+ * stage as it ends, so any code that runs a pipeline inside a process reports its stages with no host support.
  */
-export const ScriptResult = EventType('script.result', {
+export const PipelineStage = EventType('pipeline.stage', {
   schema: Schema.Struct({
-    /** Operation key. */
-    key: Schema.String,
-    /** What the script printed and returned, cut to {@link SCRIPT_OUTPUT_LIMIT} characters. */
-    output: Schema.String,
-    /** Error message if the script failed. */
-    error: Schema.optional(Schema.String),
-    /** The stages of the pipelines the script ran, in order. */
-    stages: Schema.optional(
-      Schema.Array(
-        Schema.Struct({
-          id: Schema.String,
-          kind: Schema.String,
-          in: Schema.Number,
-          out: Schema.Number,
-        }),
-      ),
-    ),
+    /** The stage's id, as its pipeline names it. */
+    id: Schema.String,
+    /** The constructor that built the stage: map, filter, batch or window. */
+    kind: Schema.String,
+    in: Schema.Number,
+    out: Schema.Number,
   }),
   isEphemeral: false,
 });

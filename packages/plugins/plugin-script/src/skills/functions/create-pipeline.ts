@@ -8,7 +8,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Database, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { Database, Obj, Ref } from '@dxos/echo';
 
 import { CreatePipeline } from './definitions.ts';
 import { resolveFeed } from './feed.ts';
@@ -21,7 +21,8 @@ export default CreatePipeline.pipe(
       // Disabled: a pipeline is a draft until the user deploys it, so nothing runs a script no one has tested.
       const trigger = Trigger.make({
         runnable: Ref.make(script),
-        spec: Trigger.specSubscription(Query.select(Filter.everything()).from(feed)),
+        // A feed trigger keeps a cursor, so the pipeline knows how far it has read and can be reset to the start.
+        spec: Trigger.specFeed(feed, { batchSize: Trigger.MAX_FEED_BATCH_SIZE }),
         enabled: false,
       });
       const routine = yield* Database.add(

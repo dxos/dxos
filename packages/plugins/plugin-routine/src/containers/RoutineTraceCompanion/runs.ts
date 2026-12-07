@@ -19,19 +19,12 @@ export type RunEvent = {
   processName?: string;
 };
 
-/** One pipeline stage of a script run: the items that reached it and the items it passed on. */
+/** One pipeline stage of a run: the items that reached it and the items it passed on. */
 export type RunStage = {
   readonly id: string;
   readonly kind: string;
   readonly in: number;
   readonly out: number;
-};
-
-/** What a script run printed and what its pipeline stages did. */
-export type RunResult = {
-  readonly output: string;
-  readonly error?: string;
-  readonly stages?: readonly RunStage[];
 };
 
 export type RoutineRun = {
@@ -44,8 +37,10 @@ export type RoutineRun = {
   events: RunEvent[];
   /** Ref to the conversation (chat feed) created for this run, if any. */
   conversation?: Ref.Ref<Obj.Unknown>;
-  /** What the run's script printed and its stages did; absent for a run whose action is not a script. */
-  result?: RunResult;
+  /** The stages of the pipelines the run ran, in order; absent for a run that ran none. */
+  stages?: readonly RunStage[];
+  /** Why the run failed, when it did. */
+  error?: string;
 };
 
 /**
@@ -171,8 +166,22 @@ export const groupIntoRuns = (
       ...(evt.meta.processName && { processName: evt.meta.processName }),
     }));
 
-    // The last script result: a run that ran again reports once per invocation, and the latest stands for the run.
-    const result = allEvents.findLast((evt) => Trace.isOfType(Trace.ScriptResult, evt))?.data;
+    // Each stage reports once as it ends, source first. A run that ran again reports per invocation, and the
+    // latest invocation stands for the run.
+    const stages = allEvents.flatMap((evt) =>
+      Trace.isOfType(Trace.PipelineStage, evt) &&
+      (latestInvocation === undefined || (evt.meta.pid && getRootPid(evt.meta.pid) === latestInvocation))
+        ? [evt.data]
+        : [],
+    );
+    const error =
+      status === 'failure'
+        ? allEvents.flatMap((evt) =>
+            Trace.isOfType(Trace.OperationEnd, evt) && evt.data.outcome === 'failure' && evt.data.error
+              ? [evt.data.error]
+              : [],
+          )[0]
+        : undefined;
 
     runs.push({
       pid,
@@ -181,7 +190,8 @@ export const groupIntoRuns = (
       status,
       events,
       conversation,
-      ...(result ? { result } : {}),
+      ...(stages.length > 0 ? { stages } : {}),
+      ...(error !== undefined ? { error } : {}),
     });
   }
 

@@ -10,12 +10,14 @@ import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import type { build as esbuildBuild } from 'esbuild-wasm';
 
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
 import type * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Trace from '@dxos/compute/Trace';
 import * as Echo from '@dxos/echo';
 import {
   dxnExternalImportPlugin,
@@ -118,12 +120,16 @@ export const make = (options: Options): Operation.ScriptRunner => ({
     const context = Context.merge(options.context, runtime.context);
     const timeout = request.timeoutMs ?? options.timeout ?? DEFAULT_TIMEOUT;
 
-    // Counts the stages of any `@dxos/pipeline` the script runs, so its result says what each stage did.
-    const stages = Stage.collector();
+    // Each stage of a `@dxos/pipeline` the script runs writes its own counts to the run's trace.
+    const trace = yield* Effect.serviceOption(Trace.TraceService);
+    const reportStage = Option.isSome(trace)
+      ? (metric: Stage.Metric) =>
+          Trace.write(Trace.PipelineStage, metric).pipe(Effect.provideService(Trace.TraceService, trace.value))
+      : undefined;
 
     const exit = yield* runModule(code, request.input, options, scriptConsole).pipe(
       Effect.provideService(EffectConsole.Console, scriptConsole),
-      Effect.provideService(Stage.Observer, stages.observer),
+      Effect.provideService(Stage.Reporter, reportStage),
       Effect.provide(context),
       Effect.timeoutOrElse({
         duration: timeout,
@@ -139,18 +145,14 @@ export const make = (options: Options): Operation.ScriptRunner => ({
       if (exit.value !== undefined) {
         lines.push(formatValue(exit.value));
       }
-      return { output: lines.join('\n'), ...stageMetrics(stages.metrics()) };
+      return { output: lines.join('\n') };
     }
 
     // A script that failed is a result, not a failure of the call: the person who wrote it reads the message.
     const error = errorMessage(exit.cause);
-    return { output: [...lines, `Error: ${error}`].join('\n'), error, ...stageMetrics(stages.metrics()) };
+    return { output: [...lines, `Error: ${error}`].join('\n'), error };
   }),
 });
-
-/** The result's `stages`, left out for a script that ran no pipeline. */
-const stageMetrics = (stages: readonly Stage.Metric[]): Pick<Operation.ScriptResult, 'stages'> =>
-  stages.length > 0 ? { stages } : {};
 
 /** Why the script itself could not run: it did not compile, imported something unavailable, or exported no handler. */
 export class ModuleError extends BaseError.extend('ModuleError', 'Script module could not run') {}

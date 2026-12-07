@@ -5,7 +5,8 @@
 /**
  * The life of a pipeline over the support inbox. The chat asks for one; the agent creates it, writes its script and
  * tests it against the mail already there. The pipeline shows what each stage did, and the sheet fills. The chat asks
- * for a change and sees the new result. Then the user deploys it, and each new message is a run.
+ * for a change and sees the new result. Then the user deploys it, each new message is a run, and Reset runs it over the
+ * inbox from the beginning.
  *
  * @title Pipelines: ask, test, change, deploy
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-8
@@ -21,7 +22,7 @@ const MESSAGES = '[data-testid="support.messages.item"]';
 const COMPOSER = '[data-testid="assistant.prompt"] .cm-content';
 const PIPELINE = '[data-testid="routine.pipeline"]';
 const STAGES = '[data-testid="routine.pipeline.stage"]';
-const RUNS = '[data-testid="routine.pipeline.run"]';
+const RESET = '[data-testid="routine.toolbar.reset"]';
 const DEPLOY = '[data-testid="routine.toolbar.deploy"]';
 const GRID = '.dx-grid';
 const PROMPT = 'Build a pipeline that counts the support mail from each sender into the Email counts sheet.';
@@ -87,10 +88,10 @@ const pipelineState = (page) =>
 /** Waits until the pipeline has `runs` runs, the newest passed, and the sheet holds `expected`. */
 const waitForTest = async (page, runs, expected) => {
   await page.waitForFunction(
-    ({ pipeline, run, runs }) =>
+    ({ pipeline, runs }) =>
       document.querySelector(pipeline)?.getAttribute('data-state') === 'tested' &&
-      document.querySelectorAll(run).length >= runs,
-    { pipeline: PIPELINE, run: RUNS, runs },
+      Number(document.querySelector(pipeline)?.getAttribute('data-runs')) >= runs,
+    { pipeline: PIPELINE, runs },
     { timeout: AGENT_TIMEOUT, polling: 500 },
   );
   await waitForCounts(page, expected, AGENT_TIMEOUT);
@@ -158,7 +159,7 @@ export const steps = [
   {
     name: 'The agent builds the pipeline and tests it',
     narration:
-      'The agent creates the pipeline, writes its script and tests it against the mail already there. The pipeline shows each stage with what went in and what came out, and the sheet fills.',
+      'The agent creates the pipeline, writes its script and tests it against the mail already there. The pipeline shows each stage with what went in and what came out, how many items wait and how many outputs it made, and the sheet fills.',
     run: async ({ demo, page }) => {
       await caption(demo, 'The agent builds it and tests it on the mail so far');
       await demo.speed({ factor: 8 });
@@ -208,7 +209,13 @@ export const steps = [
         PIPELINE,
         { timeout: 30_000 },
       );
-      await page.waitForTimeout(BEAT * 3);
+      await page.waitForFunction(
+        (selector) => document.querySelector(selector)?.getAttribute('data-pending') === '0',
+        PIPELINE,
+        { timeout: 30_000 },
+      );
+      await caption(demo, 'Live: nothing left to process');
+      await page.waitForTimeout(BEAT * 2);
     },
   },
   {
@@ -223,6 +230,27 @@ export const steps = [
       if (await hasCounts(page, { 'gmail.com': 1 })) {
         throw new Error('The sheet holds a row for gmail.com, which the pipeline was asked to skip.');
       }
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'Reset the pipeline to the beginning',
+    narration: 'Reset sends the pipeline back to the first message, so it runs over the whole inbox again.',
+    run: async ({ demo, page }) => {
+      await caption(demo, 'Reset it: it runs over the inbox from the beginning');
+      const runs = () =>
+        page.evaluate((selector) => Number(document.querySelector(selector)?.getAttribute('data-runs')), PIPELINE);
+      const before = await runs();
+      await demo.click({ selector: RESET, label: 'Reset' });
+      await page.waitForFunction(
+        ({ selector, before }) => {
+          const panel = document.querySelector(selector);
+          return Number(panel?.getAttribute('data-runs')) > before && panel?.getAttribute('data-pending') === '0';
+        },
+        { selector: PIPELINE, before },
+        { timeout: 60_000 },
+      );
+      await waitForCounts(page, BY_COMPANY_AFTER, 60_000);
       await page.waitForTimeout(BEAT * 2);
     },
   },

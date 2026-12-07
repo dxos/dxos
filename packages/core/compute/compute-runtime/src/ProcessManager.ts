@@ -149,12 +149,6 @@ const scriptHandler = <I, O>(
               );
               ctx.submitOutput(output);
               ctx.succeed();
-              yield* Trace.write(Trace.ScriptResult, {
-                key: String(op.meta.key),
-                output: result.output.slice(0, Trace.SCRIPT_OUTPUT_LIMIT),
-                ...(result.error !== undefined ? { error: result.error } : {}),
-                ...(result.stages !== undefined ? { stages: result.stages } : {}),
-              });
               yield* Trace.write(Trace.OperationEnd, {
                 key: String(op.meta.key),
                 name: op.meta.name,

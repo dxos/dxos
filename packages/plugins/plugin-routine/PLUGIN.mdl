@@ -166,16 +166,16 @@ component TemplateEditor
 ```mdl
 component PipelinePanel
   desc: |
-    What the routine article leads with when the routine's action is a Script (a pipeline): its state,
-    the build, test and deploy steps, the stages of the last run with the items each took in and passed
-    on, that run's output or error, and the recent runs. Presentational.
+    What the routine article shows above the routine form when the routine's action is a Script (a
+    pipeline): its state, the items it has yet to process, the outputs it has made, the last run's error,
+    and the stages of the last run with the items each took in and passed on. Presentational.
   props:
     state: 'draft' | 'untested' | 'failing' | 'tested' | 'live'
-    deployed: boolean
-    description?: string
-    script?: string
-    runs: PipelineRun[]      # newest first; each with status, start, duration, output, error, stages
-    maxRuns?: number
+    stages?: { id: string, kind: string, in: number, out: number }[]   # of the last run, sink last
+    error?: string           # of the last run
+    runs: number
+    pending?: number         # items past the feed trigger's cursor; absent without a feed trigger
+    outputs?: number         # items the sink committed, over all runs
 ```
 
 ```mdl
@@ -360,12 +360,18 @@ feat F-7: Pipeline State
 
   req F-7.1:
     when: a routine's action is a Script
-    then: its article leads with PipelinePanel and folds the routine form under Settings
+    then: its article shows PipelinePanel above the routine form, which stays as it is; runs stay in the
+          article's runs companion
   req F-7.2: The state is derived, never stored. No script source is draft; source and no finished run is
              untested; a last run that failed is failing, deployed or not; a last run that passed is tested,
              or live when the trigger is enabled.
-  req F-7.3: A routine's run carries the result of its script (output, error, stages), read from the
-             `script.result` event in the run's trace.
+  req F-7.3: A routine's run carries its stages, read from the `pipeline.stage` events in the run's
+             trace, and its error, read from the operation that failed.
+  req F-7.5: Items to process is the count of the feed's items past the trigger's cursor; outputs is the sum,
+             over the runs, of the items the sink committed.
+  req F-7.6:
+    when: the pipeline's trigger is a feed trigger
+    then: a Reset action clears the trigger's cursor, so the pipeline runs over the feed from the beginning
   req F-7.4:
     when: the routine is a pipeline
     then: the toolbar's Run reads Test, and a Deploy action enables the trigger and reads Pause while it is
@@ -543,6 +549,15 @@ decision D-3: The routine article shows a pipeline's state. A routine whose acti
   affects: [F-7, PipelinePanel]
   why: The user asked for the routine UX to show pipeline state, with a pipeline being a routine backed by a script (plugin-script [D-29]). Runs already live in the trace feed the article's companion reads, so the state needs no field of its own.
   rejected: [a separate pipeline article — one object would have two articles, a stored state field — it would drift from the trigger's own switch in the form]
+```
+
+```mdl
+decision D-4: A pipeline's panel holds only its state, its stage counters, the items it has yet to process and its outputs, above the routine form, which is not folded away. The build, test and deploy checklist, the printed result and the list of runs leave the panel, and a Reset action sends a feed trigger back to the beginning. Revises [D-3].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-7, PipelinePanel]
+  why: The user found the checklist useless, missed the routine's settings, and pointed out that the runs companion already lists runs. They asked for an estimate of the items to process, for the number of outputs as a quality measure, and for a reset button. Stages come from `pipeline.stage` trace events (plugin-script [D-31]).
+  rejected: [a second list of runs in the panel — the companion has one]
 ```
 
 ## Appendix: Extension Definitions
