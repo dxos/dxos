@@ -40,10 +40,12 @@ import { compareFromUrl, compareToUrl } from '../compareParam.ts';
 import { expandPaths, expandsInTree } from '../expand.ts';
 import { displayName, glyphOf } from '../glyphs.ts';
 import { languageOf } from '../language.ts';
-import { type DiffLine, lineDiff } from '../lineDiff.ts';
+import { type DiffLine } from '../lineDiff.ts';
 import { MDL } from '../mdl.ts';
 import { revealElement } from '../reveal.ts';
+import { semanticDiff } from '../tokenDiff.ts';
 import { isVisible } from '../visibility.ts';
+import { markColumns } from './changeMarks.ts';
 import { useHighlightedLines } from './useHighlightedLines.ts';
 import { useReferenceLinks } from './useReferenceLinks.ts';
 
@@ -362,19 +364,7 @@ const DIFF_LINE_CLASSES: Record<DiffLine['op'], string> = {
 const DiffView = ({ before, after, language }: { before: string; after: string; language: string }) => {
   // Each side is highlighted whole, so a construct spanning lines is coloured as itself; a diff line shows
   // its own line of the side it comes from, a kept line the head's.
-  const lines = useMemo(() => {
-    let beforeLine = 0;
-    let afterLine = 0;
-    return lineDiff(before, after).map((line) => {
-      if (line.op === '-') {
-        return { ...line, side: 'before' as const, index: beforeLine++ };
-      }
-      if (line.op === ' ') {
-        beforeLine++;
-      }
-      return { ...line, side: 'after' as const, index: afterLine++ };
-    });
-  }, [before, after]);
+  const lines = useMemo(() => semanticDiff(before, after), [before, after]);
   const highlighted = {
     before: useHighlightedLines(before, language),
     after: useHighlightedLines(after, language),
@@ -391,7 +381,12 @@ const DiffView = ({ before, after, language }: { before: string; after: string; 
               data-reference-line
             >
               <span className='text-fg-muted inline-block w-3 select-none'>{line.op === ' ' ? '' : line.op}</span>
-              <HighlightedLine fragment={highlighted[line.side]?.[line.index]} text={line.text} />
+              <HighlightedLine
+                fragment={highlighted[line.side]?.[line.index]}
+                text={line.text}
+                op={line.op}
+                marks={line.marks}
+              />
             </div>
           ))}
         </pre>
@@ -432,13 +427,32 @@ const LineCode = ({
   );
 };
 
+const NO_MARKS: readonly (readonly [number, number])[] = [];
+
 /** A highlighted line, or its plain text until the highlighter has it. */
-const HighlightedLine = ({ fragment, text }: { fragment?: DocumentFragment; text: string }) => {
+const HighlightedLine = ({
+  fragment,
+  text,
+  op = ' ',
+  marks = NO_MARKS,
+}: {
+  fragment?: DocumentFragment;
+  text: string;
+  op?: DiffLine['op'];
+  /** Columns of the tokens that changed in a removed or added line. */
+  marks?: readonly (readonly [number, number])[];
+}) => {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
+    const element = ref.current;
+    if (!element) {
+      return undefined;
+    }
     // A fragment empties when appended, so each render places a copy.
-    ref.current?.replaceChildren(fragment ? fragment.cloneNode(true) : document.createTextNode(text));
-  }, [fragment, text]);
+    element.replaceChildren(fragment ? fragment.cloneNode(true) : document.createTextNode(text));
+    // Marked after the copy is placed: a range holds the text nodes it was made over.
+    return op === ' ' ? undefined : markColumns(element, op, marks);
+  }, [fragment, text, op, marks]);
   return <span ref={ref}>{text}</span>;
 };
 
