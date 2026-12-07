@@ -251,10 +251,6 @@ export const AutomateScript = Operation.make({
   services: [Database.Service],
 });
 
-const PipelineRef = Ref.Ref(Routine.Routine).annotate({
-  description: 'The pipeline: the Routine object CreatePipeline returned.',
-});
-
 export const CreatePipeline = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.script.createPipeline'),
@@ -291,7 +287,11 @@ export const TestPipeline = Operation.make({
       'Have the script print what you need to judge the run (how many items it read and how many it wrote). When it fails, fix the source with WriteScript and test again.',
     icon: 'ph--flask--regular',
   },
-  input: Schema.Struct({ routine: PipelineRef }),
+  input: Schema.Struct({
+    routine: Ref.Ref(Routine.Routine).annotate({
+      description: 'The pipeline: the Routine object CreatePipeline returned.',
+    }),
+  }),
   output: RunScript.output,
   services: [Database.Service, Process.ManagerService],
 });
@@ -306,7 +306,9 @@ export const DeployPipeline = Operation.make({
     icon: 'ph--rocket-launch--regular',
   },
   input: Schema.Struct({
-    routine: PipelineRef,
+    routine: Ref.Ref(Routine.Routine).annotate({
+      description: 'The pipeline: the Routine object CreatePipeline returned.',
+    }),
     enabled: Schema.optional(Schema.Boolean).annotate({
       description: 'False pauses the pipeline. Defaults to true.',
     }),
