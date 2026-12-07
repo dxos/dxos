@@ -9,7 +9,7 @@ import type * as Trace from '@dxos/compute/Trace';
 import type * as Trajectory from '@dxos/compute/Trajectory';
 import { type Message } from '@dxos/types';
 
-import { type ChatModel } from './chat-model.ts';
+import { type ChatCancelResult, type ChatModel } from './chat-model.ts';
 import { arrangeLanes, makeLaneRowCache } from './lanes.ts';
 import { type OutboxEntry } from './outbox.ts';
 import { type ThreadProjection, projectThread } from './thread.ts';
@@ -71,6 +71,8 @@ export class ReplayChatModel implements ChatModel {
 
   removePrompt(): void {}
 
+  async sendNow(): Promise<void> {}
+
   async request(): Promise<void> {}
 
   async enqueue(): Promise<void> {}
@@ -79,7 +81,9 @@ export class ReplayChatModel implements ChatModel {
     return () => {};
   }
 
-  async cancel(): Promise<void> {}
+  async cancel(): Promise<ChatCancelResult> {
+    return {};
+  }
 
   async retry(): Promise<void> {}
 

@@ -5,19 +5,19 @@
 import { ScriptedScene } from '@dxos/ai/testing';
 import * as DelegationSkill from '@dxos/assistant-toolkit/DelegationSkill';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
 
 import { LookupProduct } from '../testing/product-catalog.ts';
 import { composerAsides, threadPrompt } from '../testing/scripted.ts';
 import { AnswerSupportTask, ListSupportTasks } from '../testing/support.ts';
 
-const LIST_TASKS = Operation.toolName(ListSupportTasks);
-const ANSWER_TASK = Operation.toolName(AnswerSupportTask);
-const SESSION_DELEGATE = Operation.toolName(DelegationSkill.Operations.SessionDelegate);
-const UPDATE_TASKS = Operation.toolName(PlanningSkill.Operations.UpdateTasks);
-const CREATE_DOCUMENT = Operation.toolName(MarkdownOperation.Create);
-const LOOKUP_PRODUCT = Operation.toolName(LookupProduct);
+const LIST_TASKS = Skill.toolName(ListSupportTasks);
+const ANSWER_TASK = Skill.toolName(AnswerSupportTask);
+const SESSION_DELEGATE = Skill.toolName(DelegationSkill.Operations.SessionDelegate);
+const UPDATE_TASKS = Skill.toolName(PlanningSkill.Operations.UpdateTasks);
+const CREATE_DOCUMENT = Skill.toolName(MarkdownOperation.Create);
+const LOOKUP_PRODUCT = Skill.toolName(LookupProduct);
 
 /** What the reader asks the support agent once the inbox has run. */
 export const SUPPORT_REQUEST = 'Work the open support tasks.';

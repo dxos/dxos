@@ -6,6 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import { Database, Feed, Filter, Obj, type Ref } from '@dxos/echo';
 import * as Finance from '@dxos/plugin-finance/Finance';
+import * as Ledger from '@dxos/plugin-finance/Ledger';
 
 import { Ibkr } from '#types';
 
@@ -21,8 +22,11 @@ export const resolvePortfolio = Effect.fn('resolvePortfolio')(function* (ref: Re
   return portfolios.find(Ibkr.isPortfolio);
 });
 
-/** The most recent report in a portfolio's own feed, or undefined before the first sync or import. */
+/** The most recent report in a portfolio's report store, or undefined before the first sync or import. */
 export const latestReport = Effect.fn('latestReport')(function* (portfolio: Finance.Portfolio) {
+  if (!portfolio.feed) {
+    return undefined;
+  }
   const feed = yield* Database.load(portfolio.feed);
   const reports = yield* Feed.query(feed, Filter.type(Ibkr.Report)).run;
   // ISO timestamps sort lexicographically; take the newest.
@@ -31,15 +35,16 @@ export const latestReport = Effect.fn('latestReport')(function* (portfolio: Fina
 });
 
 /**
- * Appends a report to the portfolio's own feed and materializes it into the portfolio's accounts, lots, transactions
- * and valuations. Shared by sync and import so both leave the portfolio in the same state.
+ * Appends a report to the portfolio's report store and materializes it into accounts, their lots, and the
+ * transactions and valuations in their feeds. A report can span accounts, so it is kept with the portfolio that syncs
+ * it rather than in one account's feed. Shared by sync and import so both leave the same state.
  */
 export const storeReport = Effect.fn('storeReport')(
   function* (portfolio: Finance.Portfolio, xml: string) {
     // Stamped at store time so reads select the newest snapshot whichever way it arrived.
     const fetchedAt = new Date().toISOString();
     const report = Obj.make(Ibkr.Report, { xml, fetchedAt });
-    const feed = yield* Database.load(portfolio.feed);
+    const feed = yield* Ledger.reportFeed(portfolio);
     yield* Feed.append(feed, [report]);
     const materialized = yield* materializeReport(portfolio, report);
     return {

@@ -4,12 +4,23 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { FILE_FOLLOW_UPS } from '../examples/index.ts';
+import { COUNT_EMAILS, FILE_FOLLOW_UPS } from '../examples/index.ts';
 import { adviseScript } from './advice.ts';
 
 describe('adviseScript', () => {
-  test('says nothing about a script over a feed written the recommended way', () => {
+  test('says nothing about the example scripts, which are written the recommended way', () => {
     expect(adviseScript(FILE_FOLLOW_UPS)).toBeUndefined();
+    expect(adviseScript(COUNT_EMAILS)).toBeUndefined();
+  });
+
+  test('advises importing a type or operation the script looks up by DXN as it runs', () => {
+    expect(adviseScript(`const Task = yield* Database.resolve('dxn:org.dxos.type.task');`)).toMatch(
+      /Import it instead/,
+    );
+    expect(adviseScript(`yield* Database.query(Filter.type(DXN.make('org.dxos.type.task'))).run;`)).toMatch(
+      /Import it instead/,
+    );
+    expect(adviseScript(`const object = yield* Database.resolve(uri);`)).toBeUndefined();
   });
 
   test('says nothing about a script that reads no feed', () => {

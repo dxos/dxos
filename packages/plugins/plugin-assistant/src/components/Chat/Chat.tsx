@@ -123,7 +123,6 @@ const ChatRoot = ({
   const streaming = useAtomValue(chatModelState.streaming);
   const active = useAtomValue(chatModelState.active);
   const requestTiming = useRequestTiming({ active });
-  const lastPrompt = useRef<string | undefined>(undefined);
   // A slash command runs outside the chat model, so `streaming` does not cover it.
   const commandPending = useRef(false);
   // Transient chats have no database of their own; fall back to the supplied space db so
@@ -226,6 +225,13 @@ const ChatRoot = ({
           }
           break;
         }
+
+        case 'send-now': {
+          if (!readonly && delivery.get(ev.id)?.status === 'delivered') {
+            void chatModel?.sendNow(ev.id).catch((err: unknown) => log.catch(err));
+          }
+          break;
+        }
       }
 
       onEvent?.(ev);
@@ -270,7 +276,6 @@ const ChatRoot = ({
         return;
       }
       markWork('chat.submit');
-      lastPrompt.current = text;
       chatModel.send(
         { message: text, context: getContext?.() },
         {
@@ -381,12 +386,16 @@ const ChatRoot = ({
         }
 
         case 'cancel': {
-          void chatModel.cancel();
-          if (streaming) {
-            if (lastPrompt.current) {
-              event.emit({ type: 'update-prompt', text: lastPrompt.current });
-            }
-          }
+          void chatModel
+            .cancel()
+            .then(({ withdrawn }) => {
+              // A prompt the agent took up stays in the thread, so giving it back as a draft too would
+              // show it twice and invite sending it again.
+              if (withdrawn && withdrawn.disposition !== 'synthetic') {
+                event.emit({ type: 'update-prompt', text: withdrawn.message });
+              }
+            })
+            .catch((err: unknown) => log.catch(err));
           break;
         }
       }

@@ -132,8 +132,7 @@ const BankImport = ({ portfolio }: { portfolio: Finance.Portfolio }) => {
               setOutput((lines) => [...lines, progressLine(next, progress)]);
             },
           });
-          const feed = yield* Database.load(portfolio.feed);
-          return { result, transactions: yield* Ledger.items(feed, Finance.Transaction) };
+          return { result, transactions: yield* Ledger.items(portfolio, Finance.Transaction) };
         }).pipe(Effect.provide(layer)),
       );
       setOutput((lines) => [

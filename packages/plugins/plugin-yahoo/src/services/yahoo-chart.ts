@@ -36,9 +36,56 @@ export const Chart = Schema.Struct({
 });
 export type Chart = Schema.Schema.Type<typeof Chart>;
 
-/** The chart endpoint for a ticker; Yahoo writes a share-class suffix with a dash (`BRK-B`). */
+/** Yahoo's suffix for a listing on each exchange it quotes outside the US. */
+const EXCHANGE_SUFFIXES: Readonly<Record<string, string>> = {
+  LSE: '.L',
+  XETRA: '.DE',
+  IBIS: '.DE',
+  FWB: '.F',
+  AEB: '.AS',
+  EBS: '.SW',
+  SBF: '.PA',
+  BVME: '.MI',
+  BM: '.MC',
+  WSE: '.WA',
+  GPW: '.WA',
+  TSE: '.TO',
+  ASX: '.AX',
+  SEHK: '.HK',
+};
+
+/**
+ * Yahoo's ticker for an instrument: a crypto asset is quoted against the dollar (`WLD-USD`), and a listing outside
+ * the US carries its exchange's suffix (`ACWD.L`). A symbol that already names its market is kept.
+ */
+export const yahooTicker = ({
+  symbol,
+  exchange,
+  assetClass,
+}: {
+  readonly symbol: string;
+  readonly exchange?: string;
+  readonly assetClass?: string;
+}): string => {
+  const upper = symbol.trim().toUpperCase();
+  if (assetClass === 'crypto' || exchange?.toUpperCase() === 'CRYPTO') {
+    return upper.includes('-') ? upper : `${upper}-USD`;
+  }
+  const suffix = exchange ? EXCHANGE_SUFFIXES[exchange.toUpperCase()] : undefined;
+  if (suffix) {
+    return upper.includes('.') ? upper : `${upper}${suffix}`;
+  }
+  // A US share class is written with a dash (`BRK.B` → `BRK-B`); a symbol with a market suffix (`CDR.WA`) is kept.
+  return /^[A-Z0-9]+\.[A-Z]$/.test(upper) ? upper.replace('.', '-') : upper;
+};
+
+/** The chart endpoint for a Yahoo ticker ({@link yahooTicker}). */
 export const chartUrl = (ticker: string, range: string, interval: string): string =>
-  `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker.replace('.', '-'))}?range=${range}&interval=${interval}`;
+  `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${range}&interval=${interval}`;
+
+/** The chart endpoint for a Yahoo ticker's daily bars from an ISO day to `now` (epoch ms). */
+export const dailyChartUrl = (ticker: string, since: string, now: number): string =>
+  `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?period1=${Math.floor(Date.parse(`${since}T00:00:00Z`) / 1000)}&period2=${Math.floor(now / 1000)}&interval=1d`;
 
 /** Bars per range: daily for a year, weekly to ten years, monthly beyond, so every range stays a few hundred points. */
 export const RANGE_INTERVALS: Record<CompanyOperation.PriceRange, { range: string; interval: string }> = {
@@ -54,7 +101,10 @@ export type PriceHistory = Operation.Definition.Output<typeof CompanyOperation.G
 /** The source a price history names. */
 export const PRICE_HISTORY_SOURCE = 'Yahoo Finance';
 
-/** Closing prices from a chart response, oldest first; bars with no close (a halt) are left out. */
+/**
+ * Closing prices from a chart response, oldest first; bars with no close (a halt) are left out. Closes keep eight
+ * significant digits, since an FX rate such as PLNUSD (0.27…) needs more than two decimals.
+ */
 export const parsePriceHistory = (json: string): PriceHistory => {
   const decoded = Schema.decodeUnknownSync(Schema.fromJsonString(Chart))(json);
   const [result] = decoded.chart.result;
@@ -63,7 +113,7 @@ export const parsePriceHistory = (json: string): PriceHistory => {
     const close = closes[index];
     return close == null
       ? []
-      : [{ date: new Date(time * 1000).toISOString().slice(0, 10), close: Math.round(close * 100) / 100 }];
+      : [{ date: new Date(time * 1000).toISOString().slice(0, 10), close: Number(close.toPrecision(8)) }];
   });
   const currency = result?.meta?.currency;
   return { ...(currency ? { currency } : {}), prices, source: PRICE_HISTORY_SOURCE };
@@ -72,6 +122,9 @@ export const parsePriceHistory = (json: string): PriceHistory => {
 export type FetchPriceHistoryOptions = {
   ticker: string;
   range?: CompanyOperation.PriceRange;
+  /** ISO day: daily closes from it to now, instead of `range`. */
+  since?: string;
+  now?: number;
   fetchImpl?: (url: URL, init: RequestInit) => Promise<Response>;
 };
 
@@ -79,10 +132,13 @@ export type FetchPriceHistoryOptions = {
 export const fetchPriceHistory = async ({
   ticker,
   range = '1y',
+  since,
+  now = Date.now(),
   fetchImpl = proxyFetchLegacy,
 }: FetchPriceHistoryOptions): Promise<PriceHistory> => {
   const { range: yahooRange, interval } = RANGE_INTERVALS[range];
-  const response = await fetchImpl(new URL(chartUrl(ticker, yahooRange, interval)), {
+  const url = since !== undefined ? dailyChartUrl(ticker, since, now) : chartUrl(ticker, yahooRange, interval);
+  const response = await fetchImpl(new URL(url), {
     headers: { 'User-Agent': BROWSER_USER_AGENT, 'Accept': 'application/json' },
   });
   if (!response.ok) {
