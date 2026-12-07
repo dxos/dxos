@@ -107,7 +107,7 @@ export const PipelinePanel = ({ state, stages = [], error, runs, pending, output
   return (
     <Layout.Flex
       column
-      classNames='p-trim-md gap-2'
+      classNames='p-trim-md gap-2 w-full min-w-0'
       data-testid='routine.pipeline'
       data-state={state}
       data-runs={runs}
