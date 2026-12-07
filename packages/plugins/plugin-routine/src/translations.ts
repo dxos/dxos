@@ -94,6 +94,7 @@ export const translations: Theme.Resource[] = [
         'remove-trigger.label': 'Remove',
         'select-action-first.message': 'Select an action first.',
         'routine-runs.label': 'Runs',
+        'routine-pipeline.label': 'Pipeline',
 
         'history.empty.message': 'No runs yet.',
         'history.status.success.label': 'Success',
@@ -102,6 +103,8 @@ export const translations: Theme.Resource[] = [
         'history.status.incomplete.label': 'Continuing',
 
         'pipeline.title': 'Pipeline',
+        'pipeline.details.label': 'Details',
+        'pipeline.state.label': 'State',
         'pipeline.state.draft.label': 'Draft',
         'pipeline.state.untested.label': 'Untested',
         'pipeline.state.failing.label': 'Failing',

@@ -3,7 +3,7 @@
 //
 
 import * as Schema from 'effect/Schema';
-import React, { type PropsWithChildren, type RefObject, useCallback, useMemo, useRef } from 'react';
+import React, { type PropsWithChildren, type ReactNode, type RefObject, useCallback, useMemo, useRef } from 'react';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
@@ -94,6 +94,8 @@ export type RoutineFormProps = {
   onSave?: () => void | Promise<void>;
   /** Discard the edit session. */
   onCancel?: () => void;
+  /** Sections after Triggers that are not form values, such as a pipeline's state; see {@link RoutineFormSection}. */
+  children?: ReactNode;
 };
 
 /**
@@ -152,6 +154,7 @@ const RoutineFormImpl = ({
   onCancel,
   actionStash,
   forwardedRef,
+  children,
   ...props
 }: RoutineFormImplProps) => {
   const { t } = Hooks.useTranslation(RoutineNamespace.key);
@@ -245,14 +248,16 @@ const RoutineFormImpl = ({
         <Form.Content>
           <Form.Fields schema={GeneralForm} />
 
-          <Section title={t('actions.title')}>
+          <RoutineFormSection title={t('actions.title')}>
             <ActionSection db={db} routine={routine} readonly={readonly} />
-          </Section>
+          </RoutineFormSection>
 
           {/* TODO(burdon): Support multiple triggers. */}
-          <Section title={t('triggers.title')}>
+          <RoutineFormSection title={t('triggers.title')}>
             <TriggerSection readonly={readonly} onClear={handleClearTrigger} />
-          </Section>
+          </RoutineFormSection>
+
+          {children}
 
           {/* Save/Cancel for the edit session (value changes autosave to the in-memory graph as they occur). */}
           {onSave && <Form.Actions />}
@@ -263,7 +268,7 @@ const RoutineFormImpl = ({
 };
 
 /** A group headed by a field-style label, not `Form.FieldSet`'s section heading, so it reads as one of the form's fields. */
-const Section = ({ title, children }: PropsWithChildren<{ title: string }>) => (
+export const RoutineFormSection = ({ title, children }: PropsWithChildren<{ title: string }>) => (
   <Fieldset.Root gutter='inherit'>
     <Fieldset.Legend>{title}</Fieldset.Legend>
     {children}

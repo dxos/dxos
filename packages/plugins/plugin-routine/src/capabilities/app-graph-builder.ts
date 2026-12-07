@@ -14,14 +14,14 @@ import * as ReadOnly from '@dxos/app-toolkit/ReadOnly';
 import * as TypeSection from '@dxos/app-toolkit/TypeSection';
 import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
-import { Type } from '@dxos/echo';
+import { Obj, Type } from '@dxos/echo';
 import * as GraphNodeMatcher from '@dxos/graph/GraphNodeMatcher';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import * as SpaceSchema from '@dxos/plugin-space/SpaceSchema';
 import * as Position from '@dxos/util/Position';
 
 import { RoutineNamespace } from '../namespace.ts';
-import { ROUTINES_SETTINGS_ID, getRoutinesPath } from '../paths.ts';
+import { PIPELINE_COMPANION, ROUTINES_SETTINGS_ID, getRoutinesPath } from '../paths.ts';
 
 /** The routines panel in each space's settings section. */
 export const createRoutinesSettingsExtension = () =>
@@ -75,6 +75,25 @@ export default Capability.makeModule(
                     data: 'runs',
                   }),
                 ],
+          ),
+      }),
+      AppGraphBuilder.createTypeExtension({
+        id: 'routinePipeline',
+        relation: AppNode.companion,
+        type: Routine.Routine,
+        // Read through the object's atom, so marking a routine as a pipeline adds the companion as it happens.
+        connector: (routine, get) =>
+          Effect.succeed(
+            get(Obj.atom(routine)).pipeline === true
+              ? [
+                  AppNode.makeCompanion({
+                    variant: PIPELINE_COMPANION,
+                    label: ['routine-pipeline.label', { ns: RoutineNamespace.key }],
+                    icon: 'ph--flow-arrow--regular',
+                    data: PIPELINE_COMPANION,
+                  }),
+                ]
+              : [],
           ),
       }),
     ]);

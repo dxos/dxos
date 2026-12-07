@@ -172,9 +172,9 @@ component TemplateEditor
 ```mdl
 component PipelinePanel
   desc: |
-    What the routine article shows under the routine form when the routine is a pipeline (its
-    `pipeline` field is true): its state, the last run's error, and the last run as a horizontal chain of Hypercube cards,
-    source to sink. The source card's rows are the items processed out of the items in the feed (5/9)
+    What the pipeline companion shows when the routine is a pipeline (its `pipeline` field is true): its
+    state, the last run's error, and the last run as a chain of Hypercube cards flowing down, source at the
+    top and sink at the bottom. The source card's rows are the items processed out of the items in the feed (5/9)
     and the runs; a stage card's rows are the items it took in, passed on and dropped, and the artifacts
     it created when it said so; the sink card adds the total outputs. Presentational.
   props:
@@ -189,6 +189,17 @@ component PipelinePanel
 ```
 
 ```mdl
+component PipelineSummary
+  desc: |
+    The routine form's last section when the routine is a pipeline: the source and sink it runs between
+    (or the last run's error), and four fields whatever the number of stages: state, processed out of total,
+    runs and total outputs. Its Details button opens the pipeline companion. Presentational.
+  props:
+    ...PipelinePanel.props
+    onDetails?: () => void
+```
+
+```mdl
 component RoutineProperties
   desc: Object-properties form for a Routine, rendered via ObjectProperties.
   props:
@@ -200,6 +211,7 @@ component RoutineProperties
 ```mdl
 surface skill     -> SkillArticle    # article for Skill objects
 surface prompt        -> RoutineArticle      # article for Routine objects (template editor + run)
+surface pipeline      -> RoutinePipelineCompanion  # companion of a pipeline routine: PipelinePanel
 surface prompts       -> RoutineList         # space-home prompt list; dispatches RunPromptInNewChat
 ```
 
@@ -366,12 +378,15 @@ feat F-6: Create Trigger From Template
 
 ```mdl
 feat F-7: Pipeline State
-  uses: [PipelinePanel]
+  uses: [PipelinePanel, PipelineSummary]
 
   req F-7.1:
     when: a routine's `pipeline` field is true
-    then: its article shows PipelinePanel under the routine form, which stays as it is; runs stay in the
-          article's runs companion
+    then: its form ends with a Pipeline section, PipelineSummary, after Triggers, and the routine has a
+          pipeline companion, PipelinePanel; runs stay in the runs companion
+  req F-7.7:
+    when: Details in the Pipeline section is clicked
+    then: the pipeline companion opens, or stays open when it already is
   req F-7.2: The state is derived, never stored. A Script action with no source, or no action at all, is draft; source and no finished run is
              untested; a last run that failed is failing, deployed or not; a last run that passed is tested,
              or live when the trigger is enabled.
@@ -593,6 +608,14 @@ decision D-7: The article shows pipeline UI for a routine whose `pipeline` field
   by: user:dmaretskyi
   affects: [F-7.1, F-7.2, PipelinePanel]
   why: The user asked for a specific field on Routine, since routines with scripts exist without being pipelines and pipelines can be non-script (org.dxos.plugin.script#D-37).
+```
+
+```mdl
+decision D-8: The article shows a fixed-size Pipeline section as the form's last section, and the chain of stage cards moves to a pipeline companion, where it flows down. Hypercube gains a `flow` of `down`, which lays its columns out as rows and joins cards from bottom to top. Revises [D-5].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [F-7.1, F-7.7, PipelinePanel, PipelineSummary]
+  why: The user found the horizontal chain too wide for the article and wanted the summary to look like one of the form's sections, absent without a pipeline. They chose four fixed fields over a compact chain, which could still overflow with enough stages, and a Details button that only opens, never closes, the companion. They asked for the same connected Hypercube cards, flowing down instead of to the side, and no new UI components.
 ```
 
 ## Appendix: Extension Definitions

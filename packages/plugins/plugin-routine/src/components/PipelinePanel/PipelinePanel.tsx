@@ -22,7 +22,8 @@ export type PipelineStage = {
   readonly created?: number;
 };
 
-export type PipelinePanelProps = {
+/** What a pipeline's views show: its state, its newest run's stages, and its progress through its source. */
+export type PipelineView = {
   state: PipelineState;
   /** The stages of the newest run, source first. */
   stages?: readonly PipelineStage[];
@@ -40,7 +41,10 @@ export type PipelinePanelProps = {
   outputs?: number;
 };
 
-const STATE_HUE: Record<PipelineState, Tag.TagHue> = {
+export type PipelinePanelProps = PipelineView;
+
+/** The hue of a pipeline's state tag, shared by its views. */
+export const PIPELINE_STATE_HUE: Record<PipelineState, Tag.TagHue> = {
   draft: 'neutral',
   untested: 'neutral',
   failing: 'red',
@@ -62,7 +66,8 @@ const SOURCE = 'source';
 const stageNode = (index: number) => `stage:${index}`;
 
 /**
- * A pipeline's state and its newest run as a chain of cards, source to sink, each card with its numbers as rows.
+ * A pipeline's state and its newest run as a chain of cards, source at the top and sink at the bottom, each card
+ * with its numbers as rows. Fills its container, which is meant to be narrow: the routine's companion.
  * Presentation only, so a story can show every state without a space.
  */
 export const PipelinePanel = ({
@@ -129,8 +134,8 @@ export const PipelinePanel = ({
   return (
     <Layout.Flex
       column
-      classNames='p-trim-md gap-2 w-full min-w-0'
-      data-testid='routine.pipeline'
+      classNames='dx-fill p-trim-md gap-2 min-w-0 min-h-0'
+      data-testid='routine.pipeline.panel'
       data-state={state}
       data-source={sourceName}
       data-runs={runs}
@@ -142,12 +147,12 @@ export const PipelinePanel = ({
     >
       <Layout.Flex classNames='items-center gap-2'>
         <span className='grow'>{t('pipeline.title')}</span>
-        <Tag.Tag hue={STATE_HUE[state]} data-testid='routine.pipeline.state'>
+        <Tag.Tag hue={PIPELINE_STATE_HUE[state]} data-testid='routine.pipeline.panel.state'>
           {t(`pipeline.state.${state}.label`)}
         </Tag.Tag>
       </Layout.Flex>
       {error ? (
-        <p className='text-sm text-fg-muted line-clamp-3' data-testid='routine.pipeline.error'>
+        <p className='text-sm text-fg-muted line-clamp-3' data-testid='routine.pipeline.panel.error'>
           {error}
         </p>
       ) : null}
@@ -161,11 +166,12 @@ export const PipelinePanel = ({
         defaultFocus={[SOURCE]}
         mode='expand'
         expanded
+        flow='down'
         cardMode='full'
         sideCardMode='full'
         fieldMode='all'
       >
-        <Hypercube.Viewport classNames='h-64' data-testid='routine.pipeline.stages' />
+        <Hypercube.Viewport classNames='dx-grow' data-testid='routine.pipeline.stages' />
       </Hypercube.Root>
     </Layout.Flex>
   );

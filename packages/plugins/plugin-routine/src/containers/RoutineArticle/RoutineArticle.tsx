@@ -3,29 +3,28 @@
 //
 
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
-import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
+import React, { useCallback, useContext, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
-import { filterReadyFeedItems, resetFeedCursor } from '@dxos/compute-runtime';
+import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import { resetFeedCursor } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
-import * as Script from '@dxos/compute/Script';
-import { Annotation, type Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
-import { useObject, useQuery } from '@dxos/echo-react';
+import { type Database, Obj, Ref } from '@dxos/echo';
+import { useObject } from '@dxos/echo-react';
+import { Attention } from '@dxos/react-ui-attention/types';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
+import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
-import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 
-import { PipelinePanel, RoutineForm } from '#components';
+import { PipelineSummary, RoutineForm, RoutineFormSection } from '#components';
 import { RoutineOperation } from '#types';
 
 import { RoutineNamespace } from '../../namespace.ts';
-import { pipelineState } from '../../util/index.ts';
-import { type RoutineRun } from '../RoutineTraceCompanion/runs.ts';
-import { useRoutineRuns } from '../RoutineTraceCompanion/useRoutineRuns.ts';
+import { PIPELINE_COMPANION } from '../../paths.ts';
+import { usePipeline } from '../RoutinePipelineCompanion/usePipeline.ts';
 
 export type RoutineArticleProps = AppSurface.ObjectArticleProps<Routine.Routine>;
 
@@ -33,9 +32,8 @@ export type RoutineArticleProps = AppSurface.ObjectArticleProps<Routine.Routine>
  * Article surface for a {@link Routine}. The form edits the live routine in place; each trigger's on/off state
  * is toggled inline in the trigger editor. The toolbar exposes Run.
  *
- * A routine whose action is a Script is a pipeline: the article shows its state and the
- * stages of its last run as a chain of cards, under the same form, and the toolbar's Run reads Test and gains Deploy
- * and Reset.
+ * A routine marked as a pipeline gets a last form section with its state and totals, whose Details opens the
+ * stages of its last run in the pipeline companion, and the toolbar's Run reads Test and gains Deploy and Reset.
  *
  * TODO(wittjosiah): Disable editing while the routine is running (you shouldn't mutate running code). This was
  * previously wired as "read-only when enabled" via a routine-level toggle, but that is not how we want to
@@ -118,27 +116,17 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
       <Panel.Header>
         <ActionToolbar {...menuActions} attendableId={attendableId} classNames='dx-document' />
       </Panel.Header>
-      {pipeline ? (
-        <Panel.Body asChild>
-          <ScrollArea.Root orientation='vertical'>
-            <ScrollArea.Viewport>
-              {/* The form seeds its values once, so it is remounted when Deploy flips the trigger under it. */}
-              <RoutineForm
-                key={deployed ? 'deployed' : 'paused'}
-                db={db}
-                routine={subject}
-                readonly={readonly}
-                scroll={false}
-              />
-              <RoutinePipeline db={db} routine={subject} deployed={deployed} />
-            </ScrollArea.Viewport>
-          </ScrollArea.Root>
-        </Panel.Body>
-      ) : (
-        <Panel.Body asChild>
-          <RoutineForm db={db} routine={subject} readonly={readonly} />
-        </Panel.Body>
-      )}
+      <Panel.Body asChild>
+        {/* The form seeds its values once, so a pipeline's is remounted when Deploy flips the trigger under it. */}
+        <RoutineForm
+          key={pipeline ? (deployed ? 'deployed' : 'paused') : undefined}
+          db={db}
+          routine={subject}
+          readonly={readonly}
+        >
+          {pipeline && <RoutinePipelineSection db={db} routine={subject} />}
+        </RoutineForm>
+      </Panel.Body>
     </Panel.Root>
   );
 };
@@ -147,87 +135,22 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
 // Pipeline
 //
 
-type RoutinePipelineProps = {
-  db: Database.Database;
-  routine: Routine.Routine;
-  deployed: boolean;
-};
-
-/** The pipeline's state, derived from its action, its trigger and its runs in the trace feed. */
-const RoutinePipeline = ({ db, routine, deployed }: RoutinePipelineProps) => {
-  const [runnable] = useObject(Routine.runnableRef(routine));
-  const script = Obj.instanceOf(Script.Script, runnable) ? runnable : undefined;
-  const [source] = useObject(script?.source);
-  const runs = useRoutineRuns(db, routine);
-  const pending = usePendingItems(db, routine);
-
-  // The newest run that has ended: one still running says nothing yet about whether the script works.
-  const last = runs.find((run) => run.status === 'success' || run.status === 'failure');
-  const state = pipelineState({
-    // A script is built once it has source; any other action is built by being set.
-    built: script ? (source?.content ?? '').trim().length > 0 : routine.spec !== undefined,
-    deployed,
-    lastRun: last?.status === 'success' || last?.status === 'failure' ? last.status : undefined,
-  });
-  const outputs = useMemo(() => committed(runs), [runs]);
+/** The pipeline's state and totals as the form's last section; Details opens its stages in the companion. */
+const RoutinePipelineSection = ({ db, routine }: { db: Database.Database; routine: Routine.Routine }) => {
+  const { t } = UiHooks.useTranslation(RoutineNamespace.key);
+  const { invokePromise } = Hooks.useOperationInvoker();
+  const pipeline = usePipeline(db, routine);
+  // Opening an open companion leaves it open, so Details never doubles as a close.
+  const handleDetails = useCallback(
+    () => void invokePromise(LayoutOperation.UpdateCompanion, { subject: Attention.linkedSegment(PIPELINE_COMPANION) }),
+    [invokePromise],
+  );
 
   return (
-    <PipelinePanel
-      state={state}
-      stages={last?.stages}
-      error={last?.error}
-      runs={runs.length}
-      source={pending?.label}
-      pending={pending?.pending}
-      total={pending?.total}
-      outputs={outputs}
-    />
+    <RoutineFormSection title={t('pipeline.title')}>
+      <PipelineSummary {...pipeline} onDetails={handleDetails} />
+    </RoutineFormSection>
   );
-};
-
-/** What the runs' sinks committed, all runs together; undefined when no run drained a pipeline to a sink. */
-const committed = (runs: readonly RoutineRun[]): number | undefined => {
-  const sinks = runs.flatMap((run) => run.stages ?? []).filter((stage) => stage.kind === 'sink');
-  return sinks.length > 0 ? sinks.reduce((total, stage) => total + stage.out, 0) : undefined;
-};
-
-/** A feed's name, or that of the object that holds it, since a mailbox's feed carries no name of its own. */
-const sourceLabel = (feed: Feed.Feed): string | undefined => {
-  const parent = Obj.getParent(feed);
-  return Obj.getLabel(feed) ?? (parent ? Obj.getLabel(parent) : undefined);
-};
-
-const NO_FEED = Query.select(Filter.nothing());
-
-/** A feed trigger's items, and those past its cursor that a deployed pipeline has yet to process. */
-type PendingItems = { readonly pending: number; readonly total: number; readonly label?: string };
-
-/** How far a feed trigger's cursor is through its feed. Undefined for other triggers. */
-const usePendingItems = (db: Database.Database, routine: Routine.Routine): PendingItems | undefined => {
-  const [trigger] = useObject(routine.triggers.at(0));
-  const spec = trigger?.spec?.kind === 'feed' ? trigger.spec : undefined;
-  // Subscribed so the feed's arrival re-renders; the query needs the live object rather than its snapshot.
-  useObject(spec?.feed);
-  const feed = spec?.feed?.target;
-  const items = useQuery(db, feed ? Query.select(Filter.everything()).from(feed) : NO_FEED);
-  // The cursor is an annotation, which an object's snapshot does not carry, so it is read on each change.
-  const target = routine.triggers.at(0)?.target;
-  const stored = useSyncExternalStore(
-    useCallback((onChange: () => void) => (target ? Obj.subscribe(target, onChange) : () => {}), [target]),
-    () => (target ? Annotation.get(target, Feed.CursorAnnotation).pipe(Option.getOrUndefined) : undefined),
-  );
-  const label = feed ? sourceLabel(feed) : undefined;
-  return useMemo(() => {
-    if (!spec) {
-      return undefined;
-    }
-    const cursor = stored !== undefined && stored !== Feed.START ? Feed.Cursor.make(stored) : undefined;
-    return {
-      label,
-      pending: filterReadyFeedItems(items, cursor).length,
-      total: filterReadyFeedItems(items, undefined).length,
-    };
-  }, [spec, label, items, stored]);
 };
 
 //
