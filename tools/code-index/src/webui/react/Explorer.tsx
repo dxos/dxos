@@ -265,18 +265,21 @@ const displayName = (node: Protocol.TreeNode, label: string = node.label): strin
   (node.kind === 'entry' || node.kind === 'file') && MODULE_FILE.test(node.label) ? moduleName(label) : label;
 
 const MODULE_GLYPH: Glyph = { icon: SYMBOL_ICONS['symbol-namespace'] };
+const REPO_GLYPH: Glyph = { icon: SYMBOL_ICONS.repo };
+const FOLDER_GLYPH: Glyph = { icon: SYMBOL_ICONS.folder };
 
 /**
  * The VS Code glyph for a node, as a sprite icon and its colour class: Seti's for files, codicons for
- * declarations, and none for folders, as Seti draws them. The tree and the Cmd+P palette both use it,
+ * declarations and for the repository and its folders. The tree and the Cmd+P palette both use it,
  * so a thing looks the same wherever it is listed.
  */
 export const glyphOf = (node: Protocol.TreeNode): Glyph | undefined => {
   switch (node.kind) {
     case 'repo':
+      return REPO_GLYPH;
     case 'dir':
     case 'folder':
-      return undefined;
+      return FOLDER_GLYPH;
     case 'package':
       return PACKAGE_ICON;
     // A module reads as one, `{}`, whichever kind of row reaches it; a non-code entry keeps its file glyph.
@@ -292,7 +295,7 @@ export const glyphOf = (node: Protocol.TreeNode): Glyph | undefined => {
   }
 };
 
-/** The row's icon, or nothing for a folder. */
+/** The row's icon. */
 const RowIcon = ({ node }: { node: Protocol.TreeNode }) => {
   const glyph = glyphOf(node);
   return glyph ? <Icon.Icon icon={glyph.icon} classNames={glyph.className} /> : null;
@@ -332,6 +335,14 @@ const renderRow = (node: TreeNode<Protocol.TreeNode>) => (
       <span className={`min-w-0 truncate ${STATUS_CLASSES[node.item.status]}`} data-status={node.item.status}>
         <Tree.ItemText />
       </span>
+    ) : node.item?.kind === 'repo' ? (
+      // The repository's detail (a comparison's title) can be long: it shares the name's column and truncates there.
+      <span className='flex min-w-0 items-baseline gap-2'>
+        <span className='shrink-0'>
+          <Tree.ItemText />
+        </span>
+        <span className='text-fg-muted truncate text-xs'>{node.item.detail}</span>
+      </span>
     ) : (
       <Tree.ItemText />
     )}
@@ -339,7 +350,7 @@ const renderRow = (node: TreeNode<Protocol.TreeNode>) => (
     {/* One column for both, since the row is a grid of fixed columns and a fifth child would wrap. */}
     <span className='flex min-w-0 items-center justify-end gap-1.5 pe-2'>
       <span className='text-fg-muted truncate text-xs'>
-        {node.item?.detail !== node.item?.label ? node.item?.detail : undefined}
+        {node.item?.kind !== 'repo' && node.item?.detail !== node.item?.label ? node.item?.detail : undefined}
       </span>
       {node.item && <ChangeBadge node={node.item} />}
     </span>
