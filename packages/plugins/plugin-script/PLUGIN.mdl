@@ -701,7 +701,7 @@ test QA-3: Ask the assistant for a script that counts the inbox into a sheet, an
     Run once counts the mail that arrived since.
   actors: human
   covers: [F-5, F-8]
-  status: unverified        # driven by autocue/sender-tally.mjs
+  status: unverified
   given:
     - an identity exists
     - plugin-script, plugin-inbox, plugin-sheet and plugin-routine are enabled
@@ -738,27 +738,39 @@ test QA-3: Ask the assistant for a script that counts the inbox into a sheet, an
 ```
 
 ```mdl
-test QA-4: Have the script run on every new email
+test QA-4: Ask the mailbox's chat for a script that keeps a sheet of counts current
   desc: |
-    The second half of QA-3: the agent attaches the script to the mailbox's feed, so a new email
-    updates the sheet with no one clicking Run once. The trigger targets the Script object itself.
+    One ask in the chat beside a mailbox: the agent creates a Script, writes it, runs it once here in
+    the app, and attaches it to the mailbox's feed with automateScript, so a new email updates the
+    sheet with no one clicking Run once. The trigger targets the Script object itself.
   actors: human
-  covers: [F-5, F-9]
-  status: unverified        # driven by autocue/sender-tally.mjs, after QA-3
+  covers: [F-5, F-8, F-9]
+  status: unverified        # driven by autocue/sender-tally.mjs
   given:
-    - the end state of QA-3: the Email counts sheet shows Dara 2, Jonas 1 and Wes 1
+    - an identity exists
+    - plugin-script, plugin-inbox, plugin-sheet and plugin-routine are enabled
+    - space: a space made from the Northwind Sales template, whose Sales mailbox holds one message
+      each from Ruth, Mo, Gil, Inés, Dara and Wes, and two replies from Priya
+    - sheet: an empty sheet named "Email counts" in the space
   steps:
-    - name: Ask to automate it
+    - name: Open the Sales inbox
+      do: Open Mailboxes, then Sales.
+      expect: the mailbox lists the messages, Wes's "Depot rollout order" first
+    - name: Ask the mailbox's chat
       do: |
-        In the chat beside the sheet, send "Run the email counting script on every new email in the
-        Sales mailbox."
-      expect: the agent calls automateScript; a routine whose action is the Script appears in the space
-    - name: A new email arrives
-      do: A reply from Wes is delivered to the Inbox.
-      expect: the routine's trigger fires the script
-    - name: See the count change
-      do: Watch the Email counts sheet.
-      expect: Wes goes to 2; Dara and Jonas unchanged
+        Open the assistant beside the mailbox and send "Write a script that counts the emails from
+        each sender into the Email counts sheet, and have it run on every new email."
+      expect: the agent creates a Script, writes a module into it, runs it once and calls
+        automateScript; a routine whose action is the Script appears in the space
+    - name: See the counts
+      do: Open the Email counts sheet.
+      expect: one row per sender; Ruth, Mo, Gil, Dara and Wes each 1
+    - name: New mail arrives
+      do: A follow-up from Dara and a first message from Jonas are delivered to the Inbox.
+      expect: the routine's trigger fires the script; the sheet shows Dara 2 and a row for Jonas
+        with 1, with no one clicking Run once
+  note: What the agent writes is model-behavioural; the checks read the sheet and the routines, not the source, and
+    accept a row keyed by the sender's name as well as its address.
 ```
 
 ```mdl
@@ -1371,21 +1383,21 @@ decision D-46: QA-9's Enable step expects the switch on and 6/6 processed on the
 ```
 
 ```mdl
-decision D-47: QA-3 and QA-4 run in a space made from the Northwind Sales template, and `autocue/sender-tally.mjs` records them: the chat asks for a script that counts each sender's email into an "Email counts" sheet, Run once counts the mail that arrived since, and a routine set up from the chat keeps the sheet current. It replaces the Email counts template and the `run-once.mjs` flow, which plugin-debug and this plugin no longer carry.
+decision D-47: The Composer demo of the sender tally runs in a space made from the Northwind Sales template, and `autocue/sender-tally.mjs` records it as QA-4: one ask in the chat beside the Sales mailbox has the agent write a script that counts each sender's email into an "Email counts" sheet, run it, and set up the routine that keeps the sheet current. The demo leaves out Run once. It replaces the Email counts template and the `run-once.mjs` flow, which plugin-debug and this plugin no longer carry.
   date: 2026-12-07
   by: user:wittjosiah
   affects: [QA-3, QA-4]
-  why: Northwind's Sales mailbox already holds the mail the demo counts, so a template made only for this demo is one more thing to keep.
-  rejected: [keeping the Email counts template beside Northwind — two spaces for one demo]
+  why: Northwind's Sales mailbox already holds the mail the demo counts, so a template made only for this demo is one more thing to keep. Asking once, from the mailbox, shows the agent doing the whole job.
+  rejected: [keeping the Email counts template beside Northwind — two spaces for one demo, a demo that creates the script by hand and fires it with Run once before automating it — the manual steps hide what the agent does]
 ```
 
 ```mdl
-decision D-48: In QA-3 the sheet starts empty and is made before the take; the mail that arrives mid-demo is added to the mailbox's feed and tagged Inbox, since Northwind's Inbox lists only tagged messages. In QA-4 the routine is asked for from the chat beside the sheet, naming the script and the mailbox. The checks read the sheet and accept a row keyed by a sender's name or address. Fills in [D-47].
+decision D-48: In QA-4 the sheet starts empty and is made before the take; the mail that arrives mid-demo is added to the mailbox's feed and tagged Inbox, since Northwind's Inbox lists only tagged messages. The checks read the sheet and the space's routines and accept a row keyed by a sender's name or address. QA-3 keeps the Run once path on the same space, with no flow driving it. Fills in [D-47].
   date: 2026-12-07
   by: agent:claude-code
   for: user:wittjosiah
   affects: [QA-3, QA-4]
-  why: Which column the agent keys rows by is the model's choice, and a message on the feed without the Inbox tag never shows in the mailbox the demo films.
+  why: Which column the agent keys rows by is the model's choice, and a message on the feed without the Inbox tag never shows in the mailbox the demo films. Run once still needs a test once the demo stops covering it.
   rejected: [syncing a real mailbox — the demo would depend on someone's account and its mail]
 ```
 

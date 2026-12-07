@@ -3,13 +3,12 @@
 //
 
 /**
- * Northwind's sales inbox and an empty Email counts sheet. The chat is asked for a script that counts each sender's
- * email into the sheet: the agent writes it into a Script and runs it, right here in Composer. Two more emails arrive
- * and Run once counts them. Then the chat is asked to run it on every new email: the agent adds a routine whose
- * trigger, on the mailbox's feed, fires the Script, and the next email updates the sheet with no one clicking anything.
+ * Northwind's sales inbox and an empty Email counts sheet. One ask in the chat beside the mailbox: a script that counts
+ * each sender's email into the sheet and runs on every new email. The agent creates a Script, writes it, runs it right
+ * here in Composer, and adds a routine whose trigger, on the mailbox's feed, fires the Script. Then new mail updates
+ * the sheet with no one clicking anything.
  *
  * @title Scripts: count the inbox into a sheet
- * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-3
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-4
  * @app composer-app via `DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 5180`,
  *   against an EDGE that serves the assistant's model
@@ -17,13 +16,11 @@
  * @driver `run` with `"countdown": false`, so the take opens on its title
  */
 
-const SUBTITLE = 'plugin-script/PLUGIN.mdl · QA-3';
-const SUBTITLE_AUTOMATE = 'plugin-script/PLUGIN.mdl · QA-4';
+const SUBTITLE = 'plugin-script/PLUGIN.mdl · QA-4';
 const TEMPLATE = 'org.dxos.plugin-debug.template.pipeline';
 const SPACE = 'Northwind Sales';
 const MAILBOX = 'Sales';
 const SHEET = 'Email counts';
-const SCRIPT = 'Count emails';
 const PLUGINS = [
   'org.dxos.plugin.debug',
   'org.dxos.plugin.inbox',
@@ -31,9 +28,8 @@ const PLUGINS = [
   'org.dxos.plugin.script',
   'org.dxos.plugin.sheet',
 ];
-const PROMPT = 'Write a script that counts the emails from each sender into the Email counts sheet, and run it.';
-// Asked from the sheet's chat, which has the sheet in its context rather than the script, so it names the script.
-const AUTOMATE_PROMPT = 'Run the email counting script on every new email in the Sales mailbox.';
+const PROMPT =
+  'Write a script that counts the emails from each sender into the Email counts sheet, and have it run on every new email.';
 const AGENT_TIMEOUT = 300_000;
 const BEAT = 1_200;
 
@@ -47,11 +43,6 @@ const JONAS = {
   sender: { name: 'Jonas Vail', email: 'jonas@tinderbox.example' },
   subject: 'Trial for the studio',
   text: 'Saw your demo at the meetup. Could we get a trial for our studio?',
-};
-const WES = {
-  sender: { name: 'Wes Kowalski', email: 'wes@bellweather.example' },
-  subject: 'Re: Depot rollout order',
-  text: 'The northern depots are live. We start on the south next week.',
 };
 
 /** The sender's name for each address the checks read, since the agent may key a row by either. */
@@ -78,25 +69,17 @@ const SECOND_COUNTS = {
   'wes@bellweather.example': 1,
 };
 
-const THIRD_COUNTS = {
-  'dara.osei@meridianhealth.example': 2,
-  'jonas@tinderbox.example': 1,
-  'wes@bellweather.example': 2,
-};
-
 const PLANK = '[data-testid="deck.plank"]';
 const COMPANION = '[data-testid="deck.companion"]';
 const ASSISTANT_TAB = '[data-testid="deck.companion.tab.assistant-chat"]';
 const PROMPT_INPUT = `${COMPANION} [data-testid="assistant.prompt"] .cm-content`;
-const RUN_ONCE = `${PLANK} [data-testid="script.run"]`;
-const OUTPUT = `${PLANK} [data-testid="script.run-output"]`;
 const GRID = `${PLANK} .dx-grid`;
 const BUSY = /Generating|Contacting|Calling tool|Thinking…/;
 /** A navtree entry by its exact label. */
 const TREE_ITEM = (label) => `[data-testid="deck.sidebar"] :text-is("${label}") >> visible=true`;
 
-const caption = async (demo, value, subtitle = SUBTITLE) => {
-  await demo.caption({ value, subtitle, position: 'middle' });
+const caption = async (demo, value) => {
+  await demo.caption({ value, subtitle: SUBTITLE, position: 'middle' });
   await demo.sleep({ ms: 1_800 });
 };
 
@@ -421,47 +404,40 @@ export const steps = [
       await demo.title({ value: 'Scripts', subtitle: 'Count the inbox into a sheet', hold: 3_000 });
       await caption(demo, 'The sales inbox');
       await openTreeItem(demo, page, ['Mailboxes'], MAILBOX);
-      await page.locator(`${PLANK} :text("${WES.sender.name}")`).first().waitFor({ timeout: 30_000 });
+      await page.locator(`${PLANK} :text("Wes Kowalski")`).first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(BEAT * 2);
     },
   },
   {
-    name: 'Create the script',
-    narration: 'Add a script to the space. It starts from a template: an operation with its handler.',
-    done: async ({ page }) => (await page.locator(RUN_ONCE).count()) > 0,
-    run: async ({ demo, page }) => {
-      await caption(demo, 'Create a script');
-      await demo.click({ selector: '[data-testid="spacePlugin.createObject"] >> nth=0', label: 'Add to space' });
-      await demo.type({ selector: '[data-testid="create-object-form.schema-input"]', value: 'script', delay: 60 });
-      await demo.click({ selector: '[data-testid="create-object-form.type.org.dxos.type.script"]', label: 'Script' });
-      await demo.type({ selector: '[role="dialog"] input[placeholder="Name"]', value: SCRIPT, delay: 60 });
-      await demo.click({ selector: '[role="dialog"] [data-testid="save-button"]', label: 'Create' });
-      await page.locator(RUN_ONCE).first().waitFor({ timeout: 30_000 });
-      await page.waitForTimeout(BEAT * 2);
-    },
-  },
-  {
-    name: 'Ask the chat for a script',
+    name: "Ask the mailbox's chat",
     narration:
-      'Ask the chat beside the script to count the email from each sender into the Email counts sheet, and run it.',
-    done: ({ page }) => hasCounts(page, FIRST_COUNTS),
+      "Ask the chat beside the mailbox for a script that counts each sender's email into the Email counts sheet and runs on every new email.",
+    done: async ({ page }) => (await hasCounts(page, FIRST_COUNTS)) && hasScriptRoutine(page),
     run: async ({ demo, page }) => {
-      await caption(demo, 'Ask the chat for a script');
+      await caption(demo, "Ask the mailbox's chat");
       await openAssistant(demo, page);
       await ask(demo, page, PROMPT);
       await page.locator(`${COMPANION} :text("Generating")`).first().waitFor({ timeout: 60_000 });
     },
   },
   {
-    name: 'The agent writes the script and runs it',
-    narration: 'The agent writes the script into the Script object and runs it once, here in the app.',
+    name: 'The agent writes the script, runs it and sets up a routine',
+    narration:
+      'The agent creates a Script, writes it and runs it once, here in the app. Then it adds a routine whose trigger, on the mailbox, runs the script on each new email.',
     run: async ({ demo, page }) => {
-      await caption(demo, 'The agent writes the script and runs it');
+      await caption(demo, 'The agent writes the script, runs it and sets up a routine');
       await demo.speed({ factor: 8 });
       await waitForSheet(page, FIRST_COUNTS, AGENT_TIMEOUT);
+      const deadline = Date.now() + AGENT_TIMEOUT;
+      while (!(await hasScriptRoutine(page))) {
+        if (Date.now() > deadline) {
+          throw new Error('The agent set up no routine that runs a script.');
+        }
+        await page.waitForTimeout(1_000);
+      }
       await waitForAgent(page);
       await demo.speed({ factor: 1 });
-      await page.waitForTimeout(BEAT * 2);
+      await page.waitForTimeout(BEAT * 3);
     },
   },
   {
@@ -476,92 +452,22 @@ export const steps = [
     },
   },
   {
-    name: 'Two more emails arrive',
-    narration: 'Two more emails arrive: Dara follows up, and Jonas writes for the first time.',
-    done: async ({ page }) => (await delivered(page, DARA.subject)) && delivered(page, JONAS.subject),
+    name: 'New mail updates the sheet by itself',
+    narration:
+      'Dara follows up and Jonas writes for the first time. The routine runs the script, and the sheet updates.',
     run: async ({ demo, page }) => {
-      await caption(demo, 'Two more emails arrive');
-      await openTreeItem(demo, page, ['Mailboxes'], MAILBOX);
-      await page.waitForTimeout(BEAT);
+      await caption(demo, 'New mail updates the sheet by itself');
       await deliver(page, DARA);
-      await page.locator(`${PLANK} :text("${DARA.subject}")`).first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(BEAT);
       await deliver(page, JONAS);
-      await page.locator(`${PLANK} :text("${JONAS.subject}")`).first().waitFor({ timeout: 30_000 });
-      await page.waitForTimeout(BEAT * 2);
-    },
-  },
-  {
-    name: 'Run it once',
-    narration: 'Run once runs the script just in time, here in the app, against this space. Nothing is deployed.',
-    done: ({ page }) => hasCounts(page, SECOND_COUNTS),
-    run: async ({ demo, page }) => {
-      await caption(demo, 'Run once counts them');
-      await openFromDatabase(demo, page, 'Scripts', SCRIPT);
-      await page.locator(RUN_ONCE).first().waitFor({ timeout: 30_000 });
-      await page.waitForTimeout(BEAT);
-      await demo.click({ selector: RUN_ONCE, label: 'Run once' });
-      await page.locator(OUTPUT).first().waitFor({ timeout: 60_000 });
-      await page.waitForFunction((selector) => !document.querySelector(selector)?.disabled, RUN_ONCE, {
-        timeout: 60_000,
-      });
-      const output = await page.locator(OUTPUT).first().innerText();
-      if (output.startsWith('Failed')) {
-        throw new Error(`The script failed: ${output}`);
-      }
-      await waitForSheet(page, SECOND_COUNTS, 30_000);
-      await page.waitForTimeout(BEAT * 2);
-    },
-  },
-  {
-    name: 'See the new counts',
-    narration: 'Dara goes to two, and Jonas gets a row.',
-    run: async ({ demo, page }) => {
-      await caption(demo, 'Dara goes to two, and Jonas gets a row');
-      await openFromDatabase(demo, page, 'Sheets', SHEET);
-      await page.locator(GRID).first().waitFor({ timeout: 30_000 });
-      await waitForGrid(page, SECOND_COUNTS);
-      await page.waitForTimeout(BEAT * 3);
-    },
-  },
-  {
-    name: 'Ask the chat to run it on every new email',
-    narration:
-      'Now the chat beside the sheet asks for it to run by itself. The agent adds a routine whose trigger, on the mailbox feed, fires the script.',
-    done: ({ page }) => hasScriptRoutine(page),
-    run: async ({ demo, page }) => {
-      await caption(demo, 'Ask for it to run on every new email', SUBTITLE_AUTOMATE);
-      await openAssistant(demo, page);
-      await ask(demo, page, AUTOMATE_PROMPT);
-      await demo.speed({ factor: 8 });
-      const deadline = Date.now() + AGENT_TIMEOUT;
-      while (!(await hasScriptRoutine(page))) {
-        if (Date.now() > deadline) {
-          throw new Error('The agent did not add a routine for the script.');
-        }
-        await page.waitForTimeout(2_000);
-      }
-      await waitForAgent(page);
-      await demo.speed({ factor: 1 });
-      await caption(demo, 'A routine now runs the script on each new email', SUBTITLE_AUTOMATE);
-      await page.waitForTimeout(BEAT * 2);
-    },
-  },
-  {
-    name: 'New mail updates the sheet by itself',
-    narration: 'Wes writes back. The routine runs the script, and his count goes to two with no one clicking Run once.',
-    done: ({ page }) => hasCounts(page, THIRD_COUNTS),
-    run: async ({ demo, page }) => {
-      await caption(demo, 'An email from Wes updates the sheet by itself', SUBTITLE_AUTOMATE);
-      await deliver(page, WES);
-      await waitForGrid(page, THIRD_COUNTS, 60_000);
+      await waitForGrid(page, SECOND_COUNTS, 120_000);
       await page.waitForTimeout(BEAT * 2);
     },
   },
   {
     name: 'Close on the sheet',
     narration:
-      'The script runs here, in the app, on the space’s own data, and an agent wrote it, ran it, and keeps it running as mail arrives.',
+      "One ask in the mailbox's chat: the agent wrote the script, ran it here on the space's own data, and keeps it running as mail arrives.",
     run: async ({ page }) => {
       await page.waitForTimeout(BEAT * 8);
     },
