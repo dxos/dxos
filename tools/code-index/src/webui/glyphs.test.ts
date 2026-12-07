@@ -1,0 +1,33 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, test } from 'vitest';
+
+import * as Protocol from '../workspace/Protocol.ts';
+import { displayName, glyphOf } from './glyphs.ts';
+import { FILE_ICONS, SYMBOL_ICONS } from './react/vscode-icons.generated.ts';
+
+const node = (kind: Protocol.TreeNode['kind'], label: string) =>
+  new Protocol.TreeNode({ id: `${kind}:${label}`, label, kind, branch: true });
+
+describe('glyphs', () => {
+  test('a package entry reads as a module: no extension, the namespace glyph', ({ expect }) => {
+    const entry = node('entry', './Obj.ts');
+    expect(displayName(entry)).toBe('./Obj');
+    expect(glyphOf(entry)?.icon).toBe(SYMBOL_ICONS['symbol-namespace']);
+  });
+
+  test('a file in src that no entry exposes reads as a file: its extension and its Seti glyph', ({ expect }) => {
+    const file = node('file', 'Tree.tsx');
+    expect(displayName(file)).toBe('Tree.tsx');
+    expect(glyphOf(file)).toEqual(FILE_ICONS['.tsx']);
+    expect(displayName(file, 'Tree.tsx')).toBe('Tree.tsx');
+  });
+
+  test('a non-code entry keeps its name and file glyph', ({ expect }) => {
+    const entry = node('entry', './styles.css');
+    expect(displayName(entry)).toBe('./styles.css');
+    expect(glyphOf(entry)).toEqual(FILE_ICONS['.css']);
+  });
+});

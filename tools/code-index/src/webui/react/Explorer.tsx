@@ -37,11 +37,11 @@ import * as Protocol from '../../workspace/Protocol.ts';
 import { api } from '../client.ts';
 import { registerCommands, registerState } from '../commands.ts';
 import { compareFromUrl, compareToUrl } from '../compareParam.ts';
+import { displayName, glyphOf } from '../glyphs.ts';
 import { languageOf } from '../language.ts';
 import { type DiffLine, lineDiff } from '../lineDiff.ts';
 import { useHighlightedLines } from './useHighlightedLines.ts';
 import { useReferenceLinks } from './useReferenceLinks.ts';
-import { DEFAULT_FILE_ICON, FILE_ICONS, type Glyph, PACKAGE_ICON, SYMBOL_ICONS } from './vscode-icons.generated.ts';
 
 /**
  * The tree tab: the repository's file tree down to each package, then each package's entrypoints and
@@ -221,79 +221,6 @@ const createModel = (compare?: Protocol.Comparison): ExplorerModel => {
     ensureLoaded,
     refresh,
   };
-};
-
-/** Codicons are one colour; VS Code tints each declaration kind, light theme first, then dark. */
-const SYMBOL_GLYPHS: Record<string, { readonly icon: string; readonly className?: string }> = {
-  function: { icon: 'symbol-method', className: 'text-[#652d90] dark:text-[#b180d7]' },
-  method: { icon: 'symbol-method', className: 'text-[#652d90] dark:text-[#b180d7]' },
-  class: { icon: 'symbol-class', className: 'text-[#d67e00] dark:text-[#ee9d28]' },
-  enum: { icon: 'symbol-enum', className: 'text-[#d67e00] dark:text-[#ee9d28]' },
-  interface: { icon: 'symbol-interface', className: 'text-[#007acc] dark:text-[#75beff]' },
-  variable: { icon: 'symbol-variable', className: 'text-[#007acc] dark:text-[#75beff]' },
-  property: { icon: 'symbol-field', className: 'text-[#007acc] dark:text-[#75beff]' },
-  // Members: an accessor reads as the property it stands for, a constructor as a method.
-  getter: { icon: 'symbol-field', className: 'text-[#007acc] dark:text-[#75beff]' },
-  setter: { icon: 'symbol-field', className: 'text-[#007acc] dark:text-[#75beff]' },
-  constructor: { icon: 'symbol-method', className: 'text-[#652d90] dark:text-[#b180d7]' },
-  type: { icon: 'symbol-structure' },
-  namespace: { icon: 'symbol-namespace' },
-};
-
-/** Seti's glyph for a file: by its exact name first, then by its longest matching extension, as VS Code resolves it. */
-const fileGlyph = (path: string): Glyph => {
-  const name = path.split('/').at(-1) ?? path;
-  if (FILE_ICONS[name]) {
-    return FILE_ICONS[name];
-  }
-  for (let dot = name.indexOf('.'); dot >= 0; dot = name.indexOf('.', dot + 1)) {
-    const glyph = FILE_ICONS[name.slice(dot)];
-    if (glyph) {
-      return glyph;
-    }
-  }
-  return DEFAULT_FILE_ICON;
-};
-
-/** A JavaScript or TypeScript source file, which the tree treats as a module. */
-const MODULE_FILE = /\.[cm]?[jt]sx?$/;
-
-/** A module is named without its extension (`./Obj`, `Order`), as an import names it; the `{}` glyph says what it is. */
-const moduleName = (name: string): string => name.replace(MODULE_FILE, '');
-
-/** What a node is called wherever it is listed: the tree row, the palette row, the card's title. */
-const displayName = (node: Protocol.TreeNode, label: string = node.label): string =>
-  (node.kind === 'entry' || node.kind === 'file') && MODULE_FILE.test(node.label) ? moduleName(label) : label;
-
-const MODULE_GLYPH: Glyph = { icon: SYMBOL_ICONS['symbol-namespace'] };
-const REPO_GLYPH: Glyph = { icon: SYMBOL_ICONS.repo };
-const FOLDER_GLYPH: Glyph = { icon: SYMBOL_ICONS.folder };
-
-/**
- * The VS Code glyph for a node, as a sprite icon and its colour class: Seti's for files, codicons for
- * declarations and for the repository and its folders. The tree and the Cmd+P palette both use it,
- * so a thing looks the same wherever it is listed.
- */
-export const glyphOf = (node: Protocol.TreeNode): Glyph | undefined => {
-  switch (node.kind) {
-    case 'repo':
-      return REPO_GLYPH;
-    case 'dir':
-    case 'folder':
-      return FOLDER_GLYPH;
-    case 'package':
-      return PACKAGE_ICON;
-    // A module reads as one, `{}`, whichever kind of row reaches it; a non-code entry keeps its file glyph.
-    case 'entry':
-    case 'file':
-      return MODULE_FILE.test(node.label) ? MODULE_GLYPH : fileGlyph(node.label);
-    default: {
-      const symbol = SYMBOL_GLYPHS[node.kind === 'namespace' ? 'namespace' : (node.detail ?? '')] ?? {
-        icon: 'symbol-misc',
-      };
-      return { icon: SYMBOL_ICONS[symbol.icon], className: symbol.className };
-    }
-  }
 };
 
 /** The row's icon. */

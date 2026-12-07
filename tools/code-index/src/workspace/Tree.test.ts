@@ -166,6 +166,23 @@ describe('Tree', () => {
     ]);
   });
 
+  test("in src, a package's entry is the same row as under the package, and any other file reads as a file", async ({
+    expect,
+  }) => {
+    const [entries] = await withTree((tree) => tree.children([`pkg:${pkg}`]));
+    const [src] = await withTree((tree) => tree.children(['src:packages/lib/src']));
+    const index = src.children.find((node) => node.id === `mod:${file('index.ts')}`);
+    expect(index).toEqual(entries.children.find((node) => node.id === index?.id));
+    expect(src.children.find((node) => node.id === `mod:${file('Obj.ts')}`)).toMatchObject({
+      label: './Obj.ts',
+      kind: 'entry',
+    });
+    expect(src.children.find((node) => node.id === `mod:${file('Box.ts')}`)).toMatchObject({
+      label: 'Box.ts',
+      kind: 'file',
+    });
+  });
+
   test("a package's src is a file tree of its modules, folders first and tests left out", async ({ expect }) => {
     const app = Ontology.packageIri('@fixture/app').value;
     expect(await childrenOf(`pkg:${app}`)).toEqual(['src']);

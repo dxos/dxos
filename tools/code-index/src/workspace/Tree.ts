@@ -60,11 +60,13 @@ SELECT ?pkg ?file ?path WHERE {
 const NOT_TEST = `FILTER(!REGEX(?path, "\\\\.(test|stories|spec)\\\\.tsx?$"))`;
 
 // Every TypeScript module below a folder, at any depth; the folder's own rows are derived from the paths.
+// An entry of its package is marked, with its package's path, so its row can be the package's entry row.
 const sourceFilesQuery = (folder: string) => `${DEUS}
-SELECT ?file ?path WHERE {
+SELECT ?file ?path ?entryOf WHERE {
   ?file deus:path ?path ; deus:language "typescript" .
   FILTER(STRSTARTS(?path, ${literal(`${folder}/`)}))
   ${NOT_TEST}
+  OPTIONAL { ?pkg deus:entry ?file ; deus:packagePath ?entryOf }
 }`;
 
 const hasSourcesQuery = (pkg: Package) => `${DEUS}
@@ -528,9 +530,22 @@ export const make = (store: Store.Api, root: string) =>
               if (slash >= 0) {
                 subfolders.add(rest.slice(0, slash));
               } else {
+                // A row is keyed by its id, and an entry's id is its file's: in `src` it is the same row as under
+                // its package, a module, where every other file reads as the file it is.
                 modules.set(
                   row.file,
-                  new Protocol.TreeNode({ id: `${MODULE}${row.file}`, label: rest, kind: 'file', branch: true }),
+                  row.entryOf === undefined
+                    ? new Protocol.TreeNode({ id: `${MODULE}${row.file}`, label: rest, kind: 'file', branch: true })
+                    : new Protocol.TreeNode({
+                        id: `${MODULE}${row.file}`,
+                        label: entryLabel({ iri: '', name: '', path: row.entryOf }, row.path),
+                        kind: 'entry',
+                        branch: true,
+                        detail:
+                          (yield* subpathKeys(root, { iri: '', name: '', path: row.entryOf })).get(row.path) === '.'
+                            ? ROOT_ENTRY
+                            : undefined,
+                      }),
                 );
               }
             }
