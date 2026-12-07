@@ -65,12 +65,22 @@ describe('Tree', () => {
     );
     await writeFile(
       join(src, 'Obj.ts'),
-      ['/** Makes one. */', 'export const make = () => {', '  return 1;', '};', '', 'export interface Any {}', ''].join(
-        '\n',
-      ),
+      [
+        '/** Makes one. */',
+        'export const make = () => {',
+        '  return 1;',
+        '};',
+        '',
+        'export interface Any {}',
+        'const internal = 2;',
+        '',
+      ].join('\n'),
     );
     // Its default export is its own: `export *` from index.ts does not carry it.
-    await writeFile(join(src, 'extra.ts'), 'export const extra = 1;\nexport  default class Extra {}\n');
+    await writeFile(
+      join(src, 'extra.ts'),
+      'export const extra = 1;\nexport  default class Extra {}\nconst helper = 0;\n',
+    );
     // Its default is a re-export alias, which `export *` from index.ts does not carry either.
     await writeFile(join(src, 'barrel.ts'), "export { thing as default } from './named.ts';\n");
     await writeFile(join(src, 'named.ts'), 'export const thing = 1;\nexport const hidden = 2;\n');
@@ -207,7 +217,7 @@ describe('Tree', () => {
       ['main.ts', 'file'],
     ]);
     expect(await childrenOf('src:packages/app/src/services')).toEqual(['Sandbox.ts']);
-    expect(await childrenOf(`mod:${appFile('services/Sandbox.ts')}`)).toEqual(['SandboxService']);
+    expect(await childrenOf(`mod:${appFile('services/Sandbox.ts')}`)).toEqual(['SandboxService', 'secret']);
     expect(await childrenOf('src:packages/app/src/routes')).toEqual(['[id]']);
     expect(await childrenOf('src:packages/app/src/routes/[id]')).toEqual(['page.ts']);
   });
@@ -235,6 +245,22 @@ describe('Tree', () => {
       ['Any', 'interface'],
       ['make', 'function'],
     ]);
+  });
+
+  test('a module lists its exports first, then what it keeps to itself, marked; neither export * nor a namespace carries the latter', async ({
+    expect,
+  }) => {
+    const [module] = await withTree((tree) => tree.children([`mod:${file('Obj.ts')}`]));
+    expect(module.children.map((node) => [node.label, node.exported])).toEqual([
+      ['Any', undefined],
+      ['make', undefined],
+      ['internal', false],
+    ]);
+    const [obj] = await withTree((tree) => tree.children([`sym:${symbol('index.ts', 'Obj')}`]));
+    expect(obj.children.map((node) => node.label)).not.toContain('internal');
+    const [entry] = await withTree((tree) => tree.children([`mod:${file('index.ts')}`]));
+    expect(entry.children.map((node) => node.label)).not.toContain('helper');
+    expect((await childrenOf(`mod:${file('extra.ts')}`)).at(-1)).toBe('helper');
   });
 
   test('several ids resolve in one call, an unknown one to no children', async ({ expect }) => {
@@ -279,9 +305,11 @@ describe('Tree', () => {
       module,
       `sym:${appSymbol('services/Sandbox.ts', 'SandboxService')}`,
     ]);
+    // What the module keeps to itself is a row under it too.
     expect(await withTree((tree) => tree.locate(`sym:${appSymbol('services/Sandbox.ts', 'secret')}`))).toEqual([
       ...above,
       module,
+      `sym:${appSymbol('services/Sandbox.ts', 'secret')}`,
     ]);
     expect(await withTree((tree) => tree.locate('sym:bogus'))).toBeUndefined();
   });

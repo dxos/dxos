@@ -45,6 +45,10 @@ export const literal = (value: string): string => JSON.stringify(value);
 const byLabel = (left: Protocol.TreeNode, right: Protocol.TreeNode): number =>
   Number(right.branch) - Number(left.branch) || left.label.localeCompare(right.label, 'en', { sensitivity: 'base' });
 
+/** A module's exports first, then what it keeps to itself, each part as `byLabel` orders it. */
+const byExported = (left: Protocol.TreeNode, right: Protocol.TreeNode): number =>
+  Number(right.exported !== false) - Number(left.exported !== false) || byLabel(left, right);
+
 type Package = { readonly iri: string; readonly name: string; readonly path: string };
 
 const PACKAGES = `${DEUS}
@@ -109,11 +113,14 @@ const VIA_RANK: Record<string, number> = { direct: 0, star: 1, namespace: 2 };
 const isManifest = (path: string): boolean => path.endsWith('/package.json');
 
 // A named re-export takes the kind of what it resolves to, so `export { DXN } from` reads as the class it is.
-const exportsQuery = (modules: readonly string[]) => `${DEUS}
-SELECT ?module ?symbol ?name ?declKind ?realKind ?target ?snippet ?members ?realMembers ?typeTerm ?realTypeTerm ?realSnippet ?defaultExport WHERE {
+// Declarations the module keeps to itself come too, marked; the synthetic top-level symbol is not one.
+const declarationsQuery = (modules: readonly string[]) => `${DEUS}
+SELECT ?module ?symbol ?name ?declKind ?realKind ?target ?snippet ?members ?realMembers ?typeTerm ?realTypeTerm ?realSnippet ?defaultExport ?exported WHERE {
   VALUES ?module { ${values(modules)} }
   ?module deus:declares ?symbol .
-  ?symbol deus:exported true ; deus:name ?name ; deus:kind ?declKind .
+  ?symbol deus:name ?name ; deus:kind ?declKind .
+  FILTER(?declKind != "top-level")
+  OPTIONAL { ?symbol deus:exported ?exported }
   OPTIONAL {
     ?symbol deus:resolvesTo ?real . ?real deus:kind ?realKind .
     OPTIONAL { ?real deus:typeTerm ?realTypeTerm }
@@ -498,11 +505,12 @@ export const make = (store: Store.Api, root: string) =>
       });
 
     /**
-     * Each module's exports, with every bare `export *` spliced in transitively. The closure is
+     * Each module's declarations, exports first, with every bare `export *` spliced in transitively;
+     * `own: false` lists its exports alone, as a namespace publishes them. The closure is
      * walked one query per level over the whole frontier, so a deep barrel costs its depth, not
      * its width.
      */
-    const moduleChildren = (modules: readonly string[]) =>
+    const moduleChildren = (modules: readonly string[], own = true) =>
       Effect.gen(function* () {
         const stars = new Map<string, string[]>();
         let frontier = [...new Set(modules)];
@@ -517,7 +525,7 @@ export const make = (store: Store.Api, root: string) =>
           frontier = [...new Set(rows.map((row) => row.target))].filter((target) => !stars.has(target));
         }
 
-        const exportRows = yield* store.select(exportsQuery([...stars.keys()]));
+        const exportRows = yield* store.select(declarationsQuery([...stars.keys()]));
         const declared = new Map<string, Map<string, Protocol.TreeNode>>();
         const defaults = new Set<string>();
         for (const row of exportRows) {
@@ -527,6 +535,11 @@ export const make = (store: Store.Api, root: string) =>
             declared.set(row.module, nodes);
           }
           const namespace = row.target !== undefined;
+          const exported = row.exported === 'true';
+          // A private `X.y` is a namespace's or class's member, read under its owner rather than beside it.
+          if (!exported && row.name.includes('.')) {
+            continue;
+          }
           if (isDefaultExport(row)) {
             defaults.add(row.symbol);
           }
@@ -539,15 +552,18 @@ export const make = (store: Store.Api, root: string) =>
               // A class, interface or object type opens onto its members, as a namespace onto its module.
               branch: namespace || parseMembers(row.members ?? row.realMembers).length > 0,
               detail: namespace ? 'namespace' : rowKind(row),
+              exported: exported ? undefined : false,
             }),
           );
         }
 
-        // `export *` never re-exports a target's `default`, so only the module asked about keeps its own.
+        // `export *` never re-exports a target's `default`, so only the module asked about keeps its own; nor
+        // does it, or a namespace, reach what a module keeps to itself.
         const collect = (module: string, seen: Set<string>, into: Map<string, Protocol.TreeNode>, viaStar: boolean) => {
           seen.add(module);
           for (const [iri, node] of declared.get(module) ?? []) {
-            if (!into.has(iri) && !(viaStar && defaults.has(iri))) {
+            const hidden = (viaStar || !own) && node.exported === false;
+            if (!into.has(iri) && !hidden && !(viaStar && defaults.has(iri))) {
               into.set(iri, node);
             }
           }
@@ -561,7 +577,7 @@ export const make = (store: Store.Api, root: string) =>
           modules.map((module) => {
             const into = new Map<string, Protocol.TreeNode>();
             collect(module, new Set(), into, false);
-            return [`${MODULE}${module}`, [...into.values()].toSorted(byLabel)];
+            return [`${MODULE}${module}`, [...into.values()].toSorted(byExported)];
           }),
         );
       });
@@ -640,7 +656,10 @@ export const make = (store: Store.Api, root: string) =>
     const namespaceChildren = (symbols: readonly string[]) =>
       Effect.gen(function* () {
         const rows = symbols.length > 0 ? yield* store.select(namespacesQuery(symbols)) : [];
-        const modules = yield* moduleChildren(rows.map((row) => row.target));
+        const modules = yield* moduleChildren(
+          rows.map((row) => row.target),
+          false,
+        );
         return new Map(rows.map((row) => [`${SYMBOL}${row.symbol}`, modules.get(`${MODULE}${row.target}`) ?? []]));
       });
 
@@ -895,10 +914,8 @@ export const make = (store: Store.Api, root: string) =>
           }
         }
         const inSource = yield* modulePath(packages, declaration.file, name);
-        // Only exports are rows under a module; anything else is shown by the module that declares it.
-        return inSource && declaration.exported === 'true' && inSource.at(-1)?.startsWith(MODULE)
-          ? [...inSource, id]
-          : inSource;
+        // Every declaration is a row under its module, those it keeps to itself included.
+        return inSource && inSource.at(-1)?.startsWith(MODULE) ? [...inSource, id] : inSource;
       });
 
     return { children, source, locate };

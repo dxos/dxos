@@ -60,6 +60,8 @@ export type Entity = {
   readonly key: string;
   readonly name: string;
   readonly kind: string;
+  /** Whether the declaration leaves its module, at the head (at the base for a removed one). */
+  readonly exported: boolean;
   readonly change: Protocol.ChangeKind;
   readonly status: Protocol.ChangeStatus;
   /** The head's version, or the base's for a removed one: where the card places it. */
@@ -384,6 +386,7 @@ export const entities = (before: ReadonlyMap<string, Declared>, after: ReadonlyM
           key,
           name: is.name,
           kind: is.kind,
+          exported: is.exported,
           change,
           status: 'modified',
           current: is,
@@ -401,6 +404,7 @@ export const entities = (before: ReadonlyMap<string, Declared>, after: ReadonlyM
         key,
         name: only.name,
         kind: only.kind,
+        exported: only.exported,
         change: only.exported ? 'api' : 'impl',
         status: is ? 'added' : 'removed',
         current: only,
@@ -728,6 +732,7 @@ export const make = (store: Store.Api, root: string) =>
         detail: entity.kind,
         change: entity.change,
         status: entity.status,
+        exported: owner !== undefined || entity.exported ? undefined : false,
       });
 
     const find = (result: Result, id: string) => {

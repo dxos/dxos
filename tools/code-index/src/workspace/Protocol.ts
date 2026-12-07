@@ -87,6 +87,8 @@ export class TreeNode extends Schema.Class<TreeNode>('code-index/TreeNode')({
   change: Schema.optional(ChangeKind),
   /** In a comparison, whether the node was added, removed or changed. */
   status: Schema.optional(ChangeStatus),
+  /** `false` for a declaration its module keeps to itself; absent for an export and where it does not apply. */
+  exported: Schema.optional(Schema.Boolean),
 }) {}
 
 /**

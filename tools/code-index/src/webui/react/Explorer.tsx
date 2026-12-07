@@ -125,6 +125,11 @@ const createLoader = (onNodes: (nodes: readonly Protocol.TreeNode[]) => void, co
 
 const pathKey = (path: readonly string[]) => JSON.stringify(path);
 
+const PRIVATE_KEY = 'code-index.tree.private';
+
+/** Whether the tree lists the declarations a module keeps to itself; one switch for every tree, remembered. */
+const showPrivateAtom = Atom.make(localStorage.getItem(PRIVATE_KEY) !== 'hidden').pipe(Atom.keepAlive);
+
 type ExplorerModel = TreeModel<Protocol.TreeNode> & {
   readonly currentAtom: Atom.Writable<string | undefined>;
   readonly openAtom: (path: readonly string[]) => Atom.Writable<boolean>;
@@ -161,7 +166,12 @@ const createModel = (compare?: Protocol.Comparison): ExplorerModel => {
   };
 
   const childIds = Atom.family((id: string) =>
-    Atom.make((get) => AsyncResult.getOrElse(get(children(id)), () => []).map((node) => node.id)),
+    Atom.make((get) => {
+      const showPrivate = get(showPrivateAtom);
+      return AsyncResult.getOrElse(get(children(id)), () => [])
+        .filter((node) => showPrivate || node.exported !== false)
+        .map((node) => node.id);
+    }),
   );
 
   const item = Atom.family((id: string) => Atom.make(() => nodes.get(id)));
@@ -224,10 +234,22 @@ const createModel = (compare?: Protocol.Comparison): ExplorerModel => {
   };
 };
 
+/**
+ * A declaration its module keeps to itself is drawn receded, as an editor greys an unused one: a muted
+ * name and a faded glyph. Exports keep full contrast and are listed first, so the surface reads first.
+ */
+const PRIVATE_TEXT_CLASS = 'min-w-0 truncate text-fg-muted';
+const PRIVATE_ICON_CLASS = 'opacity-50';
+
 /** The row's icon. */
 const RowIcon = ({ node }: { node: Protocol.TreeNode }) => {
   const glyph = glyphOf(node);
-  return glyph ? <Icon.Icon icon={glyph.icon} classNames={glyph.className} /> : null;
+  return glyph ? (
+    <Icon.Icon
+      icon={glyph.icon}
+      classNames={[glyph.className, node.exported === false && PRIVATE_ICON_CLASS].filter(Boolean).join(' ')}
+    />
+  ) : null;
 };
 
 /** In a comparison, what a change means to a caller, as the row's badge says it; GitHub's diff colours. */
@@ -271,6 +293,10 @@ const renderRow = (node: TreeNode<Protocol.TreeNode>) => (
           <Tree.ItemText />
         </span>
         <span className='text-fg-muted truncate text-xs'>{node.item.detail}</span>
+      </span>
+    ) : node.item?.exported === false ? (
+      <span className={PRIVATE_TEXT_CLASS} data-exported='false'>
+        <Tree.ItemText />
       </span>
     ) : (
       <Tree.ItemText />
@@ -695,6 +721,15 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
     );
   }, [model, registry]);
   const treeRef = useRef<TreeRootHandle>(null);
+  const [showPrivate, setShowPrivateState] = useState(() => registry.get(showPrivateAtom));
+  const setShowPrivate = useCallback(
+    (show: boolean) => {
+      setShowPrivateState(show);
+      registry.set(showPrivateAtom, show);
+      localStorage.setItem(PRIVATE_KEY, show ? 'shown' : 'hidden');
+    },
+    [registry],
+  );
   const [searching, setSearching] = useState(false);
   const [mode, setMode] = useState<SourceMode>('signature');
   // Newest first; an item already in the stack moves back to the top.
@@ -781,6 +816,18 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
           },
         },
         {
+          id: 'tree.private.show',
+          label: 'Tree: show private declarations',
+          icon: 'ph--eye--regular',
+          run: () => setShowPrivate(true),
+        },
+        {
+          id: 'tree.private.hide',
+          label: 'Tree: hide private declarations',
+          icon: 'ph--eye-slash--regular',
+          run: () => setShowPrivate(false),
+        },
+        {
           id: 'tree.signatures',
           label: 'Cards: signatures',
           icon: 'ph--brackets-curly--regular',
@@ -794,7 +841,7 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
         },
         { id: 'tree.close-cards', label: 'Cards: close all', icon: 'ph--x--regular', run: () => setStack([]) },
       ]),
-    [onActivate],
+    [onActivate, setShowPrivate],
   );
 
   // Read when an issue is filed, so it describes the tree as it is then rather than when this rendered.
@@ -802,6 +849,7 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
   described.current = {
     comparing,
     comparison: compare,
+    showPrivate,
     cardMode: mode,
     cards: stack.map((node) => ({ id: node.id, label: node.label, kind: node.kind, change: node.change })),
   };
@@ -855,6 +903,16 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
       <div className='border-separator flex min-w-0 flex-1 flex-col border-r' data-testid='tree-panel'>
         <div className='border-separator flex shrink-0 items-center justify-end gap-2 border-b px-2 py-1'>
           {comparing && <ComparePicker value={comparison} onChange={setComparison} />}
+          {/* A one-item group is a toggle: pressed, the tree lists what each module keeps to itself. */}
+          <ToggleGroup.Root
+            type='multiple'
+            value={showPrivate ? ['private'] : []}
+            onValueChange={(value) => setShowPrivate(value.includes('private'))}
+            aria-label='Declarations'
+            data-testid='tree-private'
+          >
+            <ToggleGroup.Item value='private'>Private</ToggleGroup.Item>
+          </ToggleGroup.Root>
           <ToggleGroup.Root
             type='single'
             value={comparing ? 'changes' : 'all'}
