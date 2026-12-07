@@ -211,6 +211,10 @@ export class SheetModel extends Resource {
     Object.entries(this._sheet.cells).forEach(([key, { value }]) => {
       invariant(this._node);
       const { col, row } = SheetUtil.addressFromIndex(this._sheet, key);
+      // A key whose row or column is not in the sheet has no place in the grid.
+      if (col < 0 || row < 0) {
+        return;
+      }
       if (isFormula(value)) {
         const binding = this._graph.mapFunctionBindingFromId(SheetUtil.mapFormulaIndicesToRefs(this._sheet, value));
         if (binding) {

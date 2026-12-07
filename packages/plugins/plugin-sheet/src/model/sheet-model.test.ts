@@ -115,6 +115,23 @@ describe('SheetModel', () => {
     await expect.poll(() => model.getValue(addressFromA1Notation('B1'))).toBe(0);
   });
 
+  test('opens over a cell whose row is not in the sheet, and shows the rest', async () => {
+    const space = await testBuilder.client.spaces.create();
+    const graph = testBuilder.registry.createGraph(space);
+    await graph.open();
+
+    const sheet = Sheet.make({ rows: 5, columns: 5 });
+    Obj.update(sheet, (sheet) => {
+      sheet.cells[SheetUtil.addressToIndex(sheet, addressFromA1Notation('A1'))] = { value: 'kept' };
+      sheet.cells[`${sheet.columns[0]}@unknown`] = { value: 'orphan' };
+    });
+    const model = new SheetModel(graph, sheet);
+    await model.open();
+    onTestFinished(() => void model.close());
+
+    expect(model.getValue(addressFromA1Notation('A1'))).toBe('kept');
+  });
+
   test('cut and paste moves a formula in the sheet, and it computes where it lands', async () => {
     const space = await testBuilder.client.spaces.create();
     const graph = testBuilder.registry.createGraph(space);

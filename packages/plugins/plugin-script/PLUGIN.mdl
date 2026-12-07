@@ -691,67 +691,74 @@ test QA-2: Showcase clip
 ```
 
 ```mdl
-test QA-3: Ask the assistant for a script and run it once
+test QA-3: Ask the assistant for a script that counts the inbox into a sheet, and run it once
   desc: |
     The just-in-time path: a script the Composer agent writes into a Script object runs here, in the
     app, against the space — no deploy. "Run once" invokes [op:runScript], which spawns the Script as a
     script operation (`Operation.makeScript` over a ref to the object) that the process manager hands to
     this plugin's `ScriptRunner` for the `typescript` dialect.
+    The script counts each sender's email into a sheet through the sheet's operations, and a later
+    Run once counts the mail that arrived since.
   actors: human
   covers: [F-5, F-8]
-  status: unverified        # driven by autocue/run-once.mjs
+  status: unverified        # driven by autocue/sender-tally.mjs
   given:
     - an identity exists
-    - space: a space is open
-    - plugin-script and plugin-inbox are enabled
-    - mailbox: a mailbox in the space whose feed holds messages from alice@example.com (3),
-      bob@example.com (2) and carol@example.com (1)
-    - contacts: a table "Contacts" over a type with `email` and `emails` (number) fields, one row
-      per sender above, every `emails` 0
+    - plugin-script, plugin-inbox, plugin-sheet and plugin-routine are enabled
+    - space: a space made from the Northwind Sales template, whose Sales mailbox holds one message
+      each from Ruth, Mo, Gil, Inés, Dara and Wes, and two replies from Priya
+    - sheet: an empty sheet named "Email counts" in the space
   steps:
+    - name: Open the Sales inbox
+      do: Open Mailboxes, then Sales.
+      expect: the mailbox lists the messages, Wes's "Depot rollout order" first
     - name: Create the script
       do: Click + on the space and choose Script. Name it "Count emails".
       expect: the Script opens in the plank with the default template
-    - name: Open the assistant
-      do: Open the assistant companion beside the script.
-      expect: a chat opens with the script in its context
     - name: Ask for the script
       do: |
-        Type: "Write this script to go through my email and set the emails count of each person in
-        the Contacts table to the number of messages they sent me." and send it.
+        Open the assistant beside the script and send "Write a script that counts the emails from
+        each sender into the Email counts sheet, and run it."
       expect: the agent writes a module into the script — an operation exported with its handler —
-        and the editor shows it
-    - name: Run it once
-      do: Click "Run once" in the script toolbar.
-      expect: the output pane shows what the script printed and returned, with no error
+        and runs it once
     - name: See the counts
-      do: Open the Contacts table.
-      expect: alice 3, bob 2, carol 1 in the emails column
+      do: Open the Email counts sheet.
+      expect: one row per sender; Ruth, Mo, Gil, Dara and Wes each 1
+    - name: More mail arrives
+      do: A follow-up from Dara and a first message from Jonas are delivered to the Inbox.
+      expect: both appear at the top of the Sales mailbox; the sheet is unchanged
+    - name: Run it once
+      do: Open the script and click "Run once" in its toolbar.
+      expect: the output pane shows what the script printed and returned, with no error
+    - name: See the new counts
+      do: Open the Email counts sheet.
+      expect: Dara 2 and a row for Jonas with 1; Wes still 1
+  note: What the agent writes is model-behavioural; the checks read the sheet, not the source, and accept a row keyed
+    by the sender's name as well as its address.
 ```
 
 ```mdl
 test QA-4: Have the script run on every new email
   desc: |
-    The second half of the email-counts demo: the script from QA-3 is attached to the mailbox's feed,
-    so a new email updates the Contacts table with no one clicking Run once. The trigger targets the
-    Script object itself.
+    The second half of QA-3: the agent attaches the script to the mailbox's feed, so a new email
+    updates the sheet with no one clicking Run once. The trigger targets the Script object itself.
   actors: human
   covers: [F-5, F-9]
-  status: unverified        # driven by autocue/run-once.mjs, after QA-3
+  status: unverified        # driven by autocue/sender-tally.mjs, after QA-3
   given:
-    - the end state of QA-3: "Count emails" has run once and Contacts shows alice 3, bob 2, carol 1
+    - the end state of QA-3: the Email counts sheet shows Dara 2, Jonas 1 and Wes 1
   steps:
     - name: Ask to automate it
       do: |
-        In the chat beside the table, type: "Now run the Count emails script automatically on every new email in my Inbox." and
-        send it.
-      expect: the agent calls automateScript; a routine whose action is the "Count emails" Script appears in the space
+        In the chat beside the sheet, send "Run the email counting script on every new email in the
+        Sales mailbox."
+      expect: the agent calls automateScript; a routine whose action is the Script appears in the space
     - name: A new email arrives
-      do: A message from carol@example.com is delivered to the Inbox.
+      do: A reply from Wes is delivered to the Inbox.
       expect: the routine's trigger fires the script
     - name: See the count change
-      do: Open the Contacts table.
-      expect: carol 2; alice and bob unchanged
+      do: Watch the Email counts sheet.
+      expect: Wes goes to 2; Dara and Jonas unchanged
 ```
 
 ```mdl
@@ -1361,6 +1368,25 @@ decision D-46: QA-9's Enable step expects the switch on and 6/6 processed on the
   for: user:wittjosiah
   affects: [QA-9]
   why: The step switches on Enable from the Pipeline tab, where "reads live" has nothing on screen to check.
+```
+
+```mdl
+decision D-47: QA-3 and QA-4 run in a space made from the Northwind Sales template, and `autocue/sender-tally.mjs` records them: the chat asks for a script that counts each sender's email into an "Email counts" sheet, Run once counts the mail that arrived since, and a routine set up from the chat keeps the sheet current. It replaces the Email counts template and the `run-once.mjs` flow, which plugin-debug and this plugin no longer carry.
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [QA-3, QA-4]
+  why: Northwind's Sales mailbox already holds the mail the demo counts, so a template made only for this demo is one more thing to keep.
+  rejected: [keeping the Email counts template beside Northwind — two spaces for one demo]
+```
+
+```mdl
+decision D-48: In QA-3 the sheet starts empty and is made before the take; the mail that arrives mid-demo is added to the mailbox's feed and tagged Inbox, since Northwind's Inbox lists only tagged messages. In QA-4 the routine is asked for from the chat beside the sheet, naming the script and the mailbox. The checks read the sheet and accept a row keyed by a sender's name or address. Fills in [D-47].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-3, QA-4]
+  why: Which column the agent keys rows by is the model's choice, and a message on the feed without the Inbox tag never shows in the mailbox the demo films.
+  rejected: [syncing a real mailbox — the demo would depend on someone's account and its mail]
 ```
 
 ---
