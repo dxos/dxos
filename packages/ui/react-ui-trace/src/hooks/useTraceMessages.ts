@@ -31,7 +31,10 @@ export const traceMessagesQuery = (
   feeds: readonly Feed.Feed[],
   { limit }: TraceMessagesOptions = {},
 ): Query.Query<Trace.Message> => {
-  const query = Query.type(Trace.Message).from([...feeds]);
+  // Every invocation appends to the feed; the host re-runs this heavy read at low priority.
+  const query = Query.type(Trace.Message)
+    .options({ priority: 'low' })
+    .from([...feeds]);
   return limit === undefined ? query : query.orderBy(Order.natural('desc')).limit(limit);
 };
 
