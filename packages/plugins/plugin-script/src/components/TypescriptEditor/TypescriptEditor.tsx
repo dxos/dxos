@@ -101,7 +101,8 @@ export const TypescriptEditor = Util.composable<HTMLDivElement, TypescriptEditor
           ],
         ].filter(isNonNullable),
       }),
-      [themeMode, id, extensions, inputMode, selection, scrollTo, env],
+      // Keyed on the flag rather than `options`, which callers build fresh each render.
+      [themeMode, id, extensions, inputMode, selection, scrollTo, env, options?.readOnly],
     );
 
     return (

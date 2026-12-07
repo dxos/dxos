@@ -59,7 +59,9 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
 
   // The live Script, not a snapshot: the Script tab edits it.
   const runnable = useResolveRef(Routine.runnableRef(routine));
-  // Offered only where a Section surface renders the script, so the tab is never an empty body.
+  // Offered only where a Section surface renders the script, so the tab is never an empty body. Subscribed, so a
+  // renderer whose module loads after this render still brings the tab.
+  Surface.useContributions(AppSurface.Section);
   const isAvailable = Surface.useIsAvailable();
   const script =
     Obj.instanceOf(Script.Script, runnable) &&
