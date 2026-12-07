@@ -70,7 +70,7 @@ import { IndexStatusTracker, countIndexBacklog, readFeedPin } from './index-stat
 import { buildInlineObjectDocument, inlineObjectDocumentId, isUntouchedSinceCreation } from './inline-objects.ts';
 import { type InvalidationHint, hintFromIndexingResult, mergeHints } from './invalidation-hint.ts';
 import { LocalFeedServiceImpl } from './local-feed-service.ts';
-import { type QueryDebounceOptions, QueryServiceImpl } from './query-service.ts';
+import { type QueryDebounceOverrides, QueryServiceImpl } from './query-service.ts';
 import {
   HISTORY_BLOAT_MIN_OPS,
   type IndexedObject,
@@ -170,8 +170,8 @@ export type EchoHostProps = {
   /** Query evaluation path; defaults to `DX_ECHO_QUERY_EXECUTOR`, else the compiled SQL executor. */
   queryExecutor?: QueryExecutorMode;
 
-  /** Overrides how live queries are debounced in proportion to their cost; see {@link QueryDebounceOptions}. */
-  queryDebounce?: Partial<QueryDebounceOptions>;
+  /** Overrides how live queries are debounced in proportion to their cost; see {@link QueryDebounceOverrides}. */
+  queryDebounce?: QueryDebounceOverrides;
 
   /** Overrides the bounds on one index write transaction; see {@link IndexTransactionLimits}. */
   indexTransactionLimits?: Partial<IndexTransactionLimits>;
