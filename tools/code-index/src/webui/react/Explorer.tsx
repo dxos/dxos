@@ -42,6 +42,7 @@ import { displayName, glyphOf } from '../glyphs.ts';
 import { languageOf } from '../language.ts';
 import { type DiffLine, lineDiff } from '../lineDiff.ts';
 import { revealElement } from '../reveal.ts';
+import { isVisible } from '../visibility.ts';
 import { useHighlightedLines } from './useHighlightedLines.ts';
 import { useReferenceLinks } from './useReferenceLinks.ts';
 
@@ -131,6 +132,11 @@ const PRIVATE_KEY = 'code-index.tree.private';
 /** Whether the tree lists the declarations a module keeps to itself; one switch for every tree, remembered. */
 const showPrivateAtom = Atom.make(localStorage.getItem(PRIVATE_KEY) !== 'hidden').pipe(Atom.keepAlive);
 
+const API_ONLY_KEY = 'code-index.tree.api-only';
+
+/** Whether a comparison lists only what a caller sees change; one switch for every comparison, remembered. */
+const apiOnlyAtom = Atom.make(localStorage.getItem(API_ONLY_KEY) === 'api').pipe(Atom.keepAlive);
+
 type ExplorerModel = TreeModel<Protocol.TreeNode> & {
   readonly currentAtom: Atom.Writable<string | undefined>;
   readonly openAtom: (path: readonly string[]) => Atom.Writable<boolean>;
@@ -172,9 +178,9 @@ const createModel = (compare?: Protocol.Comparison): ExplorerModel => {
 
   const childIds = Atom.family((id: string) =>
     Atom.make((get) => {
-      const showPrivate = get(showPrivateAtom);
+      const visibility = { showPrivate: get(showPrivateAtom), apiOnly: compare !== undefined && get(apiOnlyAtom) };
       return AsyncResult.getOrElse(get(children(id)), () => [])
-        .filter((node) => showPrivate || node.exported !== false)
+        .filter((node) => isVisible(node, visibility))
         .map((node) => node.id);
     }),
   );
@@ -244,7 +250,7 @@ const createModel = (compare?: Protocol.Comparison): ExplorerModel => {
         root: Protocol.TREE_ROOT,
         prefix: [TREE_ID],
         // A comparison is a handful of files, so it opens to its members; the whole tree, down to its modules.
-        expand: compare === undefined ? expandsInTree : () => true,
+        expand: compare === undefined ? expandsInTree : (node) => !registry.get(apiOnlyAtom) || node.change === 'api',
         children: async (ids) => {
           await ensureLoaded(registry, ids);
           return new Map(ids.map((id) => [id, AsyncResult.getOrElse(registry.get(children(id)), () => [])]));
@@ -758,6 +764,15 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
     },
     [registry],
   );
+  const [apiOnly, setApiOnlyState] = useState(() => registry.get(apiOnlyAtom));
+  const setApiOnly = useCallback(
+    (only: boolean) => {
+      setApiOnlyState(only);
+      registry.set(apiOnlyAtom, only);
+      localStorage.setItem(API_ONLY_KEY, only ? 'api' : 'all');
+    },
+    [registry],
+  );
   const [searching, setSearching] = useState(false);
   const [mode, setMode] = useState<SourceMode>('signature');
   // Newest first; an item already in the stack moves back to the top.
@@ -874,6 +889,26 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
           run: () => setShowPrivate(false),
         },
         {
+          id: 'tree.changes.api',
+          label: 'Tree: show API changes only',
+          icon: 'ph--plugs-connected--regular',
+          run: () => {
+            onActivate();
+            setComparing(true);
+            setApiOnly(true);
+          },
+        },
+        {
+          id: 'tree.changes.every',
+          label: 'Tree: show every change',
+          icon: 'ph--git-diff--regular',
+          run: () => {
+            onActivate();
+            setComparing(true);
+            setApiOnly(false);
+          },
+        },
+        {
           id: 'tree.signatures',
           label: 'Cards: signatures',
           icon: 'ph--brackets-curly--regular',
@@ -887,7 +922,7 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
         },
         { id: 'tree.close-cards', label: 'Cards: close all', icon: 'ph--x--regular', run: () => setStack([]) },
       ]),
-    [onActivate, setShowPrivate, model, registry],
+    [onActivate, setShowPrivate, setApiOnly, model, registry],
   );
 
   // Read when an issue is filed, so it describes the tree as it is then rather than when this rendered.
@@ -896,6 +931,7 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
     comparing,
     comparison: compare,
     showPrivate,
+    apiOnly,
     cardMode: mode,
     cards: stack.map((node) => ({ id: node.id, label: node.label, kind: node.kind, change: node.change })),
   };
@@ -969,6 +1005,18 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
             onClick={() => model.collapseAll(registry)}
             data-testid='tree-collapse-all'
           />
+          {comparing && (
+            <ToggleGroup.Root
+              type='single'
+              value={apiOnly ? 'api' : 'all'}
+              onValueChange={(value) => value !== '' && setApiOnly(value === 'api')}
+              aria-label='Changes'
+              data-testid='tree-change-filter'
+            >
+              <ToggleGroup.Item value='all'>Every change</ToggleGroup.Item>
+              <ToggleGroup.Item value='api'>API</ToggleGroup.Item>
+            </ToggleGroup.Root>
+          )}
           {/* A one-item group is a toggle: pressed, the tree lists what each module keeps to itself. */}
           <ToggleGroup.Root
             type='multiple'
