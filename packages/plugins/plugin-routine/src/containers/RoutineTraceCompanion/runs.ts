@@ -19,6 +19,16 @@ export type RunEvent = {
   processName?: string;
 };
 
+/** One pipeline stage of a run: the items that reached it and the items it passed on. */
+export type RunStage = {
+  readonly id: string;
+  readonly kind: string;
+  readonly in: number;
+  readonly out: number;
+  /** The artifacts the stage said it created; absent when it created none. */
+  readonly created?: number;
+};
+
 export type RoutineRun = {
   /** The run's id: the pid of its first invocation, shared by its `Operation.runAgain()` continuations. */
   pid: string;
@@ -29,6 +39,10 @@ export type RoutineRun = {
   events: RunEvent[];
   /** Ref to the conversation (chat feed) created for this run, if any. */
   conversation?: Ref.Ref<Obj.Unknown>;
+  /** The stages of the pipelines the run ran, in order; absent for a run that ran none. */
+  stages?: readonly RunStage[];
+  /** Why the run failed, when it did. */
+  error?: string;
 };
 
 /**
@@ -154,7 +168,40 @@ export const groupIntoRuns = (
       ...(evt.meta.processName && { processName: evt.meta.processName }),
     }));
 
-    runs.push({ pid, startedAt, duration, status, events, conversation });
+    // Each stage reports once as it ends. A run that ran again reports per invocation, and the latest
+    // invocation stands for the run.
+    const reported = allEvents.flatMap((evt) =>
+      Trace.isOfType(Trace.PipelineStage, evt) &&
+      (latestInvocation === undefined || (evt.meta.pid && getRootPid(evt.meta.pid) === latestInvocation))
+        ? [evt.data]
+        : [],
+    );
+    // Stages end in no fixed order, so the order they report in is not the pipeline's; each says how many follow it.
+    const stages = reported
+      .toSorted((left, right) => (right.downstream ?? 0) - (left.downstream ?? 0))
+      .map(({ downstream: _, ...stage }) => stage);
+    const error =
+      status === 'failure'
+        ? allEvents.flatMap((evt) =>
+            Trace.isOfType(Trace.OperationEnd, evt) &&
+            evt.data.outcome === 'failure' &&
+            evt.data.error &&
+            !isRunAgain(evt.data)
+              ? [evt.data.error]
+              : [],
+          )[0]
+        : undefined;
+
+    runs.push({
+      pid,
+      startedAt,
+      duration,
+      status,
+      events,
+      conversation,
+      ...(stages.length > 0 ? { stages } : {}),
+      ...(error !== undefined ? { error } : {}),
+    });
   }
 
   // Newest first.

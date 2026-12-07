@@ -30,13 +30,17 @@ export type RunResult = {
 export const runOnce = Effect.fnUntraced(function* (
   operation: Operation.ScriptDefinition.Any,
   input: unknown,
-  options: { readonly spaceId?: SpaceId } = {},
+  options: {
+    readonly spaceId?: SpaceId;
+    /** Attribution for the run's trace, such as the trigger a test stands in for. */
+    readonly tracing?: Trace.Meta;
+  } = {},
 ): Effect.fn.Return<RunResult, never, Process.ManagerService> {
   const manager = yield* Process.ManagerService;
   const parentThread = yield* Trace.CurrentThread;
   const handle = yield* manager.spawn(operation, {
     ...(operation.meta.name !== undefined ? { name: operation.meta.name } : {}),
-    ...(parentThread !== undefined ? { traceMeta: { parentThread } } : {}),
+    traceMeta: parentThread !== undefined ? { ...options.tracing, parentThread } : options.tracing,
     environment: options.spaceId !== undefined ? { space: options.spaceId } : {},
   });
   const { output, events } = yield* Process.awaitOutputWithEvents(handle, {

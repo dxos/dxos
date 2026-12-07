@@ -4,7 +4,9 @@
 
 import { type Extension, Facet } from '@codemirror/state';
 
-import { AnchorWidget } from './anchor.ts';
+import { type Database, EID, Obj } from '@dxos/echo';
+
+import { type AnchorTarget, AnchorWidget } from './anchor.ts';
 import { type LinkWidgetProps, linkWidgets, matchSchemes } from './link-widgets.ts';
 import { type WidgetDef } from './widgets.ts';
 
@@ -24,11 +26,32 @@ export const objectEmbedFocus = Facet.define<
 /** A link widget's props, with the URL under the name the object machinery uses. */
 export type ObjectLinkProps<TContext = unknown> = LinkWidgetProps<TContext> & { eid: string };
 
+/** Loads what a chip shows of the object an object URL names; undefined when it cannot be loaded. */
+export type ObjectLinkResolver = (eid: string) => Promise<AnchorTarget | undefined>;
+
+/** Resolves an object URL against a database to the object's label and its type's icon. */
+export const createObjectLinkResolver =
+  (db: Database.Database): ObjectLinkResolver =>
+  async (eid) => {
+    const parsed = EID.tryParse(eid);
+    if (!parsed) {
+      return undefined;
+    }
+    try {
+      const object = await db.makeRef<Obj.Unknown>(parsed).load();
+      return { label: Obj.getLabel(object) ?? undefined, icon: Obj.getIcon(object)?.icon };
+    } catch {
+      return undefined;
+    }
+  };
+
 export type ObjectLinksOptions = {
   /** URL scheme prefixes that make a link an object link. */
   schemes?: string[];
   /** Overrides the default chip's preview trigger. */
   trigger?: 'hover' | 'click';
+  /** Loads the linked object for the default chip, which then leads with the object's icon. */
+  resolve?: ObjectLinkResolver;
   /** The inline widget for `[label](eid:…)`; the anchor chip by default. */
   link?: WidgetDef<ObjectLinkProps>;
   /** The block widget for `![label](eid:…)`; none by default. */
@@ -42,8 +65,16 @@ export type ObjectLinksOptions = {
 export const objectLinks = ({
   schemes = OBJECT_URL_SCHEMES,
   trigger,
+  resolve,
   link = {
-    factory: ({ label, eid }) => new AnchorWidget(label, eid, trigger),
+    factory: ({ label, eid }) =>
+      new AnchorWidget(
+        label,
+        eid,
+        trigger,
+        // Only the icon: the label is the author's own text.
+        resolve && (() => resolve(eid).then((target) => ({ icon: target?.icon }))),
+      ),
   },
   image,
 }: ObjectLinksOptions = {}): Extension =>

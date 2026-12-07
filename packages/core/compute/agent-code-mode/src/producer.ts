@@ -10,8 +10,9 @@ import * as Option from 'effect/Option';
 import * as Record from 'effect/Record';
 
 import { type MakeTurnProducer, type TurnProducer, type TurnRequest } from '@dxos/agent-runtime';
-import { type OpaqueToolkit, type ToolExecutionService, type ToolResolverService, callTool } from '@dxos/ai';
+import { OpaqueToolkit, type ToolExecutionService, type ToolResolverService, callTool } from '@dxos/ai';
 import {
+  AiAssistantError,
   AiRequest,
   AiSession,
   TrajectoryStore,
@@ -34,6 +35,12 @@ import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
 import { type CallLabel, EVAL_TOOL_NAME, labelEvalCall, makeEvalToolkit } from './eval-tool.ts';
 import type * as Runner from './Runner.ts';
 import * as Sandbox from './Sandbox.ts';
+
+/**
+ * Calls without tools that a capped request makes for its answer: one ends unanswered when the model still calls a tool
+ * or the provider pauses, and a bound keeps a model that never stops calling from holding the request open.
+ */
+const FINAL_ANSWER_CALLS = 3;
 
 /** How a code-mode producer is configured; every field has a default, so `{}` is a working producer. */
 export type CodeModeOptions = {
@@ -59,8 +66,9 @@ export type CodeModeOptions = {
   maxOutput?: number;
 
   /**
-   * Cap on the model/tool turns of a single request; uncapped when omitted. A code-mode agent's loop is driven
-   * entirely by what its own code printed, so a host that cannot watch the turn can bound it here.
+   * Cap on the model/tool turns of a single turn request. A code-mode agent's loop is driven entirely by what its own
+   * code printed; past the cap the model gets calls without tools to write its answer.
+   * @default no cap
    */
   maxTurns?: number;
 };
@@ -280,10 +288,32 @@ const runCodeModeTurn = ({
               // Checked before the pause branch below: a provider that keeps pausing would otherwise
               // re-issue the request forever, since a paused turn skips the rest of the loop.
               if (turn + 1 >= maxTurns) {
+                // The calls just made get their results first, so the answer can report them; then one call with no
+                // tools, since a request that ends on a call leaves the person who asked with no answer at all.
+                if (finishReason !== 'pause') {
+                  yield* request.runTools({ toolkit });
+                }
                 yield* request.submitNotice(
-                  `Stopped after ${maxTurns} turns without a final answer. Report what you established and what is left.`,
+                  `You have used all ${maxTurns} turns of this request, so you can no longer run code. ` +
+                    'Write your answer now: what you did, what failed, and what is left.',
                 );
-                return 'done' as const;
+                for (let call = 1; ; call++) {
+                  const final = yield* request.runAgentTurn({ system: turnSystem.text, toolkit: OpaqueToolkit.empty });
+                  if (final.done) {
+                    return 'done' as const;
+                  }
+                  if (call >= FINAL_ANSWER_CALLS) {
+                    return yield* Effect.fail(
+                      new AiAssistantError({
+                        message: `The model wrote no answer in ${FINAL_ANSWER_CALLS} calls after the request stopped running code.`,
+                      }),
+                    );
+                  }
+                  // A call to a tool it no longer has gets an error result, since the provider rejects a call left unanswered.
+                  if (final.finishReason !== 'pause') {
+                    yield* request.runTools({ toolkit: OpaqueToolkit.empty });
+                  }
+                }
               }
               // A paused server-tool turn resumes with another request and no local tool execution.
               if (finishReason === 'pause') {
