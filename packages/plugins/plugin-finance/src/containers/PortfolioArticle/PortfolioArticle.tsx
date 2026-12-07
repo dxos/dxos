@@ -9,25 +9,28 @@ import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
-import { Filter, Obj, Query } from '@dxos/echo';
-import { useObject, useQuery, useResolveRef } from '@dxos/echo-react';
+import { type Database, Feed, Filter, Obj, Query } from '@dxos/echo';
+import { useObject, useQuery } from '@dxos/echo-react';
+import { log } from '@dxos/log';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
 import { type Layout as BoardLayout } from '@dxos/react-ui-board';
 import { ActionToolbar, MenuBuilder, graphActions, isToolbarAction, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Panel from '@dxos/react-ui/Panel';
 
 import { PortfolioDashboard, dashboardLayout } from '#components';
-import { Finance } from '#types';
+import { Finance, FinanceOperation } from '#types';
 
 import {
   type DashboardInput,
   type DashboardView,
   DEFAULT_VIEW,
   type HoldingRow,
+  type PriceInput,
   buildDashboard,
 } from '../../dashboard/model.ts';
 import * as Ledger from '../../ledger/Ledger.ts';
 import { FinanceNamespace } from '../../namespace.ts';
+import * as PriceCache from '../../prices/PriceCache.ts';
 
 export type PortfolioArticleProps = AppSurface.ObjectArticleProps<Finance.Portfolio>;
 
@@ -84,34 +87,106 @@ const usePrivacyMode = (): [boolean, (next: boolean) => void] => {
   return [privacy, setPrivacy];
 };
 
+/** Spaces whose price cache this app session has refreshed, so reopening a dashboard does not fetch again. */
+const refreshedSpaces = new Set<string>();
+
 /**
- * The portfolio dashboard: reads the portfolio's accounts, lots, instruments, transactions and valuations and renders
+ * The cached closes of the instruments the portfolio holds or held, and the FX rates, for valuing it by day: one
+ * query over those instruments' feeds, so another portfolio's instruments cost nothing. The first dashboard opened
+ * in a space in an app session brings the cache up to yesterday through `RefreshPriceHistory`; without a price-data
+ * plugin that fails quietly and the dashboard values holdings at their last trade price.
+ */
+const usePriceCache = (
+  db: Database.Database | undefined,
+  instruments: readonly Finance.Instrument[],
+  held: ReadonlySet<string>,
+): PriceInput | undefined => {
+  const feeds = useQuery(db, Filter.type(Feed.Feed));
+  const priced = useMemo(
+    () => instruments.filter((instrument) => held.has(instrument.id) || Finance.isFxInstrument(instrument)),
+    [instruments, held],
+  );
+  const priceFeeds = useMemo(() => {
+    const owned = new Set(priced.flatMap((instrument) => (instrument.feed ? [Ledger.targetId(instrument.feed)] : [])));
+    return feeds.filter((feed) => owned.has(feed.id));
+  }, [feeds, priced]);
+  const observations = useQuery(
+    db,
+    priceFeeds.length > 0
+      ? Query.select(Filter.type(Finance.Observation)).from(priceFeeds)
+      : Query.select(Filter.nothing()),
+  );
+
+  const { invokePromise } = Hooks.useOperationInvoker();
+  const spaceId = db?.spaceId;
+  useEffect(() => {
+    if (!invokePromise || !spaceId || refreshedSpaces.has(spaceId)) {
+      return;
+    }
+    refreshedSpaces.add(spaceId);
+    void invokePromise(FinanceOperation.RefreshPriceHistory, {}, { spaceId }).then(({ error }) => {
+      if (error) {
+        log.info('price cache not refreshed', { error: error.message });
+      }
+    });
+  }, [invokePromise, spaceId]);
+
+  return useMemo(
+    () => (observations.length === 0 ? undefined : PriceCache.bookOf(observations, priced)),
+    [observations, priced],
+  );
+};
+
+/**
+ * The feeds of the given accounts, which hold their history. Read off the space's feeds rather than each account's
+ * ref, so the result changes when a feed is made or loads.
+ */
+const useAccountFeeds = (db: Database.Database | undefined, accounts: readonly Finance.Account[]): Feed.Feed[] => {
+  const feeds = useQuery(db, Filter.type(Feed.Feed));
+  return useMemo(() => {
+    const owned = new Set(accounts.flatMap((account) => (account.feed ? [Ledger.targetId(account.feed)] : [])));
+    return feeds.filter((feed) => owned.has(feed.id));
+  }, [feeds, accounts]);
+};
+
+/**
+ * The portfolio dashboard: reads the portfolio's accounts, their lots, and the transactions and valuations in their
+ * feeds — two queries over all the feeds, however many accounts there are — with the instruments, and renders
  * {@link PortfolioDashboard}. The toolbar carries the actions other plugins contribute to the portfolio (a connector's
  * import and sync). Privacy mode toggles with ⌘/Ctrl-Shift-H.
  */
 export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArticleProps) => {
   const [portfolio] = useObject(subject);
   const db = useMemo(() => Obj.getDatabase(portfolio), [portfolio]);
-  const feed = useResolveRef(portfolio.feed);
   const id = attendableId ?? Obj.getURI(subject);
 
   const accounts = useQuery(
     db,
     Query.select(Filter.and(Filter.type(Finance.Account), Filter.childOf(subject, { transitive: false }))),
   );
-  const lots = useQuery(
-    db,
-    Query.select(Filter.and(Filter.type(Finance.Lot), Filter.childOf(subject, { transitive: false }))),
-  );
+  // Lots are children of their account, so of the portfolio transitively.
+  const lots = useQuery(db, Query.select(Filter.and(Filter.type(Finance.Lot), Filter.childOf(subject))));
+  const feeds = useAccountFeeds(db, accounts);
   const instruments = useQuery(db, Filter.type(Finance.Instrument));
   const transactions = useQuery(
     db,
-    feed ? Query.select(Filter.type(Finance.Transaction)).from(feed) : Query.select(Filter.nothing()),
+    feeds.length > 0 ? Query.select(Filter.type(Finance.Transaction)).from(feeds) : Query.select(Filter.nothing()),
   );
   const valuations = useQuery(
     db,
-    feed ? Query.select(Filter.type(Finance.Valuation)).from(feed) : Query.select(Filter.nothing()),
+    feeds.length > 0 ? Query.select(Filter.type(Finance.Valuation)).from(feeds) : Query.select(Filter.nothing()),
   );
+  const held = useMemo(
+    () =>
+      new Set([
+        ...lots.map((lot) => Ledger.targetId(lot.instrument)),
+        ...transactions.flatMap((transaction) =>
+          transaction.instrument ? [Ledger.targetId(transaction.instrument)] : [],
+        ),
+      ]),
+    [lots, transactions],
+  );
+  const prices = usePriceCache(db, instruments, held);
 
   const input = useMemo((): DashboardInput => {
     const instrumentsById = new Map(instruments.map((instrument) => [instrument.id, instrument]));
@@ -169,9 +244,11 @@ export const PortfolioArticle = ({ role, subject, attendableId }: PortfolioArtic
         total: valuation.total,
         cash: valuation.cash,
         currency: valuation.currency,
+        source: valuation.source,
       })),
+      prices,
     };
-  }, [portfolio.baseCurrency, accounts, lots, instruments, transactions, valuations]);
+  }, [portfolio.baseCurrency, accounts, lots, instruments, transactions, valuations, prices]);
 
   const layout = useMemo(() => dashboardLayout(portfolio.dashboard?.cells), [portfolio.dashboard?.cells]);
   const handleLayoutChange = useCallback(

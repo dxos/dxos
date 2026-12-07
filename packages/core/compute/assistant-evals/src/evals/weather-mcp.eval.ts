@@ -9,8 +9,8 @@ import { evalite } from 'evalite';
 import { Model } from '@dxos/ai';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
 import { Config } from '@dxos/client';
-import * as Operation from '@dxos/compute/Operation';
 import * as Project from '@dxos/compute/Project';
+import * as Skill from '@dxos/compute/Skill';
 import { EDGE_URLS } from '@dxos/config';
 import { Blob, Collection, Database, Filter, Obj, Ref } from '@dxos/echo';
 import { AccessToken, Connection } from '@dxos/link';
@@ -148,8 +148,8 @@ const SCORERS = [
     name: 'shell-was-used',
     description: 'The session opened a sandbox and ran commands in it.',
     score: (invocations) =>
-      invocations.some(({ name }) => name === Operation.toolName(SandboxOperation.CreateSandbox)) &&
-      invocations.some(({ name }) => name === Operation.toolName(SandboxOperation.Exec)),
+      invocations.some(({ name }) => name === Skill.toolName(SandboxOperation.CreateSandbox)) &&
+      invocations.some(({ name }) => name === Skill.toolName(SandboxOperation.Exec)),
   }),
   Scorer.duration({
     name: 'called-fast',

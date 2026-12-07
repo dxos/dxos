@@ -5,6 +5,7 @@
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Queue from 'effect/Queue';
@@ -117,6 +118,41 @@ describe('RemoteProcessHandle ephemeral trace', () => {
     );
 
     expect(textsOf([...collected])).toEqual(['buffered', 'live']);
+  });
+
+  test('delivers what the live source dropped before it ends on exit', async ({ expect }) => {
+    const source = makeLiveSource();
+    const host = makeRingHost();
+    const collected = await EffectEx.runPromise(
+      Effect.gen(function* () {
+        const handle = yield* makeHandle(host.control, source.monitor, Duration.millis(1));
+        const collector = yield* handle
+          .subscribeEphemeral({ replay: false })
+          .pipe(Stream.runCollect, Effect.forkChild({ startImmediately: true }));
+        while (source.listenerCount() === 0) {
+          yield* Effect.yieldNow;
+        }
+        // The host keeps every message; the swarm delivers `one` and `three`, and one of the two `dot`s.
+        for (const [text, broadcast] of [
+          ['one', true],
+          ['two', false],
+          ['dot', true],
+          ['dot', false],
+          ['three', true],
+        ] as const) {
+          host.write(traceMessage(text));
+          if (broadcast) {
+            source.emit(traceMessage(text));
+          }
+        }
+        host.exit();
+        return yield* Fiber.join(collector);
+      }).pipe(Effect.provide(registryLayer()), Effect.timeout('5 seconds')),
+    );
+
+    // Everything the process wrote, once each: the pushed messages as they came, then the ones only
+    // the host's log held — and the stream ENDS, which a pushed subscription otherwise never does.
+    expect(textsOf([...collected])).toEqual(['one', 'dot', 'three', 'two', 'dot']);
   });
 
   test('falls back to polling the ring when the monitor is the noop', async ({ expect }) => {
@@ -289,6 +325,32 @@ const makeOutputLog = (initial: readonly string[], initialState: Process.State, 
   return { control };
 };
 
+/** A host whose ring grows as its process writes, and whose process a test can end. */
+const makeRingHost = () => {
+  const ring: Trace.Message[] = [];
+  let state = Process.State.RUNNING;
+  const control: RemoteProcessManager.Control = {
+    ...makeControl([]),
+    status: () => Effect.sync(() => snapshot(state)),
+    readEvents: ({ cursor }) =>
+      Effect.sync(() => ({
+        events: ring.slice(cursor).map((message, index) => ({ _tag: 'trace' as const, seq: cursor + index, message })),
+        cursor: ring.length,
+        truncated: false,
+        snapshot: snapshot(state),
+      })),
+  };
+  return {
+    control,
+    write: (message: Trace.Message) => {
+      ring.push(message);
+    },
+    exit: () => {
+      state = Process.State.SUCCEEDED;
+    },
+  };
+};
+
 const makeControl = (buffered: readonly Trace.Message[], onRead?: () => void): RemoteProcessManager.Control => ({
   spawn: () => Effect.sync(() => snapshot(Process.State.RUNNING)),
   list: () => Effect.sync(() => [snapshot(Process.State.RUNNING)]),
@@ -332,6 +394,7 @@ const makeLiveSource = () => {
   return {
     monitor,
     emit: (message: Trace.Message) => listeners.forEach((listener) => listener(message)),
+    listenerCount: () => listeners.size,
   };
 };
 

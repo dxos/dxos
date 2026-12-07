@@ -83,6 +83,7 @@ export const translations = [
         'composition.holding.label': 'Holding',
 
         'asset-class.stock.label': 'Stocks',
+        'asset-class.fx.label': 'Currencies',
         'asset-class.etf.label': 'ETFs',
         'asset-class.mutual_fund.label': 'Funds',
         'asset-class.adr.label': 'ADRs',
@@ -114,6 +115,8 @@ export const translations = [
         'cash-pnl.net-deposits.label': 'Net deposits',
 
         'holdings.title': 'Holdings ({{count}})',
+        'holdings.unpriced.title': 'Holdings ({{count}}, {{unpriced}} unpriced)',
+        'kpi.unpriced.label': '{{count}} unpriced',
         'holding.symbol.label': 'Symbol',
         'holding.name.label': 'Name',
         'holding.class.label': 'Class',

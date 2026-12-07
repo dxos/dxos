@@ -18,7 +18,7 @@ export const operations: readonly Operation.Definition.Any[] = [
   DiscordAgentOperation.React,
 ];
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 export const key = DiscordChannel.SKILL_KEY;
 

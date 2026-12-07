@@ -12,8 +12,9 @@ import { type SamplePortfolio, makeSamplePortfolio } from './sample.ts';
 const SAMPLE_SOURCE = 'example.com';
 
 /**
- * Writes a sample portfolio into a space as Finance objects: the portfolio, its accounts and lots as children,
- * instruments keyed by ticker, and transactions and valuations in the portfolio's feed. Returns the portfolio.
+ * Writes a sample portfolio into a space as Finance objects: the portfolio, its accounts as children, each with its
+ * lots as children and its transactions and valuations in its feed, and instruments keyed by ticker. Returns the
+ * portfolio.
  */
 export const seedSamplePortfolio = async (
   db: Database.Database,
@@ -21,13 +22,12 @@ export const seedSamplePortfolio = async (
   { name = 'Sample portfolio' }: { name?: string } = {},
 ): Promise<Finance.Portfolio> => {
   const portfolio = db.add(Finance.makePortfolio({ name, baseCurrency: sample.baseCurrency }));
-  const feed = await portfolio.feed.load();
 
   const accounts = new Map(
     sample.accounts.map((account) => [
       account.id,
       db.add(
-        Obj.make(Finance.Account, {
+        Finance.makeAccount({
           [Obj.Meta]: { keys: [{ source: SAMPLE_SOURCE, id: account.id }] },
           [Obj.Parent]: portfolio,
           name: account.name,
@@ -66,14 +66,14 @@ export const seedSamplePortfolio = async (
 
   for (const lot of sample.lots) {
     const instrument = instruments.get(lot.instrument);
-    if (!instrument) {
+    const account = lot.account ? accounts.get(lot.account) : undefined;
+    if (!instrument || !account) {
       continue;
     }
     db.add(
       Obj.make(Finance.Lot, {
-        [Obj.Parent]: portfolio,
-        portfolio: Ref.make(portfolio),
-        ...accountRef(lot.account),
+        [Obj.Parent]: account,
+        account: Ref.make(account),
         instrument: Ref.make(instrument),
         symbol: lot.symbol,
         quantity: lot.quantity,
@@ -123,8 +123,16 @@ export const seedSamplePortfolio = async (
     }),
   );
 
-  for (const batch of chunks([...transactions, ...valuations], 500)) {
-    await db.appendToFeed(feed, batch);
+  // Each row goes to the feed of the account it names.
+  for (const account of accounts.values()) {
+    const feed = await account.feed?.load();
+    if (!feed) {
+      continue;
+    }
+    const rows = [...transactions, ...valuations].filter((row) => row.account?.target?.id === account.id);
+    for (const batch of chunks(rows, 500)) {
+      await db.appendToFeed(feed, batch);
+    }
   }
   await db.flush();
   return portfolio;

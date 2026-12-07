@@ -80,7 +80,7 @@ const script = (request: ScriptedLanguageModel.ScriptedRequest) => {
     return { parts: [text(afterTool(request) ? 'La mer est vaste.' : '391.')] };
   }
   return {
-    parts: [afterTool(request) ? text('The sea is wide.') : toolCall(Operation.toolName(Gate), { label: 'poem' })],
+    parts: [afterTool(request) ? text('The sea is wide.') : toolCall(Skill.toolName(Gate), { label: 'poem' })],
   };
 };
 

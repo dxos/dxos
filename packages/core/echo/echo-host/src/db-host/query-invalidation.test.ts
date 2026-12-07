@@ -631,3 +631,54 @@ describe('QueryExecutor.matchesHint — compiled (sql) plan', () => {
     expect(executor.matchesHint(makeHint({ queueIds: makeObjectSet(QUEUE_ID) }))).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// QueryExecutor.matchesHint — feed-only changes
+// ---------------------------------------------------------------------------
+
+// A feed append or repositioning changes rows only a feed read can see, so a query over a space's
+// documents alone must not re-run for it.
+describe('QueryExecutor.matchesHint — feed-only changes', () => {
+  const feedChange = makeHint({ spaceIds: makeSpaceSet(SPACE_ID), queueIds: makeObjectSet(QUEUE_ID), feedsOnly: true });
+
+  const feedIndexed = () => {
+    const hint = hintFromIndexingResult({
+      updated: 1,
+      done: true,
+      drained: true,
+      spaces: new Set([SPACE_ID]),
+      queues: new Set([QUEUE_ID]),
+      documents: new Set(),
+      types: new Set([PERSON_DXN]),
+      objects: new Set([EntityId.random()]),
+    });
+    invariant(hint);
+    return hint;
+  };
+
+  test('a space query skips a feed-only change', ({ expect }) => {
+    expect(makeExecutor(withSpace(Query.select(Filter.type(TestSchema.Person)))).matchesHint(feedChange)).toBe(false);
+    expect(makeExecutor(withSpace(Query.select(Filter.everything()))).matchesHint(feedChange)).toBe(false);
+    expect(makeExecutor(withSpace(Query.select(Filter.type(TestSchema.Person)))).matchesHint(feedIndexed())).toBe(
+      false,
+    );
+  });
+
+  test('a feed query and an all-feeds space query still re-run', ({ expect }) => {
+    const feedQuery = makeExecutor(
+      Query.select(Filter.type(TestSchema.Person)).from([{ _tag: 'feed' as const, feedUri: QUEUE_DXN }]),
+    );
+    expect(feedQuery.matchesHint(feedChange)).toBe(true);
+    expect(feedQuery.matchesHint(feedIndexed())).toBe(true);
+    const allFeeds = makeExecutor(
+      Query.select(Filter.everything()).from([{ _tag: 'space' as const, spaceId: SPACE_ID, includeAllFeeds: true }]),
+    );
+    expect(allFeeds.matchesHint(feedChange)).toBe(true);
+  });
+
+  test('merged with a document change, the hint reaches space queries again', ({ expect }) => {
+    const documentChange = makeHint({ spaceIds: makeSpaceSet(SPACE_ID), typenames: makeTypeSet(PERSON_TYPENAME) });
+    const executor = makeExecutor(withSpace(Query.select(Filter.type(TestSchema.Person))));
+    expect(executor.matchesHint(mergeHints(feedChange, documentChange))).toBe(true);
+  });
+});

@@ -105,12 +105,11 @@ export default meta;
 
 type Story = StoryObj<StoryArgs>;
 
-/** The transactions recorded in the seeded portfolio's feed. */
+/** The transactions recorded in the feeds of the seeded portfolio's accounts. */
 const recordedTransactions = async (): Promise<Finance.Transaction[]> => {
   const { space, portfolio } = seededObjects();
-  const feed = await portfolio.feed.load();
   return EffectEx.runAndForwardErrors(
-    Ledger.items(feed, Finance.Transaction).pipe(Effect.provide(Database.layer(space.db))),
+    Ledger.items(portfolio, Finance.Transaction).pipe(Effect.provide(Database.layer(space.db))),
   );
 };
 

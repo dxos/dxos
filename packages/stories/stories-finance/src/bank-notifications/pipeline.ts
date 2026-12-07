@@ -160,9 +160,9 @@ export const importBankNotifications = Effect.fnUntraced(function* ({
   const parsed = parsedMessages(scanned);
 
   // Write.
-  const feed = portfolio ? yield* Database.load(portfolio.feed) : undefined;
   const accounts = new Map<string, Finance.Account>();
-  const candidates: Finance.Transaction[] = [];
+  // Each account's rows go to that account's feed.
+  const candidates = new Map<Finance.Account, Finance.Transaction[]>();
   for (const { id, notification } of parsed) {
     const key = accountId(notification);
     let account = accounts.get(key);
@@ -170,7 +170,9 @@ export const importBankNotifications = Effect.fnUntraced(function* ({
       account = yield* Ledger.findOrCreateAccount(BankStage.toAccountInput(notification), portfolio);
       accounts.set(key, account);
     }
-    candidates.push(
+    const rows = candidates.get(account) ?? [];
+    candidates.set(account, rows);
+    rows.push(
       Finance.makeTransaction({
         kind: notification.kind,
         date: notification.date,
@@ -183,7 +185,10 @@ export const importBankNotifications = Effect.fnUntraced(function* ({
       }),
     );
   }
-  const added = yield* Ledger.appendTransactions(feed, candidates);
+  let added = 0;
+  for (const [account, rows] of candidates) {
+    added += yield* Ledger.appendTransactions(account, rows);
+  }
   const summary = { ...scanned, added, skipped: parsed.length - added };
   onProgress?.('written', summary);
   return summary;

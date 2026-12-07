@@ -234,19 +234,23 @@ function makeMessage(opts: {
   eventOutcome?: string;
   eventErrorCode?: string;
   eventError?: string;
+  /** Payload to use as is, for events other than an operation's start and end. */
+  eventData?: unknown;
   timestamp?: number;
 }): Trace.Message {
   const event = {
     type: opts.eventType ?? Trace.OperationStart.key,
     timestamp: opts.timestamp ?? Date.now(),
-    data: opts.eventOutcome
-      ? {
-          key: 'test',
-          outcome: opts.eventOutcome,
-          ...(opts.eventErrorCode && { errorCode: opts.eventErrorCode }),
-          ...(opts.eventError && { error: opts.eventError }),
-        }
-      : { key: 'test' },
+    data: opts.eventData
+      ? opts.eventData
+      : opts.eventOutcome
+        ? {
+            key: 'test',
+            outcome: opts.eventOutcome,
+            ...(opts.eventErrorCode && { errorCode: opts.eventErrorCode }),
+            ...(opts.eventError && { error: opts.eventError }),
+          }
+        : { key: 'test' },
   } as Trace.Event;
   return Obj.make(Trace.Message, {
     meta: {

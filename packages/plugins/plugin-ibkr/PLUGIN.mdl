@@ -7,8 +7,8 @@ version: 0.1.0
 An Interactive Brokers connector for `DXOS` Composer. An Interactive Brokers portfolio is a
 plugin-finance `Portfolio` whose `connector` is `ibkr`. A once-a-day background sync (or a Flex
 XML file the user imports from the portfolio toolbar) stores a Flex Web Service report in the
-portfolio's own feed, then materializes it into the finance model: an `Account` per IBKR account,
-an `Instrument` per security, `Lot`s, `Transaction`s and daily `Valuation`s. The assistant answers
+portfolio's report store, then materializes it into the finance model: an `Account` per IBKR account,
+an `Instrument` per security, and each account's `Lot`s, `Transaction`s and daily `Valuation`s, kept with the account. The assistant answers
 portfolio, cash, and trade questions from the latest stored report. plugin-finance renders the
 portfolio and researches instruments; this plugin adds the connection, the sync, the import, and a
 companion listing the stored reports.
@@ -86,9 +86,10 @@ type PortfolioReport
 type IbkrPortfolio
   desc: |
     Not a type of its own: a Finance.Portfolio (org.dxos.type.finance.portfolio)
-    with `connector: ibkr`. Its owned `feed` holds the PortfolioReports and the
-    Transactions and Valuations materialized from them; Accounts and Lots are
-    its children. The create-object entry "Interactive Brokers" creates one.
+    with `connector: ibkr`. Its owned `feed` holds only the PortfolioReports.
+    Accounts are made as its children and own what is materialized from the
+    reports: Lots as their children, Transactions and Valuations in their own
+    feeds. The create-object entry "Interactive Brokers" creates one.
   fields:
     connector: "ibkr"
     baseCurrency?: string       # set from the first report when absent
@@ -194,6 +195,23 @@ type CashTransactionRow
 ```
 
 ```mdl
+type TransferRow
+  extends: [Row]
+  desc: |
+    A Transfers row that moves a position in or out with no trade (ACATS, FOP,
+    internal). `direction` IN or OUT signs the quantity; without it the
+    quantity's own sign is kept. Rows that move only cash are not read: Cash
+    Transactions carries them.
+  fields:
+    symbol: string
+    date: string                # date, else dateTime, else settleDate
+    quantity: number            # signed: positive in, negative out
+    price?: number              # transferPrice, else positionAmount per share
+    type?: string               # ACATS, FOP, INTERNAL, …
+    transactionId?: string
+```
+
+```mdl
 type EquitySummaryRow
   desc: An <EquitySummaryByReportDateInBase> row — an account's net asset value on one day, in base currency.
   fields:
@@ -285,13 +303,18 @@ service FlexWebService
     SendRequestFailed: SendRequest returned a non-Success status
     NoReferenceCode: SendRequest succeeded but returned no reference code
     GetStatementFailed: GetStatement returned a non-retryable error code
+    UnexpectedFormat: |
+      GetStatement answered with text that is not markup: the statement itself, from
+      a query whose delivery format is CSV or text. Stops immediately; the message
+      names the fix (Format: XML in the query's Delivery Configuration).
     Timeout: report still generating after the maximum poll attempts
   effects: [http]
   note: |
     Pacing stays under IBKR's per-token cap: one SendRequest, a brief wait to
     space the first poll, then a poll every ~7s for at most 8 attempts (~50s).
     RETRYABLE codes (1001/1004-1009/1019/1021) keep polling; RATE_LIMIT codes
-    (1018/1025) stop the flow; anything else fails fast.
+    (1018/1025) stop the flow; anything else fails fast. Markup without a code (a
+    proxy page) keeps polling; a non-markup body is UnexpectedFormat.
 ```
 
 ## Operations
@@ -318,6 +341,7 @@ op SyncPortfolioReport
   errors:
     MissingCredentials: connection is missing the Flex token or query id
     RateLimited: Flex rate-limit / lockout code returned (1018/1025)
+    UnexpectedFormat: the Flex query delivers CSV or text instead of XML
     FetchFailed: SendRequest/GetStatement failed or timed out
   effects: [http, echo:read, echo:write]
   requires: [FlexWebService, CredentialsService, Database, Operation]
@@ -355,14 +379,16 @@ op MaterializeReport
     Materializes a stored report (by default the portfolio's latest) into the
     finance model; idempotent. For each Flex account it finds or creates a
     Finance.Account (institution "Interactive Brokers", key
-    interactivebrokers.com/<accountId>, child of the portfolio). Instruments
+    interactivebrokers.com/<accountId>), looking in the whole space, so an
+    account moved to another portfolio is found there; a new one is made a
+    child of the portfolio. Instruments
     resolve through org.dxos.plugin.finance's MaterializeInstrument, keyed by
     ibkr.com/<conid> when the row has a conid, else ticker/<listingExchange>,
     else the bare ticker, with the ISIN and ticker/<listingExchange> as extra
     keys; the exchange is the row's listing exchange and is omitted when
     unknown; the asset class maps from assetCategory/subCategory. Lots are
-    upserted as children of the portfolio, Transactions and Valuations
-    appended to its feed.
+    upserted as children of their account, Transactions and Valuations
+    appended to the account's feed.
   input:
     portfolio: Ref<IbkrPortfolio>
     report?: Ref<PortfolioReport>
@@ -516,6 +542,11 @@ feat F-3: Rate Limiting
     desc: |
       The assistant runs op:SyncPortfolioReport at most once per request and never
       in a loop; repeated attempts extend the token lockout.
+
+  req F-3.5:
+    when: GetStatement returns a statement that is not XML (a Flex query set to CSV or text delivery)
+    then: service:FlexWebService fails immediately with UnexpectedFormat, whose message tells the user to set the query's format to XML; it never polls again
+    errors: [UnexpectedFormat]
 ```
 
 ```mdl
@@ -545,6 +576,15 @@ feat F-4: Assistant Skill
       Each result includes fetchedAt; the assistant relays it so the user knows the
       data is an end-of-day snapshot. Amounts are in each row's own currency;
       fxRateToBase converts to the account's base currency.
+
+  req F-4.6:
+    desc: |
+      The skill's instructions state what a sync needs: the connection the user
+      creates under Settings → Connections (the assistant never writes the token),
+      a portfolio with connector ibkr, and an XML Flex query with the sections the
+      parser reads — naming Cash Transactions as the only source of dividends, tax,
+      interest and deposits. They also say which sync failures to retry once
+      (still generating) and which never (rate limit, wrong format).
 ```
 
 ```mdl
@@ -581,7 +621,9 @@ feat F-7: Materialization
   uses: [MaterializeReport]
 
   req F-7.1:
-    desc: Each Flex account becomes one Finance.Account, a child of the portfolio, found again by its account id.
+    desc: |
+      Each Flex account becomes one Finance.Account, found again by its account id in any portfolio of the space,
+      and made a child of the syncing portfolio only when the space has none.
   req F-7.2:
     desc: |
       Instruments are keyed by IBKR conid, ISIN and ticker/<listingExchange>; a
@@ -594,9 +636,22 @@ feat F-7: Materialization
     then: the Lot is removed
   req F-7.5:
     when: two overlapping reports are materialized
-    then: each trade and cash transaction is recorded once in the portfolio's feed
+    then: each trade and cash transaction is recorded once in its account's feed
   req F-7.6:
-    desc: One Valuation per account per day is recorded in the portfolio's feed.
+    desc: One Valuation per account per day is recorded in the account's feed.
+  req F-7.9:
+    when: a report has a Transfers section with a security moved in or out
+    then: |
+      a Transaction is recorded in the account's feed with kind deposit (in) or
+      withdrawal (out), amount 0, the signed quantity, the instrument and the
+      transfer price, keyed transfer/<transactionID>; a re-import adds nothing
+  req F-7.7:
+    when: an account was moved to another portfolio and its IBKR portfolio syncs again
+    then: the same account gains the new rows and lots where it is, and no second account is made
+  req F-7.8:
+    desc: |
+      IBKR's rate to base is kept on a lot or transaction only when the account's portfolio has the report's base
+      currency; a row that names no account goes to the portfolio's Unassigned account.
 ```
 
 ## Acceptance
@@ -689,7 +744,7 @@ scenario T-10: A report materializes into the finance model
   then:
     - two Accounts exist, children of the portfolio, each with its own lots
     - the NYSE instrument carries ibkr.com/<conid>, isin/<ISIN> and ticker/NYSE keys
-    - trades and cash transactions are Transactions in the portfolio feed, a buy's amount negative incl. commission
+    - trades and cash transactions are Transactions in their account's feed, a buy's amount negative incl. commission
     - one Valuation exists per account per report date
 ```
 
@@ -711,6 +766,15 @@ scenario T-12: Legacy objects migrate
     - each is a finance object with the same id and fields; the portfolio has connector ibkr
     - the Lot's portfolio and instrument refs resolve to the migrated objects
     - the trigger's input names the portfolio
+```
+
+```mdl
+scenario T-13: A CSV statement fails with the fix, without polling again
+  given: SendRequest succeeds and GetStatement returns a CSV header row and rows
+  when: service:FlexWebService.fetchReportXml runs
+  then:
+    - an UnexpectedFormat error is raised whose message says to set the query's format to XML
+    - exactly one GetStatement poll is made
 ```
 
 ---
@@ -749,7 +813,7 @@ test QA-1: Connect, sync, and read the portfolio
       do: Click Sync in the portfolio toolbar.
       invoke: [op:SyncPortfolioReport] { portfolio: $portfolio }
       capture: synced
-      expect: a PortfolioReport is appended to the portfolio's feed; its accounts, lots and transactions appear in the portfolio
+      expect: a PortfolioReport is appended to the portfolio's feed; its accounts, with their lots and transactions, appear in the portfolio
       assert: return $synced.positions > 0 && $synced.trades > 0
     - name: Read the portfolio
       do: Open the portfolio's Reports companion.
@@ -883,6 +947,37 @@ decision D-12: "Interactive Brokers" in the create dialog is its own entry, not 
   affects: [F-2.8]
   why: plugin-finance owns the plain Portfolio entry; one typename can carry only one entry.
 ```
+
+```mdl
+decision D-13: A Flex statement that arrives as CSV or text is its own UnexpectedFormat error that stops the polls and names the fix, and the skill's instructions carry the sync's prerequisites.
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [FlexWebService, SyncPortfolioReport, F-3.5, F-4.6, T-13]
+  why: The statement had arrived, so "never returned a statement" sent the user to the wrong cause and the retries spent a rate-limited token; an assistant that is not told the setup finds it by trial and error.
+```
+
+```mdl
+decision D-14: Raw Flex reports stay in the IBKR portfolio's feed; what is materialized from them belongs to the accounts — lots as their children, transactions and valuations in their feeds — and an account is found by its IBKR id anywhere in the space.
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [IbkrPortfolio, MaterializeReport, F-7.1, F-7.5, F-7.6, F-7.7, F-7.8]
+  why: The user decided that data belongs to the account and a portfolio only groups accounts, and that the IBKR accounts roll into the savings portfolio (plugin-finance D-49). One Flex report covers every account of the query, so it cannot live in one account's feed; the IBKR portfolio stays as the sync source that holds the token binding, the trigger and the reports, even with no account left under it.
+  rejected: Splitting a report per account, which duplicates the XML and loses the sections that span accounts; making the account under the IBKR portfolio again when it is not found there, which forks every moved account.
+```
+
+
+```mdl
+decision D-15: A position moved in or out without a trade is read from the Flex Transfers section and recorded as a zero-cash deposit or withdrawal of its shares, priced at the transfer price.
+  date: 2026-12-06
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TransferRow, MaterializeReport, F-7.9]
+  why: Shares transferred in from another broker appeared in Open Positions and NAV but in no ledger row, so a replay of the ledger valued the account at a third of what the broker reported. plugin-finance replays a zero-cash row with a signed quantity as shares arriving or leaving (plugin-finance D-59, D-60). The attribute names are IBKR's documented ones; no real report with a Transfers section was available to check them against, and the query must have the section enabled.
+  rejected: Deriving transfers from the difference between positions and trades, which cannot date them; recording them as buys, which invents a cash outflow.
+```
+
 
 ## Appendix: Extension Definitions
 

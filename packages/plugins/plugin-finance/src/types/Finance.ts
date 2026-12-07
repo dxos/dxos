@@ -48,6 +48,7 @@ export const AssetClass = Schema.Literals([
   'bond',
   'crypto',
   'cash',
+  'fx',
   'other',
 ]);
 export type AssetClass = Schema.Schema.Type<typeof AssetClass>;
@@ -58,12 +59,15 @@ export const CUSIP_SOURCE = 'cusip';
 export const IBKR_CONID_SOURCE = 'ibkr.com';
 export const TRADINGVIEW_SOURCE = 'tradingview.com';
 
+/** Foreign-key source of a currency pair's instrument; the id is the pair, e.g. `PLNUSD`. */
+export const FX_SOURCE = 'fx';
+
 /** Exchange-qualified ticker foreign-key source, e.g. `ticker/NASDAQ`. */
 export const tickerSource = (exchange: string): string => `ticker/${exchange.toUpperCase()}`;
 
 /**
- * A first-class reference to a tradable security. Holds static identity metadata only; market data
- * and fundamentals are fetched at view time via operations and never persisted on the object.
+ * A first-class reference to a tradable security, or to a currency pair (`assetClass: fx`). Holds static identity
+ * metadata; its cached daily closes are in the feed it owns, and fundamentals are fetched at view time.
  * Identity lives on `Obj.Meta.keys`: ISIN, CUSIP, IBKR conid, and `ticker/<exchange>`.
  */
 export class Instrument extends Type.makeObject<Instrument>(DXN.make('org.dxos.type.finance.instrument', '0.1.0'))(
@@ -77,6 +81,12 @@ export class Instrument extends Type.makeObject<Instrument>(DXN.make('org.dxos.t
     industry: Schema.optional(Schema.String.pipe(Schema.annotate({ title: 'Industry' }))),
     country: Schema.optional(Schema.String.pipe(Schema.annotate({ title: 'Country' }))),
     description: Schema.optional(Schema.String.pipe(Schema.annotate({ title: 'Description' }))),
+    /** Owned feed of the instrument's cached daily closes; made on the first price refresh. */
+    feed: Ref.Ref(Feed.Feed).pipe(
+      Annotation.SetParent.set(),
+      Annotation.FormInputAnnotation.set(false),
+      Schema.optional,
+    ),
   }).pipe(
     Annotation.LabelAnnotation.set(['symbol', 'name']),
     Annotation.IconAnnotation.set({ icon: 'ph--chart-line-up--regular', hue: 'blue' }),
@@ -86,6 +96,15 @@ export class Instrument extends Type.makeObject<Instrument>(DXN.make('org.dxos.t
 
 /** Checks if a value is an Instrument object. */
 export const isInstrument = (value: unknown): value is Instrument => Obj.instanceOf(Instrument, value);
+
+/** The `Feed.kind` of an instrument's owned feed of closes. */
+export const INSTRUMENT_FEED_KIND = 'org.dxos.plugin.finance.instrument';
+
+/** A feed of that kind, for an instrument's closes. */
+export const makeInstrumentFeed = (name: string): Feed.Feed => Feed.make({ name, kind: INSTRUMENT_FEED_KIND });
+
+/** Whether an instrument is a currency pair rather than something a portfolio holds. */
+export const isFxInstrument = (instrument: Instrument): boolean => instrument.assetClass === 'fx';
 
 /** Creates an Instrument with optional foreign keys stamped on `Obj.Meta.keys`. */
 export const makeInstrument = (
@@ -103,9 +122,8 @@ export const makeInstrument = (
 //
 
 /**
- * A group of accounts and the history recorded for them. The owned `feed` holds the portfolio's
- * {@link Transaction}s and {@link Valuation}s (and any raw reports a connector keeps); accounts and lots are
- * child objects. `connector` names the connector that feeds it, which offers "Connect" in its toolbar.
+ * A group of accounts, which it aggregates: accounts are its child objects, and each account owns its history. It holds
+ * no history itself. `connector` names the connector that feeds it, which offers "Connect" in its toolbar.
  */
 export const Portfolio = Schema.Struct({
   name: Schema.String.pipe(Schema.annotate({ title: 'Name' }), Schema.optional),
@@ -113,8 +131,12 @@ export const Portfolio = Schema.Struct({
   baseCurrency: Schema.String.pipe(Schema.annotate({ title: 'Base currency' }), Schema.optional),
   /** Id of the connector that syncs this portfolio (e.g. `ibkr`). */
   connector: Schema.String.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
-  /** Owned feed: `SetParent` cascades it with the portfolio. */
-  feed: Ref.Ref(Feed.Feed).pipe(Annotation.SetParent.set()),
+  /**
+   * A connector's store of the raw reports it fetched, owned by the portfolio; never history. Legacy: before accounts
+   * owned their feeds it also held the portfolio's transactions and valuations, which `Ledger.migratePortfolio` moves
+   * into the account feeds.
+   */
+  feed: Ref.Ref(Feed.Feed).pipe(Annotation.SetParent.set(), Schema.optional),
   /** Where the viewer arranged the dashboard's tiles, by tile id; tiles not listed keep their default place. */
   dashboard: Schema.Struct({
     cells: Schema.mutableKey(Schema.Record(Schema.String, CellLayout)),
@@ -122,6 +144,7 @@ export const Portfolio = Schema.Struct({
 }).pipe(
   Annotation.LabelAnnotation.set(['name']),
   Annotation.IconAnnotation.set({ icon: 'ph--briefcase--regular', hue: 'green' }),
+  Annotation.UserType.set(),
   ConnectorAnnotations.ConnectorAuthAnnotation.set({
     // Read off the object rather than through `isPortfolio`, which would make the schema refer to itself.
     connectorIds: (object): readonly string[] => {
@@ -136,21 +159,26 @@ export type Portfolio = Type.InstanceType<typeof Portfolio>;
 /** Checks if a value is a Portfolio object. */
 export const isPortfolio = (value: unknown): value is Portfolio => Obj.instanceOf(Portfolio, value);
 
-/** The `Feed.kind` of a portfolio's owned feed. */
+/** The `Feed.kind` of a portfolio's raw-report store. */
 export const PORTFOLIO_FEED_KIND = 'org.dxos.plugin.finance.portfolio';
 
-/** Creates a Portfolio with its owned feed. */
-export const makePortfolio = (props: Omit<Obj.MakeProps<typeof Portfolio>, 'feed'> = {}): Portfolio => {
-  const feed = Feed.make({ name: props.name ?? 'Portfolio', kind: PORTFOLIO_FEED_KIND });
-  return Obj.make(Portfolio, { feed: Ref.make(feed), ...props });
-};
+/** A feed of that kind, for a connector portfolio's raw reports. */
+export const makeReportFeed = (name?: string): Feed.Feed =>
+  Feed.make({ name: name ?? 'Portfolio', kind: PORTFOLIO_FEED_KIND });
 
-export const AccountKind = Schema.Literals(['brokerage', 'checking', 'savings', 'credit-card', 'other']);
+/** Creates a Portfolio; one synced by a `connector` gets the feed its raw reports are kept in. */
+export const makePortfolio = (props: Omit<Obj.MakeProps<typeof Portfolio>, 'feed'> = {}): Portfolio =>
+  Obj.make(Portfolio, { ...(props.connector ? { feed: Ref.make(makeReportFeed(props.name)) } : {}), ...props });
+
+export const AccountKind = Schema.Literals(['brokerage', 'checking', 'savings', 'credit-card', 'crypto', 'other']);
 export type AccountKind = Schema.Schema.Type<typeof AccountKind>;
 
 /**
- * An account at a financial institution: a brokerage account, a bank account or a card. Keyed on
- * `Obj.Meta.keys` by its institution's account id; a child of the {@link Portfolio} it belongs to, if any.
+ * An account at a financial institution: a brokerage account, a bank account or a card; or a `crypto` account watching
+ * public addresses on one `chain`, which the plugin for that chain syncs. Keyed on `Obj.Meta.keys` by its institution's
+ * account id; a child of the {@link Portfolio} it belongs to, if any. The account owns its history: its
+ * {@link Transaction}s and {@link Valuation}s are the items of its `feed`, and its {@link Lot}s are its child objects,
+ * so moving the account to another portfolio moves all of it.
  */
 export class Account extends Type.makeObject<Account>(DXN.make('org.dxos.type.finance.account', '0.1.0'))(
   Schema.Struct({
@@ -161,6 +189,16 @@ export class Account extends Type.makeObject<Account>(DXN.make('org.dxos.type.fi
     number: Schema.String.pipe(Schema.annotate({ title: 'Number' }), Schema.optional),
     /** The account's own currency (ISO 4217). */
     currency: Schema.String.pipe(Schema.annotate({ title: 'Currency' }), Schema.optional),
+    /** The chain a `crypto` account's addresses are on (`bitcoin`, `ethereum`): the plugin for that chain syncs it. */
+    chain: Schema.String.pipe(Schema.annotate({ title: 'Chain' }), Schema.optional),
+    /** Public addresses a `crypto` account watches; never keys, since nothing signs for the account. */
+    addresses: Schema.Array(Schema.String).pipe(Schema.annotate({ title: 'Addresses' }), Schema.optional),
+    /** Owned feed holding the account's history; made with the account, or on first use for an older one. */
+    feed: Ref.Ref(Feed.Feed).pipe(
+      Annotation.SetParent.set(),
+      Annotation.FormInputAnnotation.set(false),
+      Schema.optional,
+    ),
   }).pipe(
     Annotation.LabelAnnotation.set(['name']),
     Annotation.IconAnnotation.set({ icon: 'ph--bank--regular', hue: 'green' }),
@@ -171,18 +209,30 @@ export class Account extends Type.makeObject<Account>(DXN.make('org.dxos.type.fi
 /** Checks if a value is an Account object. */
 export const isAccount = (value: unknown): value is Account => Obj.instanceOf(Account, value);
 
+/** The `Feed.kind` of an account's owned feed. */
+export const ACCOUNT_FEED_KIND = 'org.dxos.plugin.finance.account';
+
+/** A feed of that kind, for an account's history. */
+export const makeAccountFeed = (name: string): Feed.Feed => Feed.make({ name, kind: ACCOUNT_FEED_KIND });
+
+/** Creates an Account with its owned feed. */
+export const makeAccount = (props: Omit<Obj.MakeProps<typeof Account>, 'feed'>): Account =>
+  Obj.make(Account, { ...props, feed: Ref.make(makeAccountFeed(props.name)) });
+
 //
 // Lots, transactions and valuations
 //
 
 /**
- * A tax lot. An OPEN lot — still held — has no `sold` date and carries the current `markPrice`/`value` and
+ * A tax lot, a child of the {@link Account} that holds it. An OPEN lot — still held — has no `sold` date and carries the current `markPrice`/`value` and
  * `unrealizedPnl`. A CLOSED lot — a realized disposal — has a `sold` date plus `proceeds` and `realizedPnl`.
  * Amounts are in `currency`; `fxRate` converts them to the portfolio's base currency.
  */
 export class Lot extends Type.makeObject<Lot>(DXN.make('org.dxos.type.finance.lot', '0.1.0'))(
   Schema.Struct({
-    portfolio: Ref.Ref(Portfolio),
+    /** Legacy: a lot belongs to its account, and through it to the account's portfolio. Not written any more. */
+    portfolio: Schema.optional(Ref.Ref(Portfolio).pipe(Annotation.FormInputAnnotation.set(false))),
+    /** The account holding the lot, which is also its parent. Optional only for lots stored before it was required. */
     account: Schema.optional(Ref.Ref(Account)),
     instrument: Ref.Ref(Instrument),
     symbol: Schema.String.pipe(Schema.annotate({ title: 'Symbol' })),
@@ -227,12 +277,14 @@ export const TransactionKind = Schema.Literals([
   'payment',
   /** Money returned by a merchant or payee. */
   'refund',
+  /** Anything else; with no cash and a signed `quantity`, a corporate action that adds or removes shares. */
   'other',
 ]);
 export type TransactionKind = Schema.Schema.Type<typeof TransactionKind>;
 
 /**
- * One movement of money or securities in an account. `amount` is the signed cash effect in `currency`
+ * One movement of money or securities in an account, an item of that account's feed. `account` repeats which
+ * account that is, for a reader holding rows of several feeds at once. `amount` is the signed cash effect in `currency`
  * (negative for money leaving the account); `quantity` and `price` describe securities when there are any.
  * Keyed on `Obj.Meta.keys` by its origin (IBKR transaction id, email message id, statement line) so a re-import
  * adds nothing twice.
@@ -247,6 +299,7 @@ export class Transaction extends Type.makeObject<Transaction>(DXN.make('org.dxos
     account: Schema.optional(Ref.Ref(Account)),
     instrument: Schema.optional(Ref.Ref(Instrument)),
     symbol: Schema.optional(Schema.String.pipe(Schema.annotate({ title: 'Symbol' }))),
+    /** Shares traded (positive) on a buy or sell; on a zero-cash `other` row (a split), the shares added or removed. */
     quantity: Schema.optional(Schema.Number.pipe(Schema.annotate({ title: 'Quantity' }))),
     price: Schema.optional(Schema.Number.pipe(Schema.annotate({ title: 'Price' }))),
     commission: Schema.optional(Schema.Number.pipe(Schema.annotate({ title: 'Commission' }))),
@@ -269,7 +322,14 @@ export const makeTransaction = (props: Obj.MakeProps<typeof Transaction> & { rea
   return Obj.make(Transaction, { ...(key ? { [Obj.Meta]: { keys: [{ ...key }] } } : {}), ...fields });
 };
 
-/** The value of one account on one day, in `currency`. */
+/**
+ * Where a {@link Valuation} comes from: `reported`, a balance a statement or broker states (evidence); or `computed`,
+ * derived from the ledger and prices by a script or importer.
+ */
+export const ValuationSource = Schema.Literals(['reported', 'computed']);
+export type ValuationSource = Schema.Schema.Type<typeof ValuationSource>;
+
+/** The value of one account on one day, in `currency`; an item of that account's feed. */
 export class Valuation extends Type.makeObject<Valuation>(DXN.make('org.dxos.type.finance.valuation', '0.1.0'))(
   Schema.Struct({
     account: Schema.optional(Ref.Ref(Account)),
@@ -280,6 +340,8 @@ export class Valuation extends Type.makeObject<Valuation>(DXN.make('org.dxos.typ
     total: Schema.Number,
     cash: Schema.optional(Schema.Number),
     holdings: Schema.optional(Schema.Number),
+    /** Absent reads as `reported`, which every valuation written before the field existed was taken to be. */
+    source: Schema.optional(ValuationSource.pipe(Schema.annotate({ title: 'Source' }))),
   }).pipe(Annotation.IconAnnotation.set({ icon: 'ph--chart-line--regular', hue: 'green' })),
 ) {}
 
@@ -486,7 +548,12 @@ export const ObservationFields = {
       volume: Schema.optional(Schema.Number),
       changePercent: Schema.optional(Schema.Number),
     }),
-    labels: NoFields,
+    /**
+     * `currency` is the listing's quote currency, which converting a close to a portfolio's base currency needs.
+     * `instrument` is the id of the instrument whose feed holds the close, since a query over many feeds does not say
+     * which feed a row came from.
+     */
+    labels: Schema.Struct({ currency: Schema.optional(Schema.String), instrument: Schema.optional(Schema.String) }),
   },
   'short-volume': {
     values: Schema.Struct({

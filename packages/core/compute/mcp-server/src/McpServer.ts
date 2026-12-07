@@ -8,9 +8,11 @@ import * as McpSchema from 'effect/ai/McpSchema';
 import * as McpServer$ from 'effect/ai/McpServer';
 import * as Tool from 'effect/ai/Tool';
 import * as Toolkit from 'effect/ai/Toolkit';
+import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
@@ -23,8 +25,11 @@ import {
   EffectDialect,
   type Sandbox,
   type SandboxOperation,
+  errorLine,
+  answer as scriptAnswer,
 } from '@dxos/agent-code-mode';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
+import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';
@@ -584,9 +589,21 @@ export const invokeHosted = (
 // through the same skill gate and space rules. Only what it prints comes back.
 //
 
+/** The operation calls one script made, and the time they took. */
+export type ScriptStats = {
+  readonly calls: number;
+  readonly callMs: number;
+};
+
 /** What one `runScript` call produced: what it printed, why it failed when it did, and its operation calls. */
-export type ScriptResult = Operation.ScriptResult;
-export type ScriptStats = Operation.ScriptStats;
+export type ScriptResult = {
+  /** What the script printed, in order; when it failed, the failure is the last line. */
+  readonly output: string;
+  /** Why the script failed; absent when it ran to its end. */
+  readonly error?: string;
+  /** Counted where the script's operations run here; a host's own runner reports none. */
+  readonly stats?: ScriptStats;
+};
 
 /** The text a `runScript` call answers with: what it printed, any failure last, then its calls and their time. */
 export const formatScriptAnswer = ({ output, error, stats }: ScriptResult, totalMs: number): string => {
@@ -615,7 +632,7 @@ export type ScriptOptions = {
     }
   | {
       /** Hands the script to a runner that governs its calls itself, as EDGE's compute-service does. */
-      readonly runner: Operation.ScriptRunner;
+      readonly runner: ScriptRunner.ScriptRunner;
     }
 );
 
@@ -690,7 +707,7 @@ export const runScript = (
     if (resolved === undefined) {
       return failed('A script runs against one space: pass spaceId.');
     }
-    const request: Operation.ScriptRequest = {
+    const request: ScriptRunner.Request = {
       source: Operation.inlineScript(code, { dialect: Operation.ScriptDialects.Effect }),
       spaceId: resolved,
       skillTokens,
@@ -698,7 +715,7 @@ export const runScript = (
       maxOutput,
     };
     if ('runner' in options) {
-      return yield* options.runner.run(request);
+      return yield* collectScript(options.runner, request);
     }
     const { database } = host;
     if (database === undefined) {
@@ -717,16 +734,38 @@ export const runScript = (
       operations,
       dialects: { effect: EffectDialect },
     });
-    const result = yield* runner.run(request);
+    const result = yield* collectScript(runner, request);
     return { ...result, stats: { ...stats } };
   }).pipe(
     // A failure before the program ran is the script's too: the caller is a model, which reads the message
     // rather than losing the turn to a tool error.
-    Effect.catchTags({
-      ToolFailure: ({ message }) => Effect.succeed(failed(message)),
-      ScriptError: ({ message }) => Effect.succeed(failed(message)),
+    Effect.catchTag('ToolFailure', ({ message }) => Effect.succeed(failed(message))),
+  );
+
+/**
+ * Runs `request` as no process and puts the answer together as a caller of a script process would: the text it
+ * printed, with the failure as the last line when it failed.
+ */
+const collectScript = Effect.fnUntraced(function* (
+  runner: ScriptRunner.ScriptRunner,
+  request: ScriptRunner.Request,
+): Effect.fn.Return<ScriptResult> {
+  const { exit, prints } = yield* ScriptRunner.runCollecting(runner, request);
+  const refused = Exit.isFailure(exit) ? exit.cause.reasons.find(Cause.isFailReason)?.error : undefined;
+  if (Operation.ScriptError.is(refused)) {
+    return failed(refused.message);
+  }
+  return yield* scriptAnswer({
+    exit,
+    prints,
+    ...(request.maxOutput !== undefined ? { maxOutput: request.maxOutput } : {}),
+  }).pipe(
+    Effect.match({
+      onSuccess: ({ output }): ScriptResult => ({ output }),
+      onFailure: (output): ScriptResult => ({ output, error: errorLine(output) }),
     }),
   );
+});
 
 /** A script that did not run, answered as one whose last printed line is its failure. */
 const failed = (message: string): ScriptResult => ({ output: `Error: ${message}`, error: message });
