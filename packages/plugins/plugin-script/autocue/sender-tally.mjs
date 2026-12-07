@@ -6,8 +6,9 @@
  * Northwind's sales inbox and an empty Email counts sheet. One ask in the chat beside the mailbox: a routine that
  * counts each sender's email into the sheet. The agent builds it as a pipeline, a routine whose script runs the
  * mailbox's feed through named stages, and tests it on the mail already there, which fills the sheet. The routine's
- * settings end with its Pipeline section, and Details opens the stages in a companion, source to sink, with what each
- * took in and passed on. Enable switches it on, and new mail updates the sheet with no one clicking anything.
+ * Overview tab ends with its Pipeline section, and Details switches to the Pipeline tab: the stages, source to sink, with
+ * what each took in and gave out. The Script tab holds the script the agent wrote. Enable switches it on, and new mail
+ * updates the sheet with no one clicking anything.
  *
  * @title Pipelines: count the inbox into a sheet
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-4
@@ -71,6 +72,12 @@ const SECOND_COUNTS = {
 };
 
 const PIPELINE = '[data-testid="routine.pipeline"]';
+/** The Pipeline tab's panel, which carries the same counts as the Overview's section. */
+const PANEL = '[data-testid="routine.pipeline.panel"]';
+/** Whichever of the two the routine's open tab shows. */
+const COUNTS = `${PIPELINE}, ${PANEL}`;
+const PIPELINE_TAB = '[data-testid="routine.tab.pipeline"]';
+const SCRIPT_TAB = '[data-testid="routine.tab.script"]';
 const DETAILS = '[data-testid="routine.pipeline.details"]';
 const STAGES = '[data-testid="routine.pipeline.stages"]';
 const ENABLE = '[data-testid="routine.toolbar.deploy"]';
@@ -154,11 +161,11 @@ const pipelineName = (page) =>
     }
   }, SPACE);
 
-/** A number the Pipeline section carries as an attribute: `runs` or `pending`. */
+/** A number the Pipeline section or tab carries as an attribute: `runs` or `pending`. */
 const pipelineCount = (page, name) =>
   page.evaluate(
     ({ selector, name }) => Number(document.querySelector(selector)?.getAttribute(`data-${name}`) ?? Number.NaN),
-    { selector: PIPELINE, name },
+    { selector: COUNTS, name },
   );
 
 const waitForPipeline = (page, name, test, timeout = 60_000) =>
@@ -167,7 +174,7 @@ const waitForPipeline = (page, name, test, timeout = 60_000) =>
       const value = Number(document.querySelector(selector)?.getAttribute(`data-${name}`) ?? Number.NaN);
       return test.above !== undefined ? value > test.above : value === test.equals;
     },
-    { selector: PIPELINE, name, test },
+    { selector: COUNTS, name, test },
     { timeout, polling: 250 },
   );
 
@@ -452,7 +459,20 @@ export const steps = [
       await caption(demo, 'The test filled the sheet: one row per sender');
       await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
       await openTreeItem(demo, page, ['Collections'], SHEET);
-      await page.locator(GRID).first().waitFor({ timeout: 30_000 });
+      const shown = await page
+        .locator(GRID)
+        .first()
+        .waitFor({ timeout: 5_000 })
+        .then(
+          () => true,
+          () => false,
+        );
+      if (!shown) {
+        // When the agent opened the sheet and then the routine, the plank's trail holds both and the tree click leaves
+        // the routine showing; the sheet's crumb goes back to it.
+        await demo.click({ selector: `${PLANK} [data-scope="breadcrumb"] button:text-is("${SHEET}")`, label: SHEET });
+        await page.locator(GRID).first().waitFor({ timeout: 30_000 });
+      }
       await waitForGrid(page, FIRST_COUNTS);
       await page.waitForTimeout(BEAT * 3);
     },
@@ -482,7 +502,7 @@ export const steps = [
   {
     name: 'Open its stages',
     narration:
-      'Details opens the last run in the companion as a chain of cards from the mailbox to the sheet: what each stage took in and passed on.',
+      'Details switches to the Pipeline tab: the last run as a chain of cards from the mailbox to the sheet, what each stage took in on the left and gave out on the right.',
     done: async ({ page }) => (await page.locator(STAGES).count()) > 0,
     run: async ({ demo, page }) => {
       await demo.click({ selector: DETAILS, label: 'Details' });
@@ -495,13 +515,31 @@ export const steps = [
     },
   },
   {
-    name: 'Enable the routine',
-    narration: 'Enable switches it on. It works through the mail that waited, and from now on runs on each new email.',
-    done: async ({ page }) => (await page.locator(`${PIPELINE}[data-state="live"]`).count()) > 0,
+    name: 'Open its script',
+    narration: 'The Script tab holds the script the agent wrote, in the script editor, without leaving the routine.',
     run: async ({ demo, page }) => {
-      await caption(demo, 'Enable it', { position: 'bottom' });
+      await demo.click({ selector: SCRIPT_TAB, label: 'Script' });
+      await page.locator(`${PLANK} .cm-content`).first().waitFor({ timeout: 30_000 });
+      // The bottom caption would cover the stages, which sit past the editor's middle.
+      await page
+        .locator(`${PLANK} .cm-line`, { hasText: 'Stage.' })
+        .first()
+        .evaluate((line) => line.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+      await caption(demo, 'The script the agent wrote: its stages', { position: 'bottom', hold: 4_000 });
+      await page.waitForTimeout(BEAT * 3);
+    },
+  },
+  {
+    name: 'Enable the routine',
+    narration:
+      'Back on the Pipeline tab, the Enable switch at the end of the toolbar turns it on. It works through the mail that waited, and from now on runs on each new email.',
+    done: async ({ page }) => (await page.locator(`${PANEL}[data-state="live"]`).count()) > 0,
+    run: async ({ demo, page }) => {
+      await demo.click({ selector: PIPELINE_TAB, label: 'Pipeline' });
+      await page.locator(STAGES).first().waitFor({ timeout: 30_000 });
+      await caption(demo, 'Switch on Enable', { position: 'bottom' });
       await demo.click({ selector: ENABLE, label: 'Enable' });
-      await page.locator(`${PIPELINE}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
+      await page.locator(`${PANEL}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
       await waitForPipeline(page, 'pending', { equals: 0 });
       await caption(demo, 'Live: it has processed the whole inbox', { position: 'bottom', hold: 3_000 });
       await page.waitForTimeout(BEAT * 2);

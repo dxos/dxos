@@ -746,7 +746,8 @@ test QA-4: Ask the mailbox's chat for a routine that keeps a sheet of counts cur
     QA-9's flow over Northwind's sales inbox, with a sheet as the sink. From the chat beside the mailbox
     the user asks for a routine, without naming a pipeline or a script, that counts each sender's email
     into a sheet. The agent builds a pipeline and tests it, which fills the sheet; the user opens the
-    routine, sees its stages, enables it, and new mail updates the sheet with no one clicking anything.
+    routine, sees its stages and its script, enables it, and new mail updates the sheet with no one clicking
+    anything.
   actors: human
   covers: [F-10]
   status: unverified        # driven by autocue/sender-tally.mjs
@@ -777,10 +778,13 @@ test QA-4: Ask the mailbox's chat for a routine that keeps a sheet of counts cur
       expect: its settings end with a Pipeline section that reads tested, with stages, and nothing processed
     - name: Open its stages
       do: Click Details in the Pipeline section.
-      expect: the pipeline companion opens with a chain of cards from the Sales mailbox to the sheet, one per
-        stage with its counts
+      expect: the article switches to its Pipeline tab, a chain of cards from the Sales mailbox to the sheet, one
+        per stage with what it took in on the left and gave out on the right
+    - name: Open its script
+      do: Click the Script tab.
+      expect: the script the agent wrote, in the script editor
     - name: Enable the routine
-      do: Click Enable in its toolbar.
+      do: Click the Pipeline tab, then switch on Enable at the end of the toolbar.
       expect: it reads live, with nothing left to process
     - name: New mail arrives
       do: A follow-up from Dara and a first message from Jonas are delivered to the Inbox.
@@ -1465,6 +1469,15 @@ decision D-53: The Pipeline skill carries the catalog description that [D-50] ga
   affects: [F-10.6]
   why: With both descriptions offering routines, the agent could take the Script skill and attach the script with automateScript, which makes a routine that is not a pipeline. The Pipeline skill had no description, so the catalog showed only its name.
   rejected: [describing both skills — two skills would claim the same request]
+```
+
+```mdl
+decision D-54: QA-4 walks the routine's tabs as QA-9 does: Details switches to the Pipeline tab, the Script tab shows the script the agent wrote, and Enable is the switch at the end of the toolbar, back on the Pipeline tab. Follows [D-43]; revises [D-52].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-4]
+  why: org.dxos.plugin.automation#D-11 and #D-12 moved the pipeline from a companion into tabs on the routine's article and made Enable a switch, and the user asked for the demo again on top of it. The Script tab is in because it shows what the agent wrote, the part of a pipeline the companion never showed.
 ```
 
 ---
