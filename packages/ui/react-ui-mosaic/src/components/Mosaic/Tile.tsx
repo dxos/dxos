@@ -238,7 +238,7 @@ const MosaicTile = Util.slottable<HTMLDivElement, MosaicTileProps>(
           },
         }),
       );
-    }, [rootRef, forwardedRef, containerId, dragHandle, data, nativeDragPreview]);
+    }, [rootRef, forwardedRef, containerId, draggableProp, dragHandle, data, nativeDragPreview]);
 
     useLayoutEffect(() => {
       const root = rootRef.current;
@@ -290,6 +290,7 @@ const MosaicTile = Util.slottable<HTMLDivElement, MosaicTileProps>(
       rootRef,
       forwardedRef,
       containerId,
+      draggableProp,
       eventHandler,
       data,
       scrolling,

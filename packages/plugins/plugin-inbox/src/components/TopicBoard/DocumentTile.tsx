@@ -52,9 +52,11 @@ export const DocumentTile = forwardRef<HTMLDivElement, DocumentTileProps>(
     const { document, onChange } = data;
     const { t } = Hooks.useTranslation(InboxNamespace.key);
     const { setCurrentId } = useMosaicContainer('DocumentTile');
+    // The snapshot subscribes, so a rename redraws the title; the live document is kept for the callbacks.
+    const [snapshot] = useObject(document);
     const [content] = useObject(document.content, 'content');
     const snippet = useMemo(() => toPlainSnippet(content ?? ''), [content]);
-    const title = document.name ?? document.fallbackName ?? Obj.getLabel(document);
+    const title = snapshot.name ?? snapshot.fallbackName ?? Obj.getLabel(document);
     const handleCurrentChange = useCallback(() => setCurrentId(document.id), [document.id, setCurrentId]);
 
     // The edit is a draft until saved, so a cancelled edit leaves the document as it was.
@@ -75,10 +77,11 @@ export const DocumentTile = forwardRef<HTMLDivElement, DocumentTileProps>(
 
     const menuItems = useMemo(
       () =>
-        onChange && !editing
+        // Not before the text loads, or the draft would start empty and Save would wipe the document.
+        onChange && !editing && content !== undefined
           ? [{ label: t('document-edit.label'), icon: 'ph--pencil-simple--regular', onClick: handleEdit }]
           : [],
-      [onChange, editing, handleEdit, t],
+      [onChange, editing, content, handleEdit, t],
     );
 
     const handlersRef = useRef({ save: handleSave, cancel: handleCancel });
