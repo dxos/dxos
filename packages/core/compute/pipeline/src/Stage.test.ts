@@ -74,6 +74,24 @@ describe('Stage.Reporter', () => {
     ]);
   });
 
+  test('a stage reports the artifacts it said it created, and a named sink reports under its name', async ({
+    expect,
+  }) => {
+    const { stages, service } = tracer();
+    await Stream.fromIterable([1, 2, 3]).pipe(
+      Stage.map('file', (n: number) => Stage.created(n === 2 ? 2 : 0).pipe(Effect.as(n))),
+      Stage.filter('odd', (n: number) => n % 2 === 1),
+      Pipeline.run({ name: 'Tasks', sink: () => Stage.created() }),
+      Effect.provideService(Stage.Reporter, service),
+      EffectEx.runPromise,
+    );
+    expect(stages).toEqual([
+      { id: 'file', kind: 'map', in: 3, out: 3, created: 2 },
+      { id: 'odd', kind: 'filter', in: 3, out: 2 },
+      { id: 'Tasks', kind: 'sink', in: 2, out: 2, created: 2 },
+    ]);
+  });
+
   test('a stage that fails still reports how far its items got', async ({ expect }) => {
     const { stages, service } = tracer();
     const exit = await Stream.fromIterable([1, 2, 3]).pipe(

@@ -25,6 +25,8 @@ export const SINK = 'sink';
 export type RunOptions<Out, E = never, R = never> = {
   /** Terminal commit for the final stage output. */
   readonly sink: Sink<Out, E, R>;
+  /** What the sink writes to (a task list, a sheet), as the run reports it; {@link SINK} when not given. */
+  readonly name?: string;
   /** Pipeline-level overflow policy. Defaults to `suspend` (back pressure, never drop). */
   readonly overflow?: Stage.Overflow;
   /** Pipeline-level bounded-buffer capacity. */
@@ -50,7 +52,7 @@ export const run: {
   ): Effect.Effect<void, E2 | E, R2 | R>;
 } = Function.dual(2, (source: Stream.Stream<any, any, any>, options: RunOptions<any, any, any>) =>
   Stage.traced(
-    SINK,
+    options.name ?? SINK,
     'sink',
     source.pipe(
       Stream.buffer({

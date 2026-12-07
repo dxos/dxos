@@ -541,6 +541,8 @@ export const PipelineStage = EventType('pipeline.stage', {
     kind: Schema.String,
     in: Schema.Number,
     out: Schema.Number,
+    /** The artifacts the stage said it created. */
+    created: Schema.optional(Schema.Number),
   }),
   isEphemeral: false,
 });

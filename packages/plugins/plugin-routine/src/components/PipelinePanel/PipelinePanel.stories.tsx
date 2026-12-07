@@ -11,12 +11,12 @@ import { translations } from '#translations';
 
 import { PipelinePanel, type PipelineStage } from './PipelinePanel.tsx';
 
-const stages = (messages: number, companies: number): PipelineStage[] => [
+const stages = (messages: number, companies: number, sink = 'sink'): PipelineStage[] => [
   { id: 'has-sender', kind: 'filter', in: messages, out: messages },
   { id: 'company', kind: 'map', in: messages, out: messages },
   { id: 'skip-free-mail', kind: 'filter', in: messages, out: messages - 1 },
   { id: 'tally', kind: 'batch', in: messages - 1, out: companies },
-  { id: 'sink', kind: 'sink', in: companies, out: companies },
+  { id: sink, kind: 'sink', in: companies, out: companies, created: companies },
 ];
 
 const meta = {
@@ -51,7 +51,7 @@ export const Failing: Story = {
 
 /** The test passed: each stage shows what reached it and what it passed on. */
 export const Tested: Story = {
-  args: { state: 'tested', stages: stages(6, 3), runs: 2, pending: 6, outputs: 6 },
+  args: { state: 'tested', stages: stages(6, 3), runs: 2, pending: 6, total: 6, outputs: 6 },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByTestId('routine.pipeline.state').textContent).toBe('Tested');
@@ -71,5 +71,13 @@ export const Tested: Story = {
 
 /** Deployed: the counts are those of the newest run on new data. */
 export const Live: Story = {
-  args: { state: 'live', stages: stages(9, 4), runs: 5, pending: 0, outputs: 14 },
+  args: {
+    state: 'live',
+    stages: stages(9, 4, 'Email counts'),
+    source: 'Inbox',
+    runs: 5,
+    pending: 4,
+    total: 9,
+    outputs: 14,
+  },
 };

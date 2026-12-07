@@ -43,6 +43,8 @@ export type Metric = {
   readonly kind: Kind;
   readonly in: number;
   readonly out: number;
+  /** The artifacts the stage said it created, see {@link created}; absent for a stage that created none. */
+  readonly created?: number;
 };
 
 /**
@@ -53,6 +55,23 @@ export type Metric = {
 export const Reporter: Context.Reference<((metric: Metric) => Effect.Effect<void>) | undefined> = Context.Reference<
   ((metric: Metric) => Effect.Effect<void>) | undefined
 >('@dxos/pipeline/Stage/Reporter', { defaultValue: () => undefined });
+
+/** The enclosing stage's tally of created artifacts; absent outside a counted stage. */
+const Created: Context.Reference<{ count: number } | undefined> = Context.Reference<{ count: number } | undefined>(
+  '@dxos/pipeline/Stage/Created',
+  { defaultValue: () => undefined },
+);
+
+/**
+ * Says the enclosing stage created `count` artifacts (objects written to a database, files, messages sent), so a
+ * run reports what a stage made as well as what flowed through it. A no-op where no {@link Reporter} is provided.
+ */
+export const created = (count = 1): Effect.Effect<void> =>
+  Effect.map(Created, (tally) => {
+    if (tally !== undefined) {
+      tally.count += count;
+    }
+  });
 
 /**
  * Counts what reaches `transform` and what leaves it, and reports both as the stream ends. Counts are taken only
@@ -71,6 +90,7 @@ export const traced = <In, Out, E0, R0, E1, R1>(
         return transform(self);
       }
       const counts = { in: 0, out: 0 };
+      const tally = { count: 0 };
       return transform(
         self.pipe(
           Stream.tap(() =>
@@ -86,7 +106,13 @@ export const traced = <In, Out, E0, R0, E1, R1>(
           }),
         ),
         // Reported as the stage ends, however it ends, so a run that fails midway still says how far items got.
-        Stream.ensuring(Effect.suspend(() => report({ id, kind, in: counts.in, out: counts.out }))),
+        // Provided inside the report, so an upstream stage, which provides its own, is not counted here.
+        Stream.provideService(Created, tally),
+        Stream.ensuring(
+          Effect.suspend(() =>
+            report({ id, kind, in: counts.in, out: counts.out, ...(tally.count > 0 ? { created: tally.count } : {}) }),
+          ),
+        ),
       );
     }),
   );

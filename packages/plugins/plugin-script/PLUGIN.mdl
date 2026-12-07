@@ -478,8 +478,8 @@ feat F-10: Pipelines
               script and the trigger disabled.
   req F-10.2: While a script runs, each `@dxos/pipeline` stage it starts (`Stage.map`, `Stage.filter`,
               `Stage.batch`, `Stage.window`) and the sink of `Pipeline.run` writes a `pipeline.stage` event
-              to the run's trace when it ends: its id, its kind, the items it received and the items it
-              passed on. The events are in pipeline order, the sink last.
+              to the run's trace when it ends: its id, its kind, the items it received, the items it
+              passed on, and the artifacts it created where it called `Stage.created`. The events are in pipeline order, the sink last.
   req F-10.3: A stage that fails still writes its event, so a run fired by a trigger and a test show the
               same stages. The script's result carries no stages.
   req F-10.4: testPipeline runs the script over the whole feed and attributes the run to the pipeline's
@@ -1230,6 +1230,15 @@ decision D-33: QA-9 reads the pipeline's stages from a chain of cards under the 
   date: 2026-12-07
   by: user:dmaretskyi
   affects: [QA-9]
+```
+
+```mdl
+decision D-34: `Pipeline.run` takes a `name` for what its sink writes to, which the sink's event carries as its id. A stage says what it created: `Stage.created(count)` inside a stage or a sink adds to that stage's tally, and its `pipeline.stage` event carries the tally as `created` when it is not zero. The pipeline guidance tells the agent to call it where a script creates objects.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-10.2]
+  why: The user asked to count the artifacts created for the stages that create them. Only the script knows what it wrote, so the stage reports it; counting database writes in the runner cannot tell which stage made them.
+  rejected: [counting database writes in the script runner — it cannot attribute a write to a stage]
 ```
 
 ---

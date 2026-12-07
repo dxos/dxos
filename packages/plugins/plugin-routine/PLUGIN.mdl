@@ -168,14 +168,17 @@ component PipelinePanel
   desc: |
     What the routine article shows under the routine form when the routine's action is a Script (a
     pipeline): its state, the last run's error, and the last run as a horizontal chain of Hypercube cards,
-    source to sink. The source card's rows are the items to process and the runs; a stage card's rows are
-    the items it took in, passed on and dropped; the sink card adds the total outputs. Presentational.
+    source to sink. The source card's rows are the items processed out of the items in the feed (5/9)
+    and the runs; a stage card's rows are the items it took in, passed on and dropped, and the artifacts
+    it created when it said so; the sink card adds the total outputs. Presentational.
   props:
     state: 'draft' | 'untested' | 'failing' | 'tested' | 'live'
-    stages?: { id: string, kind: string, in: number, out: number }[]   # of the last run, sink last
+    stages?: { id: string, kind: string, in: number, out: number, created?: number }[]   # of the last run, sink last
     error?: string           # of the last run
     runs: number
     pending?: number         # items past the feed trigger's cursor; absent without a feed trigger
+    source?: string          # the feed's name, or that of the object that holds it
+    total?: number           # items in the feed, processed or not; absent without a feed trigger
     outputs?: number         # items the sink committed, over all runs
 ```
 
@@ -368,8 +371,9 @@ feat F-7: Pipeline State
              or live when the trigger is enabled.
   req F-7.3: A routine's run carries its stages, read from the `pipeline.stage` events in the run's
              trace, and its error, read from the operation that failed.
-  req F-7.5: Items to process is the count of the feed's items past the trigger's cursor; outputs is the sum,
-             over the runs, of the items the sink committed.
+  req F-7.5: Processed is the feed's items at or before the trigger's cursor, shown out of all the feed's
+             items; outputs is the sum, over the runs, of the items the sink committed; a stage's created
+             count is what its `pipeline.stage` event carries.
   req F-7.6:
     when: the pipeline's trigger is a feed trigger
     then: a Reset action clears the trigger's cursor, so the pipeline runs over the feed from the beginning
@@ -567,6 +571,14 @@ decision D-5: The pipeline panel is a diagram: a horizontal chain of Hypercube c
   by: user:dmaretskyi
   affects: [F-7.1, PipelinePanel]
   why: The user asked for Hypercube as the pipeline UX, under the form, with the numbers as rows in its cards, expecting a diagram with a horizontal chain.
+```
+
+```mdl
+decision D-6: The source card shows progress as processed out of total (5/9) in place of the items left to process, and a stage that creates artifacts shows how many it created in the last run. The source card is titled with the name of the feed it reads, or of the object that holds that feed, and the sink card with the name the script gave its sink. Revises [D-5].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-7.5, PipelinePanel]
+  why: The user asked for something like "5/9 processed", and to count the artifacts created for the stages that create them. They also asked that the source and the sink say what they are the source and sink of. The count comes from the stage itself (plugin-script [D-34]).
 ```
 
 ## Appendix: Extension Definitions

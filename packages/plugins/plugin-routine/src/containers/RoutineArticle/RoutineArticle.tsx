@@ -177,7 +177,9 @@ const RoutinePipeline = ({ db, routine, script, deployed }: RoutinePipelineProps
       stages={last?.stages}
       error={last?.error}
       runs={runs.length}
-      pending={pending}
+      source={pending?.label}
+      pending={pending?.pending}
+      total={pending?.total}
       outputs={outputs}
     />
   );
@@ -189,10 +191,19 @@ const committed = (runs: readonly RoutineRun[]): number | undefined => {
   return sinks.length > 0 ? sinks.reduce((total, stage) => total + stage.out, 0) : undefined;
 };
 
+/** A feed's name, or that of the object that holds it, since a mailbox's feed carries no name of its own. */
+const sourceLabel = (feed: Feed.Feed): string | undefined => {
+  const parent = Obj.getParent(feed);
+  return Obj.getLabel(feed) ?? (parent ? Obj.getLabel(parent) : undefined);
+};
+
 const NO_FEED = Query.select(Filter.nothing());
 
-/** Items past a feed trigger's cursor: what a deployed pipeline has yet to process. Undefined for other triggers. */
-const usePendingItems = (db: Database.Database, routine: Routine.Routine): number | undefined => {
+/** A feed trigger's items, and those past its cursor that a deployed pipeline has yet to process. */
+type PendingItems = { readonly pending: number; readonly total: number; readonly label?: string };
+
+/** How far a feed trigger's cursor is through its feed. Undefined for other triggers. */
+const usePendingItems = (db: Database.Database, routine: Routine.Routine): PendingItems | undefined => {
   const [trigger] = useObject(routine.triggers.at(0));
   const spec = trigger?.spec?.kind === 'feed' ? trigger.spec : undefined;
   // Subscribed so the feed's arrival re-renders; the query needs the live object rather than its snapshot.
@@ -210,8 +221,12 @@ const usePendingItems = (db: Database.Database, routine: Routine.Routine): numbe
       return undefined;
     }
     const cursor = stored !== undefined && stored !== Feed.START ? Feed.Cursor.make(stored) : undefined;
-    return filterReadyFeedItems(items, cursor).length;
-  }, [spec, items, stored]);
+    return {
+      label: feed ? sourceLabel(feed) : undefined,
+      pending: filterReadyFeedItems(items, cursor).length,
+      total: filterReadyFeedItems(items, undefined).length,
+    };
+  }, [spec, feed, items, stored]);
 };
 
 //

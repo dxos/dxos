@@ -50,11 +50,13 @@ export default FileFollowUps.pipe(
         ),
         Stage.filter('not-filed', (title: string) => !listed.has(title)),
         Pipeline.run({
+          name: followUps.name,
           sink: (title) =>
             Effect.sync(() => {
               TaskSet.addTask(db, followUps, title);
               filed.push(title);
-            }),
+              // Tells the run this stage made a task, which the pipeline shows beside the items it passed.
+            }).pipe(Effect.andThen(Stage.created())),
         }),
       );
 

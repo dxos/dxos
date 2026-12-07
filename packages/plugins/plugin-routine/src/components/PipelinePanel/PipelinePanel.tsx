@@ -18,18 +18,24 @@ export type PipelineStage = {
   readonly kind: string;
   readonly in: number;
   readonly out: number;
+  /** The artifacts the stage said it created. */
+  readonly created?: number;
 };
 
 export type PipelinePanelProps = {
   state: PipelineState;
   /** The stages of the newest run, source first. */
   stages?: readonly PipelineStage[];
+  /** What the pipeline reads: the name of its feed, or of the object that holds it. */
+  source?: string;
   /** Why the newest run failed, when it did. */
   error?: string;
   /** How many times the pipeline has run. */
   runs: number;
   /** Items in its source it has not processed yet; absent when the source keeps no position. */
   pending?: number;
+  /** Items in its source, processed or not; absent when the source keeps no position. */
+  total?: number;
   /** What its runs committed to their sinks, all runs together. */
   outputs?: number;
 };
@@ -59,18 +65,30 @@ const stageNode = (index: number) => `stage:${index}`;
  * A pipeline's state and its newest run as a chain of cards, source to sink, each card with its numbers as rows.
  * Presentation only, so a story can show every state without a space.
  */
-export const PipelinePanel = ({ state, stages = [], error, runs, pending, outputs }: PipelinePanelProps) => {
+export const PipelinePanel = ({
+  state,
+  source: sourceName,
+  stages = [],
+  error,
+  runs,
+  pending,
+  total,
+  outputs,
+}: PipelinePanelProps) => {
   const { t } = Hooks.useTranslation(RoutineNamespace.key);
 
   const source = useMemo(() => {
     const nodes: HypercubeNode[] = [
       {
         id: SOURCE,
-        label: t('pipeline.source.label'),
+        label: sourceName ?? t('pipeline.source.label'),
+        typename: t('pipeline.source.label'),
         icon: 'ph--rss--regular',
         hue: 'sky',
         properties: [
-          ...(pending !== undefined ? [{ label: t('pipeline.pending.label'), value: String(pending) }] : []),
+          ...(pending !== undefined && total !== undefined
+            ? [{ label: t('pipeline.processed.label'), value: `${total - pending}/${total}` }]
+            : []),
           { label: t('pipeline.runs.label'), value: String(runs) },
         ],
       },
@@ -78,8 +96,9 @@ export const PipelinePanel = ({ state, stages = [], error, runs, pending, output
         const sink = stage.kind === 'sink';
         return {
           id: stageNode(index),
-          label: sink ? t('pipeline.sink.label') : stage.id,
-          typename: stage.kind,
+          // A sink the script did not name reports under the default id, which says nothing.
+          label: sink && stage.id === 'sink' ? t('pipeline.sink.label') : stage.id,
+          typename: sink ? t('pipeline.sink.label') : stage.kind,
           icon: KIND_ICON[stage.kind] ?? 'ph--circle--regular',
           hue: sink ? 'emerald' : stage.out < stage.in ? 'amber' : 'neutral',
           properties: [
@@ -87,6 +106,9 @@ export const PipelinePanel = ({ state, stages = [], error, runs, pending, output
             { label: t('pipeline.out.label'), value: String(stage.out) },
             ...(!sink && stage.out < stage.in
               ? [{ label: t('pipeline.dropped.label'), value: String(stage.in - stage.out) }]
+              : []),
+            ...(stage.created !== undefined
+              ? [{ label: t('pipeline.created.label'), value: String(stage.created) }]
               : []),
             ...(sink && outputs !== undefined ? [{ label: t('pipeline.outputs.label'), value: String(outputs) }] : []),
           ],
@@ -102,7 +124,7 @@ export const PipelinePanel = ({ state, stages = [], error, runs, pending, output
         target: nodes[index + 1].id,
       })),
     });
-  }, [stages, runs, pending, outputs, t]);
+  }, [sourceName, stages, runs, pending, total, outputs, t]);
 
   return (
     <Layout.Flex
@@ -110,8 +132,11 @@ export const PipelinePanel = ({ state, stages = [], error, runs, pending, output
       classNames='p-trim-md gap-2 w-full min-w-0'
       data-testid='routine.pipeline'
       data-state={state}
+      data-source={sourceName}
       data-runs={runs}
       data-pending={pending}
+      data-total={total}
+      data-created={stages.reduce((sum, stage) => sum + (stage.created ?? 0), 0)}
       data-outputs={outputs}
       data-stages={stages.map((stage) => `${stage.id} ${stage.in} ${stage.out}`).join(',')}
     >

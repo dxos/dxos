@@ -47,6 +47,9 @@ export const make = (): Skill.Skill =>
            with a @dxos/pipeline pipeline: one named stage per step (Stage.filter, Stage.map, Stage.batch), drained
            by Pipeline.run with a sink that is the one place that writes: the user sees each stage's counts and
            counts what reached the sink as the pipeline's outputs, so the sink is called once per thing it creates.
+           Give Pipeline.run a name that says what the sink writes to (the task list's or sheet's name), which
+           the user sees on the sink. A stage or sink that creates objects ends with Stage.created() (or
+           Stage.created(count)), which shows the user how many artifacts that stage made.
            Name each stage for what it does ('asks-a-question', not 'step1'). The script runs
            again on every new item, so a second run must give the same result: replace what the last run wrote, or
            skip what it already did.

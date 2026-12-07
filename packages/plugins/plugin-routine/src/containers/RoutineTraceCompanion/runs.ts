@@ -25,6 +25,8 @@ export type RunStage = {
   readonly kind: string;
   readonly in: number;
   readonly out: number;
+  /** The artifacts the stage said it created; absent when it created none. */
+  readonly created?: number;
 };
 
 export type RoutineRun = {
