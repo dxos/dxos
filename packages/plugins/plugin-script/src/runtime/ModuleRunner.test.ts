@@ -103,12 +103,13 @@ const runnerLayer = Layer.effect(
 const traced: Trace.Message[] = [];
 
 /** The stage events written since the last call, as `[id, in, out]`. */
-const takeStages = (): [string, number, number][] =>
+const takeStages = (): (string | number)[][] =>
   traced
     .splice(0)
     .flatMap(Trace.flatten)
     .flatMap((event) => (Trace.isOfType(Trace.PipelineStage, event) ? [event.data] : []))
-    .map((stage) => [stage.id, stage.in, stage.out]);
+    // A stage's created count follows its in and out only where the stage reported one.
+    .map((stage) => [stage.id, stage.in, stage.out, ...(stage.created !== undefined ? [stage.created] : [])]);
 
 const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.make()) =>
   ProcessOperationInvoker.layer.pipe(
@@ -498,7 +499,8 @@ export default Operation.make({
           ['asks-a-question', 2, 1],
           ['title', 1, 1],
           ['not-filed', 1, 1],
-          ['sink', 1, 1],
+          // The sink reports under the list it files into, with the task it created.
+          [FILE_FOLLOW_UPS_LIST, 1, 1, 1],
         ]);
         expect(followUps.tasks.map((ref) => ref.peek()?.title)).toEqual([
           'Reply to ada@example.com: Can you resend the invoice?',
@@ -513,7 +515,7 @@ export default Operation.make({
           ['asks-a-question', 3, 2],
           ['title', 2, 2],
           ['not-filed', 2, 1],
-          ['sink', 1, 1],
+          [FILE_FOLLOW_UPS_LIST, 1, 1, 1],
         ]);
         expect(followUps.tasks).toHaveLength(2);
       },
