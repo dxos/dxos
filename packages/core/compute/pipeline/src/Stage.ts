@@ -43,6 +43,11 @@ export type Metric = {
   readonly kind: Kind;
   readonly in: number;
   readonly out: number;
+  /**
+   * How many counted stages follow this one, the sink being 0. Stages report as they end, in no fixed order, so
+   * a reader orders them by this, largest first.
+   */
+  readonly downstream: number;
   /** The artifacts the stage said it created, see {@link created}; absent for a stage that created none. */
   readonly created?: number;
 };
@@ -61,6 +66,11 @@ const Created: Context.Reference<{ count: number } | undefined> = Context.Refere
   '@dxos/pipeline/Stage/Created',
   { defaultValue: () => undefined },
 );
+
+/** How many counted stages a stage has after it; each stage tells the stream it reads from. */
+const Downstream: Context.Reference<number> = Context.Reference<number>('@dxos/pipeline/Stage/Downstream', {
+  defaultValue: () => 0,
+});
 
 /**
  * Says the enclosing stage created `count` artifacts (objects written to a database, files, messages sent), so a
@@ -91,8 +101,10 @@ export const traced = <In, Out, E0, R0, E1, R1>(
       }
       const counts = { in: 0, out: 0 };
       const tally = { count: 0 };
+      const downstream = yield* Downstream;
       return transform(
         self.pipe(
+          Stream.provideService(Downstream, downstream + 1),
           Stream.tap(() =>
             Effect.sync(() => {
               counts.in++;
@@ -110,7 +122,14 @@ export const traced = <In, Out, E0, R0, E1, R1>(
         Stream.provideService(Created, tally),
         Stream.ensuring(
           Effect.suspend(() =>
-            report({ id, kind, in: counts.in, out: counts.out, ...(tally.count > 0 ? { created: tally.count } : {}) }),
+            report({
+              id,
+              kind,
+              in: counts.in,
+              out: counts.out,
+              downstream,
+              ...(tally.count > 0 ? { created: tally.count } : {}),
+            }),
           ),
         ),
       );

@@ -6,6 +6,18 @@ import { EditorView, WidgetType } from '@codemirror/view';
 
 import { getSize } from '@dxos/ui-theme';
 
+/** What an anchor's target says about itself once loaded; a field left out keeps what the chip already shows. */
+export type AnchorTarget = { label?: string; icon?: string };
+
+/** The leading icon of an anchor chip, sized to the chip's text. */
+export const createAnchorIcon = (icon: string, classNames?: string): HTMLElement => {
+  // An icon element carries no text, so the anchor's `textContent` stays the label it reports.
+  const element = document.createElement('dx-icon');
+  element.setAttribute('icon', icon);
+  element.className = ['inline-block align-[-0.125em] me-1', getSize(4), classNames].filter(Boolean).join(' ');
+  return element;
+};
+
 /**
  * Inline widget for echo/eid links (e.g., `[Label](echo:///123)`).
  * The <dx-anchor> tag is a web component that renders a link chip and popover.
@@ -16,8 +28,8 @@ export class AnchorWidget extends WidgetType {
     readonly _dxn: string,
     /** Overrides the element's default (`hover`) preview trigger. */
     readonly _trigger?: 'hover' | 'click',
-    /** Resolves a display label asynchronously (e.g. the object's name for a bare `#` link). */
-    readonly _resolveLabel?: () => Promise<string | undefined>,
+    /** Resolves the target asynchronously: its name (e.g. for a bare `#` link) and its icon. */
+    readonly _resolve?: () => Promise<AnchorTarget | undefined>,
     /** Leading icon, e.g. `{ icon: 'ph--git-pull-request--regular', classNames: 'text-green-500' }`. */
     readonly _icon?: { icon: string; classNames?: string },
   ) {
@@ -31,7 +43,7 @@ export class AnchorWidget extends WidgetType {
       this._dxn === other._dxn &&
       this._label === other._label &&
       this._trigger === other._trigger &&
-      !!this._resolveLabel === !!other._resolveLabel &&
+      !!this._resolve === !!other._resolve &&
       this._icon?.icon === other._icon?.icon &&
       this._icon?.classNames === other._icon?.classNames
     );
@@ -45,20 +57,22 @@ export class AnchorWidget extends WidgetType {
       root.setAttribute('trigger', this._trigger);
     }
     if (this._icon) {
-      // An icon element carries no text, so the anchor's `textContent` stays the label it reports.
-      const icon = root.appendChild(document.createElement('dx-icon'));
-      icon.setAttribute('icon', this._icon.icon);
-      icon.className = ['inline-block align-[-0.125em] me-1', getSize(4), this._icon.classNames]
-        .filter(Boolean)
-        .join(' ');
+      root.appendChild(createAnchorIcon(this._icon.icon, this._icon.classNames));
     }
     // The label lives in its own node so a resolved label replaces it without removing the icon.
     const label = root.appendChild(document.createTextNode(this._label));
-    if (this._resolveLabel) {
-      void this._resolveLabel().then((resolved) => {
+    if (this._resolve) {
+      void this._resolve().then((resolved) => {
         // The widget may have been culled/replaced; only retouch a live element.
-        if (resolved && root.isConnected) {
-          label.textContent = resolved;
+        if (!resolved || !root.isConnected) {
+          return;
+        }
+        if (resolved.label) {
+          label.textContent = resolved.label;
+        }
+        // An icon the link itself declares (a pull request's state) says more than the target's type.
+        if (resolved.icon && !this._icon) {
+          root.insertBefore(createAnchorIcon(resolved.icon), label);
         }
       });
     }

@@ -206,6 +206,14 @@ export const WriteScript = Operation.make({
   services: [Database.Service],
 });
 
+/** One run as the agent reads it. */
+const RunResult = Schema.Struct({
+  output: Schema.String.annotate({
+    description: 'What the script printed, then what it returned; when it failed, the error is the last line.',
+  }),
+  error: Schema.optional(Schema.String).annotate({ description: 'Why the script failed; absent when it ran.' }),
+});
+
 export const RunScript = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.script.runOnce'),
@@ -219,12 +227,7 @@ export const RunScript = Operation.make({
     script: Ref.Ref(Script.Script).annotate({ description: 'The Script object to run.' }),
     input: Schema.optional(Schema.Unknown).annotate({ description: "Input for the script's operation." }),
   }),
-  output: Schema.Struct({
-    output: Schema.String.annotate({
-      description: 'What the script printed, then what it returned; when it failed, the error is the last line.',
-    }),
-    error: Schema.optional(Schema.String).annotate({ description: 'Why the script failed; absent when it ran.' }),
-  }),
+  output: RunResult,
   services: [Database.Service, Process.ManagerService],
 });
 

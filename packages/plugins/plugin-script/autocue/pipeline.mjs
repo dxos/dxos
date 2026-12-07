@@ -328,7 +328,7 @@ export const steps = [
     done: async ({ page }) => (await page.locator(`${PIPELINE}[data-state="live"]`).count()) > 0,
     run: async ({ demo, page }) => {
       await caption(demo, 'Deploy it');
-      await demo.click({ selector: DEPLOY, label: 'Deploy' });
+      await demo.click({ selector: DEPLOY, label: 'Enable' });
       await page.locator(`${PIPELINE}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
       await waitForPanel(page, 'pending', { equals: 0 });
       await caption(demo, 'Live: 6/6 processed');

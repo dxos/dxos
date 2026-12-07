@@ -173,9 +173,9 @@ component TemplateEditor
 component PipelinePanel
   desc: |
     What the pipeline companion shows when the routine is a pipeline (its `pipeline` field is true): its
-    state, the last run's error, and the last run as a chain of Hypercube cards flowing down, source at the
-    top and sink at the bottom. The source card's rows are the items processed out of the items in the feed (5/9)
-    and the runs; a stage card's rows are the items it took in, passed on and dropped, and the artifacts
+    state, the last run's error, and the last run that reported stages as a chain of Hypercube cards flowing down,
+    source at the top and sink at the bottom. The source card has the icon of the object the pipeline reads, in that icon's colour, and a button that opens it;
+    its rows are the items processed out of the items in the feed (5/9) and the runs; a stage card's rows are the items it took in, passed on and dropped, and the artifacts
     it created when it said so; the sink card adds the total outputs. Presentational.
   props:
     state: 'draft' | 'untested' | 'failing' | 'tested' | 'live'
@@ -400,8 +400,9 @@ feat F-7: Pipeline State
     then: a Reset action clears the trigger's cursor, so the pipeline runs over the feed from the beginning
   req F-7.4:
     when: the routine is a pipeline
-    then: the toolbar's Run reads Test, and a Deploy action enables the trigger and reads Pause while it is
-          enabled
+    then: the toolbar's Run reads Run now and runs the pipeline on the feed's next batch, moving the trigger's
+          cursor past it whether or not the trigger is enabled, and an Enable action enables the trigger and
+          reads Disable while it is enabled
 ```
 
 ## Acceptance
@@ -611,7 +612,24 @@ decision D-7: The article shows pipeline UI for a routine whose `pipeline` field
 ```
 
 ```mdl
-decision D-8: The article shows a fixed-size Pipeline section as the form's last section, and the chain of stage cards moves to a pipeline companion, where it flows down. Hypercube gains a `flow` of `down`, which lays its columns out as rows and joins cards from bottom to top. Revises [D-5].
+decision D-8: A pipeline's toolbar actions are Run now and Enable (Disable while enabled), not Test and Deploy. Run now runs the pipeline on the next batch of its feed through the trigger dispatcher, which moves the trigger's cursor past the batch, so the source card's processed count rises with every run by hand, as it does when the trigger fires. The source card carries the icon of the object the pipeline reads (a mailbox's) and a button that opens it. Revises [D-3], [D-6].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-7.4, PipelinePanel]
+  why: The user pointed out that Test runs the script and Deploy only switches the trigger on, so the names said less than what they do, and that after two runs the card still read 0/1105 processed; the user asked that running it update the count.
+  rejected: [hiding the processed count until the pipeline is enabled — the run had still done work the card did not show]
+```
+
+```mdl
+decision D-9: The pipeline panel keeps the chain of the last run that reported stages, so a run with no items, or enabling and disabling the trigger, does not clear it; a run by hand over a feed is recorded once, as the batch the dispatcher ran. Since the chain no longer empties between runs it keeps its scroll position, and the source card's icon takes the colour the source object's type gives it.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [PipelinePanel, F-7.4]
+  why: The user saw the stages disappear after running a finished pipeline again, saw the chain scroll back to the start on every run, and asked for the source to match the mailbox's colour. The run by hand was recorded a second time as the operation that started it, which has no stages and became the newest run.
+```
+
+```mdl
+decision D-10: The article shows a fixed-size Pipeline section as the form's last section, and the chain of stage cards moves to a pipeline companion, where it flows down. Hypercube gains a `flow` of `down`, which lays its columns out as rows and joins cards from bottom to top. Revises [D-5].
   date: 2026-12-07
   by: user:wittjosiah
   affects: [F-7.1, F-7.7, PipelinePanel, PipelineSummary]

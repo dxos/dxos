@@ -52,9 +52,9 @@ describe('Stage.Reporter', () => {
     );
     expect(out).toEqual([2]);
     expect(stages).toEqual([
-      { id: 'odd', kind: 'filter', in: 5, out: 3 },
-      { id: 'double', kind: 'map', in: 3, out: 2 },
-      { id: 'pairs', kind: 'batch', in: 2, out: 1 },
+      { id: 'odd', kind: 'filter', in: 5, out: 3, downstream: 2 },
+      { id: 'double', kind: 'map', in: 3, out: 2, downstream: 1 },
+      { id: 'pairs', kind: 'batch', in: 2, out: 1, downstream: 0 },
     ]);
   });
 
@@ -69,8 +69,8 @@ describe('Stage.Reporter', () => {
     );
     expect(committed).toEqual([1, 3]);
     expect(stages).toEqual([
-      { id: 'odd', kind: 'filter', in: 3, out: 2 },
-      { id: 'sink', kind: 'sink', in: 2, out: 2 },
+      { id: 'odd', kind: 'filter', in: 3, out: 2, downstream: 1 },
+      { id: 'sink', kind: 'sink', in: 2, out: 2, downstream: 0 },
     ]);
   });
 
@@ -86,9 +86,9 @@ describe('Stage.Reporter', () => {
       EffectEx.runPromise,
     );
     expect(stages).toEqual([
-      { id: 'file', kind: 'map', in: 3, out: 3, created: 2 },
-      { id: 'odd', kind: 'filter', in: 3, out: 2 },
-      { id: 'Tasks', kind: 'sink', in: 2, out: 2, created: 2 },
+      { id: 'file', kind: 'map', in: 3, out: 3, downstream: 2, created: 2 },
+      { id: 'odd', kind: 'filter', in: 3, out: 2, downstream: 1 },
+      { id: 'Tasks', kind: 'sink', in: 2, out: 2, downstream: 0, created: 2 },
     ]);
   });
 
@@ -103,7 +103,7 @@ describe('Stage.Reporter', () => {
       EffectEx.runPromise,
     );
     expect(exit._tag).toBe('Failure');
-    expect(stages).toContainEqual({ id: 'fails-on-2', kind: 'map', in: 2, out: 1 });
+    expect(stages).toContainEqual({ id: 'fails-on-2', kind: 'map', in: 2, out: 1, downstream: 0 });
   });
 
   test('a pipeline with no reporter runs unchanged', async ({ expect }) => {

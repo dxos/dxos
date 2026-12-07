@@ -4,6 +4,7 @@
 
 import React, { type MouseEvent, type RefCallback, forwardRef } from 'react';
 
+import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
 import * as Field from '@dxos/react-ui/Field';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -36,6 +37,8 @@ export type NodeCardProps = ThemedClassName<{
   onSelect?: (event: { additive: boolean }) => void;
   /** Called when a reference field is clicked, to select what it points at. */
   onSelectField?: (field: HypercubeField) => void;
+  /** Opens what the node stands for; with the node's `openLabel`, the header carries a button for it. */
+  onOpen?: () => void;
 }>;
 
 export const DEFAULT_NODE_ICON = 'ph--cube--regular';
@@ -120,6 +123,7 @@ export const NodeCard = forwardRef<HTMLDivElement, NodeCardProps>(
       portRef,
       onSelect,
       onSelectField,
+      onOpen,
       ...props
     },
     forwardedRef,
@@ -146,6 +150,20 @@ export const NodeCard = forwardRef<HTMLDivElement, NodeCardProps>(
             <Icon.Icon icon={node.icon ?? DEFAULT_NODE_ICON} hue={node.hue} />
           </Layout.Block>
           <Card.Title truncate>{node.label}</Card.Title>
+          {onOpen && node.openLabel && (
+            <Button.Root
+              variant='ghost'
+              icon='ph--arrow-square-out--regular'
+              iconOnly
+              label={node.openLabel}
+              onClick={(event: MouseEvent) => {
+                // The button opens the object; the card around it selects.
+                event.stopPropagation();
+                onOpen();
+              }}
+              data-testid='hypercube.node.open'
+            />
+          )}
         </Card.Header>
         {full && (!!node.description || properties.length > 0 || references.length > 0) && (
           <Card.Body>

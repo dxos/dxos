@@ -169,6 +169,33 @@ describe('objectLinks', () => {
   });
 });
 
+describe('objectLinks default chip', () => {
+  const chips = (view: EditorView) => [...view.dom.querySelectorAll<HTMLElement>('dx-anchor')];
+
+  test('leads with the icon the resolver answers and keeps the written label', async ({ expect }) => {
+    const view = createView('see [Issue Tracker](echo:///1) and [Notes](echo:///2)', {
+      resolve: async (eid) => (eid === 'echo:///1' ? { label: 'Renamed', icon: 'ph--bug--regular' } : undefined),
+    });
+    document.body.appendChild(view.dom);
+    await rebuild(view);
+    await expect.poll(() => chips(view)[0]?.querySelector('dx-icon')?.getAttribute('icon')).toBe('ph--bug--regular');
+    expect(chips(view).map((chip) => chip.textContent)).toEqual(['Issue Tracker', 'Notes']);
+    expect(chips(view)[1].querySelector('dx-icon')).toBeNull();
+    view.dom.remove();
+    view.destroy();
+  });
+
+  test('has no icon without a resolver', async ({ expect }) => {
+    const view = createView('see [Issue Tracker](echo:///1)', {});
+    document.body.appendChild(view.dom);
+    await rebuild(view);
+    expect(chips(view)).toHaveLength(1);
+    expect(chips(view)[0].querySelector('dx-icon')).toBeNull();
+    view.dom.remove();
+    view.destroy();
+  });
+});
+
 describe('objectLinks with a streaming tail', () => {
   test('a tail that starts before a matched link builds in order and claims the link', async ({ expect }) => {
     // The tail starts in the first paragraph; the walk has already matched the link in the second.

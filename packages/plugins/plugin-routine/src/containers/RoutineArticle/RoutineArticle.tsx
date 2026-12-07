@@ -33,7 +33,7 @@ export type RoutineArticleProps = AppSurface.ObjectArticleProps<Routine.Routine>
  * is toggled inline in the trigger editor. The toolbar exposes Run.
  *
  * A routine marked as a pipeline gets a last form section with its state and totals, whose Details opens the
- * stages of its last run in the pipeline companion, and the toolbar's Run reads Test and gains Deploy and Reset.
+ * stages of its last run in the pipeline companion, and the toolbar's Run reads Run now and gains Enable and Reset.
  *
  * TODO(wittjosiah): Disable editing while the routine is running (you shouldn't mutate running code). This was
  * previously wired as "read-only when enabled" via a routine-level toggle, but that is not how we want to
@@ -66,7 +66,9 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
     // Thread the routine's first trigger as trace attribution so the run appears in history.
     // Manual runs bypass the trigger dispatcher (which normally stamps meta.trigger), so we
     // do it here — history filters on trigger entity id, and without this the run is invisible.
-    const triggerRef = routine.triggers[0];
+    // A pipeline over a feed runs through the dispatcher, which attributes the batch itself; attributing
+    // this operation too would add a run with no stages on top of it.
+    const triggerRef = pipeline && trigger?.spec?.kind === 'feed' ? undefined : routine.triggers[0];
     registry.set(runningAtom, true);
     void invokePromise(
       RoutineOperation.RunRoutine,
@@ -77,7 +79,7 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
         ...(triggerRef ? { tracing: { trigger: triggerRef } } : {}),
       },
     ).finally(() => registry.set(runningAtom, false));
-  }, [invokePromise, db, subject, routine, registry, runningAtom]);
+  }, [invokePromise, db, subject, routine, registry, runningAtom, pipeline, trigger?.spec?.kind]);
 
   const handleDeploy = useCallback(() => {
     for (const ref of routine.triggers) {
@@ -162,7 +164,7 @@ type ArticleMenuActionsOptions = {
   canRun: boolean;
   runningAtom: Atom.Writable<boolean>;
   handleRun: () => void;
-  /** Set for a pipeline: Run reads Test, Deploy switches its trigger, and Reset rewinds it to its feed's start. */
+  /** Set for a pipeline: Run reads Run now, Enable switches its trigger, and Reset rewinds it to its feed's start. */
   pipeline?: { deployed: boolean; handleDeploy: () => void; handleReset?: () => void };
 };
 
@@ -178,8 +180,8 @@ const useArticleMenuActions = ({ readonly, canRun, runningAtom, handleRun, pipel
       const menu = MenuBuilder.make().action(
         'run',
         {
-          label: [handleDeploy ? 'pipeline.test.label' : 'run.label', { ns: RoutineNamespace.key }],
-          icon: handleDeploy ? 'ph--flask--regular' : 'ph--play--regular',
+          label: [handleDeploy ? 'pipeline.run.label' : 'run.label', { ns: RoutineNamespace.key }],
+          icon: 'ph--play--regular',
           disabled: get(runningAtom) || !canRun,
           disposition: 'toolbar',
           testId: 'routine.toolbar.run',
@@ -193,8 +195,8 @@ const useArticleMenuActions = ({ readonly, canRun, runningAtom, handleRun, pipel
         .action(
           'deploy',
           {
-            label: [deployed ? 'pipeline.pause.label' : 'pipeline.deploy.label', { ns: RoutineNamespace.key }],
-            icon: deployed ? 'ph--pause--regular' : 'ph--rocket-launch--regular',
+            label: [deployed ? 'pipeline.disable.label' : 'pipeline.enable.label', { ns: RoutineNamespace.key }],
+            icon: deployed ? 'ph--toggle-right--regular' : 'ph--toggle-left--regular',
             disabled: !deployed && !canRun,
             disposition: 'toolbar',
             testId: 'routine.toolbar.deploy',

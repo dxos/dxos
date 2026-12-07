@@ -5,6 +5,9 @@
 import * as Option from 'effect/Option';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
+import * as Hooks from '@dxos/app-framework/Hooks';
+import * as GraphPath from '@dxos/app-toolkit/GraphPath';
+import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { filterReadyFeedItems } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
@@ -38,13 +41,27 @@ export const usePipeline = (db: Database.Database, routine: Routine.Routine): Pi
     lastRun: last?.status === 'success' || last?.status === 'failure' ? last.status : undefined,
   });
   const outputs = useMemo(() => committed(runs), [runs]);
+  // A run that reported no stages (it had no items, or failed before its first) leaves the last chain standing.
+  const staged = runs.find((run) => run.stages !== undefined);
+
+  const { invokePromise } = Hooks.useOperationInvoker();
+  const sourceObject = pending?.source;
+  const sourceIcon = sourceObject ? Obj.getIcon(sourceObject) : undefined;
+  const handleOpenSource = useCallback(() => {
+    if (sourceObject) {
+      void invokePromise(LayoutOperation.Open, { subject: [GraphPath.getObjectPathFromObject(sourceObject)] });
+    }
+  }, [invokePromise, sourceObject]);
 
   return {
     state,
-    stages: last?.stages,
+    stages: last?.stages ?? staged?.stages,
     error: last?.error,
     runs: runs.length,
     source: pending?.label,
+    sourceIcon: sourceIcon?.icon,
+    sourceHue: sourceIcon?.hue,
+    onOpenSource: sourceObject ? handleOpenSource : undefined,
     pending: pending?.pending,
     total: pending?.total,
     outputs,
@@ -57,16 +74,22 @@ const committed = (runs: readonly RoutineRun[]): number | undefined => {
   return sinks.length > 0 ? sinks.reduce((total, stage) => total + stage.out, 0) : undefined;
 };
 
+/** What the user knows a feed as: the object that holds it (a mailbox), else the feed itself. */
+const sourceOf = (feed: Feed.Feed): Obj.Unknown => Obj.getParent(feed) ?? feed;
+
 /** A feed's name, or that of the object that holds it, since a mailbox's feed carries no name of its own. */
-const sourceLabel = (feed: Feed.Feed): string | undefined => {
-  const parent = Obj.getParent(feed);
-  return Obj.getLabel(feed) ?? (parent ? Obj.getLabel(parent) : undefined);
-};
+const sourceLabel = (feed: Feed.Feed): string | undefined => Obj.getLabel(feed) ?? Obj.getLabel(sourceOf(feed));
 
 const NO_FEED = Query.select(Filter.nothing());
 
 /** A feed trigger's items, and those past its cursor that a deployed pipeline has yet to process. */
-type PendingItems = { readonly pending: number; readonly total: number; readonly label?: string };
+type PendingItems = {
+  readonly pending: number;
+  readonly total: number;
+  readonly label?: string;
+  /** The object to show and open as the pipeline's source. */
+  readonly source?: Obj.Unknown;
+};
 
 /** How far a feed trigger's cursor is through its feed. Undefined for other triggers. */
 const usePendingItems = (db: Database.Database, routine: Routine.Routine): PendingItems | undefined => {
@@ -89,6 +112,7 @@ const usePendingItems = (db: Database.Database, routine: Routine.Routine): Pendi
     }
     const cursor = stored !== undefined && stored !== Feed.START ? Feed.Cursor.make(stored) : undefined;
     return {
+      source: feed ? sourceOf(feed) : undefined,
       label,
       pending: filterReadyFeedItems(items, cursor).length,
       total: filterReadyFeedItems(items, undefined).length,

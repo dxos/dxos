@@ -111,6 +111,8 @@ export interface InvokeTriggerOptions {
   event: TriggerEvent.TriggerEvent;
   /** Run this invocation continues, set when it replays an `Operation.runAgain()` request; see `Trace.Meta.runId`. */
   runId?: string;
+  /** A person asked for this run, so it runs a trigger that is switched off. */
+  manual?: boolean;
 }
 export interface TriggerExecutionResult {
   triggerId: string;
@@ -273,11 +275,13 @@ export class TriggerDispatcher extends Context.Service<
      * @param opts.kinds - The kinds of triggers to invoke.
      * @param opts.untilExhausted - Invoke until no more triggers are due. By default only one feed/subscription item is processed at a time.
      * @param opts.triggerIds - Restrict the sweep to these triggers. Defaults to every trigger of the given kinds.
+     * @param opts.manual - A person asked for this sweep: feed triggers run even when switched off or cooling down.
      */
     invokeScheduledTriggers(opts?: {
       kinds?: Trigger.Kind[];
       untilExhausted?: boolean;
       triggerIds?: readonly string[];
+      manual?: boolean;
     }): Effect.Effect<TriggerExecutionResult[]>;
 
     /**
@@ -641,7 +645,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
 
   invokeTrigger = (options: InvokeTriggerOptions): Effect.Effect<TriggerExecutionResult> =>
     Effect.gen({ self: this }, function* () {
-      const { trigger, event, runId } = options;
+      const { trigger, event, runId, manual = false } = options;
       log('running trigger', { triggerId: trigger.id, spec: trigger.spec, event });
       // Pid of the process this invocation spawns; a run-again retry continues the run it started.
       let spawnedPid: string | undefined;
@@ -667,7 +671,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
       // the total number of concurrent invocations across all triggers/kinds never exceeds
       // `_maxConcurrency`, on top of any per-trigger concurrency enforced at the call sites.
       const result = yield* Effect.gen({ self: this }, function* () {
-        if (!trigger.enabled) {
+        if (!trigger.enabled && !manual) {
           return yield* Effect.die(new Error('Attempting to invoke disabled trigger'));
         }
 
@@ -786,9 +790,13 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
     kinds = ['timer', 'feed', 'subscription'],
     untilExhausted = false,
     triggerIds,
-  }: { kinds?: Trigger.Kind[]; untilExhausted?: boolean; triggerIds?: readonly string[] } = {}): Effect.Effect<
-    TriggerExecutionResult[]
-  > =>
+    manual = false,
+  }: {
+    kinds?: Trigger.Kind[];
+    untilExhausted?: boolean;
+    triggerIds?: readonly string[];
+    manual?: boolean;
+  } = {}): Effect.Effect<TriggerExecutionResult[]> =>
     Effect.gen({ self: this }, function* () {
       yield* this.refreshTriggers();
       const selected = triggerIds !== undefined ? new Set(triggerIds) : undefined;
@@ -839,8 +847,12 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
               if (spec?.kind !== 'feed' || !isSelected(trigger.id)) {
                 continue;
               }
+              // A switched-off trigger keeps its place in the feed until it is enabled or run by hand.
+              if (!trigger.enabled && !manual) {
+                continue;
+              }
               const skipReason = this._skipReason(trigger.id);
-              if (skipReason) {
+              if (skipReason && !(manual && skipReason === 'cooldown')) {
                 log('skipping trigger', { triggerId: trigger.id, reason: skipReason });
                 continue;
               }
@@ -885,6 +897,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
                   (batch) =>
                     this.invokeTrigger({
                       trigger,
+                      manual,
                       event: {
                         feed: feedRef,
                         item: Array.headNonEmpty(batch).item,

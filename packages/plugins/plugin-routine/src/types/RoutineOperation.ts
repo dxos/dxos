@@ -91,7 +91,8 @@ export const RunPromptInNewChat = Operation.make({
 // (e.g. a sync routine's binding cursor) and the `remote` flag live. A `remote` trigger force-runs on the
 // EDGE dispatcher over HTTP, since that is the only runtime it is registered on; a local one runs
 // in-process. Without the trigger a manual run would invoke an input-taking runnable with nothing, and
-// would silently run an edge routine on the client.
+// would silently run an edge routine on the client. A pipeline runs its feed's next batch through the
+// trigger manager, which moves the cursor past it.
 export const RunRoutine = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.routine.runAutomation'),
