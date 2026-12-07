@@ -145,6 +145,27 @@ export class TreeSource extends Schema.Class<TreeSource>('code-index/TreeSource'
   status: Schema.optional(ChangeStatus),
 }) {}
 
+/** How one declaration uses another: in its signature (`api`), or only in its implementation (`impl`). */
+export const RelationKind = Schema.Literals(['api', 'impl']);
+export type RelationKind = typeof RelationKind.Type;
+
+/** A declaration on the other end of a dependency, as a node `TreeSource` and `TreeLocate` accept. */
+export class Relation extends Schema.Class<Relation>('code-index/Relation')({
+  node: TreeNode,
+  /** `api` when any use is in a signature. */
+  via: RelationKind,
+  /** Repository-relative path of the file that declares it. */
+  path: Schema.String,
+}) {}
+
+/** What a declaration uses and what uses it, for the lists under its card. */
+export class TreeRelations extends Schema.Class<TreeRelations>('code-index/TreeRelations')({
+  dependencies: Schema.Array(Relation),
+  dependants: Schema.Array(Relation),
+  /** Either list was cut at its limit. */
+  truncated: Schema.Boolean,
+}) {}
+
 /** A Cmd+P result: the node it names, addressed as the tree addresses it so `TreeLocate` can place it. */
 export class SearchHit extends Schema.Class<SearchHit>('code-index/SearchHit')({
   node: TreeNode,
@@ -216,6 +237,13 @@ export class Rpcs extends RpcGroup.make(
   Rpc.make('TreeSource', {
     payload: { id: Schema.String, compare: Schema.optional(Comparison) },
     success: Schema.optional(TreeSource),
+    error: RequestFailed,
+  }),
+
+  /** What the declaration behind a tree node uses and what uses it; absent for a node that is no declaration. */
+  Rpc.make('TreeRelations', {
+    payload: { id: Schema.String },
+    success: Schema.optional(TreeRelations),
     error: RequestFailed,
   }),
 

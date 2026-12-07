@@ -112,6 +112,17 @@ describe('Tree', () => {
         '',
       ].join('\n'),
     );
+    // A user of Box in its signature, and of `thing` in its body through the package's barrel.
+    await writeFile(
+      join(src, 'measure.ts'),
+      [
+        "import { Box } from './Box.ts';",
+        "import { thing } from './index.ts';",
+        '',
+        'export const measure = (box: Box): number => box.width + thing;',
+        '',
+      ].join('\n'),
+    );
     // An app publishes nothing, and its service sits where no entry reaches; the tree shows both through `src`.
     await mkdir(join(root, 'packages', 'app', 'src', 'services'), { recursive: true });
     await writeFile(join(root, 'packages', 'app', 'package.json'), JSON.stringify({ name: '@fixture/app' }));
@@ -397,6 +408,28 @@ describe('Tree', () => {
     });
     expect(source?.signature).toContain('export interface Db');
     expect(source?.signature).toContain('/** The service. */\nexport const Db = 1');
+  });
+
+  test("a card's relations: what a declaration uses, and who uses it, each through a barrel too", async ({
+    expect,
+  }) => {
+    const summary = (relations: readonly Protocol.Relation[] | undefined) =>
+      relations?.map(({ node, via, path }) => [node.id, node.label, node.detail, via, path]);
+    const measure = await withTree((tree) => tree.relations(`sym:${symbol('measure.ts', 'measure')}`));
+    expect(summary(measure?.dependencies)).toEqual([
+      [`sym:${symbol('Box.ts', 'Box')}`, 'Box', 'class', 'api', 'packages/lib/src/Box.ts'],
+      [`sym:${symbol('named.ts', 'thing')}`, 'thing', 'variable', 'impl', 'packages/lib/src/named.ts'],
+    ]);
+    expect(measure?.dependants).toEqual([]);
+    // The barrel's re-export of `thing` reaches it; it does not use it.
+    const thing = await withTree((tree) => tree.relations(`sym:${symbol('named.ts', 'thing')}`));
+    expect(summary(thing?.dependants)).toEqual([
+      [`sym:${symbol('measure.ts', 'measure')}`, 'measure', 'function', 'impl', 'packages/lib/src/measure.ts'],
+    ]);
+    // A member's relations are its owner's; Box's own method returning Box is no relation to itself.
+    const grow = await withTree((tree) => tree.relations(`mem:${symbol('Box.ts', 'Box')}|grow:method`));
+    expect(summary(grow?.dependants)?.map(([id]) => id)).toEqual([`sym:${symbol('measure.ts', 'measure')}`]);
+    expect(await withTree((tree) => tree.relations(`mod:${file('Box.ts')}`))).toBeUndefined();
   });
 
   test('a class re-exported by name opens onto the members of its declaration', async ({ expect }) => {

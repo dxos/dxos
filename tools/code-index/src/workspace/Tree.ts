@@ -318,6 +318,72 @@ SELECT ?path ?name ?packageName WHERE {
   OPTIONAL { <${iri}> deus:inPackage ?pkg . ?pkg deus:name ?packageName }
 } LIMIT 1`;
 
+/** The most either relation list holds; a declaration used everywhere is not read row by row. */
+export const MAX_RELATIONS = 200;
+
+// The declaration on the other end of an edge, as a row: where it is declared and what it is.
+const relatedDeclaration = `?file deus:declares ?other ; deus:path ?path .
+  ?other deus:name ?name ; deus:kind ?kind .
+  FILTER(?kind != "top-level")
+  OPTIONAL { ?other deus:typeTerm ?typeTerm }
+  OPTIONAL { ?other deus:snippet ?snippet }
+  OPTIONAL { ?other deus:canonicalName ?canonical }
+  OPTIONAL { ?other deus:exported ?exported }`;
+
+// What a declaration names, as the declarations those references denote: a reference through a barrel
+// (`file:<barrel>#X`) or a package (`module:<pkg>#X`) resolves to the declaration; one outside the index has none.
+const dependenciesQuery = (symbol: string) => `${DEUS}
+SELECT ?other ?edge ?name ?kind ?typeTerm ?snippet ?canonical ?path ?exported WHERE {
+  VALUES ?edge { deus:apiDependsOn deus:implDependsOn }
+  <${symbol}> ?edge ?ref .
+  OPTIONAL { ?ref deus:resolvesTo ?real }
+  BIND(COALESCE(?real, ?ref) AS ?other)
+  ${relatedDeclaration}
+}`;
+
+// Who names a declaration, directly or through a barrel; a re-export is a way to reach it, not a use of it.
+const dependantsQuery = (symbol: string) => `${DEUS}
+SELECT ?other ?edge ?name ?kind ?typeTerm ?snippet ?canonical ?path ?exported WHERE {
+  VALUES ?edge { deus:apiDependsOn deus:implDependsOn }
+  { ?other ?edge <${symbol}> } UNION { ?ref deus:resolvesTo <${symbol}> . ?other ?edge ?ref }
+  FILTER NOT EXISTS { ?other deus:resolvesTo ?anything }
+  ${relatedDeclaration}
+}`;
+
+/** One relation per declaration, `api` when any of its uses is; sorted by name, then path. */
+export const relationsOf = (
+  rows: readonly Store.Binding[],
+  self: string,
+): { readonly relations: Protocol.Relation[]; readonly truncated: boolean } => {
+  const byIri = new Map<string, { row: Store.Binding; api: boolean }>();
+  for (const row of rows) {
+    if (row.other === self) {
+      continue;
+    }
+    const known = byIri.get(row.other);
+    const api = row.edge === Ontology.apiDependsOn.value;
+    byIri.set(row.other, { row: known?.row ?? row, api: (known?.api ?? false) || api });
+  }
+  const relations = [...byIri.entries()]
+    .map(
+      ([iri, { row, api }]) =>
+        new Protocol.Relation({
+          node: new Protocol.TreeNode({
+            id: `${SYMBOL}${iri}`,
+            label: row.canonical ?? row.name,
+            kind: 'symbol',
+            branch: false,
+            detail: semanticKind({ kind: row.kind, typeTerm: row.typeTerm, snippet: row.snippet }),
+            ...(row.exported === 'true' ? {} : { exported: false }),
+          }),
+          via: api ? 'api' : 'impl',
+          path: row.path,
+        }),
+    )
+    .toSorted((left, right) => left.node.label.localeCompare(right.node.label) || left.path.localeCompare(right.path));
+  return { relations: relations.slice(0, MAX_RELATIONS), truncated: relations.length > MAX_RELATIONS };
+};
+
 /** The most a card shows; a longer declaration or file is cut and marked truncated. */
 const MAX_LINES = 120;
 
@@ -823,6 +889,30 @@ export const make = (store: Store.Api, root: string) =>
         return undefined;
       });
 
+    /** What a declaration uses and what uses it; a member's are its owner's, whose edges include its members'. */
+    const relations = (id: string): Effect.Effect<Protocol.TreeRelations | undefined, Store.StoreError> =>
+      Effect.gen(function* () {
+        const symbol = id.startsWith(MEMBER)
+          ? id.slice(MEMBER.length).split('|')[0]
+          : id.startsWith(SYMBOL)
+            ? id.slice(SYMBOL.length)
+            : undefined;
+        if (!symbol || !isIndexIri(symbol)) {
+          return undefined;
+        }
+        const [uses, users] = yield* Effect.all([
+          store.select(dependenciesQuery(symbol)),
+          store.select(dependantsQuery(symbol)),
+        ]);
+        const dependencies = relationsOf(uses, symbol);
+        const dependants = relationsOf(users, symbol);
+        return new Protocol.TreeRelations({
+          dependencies: dependencies.relations,
+          dependants: dependants.relations,
+          truncated: dependencies.truncated || dependants.truncated,
+        });
+      });
+
     /** The ids from the top of the tree down to a package: repository, directories, enclosing packages. */
     const packagePath = (packages: readonly Package[], pkg: Package, name: string): string[] => {
       const byPath = new Map(packages.map((entry) => [entry.path, entry]));
@@ -918,5 +1008,5 @@ export const make = (store: Store.Api, root: string) =>
         return inSource && inSource.at(-1)?.startsWith(MODULE) ? [...inSource, id] : inSource;
       });
 
-    return { children, source, locate };
+    return { children, source, locate, relations };
   });

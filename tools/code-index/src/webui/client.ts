@@ -84,6 +84,9 @@ export const api = {
   /** The code behind a tree node, or `undefined` when it has none of its own. */
   treeSource: (id: string, compare?: Protocol.Comparison) => call((client) => client.TreeSource({ id, compare })),
 
+  /** What the declaration behind a tree node uses and what uses it, or `undefined` for no declaration. */
+  treeRelations: (id: string) => call((client) => client.TreeRelations({ id })),
+
   /** Go to definition: the node `name` (a dotted path) denotes in the card `from`'s code, if any. */
   resolveReference: (from: string, name: string) => call((client) => client.ResolveReference({ from, name })),
 

@@ -442,6 +442,90 @@ const HighlightedLine = ({ fragment, text }: { fragment?: DocumentFragment; text
   return <span ref={ref}>{text}</span>;
 };
 
+/** How many rows a relation list shows before it is asked for the rest. */
+const RELATIONS_SHOWN = 8;
+
+/** One list under a card: the declarations on the other end, each opening its card below this one. */
+const RelationList = ({
+  title,
+  relations,
+  testId,
+  onOpen,
+}: {
+  title: string;
+  relations: readonly Protocol.Relation[];
+  testId: string;
+  onOpen: (node: Protocol.TreeNode) => void;
+}) => {
+  const [all, setAll] = useState(false);
+  const shown = all ? relations : relations.slice(0, RELATIONS_SHOWN);
+  return (
+    <div className='flex min-w-0 flex-col' data-testid={testId}>
+      <div className='text-fg-muted px-2 py-1 text-xs'>
+        {title} · {relations.length}
+      </div>
+      {shown.map(({ node, via, path }) => (
+        <button
+          key={node.id}
+          type='button'
+          className='hover:bg-hover-surface flex min-w-0 items-center gap-2 px-2 py-0.5 text-start text-sm'
+          onClick={() => onOpen(node)}
+          data-testid='tree-relation'
+          data-via={via}
+        >
+          <span className='flex shrink-0'>
+            <RowIcon node={node} />
+          </span>
+          <span className={`truncate font-mono ${node.exported === false ? 'text-fg-muted' : ''}`}>{node.label}</span>
+          <span className='text-fg-muted min-w-0 flex-1 truncate text-xs' title={path}>
+            {path}
+          </span>
+          {/* A use in the signature couples the two declarations' callers; a use in the body does not. */}
+          {via === 'api' && (
+            <span className={`shrink-0 rounded-sm border px-1 text-[10px] leading-4 ${CHANGE_BADGES.api.className}`}>
+              API
+            </span>
+          )}
+        </button>
+      ))}
+      {relations.length > shown.length && (
+        <button
+          type='button'
+          className='text-fg-muted hover:text-fg px-2 py-0.5 text-start text-xs'
+          onClick={() => setAll(true)}
+          data-testid='tree-relations-more'
+        >
+          Show all {relations.length}
+        </button>
+      )}
+    </div>
+  );
+};
+
+/** Under a declaration's card: what it uses and what uses it, read from the index once the card is added. */
+const Relations = ({ node, onOpen }: { node: Protocol.TreeNode; onOpen: (node: Protocol.TreeNode) => void }) => {
+  const [relations, setRelations] = useState<Protocol.TreeRelations>();
+  useEffect(() => {
+    let live = true;
+    void api.treeRelations(node.id).then(
+      (result) => live && setRelations(result),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [node.id]);
+  if (!relations || (relations.dependencies.length === 0 && relations.dependants.length === 0)) {
+    return null;
+  }
+  return (
+    <div className='border-separator grid grid-cols-2 gap-2 border-t py-1' data-testid='tree-relations'>
+      <RelationList title='Uses' relations={relations.dependencies} testId='tree-dependencies' onOpen={onOpen} />
+      <RelationList title='Used by' relations={relations.dependants} testId='tree-dependants' onOpen={onOpen} />
+    </div>
+  );
+};
+
 /** Whether a node belongs to the comparison tree, whose code is read from the two versions rather than the index. */
 const isComparisonNode = (node: Protocol.TreeNode): boolean => node.id.startsWith('chg:');
 
@@ -452,6 +536,7 @@ const SourceCard = ({
   compare,
   onClose,
   onReference,
+  onOpen,
 }: {
   node: Protocol.TreeNode;
   mode: SourceMode;
@@ -459,6 +544,8 @@ const SourceCard = ({
   onClose: () => void;
   /** ⌘-click on an identifier in the code: its dotted path, for the stack to resolve and open. */
   onReference?: (name: string) => void;
+  /** A declaration picked from the card's relations, for the stack to open below it. */
+  onOpen?: (node: Protocol.TreeNode) => void;
 }) => {
   const codeRef = useRef<HTMLDivElement>(null);
   useReferenceLinks(codeRef, onReference);
@@ -538,6 +625,9 @@ const SourceCard = ({
               >
                 {source.code}
               </SyntaxHighlighter>
+            )}
+            {onOpen && !isComparisonNode(node) && (node.kind === 'symbol' || node.kind === 'member') && (
+              <Relations node={node} onOpen={onOpen} />
             )}
           </>
         )}
@@ -832,24 +922,25 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
   }, [pushed]);
 
   // Go to definition opens the target right below the card it was clicked in, or scrolls to it if already open.
-  const openReference = useCallback((from: Protocol.TreeNode, name: string) => {
-    void api.resolveReference(from.id, name).then(
-      (target) => {
-        if (!target) {
-          return;
-        }
-        setStack((current) => {
-          if (current.some((entry) => entry.id === target.id)) {
-            return current;
-          }
-          const index = current.findIndex((entry) => entry.id === from.id);
-          return [...current.slice(0, index + 1), target, ...current.slice(index + 1)];
-        });
-        setPushed((previous) => ({ id: target.id, count: (previous?.count ?? 0) + 1 }));
-      },
-      () => undefined,
-    );
+  const openBelow = useCallback((from: Protocol.TreeNode, target: Protocol.TreeNode) => {
+    setStack((current) => {
+      if (current.some((entry) => entry.id === target.id)) {
+        return current;
+      }
+      const index = current.findIndex((entry) => entry.id === from.id);
+      return [...current.slice(0, index + 1), target, ...current.slice(index + 1)];
+    });
+    setPushed((previous) => ({ id: target.id, count: (previous?.count ?? 0) + 1 }));
   }, []);
+  const openReference = useCallback(
+    (from: Protocol.TreeNode, name: string) => {
+      void api.resolveReference(from.id, name).then(
+        (target) => target && openBelow(from, target),
+        () => undefined,
+      );
+    },
+    [openBelow],
+  );
 
   // Bumped by every selection, so a search pick still waiting on the server cannot reveal over a newer one.
   const selection = useRef(0);
@@ -1125,6 +1216,7 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
                     compare={compare}
                     onClose={() => setStack((current) => current.filter((entry) => entry.id !== node.id))}
                     onReference={(name) => openReference(node, name)}
+                    onOpen={(target) => openBelow(node, target)}
                   />
                 ))
               )}
