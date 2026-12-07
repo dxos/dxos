@@ -37,6 +37,7 @@ import * as Protocol from '../../workspace/Protocol.ts';
 import { api } from '../client.ts';
 import { registerCommands, registerState } from '../commands.ts';
 import { compareFromUrl, compareToUrl } from '../compareParam.ts';
+import { expandPaths, expandsInTree } from '../expand.ts';
 import { displayName, glyphOf } from '../glyphs.ts';
 import { languageOf } from '../language.ts';
 import { type DiffLine, lineDiff } from '../lineDiff.ts';
@@ -137,6 +138,10 @@ type ExplorerModel = TreeModel<Protocol.TreeNode> & {
   readonly ensureLoaded: (registry: AtomRegistry.AtomRegistry, ids: readonly string[]) => Promise<void>;
   /** Reloads every branch read so far, after the index changed; each keeps its rows until the new ones arrive. */
   readonly refresh: (registry: AtomRegistry.AtomRegistry) => void;
+  /** Opens every branch below the root, as `expandPaths` finds them; resolves once they are open. */
+  readonly expandAll: (registry: AtomRegistry.AtomRegistry) => Promise<void>;
+  /** Closes every branch opened so far, the defaults included. */
+  readonly collapseAll: (registry: AtomRegistry.AtomRegistry) => void;
 };
 
 const createModel = (compare?: Protocol.Comparison): ExplorerModel => {
@@ -177,7 +182,10 @@ const createModel = (compare?: Protocol.Comparison): ExplorerModel => {
   const item = Atom.family((id: string) => Atom.make(() => nodes.get(id)));
 
   // Paths are keyed by their JSON so the same node under two parents keeps its own state.
+  // Every path whose open state was read, so collapsing all can close each.
+  const openKeys = new Set<string>();
   const open = Atom.family((key: string) => {
+    openKeys.add(key);
     const path: string[] = JSON.parse(key);
     return Atom.make(openByDefault(nodes.get(path.at(-1) ?? ''), compare !== undefined)).pipe(Atom.keepAlive);
   });
@@ -231,6 +239,26 @@ const createModel = (compare?: Protocol.Comparison): ExplorerModel => {
     currentAtom,
     ensureLoaded,
     refresh,
+    expandAll: async (registry) => {
+      const paths = await expandPaths({
+        root: Protocol.TREE_ROOT,
+        prefix: [TREE_ID],
+        // A comparison is a handful of files, so it opens to its members; the whole tree, down to its modules.
+        expand: compare === undefined ? expandsInTree : () => true,
+        children: async (ids) => {
+          await ensureLoaded(registry, ids);
+          return new Map(ids.map((id) => [id, AsyncResult.getOrElse(registry.get(children(id)), () => [])]));
+        },
+      });
+      for (const path of paths) {
+        registry.set(open(pathKey(path)), true);
+      }
+    },
+    collapseAll: (registry) => {
+      for (const key of openKeys) {
+        registry.set(open(key), false);
+      }
+    },
   };
 };
 
@@ -816,6 +844,24 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
           },
         },
         {
+          id: 'tree.expand-all',
+          label: 'Tree: expand all',
+          icon: 'ph--arrows-out-line-vertical--regular',
+          run: () => {
+            onActivate();
+            void model.expandAll(registry);
+          },
+        },
+        {
+          id: 'tree.collapse-all',
+          label: 'Tree: collapse all',
+          icon: 'ph--arrows-in-line-vertical--regular',
+          run: () => {
+            onActivate();
+            model.collapseAll(registry);
+          },
+        },
+        {
           id: 'tree.private.show',
           label: 'Tree: show private declarations',
           icon: 'ph--eye--regular',
@@ -841,7 +887,7 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
         },
         { id: 'tree.close-cards', label: 'Cards: close all', icon: 'ph--x--regular', run: () => setStack([]) },
       ]),
-    [onActivate, setShowPrivate],
+    [onActivate, setShowPrivate, model, registry],
   );
 
   // Read when an issue is filed, so it describes the tree as it is then rather than when this rendered.
@@ -903,6 +949,26 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
       <div className='border-separator flex min-w-0 flex-1 flex-col border-r' data-testid='tree-panel'>
         <div className='border-separator flex shrink-0 items-center justify-end gap-2 border-b px-2 py-1'>
           {comparing && <ComparePicker value={comparison} onChange={setComparison} />}
+          <Button.Root
+            variant='ghost'
+            compact
+            icon='ph--arrows-out-line-vertical--regular'
+            label='Expand all'
+            iconOnly
+            showTooltip={false}
+            onClick={() => void model.expandAll(registry)}
+            data-testid='tree-expand-all'
+          />
+          <Button.Root
+            variant='ghost'
+            compact
+            icon='ph--arrows-in-line-vertical--regular'
+            label='Collapse all'
+            iconOnly
+            showTooltip={false}
+            onClick={() => model.collapseAll(registry)}
+            data-testid='tree-collapse-all'
+          />
           {/* A one-item group is a toggle: pressed, the tree lists what each module keeps to itself. */}
           <ToggleGroup.Root
             type='multiple'
