@@ -4,7 +4,7 @@
 
 import React, { type MouseEvent } from 'react';
 
-import { Ref } from '@dxos/echo';
+import { Entity, Ref } from '@dxos/echo';
 import { URI } from '@dxos/keys';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -16,6 +16,7 @@ import { type CreateOptions, type FormFieldRendererProps, type RefFieldDataProps
 
 import { ObjectPicker } from '../ObjectPicker.tsx';
 import { presentationFor } from '../presentation.tsx';
+import { useRefNavigation } from '../RefNavigationContext.ts';
 import { findRefOption } from './find-ref-option.ts';
 import { useRefCandidates } from './ref-options.ts';
 
@@ -24,8 +25,9 @@ export type RefFieldProps = FormFieldRendererProps & RefFieldDataProps & CreateO
 /**
  * A single reference picked with the next `ObjectPicker` (Combobox trigger mode): a button showing the target opens a
  * searchable list of candidates with their descriptions and, when the caller can persist one, an inline create form
- * whose row takes `createOptionLabel` and `createOptionIcon`. While a target is selected, a button beside the picker
- * navigates to it as an anchor does (`DxAnchorActivate` with `navigate`), which the host app handles.
+ * whose row takes `createOptionLabel` and `createOptionIcon`. While the selected target is one the host app can open
+ * (`RefNavigationProvider`), a button beside the picker navigates to it as an anchor does (`DxAnchorActivate` with
+ * `navigate`), which the host app handles.
  */
 export const RefField = ({
   type,
@@ -43,8 +45,15 @@ export const RefField = ({
   ...props
 }: RefFieldProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { typename, options, createSchema, createLabel, create } = useRefCandidates({ ...props, refType: type });
+  const navigation = useRefNavigation();
+  const { typename, options, results, createSchema, createLabel, create } = useRefCandidates({
+    ...props,
+    refType: type,
+  });
   const selected = findRefOption(getValue(), options);
+  // Matched by the id the default options use, as the type icons are (`withEntityIcons`).
+  const target = selected && results.find((result) => Entity.getURI(result, { prefer: 'named' }) === selected.id);
+  const navigable = !!target && !!navigation?.canNavigate(target);
   if (!typename) {
     return null;
   }
@@ -91,7 +100,7 @@ export const RefField = ({
           onBlur();
         }}
       />
-      {selected && (
+      {navigable && (
         <Button.Root
           variant='ghost'
           icon='ph--arrow-square-out--regular'

@@ -24,6 +24,7 @@ import { Organization } from '../testing/schema.ts';
 import { RefField } from './fields/RefField.tsx';
 import { Form } from './Form.tsx';
 import { ObjectPicker } from './ObjectPicker.tsx';
+import { type RefNavigation, RefNavigationProvider } from './RefNavigationContext.ts';
 import { RefSchema } from './testing.ts';
 
 const SPACE_ID = 'BA25QRC2FEWCSAMRP4RZL65LWJ7352CKE';
@@ -122,9 +123,10 @@ export const Test: Story = {
     // The popup took the row's size from the panel (Phase 4 decision 2).
     await expect(popup.closest('[data-size]')).toHaveAttribute('data-size', 'sm');
 
-    // 3. An option's description renders under its label.
+    // 3. An option's description follows its label on the row's one line.
     const initech = within(popup).getByRole('option', { name: /Initech/ });
-    await expect(initech.querySelector('[data-part="item-description"]')).toHaveTextContent('Software, Austin');
+    await expect(initech.querySelector('[data-part="item-text"]')).toHaveTextContent(/^Initech\s*Software, Austin$/);
+    await expect(initech.querySelector('[data-part="item-description"]')).toBeNull();
 
     // 4. Typing narrows the list; Enter picks, writes a reference and shows the label on the trigger.
     await userEvent.keyboard('ini');
@@ -166,14 +168,22 @@ const SCRIPTS: Obj.Any[] = ['PKO email → transactions', 'Summarize inbox', 'Sy
   Obj.make(Script, { name }),
 );
 
-/** A caller's `getOptions` that names no icon, as a plugin's own option mapping does. */
+/** A caller's `getOptions` that names no icon, as a plugin's own option mapping does; the first description outruns its row. */
 const getScriptOptions = (results: Entity.Any[]): RefOption[] =>
-  results.map((result) => {
+  results.map((result, index) => {
     const id = Entity.getURI(result, { prefer: 'named' });
-    return { id, label: Entity.getLabel(result) ?? id, description: 'com.example.script' };
+    return {
+      id,
+      label: Entity.getLabel(result) ?? id,
+      description:
+        index === 0 ? 'dxn:com.example.operation.finance.importTransactionsFromBankEmail' : 'com.example.script',
+    };
   });
 
-/** Candidates that are entities: each option takes its type's icon, and a selection gains the navigate button. */
+/** The host's answer in the story: every script opens but the last, as a target with no place of its own does not. */
+const NAVIGATION: RefNavigation = { canNavigate: (entity) => entity !== SCRIPTS[SCRIPTS.length - 1] };
+
+/** Candidates that are entities: each option takes its type's icon, and a selection the host can open gains the navigate button. */
 const IconsStory = (_: PaneArgs) => {
   const [values, setValues] = useState({});
   const [navigated, setNavigated] = useState<string>();
@@ -199,16 +209,18 @@ const IconsStory = (_: PaneArgs) => {
         <ScrollArea.Root>
           <ScrollArea.Viewport asChild>
             <Layout.Container>
-              <Form.Root
-                schema={RefSchema}
-                values={values}
-                fieldMap={fieldMap}
-                onValuesChanged={(next) => setValues((previous) => ({ ...previous, ...next }))}
-              >
-                <Form.Content>
-                  <Form.Fields />
-                </Form.Content>
-              </Form.Root>
+              <RefNavigationProvider value={NAVIGATION}>
+                <Form.Root
+                  schema={RefSchema}
+                  values={values}
+                  fieldMap={fieldMap}
+                  onValuesChanged={(next) => setValues((previous) => ({ ...previous, ...next }))}
+                >
+                  <Form.Content>
+                    <Form.Fields />
+                  </Form.Content>
+                </Form.Root>
+              </RefNavigationProvider>
             </Layout.Container>
           </ScrollArea.Viewport>
         </ScrollArea.Root>
@@ -222,7 +234,10 @@ const IconsStory = (_: PaneArgs) => {
   );
 };
 
-/** Type icons on the rows and the trigger; the navigate button exists only with a selection and names its target. */
+/**
+ * Type icons on the rows and the trigger; each row is one line, its description after the label and cut short first;
+ * the navigate button exists only with a selection the host can open, and names its target.
+ */
 export const Icons: Story = {
   render: IconsStory,
   play: async ({ canvasElement }) => {
@@ -239,9 +254,18 @@ export const Icons: Story = {
     const popup = await body.findByRole('dialog');
     const options = within(popup).getAllByRole('option');
     await expect(options).toHaveLength(SCRIPTS.length);
+    const rowHeight = options[1].getBoundingClientRect().height;
     for (const option of options) {
       await expect(iconOf(option)).toBe('ph--code--regular');
+      await expect(option.querySelector('[data-part="item-description"]')).toBeNull();
+      await expect(option.getBoundingClientRect().height).toBe(rowHeight);
     }
+    const longText = options[0].querySelector<HTMLElement>('[data-part="item-text"]');
+    if (!longText) {
+      throw new Error('No option text.');
+    }
+    await expect(longText).toHaveTextContent(/^PKO email → transactions.*importTransactionsFromBankEmail$/);
+    await expect(longText.scrollWidth).toBeGreaterThan(longText.clientWidth);
 
     await userEvent.click(within(popup).getByRole('option', { name: /PKO email/ }));
     await waitFor(() => expect(trigger).toHaveTextContent('PKO email → transactions'));
@@ -249,6 +273,12 @@ export const Icons: Story = {
 
     await userEvent.click(await canvas.findByTestId('employer.navigate'));
     await waitFor(() => expect(canvas.getByTestId('navigated')).toHaveTextContent('PKO email → transactions'));
+
+    // A target the host cannot open is still picked, with no button to open it.
+    await userEvent.click(trigger);
+    await userEvent.click(within(await body.findByRole('dialog')).getByRole('option', { name: /Sync calendar/ }));
+    await waitFor(() => expect(trigger).toHaveTextContent('Sync calendar'));
+    await expect(canvas.queryByTestId('employer.navigate')).toBeNull();
   },
 };
 
