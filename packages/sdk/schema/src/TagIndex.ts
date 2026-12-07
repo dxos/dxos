@@ -236,18 +236,19 @@ export const bind = (tagIndex: TagIndex): Accessor => {
     },
     unsetTag: (tagId, objectId) =>
       write((index) => {
-        if (!has(index, tagId)) {
-          return;
-        }
-        const at = index[tagId].indexOf(objectId);
-        if (at === -1) {
-          return;
-        }
-        // splice() removes in place → O(1) Automerge op (list delete).
-        // filter-replace would emit O(n) ops per call → quadratic history (DX-984).
-        index[tagId].splice(at, 1);
-        if (index[tagId].length === 0) {
-          delete index[tagId];
+        // Every key for the same tag, as `objects` matches them, or a relative key outlives an absolute unset.
+        const target = canonicalTagId(tagId);
+        for (const key of Object.keys(index).filter((key) => canonicalTagId(key) === target)) {
+          const at = index[key].indexOf(objectId);
+          if (at === -1) {
+            continue;
+          }
+          // splice() removes in place → O(1) Automerge op (list delete).
+          // filter-replace would emit O(n) ops per call → quadratic history (DX-984).
+          index[key].splice(at, 1);
+          if (index[key].length === 0) {
+            delete index[key];
+          }
         }
       }),
   };

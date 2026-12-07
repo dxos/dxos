@@ -183,6 +183,10 @@ export const ensureTagIndex = Effect.fn('SystemTags.ensureTagIndex')(function* (
   return index;
 });
 
+// By the index's canonical match, as a seeded space stores its tag keys space-relative and live code absolute.
+const carries = (index: TagIndex.TagIndex, object: Obj.Any | Obj.Snapshot<Obj.Any>, uri: string): boolean =>
+  TagIndex.bind(index).objects(uri).includes(object.id);
+
 /**
  * Toggles a canonical system tag on a member object, provisioning the container's tag index on first
  * use. Depends on `Database.Service` for `db` — run within a layer that provides it, or
@@ -198,7 +202,7 @@ export const toggleTag = Effect.fn('SystemTags.toggleTag')(function* (
   const index = yield* ensureTagIndex(container);
   const tag = yield* Effect.promise(() => findOrCreateSystemTag(db, tagId));
   const uri = Obj.getURI(tag).toString();
-  if (Tagging.get(object, { index }).includes(uri)) {
+  if (carries(index, object, uri)) {
     Tagging.unset(object, uri, { index });
   } else {
     Tagging.set(object, uri, { index });
@@ -226,7 +230,7 @@ export const applyTagToAll = Effect.fn('SystemTags.applyTagToAll')(function* (
   const uri = Obj.getURI(tag).toString();
   let applied = 0;
   for (const object of objects) {
-    if (!Tagging.get(object, { index }).includes(uri)) {
+    if (!carries(index, object, uri)) {
       Tagging.set(object, uri, { index });
       applied++;
     }
@@ -258,7 +262,7 @@ export const removeTag = Effect.fn('SystemTags.removeTag')(function* (
   const uri = Obj.getURI(tag).toString();
   let removed = 0;
   for (const object of objects) {
-    if (Tagging.get(object, { index }).includes(uri)) {
+    if (carries(index, object, uri)) {
       Tagging.unset(object, uri, { index });
       removed++;
     }
