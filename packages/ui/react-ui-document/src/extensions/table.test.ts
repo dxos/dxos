@@ -27,6 +27,9 @@ const firstTable = (html: string): Plot => {
   return table;
 };
 
+/** Rows enough that a span or a padded row of 1000 columns covers more than the 100,000 crossings a grid may hold. */
+const LONG = 200;
+
 /** The cell at a row and column. */
 const cellAt = (table: Plot, row: number, col: number) => {
   const node = table.content[row];
@@ -155,31 +158,31 @@ describe('table', () => {
   });
 
   test('spans that would cover too much of a long table are ignored', ({ expect }) => {
-    const rows = Array.from({ length: 10_000 }, (_, index) => `<tr><td>${index}</td></tr>`).join('');
+    const rows = Array.from({ length: LONG }, (_, index) => `<tr><td>${index}</td></tr>`).join('');
     const table = firstTable(
-      `<table><tr><th>A</th></tr><tr><td rowspan="10000" colspan="1000">x</td></tr>${rows}</table>`,
+      `<table><tr><th>A</th></tr><tr><td rowspan="${LONG}" colspan="1000">x</td></tr>${rows}</table>`,
     );
     const markdown = toMarkdownTable(table);
     expect(hasSpans(table)).toBe(true);
     expect(markdown.header).toHaveLength(1);
-    expect(markdown.rows).toHaveLength(10_001);
+    expect(markdown.rows).toHaveLength(LONG + 1);
   });
 
   test('a wide span over a long table is ignored', ({ expect }) => {
-    const rows = Array.from({ length: 10_000 }, (_, index) => `<tr><td>${index}</td></tr>`).join('');
+    const rows = Array.from({ length: LONG }, (_, index) => `<tr><td>${index}</td></tr>`).join('');
     const table = firstTable(`<table><tr><th colspan="1000">A</th></tr>${rows}</table>`);
     const markdown = toMarkdownTable(table);
     expect(markdown.header).toHaveLength(1);
-    expect(markdown.rows).toHaveLength(10_000);
+    expect(markdown.rows).toHaveLength(LONG);
   });
 
   test('a table too wide to pad does not fit the grid, and keeps its own cells', ({ expect }) => {
     const header = Array.from({ length: 1000 }, (_, index) => `<th>${index}</th>`).join('');
-    const rows = Array.from({ length: 10_000 }, (_, index) => `<tr><td>${index}</td></tr>`).join('');
+    const rows = Array.from({ length: LONG }, (_, index) => `<tr><td>${index}</td></tr>`).join('');
     const table = firstTable(`<table><tr>${header}</tr>${rows}</table>`);
     expect(fitsGrid(table)).toBe(false);
     const texts = tableCells(table).map((row) => row.map(({ text }) => text));
-    expect(texts).toHaveLength(10_001);
+    expect(texts).toHaveLength(LONG + 1);
     expect(texts[0]).toHaveLength(1000);
     expect(texts[1]).toEqual(['0']);
     expect(fitsGrid(firstTable(html))).toBe(true);
