@@ -12,6 +12,7 @@ import { parseSync } from 'oxc-parser';
 
 import type * as Store from '../Store.ts';
 import { type Comment, childList, isNode } from '../worker/analyzers/ast.ts';
+import { STORY_FILE } from '../worker/analyzers/suites.ts';
 import { declarations, membersOf, snippetOf } from '../worker/analyzers/typescript.ts';
 import * as Git from './Git.ts';
 import * as Protocol from './Protocol.ts';
@@ -723,13 +724,21 @@ export const make = (store: Store.Api, root: string) =>
         return (path: string) => packages.find((pkg) => path.startsWith(`${pkg.path}/`));
       });
 
+    /** A story module's named value export is a story, as the indexer records it (`suites.ts`). */
+    const isStory = (file: string, entity: Entity, owner?: string): boolean =>
+      owner === undefined &&
+      STORY_FILE.test(file) &&
+      entity.exported &&
+      entity.name !== 'default' &&
+      (entity.kind === 'variable' || entity.kind === 'function');
+
     const entityNode = (file: string, entity: Entity, owner?: string): Protocol.TreeNode =>
       new Protocol.TreeNode({
         id: owner === undefined ? `${SYMBOL}${file}|${entity.key}` : `${MEMBER}${file}|${owner}|${entity.key}`,
         label: entity.name,
         kind: owner === undefined ? 'symbol' : 'member',
         branch: entity.members.length > 0,
-        detail: entity.kind,
+        detail: isStory(file, entity, owner) ? 'story' : entity.kind,
         change: entity.change,
         status: entity.status,
         exported: owner !== undefined || entity.exported ? undefined : false,

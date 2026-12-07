@@ -123,6 +123,32 @@ describe('Tree', () => {
         '',
       ].join('\n'),
     );
+    // A story module and a test file: kept out of src, each listed under a group of the package's own.
+    await writeFile(
+      join(src, 'Box.stories.ts'),
+      [
+        "import { Box } from './Box.ts';",
+        '',
+        "export default { title: 'lib/Box', component: Box };",
+        '',
+        'export const Default = {};',
+        'export const Wide = {};',
+        '',
+      ].join('\n'),
+    );
+    await writeFile(
+      join(src, 'Box.test.ts'),
+      [
+        "import { describe, test } from 'vitest';",
+        '',
+        "describe('Box', () => {",
+        "  test('grows', () => {",
+        '    expect(1).toBe(1);',
+        '  });',
+        '});',
+        '',
+      ].join('\n'),
+    );
     // An app publishes nothing, and its service sits where no entry reaches; the tree shows both through `src`.
     await mkdir(join(root, 'packages', 'app', 'src', 'services'), { recursive: true });
     await writeFile(join(root, 'packages', 'app', 'package.json'), JSON.stringify({ name: '@fixture/app' }));
@@ -190,7 +216,7 @@ describe('Tree', () => {
     ]);
   });
 
-  test("a package's entries are named as module files, the root one first and marked, then its src", async ({
+  test("a package's entries are named as module files, the root one first and marked, then its src and suites", async ({
     expect,
   }) => {
     const [entries] = await withTree((tree) => tree.children([`pkg:${pkg}`]));
@@ -198,6 +224,8 @@ describe('Tree', () => {
       ['./index.ts', 'entry', '<root>'],
       ['./Obj.ts', 'entry', undefined],
       ['src', 'folder', undefined],
+      ['Stories', 'folder', undefined],
+      ['Tests', 'folder', undefined],
     ]);
   });
 
@@ -279,7 +307,7 @@ describe('Tree', () => {
     expect(results.map((result) => [result.id, result.children.length])).toEqual([
       ['dir:packages', 2],
       ['sym:bogus', 0],
-      [`pkg:${pkg}`, 3],
+      [`pkg:${pkg}`, 5],
     ]);
   });
 
@@ -426,10 +454,45 @@ describe('Tree', () => {
     expect(summary(thing?.dependants)).toEqual([
       [`sym:${symbol('measure.ts', 'measure')}`, 'measure', 'function', 'impl', 'packages/lib/src/measure.ts'],
     ]);
-    // A member's relations are its owner's; Box's own method returning Box is no relation to itself.
+    // A member's relations are its owner's; Box's own method returning Box is no relation to itself. Its
+    // story module's meta names it as the component its stories show.
     const grow = await withTree((tree) => tree.relations(`mem:${symbol('Box.ts', 'Box')}|grow:method`));
-    expect(summary(grow?.dependants)?.map(([id]) => id)).toEqual([`sym:${symbol('measure.ts', 'measure')}`]);
+    expect(summary(grow?.dependants)?.map(([id]) => id)).toEqual([
+      `sym:${symbol('Box.stories.ts', 'default')}`,
+      `sym:${symbol('measure.ts', 'measure')}`,
+    ]);
     expect(await withTree((tree) => tree.relations(`mod:${file('Box.ts')}`))).toBeUndefined();
+  });
+
+  test("a package's stories and tests sit in groups beside src, down to each story and each test", async ({
+    expect,
+  }) => {
+    const [lib] = await withTree((tree) => tree.children([`pkg:${pkg}`]));
+    expect(lib.children.map((node) => node.label).slice(-3)).toEqual(['src', 'Stories', 'Tests']);
+    expect(await childrenOf('src:packages/lib/src')).not.toContain('Box.stories.ts');
+
+    const [stories] = await withTree((tree) => tree.children([`stories:${pkg}`]));
+    expect(stories.children.map((node) => [node.id, node.label, node.detail])).toEqual([
+      [`stf:${file('Box.stories.ts')}`, 'src/Box.stories.ts', 'lib/Box'],
+    ]);
+    const [module] = await withTree((tree) => tree.children([`stf:${file('Box.stories.ts')}`]));
+    expect(module.children.map((node) => [node.id, node.label, node.detail])).toEqual([
+      [`sym:${symbol('Box.stories.ts', 'Default')}`, 'Default', 'story'],
+      [`sym:${symbol('Box.stories.ts', 'Wide')}`, 'Wide', 'story'],
+    ]);
+
+    const [tests] = await withTree((tree) => tree.children([`tests:${pkg}`]));
+    expect(tests.children.map((node) => node.label)).toEqual(['src/Box.test.ts']);
+    const testFile = file('Box.test.ts');
+    expect(await childrenOf(`tsf:${testFile}`)).toEqual(['Box']);
+    const [group] = await withTree((tree) => tree.children([`tst:${testFile}|0`]));
+    expect(group.children.map((node) => [node.id, node.label, node.detail, node.branch])).toEqual([
+      [`tst:${testFile}|0.0`, 'grows', 'test', false],
+    ]);
+    const source = await withTree((tree) => tree.source(`tst:${testFile}|0.0`));
+    expect(source).toMatchObject({ title: 'grows', subtitle: 'test', line: 4, path: 'packages/lib/src/Box.test.ts' });
+    expect(source?.code).toBe("test('grows', () => {\n  expect(1).toBe(1);\n});");
+    expect(await withTree((tree) => tree.source(`tst:${testFile}|7`))).toBeUndefined();
   });
 
   test('a class re-exported by name opens onto the members of its declaration', async ({ expect }) => {

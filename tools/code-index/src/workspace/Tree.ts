@@ -31,6 +31,14 @@ export const PACKAGE = 'pkg:';
 export const FOLDER = 'src:';
 export const MODULE = 'mod:';
 export const SYMBOL = 'sym:';
+/** A package's stories, and its tests: groups beside its `src`, by the package's IRI. */
+export const STORIES = 'stories:';
+export const TESTS = 'tests:';
+/** A story module and a test file, as a suite: their stories, or their groups and tests, by the file's IRI. */
+export const STORY_FILE = 'stf:';
+export const TEST_FILE = 'tsf:';
+/** A group or test in a test file: the file's IRI, then its place among its siblings at each depth (`2.0`). */
+export const TEST_CASE = 'tst:';
 
 export const DEUS = `PREFIX deus: <${Ontology.PREFIX}>`;
 
@@ -79,6 +87,61 @@ ASK {
   FILTER(STRSTARTS(?path, ${literal(`${pkg.path}/src/`)}))
   ${NOT_TEST}
 }`;
+
+// A package's story modules and test files, with what each declares.
+const suitesQuery = (packages: readonly string[]) => `${DEUS}
+SELECT ?pkg ?file ?path ?stories ?tests ?title WHERE {
+  VALUES ?pkg { ${values(packages)} }
+  ?file deus:inPackage ?pkg ; deus:path ?path .
+  OPTIONAL { ?file deus:stories ?stories }
+  OPTIONAL { ?file deus:tests ?tests }
+  OPTIONAL { ?file deus:storyTitle ?title }
+  FILTER(BOUND(?stories) || BOUND(?tests))
+}`;
+
+const fileSuiteQuery = (files: readonly string[]) => `${DEUS}
+SELECT ?file ?path ?stories ?tests WHERE {
+  VALUES ?file { ${values(files)} }
+  ?file deus:path ?path .
+  OPTIONAL { ?file deus:stories ?stories }
+  OPTIONAL { ?file deus:tests ?tests }
+}`;
+
+/** A file's facts as JSON, or none when absent or unreadable: a store written by an older indexer may hold anything. */
+const parseFacts = <A>(schema: Schema.Codec<A>, literal: string | undefined): A[] => {
+  if (literal === undefined) {
+    return [];
+  }
+  try {
+    return Schema.decodeUnknownSync(Schema.Array(schema))(JSON.parse(literal)).slice();
+  } catch {
+    return [];
+  }
+};
+
+/** The test at a case id's place in its file's tests: `undefined` for a place that names none. */
+const testAt = (tests: readonly Ontology.TestFact[], place: string): Ontology.TestFact | undefined => {
+  let level: readonly Ontology.TestFact[] | undefined = tests;
+  let found: Ontology.TestFact | undefined;
+  for (const index of place.split('.')) {
+    found = level?.[Number(index)];
+    level = found?.children;
+  }
+  return found;
+};
+
+/** The tree rows for a level of a test file's tests. */
+const testNodes = (file: string, prefix: string, tests: readonly Ontology.TestFact[]): Protocol.TreeNode[] =>
+  tests.map(
+    (test, index) =>
+      new Protocol.TreeNode({
+        id: `${TEST_CASE}${file}|${prefix}${index}`,
+        label: test.name,
+        kind: 'symbol',
+        branch: (test.children?.length ?? 0) > 0,
+        detail: test.kind,
+      }),
+  );
 
 const fileQuery = (file: string) => `${DEUS}
 SELECT ?path ?pkg WHERE { <${file}> deus:path ?path . OPTIONAL { <${file}> deus:inPackage ?pkg } } LIMIT 1`;
@@ -530,6 +593,7 @@ export const make = (store: Store.Api, root: string) =>
     const packageChildren = (packages: readonly Package[], requested: readonly Package[]) =>
       Effect.gen(function* () {
         const rows = requested.length > 0 ? yield* store.select(entriesQuery(requested.map((pkg) => pkg.iri))) : [];
+        const suites = requested.length > 0 ? yield* store.select(suitesQuery(requested.map((pkg) => pkg.iri))) : [];
         const result = new Map<string, Protocol.TreeNode[]>();
         yield* Effect.forEach(
           requested,
@@ -563,7 +627,24 @@ export const make = (store: Store.Api, root: string) =>
                     }),
                 )
                 .toSorted(bySubpath);
-              result.set(`${PACKAGE}${pkg.iri}`, [...entries, ...sources, ...listing(packages, pkg.path)]);
+              // Stories and tests are kept out of `src`, which is the package's code; each gets a group of its own.
+              const own = suites.filter((row) => row.pkg === pkg.iri);
+              const groups = [
+                ...(own.some((row) => row.stories !== undefined)
+                  ? [
+                      new Protocol.TreeNode({
+                        id: `${STORIES}${pkg.iri}`,
+                        label: 'Stories',
+                        kind: 'folder',
+                        branch: true,
+                      }),
+                    ]
+                  : []),
+                ...(own.some((row) => row.tests !== undefined)
+                  ? [new Protocol.TreeNode({ id: `${TESTS}${pkg.iri}`, label: 'Tests', kind: 'folder', branch: true })]
+                  : []),
+              ];
+              result.set(`${PACKAGE}${pkg.iri}`, [...entries, ...sources, ...groups, ...listing(packages, pkg.path)]);
             }),
           { concurrency: 8, discard: true },
         );
@@ -773,16 +854,17 @@ export const make = (store: Store.Api, root: string) =>
           (path) =>
             path.length > 0 && !path.split('/').includes('..') && ![...path].some((char) => char.charCodeAt(0) < 0x20),
         );
-        const [byPackage, byFolder, byModule, byNamespace] = yield* Effect.all(
+        const [byPackage, byFolder, byModule, byNamespace, bySuite] = yield* Effect.all(
           [
             packageChildren(packages, requested),
             folderChildren(folders),
             moduleChildren(tail(MODULE).filter(isIndexIri)),
             symbolChildren(tail(SYMBOL).filter(isIndexIri)),
+            suiteChildren(unique),
           ],
           { concurrency: 'unbounded' },
         );
-        for (const map of [byPackage, byFolder, byModule, byNamespace]) {
+        for (const map of [byPackage, byFolder, byModule, byNamespace, bySuite]) {
           for (const [id, nodes] of map) {
             found.set(id, nodes);
           }
@@ -797,6 +879,82 @@ export const make = (store: Store.Api, root: string) =>
               children: [...new Map((found.get(id) ?? []).map((node) => [node.id, node])).values()],
             }),
         );
+      });
+
+    /**
+     * A package's story modules or test files, each by its path in the package; a module's stories, each
+     * the declaration that exports it; a test file's groups and tests, and each group's, as the runner nests them.
+     */
+    const suiteChildren = (ids: readonly string[]) =>
+      Effect.gen(function* () {
+        const result = new Map<string, Protocol.TreeNode[]>();
+        const groupIds = ids.filter((id) => id.startsWith(STORIES) || id.startsWith(TESTS));
+        const fileOf = (id: string) =>
+          id.startsWith(TEST_CASE) ? id.slice(TEST_CASE.length).split('|')[0] : id.slice(id.indexOf(':') + 1);
+        const fileIds = ids.filter(
+          (id) => id.startsWith(STORY_FILE) || id.startsWith(TEST_FILE) || id.startsWith(TEST_CASE),
+        );
+        const files = [...new Set(fileIds.map(fileOf))].filter(isIndexIri);
+
+        if (groupIds.length > 0) {
+          const packages = yield* packageList;
+          const iris = [...new Set(groupIds.map((id) => id.slice(id.indexOf(':') + 1)))].filter(isIndexIri);
+          const rows = iris.length > 0 ? yield* store.select(suitesQuery(iris)) : [];
+          for (const id of groupIds) {
+            const stories = id.startsWith(STORIES);
+            const iri = id.slice((stories ? STORIES : TESTS).length);
+            const pkgPath = packages.find((pkg) => pkg.iri === iri)?.path ?? '';
+            result.set(
+              id,
+              rows
+                .filter((row) => row.pkg === iri && (stories ? row.stories : row.tests) !== undefined)
+                .map(
+                  (row) =>
+                    new Protocol.TreeNode({
+                      id: `${stories ? STORY_FILE : TEST_FILE}${row.file}`,
+                      label: row.path.startsWith(`${pkgPath}/`) ? row.path.slice(pkgPath.length + 1) : row.path,
+                      kind: 'file',
+                      branch: true,
+                      detail: stories ? row.title : undefined,
+                    }),
+                )
+                .toSorted(byLabel),
+            );
+          }
+        }
+
+        if (files.length > 0) {
+          const rows = new Map((yield* store.select(fileSuiteQuery(files))).map((row) => [row.file, row]));
+          for (const id of fileIds) {
+            const file = fileOf(id);
+            const row = rows.get(file);
+            if (!row) {
+              continue;
+            }
+            if (id.startsWith(STORY_FILE)) {
+              result.set(
+                id,
+                parseFacts(Ontology.StoryFact, row.stories).map(
+                  (story) =>
+                    new Protocol.TreeNode({
+                      id: `${SYMBOL}${Ontology.symbolIri(row.path, story.name).value}`,
+                      label: story.name,
+                      kind: 'symbol',
+                      branch: false,
+                      detail: 'story',
+                    }),
+                ),
+              );
+            } else if (id.startsWith(TEST_FILE)) {
+              result.set(id, testNodes(file, '', parseFacts(Ontology.TestFact, row.tests)));
+            } else {
+              const place = id.slice(TEST_CASE.length).split('|')[1] ?? '';
+              const test = testAt(parseFacts(Ontology.TestFact, row.tests), place);
+              result.set(id, testNodes(file, `${place}.`, test?.children ?? []));
+            }
+          }
+        }
+        return result;
       });
 
     const readLines = (path: string) =>
@@ -862,9 +1020,36 @@ export const make = (store: Store.Api, root: string) =>
           });
         }
 
-        const isModule = id.startsWith(MODULE);
+        if (id.startsWith(TEST_CASE)) {
+          const [file, place] = id.slice(TEST_CASE.length).split('|');
+          if (!file || !isIndexIri(file) || place === undefined) {
+            return undefined;
+          }
+          const [row] = yield* store.select(fileSuiteQuery([file]));
+          const test = row && testAt(parseFacts(Ontology.TestFact, row.tests), place);
+          if (!row || !test) {
+            return undefined;
+          }
+          const lines = (yield* readLines(row.path)) ?? [];
+          const first = test.line - 1;
+          const last = Math.min(test.endLine - 1, first + MAX_LINES - 1);
+          const [owner] = yield* store.select(pathQuery(file));
+          return new Protocol.TreeSource({
+            id,
+            title: test.name,
+            subtitle: test.kind,
+            packageName: owner?.packageName,
+            path: row.path,
+            line: test.line,
+            code: dedent(lines.slice(first, last + 1)).join('\n'),
+            truncated: test.endLine - 1 > last,
+          });
+        }
+
+        // A story module and a test file show as the module they are.
+        const isModule = id.startsWith(MODULE) || id.startsWith(STORY_FILE) || id.startsWith(TEST_FILE);
         if (isModule || id.startsWith(PACKAGE)) {
-          const iri = id.slice(isModule ? MODULE.length : PACKAGE.length);
+          const iri = id.slice(isModule ? id.indexOf(':') + 1 : PACKAGE.length);
           if (!isIndexIri(iri)) {
             return undefined;
           }

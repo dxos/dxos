@@ -54,6 +54,13 @@ const MODULE_FILE = /\.[cm]?[jt]sx?$/;
 export const displayName = (node: Protocol.TreeNode, label: string = node.label): string =>
   node.kind === 'entry' && MODULE_FILE.test(node.label) ? label.replace(MODULE_FILE, '') : label;
 
+/** Stories and tests are no declaration kind VS Code has a codicon for; Phosphor's read as what they are. */
+const SUITE_GLYPHS: Record<string, Glyph> = {
+  story: { icon: 'ph--book-open--regular', className: 'text-[#c2185b] dark:text-[#f06292]' },
+  describe: { icon: 'ph--list-checks--regular', className: 'text-[#1a7f37] dark:text-[#3fb950]' },
+  test: { icon: 'ph--flask--regular', className: 'text-[#1a7f37] dark:text-[#3fb950]' },
+};
+
 const MODULE_GLYPH: Glyph = { icon: SYMBOL_ICONS['symbol-namespace'] };
 const REPO_GLYPH: Glyph = { icon: SYMBOL_ICONS.repo };
 const FOLDER_GLYPH: Glyph = { icon: SYMBOL_ICONS.folder };
@@ -78,6 +85,10 @@ export const glyphOf = (node: Protocol.TreeNode): Glyph | undefined => {
     case 'file':
       return fileGlyph(node.label);
     default: {
+      const suite = node.detail === undefined ? undefined : SUITE_GLYPHS[node.detail];
+      if (suite) {
+        return suite;
+      }
       const symbol = SYMBOL_GLYPHS[node.kind === 'namespace' ? 'namespace' : (node.detail ?? '')] ?? {
         icon: 'symbol-misc',
       };

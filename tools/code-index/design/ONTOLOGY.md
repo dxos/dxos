@@ -189,6 +189,10 @@ Any other block type stays a plain `deus:SpecBlock`.
 | `deus:hash`                 | `xsd:string`   | SHA-256 of the contents, hex.                                                                  |
 | `deus:inPackage`            | `deus:Package` | Nearest enclosing `package.json`.                                                              |
 | `deus:testFile`             | `xsd:boolean`  | `true` on a `*.test.*` / `*.spec.*` script; absent otherwise, so rules join on it.             |
+| `deus:tests`                | `xsd:string`   | A test file's tests as JSON, nested as the runner groups them: each `{ kind, name, line, endLine, children? }`, `kind` `describe` or `test`. |
+| `deus:stories`              | `xsd:string`   | A story module's (`*.stories.*`) stories as JSON: each named value export, `{ name, line, endLine }`. |
+| `deus:storyTitle`           | `xsd:string`   | The `title` a story module's meta (its default export) gives its stories.                      |
+| `deus:storyComponent`       | `xsd:string`   | The `component` a story module's meta names.                                                   |
 | `deus:imports`              | `deus:File`    | Resolved import used at runtime (value position).                                              |
 | `deus:importsType`          | `deus:File`    | Resolved import used **only** in type positions, or written `import type` — erased at runtime. |
 | `deus:importsModule`        | `xsd:string`   | Unresolved specifier, verbatim (bare package, virtual module, missing file).                   |

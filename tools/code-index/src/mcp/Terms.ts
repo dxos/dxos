@@ -132,6 +132,18 @@ export const TERMS: Readonly<Record<string, Term>> = {
   hash: prop('deus:File', 'xsd:string', 'SHA-256 of the contents, hex.'),
   inPackage: prop('deus:File | deus:SpecBlock', 'deus:Package', 'Nearest enclosing package.json.'),
   testFile: prop('deus:File', 'xsd:boolean', 'true on a *.test.* / *.spec.* script; absent otherwise.'),
+  tests: prop(
+    'deus:File',
+    'xsd:string',
+    "A test file's tests as JSON: each { kind: describe|test, name, line, endLine, children? }, nested as the runner groups them.",
+  ),
+  stories: prop(
+    'deus:File',
+    'xsd:string',
+    "A story module's stories as JSON: each named value export, { name, line, endLine }.",
+  ),
+  storyTitle: prop('deus:File', 'xsd:string', "The title a story module's meta gives its stories."),
+  storyComponent: prop('deus:File', 'xsd:string', "The component a story module's meta names."),
   imports: prop('deus:File', 'deus:File', 'Resolved import used at runtime (value position).'),
   importsType: prop('deus:File', 'deus:File', 'Resolved import used only in type positions, or written import type.'),
   importsModule: prop(

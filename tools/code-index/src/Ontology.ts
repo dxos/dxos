@@ -47,7 +47,7 @@ export const iri = (term: string): NamedNode => DataFactory.namedNode(`${PREFIX}
  * dropped and rebuilt on open: the ledger keys commits by graph IRI, so mixing schemes would leave
  * graphs no row points at and rules matching only half the facts.
  */
-export const VERSION = 11;
+export const VERSION = 12;
 
 /**
  * Name and kind of the synthetic symbol carrying a file's top-level references (`describe(…)`,
@@ -158,6 +158,14 @@ export const hash = iri('hash');
 export const inPackage = iri('inPackage');
 /** `true` on a `*.test.*` or `*.spec.*` script; absent on every other file. */
 export const testFile = iri('testFile');
+/** A test file's tests, as JSON (`TestFact[]`): each `describe` with what it declares, in source order. */
+export const tests = iri('tests');
+/** A Component Story Format module's stories, as JSON (`StoryFact[]`): each named value export. */
+export const stories = iri('stories');
+/** The title a story module's meta gives its stories: where Storybook lists them. */
+export const storyTitle = iri('storyTitle');
+/** The component a story module's meta names: what its stories show. */
+export const storyComponent = iri('storyComponent');
 export const imports = iri('imports');
 export const importsType = iri('importsType');
 export const importsModule = iri('importsModule');
@@ -445,6 +453,10 @@ export const CONTEXT = {
   language: 'deus:language',
   hash: 'deus:hash',
   testFile: boolean('testFile'),
+  tests: 'deus:tests',
+  stories: 'deus:stories',
+  storyTitle: 'deus:storyTitle',
+  storyComponent: 'deus:storyComponent',
   importsModule: 'deus:importsModule',
   parseError: 'deus:parseError',
   size: integer('size'),
@@ -653,6 +665,31 @@ export const MemberFact = Schema.Struct({
 });
 export type MemberFact = typeof MemberFact.Type;
 
+/** One entry of a test file's `deus:tests`: a test, or a group with the tests and groups it declares. */
+export type TestFact = {
+  readonly kind: 'describe' | 'test';
+  /** The name it is given, a template's `${…}` kept as written. */
+  readonly name: string;
+  readonly line: number;
+  readonly endLine: number;
+  readonly children?: readonly TestFact[];
+};
+export const TestFact: Schema.Codec<TestFact> = Schema.Struct({
+  kind: Schema.Literals(['describe', 'test']),
+  name: Schema.String,
+  line: Schema.Number,
+  endLine: Schema.Number,
+  children: Schema.optional(Schema.Array(Schema.suspend((): Schema.Codec<TestFact> => TestFact))),
+});
+
+/** One entry of a story module's `deus:stories`: a story, by the export that declares it. */
+export const StoryFact = Schema.Struct({
+  name: Schema.String,
+  line: Schema.Number,
+  endLine: Schema.Number,
+});
+export type StoryFact = typeof StoryFact.Type;
+
 const positionalFields = (prefix: string) =>
   Object.fromEntries(
     Array.from({ length: POSITIONS }, (_, index) => [`${prefix}${index}`, Schema.optional(Schema.String)]),
@@ -810,6 +847,10 @@ export const FileDocument = Schema.Struct({
   'hash': Schema.String,
   'inPackage': Schema.optional(Schema.String),
   'testFile': Schema.optional(Schema.Boolean),
+  'tests': Schema.optional(Schema.String),
+  'stories': Schema.optional(Schema.String),
+  'storyTitle': Schema.optional(Schema.String),
+  'storyComponent': Schema.optional(Schema.String),
   'imports': Schema.Array(Schema.String),
   'importsType': Schema.Array(Schema.String),
   'importsModule': Schema.Array(Schema.String),

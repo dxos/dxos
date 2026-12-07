@@ -25,6 +25,25 @@ describe('glyphs', () => {
     expect(displayName(file, 'Tree.tsx')).toBe('Tree.tsx');
   });
 
+  test('a story and a test read as what they are, not as the variable or call that declares them', ({ expect }) => {
+    const story = new Protocol.TreeNode({
+      id: 'sym:x',
+      label: 'Default',
+      kind: 'symbol',
+      branch: false,
+      detail: 'story',
+    });
+    const test = new Protocol.TreeNode({
+      id: 'tst:x|0',
+      label: 'opens',
+      kind: 'symbol',
+      branch: false,
+      detail: 'test',
+    });
+    expect(glyphOf(story)?.icon).toBe('ph--book-open--regular');
+    expect(glyphOf(test)?.icon).toBe('ph--flask--regular');
+  });
+
   test('a non-code entry keeps its name and file glyph', ({ expect }) => {
     const entry = node('entry', './styles.css');
     expect(displayName(entry)).toBe('./styles.css');

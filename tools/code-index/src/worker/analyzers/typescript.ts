@@ -14,6 +14,7 @@ import * as TypeRdf from '../types/Rdf.ts';
 import * as Term from '../types/Term.ts';
 import { type Comment, type Node, type Statement, isNode, nameOf, walk } from './ast.ts';
 import { type AnalyzeContext, fileNode } from './common.ts';
+import { STORY_FILE, storiesOf, testsOf } from './suites.ts';
 
 /**
  * TypeScript/JavaScript files: declarations, what constructs them, what they reference and from
@@ -2017,7 +2018,31 @@ export const analyzeTypeScript = (context: AnalyzeContext): Ontology.FileDocumen
       }),
     ]),
     ...(errors.length > 0 ? { parseError: errors } : {}),
+    ...suiteFacts(base.testFile === true, path, source, programNode(parsed), lineAt),
   };
+};
+
+/** What a test file or a story module declares, beyond its symbols: its tests, or its stories and their meta. */
+const suiteFacts = (
+  testFile: boolean,
+  path: string,
+  source: string,
+  program: Node,
+  lineAt: (offset: number) => number,
+): Partial<Ontology.FileDocument> => {
+  if (testFile) {
+    const tests = testsOf(source, program, lineAt);
+    return tests.length > 0 ? { tests: JSON.stringify(tests) } : {};
+  }
+  if (STORY_FILE.test(path)) {
+    const { stories, title, component } = storiesOf(source, program, lineAt);
+    return {
+      ...(stories.length > 0 ? { stories: JSON.stringify(stories) } : {}),
+      ...(title === undefined ? {} : { storyTitle: title }),
+      ...(component === undefined ? {} : { storyComponent: component }),
+    };
+  }
+  return {};
 };
 
 /** oxc resolver over the repository, with the extension set the indexer walks. */

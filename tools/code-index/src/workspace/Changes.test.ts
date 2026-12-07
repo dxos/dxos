@@ -200,6 +200,35 @@ describe('Changes', () => {
     ]);
   });
 
+  test("a story module's named value exports read as stories, its types and meta as what they are", async ({
+    expect,
+  }) => {
+    const path = join(root, 'packages', 'lib', 'src', 'Box.stories.ts');
+    await writeFile(
+      path,
+      [
+        'export type StoryProps = { flow: boolean };',
+        "export default { title: 'lib/Box' };",
+        'export const Default = {};',
+        'export function Down() {}',
+        '',
+      ].join('\n'),
+    );
+    try {
+      const worktree: Protocol.Comparison = { _tag: 'Worktree', base: 'main' };
+      const files = await children(worktree, 'chg:pkg:packages/lib');
+      const stories = files.find((node) => node.label === 'src/Box.stories.ts');
+      expect((await children(worktree, stories?.id ?? '')).map((node) => [node.label, node.detail])).toEqual([
+        ['StoryProps', 'type'],
+        ['default', expect.not.stringMatching(/^story$/)],
+        ['Default', 'story'],
+        ['Down', 'story'],
+      ]);
+    } finally {
+      await rm(path);
+    }
+  });
+
   test('refs lists the branches to compare', async ({ expect }) => {
     const refs = await withChanges((changes) => changes.refs);
     expect(refs.current).toBe('feature');
