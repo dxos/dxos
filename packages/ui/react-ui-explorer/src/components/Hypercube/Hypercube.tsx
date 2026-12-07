@@ -56,6 +56,7 @@ type HypercubeContextValue = {
   columns: readonly HypercubeColumn[];
   highlight?: ReadonlySet<string>;
   onSelect: (event: HypercubeSelectEvent) => void;
+  onOpen?: (nodeId: string) => void;
 };
 
 const [HypercubeProvider, useHypercubeContext] = createContext<HypercubeContextValue>('Hypercube.Root');
@@ -83,6 +84,8 @@ type HypercubeRootProps = PropsWithChildren<{
   fieldMode?: HypercubeFieldMode;
   /** Called with the nodes chosen by the last click (the focus set in `center` mode). */
   onFocusChange?: (ids: readonly string[]) => void;
+  /** Called from the open button of a node that has an `openLabel`. */
+  onOpen?: (nodeId: string) => void;
 }>;
 
 /** Holds the columns and applies clicks to them; renders no element. */
@@ -98,6 +101,7 @@ const HypercubeRoot = ({
   sideCardMode = 'compact',
   fieldMode = 'all',
   onFocusChange,
+  onOpen,
 }: HypercubeRootProps) => {
   const layout = useCallback(
     (ids: readonly string[]) => (expanded ? expandedColumns(source, ids) : centerColumns(source, ids)),
@@ -163,6 +167,7 @@ const HypercubeRoot = ({
       columns={columns}
       highlight={highlight}
       onSelect={handleSelect}
+      onOpen={onOpen}
     >
       {children}
     </HypercubeProvider>
@@ -306,7 +311,7 @@ const HypercubeItemView = ({
   item: HypercubeItem;
   refFor: RefFor;
 }) => {
-  const { source, cardMode, sideCardMode, fieldMode, columns, highlight, onSelect } =
+  const { source, cardMode, sideCardMode, fieldMode, columns, highlight, onSelect, onOpen } =
     useHypercubeContext('Hypercube.Item');
 
   if (item.type === 'list') {
@@ -347,6 +352,7 @@ const HypercubeItemView = ({
       dimmed={highlight !== undefined && !highlight.has(node.id)}
       portRef={(ports) => refFor(...ports.map((port) => portElementId(column.key, node.id, port)))}
       onSelect={({ additive }) => onSelect({ columnKey: column.key, nodeId: node.id, additive })}
+      onOpen={onOpen && (() => onOpen(node.id))}
       onSelectField={(field) => {
         // A field's targets are this card's descendants, in the next column.
         const next = columns[columns.indexOf(column) + 1];

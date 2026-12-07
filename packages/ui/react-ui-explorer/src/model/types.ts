@@ -22,6 +22,8 @@ export type HypercubeNode = {
   /** Icon color; usually one hue per type so cards of a type read as a set. */
   hue?: Hue;
   description?: string;
+  /** Names the card's open button; a node without it has none, since not every node stands for something to open. */
+  openLabel?: string;
   properties?: readonly HypercubeProperty[];
   /**
    * Outbound ports in display order, one per reference property or relation type; ids match `HypercubeEdgeGroup.port`.

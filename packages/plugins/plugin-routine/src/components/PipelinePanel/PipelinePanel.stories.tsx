@@ -51,7 +51,17 @@ export const Failing: Story = {
 
 /** The test passed: each stage shows what reached it and what it passed on. */
 export const Tested: Story = {
-  args: { state: 'tested', stages: stages(6, 3), runs: 2, pending: 6, total: 6, outputs: 6 },
+  args: {
+    state: 'tested',
+    stages: stages(6, 3),
+    runs: 2,
+    pending: 6,
+    total: 6,
+    outputs: 6,
+    source: 'Inbox',
+    sourceIcon: 'ph--tray--regular',
+    onOpenSource: () => {},
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByTestId('routine.pipeline.state').textContent).toBe('Tested');

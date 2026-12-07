@@ -28,6 +28,10 @@ export type PipelinePanelProps = {
   stages?: readonly PipelineStage[];
   /** What the pipeline reads: the name of its feed, or of the object that holds it. */
   source?: string;
+  /** The icon of the object the pipeline reads (a mailbox's), in place of the generic feed's. */
+  sourceIcon?: string;
+  /** Opens the object the pipeline reads; the source card carries a button for it. */
+  onOpenSource?: () => void;
   /** Why the newest run failed, when it did. */
   error?: string;
   /** How many times the pipeline has run. */
@@ -68,6 +72,8 @@ const stageNode = (index: number) => `stage:${index}`;
 export const PipelinePanel = ({
   state,
   source: sourceName,
+  sourceIcon,
+  onOpenSource,
   stages = [],
   error,
   runs,
@@ -83,8 +89,9 @@ export const PipelinePanel = ({
         id: SOURCE,
         label: sourceName ?? t('pipeline.source.label'),
         typename: t('pipeline.source.label'),
-        icon: 'ph--rss--regular',
+        icon: sourceIcon ?? 'ph--rss--regular',
         hue: 'sky',
+        ...(onOpenSource ? { openLabel: t('pipeline.open-source.label') } : {}),
         properties: [
           ...(pending !== undefined && total !== undefined
             ? [{ label: t('pipeline.processed.label'), value: `${total - pending}/${total}` }]
@@ -124,7 +131,7 @@ export const PipelinePanel = ({
         target: nodes[index + 1].id,
       })),
     });
-  }, [sourceName, stages, runs, pending, total, outputs, t]);
+  }, [sourceName, sourceIcon, onOpenSource !== undefined, stages, runs, pending, total, outputs, t]);
 
   return (
     <Layout.Flex
@@ -164,6 +171,7 @@ export const PipelinePanel = ({
         cardMode='full'
         sideCardMode='full'
         fieldMode='all'
+        onOpen={(nodeId) => nodeId === SOURCE && onOpenSource?.()}
       >
         <Hypercube.Viewport classNames='h-64' data-testid='routine.pipeline.stages' />
       </Hypercube.Root>

@@ -9,7 +9,9 @@ import React, { useCallback, useContext, useMemo, useSyncExternalStore } from 'r
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { filterReadyFeedItems, resetFeedCursor } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
@@ -34,7 +36,7 @@ export type RoutineArticleProps = AppSurface.ObjectArticleProps<Routine.Routine>
  * is toggled inline in the trigger editor. The toolbar exposes Run.
  *
  * A routine whose action is a Script is a pipeline: the article shows its state and the
- * stages of its last run as a chain of cards, under the same form, and the toolbar's Run reads Test and gains Deploy
+ * stages of its last run as a chain of cards, under the same form, and the toolbar's Run reads Run now and gains Enable
  * and Reset.
  *
  * TODO(wittjosiah): Disable editing while the routine is running (you shouldn't mutate running code). This was
@@ -171,6 +173,14 @@ const RoutinePipeline = ({ db, routine, deployed }: RoutinePipelineProps) => {
   });
   const outputs = useMemo(() => committed(runs), [runs]);
 
+  const { invokePromise } = Hooks.useOperationInvoker();
+  const sourceObject = pending?.source;
+  const handleOpenSource = useCallback(() => {
+    if (sourceObject) {
+      void invokePromise(LayoutOperation.Open, { subject: [GraphPath.getObjectPathFromObject(sourceObject)] });
+    }
+  }, [invokePromise, sourceObject]);
+
   return (
     <PipelinePanel
       state={state}
@@ -178,6 +188,8 @@ const RoutinePipeline = ({ db, routine, deployed }: RoutinePipelineProps) => {
       error={last?.error}
       runs={runs.length}
       source={pending?.label}
+      sourceIcon={sourceObject ? Obj.getIcon(sourceObject)?.icon : undefined}
+      onOpenSource={sourceObject ? handleOpenSource : undefined}
       pending={pending?.pending}
       total={pending?.total}
       outputs={outputs}
@@ -191,16 +203,22 @@ const committed = (runs: readonly RoutineRun[]): number | undefined => {
   return sinks.length > 0 ? sinks.reduce((total, stage) => total + stage.out, 0) : undefined;
 };
 
+/** What the user knows a feed as: the object that holds it (a mailbox), else the feed itself. */
+const sourceOf = (feed: Feed.Feed): Obj.Unknown => Obj.getParent(feed) ?? feed;
+
 /** A feed's name, or that of the object that holds it, since a mailbox's feed carries no name of its own. */
-const sourceLabel = (feed: Feed.Feed): string | undefined => {
-  const parent = Obj.getParent(feed);
-  return Obj.getLabel(feed) ?? (parent ? Obj.getLabel(parent) : undefined);
-};
+const sourceLabel = (feed: Feed.Feed): string | undefined => Obj.getLabel(feed) ?? Obj.getLabel(sourceOf(feed));
 
 const NO_FEED = Query.select(Filter.nothing());
 
 /** A feed trigger's items, and those past its cursor that a deployed pipeline has yet to process. */
-type PendingItems = { readonly pending: number; readonly total: number; readonly label?: string };
+type PendingItems = {
+  readonly pending: number;
+  readonly total: number;
+  readonly label?: string;
+  /** The object to show and open as the pipeline's source. */
+  readonly source?: Obj.Unknown;
+};
 
 /** How far a feed trigger's cursor is through its feed. Undefined for other triggers. */
 const usePendingItems = (db: Database.Database, routine: Routine.Routine): PendingItems | undefined => {
@@ -223,6 +241,7 @@ const usePendingItems = (db: Database.Database, routine: Routine.Routine): Pendi
     const cursor = stored !== undefined && stored !== Feed.START ? Feed.Cursor.make(stored) : undefined;
     return {
       label: feed ? sourceLabel(feed) : undefined,
+      source: feed ? sourceOf(feed) : undefined,
       pending: filterReadyFeedItems(items, cursor).length,
       total: filterReadyFeedItems(items, undefined).length,
     };
@@ -238,7 +257,7 @@ type ArticleMenuActionsOptions = {
   canRun: boolean;
   runningAtom: Atom.Writable<boolean>;
   handleRun: () => void;
-  /** Set for a pipeline: Run reads Test, Deploy switches its trigger, and Reset rewinds it to its feed's start. */
+  /** Set for a pipeline: Run reads Run now, Enable switches its trigger, and Reset rewinds it to its feed's start. */
   pipeline?: { deployed: boolean; handleDeploy: () => void; handleReset?: () => void };
 };
 
@@ -254,8 +273,8 @@ const useArticleMenuActions = ({ readonly, canRun, runningAtom, handleRun, pipel
       const menu = MenuBuilder.make().action(
         'run',
         {
-          label: [handleDeploy ? 'pipeline.test.label' : 'run.label', { ns: RoutineNamespace.key }],
-          icon: handleDeploy ? 'ph--flask--regular' : 'ph--play--regular',
+          label: [handleDeploy ? 'pipeline.run.label' : 'run.label', { ns: RoutineNamespace.key }],
+          icon: 'ph--play--regular',
           disabled: get(runningAtom) || !canRun,
           disposition: 'toolbar',
           testId: 'routine.toolbar.run',
@@ -269,8 +288,8 @@ const useArticleMenuActions = ({ readonly, canRun, runningAtom, handleRun, pipel
         .action(
           'deploy',
           {
-            label: [deployed ? 'pipeline.pause.label' : 'pipeline.deploy.label', { ns: RoutineNamespace.key }],
-            icon: deployed ? 'ph--pause--regular' : 'ph--rocket-launch--regular',
+            label: [deployed ? 'pipeline.disable.label' : 'pipeline.enable.label', { ns: RoutineNamespace.key }],
+            icon: deployed ? 'ph--toggle-right--regular' : 'ph--toggle-left--regular',
             disabled: !canRun,
             disposition: 'toolbar',
             testId: 'routine.toolbar.deploy',
