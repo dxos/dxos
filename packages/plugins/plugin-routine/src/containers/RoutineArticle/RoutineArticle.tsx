@@ -240,18 +240,19 @@ const usePendingItems = (db: Database.Database, routine: Routine.Routine): Pendi
     useCallback((onChange: () => void) => (target ? Obj.subscribe(target, onChange) : () => {}), [target]),
     () => (target ? Annotation.get(target, Feed.CursorAnnotation).pipe(Option.getOrUndefined) : undefined),
   );
+  const label = feed ? sourceLabel(feed) : undefined;
   return useMemo(() => {
     if (!spec) {
       return undefined;
     }
     const cursor = stored !== undefined && stored !== Feed.START ? Feed.Cursor.make(stored) : undefined;
     return {
-      label: feed ? sourceLabel(feed) : undefined,
       source: feed ? sourceOf(feed) : undefined,
+      label,
       pending: filterReadyFeedItems(items, cursor).length,
       total: filterReadyFeedItems(items, undefined).length,
     };
-  }, [spec, feed, items, stored]);
+  }, [spec, label, items, stored]);
 };
 
 //
@@ -296,7 +297,7 @@ const useArticleMenuActions = ({ readonly, canRun, runningAtom, handleRun, pipel
           {
             label: [deployed ? 'pipeline.disable.label' : 'pipeline.enable.label', { ns: RoutineNamespace.key }],
             icon: deployed ? 'ph--toggle-right--regular' : 'ph--toggle-left--regular',
-            disabled: !canRun,
+            disabled: !deployed && !canRun,
             disposition: 'toolbar',
             testId: 'routine.toolbar.deploy',
           },
