@@ -91,7 +91,9 @@ component ScriptArticle
   desc: |
     Primary editor surface for a Script object. Rendered for the Article and
     Section roles. Shows a CodeMirror editor with TypeScript syntax highlighting
-    but no type checking, so a script's imports are not marked as errors.
+    but no type checking, so a script's imports are not marked as errors. In the
+    Section role it shows the editor without ScriptToolbar: the object it sits in,
+    such as a routine's Script tab, has its own toolbar.
     Companion panels (Execute and Logs) are available via the app graph for
     running and inspecting the script.
   props:
@@ -899,11 +901,12 @@ test QA-8: Build, change and deploy a pipeline in the support story
 ```
 
 ```mdl
-test QA-9: Build and deploy a pipeline in Composer
+test QA-9: Ask for a routine over the Inbox in Composer
   desc: |
-    QA-8's flow in the app, over the Follow-ups sample space: the companion chat builds a pipeline that
-    files a task for each email in the Inbox that asks a question, the user opens it, deploys it, a new
-    email runs it, and Reset runs it from the beginning.
+    QA-8's flow in the app, over the Follow-ups sample space: from the Inbox's companion chat the user asks for
+    a routine, without saying pipeline, that files a task for each email that asks a question. The agent builds
+    a pipeline and tests it, the tasks are in the list, the user opens the routine, sees its stages and its script, enables it,
+    a new email runs it, and Reset runs it from the beginning.
   actors: human
   covers: [F-10]
   status: unverified        # driven by plugin-script/autocue/pipeline.mjs
@@ -912,29 +915,38 @@ test QA-9: Build and deploy a pipeline in Composer
     - a space made from the template `org.dxos.plugin-debug.template.follow-ups`: an Inbox of 6 messages,
       3 of which ask a question, and a Follow-ups task list with no tasks
   steps:
+    - name: Open the Inbox
+      do: Open Inbox under Mailboxes.
+      expect: the Inbox's 6 messages
+    - name: Ask the assistant for a routine
+      do: Open the Inbox's companion chat, type "Make a routine that files a task in my Follow-ups list for each
+        email here that asks a question." and send it.
+      expect: the prompt in the chat
+    - name: The agent builds the routine and tests it
+      do: Wait for the agent to finish.
+      expect: the agent says it built and tested the routine and that Enable in its toolbar switches it on
     - name: Open the Follow-ups list
       do: Open Follow-ups in the Work collection.
-      expect: a task list with no tasks
-    - name: Ask the assistant for a pipeline
-      do: Open the companion chat, type "Build a pipeline over my Inbox that files a task in the Follow-ups
-        list for each email that asks a question." and send it.
-      expect: the prompt in the chat
-    - name: The agent builds the pipeline and tests it
-      do: Wait for the agent to finish.
-      expect: Follow-ups holds 3 tasks
-    - name: Open the pipeline
+      expect: 3 tasks, one for each email that asks a question
+    - name: Open the routine
       do: Open the new routine in the navtree.
-      expect: it reads tested, with a chain of cards under the routine's settings, one per stage with its
-        counts, and 0/6 processed on the source card, which is titled Inbox
-    - name: Deploy the pipeline
-      do: Click Deploy in its toolbar.
-      expect: it reads live, with 6/6 processed; Follow-ups still holds 3 tasks
+      expect: its settings end with a Pipeline section that reads tested, 0/6 processed, from Inbox
+    - name: Open its stages
+      do: Click Details in the Pipeline section.
+      expect: the article switches to its Pipeline tab, a chain of cards flowing down, one per stage with what it
+        took in on the left and gave out on the right, and 0/6 processed on the source card, which is titled Inbox
+    - name: Open its script
+      do: Click the Script tab.
+      expect: the script the agent wrote, in the script editor
+    - name: Enable the routine
+      do: Click the Pipeline tab, then switch on Enable at the end of the toolbar.
+      expect: the switch is on and the source card reads 6/6 processed; Follow-ups still holds 3 tasks
     - name: A new email arrives
       do: Deliver a new email from Carol that asks a question to the Inbox.
-      expect: the pipeline runs again, and Follow-ups holds 4 tasks
-    - name: Reset the pipeline to the beginning
+      expect: the routine runs again, and Follow-ups holds 4 tasks
+    - name: Reset the routine to the beginning
       do: Click Reset in its toolbar.
-      expect: the pipeline runs over the whole Inbox again and has no items to process
+      expect: the routine runs over the whole Inbox again and has no items to process
     - name: The list follows
       do: Open Follow-ups.
       expect: 4 tasks, none filed twice
@@ -1290,6 +1302,65 @@ decision D-39: A pipeline run by hand from the routine's article (Run now) takes
   by: user:dmaretskyi
   affects: [F-10.1]
   why: The user ran a pipeline twice from its article and the source card still read 0 of 1105 processed; the user asked that running it update the count (org.dxos.plugin.automation#D-8).
+```
+
+```mdl
+decision D-40: QA-9 reads the pipeline's state and progress from the Pipeline section of the routine's settings, and its stages from the pipeline companion that Details opens, following org.dxos.plugin.automation#D-10.
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+```
+
+```mdl
+decision D-41: QA-9 switches the pipeline on with Enable, the toolbar's label for it since org.dxos.plugin.automation#D-8.
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+```
+
+```mdl
+decision D-42: QA-9 starts from the Inbox's companion chat and asks for a routine without naming a pipeline, then opens the Follow-ups list before the routine. The agent still leaves enabling to the user, and the new email stays as the proof that an enabled routine runs by itself. The Pipeline skill takes a request for a routine that works through a feed's items as a request for a pipeline, and its guidance says Enable where it said Deploy.
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [QA-9]
+  why: The user wanted the demo to start where the mail is and to ask in the user's own words, a routine, not the system's. They chose to keep the Tested state and Enable in the toolbar over the agent enabling it from the chat, and asked that the new email stay in.
+```
+
+```mdl
+decision D-43: QA-9 reads the stages from the routine's Pipeline tab, which Details switches to, opens the Script tab to show the script the agent wrote, and returns to the Pipeline tab to switch on Enable, the toolbar's last control, following org.dxos.plugin.automation#D-11 and #D-12. Revises [D-40].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [QA-9]
+  why: The user moved the pipeline from a companion into tabs on the routine's article, added a Script tab and made Enable a switch, so the demo walks the tabs instead.
+```
+
+```mdl
+decision D-44: ScriptArticle in the Section role leaves out its header and ScriptToolbar, so a routine's Script tab, which renders the script as a section, shows the editor under the routine's toolbar alone. A script embedded as a section elsewhere (a stack, a markdown embed, a slide, a canvas) also shows without the toolbar; its Execute and Logs companions still run it.
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [ScriptArticle]
+  why: The user did not want two toolbars in the routine's Script tab, and of the options (the Section role, a data flag through the surface, the script's actions merged into the routine's toolbar) chose the Section role, the one that needs no new wiring.
+  rejected: [a `toolbar` flag in the surface data — new props wiring for one caller; merging the script's actions into the routine's toolbar — plugin-script would have to expose its toolbar's actions]
+```
+
+```mdl
+decision D-45: A script shown in the Section role has no Run: its Execute companion invokes the script's deployed function only, and Logs lists that function's executions, so a script not yet deployed runs from its own article's toolbar. Refines [D-44].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [ScriptArticle]
+  why: D-44 said the companions still run an embedded script, but Execute offers an invoke only when the script has a deployed function.
+```
+
+```mdl
+decision D-46: QA-9's Enable step expects the switch on and 6/6 processed on the source card, which the Pipeline tab shows; the live state is in Overview's Pipeline section, not this tab. Refines [D-43].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: The step switches on Enable from the Pipeline tab, where "reads live" has nothing on screen to check.
 ```
 
 ---

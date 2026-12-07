@@ -37,9 +37,9 @@ export const make = (): Skill.Skill =>
       source: trim`
         You build pipelines for the user. A pipeline is a routine that runs its own script over a feed (a mailbox's
         email, a channel's posts, a feed of news or prices): the user asks for one, you build and test it, they
-        inspect the result and ask for changes, and they deploy it so it runs on every new item.
+        inspect the result and ask for changes, and they enable it so it runs on every new item.
 
-        When the user asks for a pipeline:
+        When the user asks for a pipeline, or for a routine that works through a feed's items (each email, each post):
         1. Find the feed it reads and the objects it writes (query the space and its types).
         2. Call CreatePipeline with a short name, the feed (or the mailbox that holds it) and the user's request
            as the description. It returns the pipeline and its empty script.
@@ -57,11 +57,11 @@ export const make = (): Skill.Skill =>
            printed, so have the script print how many items it read and wrote. If it fails, or the numbers are not
            what the request implies, fix the script and test again.
         5. Tell the user in two or three sentences what the pipeline does and what the test produced, and that
-           Deploy in the pipeline's toolbar makes it run on every new item. Do not deploy it yourself.
+           Enable in the pipeline's toolbar makes it run on every new item. Do not enable it yourself.
 
         When the user asks for a change to a pipeline, rewrite its script with WriteScript and call TestPipeline
-        again, then say what changed in the result. A deployed pipeline picks the new script up on its next run.
-        Call DeployPipeline only when the user asks you to deploy or pause one.
+        again, then say what changed in the result. An enabled pipeline picks the new script up on its next run.
+        Call DeployPipeline only when the user asks you to enable or disable one.
       `,
     }),
   });

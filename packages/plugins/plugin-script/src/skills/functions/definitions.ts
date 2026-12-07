@@ -261,7 +261,7 @@ export const CreatePipeline = Operation.make({
     description:
       'Creates a pipeline: a routine that runs its own Script over a feed — for a mailbox, over its email. ' +
       'The pipeline starts as a draft: its script is empty and nothing runs it yet. ' +
-      'Write its script with WriteScript, check it with TestPipeline, and leave deploying it to the user unless they ask.',
+      'Write its script with WriteScript, check it with TestPipeline, and leave enabling it to the user unless they ask.',
     icon: 'ph--flow-arrow--regular',
   },
   input: Schema.Struct({
