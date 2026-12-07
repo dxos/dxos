@@ -106,6 +106,19 @@ const usePendingItems = (db: Database.Database, routine: Routine.Routine): Pendi
     () => (target ? Annotation.get(target, Feed.CursorAnnotation).pipe(Option.getOrUndefined) : undefined),
   );
   const label = feed ? sourceLabel(feed) : undefined;
+  // A new item gets its place in the feed by a change of the item itself, which the query does not report.
+  const positioned = useSyncExternalStore(
+    useCallback(
+      (onChange: () => void) => {
+        const unsubscribes = items
+          .filter((item) => Feed.getCursor(item) === undefined)
+          .map((item) => Obj.subscribe(item, onChange));
+        return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
+      },
+      [items],
+    ),
+    () => items.filter((item) => Feed.getCursor(item) !== undefined).length,
+  );
   return useMemo(() => {
     if (!spec) {
       return undefined;
@@ -117,5 +130,5 @@ const usePendingItems = (db: Database.Database, routine: Routine.Routine): Pendi
       pending: filterReadyFeedItems(items, cursor).length,
       total: filterReadyFeedItems(items, undefined).length,
     };
-  }, [spec, label, items, stored]);
+  }, [spec, label, items, stored, positioned]);
 };

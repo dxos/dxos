@@ -137,7 +137,7 @@ const decorators = (options: SeedOptions, layout: (seeded: Seeded) => ModuleCont
  *    the pipeline's article shows it tested, its companion shows each stage's counts, and the sheet fills.
  * 2. Ask for a change: "Group by company instead, and skip personal addresses." The agent rewrites the script and
  *    tests again: the stages, their counts and the sheet change.
- * 3. Click Deploy in the pipeline's toolbar: it reads live.
+ * 3. Click Enable in the pipeline's toolbar: it reads live.
  * 4. Send more messages: each one is a run of the pipeline, and the sheet follows.
  */
 export const Default: Story = {
@@ -156,7 +156,7 @@ export const Default: Story = {
   },
 };
 
-/** The pipeline as the agent leaves it before a test: tested from its toolbar, then deployed, with no model. */
+/** The pipeline as the agent leaves it before a run: run by hand from its toolbar, then enabled, with no model. */
 export const Flow: Story = {
   decorators: decorators({ pipeline: true }, ({ sheet }) => [
     [SupportRole.Messages, Cell.article(sheet)],
@@ -179,28 +179,30 @@ export const Flow: Story = {
       await waitFor(() => expect(state()).toBe('untested'), TIMEOUT);
     });
 
-    await step('Test runs it over the mail so far, and shows what each stage did', async () => {
+    await step('Run now takes the mail so far, and shows what each stage did', async () => {
       await send();
       await send();
+      // A run takes what the feed holds past the pipeline's position, so it waits for both messages to land.
+      await waitFor(() => expect(pending()).toBe(2), TIMEOUT);
       await userEvent.click(await canvas.findByTestId('routine.toolbar.run', {}, TIMEOUT));
       await waitFor(() => expect(state()).toBe('tested'), TIMEOUT);
       // Two stages and the sink, which reports what the pipeline committed.
       await waitFor(() => expect(pipeline()?.getAttribute('data-stages')?.split(',')).toHaveLength(3), TIMEOUT);
-      // A test reads the feed without moving the pipeline's position, so both messages are still to process.
-      await waitFor(() => expect(pending()).toBe(2), TIMEOUT);
+      // A run by hand moves the pipeline's position like a fire does, so nothing is left to process.
+      await waitFor(() => expect(pending()).toBe(0), TIMEOUT);
+      await waitFor(() => expect(outputs()).toBe(2), TIMEOUT);
       await waitFor(() => expect(grid()).toContain('lumenlabs.example'), TIMEOUT);
     });
 
-    await step('Deploy makes it run on every new message', async () => {
+    await step('Enable makes it run on every new message', async () => {
       await userEvent.click(await canvas.findByTestId('routine.toolbar.deploy', {}, TIMEOUT));
       await waitFor(() => expect(state()).toBe('live'), TIMEOUT);
-      await waitFor(() => expect(pending()).toBe(0), TIMEOUT);
-      await waitFor(() => expect(outputs()).toBe(4), TIMEOUT);
       const before = runs();
       await send();
       await waitFor(() => expect(runs()).toBeGreaterThan(before), TIMEOUT);
       await waitFor(() => expect(pending()).toBe(0), TIMEOUT);
-      await waitFor(() => expect(outputs()).toBe(7), TIMEOUT);
+      // The script counts the whole feed on every run, so the third message's run commits three.
+      await waitFor(() => expect(outputs()).toBe(5), TIMEOUT);
     });
 
     await step('Reset sends it back over its feed from the beginning', async () => {
@@ -208,7 +210,7 @@ export const Flow: Story = {
       await userEvent.click(await canvas.findByTestId('routine.toolbar.reset', {}, TIMEOUT));
       await waitFor(() => expect(runs()).toBeGreaterThan(before), TIMEOUT);
       await waitFor(() => expect(pending()).toBe(0), TIMEOUT);
-      await waitFor(() => expect(outputs()).toBe(10), TIMEOUT);
+      await waitFor(() => expect(outputs()).toBe(8), TIMEOUT);
     });
   },
 };
