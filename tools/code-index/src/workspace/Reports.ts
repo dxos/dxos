@@ -30,7 +30,18 @@ export class ReportsError extends Data.TaggedError('code-index/ReportsError')<{
   readonly cause?: unknown;
 }> {}
 
-export type Status = 'open' | 'closed';
+/** `blocked` waits on a decision rather than on a fix. */
+export type Status = 'open' | 'blocked' | 'closed';
+
+export const STATUSES: readonly Status[] = ['open', 'blocked', 'closed'];
+
+const isStatus = (value: string): value is Status => STATUSES.some((status) => status === value);
+
+export type Comment = {
+  readonly created: number;
+  readonly author: string;
+  readonly text: string;
+};
 
 export type Report = {
   /** `C-<number>`. */
@@ -57,12 +68,16 @@ export type Submission = {
 
 export interface Api {
   readonly submit: (submission: Submission) => Effect.Effect<Report, ReportsError>;
-  /** Newest first; open ones only unless `all`. */
+  /** Newest first; closed ones only with `all`. */
   readonly list: (options?: { readonly all?: boolean }) => Effect.Effect<Report[], ReportsError>;
   readonly get: (id: string) => Effect.Effect<Report | undefined, ReportsError>;
   readonly screenshot: (id: string) => Effect.Effect<Uint8Array | undefined, ReportsError>;
-  /** Closes or reopens a report, with a note on what was done; false when there is no such report. */
+  /** Moves a report to `status`, with a note on what was done when closing; false when there is no such report. */
   readonly setStatus: (id: string, status: Status, resolution?: string) => Effect.Effect<boolean, ReportsError>;
+  /** Adds to a report's discussion; false when there is no such report. */
+  readonly comment: (id: string, comment: Omit<Comment, 'created'>) => Effect.Effect<boolean, ReportsError>;
+  /** A report's discussion, oldest first. */
+  readonly comments: (id: string) => Effect.Effect<Comment[], ReportsError>;
 }
 
 const PREFIX = 'C-';
@@ -83,6 +98,9 @@ const SQLITE_FILE = 'reports.sqlite';
 const MIGRATIONS = {
   '0001_reports': SqlMigrations.apply(
     readFileSync(fileURLToPath(new URL('./migrations/reports/0001_reports.sql', import.meta.url)), 'utf8'),
+  ),
+  '0002_comments': SqlMigrations.apply(
+    readFileSync(fileURLToPath(new URL('./migrations/reports/0002_comments.sql', import.meta.url)), 'utf8'),
   ),
 };
 
@@ -105,7 +123,7 @@ const toReport = (row: Row): Report => ({
   number: row.number,
   created: row.created,
   updated: row.updated,
-  status: row.status === 'closed' ? 'closed' : 'open',
+  status: isStatus(row.status) ? row.status : 'open',
   text: row.text,
   state: row.state,
   metadata: row.metadata,
@@ -143,7 +161,7 @@ const make: Effect.Effect<Api, never, SqlClient.SqlClient> = Effect.gen(function
     list: (options) =>
       (options?.all
         ? sql<Row>`SELECT ${sql.literal(COLUMNS)} FROM reports ORDER BY number DESC`
-        : sql<Row>`SELECT ${sql.literal(COLUMNS)} FROM reports WHERE status = 'open' ORDER BY number DESC`
+        : sql<Row>`SELECT ${sql.literal(COLUMNS)} FROM reports WHERE status != 'closed' ORDER BY number DESC`
       ).pipe(
         Effect.map((rows) => rows.map(toReport)),
         Effect.mapError(fail('Failed to list reports')),
@@ -173,6 +191,32 @@ const make: Effect.Effect<Api, never, SqlClient.SqlClient> = Effect.gen(function
             WHERE number = ${number} RETURNING number`.pipe(
             Effect.map((rows) => rows.length > 0),
             Effect.mapError(fail('Failed to update report')),
+          );
+    },
+
+    comment: (id, { author, text }) => {
+      const number = parseId(id);
+      return number === undefined
+        ? Effect.succeed(false)
+        : Effect.gen(function* () {
+            const report = yield* byNumber(number);
+            if (!report) {
+              return false;
+            }
+            const now = Date.now();
+            yield* sql`INSERT INTO comments (report, created, author, text) VALUES (${number}, ${now}, ${author}, ${text})`;
+            yield* sql`UPDATE reports SET updated = ${now} WHERE number = ${number}`;
+            return true;
+          }).pipe(Effect.mapError(fail('Failed to add comment')));
+    },
+
+    comments: (id) => {
+      const number = parseId(id);
+      return number === undefined
+        ? Effect.succeed([])
+        : sql<Comment>`SELECT created, author, text FROM comments WHERE report = ${number} ORDER BY id`.pipe(
+            Effect.map((rows) => rows.map((row) => ({ created: row.created, author: row.author, text: row.text }))),
+            Effect.mapError(fail('Failed to read comments')),
           );
     },
   } satisfies Api;

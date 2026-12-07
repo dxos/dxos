@@ -70,6 +70,28 @@ describe('Reports', () => {
     expect(third.id).toBe('C-3');
   });
 
+  test('a blocked report stays listed with the open ones, and keeps its discussion in order', async ({ expect }) => {
+    const blocked = await withReports((reports) =>
+      Effect.gen(function* () {
+        yield* reports.setStatus('C-2', 'blocked');
+        yield* reports.comment('C-2', { author: 'claude', text: 'waits on the multi-repo design' });
+        yield* reports.comment('C-2', { author: 'user', text: 'agreed' });
+        return yield* reports.comment('C-99', { author: 'claude', text: 'nobody' });
+      }),
+    );
+    expect(blocked).toBe(false);
+    const open = await withReports((reports) => reports.list());
+    expect(open.map((report) => [report.id, report.status])).toEqual([
+      ['C-3', 'open'],
+      ['C-2', 'blocked'],
+    ]);
+    const discussion = await withReports((reports) => reports.comments('c-2'));
+    expect(discussion.map((entry) => [entry.author, entry.text])).toEqual([
+      ['claude', 'waits on the multi-repo design'],
+      ['user', 'agreed'],
+    ]);
+  });
+
   test('ids parse with or without the prefix, in either case', ({ expect }) => {
     expect(['C-12', 'c-12', '12', ' C-12 ', 'X-12', 'C-'].map(Reports.parseId)).toEqual([
       12,

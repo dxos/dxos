@@ -118,6 +118,8 @@ tracker for every server (`CODE_INDEX_REPORTS` moves it). Agents work it from a 
 bun tools/code-index/bin/code-index.ts report list              # open reports; --all includes closed
 bun tools/code-index/bin/code-index.ts report show C-12         # text, state, metadata; writes the screenshot to a file
 bun tools/code-index/bin/code-index.ts report close C-12 --note 'fixed in abc123'
+bun tools/code-index/bin/code-index.ts report block C-12 --note 'waits on a design'   # listed until reopened
+bun tools/code-index/bin/code-index.ts report comment C-12 'found the cause'
 ```
 
 **No build step.** Vite runs inside the server process in middleware mode and resolves `@dxos/*`

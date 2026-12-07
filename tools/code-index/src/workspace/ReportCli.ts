@@ -44,7 +44,10 @@ const notFound = (id: string) => new Reports.ReportsError({ message: `No report 
 const list = Command.make(
   'list',
   {
-    all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Include closed reports.')),
+    all: Flag.Boolean('all').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('Include closed reports; blocked ones are always listed.'),
+    ),
     json: jsonFlag,
   },
   ({ all, json }) =>
@@ -58,11 +61,11 @@ const list = Command.make(
           found.length === 0
             ? all
               ? 'No reports.'
-              : 'No open reports.'
+              : 'No open or blocked reports.'
             : found
                 .map(
                   (report) =>
-                    `${report.id.padEnd(6)} ${report.status.padEnd(6)} ${age(report.created).padStart(4)}  ${firstLine(report.text)}`,
+                    `${report.id.padEnd(6)} ${report.status.padEnd(7)} ${age(report.created).padStart(4)}  ${firstLine(report.text)}`,
                 )
                 .join('\n'),
         );
@@ -78,6 +81,7 @@ const show = Command.make('show', { id: idArgument, json: jsonFlag }, ({ id, jso
         return yield* Effect.fail(notFound(id));
       }
       const bytes = yield* reports.screenshot(id);
+      const discussion = yield* reports.comments(id);
       const screenshot = bytes
         ? join(tmpdir(), `code-index-${report.id}.${report.screenshotType === 'image/png' ? 'png' : 'jpg'}`)
         : undefined;
@@ -97,7 +101,13 @@ const show = Command.make('show', { id: idArgument, json: jsonFlag }, ({ id, jso
       if (json) {
         return yield* Console.log(
           JSON.stringify(
-            { ...report, state: JSON.parse(report.state), metadata: JSON.parse(report.metadata), screenshot },
+            {
+              ...report,
+              state: JSON.parse(report.state),
+              metadata: JSON.parse(report.metadata),
+              screenshot,
+              comments: discussion,
+            },
             null,
             2,
           ),
@@ -110,6 +120,15 @@ const show = Command.make('show', { id: idArgument, json: jsonFlag }, ({ id, jso
           report.text,
           '',
           ...(report.resolution ? [`Resolution: ${report.resolution}`, ''] : []),
+          ...(discussion.length > 0
+            ? [
+                'Comments:',
+                ...discussion.map(
+                  (entry) => `  ${new Date(entry.created).toISOString()} ${entry.author}: ${entry.text}`,
+                ),
+                '',
+              ]
+            : []),
           `Screenshot: ${screenshot ?? 'none'}`,
           '',
           'State:',
@@ -123,24 +142,49 @@ const show = Command.make('show', { id: idArgument, json: jsonFlag }, ({ id, jso
   ),
 ).pipe(Command.withDescription('Print a report, and write its screenshot to a file.'));
 
-const setStatus = (name: 'close' | 'reopen', status: Reports.Status, description: string) =>
+const authorFlag = Flag.String('author').pipe(
+  Flag.withDefault('claude'),
+  Flag.withDescription('Who is writing: the agent by default.'),
+);
+
+/** Moves a report to `status`; the note joins its discussion, and closing keeps it as the resolution too. */
+const setStatus = (name: 'close' | 'reopen' | 'block', status: Reports.Status, description: string) =>
   Command.make(
     name,
     {
       id: idArgument,
-      note: Flag.String('note').pipe(Flag.withDescription('What was done about it.'), Flag.optional),
+      note: Flag.String('note').pipe(Flag.withDescription('What was done, or what it waits on.'), Flag.optional),
+      author: authorFlag,
     },
-    ({ id, note }) =>
+    ({ id, note, author }) =>
       withReports((reports) =>
         Effect.gen(function* () {
-          const updated = yield* reports.setStatus(id, status, Option.getOrUndefined(note));
+          const text = Option.getOrUndefined(note);
+          const updated = yield* reports.setStatus(id, status, status === 'closed' ? text : undefined);
           if (!updated) {
             return yield* Effect.fail(notFound(id));
+          }
+          if (text) {
+            yield* reports.comment(id, { author, text });
           }
           yield* Console.log(`${Reports.formatId(Reports.parseId(id) ?? 0)} ${status}`);
         }),
       ),
   ).pipe(Command.withDescription(description));
+
+const comment = Command.make(
+  'comment',
+  { id: idArgument, text: Argument.String('text'), author: authorFlag },
+  ({ id, text, author }) =>
+    withReports((reports) =>
+      Effect.gen(function* () {
+        if (!(yield* reports.comment(id, { author, text }))) {
+          return yield* Effect.fail(notFound(id));
+        }
+        yield* Console.log(`Commented on ${Reports.formatId(Reports.parseId(id) ?? 0)}`);
+      }),
+    ),
+).pipe(Command.withDescription("Add to a report's discussion."));
 
 export const command = Command.make('report').pipe(
   Command.withDescription(
@@ -150,6 +194,8 @@ export const command = Command.make('report').pipe(
     list,
     show,
     setStatus('close', 'closed', 'Close a report, with a note on the fix.'),
-    setStatus('reopen', 'open', 'Reopen a closed report.'),
+    setStatus('reopen', 'open', 'Reopen a closed or blocked report.'),
+    setStatus('block', 'blocked', 'Mark a report as waiting on a decision, with a note on what.'),
+    comment,
   ]),
 );
