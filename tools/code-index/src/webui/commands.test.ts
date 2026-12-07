@@ -18,7 +18,7 @@ describe('commands', () => {
     expect(listCommands()).toEqual([]);
   });
 
-  test('a report records each part by name, and a part that throws is recorded as its error', ({ expect }) => {
+  test('an issue records each part by name, and a part that throws is recorded as its error', ({ expect }) => {
     const removeTree = registerState('tree', () => ({ comparing: true }));
     const removeBroken = registerState('broken', () => {
       throw new Error('gone');

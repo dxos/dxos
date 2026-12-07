@@ -21,9 +21,9 @@ import * as Ontology from './Ontology.ts';
 import * as Reasoner from './Reasoner.ts';
 import * as Store from './Store.ts';
 import * as Chat from './workspace/Chat.ts';
+import * as IssueCli from './workspace/IssueCli.ts';
 import * as Log from './workspace/Log.ts';
 import * as Models from './workspace/Models.ts';
-import * as ReportCli from './workspace/ReportCli.ts';
 import * as Workspace from './workspace/Workspace.ts';
 
 /**
@@ -507,7 +507,7 @@ export const command = Command.make('code-index', serveFlags, serveHandler).pipe
     ontology,
     types,
     mcp,
-    ReportCli.command,
+    IssueCli.command,
     DesignCli.command,
   ]),
 );

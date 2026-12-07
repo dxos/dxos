@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { I18nProvider } from 'react-aria-components';
 
 import { SearchList } from '@dxos/react-ui-search';
@@ -18,8 +18,8 @@ import { type Command, captureState, listCommands, registerCommands, subscribeCo
 
 /**
  * Cmd+Shift+P: every command the mounted parts registered, filtered as you type. It owns one command of
- * its own, "Submit report", which photographs the page before the form opens, so the report shows
- * what was on screen rather than the form.
+ * its own, "Submit issue", which records the page's state when the form opens and photographs the page
+ * (without the form) when it is submitted.
  */
 
 /** Whether a label matches a query: every word of the query starts a word of the label, or appears in it. */
@@ -32,13 +32,167 @@ const matches = (label: string, query: string): boolean => {
     .every((word) => haystack.includes(word));
 };
 
-/** Waits out the menu's close, so the screenshot shows the page and not the menu fading. */
-const afterClose = () =>
-  new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 150))));
-
 const TRANSPARENT_PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
 
-/** The page as a JPEG `data:` URL; undefined when the capture fails, which files the report without one. */
+/**
+ * A dialog's scrim or surface. The capture walks the live page while the form opens over it, so
+ * every dialog — the closing menu, the opening form — is left out rather than raced.
+ */
+const isDialogChrome = (node: Node): boolean =>
+  node instanceof HTMLElement &&
+  node.dataset.scope === 'dialog' &&
+  (node.dataset.part === 'backdrop' || node.dataset.part === 'positioner');
+
+/**
+ * Whether an element starts below the window, so the picture would not show it anyway. Only below: dropping
+ * an element beside or above the window reflows what is visible, e.g. a code line's newline `<span>` past the
+ * right edge joins the next line onto it.
+ */
+const isBelowWindow = (node: Node): boolean =>
+  node instanceof Element && node.getBoundingClientRect().top > window.innerHeight;
+
+/**
+ * The computed properties copied onto each cloned element. The library's default is every property the
+ * browser knows (~400), which made the inlined SVG tens of megabytes and the capture seconds long.
+ */
+const CAPTURED_STYLE_PROPERTIES = [
+  // Box and layout.
+  'display',
+  'position',
+  'top',
+  'right',
+  'bottom',
+  'left',
+  'z-index',
+  'box-sizing',
+  'width',
+  'height',
+  'min-width',
+  'min-height',
+  'max-width',
+  'max-height',
+  'aspect-ratio',
+  'margin-top',
+  'margin-right',
+  'margin-bottom',
+  'margin-left',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+  'flex-direction',
+  'flex-wrap',
+  'flex-grow',
+  'flex-shrink',
+  'flex-basis',
+  'align-items',
+  'align-self',
+  'align-content',
+  'justify-content',
+  'justify-items',
+  'justify-self',
+  'order',
+  'row-gap',
+  'column-gap',
+  'grid-template-columns',
+  'grid-template-rows',
+  'grid-column-start',
+  'grid-column-end',
+  'grid-row-start',
+  'grid-row-end',
+  'grid-auto-flow',
+  'grid-auto-columns',
+  'grid-auto-rows',
+  'overflow-x',
+  'overflow-y',
+  'scrollbar-width',
+  'scrollbar-color',
+  'visibility',
+  'opacity',
+  'transform',
+  'transform-origin',
+  'clip-path',
+  'filter',
+  // Paint.
+  'color',
+  'background-color',
+  'background-image',
+  'background-size',
+  'background-position',
+  'background-repeat',
+  'background-clip',
+  'border-top-width',
+  'border-right-width',
+  'border-bottom-width',
+  'border-left-width',
+  'border-top-style',
+  'border-right-style',
+  'border-bottom-style',
+  'border-left-style',
+  'border-top-color',
+  'border-right-color',
+  'border-bottom-color',
+  'border-left-color',
+  'border-top-left-radius',
+  'border-top-right-radius',
+  'border-bottom-left-radius',
+  'border-bottom-right-radius',
+  'border-collapse',
+  'border-spacing',
+  'box-shadow',
+  'outline-width',
+  'outline-style',
+  'outline-color',
+  'outline-offset',
+  // Text.
+  'font-family',
+  'font-size',
+  'font-weight',
+  'font-style',
+  'font-variant-ligatures',
+  'line-height',
+  'letter-spacing',
+  'text-align',
+  'text-decoration-line',
+  'text-decoration-style',
+  'text-decoration-color',
+  'text-overflow',
+  'text-transform',
+  'text-indent',
+  'text-shadow',
+  'white-space',
+  'word-break',
+  'overflow-wrap',
+  'tab-size',
+  'vertical-align',
+  'list-style-type',
+  'direction',
+  '-webkit-line-clamp',
+  '-webkit-box-orient',
+  // Replaced content, pseudo-elements, SVG icons and masked (icon-font) glyphs.
+  'object-fit',
+  'object-position',
+  'content',
+  'fill',
+  'fill-opacity',
+  'stroke',
+  'stroke-width',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'mask-image',
+  '-webkit-mask-image',
+  'mask-size',
+  '-webkit-mask-size',
+  'mask-repeat',
+  '-webkit-mask-repeat',
+  'mask-position',
+  '-webkit-mask-position',
+];
+
+/**
+ * The page as a JPEG `data:` URL; undefined when the capture fails, which files the issue without one.
+ * It holds the main thread for the whole DOM walk, which is why it runs on submit rather than while typing.
+ */
 const captureScreenshot = async (): Promise<string | undefined> => {
   try {
     const { toJpeg } = await import('html-to-image');
@@ -49,8 +203,12 @@ const captureScreenshot = async (): Promise<string | undefined> => {
       backgroundColor: getComputedStyle(root).backgroundColor || getComputedStyle(document.body).backgroundColor,
       // Fonts are inlined by fetching every stylesheet's font files; the platform fallback reads as well.
       skipFonts: true,
+      includeStyleProperties: CAPTURED_STYLE_PROPERTIES,
       // An image that cannot load rejects the whole capture, and CodeMirror keeps a src-less `<img>` in every editor.
-      filter: (node) => !(node instanceof HTMLImageElement && !node.getAttribute('src')),
+      filter: (node) =>
+        !(node instanceof HTMLImageElement && !node.getAttribute('src')) &&
+        !isDialogChrome(node) &&
+        !isBelowWindow(node),
       imagePlaceholder: TRANSPARENT_PIXEL,
     });
   } catch (error) {
@@ -59,7 +217,7 @@ const captureScreenshot = async (): Promise<string | undefined> => {
   }
 };
 
-/** Where the report was filed from, beyond what the parts say of themselves. */
+/** Where the issue was filed from, beyond what the parts say of themselves. */
 const pageMetadata = () => ({
   url: window.location.href,
   time: new Date().toISOString(),
@@ -70,7 +228,6 @@ const pageMetadata = () => ({
 });
 
 type Draft = {
-  readonly screenshot?: string;
   readonly state: Record<string, unknown>;
   readonly metadata: Record<string, unknown>;
 };
@@ -81,20 +238,13 @@ const CommandMenu = () => {
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<Draft>();
 
-  const startReport = useCallback(async () => {
-    await afterClose();
-    // State first: the screenshot takes a moment, and the state should describe the same instant as the picture.
-    const state = captureState();
-    const metadata = pageMetadata();
-    setDraft({ state, metadata, screenshot: await captureScreenshot() });
+  const startIssue = useCallback(() => {
+    setDraft({ state: captureState(), metadata: pageMetadata() });
   }, []);
 
   useEffect(
-    () =>
-      registerCommands([
-        { id: 'report.submit', label: 'Submit report…', icon: 'ph--bug--regular', run: () => void startReport() },
-      ]),
-    [startReport],
+    () => registerCommands([{ id: 'issue.submit', label: 'Submit issue…', icon: 'ph--bug--regular', run: startIssue }]),
+    [startIssue],
   );
 
   useEffect(() => {
@@ -111,14 +261,21 @@ const CommandMenu = () => {
 
   const shown = useMemo(() => commands.filter((command) => matches(command.label, query)), [commands, query]);
 
+  // A command runs once the menu has gone: a dialog it opens sooner reads the menu's closing as a click outside, and shuts.
+  const pending = useRef<Command | undefined>(undefined);
   const handleRun = useCallback((command: Command) => {
+    pending.current = command;
     setOpen(false);
-    command.run();
+  }, []);
+  const handleExitComplete = useCallback(() => {
+    const command = pending.current;
+    pending.current = undefined;
+    command?.run();
   }, []);
 
   return (
     <>
-      <Dialog.Root open={open} onOpenChange={({ open }) => setOpen(open)}>
+      <Dialog.Root open={open} onOpenChange={({ open }) => setOpen(open)} onExitComplete={handleExitComplete}>
         <Dialog.Content placement='start' data-testid='command-menu'>
           <Dialog.Body>
             <SearchList.Root onSearch={setQuery} debounceMs={0} resetSelectionOnChange>
@@ -144,7 +301,7 @@ const CommandMenu = () => {
           </Dialog.Body>
         </Dialog.Content>
       </Dialog.Root>
-      {draft && <ReportDialog draft={draft} onClose={() => setDraft(undefined)} />}
+      {draft && <IssueDialog draft={draft} onClose={() => setDraft(undefined)} />}
     </>
   );
 };
@@ -152,10 +309,10 @@ const CommandMenu = () => {
 type Filing =
   | { readonly phase: 'editing' }
   | { readonly phase: 'sending' }
-  | { readonly phase: 'filed'; readonly id: string }
+  | { readonly phase: 'filed'; readonly id: string; readonly screenshot?: string }
   | { readonly phase: 'failed'; readonly message: string };
 
-const ReportDialog = ({ draft, onClose }: { draft: Draft; onClose: () => void }) => {
+const IssueDialog = ({ draft, onClose }: { draft: Draft; onClose: () => void }) => {
   const [text, setText] = useState('');
   const [filing, setFiling] = useState<Filing>({ phase: 'editing' });
 
@@ -165,13 +322,16 @@ const ReportDialog = ({ draft, onClose }: { draft: Draft; onClose: () => void })
     }
     setFiling({ phase: 'sending' });
     try {
-      const report = await api.submitReport({
+      // Two frames let "Filing…" paint before the capture holds the main thread.
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const screenshot = await captureScreenshot();
+      const issue = await api.submitIssue({
         text: text.trim(),
         state: JSON.stringify(draft.state),
         metadata: JSON.stringify(draft.metadata),
-        screenshot: draft.screenshot,
+        screenshot,
       });
-      setFiling({ phase: 'filed', id: report.id });
+      setFiling({ phase: 'filed', id: issue.id, screenshot });
     } catch (error) {
       setFiling({ phase: 'failed', message: error instanceof Error ? error.message : String(error) });
     }
@@ -179,16 +339,27 @@ const ReportDialog = ({ draft, onClose }: { draft: Draft; onClose: () => void })
 
   return (
     <Dialog.Root open onOpenChange={({ open }) => !open && onClose()}>
-      <Dialog.Content data-testid='report-dialog'>
+      <Dialog.Content data-testid='issue-dialog'>
         <Dialog.Header>
-          <Dialog.Title>{filing.phase === 'filed' ? `Filed ${filing.id}` : 'Submit report'}</Dialog.Title>
+          <Dialog.Title>{filing.phase === 'filed' ? `Filed ${filing.id}` : 'Submit issue'}</Dialog.Title>
         </Dialog.Header>
         <Dialog.Body classNames='flex flex-col gap-2'>
           {filing.phase === 'filed' ? (
-            <p className='text-sm' data-testid='report-filed'>
-              Recorded as <span className='font-mono'>{filing.id}</span>, with a screenshot and the page's state. Read
-              it with <span className='font-mono'>code-index report show {filing.id}</span>.
-            </p>
+            <>
+              <p className='text-sm' data-testid='issue-filed'>
+                Recorded as <span className='font-mono'>{filing.id}</span>, with{' '}
+                {filing.screenshot ? 'a screenshot' : 'no screenshot (the page could not be captured)'} and the page's
+                state. Read it with <span className='font-mono'>code-index issue show {filing.id}</span>.
+              </p>
+              {filing.screenshot && (
+                <img
+                  src={filing.screenshot}
+                  alt='The page as filed'
+                  className='border-separator max-h-48 rounded border object-contain object-left'
+                  data-testid='issue-screenshot'
+                />
+              )}
+            </>
           ) : (
             <>
               <Input.Textarea
@@ -203,19 +374,10 @@ const ReportDialog = ({ draft, onClose }: { draft: Draft; onClose: () => void })
                 placeholder='What happened, and what did you expect?'
                 rows={5}
                 disabled={filing.phase === 'sending'}
-                data-testid='report-text'
+                data-testid='issue-text'
                 {...{ [Dialog.DIALOG_AUTOFOCUS_ATTRIBUTE]: '' }}
               />
-              {draft.screenshot ? (
-                <img
-                  src={draft.screenshot}
-                  alt='The page when the report was started'
-                  className='border-separator max-h-48 rounded border object-contain object-left'
-                  data-testid='report-screenshot'
-                />
-              ) : (
-                <p className='text-fg-muted text-xs'>No screenshot: the page could not be captured.</p>
-              )}
+              <p className='text-fg-muted text-xs'>The page behind this form is photographed when you submit.</p>
               {filing.phase === 'failed' && (
                 <p className='text-error-text text-xs' role='alert'>
                   {filing.message}
@@ -226,7 +388,7 @@ const ReportDialog = ({ draft, onClose }: { draft: Draft; onClose: () => void })
         </Dialog.Body>
         <Dialog.Footer>
           {filing.phase === 'filed' ? (
-            <Button.Root onClick={onClose} data-testid='report-close'>
+            <Button.Root onClick={onClose} data-testid='issue-close'>
               Close
             </Button.Root>
           ) : (
@@ -238,7 +400,7 @@ const ReportDialog = ({ draft, onClose }: { draft: Draft; onClose: () => void })
                 variant='primary'
                 onClick={() => void submit()}
                 disabled={text.trim() === '' || filing.phase === 'sending'}
-                data-testid='report-submit'
+                data-testid='issue-submit'
               >
                 {filing.phase === 'sending' ? 'Filing…' : 'Submit ⌘↵'}
               </Button.Root>

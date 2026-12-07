@@ -40,6 +40,7 @@ import { compareFromUrl, compareToUrl } from '../compareParam.ts';
 import { languageOf } from '../language.ts';
 import { type DiffLine, lineDiff } from '../lineDiff.ts';
 import { useHighlightedLines } from './useHighlightedLines.ts';
+import { useReferenceLinks } from './useReferenceLinks.ts';
 import { DEFAULT_FILE_ICON, FILE_ICONS, type Glyph, PACKAGE_ICON, SYMBOL_ICONS } from './vscode-icons.generated.ts';
 
 /**
@@ -394,7 +395,12 @@ const DiffView = ({ before, after, language }: { before: string; after: string; 
       <ScrollArea.Viewport>
         <pre className='py-1 font-mono text-xs leading-5' data-testid='tree-card-diff'>
           {lines.map((line, index) => (
-            <div key={index} className={`px-2 whitespace-pre ${DIFF_LINE_CLASSES[line.op]}`} data-op={line.op}>
+            <div
+              key={index}
+              className={`px-2 whitespace-pre ${DIFF_LINE_CLASSES[line.op]}`}
+              data-op={line.op}
+              data-reference-line
+            >
               <span className='text-fg-muted inline-block w-3 select-none'>{line.op === ' ' ? '' : line.op}</span>
               <HighlightedLine fragment={highlighted[line.side]?.[line.index]} text={line.text} />
             </div>
@@ -424,12 +430,17 @@ const SourceCard = ({
   mode,
   compare,
   onClose,
+  onReference,
 }: {
   node: Protocol.TreeNode;
   mode: SourceMode;
   compare?: Protocol.Comparison;
   onClose: () => void;
+  /** ⌘-click on an identifier in the code: its dotted path, for the stack to resolve and open. */
+  onReference?: (name: string) => void;
 }) => {
+  const codeRef = useRef<HTMLDivElement>(null);
+  useReferenceLinks(codeRef, onReference);
   const [source, setSource] = useState<Protocol.TreeSource | null | undefined>(undefined);
   // A card pushed from the comparison keeps reading from it; one pushed from the whole tree, from the index.
   const comparison = isComparisonNode(node) ? compare : undefined;
@@ -459,7 +470,7 @@ const SourceCard = ({
         </Card.Title>
         <Card.Action system='close' onClick={onClose} data-testid='tree-card-close' />
       </Card.Header>
-      <Card.Body>
+      <Card.Body ref={codeRef}>
         {source === undefined ? (
           <Card.Text variant='muted'>Loading…</Card.Text>
         ) : source === null ? (
@@ -771,9 +782,29 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
     if (pushed) {
       stackRef.current
         ?.querySelector(`[data-card-id="${CSS.escape(pushed.id)}"]`)
-        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
     }
   }, [pushed]);
+
+  // Go to definition opens the target right below the card it was clicked in, or scrolls to it if already open.
+  const openReference = useCallback((from: Protocol.TreeNode, name: string) => {
+    void api.resolveReference(from.id, name).then(
+      (target) => {
+        if (!target) {
+          return;
+        }
+        setStack((current) => {
+          if (current.some((entry) => entry.id === target.id)) {
+            return current;
+          }
+          const index = current.findIndex((entry) => entry.id === from.id);
+          return [...current.slice(0, index + 1), target, ...current.slice(index + 1)];
+        });
+        setPushed((previous) => ({ id: target.id, count: (previous?.count ?? 0) + 1 }));
+      },
+      () => undefined,
+    );
+  }, []);
 
   // Bumped by every selection, so a search pick still waiting on the server cannot reveal over a newer one.
   const selection = useRef(0);
@@ -838,15 +869,15 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
     [onActivate],
   );
 
-  // Read when a report is filed, so it describes the tree as it is then rather than when this rendered.
-  const reported = useRef({});
-  reported.current = {
+  // Read when an issue is filed, so it describes the tree as it is then rather than when this rendered.
+  const described = useRef({});
+  described.current = {
     comparing,
     comparison: compare,
     cardMode: mode,
     cards: stack.map((node) => ({ id: node.id, label: node.label, kind: node.kind, change: node.change })),
   };
-  useEffect(() => registerState('tree', () => reported.current), []);
+  useEffect(() => registerState('tree', () => described.current), []);
 
   const handleOpenChange = useCallback(
     ({ path, open }: { path: string[]; open: boolean }) => registry.set(model.openAtom(path), open),
@@ -954,6 +985,7 @@ const Explorer = ({ onActivate }: ExplorerProps) => {
                     mode={mode}
                     compare={compare}
                     onClose={() => setStack((current) => current.filter((entry) => entry.id !== node.id))}
+                    onReference={(name) => openReference(node, name)}
                   />
                 ))
               )}

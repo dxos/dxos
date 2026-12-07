@@ -146,12 +146,15 @@ SELECT ?symbol ?owner ?members WHERE {
 /** A member of a class, interface or object type, by its owner and name (`static ` first for a static one). */
 export const MEMBER = 'mem:';
 
-const memberKey = (member: Ontology.MemberFact): string => `${member.static === true ? 'static ' : ''}${member.name}`;
+export const memberKey = (member: Ontology.MemberFact): string =>
+  `${member.static === true ? 'static ' : ''}${member.name}`;
 
-const memberId = (symbol: string, member: Ontology.MemberFact): string => `${MEMBER}${symbol}|${memberKey(member)}`;
+/** A member's tree id, under its owner symbol. */
+export const memberId = (symbol: string, member: Ontology.MemberFact): string =>
+  `${MEMBER}${symbol}|${memberKey(member)}`;
 
 /** The members a symbol's `deus:members` literal lists; a literal that does not decode lists none. */
-const parseMembers = (literal: string | undefined): Ontology.MemberFact[] => {
+export const parseMembers = (literal: string | undefined): Ontology.MemberFact[] => {
   if (!literal) {
     return [];
   }

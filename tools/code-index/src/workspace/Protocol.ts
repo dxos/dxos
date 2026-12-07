@@ -150,8 +150,8 @@ export class SearchHit extends Schema.Class<SearchHit>('code-index/SearchHit')({
   description: Schema.String,
 }) {}
 
-/** A report as filed: its id (`C-12`) and when. */
-export class ReportRecord extends Schema.Class<ReportRecord>('code-index/Report')({
+/** An issue as filed: its id (`C-12`) and when. */
+export class IssueRecord extends Schema.Class<IssueRecord>('code-index/Issue')({
   id: Schema.String,
   created: Schema.Number,
 }) {}
@@ -218,17 +218,27 @@ export class Rpcs extends RpcGroup.make(
   }),
 
   /**
-   * Files a report from the command menu. `state` and `metadata` are JSON the UI composed; the server
+   * Go to definition: the declaration `name` (an identifier, or a dotted path such as `Effect.gen`) denotes
+   * in the code of the card `from`, as a node `TreeSource` and `TreeLocate` accept; absent when none is found.
+   */
+  Rpc.make('ResolveReference', {
+    payload: { from: Schema.String, name: Schema.String },
+    success: Schema.optional(TreeNode),
+    error: RequestFailed,
+  }),
+
+  /**
+   * Files an issue from the command menu. `state` and `metadata` are JSON the UI composed; the server
    * adds where it runs. `screenshot` is a `data:` URL.
    */
-  Rpc.make('SubmitReport', {
+  Rpc.make('SubmitIssue', {
     payload: {
       text: Schema.String,
       state: Schema.String,
       metadata: Schema.String,
       screenshot: Schema.optional(Schema.String),
     },
-    success: ReportRecord,
+    success: IssueRecord,
     error: RequestFailed,
   }),
 

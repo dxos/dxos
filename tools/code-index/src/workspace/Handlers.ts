@@ -19,10 +19,11 @@ import * as Changes from './Changes.ts';
 import * as Events from './Events.ts';
 import * as Git from './Git.ts';
 import * as IndexStatus from './IndexStatus.ts';
+import * as Issues from './Issues.ts';
 import * as Log from './Log.ts';
 import type * as Models from './Models.ts';
 import * as Protocol from './Protocol.ts';
-import * as Reports from './Reports.ts';
+import * as References from './References.ts';
 import * as Search from './Search.ts';
 import * as Titles from './Titles.ts';
 import * as Tree from './Tree.ts';
@@ -37,7 +38,7 @@ import * as Tree from './Tree.ts';
 
 const failure = (message: string) => new Protocol.RequestFailed({ message });
 
-/** This package's checkout, whose commit a report records. */
+/** This package's checkout, whose commit an issue records. */
 const CODE_INDEX_DIR = fileURLToPath(new URL('.', import.meta.url));
 
 const parseObject = (json: string): Record<string, unknown> => {
@@ -73,9 +74,10 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
       const tree = yield* Tree.make(store, options.root);
       const changes = yield* Changes.make(store, options.root);
       const search = yield* Search.make(store);
-      // A tracker that cannot open costs report filing, not the server.
-      const reports = yield* Reports.open().pipe(
-        Effect.tapError((error) => Console.error(`Reports unavailable: ${error.message}`)),
+      const references = yield* References.make(store, options.root, search);
+      // A tracker that cannot open costs issue filing, not the server.
+      const issues = yield* Issues.open().pipe(
+        Effect.tapError((error) => Console.error(`Issues unavailable: ${error.message}`)),
         Effect.result,
       );
       // Built now so the first Cmd+P is instant, and again after each pass that moved the revision.
@@ -204,19 +206,22 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
             compare ? changes.source(id, compare) : tree.source(id),
           ).pipe(Effect.mapError((cause) => failure(cause.message))),
 
+        ResolveReference: ({ from, name }: { from: string; name: string }) =>
+          references.resolve(from, name).pipe(Effect.mapError((cause) => failure(cause.message))),
+
         ListRefs: () => changes.refs,
 
-        SubmitReport: ({ text, state, metadata, screenshot }) =>
+        SubmitIssue: ({ text, state, metadata, screenshot }) =>
           Effect.gen(function* () {
-            // Which build of code-index filed it, so a report is read against the code it was about.
+            // Which build of code-index filed it, so an issue is read against the code it was about.
             const [commit, branch] = yield* Effect.all([
               Git.git(CODE_INDEX_DIR, ['rev-parse', '--short', 'HEAD']),
               Git.git(CODE_INDEX_DIR, ['branch', '--show-current']),
             ]);
-            if (reports._tag === 'Failure') {
-              return yield* Effect.fail(reports.failure);
+            if (issues._tag === 'Failure') {
+              return yield* Effect.fail(issues.failure);
             }
-            const report = yield* reports.success.submit({
+            const issue = yield* issues.success.submit({
               text,
               state,
               metadata: JSON.stringify({
@@ -225,8 +230,8 @@ export const layer = (options: { readonly root: string; readonly model: Models.S
               }),
               screenshot: screenshot === undefined ? undefined : decodeDataUrl(screenshot),
             });
-            yield* Console.log(`Filed ${report.id}: ${text.split('\n')[0]}`);
-            return new Protocol.ReportRecord({ id: report.id, created: report.created });
+            yield* Console.log(`Filed ${issue.id}: ${text.split('\n')[0]}`);
+            return new Protocol.IssueRecord({ id: issue.id, created: issue.created });
           }).pipe(Effect.mapError((cause) => failure(cause.message))),
 
         ListProjects: () =>

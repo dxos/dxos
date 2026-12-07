@@ -71,9 +71,9 @@ export const api = {
   /** Branches and open pull requests the tree can compare. */
   listRefs: () => call((client) => client.ListRefs()),
 
-  /** Files a report; `screenshot` is a `data:` URL. */
-  submitReport: (report: { text: string; state: string; metadata: string; screenshot?: string }) =>
-    call((client) => client.SubmitReport(report)),
+  /** Files an issue; `screenshot` is a `data:` URL. */
+  submitIssue: (issue: { text: string; state: string; metadata: string; screenshot?: string }) =>
+    call((client) => client.SubmitIssue(issue)),
 
   /** Cmd+P: public symbols and packages by name, each with its path in the tree. */
   search: (query: string) => call((client) => client.Search({ query })),
@@ -83,6 +83,9 @@ export const api = {
 
   /** The code behind a tree node, or `undefined` when it has none of its own. */
   treeSource: (id: string, compare?: Protocol.Comparison) => call((client) => client.TreeSource({ id, compare })),
+
+  /** Go to definition: the node `name` (a dotted path) denotes in the card `from`'s code, if any. */
+  resolveReference: (from: string, name: string) => call((client) => client.ResolveReference({ from, name })),
 
   /** Sends an event. A `UserMessage` starts a turn; anything else is only recorded. */
   dispatch: (projectId: string, event: Events.Event) => call((client) => client.Dispatch({ projectId, event })),

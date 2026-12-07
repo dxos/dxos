@@ -3,9 +3,9 @@
 //
 
 /**
- * What the command menu (Cmd+Shift+P) lists, and what a report records of the page. Each part of the
+ * What the command menu (Cmd+Shift+P) lists, and what an issue records of the page. Each part of the
  * UI registers its own commands and its own account of its state while it is mounted, so the menu
- * and the report need no knowledge of the parts.
+ * and the issue need no knowledge of the parts.
  */
 
 export type Command = {
@@ -47,7 +47,7 @@ export const listCommands = (): readonly Command[] => snapshot;
 
 const states = new Map<string, () => unknown>();
 
-/** Contributes a part's state, under `name`, to every report filed until the returned function is called. */
+/** Contributes a part's state, under `name`, to every issue filed until the returned function is called. */
 export const registerState = (name: string, read: () => unknown): (() => void) => {
   states.set(name, read);
   return () => {
@@ -57,7 +57,7 @@ export const registerState = (name: string, read: () => unknown): (() => void) =
   };
 };
 
-/** Every part's state now; a part whose account throws is recorded as the error rather than dropping the report. */
+/** Every part's state now; a part whose account throws is recorded as the error rather than dropping the issue. */
 export const captureState = (): Record<string, unknown> =>
   Object.fromEntries(
     [...states.entries()].map(([name, read]) => {

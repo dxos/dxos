@@ -109,18 +109,27 @@ PostHog event carries the judge's summary and the object key. It runs only when
 `DX_POSTHOG_API_KEY`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` are all set;
 `CODE_INDEX_TELEMETRY=0` turns it off. See [`design/TURN-REVIEW.md`](./design/TURN-REVIEW.md).
 
-**Commands and reports.** ⇧⌘P opens a command menu of what the mounted parts register
-(`src/webui/commands.ts`). Its "Submit report…" photographs the page, records each part's state and
-where it ran, and files a note numbered `C-1`, `C-2`, … in `~/.code-index/reports.sqlite`, one
-tracker for every server (`CODE_INDEX_REPORTS` moves it). Agents work it from a terminal:
+**Commands and issues.** ⇧⌘P opens a command menu of what the mounted parts register
+(`src/webui/commands.ts`). Its "Submit issue…" photographs the page, records each part's state and
+where it ran, and files a note numbered `C-1`, `C-2`, … in `~/.code-index/issues.sqlite`, one
+tracker for every server (`CODE_INDEX_ISSUES` moves it). Agents work it from a terminal:
 
 ```bash
-bun tools/code-index/bin/code-index.ts report list              # open reports; --all includes closed
-bun tools/code-index/bin/code-index.ts report show C-12         # text, state, metadata; writes the screenshot to a file
-bun tools/code-index/bin/code-index.ts report close C-12 --note 'fixed in abc123'
-bun tools/code-index/bin/code-index.ts report block C-12 --note 'waits on a design'   # listed until reopened
-bun tools/code-index/bin/code-index.ts report comment C-12 'found the cause'
+bun tools/code-index/bin/code-index.ts issue list              # open and blocked issues; --all includes closed
+bun tools/code-index/bin/code-index.ts issue show C-12         # text, state, metadata, comments; writes the screenshot to a file
+bun tools/code-index/bin/code-index.ts issue close C-12 --note 'fixed in abc123'
+bun tools/code-index/bin/code-index.ts issue block C-12 --note 'waits on a design'   # listed until reopened
+bun tools/code-index/bin/code-index.ts issue comment C-12 'found the cause'
+bun tools/code-index/bin/code-index.ts issue new 'the tree flickers'   # file one from the terminal
+bun tools/code-index/bin/code-index.ts issue sync              # merge the database and the markdown mirror
 ```
+
+The tracker is mirrored as committed markdown in [`issues/`](./issues), one `C-N.md` per issue, so a
+session without the database (a cloud run) can work it; screenshots stay in the database. Without a
+database the CLI uses the markdown; `CODE_INDEX_ISSUES_STORE=md|sqlite` forces a store and
+`CODE_INDEX_ISSUES_MD` moves the directory. The workflow, and the Stop hook that holds an overnight
+run until every issue is closed or blocked, are in the
+[`code-index-issues`](../../.agents/skills/code-index-issues/SKILL.md) skill.
 
 **No build step.** Vite runs inside the server process in middleware mode and resolves `@dxos/*`
 through the `source` condition, so the UI — Solid, with `@dxos/react-ui-assistant` mounted as a React
