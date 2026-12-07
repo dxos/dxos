@@ -251,18 +251,6 @@ const openTreeItem = async (demo, page, ancestors, label) => {
   await demo.click({ selector: `${TREE_ITEM(label)} >> nth=0`, label });
 };
 
-/**
- * Opens an object from its type's list under Database: the list shows each object as a card. The card is matched by
- * the start of its name, since the agent may rename the script it writes.
- */
-const openFromDatabase = async (demo, page, type, label) => {
-  await openTreeItem(demo, page, ['Database'], type);
-  const card = `${PLANK} h3:has-text("${label}")`;
-  await page.locator(card).first().waitFor({ timeout: 30_000 });
-  await page.waitForTimeout(600);
-  await demo.click({ selector: `${card} >> nth=0`, label });
-};
-
 /** Opens the assistant beside the open plank, unless it already shows. */
 const openAssistant = async (demo, page) => {
   if (
@@ -445,7 +433,7 @@ export const steps = [
     narration: 'The Email counts sheet holds one row per sender.',
     run: async ({ demo, page }) => {
       await caption(demo, 'One row per sender');
-      await openFromDatabase(demo, page, 'Sheets', SHEET);
+      await openTreeItem(demo, page, ['Collections'], SHEET);
       await page.locator(GRID).first().waitFor({ timeout: 30_000 });
       await waitForGrid(page, FIRST_COUNTS);
       await page.waitForTimeout(BEAT * 3);

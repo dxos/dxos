@@ -1426,6 +1426,15 @@ decision D-50: The context is the Script skill's description, which the skill ca
   rejected: [a line in the Triggers (automation) skill — it configures triggers on existing functions, and an agent asked for a routine would still have to find the Script skill]
 ```
 
+```mdl
+decision D-51: A script replaces a sheet's table in one write: the Script skill and WriteScript's guidance say to pass the whole table to one `setRange` call, writing `''` over the rows the last run wrote and this one does not, rather than clearing the table in a call of its own first. Extends [D-28].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [WriteScript]
+  why: A script that cleared first and then wrote made the open sheet show empty for a frame on every routine run, which a take of the sender tally demo caught.
+  rejected: [batching the sheet's redraw so two writes look like one — the script would still leave the sheet empty for any other reader between them]
+```
+
 ---
 
 ## Appendix: Extension Definitions
