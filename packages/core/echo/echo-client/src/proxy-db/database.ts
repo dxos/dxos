@@ -59,6 +59,7 @@ import { assertArgument, assertState, invariant } from '@dxos/invariant';
 import { DXN, EID, EntityId, type PublicKey, type SpaceId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import {
+  FeedProtocol,
   RpcClosedError,
   type WorkingSetReport,
   type WorkingSetRow,
@@ -89,8 +90,19 @@ import {
   initEchoReactiveObjectRootProxy,
   isEchoObject,
 } from '../echo-handler/index.ts';
+import { FeedItemWriteError } from '../errors.ts';
 import { FeedHandle } from '../feed/feed-handle.ts';
 import { type HypergraphImpl } from '../hypergraph.ts';
+
+/** Whether the entity lives in a feed: its parent is the feed, or it carries the block keys a feed stamps on a read. */
+const isFeedItem = (entity: Entity.Unknown): boolean => {
+  const parent = Obj.isObject(entity) ? Obj.getParent(entity) : undefined;
+  return (
+    Obj.instanceOf(Feed.Feed)(parent) ||
+    Entity.getKeys(entity, FeedProtocol.KEY_FEED_BLOCK).length > 0 ||
+    Entity.getKeys(entity, FeedProtocol.KEY_QUEUE_POSITION).length > 0
+  );
+};
 
 export interface EchoDatabase extends Database.Database {
   /**
@@ -881,7 +893,13 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
   }
 
   remove<T extends Entity.Unknown = Entity.Unknown>(obj: T, opts?: Database.WriteOptions): void {
-    assertArgument(isEchoObject(obj), 'obj');
+    if (!isEchoObject(obj) && isFeedItem(obj)) {
+      throw new FeedItemWriteError(
+        { objectId: obj.id },
+        { message: '`Database.remove` cannot remove a feed item; use `Feed.remove(feed, [item])`.' },
+      );
+    }
+    assertArgument(isEchoObject(obj), 'obj', 'expected an object stored in the database');
     this._entityManager.removeCore(getObjectCore(obj));
     trace.events.emit(Database.TraceEvents.objectRemove, this.#entityAttributes(obj, opts?.origin));
   }

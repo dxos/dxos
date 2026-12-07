@@ -44,7 +44,7 @@ const TestMonitor = Layer.succeed(Trigger.ManagerService, {
 const scriptInputs: unknown[] = [];
 
 const TestScriptRunner = ScriptRunner.layer({
-  run: (request) => Effect.sync(() => (scriptInputs.push(request.input), { output: '' })),
+  run: (request) => Effect.sync(() => void scriptInputs.push(request.input)),
 });
 
 /**

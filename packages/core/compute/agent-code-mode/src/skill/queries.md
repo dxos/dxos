@@ -101,4 +101,5 @@ const messages = yield* Feed.query(feed, Filter.type(Task)).run;
 const all = yield* Database.query(Query.select(Filter.id(feed.id)).children()).run;
 ```
 
-`yield* Feed.append(feed, [Obj.make(...)])` adds items to one.
+`yield* Feed.append(feed, [Obj.make(...)])` adds items to one. Changing and removing items is in
+`database.md`, under Feeds.

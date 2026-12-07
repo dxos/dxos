@@ -12,7 +12,7 @@ import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import { TrajectoryStore } from '@dxos/assistant';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import { Filter, Obj, Ref } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
 import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabilities';
@@ -79,7 +79,7 @@ const currentRequest = ({ prompt }: ScriptedLanguageModel.ScriptedRequest): { te
 const toolResultsSince = ({ prompt }: ScriptedLanguageModel.ScriptedRequest, index: number) =>
   prompt.content.slice(index + 1).filter((message) => message.role === 'tool').length;
 
-const CALCULATE = Operation.toolName(Calculate);
+const CALCULATE = Skill.toolName(Calculate);
 
 const PLAN = [
   '1. Write every new turn as trajectory events, keeping legacy records readable.',

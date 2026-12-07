@@ -4,7 +4,7 @@
 
 import { ScriptedScene } from '@dxos/ai/testing';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import * as ComposerPluginTemplate from '@dxos/plugin-dev-shell/ComposerPluginTemplate';
 import * as DevShellOperation from '@dxos/plugin-dev-shell/DevShellOperation';
 import * as DrawingOperation from '@dxos/plugin-illustrator/DrawingOperation';
@@ -24,11 +24,11 @@ export const WORLD_CLOCK_KEY = 'org.example.plugin.worldClock';
 /** What the reader sends: the project's tasks already say everything else. */
 export const BUILD_PROMPT = 'Build.';
 
-const UPDATE_TASKS = Operation.toolName(PlanningSkill.Operations.UpdateTasks);
-const BASH = Operation.toolName(DevShellOperation.Bash);
-const CREATE_DOCUMENT = Operation.toolName(MarkdownOperation.Create);
-const CREATE_DRAWING = Operation.toolName(DrawingOperation.Create);
-const DRAW = Operation.toolName(DrawingOperation.Draw);
+const UPDATE_TASKS = Skill.toolName(PlanningSkill.Operations.UpdateTasks);
+const BASH = Skill.toolName(DevShellOperation.Bash);
+const CREATE_DOCUMENT = Skill.toolName(MarkdownOperation.Create);
+const CREATE_DRAWING = Skill.toolName(DrawingOperation.Create);
+const DRAW = Skill.toolName(DrawingOperation.Draw);
 
 /** The plugin's folder, relative to the Composer app directory every Dev Shell script starts in. */
 const DIR = `temp/plugins/${ComposerPluginTemplate.FOLDER}`;
