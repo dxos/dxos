@@ -26,6 +26,12 @@ which lists active triggers for a space (or for a specific ECHO object) and
 opens the `TriggerEditor` form to create, configure, and enable/disable
 individual triggers.
 
+## Dependencies
+
+```mdl
+uses org.dxos.plugin.script: A pipeline's stages, created counts and `pipeline` field are decided there (org.dxos.plugin.script#D-31, org.dxos.plugin.script#D-33, org.dxos.plugin.script#D-36, org.dxos.plugin.script#D-37).
+```
+
 ## Extensions
 
 The following extension dialects are used in this document.
@@ -161,6 +167,25 @@ component TemplateEditor
     id: string
     source?: Ref<Text>
     lineNumbers?: boolean
+```
+
+```mdl
+component PipelinePanel
+  desc: |
+    What the routine article shows under the routine form when the routine is a pipeline (its
+    `pipeline` field is true): its state, the last run's error, and the last run that reported stages as a horizontal chain of Hypercube cards,
+    source to sink. The source card has the icon of the object the pipeline reads, in that icon's colour, and a button that opens it;
+    its rows are the items processed out of the items in the feed (5/9) and the runs; a stage card's rows are the items it took in, passed on and dropped, and the artifacts
+    it created when it said so; the sink card adds the total outputs. Presentational.
+  props:
+    state: 'draft' | 'untested' | 'failing' | 'tested' | 'live'
+    stages?: { id: string, kind: string, in: number, out: number, created?: number }[]   # of the last run, sink last
+    error?: string           # of the last run
+    runs: number
+    pending?: number         # items past the feed trigger's cursor; absent without a feed trigger
+    source?: string          # the feed's name, or that of the object that holds it
+    total?: number           # items in the feed, processed or not; absent without a feed trigger
+    outputs?: number         # items the sink committed, over all runs
 ```
 
 ```mdl
@@ -339,6 +364,32 @@ feat F-6: Create Trigger From Template
     then: layout navigates to the automations settings panel for the space
 ```
 
+```mdl
+feat F-7: Pipeline State
+  uses: [PipelinePanel]
+
+  req F-7.1:
+    when: a routine's `pipeline` field is true
+    then: its article shows PipelinePanel under the routine form, which stays as it is; runs stay in the
+          article's runs companion
+  req F-7.2: The state is derived, never stored. A Script action with no source, or no action at all, is draft; source and no finished run is
+             untested; a last run that failed is failing, deployed or not; a last run that passed is tested,
+             or live when the trigger is enabled.
+  req F-7.3: A routine's run carries its stages, read from the `pipeline.stage` events in the run's
+             trace, and its error, read from the operation that failed.
+  req F-7.5: Processed is the feed's items at or before the trigger's cursor, shown out of all the feed's
+             items; outputs is the sum, over the runs, of the items the sink committed; a stage's created
+             count is what its `pipeline.stage` event carries.
+  req F-7.6:
+    when: the pipeline's trigger is a feed trigger
+    then: a Reset action clears the trigger's cursor, so the pipeline runs over the feed from the beginning
+  req F-7.4:
+    when: the routine is a pipeline
+    then: the toolbar's Run reads Run now and runs the pipeline on the feed's next batch, moving the trigger's
+          cursor past it whether or not the trigger is enabled, and an Enable action enables the trigger and
+          reads Disable while it is enabled
+```
+
 ## Acceptance
 
 ```mdl
@@ -500,6 +551,66 @@ decision D-2: When the host contributes `ReadOnly`, the trigger runtime controll
   affects: [F-2, F-3, TemplateEditor]
   why: Runs are the local device's history, and a host that runs nothing has none to show. `ReadOnly` is contributed at startup, before the controller activates on available spaces, so the controller reads it once.
   rejected: Leaving out the trigger runtime module would need a host option, where the capability already says the host is read-only.
+```
+
+```mdl
+decision D-3: The routine article shows a pipeline's state. A routine whose action is a Script leads with its state, the stages and result of its last run and its runs; Run reads Test, Deploy switches the trigger, and the form moves under Settings. The state is derived from the script, the trigger and the runs.
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7, PipelinePanel]
+  why: The user asked for the routine UX to show pipeline state, with a pipeline being a routine backed by a script (org.dxos.plugin.script#D-31). Runs already live in the trace feed the article's companion reads, so the state needs no field of its own.
+  rejected: [a separate pipeline article — one object would have two articles, a stored state field — it would drift from the trigger's own switch in the form]
+```
+
+```mdl
+decision D-4: A pipeline's panel holds only its state, its stage counters, the items it has yet to process and its outputs, above the routine form, which is not folded away. The build, test and deploy checklist, the printed result and the list of runs leave the panel, and a Reset action sends a feed trigger back to the beginning. Revises [D-3].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-7, PipelinePanel]
+  why: The user found the checklist useless, missed the routine's settings, and pointed out that the runs companion already lists runs. They asked for an estimate of the items to process, for the number of outputs as a quality measure, and for a reset button. Stages come from `pipeline.stage` trace events (org.dxos.plugin.script#D-33).
+  rejected: [a second list of runs in the panel — the companion has one]
+```
+
+```mdl
+decision D-5: The pipeline panel is a diagram: a horizontal chain of Hypercube cards, source to sink, with the numbers as rows in the cards, and it sits under the routine form. Hypercube gains a `sideCardMode` so every card of the chain shows its rows. Revises [D-4].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-7.1, PipelinePanel]
+  why: The user asked for Hypercube as the pipeline UX, under the form, with the numbers as rows in its cards, expecting a diagram with a horizontal chain.
+```
+
+```mdl
+decision D-6: The source card shows progress as processed out of total (5/9) in place of the items left to process, and a stage that creates artifacts shows how many it created in the last run. The source card is titled with the name of the feed it reads, or of the object that holds that feed, and the sink card with the name the script gave its sink. Revises [D-5].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-7.5, PipelinePanel]
+  why: The user asked for something like "5/9 processed", and to count the artifacts created for the stages that create them. They also asked that the source and the sink say what they are the source and sink of. The count comes from the stage itself (org.dxos.plugin.script#D-36).
+```
+
+```mdl
+decision D-7: The article shows pipeline UI for a routine whose `pipeline` field is true, whatever its action. A pipeline with a Script action is a draft until the script has source; with any other action it is built once the action is set. Revises [D-3].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-7.1, F-7.2, PipelinePanel]
+  why: The user asked for a specific field on Routine, since routines with scripts exist without being pipelines and pipelines can be non-script (org.dxos.plugin.script#D-37).
+```
+
+```mdl
+decision D-8: A pipeline's toolbar actions are Run now and Enable (Disable while enabled), not Test and Deploy. Run now runs the pipeline on the next batch of its feed through the trigger dispatcher, which moves the trigger's cursor past the batch, so the source card's processed count rises with every run by hand, as it does when the trigger fires. The source card carries the icon of the object the pipeline reads (a mailbox's) and a button that opens it. Revises [D-3], [D-6].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-7.4, PipelinePanel]
+  why: The user pointed out that Test runs the script and Deploy only switches the trigger on, so the names said less than what they do, and that after two runs the card still read 0/1105 processed; the user asked that running it update the count.
+  rejected: [hiding the processed count until the pipeline is enabled — the run had still done work the card did not show]
+```
+
+```mdl
+decision D-9: The pipeline panel keeps the chain of the last run that reported stages, so a run with no items, or enabling and disabling the trigger, does not clear it; a run by hand over a feed is recorded once, as the batch the dispatcher ran. Since the chain no longer empties between runs it keeps its scroll position, and the source card's icon takes the colour the source object's type gives it.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [PipelinePanel, F-7.4]
+  why: The user saw the stages disappear after running a finished pipeline again, saw the chain scroll back to the start on every run, and asked for the source to match the mailbox's colour. The run by hand was recorded a second time as the operation that started it, which has no stages and became the newest run.
 ```
 
 ## Appendix: Extension Definitions

@@ -538,7 +538,8 @@ test QA-3: The prompt carries context, commands and the agent's settings
     - name: Compose a message with mentions
       do: Add "Rich Burdon" with "+" > "Add an object…", then mention "Prompt redesign spec" and
         "Q4 roadmap" with "@".
-      expect: each object shows in the prompt as a chip; Context does not change while composing
+      expect: each object shows in the prompt as a chip that leads with the object's icon; Context does
+        not change while composing
     - name: Attach a file
       do: Add a file with "+" > "Add files…".
       expect: the file is listed as attaching until it is stored, then shows as a chip where it was added
@@ -1130,6 +1131,25 @@ decision D-43: `ChatModel.sendNow` withdraws every waiting prompt from the agent
   rejected:
     - A reorder verb in the agent's queue: it changes the session process and the agent protocol on both runtimes for one chat action.
     - Sending only the chosen prompt again: the replacement process discards the others.
+```
+
+```mdl
+decision D-44: An object reference shown as a chip inside text leads with the referenced object's icon, before its label. The icon is resolved from the object in one generic way, not per type, and a chip whose object is not loaded or has no icon shows no icon.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [QA-3]
+```
+
+```mdl
+decision D-45: The chip's icon is the one `Obj.getIcon` answers for the object, loaded through the chat's database once the chip is drawn; the label stays the text the author wrote. It applies to chips in the prompt and in the thread, block references included. Fills in [D-44].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-3]
+  why: The chip is drawn from the link's text alone, before the object is loaded, so the icon can only arrive after it; `Obj.getIcon` reads the type's icon annotation, which every type already declares for its other surfaces.
+  rejected:
+    - A placeholder icon while the object loads or when it has none: it reads as a broken glyph and shifts the label twice.
+    - Replacing the label with the object's current name: the author's wording in a sentence is theirs.
 ```
 
 ---

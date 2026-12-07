@@ -10,6 +10,7 @@ import { describe, test } from 'vitest';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
 
+import * as Pipeline from './Pipeline.ts';
 import * as Stage from './Stage.ts';
 
 describe('Stage.map', () => {
@@ -28,6 +29,86 @@ describe('Stage.map', () => {
       stage(Stream.fromIterable([1, 2, 3])).pipe(Stream.provideService(Factor, { factor: 10 })),
     );
     expect(out).toEqual([10, 20, 30]);
+  });
+});
+
+describe('Stage.Reporter', () => {
+  // Collects what each stage reported, as a host that records runs would.
+  const tracer = () => {
+    const stages: Stage.Metric[] = [];
+    const service = (metric: Stage.Metric) => Effect.sync(() => void stages.push(metric));
+    return { stages, service };
+  };
+
+  test('each stage reports what reached it and what it passed on, source first', async ({ expect }) => {
+    const { stages, service } = tracer();
+    const out = await collect(
+      Stream.fromIterable([1, 2, 3, 4, 5]).pipe(
+        Stage.filter('odd', (n: number) => n % 2 === 1),
+        Stage.map('double', (n: number) => Effect.succeed(n > 3 ? undefined : n * 2)),
+        Stage.batch('pairs', { size: 2 }, (items: readonly number[]) => Effect.succeed([items.length])),
+        Stream.provideService(Stage.Reporter, service),
+      ),
+    );
+    expect(out).toEqual([2]);
+    expect(stages).toEqual([
+      { id: 'odd', kind: 'filter', in: 5, out: 3, downstream: 2 },
+      { id: 'double', kind: 'map', in: 3, out: 2, downstream: 1 },
+      { id: 'pairs', kind: 'batch', in: 2, out: 1, downstream: 0 },
+    ]);
+  });
+
+  test('the sink reports last, with what it committed', async ({ expect }) => {
+    const { stages, service } = tracer();
+    const committed: number[] = [];
+    await Stream.fromIterable([1, 2, 3]).pipe(
+      Stage.filter('odd', (n: number) => n % 2 === 1),
+      Pipeline.run({ sink: (n) => Effect.sync(() => committed.push(n)) }),
+      Effect.provideService(Stage.Reporter, service),
+      EffectEx.runPromise,
+    );
+    expect(committed).toEqual([1, 3]);
+    expect(stages).toEqual([
+      { id: 'odd', kind: 'filter', in: 3, out: 2, downstream: 1 },
+      { id: 'sink', kind: 'sink', in: 2, out: 2, downstream: 0 },
+    ]);
+  });
+
+  test('a stage reports the artifacts it said it created, and a named sink reports under its name', async ({
+    expect,
+  }) => {
+    const { stages, service } = tracer();
+    await Stream.fromIterable([1, 2, 3]).pipe(
+      Stage.map('file', (n: number) => Stage.created(n === 2 ? 2 : 0).pipe(Effect.as(n))),
+      Stage.filter('odd', (n: number) => n % 2 === 1),
+      Pipeline.run({ name: 'Tasks', sink: () => Stage.created() }),
+      Effect.provideService(Stage.Reporter, service),
+      EffectEx.runPromise,
+    );
+    expect(stages).toEqual([
+      { id: 'file', kind: 'map', in: 3, out: 3, downstream: 2, created: 2 },
+      { id: 'odd', kind: 'filter', in: 3, out: 2, downstream: 1 },
+      { id: 'Tasks', kind: 'sink', in: 2, out: 2, downstream: 0, created: 2 },
+    ]);
+  });
+
+  test('a stage that fails still reports how far its items got', async ({ expect }) => {
+    const { stages, service } = tracer();
+    const exit = await Stream.fromIterable([1, 2, 3]).pipe(
+      Stage.filter('all', () => true),
+      Stage.map('fails-on-2', (n: number) => (n === 2 ? Effect.fail('boom') : Effect.succeed(n))),
+      Stream.provideService(Stage.Reporter, service),
+      Stream.runCollect,
+      Effect.exit,
+      EffectEx.runPromise,
+    );
+    expect(exit._tag).toBe('Failure');
+    expect(stages).toContainEqual({ id: 'fails-on-2', kind: 'map', in: 2, out: 1, downstream: 0 });
+  });
+
+  test('a pipeline with no reporter runs unchanged', async ({ expect }) => {
+    const out = await collect(Stream.fromIterable([1, 2, 3]).pipe(Stage.filter('odd', (n: number) => n % 2 === 1)));
+    expect(out).toEqual([1, 3]);
   });
 });
 

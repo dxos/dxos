@@ -70,6 +70,7 @@ export const ObjectTile = ({ object, current, onSelect, onOpen, onDelete, readon
                 ns: typename ?? SpaceNamespace.key,
                 defaultValue: t('open-object.label'),
               }),
+              testId: 'spacePlugin.openObject',
               onClick: () => onOpen(object),
             },
           ]
@@ -80,6 +81,7 @@ export const ObjectTile = ({ object, current, onSelect, onOpen, onDelete, readon
             {
               icon: CollectionOperation.OpenAddToCollection.meta.icon,
               label: t('add-to-collection.label', { ns: osTranslations }),
+              testId: 'spacePlugin.addToCollection',
               onClick: () => void invokePromise(CollectionOperation.OpenAddToCollection, { object }),
             },
           ]
@@ -92,6 +94,7 @@ export const ObjectTile = ({ object, current, onSelect, onOpen, onDelete, readon
                 ns: typename ?? SpaceNamespace.key,
                 defaultValue: t('delete-object.label'),
               }),
+              testId: 'spacePlugin.deleteObject',
               onClick: () => onDelete(object),
             },
           ]
@@ -116,6 +119,7 @@ export const ObjectTile = ({ object, current, onSelect, onOpen, onDelete, readon
                 <Menu.Item
                   key={menuItem.label}
                   item={{ value: menuItem.label, label: menuItem.label, icon: menuItem.icon }}
+                  data-testid={menuItem.testId}
                   onClick={menuItem.onClick}
                 />
               ))}
