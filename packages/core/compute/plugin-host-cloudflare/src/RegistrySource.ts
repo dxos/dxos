@@ -65,6 +65,7 @@ export const fromRegistry = (registry: PluginProtocol.Registry, own: Own): Sourc
   const operations = (): Promise<Operation.PersistentOperation[]> =>
     (operationEntities ??= retryable(readOperations(), () => (operationEntities = undefined)));
 
+  // Listed once per source for queries; `resolve` rebuilds a single type by its URI, which the registry dedupes by URI.
   let typeEntities: Promise<Entity.Unknown[]> | undefined;
   const listedTypes = (): Promise<Entity.Unknown[]> =>
     (typeEntities ??= retryable(
