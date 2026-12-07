@@ -91,7 +91,9 @@ component ScriptArticle
   desc: |
     Primary editor surface for a Script object. Rendered for the Article and
     Section roles. Shows a CodeMirror editor with TypeScript syntax highlighting
-    but no type checking, so a script's imports are not marked as errors.
+    but no type checking, so a script's imports are not marked as errors. In the
+    Section role it shows the editor without ScriptToolbar: the object it sits in,
+    such as a routine's Script tab, has its own toolbar.
     Companion panels (Execute and Logs) are available via the app graph for
     running and inspecting the script.
   props:
@@ -1332,6 +1334,15 @@ decision D-43: QA-9 reads the stages from the routine's Pipeline tab, which Deta
   by: user:wittjosiah
   affects: [QA-9]
   why: The user moved the pipeline from a companion into tabs on the routine's article, added a Script tab and made Enable a switch, so the demo walks the tabs instead.
+```
+
+```mdl
+decision D-44: ScriptArticle in the Section role leaves out its header and ScriptToolbar, so a routine's Script tab, which renders the script as a section, shows the editor under the routine's toolbar alone. A script embedded as a section elsewhere (a stack, a markdown embed, a slide, a canvas) also shows without the toolbar; its Execute and Logs companions still run it.
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [ScriptArticle]
+  why: The user did not want two toolbars in the routine's Script tab, and of the options (the Section role, a data flag through the surface, the script's actions merged into the routine's toolbar) chose the Section role, the one that needs no new wiring.
+  rejected: [a `toolbar` flag in the surface data — new props wiring for one caller; merging the script's actions into the routine's toolbar — plugin-script would have to expose its toolbar's actions]
 ```
 
 ---

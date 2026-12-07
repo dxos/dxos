@@ -6,7 +6,7 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
-import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import type * as Script from '@dxos/compute/Script';
 import { Obj } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
@@ -70,14 +70,21 @@ export const ScriptArticle = ({
     return null;
   }
 
+  // A section is the script shown inside another object (a routine's Script tab), whose own toolbar is the one shown.
+  const section = role === AppSurface.Section.role;
+
   return (
     <Panel.Root role={role}>
-      <Panel.Header>
-        <ScriptToolbar script={script} attendableId={attendableId} state={state} role={role} invoke={invokePromise} />
-      </Panel.Header>
+      {!section && (
+        <Panel.Header>
+          <ScriptToolbar script={script} attendableId={attendableId} state={state} role={role} invoke={invokePromise} />
+        </Panel.Header>
+      )}
       <Panel.Body asChild>
         <TypescriptEditor
           classNames={editorClassNames(role)}
+          // A section grows with its text, so its editor must not pad the end to the height it fills.
+          role={section ? 'section' : 'article'}
           id={script.id}
           env={env}
           initialValue={source?.content}

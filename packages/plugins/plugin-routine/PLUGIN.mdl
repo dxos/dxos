@@ -414,8 +414,8 @@ feat F-8: Article Tabs
              is there when the routine's action is a script.
   req F-8.2:
     when: the Script tab is selected
-    then: the script's own article shows in the tab, so the script can be read and edited without leaving the
-          routine
+    then: the script's editor shows in the tab as a section, without the script's own toolbar, so the script
+          can be read and edited without leaving the routine
   req F-8.3: The tab is the viewer's own view state, kept per routine. A kept tab that no longer applies, such as
              Pipeline after the routine stops being a pipeline, reads as Overview.
 ```
@@ -666,6 +666,14 @@ decision D-12: The Pipeline tab drops its heading row and state tag; the state s
   by: user:wittjosiah
   affects: [F-7.4, F-8.1, PipelinePanel]
   why: The user found the Pipeline tab's heading and state redundant there, and asked for Enable to be a real toggle, which toolbars support, at the far right, with the toolbar no longer held to the document's width.
+```
+
+```mdl
+decision D-13: The Script tab renders the script in the Section role, which shows its editor without the script's toolbar (org.dxos.plugin.script#D-44), so the tab has one toolbar, the routine's. Revises [D-11].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [F-8.2]
+  why: The user did not want the script's toolbar under the routine's, and chose the Section role over new wiring.
 ```
 
 ## Appendix: Extension Definitions

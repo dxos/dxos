@@ -20,6 +20,7 @@ import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Tabs from '@dxos/react-ui/Tabs';
 
 import { PipelinePanel, PipelineSummary, RoutineForm, RoutineFormSection } from '#components';
@@ -164,8 +165,17 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
           </Panel.Body>
         )}
         {tab === 'script' && script && (
-          <Panel.Body>
-            <Surface.Surface type={AppSurface.Article} data={{ subject: script, attendableId }} limit={1} />
+          <Panel.Body asChild>
+            {/* As a section, so the script shows without its own toolbar under the routine's. A section's editor
+                grows with its text rather than scrolling, so the tab scrolls it. */}
+            <ScrollArea.Root orientation='vertical'>
+              <ScrollArea.Viewport>
+                {/* A block of its own height, so the section's panel sizes to the script rather than the tab. */}
+                <div>
+                  <Surface.Surface type={AppSurface.Section} data={{ subject: script, attendableId }} limit={1} />
+                </div>
+              </ScrollArea.Viewport>
+            </ScrollArea.Root>
           </Panel.Body>
         )}
       </Panel.Root>
