@@ -63,6 +63,14 @@ export const currentRequest = TrajectoryStore.currentHistory.pipe(
  */
 export type ReplyStatus = 'replied' | 'silent' | 'unknown';
 
+/** Registry lookups {@link repliedIn} runs at once. */
+const LOOKUP_CONCURRENCY = 4;
+
+/** What a call's operation is, as far as {@link repliedIn} could look it up. */
+type Lookup =
+  | { readonly _tag: 'found'; readonly operation: Operation.Definition.Any }
+  | { readonly _tag: 'none' | 'failed' };
+
 /** The {@link ReplyStatus} of `request` in the conversation on `thread` of `chat`. */
 export const repliedIn = Effect.fnUntraced(function* (
   request: readonly Message.Message[],
@@ -70,36 +78,53 @@ export const repliedIn = Effect.fnUntraced(function* (
   thread: string | undefined,
 ) {
   const handlers = OperationHandlerSet.merge(...(yield* Capability.getAll(Capabilities.OperationHandler)));
-  const replies = yield* Effect.forEach(succeededCalls(request), ({ operationKey, output, evaluated }) =>
-    OperationHandlerSet.getHandlerByKey(handlers, operationKey).pipe(
-      Effect.map((op): Option.Option<Operation.Definition.Any> => Option.some(op)),
-      // On EDGE the hook runs in this plugin's own bundle, which holds none of plugin-discord's handlers; the
-      // registry still describes the send, with the annotation that marks it.
-      Effect.catch(() => fromRegistry(operationKey)),
-      Effect.map(
-        Option.match({
-          // Neither here nor in the registry, so not a send this plugin knows of.
-          onNone: (): ReplyStatus => 'silent',
-          onSome: (op) => {
-            const field = AgentChannels.channelSendField(op);
-            // Code mode does not record where a send from an `eval` went, so any such send counts as the reply.
-            return field !== undefined && (evaluated || isConversation(output?.[field], chat, thread))
-              ? 'replied'
-              : 'silent';
-          },
-        }),
-      ),
-      // A registry that cannot be read raises a defect, not an error, so every cause leaves the call unclassified.
-      Effect.catchCause((cause) =>
-        Effect.sync((): ReplyStatus => {
-          log.warn('could not tell whether a call sent the reply', { operation: operationKey, cause });
-          return 'unknown';
-        }),
-      ),
+  const calls = succeededCalls(request);
+  // Each operation is looked up once: on EDGE nearly every call's handler is in another bundle, so most lookups ask
+  // the registry, and a capped request makes dozens of calls to a few operations.
+  const lookups = new Map(
+    yield* Effect.forEach(
+      [...new Set(calls.map(({ operationKey }) => operationKey))],
+      (operationKey) => lookUp(handlers, operationKey).pipe(Effect.map((lookup) => [operationKey, lookup] as const)),
+      { concurrency: LOOKUP_CONCURRENCY },
     ),
   );
+  const replies = calls.map(({ operationKey, output, evaluated }): ReplyStatus => {
+    const lookup = lookups.get(operationKey);
+    if (lookup?._tag === 'failed') {
+      return 'unknown';
+    }
+    if (lookup?._tag !== 'found') {
+      // Neither here nor in the registry, so not a send this plugin knows of.
+      return 'silent';
+    }
+    const field = AgentChannels.channelSendField(lookup.operation);
+    // Code mode does not record where a send from an `eval` went, so any such send counts as the reply.
+    return field !== undefined && (evaluated || isConversation(output?.[field], chat, thread)) ? 'replied' : 'silent';
+  });
   return replies.includes('replied') ? 'replied' : replies.includes('unknown') ? 'unknown' : 'silent';
 });
+
+/** The operation `operationKey` names: this bundle's handler, else the registry's record of it. */
+const lookUp = (handlers: OperationHandlerSet.OperationHandlerSet, operationKey: string) =>
+  OperationHandlerSet.getHandlerByKey(handlers, operationKey).pipe(
+    Effect.map((op): Option.Option<Operation.Definition.Any> => Option.some(op)),
+    // On EDGE the hook runs in this plugin's own bundle, which holds none of plugin-discord's handlers; the
+    // registry still describes the send, with the annotation that marks it.
+    Effect.catch(() => fromRegistry(operationKey)),
+    Effect.map(
+      Option.match({
+        onNone: (): Lookup => ({ _tag: 'none' }),
+        onSome: (operation): Lookup => ({ _tag: 'found', operation }),
+      }),
+    ),
+    // A registry that cannot be read raises a defect, not an error, so every cause leaves the call unclassified.
+    Effect.catchCause((cause) =>
+      Effect.sync((): Lookup => {
+        log.warn('could not tell whether a call sent the reply', { operation: operationKey, cause });
+        return { _tag: 'failed' };
+      }),
+    ),
+  );
 
 /** The operation `key` as the registry records it, for one whose handler lives in another plugin's bundle. */
 const fromRegistry = (key: string) =>

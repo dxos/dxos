@@ -122,13 +122,16 @@ const handlers = OperationHandlerSet.make(
   QuickHook.pipe(Operation.withHandler(() => Effect.sync(() => void hookLog.events.push('quick')))),
   EveryAgentHook.pipe(Operation.withHandler(() => Effect.sync(() => void hookLog.events.push('every-agent')))),
   FailedRequestHook.pipe(Operation.withHandler(() => Effect.sync(() => void hookLog.events.push('failed-request')))),
-  // Never finishes, as a send to a channel that stopped answering.
+  // Never finishes, as a send to a channel that stopped answering; records being stopped.
   StalledHook.pipe(
     Operation.withHandler(() =>
       Effect.sync(() => {
         hookLog.events.push('stalled');
         hookLog.stall();
-      }).pipe(Effect.andThen(Effect.never)),
+      }).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() => Effect.sync(() => void hookLog.events.push('stalled:stopped'))),
+      ),
     ),
   ),
   // Asks for one more turn, then lets the request end.
@@ -367,7 +370,7 @@ describe('failed-request hooks', () => {
   });
 
   it.effect(
-    'a failed-request hook that never finishes is skipped at its deadline, and the request still fails',
+    'a failed-request hook that never finishes is stopped at its deadline, and the request still fails',
     Effect.fnUntraced(
       function* (_) {
         const session = yield* AgentService.createSession({ skills: [StalledFailureSkill] });
@@ -379,7 +382,8 @@ describe('failed-request hooks', () => {
 
         yield* Fiber.join(exit);
         expect(handle.status.state).toBe(Process.State.FAILED);
-        expect(hookLog.events).toEqual(['stalled', 'failed-request']);
+        // Stopped, so a send that would have finished late cannot post after the person asked again.
+        expect(hookLog.events).toEqual(['stalled', 'stalled:stopped', 'failed-request']);
       },
       Effect.provide(failingModelLayer([StalledFailureSkill])),
       TestHelpers.provideTestContext,

@@ -449,7 +449,8 @@ export const SessionProcess = (options: SessionProcessOptions) =>
         });
 
         // Runs `hook` as a child operation with `conversation` set so it can read the conversation, and returns its
-        // output.
+        // output. A wait cut short (a failed-request hook past its deadline) stops the child too, so a stalled send
+        // cannot post later, after the person has asked again and been answered.
         const runHook = (hook: Hook.Definition) =>
           Effect.gen(function* () {
             const handle = yield* Process.spawn(
@@ -460,7 +461,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
                 traceMeta: { conversation: Ref.make(feed) },
               },
             );
-            return yield* Process.awaitOutput(handle);
+            return yield* Process.awaitOutput(handle).pipe(Effect.onInterrupt(() => handle.terminate()));
           });
 
         // Fires the end-request hooks snapshotted when the request began. Returns whether one queued a follow-up,
