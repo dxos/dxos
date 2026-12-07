@@ -168,14 +168,18 @@ export const groupIntoRuns = (
       ...(evt.meta.processName && { processName: evt.meta.processName }),
     }));
 
-    // Each stage reports once as it ends, source first. A run that ran again reports per invocation, and the
-    // latest invocation stands for the run.
-    const stages = allEvents.flatMap((evt) =>
+    // Each stage reports once as it ends. A run that ran again reports per invocation, and the latest
+    // invocation stands for the run.
+    const reported = allEvents.flatMap((evt) =>
       Trace.isOfType(Trace.PipelineStage, evt) &&
       (latestInvocation === undefined || (evt.meta.pid && getRootPid(evt.meta.pid) === latestInvocation))
         ? [evt.data]
         : [],
     );
+    // Stages end in no fixed order, so the order they report in is not the pipeline's; each says how many follow it.
+    const stages = reported
+      .toSorted((left, right) => (right.downstream ?? 0) - (left.downstream ?? 0))
+      .map(({ downstream: _, ...stage }) => stage);
     const error =
       status === 'failure'
         ? allEvents.flatMap((evt) =>

@@ -231,6 +231,29 @@ describe('groupIntoRuns', () => {
     expect(run.error).toBeUndefined();
   });
 
+  test('stages that reported out of order are put in the order of the pipeline', ({ expect }) => {
+    // Stages report as they end, so the sink can report before the stage that feeds it.
+    const reported = [
+      { id: 'Tasks', kind: 'sink', in: 1, out: 1, downstream: 0 },
+      { id: 'asks-a-question', kind: 'filter', in: 3, out: 1, downstream: 2 },
+      { id: 'file', kind: 'map', in: 1, out: 1, downstream: 1 },
+    ];
+    const messages = [
+      makeMessage({ pid: 'root', triggerEntityId: TRIGGER_ID, timestamp: 1000 }),
+      ...reported.map((stage) =>
+        makeMessage({
+          pid: 'root',
+          triggerEntityId: TRIGGER_ID,
+          eventType: Trace.PipelineStage.key,
+          eventData: stage,
+          timestamp: 1500,
+        }),
+      ),
+    ];
+    const [run] = groupIntoRuns(messages, new Set([TRIGGER_ID]));
+    expect(run.stages?.map((stage) => stage.id)).toEqual(['asks-a-question', 'file', 'Tasks']);
+  });
+
   test('a failed run carries its error', ({ expect }) => {
     const messages = [
       makeMessage({ pid: 'root', triggerEntityId: TRIGGER_ID, timestamp: 1000 }),
