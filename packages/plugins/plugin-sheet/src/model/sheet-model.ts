@@ -162,7 +162,7 @@ export class SheetModel extends Resource {
     invariant(this._node);
     const { hf } = this._node.graph;
     const sheetId = this._node.sheetId;
-    const current = this._cellValues();
+    const current = this._placedValues();
     for (const key of new Set([...Object.keys(this._synced), ...Object.keys(current)])) {
       const value = current[key];
       if (value === this._synced[key]) {
@@ -184,8 +184,19 @@ export class SheetModel extends Resource {
     this._synced = current;
   }
 
-  private _cellValues(): Record<string, unknown> {
-    return Object.fromEntries(Object.entries(this._sheet.cells).map(([key, { value }]) => [key, value]));
+  /**
+   * The stored value of each cell whose row and column are in the sheet, the cells the engine holds. A cell left out
+   * here reaches the engine as a new cell once its row or column returns.
+   */
+  private _placedValues(): Record<string, unknown> {
+    return Object.fromEntries(
+      Object.entries(this._sheet.cells)
+        .filter(([key]) => {
+          const { col, row } = SheetUtil.addressFromIndex(this._sheet, key);
+          return col >= 0 && row >= 0;
+        })
+        .map(([key, { value }]) => [key, value]),
+    );
   }
 
   /** A stored cell value as the engine holds it; `undefined` for a formula whose function binding is not loaded yet. */
@@ -206,7 +217,7 @@ export class SheetModel extends Resource {
     invariant(this._node);
     this._ownWrites.clear();
     this._cut = undefined;
-    this._synced = this._cellValues();
+    this._synced = this._placedValues();
     this._node.graph.hf.clearSheet(this._node.sheetId);
     Object.entries(this._sheet.cells).forEach(([key, { value }]) => {
       invariant(this._node);

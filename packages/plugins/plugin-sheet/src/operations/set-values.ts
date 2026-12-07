@@ -15,8 +15,9 @@ const handler: Operation.WithHandler<typeof SheetOperation.SetValues> = SheetOpe
     Effect.fn(function* ({ sheet: sheetRef, cells }) {
       const sheet = yield* Database.load(sheetRef);
       const writes = Object.entries(cells).map(([address, value]) => ({ cell: addressFromA1Notation(address), value }));
-      const rows = Math.max(0, ...writes.map(({ cell }) => cell.row + 1));
-      const columns = Math.max(0, ...writes.map(({ cell }) => cell.col + 1));
+      // A fold rather than a spread, which overflows the stack on a large table.
+      const rows = writes.reduce((most, { cell }) => Math.max(most, cell.row + 1), 0);
+      const columns = writes.reduce((most, { cell }) => Math.max(most, cell.col + 1), 0);
       if (rows > SheetUtil.MAX_ROWS || columns > SheetUtil.MAX_COLS) {
         return yield* Effect.die(
           new Error(`A sheet holds at most ${SheetUtil.MAX_ROWS} rows and ${SheetUtil.MAX_COLS} columns.`),

@@ -786,7 +786,7 @@ test QA-4: Ask the mailbox's chat for a routine that keeps a sheet of counts cur
       expect: the script the agent wrote, in the script editor
     - name: Enable the routine
       do: Click the Pipeline tab, then switch on Enable at the end of the toolbar.
-      expect: it reads live, with nothing left to process
+      expect: the switch is on and the source card reads 8/8 processed
     - name: Open the sheet
       do: Open the Email counts sheet.
       expect: the counts from the test
@@ -1487,6 +1487,15 @@ decision D-55: In QA-4 the sheet is open when the new mail arrives, so the updat
   by: user:wittjosiah
   affects: [QA-4]
   why: The user wanted to watch the sheet change rather than open it after the fact, and did not want the demo to leave the chat while the mailbox's row still marked the assistant's reply as pending. The star stays amber while a finished reply is unread, and the open chat marks it read.
+```
+
+```mdl
+decision D-56: QA-4's Enable step expects what the Pipeline tab shows, the switch on and 8/8 processed on the source card, as QA-9 does since [D-46]; its demo captions the step without the word live. Refines [D-52].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-4]
+  why: A review of the PR pointed out that the step ends on the Pipeline tab, where the live state is not shown, so "reads live" had nothing on screen to check.
 ```
 
 ---

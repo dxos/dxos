@@ -108,11 +108,11 @@ const sheetHolds = async ({ space, sheet, expected, names }) => {
       const row = key.split('@')[1];
       rows.set(row, [...(rows.get(row) ?? []), String(cell?.value ?? '').trim()]);
     }
-    return Object.entries(expected).every(([email, count]) =>
-      [...rows.values()].some(
-        (row) => (row.includes(email) || row.includes(names[email])) && row.includes(String(count)),
-      ),
-    );
+    // Exactly one row per sender, so a script that appends a tally rather than replacing it fails.
+    return Object.entries(expected).every(([email, count]) => {
+      const matching = [...rows.values()].filter((row) => row.includes(email) || row.includes(names[email]));
+      return matching.length === 1 && matching[0].includes(String(count));
+    });
   } catch {
     return false;
   }
@@ -125,11 +125,11 @@ const gridShows = ({ grid, expected, names }) => {
     const row = cell.getAttribute('aria-rowindex');
     rows.set(row, [...(rows.get(row) ?? []), (cell.textContent ?? '').trim()]);
   }
-  return Object.entries(expected).every(([email, count]) =>
-    [...rows.values()].some(
-      (row) => (row.includes(email) || row.includes(names[email])) && row.includes(String(count)),
-    ),
-  );
+  // Exactly one row per sender, so a script that appends a tally rather than replacing it fails.
+  return Object.entries(expected).every(([email, count]) => {
+    const matching = [...rows.values()].filter((row) => row.includes(email) || row.includes(names[email]));
+    return matching.length === 1 && matching[0].includes(String(count));
+  });
 };
 
 const hasCounts = (page, expected) => page.evaluate(sheetHolds, { space: SPACE, sheet: SHEET, expected, names: NAMES });
@@ -172,48 +172,39 @@ const waitForPipeline = (page, name, test, timeout = 60_000) =>
     { timeout, polling: 250 },
   );
 
-/** Whether the mailbox holds a message with this subject. */
-const delivered = (page, subject) =>
-  page.evaluate(
-    async ({ space, subject }) => {
-      try {
-        const { client, DXN, Filter, Query } = globalThis.dxos;
-        const found = client.spaces.get().find((candidate) => candidate.properties?.name === space);
-        const [mailbox] = await found.db.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run();
-        const feed = await mailbox.feed.load();
-        const messages = await found.db
-          .query(Query.select(Filter.type(DXN.make('org.dxos.type.message'))).from(feed))
-          .run();
-        return messages.some((message) => message.properties?.subject === subject);
-      } catch {
-        return false;
-      }
-    },
-    { space: SPACE, subject },
-  );
-
 /**
  * Delivers an email as a sync would: appended to the mailbox's feed, which the routine's trigger watches, and filed
  * under the Inbox tag, which the mailbox's Inbox folder lists.
  */
 const deliver = async (page, email) => {
-  if (await delivered(page, email.subject)) {
-    return;
-  }
   await page.evaluate(
     async ({ space, email }) => {
       const { client, DXN, Filter, Query, Obj } = globalThis.dxos;
       const found = client.spaces.get().find((candidate) => candidate.properties?.name === space);
       const [mailbox] = await found.db.query(Filter.type(DXN.make('org.dxos.type.mailbox'))).run();
       const feed = await mailbox.feed.load();
-      const [existing] = await found.db
+      const messages = await found.db
         .query(Query.select(Filter.type(DXN.make('org.dxos.type.message'))).from(feed))
         .run();
+      const tags = await found.db.query(Filter.type(DXN.make('org.dxos.type.tag'))).run();
+      const inbox = tags.find((tag) => tag.label === 'Inbox');
+      const index = await mailbox.tags.load();
+      const key = Object.keys(index.index).find((tagId) => tagId.endsWith(inbox.id));
+      // A run that stopped after appending the message but before tagging it leaves it to be filed here.
+      const appended = messages.find((message) => message.properties?.subject === email.subject);
+      if (appended) {
+        if (!index.index[key].includes(appended.id)) {
+          Obj.update(index, (index) => {
+            index.index[key].push(appended.id);
+          });
+        }
+        return;
+      }
       const threadId = `thread-${email.subject
         .replace(/^re:\s*/i, '')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')}`;
-      const message = Obj.make(Obj.getType(existing), {
+      const message = Obj.make(Obj.getType(messages[0]), {
         created: new Date().toISOString(),
         sender: { role: 'user', ...email.sender },
         blocks: [{ _tag: 'text', text: email.text }],
@@ -221,10 +212,6 @@ const deliver = async (page, email) => {
         properties: { subject: email.subject, threadId },
       });
       await found.db.appendToFeed(feed, [message]);
-      const tags = await found.db.query(Filter.type(DXN.make('org.dxos.type.tag'))).run();
-      const inbox = tags.find((tag) => tag.label === 'Inbox');
-      const index = await mailbox.tags.load();
-      const key = Object.keys(index.index).find((tagId) => tagId.endsWith(inbox.id));
       Obj.update(index, (index) => {
         index.index[key].push(message.id);
       });
@@ -301,13 +288,25 @@ const waitForAgent = (page) =>
   );
 
 /**
- * Waits until no sidebar row carries the assistant's star: animated while the agent works, amber once it has finished
- * and its reply is unread. The open chat marks its reply read, so the demo stays on it until then.
+ * Waits until the mailbox's row in the sidebar carries no assistant star: animated while the agent works, amber once
+ * it has finished and its reply is unread. The open chat marks its reply read, so the demo stays on it until then.
  */
 const waitForRead = (page) =>
   page.waitForFunction(
-    (selector) => !document.querySelector(selector),
-    '[data-testid="deck.sidebar"] [data-scope="attention-glyph"][data-mark="star"]',
+    ({ sidebar, label }) => {
+      const glyphSelector = '[data-scope="attention-glyph"][data-part="root"]';
+      const text = [...document.querySelectorAll(`${sidebar} *`)].find(
+        (element) => element.children.length === 0 && element.textContent?.trim() === label,
+      );
+      // The row is the nearest element around the label that holds a glyph.
+      let row = text?.parentElement;
+      while (row && !row.querySelector(glyphSelector)) {
+        row = row.parentElement;
+      }
+      const glyph = row?.querySelector(glyphSelector);
+      return Boolean(glyph) && glyph.getAttribute('data-mark') !== 'star';
+    },
+    { sidebar: '[data-testid="deck.sidebar"]', label: MAILBOX },
     { timeout: 60_000, polling: 500 },
   );
 
@@ -374,7 +373,12 @@ export const steps = [
   {
     name: 'Prep (off camera): create Northwind Sales with an empty Email counts sheet',
     setup: true,
-    done: ({ page }) =>
+    done: async ({ page }) =>
+      (await page
+        .locator(`[data-testid="deck.sidebar"] :text-is("${SPACE}")`)
+        .first()
+        .isVisible()
+        .catch(() => false)) &&
       page.evaluate(
         async ({ space, sheet }) => {
           try {
@@ -463,7 +467,7 @@ export const steps = [
     name: "Ask the mailbox's chat",
     narration:
       "Ask the chat beside the mailbox for a routine that counts each sender's email into the Email counts sheet.",
-    done: async ({ page }) => (await pipelineName(page)) !== null && hasCounts(page, FIRST_COUNTS),
+    done: async ({ page }) => (await pipelineName(page)) !== null,
     run: async ({ demo, page }) => {
       await caption(demo, "Ask the mailbox's chat for a routine");
       await openAssistant(demo, page);
@@ -475,6 +479,10 @@ export const steps = [
     name: 'The agent builds a pipeline and tests it',
     narration:
       "The agent builds the routine as a pipeline: a script that runs the mailbox's feed through named stages. It tests it on the mail already in the inbox, and leaves enabling it to you.",
+    // Later steps change the counts, so a replay takes either set as the build having finished.
+    done: async ({ page }) =>
+      (await pipelineName(page)) !== null &&
+      ((await hasCounts(page, FIRST_COUNTS)) || (await hasCounts(page, SECOND_COUNTS))),
     run: async ({ demo, page }) => {
       await caption(demo, 'The agent builds a pipeline and tests it on the inbox');
       await demo.speed({ factor: 8 });
@@ -565,7 +573,7 @@ export const steps = [
       await demo.click({ selector: ENABLE, label: 'Enable' });
       await page.locator(`${PANEL}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
       await waitForPipeline(page, 'pending', { equals: 0 });
-      await caption(demo, 'Live: it has processed the whole inbox', { position: 'bottom', hold: 3_000 });
+      await caption(demo, 'On: every email in the inbox processed', { position: 'bottom', hold: 3_000 });
       await page.waitForTimeout(BEAT * 2);
     },
   },

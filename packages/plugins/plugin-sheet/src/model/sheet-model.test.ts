@@ -115,10 +115,13 @@ describe('SheetModel', () => {
     await expect.poll(() => model.getValue(addressFromA1Notation('B1'))).toBe(0);
   });
 
-  test('opens over a cell whose row is not in the sheet, and shows the rest', async () => {
+  test('opens over a cell whose row is not in the sheet, shows the rest, and shows it once the row returns', async () => {
     const space = await testBuilder.client.spaces.create();
     const graph = testBuilder.registry.createGraph(space);
+    // The graph resets every model once its functions load; past that, only the sync can place the cell.
+    const functionsLoaded = graph.update.waitFor((event) => event.type === 'functionsUpdated');
     await graph.open();
+    await functionsLoaded;
 
     const sheet = Sheet.make({ rows: 5, columns: 5 });
     Obj.update(sheet, (sheet) => {
@@ -130,6 +133,12 @@ describe('SheetModel', () => {
     onTestFinished(() => void model.close());
 
     expect(model.getValue(addressFromA1Notation('A1'))).toBe('kept');
+
+    const row = sheet.rows.length;
+    Obj.update(sheet, (sheet) => {
+      sheet.rows.push('unknown');
+    });
+    await expect.poll(() => model.getValue({ row, col: 0 })).toBe('orphan');
   });
 
   test('cut and paste moves a formula in the sheet, and it computes where it lands', async () => {
