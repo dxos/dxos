@@ -36,6 +36,7 @@ import { translations } from '@dxos/react-ui/translations';
 import * as Protocol from '../../workspace/Protocol.ts';
 import { api } from '../client.ts';
 import { compareFromUrl, compareToUrl } from '../compareParam.ts';
+import { languageOf } from '../language.ts';
 import { type DiffLine, lineDiff } from '../lineDiff.ts';
 import { DEFAULT_FILE_ICON, FILE_ICONS, type Glyph, PACKAGE_ICON, SYMBOL_ICONS } from './vscode-icons.generated.ts';
 
@@ -342,11 +343,6 @@ const renderRow = (node: TreeNode<Protocol.TreeNode>) => (
     </span>
   </Tree.Item>
 );
-
-const languageOf = (path: string | undefined): string => {
-  const extension = path?.match(/\.([^./]+)$/)?.[1];
-  return extension === 'ts' || extension === 'tsx' || extension === 'mts' ? 'typescript' : (extension ?? 'text');
-};
 
 /** What every card in the stack shows of its declaration: the signature alone, or the implementation too. */
 type SourceMode = 'signature' | 'implementation';
