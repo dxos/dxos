@@ -138,6 +138,7 @@ const program = ({ code, names }: SandboxInit): string =>
 const limitToSpace = (access: WorkerSandbox.EchoAccess, spaceId: SpaceId): WorkerSandbox.EchoAccess => {
   const data = access.DataService;
   const query = access.QueryService;
+  const feeds = access.FeedService;
   const outside = (other: string | undefined) =>
     new Error(`Space ${other ?? '(none)'} is outside this sandbox, which reaches only space ${spaceId}.`);
   const refused = (call: string) => new Error(`${call} is not available inside the sandbox.`);
@@ -196,6 +197,39 @@ const limitToSpace = (access: WorkerSandbox.EchoAccess, spaceId: SpaceId): Worke
       'QueryService.setConfig': () => Effect.fail(refused('setConfig')),
       'QueryService.reindex': () => Effect.fail(refused('reindex')),
     },
+    // Every feed call names its space, so each is served for this space alone.
+    ...(feeds !== undefined && {
+      FeedService: {
+        'FeedService.queryFeed': (request, options) =>
+          request.query.spaceId === spaceId
+            ? feeds['FeedService.queryFeed'](request, options)
+            : Effect.fail(outside(request.query.spaceId)),
+        'FeedService.subscribeFeed': (request, options) =>
+          request.query.spaceId === spaceId
+            ? feeds['FeedService.subscribeFeed'](request, options)
+            : Stream.fail(outside(request.query.spaceId)),
+        'FeedService.insertIntoFeed': (request, options) =>
+          request.spaceId === spaceId
+            ? feeds['FeedService.insertIntoFeed'](request, options)
+            : Effect.fail(outside(request.spaceId)),
+        'FeedService.deleteFromFeed': (request, options) =>
+          request.spaceId === spaceId
+            ? feeds['FeedService.deleteFromFeed'](request, options)
+            : Effect.fail(outside(request.spaceId)),
+        'FeedService.syncFeed': (request, options) =>
+          request.spaceId === spaceId
+            ? feeds['FeedService.syncFeed'](request, options)
+            : Effect.fail(outside(request.spaceId)),
+        'FeedService.getSyncState': (request, options) =>
+          request.spaceId === spaceId
+            ? feeds['FeedService.getSyncState'](request, options)
+            : Effect.fail(outside(request.spaceId)),
+        'FeedService.subscribeSyncState': (request, options) =>
+          request.spaceId === spaceId
+            ? feeds['FeedService.subscribeSyncState'](request, options)
+            : Stream.fail(outside(request.spaceId)),
+      },
+    }),
   };
 };
 

@@ -6,6 +6,8 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Atom from 'effect/reactivity/Atom';
 import React, { useCallback, useMemo, useState } from 'react';
 
+import { Obj } from '@dxos/echo';
+import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { withAttention } from '@dxos/react-ui-attention/testing';
 import { withMosaic } from '@dxos/react-ui-mosaic/testing';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -22,6 +24,32 @@ import { TopicBoard, type TopicBoardProps, type TopicColumn, UNSORTED_COLUMN_ID 
 type Topic = { id: string; label: string; hue: string };
 
 const HUES = ['blue', 'green', 'amber', 'purple'];
+
+/** The topic that holds the story's documents. */
+const DOCUMENTS_TOPIC: Topic = { id: 'topic-documents', label: 'Documents', hue: 'indigo' };
+
+const DOCUMENTS = [
+  {
+    name: 'Launch plan',
+    content:
+      '# Launch plan\n\nShip the beta to the waitlist in two waves.\n\n- Wave one: design partners\n- Wave two: everyone else on the list',
+  },
+  {
+    name: 'Meeting notes',
+    content:
+      '# Weekly sync\n\nAgreed to freeze the schema before the migration lands, and to move the review to Thursday.',
+  },
+  {
+    name: 'Pricing questions',
+    content: 'Do seats count viewers? Should the team plan include the assistant, or is it an add-on?',
+  },
+  { name: 'Untitled draft', content: '' },
+  {
+    name: 'Research summary',
+    content:
+      '## Findings\n\n1. Most users sort mail by project, not by sender.\n2. Threads that span projects are rare but painful.\n3. Nobody uses more than six topics at once.',
+  },
+];
 
 /** A copy of `set` with `id` toggled, or set to `member` when given. */
 const toggleMember = (set: ReadonlySet<string>, id: string, member = !set.has(id)): ReadonlySet<string> => {
@@ -49,19 +77,33 @@ const makeConversations = (count: number): MessageGroup[] => {
 };
 
 /** The board over in-memory topics: a conversation's topic is a map entry rather than a tag. */
-const DefaultStory = ({ count = 30, topics: initialTopics = 2 }: { count?: number; topics?: number }) => {
+const DefaultStory = ({
+  count = 30,
+  topics: initialTopics = 2,
+  documents: withDocuments = false,
+}: {
+  count?: number;
+  topics?: number;
+  /** Adds a topic whose cards are markdown documents. */
+  documents?: boolean;
+}) => {
   const [items] = useState(() => makeConversations(count));
-  const [topics, setTopics] = useState<Topic[]>(() =>
-    Array.from({ length: initialTopics }, (_, index) => ({
+  const [documents] = useState(() => (withDocuments ? DOCUMENTS.map((props) => Markdown.make(props)) : []));
+  const [topics, setTopics] = useState<Topic[]>(() => [
+    ...Array.from({ length: initialTopics }, (_, index) => ({
       id: `topic-${index}`,
       label: `Topic ${index + 1}`,
       hue: HUES[index % HUES.length],
     })),
-  );
+    ...(withDocuments ? [DOCUMENTS_TOPIC] : []),
+  ]);
   const [assigned, setAssigned] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      items.slice(0, initialTopics * 2).map((item, index) => [item.id, `topic-${index % Math.max(initialTopics, 1)}`]),
-    ),
+    Object.fromEntries([
+      ...items
+        .slice(0, initialTopics * 2)
+        .map((item, index) => [item.id, `topic-${index % Math.max(initialTopics, 1)}`]),
+      ...documents.map((document) => [document.id, DOCUMENTS_TOPIC.id]),
+    ]),
   );
 
   // Every third conversation is unread, so both read states show; opening a card marks it read.
@@ -92,27 +134,49 @@ const DefaultStory = ({ count = 30, topics: initialTopics = 2 }: { count?: numbe
         kind: 'unsorted',
         label: 'Unsorted',
         items: items.filter((item) => !topics.some((topic) => topic.id === assigned[item.id])),
+        documents: documents.filter((document) => !topics.some((topic) => topic.id === assigned[document.id])),
       },
       ...topics.map((topic): TopicColumn => ({
         ...topic,
         kind: 'topic',
         items: items.filter((item) => assigned[item.id] === topic.id),
+        documents: documents.filter((document) => assigned[document.id] === topic.id),
       })),
     ],
-    [items, topics, assigned],
+    [items, documents, topics, assigned],
   );
 
-  const handleMove = useCallback((item: InboxStackItem, column: TopicColumn) => {
+  /** Files a card under the column's topic; the new column first creates a topic named by `getLabel`. */
+  const assign = useCallback((cardId: string, column: TopicColumn, getLabel: () => string | undefined) => {
     if (column.kind === 'new') {
-      const latest = isMessageGroup(item) ? item.messages[0] : item;
       const id = `topic-${Date.now()}`;
-      setTopics((topics) => [
-        ...topics,
-        { id, label: Topics.makeLabel(latest && getMessageProps(latest).subject), hue: HUES[topics.length % 4] },
-      ]);
-      setAssigned((assigned) => ({ ...assigned, [item.id]: id }));
+      setTopics((topics) => [...topics, { id, label: Topics.makeLabel(getLabel()), hue: HUES[topics.length % 4] }]);
+      setAssigned((assigned) => ({ ...assigned, [cardId]: id }));
     } else {
-      setAssigned((assigned) => ({ ...assigned, [item.id]: column.id }));
+      setAssigned((assigned) => ({ ...assigned, [cardId]: column.id }));
+    }
+  }, []);
+
+  const handleMove = useCallback(
+    (item: InboxStackItem, column: TopicColumn) =>
+      assign(item.id, column, () => {
+        const latest = isMessageGroup(item) ? item.messages[0] : item;
+        return latest && getMessageProps(latest).subject;
+      }),
+    [assign],
+  );
+
+  const handleDocumentMove = useCallback(
+    (document: Markdown.Document, column: TopicColumn) => assign(document.id, column, () => document.name),
+    [assign],
+  );
+
+  const handleDocumentChange = useCallback((document: Markdown.Document, content: string) => {
+    const text = document.content.target;
+    if (text) {
+      Obj.update(text, (text) => {
+        text.content = content;
+      });
     }
   }, []);
 
@@ -141,6 +205,8 @@ const DefaultStory = ({ count = 30, topics: initialTopics = 2 }: { count?: numbe
       starredAtom={starredAtom}
       onAction={handleAction}
       onMove={handleMove}
+      onDocumentMove={handleDocumentMove}
+      onDocumentChange={handleDocumentChange}
       onColumnMove={handleColumnMove}
       onColumnDelete={handleColumnDelete}
     />
@@ -165,6 +231,14 @@ export const Default: Story = {
   args: {
     count: 30,
     topics: 2,
+  },
+};
+
+export const WithDocuments: Story = {
+  args: {
+    count: 30,
+    topics: 2,
+    documents: true,
   },
 };
 

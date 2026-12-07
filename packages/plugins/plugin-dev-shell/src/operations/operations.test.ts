@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, test } from 'vitest';
 import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Skill from '@dxos/compute/Skill';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { DevShellOperationHandlerSet } from '#operations';
@@ -51,8 +52,8 @@ describe('dev shell operations', () => {
 
   test('the skill exposes exactly the harness tools', ({ expect }) => {
     expect([...DevShellSkill.make().tools]).to.deep.eq([
-      Operation.toolName(DevShellOperation.Bash),
-      Operation.toolName(DevShellOperation.Edits),
+      Skill.toolName(DevShellOperation.Bash),
+      Skill.toolName(DevShellOperation.Edits),
     ]);
   });
 

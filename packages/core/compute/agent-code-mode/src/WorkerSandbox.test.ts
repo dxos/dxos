@@ -10,17 +10,20 @@ import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { callTool } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
+import { ContentBlock } from '@dxos/types';
 
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
 import type { Dialect, LookupOperation as FindOperation, SandboxOperation } from './Dialect.ts';
 import { EVAL_TOOL_NAME, STATE_TRAILER, makeEvalToolkit } from './eval-tool.ts';
 import type * as Sandbox from './Sandbox.ts';
+import { makeProcessManager } from './testing/process-manager.ts';
 import * as WorkerSandbox from './WorkerSandbox.ts';
 
 /** What the code printed, without the trailer every result the model reads ends with. */
@@ -261,6 +264,23 @@ describe('worker sandbox', () => {
     expect(output).toEqual('tasks 1 tagged Failure');
   }, 60_000);
 
+  test('a file printed in the worker reaches the model as a file block', async () => {
+    const { call } = await setup();
+    const url = `data:application/pdf;base64,${Buffer.from('%PDF-1.4').toString('base64')}`;
+    const file = `{ _tag: 'file', url: '${url}', name: 'a.pdf', mediaType: 'application/pdf' }`;
+    for (const [dialect, code] of [
+      [PlainDialect, `print({ _tag: '~@dxos/types/ContentBlock.ContentBlockResult', content: [${file}] });`],
+      [EffectDialect, `yield* print('statement', ${file});`],
+    ] as const) {
+      const result = await call(dialect, code);
+      expect(result.error).toBeUndefined();
+      expect(ContentBlock.isContentBlockResult(result.result)).toBe(true);
+      const content = ContentBlock.isContentBlockResult(result.result) ? result.result.content : [];
+      expect(content[0]?._tag === 'text' && content[0].text).toContain('[file "a.pdf" (application/pdf): attached');
+      expect(content[1]).toMatchObject({ _tag: 'file', url, name: 'a.pdf' });
+    }
+  }, 60_000);
+
   test('prints a live object as its card', async () => {
     const { db, run } = await setup();
     db.add(Obj.make(Task, { title: 'Write the docs', status: 'open' }));
@@ -309,12 +329,20 @@ describe('worker sandbox', () => {
   }, 60_000);
 
   test('reports a setup failure instead of waiting out the budget', async () => {
-    const { runWith } = await setup();
+    const { sandbox, runtime } = await setup();
     // An unknown dialect fails in the worker BEFORE it can run anything. Without a report the host
     // would wait for the whole timeout and then blame one, so the message is the assertion.
-    const output = await runWith({ ...PlainDialect, name: 'no-such-dialect' }, 'print("unreachable");');
-    expect(output).toContain('Unknown dialect: no-such-dialect');
-    expect(output).not.toContain('killed');
+    const { message } = await EffectEx.runPromise(
+      sandbox
+        .evaluate({
+          code: 'print("unreachable");',
+          dialect: { ...PlainDialect, name: 'no-such-dialect' },
+          context: { runtime, operations: [], print: () => {} },
+        })
+        .pipe(Effect.flip),
+    );
+    expect(message).toContain('Unknown dialect: no-such-dialect');
+    expect(message).not.toContain('killed');
   }, 60_000);
 
   test('reports a worker that dies before the channel exists', async () => {
@@ -461,6 +489,80 @@ describe('worker sandbox', () => {
       expect(output).toEqual(`stored ${TASK_TYPENAME} open true`);
     }, 60_000);
 
+    test('stores an update, an append and a removal of feed items', async () => {
+      const { db, runWith } = await setup();
+      const feed = db.add(Feed.make());
+      await db.appendToFeed(feed, [
+        Obj.make(Task, { title: 'Reply to Dana', status: 'open' }),
+        Obj.make(Task, { title: 'Archive the thread', status: 'open' }),
+      ]);
+      await db.flush();
+
+      const prelude = `
+        const Task = yield* Database.resolve('${TASK_DXN}');
+        const feed = yield* Database.resolve('${Obj.getURI(feed)}');
+        const tasks = yield* Feed.query(feed, Filter.type(Task)).run;
+        const titled = (title) => tasks.find((task) => task.title === title);
+      `;
+      const written = await runWith(
+        EffectDialect,
+        `${prelude}
+        Obj.update(titled('Reply to Dana'), (task) => { task.status = 'done'; });
+        yield* Feed.remove(feed, [titled('Archive the thread')]);
+        yield* Feed.append(feed, [Obj.make(Task, { title: 'Call Dana', status: 'open' })]);
+        yield* Database.flush();
+        yield* print('written');
+      `,
+      );
+      expect(written).toEqual('written');
+
+      // A second program has none of the first one's objects: it reads what was stored.
+      const stored = await runWith(
+        EffectDialect,
+        `${prelude}
+        yield* print(tasks.map((task) => task.title + ' ' + task.status).sort().join(', '));
+      `,
+      );
+      expect(stored).toEqual('Call Dana open, Reply to Dana done');
+    }, 60_000);
+
+    test('names Feed.remove when Database.remove is given a feed item', async () => {
+      const { db, runWith } = await setup();
+      const feed = db.add(Feed.make());
+      await db.appendToFeed(feed, [Obj.make(Task, { title: 'Reply to Dana', status: 'open' })]);
+      await db.flush();
+
+      const output = await runWith(
+        EffectDialect,
+        `
+        const feed = yield* Database.resolve('${Obj.getURI(feed)}');
+        const [task] = yield* Feed.query(feed, Filter.type(yield* Database.resolve('${TASK_DXN}'))).run;
+        yield* Database.remove(task);
+      `,
+      );
+      expect(output).toContain('use `Feed.remove(feed, [item])`');
+    }, 60_000);
+
+    test('fails an update of a feed item when the host serves no feed service to store it', async () => {
+      const { db, runOn, sandboxWithoutFeeds } = await setup();
+      const feed = db.add(Feed.make());
+      await db.appendToFeed(feed, [Obj.make(Task, { title: 'Reply to Dana', status: 'open' })]);
+      await db.flush();
+
+      const output = await runOn(
+        sandboxWithoutFeeds,
+        EffectDialect,
+        `
+        const feed = yield* Database.resolve('${Obj.getURI(feed)}');
+        const [task] = yield* Feed.query(feed, Filter.type(yield* Database.resolve('${TASK_DXN}'))).run;
+        Obj.update(task, (task) => { task.status = 'done'; });
+        yield* print('updated');
+      `,
+      );
+      expect(output).toContain('Feed item cannot be changed');
+      expect(output).not.toContain('updated');
+    }, 60_000);
+
     test('passes a reference to an operation as a reference', async () => {
       const { runWith } = await setup();
 
@@ -524,12 +626,30 @@ const setup = async () => {
   const makeSandbox = (entry: URL) =>
     WorkerSandbox.make({
       entry,
-      echo: () => ({ DataService: peer.host.dataService, QueryService: peer.host.queryService }),
+      echo: () => ({
+        DataService: peer.host.dataService,
+        QueryService: peer.host.queryService,
+        FeedService: peer.host.feedService,
+      }),
     });
 
   const sandbox = makeSandbox(BUILT_ENTRY);
 
-  const runtime = Context.make(Database.Service, { db }).pipe(Context.add(Operation.Service, hostOperations(db)));
+  /** A host that serves the data and query services only, as one without a feed service does. */
+  const sandboxWithoutFeeds = WorkerSandbox.make({
+    entry: BUILT_ENTRY,
+    echo: () => ({ DataService: peer.host.dataService, QueryService: peer.host.queryService }),
+  });
+
+  const { manager, dispose } = await makeProcessManager();
+
+  onTestFinished(dispose);
+
+  const runtime = Context.make(Database.Service, { db }).pipe(
+    Context.add(Operation.Service, hostOperations(db)),
+
+    Context.add(Process.ManagerService, manager),
+  );
 
   /** Runs `code` in a worker exactly as a turn would, returning what it printed. */
   const run = (code: string, timeout?: Duration.Input) => runWith(PlainDialect, code, timeout);
@@ -543,7 +663,22 @@ const setup = async () => {
   const runWithLookup = (dialect: Dialect, code: string, lookupOperation: FindOperation) =>
     runOn(sandbox, dialect, code, undefined, lookupOperation);
 
-  const runOn = (
+  const runOn = async (
+    sandbox: Sandbox.Sandbox,
+    dialect: Dialect,
+    code: string,
+    timeout?: Duration.Input,
+    lookupOperation?: FindOperation,
+  ) => {
+    const result = await callOn(sandbox, dialect, code, timeout, lookupOperation);
+    // A failed call's text is what the model is shown in place of a result.
+    return untrailed(result.error ?? Schema.decodeUnknownSync(Schema.String)(JSON.parse(String(result.result))));
+  };
+
+  /** The tool result itself, for a call whose result is content blocks rather than text. */
+  const call = (dialect: Dialect, code: string) => callOn(sandbox, dialect, code);
+
+  const callOn = (
     sandbox: Sandbox.Sandbox,
     dialect: Dialect,
     code: string,
@@ -560,17 +695,15 @@ const setup = async () => {
           ...(lookupOperation !== undefined ? { lookupOperation } : {}),
           timeout,
         });
-        const result = yield* callTool(yield* toolkit.handlers, {
+        return yield* callTool(yield* toolkit.handlers, {
           _tag: 'toolCall',
           toolCallId: 'test',
           name: EVAL_TOOL_NAME,
           input: JSON.stringify({ code }),
           providerExecuted: false,
         });
-        // A failed call's text is what the model is shown in place of a result.
-        return untrailed(result.error ?? Schema.decodeUnknownSync(Schema.String)(JSON.parse(String(result.result))));
       }),
     );
 
-  return { db, run, runWith, runWithEntry, runWithLookup };
+  return { db, sandbox, runtime, run, runWith, runOn, runWithEntry, runWithLookup, call, sandboxWithoutFeeds };
 };

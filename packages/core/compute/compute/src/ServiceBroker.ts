@@ -178,6 +178,31 @@ export const resolve: {
 } = (...args: Parameters<Context.Service.Shape<typeof ServiceBroker>['resolve']>) =>
   ServiceBroker.use((service) => service.resolve(...args));
 
+/**
+ * Resolves `tag` through the {@link ServiceBroker} in context, under that broker's own resolution context.
+ *
+ * What code running as a process (a script, a code-mode `eval`) calls: the broker a process holds is
+ * {@link bind}-bound to the process, so the code names only the service it wants.
+ *
+ * @example
+ * ```ts
+ * const Clock = Context.Service<{ now: () => number }>('com.example/Clock');
+ * const clock = yield* ServiceBroker.get(Clock);
+ * ```
+ */
+export const get = <Tag extends Context.Key<any, any>>(
+  tag: Tag,
+): Effect.Effect<Context.Service.Shape<Tag>, ServiceNotAvailableError, Scope.Scope | ServiceBroker> => resolve(tag, {});
+
+/**
+ * A broker that resolves every request under `context`, whatever context the request names.
+ *
+ * How a process is handed a broker: the resolution context is the process's own (its space, identity,
+ * process), so code running in it cannot resolve another space's services by naming that space.
+ */
+export const bind = (broker: ServiceBroker, context: ResolutionContext): ServiceBroker =>
+  make((tag, _requested) => broker.resolve(tag, context), { services: broker.services });
+
 export const resolveAll = <const Tags extends readonly Context.Key<any, any>[]>(
   tags: Tags,
   context: ResolutionContext,

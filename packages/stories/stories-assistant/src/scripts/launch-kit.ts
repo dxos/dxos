@@ -4,7 +4,7 @@
 
 import { ScriptedScene } from '@dxos/ai/testing';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
 
 import { composerAsides, threadPrompt } from '../testing/scripted.ts';
@@ -100,10 +100,10 @@ export const LAUNCH_REQUEST =
 /** Sent while the subagents work, to show the agent keeps talking. */
 export const SIDE_QUESTION = 'While they work: which day should we launch?';
 
-const UPDATE_TASKS = Operation.toolName(PlanningSkill.Operations.UpdateTasks);
-const CREATE_DOCUMENT = Operation.toolName(MarkdownOperation.Create);
-const UPDATE_DOCUMENT = Operation.toolName(MarkdownOperation.Update);
-const CHECKPOINT_DOCUMENT = Operation.toolName(MarkdownOperation.CreateCheckpoint);
+const UPDATE_TASKS = Skill.toolName(PlanningSkill.Operations.UpdateTasks);
+const CREATE_DOCUMENT = Skill.toolName(MarkdownOperation.Create);
+const UPDATE_DOCUMENT = Skill.toolName(MarkdownOperation.Update);
+const CHECKPOINT_DOCUMENT = Skill.toolName(MarkdownOperation.CreateCheckpoint);
 
 /** The checklist update-tasks returns, with each task's URI captured under its key. */
 export const LAUNCH_CHECKLIST = new RegExp(

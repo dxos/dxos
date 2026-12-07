@@ -1,0 +1,114 @@
+{
+  "name": "@dxos/plugin-viewport",
+  "version": "0.17.0",
+  "private": true,
+  "description": "Lets the in-app assistant see what the user sees: the app graph, the visible surfaces and screenshots of them.",
+  "homepage": "https://dxos.org",
+  "bugs": "https://github.com/dxos/dxos/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dxos/dxos"
+  },
+  "license": "FSL-1.1-Apache-2.0",
+  "author": "DXOS.org",
+  "sideEffects": false,
+  "type": "module",
+  "imports": {
+    "#introspect": {
+      "source": "./src/introspect/index.ts",
+      "types": "./dist/types/src/introspect/index.d.ts",
+      "default": "./dist/lib/introspect.mjs"
+    },
+    "#meta": {
+      "source": "./dx.config.ts",
+      "types": "./dist/types/dx.config.d.ts",
+      "workerd": "./dist/lib/ViewportPlugin.workerd.mjs",
+      "node": "./dist/lib/ViewportPlugin.node.mjs",
+      "default": "./dist/lib/ViewportPlugin.mjs"
+    },
+    "#operations": {
+      "source": "./src/operations/index.ts",
+      "types": "./dist/types/src/operations/index.d.ts",
+      "default": "./dist/lib/operations.mjs"
+    },
+    "#skills": {
+      "source": "./src/skills/index.ts",
+      "types": "./dist/types/src/skills/index.d.ts",
+      "default": "./dist/lib/skills.mjs"
+    },
+    "#types": {
+      "source": "./src/types/index.ts",
+      "types": "./dist/types/src/types/index.d.ts",
+      "default": "./dist/lib/types.mjs"
+    }
+  },
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/types/src/index.d.ts",
+      "import": "./dist/lib/index.mjs"
+    },
+    "./assets/PLUGIN.mdl": "./PLUGIN.mdl",
+    "./package.json": "./package.json",
+    "./ViewportIntrospect": {
+      "source": "./src/introspect/ViewportIntrospect.ts",
+      "types": "./dist/types/src/introspect/ViewportIntrospect.d.ts",
+      "import": "./dist/lib/ViewportIntrospect.mjs"
+    },
+    "./ViewportOperation": {
+      "source": "./src/types/ViewportOperation.ts",
+      "types": "./dist/types/src/types/ViewportOperation.d.ts",
+      "import": "./dist/lib/ViewportOperation.mjs"
+    },
+    "./ViewportPlugin": {
+      "source": "./dx.config.ts",
+      "types": "./dist/types/dx.config.d.ts",
+      "workerd": "./dist/lib/ViewportPlugin.workerd.mjs",
+      "node": "./dist/lib/ViewportPlugin.node.mjs",
+      "import": "./dist/lib/ViewportPlugin.mjs"
+    },
+    "./ViewportService": {
+      "source": "./src/types/ViewportService.ts",
+      "types": "./dist/types/src/types/ViewportService.d.ts",
+      "import": "./dist/lib/ViewportService.mjs"
+    }
+  },
+  "types": "dist/types/src/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "ViewportIntrospect": [
+        "dist/types/src/introspect/ViewportIntrospect.d.ts"
+      ],
+      "ViewportOperation": [
+        "dist/types/src/types/ViewportOperation.d.ts"
+      ],
+      "ViewportService": [
+        "dist/types/src/types/ViewportService.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "dist",
+    "dx.config.ts",
+    "src",
+    "PLUGIN.mdl"
+  ],
+  "dependencies": {
+    "@dxos/app-framework": "workspace:*",
+    "@dxos/app-graph": "workspace:*",
+    "@dxos/app-toolkit": "workspace:*",
+    "@dxos/compute": "workspace:*",
+    "@dxos/echo": "workspace:*",
+    "@dxos/errors": "workspace:*",
+    "@dxos/plugin-attention": "workspace:*",
+    "@dxos/types": "workspace:*",
+    "@dxos/util": "workspace:*",
+    "effect": "catalog:",
+    "html-to-image": "catalog:"
+  },
+  "devDependencies": {
+    "@dxos/effect": "workspace:*",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

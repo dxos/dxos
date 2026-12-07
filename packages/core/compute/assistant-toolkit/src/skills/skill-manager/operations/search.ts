@@ -12,6 +12,7 @@ import { EID } from '@dxos/keys';
 
 import {
   brief,
+  disabledPlugins,
   enabledSkillsIfBound,
   isEnabled,
   knownSkills,
@@ -27,7 +28,7 @@ import { Search, type SearchHit } from './definitions.ts';
 const DEFAULT_LIMIT = 10;
 
 /** Ties break by kind: what the agent can call first, since a passage only explains it. */
-const KIND_ORDER: Record<SearchHit['kind'], number> = { operation: 0, skill: 1, resource: 2, type: 3 };
+const KIND_ORDER: Record<SearchHit['kind'], number> = { operation: 0, skill: 1, resource: 2, type: 3, plugin: 4 };
 
 /** Where a skill links a document: the resource's name, or none for the text of its instructions. */
 type Link = { readonly skill: Skill.Skill; readonly resource?: string };
@@ -121,6 +122,24 @@ export default Search.pipe(
               name: type.typename,
               description: type.kind,
               fields: renderFields(type.fields),
+            },
+          });
+        }
+      }
+
+      // A disabled plugin's skills and operations are absent until it activates, so its config is all there is to match.
+      for (const plugin of yield* disabledPlugins) {
+        const score = namedBy(terms, plugin.id, plugin.name, plugin.description, ...(plugin.tags ?? []));
+        if (score > 0) {
+          hits.push({
+            score,
+            hit: {
+              kind: 'plugin',
+              key: plugin.id,
+              ...(plugin.name === undefined ? {} : { name: plugin.name }),
+              ...(plugin.description === undefined ? {} : { description: plugin.description }),
+              ...(plugin.tags === undefined ? {} : { tags: plugin.tags }),
+              enabled: false,
             },
           });
         }

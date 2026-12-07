@@ -60,9 +60,8 @@ describe('importBankNotifications', () => {
       ),
     ).toEqual({ statement: 2, security: 2, marketing: 3, other: 2, transaction: 26 });
 
-    const feed = await portfolio.feed.load();
     const transactions = await EffectEx.runAndForwardErrors(
-      Ledger.items(feed, Finance.Transaction).pipe(Effect.provide(Database.layer(db))),
+      Ledger.items(portfolio, Finance.Transaction).pipe(Effect.provide(Database.layer(db))),
     );
     const byMessage = Object.fromEntries(
       transactions.flatMap((transaction) => {

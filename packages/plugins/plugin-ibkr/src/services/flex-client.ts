@@ -8,6 +8,7 @@ import * as Finance from '@dxos/plugin-finance/Finance';
 import { Ibkr } from '#types';
 
 import { FLEX_BASE_URL } from '../constants.ts';
+import { IbkrUnexpectedFormatError } from '../errors.ts';
 
 export type FlexReport = {
   positions: Ibkr.Position[];
@@ -269,6 +270,33 @@ export const parseCashTransactions = (xml: string): Ibkr.CashTransactionRow[] =>
       };
     });
 
+/**
+ * Position transfers from the Transfers section: one row per security moved in or out. `direction` gives the sign,
+ * else the quantity's own. Rows that move only cash are left out, since Cash Transactions already carries them.
+ */
+export const parseTransfers = (xml: string): Ibkr.TransferRow[] =>
+  rows(xml, 'Transfer').flatMap((row) => {
+    const shares = num(row.quantity) ?? 0;
+    const symbol = text(row.symbol);
+    if (!symbol || shares === 0) {
+      return [];
+    }
+    const direction = row.direction?.toUpperCase();
+    const quantity = direction === 'OUT' ? -Math.abs(shares) : direction === 'IN' ? Math.abs(shares) : shares;
+    const positionAmount = num(row.positionAmount);
+    return [
+      {
+        ...rowFields(row),
+        symbol,
+        date: text(row.date) ?? text(row.dateTime) ?? text(row.settleDate) ?? '',
+        quantity,
+        price: num(row.transferPrice) ?? (positionAmount === undefined ? undefined : Math.abs(positionAmount / shares)),
+        type: text(row.type),
+        transactionId: text(row.transactionID),
+      },
+    ];
+  });
+
 /** Net asset value per account per day, in base currency, from `<EquitySummaryByReportDateInBase>`. */
 export const parseEquitySummary = (xml: string): Ibkr.EquitySummaryRow[] =>
   statementBlocks(xml).flatMap(({ attrs, body }) => {
@@ -310,6 +338,22 @@ const bodySnippet = (body: string): string => {
   return collapsed.length > BODY_SNIPPET_LENGTH ? `${collapsed.slice(0, BODY_SNIPPET_LENGTH)}…` : collapsed;
 };
 
+/** A header row of quoted or bare column names split by a delimiter Flex offers (comma, pipe, tab). */
+const DELIMITED_HEADER = /^(?:"[^"]*"|[^",|\t]+)(?:[,|\t](?:"[^"]*"|[^",|\t]*))+$/;
+
+/**
+ * Whether a GetStatement body is a statement in a format other than XML. Every Flex XML answer — report, error or
+ * "still generating" — and every proxy page starts with `<`, so text that does not is the statement itself.
+ */
+const nonXmlStatement = (body: string): { delimited: boolean } | undefined => {
+  const content = body.replace(/^﻿/, '').trim();
+  if (content === '' || content.startsWith('<')) {
+    return undefined;
+  }
+  const [firstLine = ''] = content.split(/\r?\n/, 1);
+  return { delimited: DELIMITED_HEADER.test(firstLine.trim()) };
+};
+
 /**
  * Reads a Flex response body, failing loudly on a non-2xx. The request goes through the CORS proxy,
  * which can answer with its own error page — parsing that as Flex XML yields `ErrorCode: undefined`
@@ -325,8 +369,9 @@ const readFlexBody = async (response: Response, step: string): Promise<string> =
 
 /**
  * Two-step Flex Web Service flow returning the raw report XML: SendRequest yields a reference code,
- * then GetStatement is polled until the report is generated (RETRYABLE_CODES and bodies that are not
- * Flex XML at all keep polling; RATE_LIMIT_CODES stop immediately; any other code fails fast).
+ * then GetStatement is polled until the report is generated (RETRYABLE_CODES and markup that is not
+ * Flex XML keep polling; RATE_LIMIT_CODES and a statement delivered as CSV or text stop immediately; any other code
+ * fails fast).
  *
  * Polling stays under IBKR's per-token cap (1 request/sec, 10/min): one SendRequest, a brief wait
  * to space the first poll, then a poll every `delayMs`. The default 8 polls spaced 7s span ~50s —
@@ -374,6 +419,11 @@ export const fetchFlexReportXml = async ({
     );
     if (xml.includes('<FlexQueryResponse')) {
       return xml;
+    }
+    // Polling again would fetch the same non-XML statement and spend the token's rate limit.
+    const nonXml = nonXmlStatement(xml);
+    if (nonXml) {
+      throw new IbkrUnexpectedFormatError({ ...nonXml, snippet: bodySnippet(xml) });
     }
     const code = tagText(xml, 'ErrorCode');
     if (code && RATE_LIMIT_CODES.has(code)) {

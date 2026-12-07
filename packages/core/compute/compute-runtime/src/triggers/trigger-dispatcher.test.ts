@@ -200,14 +200,16 @@ const TestHanlers = OperationHandlerSet.make(
 );
 
 /** Script runs the test backend received: it echoes each request rather than evaluating it. */
-const scriptRequests: Operation.ScriptRequest[] = [];
-/** What the test backend answers; a test that needs a failing script sets it and restores it. */
-let scriptResult: Operation.ScriptResult = { output: 'ran' };
-const scriptRunner: Operation.ScriptRunner = {
+const scriptRequests: ScriptRunner.Request[] = [];
+/** Why the test backend's script fails; a test that needs a failing script sets it and restores it. */
+let scriptFailure: string | undefined;
+const scriptRunner: ScriptRunner.ScriptRunner = {
   run: (request) =>
-    Effect.sync(() => {
+    Effect.suspend(() => {
       scriptRequests.push(request);
-      return scriptResult;
+      return scriptFailure === undefined
+        ? Effect.succeed('ran')
+        : Effect.fail(new Operation.ScriptFailure({ message: scriptFailure }));
     }),
 };
 
@@ -308,7 +310,7 @@ describe('TriggerDispatcher', () => {
           event: { data: { tick: 1 } } satisfies TriggerEvent.DirectEvent,
         });
 
-        expect(result).toEqual(Exit.succeed({ output: 'ran' }));
+        expect(result).toEqual(Exit.succeed('ran'));
         const [request] = scriptRequests;
         expect(request && Operation.isScriptRef(request.source) && request.source.script.uri).toBe(
           Ref.make(script).uri,
@@ -317,16 +319,16 @@ describe('TriggerDispatcher', () => {
     );
 
     it.effect(
-      'a script that reports a failure fails the trigger invocation',
+      'a script that fails fails the trigger invocation',
       Effect.fnUntraced(function* ({ expect }) {
         const script = yield* Database.add(Script.make({ name: 'Broken', source: "throw new Error('no')" }));
         const trigger = Trigger.make({ runnable: Ref.make(script), enabled: true, spec: Trigger.specDirect() });
         yield* Database.add(trigger);
         const dispatcher = yield* TriggerDispatcher;
-        scriptResult = { output: '', error: 'no' };
+        scriptFailure = 'no';
         const { result } = yield* dispatcher
           .invokeTrigger({ trigger, event: { data: {} } satisfies TriggerEvent.DirectEvent })
-          .pipe(Effect.ensuring(Effect.sync(() => (scriptResult = { output: 'ran' }))));
+          .pipe(Effect.ensuring(Effect.sync(() => (scriptFailure = undefined))));
 
         expect(Exit.isFailure(result)).toBe(true);
       }, Effect.provide(TestLayer())),

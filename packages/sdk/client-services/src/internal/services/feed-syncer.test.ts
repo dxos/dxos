@@ -569,6 +569,71 @@ describe('FeedSyncer', () => {
     });
   });
 
+  test('a server hint pulls only the named space, not every space the client syncs', async () => {
+    const hintedSpaceId = SpaceId.random();
+    const quietSpaceId = SpaceId.random();
+    const { syncer, sentMessages, pushToClient } = await createFeedSyncHarness({
+      spaceId: hintedSpaceId,
+      spaceIds: [hintedSpaceId, quietSpaceId],
+      pollingInterval: 60_000,
+    });
+    const pullsOf = (spaceId: SpaceId, since = 0) =>
+      sentMessages.slice(since).filter((message) => message._tag === 'QueryRequest' && message.spaceId === spaceId);
+
+    await syncer.open(new Context());
+    await vi.waitFor(() => {
+      expect(pullsOf(hintedSpaceId)).toHaveLength(1);
+      expect(pullsOf(quietSpaceId)).toHaveLength(1);
+    });
+    // Lets the initial round finish deciding what to poll next.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    for (let hint = 0; hint < 3; hint++) {
+      const since = sentMessages.length;
+      pushToClient({
+        _tag: 'FeedAdvanced',
+        spaceId: hintedSpaceId,
+        feedNamespace: syncNamespace,
+        position: hint,
+        senderPeerId: 'server',
+        recipientPeerId: 'client',
+      });
+      await vi.waitFor(() => expect(pullsOf(hintedSpaceId, since)).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    expect(pullsOf(quietSpaceId)).toHaveLength(1);
+  });
+
+  test('every space is polled again once the interval elapses, without a hint', async () => {
+    const spaceId = SpaceId.random();
+    const otherSpaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    const { serverRuntime, clientRuntime, serverFeedStore, clientFeedStore, syncer, sentMessages } =
+      await createFeedSyncHarness({ spaceId, spaceIds: [spaceId, otherSpaceId], pollingInterval: 200 });
+
+    await syncer.open(new Context());
+    await vi.waitFor(() =>
+      expect(sentMessages.some((message) => message._tag === 'QueryRequest' && message.spaceId === otherSpaceId)).toBe(
+        true,
+      ),
+    );
+
+    await serverFeedStore
+      .appendLocal([{ spaceId: otherSpaceId, feedId, feedNamespace: syncNamespace, data: new Uint8Array([1]) }])
+      .pipe(RuntimeProvider.runPromise(serverRuntime.contextEffect));
+
+    await vi.waitFor(
+      async () => {
+        const { blocks } = await clientFeedStore
+          .query({ spaceId: otherSpaceId, feedNamespace: syncNamespace, position: -1, query: { feedIds: [feedId] } })
+          .pipe(RuntimeProvider.runPromise(clientRuntime.contextEffect));
+        expect(blocks).toHaveLength(1);
+      },
+      { timeout: 5_000 },
+    );
+  });
+
   test('a hint for a space this client does not sync is ignored', async () => {
     const spaceId = SpaceId.random();
     const { serverRuntime, clientRuntime, serverFeedStore, clientFeedStore, syncer, pushToClient } =

@@ -583,6 +583,20 @@ export const OperationOutput = EventType('operation.output', {
 });
 
 /**
+ * One thing a script printed during a run: a line of text, or an image or file shown as content.
+ *
+ * Ephemeral because what a script prints is for whoever asked for the run: the caller collects these
+ * from the script's process while it runs, and a run with no caller (a trigger's) keeps none.
+ */
+export const ScriptPrint = EventType('script.print', {
+  schema: Schema.Union([ContentBlock.Text, ContentBlock.Image, ContentBlock.File]),
+  isEphemeral: true,
+});
+
+/** What one {@link ScriptPrint} event carries. */
+export type ScriptPrint = PayloadType<typeof ScriptPrint>;
+
+/**
  * Emitted when a task's status changes — a new task counts as a change from nothing.
  *
  * Nothing else in a trace says which task an agent was working on, so these events are what cut a

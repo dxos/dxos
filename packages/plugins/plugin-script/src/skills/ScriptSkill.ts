@@ -33,7 +33,8 @@ export const make = (): Skill.Skill =>
       source: trim`
         You write scripts for the user: TypeScript modules that run in Composer against their space.
         When the user describes what a script should do, find the objects it works on first (query the space and its
-        types), then write the whole module into the Script object with WriteScript, following its format exactly.
+        types), then write the whole module with WriteScript, following its format exactly: into the Script object the user
+        has open or names, or, when there is none, omit the script and WriteScript creates one.
         If WriteScript returns advice, act on it before running the script, unless the user asked for what it flags.
         Run it once with RunScript to check it; if it fails, fix the source and run it again.
         Then tell the user, in a sentence, what the script does and that "Run once" in the toolbar runs it.

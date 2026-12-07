@@ -83,7 +83,7 @@ describe('IBKR migrations', () => {
     expect(migratedPortfolio.id).toBe(portfolio.id);
     expect(Obj.getTypeURI(migratedPortfolio)?.toString()).toBe(Type.getURI(Finance.Portfolio)?.toString());
     expect(migratedPortfolio).toMatchObject({ name: 'Brokerage', connector: IBKR_CONNECTOR_ID });
-    expect((await migratedPortfolio.feed.load()).kind).toBe(IbkrLegacy.LEGACY_FEED_KIND);
+    expect((await migratedPortfolio.feed?.load())?.kind).toBe(IbkrLegacy.LEGACY_FEED_KIND);
 
     const [migratedInstrument] = await db.query(Filter.type(Finance.Instrument)).run();
     expect(migratedInstrument.id).toBe(instrument.id);
@@ -93,8 +93,8 @@ describe('IBKR migrations', () => {
     const [migratedLot] = await db.query(Filter.type(Finance.Lot)).run();
     expect(migratedLot.id).toBe(lot.id);
     expect(migratedLot).toMatchObject({ symbol: 'ACME', quantity: 10, costBasis: 1500, currency: 'USD' });
-    expect((await migratedLot.portfolio.load()).id).toBe(portfolio.id);
-    expect(Finance.isPortfolio(await migratedLot.portfolio.load())).toBe(true);
+    expect((await migratedLot.portfolio?.load())?.id).toBe(portfolio.id);
+    expect(Finance.isPortfolio(await migratedLot.portfolio?.load())).toBe(true);
     expect(Finance.isInstrument(await migratedLot.instrument.load())).toBe(true);
     expect(Obj.getParent(migratedLot)?.id).toBe(portfolio.id);
 

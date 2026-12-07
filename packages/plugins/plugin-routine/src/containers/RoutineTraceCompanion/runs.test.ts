@@ -288,7 +288,7 @@ function makeMessage(opts: {
   eventOutcome?: string;
   eventErrorCode?: string;
   eventError?: string;
-  /** The event's whole payload, for an event that is not an operation's start or end. */
+  /** Payload to use as is, for events other than an operation's start and end. */
   eventData?: unknown;
   timestamp?: number;
 }): Trace.Message {
