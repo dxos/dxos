@@ -33,8 +33,8 @@ export type RoutineArticleProps = AppSurface.ObjectArticleProps<Routine.Routine>
  * Article surface for a {@link Routine}. The form edits the live routine in place; each trigger's on/off state
  * is toggled inline in the trigger editor. The toolbar exposes Run.
  *
- * A routine whose action is a Script is a pipeline: the article leads with its state and the
- * stages of its last run with their counts, above the same form, and the toolbar's Run reads Test and gains Deploy
+ * A routine whose action is a Script is a pipeline: the article shows its state and the
+ * stages of its last run as a chain of cards, under the same form, and the toolbar's Run reads Test and gains Deploy
  * and Reset.
  *
  * TODO(wittjosiah): Disable editing while the routine is running (you shouldn't mutate running code). This was
@@ -124,7 +124,6 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
         <Panel.Body asChild>
           <ScrollArea.Root orientation='vertical'>
             <ScrollArea.Viewport>
-              <RoutinePipeline db={db} routine={subject} script={script} deployed={deployed} />
               {/* The form seeds its values once, so it is remounted when Deploy flips the trigger under it. */}
               <RoutineForm
                 key={deployed ? 'deployed' : 'paused'}
@@ -133,6 +132,7 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
                 readonly={readonly}
                 scroll={false}
               />
+              <RoutinePipeline db={db} routine={subject} script={script} deployed={deployed} />
             </ScrollArea.Viewport>
           </ScrollArea.Root>
         </Panel.Body>

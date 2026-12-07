@@ -166,9 +166,10 @@ component TemplateEditor
 ```mdl
 component PipelinePanel
   desc: |
-    What the routine article shows above the routine form when the routine's action is a Script (a
-    pipeline): its state, the items it has yet to process, the outputs it has made, the last run's error,
-    and the stages of the last run with the items each took in and passed on. Presentational.
+    What the routine article shows under the routine form when the routine's action is a Script (a
+    pipeline): its state, the last run's error, and the last run as a horizontal chain of Hypercube cards,
+    source to sink. The source card's rows are the items to process and the runs; a stage card's rows are
+    the items it took in, passed on and dropped; the sink card adds the total outputs. Presentational.
   props:
     state: 'draft' | 'untested' | 'failing' | 'tested' | 'live'
     stages?: { id: string, kind: string, in: number, out: number }[]   # of the last run, sink last
@@ -360,7 +361,7 @@ feat F-7: Pipeline State
 
   req F-7.1:
     when: a routine's action is a Script
-    then: its article shows PipelinePanel above the routine form, which stays as it is; runs stay in the
+    then: its article shows PipelinePanel under the routine form, which stays as it is; runs stay in the
           article's runs companion
   req F-7.2: The state is derived, never stored. No script source is draft; source and no finished run is
              untested; a last run that failed is failing, deployed or not; a last run that passed is tested,
@@ -558,6 +559,14 @@ decision D-4: A pipeline's panel holds only its state, its stage counters, the i
   affects: [F-7, PipelinePanel]
   why: The user found the checklist useless, missed the routine's settings, and pointed out that the runs companion already lists runs. They asked for an estimate of the items to process, for the number of outputs as a quality measure, and for a reset button. Stages come from `pipeline.stage` trace events (plugin-script [D-31]).
   rejected: [a second list of runs in the panel — the companion has one]
+```
+
+```mdl
+decision D-5: The pipeline panel is a diagram: a horizontal chain of Hypercube cards, source to sink, with the numbers as rows in the cards, and it sits under the routine form. Hypercube gains a `sideCardMode` so every card of the chain shows its rows. Revises [D-4].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-7.1, PipelinePanel]
+  why: The user asked for Hypercube as the pipeline UX, under the form, with the numbers as rows in its cards, expecting a diagram with a horizontal chain.
 ```
 
 ## Appendix: Extension Definitions

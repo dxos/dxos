@@ -182,7 +182,7 @@ export const Flow: Story = {
       await userEvent.click(await canvas.findByTestId('routine.toolbar.run', {}, TIMEOUT));
       await waitFor(() => expect(state()).toBe('tested'), TIMEOUT);
       // Two stages and the sink, which reports what the pipeline committed.
-      await waitFor(() => expect(canvas.getAllByTestId('routine.pipeline.stage')).toHaveLength(3), TIMEOUT);
+      await waitFor(() => expect(pipeline()?.getAttribute('data-stages')?.split(',')).toHaveLength(3), TIMEOUT);
       // A test reads the feed without moving the pipeline's position, so both messages are still to process.
       await waitFor(() => expect(pending()).toBe(2), TIMEOUT);
       await waitFor(() => expect(grid()).toContain('lumenlabs.example'), TIMEOUT);

@@ -2,9 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
-import React from 'react';
+import React, { useMemo } from 'react';
 
-import * as Card from '@dxos/react-ui/Card';
+import { Hypercube, type HypercubeNode, createMemorySource } from '@dxos/react-ui-explorer';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Tag from '@dxos/react-ui/Tag';
@@ -50,73 +50,98 @@ const KIND_ICON: Record<string, string> = {
   window: 'ph--frame-corners--regular',
 };
 
+const SOURCE = 'source';
+
+/** The node id of a stage: its position, since two stages may share a name. */
+const stageNode = (index: number) => `stage:${index}`;
+
 /**
- * A pipeline's state and what each stage of its newest run did. Presentation only, so a story can show every
- * state without a space.
+ * A pipeline's state and its newest run as a chain of cards, source to sink, each card with its numbers as rows.
+ * Presentation only, so a story can show every state without a space.
  */
 export const PipelinePanel = ({ state, stages = [], error, runs, pending, outputs }: PipelinePanelProps) => {
   const { t } = Hooks.useTranslation(RoutineNamespace.key);
 
+  const source = useMemo(() => {
+    const nodes: HypercubeNode[] = [
+      {
+        id: SOURCE,
+        label: t('pipeline.source.label'),
+        icon: 'ph--rss--regular',
+        hue: 'sky',
+        properties: [
+          ...(pending !== undefined ? [{ label: t('pipeline.pending.label'), value: String(pending) }] : []),
+          { label: t('pipeline.runs.label'), value: String(runs) },
+        ],
+      },
+      ...stages.map((stage, index): HypercubeNode => {
+        const sink = stage.kind === 'sink';
+        return {
+          id: stageNode(index),
+          label: sink ? t('pipeline.sink.label') : stage.id,
+          typename: stage.kind,
+          icon: KIND_ICON[stage.kind] ?? 'ph--circle--regular',
+          hue: sink ? 'emerald' : stage.out < stage.in ? 'amber' : 'neutral',
+          properties: [
+            { label: t('pipeline.in.label'), value: String(stage.in) },
+            { label: t('pipeline.out.label'), value: String(stage.out) },
+            ...(!sink && stage.out < stage.in
+              ? [{ label: t('pipeline.dropped.label'), value: String(stage.in - stage.out) }]
+              : []),
+            ...(sink && outputs !== undefined ? [{ label: t('pipeline.outputs.label'), value: String(outputs) }] : []),
+          ],
+        };
+      }),
+    ];
+    return createMemorySource({
+      nodes,
+      // A relation, not a field, so the link runs header to header and the cards hold only their numbers.
+      relations: nodes.slice(0, -1).map((node, index) => ({
+        typename: 'next',
+        source: node.id,
+        target: nodes[index + 1].id,
+      })),
+    });
+  }, [stages, runs, pending, outputs, t]);
+
   return (
     <Layout.Flex
       column
-      classNames='p-trim-md'
+      classNames='p-trim-md gap-2'
       data-testid='routine.pipeline'
       data-state={state}
       data-runs={runs}
       data-pending={pending}
       data-outputs={outputs}
+      data-stages={stages.map((stage) => `${stage.id} ${stage.in} ${stage.out}`).join(',')}
     >
-      <Card.Root grid role='list' aria-label={t('pipeline.title')} data-testid='routine.pipeline.stages'>
-        <Card.Header>
-          <Card.Title>{t('pipeline.title')}</Card.Title>
-          <Tag.Tag hue={STATE_HUE[state]} data-testid='routine.pipeline.state'>
-            {t(`pipeline.state.${state}.label`)}
-          </Tag.Tag>
-        </Card.Header>
-        {pending !== undefined || outputs !== undefined ? (
-          <Card.Row span='full'>
-            <Card.Text variant='muted' data-testid='routine.pipeline.totals'>
-              {[
-                pending !== undefined ? t('pipeline.pending.label', { count: pending }) : undefined,
-                outputs !== undefined ? t('pipeline.outputs.label', { count: outputs }) : undefined,
-              ]
-                .filter((part) => part !== undefined)
-                .join(' · ')}
-            </Card.Text>
-          </Card.Row>
-        ) : null}
-        {error ? (
-          <Card.Row span='full' data-testid='routine.pipeline.error'>
-            <Card.Text variant='muted' lines={3}>
-              {error}
-            </Card.Text>
-          </Card.Row>
-        ) : null}
-        {stages.map((stage, index) => (
-          <Card.Row
-            key={`${index}:${stage.id}`}
-            role='listitem'
-            icon={KIND_ICON[stage.kind] ?? 'ph--circle--regular'}
-            trailing={
-              <span className='tabular-nums text-fg-muted' data-testid='routine.pipeline.stage.counts'>
-                {stage.in} → {stage.out}
-              </span>
-            }
-            data-stage={stage.id}
-            data-testid='routine.pipeline.stage'
-          >
-            <Card.Text truncate>{stage.id}</Card.Text>
-          </Card.Row>
-        ))}
-        {stages.length === 0 && !error ? (
-          <Card.Row span='full'>
-            <Card.Text variant='muted'>
-              {t(`pipeline.empty.${state === 'draft' ? 'draft' : 'untested'}.label`)}
-            </Card.Text>
-          </Card.Row>
-        ) : null}
-      </Card.Root>
+      <Layout.Flex classNames='items-center gap-2'>
+        <span className='grow'>{t('pipeline.title')}</span>
+        <Tag.Tag hue={STATE_HUE[state]} data-testid='routine.pipeline.state'>
+          {t(`pipeline.state.${state}.label`)}
+        </Tag.Tag>
+      </Layout.Flex>
+      {error ? (
+        <p className='text-sm text-fg-muted line-clamp-3' data-testid='routine.pipeline.error'>
+          {error}
+        </p>
+      ) : null}
+      {stages.length === 0 && !error ? (
+        <p className='text-sm text-fg-muted'>{t(`pipeline.empty.${state === 'draft' ? 'draft' : 'untested'}.label`)}</p>
+      ) : null}
+      {/* Remounted per chain, since the viewer lays its columns out from the focus it mounted with. */}
+      <Hypercube.Root
+        key={stages.map((stage) => stage.id).join('/')}
+        source={source}
+        defaultFocus={[SOURCE]}
+        mode='expand'
+        expanded
+        cardMode='full'
+        sideCardMode='full'
+        fieldMode='all'
+      >
+        <Hypercube.Viewport classNames='h-64' data-testid='routine.pipeline.stages' />
+      </Hypercube.Root>
     </Layout.Flex>
   );
 };

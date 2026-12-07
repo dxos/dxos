@@ -21,7 +21,6 @@ const STEP = '[data-testid="support.step"]';
 const MESSAGES = '[data-testid="support.messages.item"]';
 const COMPOSER = '[data-testid="assistant.prompt"] .cm-content';
 const PIPELINE = '[data-testid="routine.pipeline"]';
-const STAGES = '[data-testid="routine.pipeline.stage"]';
 const RESET = '[data-testid="routine.toolbar.reset"]';
 const DEPLOY = '[data-testid="routine.toolbar.deploy"]';
 const GRID = '.dx-grid';
@@ -173,7 +172,7 @@ export const steps = [
       // Let the agent finish its reply before the clock runs at normal speed again.
       await page.waitForTimeout(15_000);
       await demo.speed({ factor: 1 });
-      if ((await page.locator(STAGES).count()) === 0) {
+      if (!(await page.locator(PIPELINE).first().getAttribute('data-stages'))) {
         throw new Error('The pipeline shows no stages: the script ran no @dxos/pipeline stage.');
       }
       await caption(demo, 'Tested: each stage, with what went in and what came out');

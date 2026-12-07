@@ -915,8 +915,8 @@ test QA-9: Build and deploy a pipeline in Composer
       expect: Follow-ups holds 3 tasks
     - name: Open the pipeline
       do: Open the new routine in the navtree.
-      expect: it reads tested, with its stages and their counts above the routine's settings, and 6 items
-        to process
+      expect: it reads tested, with a chain of cards under the routine's settings, one per stage with its
+        counts, and 6 items to process on the source card
     - name: Deploy the pipeline
       do: Click Deploy in its toolbar.
       expect: it reads live, with no items to process; Follow-ups still holds 3 tasks
@@ -1223,6 +1223,13 @@ decision D-32: createPipeline's trigger is a feed trigger with a cursor, taking 
   affects: [F-10.1, createPipeline, QA-8, QA-9]
   why: The user asked for an estimate of the items a pipeline has to process and for a button that resets it to the beginning; both need a position in the feed, which a subscription does not keep. The user also asked for the demo to extract tasks from emails.
   rejected: [counting items against the runs in the trace — a run does not say which items it took]
+```
+
+```mdl
+decision D-33: QA-9 reads the pipeline's stages from a chain of cards under the routine's settings, following plugin-routine [D-5].
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [QA-9]
 ```
 
 ---

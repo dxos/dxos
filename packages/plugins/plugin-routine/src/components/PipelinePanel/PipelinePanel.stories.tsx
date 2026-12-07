@@ -54,14 +54,16 @@ export const Tested: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByTestId('routine.pipeline.state').textContent).toBe('Tested');
-    const rows = canvas.getAllByTestId('routine.pipeline.stage');
-    await expect(rows.map((row) => row.getAttribute('data-stage'))).toEqual([
+    const chain = canvas.getByTestId('routine.pipeline').getAttribute('data-stages')?.split(',') ?? [];
+    await expect(chain.map((stage) => stage.split(' ')[0])).toEqual([
       'has-sender',
       'company',
       'skip-free-mail',
       'tally',
     ]);
-    await expect(within(rows[2]).getByTestId('routine.pipeline.stage.counts').textContent).toBe('6 → 5');
+    await expect(chain[2]).toBe('skip-free-mail 6 5');
+    // Every stage is a card of its own, after the source.
+    await expect(canvasElement.querySelectorAll('[data-hypercube-item]')).toHaveLength(5);
   },
 };
 

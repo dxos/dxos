@@ -5,9 +5,9 @@
 /**
  * Ask the assistant for a pipeline, in Composer. The agent creates a routine backed by a script, writes the script and
  * tests it against the Inbox: the Follow-ups list gets a task for each email that asks a question. The pipeline's own
- * page shows what each stage took in and passed on, how many items wait and how many outputs it made, above the
- * routine's settings. Deploy switches it on, a new email runs it with no one clicking anything, and Reset runs it over
- * the Inbox from the beginning.
+ * page shows a chain of cards under the routine's settings, source to sink, with what each stage took in and passed
+ * on, how many items wait and how many outputs it made. Deploy switches it on, a new email runs it with no one
+ * clicking anything, and Reset runs it over the Inbox from the beginning.
  *
  * @title Pipelines in Composer: ask, inspect, deploy
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-9
@@ -34,7 +34,6 @@ const NEW_EMAIL = {
 const BEAT = 1_200;
 
 const PIPELINE = '[data-testid="routine.pipeline"]';
-const STAGES = '[data-testid="routine.pipeline.stage"]';
 const DEPLOY = '[data-testid="routine.toolbar.deploy"]';
 const RESET = '[data-testid="routine.toolbar.reset"]';
 const PLANK = '[data-testid="deck.plank"]';
@@ -294,13 +293,13 @@ export const steps = [
   {
     name: 'Open the pipeline',
     narration:
-      'The pipeline is a routine. Above its settings, its page shows what each stage of the last run took in and passed on, how many items wait to be processed, and how many outputs it has made.',
+      'The pipeline is a routine. Under its settings, its page draws the last run as a chain of cards, source to sink: what each stage took in and passed on, how many items wait to be processed, and how many outputs it has made.',
     done: async ({ page }) => (await page.locator(PIPELINE).count()) > 0,
     run: async ({ demo, page }) => {
       await caption(demo, 'Open the pipeline');
       await openPipeline(demo, page);
       await page.locator(`${PIPELINE}[data-state="tested"]`).first().waitFor({ timeout: 30_000 });
-      if ((await page.locator(STAGES).count()) === 0) {
+      if (!(await page.locator(PIPELINE).first().getAttribute('data-stages'))) {
         throw new Error('The pipeline shows no stages: the script ran no @dxos/pipeline stage.');
       }
       await caption(demo, 'Each stage: what went in, what came out');

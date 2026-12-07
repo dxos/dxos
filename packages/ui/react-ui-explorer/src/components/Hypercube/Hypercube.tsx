@@ -51,6 +51,7 @@ import { useFlip } from './useFlip.ts';
 type HypercubeContextValue = {
   source: HypercubeSource;
   cardMode: HypercubeCardMode;
+  sideCardMode: HypercubeCardMode;
   fieldMode: HypercubeFieldMode;
   columns: readonly HypercubeColumn[];
   highlight?: ReadonlySet<string>;
@@ -74,8 +75,10 @@ type HypercubeRootProps = PropsWithChildren<{
   mode?: HypercubeViewMode;
   /** Opens every column of neighbors around the focus instead of one on each side, so a whole graph shows at once. */
   expanded?: boolean;
-  /** How cards in the focus column render; side columns are always compact. */
+  /** How cards in the focus column render. */
   cardMode?: HypercubeCardMode;
+  /** How cards in the other columns render; `full` suits a chain whose every card carries the numbers to read. */
+  sideCardMode?: HypercubeCardMode;
   /** Which fields full cards show. */
   fieldMode?: HypercubeFieldMode;
   /** Called with the nodes chosen by the last click (the focus set in `center` mode). */
@@ -92,6 +95,7 @@ const HypercubeRoot = ({
   mode = 'center',
   expanded = false,
   cardMode = 'compact',
+  sideCardMode = 'compact',
   fieldMode = 'all',
   onFocusChange,
 }: HypercubeRootProps) => {
@@ -154,6 +158,7 @@ const HypercubeRoot = ({
     <HypercubeProvider
       source={source}
       cardMode={cardMode}
+      sideCardMode={sideCardMode}
       fieldMode={fieldMode}
       columns={columns}
       highlight={highlight}
@@ -301,7 +306,8 @@ const HypercubeItemView = ({
   item: HypercubeItem;
   refFor: RefFor;
 }) => {
-  const { source, cardMode, fieldMode, columns, highlight, onSelect } = useHypercubeContext('Hypercube.Item');
+  const { source, cardMode, sideCardMode, fieldMode, columns, highlight, onSelect } =
+    useHypercubeContext('Hypercube.Item');
 
   if (item.type === 'list') {
     const nodes = item.group.nodes.flatMap((id) => source.getNode(id) ?? []);
@@ -328,7 +334,7 @@ const HypercubeItemView = ({
     return null;
   }
 
-  const mode = column.role === 'focus' ? cardMode : 'compact';
+  const mode = column.role === 'focus' ? cardMode : sideCardMode;
   const { fields, relations } = mode === 'full' ? nodePorts(source, node.id) : { fields: [], relations: [] };
   return (
     <NodeCard
