@@ -6,6 +6,7 @@
 
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Effectable from 'effect/Effectable';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Result from 'effect/Result';
@@ -13,6 +14,8 @@ import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 
+import type { Filter } from '@dxos/echo';
+import { filterMatchValue } from '@dxos/echo/internal';
 import type { SpaceId, URI } from '@dxos/keys';
 
 import { ServiceNotAvailableError } from './errors.ts';
@@ -176,13 +179,42 @@ const concatServices = (lists: readonly Services[]): Services =>
  */
 export const ServiceBroker = Context.Service<ServiceBroker>('@dxos/functions/ServiceBroker');
 
-export const resolve: {
-  <Tag extends Context.Key<any, any>>(
-    tag: Tag,
-    context: ResolutionContext,
-  ): Effect.Effect<Context.Service.Shape<Tag>, ServiceNotAvailableError, Scope.Scope | ServiceBroker>;
-} = (...args: Parameters<Context.Service.Shape<typeof ServiceBroker>['resolve']>) =>
-  ServiceBroker.use((service) => service.resolve(...args));
+/** The providers of `contract` a broker lists, in every host, that satisfy the contract's version. */
+const providersOf = (broker: ServiceBroker, contract: Service.AnyContract): Effect.Effect<readonly ServiceInfo[]> =>
+  Effect.map(broker.services.get, (services) =>
+    services.filter(
+      (info) =>
+        (info.key === contract.key || info.contract === contract.key) &&
+        info.kind === 'contract' &&
+        Service.satisfies(info.version ?? '', contract.version),
+    ),
+  );
+
+/** The tag a listed provider of `contract` resolves by: the contract's own, or its instance's. */
+const tagOf = <C extends Service.AnyTag & Service.AnyContract>(contract: C, info: ServiceInfo): Service.AnyTag =>
+  info.key === contract.key ? contract : Service.instance(contract, info.id);
+
+/**
+ * Resolves `tag` through the {@link ServiceBroker} in context. A contract with several providers
+ * resolves to the first one listed, the broker's own host before another; `query` chooses among them.
+ */
+export const resolve = <Tag extends Context.Key<any, any>>(
+  tag: Tag,
+  context: ResolutionContext,
+): Effect.Effect<Context.Service.Shape<Tag>, ServiceNotAvailableError, Scope.Scope | ServiceBroker> =>
+  ServiceBroker.use((broker) =>
+    broker.resolve(tag, context).pipe(
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          if (!Service.isContract(tag)) {
+            return yield* Effect.fail(error);
+          }
+          const [first] = yield* providersOf(broker, tag);
+          return first ? yield* broker.resolve(tagOf(tag, first), context) : yield* Effect.fail(error);
+        }),
+      ),
+    ),
+  );
 
 /**
  * Resolves `tag` through the {@link ServiceBroker} in context, under that broker's own resolution context.
@@ -200,50 +232,67 @@ export const get = <Tag extends Context.Key<any, any>>(
   tag: Tag,
 ): Effect.Effect<Context.Service.Shape<Tag>, ServiceNotAvailableError, Scope.Scope | ServiceBroker> => resolve(tag, {});
 
-/** One provider of a contract a {@link query} found: what it states about itself, and how to reach it. */
-export interface Handle<Key extends string, S extends Service.Shape, M extends Service.Wire | undefined> {
-  readonly info: ServiceInfo;
-  /** Decoded by the contract's metadata schema; `undefined` for a contract that declares none. */
-  readonly metadata: Service.Metadata<Service.Contract<Key, S, M>>;
-  /** Resolves the provider's client, by reference in its own host and over rpc in another. */
-  readonly client: Effect.Effect<Service.Client<S>, ServiceNotAvailableError, Scope.Scope>;
+class InstanceImpl<C extends Service.AnyTag & Service.AnyContract>
+  extends Effectable.Class<Context.Service.Shape<C>, ServiceNotAvailableError, Scope.Scope>
+  implements Service.Instance<C>
+{
+  readonly #client: Effect.Effect<Context.Service.Shape<C>, ServiceNotAvailableError, Scope.Scope>;
+
+  constructor(
+    readonly contract: C,
+    readonly info: ServiceInfo,
+    readonly metadata: Service.Metadata<C>,
+    client: Effect.Effect<Context.Service.Shape<C>, ServiceNotAvailableError, Scope.Scope>,
+  ) {
+    super();
+    this.#client = client;
+  }
+
+  get id(): string {
+    return this.info.id;
+  }
+
+  get host(): string {
+    return this.info.host;
+  }
+
+  asEffect() {
+    return this.#client;
+  }
 }
+
+/** A filter over some of a contract's metadata fields, as `Filter.props` types one from the fields it names. */
+export type MetadataFilter<C> = Filter.Filter<{
+  readonly [K in keyof Service.Metadata<C>]?: Service.Metadata<C>[K] | undefined;
+}>;
 
 /**
  * The providers of `contract` the {@link ServiceBroker} in context reaches, in every host, that
- * satisfy the contract's version and whose metadata passes `filter`. A provider declared with
- * `Service.provide` and each one declared with `Service.provideInstance` are listed alike.
+ * satisfy the contract's version and whose metadata matches `filter`. The filter is data, so a
+ * broker can forward it to another host.
  *
  * @example
  * ```ts
- * const [source] = yield* ServiceBroker.query(PriceSource, ({ assetClasses }) => assetClasses.includes('crypto'));
- * const prices = yield* (yield* source.client).history({ symbol: 'BTC', since });
+ * const [source] = yield* ServiceBroker.query(PriceSource, Filter.props({ assetClasses: Filter.contains('crypto') }));
+ * const prices = yield* (yield* source).history({ symbol: 'BTC', since });
  * ```
  */
-export const query = <Key extends string, S extends Service.Shape, M extends Service.Wire | undefined>(
-  contract: Service.Contract<Key, S, M>,
-  filter?: (metadata: Service.Metadata<Service.Contract<Key, S, M>>, info: ServiceInfo) => boolean,
-): Effect.Effect<readonly Handle<Key, S, M>[], never, ServiceBroker> =>
+export const query = <C extends Service.AnyTag & Service.AnyContract>(
+  contract: C,
+  filter?: MetadataFilter<C>,
+): Effect.Effect<readonly Service.Instance<C>[], never, ServiceBroker> =>
   Effect.gen(function* () {
     const broker = yield* ServiceBroker;
     const decode = contract.metadata ? Schema.decodeUnknownOption(contract.metadata) : undefined;
-    return (yield* broker.services.get).flatMap((info): Handle<Key, S, M>[] => {
-      const provides = info.key === contract.key || info.contract === contract.key;
-      if (!provides || info.kind !== 'contract' || !Service.satisfies(info.version ?? '', contract.version)) {
-        return [];
-      }
+    return (yield* providersOf(broker, contract)).flatMap((info): Service.Instance<C>[] => {
       // A provider whose metadata the contract's schema rejects cannot be chosen by it, so it is not listed.
       const decoded = decode ? decode(info.metadata) : Option.some(undefined);
-      if (Option.isNone(decoded)) {
+      if (Option.isNone(decoded) || (filter && !filterMatchValue(filter.ast, decoded.value))) {
         return [];
       }
       // The schema's own decoded type is what `Metadata` names; the option only erased it.
-      const metadata = decoded.value as Service.Metadata<Service.Contract<Key, S, M>>;
-      if (filter && !filter(metadata, info)) {
-        return [];
-      }
-      const tag = info.key === contract.key ? contract : Service.instance(contract, info.id);
-      return [{ info, metadata, client: broker.resolve(tag, {}) }];
+      const metadata = decoded.value as Service.Metadata<C>;
+      return [new InstanceImpl(contract, info, metadata, broker.resolve(tagOf(contract, info), {}))];
     });
   });
 

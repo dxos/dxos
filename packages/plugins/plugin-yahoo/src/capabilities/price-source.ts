@@ -16,7 +16,7 @@ import { PRICE_HISTORY_SOURCE, fetchPriceHistory, yahooTicker } from '../service
 /** Yahoo quotes every class but cash, which has no price. */
 const ASSET_CLASSES = Finance.AssetClass.literals.filter((assetClass) => assetClass !== 'cash');
 
-export const provider = Service.provideInstance(PriceSource.Contract, {
+export const provider = Service.provide(PriceSource.Contract, {
   id: 'yahoo',
   lifecycle: 'application',
   metadata: { name: PRICE_HISTORY_SOURCE, assetClasses: ASSET_CLASSES },

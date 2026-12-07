@@ -72,6 +72,7 @@ type Shape
     methods: Record<string, { payload: Schema, success: Schema, stream?: boolean }>
     properties: Record<string, Schema>
     events: Record<string, Schema>
+    metadata?: Record<string, Schema>   # what each provider states about itself [F-9.1]
 ```
 
 ```mdl
@@ -100,7 +101,21 @@ type Provider
     lifecycle: Lifecycle
     requires: (Contract | Tag)[]      # services and host features alike [F-6]
     eager: boolean
+    metadata?: unknown                # encoded by the contract's metadata schemas [F-9.1]
     make: (context) => Layer
+```
+
+```mdl
+type Instance
+  desc: |
+    One provider of a contract, as a query finds it. It is an Effect: yielded, it gives the client
+    of that provider, by reference in its own host and over RPC in another [F-9.3].
+  fields:
+    id: string            # the id its provider was declared with
+    host: string
+    contract: Contract
+    metadata: object      # typed by the contract's metadata schemas
+    info: ServiceInfo     # as the host's catalog lists the provider
 ```
 
 ## Sketch
@@ -466,6 +481,33 @@ feat F-8: Between plugins on EDGE
     when: a contract is called on EDGE
     then: it is reached only by the service verb; it has no operation key, and invoking an operation by the
           contract's key finds nothing
+```
+
+```mdl
+feat F-9: Discovery
+
+  req F-9.1:
+    when: a contract declares metadata
+    then: it is a record of fields, each with a schema, as methods and properties are, and a provider
+          states a value for it that its host's catalog lists
+
+  req F-9.2:
+    when: several providers of a contract that declares metadata each state an id
+    then: a host builds and serves them all, each apart from the others
+
+  req F-9.3:
+    when: a consumer queries the broker by a contract
+    then: it gets an `Instance` for each provider the broker reaches, in its own host and in a linked
+          one, typed by the contract with no annotation
+
+  req F-9.4:
+    when: a query carries a filter
+    then: the filter is an ECHO filter over the contract's metadata, which is data, and only the
+          providers whose metadata matches it are returned
+
+  req F-9.5:
+    when: a consumer asks the broker for a contract that several providers serve
+    then: the broker picks the first one it lists, its own host before a linked one
 ```
 
 `Service` is a module of `@dxos/compute`, so a plugin's bundle and EDGE use the same definitions as
@@ -1057,4 +1099,66 @@ decision D-52: The client's layer stack does not build a provider with the `call
   for: user:dmaretskyi
   affects: [F-4.11]
   why: The stack scopes what it builds to the application, a space or a process, and has no notion of one call.
+```
+
+```mdl
+decision D-53: The service broker has a query by contract, which returns a typed list of the services that provide it, with their metadata.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-9.3]
+```
+
+```mdl
+decision D-54: A query's filter is serializable, since the broker may forward the query to EDGE: it reuses the ECHO Filter DSL.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-9.4]
+```
+
+```mdl
+decision D-55: A query returns `Service.Instance<T>`, which carries the service's metadata and can be yielded to get the service client. Its type is inferred from the contract passed to the query.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [Instance, F-9.3]
+```
+
+```mdl
+decision D-56: A contract's metadata is declared as a record of schemas, the same as its methods and properties, with no struct around it.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [Shape, F-9.1]
+```
+
+```mdl
+decision D-57: Several providers of one contract are declared with `Service.provide`; there is no `Service.provideInstance`.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [Provider, F-9.2]
+```
+
+```mdl
+decision D-58: When several providers serve a contract and a consumer asks for the contract alone, the broker picks one automatically.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [F-9.5]
+```
+
+```mdl
+decision D-59: A provider is kept apart from the others of its contract when the contract declares metadata and the provider states an id; the one picked automatically is the first the broker lists, its own host before a linked one. Fills in [D-57] and [D-58].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.2, F-9.5]
+  why: Providers already override the id of a contract that has one implementation, where the last contributed replaces the earlier ones, so an id alone cannot mean a second provider.
+  rejected: Keying every provider that states an id apart, which would stop a later provider replacing an earlier one of the same contract.
+```
+
+```mdl
+question Q-10: Should metadata collapse into properties, with the broker responsible for querying and caching them?
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [Shape, F-9.1]
+  options:
+    - Collapse: a contract declares only properties, and the broker reads and caches each provider's values to answer a query.
+    - Keep apart: metadata stays a static value a provider states when it is declared, listed without building the provider.
 ```

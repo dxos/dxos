@@ -7,6 +7,7 @@
 import * as Effect from 'effect/Effect';
 
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import { Filter } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
 
 import { type CompanyOperation, PriceSource } from '#types';
@@ -19,8 +20,9 @@ export class PriceSourceError extends BaseError.extend('PriceSourceError', 'No p
  * better than one that quotes every class. A listing of unknown class (a bare symbol) is asked of them all.
  */
 export const forListing = ({ assetClass }: Pick<PriceSource.Listing, 'assetClass'>) =>
-  ServiceBroker.query(PriceSource.Contract, ({ assetClasses }) =>
-    assetClass === undefined ? true : assetClasses.includes(assetClass),
+  ServiceBroker.query(
+    PriceSource.Contract,
+    assetClass === undefined ? undefined : Filter.props({ assetClasses: Filter.contains(assetClass) }),
   ).pipe(
     Effect.map((sources) =>
       [...sources].sort((left, right) => left.metadata.assetClasses.length - right.metadata.assetClasses.length),
@@ -32,7 +34,7 @@ export const history = Effect.fn('PriceSources.history')(function* (listing: Pri
   const sources = yield* forListing(listing);
   const reasons: string[] = [];
   for (const source of sources) {
-    const answer = yield* source.client.pipe(
+    const answer = yield* source.pipe(
       Effect.flatMap((client) => client.history(listing)),
       Effect.scoped,
       Effect.result,

@@ -31,7 +31,7 @@ type PriceRequest = { symbol?: string; since?: string };
  * FX pair.
  */
 const makeTestPriceSource = (requests: PriceRequest[]) =>
-  Service.provideInstance(PriceSource.Contract, {
+  Service.provide(PriceSource.Contract, {
     id: 'test',
     lifecycle: 'application',
     metadata: { name: 'Yahoo Finance', assetClasses: Finance.AssetClass.literals },

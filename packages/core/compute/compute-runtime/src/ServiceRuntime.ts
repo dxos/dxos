@@ -70,9 +70,13 @@ export const connect = Effect.fnUntraced(function* (
   const lock = yield* Semaphore.make(1);
   const scope = yield* Effect.scope;
   const wire = Service.toStub(ServicesWire, yield* ServiceLink.call(ServicesWire.group, link.open()));
-  // A broken link lists nothing rather than failing the reader.
+  // A broken or silent link lists nothing rather than failing the reader or holding it.
   const services: ServiceBroker.Services = {
-    get: wire.services.get.pipe(Effect.orElseSucceed(() => [])),
+    get: wire.services.get.pipe(
+      Effect.timeoutOption(timeout),
+      Effect.map(Option.getOrElse((): readonly ServiceBroker.ServiceInfo[] => [])),
+      Effect.orElseSucceed(() => []),
+    ),
     changes: wire.services.changes.pipe(Stream.catchCause(() => Stream.make([]))),
   };
   // Keyed like a context so a lookup returns the type the requested tag names.

@@ -10,10 +10,12 @@ import * as Layer from 'effect/Layer';
 import * as Rpc from 'effect/rpc/Rpc';
 import * as RpcGroup from 'effect/rpc/RpcGroup';
 import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 
 import { BaseError } from '@dxos/errors';
 
+import type { ServiceNotAvailableError } from './errors.ts';
 import type * as ServiceBroker from './ServiceBroker.ts';
 
 /** No host this consumer can reach provides the contract; `context` names the key and the unmet features. */
@@ -39,6 +41,12 @@ export type Shape = {
   readonly methods: Readonly<Record<string, MethodSpec>>;
   readonly properties: Readonly<Record<string, Wire>>;
   readonly events: Readonly<Record<string, Wire>>;
+  /**
+   * What each provider states about itself for a consumer to choose by, one schema per field. A
+   * contract that declares it can have several providers at once.
+   */
+  // TODO(dmaretskyi): Open question: collapse into `properties`, with the broker reading and caching them.
+  readonly metadata?: Readonly<Record<string, Wire>>;
 };
 
 type TypeOf<S> = S extends Schema.Top ? Schema.Schema.Type<S> : never;
@@ -73,7 +81,7 @@ export interface AnyContract {
   readonly shape: Shape;
   /** The wire form: one rpc per method, two per property, one per event, each tag under `<key>/`. */
   readonly group: RpcGroup.RpcGroup<Rpc.Any>;
-  /** What a provider states about itself for a consumer to choose by; absent when the contract declares none. */
+  /** The struct of the shape's metadata fields; absent when the contract declares none. */
   readonly metadata?: Wire;
   /** The key of the contract this one is an {@link instance} of; absent on a contract itself. */
   readonly contract?: string;
@@ -95,19 +103,36 @@ export interface Requirement<Key extends string> {
  * `services`. A host provides it with `ServiceHost.layer`. It is always reached by RPC from another
  * host; a service that stays in its host is a plain Effect tag.
  */
-export interface Contract<Key extends string, S extends Shape, M extends Wire | undefined = Wire | undefined>
+export interface Contract<Key extends string, S extends Shape>
   extends AnyContract, Context.Service<Requirement<Key>, Client<S>> {
   readonly key: Key;
   readonly shape: S;
-  readonly metadata?: M & Wire;
 }
 
-/** The metadata a provider of a contract states, as the contract's schema types it. */
-export type Metadata<C> = C extends { readonly metadata?: infer M }
-  ? M extends Schema.Top
-    ? TypeOf<M>
-    : never
+/** The metadata a provider of a contract states, as the contract's schemas type it. */
+export type Metadata<C> = C extends { readonly shape: infer S }
+  ? S extends { readonly metadata: infer Fields extends Readonly<Record<string, Wire>> }
+    ? { readonly [K in keyof Fields]: TypeOf<Fields[K]> }
+    : undefined
   : never;
+
+/**
+ * One provider of a contract that `ServiceBroker.query` found: what it states about itself, and,
+ * yielded, its client — by reference in its own host and over rpc in another.
+ */
+export interface Instance<C extends AnyTag & AnyContract> extends Effect.Effect<
+  Context.Service.Shape<C>,
+  ServiceNotAvailableError,
+  Scope.Scope
+> {
+  /** The id its provider was declared with. */
+  readonly id: string;
+  readonly host: string;
+  readonly contract: C;
+  /** `undefined` for a contract that declares none. */
+  readonly metadata: Metadata<C>;
+  readonly info: ServiceBroker.ServiceInfo;
+}
 
 /** An error as it crosses the wire; the classes above do not survive encoding. */
 const WireError = Schema.Struct({ message: Schema.String });
@@ -123,10 +148,10 @@ export const prefix = (key: string): string => `${key}/`;
 /**
  * Defines a contract. `key` is an NSID and `version` a semver of the interface.
  */
-export const make = <const Key extends string, const S extends Shape, M extends Wire | undefined = undefined>(
+export const make = <const Key extends string, const S extends Shape>(
   key: Key,
-  spec: { readonly version: string; readonly metadata?: M } & S,
-): Contract<Key, S, M> => {
+  spec: { readonly version: string } & S,
+): Contract<Key, S> => {
   const rpcs: Rpc.Any[] = [];
   for (const [name, method] of Object.entries(spec.methods)) {
     rpcs.push(
@@ -150,9 +175,14 @@ export const make = <const Key extends string, const S extends Shape, M extends 
   return Object.assign(Context.Service<Requirement<Key>, Client<S>>(key), {
     key,
     version: spec.version,
-    shape: { methods: spec.methods, properties: spec.properties, events: spec.events } as S,
+    shape: {
+      methods: spec.methods,
+      properties: spec.properties,
+      events: spec.events,
+      ...(spec.metadata ? { metadata: spec.metadata } : {}),
+    } as S,
     group: RpcGroup.make(...rpcs),
-    ...(spec.metadata ? { metadata: spec.metadata } : {}),
+    ...(spec.metadata ? { metadata: Schema.Struct(spec.metadata) } : {}),
   });
 };
 
@@ -166,18 +196,13 @@ export const instanceKey = (key: string, id: string): string => `${key}${INSTANC
  * The contract one of several providers of `contract` is reached by: the same shape under a key of
  * its own, since a host builds and serves one provider per key.
  */
-export const instance = <Key extends string, S extends Shape, M extends Wire | undefined>(
-  contract: Contract<Key, S, M>,
+export const instance = <S extends Shape>(
+  contract: { readonly key: string; readonly version: string; readonly shape: S },
   id: string,
-): Contract<string, S, M> =>
-  Object.assign(
-    make<string, S, M>(instanceKey(contract.key, id), {
-      version: contract.version,
-      ...(contract.metadata ? { metadata: contract.metadata } : {}),
-      ...contract.shape,
-    }),
-    { contract: contract.key },
-  );
+): Contract<string, S> =>
+  Object.assign(make<string, S>(instanceKey(contract.key, id), { version: contract.version, ...contract.shape }), {
+    contract: contract.key,
+  });
 
 /**
  * Whether a provider at `provided` satisfies a consumer built against `wanted`: the same major
@@ -235,7 +260,12 @@ export interface AnyProvider {
   readonly make: (context: ProviderContext) => Layer.Layer<never, never, unknown>;
 }
 
-/** Declares a provider of `tag`. The layer `make` returns may require exactly the tags in `requires`. */
+/**
+ * Declares a provider of `tag`. The layer `make` returns may require exactly the tags in `requires`.
+ *
+ * A contract that declares metadata can have several providers at once: each states an `id` and its
+ * `metadata`, and a consumer chooses among them with `ServiceBroker.query`.
+ */
 export const provide = <Tag extends AnyTag, const Requires extends readonly AnyTag[] = readonly []>(
   tag: Tag,
   options: {
@@ -244,58 +274,30 @@ export const provide = <Tag extends AnyTag, const Requires extends readonly AnyT
     readonly requires?: Requires;
     /** @see AnyProvider.eager */
     readonly eager?: boolean;
-    /** What a consumer chooses this provider by; only a contract that declares a metadata schema takes it. */
+    /** What a consumer chooses this provider by; only a contract that declares metadata takes it. */
     readonly metadata?: Metadata<Tag>;
     readonly make: (
       context: ProviderContext,
     ) => Layer.Layer<Context.Service.Identifier<Tag>, never, Context.Service.Identifier<Requires[number]>>;
   },
-): AnyProvider => ({
-  id: options.id ?? tag.key,
-  tag,
-  lifecycle: options.lifecycle,
-  requires: options.requires ?? [],
-  eager: options.eager ?? false,
-  ...encodeMetadata(tag, options.metadata),
-  make: options.make,
-});
-
-const encodeMetadata = (tag: AnyTag, metadata: unknown): { readonly metadata?: unknown } =>
-  metadata !== undefined && isContract(tag) && tag.metadata
-    ? { metadata: Schema.encodeUnknownSync(tag.metadata)(metadata) }
-    : {};
-
-/**
- * Declares one of several providers of `contract`, told apart by `id`. A consumer finds them with
- * `ServiceBroker.query`; the contract's own key resolves none of them.
- */
-export const provideInstance = <
-  Key extends string,
-  S extends Shape,
-  M extends Wire | undefined,
-  const Requires extends readonly AnyTag[] = readonly [],
->(
-  contract: Contract<Key, S, M>,
-  options: {
-    readonly id: string;
-    readonly lifecycle: Lifecycle;
-    readonly requires?: Requires;
-    readonly metadata?: Metadata<Contract<Key, S, M>>;
-    readonly make: (
-      context: ProviderContext,
-    ) => Layer.Layer<Requirement<Key>, never, Context.Service.Identifier<Requires[number]>>;
-  },
 ): AnyProvider => {
-  const tag = instance(contract, options.id);
-  return {
-    id: options.id,
-    tag,
+  const provider = {
+    id: options.id ?? tag.key,
     lifecycle: options.lifecycle,
     requires: options.requires ?? [],
-    eager: false,
-    ...encodeMetadata(tag, options.metadata),
-    // Built under the contract's key, where the implementation is written, and handed out under the instance's.
-    make: (context) => Layer.effect(tag, Effect.service(contract)).pipe(Layer.provide(options.make(context))),
+    eager: options.eager ?? false,
+  };
+  if (!isContract(tag) || !tag.metadata || options.id === undefined) {
+    return { ...provider, tag, make: options.make };
+  }
+  // A host builds and serves one provider per key, so each of several is keyed by its id.
+  const keyed = instance(tag, options.id);
+  return {
+    ...provider,
+    tag: keyed,
+    ...(options.metadata !== undefined ? { metadata: Schema.encodeUnknownSync(tag.metadata)(options.metadata) } : {}),
+    // Built under the contract's key, where the implementation is written, and handed out under its own.
+    make: (context) => Layer.effect(keyed, Effect.service(tag)).pipe(Layer.provide(options.make(context))),
   };
 };
 

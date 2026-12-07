@@ -14,6 +14,7 @@ import * as Scope from 'effect/Scope';
 
 import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
+import { Filter } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
 
 import * as ServiceLink from './ServiceLink.ts';
@@ -36,14 +37,14 @@ const Greeter = Service.make('org.dxos.test.greeter', {
 /** A contract several providers share, told apart by what each states about itself. */
 const Quote = Service.make('org.dxos.test.quote', {
   version: '0.1.0',
-  metadata: Schema.Struct({ markets: Schema.Array(Schema.String), costPerCall: Schema.Number }),
+  metadata: { markets: Schema.Array(Schema.String), costPerCall: Schema.Number },
   methods: { quote: { payload: Schema.String, success: Schema.String } },
   properties: {},
   events: {},
 });
 
 const quoteProvider = (id: string, metadata: Service.Metadata<typeof Quote>) =>
-  Service.provideInstance(Quote, {
+  Service.provide(Quote, {
     id,
     lifecycle: 'application',
     metadata,
@@ -317,9 +318,15 @@ describe('ServiceBroker.query', () => {
         ['crypto', 'local', ['crypto'], 2],
         ['stocks', 'edge', ['stock', 'etf'], 0],
       ]);
-      // The contract's own key names neither provider.
-      const direct = yield* local.broker.resolve(Quote, {}).pipe(Effect.result);
-      expect(direct._tag).toEqual('Failure');
+      expect(found.map(({ id, host }) => [id, host])).toEqual([
+        ['crypto', 'local'],
+        ['stocks', 'edge'],
+      ]);
+      // Asked for by the contract alone, the first listed provider answers.
+      const quote = yield* ServiceBroker.get(Quote).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, local.broker),
+      );
+      expect(yield* quote.quote('BTC')).toEqual('BTC by crypto');
     }),
   );
 
@@ -328,13 +335,13 @@ describe('ServiceBroker.query', () => {
       const local = yield* makeQuoteMesh;
       const quoteFor = (market: string, symbol: string) =>
         Effect.gen(function* () {
-          const [source] = yield* ServiceBroker.query(Quote, ({ markets }) => markets.includes(market));
-          return yield* (yield* source.client).quote(symbol);
+          const [source] = yield* ServiceBroker.query(Quote, Filter.props({ markets: Filter.contains(market) }));
+          return yield* (yield* source).quote(symbol);
         }).pipe(Effect.provideService(ServiceBroker.ServiceBroker, local.broker));
 
       expect(yield* quoteFor('crypto', 'BTC')).toEqual('BTC by crypto');
       expect(yield* quoteFor('etf', 'VT')).toEqual('VT by stocks');
-      const free = yield* ServiceBroker.query(Quote, ({ costPerCall }) => costPerCall === 0).pipe(
+      const free = yield* ServiceBroker.query(Quote, Filter.props({ costPerCall: Filter.lte(0) })).pipe(
         Effect.provideService(ServiceBroker.ServiceBroker, local.broker),
       );
       expect(free.map(({ info }) => info.id)).toEqual(['stocks']);
@@ -349,7 +356,7 @@ describe('ServiceBroker.query', () => {
       );
       expect(found.map(({ info }) => info.key)).toEqual([Echo.key]);
       expect(found[0].metadata).toBeUndefined();
-      expect(yield* (yield* found[0].client).shout('hi')).toEqual('HI');
+      expect(yield* (yield* found[0]).shout('hi')).toEqual('HI');
     }),
   );
 });
