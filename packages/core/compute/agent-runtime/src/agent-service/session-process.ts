@@ -34,6 +34,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
 import * as Reducer from '@dxos/compute/Reducer';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import * as SqlService from '@dxos/compute/SqlService';
 import * as StorageService from '@dxos/compute/StorageService';
@@ -238,6 +239,8 @@ export const SessionProcess = (options: SessionProcessOptions) =>
       AiService.AiService,
       // Needed in the fiber's context — `Header.byokLayer`'s per-request callback reads it.
       Credential.CredentialsService,
+      // Bound to this process: code-mode `eval` resolves a service no operation exposes with `ServiceBroker.get`.
+      ServiceBroker.ServiceBroker,
     ],
     // Where the host has one, `TrajectoryCache` keeps its checkpoints there, shared with the chat UI on this device.
     optionalServices: [SqlService.SqlService],

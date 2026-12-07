@@ -4,6 +4,9 @@
 
 // @import-as-namespace
 
+import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
+
 import { DevShellError } from './errors.ts';
 
 /**
@@ -11,6 +14,23 @@ import { DevShellError } from './errors.ts';
  * and without a second process for the app (or a test run) to supervise.
  */
 export const PATH = '/api/dev-shell/exec';
+
+/** Route that reads, writes and lists files under the host's root, as {@link FilesRequest}. */
+export const FILES_PATH = '/api/dev-shell/files';
+
+/** One file call; paths resolve against the host's root, and one outside it is refused. */
+export type FilesRequest =
+  | { op: 'read'; path: string }
+  /** `content` is base64, so binary files survive JSON. */
+  | { op: 'write'; path: string; content: string }
+  | { op: 'list'; path: string };
+
+export const FileEntry = Schema.Struct({
+  name: Schema.String,
+  type: Schema.Literals(['file', 'directory']),
+  size: Schema.optional(Schema.Number),
+});
+export type FileEntry = Schema.Schema.Type<typeof FileEntry>;
 
 /** Route that starts the dev server's coding-agent host and reports where it listens (`{ port, token }`). */
 export const AGENT_HOST_PATH = '/api/dev-shell/agent-host';
@@ -155,17 +175,14 @@ export const applyEdits = async (
   edits: readonly Edit[],
   { cwd, ...options }: ExecOptions & { cwd?: string } = {},
 ): Promise<ApplyEditsResult> => {
-  const payload: ApplyEditsPayload = { edits };
-  const result = await exec(
-    {
-      script: `node "$${SCRIPTS_ENV}/${APPLY_EDITS_SCRIPT}"`,
-      cwd,
-      stdin: JSON.stringify(payload),
-    },
-    options,
-  );
+  const { command, stdin } = applyEditsRequest(edits);
+  return parseApplyEditsResult(await exec({ script: command, cwd, stdin }, options));
+};
 
-  return parseApplyEditsResult(result);
+/** The command and stdin that run the prebaked editor over `edits` on the dev server's host. */
+export const applyEditsRequest = (edits: readonly Edit[]): { command: string; stdin: string } => {
+  const payload: ApplyEditsPayload = { edits };
+  return { command: `node "$${SCRIPTS_ENV}/${APPLY_EDITS_SCRIPT}"`, stdin: JSON.stringify(payload) };
 };
 
 /**
@@ -174,7 +191,11 @@ export const applyEdits = async (
  * The editor reports failure as data on stdout, so anything unparseable means it never got to run
  * (a missing node, a truncated stream) and the streams themselves are the only diagnosis available.
  */
-export const parseApplyEditsResult = ({ stdout, stderr, exitCode }: Result): ApplyEditsResult => {
+export const parseApplyEditsResult = ({
+  stdout,
+  stderr,
+  exitCode,
+}: Pick<Result, 'stdout' | 'stderr'> & { exitCode: number | null }): ApplyEditsResult => {
   try {
     const result: ApplyEditsResult = JSON.parse(stdout);
     return result;
@@ -185,4 +206,61 @@ export const parseApplyEditsResult = ({ stdout, stderr, exitCode }: Result): App
       error: (stderr || stdout).trim() || `the editor exited ${exitCode} without output`,
     };
   }
+};
+
+/** Reads a file under the host's root. */
+export const readFile = async (path: string, options?: ExecOptions): Promise<Uint8Array> => {
+  const { content } = await callFiles({ op: 'read', path }, Schema.Struct({ content: Schema.String }), options);
+  return Uint8Array.from(atob(content), (char) => char.charCodeAt(0));
+};
+
+/** Writes a file under the host's root, creating its directories. */
+export const writeFile = async (path: string, content: Uint8Array, options?: ExecOptions): Promise<void> => {
+  let binary = '';
+  for (const byte of content) {
+    binary += String.fromCharCode(byte);
+  }
+  await callFiles({ op: 'write', path, content: btoa(binary) }, Schema.Struct({}), options);
+};
+
+/** Lists a directory under the host's root. */
+export const listFiles = async (path: string, options?: ExecOptions): Promise<readonly FileEntry[]> => {
+  const { entries } = await callFiles(
+    { op: 'list', path },
+    Schema.Struct({ entries: Schema.Array(FileEntry) }),
+    options,
+  );
+  return entries;
+};
+
+/** One file call; a refused or failed call rejects with the host's reason. */
+const callFiles = async <A>(
+  request: FilesRequest,
+  schema: Schema.Codec<A>,
+  { signal, path = FILES_PATH }: ExecOptions = {},
+): Promise<A> => {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(request),
+      signal,
+    });
+  } catch (error) {
+    throw new DevShellError({
+      message: 'the dev shell host is unreachable; mount the dev shell vite plugin on the dev server',
+      context: { path },
+      cause: error,
+    });
+  }
+  const body: unknown = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    const refusal = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.String }))(body);
+    throw new DevShellError({
+      message: Option.isSome(refusal) ? refusal.value.error : `the dev shell host answered ${response.status}`,
+      context: { path, op: request.op, file: request.path },
+    });
+  }
+  return Schema.decodeUnknownSync(schema)(body);
 };

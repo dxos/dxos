@@ -89,6 +89,11 @@
       "types": "./dist/types/src/types/Sandbox.d.ts",
       "import": "./dist/lib/Sandbox.mjs"
     },
+    "./SandboxBackend": {
+      "source": "./src/types/SandboxBackend.ts",
+      "types": "./dist/types/src/types/SandboxBackend.d.ts",
+      "import": "./dist/lib/SandboxBackend.mjs"
+    },
     "./SandboxCapabilities": {
       "source": "./src/types/SandboxCapabilities.ts",
       "types": "./dist/types/src/types/SandboxCapabilities.d.ts",
@@ -111,11 +116,6 @@
       "node": "./dist/lib/SandboxPlugin.node.mjs",
       "import": "./dist/lib/SandboxPlugin.mjs"
     },
-    "./SandboxService": {
-      "source": "./src/types/SandboxService.ts",
-      "types": "./dist/types/src/types/SandboxService.d.ts",
-      "import": "./dist/lib/SandboxService.mjs"
-    },
     "./SandboxSkill": {
       "source": "./src/skills/SandboxSkill.ts",
       "types": "./dist/types/src/skills/SandboxSkill.d.ts",
@@ -125,6 +125,10 @@
       "source": "./src/types/Settings.ts",
       "types": "./dist/types/src/types/Settings.d.ts",
       "import": "./dist/lib/Settings.mjs"
+    },
+    "./vite-plugin": {
+      "types": "./dist/types/src/vite-plugin/index.d.ts",
+      "import": "./dist/lib/vite-plugin.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",
@@ -133,14 +137,14 @@
       "Sandbox": [
         "dist/types/src/types/Sandbox.d.ts"
       ],
+      "SandboxBackend": [
+        "dist/types/src/types/SandboxBackend.d.ts"
+      ],
       "SandboxEvents": [
         "dist/types/src/types/SandboxEvents.d.ts"
       ],
       "SandboxOperation": [
         "dist/types/src/types/SandboxOperation.d.ts"
-      ],
-      "SandboxService": [
-        "dist/types/src/types/SandboxService.d.ts"
       ],
       "SandboxCapabilities": [
         "dist/types/src/types/SandboxCapabilities.d.ts"
@@ -159,6 +163,9 @@
       ],
       "RepositoryService": [
         "dist/types/src/types/RepositoryService.d.ts"
+      ],
+      "vite-plugin": [
+        "dist/types/src/vite-plugin/index.d.ts"
       ]
     }
   },

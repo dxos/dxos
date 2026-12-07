@@ -18,10 +18,10 @@
       "types": "./dist/types/src/index.d.ts",
       "import": "./dist/lib/index.mjs"
     },
-    "./node-shell": {
-      "source": "./src/node-shell.ts",
-      "types": "./dist/types/src/node-shell.d.ts",
-      "import": "./dist/lib/node-shell.mjs"
+    "./node-machine": {
+      "source": "./src/node-machine.ts",
+      "types": "./dist/types/src/node-machine.d.ts",
+      "import": "./dist/lib/node-machine.mjs"
     },
     "./protocol": {
       "source": "./src/protocol.ts",
@@ -37,6 +37,11 @@
       "source": "./src/ScriptRunner.ts",
       "types": "./dist/types/src/ScriptRunner.d.ts",
       "import": "./dist/lib/script-runner.mjs"
+    },
+    "./tauri-machine": {
+      "source": "./src/tauri-machine.ts",
+      "types": "./dist/types/src/tauri-machine.d.ts",
+      "import": "./dist/lib/tauri-machine.mjs"
     },
     "./testing": {
       "source": "./src/testing/index.ts",
@@ -77,6 +82,8 @@
     "@dxos/rpc": "workspace:*",
     "@dxos/util": "workspace:*",
     "@effect/ai-anthropic": "catalog:",
+    "@tauri-apps/plugin-fs": "catalog:",
+    "@tauri-apps/plugin-shell": "catalog:",
     "effect": "catalog:",
     "jsonata": "catalog:"
   },

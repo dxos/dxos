@@ -11,7 +11,7 @@ triggers over ECHO; SAGE, the AI layer of models, skills and agents; PLEX, which
 chain; and TILE, the design system. ECHO comes first. `/docs/` is a home page with one card per section, each showing
 the section's hero art and name [F-16]. Every section has the same shape: Start here, a learning path
 that builds one thing step by step, core concepts, an API group with one page per core namespace, guides, and
-resources [F-17], [F-18]. MESH, EDGE and SAGE keep only Start here, core concepts and resources.
+resources [F-17], [F-18]. MESH and SAGE keep only Start here, core concepts and resources, and EDGE adds guides.
 
 This document is the source of truth for what the docs cover and how. Each `page` block gives the page's section,
 place in the sidebar, template and status, a one-line summary, and under `covers:` the points the page must cover.
@@ -58,6 +58,10 @@ uses org.dxos.app.composer: The app that the PLEX section uses as its host, and 
 
 ```mdl
 uses org.dxos.ui.react-ui-canvas.2d: The standalone 2D editor whose parts the canvas editor's API page documents.
+```
+
+```mdl
+uses org.dxos.services: The services model, contracts and providers, that EDGE's Services page explains.
 ```
 
 ## Extensions
@@ -1316,8 +1320,8 @@ page mesh-llms-txt: llms.txt
 ## EDGE
 
 EDGE is the set of services DXOS runs on Cloudflare Workers: an always-online peer for every space and identity. The
-section explains EDGE's architecture and how ECHO, HALO, MESH and PLEX use it; it has only Start here, Core concepts and
-Resources [D-232]. EDGE can read a space only when the space gives it more than `pull` access; HALO's Spaces and
+section explains EDGE's architecture and how ECHO, HALO, MESH and PLEX use it; it has Start here, Core concepts, Guides and
+Resources [D-232] [D-387]. EDGE can read a space only when the space gives it more than `pull` access; HALO's Spaces and
 membership says so, and EDGE has no page of its own on it [D-245]. DXOS operates EDGE; the pages cover no self-hosting and never link its source [D-237].
 Swarms, signaling and ICE/TURN are MESH's; Connecting covers only the link between a device and EDGE [D-234].
 
@@ -1436,7 +1440,9 @@ page edge-compute: Compute
   status: spike
   covers:
     - What compute is: typed operations started by people, agents and triggers, that run in the app, in a worker or on EDGE and read and write the space's objects [D-271], [D-280]
-    - The workers and Durable Objects that run operations and fire triggers while no device is online, linking Operations, Processes and Triggers
+    - The model in one diagram and a table: callers, operations and the kinds of handler, processes, traces, services, hosts, plugins and authorities, and how each relates to the others [D-382]
+    - Portability: the same operation definitions and service contracts run on every host, a call crosses from one host to another as data, and each host binds what a process requires, in a diagram [D-382]
+    - The workers and Durable Objects that run operations and fire triggers while no device is online, linking Operations, Services, Processes and Triggers
     - Where agent processes run on EDGE, and the AI service, linking SAGE's Agents and Models [D-275]
     - Sandbox builds and the plugin registry that PLEX publishing uses
 ```
@@ -1452,7 +1458,27 @@ page edge-operations: Operations
     - `Operation.make` with input and output schemas and a key, and `Operation.withHandler`
     - The registry and the invoker: how a caller finds an operation by key and runs it
     - Handler sets, and how a PLEX plugin contributes operations, linking PLEX's page on them
+    - An operation is only the definition, and a handler does its work. The kinds of handler, in one table: a function, which is an Effect; a script, which is a `Script` object; an agent that follows instructions; and a service method, planned and not built [D-383] [D-388]
+    - An operation is an act that callers name by key, and each call is a process; its handler requires services, and an operation is not a service, linking Services [D-383]
+    - A service method as a kind of handler, a planned convenience that is not built yet, listed with the other kinds and not in a callout [D-384] [D-388]
+    - The error schema: a definition names the errors its handler can fail with, as an Effect carries its error type; part of the model, not built yet [D-386]
     - Errors and cancellation
+```
+```mdl
+page edge-services: Services
+  What an operation relies on: a contract, a provider that builds it, and the host that binds what the provider requires.
+  section: EDGE
+  route: /docs/edge/concepts/services/
+  group: Core concepts
+  template: concept
+  status: spike
+  covers:
+    - A service is a dependency that code holds; a contract names it, and a provider builds it for a lifecycle: the application, a space, a process or a call [D-383] [D-385]
+    - Plugins contribute providers; a provider requires other services and features of its host
+    - A host's service broker binds each requirement to a provider in the same host, to the host itself, or to a contract another host serves, so hosts form a mesh, in a diagram [D-382]
+    - A consumer holds the same contract whether its provider is in the same host or another one
+    - Operations and services: an operation's handler requires services, a service is not an operation, and binding an operation to a service method is planned, not built [D-383] [D-384]
+    - On EDGE, a plugin calls a per-call service of another plugin through a path of its own, apart from operations
 ```
 ```mdl
 page edge-processes: Processes
@@ -1464,7 +1490,8 @@ page edge-processes: Processes
   status: spike
   covers:
     - The process manager, and one process per running operation
-    - The layer stack: the services a process gets, such as the database, storage and secrets [D-359]
+    - The services a process gets from its host, such as the database, storage and secrets, linking Services [D-359] [D-385]
+    - Authority: the permissions an operation requires, the principal and grants a process holds, how each call is admitted or refused, how a child is held to its ancestors, and consent [D-389]
     - Local and remote processes: the same operation runs in the app, in a worker or on EDGE, and the app invokes one on EDGE by key [D-276]
     - Operation code kept as an ECHO object and deployed to EDGE, and the secrets it uses, kept in the space [D-276] [D-359]
     - One paragraph on pipelines: an operation that streams a long source, such as a mailbox, uses `@dxos/pipeline` and a saved cursor inside its process [D-277]
@@ -1478,7 +1505,8 @@ page edge-triggers: Triggers
   template: concept
   status: spike
   covers:
-    - Trigger kinds: schedule, ECHO subscription, email and webhook
+    - Trigger kinds: schedule, ECHO subscription, feed, email, webhook and direct
+    - What a trigger starts: an operation, or a `Script` object with no registry record in between [D-383]
     - A trigger is an ECHO object in the space, so it syncs and is edited like any other object
     - Where triggers fire: in the app while it is open, and on EDGE while it is not
 ```
@@ -1493,6 +1521,23 @@ page edge-traces: Traces
   covers:
     - Trace events for each operation's start, end and failure
     - Where traces are kept, and how an app or an agent reads them
+```
+
+### Guides
+
+```mdl
+page edge-guide-effect: Compute and Effect
+  How each part of compute maps to the Effect primitive it is built on, and what it adds.
+  section: EDGE
+  route: /docs/edge/guides/effect/
+  group: Guides
+  template: guide
+  status: spike
+  covers:
+    - Five pairs, each with what it shares with Effect, the constraints it adds, and what they enable: operation and Effect, process and fiber, contract and context tag, provider and layer, host and platform runtime [D-387]
+    - The error channel: a handler is an Effect with an error type, the definition does not name it yet, and a contract's methods fail only with the service errors [D-386] [D-387]
+    - The design principles behind the additions, each with what it constrains in Effect and what it enables: values that cross hosts have schemas, callers hold keys and not code, requirements are declared up front, the host wires services together, and a process is a record [D-387]
+    - Parts with no close Effect counterpart, such as a process's authority, are left out, and link their concept pages [D-387]
 ```
 
 ### Resources
@@ -1518,8 +1563,9 @@ page edge-glossary: Glossary
   template: glossary
   status: spike
   covers:
-    - Durable Object, environment, hub, index, replicator, router, service access, worker, operation, handler, invoker, process, layer stack, trigger, pipeline and trace
-    - Agent device, always-online peer, guard, hibernation, operation registry, plugin registry and secret [D-354]
+    - Durable Object, environment, hub, index, replicator, router, service access, worker, operation, handler, invoker, process, trigger, pipeline and trace
+    - Service, contract, provider, lifecycle, host and service broker; function and script as kinds of handler [D-385] [D-388]
+    - Agent device, always-online peer, authority, hibernation, operation registry, plugin registry and secret [D-354]
 ```
 ```mdl
 page edge-llms-txt: llms.txt
@@ -3905,8 +3951,8 @@ feat F-17: Same shape in both sections
   req F-17.1:
     when: a section is built
     then: its sidebar groups are Start here, Learning path, Core concepts, API, Guides, any groups of its own and
-          Resources, in that order; MESH, EDGE and SAGE have only Start here, Core concepts and Resources
-          [D-271]
+          Resources, in that order; MESH and SAGE have only Start here, Core concepts and Resources, and EDGE has
+          those and Guides [D-271] [D-387]
 
   req F-17.2:
     when: a page is written
@@ -7317,6 +7363,76 @@ decision D-381: The canvas editor's API page documents `Editor2D`, the name reac
   for: user:richburdon
   affects: [tile-api-canvas-editor-canvas-editor]
   why: The page names the component a reader imports, and the package renamed it ([org.dxos.ui.react-ui-canvas.2d#D-89]).
+```
+
+```mdl
+decision D-382: EDGE's compute pages explain the model before the API. They say what each part of compute is, how the parts relate, and that the same definitions run on every host, and diagrams show the model and the hosts. API detail stays on the pages, after the model.
+  date: 2026-12-04
+  by: user:wittjosiah
+  affects: [edge-compute, edge-operations, edge-services, edge-processes]
+  why: For EDGE and compute, a reader needs the concepts, their parts and the relationships between them more than the details of the implementation, and the portability of operations and services between runtimes is one of those concepts.
+```
+
+```mdl
+decision D-383: An operation is an act that callers name by key, and each call of it is a process. A service is a dependency that code holds, built by a provider for a lifecycle. An operation's handler requires services, and an operation is not a service. An operation is one of three types: a function, whose handler is an Effect; a script, which is a `Script` object; or an agent operation, which runs an agent on instructions.
+  date: 2026-12-04
+  by: user:wittjosiah
+  affects: [edge-operations, edge-services, edge-triggers]
+  source: https://github.com/dxos/dxos/pull/14693
+```
+
+```mdl
+decision D-384: An operation can be bound straight to a service method, as a convenience, so exposing a method needs no handler of its own. The binding is not built yet. The pages describe it as planned and say that it is not available.
+  date: 2026-12-04
+  by: user:wittjosiah
+  affects: [edge-operations, edge-services]
+```
+
+```mdl
+decision D-385: Services is a core concept page of its own, `edge-services`, after Operations. Processes links it for the services a process gets, in place of the layer stack, and the glossary drops "layer stack" for the service terms. Fills in [D-382].
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [edge-services, edge-processes, edge-glossary]
+  why: The code replaced layer specs with providers ([org.dxos.services#D-48]), so "layer stack" and "affinity" name nothing a reader can find. A service can outlive a process, as an application or space lifecycle does, so a section of the Processes page cannot hold it.
+  rejected:
+    - A Hosts page as well: a host matters to a reader through what it runs and what it binds, which Compute and Services already cover.
+```
+
+```mdl
+decision D-386: An operation's definition has an error schema beside its input and output schemas, as an Effect has an error type beside its success type. The definition does not carry one yet, so a caller sees only the invoker's own errors in the type. The Operations page states the error schema as part of the model and says that it is not built.
+  date: 2026-12-04
+  by: user:wittjosiah
+  affects: [edge-operations]
+```
+
+```mdl
+decision D-387: EDGE has a Guides group, and its first page, `edge-guide-effect`, compares compute with Effect in five pairs: operation and Effect, process and fiber, contract and context tag, provider and layer, host and platform runtime. A part with no close counterpart in Effect stays out. Amends [D-232].
+  date: 2026-12-04
+  by: user:wittjosiah
+  affects: [D-232, F-17.1, edge-guide-effect]
+  why: A reader who knows Effect learns compute fastest from what each part shares with Effect and what it adds. The comparison is across pages, so no concept page can hold it.
+  rejected:
+    - A PLEX guide beside its Effect page: that page teaches Effect in a plugin, and this one explains compute.
+    - Handler, invoker, trigger and guard as pairs: each maps to Effect only loosely, so a pair would mislead more than it explains.
+```
+
+```mdl
+decision D-388: An operation is only its definition, and the pages do not divide operations into types. What varies is the handler: a function, a script, an agent that follows instructions, or a service method. The service method is one row of the handler kinds, marked planned, and not a callout of its own. Amends [D-383] and [D-384].
+  date: 2026-12-04
+  by: user:wittjosiah
+  affects: [D-383, D-384, edge-compute, edge-operations, edge-services, edge-glossary]
+  why: A definition does not say what handles it, so the same operation can be handled one way on one host and another way on another. Calling function, script and agent types of operation hid that.
+```
+
+```mdl
+decision D-389: The EDGE pages call what admits or refuses a process's calls its authority, as the code does, and Processes gives it a section of its own: the permissions an operation requires, the principal and grants an authority holds, admission, inheritance and consent. "Requirement" stays the word for what a provider needs from a host, so the pages say an operation requires permissions. Replaces "guard" from [D-354].
+  date: 2026-12-04
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [D-354, edge-compute, edge-processes, edge-glossary, edge-guide-effect]
+  why: The code replaced the process guard with an authority, persisted with the process, and the Compute page linked to a Processes page that said one sentence about it. PLEX already uses "guard" for a surface filter's predicate.
+  source: https://github.com/dxos/dxos/pull/14698
 ```
 
 ## Appendix: Extension Definitions

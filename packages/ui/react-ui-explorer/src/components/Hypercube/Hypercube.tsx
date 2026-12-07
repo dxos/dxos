@@ -34,6 +34,7 @@ import {
   OUT_PORT,
   centerColumns,
   columnLinks,
+  expandedColumns,
   listOwner,
   nodePorts,
   portElementId,
@@ -71,6 +72,8 @@ type HypercubeRootProps = PropsWithChildren<{
   /** Objects matching the current search; cards for the rest are greyed out. Unset when nothing is being searched. */
   highlight?: ReadonlySet<string>;
   mode?: HypercubeViewMode;
+  /** Opens every column of neighbors around the focus instead of one on each side, so a whole graph shows at once. */
+  expanded?: boolean;
   /** How cards in the focus column render; side columns are always compact. */
   cardMode?: HypercubeCardMode;
   /** Which fields full cards show. */
@@ -87,24 +90,30 @@ const HypercubeRoot = ({
   focus,
   highlight,
   mode = 'center',
+  expanded = false,
   cardMode = 'compact',
   fieldMode = 'all',
   onFocusChange,
 }: HypercubeRootProps) => {
-  const [columns, setColumns] = useState<readonly HypercubeColumn[]>(() => centerColumns(source, defaultFocus));
+  const layout = useCallback(
+    (ids: readonly string[]) => (expanded ? expandedColumns(source, ids) : centerColumns(source, ids)),
+    [source, expanded],
+  );
+  const [columns, setColumns] = useState<readonly HypercubeColumn[]>(() => layout(defaultFocus));
   const lastSelected = useRef<readonly string[]>(defaultFocus);
 
   // A new source re-centers in either mode, since the old columns hold its predecessor's neighbors; switching to
   // `center` re-centers on the last chosen nodes, and switching to `expand` keeps the columns as they are.
-  const previous = useRef({ source, mode });
+  const previous = useRef({ source, mode, expanded });
   useEffect(() => {
     const sourceChanged = previous.current.source !== source;
     const modeChanged = previous.current.mode !== mode;
-    previous.current = { source, mode };
-    if (sourceChanged || (modeChanged && mode === 'center')) {
-      setColumns(centerColumns(source, lastSelected.current));
+    const expandedChanged = previous.current.expanded !== expanded;
+    previous.current = { source, mode, expanded };
+    if (sourceChanged || expandedChanged || (modeChanged && mode === 'center')) {
+      setColumns(layout(lastSelected.current));
     }
-  }, [source, mode]);
+  }, [source, mode, expanded]);
 
   const focusKey = focus && JSON.stringify(focus);
   const focusMounted = useRef(false);
@@ -115,14 +124,19 @@ const HypercubeRoot = ({
     }
     if (focus && focus.length > 0) {
       lastSelected.current = focus;
-      setColumns(centerColumns(source, focus));
+      setColumns(layout(focus));
     }
     // Keyed on the ids, not the array, so a caller need not memoize it.
   }, [focusKey]);
 
   const handleSelect = useCallback(
     (event: HypercubeSelectEvent) => {
-      const next = selectNode(source, columns, mode, event);
+      const selected = selectNode(source, columns, mode, event);
+      // A click that re-centers (any click in center mode, a focus card in either) keeps an expanded view expanded.
+      const recentered =
+        mode === 'center' || columns.find((column) => column.key === event.columnKey)?.role === 'focus';
+      const focusColumn = recentered ? selected.find((column) => column.role === 'focus') : undefined;
+      const next = expanded && focusColumn ? expandedColumns(source, focusColumn.selected) : selected;
       const chosen =
         mode === 'center'
           ? next.find((column) => column.role === 'focus')
@@ -133,7 +147,7 @@ const HypercubeRoot = ({
         onFocusChange?.(chosen.selected);
       }
     },
-    [source, columns, mode, onFocusChange],
+    [source, columns, mode, expanded, onFocusChange],
   );
 
   return (

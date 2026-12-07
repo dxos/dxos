@@ -418,6 +418,9 @@
       "path": "packages/plugins/plugin-autocue/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-bitcoin/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-blogger/tsconfig.json"
     },
     {
@@ -506,6 +509,9 @@
     },
     {
       "path": "packages/plugins/plugin-edgar/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-ethereum/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-excalidraw/tsconfig.json"
@@ -772,6 +778,9 @@
       "path": "packages/plugins/plugin-video/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-viewport/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-voxel/tsconfig.json"
     },
     {
@@ -874,6 +883,9 @@
       "path": "packages/ui/react-ui-dnd/tsconfig.json"
     },
     {
+      "path": "packages/ui/react-ui-document/tsconfig.json"
+    },
+    {
       "path": "packages/ui/react-ui-editor/tsconfig.json"
     },
     {
@@ -899,6 +911,9 @@
     },
     {
       "path": "packages/ui/react-ui-grid/tsconfig.json"
+    },
+    {
+      "path": "packages/ui/react-ui-grid-layout/tsconfig.json"
     },
     {
       "path": "packages/ui/react-ui-html/tsconfig.json"

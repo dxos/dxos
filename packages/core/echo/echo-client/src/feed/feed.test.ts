@@ -23,7 +23,7 @@ import { EID, EntityId, PublicKey } from '@dxos/keys';
 import { FeedProtocol, RpcClosedError, makeInProcessClient } from '@dxos/protocols';
 import { DataService, FeedService, QueryService } from '@dxos/protocols/rpc';
 
-import { EchoClientError } from '../errors.ts';
+import { EchoClientError, FeedItemWriteError } from '../errors.ts';
 import { EchoTestBuilder, type EchoTestPeer } from '../testing/index.ts';
 import { FeedHandle } from './feed-handle.ts';
 
@@ -52,6 +52,67 @@ describe('Feed', () => {
 
       yield* Feed.remove(feed, [alice]);
     }).pipe(Effect.provide(testLayer), EffectEx.runAndForwardErrors);
+  });
+
+  test('a removed item is gone from a re-query, and an updated one comes back changed', async ({ expect }) => {
+    await using peer = await builder.createPeer({ types: [Feed.Feed, TestSchema.Person] });
+    const db = await peer.createDatabase();
+
+    await Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make({ name: 'people' }));
+      yield* Feed.append(feed, [
+        Obj.make(TestSchema.Person, { name: 'alice' }),
+        Obj.make(TestSchema.Person, { name: 'bob' }),
+      ]);
+      yield* Database.flush();
+
+      const [alice] = yield* Feed.query(feed, Filter.type(TestSchema.Person, { name: 'alice' })).run;
+      const [bob] = yield* Feed.query(feed, Filter.type(TestSchema.Person, { name: 'bob' })).run;
+      Obj.update(bob, (bob) => {
+        bob.name = 'robert';
+      });
+      yield* Feed.remove(feed, [alice]);
+      yield* Database.flush();
+
+      const names = (yield* Feed.query(feed, Filter.type(TestSchema.Person)).run).map((person) => person.name);
+      expect(names).toEqual(['robert']);
+    }).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
+  });
+
+  test('db.remove of a feed item names Feed.remove instead of removing nothing', async ({ expect }) => {
+    await using peer = await builder.createPeer({ types: [Feed.Feed, TestSchema.Person] });
+    const db = await peer.createDatabase();
+    const feed = db.add(Feed.make({ name: 'people' }));
+    await db.appendToFeed(feed, [Obj.make(TestSchema.Person, { name: 'alice' })]);
+    await db.flush();
+
+    const [alice] = await EffectEx.runAndForwardErrors(
+      Feed.query(feed, Filter.type(TestSchema.Person)).run.pipe(Effect.provide(Database.layer(db))),
+    );
+    expect(() => db.remove(alice)).toThrow(FeedItemWriteError);
+    expect(() => db.remove(alice)).toThrow('Feed.remove(feed, [item])');
+  });
+
+  test('a feed item read by a client with no feed service refuses a change it could not store', async ({ expect }) => {
+    await using peer = await builder.createPeer({ types: [Feed.Feed, TestSchema.Person] });
+    const db = await peer.createDatabase();
+    const feed = db.add(Feed.make({ name: 'people' }));
+    await db.appendToFeed(feed, [Obj.make(TestSchema.Person, { name: 'alice' })]);
+    await db.flush();
+
+    // As a client connected to the data and query services only: the index still answers the feed query.
+    await db.evictFeedHandle(feed);
+    db._setFeedService(undefined);
+    const [alice] = await EffectEx.runAndForwardErrors(
+      Feed.query(feed, Filter.type(TestSchema.Person)).run.pipe(Effect.provide(Database.layer(db))),
+    );
+    expect(alice.name).toEqual('alice');
+    expect(() =>
+      Obj.update(alice, (alice) => {
+        alice.name = 'alicia';
+      }),
+    ).toThrow(FeedItemWriteError);
+    expect(alice.name).toEqual('alice');
   });
 
   // Lineage rides in item `@meta`, so it has to survive encode → append → query → dedupe.

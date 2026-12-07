@@ -208,8 +208,8 @@ op writeScript
 op runScript
   key: org.dxos.operation.script.runOnce
   desc: |
-    Runs a Script object once in this app, against its space, by invoking a script operation over a
-    ref to it; answers what the script printed and returned.
+    Runs a Script object once in this app, against its space, by spawning a script operation over a
+    ref to it as a process; answers what that process printed and the value the script returned.
   input:
     script: Ref<Script>
     input?: unknown
@@ -404,12 +404,14 @@ feat F-8: Run Once
   uses: [runScript, Script, ScriptArticle]
 
   req F-8.1: A "Run once" action in the ScriptToolbar runs the Script's current text in the app.
-  req F-8.2: The run invokes `Operation.makeScript` over a ref to the Script with the space's id, so the
-             process manager runs it through the `ScriptRunner` service this plugin provides per space.
+  req F-8.2: The run invokes [op:runScript], which spawns `Operation.makeScript` over a ref to the Script as
+             a process in the space, so the process manager runs it through the `ScriptRunner` service this
+             plugin provides per space.
   req F-8.3: The runner serves the `typescript` and `javascript` dialects: a module whose default export
              is an operation with its handler. Imports resolve only to a fixed list of host modules.
   req F-8.4: What the script printed and returned shows under the editor; a script that fails shows its
-             error there rather than failing the action.
+             error there rather than failing the action. The prints are the `script.print` events of the
+             run's process, which only the caller that spawned it reads.
   req F-8.5: A run with no input decodes as `{}` when the operation's input does not accept `undefined`.
   req F-8.6: A script may import a type or an operation stored in the space by its DXN with an import
              attribute, `import X from 'dxn:<nsid>' with { type: 'dx-type' | 'dx-operation' }`; the runner binds
@@ -625,9 +627,9 @@ test QA-2: Showcase clip
 test QA-3: Ask the assistant for a script and run it once
   desc: |
     The just-in-time path: a script the Composer agent writes into a Script object runs here, in the
-    app, against the space — no deploy. "Run once" invokes the Script as a script operation
-    (`Operation.makeScript` over a ref to the object), which the process manager hands to this
-    plugin's `ScriptRunner` for the `typescript` dialect.
+    app, against the space — no deploy. "Run once" invokes [op:runScript], which spawns the Script as a
+    script operation (`Operation.makeScript` over a ref to the object) that the process manager hands to
+    this plugin's `ScriptRunner` for the `typescript` dialect.
   actors: human
   covers: [F-5, F-8]
   status: unverified        # driven by autocue/run-once.mjs
@@ -1036,6 +1038,23 @@ decision D-28: A script over a feed reads the whole feed on every run and makes 
   affects: [automateScript, F-9.2, WriteScript, QA-5, QA-7]
   why: Reading from the cursor is an optimization, and it depends on EDGE positioning items written on this device, which waits on #14747; without it the agent's cursor query found no mail and the takes ran out of time debugging it. A subscription fires on every new item offline, which stories-finance's BankTransfersScript Flow needs. The cursor comes back later.
   rejected: [keeping the cursor until #14747 lands — the agent's script still finds no mail in any space that does not replicate to EDGE]
+```
+
+```mdl
+decision D-29: A script run answers with the script's value and fails through the normal error channel; what the script prints travels as ephemeral trace events of its process, which only the caller of the run reads.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [runScript, F-8.4]
+```
+
+```mdl
+decision D-30: "Run once" invokes runScript, and runScript spawns the script as a process and reads its `script.print` events, so both show what the script printed, then the value it returned, with the error as the last line when it failed. Fills in [D-29].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [runScript, F-8.2, F-8.4, QA-3]
+  why: Invoking the script operation answers with its value alone, so a caller that shows prints must be the one that spawns the process; one path keeps the toolbar and the skill tool showing the same text.
+  rejected: [having the runner return the printed text as the script's value — a script's value is its operation's output, which a trigger or a caller reads as data]
 ```
 
 ---

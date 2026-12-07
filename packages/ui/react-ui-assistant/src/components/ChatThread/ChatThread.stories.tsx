@@ -530,8 +530,8 @@ const DeliveryStory = () => {
 
 /**
  * Prompts on their way to the agent, one per delivery state: read (the agent took it up), delivered
- * (its queue holds it), sent (the client holds it) and failed (with remove). Each renders
- * exactly as an acknowledged prompt does, with the ticks on the bubble's edge and remove in its toolbar.
+ * (its queue holds it, with send now), sent (the client holds it) and failed (with remove). Each renders
+ * exactly as an acknowledged prompt does, with the ticks on the bubble's edge and its actions in its toolbar.
  */
 export const Delivery: Story = {
   render: () => <DeliveryStory />,
@@ -549,6 +549,16 @@ export const Delivery: Story = {
       ?.closest('[data-testid="feed.message"]');
     failed?.querySelector<HTMLElement>('[data-action="remove"]')?.click();
     await expect(deliveryEvents.map(({ type }) => type)).toEqual(['remove-prompt']);
+
+    // Only a prompt waiting in the agent's queue can jump it.
+    const sendNow = [...canvasElement.querySelectorAll<HTMLElement>('[data-testid="chat.send-now"]')];
+    await expect(sendNow).toHaveLength(1);
+    const delivered = canvasElement
+      .querySelector<HTMLElement>('[data-delivery="delivered"]')
+      ?.closest('[data-testid="feed.message"]');
+    await expect(delivered?.contains(sendNow[0])).toBe(true);
+    sendNow[0].click();
+    await expect(deliveryEvents.at(-1)).toEqual({ type: 'send-now', id: sendNow[0].dataset.value });
   },
 };
 

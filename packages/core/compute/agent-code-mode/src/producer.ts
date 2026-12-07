@@ -4,6 +4,7 @@
 
 import * as Tool from 'effect/ai/Tool';
 import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
 import type * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
@@ -24,6 +25,7 @@ import {
 } from '@dxos/assistant';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -31,8 +33,8 @@ import { type ContentBlock, Message } from '@dxos/types';
 
 import { EffectDialect } from './dialect-effect.ts';
 import type { Dialect, LookupOperation, SandboxOperation } from './Dialect.ts';
-import { type CallLabel, EVAL_TOOL_NAME, type Evaluation, labelEvalCall, makeEvalToolkit } from './eval-tool.ts';
-import * as Runner from './Runner.ts';
+import { type CallLabel, EVAL_TOOL_NAME, labelEvalCall, makeEvalToolkit } from './eval-tool.ts';
+import type * as Runner from './Runner.ts';
 import * as Sandbox from './Sandbox.ts';
 
 /**
@@ -128,7 +130,18 @@ const runCodeModeTurn = ({
 
     // The turn's own services, not the producer's database-only runtime: the sandbox runs the
     // model's effects, and `Operation.invoke` resolves its handler through `Operation.Service`.
-    const runtime = yield* Effect.context<Database.Service | Operation.Service>();
+    const services = yield* Effect.context<Database.Service | Operation.Service>();
+    // Each `eval` call runs as a child process of the turn's, so the turn must be running as one.
+    const manager = yield* Effect.serviceOption(Process.ManagerService).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.die(new Error('Code mode runs each eval call as a process: the turn has no process manager.')),
+          onSome: Effect.succeed,
+        }),
+      ),
+    );
+    const runtime = Context.add(services, Process.ManagerService, manager);
 
     // The dialect's own skill is stated in every turn, and registered so `search` finds and `read` reads its resources.
     const own = dialect.skill?.();
@@ -231,20 +244,7 @@ const runCodeModeTurn = ({
                 timeout: options.timeout,
                 onEvaluated: evaluations.add,
               };
-              // Through the script API rather than straight into the sandbox: the turn states what to
-              // run and the runner says where, which is what lets a deployment move code mode off
-              // this thread without touching the turn loop. The turn's own dialect is registered under
-              // its name, since a producer may hand the model a variant of it (extra bindings) and the
-              // runner must evaluate THAT one, not the canonical entry.
-              const toolkit = makeEvalToolkit({
-                ...evalOptions,
-                ...(Operation.isScriptDialect(dialect.name)
-                  ? {
-                      runner: ({ toolCallId }: { readonly toolCallId?: string }) =>
-                        Runner.make({ ...evalOptions, dialects: { [dialect.name]: dialect }, toolCallId }),
-                    }
-                  : {}),
-              });
+              const toolkit = makeEvalToolkit(evalOptions);
               const objects = session.context.getObjects();
               const operationNames = new Set(operations.map((operation) => operation.name));
               if (turnSystem === undefined) {
@@ -358,14 +358,14 @@ type ProjectionServices = ToolResolverService | ToolExecutionService;
  * iteration starts.
  */
 const makeEvaluationLog = () => {
-  const byCall = new Map<string, Evaluation>();
+  const byCall = new Map<string, Runner.Evaluation>();
   return {
-    add: (evaluation: Evaluation): void => {
+    add: (evaluation: Runner.Evaluation): void => {
       if (evaluation.toolCallId !== undefined) {
         byCall.set(evaluation.toolCallId, evaluation);
       }
     },
-    take: (block: ContentBlock.ToolResult): Evaluation | undefined => {
+    take: (block: ContentBlock.ToolResult): Runner.Evaluation | undefined => {
       const evaluation = byCall.get(block.toolCallId);
       byCall.delete(block.toolCallId);
       return evaluation;

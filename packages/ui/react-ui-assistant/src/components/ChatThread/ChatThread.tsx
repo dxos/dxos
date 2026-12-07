@@ -274,6 +274,8 @@ const toThreadEvent = (action: string | null | undefined, value: string): ChatTh
       return { type: 'submit', text: value };
     case 'remove':
       return { type: 'remove-prompt', id: value };
+    case 'send-now':
+      return { type: 'send-now', id: value };
     default:
       return undefined;
   }

@@ -291,7 +291,7 @@ const NotesSkill = Skill.make({
   agentCanEnable: true,
 });
 
-const toolOf = (operation: Operation.Definition.Any) => JSON.stringify(Operation.toolName(operation));
+const toolOf = (operation: Operation.Definition.Any) => JSON.stringify(Skill.toolName(operation));
 const keyOf = (operation: Operation.Definition.Any) => String(operation.meta.key);
 
 /** One turn per dialect: find Score, run it and enable Notes, then run Notes' operation on the next model call. */

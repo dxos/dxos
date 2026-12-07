@@ -14,6 +14,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN, EntityId } from '@dxos/keys';
@@ -281,7 +282,7 @@ const reply = (text: string) => Message.make({ sender: { role: 'assistant' }, bl
 
 /** A tool call the agent made to `operation`, and its successful result carrying `output`. */
 const call = (operation: Operation.Definition.Any, toolCallId: string, output: object = {}) => {
-  const name = Operation.toolName(operation);
+  const name = Skill.toolName(operation);
   return [
     Message.make({
       sender: { role: 'assistant' },
