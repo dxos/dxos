@@ -30,6 +30,8 @@ export type McpSessionOptions = {
   home: string;
   /** Ceiling for one request, in ms. Booting the client makes the first call much slower. */
   timeout?: number;
+  /** Flags for `dx mcp serve`, e.g. `--code-mode`. */
+  args?: readonly string[];
 };
 
 type Message = { id?: number; result?: unknown; error?: { message?: string } };
@@ -67,8 +69,8 @@ export class McpSession {
     this.#child.stdin.on('error', (error) => this.#fail(`dx mcp serve stdin: ${error.message}`));
   }
 
-  static async open({ home, timeout = DEFAULT_TIMEOUT }: McpSessionOptions): Promise<McpSession> {
-    const child = spawn(dxBin, ['mcp', 'serve'], {
+  static async open({ home, timeout = DEFAULT_TIMEOUT, args = [] }: McpSessionOptions): Promise<McpSession> {
+    const child = spawn(dxBin, ['mcp', 'serve', ...args], {
       env: {
         ...process.env,
         HOME: home,
@@ -113,6 +115,12 @@ export class McpSession {
     const text = result.content?.[0]?.text;
     const value: unknown = text === undefined ? result.structuredContent : JSON.parse(text);
     return value as T;
+  }
+
+  /** Runs one program through `runScript`, which a server started with `--code-mode` serves, and returns its answer. */
+  async runScript(code: string, spaceId: string): Promise<{ text: string; isError: boolean }> {
+    const result = await this.#call('runScript', { code, spaceId });
+    return { text: result.content?.[0]?.text ?? '', isError: result.isError === true };
   }
 
   /**

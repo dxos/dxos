@@ -113,40 +113,19 @@ export type EvalToolkitOptions = EvaluationOptions & {
 };
 
 /** One evaluation, as {@link evaluate} runs it: the program, plus everything that binds it to a workspace. */
-export type EvaluateOptions = EvaluationOptions & {
-  /** Services the sandbox's code runs against — the database, and `Operation.invoke`'s handler. */
-  readonly runtime: Context.Context<Database.Service | Operation.Service>;
+export type EvaluateOptions = EvalToolkitOptions & {
   /** The program, in the dialect's own syntax, before the dialect wraps it. */
   readonly code: string;
 };
 
 /**
- * Runs one program as no process, for a caller with none to run it as (e.g. `dx eval`), and answers with the same
- * text the `eval` tool shows the model: what the code printed, or — failing — what it printed before the throw with
- * the error as the last line.
+ * Runs one program for a caller that is no agent turn (e.g. `dx eval`, an MCP server's `runScript`) exactly as the
+ * `eval` tool runs a model's: as a script process spawned through the caller's process manager. Answers with the
+ * text the tool shows the model: what the code printed, or — failing — what it printed before the throw with the
+ * error as the last line.
  */
-export const evaluate = Effect.fnUntraced(function* ({ code, ...options }: EvaluateOptions) {
-  const dialect = options.dialect.name;
-  if (!Operation.isScriptDialect(dialect)) {
-    return yield* Effect.fail(`Error: dialect "${dialect}" cannot be run by a script runner.`);
-  }
-  const evaluation = captureEvaluation(options.onEvaluated);
-  const { exit, prints } = yield* ScriptRunner.runCollecting(
-    // The caller's own dialect under its name, since it may be a variant of the canonical one (extra bindings).
-    Runner.make({ ...options, dialects: { [dialect]: options.dialect }, onEvaluated: evaluation.set }),
-    {
-      source: Operation.inlineScript(code, { dialect }),
-      ...(options.maxOutput !== undefined ? { maxOutput: options.maxOutput } : {}),
-    },
-  );
-  const { output } = yield* answer({
-    exit,
-    prints,
-    invocations: evaluation.invocations(),
-    maxOutput: options.maxOutput,
-  });
-  return output;
-});
+export const evaluate = ({ code, ...options }: EvaluateOptions): Effect.Effect<string, string> =>
+  runAsProcess(options, code, undefined).pipe(Effect.map(({ output }) => output));
 
 /** Key every `eval` call's script operation carries, which is the key its process is listed under. */
 const EVAL_SCRIPT_KEY = DXN.make('org.dxos.operation.codeMode.eval');

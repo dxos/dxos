@@ -11,7 +11,13 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import type * as WorkerThreads from 'node:worker_threads';
 
-import { type ClientServicesHandlers, Rpc, makeClientServicesHandlers } from '@dxos/client-protocol';
+import {
+  type ClientServicesHandlers,
+  type ClientServicesRpc,
+  Rpc,
+  makeClientServicesHandlers,
+  makeHandlersFromRpc,
+} from '@dxos/client-protocol';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, JsonSchema, Type } from '@dxos/echo';
@@ -53,6 +59,18 @@ export type WorkerHandle = {
  */
 export type EchoAccess = Pick<ClientServicesHandlers, 'DataService' | 'QueryService'> &
   Partial<Pick<ClientServicesHandlers, 'FeedService'>>;
+
+/**
+ * The {@link EchoAccess} a client's own rpc surface serves, for a host that is itself an ECHO client (a tab, the CLI).
+ * The feed service is what stores the code's writes to feed items, so it is passed whenever the client serves it.
+ */
+export const echoServices = (rpc: ClientServicesRpc): EchoAccess => {
+  const { DataService, QueryService, FeedService } = makeHandlersFromRpc(rpc);
+  if (DataService === undefined || QueryService === undefined) {
+    throw new Error('The client does not serve the data and query services.');
+  }
+  return { DataService, QueryService, ...(FeedService !== undefined && { FeedService }) };
+};
 
 /** A working set a database opens from and reports to, as `EchoClient.constructDatabase` takes it. */
 export type WorkingSet = NonNullable<Parameters<EchoClient['constructDatabase']>[0]['workingSet']>;
@@ -123,7 +141,9 @@ export const make = (options: Options): Sandbox.Sandbox => ({
           key: String(operation.definition?.meta.key ?? operation.name),
           name: operation.name,
           description: operation.description,
-          parameters: operation.parameters,
+          // Copied as JSON, which a JSON schema is: a host may hand one read off a live ECHO record, which a port
+          // cannot clone.
+          parameters: operation.parameters === undefined ? undefined : JSON.parse(JSON.stringify(operation.parameters)),
           backed: operation.definition !== undefined,
         })),
       };

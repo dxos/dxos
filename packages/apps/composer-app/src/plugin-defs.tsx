@@ -9,7 +9,6 @@ import { type MakeTurnProducer } from '@dxos/agent-runtime';
 import { type AiService } from '@dxos/ai';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import type * as Plugin from '@dxos/app-framework/Plugin';
-import { type ClientServicesRpc, makeHandlersFromRpc } from '@dxos/client-protocol';
 import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as AnimatorPlugin from '@dxos/plugin-animator/AnimatorPlugin';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
@@ -231,7 +230,7 @@ const codeModeTurnProducer =
           }
           const sandbox = WorkerSandbox.make({
             // Read per evaluation: the client's rpc surface is replaced on reconnect.
-            echo: () => echoServices(client.services.rpc),
+            echo: () => WorkerSandbox.echoServices(client.services.rpc),
             spawn: WorkerSandboxBrowser.spawn(
               () => new Worker(new URL('./workers/code-mode-worker.ts', import.meta.url), { type: 'module' }),
             ),
@@ -253,18 +252,6 @@ const scriptedAiServiceMiddleware = (upstream: AiService.Service): AiService.Ser
       ),
     ),
 });
-
-/**
- * The services the sandbox worker's ECHO client connects to, served from this tab's client. The feed service is what
- * stores the code's writes to feed items, so it is passed whenever the client serves it.
- */
-const echoServices = (rpc: ClientServicesRpc) => {
-  const { DataService, QueryService, FeedService } = makeHandlersFromRpc(rpc);
-  if (DataService === undefined || QueryService === undefined) {
-    throw new Error('The client does not serve the data and query services.');
-  }
-  return { DataService, QueryService, ...(FeedService !== undefined && { FeedService }) };
-};
 
 /**
  * Full Composer plugin registry (preview and dev): shared core infrastructure plus every content
