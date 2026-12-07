@@ -414,6 +414,12 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
   #reactiveSources = new Map<string, { key: string; unsubscribe: () => void }>();
 
   /**
+   * Change listeners on the trigger objects themselves, keyed by trigger id: the trigger query wakes only
+   * when a trigger is added or removed, so an edit to one (its `enabled` switch, its spec) is heard here.
+   */
+  #triggerWatches = new Map<string, () => void>();
+
+  /**
    * Serializes reactive dispatch so two overlapping wake-ups cannot invoke the same trigger twice
    * for one item — the cursor advances only after an invocation completes.
    */
@@ -1203,6 +1209,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
       }
 
       if (this._running && this.timeControl === 'natural') {
+        this.#refreshTriggerWatches();
         yield* this.#refreshReactiveSources();
       }
 
@@ -1240,23 +1247,42 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
         Query.select(Filter.type(Trigger.Trigger)).debugLabel('TriggerDispatcher.watchTriggers'),
       );
       this.#triggerQuery = queryResult;
-      this.#triggerQueryUnsubscribe = queryResult.subscribe(
-        () => {
-          // Tracked so a subsequent `#teardownTriggerSubscription` can interrupt this fiber —
-          // otherwise a refresh forked just before shutdown could still complete afterward, see
-          // `this.#triggerQuery` as already cleared, fall back to a fresh one-shot query, and
-          // repopulate trigger state after the dispatcher has stopped.
-          this.#pendingRefreshFiber = Effect.runForkWith(this._services)(
-            this.refreshTriggers().pipe(
-              Effect.tapCause((cause) =>
-                Effect.sync(() => log.error('failed to refresh triggers', { error: EffectEx.causeToError(cause) })),
-              ),
-            ),
-          );
-        },
-        { fire: true },
-      );
+      this.#triggerQueryUnsubscribe = queryResult.subscribe(() => this.#forkRefresh(), { fire: true });
     }).pipe(Effect.provide(this._services));
+
+  /** Refresh in the background, from a callback that cannot wait for it. */
+  #forkRefresh = (): void => {
+    // Tracked so a subsequent `#teardownTriggerSubscription` can interrupt this fiber —
+    // otherwise a refresh forked just before shutdown could still complete afterward, see
+    // `this.#triggerQuery` as already cleared, fall back to a fresh one-shot query, and
+    // repopulate trigger state after the dispatcher has stopped.
+    this.#pendingRefreshFiber = Effect.runForkWith(this._services)(
+      this.refreshTriggers().pipe(
+        Effect.tapCause((cause) =>
+          Effect.sync(() => log.error('failed to refresh triggers', { error: EffectEx.causeToError(cause) })),
+        ),
+      ),
+    );
+  };
+
+  /** Listen to each current trigger for edits, and stop listening to the ones that are gone. */
+  #refreshTriggerWatches = (): void => {
+    const current = new Set(this._triggers.map((trigger) => trigger.id));
+    for (const [triggerId, unsubscribe] of this.#triggerWatches) {
+      if (!current.has(triggerId)) {
+        unsubscribe();
+        this.#triggerWatches.delete(triggerId);
+      }
+    }
+    for (const trigger of this._triggers) {
+      if (!this.#triggerWatches.has(trigger.id)) {
+        this.#triggerWatches.set(
+          trigger.id,
+          Obj.subscribe(trigger, () => this.#forkRefresh()),
+        );
+      }
+    }
+  };
 
   /**
    * Rebuild the live queries that wake feed and subscription triggers so the set matches the
@@ -1419,6 +1445,10 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
   #teardownTriggerSubscription = (): Effect.Effect<void> =>
     Effect.gen({ self: this }, function* () {
       yield* this.#teardownReactiveSources();
+      for (const unsubscribe of this.#triggerWatches.values()) {
+        unsubscribe();
+      }
+      this.#triggerWatches.clear();
       this.#triggerQueryUnsubscribe?.();
       this.#triggerQueryUnsubscribe = undefined;
       this.#triggerQuery = undefined;

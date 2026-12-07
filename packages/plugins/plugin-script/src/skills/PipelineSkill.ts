@@ -8,10 +8,14 @@ import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
 
+import { COUNT_COMPANIES, COUNT_EMAILS_SHEET } from './examples/index.ts';
 import { CreatePipeline, DeployPipeline, TestPipeline, WriteScript } from './functions/index.ts';
 
 /** The skill's tools, for a caller that invokes one directly rather than through an agent. */
 export { CreatePipeline, DeployPipeline, TestPipeline };
+
+/** A pipeline's script for stories and tests to seed as written; the agent is never shown it. */
+export { COUNT_COMPANIES, COUNT_EMAILS_SHEET };
 
 const SKILL_KEY = 'org.dxos.skill.pipeline';
 

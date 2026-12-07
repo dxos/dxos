@@ -55,7 +55,14 @@ const handler: Operation.WithHandler<typeof RoutineOperation.RunRoutine> = Routi
       // Built by the dispatcher's own payload builder against a synthetic tick, so a manual run resolves
       // `{{event.*}}`/`{{trigger.*}}` templates exactly as a scheduled fire would.
       const input = trigger ? createInvocationPayload(trigger, { tick: Date.now() }) : undefined;
-      yield* Operation.invoke(Operation.toDefinition(operation), input);
+      // Attributed like the fire it stands in for: a child process does not inherit its parent's trace
+      // attribution, and the run's history reads the action's own events (a script's result and stages).
+      const triggerRef = routineObj.triggers[0];
+      yield* Operation.invoke(
+        Operation.toDefinition(operation),
+        input,
+        triggerRef ? { tracing: { trigger: triggerRef } } : undefined,
+      );
     }),
   ),
 );

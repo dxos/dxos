@@ -1893,6 +1893,44 @@ describe('TriggerDispatcher', () => {
       ),
     );
 
+    // Regression: the trigger query wakes on a trigger added or removed only, so a trigger enabled after the
+    // dispatcher started (a pipeline deployed) waited for the next poll tick, up to a minute.
+    it.effect(
+      'a trigger enabled while running is scheduled without waiting for the poll tick',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const functionObj = yield* registerOperation(Reply);
+          const trigger = Trigger.make({
+            runnable: Ref.make(functionObj),
+            enabled: false,
+            spec: Trigger.specTimer('*/5 * * * *'),
+          });
+          yield* Database.add(trigger);
+
+          const dispatcher = yield* TriggerDispatcher;
+          yield* Database.flush({ indexes: true });
+          yield* dispatcher.start();
+          yield* dispatcher.refreshTriggers();
+          // Settled first, so the query's own answer arriving is not what wakes the dispatcher below.
+          yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 200)));
+          const registry = yield* Registry.AtomRegistry;
+          const nextExecution = () =>
+            registry.get(dispatcher.state).triggers.find((status) => status.triggerId === trigger.id)?.nextExecution;
+          expect(nextExecution()).toBeUndefined();
+
+          Obj.update(trigger, (trigger) => {
+            trigger.enabled = true;
+          });
+          // The refresh is forked from the object's change callback; real turns let it finish.
+          yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 100)));
+          expect(nextExecution()).toBeInstanceOf(Date);
+
+          yield* dispatcher.stop();
+        },
+        Effect.provide(TestLayer({ timeControl: 'natural', livePollInterval: Duration.minutes(1) })),
+      ),
+    );
+
     // Regression: `repeat` ended at the first failed tick and nothing restarted the dispatcher, so one
     // storage error in the field (`RangeError: Bad value`) stopped every schedule until a reload.
     it.effect(

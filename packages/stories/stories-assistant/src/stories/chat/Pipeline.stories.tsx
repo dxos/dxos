@@ -1,0 +1,192 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { type Meta, type StoryObj } from '@storybook/react-vite';
+import React from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+
+import * as Routine from '@dxos/compute/Routine';
+import * as Script from '@dxos/compute/Script';
+import * as Trigger from '@dxos/compute/Trigger';
+import { type Database, Feed, Filter, Query, Ref, Tag } from '@dxos/echo';
+import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
+import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
+import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
+import { translations as routineTranslations } from '@dxos/plugin-routine/translations';
+import * as PipelineSkill from '@dxos/plugin-script/PipelineSkill';
+import * as ScriptPlugin from '@dxos/plugin-script/ScriptPlugin';
+import { translations as scriptTranslations } from '@dxos/plugin-script/translations';
+import * as Sheet from '@dxos/plugin-sheet/Sheet';
+import * as SheetPlugin from '@dxos/plugin-sheet/SheetPlugin';
+import { translations as sheetTranslations } from '@dxos/plugin-sheet/translations';
+import { SpacePlugin } from '@dxos/plugin-space/testing';
+import { translations as formTranslations } from '@dxos/react-ui-form/translations';
+import { TagIndex } from '@dxos/schema';
+import { SupportProvider, SupportRole, seed, moduleSurfaces as supportSurfaces } from '@dxos/stories-support/testing';
+import * as Cell from '@dxos/storybook-testing/Cell';
+import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
+import * as ModuleSurfacesPlugin from '@dxos/storybook-testing/ModuleSurfacesPlugin';
+import { Message, Organization, Person } from '@dxos/types';
+
+import { StoryRole } from '../../modules/index.ts';
+import { createDecorators, storyParameters } from '../../testing/index.ts';
+
+const TIMEOUT = { timeout: 60_000 };
+
+/**
+ * A pipeline is a routine that runs its own script over a feed. The support inbox of `stories-support` (its
+ * generators, without its own pipeline) is the feed, and the Email counts sheet is what the pipeline writes.
+ */
+const meta: Meta<typeof ModuleContainer.Root> = {
+  title: 'stories/stories-assistant/chat/Pipeline',
+  render: (args) => (
+    <SupportProvider pipeline={false}>
+      <ModuleContainer.Root {...args} />
+    </SupportProvider>
+  ),
+  parameters: {
+    ...storyParameters,
+    translations: [
+      ...storyParameters.translations,
+      ...formTranslations,
+      ...routineTranslations,
+      ...scriptTranslations,
+      ...sheetTranslations,
+    ],
+  },
+};
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+type Seeded = { sheet: Sheet.Sheet; script?: Script.Script; routine?: Routine.Routine };
+
+type SeedOptions = {
+  /** Whether the pipeline exists already, built and not yet deployed, or is left for the agent to build. */
+  readonly pipeline?: boolean;
+};
+
+/** The support mailbox and the sheet, and (when asked) the pipeline as the agent would leave it before a test. */
+const seedSpace = async (db: Database.Database, { pipeline }: SeedOptions): Promise<Seeded> => {
+  const { mailbox } = await seed(db);
+  const sheet = db.add(Sheet.make({ name: PipelineSkill.COUNT_EMAILS_SHEET }));
+  if (!pipeline) {
+    return { sheet };
+  }
+  const feed = await mailbox.feed.load();
+  const script = db.add(Script.make({ name: 'Email counts by company', source: PipelineSkill.COUNT_COMPANIES }));
+  const trigger = Trigger.make({
+    runnable: Ref.make(script),
+    spec: Trigger.specSubscription(Query.select(Filter.everything()).from(feed)),
+    enabled: false,
+  });
+  const routine = db.add(
+    Routine.make({
+      name: 'Email counts by company',
+      description: 'Count the support mail from each company into the Email counts sheet, skipping personal addresses.',
+      spec: { kind: 'runnable', runnable: Ref.make(script) },
+      triggers: [Ref.make(trigger)],
+    }),
+  );
+  await db.flush({ indexes: true });
+  return { sheet, script, routine };
+};
+
+const decorators = (options: SeedOptions, layout: (seeded: Seeded) => ModuleContainer.Layout, skills?: string[]) =>
+  createDecorators({
+    types: [
+      Feed.Feed,
+      Mailbox.Mailbox,
+      Message.Message,
+      Organization.Organization,
+      Person.Person,
+      Routine.Routine,
+      Script.Script,
+      Sheet.Sheet,
+      Tag.Tag,
+      TagIndex.TagIndex,
+    ],
+    plugins: [
+      SpacePlugin.make({}),
+      // The support provider reads the space's memory, which this plugin owns.
+      BrainPlugin.make(),
+      // Runs the pipeline's script, just in time, in this page; and its article shows the source.
+      ScriptPlugin.make(),
+      SheetPlugin.make(),
+      ModuleSurfacesPlugin.make('org.dxos.stories.support.modules', supportSurfaces),
+    ],
+    onInit: async ({ space }) => layout(await seedSpace(space.db, options)),
+    onChatCreated: async ({ db, binder }) => {
+      const objects = [
+        ...(await db.query(Filter.type(Mailbox.Mailbox)).run()),
+        ...(await db.query(Filter.type(Sheet.Sheet)).run()),
+      ];
+      await binder.bind({ objects: objects.map((object) => Ref.make(object)) });
+    },
+    skills,
+  });
+
+/**
+ * An inbox, an empty sheet and no pipeline, with the chat bound to both.
+ *
+ * 1. Send a few messages, then ask the chat: "Build a pipeline that counts the support mail from each sender into
+ *    the Email counts sheet." The agent creates the pipeline, writes its script and tests it over the mail so far:
+ *    the pipeline's article shows it tested, with each stage's counts, and the sheet fills.
+ * 2. Ask for a change: "Group by company instead, and skip personal addresses." The agent rewrites the script and
+ *    tests again: the stages, their counts and the sheet change.
+ * 3. Click Deploy in the pipeline's toolbar: it reads live.
+ * 4. Send more messages: each one is a run of the pipeline, and the sheet follows.
+ */
+export const Default: Story = {
+  decorators: decorators(
+    {},
+    ({ sheet }) => [
+      [StoryRole.Chat],
+      [SupportRole.Messages, Cell.article(sheet)],
+      [SupportRole.Routine, SupportRole.Script],
+    ],
+    [AssistantSkill.key, PipelineSkill.key, Sheet.SKILL_KEY],
+  ),
+  args: {
+    columns: 'minmax(20rem,28rem)_1fr_1fr',
+  },
+};
+
+/** The pipeline as the agent leaves it before a test: tested from its toolbar, then deployed, with no model. */
+export const Flow: Story = {
+  decorators: decorators({ pipeline: true }, ({ sheet }) => [
+    [SupportRole.Messages, Cell.article(sheet)],
+    [SupportRole.Routine],
+    [SupportRole.Script],
+  ]),
+  play: async ({ canvasElement, step }) => {
+    const canvas = within(canvasElement);
+    const send = async () => userEvent.click(await canvas.findByTestId('support.step', {}, TIMEOUT));
+    const grid = () => canvasElement.querySelector('.dx-grid')?.textContent ?? '';
+    const state = () => canvasElement.querySelector('[data-testid="routine.pipeline"]')?.getAttribute('data-state');
+    const runs = () => canvasElement.querySelectorAll('[data-testid="routine.pipeline.run"]').length;
+
+    await step('The pipeline is built and has never run', async () => {
+      await waitFor(() => expect(state()).toBe('untested'), TIMEOUT);
+    });
+
+    await step('Test runs it over the mail so far, and shows what each stage did', async () => {
+      await send();
+      await send();
+      await userEvent.click(await canvas.findByTestId('routine.toolbar.run', {}, TIMEOUT));
+      await waitFor(() => expect(state()).toBe('tested'), TIMEOUT);
+      await waitFor(() => expect(canvas.getAllByTestId('routine.pipeline.stage')).toHaveLength(2), TIMEOUT);
+      await waitFor(() => expect(grid()).toContain('lumenlabs.example'), TIMEOUT);
+    });
+
+    await step('Deploy makes it run on every new message', async () => {
+      await userEvent.click(await canvas.findByTestId('routine.toolbar.deploy', {}, TIMEOUT));
+      await waitFor(() => expect(state()).toBe('live'), TIMEOUT);
+      const before = runs();
+      await send();
+      await waitFor(() => expect(runs()).toBeGreaterThan(before), TIMEOUT);
+    });
+  },
+};

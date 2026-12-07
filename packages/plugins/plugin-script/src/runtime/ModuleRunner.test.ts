@@ -23,12 +23,29 @@ import {
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Routine from '@dxos/compute/Routine';
+import * as Script from '@dxos/compute/Script';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
-import { Database, DXN, Feed, Obj, Ref, Type } from '@dxos/echo';
+import * as Trigger from '@dxos/compute/Trigger';
+import { Database, DXN, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
+import { Text } from '@dxos/schema';
 import { Message, Task, TaskSet } from '@dxos/types';
 
-import { COUNT_EMAILS, COUNT_EMAILS_SHEET, FILE_FOLLOW_UPS, FILE_FOLLOW_UPS_LIST } from '../skills/examples/index.ts';
+import {
+  COUNT_COMPANIES,
+  COUNT_EMAILS,
+  COUNT_EMAILS_SHEET,
+  FILE_FOLLOW_UPS,
+  FILE_FOLLOW_UPS_LIST,
+} from '../skills/examples/index.ts';
+import {
+  CreatePipeline,
+  DeployPipeline,
+  ScriptHandlers,
+  TestPipeline,
+  WriteScript,
+} from '../skills/functions/index.ts';
 import * as ModuleRunner from './ModuleRunner.ts';
 import { SCRIPT_MODULES } from './modules.ts';
 
@@ -90,7 +107,7 @@ const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.
     ),
     Layer.provideMerge(RemoteProcessManager.layerNoop),
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service)),
+    Layer.provide(ServiceBroker.layerRequirements(ScriptRunner.Service, Database.Service)),
     Layer.provide(runnerLayer),
     Layer.provide(KeyValueStore.layerMemory),
     Layer.provideMerge(OperationHandlerSet.provide(handlers)),
@@ -388,6 +405,8 @@ export default Operation.make({
   );
 
   const cells: Record<string, string | number> = {};
+  const companyCells: Record<string, string | number> = {};
+  const pipelineCells: Record<string, string | number> = {};
   it.effect(
     "counts each sender with the email pipeline's stats stage, and the next run recounts the mailbox",
     Effect.fnUntraced(
@@ -410,6 +429,39 @@ export default Operation.make({
         expect(cells).toMatchObject({ B2: 2, B3: 2, A4: 'cy@example.com', B4: 1 });
       },
       Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Sheet], sheetOperations(cells))),
+    ),
+  );
+
+  it.effect(
+    "counts each company's email and reports what every stage of the pipeline passed on",
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* Feed.append(feed, [
+          message('ada@lumen.example'),
+          message('eli@gmail.com'),
+          message('ben@lumen.example'),
+          message('chen@northwind.example'),
+        ]);
+        yield* Database.flush({ indexes: true });
+
+        const result = yield* run(COUNT_COMPANIES);
+        expect(result.error).toBeUndefined();
+        expect(result.stages).toEqual([
+          { id: 'company', kind: 'map', in: 4, out: 4 },
+          { id: 'skip-free-mail', kind: 'filter', in: 4, out: 3 },
+        ]);
+        expect(companyCells).toMatchObject({
+          A1: 'Company',
+          A2: 'lumen.example',
+          B2: 2,
+          A3: 'northwind.example',
+          B3: 1,
+        });
+      },
+      Effect.provide(testLayer([Feed.Feed, Mailbox, Message.Message, Sheet], sheetOperations(companyCells))),
     ),
   );
 
@@ -471,6 +523,55 @@ export default Operation.make({
         expect(result.error).toMatch(/com\.example\.operation\.missing/);
       },
       Effect.provide(testLayer([], OperationHandlerSet.make(makeDouble([])))),
+    ),
+  );
+
+  it.effect(
+    'a pipeline is created as a draft, tested over its feed, and deployed by switching its trigger on',
+    Effect.fnUntraced(
+      function* () {
+        const feed = yield* Database.add(Feed.make());
+        const mailbox = yield* Database.add(Obj.make(Mailbox, { feed: Ref.make(feed) }));
+        yield* Database.add(Obj.make(Sheet, { name: COUNT_EMAILS_SHEET }));
+        yield* Feed.append(feed, [message('ada@lumen.example'), message('eli@gmail.com')]);
+        yield* Database.flush({ indexes: true });
+
+        yield* Operation.invoke(
+          CreatePipeline,
+          { name: 'Email counts by company', source: Ref.make(mailbox), description: 'Count email by company.' },
+          { on: 'local' },
+        );
+        const [routine] = yield* Database.query(Filter.type(Routine.Routine)).run;
+        const [script] = yield* Database.query(Filter.type(Script.Script)).run;
+        const trigger = yield* Database.load(routine.triggers[0]);
+        expect(routine.description).toBe('Count email by company.');
+        expect(Routine.runnableRef(routine)?.uri).toBe(Ref.make(script).uri);
+        expect(trigger.enabled).toBe(false);
+        expect((yield* Database.load(script.source)).content).toBe('');
+
+        yield* Operation.invoke(WriteScript, { script: Ref.make(script), source: COUNT_COMPANIES }, { on: 'local' });
+        const result = yield* Operation.invoke(TestPipeline, { routine: Ref.make(routine) }, { on: 'local' });
+        expect(result.error).toBeUndefined();
+        expect(result.stages?.map((stage) => [stage.id, stage.in, stage.out])).toEqual([
+          ['company', 2, 2],
+          ['skip-free-mail', 2, 1],
+        ]);
+        expect(pipelineCells).toMatchObject({ A2: 'lumen.example', B2: 1 });
+        // Testing does not deploy: the trigger stays off until someone asks.
+        expect(trigger.enabled).toBe(false);
+
+        const deployed = yield* Operation.invoke(DeployPipeline, { routine: Ref.make(routine) }, { on: 'local' });
+        expect(deployed).toEqual({ deployed: true });
+        expect(trigger.enabled).toBe(true);
+        yield* Operation.invoke(DeployPipeline, { routine: Ref.make(routine), enabled: false }, { on: 'local' });
+        expect(trigger.enabled).toBe(false);
+      },
+      Effect.provide(
+        testLayer(
+          [Feed.Feed, Mailbox, Message.Message, Sheet, Routine.Routine, Script.Script, Trigger.Trigger, Text.Text],
+          OperationHandlerSet.merge(sheetOperations(pipelineCells), ScriptHandlers),
+        ),
+      ),
     ),
   );
 

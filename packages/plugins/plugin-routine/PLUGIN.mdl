@@ -164,6 +164,21 @@ component TemplateEditor
 ```
 
 ```mdl
+component PipelinePanel
+  desc: |
+    What the routine article leads with when the routine's action is a Script (a pipeline): its state,
+    the build, test and deploy steps, the stages of the last run with the items each took in and passed
+    on, that run's output or error, and the recent runs. Presentational.
+  props:
+    state: 'draft' | 'untested' | 'failing' | 'tested' | 'live'
+    deployed: boolean
+    description?: string
+    script?: string
+    runs: PipelineRun[]      # newest first; each with status, start, duration, output, error, stages
+    maxRuns?: number
+```
+
+```mdl
 component RoutineProperties
   desc: Object-properties form for a Routine, rendered via ObjectProperties.
   props:
@@ -339,6 +354,24 @@ feat F-6: Create Trigger From Template
     then: layout navigates to the automations settings panel for the space
 ```
 
+```mdl
+feat F-7: Pipeline State
+  uses: [PipelinePanel]
+
+  req F-7.1:
+    when: a routine's action is a Script
+    then: its article leads with PipelinePanel and folds the routine form under Settings
+  req F-7.2: The state is derived, never stored. No script source is draft; source and no finished run is
+             untested; a last run that failed is failing, deployed or not; a last run that passed is tested,
+             or live when the trigger is enabled.
+  req F-7.3: A routine's run carries the result of its script (output, error, stages), read from the
+             `script.result` event in the run's trace.
+  req F-7.4:
+    when: the routine is a pipeline
+    then: the toolbar's Run reads Test, and a Deploy action enables the trigger and reads Pause while it is
+          enabled
+```
+
 ## Acceptance
 
 ```mdl
@@ -500,6 +533,16 @@ decision D-2: When the host contributes `ReadOnly`, the trigger runtime controll
   affects: [F-2, F-3, TemplateEditor]
   why: Runs are the local device's history, and a host that runs nothing has none to show. `ReadOnly` is contributed at startup, before the controller activates on available spaces, so the controller reads it once.
   rejected: Leaving out the trigger runtime module would need a host option, where the capability already says the host is read-only.
+```
+
+```mdl
+decision D-3: The routine article shows a pipeline's state. A routine whose action is a Script leads with its state, the stages and result of its last run and its runs; Run reads Test, Deploy switches the trigger, and the form moves under Settings. The state is derived from the script, the trigger and the runs.
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7, PipelinePanel]
+  why: The user asked for the routine UX to show pipeline state, with a pipeline being a routine backed by a script (plugin-script [D-29]). Runs already live in the trace feed the article's companion reads, so the state needs no field of its own.
+  rejected: [a separate pipeline article — one object would have two articles, a stored state field — it would drift from the trigger's own switch in the form]
 ```
 
 ## Appendix: Extension Definitions
