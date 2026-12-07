@@ -300,6 +300,22 @@ const MosaicTile = Util.slottable<HTMLDivElement, MosaicTileProps>(
       setActiveLocation,
     ]);
 
+    // Unregistering skips the drag's `onDrop` and `onDragLeave`, so a tile made undraggable mid-drag resets itself.
+    const stateRef = useRef(state);
+    stateRef.current = state;
+    useEffect(() => {
+      if (draggableProp) {
+        return;
+      }
+      if (stateRef.current.type === 'target') {
+        const gap = activeLocationRef.current;
+        if (typeof gap === 'number' && Math.abs(gap - data.location) === 0.5) {
+          setActiveLocation(undefined);
+        }
+      }
+      setState((state) => (state.type === 'idle' ? state : { type: 'idle' }));
+    }, [draggableProp]);
+
     const { className, ...rest } = Util.composableProps(props, { classNames: 'relative outline-none' });
 
     // Apply the resize subject marker + explicit extent/bounds only when sized or bounded, so plain
