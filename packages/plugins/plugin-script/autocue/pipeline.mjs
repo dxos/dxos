@@ -7,10 +7,10 @@
  * tests it against the Inbox: the Follow-ups list gets a task for each email that asks a question. The pipeline's own
  * page ends its settings with a Pipeline section: its state, how many items it has processed, its runs and its
  * outputs. Details opens the last run in a companion as a chain of cards flowing down, source to sink, with what each
- * stage took in and passed on. Deploy switches it on, a new email runs it with no one clicking anything, and Reset
+ * stage took in and passed on. Enable switches it on, a new email runs it with no one clicking anything, and Reset
  * runs it over the Inbox from the beginning.
  *
- * @title Pipelines in Composer: ask, inspect, deploy
+ * @title Pipelines in Composer: ask, inspect, enable
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-9
  * @app composer-app via `DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 5180`
  *   (EDGE preview, which serves the assistant's model).
@@ -240,7 +240,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await page.mouse.move(900, 500);
       await demo.cut();
-      await demo.title({ value: 'Pipelines', subtitle: 'Ask, inspect, deploy', hold: 3_600 });
+      await demo.title({ value: 'Pipelines', subtitle: 'Ask, inspect, enable', hold: 3_600 });
       await caption(demo, 'An Inbox, and a Follow-ups list with no tasks yet');
       await openFollowUps(demo, page);
       await page.waitForTimeout(BEAT * 2);
@@ -322,12 +322,12 @@ export const steps = [
     },
   },
   {
-    name: 'Deploy the pipeline',
+    name: 'Enable the pipeline',
     narration:
-      'Deploy switches it on. It works through the items that waited, and from now on runs on every new email.',
+      'Enable switches it on. It works through the items that waited, and from now on runs on every new email.',
     done: async ({ page }) => (await page.locator(`${PIPELINE}[data-state="live"]`).count()) > 0,
     run: async ({ demo, page }) => {
-      await caption(demo, 'Deploy it');
+      await caption(demo, 'Enable it');
       await demo.click({ selector: DEPLOY, label: 'Enable' });
       await page.locator(`${PIPELINE}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
       await waitForPanel(page, 'pending', { equals: 0 });
