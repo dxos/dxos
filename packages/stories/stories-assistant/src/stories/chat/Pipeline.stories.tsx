@@ -134,7 +134,7 @@ const decorators = (options: SeedOptions, layout: (seeded: Seeded) => ModuleCont
  *
  * 1. Send a few messages, then ask the chat: "Build a pipeline that counts the support mail from each sender into
  *    the Email counts sheet." The agent creates the pipeline, writes its script and tests it over the mail so far:
- *    the pipeline's article shows it tested, its companion shows each stage's counts, and the sheet fills.
+ *    the pipeline's article shows it tested, with each stage's counts, and the sheet fills.
  * 2. Ask for a change: "Group by company instead, and skip personal addresses." The agent rewrites the script and
  *    tests again: the stages, their counts and the sheet change.
  * 3. Click Enable in the pipeline's toolbar: it reads live.
@@ -147,12 +147,11 @@ export const Default: Story = {
       [StoryRole.Chat],
       [SupportRole.Messages, Cell.article(sheet)],
       [SupportRole.Routine, SupportRole.Script],
-      [SupportRole.RoutinePipeline],
     ],
     [AssistantSkill.key, PipelineSkill.key, Sheet.SKILL_KEY],
   ),
   args: {
-    columns: 'minmax(20rem,28rem)_1fr_1fr_25rem',
+    columns: 'minmax(20rem,28rem)_1fr_1fr',
   },
 };
 
@@ -161,7 +160,6 @@ export const Flow: Story = {
   decorators: decorators({ pipeline: true }, ({ sheet }) => [
     [SupportRole.Messages, Cell.article(sheet)],
     [SupportRole.Routine],
-    [SupportRole.RoutinePipeline],
     [SupportRole.Script],
   ]),
   play: async ({ canvasElement, step }) => {

@@ -903,7 +903,7 @@ test QA-9: Ask for a routine over the Inbox in Composer
   desc: |
     QA-8's flow in the app, over the Follow-ups sample space: from the Inbox's companion chat the user asks for
     a routine, without saying pipeline, that files a task for each email that asks a question. The agent builds
-    a pipeline and tests it, the tasks are in the list, the user opens the routine, sees its stages, enables it,
+    a pipeline and tests it, the tasks are in the list, the user opens the routine, sees its stages and its script, enables it,
     a new email runs it, and Reset runs it from the beginning.
   actors: human
   covers: [F-10]
@@ -931,10 +931,13 @@ test QA-9: Ask for a routine over the Inbox in Composer
       expect: its settings end with a Pipeline section that reads tested, 0/6 processed, from Inbox
     - name: Open its stages
       do: Click Details in the Pipeline section.
-      expect: the pipeline companion opens with a chain of cards flowing down, one per stage with its counts,
-        and 0/6 processed on the source card, which is titled Inbox
+      expect: the article switches to its Pipeline tab, a chain of cards flowing down, one per stage with what it
+        took in on the left and gave out on the right, and 0/6 processed on the source card, which is titled Inbox
+    - name: Open its script
+      do: Click the Script tab.
+      expect: the script the agent wrote, in the script editor
     - name: Enable the routine
-      do: Click Enable in its toolbar.
+      do: Click the Pipeline tab, then Enable in the toolbar.
       expect: it reads live, with 6/6 processed; Follow-ups still holds 3 tasks
     - name: A new email arrives
       do: Deliver a new email from Carol that asks a question to the Inbox.
@@ -1321,6 +1324,14 @@ decision D-42: QA-9 starts from the Inbox's companion chat and asks for a routin
   by: user:wittjosiah
   affects: [QA-9]
   why: The user wanted the demo to start where the mail is and to ask in the user's own words, a routine, not the system's. They chose to keep the Tested state and Enable in the toolbar over the agent enabling it from the chat, and asked that the new email stay in.
+```
+
+```mdl
+decision D-43: QA-9 reads the stages from the routine's Pipeline tab, which Details switches to, opens the Script tab to show the script the agent wrote, and returns to the Pipeline tab to enable the routine, following org.dxos.plugin.automation#D-11. Revises [D-40].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [QA-9]
+  why: The user moved the pipeline from a companion into tabs on the routine's article and added a Script tab, so the demo walks the tabs instead.
 ```
 
 ---

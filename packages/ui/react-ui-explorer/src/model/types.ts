@@ -12,6 +12,8 @@ export const toHue = (name: string | undefined): Hue | undefined => hues.find((h
 export type HypercubeProperty = {
   label: string;
   value: string;
+  /** When a node's properties set it, its card lays them out in two columns: `start` on the left, `end` on the right. */
+  column?: 'start' | 'end';
 };
 
 /** An object in the graph, as the viewer displays it. */

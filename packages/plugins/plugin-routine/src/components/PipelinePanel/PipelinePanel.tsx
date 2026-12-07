@@ -73,7 +73,7 @@ const stageNode = (index: number) => `stage:${index}`;
 
 /**
  * A pipeline's state and its newest run as a chain of cards, source at the top and sink at the bottom, each card
- * with its numbers as rows. Fills its container, which is meant to be narrow: the routine's companion.
+ * with its numbers in two columns, inputs on the left and outputs on the right. Fills its container: the routine's Pipeline tab.
  * Presentation only, so a story can show every state without a space.
  */
 export const PipelinePanel = ({
@@ -100,11 +100,12 @@ export const PipelinePanel = ({
         icon: sourceIcon ?? 'ph--rss--regular',
         hue: toHue(sourceHue) ?? 'sky',
         ...(onOpenSource ? { openLabel: t('pipeline.open-source.label') } : {}),
+        // Inputs on the left, outputs on the right: the source takes in its feed and hands each run on.
         properties: [
           ...(pending !== undefined && total !== undefined
-            ? [{ label: t('pipeline.processed.label'), value: `${total - pending}/${total}` }]
+            ? [{ label: t('pipeline.processed.label'), value: `${total - pending}/${total}`, column: 'start' as const }]
             : []),
-          { label: t('pipeline.runs.label'), value: String(runs) },
+          { label: t('pipeline.runs.label'), value: String(runs), column: 'end' },
         ],
       },
       ...stages.map((stage, index): HypercubeNode => {
@@ -118,14 +119,19 @@ export const PipelinePanel = ({
           typename: sink ? t('pipeline.sink.label') : stage.kind,
           icon: KIND_ICON[stage.kind] ?? 'ph--circle--regular',
           hue: sink ? 'emerald' : dropped ? 'amber' : 'neutral',
+          // What the stage took in on the left; what it passed on, dropped or created on the right.
           properties: [
-            { label: t('pipeline.in.label'), value: String(stage.in) },
-            { label: t('pipeline.out.label'), value: String(stage.out) },
-            ...(dropped ? [{ label: t('pipeline.dropped.label'), value: String(stage.in - stage.out) }] : []),
-            ...(stage.created !== undefined
-              ? [{ label: t('pipeline.created.label'), value: String(stage.created) }]
+            { label: t('pipeline.in.label'), value: String(stage.in), column: 'start' },
+            { label: t('pipeline.out.label'), value: String(stage.out), column: 'end' },
+            ...(dropped
+              ? [{ label: t('pipeline.dropped.label'), value: String(stage.in - stage.out), column: 'end' as const }]
               : []),
-            ...(sink && outputs !== undefined ? [{ label: t('pipeline.outputs.label'), value: String(outputs) }] : []),
+            ...(stage.created !== undefined
+              ? [{ label: t('pipeline.created.label'), value: String(stage.created), column: 'end' as const }]
+              : []),
+            ...(sink && outputs !== undefined
+              ? [{ label: t('pipeline.outputs.label'), value: String(outputs), column: 'end' as const }]
+              : []),
           ],
         };
       }),

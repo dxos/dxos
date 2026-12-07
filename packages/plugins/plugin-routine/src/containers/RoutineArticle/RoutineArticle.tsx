@@ -4,36 +4,40 @@
 
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { useCallback, useContext, useMemo } from 'react';
+import * as Schema from 'effect/Schema';
+import React, { type ReactNode, useCallback, useContext, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
-import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as Surface from '@dxos/app-framework/Surface';
+import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
-import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { resetFeedCursor } from '@dxos/compute-runtime';
 import * as Routine from '@dxos/compute/Routine';
+import * as Script from '@dxos/compute/Script';
 import { type Database, Obj, Ref } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
-import { Attention } from '@dxos/react-ui-attention/types';
+import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
+import * as Tabs from '@dxos/react-ui/Tabs';
 
-import { PipelineSummary, RoutineForm, RoutineFormSection } from '#components';
+import { PipelinePanel, PipelineSummary, RoutineForm, RoutineFormSection } from '#components';
 import { RoutineOperation } from '#types';
 
 import { RoutineNamespace } from '../../namespace.ts';
-import { PIPELINE_COMPANION } from '../../paths.ts';
-import { usePipeline } from '../RoutinePipelineCompanion/usePipeline.ts';
+import { usePipeline } from './usePipeline.ts';
+import { RoutineTab, routineViewAspect } from './view-state.ts';
 
 export type RoutineArticleProps = AppSurface.ObjectArticleProps<Routine.Routine>;
 
 /**
- * Article surface for a {@link Routine}. The form edits the live routine in place; each trigger's on/off state
- * is toggled inline in the trigger editor. The toolbar exposes Run.
+ * Article surface for a {@link Routine}. The toolbar leads with its tabs, then Run. Overview is the form, which edits
+ * the live routine in place; each trigger's on/off state is toggled inline in the trigger editor. A routine whose
+ * action is a script gets a Script tab holding that script's own article.
  *
- * A routine marked as a pipeline gets a last form section with its state and totals, whose Details opens the
- * stages of its last run in the pipeline companion, and the toolbar's Run reads Run now and gains Enable and Reset.
+ * A routine marked as a pipeline gets a Pipeline tab with the stages of its last run, and a last form section with
+ * its state and totals whose Details switches to that tab; its toolbar's Run reads Run now and gains Enable and Reset.
  *
  * TODO(wittjosiah): Disable editing while the routine is running (you shouldn't mutate running code). This was
  * previously wired as "read-only when enabled" via a routine-level toggle, but that is not how we want to
@@ -51,6 +55,20 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
   // MVP enforces at most one trigger, so it alone says whether the routine is deployed.
   const [trigger] = useObject(routine.triggers.at(0));
   const deployed = trigger?.enabled === true;
+
+  const [runnable] = useObject(Routine.runnableRef(routine));
+  const script = Obj.instanceOf(Script.Script, runnable) ? runnable : undefined;
+
+  // The tab is view state under the routine's URI, so it outlives the plank and the reload.
+  const viewKey = Obj.getURI(subject);
+  const { tab: storedTab } = useViewState(routineViewAspect, viewKey);
+  const { update: updateView } = useViewStateActions(routineViewAspect, viewKey);
+  const setTab = useCallback((tab: RoutineTab) => updateView((prev) => ({ ...prev, tab })), [updateView]);
+  // A tab whose content went away (no longer a pipeline, an action that is no longer a script) reads as Overview.
+  const tab: RoutineTab =
+    (storedTab === 'pipeline' && !pipeline) || (storedTab === 'script' && !script) ? 'overview' : storedTab;
+
+  const tabs = useRoutineTabs({ pipeline, script: script !== undefined });
 
   const runningAtom = useMemo(() => Atom.make(false), []);
 
@@ -102,6 +120,7 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
   }, [routine.triggers]);
 
   const menuActions = useArticleMenuActions({
+    tabs,
     readonly,
     canRun,
     runningAtom,
@@ -114,22 +133,43 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
   }
 
   return (
-    <Panel.Root role={role}>
-      <Panel.Header>
-        <ActionToolbar {...menuActions} attendableId={attendableId} classNames='dx-document' />
-      </Panel.Header>
-      <Panel.Body asChild>
-        {/* The form seeds its values once, so a pipeline's is remounted when Deploy flips the trigger under it. */}
-        <RoutineForm
-          key={pipeline ? (deployed ? 'deployed' : 'paused') : undefined}
-          db={db}
-          routine={subject}
-          readonly={readonly}
-        >
-          {pipeline && <RoutinePipelineSection db={db} routine={subject} />}
-        </RoutineForm>
-      </Panel.Body>
-    </Panel.Root>
+    <Tabs.Root
+      asChild
+      orientation='horizontal'
+      value={tab}
+      onValueChange={(value) => setTab(Schema.decodeUnknownSync(RoutineTab)(value))}
+    >
+      <Panel.Root role={role}>
+        <Panel.Header>
+          <ActionToolbar {...menuActions} attendableId={attendableId} classNames='dx-document' />
+        </Panel.Header>
+        {/* Rendered by hand rather than through `Tabs.Panel`, as the project article does: the tablist still owns
+            the switching, and a hidden panel would keep the form and the stage chain mounted. */}
+        {tab === 'overview' && (
+          <Panel.Body asChild>
+            {/* The form seeds its values once, so a pipeline's is remounted when Deploy flips the trigger under it. */}
+            <RoutineForm
+              key={pipeline ? (deployed ? 'deployed' : 'paused') : undefined}
+              db={db}
+              routine={subject}
+              readonly={readonly}
+            >
+              {pipeline && <RoutinePipelineSection db={db} routine={subject} onDetails={() => setTab('pipeline')} />}
+            </RoutineForm>
+          </Panel.Body>
+        )}
+        {tab === 'pipeline' && (
+          <Panel.Body>
+            <RoutinePipeline db={db} routine={subject} />
+          </Panel.Body>
+        )}
+        {tab === 'script' && script && (
+          <Panel.Body>
+            <Surface.Surface type={AppSurface.Article} data={{ subject: script, attendableId }} limit={1} />
+          </Panel.Body>
+        )}
+      </Panel.Root>
+    </Tabs.Root>
   );
 };
 
@@ -137,29 +177,63 @@ export const RoutineArticle = ({ role, attendableId, subject }: RoutineArticlePr
 // Pipeline
 //
 
-/** The pipeline's state and totals as the form's last section; Details opens its stages in the companion. */
-const RoutinePipelineSection = ({ db, routine }: { db: Database.Database; routine: Routine.Routine }) => {
+/** The pipeline's state and totals as the form's last section; Details switches to the Pipeline tab. */
+const RoutinePipelineSection = ({
+  db,
+  routine,
+  onDetails,
+}: {
+  db: Database.Database;
+  routine: Routine.Routine;
+  onDetails: () => void;
+}) => {
   const { t } = UiHooks.useTranslation(RoutineNamespace.key);
-  const { invokePromise } = Hooks.useOperationInvoker();
   const pipeline = usePipeline(db, routine);
-  // Opening an open companion leaves it open, so Details never doubles as a close.
-  const handleDetails = useCallback(
-    () => void invokePromise(LayoutOperation.UpdateCompanion, { subject: Attention.linkedSegment(PIPELINE_COMPANION) }),
-    [invokePromise],
-  );
 
   return (
     <RoutineFormSection title={t('pipeline.title')}>
-      <PipelineSummary {...pipeline} onDetails={handleDetails} />
+      <PipelineSummary {...pipeline} onDetails={onDetails} />
     </RoutineFormSection>
   );
 };
+
+/** The Pipeline tab: the stages of the newest run, source at the top and sink at the bottom. */
+const RoutinePipeline = ({ db, routine }: { db: Database.Database; routine: Routine.Routine }) => (
+  <PipelinePanel {...usePipeline(db, routine)} />
+);
 
 //
 // Hooks
 //
 
+/** The view tabs: Overview always, Pipeline for a pipeline, Script for a routine whose action is a script. */
+const useRoutineTabs = ({ pipeline, script }: { pipeline: boolean; script: boolean }) => {
+  const { t } = UiHooks.useTranslation(RoutineNamespace.key);
+  return useMemo(
+    () => (
+      <Tabs.List>
+        <Tabs.Trigger value='overview' data-testid='routine.tab.overview'>
+          {t('tab.overview.label')}
+        </Tabs.Trigger>
+        {pipeline && (
+          <Tabs.Trigger value='pipeline' data-testid='routine.tab.pipeline'>
+            {t('tab.pipeline.label')}
+          </Tabs.Trigger>
+        )}
+        {script && (
+          <Tabs.Trigger value='script' data-testid='routine.tab.script'>
+            {t('tab.script.label')}
+          </Tabs.Trigger>
+        )}
+      </Tabs.List>
+    ),
+    [t, pipeline, script],
+  );
+};
+
 type ArticleMenuActionsOptions = {
+  /** The view tabs, rendered as the bar's leading item. */
+  tabs: ReactNode;
   readonly: boolean;
   canRun: boolean;
   runningAtom: Atom.Writable<boolean>;
@@ -168,16 +242,31 @@ type ArticleMenuActionsOptions = {
   pipeline?: { deployed: boolean; handleDeploy: () => void; handleReset?: () => void };
 };
 
-const useArticleMenuActions = ({ readonly, canRun, runningAtom, handleRun, pipeline }: ArticleMenuActionsOptions) => {
+const useArticleMenuActions = ({
+  tabs,
+  readonly,
+  canRun,
+  runningAtom,
+  handleRun,
+  pipeline,
+}: ArticleMenuActionsOptions) => {
   const deployed = pipeline?.deployed;
   const handleDeploy = pipeline?.handleDeploy;
   const handleReset = pipeline?.handleReset;
   return useMenuBuilder(
     (get) => {
+      // The tabs lead and a gap pushes the routine's own actions to the end of the bar.
+      const leading = MenuBuilder.make()
+        .action(
+          'tabs',
+          { variant: 'custom', label: ['tabs.label', { ns: RoutineNamespace.key }], render: () => tabs },
+          () => {},
+        )
+        .separator('gap');
       if (readonly) {
-        return MenuBuilder.make().build();
+        return leading.build();
       }
-      const menu = MenuBuilder.make().action(
+      const menu = leading.action(
         'run',
         {
           label: [handleDeploy ? 'pipeline.run.label' : 'run.label', { ns: RoutineNamespace.key }],
@@ -216,7 +305,7 @@ const useArticleMenuActions = ({ readonly, canRun, runningAtom, handleRun, pipel
         )
         .build();
     },
-    [readonly, canRun, handleRun, runningAtom, deployed, handleDeploy, handleReset],
+    [tabs, readonly, canRun, handleRun, runningAtom, deployed, handleDeploy, handleReset],
   );
 };
 

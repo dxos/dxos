@@ -12,16 +12,9 @@ import * as Routine from '@dxos/compute/Routine';
 import * as Skill from '@dxos/compute/Skill';
 
 import { RoutineCard } from '#components';
-import {
-  RoutineArticle,
-  RoutinePipelineCompanion,
-  RoutineSettings,
-  RoutineTraceCompanion,
-  SkillArticle,
-} from '#containers';
+import { RoutineArticle, RoutineSettings, RoutineTraceCompanion, SkillArticle } from '#containers';
 
 import { RoutineNamespace } from '../namespace.ts';
-import { PIPELINE_COMPANION } from '../paths.ts';
 
 export default Capability.makeModule(() =>
   Effect.succeed(
@@ -50,15 +43,6 @@ export default Capability.makeModule(() =>
           AppSurface.companion(AppSurface.Article, Routine.Routine),
         ),
         component: RoutineTraceCompanion,
-        props: ({ role, data: { companionTo } }) => ({ role, subject: companionTo }),
-      }),
-      Surface.create({
-        id: 'routine.pipeline',
-        filter: AppSurface.allOf(
-          AppSurface.literal(AppSurface.Article, PIPELINE_COMPANION),
-          AppSurface.companion(AppSurface.Article, Routine.Routine),
-        ),
-        component: RoutinePipelineCompanion,
         props: ({ role, data: { companionTo } }) => ({ role, subject: companionTo }),
       }),
       Surface.create({

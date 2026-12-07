@@ -17,7 +17,4 @@ export const ROUTINES_SETTINGS_ID = 'routines';
 export const getRoutinesSettingsPath = (spaceId: string): string =>
   GraphPath.getSpacePath(spaceId, SpaceSchema.SETTINGS_SECTION_ID, ROUTINES_SETTINGS_ID);
 
-/** Variant of a pipeline routine's companion, which shows the stages of its newest run. */
-export const PIPELINE_COMPANION = 'pipeline';
-
 export { getRoutinesPath };

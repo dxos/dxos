@@ -5,10 +5,10 @@
 /**
  * Ask for a routine from the Inbox, in Composer. The Inbox's assistant builds a pipeline, a routine backed by a script,
  * and tests it against the mail: the Follow-ups list gets a task for each email that asks a question. The routine's
- * page ends its settings with a Pipeline section: its state, how many items it has processed, its runs and its
- * outputs. Details opens the last run in a companion as a chain of cards flowing down, source to sink, with what each
- * stage took in and passed on. Enable switches it on, a new email runs it with no one clicking anything, and Reset
- * runs it over the Inbox from the beginning.
+ * Overview tab ends its settings with a Pipeline section: its state, how many items it has processed, its runs and its
+ * outputs. Details switches to the Pipeline tab, the last run as a chain of cards flowing down, source to sink, with
+ * what each stage took in and gave out. The Script tab holds the script the agent wrote. Enable switches it on, a new
+ * email runs it with no one clicking anything, and Reset runs it over the Inbox from the beginning.
  *
  * @title Routines in Composer: ask, inspect, enable
  * @mdl packages/plugins/plugin-script/PLUGIN.mdl test QA-9
@@ -34,8 +34,12 @@ const NEW_EMAIL = {
 const BEAT = 1_200;
 
 const PIPELINE = '[data-testid="routine.pipeline"]';
+/** The Pipeline tab's panel, which carries the same counts as the Overview's section. */
+const PANEL = '[data-testid="routine.pipeline.panel"]';
 const DETAILS = '[data-testid="routine.pipeline.details"]';
 const STAGES = '[data-testid="routine.pipeline.stages"]';
+const PIPELINE_TAB = '[data-testid="routine.tab.pipeline"]';
+const SCRIPT_TAB = '[data-testid="routine.tab.script"]';
 const DEPLOY = '[data-testid="routine.toolbar.deploy"]';
 const RESET = '[data-testid="routine.toolbar.reset"]';
 const PLANK = '[data-testid="deck.plank"]';
@@ -74,11 +78,11 @@ const waitForTasks = async (page, count, timeout = 60_000) => {
   }
 };
 
-/** A number the pipeline panel carries as an attribute: `runs`, `pending` or `outputs`. */
+/** A number the Pipeline tab's panel carries as an attribute: `runs`, `pending` or `outputs`. */
 const panelCount = (page, name) =>
   page.evaluate(
     ({ selector, name }) => Number(document.querySelector(selector)?.getAttribute(`data-${name}`) ?? Number.NaN),
-    { selector: PIPELINE, name },
+    { selector: PANEL, name },
   );
 
 const waitForPanel = (page, name, test, timeout = 60_000) =>
@@ -87,7 +91,7 @@ const waitForPanel = (page, name, test, timeout = 60_000) =>
       const value = Number(document.querySelector(selector)?.getAttribute(`data-${name}`) ?? Number.NaN);
       return test.above !== undefined ? value > test.above : value === test.equals;
     },
-    { selector: PIPELINE, name, test },
+    { selector: PANEL, name, test },
     { timeout, polling: 250 },
   );
 
@@ -321,7 +325,7 @@ export const steps = [
   {
     name: 'Open its stages',
     narration:
-      'Details opens the last run in the companion, as a chain of cards from source to sink: what each stage took in and passed on.',
+      'Details switches to the Pipeline tab: the last run as a chain of cards from source to sink, what each stage took in on the left and gave out on the right.',
     done: async ({ page }) => (await page.locator(STAGES).count()) > 0,
     run: async ({ demo, page }) => {
       await demo.click({ selector: DETAILS, label: 'Details' });
@@ -331,14 +335,26 @@ export const steps = [
     },
   },
   {
+    name: 'Open its script',
+    narration: 'The Script tab holds the script the agent wrote, in the script editor, without leaving the routine.',
+    run: async ({ demo, page }) => {
+      await demo.click({ selector: SCRIPT_TAB, label: 'Script' });
+      await page.locator(`${PLANK} .cm-content`).first().waitFor({ timeout: 30_000 });
+      await caption(demo, 'The script the agent wrote');
+      await page.waitForTimeout(BEAT * 3);
+    },
+  },
+  {
     name: 'Enable the routine',
     narration:
-      'Enable switches it on. It works through the items that waited, and from now on runs on every new email.',
-    done: async ({ page }) => (await page.locator(`${PIPELINE}[data-state="live"]`).count()) > 0,
+      'Back on the Pipeline tab, Enable switches it on. It works through the items that waited, and from now on runs on every new email.',
+    done: async ({ page }) => (await page.locator(`${PANEL}[data-state="live"]`).count()) > 0,
     run: async ({ demo, page }) => {
+      await demo.click({ selector: PIPELINE_TAB, label: 'Pipeline' });
+      await page.locator(STAGES).first().waitFor({ timeout: 30_000 });
       await caption(demo, 'Enable it');
       await demo.click({ selector: DEPLOY, label: 'Enable' });
-      await page.locator(`${PIPELINE}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
+      await page.locator(`${PANEL}[data-state="live"]`).first().waitFor({ timeout: 30_000 });
       await waitForPanel(page, 'pending', { equals: 0 });
       await caption(demo, 'Live: 6/6 processed');
       await page.waitForTimeout(BEAT * 2);

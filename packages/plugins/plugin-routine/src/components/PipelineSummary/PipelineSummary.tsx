@@ -15,13 +15,13 @@ import { RoutineNamespace } from '../../namespace.ts';
 import { PIPELINE_STATE_HUE, type PipelineView } from '../PipelinePanel/index.ts';
 
 export type PipelineSummaryProps = PipelineView & {
-  /** Opens the pipeline's stages in its companion. */
+  /** Shows the pipeline's stages: the article switches to its Pipeline tab. */
   onDetails?: () => void;
 };
 
 /**
  * A pipeline's state and totals as one of the routine form's sections. The same four fields at any length of
- * pipeline, so it never grows with the stages; those are in the companion that Details opens.
+ * pipeline, so it never grows with the stages; Details shows those, in the article's Pipeline tab.
  */
 export const PipelineSummary = ({
   state,

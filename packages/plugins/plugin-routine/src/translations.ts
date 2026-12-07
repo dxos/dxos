@@ -94,7 +94,10 @@ export const translations: Theme.Resource[] = [
         'remove-trigger.label': 'Remove',
         'select-action-first.message': 'Select an action first.',
         'routine-runs.label': 'Runs',
-        'routine-pipeline.label': 'Pipeline',
+        'tabs.label': 'Views',
+        'tab.overview.label': 'Overview',
+        'tab.pipeline.label': 'Pipeline',
+        'tab.script.label': 'Script',
 
         'history.empty.message': 'No runs yet.',
         'history.status.success.label': 'Success',

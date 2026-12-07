@@ -5,7 +5,7 @@
 import * as Role from '@dxos/app-framework/Role';
 import * as Surface from '@dxos/app-framework/Surface';
 
-import { RoutineArticleModule, RoutinePipelineModule, ScriptArticleModule } from './ArticleModule.tsx';
+import { RoutineArticleModule, ScriptArticleModule } from './ArticleModule.tsx';
 import { DraftsModule } from './DraftsModule.tsx';
 import { FactsModule } from './FactsModule.tsx';
 import { MessagesModule } from './MessagesModule.tsx';
@@ -26,7 +26,6 @@ export const StoryRole = {
   Tasks: Role.make<Record<string, unknown>>('org.dxos.stories.support.role.tasks'),
   Routines: Role.make<Record<string, unknown>>('org.dxos.stories.support.role.routines'),
   Routine: Role.make<Record<string, unknown>>('org.dxos.stories.support.role.routine'),
-  RoutinePipeline: Role.make<Record<string, unknown>>('org.dxos.stories.support.role.routinePipeline'),
   Script: Role.make<Record<string, unknown>>('org.dxos.stories.support.role.script'),
 };
 
@@ -55,11 +54,6 @@ export const moduleSurfaces: Surface.Definition[] = [
     id: 'support.routine',
     filter: Surface.makeFilter(StoryRole.Routine),
     component: RoutineArticleModule,
-  }),
-  Surface.create({
-    id: 'support.routinePipeline',
-    filter: Surface.makeFilter(StoryRole.RoutinePipeline),
-    component: RoutinePipelineModule,
   }),
   Surface.create({
     id: 'support.script',

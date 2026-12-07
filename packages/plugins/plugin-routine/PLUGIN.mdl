@@ -172,11 +172,12 @@ component TemplateEditor
 ```mdl
 component PipelinePanel
   desc: |
-    What the pipeline companion shows when the routine is a pipeline (its `pipeline` field is true): its
+    What the routine article's Pipeline tab shows when the routine is a pipeline (its `pipeline` field is true): its
     state, the last run's error, and the last run that reported stages as a chain of Hypercube cards flowing down,
-    source at the top and sink at the bottom. The source card has the icon of the object the pipeline reads, in that icon's colour, and a button that opens it;
-    its rows are the items processed out of the items in the feed (5/9) and the runs; a stage card's rows are the items it took in, passed on and dropped, and the artifacts
-    it created when it said so; the sink card adds the total outputs. Presentational.
+    source at the top and sink at the bottom. Each card's fields sit in two columns, what it took in on the left and
+    what it gave out on the right. The source card has the icon of the object the pipeline reads, in that icon's colour, and a button that opens it;
+    its fields are the items processed out of the items in the feed (5/9), on the left, and the runs, on the right; a stage card's are the items it took in,
+    on the left, and the items it passed on and dropped and the artifacts it created when it said so, on the right; the sink card adds the total outputs. Presentational.
   props:
     state: 'draft' | 'untested' | 'failing' | 'tested' | 'live'
     stages?: { id: string, kind: string, in: number, out: number, created?: number }[]   # of the last run, sink last
@@ -193,7 +194,7 @@ component PipelineSummary
   desc: |
     The routine form's last section when the routine is a pipeline: the source and sink it runs between
     (or the last run's error), and four fields whatever the number of stages: state, processed out of total,
-    runs and total outputs. Its Details button opens the pipeline companion. Presentational.
+    runs and total outputs. Its Details button switches to the Pipeline tab. Presentational.
   props:
     ...PipelinePanel.props
     onDetails?: () => void
@@ -211,7 +212,6 @@ component RoutineProperties
 ```mdl
 surface skill     -> SkillArticle    # article for Skill objects
 surface prompt        -> RoutineArticle      # article for Routine objects (template editor + run)
-surface pipeline      -> RoutinePipelineCompanion  # companion of a pipeline routine: PipelinePanel
 surface prompts       -> RoutineList         # space-home prompt list; dispatches RunPromptInNewChat
 ```
 
@@ -382,11 +382,11 @@ feat F-7: Pipeline State
 
   req F-7.1:
     when: a routine's `pipeline` field is true
-    then: its form ends with a Pipeline section, PipelineSummary, after Triggers, and the routine has a
-          pipeline companion, PipelinePanel; runs stay in the runs companion
+    then: its form ends with a Pipeline section, PipelineSummary, after Triggers, and the article has a
+          Pipeline tab, PipelinePanel; runs stay in the runs companion
   req F-7.7:
     when: Details in the Pipeline section is clicked
-    then: the pipeline companion opens, or stays open when it already is
+    then: the article switches to the Pipeline tab
   req F-7.2: The state is derived, never stored. A Script action with no source, or no action at all, is draft; source and no finished run is
              untested; a last run that failed is failing, deployed or not; a last run that passed is tested,
              or live when the trigger is enabled.
@@ -403,6 +403,21 @@ feat F-7: Pipeline State
     then: the toolbar's Run reads Run now and runs the pipeline on the feed's next batch, moving the trigger's
           cursor past it whether or not the trigger is enabled, and an Enable action enables the trigger and
           reads Disable while it is enabled
+```
+
+```mdl
+feat F-8: Article Tabs
+  uses: [PipelinePanel]
+
+  req F-8.1: The routine article's toolbar leads with its tabs, and its actions follow at the far end. Overview,
+             the routine's form, is always there; Pipeline is there when the routine is a pipeline (F-7.1); Script
+             is there when the routine's action is a script.
+  req F-8.2:
+    when: the Script tab is selected
+    then: the script's own article shows in the tab, so the script can be read and edited without leaving the
+          routine
+  req F-8.3: The tab is the viewer's own view state, kept per routine. A kept tab that no longer applies, such as
+             Pipeline after the routine stops being a pipeline, reads as Overview.
 ```
 
 ## Acceptance
@@ -634,6 +649,15 @@ decision D-10: The article shows a fixed-size Pipeline section as the form's las
   by: user:wittjosiah
   affects: [F-7.1, F-7.7, PipelinePanel, PipelineSummary]
   why: The user found the horizontal chain too wide for the article and wanted the summary to look like one of the form's sections, absent without a pipeline. They chose four fixed fields over a compact chain, which could still overflow with enough stages, and a Details button that only opens, never closes, the companion. They asked for the same connected Hypercube cards, flowing down instead of to the side, and no new UI components.
+```
+
+```mdl
+decision D-11: The routine article gets tabs in its toolbar, as the project article has: Overview always, Pipeline for a pipeline, and Script when the action is a script, which holds the script's own article. The chain of stage cards moves from the pipeline companion into the Pipeline tab, and Details switches to it. Each card lays its fields out in two columns, inputs on the left and outputs on the right, through a `column` on Hypercube's properties. Revises [D-10].
+  date: 2026-12-07
+  by: user:wittjosiah
+  affects: [F-7.1, F-7.7, F-8, PipelinePanel, PipelineSummary]
+  why: The user wanted the pipeline in the routine's main article rather than a companion, with the toolbar's actions moved to the right of the tabs. They asked for the tabs to show always and for a Script tab with the script's article in place of opening the script elsewhere. They asked for the cards' read-only fields in two columns, inputs on the left and outputs on the right.
+  rejected: [a disabled Pipeline tab on a routine that is not a pipeline — the tab is left out, as Script is without a script; hiding the tabs without a pipeline — the user asked for them always]
 ```
 
 ## Appendix: Extension Definitions
