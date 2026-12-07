@@ -3,10 +3,11 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useCallback, useState } from 'react';
+import * as Schema from 'effect/Schema';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import { Entity, Obj } from '@dxos/echo';
+import { Annotation, DXN, Entity, Obj, Type } from '@dxos/echo';
 import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -14,11 +15,13 @@ import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import * as Typography from '@dxos/react-ui/Typography';
+import { DX_ANCHOR_ACTIVATE, DxAnchorActivate } from '@dxos/ui-types';
 
-import { type RefFieldDataProps, type RefOption } from '#types';
+import { type FormFieldMap, type RefFieldDataProps, type RefOption } from '#types';
 
 import { type PaneArgs, nextTranslations, withNextPane } from '../testing/next-pane.tsx';
 import { Organization } from '../testing/schema.ts';
+import { RefField } from './fields/RefField.tsx';
 import { Form } from './Form.tsx';
 import { ObjectPicker } from './ObjectPicker.tsx';
 import { RefSchema } from './testing.ts';
@@ -149,6 +152,103 @@ export const Test: Story = {
     await userEvent.click(save);
     await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(trigger).toHaveTextContent('Wayne Enterprises'));
+  },
+};
+
+class Script extends Type.makeObject<Script>(DXN.make('com.example.type.script', '0.1.0'))(
+  Schema.Struct({ name: Schema.String }).pipe(
+    Annotation.LabelAnnotation.set(['name']),
+    Annotation.IconAnnotation.set({ icon: 'ph--code--regular', hue: 'sky' }),
+  ),
+) {}
+
+const SCRIPTS: Obj.Any[] = ['PKO email → transactions', 'Summarize inbox', 'Sync calendar'].map((name) =>
+  Obj.make(Script, { name }),
+);
+
+/** A caller's `getOptions` that names no icon, as a plugin's own option mapping does. */
+const getScriptOptions = (results: Entity.Any[]): RefOption[] =>
+  results.map((result) => {
+    const id = Entity.getURI(result, { prefer: 'named' });
+    return { id, label: Entity.getLabel(result) ?? id, description: 'com.example.script' };
+  });
+
+/** Candidates that are entities: each option takes its type's icon, and a selection gains the navigate button. */
+const IconsStory = (_: PaneArgs) => {
+  const [values, setValues] = useState({});
+  const [navigated, setNavigated] = useState<string>();
+  useEffect(() => {
+    const handleActivate = (event: Event) =>
+      setNavigated(event instanceof DxAnchorActivate && event.navigate ? event.label : undefined);
+    window.addEventListener(DX_ANCHOR_ACTIVATE, handleActivate, true);
+    return () => window.removeEventListener(DX_ANCHOR_ACTIVATE, handleActivate, true);
+  }, []);
+  const fieldMap = useMemo<FormFieldMap>(
+    () => ({
+      employer: (fieldProps) => (
+        <Form.Field label='Operation'>
+          <RefField {...fieldProps} useResults={() => SCRIPTS} getOptions={getScriptOptions} />
+        </Form.Field>
+      ),
+    }),
+    [],
+  );
+  return (
+    <Panel.Root size='sm'>
+      <Panel.Body asChild>
+        <ScrollArea.Root>
+          <ScrollArea.Viewport asChild>
+            <Layout.Container>
+              <Form.Root
+                schema={RefSchema}
+                values={values}
+                fieldMap={fieldMap}
+                onValuesChanged={(next) => setValues((previous) => ({ ...previous, ...next }))}
+              >
+                <Form.Content>
+                  <Form.Fields />
+                </Form.Content>
+              </Form.Root>
+            </Layout.Container>
+          </ScrollArea.Viewport>
+        </ScrollArea.Root>
+      </Panel.Body>
+      <Panel.Footer>
+        <Typography.Text truncate data-testid='navigated'>
+          {navigated}
+        </Typography.Text>
+      </Panel.Footer>
+    </Panel.Root>
+  );
+};
+
+/** Type icons on the rows and the trigger; the navigate button exists only with a selection and names its target. */
+export const Icons: Story = {
+  render: IconsStory,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvasElement.querySelector<HTMLElement>('[data-scope="combobox"][data-part="trigger"]');
+    if (!trigger) {
+      throw new Error('No picker trigger.');
+    }
+    const iconOf = (element: Element) => element.querySelector('[data-scope="icon"]')?.getAttribute('data-icon');
+
+    await expect(canvas.queryByTestId('employer.navigate')).toBeNull();
+    await userEvent.click(trigger);
+    const popup = await body.findByRole('dialog');
+    const options = within(popup).getAllByRole('option');
+    await expect(options).toHaveLength(SCRIPTS.length);
+    for (const option of options) {
+      await expect(iconOf(option)).toBe('ph--code--regular');
+    }
+
+    await userEvent.click(within(popup).getByRole('option', { name: /PKO email/ }));
+    await waitFor(() => expect(trigger).toHaveTextContent('PKO email → transactions'));
+    await expect(iconOf(trigger)).toBe('ph--code--regular');
+
+    await userEvent.click(await canvas.findByTestId('employer.navigate'));
+    await waitFor(() => expect(canvas.getByTestId('navigated')).toHaveTextContent('PKO email → transactions'));
   },
 };
 
