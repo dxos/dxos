@@ -744,12 +744,14 @@ export const AgentRequestEnd = EventType('assistant.agentRequestEnd', {
 });
 
 /**
- * The end-request hooks a request runs, resolved when it begins (see `Hook.resolve`): which ran by their plugin's
+ * The hooks of one event a request runs, resolved when it begins (see `Hook.resolve`): which ran by their plugin's
  * default, which a setting turned on but whose skill is unbound, and which plugins a setting turned on that this
  * host lacks. Written only when one of those is non-empty.
  */
 export const AgentHooksResolved = EventType('assistant.agentHooksResolved', {
   schema: Schema.Struct({
+    /** Absent on records written before `failed-request` hooks existed, which were all `end-request`. */
+    event: Schema.optional(Schema.Literals(['end-request', 'failed-request'])),
     run: Schema.Array(Schema.String),
     byDefault: Schema.Array(Schema.String),
     inactive: Schema.Array(Schema.String),
