@@ -32,8 +32,8 @@ process; the process's queue, alarms and hydration are unchanged. Before every m
    each enabled skill, and has the code read their instructions with `read` and find operations with
    `search`. No other skill, operation or type is listed.
 4. Calls the model. A text answer ends the request; an `eval` call runs in the sandbox and the loop
-   repeats, until `maxTurns` or the host's `deadline`, when either is set (neither is by default). Past
-   either, the model gets calls without tools to write its answer.
+   repeats, until `maxTurns` when it is set (it is not by default). Past it, the model gets calls without
+   tools to write its answer.
 
 ## The `eval` tool
 

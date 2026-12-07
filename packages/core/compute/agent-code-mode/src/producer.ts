@@ -3,7 +3,6 @@
 //
 
 import * as Tool from 'effect/ai/Tool';
-import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
 import type * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -72,15 +71,6 @@ export type CodeModeOptions = {
    * @default no cap
    */
   maxTurns?: number;
-
-  /**
-   * When the host stops the request, in epoch milliseconds, read before each model call; `undefined` sets none. Past
-   * it the model gets calls without tools to write its answer, as past {@link maxTurns}. A host with no one watching
-   * (EDGE) sets it before its platform kills the request: a time, unlike a turn count, holds across the follow-up
-   * turns a hook starts.
-   * @default none
-   */
-  deadline?: () => number | undefined;
 };
 
 /**
@@ -297,18 +287,14 @@ const runCodeModeTurn = ({
               }
               // Checked before the pause branch below: a provider that keeps pausing would otherwise
               // re-issue the request forever, since a paused turn skips the rest of the loop.
-              const deadline = options.deadline?.();
-              const outOfTime = deadline !== undefined && (yield* Clock.currentTimeMillis) >= deadline;
-              if (turn + 1 >= maxTurns || outOfTime) {
+              if (turn + 1 >= maxTurns) {
                 // The calls just made get their results first, so the answer can report them; then one call with no
                 // tools, since a request that ends on a call leaves the person who asked with no answer at all.
                 if (finishReason !== 'pause') {
                   yield* request.runTools({ toolkit });
                 }
                 yield* request.submitNotice(
-                  (outOfTime
-                    ? 'This request has run out of time, so you can no longer run code. '
-                    : `You have used all ${maxTurns} turns of this request, so you can no longer run code. `) +
+                  `You have used all ${maxTurns} turns of this request, so you can no longer run code. ` +
                     'Write your answer now: what you did, what failed, and what is left.',
                 );
                 for (let call = 1; ; call++) {
