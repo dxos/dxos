@@ -12,8 +12,8 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { AiContext } from '@dxos/assistant';
-import * as Operation from '@dxos/compute/Operation';
 import * as Project from '@dxos/compute/Project';
+import * as Skill from '@dxos/compute/Skill';
 import { Database, DXN, Filter, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ProjectSkill from '@dxos/plugin-projects/ProjectSkill';
@@ -252,10 +252,10 @@ export const TestStoryboardScripted: Story = {
         name: 'studio',
         match: () => true,
         turns: [
-          { parts: [toolCall(Operation.toolName(StudioOperation.ListProviders), { kind: 'video' })] },
+          { parts: [toolCall(Skill.toolName(StudioOperation.ListProviders), { kind: 'video' })] },
           {
             parts: [
-              toolCall(Operation.toolName(StudioOperation.CreateStoryboard), {
+              toolCall(Skill.toolName(StudioOperation.CreateStoryboard), {
                 name: 'How Studio works',
                 frames: FRAMES.map((frame) => ({
                   ...frame,

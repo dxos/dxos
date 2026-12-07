@@ -8,7 +8,7 @@ import type * as Effect from 'effect/Effect';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import { ABRIDGED_UNION, type FieldDescription, type TypeDescription, renderFields } from '@dxos/assistant/Describe';
 import * as Operation from '@dxos/compute/Operation';
-import type * as Skill from '@dxos/compute/Skill';
+import * as Skill from '@dxos/compute/Skill';
 import type { Database } from '@dxos/echo';
 import { trim } from '@dxos/util';
 
@@ -138,7 +138,7 @@ export type InstructionsContext = {
 export const renderTypes = (
   types: readonly SandboxType[] | undefined,
   name: (type: SandboxType) => string = ({ typename }) => typename,
-  lookup: string = `the Skill Manager's \`${Operation.toolName(SkillManagerSkill.Operations.QueryTypes)}\`, which searches every registered type`,
+  lookup: string = `the Skill Manager's \`${Skill.toolName(SkillManagerSkill.Operations.QueryTypes)}\`, which searches every registered type`,
 ): string =>
   types === undefined
     ? `### Types\n\nTypes are not listed here: find them, and their fields, with ${lookup}.`

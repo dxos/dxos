@@ -60,7 +60,7 @@ export default CreateSkill.pipe(
         name,
         description,
         instructions: Template.make({ source: instructions }),
-        tools: tools.map((tool) => ToolId.make(Operation.toolNameFromKey(tool))),
+        tools: tools.map((tool) => ToolId.make(Skill.toolNameFromKey(tool))),
         agentCanEnable,
       });
       // Filed where the app files a new skill, so the user finds it in the navigator.

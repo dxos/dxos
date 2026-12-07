@@ -22,9 +22,9 @@ export const operations: readonly Operation.Definition.Any[] = [
   ViewportOperation.CaptureSurface,
 ];
 
-const visible = Operation.toolName(ViewportOperation.ListSurfaces);
-const query = Operation.toolName(ViewportOperation.QueryGraph);
-const screenshot = Operation.toolName(ViewportOperation.CaptureSurface);
+const visible = Skill.toolName(ViewportOperation.ListSurfaces);
+const query = Skill.toolName(ViewportOperation.QueryGraph);
+const screenshot = Skill.toolName(ViewportOperation.CaptureSurface);
 
 export const make = () =>
   Skill.make({

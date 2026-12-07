@@ -79,7 +79,7 @@ const GateSkill = Skill.make({
   tools: Skill.toolDefinitions({ operations: [Gate] }),
 });
 
-const GATE = Operation.toolName(Gate);
+const GATE = Skill.toolName(Gate);
 
 /** The text of the request a call answers: the last text part of the last user message. */
 const requestOf = ({ prompt }: ScriptedLanguageModel.ScriptedRequest): string => {

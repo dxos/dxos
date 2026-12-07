@@ -11,7 +11,7 @@ import { describeInput } from '@dxos/assistant/Describe';
 import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
-import type * as Skill from '@dxos/compute/Skill';
+import * as Skill from '@dxos/compute/Skill';
 import { Database, type Entity, Filter, Obj, Query, Registry } from '@dxos/echo';
 
 import type { ListedOperation, ListedSkill } from './definitions.ts';
@@ -81,7 +81,7 @@ export const operationCandidates = (
   const byTool = new Map(
     records.flatMap((record) => {
       const key = Operation.getKey(record);
-      const tool = key === undefined ? undefined : Operation.tryToolNameFromKey(key);
+      const tool = key === undefined ? undefined : Skill.tryToolNameFromKey(key);
       return key === undefined || tool === undefined ? [] : [[tool, { key, record }] as const];
     }),
   );

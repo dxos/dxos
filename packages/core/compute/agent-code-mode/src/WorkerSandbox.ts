@@ -326,7 +326,7 @@ const lookupOperation = (context: BindingsContext, key: string) =>
             ? null
             : {
                 key: String(definition.meta.key),
-                name: definition.meta.name ?? Operation.toolName(definition),
+                name: definition.meta.name ?? Skill.toolName(definition),
                 ...(definition.meta.description !== undefined ? { description: definition.meta.description } : {}),
               },
         ),

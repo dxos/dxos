@@ -30,6 +30,7 @@ import {
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Service from '@dxos/compute/Service';
+import * as Skill from '@dxos/compute/Skill';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Registry } from '@dxos/echo';
 import { EdgeOperationInvoker, EdgeProcessManager, EdgeTriggerManager } from '@dxos/edge-compute';
@@ -152,9 +153,9 @@ const OperationsToRegistrySpec = Service.provide(Registry.Service, {
         );
         const definitions = sources.flat();
         // The only point every operation in the app is visible at once. Tool names derive from keys
-        // non-injectively (`Operation.toolName`), so two keys can claim one name — which the resolver
+        // non-injectively (`Skill.toolName`), so two keys can claim one name — which the resolver
         // would only surface once a model asked for it.
-        const collisions = Operation.findToolNameCollisions(definitions);
+        const collisions = Skill.findToolNameCollisions(definitions);
         invariant(
           collisions.size === 0,
           `Operations collide on derived tool name: ${[...collisions]

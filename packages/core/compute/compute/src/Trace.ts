@@ -565,25 +565,18 @@ export const OperationOutput = EventType('operation.output', {
 });
 
 /**
- * What a script operation printed during one run, written just before its {@link OperationEnd}.
+ * One thing a script printed during a run: a line of text, or an image or file shown as content.
  *
- * Persistent because a triggered run has no caller to read its result: without this, the only record
- * of what the script logged is the error message on {@link OperationEnd}.
+ * Ephemeral because what a script prints is for whoever asked for the run: the caller collects these
+ * from the script's process while it runs, and a run with no caller (a trigger's) keeps none.
  */
-export const ScriptOutput = EventType('script.output', {
-  schema: Schema.Struct({
-    /** Operation key. */
-    key: Schema.String,
-    /** Printed output; when over the bound, its end is kept, since that is where a run fails. */
-    output: Schema.String,
-    /** Characters dropped from the start of the output to fit the bound. */
-    truncated: Schema.optional(Schema.Number),
-  }),
-  isEphemeral: false,
+export const ScriptPrint = EventType('script.print', {
+  schema: Schema.Union([ContentBlock.Text, ContentBlock.Image, ContentBlock.File]),
+  isEphemeral: true,
 });
 
-/** Characters of script output a {@link ScriptOutput} event keeps. */
-export const SCRIPT_OUTPUT_MAX = 4_000;
+/** What one {@link ScriptPrint} event carries. */
+export type ScriptPrint = PayloadType<typeof ScriptPrint>;
 
 /**
  * Emitted when a task's status changes — a new task counts as a change from nothing.

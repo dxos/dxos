@@ -80,7 +80,7 @@ const GateSkill = Skill.make({
   tools: Skill.toolDefinitions({ operations: [Gate] }),
 });
 
-const gateCall = { parts: [toolCall(Operation.toolName(Gate), { label: 'gate' })] };
+const gateCall = { parts: [toolCall(Skill.toolName(Gate), { label: 'gate' })] };
 
 const testLayer = (script: ScriptedLanguageModel.Script) =>
   AssistantTestLayer({
@@ -543,7 +543,7 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           'activity=contacting-provider',
           'activity=generating',
           'streaming=true',
-          `activity=calling-tool(${Operation.toolName(Gate)})`,
+          `activity=calling-tool(${Skill.toolName(Gate)})`,
           // The tool's result goes back to the model as a second request within the same turn.
           'activity=building-toolkit',
           'activity=encoding-prompt',

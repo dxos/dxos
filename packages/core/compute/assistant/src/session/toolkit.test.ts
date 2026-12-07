@@ -62,6 +62,6 @@ describe('createToolkit', () => {
       initial: [current, Operation.serialize(Read), Operation.serialize(ReadTable)],
     });
 
-    expect(await toolNames([copy], registry)).toEqual([Operation.toolName(Read), Operation.toolName(ReadTable)].sort());
+    expect(await toolNames([copy], registry)).toEqual([Skill.toolName(Read), Skill.toolName(ReadTable)].sort());
   });
 });

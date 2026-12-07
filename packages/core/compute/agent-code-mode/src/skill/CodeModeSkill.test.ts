@@ -11,6 +11,7 @@ import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { callTool } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import { Database, Feed, Obj, Ref, Type } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
@@ -97,7 +98,7 @@ const TestLayer = AssistantTestLayer({
 
 /** Runs `code` through the eval tool as a turn would, failing the test if the code failed. */
 const run = Effect.fnUntraced(function* (code: string) {
-  const runtime = yield* Effect.context<Database.Service | Operation.Service>();
+  const runtime = yield* Effect.context<Database.Service | Operation.Service | Process.ManagerService>();
   const toolkit = makeEvalToolkit({
     dialect: EffectDialect,
     sandbox: Sandbox.inProcess,

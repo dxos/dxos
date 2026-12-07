@@ -45,7 +45,7 @@ export const EnsureReplySent = Operation.make({
   output: Hook.Output,
 });
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 export const key = 'org.dxos.skill.agentConversation';
 

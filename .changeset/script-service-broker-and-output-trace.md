@@ -2,7 +2,7 @@
 '@dxos/compute': minor
 ---
 
-Scripts and code-mode programs can resolve any service with `ServiceBroker.get(tag)`, through a broker bound to their own process, and each script run now records what it printed as a `script.output` trace event, shown on the run in a routine's Runs panel. A file or image a code-mode program prints reaches the model as the file itself (`Operation.ScriptResult.attachments` carries it through a script runner).
+Scripts and code-mode programs can resolve any service with `ServiceBroker.get(tag)`, through a broker bound to their own process. A script run answers with the script's value and fails through the error channel with `Operation.ScriptFailure`; what the script prints is written as ephemeral `script.print` trace events (`Trace.ScriptPrint`) of its process, which the caller of the run reads, for example with `Process.awaitOutputWithEvents`. `Operation.ScriptResult` and `Operation.ScriptStats` are gone, and the script-runner contract (`ScriptRunner`, its `Request`, `Runtime` and `Requirements`) lives in `@dxos/compute-runtime`. A file or image a code-mode program prints reaches the model as the file itself (a `Trace.ScriptPrint` carries it out of the script's process). Each code-mode `eval` call runs as a script process, a child of the turn's process.
 
 The Skill Manager's `search` also lists plugins that are installed but not enabled (`kind: 'plugin'`, `enabled: false`), matched on their name, description and tags. The new `askToEnablePlugin` operation never enables a plugin: it returns the `plugin-prompt` surface for the agent to put in its reply, and the user's click on that card enables it. A host without the registry plugin lists no disabled plugins.
 

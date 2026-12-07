@@ -32,6 +32,7 @@ import { Message, Task, TaskSet } from '@dxos/types';
 import { COUNT_EMAILS, COUNT_EMAILS_SHEET, FILE_FOLLOW_UPS, FILE_FOLLOW_UPS_LIST } from '../skills/examples/index.ts';
 import * as ModuleRunner from './ModuleRunner.ts';
 import { SCRIPT_MODULES } from './modules.ts';
+import { runOnce } from './run-once.ts';
 
 // Stand-ins for the inbox's mailbox and the sheet: the example script finds both by typename.
 const Mailbox = Type.makeObject(DXN.make('org.dxos.type.mailbox', '0.1.0'))(
@@ -104,15 +105,14 @@ const testLayer = (types: Type.AnyEntity[] = [], handlers = OperationHandlerSet.
     Layer.provideMerge(TestDatabaseLayer({ types })),
   );
 
-/** Runs `code` as a TypeScript module script, invoked like any other operation. */
+/** Runs `code` as a TypeScript module script, as "Run once" does: what it printed and returned, or its error. */
 const run = (code: string, input?: unknown) =>
-  Operation.invoke(
+  runOnce(
     Operation.makeScript({
       meta: { key: DXN.make('com.example.operation.script.test') },
       source: Operation.inlineScript(code),
     }),
     input,
-    { on: 'local' },
   );
 
 const ECHO = `
@@ -502,7 +502,7 @@ ${body}
 `;
 
     it.effect(
-      'answers a ScriptResult even when the handler returns nothing',
+      'answers with what was printed even when the handler returns nothing',
       Effect.fnUntraced(function* () {
         const result = yield* run(handlerScript(`console.log('ran');`));
         expect(result).toEqual({ output: 'ran' });

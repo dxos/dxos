@@ -38,14 +38,14 @@ export const make = () =>
       source: trim`
         {{! File }}
 
-        You can read the contents of files with the ${Operation.toolName(FileOperation.Read)} tool. What it returns depends
+        You can read the contents of files with the ${Skill.toolName(FileOperation.Read)} tool. What it returns depends
         on the file's kind, taken from its media type, else from its name's extension:
         - PDF, and image (png, jpg, gif, webp; not svg): the file itself, as a File content block. You
           receive it natively and can describe, transcribe, or otherwise reason over its contents.
         - Text (any \`text/*\` type, json, xml, yaml, ndjson, md, html, log): its text, cut off at 100,000
           characters.
         - Spreadsheet (xlsx, xlsm, xls, ods, csv, tsv): text. The first line says it is a spreadsheet and
-          names the ${Operation.toolName(FileOperation.ReadTable)} call that reads its rows as data; then every sheet follows as a
+          names the ${Skill.toolName(FileOperation.ReadTable)} call that reads its rows as data; then every sheet follows as a
           \`Sheet "name" (N rows)\` line, the header, and the rows, tab-separated.
         - Zip archive: every entry in it, each shown the same way, so one read covers all of them. An
           archive too large for that is shown as the list of its entries (path, kind, size).
@@ -58,7 +58,7 @@ export const make = () =>
         \`const Read = yield* Database.resolve('${FileOperation.Read.meta.key}');\`
         \`yield* print(yield* Operation.invoke(Read, { file: Ref.make(file) }));\`
 
-        To compute with a spreadsheet, read its rows as data with ${Operation.toolName(FileOperation.ReadTable)}:
+        To compute with a spreadsheet, read its rows as data with ${Skill.toolName(FileOperation.ReadTable)}:
         it returns \`{ sheets, sheet, header, rows }\`. \`sheets\` names every sheet and \`sheet\` the one read;
         pass \`sheet\` for one other than the first. \`header\` is the first non-empty row, as strings.
         \`rows\` are the rows after it: \`rows\` does NOT include the header, and \`rows[i][j]\` belongs to
@@ -73,16 +73,16 @@ export const make = () =>
         (the header with empty strings) to the widest table's width. Never apply the first header
         to the whole file.
         To look inside a zip archive, read the archive itself first: it shows you every entry at once.
-        Then pass \`entry\` (an entry's path) to ${Operation.toolName(FileOperation.Read)} or ${Operation.toolName(FileOperation.ReadTable)}
+        Then pass \`entry\` (an entry's path) to ${Skill.toolName(FileOperation.Read)} or ${Skill.toolName(FileOperation.ReadTable)}
         to read one file inside it, such as a spreadsheet's rows as data.
-        ${Operation.toolName(FileOperation.ListEntries)} returns \`{ entries }\`, each \`{ path, size, kind }\` and no
+        ${Skill.toolName(FileOperation.ListEntries)} returns \`{ entries }\`, each \`{ path, size, kind }\` and no
         content, for a program that loops over them; \`kind\` (pdf, image, text, table, archive, binary)
         says which operation reads the entry. Only zip is opened.
 
         Never fetch the file's URL or decode its bytes yourself: you cannot read a PDF, an image, a
         workbook or an archive from its bytes, and these operations read them for you.
 
-        You can also add a file to the space with the ${Operation.toolName(FileOperation.CreateFromSource)} tool, from one of two sources:
+        You can also add a file to the space with the ${Skill.toolName(FileOperation.CreateFromSource)} tool, from one of two sources:
         - \`{ "type": "http", "url": "https://..." }\` when the content is already reachable at a URL.
           Prefer this whenever it applies: the bytes are fetched by the host and never pass through
           the conversation. The URL must be https and must not point at a private address.
@@ -94,14 +94,14 @@ export const make = () =>
         recording, a log bundle -- use neither arm above. Upload it directly:
         1. Call the host's \`createUpload\` tool (with the file's \`name\`, and its \`size\` if known).
         2. Run the \`command\` it returns in a shell; it transfers the bytes with \`curl\`.
-        3. Call ${Operation.toolName(FileOperation.CreateFromUpload)} with the returned \`uploadId\` to create the file object.
+        3. Call ${Skill.toolName(FileOperation.CreateFromUpload)} with the returned \`uploadId\` to create the file object.
         The bytes go from disk to storage without passing through this conversation, so the cost is
         the same whether the file is 40KB or 90MB. Base64 is never the right choice for a video.
 
         To save a file from the space to your own disk, download it directly:
         1. Call the host's \`createDownload\` tool with the file's reference.
         2. Run the \`command\` it returns in a shell; it saves the file in the working directory.
-        Use ${Operation.toolName(FileOperation.Read)} only when you need to look at a file yourself; never read one
+        Use ${Skill.toolName(FileOperation.Read)} only when you need to look at a file yourself; never read one
         just to write its bytes out. \`createUpload\` and \`createDownload\` are tools of the MCP host, not
         operations; a host without them (the in-app chat) has no direct transfer.
 

@@ -3,8 +3,10 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Registry from 'effect/reactivity/AtomRegistry';
@@ -65,14 +67,12 @@ const FromScript = Operation.make({
  * it was handed, so no test reads another's.
  */
 const makeEchoRunner = () => {
-  const requests: Operation.ScriptRequest[] = [];
-  const runner: Operation.ScriptRunner = {
+  const requests: ScriptRunner.Request[] = [];
+  const runner: ScriptRunner.ScriptRunner = {
     run: (request) =>
       Effect.sync(() => {
         requests.push(request);
-        return Operation.isInlineScript(request.source)
-          ? { output: `${request.source.dialect}:${request.source.code}` }
-          : { output: 'object' };
+        return Operation.isInlineScript(request.source) ? `${request.source.dialect}:${request.source.code}` : 'object';
       }),
   };
   return { runner, requests };
@@ -82,14 +82,11 @@ const makeEchoRunner = () => {
  * A backend whose script delegates work of its own, which is what the handed-over process is for: the
  * nested call runs with the script's own invoker, so it is a child of the script's process.
  */
-const delegatingRunner: Operation.ScriptRunner = {
+const delegatingRunner: ScriptRunner.ScriptRunner = {
   run: (_request, runtime) =>
     runtime === undefined
       ? Effect.die('a script runtime was not handed over')
-      : Effect.gen(function* () {
-          const output = yield* Operation.invoke(FromScript);
-          return { output };
-        }).pipe(Effect.provide(runtime.context), Effect.orDie),
+      : Operation.invoke(FromScript).pipe(Effect.provide(runtime.context), Effect.orDie),
 };
 
 /** Answers with the input it was handed, as the handler saw it. */
@@ -99,13 +96,13 @@ const Optional = Operation.make({
   output: Schema.String,
 });
 
-const failingRunner: Operation.ScriptRunner = {
+const failingRunner: ScriptRunner.ScriptRunner = {
   run: () => Effect.fail(new Operation.ScriptError({ message: 'no backend here' })),
 };
 
 /** The runtime under test, parameterized by the backend each test runs scripts with. */
 const testLayer = (
-  runner: Operation.ScriptRunner,
+  runner: ScriptRunner.ScriptRunner,
   traceSink: Layer.Layer<Trace.TraceSink> = Trace.layerNoop,
   services: ServiceBroker.ServiceBroker = ServiceBroker.empty,
 ) =>
@@ -139,17 +136,40 @@ const testLayer = (
     Layer.provide(traceSink),
   );
 
-/** A trace sink that keeps every message it is handed, flattened to its events. */
+/** A durable trace sink: it keeps the events of every message it is handed but the ephemeral ones. */
 const makeCapturingSink = () => {
   const events: Trace.Event[] = [];
-  const layer = Layer.succeed(Trace.TraceSink, { write: (message) => events.push(...message.events) });
+  const layer = Layer.succeed(Trace.TraceSink, {
+    write: (message) => {
+      if (!message.isEphemeral) {
+        events.push(...message.events);
+      }
+    },
+  });
   return { layer, events };
 };
 
-/** A backend that answers with the given result whatever it is asked to run. */
-const answeringRunner = (result: Operation.ScriptResult): Operation.ScriptRunner => ({
-  run: () => Effect.succeed(result),
+/** A backend whose script prints `lines`, then answers with `value` or fails with `failure`. */
+const printingRunner = (
+  lines: readonly string[],
+  outcome: { readonly value?: unknown; readonly failure?: string } = {},
+): ScriptRunner.ScriptRunner => ({
+  run: Effect.fnUntraced(function* (_request, runtime) {
+    const writer = yield* ScriptRunner.printWriter(runtime);
+    for (const text of lines) {
+      writer.write(Trace.ScriptPrint, { _tag: 'text', text });
+    }
+    return outcome.failure === undefined
+      ? outcome.value
+      : yield* Effect.fail(new Operation.ScriptFailure({ message: outcome.failure }));
+  }),
 });
+
+/** The text of each `Trace.ScriptPrint` among `events`. */
+const printedText = (events: readonly Trace.FlatEvent[]): string[] =>
+  events.flatMap((event) =>
+    Trace.isOfType(Trace.ScriptPrint, event) && event.data._tag === 'text' ? [event.data.text] : [],
+  );
 
 describe('operation input', () => {
   it.effect('an operation whose fields are all optional is handed the empty object when invoked with none', () =>
@@ -165,7 +185,7 @@ describe('script operations', () => {
     const echo = makeEchoRunner();
     return Effect.gen(function* () {
       const result = yield* Operation.invoke(Greet, { name: 'world' }, { on: 'local' });
-      expect(result.output).toBe("effect:print('hello')");
+      expect(result).toBe("effect:print('hello')");
       // The operation's own source and input reach the backend, so the same request would run in
       // another runtime unchanged.
       expect(echo.requests).toHaveLength(1);
@@ -179,7 +199,7 @@ describe('script operations', () => {
     const script = Script.make({ name: 'Count', source: "print('counted')" });
     return Effect.gen(function* () {
       const result = yield* Operation.invoke(script, { name: 'world' }, { on: 'local' });
-      expect(result).toEqual({ output: 'object' });
+      expect(result).toBe('object');
       const [request] = echo.requests;
       expect(request && Operation.isScriptRef(request.source) && request.source.script.uri).toBe(Ref.make(script).uri);
       expect(request?.input).toEqual({ name: 'world' });
@@ -200,8 +220,7 @@ describe('script operations', () => {
     const echo = makeEchoRunner();
     return Effect.gen(function* () {
       const handle = yield* Process.spawn(Greet, { name: 'spawned' });
-      const result: Operation.ScriptResult = yield* Process.awaitOutput(handle);
-      expect(result.output).toBe("effect:print('hello')");
+      expect(yield* Process.awaitOutput(handle)).toBe("effect:print('hello')");
       expect(handle.key).toBe(DXN.getName(KEY));
       expect(echo.requests[0]?.input).toEqual({ name: 'spawned' });
     }).pipe(Effect.provide(testLayer(echo.runner)));
@@ -209,12 +228,12 @@ describe('script operations', () => {
 
   it.effect('a script can invoke operations from inside its process', () =>
     Effect.gen(function* () {
-      const result = yield* Operation.invoke(Greet, undefined, { on: 'local' });
+      const keys = String(yield* Operation.invoke(Greet, undefined, { on: 'local' })).split(',');
       // Seen from inside the nested call: the script's own process is still live, so the work was
       // delegated from within it — a script spawns work the way a handler does, with the script's
       // process as the parent and its guard in scope.
-      expect(result.output.split(',')).toContain(DXN.getName(KEY));
-      expect(result.output.split(',')).toContain(DXN.getName(NESTED_KEY));
+      expect(keys).toContain(DXN.getName(KEY));
+      expect(keys).toContain(DXN.getName(NESTED_KEY));
     }).pipe(Effect.provide(testLayer(delegatingRunner))),
   );
 
@@ -250,49 +269,97 @@ describe('script operations', () => {
   });
 });
 
-describe('script output in the trace', () => {
-  it.effect('a run writes what the script printed, just before it ends', () => {
-    const trace = makeCapturingSink();
-    return Effect.gen(function* () {
-      yield* Operation.invoke(Greet, undefined, { on: 'local' });
-      const types = trace.events.map((event) => event.type);
-      expect(types).toEqual([Trace.OperationStart.key, Trace.ScriptOutput.key, Trace.OperationEnd.key]);
-      const output = trace.events.find((event) => Trace.isOfType(Trace.ScriptOutput, event));
-      expect(output?.data).toEqual({ key: String(KEY), output: 'step 1\nstep 2' });
-    }).pipe(Effect.provide(testLayer(answeringRunner({ output: 'step 1\nstep 2' }), trace.layer)));
+describe('script value', () => {
+  const Sum = Operation.makeScript({
+    meta: { key: KEY, name: 'Sum' },
+    source: Operation.inlineScript('return 1 + 2', { dialect: Operation.ScriptDialects.Effect }),
+    output: Schema.Number,
   });
 
-  it.effect("a script's own failure keeps both its output and its error in the trace", () => {
+  it.effect('a script that declares its output answers with its value, typed', () =>
+    Effect.gen(function* () {
+      const sum: number = yield* Operation.invoke(Sum, undefined, { on: 'local' });
+      expect(sum).toBe(3);
+    }).pipe(Effect.provide(testLayer(printingRunner([], { value: 3 })))),
+  );
+
+  it.effect('a value the declared output does not admit fails the run', () => {
     const trace = makeCapturingSink();
-    const result = { output: "entered\nError: Cannot read properties of undefined (reading 'sender')", error: 'boom' };
     return Effect.gen(function* () {
-      yield* Operation.invoke(Greet, undefined, { on: 'local' });
-      const output = trace.events.find((event) => Trace.isOfType(Trace.ScriptOutput, event));
+      const exit = yield* Operation.invoke(Sum, undefined, { on: 'local' }).pipe(Effect.exit);
+      expect(exit._tag).toBe('Failure');
       const end = trace.events.find((event) => Trace.isOfType(Trace.OperationEnd, event));
-      expect(output?.data).toMatchObject({ output: result.output });
-      expect(end?.data).toMatchObject({ outcome: 'failure', error: 'boom' });
-    }).pipe(Effect.provide(testLayer(answeringRunner(result), trace.layer)));
+      expect(end?.data).toMatchObject({ outcome: 'failure', errorCode: 'ScriptFailure' });
+    }).pipe(Effect.provide(testLayer(printingRunner([], { value: 'three' }), trace.layer)));
   });
 
-  it.effect('long output keeps its end, where a run fails, and says how much was dropped', () => {
-    const trace = makeCapturingSink();
-    const output = `${'x'.repeat(Trace.SCRIPT_OUTPUT_MAX)}\nError: last words`;
+  it.effect('a caller hands the scripts it spawns a backend of its own, over the one the runtime installs', () => {
+    const echo = makeEchoRunner();
     return Effect.gen(function* () {
-      yield* Operation.invoke(Greet, undefined, { on: 'local' });
-      const event = trace.events.find((event) => Trace.isOfType(Trace.ScriptOutput, event));
-      const data = event && Trace.isOfType(Trace.ScriptOutput, event) ? event.data : undefined;
-      expect(data?.output).toHaveLength(Trace.SCRIPT_OUTPUT_MAX);
-      expect(data?.output.endsWith('Error: last words')).toBe(true);
-      expect(data?.truncated).toBe(output.length - Trace.SCRIPT_OUTPUT_MAX);
-    }).pipe(Effect.provide(testLayer(answeringRunner({ output }), trace.layer)));
+      const handle = yield* Process.spawn(Greet, undefined).pipe(
+        ScriptRunner.withRunner(printingRunner([], { value: 'from the caller' })),
+      );
+      expect(yield* Process.awaitOutput(handle)).toBe('from the caller');
+      expect(echo.requests).toHaveLength(0);
+    }).pipe(Effect.provide(testLayer(echo.runner)));
+  });
+});
+
+describe('script failure', () => {
+  it.effect("a failed script fails its process with the script's own error", () => {
+    const trace = makeCapturingSink();
+    return Effect.gen(function* () {
+      const handle = yield* Process.spawn(Greet, undefined);
+      const exit = yield* Process.awaitOutput(handle).pipe(Effect.exit);
+      expect(handle.status.state).toBe(Process.State.FAILED);
+      const defect = Exit.isFailure(exit) ? exit.cause.reasons.find(Cause.isDieReason)?.defect : undefined;
+      expect(Operation.ScriptFailure.is(defect) && defect.message).toBe('sender is undefined');
+      // The failed operation ends like any other, so a routine's run history reads it without the output.
+      const end = trace.events.find((event) => Trace.isOfType(Trace.OperationEnd, event));
+      expect(end?.data).toMatchObject({
+        outcome: 'failure',
+        error: 'sender is undefined',
+        errorCode: 'ScriptFailure',
+      });
+    }).pipe(Effect.provide(testLayer(printingRunner(['entered'], { failure: 'sender is undefined' }), trace.layer)));
+  });
+});
+
+describe('script prints', () => {
+  it.effect('reach the caller as events of the script process, in order, with its value', () => {
+    // More lines than a process keeps for a late subscriber, so this holds only if every line is delivered live.
+    const lines = Array.from({ length: 100 }, (_, index) => `line ${index}`);
+    return Effect.gen(function* () {
+      const manager = yield* Process.ManagerService;
+      const handle = yield* manager.spawn(Greet);
+      const { output, events } = yield* Process.awaitOutputWithEvents(handle, {
+        work: handle.submitInput(undefined),
+        eventTypes: [Trace.ScriptPrint],
+      });
+      expect(output).toEqual(Exit.succeed('done'));
+      expect(printedText(events)).toEqual(lines);
+    }).pipe(Effect.provide(testLayer(printingRunner(lines, { value: 'done' }))));
   });
 
-  it.effect('a run that printed nothing writes no output event', () => {
+  it.effect('a failed script keeps what it printed before it failed', () =>
+    Effect.gen(function* () {
+      const manager = yield* Process.ManagerService;
+      const handle = yield* manager.spawn(Greet);
+      const { output, events } = yield* Process.awaitOutputWithEvents(handle, {
+        work: handle.submitInput(undefined),
+        eventTypes: [Trace.ScriptPrint],
+      });
+      expect(Exit.isFailure(output)).toBe(true);
+      expect(printedText(events)).toEqual(['step 1', 'step 2']);
+    }).pipe(Effect.provide(testLayer(printingRunner(['step 1', 'step 2'], { failure: 'boom' })))),
+  );
+
+  it.effect('are not persisted: a run leaves only its start and end in the trace', () => {
     const trace = makeCapturingSink();
     return Effect.gen(function* () {
       yield* Operation.invoke(Greet, undefined, { on: 'local' });
-      expect(trace.events.some((event) => Trace.isOfType(Trace.ScriptOutput, event))).toBe(false);
-    }).pipe(Effect.provide(testLayer(answeringRunner({ output: '' }), trace.layer)));
+      expect(trace.events.map((event) => event.type)).toEqual([Trace.OperationStart.key, Trace.OperationEnd.key]);
+    }).pipe(Effect.provide(testLayer(printingRunner(['step 1', 'step 2']), trace.layer)));
   });
 });
 
@@ -314,12 +381,12 @@ const makeGreeterBroker = () => {
 /** A backend whose script resolves {@link Greeter} through the broker its process hands it. */
 const brokerRunner = (
   resolve: Effect.Effect<Context.Service.Shape<typeof Greeter>, unknown, ServiceBroker.ServiceBroker | Scope.Scope>,
-): Operation.ScriptRunner => ({
+): ScriptRunner.ScriptRunner => ({
   run: (_request, runtime) =>
     runtime === undefined
       ? Effect.die('a script runtime was not handed over')
       : resolve.pipe(
-          Effect.map((greeter) => ({ output: greeter.greet('script') })),
+          Effect.map((greeter) => greeter.greet('script')),
           Effect.scoped,
           Effect.provide(runtime.context),
           Effect.orDie,
@@ -330,8 +397,7 @@ describe('service broker in a script', () => {
   it.effect('a script resolves a service no operation exposes, by its tag', () => {
     const greeter = makeGreeterBroker();
     return Effect.gen(function* () {
-      const result = yield* Operation.invoke(Greet, undefined, { on: 'local' });
-      expect(result.output).toBe('hello script');
+      expect(yield* Operation.invoke(Greet, undefined, { on: 'local' })).toBe('hello script');
       expect(greeter.contexts).toHaveLength(1);
       expect(greeter.contexts[0]?.process).toBeDefined();
     }).pipe(Effect.provide(testLayer(brokerRunner(ServiceBroker.get(Greeter)), Trace.layerNoop, greeter.broker)));

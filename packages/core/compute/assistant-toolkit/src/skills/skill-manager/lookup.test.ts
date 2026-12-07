@@ -186,7 +186,7 @@ describe('Skill Manager lookups', () => {
         expect(notes.instructions).toEqual('Write notes in lower case.');
         expect(notes.operations).toEqual([
           expect.objectContaining({
-            tool: Operation.toolName(AddNote),
+            tool: Skill.toolName(AddNote),
             name: 'Add note',
             description: 'Adds a note to the notebook.',
             skill: 'com.example.skill.notes',

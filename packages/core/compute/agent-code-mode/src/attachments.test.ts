@@ -10,6 +10,7 @@ import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { callTool } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import { Database } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -21,8 +22,8 @@ import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
 import type { Dialect, SandboxOperation } from './Dialect.ts';
 import { EVAL_TOOL_NAME, STATE_TRAILER, makeEvalToolkit } from './eval-tool.ts';
-import * as Runner from './Runner.ts';
 import * as Sandbox from './Sandbox.ts';
+import { makeProcessManager } from './testing/process-manager.ts';
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const PDF_BYTES = new TextEncoder().encode('%PDF-1.4\n%%EOF\n');
@@ -86,19 +87,18 @@ const setup = async () => {
   onTestFinished(async () => void (await builder.close()));
   const peer = await builder.createPeer();
   const db = await peer.createDatabase();
-  const runtime = Context.make(Database.Service, { db }).pipe(Context.add(Operation.Service, operations));
+  const { manager, dispose } = await makeProcessManager();
+  onTestFinished(dispose);
+  const runtime = Context.make(Database.Service, { db }).pipe(
+    Context.add(Operation.Service, operations),
+    Context.add(Process.ManagerService, manager),
+  );
 
-  /** Runs `code` as the `eval` tool does, in-process or through the script runner as a turn does. */
-  const run = (dialect: Dialect, code: string, options: { runner?: boolean } = {}) =>
+  /** Runs `code` as the `eval` tool does. */
+  const run = (dialect: Dialect, code: string) =>
     EffectEx.runPromise(
       Effect.gen(function* () {
-        const evalOptions = { dialect, sandbox: Sandbox.inProcess, runtime, operations: [ReadOperation] };
-        const toolkit = makeEvalToolkit({
-          ...evalOptions,
-          ...(options.runner
-            ? { runner: () => Runner.make({ ...evalOptions, dialects: { [dialect.name]: dialect } }) }
-            : {}),
-        });
+        const toolkit = makeEvalToolkit({ dialect, sandbox: Sandbox.inProcess, runtime, operations: [ReadOperation] });
         return yield* callTool(yield* toolkit.handlers, {
           _tag: 'toolCall',
           toolCallId: 'test',
@@ -145,13 +145,12 @@ describe('printed files reach the model as content', () => {
     expect(image).toMatchObject({ _tag: 'image', source: { type: 'base64', data: base64(PNG_BYTES) } });
   });
 
-  test('a file at a URL the model cannot follow is read into a data URL, through the script runner', async () => {
+  test('a file at a URL the model cannot follow is read into a data URL', async () => {
     const { run } = await setup();
     const url = await serve(PDF_BYTES);
     const result = await run(
       EffectDialect,
       `const Read = yield* Database.resolve('${READ_KEY}');\nyield* print(yield* Operation.invoke(Read, { url: '${url}' }));`,
-      { runner: true },
     );
     const [, file] = blocksOf(result);
     expect(file).toMatchObject({ _tag: 'file', url: `data:application/pdf;base64,${base64(PDF_BYTES)}` });

@@ -5,6 +5,7 @@
 import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import * as Script from '@dxos/compute/Script';
 import { ConfigService } from '@dxos/config';
 import { Database, DXN, Hypergraph, Obj, Ref } from '@dxos/echo';
@@ -217,8 +218,13 @@ export const RunScript = Operation.make({
     script: Ref.Ref(Script.Script).annotate({ description: 'The Script object to run.' }),
     input: Schema.optional(Schema.Unknown).annotate({ description: "Input for the script's operation." }),
   }),
-  output: Operation.ScriptResult,
-  services: [Database.Service],
+  output: Schema.Struct({
+    output: Schema.String.annotate({
+      description: 'What the script printed, then what it returned; when it failed, the error is the last line.',
+    }),
+    error: Schema.optional(Schema.String).annotate({ description: 'Why the script failed; absent when it ran.' }),
+  }),
+  services: [Database.Service, Process.ManagerService],
 });
 
 export const AutomateScript = Operation.make({

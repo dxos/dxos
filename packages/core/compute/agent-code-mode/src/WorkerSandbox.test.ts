@@ -10,6 +10,7 @@ import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { callTool } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
@@ -22,6 +23,7 @@ import { PlainDialect } from './dialect-plain.ts';
 import type { Dialect, LookupOperation as FindOperation, SandboxOperation } from './Dialect.ts';
 import { EVAL_TOOL_NAME, STATE_TRAILER, makeEvalToolkit } from './eval-tool.ts';
 import type * as Sandbox from './Sandbox.ts';
+import { makeProcessManager } from './testing/process-manager.ts';
 import * as WorkerSandbox from './WorkerSandbox.ts';
 
 /** What the code printed, without the trailer every result the model reads ends with. */
@@ -327,12 +329,20 @@ describe('worker sandbox', () => {
   }, 60_000);
 
   test('reports a setup failure instead of waiting out the budget', async () => {
-    const { runWith } = await setup();
+    const { sandbox, runtime } = await setup();
     // An unknown dialect fails in the worker BEFORE it can run anything. Without a report the host
     // would wait for the whole timeout and then blame one, so the message is the assertion.
-    const output = await runWith({ ...PlainDialect, name: 'no-such-dialect' }, 'print("unreachable");');
-    expect(output).toContain('Unknown dialect: no-such-dialect');
-    expect(output).not.toContain('killed');
+    const { message } = await EffectEx.runPromise(
+      sandbox
+        .evaluate({
+          code: 'print("unreachable");',
+          dialect: { ...PlainDialect, name: 'no-such-dialect' },
+          context: { runtime, operations: [], print: () => {} },
+        })
+        .pipe(Effect.flip),
+    );
+    expect(message).toContain('Unknown dialect: no-such-dialect');
+    expect(message).not.toContain('killed');
   }, 60_000);
 
   test('reports a worker that dies before the channel exists', async () => {
@@ -631,7 +641,15 @@ const setup = async () => {
     echo: () => ({ DataService: peer.host.dataService, QueryService: peer.host.queryService }),
   });
 
-  const runtime = Context.make(Database.Service, { db }).pipe(Context.add(Operation.Service, hostOperations(db)));
+  const { manager, dispose } = await makeProcessManager();
+
+  onTestFinished(dispose);
+
+  const runtime = Context.make(Database.Service, { db }).pipe(
+    Context.add(Operation.Service, hostOperations(db)),
+
+    Context.add(Process.ManagerService, manager),
+  );
 
   /** Runs `code` in a worker exactly as a turn would, returning what it printed. */
   const run = (code: string, timeout?: Duration.Input) => runWith(PlainDialect, code, timeout);
@@ -687,5 +705,5 @@ const setup = async () => {
       }),
     );
 
-  return { db, run, runWith, runOn, runWithEntry, runWithLookup, call, sandboxWithoutFeeds };
+  return { db, sandbox, runtime, run, runWith, runOn, runWithEntry, runWithLookup, call, sandboxWithoutFeeds };
 };

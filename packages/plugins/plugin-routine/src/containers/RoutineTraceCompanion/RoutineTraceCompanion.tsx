@@ -5,7 +5,6 @@
 import React from 'react';
 
 import * as Routine from '@dxos/compute/Routine';
-import * as Trace from '@dxos/compute/Trace';
 import { Obj } from '@dxos/echo';
 import { JsonHighlighter } from '@dxos/react-ui-syntax-highlighter';
 import * as Accordion from '@dxos/react-ui/Accordion';
@@ -69,12 +68,6 @@ export const RoutineTraceCompanion = ({ role, subject }: RoutineTraceCompanionPr
                       </span>
                     </Accordion.ItemTrigger>
                     <Accordion.ItemContent>
-                      {run.output !== undefined && (
-                        <section className='p-2' data-testid='routine-run-output'>
-                          <h3 className='text-xs text-fg-muted'>{t('history.output.label')}</h3>
-                          <pre className='text-xs whitespace-pre-wrap break-words'>{run.output}</pre>
-                        </section>
-                      )}
                       <JsonHighlighter data={toJsonData(run)} classNames='[&_pre]:!text-xs [&_code]:!text-xs' />
                     </Accordion.ItemContent>
                   </Accordion.Item>
@@ -118,16 +111,13 @@ const toJsonData = (run: RoutineRun) => ({
   duration: run.duration,
   status: run.status,
   ...(run.conversation && { conversation: run.conversation.uri }),
-  // The output is shown as text above; repeating it in each event's JSON would only escape it.
-  events: run.events
-    .filter((evt) => evt.type !== Trace.ScriptOutput.key)
-    .map((evt) => ({
-      type: evt.type,
-      timestamp: new Date(evt.timestamp).toISOString(),
-      ...(evt.pid && { pid: evt.pid }),
-      ...(evt.processName && { processName: evt.processName }),
-      data: evt.data,
-    })),
+  events: run.events.map((evt) => ({
+    type: evt.type,
+    timestamp: new Date(evt.timestamp).toISOString(),
+    ...(evt.pid && { pid: evt.pid }),
+    ...(evt.processName && { processName: evt.processName }),
+    data: evt.data,
+  })),
 });
 
 const getRunId = (run: RoutineRun) => run.pid;
