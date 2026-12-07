@@ -41,6 +41,7 @@ import { expandPaths, expandsInTree } from '../expand.ts';
 import { displayName, glyphOf } from '../glyphs.ts';
 import { languageOf } from '../language.ts';
 import { type DiffLine, lineDiff } from '../lineDiff.ts';
+import { MDL } from '../mdl.ts';
 import { revealElement } from '../reveal.ts';
 import { isVisible } from '../visibility.ts';
 import { useHighlightedLines } from './useHighlightedLines.ts';
@@ -399,6 +400,38 @@ const DiffView = ({ before, after, language }: { before: string; after: string; 
   );
 };
 
+/** A card's code by the editor's highlighter, numbered from `line`: for a language Prism has no grammar for (MDL). */
+const LineCode = ({
+  code,
+  language,
+  line,
+  testId,
+}: {
+  code: string;
+  language: string;
+  line?: number;
+  testId: string;
+}) => {
+  const highlighted = useHighlightedLines(code, language);
+  const lines = useMemo(() => code.split('\n'), [code]);
+  return (
+    <ScrollArea.Root orientation='horizontal'>
+      <ScrollArea.Viewport>
+        <pre className='py-1 font-mono text-xs leading-5' data-testid={testId} data-language={language}>
+          {lines.map((text, index) => (
+            <div key={index} className='px-2 whitespace-pre' data-reference-line>
+              {line !== undefined && (
+                <span className='text-fg-muted inline-block w-10 pr-3 text-right select-none'>{line + index}</span>
+              )}
+              <HighlightedLine fragment={highlighted?.[index]} text={text} />
+            </div>
+          ))}
+        </pre>
+      </ScrollArea.Viewport>
+    </ScrollArea.Root>
+  );
+};
+
 /** A highlighted line, or its plain text until the highlighter has it. */
 const HighlightedLine = ({ fragment, text }: { fragment?: DocumentFragment; text: string }) => {
   const ref = useRef<HTMLSpanElement>(null);
@@ -480,6 +513,12 @@ const SourceCard = ({
                 />
               ) : (
                 <DiffView before={source.before ?? ''} after={source.code} language={languageOf(source.path)} />
+              )
+            ) : languageOf(source.path) === MDL ? (
+              mode === 'signature' && source.signature !== undefined ? (
+                <LineCode code={source.signature} language={MDL} testId='tree-card-signature' />
+              ) : (
+                <LineCode code={source.code} language={MDL} line={source.line} testId='tree-card-code' />
               )
             ) : mode === 'signature' && source.signature !== undefined ? (
               <SyntaxHighlighter

@@ -4,7 +4,9 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
-import { diffHighlightStyles, highlightLines } from '@dxos/ui-editor';
+import { diffHighlightStyles } from '@dxos/ui-editor';
+
+import { highlightCard } from '../mdl.ts';
 
 const isDark = () => document.documentElement.classList.contains('dark');
 
@@ -38,7 +40,7 @@ export const useHighlightedLines = (code: string, language: string): readonly Do
     setLines(undefined);
     const highlighter = diffHighlightStyles[dark ? 'dark' : 'light'];
     mountRules(highlighter.module?.getRules() ?? '');
-    highlightLines(code, language, undefined, highlighter).then(
+    highlightCard(code, language, highlighter).then(
       (result) => live && setLines(result),
       () => undefined,
     );

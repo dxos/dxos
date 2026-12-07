@@ -27,6 +27,8 @@ const LANGUAGES: Record<string, string> = {
   sql: 'sql',
   rs: 'rust',
   py: 'python',
+  // Prism has no MDL grammar: a card renders it with the editor's highlighter instead (`highlightLanguage`).
+  mdl: 'mdl',
 };
 
 /** The highlighter's language for a card's file: by extension, else plain text. */

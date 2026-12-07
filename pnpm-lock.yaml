@@ -21721,6 +21721,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
+      '@lezer/common':
+        specifier: ^1.5.2
+        version: 1.5.2
       '@lezer/highlight':
         specifier: ^1.2.3
         version: 1.2.3
@@ -21737,6 +21740,9 @@ importers:
       '@lezer/generator':
         specifier: 'catalog:'
         version: 1.8.0
+      '@lezer/markdown':
+        specifier: ^1.6.3
+        version: 1.6.3
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -28774,9 +28780,18 @@ importers:
 
   tools/code-index:
     dependencies:
+      '@codemirror/lang-markdown':
+        specifier: 'catalog:'
+        version: 6.5.2
+      '@codemirror/language-data':
+        specifier: 'catalog:'
+        version: 6.5.2
       '@dxos/ai':
         specifier: workspace:*
         version: link:../../packages/core/compute/ai
+      '@dxos/deus':
+        specifier: workspace:*
+        version: link:../../packages/reflect/deus
       '@dxos/diagram':
         specifier: workspace:*
         version: link:../../packages/common/diagram
@@ -28852,6 +28867,9 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
+      '@lezer/highlight':
+        specifier: ^1.2.3
+        version: 1.2.3
       '@phosphor-icons/core':
         specifier: 'catalog:'
         version: 2.1.1

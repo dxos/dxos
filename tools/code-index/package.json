@@ -24,7 +24,10 @@
     "test": "vitest run --passWithNoTests --project=node"
   },
   "dependencies": {
+    "@codemirror/lang-markdown": "catalog:",
+    "@codemirror/language-data": "catalog:",
     "@dxos/ai": "workspace:*",
+    "@dxos/deus": "workspace:*",
     "@dxos/diagram": "workspace:*",
     "@dxos/echo": "workspace:*",
     "@dxos/effect": "workspace:*",
@@ -50,6 +53,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-bun": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
+    "@lezer/highlight": "catalog:",
     "@phosphor-icons/core": "catalog:",
     "@typescript/typescript6": "catalog:",
     "@vitejs/plugin-react": "catalog:",

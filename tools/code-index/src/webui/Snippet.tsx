@@ -5,7 +5,9 @@
 
 import { For, Show, createResource, createSignal } from 'solid-js';
 
-import { diffHighlightStyles, highlightLines } from '@dxos/ui-editor';
+import { diffHighlightStyles } from '@dxos/ui-editor';
+
+import { highlightCard } from './mdl.ts';
 
 /**
  * A source excerpt coloured exactly as the editor colours the same code, via the editor's own
@@ -39,7 +41,7 @@ export const Snippet = (props: { code: string; path?: string }) => {
     async ({ code, path, theme }) => {
       const highlighter = diffHighlightStyles[theme];
       mount(highlighter.module?.getRules() ?? '');
-      return highlightLines(code, language(path), undefined, highlighter).catch(() => undefined);
+      return highlightCard(code, language(path), highlighter).catch(() => undefined);
     },
   );
 
