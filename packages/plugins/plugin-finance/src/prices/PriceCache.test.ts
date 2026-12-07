@@ -4,16 +4,17 @@
 
 import { beforeEach, describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as TestClock from 'effect/testing/TestClock';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
-import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Service from '@dxos/compute/Service';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 
 import { FinanceOperationHandlerSet } from '#operations';
-import { CompanyOperation, Finance, FinanceOperation } from '#types';
+import { CompanyOperation, Finance, FinanceOperation, PriceSource } from '#types';
 
 import * as Ledger from '../ledger/Ledger.ts';
 import * as PriceCache from './PriceCache.ts';
@@ -25,14 +26,18 @@ const PROVIDER_TODAY = '2026-01-10';
 type PriceRequest = { symbol?: string; since?: string };
 
 /**
- * A deterministic price provider for the `GetPriceHistory` contract, recording what it serves in `requests`: one close
- * a day, `100 + day of month` for a listing (in złoty for a Warsaw `.WA` symbol, else dollars) and 0.25 for an FX pair.
+ * A deterministic price source, as a market-data plugin provides one, recording what it serves in `requests`: one
+ * close a day, `100 + day of month` for a listing (in złoty for a Warsaw `.WA` symbol, else dollars) and 0.25 for an
+ * FX pair.
  */
-const makeTestPriceProvider = (requests: PriceRequest[]) =>
-  OperationHandlerSet.make(
-    CompanyOperation.GetPriceHistory.pipe(
-      Operation.withHandler(
-        Effect.fnUntraced(function* ({ symbol = '', since }) {
+const makeTestPriceSource = (requests: PriceRequest[]) =>
+  Service.provideInstance(PriceSource.Contract, {
+    id: 'test',
+    lifecycle: 'application',
+    metadata: { name: 'Yahoo Finance', assetClasses: Finance.AssetClass.literals },
+    make: () =>
+      Layer.succeed(PriceSource.Contract, {
+        history: ({ symbol, since }) => {
           requests.push({ symbol, since });
           const fx = symbol.endsWith('=X');
           const prices: CompanyOperation.PricePoint[] = [];
@@ -40,15 +45,15 @@ const makeTestPriceProvider = (requests: PriceRequest[]) =>
             prices.push({ date: day, close: fx ? 0.25 : 100 + Number(day.slice(8, 10)) });
           }
           const currency = fx ? symbol.slice(3, 6) : symbol.endsWith('.WA') ? 'PLN' : 'USD';
-          return { currency, prices, source: 'Yahoo Finance' };
-        }),
-      ),
-    ),
-  );
+          return Effect.succeed({ currency, prices, source: 'Yahoo Finance' });
+        },
+      }),
+  });
 
 const makeTestLayer = (requests: PriceRequest[]) =>
   AssistantTestLayer({
-    operationHandlers: [FinanceOperationHandlerSet, makeTestPriceProvider(requests)],
+    operationHandlers: [FinanceOperationHandlerSet],
+    serviceProviders: [makeTestPriceSource(requests)],
     types: [
       Feed.Feed,
       Finance.Account,

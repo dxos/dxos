@@ -33,6 +33,23 @@ const Greeter = Service.make('org.dxos.test.greeter', {
   events: {},
 });
 
+/** A contract several providers share, told apart by what each states about itself. */
+const Quote = Service.make('org.dxos.test.quote', {
+  version: '0.1.0',
+  metadata: Schema.Struct({ markets: Schema.Array(Schema.String), costPerCall: Schema.Number }),
+  methods: { quote: { payload: Schema.String, success: Schema.String } },
+  properties: {},
+  events: {},
+});
+
+const quoteProvider = (id: string, metadata: Service.Metadata<typeof Quote>) =>
+  Service.provideInstance(Quote, {
+    id,
+    lifecycle: 'application',
+    metadata,
+    make: () => Layer.succeed(Quote, { quote: (symbol) => Effect.succeed(`${symbol} by ${id}`) }),
+  });
+
 /** A plain tag: reachable only by reference, in its own host. */
 class Clock extends Context.Service<Clock, { readonly now: () => number }>()('org.dxos.test.clock') {}
 
@@ -269,6 +286,70 @@ describe('ServiceRuntime', () => {
       );
       expect(yield* echo.shout('hi')).toEqual('hi');
       expect((yield* runtime.broker.services.get)[0].calls).toBe(1);
+    }),
+  );
+});
+
+describe('ServiceBroker.query', () => {
+  /** One provider of `Quote` in each host, so a query has to look in both and call one over rpc. */
+  const makeQuoteMesh = Effect.gen(function* () {
+    const [localLink, remoteLink] = ServiceLink.pair();
+    const remote = yield* ServiceRuntime.make({
+      hostId: 'edge',
+      providers: [quoteProvider('stocks', { markets: ['stock', 'etf'], costPerCall: 0 })],
+    });
+    yield* remote.serve(remoteLink);
+    const upstream = yield* ServiceRuntime.connect(localLink, { hostId: 'edge' });
+    return yield* ServiceRuntime.make({
+      hostId: 'local',
+      providers: [quoteProvider('crypto', { markets: ['crypto'], costPerCall: 2 }), echoProvider],
+      upstream,
+    });
+  });
+
+  it.effect('lists every provider of a contract, in both hosts, with its typed metadata', () =>
+    Effect.gen(function* () {
+      const local = yield* makeQuoteMesh;
+      const found = yield* ServiceBroker.query(Quote).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, local.broker),
+      );
+      expect(found.map(({ info, metadata }) => [info.id, info.host, metadata.markets, metadata.costPerCall])).toEqual([
+        ['crypto', 'local', ['crypto'], 2],
+        ['stocks', 'edge', ['stock', 'etf'], 0],
+      ]);
+      // The contract's own key names neither provider.
+      const direct = yield* local.broker.resolve(Quote, {}).pipe(Effect.result);
+      expect(direct._tag).toEqual('Failure');
+    }),
+  );
+
+  it.effect('filters on metadata and reaches the chosen provider, by reference or over rpc', () =>
+    Effect.gen(function* () {
+      const local = yield* makeQuoteMesh;
+      const quoteFor = (market: string, symbol: string) =>
+        Effect.gen(function* () {
+          const [source] = yield* ServiceBroker.query(Quote, ({ markets }) => markets.includes(market));
+          return yield* (yield* source.client).quote(symbol);
+        }).pipe(Effect.provideService(ServiceBroker.ServiceBroker, local.broker));
+
+      expect(yield* quoteFor('crypto', 'BTC')).toEqual('BTC by crypto');
+      expect(yield* quoteFor('etf', 'VT')).toEqual('VT by stocks');
+      const free = yield* ServiceBroker.query(Quote, ({ costPerCall }) => costPerCall === 0).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, local.broker),
+      );
+      expect(free.map(({ info }) => info.id)).toEqual(['stocks']);
+    }),
+  );
+
+  it.effect('lists a single provider declared against the contract itself, and nothing of another contract', () =>
+    Effect.gen(function* () {
+      const local = yield* makeQuoteMesh;
+      const found = yield* ServiceBroker.query(Echo).pipe(
+        Effect.provideService(ServiceBroker.ServiceBroker, local.broker),
+      );
+      expect(found.map(({ info }) => info.key)).toEqual([Echo.key]);
+      expect(found[0].metadata).toBeUndefined();
+      expect(yield* (yield* found[0].client).shout('hi')).toEqual('HI');
     }),
   );
 });

@@ -34,6 +34,7 @@ import { ClientService } from '@dxos/client';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Entity, Obj } from '@dxos/echo';
 
@@ -163,6 +164,8 @@ export const evaluateCommand = Command.make(
   Command.provide(({ spaceId }) =>
     Layer.unwrap(Effect.map(contributedHandlers, (functions) => chatLayer({ provider: 'edge', spaceId, functions }))),
   ),
+  // A handler that discovers a service (a price source) reads the app's broker, where plugins register theirs.
+  Command.provide(() => Layer.effect(ServiceBroker.ServiceBroker, Capability.get(Capabilities.ServiceBroker))),
   Command.provideEffectDiscard(() => withTypes(...types)),
 );
 

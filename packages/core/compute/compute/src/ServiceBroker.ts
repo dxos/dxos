@@ -73,6 +73,10 @@ export const ServiceInfo = Schema.Struct({
   /** A contract is reachable over rpc; a plain tag only by reference, in its own host. */
   kind: Schema.Literals(['contract', 'tag']),
   version: Schema.optional(Schema.String),
+  /** The key of the contract an instance provides, when several providers share one contract. */
+  contract: Schema.optional(Schema.String),
+  /** What the provider states about itself, encoded by its contract's metadata schema. */
+  metadata: Schema.optional(Schema.Unknown),
   methods: Schema.Array(Schema.String),
   properties: Schema.Array(Schema.String),
   events: Schema.Array(Schema.String),
@@ -139,6 +143,8 @@ export const describe = ({
       lifecycle: provider.lifecycle,
       kind: contract ? 'contract' : 'tag',
       version: contract?.version,
+      ...(contract?.contract !== undefined ? { contract: contract.contract } : {}),
+      ...(provider.metadata !== undefined ? { metadata: provider.metadata } : {}),
       methods: contract ? Object.keys(contract.shape.methods) : [],
       properties: contract ? Object.keys(contract.shape.properties) : [],
       events: contract ? Object.keys(contract.shape.events) : [],
@@ -193,6 +199,53 @@ export const resolve: {
 export const get = <Tag extends Context.Key<any, any>>(
   tag: Tag,
 ): Effect.Effect<Context.Service.Shape<Tag>, ServiceNotAvailableError, Scope.Scope | ServiceBroker> => resolve(tag, {});
+
+/** One provider of a contract a {@link query} found: what it states about itself, and how to reach it. */
+export interface Handle<Key extends string, S extends Service.Shape, M extends Service.Wire | undefined> {
+  readonly info: ServiceInfo;
+  /** Decoded by the contract's metadata schema; `undefined` for a contract that declares none. */
+  readonly metadata: Service.Metadata<Service.Contract<Key, S, M>>;
+  /** Resolves the provider's client, by reference in its own host and over rpc in another. */
+  readonly client: Effect.Effect<Service.Client<S>, ServiceNotAvailableError, Scope.Scope>;
+}
+
+/**
+ * The providers of `contract` the {@link ServiceBroker} in context reaches, in every host, that
+ * satisfy the contract's version and whose metadata passes `filter`. A provider declared with
+ * `Service.provide` and each one declared with `Service.provideInstance` are listed alike.
+ *
+ * @example
+ * ```ts
+ * const [source] = yield* ServiceBroker.query(PriceSource, ({ assetClasses }) => assetClasses.includes('crypto'));
+ * const prices = yield* (yield* source.client).history({ symbol: 'BTC', since });
+ * ```
+ */
+export const query = <Key extends string, S extends Service.Shape, M extends Service.Wire | undefined>(
+  contract: Service.Contract<Key, S, M>,
+  filter?: (metadata: Service.Metadata<Service.Contract<Key, S, M>>, info: ServiceInfo) => boolean,
+): Effect.Effect<readonly Handle<Key, S, M>[], never, ServiceBroker> =>
+  Effect.gen(function* () {
+    const broker = yield* ServiceBroker;
+    const decode = contract.metadata ? Schema.decodeUnknownOption(contract.metadata) : undefined;
+    return (yield* broker.services.get).flatMap((info): Handle<Key, S, M>[] => {
+      const provides = info.key === contract.key || info.contract === contract.key;
+      if (!provides || info.kind !== 'contract' || !Service.satisfies(info.version ?? '', contract.version)) {
+        return [];
+      }
+      // A provider whose metadata the contract's schema rejects cannot be chosen by it, so it is not listed.
+      const decoded = decode ? decode(info.metadata) : Option.some(undefined);
+      if (Option.isNone(decoded)) {
+        return [];
+      }
+      // The schema's own decoded type is what `Metadata` names; the option only erased it.
+      const metadata = decoded.value as Service.Metadata<Service.Contract<Key, S, M>>;
+      if (filter && !filter(metadata, info)) {
+        return [];
+      }
+      const tag = info.key === contract.key ? contract : Service.instance(contract, info.id);
+      return [{ info, metadata, client: broker.resolve(tag, {}) }];
+    });
+  });
 
 /**
  * A broker that resolves every request under `context`, whatever context the request names.

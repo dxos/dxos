@@ -16,7 +16,10 @@ plugin, records the bank transfers read from email through the same operation.
 Data plugins answer the questions the plugin asks about an instrument and never own the model either. The plugin
 defines the operation contracts — `op:GetInstrumentFundamentals`, `op:GetCompanyFinancials` and `op:GetPriceHistory` —
 and the `FundamentalsSnapshot` type with its SEC EDGAR concept mapping; plugin-edgar handles the first two from SEC
-EDGAR company facts and plugin-yahoo the third from Yahoo Finance. Without a data plugin an operation has no handler.
+EDGAR company facts. The plugin handles the third itself, by asking a price source: the `PriceSource` service
+contract, which any number of market-data plugins provide at once, each stating the asset classes it quotes
+(plugin-yahoo provides one from Yahoo Finance). Without a data plugin the first two have no handler and the third no
+source to ask.
 
 The research pipeline follows one shape for every public source: **external source → ECHO feed → extract**. An ingest
 reads a source and appends its items to an ECHO `Feed` of their own, each carrying a foreign key to its origin
@@ -287,7 +290,9 @@ op GetPriceHistory
   desc: |
     A listing's closing prices over a range — daily for a year, weekly for five and ten years, monthly for its whole
     history — or daily from `since` to today. The listing is an instrument or a bare provider `symbol` (an FX pair
-    such as `PLNUSD=X`), which wins over the instrument's. A contract: plugin-yahoo handles it.
+    such as `PLNUSD=X`), which wins over the instrument's. Answered by the first `PriceSource` that quotes the
+    listing's asset class and does not fail, the source of fewest asset classes first; a listing with no instrument
+    is asked of every source. With no source, or when every one fails, it fails with `PriceSourceError`.
   input:
     instrument?: Ref<Instrument>
     symbol?: string
@@ -1319,4 +1324,21 @@ decision D-60: Securities moved without cash are first-class ledger rows: a zero
   affects: [F-6.21, F-5.6, Transaction]
   why: Positions transferred in kind from one broker to another stayed open at the sender, where no row recorded them leaving, and were counted again from the receiver's lots: one portfolio read 224k against a reference of about 70k. With both rows the sender holds nothing, the receiver holds the shares, and the total does not move on the transfer day. The skill previously said kind `other`, which the replay reads as a split and rescales the price of what is left.
   rejected: A paired `transfer` kind linking the two rows, which needs both sides in one import and fails when only one broker's statement is read.
+```
+
+```mdl
+decision D-61: Prices are discovered rather than handled by one plugin: `op:GetPriceHistory`, which the price cache calls, finds through the service broker the services that can answer a price query for the instrument.
+  date: 2026-12-07
+  by: user:dmaretskyi
+  affects: [GetPriceHistory, F-9.1]
+```
+
+```mdl
+decision D-62: The discovered service is a `PriceSource` contract (`org.dxos.service.finance.priceSource`) with one method, `history`, and metadata naming the source and the asset classes it quotes; plugin-finance handles op:GetPriceHistory by trying the sources whose asset classes include the instrument's, fewest classes first, until one answers. Fills in [D-61].
+  date: 2026-12-07
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [GetPriceHistory]
+  why: Two market-data plugins could not both handle one operation key, and a source that quotes one asset class knows its market better than one that quotes them all; trying the next source on failure keeps a long-tail token priced when the general source lacks it.
+  rejected: A `supports(instrument)` method on the contract, which costs a call per source before any price is fetched and cannot be read from a list of services.
 ```

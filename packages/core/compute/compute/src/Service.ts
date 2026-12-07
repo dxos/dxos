@@ -73,6 +73,10 @@ export interface AnyContract {
   readonly shape: Shape;
   /** The wire form: one rpc per method, two per property, one per event, each tag under `<key>/`. */
   readonly group: RpcGroup.RpcGroup<Rpc.Any>;
+  /** What a provider states about itself for a consumer to choose by; absent when the contract declares none. */
+  readonly metadata?: Wire;
+  /** The key of the contract this one is an {@link instance} of; absent on a contract itself. */
+  readonly contract?: string;
 }
 
 declare const RequirementTypeId: unique symbol;
@@ -91,11 +95,19 @@ export interface Requirement<Key extends string> {
  * `services`. A host provides it with `ServiceHost.layer`. It is always reached by RPC from another
  * host; a service that stays in its host is a plain Effect tag.
  */
-export interface Contract<Key extends string, S extends Shape>
+export interface Contract<Key extends string, S extends Shape, M extends Wire | undefined = Wire | undefined>
   extends AnyContract, Context.Service<Requirement<Key>, Client<S>> {
   readonly key: Key;
   readonly shape: S;
+  readonly metadata?: M & Wire;
 }
+
+/** The metadata a provider of a contract states, as the contract's schema types it. */
+export type Metadata<C> = C extends { readonly metadata?: infer M }
+  ? M extends Schema.Top
+    ? TypeOf<M>
+    : never
+  : never;
 
 /** An error as it crosses the wire; the classes above do not survive encoding. */
 const WireError = Schema.Struct({ message: Schema.String });
@@ -111,10 +123,10 @@ export const prefix = (key: string): string => `${key}/`;
 /**
  * Defines a contract. `key` is an NSID and `version` a semver of the interface.
  */
-export const make = <const Key extends string, const S extends Shape>(
+export const make = <const Key extends string, const S extends Shape, M extends Wire | undefined = undefined>(
   key: Key,
-  spec: { readonly version: string } & S,
-): Contract<Key, S> => {
+  spec: { readonly version: string; readonly metadata?: M } & S,
+): Contract<Key, S, M> => {
   const rpcs: Rpc.Any[] = [];
   for (const [name, method] of Object.entries(spec.methods)) {
     rpcs.push(
@@ -140,8 +152,32 @@ export const make = <const Key extends string, const S extends Shape>(
     version: spec.version,
     shape: { methods: spec.methods, properties: spec.properties, events: spec.events } as S,
     group: RpcGroup.make(...rpcs),
+    ...(spec.metadata ? { metadata: spec.metadata } : {}),
   });
 };
+
+/** Separates a contract's key from an instance id; neither an NSID nor an rpc tag contains it. */
+const INSTANCE_SEPARATOR = '#';
+
+/** The key one of several providers of a contract is registered and served under. */
+export const instanceKey = (key: string, id: string): string => `${key}${INSTANCE_SEPARATOR}${id}`;
+
+/**
+ * The contract one of several providers of `contract` is reached by: the same shape under a key of
+ * its own, since a host builds and serves one provider per key.
+ */
+export const instance = <Key extends string, S extends Shape, M extends Wire | undefined>(
+  contract: Contract<Key, S, M>,
+  id: string,
+): Contract<string, S, M> =>
+  Object.assign(
+    make<string, S, M>(instanceKey(contract.key, id), {
+      version: contract.version,
+      ...(contract.metadata ? { metadata: contract.metadata } : {}),
+      ...contract.shape,
+    }),
+    { contract: contract.key },
+  );
 
 /**
  * Whether a provider at `provided` satisfies a consumer built against `wanted`: the same major
@@ -194,6 +230,8 @@ export interface AnyProvider {
    * point is a side effect has a tag nobody asks for, so nothing else would build it.
    */
   readonly eager: boolean;
+  /** The metadata the provider states, encoded by its contract's schema so it crosses a wire. */
+  readonly metadata?: unknown;
   readonly make: (context: ProviderContext) => Layer.Layer<never, never, unknown>;
 }
 
@@ -206,6 +244,8 @@ export const provide = <Tag extends AnyTag, const Requires extends readonly AnyT
     readonly requires?: Requires;
     /** @see AnyProvider.eager */
     readonly eager?: boolean;
+    /** What a consumer chooses this provider by; only a contract that declares a metadata schema takes it. */
+    readonly metadata?: Metadata<Tag>;
     readonly make: (
       context: ProviderContext,
     ) => Layer.Layer<Context.Service.Identifier<Tag>, never, Context.Service.Identifier<Requires[number]>>;
@@ -216,8 +256,48 @@ export const provide = <Tag extends AnyTag, const Requires extends readonly AnyT
   lifecycle: options.lifecycle,
   requires: options.requires ?? [],
   eager: options.eager ?? false,
+  ...encodeMetadata(tag, options.metadata),
   make: options.make,
 });
+
+const encodeMetadata = (tag: AnyTag, metadata: unknown): { readonly metadata?: unknown } =>
+  metadata !== undefined && isContract(tag) && tag.metadata
+    ? { metadata: Schema.encodeUnknownSync(tag.metadata)(metadata) }
+    : {};
+
+/**
+ * Declares one of several providers of `contract`, told apart by `id`. A consumer finds them with
+ * `ServiceBroker.query`; the contract's own key resolves none of them.
+ */
+export const provideInstance = <
+  Key extends string,
+  S extends Shape,
+  M extends Wire | undefined,
+  const Requires extends readonly AnyTag[] = readonly [],
+>(
+  contract: Contract<Key, S, M>,
+  options: {
+    readonly id: string;
+    readonly lifecycle: Lifecycle;
+    readonly requires?: Requires;
+    readonly metadata?: Metadata<Contract<Key, S, M>>;
+    readonly make: (
+      context: ProviderContext,
+    ) => Layer.Layer<Requirement<Key>, never, Context.Service.Identifier<Requires[number]>>;
+  },
+): AnyProvider => {
+  const tag = instance(contract, options.id);
+  return {
+    id: options.id,
+    tag,
+    lifecycle: options.lifecycle,
+    requires: options.requires ?? [],
+    eager: false,
+    ...encodeMetadata(tag, options.metadata),
+    // Built under the contract's key, where the implementation is written, and handed out under the instance's.
+    make: (context) => Layer.effect(tag, Effect.service(contract)).pipe(Layer.provide(options.make(context))),
+  };
+};
 
 /**
  * Declares a provider that exists only for what building it does: registering an rpc service,
